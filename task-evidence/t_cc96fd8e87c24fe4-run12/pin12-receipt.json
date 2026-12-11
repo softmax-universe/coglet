@@ -1,0 +1,9 @@
+{
+  "schema": "mini-fresh-additive-pin/v1",
+  "existing_links_unchanged": true,
+  "face": "coglet:aba3e1faee834efe227eaab163235fd44b770ed74ae0b00d45b0f8a49cec81b8",
+  "new_link_count": 5,
+  "previous_link_count": 4,
+  "configs_only_append_one_peer": true,
+  "auth_composition_unmodified": true
+}

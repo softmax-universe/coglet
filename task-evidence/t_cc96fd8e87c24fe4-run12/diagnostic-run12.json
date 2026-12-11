@@ -1,0 +1,117 @@
+{
+  "schema": "mini-first-entry-diagnostic/v1",
+  "runtime": "/Users/daveey/Library/Caches/hermes-coglet-fixtures/cc96-r12",
+  "native_commits": [
+    {
+      "step": 0,
+      "status": "committed",
+      "failure": null,
+      "usage": {
+        "compute": 497265,
+        "host_bytes": 2354,
+        "memory_pages": 256,
+        "wall_time_us": 26360
+      }
+    },
+    {
+      "step": 1,
+      "status": "committed",
+      "failure": null,
+      "usage": {
+        "compute": 412405,
+        "host_bytes": 3497,
+        "memory_pages": 256,
+        "wall_time_us": 14555
+      }
+    },
+    {
+      "step": 2,
+      "status": "committed",
+      "failure": null,
+      "usage": {
+        "compute": 687441,
+        "host_bytes": 4037,
+        "memory_pages": 256,
+        "wall_time_us": 6981
+      }
+    },
+    {
+      "step": 3,
+      "status": "committed",
+      "failure": null,
+      "usage": {
+        "compute": 458842,
+        "host_bytes": 4611,
+        "memory_pages": 256,
+        "wall_time_us": 12068
+      }
+    },
+    {
+      "step": 4,
+      "status": "committed",
+      "failure": null,
+      "usage": {
+        "compute": 764174,
+        "host_bytes": 4014,
+        "memory_pages": 256,
+        "wall_time_us": 7334
+      }
+    }
+  ],
+  "first_work_results": [
+    {
+      "status": "failed",
+      "code": "deadline_exceeded"
+    }
+  ],
+  "final_unresolved_attempt": true,
+  "last_runtime_time": 1454868,
+  "wal_frames": 30,
+  "wal_sha256": "2995952ba827373aaf83fe637f54a71e42ae9597722aad95d3d8f970ea30f027",
+  "signed_proof_sha256": "033dcafcf005541408d9cb542f91ae75ac40c1e5465af5179dbdaf70335dcdcc",
+  "stock": {
+    "schema": "steel-thread-daily-loop/v1",
+    "status": "failed_or_unknown",
+    "native_silent_daily_loop": false,
+    "unestablished": [
+      "authorized_realtime_speech_session",
+      "screen_capture_and_exclusions",
+      "visible_overlay",
+      "escape_under_100ms",
+      "installed_app_live_e2e",
+      "artifact_notarization"
+    ],
+    "helpers": {
+      "cogletd": {
+        "path": "/Users/daveey/coglet-delivery-t_b7ee7397d5b64ee8/Softmax.app/Contents/Helpers/cogletd",
+        "sha256": "046de2c581fa1b420a5e89d49737482f7b766c15a4392b03a7819227de2c880f",
+        "team": "Z7589R323Y"
+      },
+      "coglet-hub": {
+        "path": "/Users/daveey/coglet-delivery-t_b7ee7397d5b64ee8/Softmax.app/Contents/Helpers/coglet-hub",
+        "sha256": "91d8c8dd311d17cb92bce93aa59f16ec341ad35e4d20b8c1270d9e5cac0526f5",
+        "team": "Z7589R323Y"
+      }
+    },
+    "runtime": "/Users/daveey/Library/Caches/hermes-coglet-fixtures/cc96-r12",
+    "started_at_unix": 1796992286.7396538,
+    "exit_code": 3,
+    "phases": [
+      {
+        "phase": "start",
+        "passed": true
+      },
+      {
+        "phase": "remember",
+        "passed": false
+      },
+      {
+        "phase": "silent_daily_loop",
+        "passed": false
+      }
+    ],
+    "finished_at_unix": 1796992288.113579
+  },
+  "receiver_processes_found": [],
+  "native_log": "NATIVE_ENGINE12 ok=true compute=497265 host_bytes=2354 error=None\nNATIVE_EXECUTION12 ok=true error=None\nNATIVE_ENGINE12 ok=true compute=412405 host_bytes=3497 error=None\nNATIVE_EXECUTION12 ok=true error=None\nNATIVE_ENGINE12 ok=true compute=687441 host_bytes=4037 error=None\nNATIVE_EXECUTION12 ok=true error=None\nNATIVE_ENGINE12 ok=true compute=458842 host_bytes=4611 error=None\nNATIVE_EXECUTION12 ok=true error=None\nNATIVE_ENGINE12 ok=true compute=764174 host_bytes=4014 error=None\nNATIVE_EXECUTION12 ok=true error=None\nNATIVE_ENGINE12 ok=true compute=480263 host_bytes=3164 error=None"
+}

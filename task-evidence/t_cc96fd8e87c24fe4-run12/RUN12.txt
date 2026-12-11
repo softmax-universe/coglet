@@ -1,0 +1,32 @@
+Run 12 — one approved diagnostic-first fixture; NOT accepted
+
+Authorization: human card comment70878 approved exactly one fresh diagnostic-first fixture while retaining cc96-r9. This run created cc96-r12 once, stopped live experimentation after recurrence, and ran the separately requested stock signed proof once. No further identity/runtime/WorkLink is proposed or created.
+
+Verified provisioning:
+  Mini runtime /Users/daveey/Library/Caches/hermes-coglet-fixtures/cc96-r12
+  Face coglet:aba3e1faee834efe227eaab163235fd44b770ed74ae0b00d45b0f8a49cec81b8
+  Local router hub:9fdc36bee8ca6259f40602418fff63d23891c27d2c6ce6c25286074ebbdaa2d8
+  Household daf4790bef00441cb20632b87700df62
+  Installer command is encoded exactly in install12.py; existing install_steel_thread.py compiled bounded Face Wasm and R3 qualifier canonicalized25 operators. Absent WAL and empty CBOR ledger checked before and after transfer, before any native entry. Installation occurred on Linux; Mini's broken normal Rust launcher untouched.
+  Hosted pin: sudo -n flock /opt/coglet/bin/.work-wait-deploy.lock python3 /home/ubuntu/t_cc96fd8e87c24fe4/pin12.py
+  Existing public lifecycle API helper preserves executor authorization generation; coglet-hub pin-work adds bilateral routes. Readback verified old4 WorkLink rows equal byte-for-byte, new total5; all existing config values preserved, only one peer appended per /etc/cogletd/{hub,router}.json. Snapshot/receipt /var/lib/cogletd/t_cc96fd8e87c24fe4/run12/receipt.json. Existing services briefly stopped/restarted under deployment flock per prior reviewed pin mechanism; both active afterwards. No production app, MBP or receiver process controlled.
+
+New original-failure evidence, not another generic closed diagnosis:
+  prepare_diag12.py built exact rc22-source private arm64 softmax-runtime with native send rejection AND native engine/execution-result diagnostics before first entry. Initial diagnostic compile referred to nonexistent StepOutcome.usage, corrected to compute_used/host_bytes_used; corrected build passed. No signed bundle edited.
+  run_diag12.py used private helper + source Swift proof only. It restored all temporary Swift source hooks in finally. Return3: start=true,remember=false,silent_daily_loop=false.
+  Five native guest records committed, failure=null. Sixth engine invocation returned ok with compute480263/host_bytes3164; no matching NATIVE_EXECUTION12 return was captured before helper teardown. Final WAL retains unresolved_attempt. No fence cleared and no uncertain assignment replayed.
+  The first remember request DID enter the local Work adapter (accepted=true). It received a real intent.report with status=failed,error.code=deadline_exceeded, then emitted speech.work_result failed/deadline_exceeded. Request e6478f4fbc92d969afad740227f1d7ee, args.deadline15946490, report generated while Mini runtime logical time1454868. This is the first actionable upstream failure; the later unresolved-attempt rejection is secondary.
+  Hosted kernel.db read-only query found NO Work item or message for that request. Mini local item is reported, attempted1, deadline/local_deadline15946490, retained terminal deadline_exceeded. Do not call this a hosted memory write or retry it.
+  Likely clock-mapping admission issue, NOT yet fully proven root cause: installer install_steel_thread.py:366 explicitly sets receiver_clock_offset0; peering.rs:421-432 maps outbound deadline with that offset; peering.rs:1110-1113 rejects before receipt when receiver-local now>=deadline; peering_service.rs:132-140 binds hosted ingress to actual installed runtime clock. Unrelated epochs must not be assumed equal. A read-only hosted WAL projection found runtime.time0 (49frames), so runtime.time alone does NOT prove its supervised receiving clock and must not be presented as such. Do not remove deadline checks or invent offset from wall-time guesses. Separately investigate teardown racing final native reconciliation at Proof.swift:148 and native_engine.rs:715-768 / detached.rs:268-291. No production source fix was established or shipped this run.
+
+Stock untouched signed rc22 proof after restoring Swift hooks:
+  ssh -F /home/ubuntu/.ssh/config hub-admin 'token-broker exec --scope user/mac-mini-ssh --reason "approved untouched signed rc22 proof on diagnostic-first fixture" -- python3 /home/ubuntu/t_cc96fd8e87c24fe4/mini-ip.py "python3 /Users/daveey/Library/Caches/hermes-coglet-fixtures/t_cc96fd8e87c24fe4/source/apps/softmax-mac/scripts/daily_loop_proof.py --runtime /Users/daveey/Library/Caches/hermes-coglet-fixtures/cc96-r12 --app /Users/daveey/coglet-delivery-t_b7ee7397d5b64ee8/Softmax.app --cogletd-sha256 046de2c581fa1b420a5e89d49737482f7b766c15a4392b03a7819227de2c880f --hub-sha256 91d8c8dd311d17cb92bce93aa59f16ec341ad35e4d20b8c1270d9e5cac0526f5 --team Z7589R323Y --evidence /Users/daveey/Library/Caches/hermes-coglet-fixtures/t_cc96fd8e87c24fe4/stock-run12.json --acknowledge-live-write"'
+  Exit3, start=true,remember=false,silent_daily_loop=false.
+  stock-run12.json SHA256 033dcafcf005541408d9cb542f91ae75ac40c1e5465af5179dbdaf70335dcdcc.
+  Receipt helper digests/team reverified. No new DMG/rc23; no released bundle change.
+
+Required invariant: preserve cc96-r9 AND cc96-r12 entered WALs, all old hosted registrations/grants/recipes/Home peering, production apps, original MBP identity and receiver custody. Never synthesize recovery record or reset uncertain assignment. Current final process scan found no RetainedReceiver/coglet-router-receiver; absence predated this run per run11 and onset remains unknown. No receiver was stopped or repaired.
+
+Unaccepted: live Realtime token/session round-trip; native screen active window/capture/exclusions; visible overlay/Escape<100ms; hosted memory/fast-loop remember/recall/ask; durable recall across helper restart. The stock proof does not cover physical/provider rows even when green. Parent cannot close.
+
+Suggested next mechanism, not an accepted repair: source-only targeted reproduction of Work sender/receiver logical-epoch admission and proof shutdown/reconciliation ordering, without another live fixture. Any later live re-entry requiring another identity must be separately authorized because the one-fresh-fixture allowance is spent. No inline cold review invoked; no judge verdict owed. WIP is evidence only, not a release branch.
