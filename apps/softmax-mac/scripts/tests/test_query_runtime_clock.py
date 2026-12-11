@@ -19,12 +19,17 @@ class QueryRuntimeClockTests(unittest.TestCase):
         root = tempfile.TemporaryDirectory()
         self.addCleanup(root.cleanup)
         os.chmod(root.name, 0o700)
-        path = Path(root.name) / 'ready.sock'
+        path = Path(root.name).resolve() / 'ready.sock'
         server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         server.bind(str(path)); os.chmod(path, 0o600); server.listen(1)
+        server.settimeout(0.5)  # Early client refusal must not strand accept().
         def worker():
             try:
-                with server.accept()[0] as stream:
+                try:
+                    stream, _ = server.accept()
+                except (TimeoutError, OSError):
+                    return
+                with stream:
                     data = b''
                     while not data.endswith(b'\n'):
                         data += stream.recv(1024)

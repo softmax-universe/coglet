@@ -17,7 +17,7 @@ final class PeerClockSamplerTests: XCTestCase {
     }
 
     func testSamplesExecutableAndRejectsChangedReceiver() throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         defer { try? FileManager.default.removeItem(at: root) }
         let command = root.appendingPathComponent("sample")

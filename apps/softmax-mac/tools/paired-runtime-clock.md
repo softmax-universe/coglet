@@ -1,8 +1,6 @@
 # Paired runtime clock calculation
 `paired_runtime_clock.py` is trusted-supervisor startup arithmetic, not a sampler
-or E2E proof. Never turn install-time constants, `runtime.time`, or WAL diagnostics
-into live runtime observations.
-
+or E2E proof. Never turn install-time constants, `runtime.time`, or WAL diagnostics into live runtime observations.
 Required invariant: origin and receiver deadlines refer to the same instant with
 bounded uncertainty; discard mappings when either runtime instance changes.
 Suggested mechanism: ONE supervisor brackets each actual native query using its
@@ -13,13 +11,9 @@ the midpoint and worst-case round-trip uncertainty. All units are microseconds.
     python3 apps/softmax-mac/tools/paired_runtime_clock.py \
         --max-uncertainty-us 50000 --max-span-us 1000000 < paired-samples.json
 
-Input has exactly `origin` and `receiver`, each with exactly these fields:
-
-    runtime_id: actual runtime/coglet identity
-    instance: observed live instance identity
-    logical_us: native logical clock sample
-    before_us: supervisor monotonic timestamp before the query
-    after_us: same supervisor monotonic timestamp after its response
+Input has exactly `origin` and `receiver`, each with exactly `runtime_id`,
+`instance`, `logical_us`, `before_us`, `after_us`: actual identities, native logical
+sample, and supervisor monotonic timestamps before/after the query respectively.
 
 The remote native timestamp is NOT a supervisor bracket. IDs are correlation,
 not authentication. Authenticate the process using existing local/inherited or
