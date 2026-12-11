@@ -178,6 +178,59 @@ async fn enrollment_excludes_overlaps_and_preselection_request_without_fin() {
     assert_eq!(pair.handler.other_calls.load(Ordering::SeqCst), 0);
     pair.close().await;
 }
+/// Source-boundary diagnostic only: this is not remote browser composition or
+/// enrollment/provider qualification. Native-generated Work actions cannot be
+/// smuggled into the existing device-to-router event/control methods.
+#[tokio::test]
+async fn remote_browser_owner_cannot_use_reverse_actions_or_action_shaped_events() {
+    let pair = Pair::new().await;
+    pair.handler.release.add_permits(1);
+    assert_eq!(
+        pair.client
+            .request(enroll("31", json!(["2.0", "2.1"])))
+            .await
+            .unwrap()["result"]["selection"]["version"],
+        "2.1"
+    );
+    let target = format!("coglet:{}", "11".repeat(32));
+    let action = json!({"coglet":target,"id":"32".repeat(16),
+        "capability":"intent.request","deadline":1000,
+        "correlation_id":"33".repeat(16),"args":{}});
+    let reverse = json!({"correlation_id":"34".repeat(16),
+        "method":"hub.actions","target":target,"timeout_ms":5000,
+        "context":{"actor":target},"params":{"action":action}});
+    // Public API and raw authenticated transport independently enforce direction.
+    assert_eq!(
+        pair.client
+            .request(reverse.clone())
+            .await
+            .unwrap_err()
+            .to_string(),
+        "hub transport: wrong method direction"
+    );
+    assert_eq!(
+        pair.raw_request(reverse).await["error"]["code"],
+        "permission_denied"
+    );
+    let disguised = json!({"correlation_id":"35".repeat(16),
+        "method":"hub.events","target":target,"timeout_ms":5000,
+        "params":{"offset":0,"events":[action]}});
+    assert!(pair.client.request(disguised.clone()).await.is_err());
+    // Known methods with malformed shapes reset the stream, rather than
+    // returning the semantic invalid_argument used for unknown methods.
+    let (mut send, mut recv) = pair.raw.open_bi().await.unwrap();
+    write_frame(&mut send, &disguised).await.unwrap();
+    send.finish().unwrap();
+    assert!(
+        tokio::time::timeout(Duration::from_secs(5), read_frame(&mut recv))
+            .await
+            .unwrap()
+            .is_err()
+    );
+    assert_eq!(pair.handler.other_calls.load(Ordering::SeqCst), 0);
+    pair.close().await;
+}
+
 #[tokio::test]
 async fn greatest_supported_selection_allows_typed_device_presence_on_21() {
     let pair = Pair::new().await;
