@@ -102,6 +102,17 @@ uv run --with-requirements sdk/guest-rust/tests/requirements.txt python3 sdk/gue
 maximum 256 pages (16 MiB), matching their manifests. Use this driver rather
 than an unbounded raw `cargo build`. Rust CI runs it and uploads both artifacts.
 
+For raw compiled Face/browser-work preparation inputs, run
+`bash sdk/guest-rust/build-compiled-pair.sh` from any working directory. It writes
+`target/compiled-pair/wasm32-wasip1/release/coglet_{face,browser_work}.wasm`
+(or the explicit `CARGO_TARGET_DIR`) with the same 256-page bound. A raw
+`cargo build --manifest-path ...` from the repository root does not discover
+nested guest `.cargo/config.toml` files. Retain these original bytes and the
+exact source/toolchain/lock/compiler recipe for protected `prepare-compiled-pair`;
+that command applies authenticated R3 and preflights both rewritten members
+through engine admission before publishing recipes. This build alone supplies
+neither qualification, signatures, registration nor installation authority.
+
 Generated validation uses deterministic schema/cache maps and no-std regex on
 Wasm: otherwise randomized caches call forbidden `random_get`. The SDK binds
 wasi-libc's internal clock syscall symbol to an unconditional Wasm trap, because
