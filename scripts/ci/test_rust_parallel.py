@@ -26,7 +26,7 @@ class ParallelQualification(unittest.TestCase):
         self.assertIn('    needs: [source, transform-native, transform-publication, transform-runtime-arm]\n', workflow['r3-aggregate'])
         for name in ('factory', 'memory', 'r3-aggregate', 'rust-core', 'rust-runtime', 'rust-e2e'):
             job = workflow[name]
-            self.assertIn('    runs-on: blacksmith-8vcpu-ubuntu-2404\n', job)
+            self.assertIn('    runs-on: blacksmith-16vcpu-ubuntu-2404\n', job)
             self.assertEqual(job.count('uses: actions/checkout@v4'), 1)
             self.assertIn('ref: ${{ needs.source.outputs.sha }}', job)
             self.assertNotIn('continue-on-error', job)

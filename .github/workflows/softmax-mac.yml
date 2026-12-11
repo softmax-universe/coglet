@@ -509,7 +509,7 @@ jobs:
     # unlocked GUI session. Reusing the Rust helpers built on 12-vCPU Blacksmith
     # avoids Cargo compilation here, though macos-latest maintains its own Swift/Xcode
     # CAS cache (~18-21m warm; ~30-35m cold `xcodebuild test` + snapshot rendering).
-    runs-on: macos-latest
+    runs-on: blacksmith-12vcpu-macos-27
     timeout-minutes: 50
     env:
       MACOSX_DEPLOYMENT_TARGET: '14.0'

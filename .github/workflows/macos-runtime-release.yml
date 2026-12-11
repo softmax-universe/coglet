@@ -14,7 +14,7 @@ env:
   MACOS_RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || 'macos-runtime-v0.0.0-rc1' }}
 jobs:
   framework:
-    runs-on: macos-15
+    runs-on: blacksmith-12vcpu-macos-27
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4

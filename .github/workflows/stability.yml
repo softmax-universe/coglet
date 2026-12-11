@@ -78,7 +78,7 @@ jobs:
       stability-repeats: ${{ fromJSON(format('{0}', inputs.repeats || 20)) }}
   rust-quarantined:
     if: ${{ !inputs.native_simulator && !inputs.r3_acquisition }}
-    runs-on: blacksmith-8vcpu-ubuntu-2404
+    runs-on: blacksmith-16vcpu-ubuntu-2404
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -140,7 +140,7 @@ jobs:
   # This deliberately shares stability's serialized concurrency group.
   r3-acquisition-x86:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.r3_acquisition && !inputs.native_simulator }}
-    runs-on: blacksmith-8vcpu-ubuntu-2404
+    runs-on: blacksmith-16vcpu-ubuntu-2404
     timeout-minutes: 180
     permissions:
       contents: read
