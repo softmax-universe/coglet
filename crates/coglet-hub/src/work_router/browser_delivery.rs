@@ -35,6 +35,31 @@ fn load(tx: &Connection, role: WorkRole, request: &str) -> Result<Option<(String
     })
     .transpose()
 }
+/// The receiver's retained admission must identify the original delivery, even
+/// when acknowledgement happens after the original runtime session closes.
+pub(super) fn check_ack_in(
+    tx: &Transaction<'_>,
+    role: WorkRole,
+    request: &str,
+    ack: &Value,
+    require_retained: bool,
+) -> Result<()> {
+    if let Some((source, epoch, event)) = load(tx, role, request)? {
+        let event_digest =
+            coglet_runtime::digest(&coglet_runtime::cbor(&event).map_err(|_| Error::Invalid)?);
+        if ack["source"] != source
+            || ack["grant_epoch"] != epoch
+            || ack["correlation"] != event["correlation_id"]
+            || ack["event_sha256"] != event_digest
+        {
+            return Err(Error::Denied);
+        }
+    } else if require_retained {
+        return Err(Error::Denied);
+    }
+    Ok(())
+}
+
 /// Recheck the original delivery under the SAME writer as receiver WAL entry.
 /// Epoch advancement and adapter expiry cannot race between retain and admit.
 #[allow(clippy::too_many_arguments)]
@@ -213,18 +238,7 @@ impl Store {
         mut clock: impl FnMut(&RuntimeService) -> AdapterNow,
     ) -> Result<BrowserAssignmentReceipt> {
         if let Ok(receipt) = runtime.browser_assignment_receipt(request) {
-            let (source, epoch, event) =
-                load(&self.db, WorkRole::Executor, request)?.ok_or(Error::Denied)?;
-            if receipt.source() != source
-                || receipt.grant_epoch() != epoch
-                || receipt.event_sha256()
-                    != coglet_runtime::digest(
-                        &coglet_runtime::cbor(&event).map_err(|_| Error::Invalid)?,
-                    )
-            {
-                return Err(Error::Denied);
-            }
-            self.work_browser_ack_assignment(w, &receipt, &clock(runtime).work)?;
+            self.work_browser_ack_assignment_inner(w, &receipt, &clock(runtime).work, true)?;
             return Ok(receipt);
         }
         let event = match self.work_browser_delivery(WorkRole::Executor, request)? {
@@ -295,19 +309,7 @@ impl Store {
         origin_clock: impl FnMut(&RuntimeService) -> Result<u64>,
     ) -> Result<BrowserReportReceipt> {
         if let Ok(receipt) = origin.browser_report_receipt(request) {
-            let (source, epoch, event) =
-                load(&self.db, WorkRole::Origin, request)?.ok_or(Error::Denied)?;
-            let receipt_value = serde_json::to_value(&receipt)?;
-            if receipt_value["source"] != source
-                || receipt_value["grant_epoch"] != epoch
-                || receipt_value["event_sha256"]
-                    != coglet_runtime::digest(
-                        &coglet_runtime::cbor(&event).map_err(|_| Error::Invalid)?,
-                    )
-            {
-                return Err(Error::Denied);
-            }
-            self.work_browser_ack_report(w, &receipt, &clock().work)?;
+            self.work_browser_ack_report_inner(w, &receipt, &clock().work, true)?;
             return Ok(receipt);
         }
         let event = match self.work_browser_delivery(WorkRole::Origin, request)? {
