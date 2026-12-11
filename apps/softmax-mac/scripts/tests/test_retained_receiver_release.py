@@ -4,6 +4,8 @@ import hashlib
 import os
 from pathlib import Path
 import plistlib
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -12,6 +14,18 @@ from test_release import app_fixture, macho
 
 
 class RetainedReceiverReleaseTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == 'darwin', 'requires native Apple Security')
+    def test_native_production_requirement_and_child_identity(self):
+        tools = Path(__file__).resolve().parents[2] / 'tools'
+        with tempfile.TemporaryDirectory() as directory:
+            executable = Path(directory) / 'test-receiver'
+            subprocess.run(['xcrun', 'swiftc', '-parse-as-library',
+                            '-D', 'RECEIVER_CUSTODY_TEST',
+                            str(tools / 'retained_receiver.swift'),
+                            str(tools / 'test_retained_receiver.swift'),
+                            '-o', str(executable)], check=True, timeout=120)
+            subprocess.run([str(executable)], check=True, timeout=30)
+
     def bundle(self, app):
         def command(*args, **kwargs):
             if args[0] == 'lipo' and '-create' in args:

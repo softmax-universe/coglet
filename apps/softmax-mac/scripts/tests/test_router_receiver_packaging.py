@@ -77,7 +77,7 @@ class RouterReceiverPackagingTests(unittest.TestCase):
         identifier = HELPER_IDENTIFIERS[NAME]
         self.assertNotEqual(identifier, HELPER_IDENTIFIERS['cogletd'])
         launcher = (ROOT/'tools/retained_receiver.swift').read_text()
-        self.assertIn('identifier '+identifier+' and certificate leaf[subject.OU] = '+release.TEAM, launcher)
+        self.assertIn('identifier \\"'+identifier+'\\" and certificate leaf[subject.OU] = '+release.TEAM, launcher)
         self.assertNotIn('identifier cogletd and', launcher)
         builder = (ROOT/'scripts/build-router-receiver-helper.sh').read_text()
         self.assertIn('"coglet-runtime" "cogletd"', builder)
