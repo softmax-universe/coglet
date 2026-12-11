@@ -34,6 +34,7 @@ use std::{
 
 pub const READINESS_VERSION: u64 = 2;
 const METHOD: &str = "gateway_origin_ready";
+const CLOCK_METHOD: &str = "runtime_clock_sample";
 /// Request and reply frames are far below this; anything larger is refused.
 const MAX_REQUEST: usize = 1024;
 const MAX_REPLY: usize = 8192;
@@ -414,6 +415,38 @@ impl DeviceHandler {
         )
     }
 
+    /// Read-only clock metadata on the EXISTING private readiness socket. This
+    /// does not establish gateway readiness, a cross-host mapping or a lease.
+    fn runtime_clock_sample(&self, target: &str) -> std::result::Result<Value, SampleFailure> {
+        let deadline = Instant::now() + LOCK_WAIT;
+        let service = wait_for_lock(
+            || self.inner.services.try_lock(),
+            deadline,
+            SampleFailure::MapBusy,
+            SampleFailure::MapPoisoned,
+        )?
+        .get(target)
+        .cloned()
+        .ok_or(SampleFailure::TargetAbsent)?;
+        let locked = wait_for_lock(
+            || service.try_lock(),
+            deadline,
+            SampleFailure::ServiceBusy,
+            SampleFailure::ServicePoisoned,
+        )?;
+        let sample = locked
+            .watched_clock_observation()
+            .map_err(|_| SampleFailure::LifecycleUnavailable)?;
+        if sample.coglet() != target {
+            return Err(SampleFailure::IdentityAbsent);
+        }
+        Ok(
+            json!({"runtime_id":sample.coglet(),"instance":sample.instance(),
+            "anchor":sample.anchor(),"logical_us":sample.logical_us(),
+            "continuous_us":sample.continuous_us()}),
+        )
+    }
+
     fn readiness_reply(&self, bound_target: &str, line: &[u8]) -> Value {
         let Ok(text) = std::str::from_utf8(line) else {
             return failure("invalid_argument");
@@ -422,7 +455,7 @@ impl DeviceHandler {
             return failure("invalid_argument");
         };
         if request.version != READINESS_VERSION
-            || request.method != METHOD
+            || !matches!(request.method.as_str(), METHOD | CLOCK_METHOD)
             || !hex64(&request.challenge)
             || request
                 .expect_instance
@@ -442,7 +475,12 @@ impl DeviceHandler {
             // The caller's earlier process is gone: a restart, not readiness.
             return failure("conflict");
         }
-        match self.gateway_readiness(bound_target) {
+        let sampled = if request.method == CLOCK_METHOD {
+            self.runtime_clock_sample(bound_target)
+        } else {
+            self.gateway_readiness(bound_target)
+        };
+        match sampled {
             Ok(mut sample) => {
                 sample["version"] = json!(READINESS_VERSION);
                 sample["ok"] = json!(true);
@@ -769,209 +807,5 @@ impl GatewayReadiness {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    const C: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-
-    fn empty_handler(root: &Path) -> DeviceHandler {
-        let config = DeviceConfig {
-            hub: iroh::SecretKey::from_bytes(&[71; 32]).public(),
-            device: iroh::SecretKey::from_bytes(&[72; 32]).public(),
-            wal_root: root.join("wal"),
-            quarantine: root.join("quarantine"),
-            catalog: json!([]),
-            grants: json!({}),
-            kill_switch: None,
-            targets: BTreeMap::new(),
-            adapter: None,
-            profile: None,
-        };
-        let authority = Authority::open(root.join("authority.sqlite")).unwrap();
-        DeviceHandler::new(
-            config,
-            authority,
-            root.join("no-validator"),
-            Arc::new(|| Some(100)),
-        )
-        .unwrap()
-    }
-
-    #[tokio::test]
-    async fn readiness_sample_distinguishes_map_contention_absence_and_poison() {
-        let dir = tempfile::tempdir().unwrap();
-        let handler = empty_handler(dir.path());
-        let held = handler.inner.services.lock().unwrap();
-        let started = Instant::now();
-        assert_eq!(
-            handler.gateway_readiness("private-target"),
-            Err(SampleFailure::MapBusy)
-        );
-        assert!(
-            started.elapsed() >= LOCK_WAIT,
-            "a transient registry collision must receive the bounded acquisition window"
-        );
-        assert!(started.elapsed() < LOCK_WAIT + Duration::from_secs(2));
-        drop(held);
-        assert_eq!(
-            handler.gateway_readiness("private-target"),
-            Err(SampleFailure::TargetAbsent)
-        );
-        let other = handler.clone();
-        assert!(
-            std::thread::spawn(move || {
-                let _held = other.inner.services.lock().unwrap();
-                panic!("intentional synthetic mutex poisoning");
-            })
-            .join()
-            .is_err()
-        );
-        assert_eq!(
-            handler.gateway_readiness("private-target"),
-            Err(SampleFailure::MapPoisoned)
-        );
-        let request = serde_json::to_vec(&json!({"version":2,"method":METHOD,
-            "target":"private-target","challenge":C,"expect_instance":null}))
-        .unwrap();
-        assert_eq!(
-            handler.readiness_reply("private-target", &request),
-            failure("unavailable")
-        );
-    }
-
-    #[test]
-    fn readiness_lock_wait_observes_real_contention_then_reads_current_value() {
-        use std::sync::{Mutex, mpsc};
-        let lock = Arc::new(Mutex::new(7));
-        let mut held = lock.lock().unwrap();
-        let (observed_tx, observed_rx) = mpsc::channel();
-        let (done_tx, done_rx) = mpsc::channel();
-        let other = lock.clone();
-        let worker = std::thread::spawn(move || {
-            let mut first = true;
-            let result = wait_for_lock(
-                || {
-                    let result = other.try_lock();
-                    if first && matches!(&result, Err(std::sync::TryLockError::WouldBlock)) {
-                        first = false;
-                        observed_tx.send(()).unwrap();
-                    }
-                    result
-                },
-                Instant::now() + Duration::from_secs(2),
-                SampleFailure::MapBusy,
-                SampleFailure::MapPoisoned,
-            )
-            .map(|value| *value);
-            done_tx.send(result).unwrap();
-        });
-        // Actual failed try_lock, not a sleep or a "thread started" signal.
-        observed_rx.recv_timeout(Duration::from_secs(1)).unwrap();
-        assert!(matches!(done_rx.try_recv(), Err(mpsc::TryRecvError::Empty)));
-        *held = 9;
-        drop(held);
-        assert_eq!(done_rx.recv_timeout(Duration::from_secs(2)).unwrap(), Ok(9));
-        worker.join().unwrap();
-    }
-
-    #[test]
-    fn readiness_lock_wait_does_not_renew_exhausted_budget_or_hide_poison() {
-        use std::sync::Mutex;
-        let lock = Mutex::new(7);
-        let mut attempted = false;
-        let expired = Instant::now() - Duration::from_millis(1);
-        let result = wait_for_lock(
-            || {
-                attempted = true;
-                lock.try_lock()
-            },
-            expired,
-            SampleFailure::ServiceBusy,
-            SampleFailure::ServicePoisoned,
-        );
-        assert!(matches!(result, Err(SampleFailure::ServiceBusy)));
-        assert!(
-            !attempted,
-            "the second lock cannot renew an exhausted budget"
-        );
-        let poisoned = Arc::new(Mutex::new(0));
-        let other = poisoned.clone();
-        assert!(
-            std::thread::spawn(move || {
-                let _held = other.lock().unwrap();
-                panic!("intentional synthetic mutex poisoning");
-            })
-            .join()
-            .is_err()
-        );
-        assert!(matches!(
-            wait_for_lock(
-                || poisoned.try_lock(),
-                Instant::now() + LOCK_WAIT,
-                SampleFailure::ServiceBusy,
-                SampleFailure::ServicePoisoned,
-            ),
-            Err(SampleFailure::ServicePoisoned)
-        ));
-    }
-
-    #[test]
-    fn readiness_diagnostic_reasons_do_not_expand_wire_disclosure() {
-        use SampleFailure::*;
-        let reasons = [
-            MapBusy,
-            MapPoisoned,
-            TargetAbsent,
-            ServiceBusy,
-            ServicePoisoned,
-            OriginAbsent,
-            PolicyUnavailable,
-            OriginConflict,
-            IdentityAbsent,
-            LifecycleUnavailable,
-            ServingPoisoned,
-            ServingAbsent,
-            BindingUnavailable,
-            OriginEncoding,
-        ];
-        let mut bits = 0usize;
-        for reason in reasons {
-            let bit = 1usize << (reason as usize);
-            assert_eq!(bits & bit, 0, "each diagnostic has a unique bounded bit");
-            bits |= bit;
-            let expected = if reason == OriginConflict {
-                "conflict"
-            } else {
-                "unavailable"
-            };
-            assert_eq!(failure(reason.wire_code()), failure(expected));
-        }
-    }
-
-    #[test]
-    fn reply_binding_rejects_wrong_challenge_target_instance_and_unknown_members() {
-        let pin = json!({"trace_id":"11".repeat(16),"coglet":"t","code_hash":"a".repeat(64),
-            "manifest_hash":"b".repeat(64),"code_tree_hash":"c".repeat(40)});
-        let good = json!({"version":2,"ok":true,"challenge":C,"daemon_instance":"d".repeat(64),
-            "session_epoch":"e".repeat(64),"session_binding":"f".repeat(64),"target":"t","lifecycle":"running","gateway_origin":pin});
-        let parse = |v: &Value, c: &str, t: &str, i: Option<&str>| {
-            GatewayReadiness::parse(&serde_json::to_vec(v).unwrap(), t, c, i)
-        };
-        let ok = parse(&good, C, "t", None).unwrap();
-        assert_eq!(ok.gateway_origin.coglet, "t");
-        assert!(parse(&good, &"b".repeat(64), "t", None).is_err());
-        assert!(parse(&good, C, "u", None).is_err());
-        assert!(parse(&good, C, "t", Some(&"f".repeat(64))).is_err());
-        let mut extra = good.clone();
-        extra["extra"] = json!(1);
-        assert!(parse(&extra, C, "t", None).is_err());
-        let mut stopped = good.clone();
-        stopped["lifecycle"] = json!("stopped");
-        assert!(parse(&stopped, C, "t", None).is_err());
-        assert!(parse(&failure("unavailable"), C, "t", None).is_err());
-        let mut other = ok.clone();
-        other.gateway_origin.code_hash = "0".repeat(64);
-        assert!(other.require_origin(&ok.gateway_origin).is_err());
-        assert!(ok.require_origin(&ok.gateway_origin).is_ok());
-    }
-}
+#[path = "gateway_readiness_tests.rs"]
+mod tests;

@@ -1,7 +1,7 @@
 {
   "apps/softmax-mac/Design/mockups/softmax-mac.html": 1697,
   "apps/softmax-mac/MCPHost/Sources/MCPHostCore/LocalStdio.swift": 1279,
-  "apps/softmax-mac/Runtime/Sources/SoftmaxRuntime/RuntimeHost.swift": 1718,
+  "apps/softmax-mac/Runtime/Sources/SoftmaxRuntime/RuntimeHost.swift": 1686,
   "apps/softmax-mac/Sources/SoftmaxApp/Overlay/OverlayAdapter.swift": 1448,
   "apps/softmax-mac/Sources/SoftmaxApp/Screen/ScreenCaptureAdapter.swift": 1199,
   "apps/softmax-mac/Sources/SoftmaxApp/SoftmaxApp.swift": 1268,
