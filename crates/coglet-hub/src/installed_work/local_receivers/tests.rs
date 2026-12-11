@@ -28,6 +28,37 @@ fn default_off_and_unprepared_owner_do_not_open_any_store() {
 }
 
 #[test]
+fn refused_entry_configuration_preserves_unconsumed_inputs_and_no_store() {
+    let root = tempfile::tempdir().unwrap();
+    let owner = Host::with_local_receivers(Vec::new(), Vec::new());
+    let settings = serde_json::json!({
+        "root": root.path(), "identity_path": root.path().join("identity"),
+        "listen": "127.0.0.1:9", "target": "fixture", "source": "fixture",
+        "peering": {"links": []}
+    });
+    assert_eq!(
+        owner.entry_authorities(&settings).err().unwrap(),
+        "installed Work requires an existing sole Store and pinned peers"
+    );
+    assert!(!root.path().join("kernel.db").exists());
+    assert!(owner.prepared.lock().unwrap().is_none());
+    assert_eq!(
+        owner.local_collaborator_factory().err().unwrap(),
+        "Work owner not configured"
+    );
+    assert!(
+        owner
+            .receivers
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .databases
+            .is_some()
+    );
+}
+
+#[test]
 fn existing_store_is_retained_by_original_factory_and_inputs_are_once_only() {
     let root = tempfile::tempdir().unwrap();
     let store = Arc::new(Mutex::new(
