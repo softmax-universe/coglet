@@ -19,7 +19,21 @@ final class PeerClockSampler: @unchecked Sendable {
               peer.hasPrefix("hub:"), target.hasPrefix("coglet:") else {
             throw NSError(domain: "DailyLoopProof", code: 1)
         }
+        try Self.validateWrapper(executable)
         self.executable = executable; self.peer = peer; self.target = target
+    }
+
+    static func validateWrapper(_ executable: URL) throws {
+        let attributes = try FileManager.default.attributesOfItem(atPath: executable.path)
+        guard attributes[.type] as? FileAttributeType == .typeRegular,
+              (attributes[.ownerAccountID] as? NSNumber)?.uint32Value == getuid(),
+              let mode = attributes[.posixPermissions] as? NSNumber,
+              mode.uint16Value & 0o022 == 0 else { throw ClockCommandError() }
+        // Caller chooses a private directory; parent replacement is not allowed.
+        let parent = try FileManager.default.attributesOfItem(atPath: executable.deletingLastPathComponent().path)
+        guard (parent[.ownerAccountID] as? NSNumber)?.uint32Value == getuid(),
+              let permissions = parent[.posixPermissions] as? NSNumber,
+              permissions.uint16Value & 0o022 == 0 else { throw ClockCommandError() }
     }
 
     private func continuousUS() throws -> UInt64 {
@@ -35,39 +49,12 @@ final class PeerClockSampler: @unchecked Sendable {
 
     func sample() throws -> RuntimePeerClockSample {
         lock.lock(); defer { lock.unlock() }
-        let output = Pipe()
-        let process = Process()
-        process.executableURL = executable
-        process.arguments = [] // Target/socket/SSH identity are pinned in the owner wrapper.
-        process.standardInput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        process.standardOutput = output
+        try Self.validateWrapper(executable)
         let before = try continuousUS()
-        try process.run()
-        defer { try? output.fileHandleForReading.close(); try? output.fileHandleForWriting.close() }
-        while process.isRunning, try continuousUS() - before < 1_000_000 { usleep(1000) }
-        if process.isRunning {
-            process.terminate(); usleep(10_000)
-            if process.isRunning { _ = kill(process.processIdentifier, SIGKILL) }
-            process.waitUntilExit()
-            throw NSError(domain: "DailyLoopProof", code: 2)
-        }
+        let data = try runClockCommand(executable)
         let after = try continuousUS()
-        try output.fileHandleForWriting.close()
-        let fd = output.fileHandleForReading.fileDescriptor
-        guard fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK) == 0 else {
-            throw NSError(domain: "DailyLoopProof", code: 4)
-        }
-        var data = Data()
-        var buffer = [UInt8](repeating: 0, count: 8193)
-        while data.count <= 8192 {
-            let count = Darwin.read(fd, &buffer, buffer.count)
-            if count == 0 { break }
-            guard count > 0 else { throw NSError(domain: "DailyLoopProof", code: 4) }
-            data.append(contentsOf: buffer.prefix(count))
-        }
         let fields: Set<String> = ["version", "ok", "challenge", "daemon_instance", "runtime_id", "instance", "anchor", "logical_us", "continuous_us"]
-        guard process.terminationStatus == 0, data.count <= 8192,
+        guard data.count <= 8192,
               let value = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               Set(value.keys) == fields, value["runtime_id"] as? String == target,
               value["ok"] as? Bool == true, value["version"] as? Int == 2,

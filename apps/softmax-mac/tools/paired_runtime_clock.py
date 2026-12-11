@@ -14,6 +14,15 @@ I64_MIN, I64_MAX = -(1 << 63), (1 << 63) - 1
 U64_MAX = (1 << 64) - 1
 
 
+def unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError('duplicate JSON member')
+        result[key] = value
+    return result
+
+
 def integer(value, low, high):
     if type(value) is not int or not low <= value <= high:
         raise ValueError("integer outside supported range")
@@ -71,7 +80,7 @@ def main():
         data = sys.stdin.read(8193)
         if len(data) > 8192:
             raise ValueError("sample input too large")
-        pair = json.loads(data)
+        pair = json.loads(data, object_pairs_hook=unique_object)
         if not isinstance(pair, dict) or set(pair) != {"origin", "receiver"}:
             raise ValueError("origin and receiver samples required")
         result = calibrate(**pair, max_uncertainty_us=args.max_uncertainty_us,

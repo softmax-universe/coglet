@@ -25,6 +25,10 @@ class PairedRuntimeClockTests(unittest.TestCase):
             max_uncertainty_us=kwargs.get('budget', 15),
             max_span_us=kwargs.get('span', 120))
 
+    def test_duplicate_nested_members_refused(self):
+        with self.assertRaisesRegex(ValueError, 'duplicate'):
+            json.loads('{"origin":{"logical_us":1,"logical_us":2}}', object_pairs_hook=clock.unique_object)
+
     def test_sequential_samples_are_projected_to_same_instant(self):
         result = self.pair()
         self.assertEqual(result['receiver_clock_offset'], 7895)

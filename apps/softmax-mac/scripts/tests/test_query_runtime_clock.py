@@ -35,7 +35,8 @@ class QueryRuntimeClockTests(unittest.TestCase):
                                  logical_us=1234, continuous_us=5678)
                     time.sleep(delay)
                     try:
-                        stream.sendall(json.dumps(transform(value)).encode() + b'\n')
+                        reply = transform(value)
+                        stream.sendall((reply if isinstance(reply, str) else json.dumps(reply)).encode() + b'\n')
                     except BrokenPipeError:
                         pass
             finally:
@@ -66,6 +67,12 @@ class QueryRuntimeClockTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     module.query(path, 'receiver', expect_daemon='a' * 64,
                                  expect_instance='b' * 64)
+
+    def test_rejects_duplicate_raw_json(self):
+        for field in ('logical_us', 'instance', 'challenge'):
+            path = self.serve(lambda v: json.dumps(v)[:-1] + ',"' + field + '":0}')
+            with self.assertRaisesRegex(ValueError, 'duplicate'):
+                module.query(path, 'receiver')
 
     def test_absolute_deadline_and_oversized_reply(self):
         path = self.serve(delay=0.08)

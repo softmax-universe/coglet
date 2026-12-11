@@ -136,8 +136,11 @@ def main():
         env.pop(key, None)
     if args.peer_clock_command:
         command = canonical(args.peer_clock_command)
-        if not os.access(command, os.X_OK):
-            parser.error("peer clock wrapper must be executable")
+        metadata, parent = command.stat(), command.parent.stat()
+        if (not os.access(command, os.X_OK) or not stat.S_ISREG(metadata.st_mode)
+                or metadata.st_uid != os.getuid() or metadata.st_mode & 0o022
+                or parent.st_uid != os.getuid() or parent.st_mode & 0o022):
+            parser.error("peer clock wrapper and parent must be caller-owned and not writable by others")
         env.update(COGLET_PROOF_PEER_CLOCK_COMMAND=str(command), COGLET_PROOF_PEER=args.peer,
                    COGLET_PROOF_RECEIVER=args.receiver)
     report = {"schema": "steel-thread-daily-loop/v1", "status": "outcome_unknown", "native_silent_daily_loop": False,

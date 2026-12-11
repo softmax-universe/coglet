@@ -83,3 +83,4 @@ Focused offline tests:
 
     python3 -m unittest discover -s apps/softmax-mac/scripts/tests \
         -p test_paired_runtime_clock.py
+The SSH wrapper must be a regular caller-owned executable in a caller-owned parent directory, neither writable by group/others. Ancestor directories are trusted operator infrastructure. The sampler owns a fresh process group and kills remaining children at query completion or timeout. Python metadata decoders reject duplicate JSON members.

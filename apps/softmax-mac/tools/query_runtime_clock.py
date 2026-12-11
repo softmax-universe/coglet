@@ -17,6 +17,15 @@ FIELDS = {'version', 'ok', 'challenge', 'daemon_instance', 'runtime_id',
           'instance', 'anchor', 'logical_us', 'continuous_us'}
 
 
+def unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError('duplicate JSON member')
+        result[key] = value
+    return result
+
+
 def query(path, target, *, expect_daemon=None, expect_instance=None, timeout=1.0):
     path = Path(path)
     if not 0 < timeout <= 2:
@@ -52,7 +61,7 @@ def query(path, target, *, expect_daemon=None, expect_instance=None, timeout=1.0
             response.extend(chunk)
             if len(response) > 8192:
                 raise ValueError('runtime clock reply too large')
-    value = json.loads(response)
+    value = json.loads(response, object_pairs_hook=unique_object)
     if (not isinstance(value, dict) or set(value) != FIELDS
             or type(value['version']) is not int or value['version'] != 2
             or value['ok'] is not True or value['challenge'] != challenge
