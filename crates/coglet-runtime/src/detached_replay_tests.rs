@@ -79,6 +79,9 @@ fn fixture() -> Value {
         .clone()
 }
 
+#[path = "native_shutdown_tests.rs"]
+mod shutdown;
+
 #[test]
 fn runtime_clone_shares_immutable_history_and_append_is_isolated() {
     let setup = fixture();
