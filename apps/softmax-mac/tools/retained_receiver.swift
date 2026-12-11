@@ -8,6 +8,9 @@ import Darwin
 @main
 #endif
 struct RetainedReceiver {
+    // Security's requirement language requires quotes around hyphenated identifiers.
+    static let receiverRequirement = "anchor apple generic and identifier \"com.softmax.coglet-router-receiver\" and certificate leaf[subject.OU] = Z7589R323Y"
+
     static func authenticatedChild(_ child: Process, requirement: SecRequirement) -> Bool {
         var running: SecCode?
         let attributes = [kSecGuestAttributePid as String: NSNumber(value: child.processIdentifier)]
@@ -38,7 +41,7 @@ struct RetainedReceiver {
         }
         var requirement: SecRequirement?
         guard SecRequirementCreateWithString(
-            "anchor apple generic and identifier com.softmax.coglet-router-receiver and certificate leaf[subject.OU] = Z7589R323Y" as CFString,
+            receiverRequirement as CFString,
             [], &requirement) == errSecSuccess,
               SecStaticCodeCheckValidity(code, SecCSFlags(rawValue: kSecCSStrictValidate),
                                          requirement) == errSecSuccess else {

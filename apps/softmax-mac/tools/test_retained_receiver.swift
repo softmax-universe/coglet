@@ -11,6 +11,10 @@ struct ReceiverCustodyTests {
         return result!
     }
     static func main() throws {
+        // Parse the exact production requirement before starting any child.
+        // An unquoted hyphen is rejected by Security even for a signed helper.
+        precondition(RetainedReceiver.receiverRequirement == "anchor apple generic and identifier \"com.softmax.coglet-router-receiver\" and certificate leaf[subject.OU] = Z7589R323Y")
+        let receiver = requirement(RetainedReceiver.receiverRequirement)
         // A real signed process blocked on an anonymous pipe lets the same
         // production dynamic check distinguish its identity from a substituted
         // executable. No test hooks run in the production launcher.
@@ -29,7 +33,6 @@ struct ReceiverCustodyTests {
         precondition(RetainedReceiver.authenticatedChild(child, requirement: cat))
         let differentImage = requirement("anchor apple and identifier \"com.apple.sh\"")
         precondition(!RetainedReceiver.authenticatedChild(child, requirement: differentImage))
-        let receiver = requirement("anchor apple generic and identifier com.softmax.coglet-router-receiver and certificate leaf[subject.OU] = Z7589R323Y")
         precondition(!RetainedReceiver.authenticatedChild(child, requirement: receiver))
         print("native child custody: matching image accepted; substituted and wrong receiver identities refused")
     }
