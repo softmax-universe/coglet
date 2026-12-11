@@ -37,7 +37,14 @@ Suggested mechanism (all paths are explicit private owner files):
    Exact retries verify current active proof; stale/revoked proofs fail closed.
 4. Update the protected recipe's signed delegation and receiver target's
    `delegation_generation` to the returned proof, preserving all other recipe,
-   artifact, native schedule and receiver settings. Do not rerun pair preparation,
+   artifact, native schedule and receiver settings. For protected configuration
+   merges, pass the complete retained record as explicit `expected=` to
+   `merge_exact`, `merge_grants` or `merge_exact_recipe`; defaults still refuse
+   replacement. These structural helpers do not verify signatures or install
+   authority: use only the production rotation CLI's verified output. Recipe
+   profile/source/issuer/archive pins and delegation ID cannot change. Grant
+   replacements require a higher generation without an expiry extension.
+   Do not rerun pair preparation,
    requalify/relabel archives, mint identities or restore/copy over a database.
 5. On the receiver, use the state owner's public command
    `coglet recover-receiver-receipt --plan RECOVERY.json --authority EXISTING.db`.

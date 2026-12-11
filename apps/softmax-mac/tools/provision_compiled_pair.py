@@ -104,11 +104,28 @@ def materialize(runtime, destination, coglet):
     return setup["manifest"]
 
 
-def merge_exact(entries, added, key):
+def receipt_rotation(expected, replacement):
+    """Structural config merge only; production CLI/Authority verify signatures."""
+    old, new = expected["statement"], replacement["statement"]
+    policy = {**new, "generation": old["generation"], "expires": old["expires"],
+              "methods": old["methods"]}
+    return (policy == old and "hub.receipt" not in old["methods"]
+            and set(new["methods"]) == set(old["methods"]) | {"hub.receipt"}
+            and len(new["methods"]) == len(old["methods"]) + 1
+            and new["generation"] > old["generation"]
+            and new["expires"] <= old["expires"]
+            and replacement["signer"] == expected["signer"])
+
+
+def merge_exact(entries, added, key, *, expected=None):
     result = list(entries)
     old = [item for item in result if item[key] == added[key]]
     if old and (len(old) != 1 or old[0] != added):
-        raise ValueError("conflicting protected router record: " + key)
+        if (expected is None or len(old) != 1 or key != "coglet" or expected != old[0]
+                or {**added, "delegation": expected["delegation"]} != expected
+                or not receipt_rotation(expected["delegation"], added["delegation"])):
+            raise ValueError("conflicting protected router record: " + key)
+        return [added if item == expected else item for item in result]
     if not old:
         result.append(added)
     return result
@@ -151,6 +168,7 @@ def preflight_registration(receipt, router, now):
             or peer["device"] != registration["device"]
             or not DEPLOY_METHODS <= set(statement["methods"])
             or statement["expires"] <= now
+            or operator.get("actor") != "hub:" + statement["hub"]
             or "deploy" not in operator.get("operations", [])):
         raise ValueError("pair lacks signed deploy/receipt authority")
     for method in DEPLOY_METHODS:
@@ -303,17 +321,27 @@ def retained_receiver(path, router, receipts, target_pins):
     return receiver
 
 
-def merge_grants(grants, added):
+def merge_grants(grants, added, *, expected=None):
     matching = [g for g in grants if (g["method"], g.get("target")) == (added["method"], added.get("target"))]
     if matching and (len(matching) != 1 or matching[0] != added):
-        raise ValueError("conflicting protected peer grant")
+        if (expected is None or len(matching) != 1 or expected != matching[0]
+                or {**added, "generation": expected["generation"], "expires": expected["expires"]} != expected
+                or added["generation"] <= expected["generation"]
+                or added["expires"] > expected["expires"]):
+            raise ValueError("conflicting protected peer grant")
+        return [added if item == expected else item for item in grants]
     return grants if matching else [*grants, added]
 
 
-def merge_exact_recipe(recipes, added):
+def merge_exact_recipe(recipes, added, *, expected=None):
     matches = [r for r in recipes if r["target"]["coglet"] == added["target"]["coglet"]]
     if matches and (len(matches) != 1 or matches[0] != added):
-        raise ValueError("conflicting protected build recipe")
+        if (expected is None or len(matches) != 1 or expected != matches[0]
+                or {**added, "delegation": expected["delegation"]} != expected
+                or added["delegation"]["id"] != expected["delegation"]["id"]
+                or not receipt_rotation(expected["delegation"]["signed"], added["delegation"]["signed"])):
+            raise ValueError("conflicting protected build recipe")
+        return [added if item == expected else item for item in recipes]
     return recipes if matches else [*recipes, added]
 
 

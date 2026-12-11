@@ -75,6 +75,46 @@ class ProvisionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             pair.merge_exact([{"coglet": "one"}], {"coglet": "one", "changed": True}, "coglet")
 
+    def test_explicit_rotation_merges_only_same_policy_higher_receipt_proof(self):
+        proof = {"signer": "retained", "signature": "old", "statement": {
+            "hub": "hub", "device": "peer", "coglet": "target", "purpose": "delegation",
+            "generation": 1, "expires": 200, "methods": ["hub.status"]}}
+        successor = copy.deepcopy(proof)
+        successor["statement"].update(generation=2, methods=["hub.status", "hub.receipt"])
+        successor["signature"] = "new"
+        old = {"coglet": "target", "device": "peer", "events": [], "actions": [],
+               "grant_generation": 1, "delegation": proof}
+        new = {**old, "delegation": successor}
+        self.assertEqual(pair.merge_exact([old], new, "coglet", expected=old), [new])
+        with self.assertRaises(ValueError):
+            pair.merge_exact([old], new, "coglet")
+        for invalid in ({**new, "device": "foreign"}, {**new, "events": ["speech"]},
+                        {**new, "grant_generation": 2}):
+            with self.assertRaises(ValueError):
+                pair.merge_exact([old], invalid, "coglet", expected=old)
+        for field, value in (("generation", 1), ("expires", 201),
+                             ("methods", ["hub.status", "hub.receipt", "hub.stop"])):
+            invalid = copy.deepcopy(new)
+            invalid["delegation"]["statement"][field] = value
+            with self.assertRaises(ValueError):
+                pair.merge_exact([old], invalid, "coglet", expected=old)
+        with self.assertRaises(ValueError):
+            pair.merge_exact([old, old], new, "coglet", expected=old)
+        recipe = {"target": {"coglet": "target", "device": "peer"},
+                  "profile": {"source_sha256": "original"},
+                  "delegation": {"id": "same", "signed": proof}}
+        rotated = {**recipe, "delegation": {"id": "same", "signed": successor}}
+        self.assertEqual(pair.merge_exact_recipe([recipe], rotated, expected=recipe), [rotated])
+        with self.assertRaises(ValueError):
+            pair.merge_exact_recipe([recipe], {**rotated, "profile": {}}, expected=recipe)
+        with self.assertRaises(ValueError):
+            pair.merge_exact_recipe([recipe], rotated)
+        grant = {"method": "hub.status", "target": "target", "generation": 1, "expires": 200}
+        higher = {**grant, "generation": 2}
+        self.assertEqual(pair.merge_grants([grant], higher, expected=grant), [higher])
+        with self.assertRaises(ValueError):
+            pair.merge_grants([grant], {**higher, "expires": 201}, expected=grant)
+
     def test_operation_selection_never_fills_missing_registration_grants(self):
         selected = {"events": [{"kind": "intent.report"}],
                     "actions": [{"capability": "intent.request"}]}
@@ -143,18 +183,18 @@ class ProvisionTests(unittest.TestCase):
     def preflight_fixture(self):
         methods = sorted(pair.DEPLOY_METHODS)
         receipt = {"registration": {"coglet": "target", "device": "peer", "grant_generation": 1,
-            "delegation": {"statement": {"device": "peer", "coglet": "target", "expires": 200,
+            "delegation": {"statement": {"hub": "hub", "device": "peer", "coglet": "target", "expires": 200,
                                           "methods": methods}}},
             "peer": {"device": "peer", "grants": [{"method": m, "target": "target",
                 "generation": 1, "expires": 200} for m in methods]}}
-        router = {"operator": {"operations": ["deploy"], "grants": [{"peer": "peer",
+        router = {"operator": {"actor": "hub:hub", "operations": ["deploy"], "grants": [{"peer": "peer",
             "method": m, "target": "target", "max_expires_unix_s": 200} for m in methods]}}
         return receipt, router
 
     def test_preflight_intersects_signed_methods_peer_grants_and_exact_operator_scope(self):
         receipt, router = self.preflight_fixture()
         pair.preflight_registration(receipt, router, 100)
-        for field in ("signed", "grant", "ceiling", "foreign_target", "foreign_peer", "expired", "generation"):
+        for field in ("signed", "grant", "ceiling", "foreign_target", "foreign_peer", "foreign_actor", "expired", "generation"):
             r, c = copy.deepcopy(receipt), copy.deepcopy(router)
             if field == "signed":
                 r["registration"]["delegation"]["statement"]["methods"].remove("hub.receipt")
@@ -166,6 +206,8 @@ class ProvisionTests(unittest.TestCase):
                 c["operator"]["grants"][0]["target"] = None
             elif field == "foreign_peer":
                 c["operator"]["grants"][0]["peer"] = "other"
+            elif field == "foreign_actor":
+                c["operator"]["actor"] = "hub:foreign"
             elif field == "expired":
                 r["peer"]["grants"][0]["expires"] = 100
             else:
