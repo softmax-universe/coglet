@@ -393,6 +393,104 @@ fn peering_revocation_blocked_io_fencing_privacy_nondisclosure_and_catalog() {
 }
 
 #[test]
+fn independent_runtime_epochs_require_explicit_once_only_mapping() {
+    // Captured Mini deadline, with synthetic independent receiving epochs.
+    // This reproduces the failure mechanism, not the unobserved live host clock.
+    for offset in [8_000_000_000_i64, -900_000, 0] {
+        let dir = tempfile::tempdir().unwrap();
+        let household = "2".repeat(32);
+        let sender = hub_id("a");
+        let receiver = hub_id("b");
+        let origin = coglet_id("c");
+        let target = coglet_id("d");
+        let actor = "f".repeat(64);
+        let mut outgoing = Store::open(dir.path().join("sender.db")).unwrap();
+        outgoing
+            .peering_pin_link(&PeerLinkPin {
+                household: household.clone(),
+                local_router: sender.clone(),
+                remote_router: receiver.clone(),
+                attending: sender.clone(),
+            })
+            .unwrap();
+        outgoing
+            .peering_pin_route(&PeerRoutePin {
+                household: household.clone(),
+                sender: sender.clone(),
+                receiver: receiver.clone(),
+                origin: origin.clone(),
+                target: target.clone(),
+                capability: "home.query".into(),
+            })
+            .unwrap();
+        outgoing
+            .peering_set_layer_grant(AuthorityLayer::SendingPolicy, "home.query", true)
+            .unwrap();
+        let (mut incoming, _) = setup_authorized_store(
+            &dir,
+            &household,
+            &sender,
+            &receiver,
+            &sender,
+            &origin,
+            &target,
+            &actor,
+            None,
+            "home.query",
+        );
+        let request = json!({
+            "method": "peer.route", "correlation_id": "41".repeat(16),
+            "household": household, "sender": sender, "receiver": receiver,
+            "origin": origin, "target": target, "actor": actor,
+            "capability": "home.query", "deadline": 15_946_490, "payload": {"q": "temp"}
+        });
+        let mapped_deadline = (15_946_490_i64 + offset) as u64;
+        let mut input = RouteAdmissionInput {
+            mutual_enrollment: true,
+            transport_peer_hub: sender,
+            local_router_hub: receiver,
+            authority_current: true,
+            receiver_logical_now: Some(mapped_deadline - 1),
+            limits: PeeringLimits::default(),
+        };
+        if offset > 0 {
+            // A zero-offset request is already expired in this independent epoch.
+            assert!(matches!(
+                incoming.peering_admit_route(&input, &request),
+                Err(Error::DeadlineExceeded)
+            ));
+            assert_eq!(incoming.peering_inbox_len().unwrap(), 0);
+            assert_eq!(incoming.peering_receipt_count().unwrap(), 0);
+        }
+        let mapped = outgoing
+            .peering_prepare_outbound_route(true, request.clone(), Some(offset))
+            .unwrap();
+        assert_eq!(mapped.request["deadline"], mapped_deadline);
+        let retry = outgoing
+            .peering_prepare_outbound_route(true, request, Some(offset + 123))
+            .unwrap();
+        assert_eq!(
+            mapped.cbor_bytes, retry.cbor_bytes,
+            "retained deadlines are never renewed"
+        );
+        // Boundary refusal consumes no receiving ID; one microsecond before is valid.
+        input.receiver_logical_now = Some(mapped_deadline);
+        assert!(matches!(
+            incoming.peering_admit_route(&input, &mapped.request),
+            Err(Error::DeadlineExceeded)
+        ));
+        assert_eq!(incoming.peering_receipt_count().unwrap(), 0);
+        input.receiver_logical_now = Some(mapped_deadline - 1);
+        assert_eq!(
+            incoming
+                .peering_admit_route(&input, &mapped.request)
+                .unwrap()["method"],
+            "peer.accepted"
+        );
+    }
+}
+
+#[test]
 fn peering_outbound_once_mapped_deadline_dedup_capacity_and_audit_rollback() {
     let dir = tempfile::tempdir().unwrap();
     let household = "2".repeat(32);

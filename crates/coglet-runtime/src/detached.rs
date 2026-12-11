@@ -97,6 +97,9 @@ impl<E: Engine> Engine for SharedAttempt<'_, E> {
                     #[cfg(not(unix))]
                     let native_refused = false;
                     if native_refused
+                        || service
+                            .native_stopping
+                            .load(std::sync::atomic::Ordering::Acquire)
                         || recheck().is_err()
                         || self.authority.check_target(&service).is_err()
                     {
@@ -147,6 +150,12 @@ pub(crate) struct DetachedRun {
 }
 impl RuntimeService {
     fn require_detached_entry(&self, inputs: &Value, basis: &DetachedBasis) -> Result<()> {
+        if self
+            .native_stopping
+            .load(std::sync::atomic::Ordering::Acquire)
+        {
+            return Err("permission_denied".into());
+        }
         if !self.detached_execution {
             return Err("missing detached execution custody".into());
         }

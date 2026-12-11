@@ -545,6 +545,22 @@ impl crate::RuntimeService {
         Ok(Some(worker))
     }
 
+    /// Capture before starting listeners; firing never waits for coordinator custody.
+    /// One-way, process-local entry fence, not a durable recovery record.
+    pub fn native_shutdown_trigger(&self) -> impl Fn() + Send + Sync + use<> {
+        let stopping = self.native_stopping.clone();
+        move || stopping.store(true, std::sync::atomic::Ordering::Release)
+    }
+
+    /// Stop new native entries without discarding an original worker's return.
+    /// Call repeatedly from the app supervisor until true, under a bounded grace.
+    /// This is ephemeral process state, never a recovery record or a WAL reset.
+    pub fn begin_native_shutdown(&mut self) -> bool {
+        self.native_stopping
+            .store(true, std::sync::atomic::Ordering::Release);
+        !self.detached_execution && !self.recovery_in_progress()
+    }
+
     fn prepare_native(
         service: &std::sync::Arc<std::sync::Mutex<Self>>,
         session: &crate::SurfaceSession,
@@ -564,7 +580,8 @@ impl crate::RuntimeService {
                 now
             };
             locked.refresh_execution_source(session, now)?;
-            if !locked.managed_running()
+            if locked.native_stopping.load(std::sync::atomic::Ordering::Acquire)
+                || !locked.managed_running()
                 || locked.managed_paused()
                 || locked.code_pending()
                 || locked.receiver_pending_for_execution()

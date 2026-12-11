@@ -26,6 +26,13 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(test)]
+#[path = "control_driver_shutdown_tests.rs"]
+mod driver_shutdown_tests;
+#[cfg(test)]
+#[path = "control_shutdown_tests.rs"]
+mod shutdown_tests;
+
 const CONTROL_FD: i32 = 4;
 const MAX_COMMAND: usize = 2048;
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(3);
@@ -202,6 +209,7 @@ impl Inbox {
 #[derive(Default)]
 struct DriverSocket {
     cancelled: bool,
+    revoking: bool,
     stop: Option<AdapterSessionStop>,
     revoker: Option<NativeMcpRevoker>,
 }
@@ -213,10 +221,29 @@ struct Driver {
     ready: Arc<AtomicBool>,
     socket: Arc<Mutex<DriverSocket>>,
     thread: Option<JoinHandle<()>>,
+    reap_deadline: Option<Instant>,
 }
 
 impl Drop for Driver {
     fn drop(&mut self) {
+        self.cancel();
+        if let Some(thread) = self.thread.take() {
+            let deadline = self
+                .reap_deadline
+                .unwrap_or_else(|| Instant::now() + DRIVER_JOIN_GRACE);
+            while !thread.is_finished() {
+                if Instant::now() >= deadline {
+                    unsafe { libc::_exit(STUCK_DRIVER_EXIT) };
+                }
+                thread::sleep(Duration::from_millis(5));
+            }
+            let _ = thread.join();
+        }
+    }
+}
+
+impl Driver {
+    fn cancel(&self) {
         let (revoker, stop) = {
             let mut socket = self.socket.lock().unwrap_or_else(|e| e.into_inner());
             socket.cancelled = true;
@@ -228,24 +255,32 @@ impl Drop for Driver {
         if let Some(stop) = stop {
             let _ = stop.cancel();
         }
-        if let Some(thread) = self.thread.take() {
-            let deadline = Instant::now() + DRIVER_JOIN_GRACE;
-            while !thread.is_finished() {
-                if Instant::now() >= deadline {
-                    // There is no surviving app to reap us on parent loss. A
-                    // stuck native call/guest may hold the WAL or a socket.
-                    // Close the entire process, without running exit handlers
-                    // that can themselves wait on the stuck thread.
-                    unsafe { libc::_exit(STUCK_DRIVER_EXIT) };
-                }
-                thread::sleep(Duration::from_millis(5));
+    }
+    fn retire(&mut self) -> Result<(), String> {
+        self.cancel();
+        let deadline = *self
+            .reap_deadline
+            .get_or_insert_with(|| Instant::now() + DRIVER_JOIN_GRACE);
+        while self.thread.as_ref().is_some_and(|t| !t.is_finished()) {
+            if STOPPING.load(Ordering::Relaxed) || Instant::now() >= deadline {
+                // Keep ownership for the outer native fence/drain before Drop
+                // can force process exit. Do not renew the driver's reap budget.
+                return Err("MCP driver reap requires runtime shutdown".into());
             }
-            let _ = thread.join();
+            thread::sleep(Duration::from_millis(5));
+        }
+        Ok(())
+    }
+    fn begin_revocation(&self) {
+        let mut socket = self.socket.lock().unwrap_or_else(|e| e.into_inner());
+        // Fence both an existing approval and setup still in progress. Do not
+        // cancel the transport until the original worker has had its drain.
+        socket.revoking = true;
+        if let Some(revoker) = &socket.revoker {
+            revoker.begin_revocation();
         }
     }
-}
 
-impl Driver {
     #[cfg(any(target_os = "macos", test))]
     fn start(
         cutoff: Instant,
@@ -258,6 +293,7 @@ impl Driver {
             ready: Arc::default(),
             socket: Arc::default(),
             thread: None,
+            reap_deadline: None,
         };
         let socket = driver.socket.clone();
         let ready = driver.ready.clone();
@@ -343,7 +379,7 @@ fn start_native(
             )?;
             {
                 let mut slot = socket.lock().map_err(|_| "MCP stop custody poisoned")?;
-                if slot.cancelled {
+                if slot.cancelled || slot.revoking {
                     revoker.revoke();
                     return Err("MCP driver cancelled during startup".into());
                 }
@@ -370,7 +406,7 @@ fn start_native(
             )?;
             {
                 let mut socket = socket.lock().map_err(|_| "MCP stop custody poisoned")?;
-                if socket.cancelled {
+                if socket.cancelled || socket.revoking {
                     return Err("MCP driver cancelled during attachment".into());
                 }
                 socket.stop = Some(stop);
@@ -388,9 +424,10 @@ pub(super) fn serve(
     service: Arc<Mutex<RuntimeService>>,
     catalog: Option<TrustedExtensionCatalog>,
     installed: Option<SurfaceBinding>,
+    stop_native: impl Fn(),
 ) -> Result<(), String> {
     let clock_service = service.clone();
-    supervise(
+    supervise_shutdown(
         &mut stream,
         |request| {
             #[cfg(target_os = "macos")]
@@ -411,7 +448,38 @@ pub(super) fn serve(
         },
         || sample_clock(&clock_service),
         |id, pin, kind| sample_work(&service, id, pin, kind),
+        || {
+            // Fire before any driver teardown, without waiting on the coordinator.
+            // The ORIGINAL worker may reconcile during this bounded grace. Keep
+            // drain + the existing 250ms driver reap below the app's two seconds.
+            stop_native();
+            // 250ms reap + 500ms drain stays below the app's 1s disable deadline.
+            drain_native(&service, Duration::from_millis(500))
+        },
     )
+}
+
+fn drain_native(service: &Mutex<RuntimeService>, grace: Duration) -> Result<(), String> {
+    let deadline = Instant::now() + grace;
+    loop {
+        match service.try_lock() {
+            Ok(mut service) => {
+                if service.begin_native_shutdown() {
+                    return Ok(());
+                }
+            }
+            Err(std::sync::TryLockError::WouldBlock) => {}
+            Err(std::sync::TryLockError::Poisoned(_)) => {
+                return Err("runtime shutdown custody poisoned".into());
+            }
+        }
+        if Instant::now() >= deadline {
+            return Err(
+                "native shutdown reconciliation grace expired; outcome may be unknown".into(),
+            );
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
 }
 
 fn sample_clock(service: &Mutex<RuntimeService>) -> Result<Option<(u64, u64)>, String> {
@@ -453,14 +521,47 @@ fn sample_work(
     Ok(Some(reply))
 }
 
+#[cfg(test)]
 fn supervise(
     stream: &mut UnixStream,
+    attach: impl FnMut((Attach, &UnixStream)) -> Result<Driver, String>,
+    clock: impl FnMut() -> Result<Option<(u64, u64)>, String>,
+    work: impl FnMut(&str, &str, WorkPinKind) -> Result<Option<Vec<u8>>, String>,
+) -> Result<(), String> {
+    supervise_shutdown(stream, attach, clock, work, || Ok(()))
+}
+
+fn supervise_shutdown(
+    stream: &mut UnixStream,
+    attach: impl FnMut((Attach, &UnixStream)) -> Result<Driver, String>,
+    clock: impl FnMut() -> Result<Option<(u64, u64)>, String>,
+    work: impl FnMut(&str, &str, WorkPinKind) -> Result<Option<Vec<u8>>, String>,
+    shutdown: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    let mut driver = None;
+    let result = supervise_loop(stream, &mut driver, attach, clock, work);
+    if let Some(driver) = &driver {
+        driver.begin_revocation();
+    }
+    let drained = shutdown();
+    // Drop can forcibly exit a stuck driver. Entry is already fenced and the
+    // original worker has had its grace; never let drop bypass reconciliation.
+    drop(driver);
+    match (result, drained) {
+        (Err(control), Err(drain)) => Err(format!("{control}; {drain}")),
+        (control, drain) => control.and(drain),
+    }
+}
+
+fn supervise_loop(
+    stream: &mut UnixStream,
+    driver: &mut Option<Driver>,
     mut attach: impl FnMut((Attach, &UnixStream)) -> Result<Driver, String>,
     mut clock: impl FnMut() -> Result<Option<(u64, u64)>, String>,
     mut work: impl FnMut(&str, &str, WorkPinKind) -> Result<Option<Vec<u8>>, String>,
 ) -> Result<(), String> {
     let mut inbox = Inbox::default();
-    let mut driver: Option<Driver> = None;
+
     let mut clock_requested: Option<Instant> = None;
     let mut work_requested: Option<(Instant, String, String, WorkPinKind)> = None;
     while !STOPPING.load(Ordering::Relaxed) {
@@ -471,6 +572,9 @@ fn supervise(
             Some(Command::Disable) => {
                 clock_requested = None;
                 work_requested = None;
+                if let Some(running) = driver.as_mut() {
+                    running.retire()?;
+                }
                 drop(driver.take());
                 reply(stream, DISABLED)?;
             }
@@ -494,7 +598,7 @@ fn supervise(
                     return Err("app sent overlapping MCP attachments".into());
                 }
                 match attach((request, stream)) {
-                    Ok(started) => driver = Some(started),
+                    Ok(started) => *driver = Some(started),
                     Err(_) => reply(stream, OFF)?,
                 }
             }
@@ -531,8 +635,9 @@ fn supervise(
                 work_requested = None;
             }
         }
-        if let Some(running) = &mut driver {
+        if let Some(running) = driver.as_mut() {
             if running.finished() {
+                running.retire()?;
                 drop(driver.take());
                 reply(stream, OFF)?;
             } else if !running.notified && running.ready.load(Ordering::Acquire) {
@@ -552,7 +657,6 @@ fn supervise(
             thread::sleep(Duration::from_millis(POLL_MS as u64));
         }
     }
-    drop(driver);
     Ok(())
 }
 
