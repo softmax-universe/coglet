@@ -1,5 +1,8 @@
 //! Explicit local custody composition; no new transport or private-export grant.
-use super::*;
+use super::{
+    agreement::{check_completion_evidence, retained_pin},
+    *,
+};
 use coglet_runtime::browser_work::{
     BrowserAssignmentReceipt, BrowserExecutionReadiness, BrowserJoinedEvidence,
     BrowserRegistration, BrowserReportReceipt,
@@ -39,21 +42,6 @@ pub(super) fn initialize_join(db: &Connection) -> Result<()> {
         CREATE TRIGGER IF NOT EXISTS work_browser_operations_d BEFORE DELETE ON work_browser_operations
         BEGIN SELECT RAISE(ABORT,'browser operation is immutable'); END;")?;
     Ok(())
-}
-fn retained_pin(tx: &Connection, role: WorkRole, request: &str) -> Result<(BrowserBinding, Value)> {
-    let (body, registration): (String, String) = tx
-        .query_row(
-            "SELECT b.body,b.registration FROM work_browser_bindings b JOIN work_browser_items i
-        ON i.link=b.link AND i.generation=b.generation WHERE i.role=?1 AND i.request=?2",
-            params![role.as_str(), request],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
-        .optional()?
-        .ok_or(Error::Unavailable)?;
-    Ok((
-        serde_json::from_str(&body)?,
-        serde_json::from_str(&registration)?,
-    ))
 }
 pub(in crate::work_router) fn check_readiness(
     tx: &Transaction<'_>,
@@ -146,6 +134,15 @@ impl Store {
         receipt: &BrowserReportReceipt,
         now: &WorkClock,
     ) -> Result<()> {
+        self.work_browser_ack_report_inner(w, receipt, now, false)
+    }
+    pub(in crate::work_router) fn work_browser_ack_report_inner(
+        &mut self,
+        w: &Witness,
+        receipt: &BrowserReportReceipt,
+        now: &WorkClock,
+        retained: bool,
+    ) -> Result<()> {
         let data = serde_json::to_value(receipt)?;
         let request = field(&data["tuple"], "request")?;
         let tx = self
@@ -166,6 +163,7 @@ impl Store {
         {
             return Err(Error::Denied);
         }
+        browser_delivery::check_ack_in(&tx, WorkRole::Origin, request, &data, retained)?;
         let body = serde_json::to_string(receipt)?;
         let previous: Option<String> = tx
             .query_row(
@@ -223,6 +221,15 @@ impl Store {
         receipt: &BrowserAssignmentReceipt,
         now: &WorkClock,
     ) -> Result<()> {
+        self.work_browser_ack_assignment_inner(w, receipt, now, false)
+    }
+    pub(in crate::work_router) fn work_browser_ack_assignment_inner(
+        &mut self,
+        w: &Witness,
+        receipt: &BrowserAssignmentReceipt,
+        now: &WorkClock,
+        retained: bool,
+    ) -> Result<()> {
         let request = field(receipt.tuple(), "request")?;
         let tx = self
             .db
@@ -244,6 +251,13 @@ impl Store {
         {
             return Err(Error::Denied);
         }
+        browser_delivery::check_ack_in(
+            &tx,
+            WorkRole::Executor,
+            request,
+            &serde_json::to_value(receipt)?,
+            retained,
+        )?;
         let body = serde_json::to_string(receipt)?;
         let previous: Option<String> = tx
             .query_row(
@@ -423,6 +437,20 @@ impl Store {
             || evidence.keep().correlation_id() != evidence.correlation_id()
         {
             return Err(Error::Denied);
+        }
+        // Compiled adapter admissions carry the original correlation. Historical
+        // direct Store fixtures without an adapter action keep their local path.
+        let correlation: Option<String> = tx
+            .query_row(
+                "SELECT correlation FROM work_adapter_actions WHERE coglet=?1 AND id=?2
+             AND request=?2 AND capability='intent.request' AND accepted=1",
+                params![link.owner, request],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(correlation) = correlation {
+            let projection = evidence.completion_evidence().map_err(|_| Error::Denied)?;
+            check_completion_evidence(evidence.request(), &correlation, &b, &reg, &projection)?;
         }
         let body = serde_json::to_string(evidence)?;
         let existing: Option<String> = tx
