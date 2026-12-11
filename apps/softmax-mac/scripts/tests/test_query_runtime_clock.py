@@ -95,7 +95,7 @@ class QueryRuntimeClockTests(unittest.TestCase):
 
     def test_absolute_deadline_and_oversized_reply(self):
         path = self.serve(delay=0.08)
-        with self.assertRaises(TimeoutError):
+        with self.assertRaises((TimeoutError, socket.timeout)):
             module.query(path, 'receiver', timeout=0.02)
         path = self.serve(lambda v: {**v, 'extra': 'x' * 8192})
         with self.assertRaises(ValueError):
