@@ -44,12 +44,40 @@ A zero uncertainty threshold permits only exact brackets; zero is never an
 implicit offset. Overflow, ambiguous/invalid fields, overly wide brackets, and
 an excessive collection span are refused.
 
-Current integration boundary: no native sampler calls this component yet.
-It does not update `work_router.json`, run the daily-loop proof, or establish
-Realtime, screen, overlay, Escape, or installed-app acceptance. Before enabling
-a live fixture, wire actual origin/receiver sampling into the startup owner,
-retain those receipts, and test invalidation and uncertainty handling at the
-consumer boundary. Never reuse an entered/unknown live fixture to test this.
+Integration boundary: the arithmetic CLI above is still a standalone diagnostic.
+The opted-in daily-loop startup now has a separate conservative consumer:
+
+- `runtime_clock_sample` on the EXISTING private readiness socket reads the
+  already-open `RuntimeService` under its existing mutex. It neither opens nor
+  writes a WAL. The reply contains runtime ID, native instance, retained anchor,
+  live logical/continuous sample, challenge and daemon instance. It does not
+  assert gateway/provider readiness; the original readiness method is unchanged.
+- `query_runtime_clock.py --socket /canonical/private/ready.sock --target coglet:...`
+  checks endpoint ownership/modes and a closed challenge-bound reply under one
+  absolute timeout. Run it under the receiver service's owner via the existing
+  trusted SSH supervisor channel. No new listener/service is introduced.
+- A caller-owned canonical executable SSH wrapper emits only that metadata.
+  Pass its path to `daily_loop_proof.py --peer-clock-command /absolute/wrapper
+  --peer hub:... --receiver coglet:...` alongside the ordinary required flags.
+  No shell command string or default remote host is embedded in the proof.
+- The proof brackets the wrapper with the Mini's Darwin continuous clock and
+  pins the receiver native/daemon instances across the local helper restart.
+  Each helper incarnation obtains a NEW origin inherited-channel sample and a
+  NEW remote query. A changed receiver stops, rather than adopting a new one.
+- The test-hook-only startup consumer requires one matching configured peer,
+  <=100ms query bracket and <=2s startup age. It uses the LOWER offset bound,
+  not the midpoint, so observation uncertainty can only shorten the outer
+  receiver transport deadline, never extend it. It changes only generated
+  per-launch config; persisted `work_router.json` is not rewritten. Native
+  request-bound Work admission/calibration remains independent and mandatory.
+
+These seams are NOT yet deployed or live-qualified. A wrapper's descendant
+must not retain stdout; nonblocking bounded reads reject it rather than hang.
+The complete live collection/consumer path still needs qualification against the
+actual hosted socket, and native provider/screen/overlay/Escape owners remain
+unavailable in the silent proof. None of this establishes Realtime, physical
+screen/overlay, Escape or installed-app acceptance. Do not deploy an unfinished
+slice or reuse an entered/unknown fixture to test it.
 
 Focused offline tests:
 

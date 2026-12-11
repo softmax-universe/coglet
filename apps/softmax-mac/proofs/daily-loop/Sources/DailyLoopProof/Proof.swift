@@ -65,6 +65,19 @@ func receipt(_ phase: String, _ passed: Bool) {
             return source
         }
         defer { signals.forEach { $0.cancel() } }
+        let environment = ProcessInfo.processInfo.environment
+        if let command = environment["COGLET_PROOF_PEER_CLOCK_COMMAND"],
+           let peer = environment["COGLET_PROOF_PEER"],
+           let target = environment["COGLET_PROOF_RECEIVER"] {
+            do {
+                let sampler = try PeerClockSampler(executable: URL(fileURLWithPath: command), peer: peer, target: target)
+                await host.configurePeerClockSamplerForTesting { try sampler.sample() }
+            } catch {
+                receipt("preflight", false); exit(2)
+            }
+        } else if ["COGLET_PROOF_PEER_CLOCK_COMMAND", "COGLET_PROOF_PEER", "COGLET_PROOF_RECEIVER"].contains(where: { environment[$0] != nil }) {
+            receipt("preflight", false); exit(2)
+        }
         host.installScreenSurface(UnavailableOwner("screen."))
         host.installOverlaySurface(UnavailableOwner("overlay."))
         var session: String?

@@ -34,6 +34,7 @@ use std::{
 
 pub const READINESS_VERSION: u64 = 2;
 const METHOD: &str = "gateway_origin_ready";
+const CLOCK_METHOD: &str = "runtime_clock_sample";
 /// Request and reply frames are far below this; anything larger is refused.
 const MAX_REQUEST: usize = 1024;
 const MAX_REPLY: usize = 8192;
@@ -414,6 +415,38 @@ impl DeviceHandler {
         )
     }
 
+    /// Read-only clock metadata on the EXISTING private readiness socket. This
+    /// does not establish gateway readiness, a cross-host mapping or a lease.
+    fn runtime_clock_sample(&self, target: &str) -> std::result::Result<Value, SampleFailure> {
+        let deadline = Instant::now() + LOCK_WAIT;
+        let service = wait_for_lock(
+            || self.inner.services.try_lock(),
+            deadline,
+            SampleFailure::MapBusy,
+            SampleFailure::MapPoisoned,
+        )?
+        .get(target)
+        .cloned()
+        .ok_or(SampleFailure::TargetAbsent)?;
+        let locked = wait_for_lock(
+            || service.try_lock(),
+            deadline,
+            SampleFailure::ServiceBusy,
+            SampleFailure::ServicePoisoned,
+        )?;
+        let sample = locked
+            .watched_clock_observation()
+            .map_err(|_| SampleFailure::LifecycleUnavailable)?;
+        if sample.coglet() != target {
+            return Err(SampleFailure::IdentityAbsent);
+        }
+        Ok(
+            json!({"runtime_id":sample.coglet(),"instance":sample.instance(),
+            "anchor":sample.anchor(),"logical_us":sample.logical_us(),
+            "continuous_us":sample.continuous_us()}),
+        )
+    }
+
     fn readiness_reply(&self, bound_target: &str, line: &[u8]) -> Value {
         let Ok(text) = std::str::from_utf8(line) else {
             return failure("invalid_argument");
@@ -422,7 +455,7 @@ impl DeviceHandler {
             return failure("invalid_argument");
         };
         if request.version != READINESS_VERSION
-            || request.method != METHOD
+            || !matches!(request.method.as_str(), METHOD | CLOCK_METHOD)
             || !hex64(&request.challenge)
             || request
                 .expect_instance
@@ -442,7 +475,12 @@ impl DeviceHandler {
             // The caller's earlier process is gone: a restart, not readiness.
             return failure("conflict");
         }
-        match self.gateway_readiness(bound_target) {
+        let sampled = if request.method == CLOCK_METHOD {
+            self.runtime_clock_sample(bound_target)
+        } else {
+            self.gateway_readiness(bound_target)
+        };
+        match sampled {
             Ok(mut sample) => {
                 sample["version"] = json!(READINESS_VERSION);
                 sample["ok"] = json!(true);
@@ -837,6 +875,104 @@ mod tests {
             handler.readiness_reply("private-target", &request),
             failure("unavailable")
         );
+    }
+
+    #[tokio::test]
+    async fn clock_query_samples_open_service_without_wal_writes_and_fences_restarts() {
+        let dir = tempfile::tempdir().unwrap();
+        let handler = empty_handler(dir.path());
+        let cases: Value =
+            serde_json::from_str(include_str!("../../../conformance/abi/cases.json")).unwrap();
+        let setup = cases
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["name"] == "no-effects")
+            .unwrap()["steps"][0]["send"]
+            .clone();
+        let target = setup["manifest"]["id"].as_str().unwrap();
+        let path = dir.path().join("clock-wal");
+        let mut runtime = crate::RuntimeService::open(&path, &setup, 128).unwrap();
+        runtime.supervised_now().unwrap();
+        handler
+            .inner
+            .services
+            .lock()
+            .unwrap()
+            .insert(target.into(), Arc::new(std::sync::Mutex::new(runtime)));
+        let before = std::fs::read(&path).unwrap();
+        let query = |instance: Option<&str>| {
+            serde_json::to_vec(&json!({"version":2,"method":CLOCK_METHOD,
+            "target":target,"challenge":C,"expect_instance":instance}))
+            .unwrap()
+        };
+        // Exercise the actual framed server path, not only reply construction.
+        let socket = dir.path().join("clock.sock");
+        let listener = UnixListener::bind(&socket).unwrap();
+        let metadata = std::fs::symlink_metadata(&socket).unwrap();
+        let endpoint = ReadinessEndpoint {
+            _ownership: ownership_lock(&socket, unsafe { libc::geteuid() }).unwrap(),
+            listener,
+            path: socket.clone(),
+            inode: metadata.ino(),
+            device: metadata.dev(),
+            handler: handler.clone(),
+            uid: unsafe { libc::geteuid() },
+            target: target.into(),
+        };
+        let frame = query(None);
+        let client = std::thread::spawn(move || {
+            let mut stream = UnixStream::connect(socket).unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            stream.write_all(&[frame, b"\n".to_vec()].concat()).unwrap();
+            let mut bytes = Vec::new();
+            stream.read_to_end(&mut bytes).unwrap();
+            serde_json::from_slice::<Value>(&bytes).unwrap()
+        });
+        let (stream, _) = endpoint.listener.accept().unwrap();
+        serve_one(&endpoint, stream, Instant::now());
+        let first = client.join().unwrap();
+        assert_eq!(first["ok"], true);
+        assert_eq!(first["runtime_id"], target);
+        assert_eq!(first["challenge"], C);
+        assert!(first["logical_us"].is_u64());
+        assert!(first["continuous_us"].is_u64());
+        assert!(
+            first.get("gateway_origin").is_none(),
+            "clock is not provider readiness"
+        );
+        let second = handler.readiness_reply(target, &query(first["daemon_instance"].as_str()));
+        assert_eq!(second["instance"], first["instance"]);
+        assert!(second["logical_us"].as_u64() >= first["logical_us"].as_u64());
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            before,
+            "sampling never writes WAL"
+        );
+        assert_eq!(
+            handler.readiness_reply("different-target", &query(None)),
+            failure("permission_denied")
+        );
+        assert_eq!(
+            handler.readiness_reply(target, &query(Some(&"b".repeat(64)))),
+            failure("conflict")
+        );
+        // Reopen retained state: anchor is stable but live instance MUST change.
+        handler.inner.services.lock().unwrap().remove(target);
+        let recovered = crate::RuntimeService::open(&path, &setup, 128).unwrap();
+        handler
+            .inner
+            .services
+            .lock()
+            .unwrap()
+            .insert(target.into(), Arc::new(std::sync::Mutex::new(recovered)));
+        let after = handler.readiness_reply(target, &query(None));
+        assert_eq!(after["ok"], true);
+        assert_eq!(after["anchor"], first["anchor"]);
+        assert_ne!(after["instance"], first["instance"]);
+        assert_eq!(std::fs::read(&path).unwrap(), before);
     }
 
     #[test]

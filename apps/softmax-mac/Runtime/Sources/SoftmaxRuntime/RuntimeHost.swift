@@ -387,6 +387,8 @@ private actor RuntimeExecutor {
         var settledPollMicroseconds: useconds_t = 2_000
         var healthPollInterval: Duration = .milliseconds(100)
     }
+    var peerClockSampler: (@Sendable () throws -> RuntimePeerClockSample)?
+    func setPeerClockSampler(_ sampler: (@Sendable () throws -> RuntimePeerClockSample)?) { peerClockSampler = sampler }
     private var timing = TimingConfiguration()
     private var pumpDiagnostics: [String] = []
     private func tracePump(_ value: String) {
@@ -641,6 +643,11 @@ private actor RuntimeExecutor {
         relay.start()
         workClockRelay = relay
         let mapping = try control.sampleWorkClock()
+        #if COGLET_RUNTIME_TEST_HOOKS
+        // Recollect for EVERY helper incarnation, including explicit restart.
+        // Never persist this measured offset or reuse an entered fixture's epoch.
+        let config = try peerClockSampler.map { try config.applyingPeerClock($0(), origin: mapping) } ?? config
+        #endif
         let serveData = try config.buildServeConfigJSON(work: work, cogletID: cogletID, routerSocket: routerSocket,
                                                       runtimeClock: mapping, workClockRelay: true)
         try writePrivate(serveData, serveConfigURL)
@@ -1706,6 +1713,10 @@ private final class HelperExitRelay: @unchecked Sendable {
             settledPollMicroseconds: settledPollMicroseconds,
             healthPollInterval: healthPollInterval
         ))
+    }
+    /// Trusted proof supervisor only. Normal signed app builds have no sampler.
+    public func configurePeerClockSamplerForTesting(_ sampler: (@Sendable () throws -> RuntimePeerClockSample)?) async {
+        await executor.setPeerClockSampler(sampler)
     }
     public func diagnosticsForTesting() async -> [String] { await executor.diagnosticsForTesting() }
     func blockExecutorForTesting(entered: DispatchSemaphore, release: DispatchSemaphore) async {

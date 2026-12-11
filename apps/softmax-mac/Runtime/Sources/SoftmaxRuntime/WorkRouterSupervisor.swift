@@ -106,6 +106,22 @@ struct WorkRouterConfig {
         )
     }
 
+    #if COGLET_RUNTIME_TEST_HOOKS
+    func applyingPeerClock(_ sample: RuntimePeerClockSample, origin: RuntimeWorkClockMapping) throws -> WorkRouterConfig {
+        var next = peering
+        guard var drive = next["drive"] as? [String: Any],
+              var peers = drive["peers"] as? [String: [String: Any]],
+              peers.count == 1, var peer = peers[sample.peer] else {
+            throw HostFailure("Peer clock does not match the configured proof peer")
+        }
+        peer["receiver_clock_offset"] = try sample.conservativeOffset(origin: origin, now: runtimeContinuousMicros())
+        peers[sample.peer] = peer; drive["peers"] = peers; next["drive"] = drive
+        return WorkRouterConfig(hubStateDir: hubStateDir, routerBindingURL: routerBindingURL,
+            hubExecutable: hubExecutable, peering: next, lifetimeS: lifetimeS,
+            grantTTLUS: grantTTLUS, runtimeEpochAtStartUS: runtimeEpochAtStartUS)
+    }
+    #endif
+
     func buildServeConfigJSON(work: FaceWorkProvisioning, cogletID: String, routerSocket: URL,
                              runtimeClock: RuntimeWorkClockMapping, workClockRelay: Bool = false) throws -> Data {
         guard runtimeClock.runtimeUS > 0 else { throw HostFailure("Runtime clock mapping is not active") }
