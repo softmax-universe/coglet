@@ -244,7 +244,11 @@ impl Executor {
                             &peer,
                             &event,
                             evidence.clone(),
-                        )?;
+                        )
+                        .map_err(|error| {
+                            eprintln!("installed Work native admission refused");
+                            error
+                        })?;
                     if admitted {
                         return Ok::<_, Error>(());
                     }
