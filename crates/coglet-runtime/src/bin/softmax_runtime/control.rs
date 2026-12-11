@@ -221,10 +221,29 @@ struct Driver {
     ready: Arc<AtomicBool>,
     socket: Arc<Mutex<DriverSocket>>,
     thread: Option<JoinHandle<()>>,
+    reap_deadline: Option<Instant>,
 }
 
 impl Drop for Driver {
     fn drop(&mut self) {
+        self.cancel();
+        if let Some(thread) = self.thread.take() {
+            let deadline = self
+                .reap_deadline
+                .unwrap_or_else(|| Instant::now() + DRIVER_JOIN_GRACE);
+            while !thread.is_finished() {
+                if Instant::now() >= deadline {
+                    unsafe { libc::_exit(STUCK_DRIVER_EXIT) };
+                }
+                thread::sleep(Duration::from_millis(5));
+            }
+            let _ = thread.join();
+        }
+    }
+}
+
+impl Driver {
+    fn cancel(&self) {
         let (revoker, stop) = {
             let mut socket = self.socket.lock().unwrap_or_else(|e| e.into_inner());
             socket.cancelled = true;
@@ -236,24 +255,22 @@ impl Drop for Driver {
         if let Some(stop) = stop {
             let _ = stop.cancel();
         }
-        if let Some(thread) = self.thread.take() {
-            let deadline = Instant::now() + DRIVER_JOIN_GRACE;
-            while !thread.is_finished() {
-                if Instant::now() >= deadline {
-                    // There is no surviving app to reap us on parent loss. A
-                    // stuck native call/guest may hold the WAL or a socket.
-                    // Close the entire process, without running exit handlers
-                    // that can themselves wait on the stuck thread.
-                    unsafe { libc::_exit(STUCK_DRIVER_EXIT) };
-                }
-                thread::sleep(Duration::from_millis(5));
-            }
-            let _ = thread.join();
-        }
     }
-}
-
-impl Driver {
+    fn retire(&mut self) -> Result<(), String> {
+        self.cancel();
+        let deadline = *self
+            .reap_deadline
+            .get_or_insert_with(|| Instant::now() + DRIVER_JOIN_GRACE);
+        while self.thread.as_ref().is_some_and(|t| !t.is_finished()) {
+            if STOPPING.load(Ordering::Relaxed) || Instant::now() >= deadline {
+                // Keep ownership for the outer native fence/drain before Drop
+                // can force process exit. Do not renew the driver's reap budget.
+                return Err("MCP driver reap requires runtime shutdown".into());
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        Ok(())
+    }
     fn begin_revocation(&self) {
         let mut socket = self.socket.lock().unwrap_or_else(|e| e.into_inner());
         // Fence both an existing approval and setup still in progress. Do not
@@ -276,6 +293,7 @@ impl Driver {
             ready: Arc::default(),
             socket: Arc::default(),
             thread: None,
+            reap_deadline: None,
         };
         let socket = driver.socket.clone();
         let ready = driver.ready.clone();
@@ -435,7 +453,8 @@ pub(super) fn serve(
             // The ORIGINAL worker may reconcile during this bounded grace. Keep
             // drain + the existing 250ms driver reap below the app's two seconds.
             stop_native();
-            drain_native(&service, Duration::from_secs(1))
+            // 250ms reap + 500ms drain stays below the app's 1s disable deadline.
+            drain_native(&service, Duration::from_millis(500))
         },
     )
 }
@@ -553,6 +572,9 @@ fn supervise_loop(
             Some(Command::Disable) => {
                 clock_requested = None;
                 work_requested = None;
+                if let Some(running) = driver.as_mut() {
+                    running.retire()?;
+                }
                 drop(driver.take());
                 reply(stream, DISABLED)?;
             }
@@ -615,6 +637,7 @@ fn supervise_loop(
         }
         if let Some(running) = driver.as_mut() {
             if running.finished() {
+                running.retire()?;
                 drop(driver.take());
                 reply(stream, OFF)?;
             } else if !running.notified && running.ready.load(Ordering::Acquire) {

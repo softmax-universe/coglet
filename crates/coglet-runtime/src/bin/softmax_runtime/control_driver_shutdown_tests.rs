@@ -135,6 +135,76 @@ fn attached_approval_is_revoked_before_reconciliation_grace() {
 }
 
 #[test]
+fn sigterm_during_in_loop_reap_cannot_bypass_shutdown_grace() {
+    const PROBE: &str = "COGLET_REAP_SIGNAL_MARKER";
+    if let Some(marker) = std::env::var_os(PROBE) {
+        assert_ne!(
+            unsafe { libc::signal(libc::SIGTERM, terminate as *const () as libc::sighandler_t) },
+            libc::SIG_ERR
+        );
+        let (mut app, mut runtime) = UnixStream::pair().unwrap();
+        runtime.set_nonblocking(true).unwrap();
+        let peer = thread::spawn(move || {
+            attach(&mut app);
+            app.write_all(&[0, 0, 0, 1, b'D']).unwrap();
+            let mut reply = [0];
+            let _ = app.read(&mut reply);
+        });
+        let _ = supervise_shutdown(
+            &mut runtime,
+            |_| {
+                Driver::start(Instant::now() + Duration::from_secs(5), |socket, ready| {
+                    ready.store(true, Ordering::Release);
+                    while !socket.lock().unwrap().cancelled {
+                        thread::sleep(Duration::from_millis(1));
+                    }
+                    // Cancellation proves the in-loop Disable reap has started.
+                    assert_eq!(unsafe { libc::raise(libc::SIGTERM) }, 0);
+                    loop {
+                        thread::park();
+                    }
+                })
+            },
+            || panic!("unexpected clock"),
+            |_, _, _| panic!("unexpected Work query"),
+            || {
+                assert!(STOPPING.load(Ordering::Relaxed));
+                let (_dir, service) = super::shutdown_tests::service();
+                let trigger = service.lock().unwrap().native_shutdown_trigger();
+                trigger();
+                drain_native(&service, Duration::from_millis(500)).unwrap();
+                std::fs::write(marker, b"native fence and drain after in-loop SIGTERM").unwrap();
+                Ok(())
+            },
+        );
+        peer.join().unwrap();
+        panic!("stuck driver did not force exit");
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let marker = dir.path().join("drain-before-force-exit");
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "control::driver_shutdown_tests::sigterm_during_in_loop_reap_cannot_bypass_shutdown_grace"])
+        .env(PROBE, &marker).spawn().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(4);
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        if Instant::now() >= deadline {
+            child.kill().unwrap();
+            child.wait().unwrap();
+            panic!("in-loop SIGTERM shutdown hung");
+        }
+        thread::sleep(Duration::from_millis(10));
+    };
+    assert_eq!(status.code(), Some(STUCK_DRIVER_EXIT));
+    assert_eq!(
+        std::fs::read(marker).unwrap(),
+        b"native fence and drain after in-loop SIGTERM"
+    );
+}
+
+#[test]
 fn stuck_attached_driver_can_exit_only_after_shutdown_grace() {
     const PROBE: &str = "COGLET_STUCK_SHUTDOWN_MARKER";
     if let Some(marker) = std::env::var_os(PROBE) {
