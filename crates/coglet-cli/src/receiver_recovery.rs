@@ -88,7 +88,7 @@ pub fn recover(plan: &Path, database: &Path) -> Result<Value> {
         let expires: String = tx.query_row("SELECT expires FROM proto_scopes WHERE peer=?1 AND actor=?2 AND ticket='' AND method='hub.status' AND target=?3",params![r.hub,scope.actor,r.coglet],|row|row.get(0))?;
         ensure!(r.expires <= expires.parse::<u64>()? && Some(r.expires) == r.replacement["statement"]["expires"].as_u64(),"receipt exceeds retained scope or delegation expiry");
         // A new peer grant must not activate latent scopes for any actor or ticket.
-        let exists: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM proto_scopes WHERE peer=?1 AND method='hub.receipt' AND target=?2)", params![r.hub,r.coglet],|row|row.get(0))?;
+        let exists: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM proto_scopes WHERE peer=?1 AND method='hub.receipt' AND (target=?2 OR target=''))", params![r.hub,r.coglet],|row|row.get(0))?;
         ensure!(!exists,"receipt scope already exists; no overwrite/revival");
         let existing_grant: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM proto_grants WHERE peer=?1 AND method='hub.receipt' AND target=?2)",

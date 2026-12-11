@@ -188,42 +188,52 @@ fn receiver_receipt_recovery_is_scoped_atomic_idempotent_and_preserves_retained_
         expires: expiry,
         generation: 1,
     };
-    for latent in [
-        Scope {
-            actor: format!("coglet:{}", guest.public()),
-            ticket: None,
-        },
-        Scope {
-            actor: actor.clone(),
-            ticket: Some("11".repeat(16)),
-        },
-        Scope {
-            actor: format!("coglet:{}", guest.public()),
-            ticket: Some("11".repeat(16)),
-        },
-    ] {
-        authority
-            .provision_scope_at(hub, &latent, &receipt, Some(now()))
-            .unwrap();
-        assert!(
+    for scope_target in [Some(target.clone()), None] {
+        for latent in [
+            Scope {
+                actor: format!("coglet:{}", guest.public()),
+                ticket: None,
+            },
+            Scope {
+                actor: actor.clone(),
+                ticket: Some("11".repeat(16)),
+            },
+            Scope {
+                actor: format!("coglet:{}", guest.public()),
+                ticket: Some("11".repeat(16)),
+            },
+        ] {
             authority
-                .authorize_scope(hub, &latent, &receipt, Some(now()))
-                .is_err()
-        );
-        let retained = snapshot();
-        assert!(
-            !recover(&plan).status.success(),
-            "latent receipt scope must refuse repair"
-        );
-        assert_eq!(snapshot(), retained, "refusal changes no authority rows");
-        assert!(
-            authority
-                .authorize_scope(hub, &latent, &receipt, Some(now()))
-                .is_err()
-        );
-        sql.execute("DELETE FROM proto_scopes WHERE method='hub.receipt'", [])
-            .unwrap();
-        assert_eq!(snapshot(), before);
+                .provision_scope_at(
+                    hub,
+                    &latent,
+                    &Grant {
+                        target: scope_target.clone(),
+                        ..receipt.clone()
+                    },
+                    Some(now()),
+                )
+                .unwrap();
+            assert!(
+                authority
+                    .authorize_scope(hub, &latent, &receipt, Some(now()))
+                    .is_err()
+            );
+            let retained = snapshot();
+            assert!(
+                !recover(&plan).status.success(),
+                "latent receipt scope must refuse repair"
+            );
+            assert_eq!(snapshot(), retained, "refusal changes no authority rows");
+            assert!(
+                authority
+                    .authorize_scope(hub, &latent, &receipt, Some(now()))
+                    .is_err()
+            );
+            sql.execute("DELETE FROM proto_scopes WHERE method='hub.receipt'", [])
+                .unwrap();
+            assert_eq!(snapshot(), before);
+        }
     }
     drop(authority);
     sql.execute_batch("CREATE TRIGGER fail_rotation BEFORE UPDATE ON proto_delegations BEGIN SELECT RAISE(ABORT,'test failure'); END").unwrap();
