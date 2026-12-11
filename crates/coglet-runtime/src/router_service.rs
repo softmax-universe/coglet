@@ -1,4 +1,6 @@
 //! Device-side router session. Operator config only; never log private keys.
+#[cfg(test)]
+mod composition_factory_tests;
 mod home;
 mod identity;
 mod local;
@@ -67,6 +69,13 @@ struct FileConfig {
 
 /// Upper-layer owner of Store/peer composition; runtime never depends on Hub.
 pub trait Composition: Send + Sync {
+    /// Called after Store preparation, before any receiver recovery or listener.
+    /// This trusted-local hook cannot be selected by serialized configuration.
+    fn local_collaborator_factory(
+        &self,
+    ) -> Result<Option<Arc<dyn LocalCollaboratorFactory>>, String> {
+        Ok(None)
+    }
     fn entry_authorities(
         &self,
         settings: &Value,
@@ -147,6 +156,7 @@ async fn run_async(
         }
         _ => return Err("installed Work requires its explicit composition owner".into()),
     };
+    let factory = local::select_factory(composition.as_deref(), factory)?;
     let home_storage = config
         .home_peering
         .as_ref()
