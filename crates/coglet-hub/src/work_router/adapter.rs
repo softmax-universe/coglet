@@ -827,16 +827,35 @@ impl Store {
     /// pinned link (never from a wire or discovery). Zero or several matching
     /// links, or a private binding, fail closed.
     pub fn work_router_pinned_witness(&self, role: WorkRole, coglet: &str) -> Result<Witness> {
+        self.work_router_pinned_witness_for(role, coglet, None)
+    }
+    /// Select an exact administrator-pinned origin/router tuple; ambiguity denies.
+    pub fn work_router_pinned_witness_for(
+        &self,
+        role: WorkRole,
+        coglet: &str,
+        peer: Option<(&str, &str, &str)>,
+    ) -> Result<Witness> {
         let col = match role {
             WorkRole::Origin => "origin",
             WorkRole::Executor => "executor",
         };
         let mut st = self.db.prepare(&format!(
-            "SELECT body FROM work_router_links WHERE role=?1 AND active=1 AND {col}=?2 LIMIT 2"
+            "SELECT body FROM work_router_links WHERE role=?1 AND active=1 AND {col}=?2"
         ))?;
         let bodies = st
             .query_map(params![role.as_str(), coglet], |r| r.get::<_, String>(0))?
             .collect::<std::result::Result<Vec<_>, _>>()?;
+        let bodies = bodies
+            .into_iter()
+            .filter(|body| {
+                peer.is_none_or(|(origin, local, remote)| {
+                    serde_json::from_str::<WorkLink>(body).is_ok_and(|l| {
+                        l.origin == origin && l.local_router == local && l.remote_router == remote
+                    })
+                })
+            })
+            .collect::<Vec<_>>();
         let [body] = bodies.as_slice() else {
             return Err(Error::Denied);
         };
@@ -856,22 +875,32 @@ impl Store {
         coglet: &str,
         skip: &std::collections::BTreeSet<String>,
     ) -> Result<Option<String>> {
+        self.work_adapter_next_delivery_scoped(role, surface, coglet, skip, None)
+    }
+    pub fn work_adapter_next_delivery_scoped(
+        &self,
+        role: WorkRole,
+        surface: &str,
+        coglet: &str,
+        skip: &std::collections::BTreeSet<String>,
+        remote: Option<&str>,
+    ) -> Result<Option<String>> {
         let sql = match role {
             WorkRole::Executor => {
                 "SELECT i.request FROM work_router_items i JOIN work_router_links l ON l.link=i.link \
                  WHERE i.role='executor' AND i.state='claimed' AND l.executor=?2 AND l.active=1 \
-                 AND ?1=?1 ORDER BY i.request"
+                 AND ?1=?1 AND (?3 IS NULL OR json_extract(l.body,'$.remote_router')=?3) ORDER BY i.request"
             }
             WorkRole::Origin => {
                 "SELECT i.request FROM work_router_items i JOIN work_router_links l ON l.link=i.link \
                  JOIN work_adapter_actions a ON a.request=i.request AND a.accepted=1 AND a.surface=?1 \
-                 WHERE i.role='origin' AND i.state='terminal' AND l.origin=?2 AND l.active=1 \
+                 WHERE i.role='origin' AND i.state='terminal' AND l.origin=?2 AND l.active=1 AND (?3 IS NULL OR json_extract(l.body,'$.remote_router')=?3) \
                  ORDER BY i.request"
             }
         };
         let mut st = self.db.prepare(sql)?;
         let all = st
-            .query_map(params![surface, coglet], |r| r.get::<_, String>(0))?
+            .query_map(params![surface, coglet, remote], |r| r.get::<_, String>(0))?
             .collect::<std::result::Result<Vec<_>, _>>()?;
         Ok(all.into_iter().find(|r| !skip.contains(r)))
     }

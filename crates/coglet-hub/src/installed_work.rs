@@ -48,6 +48,8 @@ pub struct Executor {
     used: AtomicBool,
     ask: Option<Arc<AskPolicy>>,
     peer: Option<iroh::EndpointId>,
+    additional: Vec<Executor>,
+    gate: Arc<tokio::sync::Mutex<()>>,
 }
 impl Executor {
     pub fn new(runtime: RuntimeRef, witness: Witness, source: String) -> crate::Result<Self> {
@@ -69,6 +71,8 @@ impl Executor {
             used: AtomicBool::new(false),
             ask: None,
             peer: None,
+            additional: Vec::new(),
+            gate: Arc::new(tokio::sync::Mutex::new(())),
         }
     }
     pub fn with_ask_policy(mut self, policy: Arc<AskPolicy>) -> Self {
@@ -77,6 +81,11 @@ impl Executor {
     }
     pub(crate) fn accepts_peer(&self, peer: iroh::EndpointId) -> bool {
         self.peer.is_none_or(|original| original == peer)
+    }
+    pub(crate) fn for_peer(&self, peer: iroh::EndpointId) -> Option<&Self> {
+        std::iter::once(self)
+            .chain(self.additional.iter())
+            .find(|e| e.accepts_peer(peer))
     }
     fn session(&self, now: u64) -> crate::Result<SurfaceSession> {
         let mut s = SurfaceSession::with_service(
@@ -165,17 +174,23 @@ impl Executor {
             let candidate = store
                 .lock()
                 .map_err(|_| Error::Unavailable)?
-                .work_adapter_next_delivery(
+                .work_adapter_next_delivery_scoped(
                     WorkRole::Executor,
                     &self.source,
                     &self.witness.target,
                     &skipped,
+                    self.peer.as_ref().map(|p| format!("hub:{p}")).as_deref(),
                 )
                 .map_err(|error| {
                     eprintln!("installed Work candidate refused");
                     error
                 })?;
             let Some(id) = candidate else {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                continue;
+            };
+            // One receiver/source session: a second peer must not supersede its grants.
+            let Ok(_gate) = self.gate.try_lock() else {
                 tokio::time::sleep(Duration::from_millis(20)).await;
                 continue;
             };
@@ -443,8 +458,7 @@ struct Settings {
 struct Prepared {
     settings: Settings,
     store: Arc<Mutex<Store>>,
-    witness: Witness,
-    peer: iroh::EndpointId,
+    witnesses: Vec<(iroh::EndpointId, Witness)>,
 }
 #[derive(Default)]
 pub struct Host {
@@ -472,30 +486,56 @@ impl coglet_runtime::router_service::Composition for Host {
         }
         let mut store =
             Store::open(settings.root.join("kernel.db")).map_err(|_| "Work Store unavailable")?;
-        let witness = store
-            .work_router_pinned_witness(WorkRole::Executor, &settings.target)
-            .map_err(|_| "Work witness unavailable")?;
-        // Unique active executor WorkLink owns the original peer lifetime;
-        // neither config order nor the first connection can select it.
-        let body: String = store.db.query_row(
-            "SELECT body FROM work_router_links WHERE role='executor' AND active=1 AND executor=?1",
-            [&settings.target], |r| r.get(0),
-        ).map_err(|_| "Work link unavailable")?;
-        let link: crate::work_router::WorkLink =
-            serde_json::from_str(&body).map_err(|_| "Work link invalid")?;
-        if !settings.peering.links.iter().any(|p| {
-            p.household == link.household
-                && p.local_router == link.local_router
-                && p.remote_router == link.remote_router
-        }) {
-            return Err("Work original peer missing".into());
+        let mut witnesses = Vec::new();
+        let bodies = store.db.prepare(
+            "SELECT body FROM work_router_links WHERE role='executor' AND active=1 AND executor=?1 ORDER BY link"
+        ).map_err(|_| "Work links unavailable")?.query_map([&settings.target], |r| r.get::<_, String>(0))
+            .map_err(|_| "Work links unavailable")?.collect::<Result<Vec<_>, _>>()
+            .map_err(|_| "Work links unavailable")?;
+        for body in bodies {
+            let link: crate::work_router::WorkLink =
+                serde_json::from_str(&body).map_err(|_| "Work link invalid")?;
+            if link.private.is_some() {
+                continue;
+            }
+            if !settings.peering.links.iter().any(|p| {
+                p.household == link.household
+                    && p.local_router == link.local_router
+                    && p.remote_router == link.remote_router
+            }) {
+                return Err("Work peer missing".into());
+            }
+            let witness = store
+                .work_router_pinned_witness_for(
+                    WorkRole::Executor,
+                    &settings.target,
+                    Some((&link.origin, &link.local_router, &link.remote_router)),
+                )
+                .map_err(|_| "Work witness unavailable")?;
+            let peer = link
+                .remote_router
+                .strip_prefix("hub:")
+                .ok_or("Work peer invalid")?
+                .parse()
+                .map_err(|_| "Work peer invalid")?;
+            if witnesses.iter().any(|(p, _)| *p == peer) {
+                return Err("Work peer ambiguous".into());
+            }
+            witnesses.push((peer, witness));
         }
-        let peer = link
-            .remote_router
-            .strip_prefix("hub:")
-            .ok_or("Work peer invalid")?
-            .parse()
-            .map_err(|_| "Work peer invalid")?;
+        witnesses.sort_by_key(|(peer, _)| {
+            settings
+                .peering
+                .links
+                .iter()
+                .position(|p| p.remote_router == format!("hub:{peer}"))
+                .unwrap_or(usize::MAX)
+        });
+        let witness = witnesses
+            .first()
+            .ok_or("Work witness unavailable")?
+            .1
+            .clone();
         if let Some(policy) = &settings.ask {
             store
                 .work_ask_provision(&settings.target, policy)
@@ -514,6 +554,8 @@ impl coglet_runtime::router_service::Composition for Host {
             },
             Arc::new(unix),
         );
+        let provider =
+            provider.with_work_witnesses(witnesses.iter().map(|(_, w)| w.clone()).collect());
         let provider = if let Some(policy) = &settings.ask {
             provider.with_ask_policy(Arc::new(policy.clone()))
         } else {
@@ -528,8 +570,7 @@ impl coglet_runtime::router_service::Composition for Host {
         *slot = Some(Prepared {
             settings,
             store,
-            witness,
-            peer,
+            witnesses,
         });
         Ok(providers)
     }
@@ -542,8 +583,7 @@ impl coglet_runtime::router_service::Composition for Host {
             let Prepared {
                 settings,
                 store,
-                witness,
-                peer,
+                mut witnesses,
             } = self
                 .prepared
                 .lock()
@@ -568,11 +608,29 @@ impl coglet_runtime::router_service::Composition for Host {
             })
             .await
             .map_err(|_| "Work receiver busy")??;
+            let (peer, witness) = witnesses.remove(0);
             SurfaceBinding::new(settings.source.clone(), vec![witness.target.clone()])
                 .map_err(|_| "Work source invalid")?;
             let executor = Arc::new({
-                let mut executor = Executor::with_clock(runtime, witness, settings.source, clock);
+                let mut executor = Executor::with_clock(
+                    runtime.clone(),
+                    witness,
+                    settings.source.clone(),
+                    clock.clone(),
+                );
                 executor.peer = Some(peer);
+                for (peer, witness) in witnesses {
+                    let mut other = Executor::with_clock(
+                        runtime.clone(),
+                        witness,
+                        settings.source.clone(),
+                        clock.clone(),
+                    );
+                    other.peer = Some(peer);
+                    other.gate = executor.gate.clone();
+                    other.ask = settings.ask.clone().map(Arc::new);
+                    executor.additional.push(other);
+                }
                 if let Some(policy) = settings.ask {
                     executor.with_ask_policy(Arc::new(policy))
                 } else {
@@ -641,6 +699,7 @@ impl coglet_runtime::router_service::Composition for Host {
                 };
                 tokio::pin!(dial);
                 let mut dial_ended = false;
+                let primary = peer;
                 let reason = loop {
                     tokio::select! {
                         _ = &mut stop => break "Work host stopped",
@@ -656,15 +715,19 @@ impl coglet_runtime::router_service::Composition for Host {
                             tasks.spawn(async move {
                                 if let Ok(Ok(connection)) = tokio::time::timeout(Duration::from_secs(10), incoming).await {
                                     if remotes.contains(&connection.remote_id()) {
-                                        return service.serve_work(connection).await;
+                                        let peer = connection.remote_id();
+                                        return service.serve_work(connection).await.then_some(peer);
                                     }
                                     connection.close(1u32.into(), b"unprovisioned peer");
                                 }
-                                false
+                                None
                             });
                         },
                         Some(result) = tasks.join_next(), if !tasks.is_empty() => {
-                            if !matches!(result, Ok(false)) { break "Work original peer ended"; }
+                            if let Ok(Some(peer)) = result {
+                                if peer == primary { break "Work original peer ended"; }
+                                eprintln!("installed Work peer ended; remaining peers retained");
+                            }
                         },
                     }
                 };

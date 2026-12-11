@@ -57,6 +57,7 @@ pub struct AccessGrant {
 }
 /// Exact shared-Authority witness supplied by an authenticated outer runner.
 /// This struct never authenticates a caller by itself.
+#[derive(Clone)]
 pub struct Witness {
     pub hub: EndpointId,
     pub device: EndpointId,

@@ -56,6 +56,7 @@ impl Store {
 pub struct StoreEntryAuthority {
     store: Arc<Mutex<Store>>,
     witness: Witness,
+    work_witnesses: Vec<Witness>,
     clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
     ask: Option<Arc<crate::work_router::work_admission::ask::AskPolicy>>,
 }
@@ -68,9 +69,14 @@ impl StoreEntryAuthority {
         Self {
             store,
             witness,
+            work_witnesses: Vec::new(),
             clock,
             ask: None,
         }
+    }
+    pub fn with_work_witnesses(mut self, witnesses: Vec<Witness>) -> Self {
+        self.work_witnesses = witnesses;
+        self
     }
     pub fn with_ask_policy(
         mut self,
@@ -108,10 +114,26 @@ impl RuntimeEntryAuthority for StoreEntryAuthority {
     ) -> Result<()> {
         let mut store = self.store.lock().map_err(|_| "authority store poisoned")?;
         let clock = self.clock.as_ref();
+        let witness = if self.work_witnesses.is_empty() {
+            &self.witness
+        } else {
+            let request = event["payload"]["request"]
+                .as_str()
+                .ok_or("permission_denied")?;
+            let body: String = store.db.query_row(
+                "SELECT l.body FROM work_router_items i JOIN work_router_links l ON l.link=i.link WHERE i.role='executor' AND i.request=?1 AND l.active=1",
+                [request], |r| r.get(0)).map_err(|_| "permission_denied")?;
+            let link: crate::work_router::WorkLink =
+                serde_json::from_str(&body).map_err(|_| "permission_denied")?;
+            self.work_witnesses
+                .iter()
+                .find(|w| crate::work_router::WitnessPin::of(w) == link.witness)
+                .ok_or("permission_denied")?
+        };
         if let Some(policy) = self.ask.as_deref() {
             store.with_runtime_work_ask_authority(
                 target,
-                &self.witness,
+                witness,
                 event,
                 deadline,
                 clock,
@@ -119,7 +141,7 @@ impl RuntimeEntryAuthority for StoreEntryAuthority {
                 apply,
             )
         } else {
-            store.with_runtime_work_authority(target, &self.witness, event, deadline, clock, apply)
+            store.with_runtime_work_authority(target, witness, event, deadline, clock, apply)
         }
     }
 
