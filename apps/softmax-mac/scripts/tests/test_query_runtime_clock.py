@@ -68,6 +68,20 @@ class QueryRuntimeClockTests(unittest.TestCase):
                     module.query(path, 'receiver', expect_daemon='a' * 64,
                                  expect_instance='b' * 64)
 
+    def test_identity_format_without_expected_pins(self):
+        for field in ('daemon_instance', 'instance', 'anchor'):
+            for invalid in ('short', 'A' * 64, 'g' * 64):
+                with self.subTest(field=field, invalid=invalid):
+                    path = self.serve(lambda v: {**v, field: invalid})
+                    with self.assertRaisesRegex(ValueError, 'identity invalid'):
+                        module.query(path, 'receiver')
+        # Valid-format changes still fail the independent expected-instance pin.
+        for field, options in [('daemon_instance', {'expect_daemon': 'a' * 64}),
+                               ('instance', {'expect_instance': 'b' * 64})]:
+            path = self.serve(lambda v: {**v, field: 'd' * 64})
+            with self.assertRaisesRegex(ValueError, 'instance changed'):
+                module.query(path, 'receiver', **options)
+
     def test_rejects_duplicate_raw_json(self):
         for field in ('logical_us', 'instance', 'challenge'):
             path = self.serve(lambda v: json.dumps(v)[:-1] + ',"' + field + '":0}')

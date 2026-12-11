@@ -69,8 +69,9 @@ def query(path, target, *, expect_daemon=None, expect_instance=None, timeout=1.0
         raise ValueError('runtime clock reply refused or mismatched')
     for field in ('daemon_instance', 'instance', 'anchor'):
         item = value[field]
-        if not isinstance(item, str) or not item or len(item) > 128:
-            raise ValueError('runtime clock identity missing')
+        if (not isinstance(item, str) or len(item) != 64
+                or any(c not in '0123456789abcdef' for c in item)):
+            raise ValueError('runtime clock identity invalid')
     for field in ('logical_us', 'continuous_us'):
         if type(value[field]) is not int or not 0 <= value[field] < 1 << 64:
             raise ValueError('runtime clock integer invalid')
