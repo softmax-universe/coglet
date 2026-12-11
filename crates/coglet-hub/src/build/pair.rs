@@ -125,6 +125,16 @@ fn check_member(input: &MemberInput, files: &BTreeMap<String, Vec<u8>>) -> Resul
     }
     Ok(())
 }
+fn admit_member(files: &BTreeMap<String, Vec<u8>>, rewritten: &[u8]) -> Result<()> {
+    let manifest = read_json(files, "manifest.json")?;
+    checked_current("manifest", &manifest)?;
+    compiled::admit(
+        rewritten,
+        manifest["budgets"]["memory_pages"]
+            .as_u64()
+            .ok_or(Error::Invalid)?,
+    )
+}
 // Keep the reproduction closure beside, never inside, the closed input root.
 fn retain_inputs(
     root: &Path,
@@ -217,6 +227,11 @@ pub fn prepare(input: PairInput) -> Result<Value> {
     let q = input.qualification.load()?;
     let browser_wasm = q.rewrite_mode(browser.get("bin/step.wasm").ok_or(Error::Denied)?, true)?;
     let face_wasm = q.rewrite_mode(face.get("bin/step.wasm").ok_or(Error::Denied)?, true)?;
+    // Preparation must not publish recipes the compiled builder cannot admit.
+    // Check the exact rewritten bytes against each member's manifest budget;
+    // original Rust output can contain operators removed by the R3 transform.
+    admit_member(&face, &face_wasm)?;
+    admit_member(&browser, &browser_wasm)?;
     // Do not silently repin operator-reviewed configuration after rewriting.
     pair_binding(
         &face,
@@ -290,6 +305,48 @@ pub fn prepare(input: PairInput) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pair_preflight_uses_manifest_bound_and_exact_rewritten_bytes() {
+        let mut manifest: Value =
+            serde_json::from_slice(include_bytes!("../../../../coglets/face/manifest.json"))
+                .unwrap();
+        // Same initial size/budget as the retained production failure.
+        let module = |maximum: &str| {
+            wat::parse_str(format!(
+                r#"(module
+            (memory (export "memory") 29 {maximum})
+            (func (export "abi_alloc") (param i32) (result i32) i32.const 0)
+            (func (export "handle") (param i32 i32 i64 i64 i64) (result i32) i32.const 0))"#
+            ))
+            .unwrap()
+        };
+        let mut files = BTreeMap::from([
+            (
+                "manifest.json".into(),
+                serde_json::to_vec(&manifest).unwrap(),
+            ),
+            // Preflight must not accidentally admit the original instead.
+            ("bin/step.wasm".into(), module("")),
+        ]);
+        assert!(matches!(
+            admit_member(&files, &module("")),
+            Err(Error::Denied)
+        ));
+        assert!(matches!(
+            admit_member(&files, &module("257")),
+            Err(Error::Denied)
+        ));
+        assert!(admit_member(&files, &module("256")).is_ok());
+        assert!(admit_member(&files, b"not wasm").is_err());
+        manifest["budgets"]["memory_pages"] = json!(28);
+        files.insert(
+            "manifest.json".into(),
+            serde_json::to_vec(&manifest).unwrap(),
+        );
+        assert!(admit_member(&files, &module("256")).is_err());
+        files.remove("manifest.json");
+        assert!(admit_member(&files, &module("256")).is_err());
+    }
     #[test]
     fn pair_retained_inputs_load_with_source_closure_outside_closed_root() {
         // TEST-ONLY bytes: exercise producer/consumer custody, not qualification.
