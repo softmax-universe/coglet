@@ -52,6 +52,7 @@ pub use browser::BrowserRequestPin;
 pub(crate) use browser::validate_peering_intent;
 pub use catalog::WorkCatalogBinding;
 mod memory_executor;
+mod multi_origin;
 mod request_correlation;
 pub(crate) mod retirement;
 pub(crate) mod work_admission;

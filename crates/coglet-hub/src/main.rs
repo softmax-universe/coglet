@@ -238,7 +238,11 @@ fn pin_work(
     let db = root.join("kernel.db");
     let authority = Authority::open(&db)?;
     let mut store = Store::open(&db)?;
-    let witness = match store.work_router_pinned_witness(pin.role, &local_coglet) {
+    let witness = match store.work_router_pinned_witness_for(
+        pin.role,
+        &local_coglet,
+        (&pin.origin, &pin.local_router, &pin.remote_router),
+    ) {
         Ok(existing) => existing,
         Err(_) => {
             let device = SecretKey::generate().public();

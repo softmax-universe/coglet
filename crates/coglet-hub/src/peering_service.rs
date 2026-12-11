@@ -174,7 +174,12 @@ impl Service {
                     }
                     // A redundant outbound failure cannot end a live inbound original.
                     #[cfg(feature = "installed-work-host")]
-                    if service.executor.as_ref().is_some_and(|e| e.is_claimed()) {
+                    if service
+                        .executor
+                        .as_ref()
+                        .and_then(|e| e.for_peer(remote))
+                        .is_some_and(|e| e.is_claimed())
+                    {
                         return None;
                     }
                     Some(remote)
@@ -236,8 +241,10 @@ impl Service {
             let _ = tokio::join!(serving, enroll);
         };
         #[cfg(feature = "installed-work-host")]
-        if let Some(executor) = &self.executor
-            && executor.accepts_peer(connection.remote_id())
+        if let Some(executor) = self
+            .executor
+            .as_ref()
+            .and_then(|e| e.for_peer(connection.remote_id()))
         {
             if !executor.claim() {
                 session.revoke();

@@ -116,6 +116,40 @@ fn seed_with(
     Seed { witness, owner }
 }
 
+#[test]
+fn multi_origin_executor_witnesses_are_exact_and_ambiguous_lookup_denies() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("kernel.db");
+    let key = SecretKey::generate();
+    let first = seed(&db, &key, SecretKey::generate().public());
+    let second = seed(&db, &key, SecretKey::generate().public());
+    assert_ne!(first.witness.device, second.witness.device);
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    let bodies = conn
+        .prepare("SELECT body FROM work_router_links WHERE role='origin'")
+        .unwrap()
+        .query_map([], |r| r.get::<_, String>(0))
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    let mut store = Store::open(&db).unwrap();
+    assert_eq!(bodies.len(), 2);
+    for body in bodies {
+        let mut link: WorkLink = serde_json::from_str(&body).unwrap();
+        link.role = WorkRole::Executor;
+        link.executor = first.witness.target.clone();
+        link.origin = format!("coglet:{}", SecretKey::generate().public());
+        store.work_router_pin_link(&link).unwrap();
+        let selector = (&*link.origin, &*link.local_router, &*link.remote_router);
+        let got = store
+            .work_router_pinned_witness_for(WorkRole::Executor, &link.executor, selector)
+            .unwrap();
+        assert_eq!(WitnessPin::of(&got), link.witness);
+    }
+    let unselected = store.work_router_pinned_witness(WorkRole::Executor, &first.witness.target);
+    assert!(unselected.is_err());
+}
+
 fn settings(role: WorkRole, coglet: &str, socket: &Path) -> Settings {
     Settings {
         role,
