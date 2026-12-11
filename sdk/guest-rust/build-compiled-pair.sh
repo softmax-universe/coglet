@@ -3,6 +3,12 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target/compiled-pair}"
+case "$CARGO_TARGET_DIR" in
+  /*) ;;
+  *) export CARGO_TARGET_DIR="$PWD/$CARGO_TARGET_DIR" ;;
+esac
+# rustup resolves the pinned toolchain from cwd, not --manifest-path.
+cd "$ROOT"
 for guest in face browser-work; do
   # --manifest-path does not load the guest's .cargo/config.toml when invoked
   # from another directory. Pin the bound at the final crate's linker instead.
