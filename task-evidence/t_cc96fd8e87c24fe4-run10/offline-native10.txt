@@ -1,0 +1,49 @@
+   Compiling coglet-runtime v0.1.0 (/home/ubuntu/t_cc96fd8e87c24fe4/repo/crates/coglet-runtime)
+   Compiling coglet-hub v0.1.0 (/home/ubuntu/t_cc96fd8e87c24fe4/repo/crates/coglet-hub)
+   Compiling coglet-trace v0.1.0 (/home/ubuntu/t_cc96fd8e87c24fe4/repo/crates/coglet-trace)
+   Compiling coglet-mock v0.1.0 (/home/ubuntu/t_cc96fd8e87c24fe4/repo/crates/coglet-mock)
+warning: value assigned to `setup` is never read
+  --> crates/coglet-runtime/examples/probe_native.rs:7:16
+   |
+ 7 |  let mut setup=cases.as_array().unwrap().iter().find(|c|c["name"]=="no-effects").unwrap()["steps"][0]["send"].clone();
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+14 |  setup=cfg["setup"].clone();
+   |  ----- `setup` is overwritten here before the previous value is read
+   |
+   = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: `coglet-runtime` (example "probe_native") generated 1 warning
+    Finished `dev` profile [optimized] target(s) in 31.07s
+     Running `target/debug/examples/probe_native /home/ubuntu/t_cc96fd8e87c24fe4/all10.json /home/ubuntu/t_cc96fd8e87c24fe4/offline10`
+OFFLINE_RUNTIME_STATE keys=["contract_profile", "db_revision", "files", "inbox_wakes", "initial_setup", "ledger", "manifest", "next_source_seq", "pending_actions", "pending_llm", "pending_timers", "previous", "retained_blobs", "sealed", "step", "time", "trace_id", "unresolved_attempt"]
+ATTEMPT_FIELD boundary type=array
+ATTEMPT_FIELD budgets type=object
+ATTEMPT_FIELD coglet type=scalar
+ATTEMPT_FIELD engine type=object
+ATTEMPT_FIELD events type=array
+ATTEMPT_FIELD grants type=array
+ATTEMPT_FIELD logical_time type=scalar
+ATTEMPT_FIELD previous type=scalar
+ATTEMPT_FIELD seed type=scalar
+ATTEMPT_FIELD step type=scalar
+ATTEMPT_FIELD trace_id type=scalar
+RECENT_RECORD status="committed" failure=null usage={"compute":764583,"host_bytes":4018,"memory_pages":256,"wall_time_us":9205}
+RECENT_RECORD status="committed" failure=null usage={"compute":458936,"host_bytes":4615,"memory_pages":256,"wall_time_us":12573}
+RECENT_RECORD status="committed" failure=null usage={"compute":687478,"host_bytes":4041,"memory_pages":256,"wall_time_us":6388}
+"hello" 0
+PUMP Err("runtime clock continuity unavailable after reboot")
+"capabilities" 0
+PUMP Err("runtime clock continuity unavailable after reboot")
+"grants" 0
+PUMP Err("runtime clock continuity unavailable after reboot")
+"accept" 0
+PUMP Err("runtime clock continuity unavailable after reboot")
+OFFLINE_FIRST_REJECTION terminal receipt deferred until attempt reconciliation
+"event" -2
+PUMP Ok(())
+"event" -2
+PUMP Ok(())
+RECORD_COUNT 5
+SPEECH_START -2
+EXACT_SENT_FRAME_COUNT 5

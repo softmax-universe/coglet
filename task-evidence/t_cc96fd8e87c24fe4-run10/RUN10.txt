@@ -1,0 +1,29 @@
+Run 10 bounded checkpoint: NOT accepted
+
+No new installation/identity, WorkLink, shared-host configuration change, DMG or product-source patch. Reused cc96-r9 and signed rc22. Hosted cogletd and coglet-hub both active after diagnostics. Original MBP and Mini receiver/production app not controlled.
+
+Stock daily_loop_proof rerun after restoring instrumented Swift source: exit 3; start=true, remember=false, silent_daily_loop=false. Receipt is stock-run10.json (same schema/explicit exclusions as run9). Full provider/screen/overlay/Escape/durable-memory acceptance remains unestablished. Do not close parent.
+
+Exact stock command on hermes-hub:
+token-broker exec --scope user/mac-mini-ssh --reason "stock rc22 daily-loop final bounded run10 receipt" -- python3 /home/ubuntu/t_cc96fd8e87c24fe4/mini-ip.py "python3 /Users/daveey/Library/Caches/hermes-coglet-fixtures/t_cc96fd8e87c24fe4/source/apps/softmax-mac/scripts/daily_loop_proof.py --runtime /Users/daveey/Library/Caches/hermes-coglet-fixtures/cc96-r9 --app /Users/daveey/coglet-delivery-t_b7ee7397d5b64ee8/Softmax.app --cogletd-sha256 046de2c581fa1b420a5e89d49737482f7b766c15a4392b03a7819227de2c880f --hub-sha256 91d8c8dd311d17cb92bce93aa59f16ec341ad35e4d20b8c1270d9e5cac0526f5 --team Z7589R323Y --evidence /Users/daveey/Library/Caches/hermes-coglet-fixtures/t_cc96fd8e87c24fe4/stock-run10.json --acknowledge-live-write"
+
+New evidence:
+1. Swift test-hook trace records sent frame kind/sequence/logical_time. One sample action.outcome seq17/time107014058300 followed by speech.start seq18/time107014059505. Startup replays retained action 2aa2530bf41a3a4fc5ce8a04485c2931, accepts it, then emits outcome. Socket send is asynchronous: a Swift 'sent' line does NOT prove native admission. Cannot yet label speech.start as the first native-rejected frame.
+2. Captured capabilities/grants against a fresh Linux in-process Service accept hello, capabilities, grants and synthetic speech.start, all send=0. Tested both --no-default-features and --no-default-features --features native-engine. This disproves rejection from those capability/grant bytes alone in a fresh ordinary Service; it does not qualify native MCP/clock/recovered state.
+3. Took a read-only offline snapshot of this Mini fixture before a subsequent diagnostic. Original files remain untouched. Replayed five exact captured control frames (caps/grants/accept/outcome/start) against a temporary copied WAL, no network/provider/guest entry. HELLO/CAPS/GRANTS/ACCEPT=0; first event (action.outcome) returns -2 with 'terminal receipt deferred until attempt reconciliation'. Second event consequently -2. Snapshot has runtime.unresolved_attempt. Recent three committed records have failure=null and nonzero compute/host usage; do not diagnose all-zero memory allocation from this snapshot.
+4. IMPORTANT LIMITATION: enabling native execution in that Linux offline probe cannot reconcile the copied Mac clock anchor: pump reports 'runtime clock continuity unavailable after reboot'. Thus offline first rejection is NOT proved to be the actual Mac first rejection; do not patch production solely from it or suppress its safety guard. The probe isolates a plausible recovered-attempt/receipt seam, not a repaired live cause.
+5. rc22 tag resolves 0bd9239b3d4a326d4af1c1530dc42f511f15d057. Its record_surface_outcome contains the same native_observation_deferred retry branch as current WIP. PR670 only changed hosted Work multi-origin admission; comparing the tag did not establish a missing bundled-runtime fix or justify rc23.
+
+Relevant seams:
+crates/coglet-runtime/src/dispatch.rs:699-703 backpressures only when native_observation_deferred; :350-352 stage_inbox refuses any unresolved attempt.
+crates/coglet-runtime/src/native_authority.rs:10-12 predicate requires detached_execution AND unresolved_attempt.
+crates/coglet-runtime/src/surface.rs:833-838 converts non-OBSERVATION_BACKPRESSURE receive errors into disconnect/-2.
+crates/coglet-runtime/src/retention_restart.rs:16-17 explicitly refuses unresolved attempts; do NOT try local reset as a repair.
+
+Private diagnostic files on hub (not committed or attached): /home/ubuntu/t_cc96fd8e87c24fe4/{run10-all.txt,all10.json,control10.json,run10-before.tar,offline10/}. Snapshot includes runtime setup/WAL but no identity key files. Do not publish these or treat their copied identity as a live runtime. Mini snapshot: .../t_cc96fd8e87c24fe4/run10-before.tar. No active copied runtime, listeners or hosted peering were created.
+
+Diagnostic source hooks are restored in finally by diagnose_run10.py and offline_probe10.py. Stock runner rebuilt after restore. Fresh run markers used; no remember assignment replayed.
+
+Next bounded step: obtain the actual Mac native first receive error (not merely Swift socket 'sent'), or a real-Mac offline probe preserving the existing clock anchor. Use a supported builder/existing compatible toolchain for a private diagnostic helper if needed, never Mini's broken rustup, never mutate signed rc22 in place. Add a targeted recovered-attempt/outcome regression only after the actual cause is confirmed. No further install/pin discovery needed.
+
+No inline cold review invoked; no judge verdict to record. Settled via continuation to respect the 80-step soft cap; no unmerged production fix claimed.
