@@ -1,6 +1,6 @@
 use super::*;
 
-fn service() -> (tempfile::TempDir, Arc<Mutex<RuntimeService>>) {
+pub(super) fn service() -> (tempfile::TempDir, Arc<Mutex<RuntimeService>>) {
     let dir = tempfile::tempdir().unwrap();
     let cases: serde_json::Value =
         serde_json::from_str(include_str!("../../../../../conformance/abi/cases.json")).unwrap();

@@ -77,6 +77,64 @@ fn attached_driver_teardown_cannot_precede_entry_fence_and_drain() {
 }
 
 #[test]
+fn attached_approval_is_revoked_before_reconciliation_grace() {
+    for malformed in [false, true] {
+        let (_dir, service) = super::shutdown_tests::service();
+        let binding = SurfaceBinding::new(
+            format!("surface:{}", "a".repeat(64)),
+            vec![format!("coglet:{}", "b".repeat(64))],
+        )
+        .unwrap();
+        let (approval, revoker) =
+            coglet_runtime::mcp_connector::NativeMcpApproval::from_trusted_supervisor(
+                binding,
+                &["mcp.accounts"],
+                Duration::from_secs(5),
+            )
+            .unwrap();
+        let (mut app, mut runtime) = UnixStream::pair().unwrap();
+        runtime.set_nonblocking(true).unwrap();
+        let server = thread::spawn(move || {
+            let mut revoker = Some(revoker);
+            supervise_shutdown(
+                &mut runtime,
+                move |_| {
+                    let revoker = revoker.take().unwrap();
+                    Driver::start(
+                        Instant::now() + Duration::from_secs(5),
+                        move |socket, ready| {
+                            socket.lock().unwrap().revoker = Some(revoker);
+                            ready.store(true, Ordering::Release);
+                            while !socket.lock().unwrap().cancelled {
+                                thread::sleep(Duration::from_millis(1));
+                            }
+                        },
+                    )
+                },
+                || panic!("unexpected clock"),
+                |_, _, _| panic!("unexpected Work query"),
+                || {
+                    assert_eq!(
+                        approval
+                            .check_runtime(&service.lock().unwrap())
+                            .unwrap_err(),
+                        "native MCP approval revoked"
+                    );
+                    Ok(())
+                },
+            )
+        });
+        attach(&mut app);
+        if malformed {
+            app.write_all(&[0, 0, 0, 1, b'?']).unwrap();
+        } else {
+            drop(app);
+        }
+        assert_eq!(server.join().unwrap().is_err(), malformed);
+    }
+}
+
+#[test]
 fn stuck_attached_driver_can_exit_only_after_shutdown_grace() {
     const PROBE: &str = "COGLET_STUCK_SHUTDOWN_MARKER";
     if let Some(marker) = std::env::var_os(PROBE) {

@@ -209,6 +209,7 @@ impl Inbox {
 #[derive(Default)]
 struct DriverSocket {
     cancelled: bool,
+    revoking: bool,
     stop: Option<AdapterSessionStop>,
     revoker: Option<NativeMcpRevoker>,
 }
@@ -253,6 +254,16 @@ impl Drop for Driver {
 }
 
 impl Driver {
+    fn begin_revocation(&self) {
+        let mut socket = self.socket.lock().unwrap_or_else(|e| e.into_inner());
+        // Fence both an existing approval and setup still in progress. Do not
+        // cancel the transport until the original worker has had its drain.
+        socket.revoking = true;
+        if let Some(revoker) = &socket.revoker {
+            revoker.begin_revocation();
+        }
+    }
+
     #[cfg(any(target_os = "macos", test))]
     fn start(
         cutoff: Instant,
@@ -350,7 +361,7 @@ fn start_native(
             )?;
             {
                 let mut slot = socket.lock().map_err(|_| "MCP stop custody poisoned")?;
-                if slot.cancelled {
+                if slot.cancelled || slot.revoking {
                     revoker.revoke();
                     return Err("MCP driver cancelled during startup".into());
                 }
@@ -377,7 +388,7 @@ fn start_native(
             )?;
             {
                 let mut socket = socket.lock().map_err(|_| "MCP stop custody poisoned")?;
-                if socket.cancelled {
+                if socket.cancelled || socket.revoking {
                     return Err("MCP driver cancelled during attachment".into());
                 }
                 socket.stop = Some(stop);
@@ -510,6 +521,9 @@ fn supervise_shutdown(
 ) -> Result<(), String> {
     let mut driver = None;
     let result = supervise_loop(stream, &mut driver, attach, clock, work);
+    if let Some(driver) = &driver {
+        driver.begin_revocation();
+    }
     let drained = shutdown();
     // Drop can forcibly exit a stuck driver. Entry is already fenced and the
     // original worker has had its grace; never let drop bypass reconciliation.
