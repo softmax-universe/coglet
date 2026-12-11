@@ -11,6 +11,8 @@ use coglet_proto::{
 };
 use iroh::{Endpoint, EndpointAddr, SecretKey, endpoint::presets};
 pub use local::{LocalCollaboratorFactory, ReceiverCollaborators, run_with_local_factory};
+#[cfg(all(feature = "native-engine", feature = "private-ownership-foundation"))]
+pub use local::{OriginalDatabase, OriginalDatabaseFactory};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{

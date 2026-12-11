@@ -55,6 +55,38 @@ impl StoreReceiverPublicationAuthority {
         })
     }
 }
+/// Trusted-local sole-Store factory; no serialized selector or second Store.
+#[cfg(feature = "installed-work-host")]
+pub struct SoleStoreLocalFactory(coglet_runtime::router_service::OriginalDatabaseFactory);
+#[cfg(feature = "installed-work-host")]
+impl SoleStoreLocalFactory {
+    pub fn new(
+        store: Arc<Mutex<Store>>,
+        bindings: impl IntoIterator<Item = (PublicationSource, SourceBinding)>,
+        clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
+        databases: Vec<coglet_runtime::router_service::OriginalDatabase>,
+    ) -> Result<Self> {
+        let publication = Arc::new(StoreReceiverPublicationAuthority::new(
+            store, bindings, clock,
+        )?);
+        Ok(Self(
+            coglet_runtime::router_service::OriginalDatabaseFactory::new(databases, publication)?,
+        ))
+    }
+}
+#[cfg(feature = "installed-work-host")]
+impl coglet_runtime::router_service::LocalCollaboratorFactory for SoleStoreLocalFactory {
+    fn prepare(
+        &self,
+        config: &coglet_runtime::DeviceConfig,
+        authority: &Authority,
+    ) -> Result<coglet_runtime::router_service::ReceiverCollaborators> {
+        coglet_runtime::router_service::LocalCollaboratorFactory::prepare(
+            &self.0, config, authority,
+        )
+    }
+}
+
 impl ReceiverPublicationAuthority for StoreReceiverPublicationAuthority {
     fn with_current(
         &self,
@@ -394,6 +426,51 @@ mod tests {
                 .query_row("SELECT high FROM scoped_memory_clock", [], |r| r.get(0))
                 .unwrap()
         }
+    }
+
+    #[cfg(feature = "installed-work-host")]
+    #[test]
+    fn sole_store_factory_keeps_live_original_authority_and_no_default_activation() {
+        use coglet_runtime::router_service::LocalCollaboratorFactory;
+        let f = Fixture::new(true);
+        let config = coglet_runtime::DeviceConfig {
+            hub: f.hub,
+            device: f.device,
+            wal_root: f.root.path().join("absent-wal"),
+            quarantine: f.root.path().join("absent-quarantine"),
+            catalog: json!({}),
+            grants: json!({}),
+            kill_switch: None,
+            targets: BTreeMap::new(),
+            adapter: None,
+            profile: None,
+        };
+        let factory = SoleStoreLocalFactory::new(
+            f.store.clone(),
+            [(f.stamp.clone(), f.access.source.clone())],
+            Arc::new(|| Some(20)),
+            vec![],
+        )
+        .unwrap();
+        let authority = Authority::open(f.root.path().join("store.db")).unwrap();
+        let prepared = factory.prepare(&config, &authority).unwrap();
+        assert!(prepared.databases.is_empty());
+        assert!(!config.wal_root.exists());
+        let gate = prepared.publication.unwrap();
+        let body = f.body("manage.read");
+        let request = f.request(&body, None);
+        gate.with_current(&request, &mut |check| check(std::slice::from_ref(&f.stamp)))
+            .unwrap();
+        f.store
+            .lock()
+            .unwrap()
+            .memory_revoke_grant(&f.access, 2, Some(20))
+            .unwrap();
+        assert!(
+            gate.with_current(&request, &mut |check| check(std::slice::from_ref(&f.stamp)))
+                .is_err()
+        );
+        assert!(factory.prepare(&config, &authority).is_err());
     }
 
     #[test]
