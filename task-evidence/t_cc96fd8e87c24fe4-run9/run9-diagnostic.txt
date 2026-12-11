@@ -1,0 +1,39 @@
+Building for debugging...
+[2 / 6] DailyLoopProof-product
+[4 / 8] DailyLoopProof-product
+[5 / 8] DailyLoopProof-product
+[7 / 8] DailyLoopProof-product
+Build complete! (1.16 sec)
+helper/work_hub_config.json {"peering": {"drive": {"epoch": "2ca2816b008f42608c30060c3b43f85d", "initial_logical_us": 12233, "peers": {"hub:36ffc4b8893a50f25fb738053508c90b4c47bc8b06d3991346cf3e136c3ed2de": {"addresses": ["100.104.201.88:56873"], "receiver_clock_offset": 0}}, "runtime_continuous_at_sample_us": 103224539964}, "links": [{"attending": "hub:36ffc4b8893a50f25fb738053508c90b4c47bc8b06d3991346cf3e136c3ed2de", "household": "0440d6220b1344ad9dcf41856da89774", "local_router": "hub:34e6f02fdf6746d9708eadb8b01367708dc50f0a1e23a9e77bf2171f0b9cb9ad", "remote_router": "hub:36ffc4b8893a50f25fb738053508c90b4c47bc8b06d3991346cf3e136c3ed2de"}], "work_clock": {"coglet": "coglet:a27226fb9f6d62a398c77eb3e0d7d659a9ee054b7a9c46ebec22a7e737e231d4", "fd": 4}}, "work_adapter": {"adapter_clock_at_start_us": 103224540010, "coglet": "coglet:a27226fb9f6d62a398c77eb3e0d7d659a9ee054b7a9c46ebec22a7e737e231d4", "grant_expires_us": 189624540010, "lifetime_s": 86400, "role": "Origin", "runtime_continuous_at_sample_us": 103224539964, "runtime_epoch_at_start_us": 12233, "runtime_uid": 501, "socket": "/Users/daveey/Library/Caches/hermes-coglet-fixtures/cc96-r9/run/r", "surface": "surface:106c075e9a8558e2d96888594e5cb33004d56e9e5267f13fd25d9153fd05ba16"}}
+work_router.json {"hub_state_dir": "/Users/daveey/Library/Caches/hermes-coglet-fixtures/cc96-r9/hub_state", "peering": {"links": [{"household": "0440d6220b1344ad9dcf41856da89774", "local_router": "hub:34e6f02fdf6746d9708eadb8b01367708dc50f0a1e23a9e77bf2171f0b9cb9ad", "remote_router": "hub:36ffc4b8893a50f25fb738053508c90b4c47bc8b06d3991346cf3e136c3ed2de", "attending": "hub:36ffc4b8893a50f25fb738053508c90b4c47bc8b06d3991346cf3e136c3ed2de"}], "drive": {"epoch": "1bc9fc0102234c03890e967c0098a5ca", "initial_logical_us": 1000, "peers": {"hub:36ffc4b8893a50f25fb738053508c90b4c47bc8b06d3991346cf3e136c3ed2de": {"receiver_clock_offset": 0, "addresses": ["100.104.201.88:56873"]}}}}, "lifetime_s": 86400, "grant_ttl_us": 86400000000, "runtime_epoch_at_start_us": 1000}
+DIAGNOSTIC 3 {"phase":"start","passed":true}
+{"phase":"remember","passed":false}
+{"phase":"silent_daily_loop","passed":false}
+ DIAG speech.start accepted=true state=running error=none
+DIAG wait state=error error=closed
+TRACE t=103264671539 start begin generation=1 localReset=false
+TRACE t=103264781356 helper spawned pid=21560
+TRACE t=103265306378 open begin
+TRACE t=103265306380 open complete; hello/selection begin
+TRACE t=103265310408 selection complete
+TRACE t=103265312250 sent capabilities id=- accepted=-
+TRACE t=103265312566 sent grants id=- accepted=-
+TRACE t=103265312592 received act id=2aa2530bf41a3a4fc5ce8a04485c2931 accepted=-
+TRACE t=103265313455 sent accept id=2aa2530bf41a3a4fc5ce8a04485c2931 accepted=boolean(true)
+TRACE t=103265313539 sent event id=- accepted=-
+TRACE t=103265313554 pump nil iteration=1 queued=0 actions=[]
+TRACE t=103265313556 helper check runtime/guest alive=true
+TRACE t=103265313786 pump nil iteration=0 queued=0 actions=[]
+TRACE t=103265313788 helper check runtime/guest alive=true
+TRACE t=103265314331 sent event id=- accepted=-
+TRACE t=103265314340 pump nil iteration=0 queued=0 actions=[]
+TRACE t=103265314340 helper check runtime/guest alive=true
+TRACE t=103265314475 pump nil iteration=0 queued=0 actions=[]
+TRACE t=103265314476 helper check runtime/guest alive=true
+TRACE t=103265314507 pump nil iteration=0 queued=0 actions=[]
+TRACE t=103265314508 helper check runtime/guest alive=true
+TRACE t=103265359003 cleanup begin active=true generation=Optional(1) helper=Optional(21560)
+TRACE t=103265425418 cleanup end
+TRACE t=103265425609 cleanup begin active=false generation=nil helper=nil
+TRACE t=103265425625 cleanup end
+
