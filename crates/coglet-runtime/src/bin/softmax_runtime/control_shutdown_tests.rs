@@ -20,10 +20,14 @@ fn control_eof_and_error_wait_for_coordinator_before_exit() {
         let (_dir, service) = service();
         let (mut app, runtime) = UnixStream::pair().unwrap();
         runtime.set_nonblocking(true).unwrap();
+        let stop_native = service.lock().unwrap().native_shutdown_trigger();
         let held = service.lock().unwrap();
         let shared = service.clone();
         let (done, exited) = std::sync::mpsc::channel();
-        let server = thread::spawn(move || done.send(serve(runtime, shared, None, None)).unwrap());
+        let server = thread::spawn(move || {
+            done.send(serve(runtime, shared, None, None, stop_native))
+                .unwrap()
+        });
         if malformed {
             app.write_all(&[0, 0, 0, 1, b'?']).unwrap();
         } else {
@@ -52,9 +56,11 @@ fn control_eof_and_error_wait_for_coordinator_before_exit() {
 fn contended_shutdown_timeout_is_bounded_and_does_not_rewrite_wal() {
     let (dir, service) = service();
     let before = std::fs::read(dir.path().join("shutdown.wal")).unwrap();
+    let stop_native = service.lock().unwrap().native_shutdown_trigger();
     let held = service.lock().unwrap();
     let shared = service.clone();
     let start = Instant::now();
+    stop_native();
     let result = thread::spawn(move || drain_native(&shared, Duration::from_millis(30)))
         .join()
         .unwrap();
@@ -73,9 +79,10 @@ fn control_error_reports_drain_timeout_without_hiding_unknown_outcome() {
     let (_dir, service) = service();
     let (mut app, runtime) = UnixStream::pair().unwrap();
     runtime.set_nonblocking(true).unwrap();
+    let stop_native = service.lock().unwrap().native_shutdown_trigger();
     let held = service.lock().unwrap();
     let shared = service.clone();
-    let server = thread::spawn(move || serve(runtime, shared, None, None));
+    let server = thread::spawn(move || serve(runtime, shared, None, None, stop_native));
     app.write_all(&[0, 0, 0, 1, b'?']).unwrap();
     let error = server.join().unwrap().unwrap_err();
     assert!(error.contains("invalid app control command"));
@@ -94,10 +101,14 @@ fn sigterm_runs_the_same_bounded_drain() {
             unsafe { libc::signal(libc::SIGTERM, terminate as *const () as libc::sighandler_t) },
             libc::SIG_ERR
         );
+        let stop_native = service.lock().unwrap().native_shutdown_trigger();
         let held = service.lock().unwrap();
         let shared = service.clone();
         let (done, exited) = std::sync::mpsc::channel();
-        let server = thread::spawn(move || done.send(serve(runtime, shared, None, None)).unwrap());
+        let server = thread::spawn(move || {
+            done.send(serve(runtime, shared, None, None, stop_native))
+                .unwrap()
+        });
         assert_eq!(unsafe { libc::raise(libc::SIGTERM) }, 0);
         assert!(matches!(
             exited.recv_timeout(Duration::from_millis(40)),

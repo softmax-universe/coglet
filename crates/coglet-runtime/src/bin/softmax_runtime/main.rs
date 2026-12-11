@@ -26,6 +26,11 @@ fn run(args: &[String]) -> Result<(), String> {
     coglet_runtime::mcp_connector::install_process_custody()?;
     let stream = control::inherited_socket()?;
     let app = service::open(args)?;
+    let stop_native = app
+        .service
+        .lock()
+        .map_err(|_| "runtime service poisoned")?
+        .native_shutdown_trigger();
     for listener in app.listeners {
         std::thread::Builder::new()
             .name("app-surface".into())
@@ -38,5 +43,11 @@ fn run(args: &[String]) -> Result<(), String> {
             })
             .map_err(|e| e.to_string())?;
     }
-    control::serve(stream, app.service, app.catalog, app.mcp_binding)
+    control::serve(
+        stream,
+        app.service,
+        app.catalog,
+        app.mcp_binding,
+        stop_native,
+    )
 }

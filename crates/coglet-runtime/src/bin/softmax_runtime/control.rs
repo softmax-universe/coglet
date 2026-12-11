@@ -27,6 +27,9 @@ use std::{
 };
 
 #[cfg(test)]
+#[path = "control_driver_shutdown_tests.rs"]
+mod driver_shutdown_tests;
+#[cfg(test)]
 #[path = "control_shutdown_tests.rs"]
 mod shutdown_tests;
 
@@ -392,9 +395,10 @@ pub(super) fn serve(
     service: Arc<Mutex<RuntimeService>>,
     catalog: Option<TrustedExtensionCatalog>,
     installed: Option<SurfaceBinding>,
+    stop_native: impl Fn(),
 ) -> Result<(), String> {
     let clock_service = service.clone();
-    let result = supervise(
+    supervise_shutdown(
         &mut stream,
         |request| {
             #[cfg(target_os = "macos")]
@@ -415,16 +419,14 @@ pub(super) fn serve(
         },
         || sample_clock(&clock_service),
         |id, pin, kind| sample_work(&service, id, pin, kind),
-    );
-    // Listener threads can still own a returned native journal after parent EOF
-    // or SIGTERM. Fence new entries and let that SAME worker reconcile before
-    // main exits. Remain below RuntimeHelperProcess's two-second reap deadline;
-    // an overrun remains unknown, never fabricated or automatically replayed.
-    let drained = drain_native(&service, Duration::from_secs(1));
-    match (result, drained) {
-        (Err(control), Err(drain)) => Err(format!("{control}; {drain}")),
-        (control, drain) => control.and(drain),
-    }
+        || {
+            // Fire before any driver teardown, without waiting on the coordinator.
+            // The ORIGINAL worker may reconcile during this bounded grace. Keep
+            // drain + the existing 250ms driver reap below the app's two seconds.
+            stop_native();
+            drain_native(&service, Duration::from_secs(1))
+        },
+    )
 }
 
 fn drain_native(service: &Mutex<RuntimeService>, grace: Duration) -> Result<(), String> {
@@ -489,14 +491,44 @@ fn sample_work(
     Ok(Some(reply))
 }
 
+#[cfg(test)]
 fn supervise(
     stream: &mut UnixStream,
+    attach: impl FnMut((Attach, &UnixStream)) -> Result<Driver, String>,
+    clock: impl FnMut() -> Result<Option<(u64, u64)>, String>,
+    work: impl FnMut(&str, &str, WorkPinKind) -> Result<Option<Vec<u8>>, String>,
+) -> Result<(), String> {
+    supervise_shutdown(stream, attach, clock, work, || Ok(()))
+}
+
+fn supervise_shutdown(
+    stream: &mut UnixStream,
+    attach: impl FnMut((Attach, &UnixStream)) -> Result<Driver, String>,
+    clock: impl FnMut() -> Result<Option<(u64, u64)>, String>,
+    work: impl FnMut(&str, &str, WorkPinKind) -> Result<Option<Vec<u8>>, String>,
+    shutdown: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    let mut driver = None;
+    let result = supervise_loop(stream, &mut driver, attach, clock, work);
+    let drained = shutdown();
+    // Drop can forcibly exit a stuck driver. Entry is already fenced and the
+    // original worker has had its grace; never let drop bypass reconciliation.
+    drop(driver);
+    match (result, drained) {
+        (Err(control), Err(drain)) => Err(format!("{control}; {drain}")),
+        (control, drain) => control.and(drain),
+    }
+}
+
+fn supervise_loop(
+    stream: &mut UnixStream,
+    driver: &mut Option<Driver>,
     mut attach: impl FnMut((Attach, &UnixStream)) -> Result<Driver, String>,
     mut clock: impl FnMut() -> Result<Option<(u64, u64)>, String>,
     mut work: impl FnMut(&str, &str, WorkPinKind) -> Result<Option<Vec<u8>>, String>,
 ) -> Result<(), String> {
     let mut inbox = Inbox::default();
-    let mut driver: Option<Driver> = None;
+
     let mut clock_requested: Option<Instant> = None;
     let mut work_requested: Option<(Instant, String, String, WorkPinKind)> = None;
     while !STOPPING.load(Ordering::Relaxed) {
@@ -530,7 +562,7 @@ fn supervise(
                     return Err("app sent overlapping MCP attachments".into());
                 }
                 match attach((request, stream)) {
-                    Ok(started) => driver = Some(started),
+                    Ok(started) => *driver = Some(started),
                     Err(_) => reply(stream, OFF)?,
                 }
             }
@@ -567,7 +599,7 @@ fn supervise(
                 work_requested = None;
             }
         }
-        if let Some(running) = &mut driver {
+        if let Some(running) = driver.as_mut() {
             if running.finished() {
                 drop(driver.take());
                 reply(stream, OFF)?;
@@ -588,7 +620,6 @@ fn supervise(
             thread::sleep(Duration::from_millis(POLL_MS as u64));
         }
     }
-    drop(driver);
     Ok(())
 }
 

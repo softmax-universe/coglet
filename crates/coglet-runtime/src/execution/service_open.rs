@@ -489,7 +489,7 @@ impl RuntimeService {
             #[cfg(feature = "native-engine")]
             detached_execution: false,
             #[cfg(feature = "native-engine")]
-            native_stopping: false,
+            native_stopping: std::sync::Arc::default(),
             #[cfg(feature = "native-engine")]
             execution_sources: BTreeMap::new(),
             #[cfg(feature = "native-engine")]

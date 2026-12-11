@@ -147,7 +147,10 @@ pub(crate) struct DetachedRun {
 }
 impl RuntimeService {
     fn require_detached_entry(&self, inputs: &Value, basis: &DetachedBasis) -> Result<()> {
-        if self.native_stopping {
+        if self
+            .native_stopping
+            .load(std::sync::atomic::Ordering::Acquire)
+        {
             return Err("permission_denied".into());
         }
         if !self.detached_execution {

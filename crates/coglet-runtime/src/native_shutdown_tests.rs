@@ -64,7 +64,15 @@ fn shutdown_refuses_prepared_guest_before_entry_but_retains_entered_return() {
             }
         }
         if !entered {
-            assert!(!shared.lock().unwrap().begin_native_shutdown());
+            let locked = shared.lock().unwrap();
+            let stop_native = locked.native_shutdown_trigger();
+            // Supervisor can fence entries while coordinator custody is held.
+            stop_native();
+            assert!(
+                locked
+                    .native_stopping
+                    .load(std::sync::atomic::Ordering::Acquire)
+            );
         }
         let result = RuntimeService::execute_detached(
             &shared,

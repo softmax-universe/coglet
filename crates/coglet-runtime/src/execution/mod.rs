@@ -460,7 +460,7 @@ pub struct RuntimeService {
     #[cfg(feature = "native-engine")]
     detached_execution: bool,
     #[cfg(feature = "native-engine")]
-    native_stopping: bool,
+    native_stopping: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// Live connection authority only; deliberately absent from ServiceState/WAL.
     #[cfg(feature = "native-engine")]
     execution_sources: BTreeMap<String, crate::surface::ExecutionSourceLease>,
