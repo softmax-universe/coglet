@@ -89,7 +89,13 @@ pub fn recover(plan: &Path, database: &Path) -> Result<Value> {
         ensure!(r.expires <= expires.parse::<u64>()? && Some(r.expires) == r.replacement["statement"]["expires"].as_u64(),"receipt exceeds retained scope or delegation expiry");
         let exists: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM proto_scopes WHERE peer=?1 AND actor=?2 AND ticket='' AND method='hub.receipt' AND target=?3)", params![r.hub,scope.actor,r.coglet],|row|row.get(0))?;
         ensure!(!exists,"receipt scope already exists; no overwrite/revival");
-        Authority::configure_grant_in(&tx,hub,&grant,clock())?;
+        let existing_grant: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM proto_grants WHERE peer=?1 AND method='hub.receipt' AND target=?2)",
+            params![r.hub, r.coglet],
+            |row| row.get(0),
+        )?;
+        ensure!(!existing_grant, "receipt grant already exists; no overwrite/revival");
+        Authority::configure_grant_in(&tx, hub, &grant, clock())?;
         tx.execute("INSERT INTO proto_scopes(peer,actor,ticket,method,target,expires,generation) VALUES(?1,?2,'','hub.receipt',?3,?4,?5)",params![r.hub,scope.actor,r.coglet,r.expires.to_string(),r.grant_generation.to_string()])?;
         Authority::rotate_delegation_in(&tx,hub,device,&r.coglet,&r.expected,&r.replacement,r.grant_generation,hub,clock)?;
         Authority::authorize_runtime_in(&tx,hub,device,&r.coglet,&scope,&grant,r.replacement["statement"]["generation"].as_u64().unwrap_or(0),clock())?;

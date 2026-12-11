@@ -119,6 +119,29 @@ fn receiver_receipt_recovery_is_scoped_atomic_idempotent_and_preserves_retained_
     for bad in [
         {
             let mut p = plan.clone();
+            p["device"] = json!(hub.to_string());
+            p
+        },
+        {
+            let mut p = plan.clone();
+            p["expires"] = json!(expiry + 1);
+            p["replacement"] = signed(
+                &guest,
+                &hub.to_string(),
+                &device.to_string(),
+                2,
+                expiry + 1,
+                &["manage.patch", "hub.status", "hub.receipt"],
+            );
+            p
+        },
+        {
+            let mut p = plan.clone();
+            p["expires"] = json!(now());
+            p
+        },
+        {
+            let mut p = plan.clone();
             p["actor"] = json!(format!("coglet:{}", guest.public()));
             p
         },
@@ -149,6 +172,14 @@ fn receiver_receipt_recovery_is_scoped_atomic_idempotent_and_preserves_retained_
         assert_eq!(snapshot(), before);
     }
     let sql = rusqlite::Connection::open(&db).unwrap();
+    // A preexisting receipt grant (even an expired predecessor) is never revived.
+    sql.execute("INSERT INTO proto_grants(peer,method,target,expires,generation) VALUES(?1,'hub.receipt',?2,'1','0')", rusqlite::params![hub.to_string(),target]).unwrap();
+    let existing = snapshot();
+    assert!(!recover(&plan).status.success());
+    assert_eq!(snapshot(), existing);
+    sql.execute("DELETE FROM proto_grants WHERE method='hub.receipt'", [])
+        .unwrap();
+    assert_eq!(snapshot(), before);
     sql.execute_batch("CREATE TRIGGER fail_rotation BEFORE UPDATE ON proto_delegations BEGIN SELECT RAISE(ABORT,'test failure'); END").unwrap();
     assert!(!recover(&plan).status.success());
     assert_eq!(
@@ -194,6 +225,13 @@ fn receiver_receipt_recovery_is_scoped_atomic_idempotent_and_preserves_retained_
         )
         .is_err()
     );
+    // Exact retry must reauthorize the scope; a missing scope is not healed.
+    let sql = rusqlite::Connection::open(&db).unwrap();
+    sql.execute("DELETE FROM proto_scopes WHERE method='hub.receipt'", [])
+        .unwrap();
+    let revoked = snapshot();
+    assert!(!recover(&plan).status.success());
+    assert_eq!(snapshot(), revoked);
     a.revoke_delegation(hub, &target).unwrap();
     assert!(!recover(&plan).status.success());
 }

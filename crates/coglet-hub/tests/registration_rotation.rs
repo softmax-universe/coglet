@@ -187,7 +187,17 @@ async fn rotation_refuses_missing_grants_changes_bad_signature_and_nonincreasing
     signature.delegation["signature"] = json!("00".repeat(64));
     let mut foreign = f.registration(2, NEW);
     foreign.device = f.hub.public().to_string();
+    let mut expiry = f.registration(2, NEW);
+    expiry.delegation["statement"]["expires"] = json!(f.expiry + 1);
+    let signature_bytes = f
+        .guest
+        .sign(&signing::preimage("delegation", &expiry.delegation["statement"]).unwrap());
+    expiry.delegation["signature"] = json!(hex::encode(signature_bytes.to_bytes()));
+    let mut grant_generation = f.registration(2, NEW);
+    grant_generation.grant_generation = 2;
     for bad in [
+        expiry,
+        grant_generation,
         bad,
         signature,
         foreign,
