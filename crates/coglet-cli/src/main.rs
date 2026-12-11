@@ -89,6 +89,13 @@ enum Commands {
         #[arg(long)]
         output: PathBuf,
     },
+    /// Repair only omitted hub.receipt using a higher retained-key delegation
+    RecoverReceiverReceipt {
+        #[arg(long)]
+        plan: PathBuf,
+        #[arg(long)]
+        authority: PathBuf,
+    },
     /// Build/sign, transfer, install and start through the router's local admin socket
     Deploy(Deployment),
     /// Build/sign and transfer only; does not install or start
@@ -325,6 +332,9 @@ async fn execute(cli: Cli) -> Result<Value> {
                 })
                 .transpose()?;
             enrollment::enroll(&identity, hub.parse()?, address, invite.as_deref()).await
+        }
+        Commands::RecoverReceiverReceipt { plan, authority } => {
+            coglet_cli::receiver_recovery::recover(&plan, &authority)
         }
         Commands::ProvisionReceiver { plan, output } => {
             coglet_cli::receiver::provision(&plan, &output)

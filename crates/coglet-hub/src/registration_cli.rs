@@ -68,8 +68,26 @@ fn now() -> Option<u64> {
         .map(|t| t.as_secs())
 }
 
-pub(super) async fn run(root: &Path, key: &SecretKey, uid: u32, path: &Path) -> Result<Value> {
-    let config: Config = read_private_json(path, uid)?;
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Rotation {
+    expected: Registration,
+    replacement: Config,
+}
+
+pub(super) async fn run(
+    root: &Path,
+    key: &SecretKey,
+    uid: u32,
+    path: &Path,
+    mode: &str,
+) -> Result<Value> {
+    let (config, expected) = if mode == "rotate-coglet-delegation" {
+        let rotation: Rotation = read_private_json(path, uid)?;
+        (rotation.replacement, Some(rotation.expected))
+    } else {
+        (read_private_json::<Config>(path, uid)?, None)
+    };
     let device = match &config.device_key_path {
         Some(path) => {
             // The device CLI's identity file is raw, not the hub's hex encoding.
@@ -116,15 +134,20 @@ pub(super) async fn run(root: &Path, key: &SecretKey, uid: u32, path: &Path) -> 
         events: config.events,
         actions: config.actions,
     };
-    let kernel = Kernel::open(root, key.public(), Arc::new(now))?;
-    if config.device_key_path.is_none() {
-        // Kernel::open first validates the canonical Store and rejects split
-        // authority.db state. A null-invite recovery checks existing enrollment
-        // only: it cannot enroll an unknown peer or install grants. Never export
-        // or synthesize a device secret for a retained Keychain identity.
-        Authority::open(root.join("kernel.db"))?.enroll(device, None)?;
+    if mode != "preview-coglet-registration" {
+        let kernel = Kernel::open(root, key.public(), Arc::new(now))?;
+        if config.device_key_path.is_none() {
+            // Existing enrollment only; never export a retained device secret.
+            Authority::open(root.join("kernel.db"))?.enroll(device, None)?;
+        }
+        if let Some(expected) = expected {
+            kernel
+                .rotate_registration_delegation(expected, registration.clone())
+                .await?;
+        } else {
+            kernel.register(registration.clone()).await?;
+        }
     }
-    kernel.register(registration.clone()).await?;
     let grants: Vec<Grant> = config
         .methods
         .into_iter()

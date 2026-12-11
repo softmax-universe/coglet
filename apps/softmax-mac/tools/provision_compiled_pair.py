@@ -14,6 +14,7 @@ import re
 import stat
 import subprocess
 import uuid
+import time
 
 from install_speech_echo import (browser_catalogs, closed_pairs, prepare_browser_work,
                                  prepare_face_work, WORK_GRANTS, BROWSER_GRANTS)
@@ -103,11 +104,28 @@ def materialize(runtime, destination, coglet):
     return setup["manifest"]
 
 
-def merge_exact(entries, added, key):
+def receipt_rotation(expected, replacement):
+    """Structural config merge only; production CLI/Authority verify signatures."""
+    old, new = expected["statement"], replacement["statement"]
+    policy = {**new, "generation": old["generation"], "expires": old["expires"],
+              "methods": old["methods"]}
+    return (policy == old and "hub.receipt" not in old["methods"]
+            and set(new["methods"]) == set(old["methods"]) | {"hub.receipt"}
+            and len(new["methods"]) == len(old["methods"]) + 1
+            and new["generation"] > old["generation"]
+            and new["expires"] <= old["expires"]
+            and replacement["signer"] == expected["signer"])
+
+
+def merge_exact(entries, added, key, *, expected=None):
     result = list(entries)
     old = [item for item in result if item[key] == added[key]]
     if old and (len(old) != 1 or old[0] != added):
-        raise ValueError("conflicting protected router record: " + key)
+        if (expected is None or len(old) != 1 or key != "coglet" or expected != old[0]
+                or {**added, "delegation": expected["delegation"]} != expected
+                or not receipt_rotation(expected["delegation"], added["delegation"])):
+            raise ValueError("conflicting protected router record: " + key)
+        return [added if item == expected else item for item in result]
     if not old:
         result.append(added)
     return result
@@ -132,6 +150,40 @@ def target_pin(runtime_path, registration):
             "native_schedule": runtime["native_schedule"]}
 
 
+DEPLOY_METHODS = frozenset({"manage.patch", "hub.receipt", "hub.status", "hub.install", "hub.start"})
+
+
+def preflight_registration(receipt, router, now):
+    """Intersect real signed preview, exact proposed peer grants and operator ceilings.
+
+    This is planned configuration admission, not proof grants are installed on
+    either host. Production dispatch independently rechecks live Authority.
+    """
+    registration = receipt["registration"]
+    statement = registration["delegation"]["statement"]
+    peer = receipt["peer"]
+    operator = router.get("operator", {})
+    if (statement["device"] != registration["device"]
+            or statement["coglet"] != registration["coglet"]
+            or peer["device"] != registration["device"]
+            or not DEPLOY_METHODS <= set(statement["methods"])
+            or statement["expires"] <= now
+            or operator.get("actor") != "hub:" + statement["hub"]
+            or "deploy" not in operator.get("operations", [])):
+        raise ValueError("pair lacks signed deploy/receipt authority")
+    for method in DEPLOY_METHODS:
+        grants = [g for g in peer["grants"] if g["method"] == method
+                  and g.get("target") == registration["coglet"]]
+        ceilings = [g for g in operator.get("grants", []) if g["method"] == method
+                    and g.get("target") == registration["coglet"]
+                    and g["peer"] == registration["device"]]
+        if (len(grants) != 1 or len(ceilings) != 1
+                or grants[0]["generation"] != registration["grant_generation"]
+                or not now < grants[0]["expires"] <= statement["expires"]
+                or not grants[0]["expires"] <= ceilings[0]["max_expires_unix_s"]):
+            raise ValueError("pair lacks exact-target deploy grant intersection: " + method)
+
+
 def prepare(plan_path):
     plan = private_json(plan_path, 1024 * 1024)
     if set(plan) - {"receiver_config"} != {"hub_root", "hub_binary", "coglet_binary", "router_config",
@@ -152,10 +204,16 @@ def prepare(plan_path):
                           "delegation_id", "generation"}:
             raise ValueError("invalid closed pair member")
         registration = absolute(entry["registration"])
-        code, receipt = invoke([hub, "register-coglet", root, registration])
+        code, receipt = invoke([hub, "preview-coglet-registration", root, registration])
         if code != 0:
             raise ValueError("registration did not complete")
+        preflight_registration(receipt, router, time.time())
         receipts[role] = receipt
+    # BOTH members must pass before either immutable registration is admitted.
+    for role in ("face", "browser"):
+        code, receipt = invoke([hub, "register-coglet", root, absolute(plan[role]["registration"])])
+        if code != 0 or receipt != receipts[role]:
+            raise ValueError("registration differs from authenticated preview")
     output.mkdir(mode=0o700)
     try:
         return prepare_registered(plan, router, receipts, output)
@@ -263,17 +321,27 @@ def retained_receiver(path, router, receipts, target_pins):
     return receiver
 
 
-def merge_grants(grants, added):
+def merge_grants(grants, added, *, expected=None):
     matching = [g for g in grants if (g["method"], g.get("target")) == (added["method"], added.get("target"))]
     if matching and (len(matching) != 1 or matching[0] != added):
-        raise ValueError("conflicting protected peer grant")
+        if (expected is None or len(matching) != 1 or expected != matching[0]
+                or {**added, "generation": expected["generation"], "expires": expected["expires"]} != expected
+                or added["generation"] <= expected["generation"]
+                or added["expires"] > expected["expires"]):
+            raise ValueError("conflicting protected peer grant")
+        return [added if item == expected else item for item in grants]
     return grants if matching else [*grants, added]
 
 
-def merge_exact_recipe(recipes, added):
+def merge_exact_recipe(recipes, added, *, expected=None):
     matches = [r for r in recipes if r["target"]["coglet"] == added["target"]["coglet"]]
     if matches and (len(matches) != 1 or matches[0] != added):
-        raise ValueError("conflicting protected build recipe")
+        if (expected is None or len(matches) != 1 or expected != matches[0]
+                or {**added, "delegation": expected["delegation"]} != expected
+                or added["delegation"]["id"] != expected["delegation"]["id"]
+                or not receipt_rotation(expected["delegation"]["signed"], added["delegation"]["signed"])):
+            raise ValueError("conflicting protected build recipe")
+        return [added if item == expected else item for item in recipes]
     return recipes if matches else [*recipes, added]
 
 

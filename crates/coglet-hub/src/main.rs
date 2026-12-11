@@ -384,6 +384,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 | "prepare-compiled-pair"
                 | "coglet-identity"
                 | "register-coglet"
+                | "preview-coglet-registration"
+                | "rotate-coglet-delegation"
                 | "serve"
                 | "pin-work"
                 | "pin-peer"
@@ -395,6 +397,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             args[1].as_str(),
             "serve"
                 | "register-coglet"
+                | "preview-coglet-registration"
+                | "rotate-coglet-delegation"
                 | "pin-work"
                 | "pin-peer"
                 | "retire-work"
@@ -418,7 +422,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     let root = Path::new(&args[2]);
-    let (key, _state_lock) = if args[1] == "register-coglet" {
+    let (key, _state_lock) = if matches!(
+        args[1].as_str(),
+        "register-coglet" | "preview-coglet-registration" | "rotate-coglet-delegation"
+    ) {
         registration_cli::identity(root)?
     } else {
         identity(root)?
@@ -429,13 +436,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     use std::os::unix::fs::MetadataExt;
     let service_uid = fs::symlink_metadata(root)?.uid();
-    if args[1] == "register-coglet" {
+    if matches!(
+        args[1].as_str(),
+        "register-coglet" | "preview-coglet-registration" | "rotate-coglet-delegation"
+    ) {
         if unsafe { libc::geteuid() } != service_uid {
             return Err("registration requires the state owner UID".into());
         }
         println!(
             "{}",
-            registration_cli::run(root, &key, service_uid, Path::new(&args[3])).await?
+            registration_cli::run(root, &key, service_uid, Path::new(&args[3]), &args[1]).await?
         );
         return Ok(());
     }
