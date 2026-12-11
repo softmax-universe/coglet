@@ -97,6 +97,9 @@ impl<E: Engine> Engine for SharedAttempt<'_, E> {
                     #[cfg(not(unix))]
                     let native_refused = false;
                     if native_refused
+                        || service
+                            .native_stopping
+                            .load(std::sync::atomic::Ordering::Acquire)
                         || recheck().is_err()
                         || self.authority.check_target(&service).is_err()
                     {
