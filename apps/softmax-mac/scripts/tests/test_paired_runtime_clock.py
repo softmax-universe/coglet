@@ -1,6 +1,9 @@
 import importlib.util
 from pathlib import Path
 import unittest
+import json
+import subprocess
+import sys
 
 PATH = Path(__file__).resolve().parents[2] / 'tools/paired_runtime_clock.py'
 spec = importlib.util.spec_from_file_location('paired_clock', PATH)
@@ -58,6 +61,20 @@ class PairedRuntimeClockTests(unittest.TestCase):
                 self.pair(origin=value)
         with self.assertRaises(ValueError):
             self.pair(receiver=sample('origin', 9000, 200, 220))
+
+    def test_cli_executes_and_refuses_ambiguous_input(self):
+        command = [sys.executable, str(PATH), '--max-uncertainty-us', '15',
+                   '--max-span-us', '120']
+        pair = dict(origin=sample('o', 1000, 100, 110),
+                    receiver=sample('r', 9000, 200, 220))
+        result = subprocess.run(command, input=json.dumps(pair), text=True,
+                                capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)['receiver_clock_offset'], 7895)
+        for data in ('{}', 'x' * 8193, json.dumps({**pair, 'extra': True})):
+            result = subprocess.run(command, input=data, text=True, capture_output=True)
+            self.assertEqual(result.returncode, 2)
+            self.assertEqual(result.stdout, '')
 
     def test_signed_offset_overflow_rejected(self):
         with self.assertRaises(ValueError):
