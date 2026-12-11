@@ -400,7 +400,14 @@ impl Executor {
                 }
             })
             .await
-            .map_err(|_| Error::Unavailable)??;
+            .map_err(|_| {
+                eprintln!("installed Work completion coordinator timed out");
+                Error::Unavailable
+            })?
+            .map_err(|error| {
+                eprintln!("installed Work calibrated completion refused");
+                error
+            })?;
             let source = self.clock.clone();
             let driver = LiveDriver::new(
                 Arc::new(move || WorkClock {
