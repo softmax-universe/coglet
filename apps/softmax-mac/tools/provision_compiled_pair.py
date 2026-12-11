@@ -14,6 +14,7 @@ import re
 import stat
 import subprocess
 import uuid
+import time
 
 from install_speech_echo import (browser_catalogs, closed_pairs, prepare_browser_work,
                                  prepare_face_work, WORK_GRANTS, BROWSER_GRANTS)
@@ -132,6 +133,39 @@ def target_pin(runtime_path, registration):
             "native_schedule": runtime["native_schedule"]}
 
 
+DEPLOY_METHODS = frozenset({"manage.patch", "hub.receipt", "hub.status", "hub.install", "hub.start"})
+
+
+def preflight_registration(receipt, router, now):
+    """Intersect real signed preview, exact proposed peer grants and operator ceilings.
+
+    This is planned configuration admission, not proof grants are installed on
+    either host. Production dispatch independently rechecks live Authority.
+    """
+    registration = receipt["registration"]
+    statement = registration["delegation"]["statement"]
+    peer = receipt["peer"]
+    operator = router.get("operator", {})
+    if (statement["device"] != registration["device"]
+            or statement["coglet"] != registration["coglet"]
+            or peer["device"] != registration["device"]
+            or not DEPLOY_METHODS <= set(statement["methods"])
+            or statement["expires"] <= now
+            or "deploy" not in operator.get("operations", [])):
+        raise ValueError("pair lacks signed deploy/receipt authority")
+    for method in DEPLOY_METHODS:
+        grants = [g for g in peer["grants"] if g["method"] == method
+                  and g.get("target") == registration["coglet"]]
+        ceilings = [g for g in operator.get("grants", []) if g["method"] == method
+                    and g.get("target") == registration["coglet"]
+                    and g["peer"] == registration["device"]]
+        if (len(grants) != 1 or len(ceilings) != 1
+                or grants[0]["generation"] != registration["grant_generation"]
+                or not now < grants[0]["expires"] <= statement["expires"]
+                or not grants[0]["expires"] <= ceilings[0]["max_expires_unix_s"]):
+            raise ValueError("pair lacks exact-target deploy grant intersection: " + method)
+
+
 def prepare(plan_path):
     plan = private_json(plan_path, 1024 * 1024)
     if set(plan) - {"receiver_config"} != {"hub_root", "hub_binary", "coglet_binary", "router_config",
@@ -152,10 +186,16 @@ def prepare(plan_path):
                           "delegation_id", "generation"}:
             raise ValueError("invalid closed pair member")
         registration = absolute(entry["registration"])
-        code, receipt = invoke([hub, "register-coglet", root, registration])
+        code, receipt = invoke([hub, "preview-coglet-registration", root, registration])
         if code != 0:
             raise ValueError("registration did not complete")
+        preflight_registration(receipt, router, time.time())
         receipts[role] = receipt
+    # BOTH members must pass before either immutable registration is admitted.
+    for role in ("face", "browser"):
+        code, receipt = invoke([hub, "register-coglet", root, absolute(plan[role]["registration"])])
+        if code != 0 or receipt != receipts[role]:
+            raise ValueError("registration differs from authenticated preview")
     output.mkdir(mode=0o700)
     try:
         return prepare_registered(plan, router, receipts, output)

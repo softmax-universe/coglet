@@ -15,6 +15,7 @@ pub mod enrollment;
 pub mod operator;
 pub mod process;
 pub mod receiver;
+pub mod receiver_recovery;
 #[rustfmt::skip]
 #[path = "../../../spikes/cross-engine-hash/host-wasmtime/src/nancanon.rs"]
 mod nancanon;

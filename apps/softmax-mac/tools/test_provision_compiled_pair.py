@@ -140,6 +140,57 @@ class ProvisionTests(unittest.TestCase):
         call.assert_not_called()
 
 
+    def preflight_fixture(self):
+        methods = sorted(pair.DEPLOY_METHODS)
+        receipt = {"registration": {"coglet": "target", "device": "peer", "grant_generation": 1,
+            "delegation": {"statement": {"device": "peer", "coglet": "target", "expires": 200,
+                                          "methods": methods}}},
+            "peer": {"device": "peer", "grants": [{"method": m, "target": "target",
+                "generation": 1, "expires": 200} for m in methods]}}
+        router = {"operator": {"operations": ["deploy"], "grants": [{"peer": "peer",
+            "method": m, "target": "target", "max_expires_unix_s": 200} for m in methods]}}
+        return receipt, router
+
+    def test_preflight_intersects_signed_methods_peer_grants_and_exact_operator_scope(self):
+        receipt, router = self.preflight_fixture()
+        pair.preflight_registration(receipt, router, 100)
+        for field in ("signed", "grant", "ceiling", "foreign_target", "foreign_peer", "expired", "generation"):
+            r, c = copy.deepcopy(receipt), copy.deepcopy(router)
+            if field == "signed":
+                r["registration"]["delegation"]["statement"]["methods"].remove("hub.receipt")
+            elif field == "grant":
+                r["peer"]["grants"] = [g for g in r["peer"]["grants"] if g["method"] != "hub.receipt"]
+            elif field == "ceiling":
+                c["operator"]["grants"] = [g for g in c["operator"]["grants"] if g["method"] != "hub.receipt"]
+            elif field == "foreign_target":
+                c["operator"]["grants"][0]["target"] = None
+            elif field == "foreign_peer":
+                c["operator"]["grants"][0]["peer"] = "other"
+            elif field == "expired":
+                r["peer"]["grants"][0]["expires"] = 100
+            else:
+                r["peer"]["grants"][0]["generation"] = 2
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                pair.preflight_registration(r, c, 100)
+
+    def test_second_member_preflight_failure_never_registers_first_member(self):
+        receipt, router = self.preflight_fixture()
+        entry = {"registration": "/operator/member", "runtime": "/operator/runtime",
+                 "original_wasm": "/operator/wasm", "source_root": "/operator/source",
+                 "profile_id": "profile", "delegation_id": "delegation", "generation": 1}
+        plan = self.private("plan", {"hub_root": "/operator/hub", "hub_binary": "/operator/hub-bin",
+            "coglet_binary": "/operator/cli", "router_config": str(self.private("router", router)),
+            "operator_socket": "/operator/socket", "qualification": {}, "output": str(self.root / "output"),
+            "face": entry, "browser": entry})
+        bad = copy.deepcopy(receipt)
+        bad["registration"]["delegation"]["statement"]["methods"].remove("hub.receipt")
+        with patch.object(pair, "invoke", side_effect=[(0, receipt), (0, bad)]) as calls, \
+                patch.object(pair.time, "time", return_value=100), self.assertRaises(ValueError):
+            pair.prepare(plan)
+        self.assertEqual([c.args[0][1] for c in calls.call_args_list],
+                         ["preview-coglet-registration", "preview-coglet-registration"])
+        self.assertFalse((self.root / "output").exists())
+
     def test_retained_receiver_preserves_native_gates_and_requires_exact_pins(self):
         receiver = {"device": "peer", "hub": "hub", "identity_stdin": True,
                     "authority_path": "/operator/authority", "validator_path": "/operator/validator",

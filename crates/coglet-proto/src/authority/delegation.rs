@@ -75,6 +75,95 @@ impl Authority {
         Ok(())
     }
 
+    /// Trusted-local retained-registration rotation in the caller's sole-Store
+    /// IMMEDIATE transaction. Exact active predecessor, device, grant generation
+    /// and finite expiry are preserved; this installs no enrollment or grants.
+    #[allow(clippy::too_many_arguments)]
+    pub fn rotate_delegation_in(
+        tx: &rusqlite::Transaction<'_>,
+        hub: EndpointId,
+        device: EndpointId,
+        coglet: &str,
+        expected: &Value,
+        signed: &Value,
+        grant_generation: u64,
+        grant_peer: EndpointId,
+        trusted_clock: impl Fn() -> Option<u64>,
+    ) -> Result<()> {
+        let (generation, methods) = verified_methods(hub, device, coglet, signed, &trusted_clock)?;
+        let old: Option<(String, bool)> = tx.query_row(
+            "SELECT signed,active FROM proto_delegations WHERE hub=?1 AND coglet=?2 AND purpose='delegation' AND device=?3",
+            params![hub.to_string(), coglet, device.to_string()], |r| Ok((r.get(0)?, r.get(1)?)),
+        ).optional()?;
+        let (old, active) = old.ok_or(AuthorityError::PermissionDenied)?;
+        let old: Value = serde_json::from_str(&old).map_err(|_| AuthorityError::Storage)?;
+        if !active
+            || old != *expected
+            || !old["statement"]["generation"]
+                .as_u64()
+                .is_some_and(|n| generation > n)
+            || !old["statement"]["expires"]
+                .as_u64()
+                .zip(signed["statement"]["expires"].as_u64())
+                .is_some_and(|(old, new)| new <= old)
+        {
+            return Err(AuthorityError::PermissionDenied);
+        }
+        let mut allowed = crate::signing::delegation_methods(expected, &coglet[7..], None)
+            .map_err(|_| AuthorityError::PermissionDenied)?;
+        allowed.push("hub.receipt".into());
+        allowed.sort();
+        allowed.dedup();
+        let mut selected = methods.clone();
+        selected.sort();
+        if selected != allowed
+            || expected["statement"]["methods"]
+                .as_array()
+                .is_some_and(|m| m.iter().any(|m| m == "hub.receipt"))
+        {
+            return Err(AuthorityError::PermissionDenied);
+        }
+        let now = trusted_clock().ok_or(AuthorityError::PermissionDenied)?;
+        let enrolled: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM proto_peers WHERE peer=?1)",
+            [grant_peer.to_string()],
+            |r| r.get(0),
+        )?;
+        if !enrolled {
+            return Err(AuthorityError::Unauthenticated);
+        }
+        for method in methods {
+            let grant: Option<(String, String)> = tx.query_row(
+                "SELECT generation,expires FROM proto_grants WHERE peer=?1 AND method=?2 AND target=?3",
+                params![grant_peer.to_string(), method, coglet], |r| Ok((r.get(0)?,r.get(1)?)),
+            ).optional()?;
+            let (generation, expires) = grant.ok_or(AuthorityError::PermissionDenied)?;
+            if generation
+                .parse::<u64>()
+                .map_err(|_| AuthorityError::Storage)?
+                != grant_generation
+                || expires
+                    .parse::<u64>()
+                    .map_err(|_| AuthorityError::Storage)?
+                    < signed["statement"]["expires"]
+                        .as_u64()
+                        .ok_or(AuthorityError::PermissionDenied)?
+                || now
+                    >= expires
+                        .parse::<u64>()
+                        .map_err(|_| AuthorityError::Storage)?
+            {
+                return Err(AuthorityError::PermissionDenied);
+            }
+        }
+        let changed = tx.execute("UPDATE proto_delegations SET generation=?3,signed=?4 WHERE hub=?1 AND coglet=?2 AND purpose='delegation'", params![hub.to_string(), coglet, generation.to_string(), serde_json::to_string(signed).map_err(|_| AuthorityError::InvalidArgument)?])?;
+        if changed != 1 {
+            return Err(AuthorityError::Storage);
+        }
+        verified(hub, device, coglet, signed, trusted_clock)?;
+        Ok(())
+    }
+
     /// Retain generation and statement as a durable tombstone. A signature alone
     /// cannot restore it; only an operator-approved strictly higher generation.
     pub fn revoke_delegation(&self, hub: EndpointId, coglet: &str) -> Result<()> {
