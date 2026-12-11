@@ -9,6 +9,40 @@ use crate::operator::{
 use coglet_proto::authority::{LocalConfiguration, LocalInvite};
 use rusqlite::Transaction;
 
+impl Kernel {
+    /// Explicit trusted-local rotation for an already registered target. Only
+    /// the signed delegation changes; ownership, grants and event/action policy
+    /// remain immutable. No remote signature automatically invokes this API.
+    pub async fn rotate_registration_delegation(
+        &self,
+        expected: Registration,
+        replacement: Registration,
+    ) -> Result<()> {
+        self.work(move |s| {
+            let mut policy = replacement.clone();
+            policy.delegation = expected.delegation.clone();
+            if policy != expected { return Err(Error::Denied); }
+            let device = replacement.device.parse().map_err(|_| Error::Invalid)?;
+            s.authority.configure_local(|_| -> Result<()> {
+                let tx = s.store.db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+                let text: String = tx.query_row("SELECT config FROM registry WHERE target=?1", [&replacement.coglet], |r|r.get(0)).optional()?.ok_or(Error::Denied)?;
+                let current: Registration = serde_json::from_str(&text)?;
+                if current == replacement {
+                    // An exact retry cannot resurrect a revoked or superseded proof.
+                    Authority::authorize_publication_in(&tx,s.hub,device,&replacement.coglet,&replacement.delegation,|| (s.clock)())?;
+                    return Ok(());
+                }
+                if current != expected { return Err(Error::Conflict(0)); }
+                Authority::rotate_delegation_in(&tx,s.hub,device,&replacement.coglet,&expected.delegation,&replacement.delegation,replacement.grant_generation,device,|| (s.clock)())?;
+                if tx.execute("UPDATE registry SET config=?2 WHERE target=?1",params![replacement.coglet,serde_json::to_string(&replacement)?])? != 1 { return Err(Error::Denied); }
+                audit(&tx,json!({"method":"operator.rotate_registration_delegation","target":replacement.coglet,"peer":replacement.device,"generation":replacement.delegation["statement"]["generation"],"outcome":"registered"}))?;
+                tx.commit()?;
+                Ok(())
+            })
+        }).await
+    }
+}
+
 fn grant(p: &Value) -> Result<Grant> {
     Ok(Grant {
         method: p["method"].as_str().ok_or(Error::Invalid)?.into(),
