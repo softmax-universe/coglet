@@ -174,9 +174,7 @@ impl Executor {
             let candidate = store
                 .lock()
                 .map_err(|_| Error::Unavailable)?
-                .work_adapter_next_delivery_scoped(
-                    WorkRole::Executor,
-                    &self.source,
+                .work_executor_next_delivery_for_peer(
                     &self.witness.target,
                     &skipped,
                     self.peer.as_ref().map(|p| format!("hub:{p}")).as_deref(),
@@ -189,7 +187,6 @@ impl Executor {
                 tokio::time::sleep(Duration::from_millis(20)).await;
                 continue;
             };
-            // One receiver/source session: a second peer must not supersede its grants.
             let Ok(_gate) = self.gate.try_lock() else {
                 tokio::time::sleep(Duration::from_millis(20)).await;
                 continue;
@@ -492,50 +489,39 @@ impl coglet_runtime::router_service::Composition for Host {
         ).map_err(|_| "Work links unavailable")?.query_map([&settings.target], |r| r.get::<_, String>(0))
             .map_err(|_| "Work links unavailable")?.collect::<Result<Vec<_>, _>>()
             .map_err(|_| "Work links unavailable")?;
-        for body in bodies {
-            let link: crate::work_router::WorkLink =
-                serde_json::from_str(&body).map_err(|_| "Work link invalid")?;
-            if link.private.is_some() {
-                continue;
+        for configured in &settings.peering.links {
+            for body in &bodies {
+                let link: crate::work_router::WorkLink =
+                    serde_json::from_str(&body).map_err(|_| "Work link invalid")?;
+                if link.private.is_some() {
+                    continue;
+                }
+                if configured.household != link.household
+                    || configured.local_router != link.local_router
+                    || configured.remote_router != link.remote_router
+                {
+                    continue;
+                }
+                let witness = store
+                    .work_router_pinned_witness_for(
+                        WorkRole::Executor,
+                        &settings.target,
+                        (&link.origin, &link.local_router, &link.remote_router),
+                    )
+                    .map_err(|_| "Work witness unavailable")?;
+                let peer = link
+                    .remote_router
+                    .strip_prefix("hub:")
+                    .ok_or("Work peer invalid")?
+                    .parse()
+                    .map_err(|_| "Work peer invalid")?;
+                if witnesses.iter().any(|(p, _)| *p == peer) {
+                    return Err("Work peer ambiguous".into());
+                }
+                witnesses.push((peer, witness));
             }
-            if !settings.peering.links.iter().any(|p| {
-                p.household == link.household
-                    && p.local_router == link.local_router
-                    && p.remote_router == link.remote_router
-            }) {
-                return Err("Work peer missing".into());
-            }
-            let witness = store
-                .work_router_pinned_witness_for(
-                    WorkRole::Executor,
-                    &settings.target,
-                    Some((&link.origin, &link.local_router, &link.remote_router)),
-                )
-                .map_err(|_| "Work witness unavailable")?;
-            let peer = link
-                .remote_router
-                .strip_prefix("hub:")
-                .ok_or("Work peer invalid")?
-                .parse()
-                .map_err(|_| "Work peer invalid")?;
-            if witnesses.iter().any(|(p, _)| *p == peer) {
-                return Err("Work peer ambiguous".into());
-            }
-            witnesses.push((peer, witness));
         }
-        witnesses.sort_by_key(|(peer, _)| {
-            settings
-                .peering
-                .links
-                .iter()
-                .position(|p| p.remote_router == format!("hub:{peer}"))
-                .unwrap_or(usize::MAX)
-        });
-        let witness = witnesses
-            .first()
-            .ok_or("Work witness unavailable")?
-            .1
-            .clone();
+        let (_, witness) = witnesses.first().ok_or("Work witness unavailable")?;
         if let Some(policy) = &settings.ask {
             store
                 .work_ask_provision(&settings.target, policy)

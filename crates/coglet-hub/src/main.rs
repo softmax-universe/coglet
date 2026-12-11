@@ -241,7 +241,7 @@ fn pin_work(
     let witness = match store.work_router_pinned_witness_for(
         pin.role,
         &local_coglet,
-        Some((&pin.origin, &pin.local_router, &pin.remote_router)),
+        (&pin.origin, &pin.local_router, &pin.remote_router),
     ) {
         Ok(existing) => existing,
         Err(_) => {

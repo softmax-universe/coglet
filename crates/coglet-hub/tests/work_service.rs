@@ -140,7 +140,7 @@ fn multi_origin_executor_witnesses_are_exact_and_ambiguous_lookup_denies() {
         link.executor = first.witness.target.clone();
         link.origin = format!("coglet:{}", SecretKey::generate().public());
         store.work_router_pin_link(&link).unwrap();
-        let selector = Some((&*link.origin, &*link.local_router, &*link.remote_router));
+        let selector = (&*link.origin, &*link.local_router, &*link.remote_router);
         let got = store
             .work_router_pinned_witness_for(WorkRole::Executor, &link.executor, selector)
             .unwrap();
