@@ -258,15 +258,21 @@ impl Service {
                 stopped.clone(),
             );
             tokio::pin!(execution);
-            tokio::select! {
+            let result = tokio::select! {
                 _ = serving => {
                     stopped.store(true, std::sync::atomic::Ordering::Release);
                     session.revoke();
                     connection.close(1u32.into(), b"installed Work stopping");
-                    let _ = execution.await;
+                    execution.await
                 },
-                _ = &mut execution => {},
-            }
+                result = &mut execution => result,
+            };
+            // Never print native/provider errors: they may contain private data.
+            // Fixed classifications retain the failure without discarding it.
+            eprintln!(
+                "installed Work executor ended: {}",
+                execution_outcome(&result)
+            );
             session.revoke();
             connection.close(1u32.into(), b"installed Work ended");
             return true;
@@ -284,6 +290,37 @@ impl Service {
         }
         false
     }
+}
+#[cfg(feature = "installed-work-host")]
+fn execution_outcome(result: &crate::Result<()>) -> &'static str {
+    match result {
+        Ok(()) => "completed",
+        Err(Error::Denied) => "permission_denied",
+        Err(Error::DeadlineExceeded) => "deadline_exceeded",
+        Err(Error::WorkReceiverBusy) => "receiver_busy",
+        Err(Error::Storage(_)) => "storage_unavailable",
+        Err(Error::Encoding(_)) => "invalid_encoding",
+        Err(_) => "unavailable",
+    }
+}
+#[cfg(all(test, feature = "installed-work-host"))]
+#[test]
+fn executor_outcome_never_formats_private_error() {
+    let private = serde_json::from_str::<Value>("private provider response").unwrap_err();
+    assert_eq!(
+        execution_outcome(&Err(Error::Encoding(private))),
+        "invalid_encoding"
+    );
+    assert_eq!(execution_outcome(&Ok(())), "completed");
+    assert_eq!(execution_outcome(&Err(Error::Denied)), "permission_denied");
+    assert_eq!(
+        execution_outcome(&Err(Error::DeadlineExceeded)),
+        "deadline_exceeded"
+    );
+    assert_eq!(
+        execution_outcome(&Err(Error::WorkReceiverBusy)),
+        "receiver_busy"
+    );
 }
 fn enrollment(pin: &PeerLinkPin, outbound: bool) -> Value {
     let (sender, receiver) = if outbound {
