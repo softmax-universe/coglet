@@ -459,6 +459,8 @@ pub struct RuntimeService {
     pub(crate) clock_watch: std::sync::Mutex<crate::clock_watch::WatchState>,
     #[cfg(feature = "native-engine")]
     detached_execution: bool,
+    #[cfg(feature = "native-engine")]
+    native_stopping: bool,
     /// Live connection authority only; deliberately absent from ServiceState/WAL.
     #[cfg(feature = "native-engine")]
     execution_sources: BTreeMap<String, crate::surface::ExecutionSourceLease>,

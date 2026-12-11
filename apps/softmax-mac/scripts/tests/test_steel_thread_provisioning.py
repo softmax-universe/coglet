@@ -56,6 +56,7 @@ class SteelThreadProvisioningTests(unittest.TestCase):
             installer.install(
                 output_dir=self.tmp / "out",
                 wal=Path("relative.wal"),
+                receiver_clock_offset=0,
                 hosted_hub="a" * 64,
                 hosted_addresses=["127.0.0.1:4433"],
                 hosted_executor="coglet:" + "b" * 64,
@@ -65,11 +66,25 @@ class SteelThreadProvisioningTests(unittest.TestCase):
             installer.install(
                 output_dir=self.tmp / "out2",
                 wal=self.tmp / "out2/state.wal",
+                receiver_clock_offset=0,
                 hosted_hub="bad",
                 hosted_addresses=["127.0.0.1:4433"],
                 hosted_executor="coglet:" + "b" * 64,
                 coglet_hub_bin=self.fake_hub,
             )
+
+    def test_missing_or_invalid_receiver_mapping_refuses_before_any_side_effect(self):
+        for offset in (None, True, 1.5, -(1 << 63) - 1, 1 << 63):
+            with self.subTest(offset=offset), patch.object(installer, "_run_hub") as hub:
+                with self.assertRaisesRegex(ValueError, "receiver.clock.offset"):
+                    installer.install(
+                        output_dir=self.tmp / "unmapped", wal=self.tmp / "unmapped/state.wal",
+                        hosted_hub="a" * 64, hosted_addresses=["127.0.0.1:4433"],
+                        hosted_executor="coglet:" + "b" * 64, coglet_hub_bin=self.fake_hub,
+                        receiver_clock_offset=offset,
+                    )
+                hub.assert_not_called()
+                self.assertFalse((self.tmp / "unmapped").exists())
 
     def test_install_writes_dual_bindings_catalogs_and_work_router(self):
         self._assert_install_writes_dual_bindings_catalogs_and_work_router()
@@ -124,10 +139,12 @@ class SteelThreadProvisioningTests(unittest.TestCase):
                 coglet_hub_bin=self.fake_hub,
                 realtime_route="gemini_live",
                 household="7" * 32,
+                receiver_clock_offset=8_000_000_000,
             )
 
         self.assertEqual(summary["face_coglet"], face_coglet)
         self.assertEqual(summary["local_hub"], local_hub)
+        self.assertEqual(summary["receiver_clock_offset"], 8_000_000_000)
         self.assertEqual(len(pin_payloads), 1)
         self.assertEqual(pin_payloads[0]["role"], "Origin")
         self.assertEqual(pin_payloads[0]["attending"], f"hub:{hosted_hub}")
@@ -150,6 +167,7 @@ class SteelThreadProvisioningTests(unittest.TestCase):
         )
 
         work_router = json.loads((out / "work_router.json").read_text(encoding="utf-8"))
+        self.assertEqual(work_router["peering"]["drive"]["peers"][f"hub:{hosted_hub}"]["receiver_clock_offset"], 8_000_000_000)
         # Preserve the lexical path: resolving it here contradicts the installer's
         # no-follow directory validation (and differs for macOS /var aliases).
         self.assertEqual(work_router["hub_state_dir"], os.path.abspath(out / "hub_state"))
@@ -163,6 +181,7 @@ class SteelThreadProvisioningTests(unittest.TestCase):
             installer.install(
                 output_dir=out,
                 wal=wal,
+                receiver_clock_offset=0,
                 hosted_hub=hosted_hub,
                 hosted_addresses=["100.104.201.88:4433"],
                 hosted_executor=hosted_exec,
@@ -175,6 +194,7 @@ class SteelThreadProvisioningTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             installer.install(
                 output_dir=symlink_out,
+                receiver_clock_offset=0,
                 wal=self.tmp / "wal_dir2" / "face.wal",
                 hosted_hub=hosted_hub,
                 hosted_addresses=["100.104.201.88:4433"],

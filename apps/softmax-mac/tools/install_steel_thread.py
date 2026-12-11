@@ -157,7 +157,12 @@ def install(
     timeout_us: int = 15_000_000,
     lifetime_s: int = 86_400,
     grant_ttl_us: int = 86_400_000_000,
+    receiver_clock_offset: int | None = None,
 ):
+    # A fresh Face runtime and an already-running hosted runtime do not share
+    # a logical epoch. Missing deployment evidence must not silently mean zero.
+    if type(receiver_clock_offset) is not int or not -(1 << 63) <= receiver_clock_offset < (1 << 63):
+        raise ValueError("--receiver-clock-offset requires an explicit signed i64 runtime mapping")
     if realtime_route not in ("gemini_live", "openai_realtime"):
         raise ValueError("unsupported realtime route")
     if not _hex_re(hosted_hub, 64):
@@ -363,7 +368,7 @@ def install(
                 "initial_logical_us": 1000,
                 "peers": {
                     remote_router: {
-                        "receiver_clock_offset": 0,
+                        "receiver_clock_offset": receiver_clock_offset,
                         "addresses": hosted_addresses,
                     }
                 },
@@ -409,6 +414,7 @@ def install(
         "router_source": router_surface,
         "send_actor": local_hub,
         "recv_actor": hosted_actor,
+        "receiver_clock_offset": receiver_clock_offset,
     }
     print(json.dumps(summary, indent=2))
     return summary
@@ -429,6 +435,8 @@ def main():
     parser.add_argument("--realtime-route", choices=["gemini_live", "openai_realtime"], default="gemini_live")
     parser.add_argument("--coglet-hub", type=Path, help="Path to coglet-hub executable")
     parser.add_argument("--timeout-us", type=int, default=15_000_000)
+    parser.add_argument("--receiver-clock-offset", type=int, required=True,
+                        help="Hosted receiver logical time minus Face logical time (microseconds), from a trusted paired runtime sample for this lifetime; zero must be explicit")
     args = parser.parse_args()
 
     coglet_hub_bin = args.coglet_hub or default_coglet_hub_binary()
@@ -449,6 +457,7 @@ def main():
         speech_surface=args.speech_surface,
         router_surface=args.router_surface,
         timeout_us=args.timeout_us,
+        receiver_clock_offset=args.receiver_clock_offset,
     )
 
 

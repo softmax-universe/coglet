@@ -390,7 +390,7 @@ pub(super) fn serve(
     installed: Option<SurfaceBinding>,
 ) -> Result<(), String> {
     let clock_service = service.clone();
-    supervise(
+    let result = supervise(
         &mut stream,
         |request| {
             #[cfg(target_os = "macos")]
@@ -411,7 +411,32 @@ pub(super) fn serve(
         },
         || sample_clock(&clock_service),
         |id, pin, kind| sample_work(&service, id, pin, kind),
-    )
+    );
+    // Listener threads can still own a returned native journal after parent EOF
+    // or SIGTERM. Fence new entries and let that SAME worker reconcile before
+    // main exits. Remain below RuntimeHelperProcess's two-second reap deadline;
+    // an overrun remains unknown, never fabricated or automatically replayed.
+    let drained = drain_native(&service, Duration::from_secs(1));
+    result.and(drained)
+}
+
+fn drain_native(service: &Mutex<RuntimeService>, grace: Duration) -> Result<(), String> {
+    let deadline = Instant::now() + grace;
+    loop {
+        match service.try_lock() {
+            Ok(mut service) => {
+                if service.begin_native_shutdown() {
+                    return Ok(());
+                }
+            }
+            Err(std::sync::TryLockError::WouldBlock) => {}
+            Err(std::sync::TryLockError::Poisoned(_)) => return Err("runtime shutdown custody poisoned".into()),
+        }
+        if Instant::now() >= deadline {
+            return Err("native shutdown reconciliation grace expired; outcome may be unknown".into());
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
 }
 
 fn sample_clock(service: &Mutex<RuntimeService>) -> Result<Option<(u64, u64)>, String> {
