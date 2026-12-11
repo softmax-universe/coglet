@@ -1,6 +1,20 @@
 //! Trusted-local construction only. Never serialized or selected by daemon JSON.
 use super::*;
 
+pub(super) fn select_factory(
+    composition: Option<&dyn Composition>,
+    explicit: Option<Arc<dyn LocalCollaboratorFactory>>,
+) -> Result<Option<Arc<dyn LocalCollaboratorFactory>>, String> {
+    let owned = composition
+        .map(Composition::local_collaborator_factory)
+        .transpose()?
+        .flatten();
+    match (owned, explicit) {
+        (Some(_), Some(_)) => Err("ambiguous local collaborator owner".into()),
+        (owned, explicit) => Ok(owned.or(explicit)),
+    }
+}
+
 /// Original receiver collaborators. These carry no enrollment or start authority.
 #[derive(Default)]
 pub struct ReceiverCollaborators {

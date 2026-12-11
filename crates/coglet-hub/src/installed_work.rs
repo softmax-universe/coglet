@@ -449,8 +449,19 @@ struct Prepared {
 #[derive(Default)]
 pub struct Host {
     prepared: Mutex<Option<Prepared>>,
+    #[cfg(feature = "private-ownership-foundation")]
+    receivers: Mutex<Option<local_receivers::Inputs>>,
 }
+#[cfg(feature = "private-ownership-foundation")]
+mod local_receivers;
 impl coglet_runtime::router_service::Composition for Host {
+    #[cfg(feature = "private-ownership-foundation")]
+    fn local_collaborator_factory(
+        &self,
+    ) -> Result<Option<Arc<dyn coglet_runtime::router_service::LocalCollaboratorFactory>>, String>
+    {
+        self.prepare_local_receivers()
+    }
     fn entry_authorities(
         &self,
         value: &Value,
