@@ -21,7 +21,7 @@ public struct RuntimePeerClockSample: Sendable {
     func conservativeOffset(origin: RuntimeWorkClockMapping, now: UInt64) throws -> Int64 {
         guard !peer.isEmpty, !instance.isEmpty, instance.utf8.count <= 128,
               beforeUS >= origin.continuousUS, afterUS >= beforeUS,
-              afterUS - beforeUS <= 100_000, now >= afterUS,
+              afterUS - beforeUS <= 500_000, now >= afterUS,
               now - origin.continuousUS <= 2_000_000,
               let receiver = Int64(exactly: logicalUS),
               let originAtEnd = Int64(exactly: try origin.runtime(at: afterUS)) else {
