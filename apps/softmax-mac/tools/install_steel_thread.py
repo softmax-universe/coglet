@@ -9,6 +9,15 @@ Installs operator-owned configuration for:
 - `work_router.json` pointing to the hosted `coglet-hub` endpoint
 
 Refuses to overwrite an existing `runtime.json` or WAL. Never logs private keys.
+
+--receiver-clock-offset is required: receiver logical microseconds minus Face
+logical microseconds, established by a trusted paired runtime sample for the
+same lifetime. It may be negative; zero is valid only when explicitly measured.
+This installer does not discover that mapping or authorize a new live fixture.
+A same-host runtime/continuous-clock sample is not a cross-host mapping. Never
+substitute wall time, WAL runtime.time, or host uptime. An existing entered
+runtime cannot be repaired by rewriting its offset, epoch, IDs or WAL; preserve
+it for original-receipt recovery. See docs/peering-ingress.md.
 """
 import argparse
 import hashlib

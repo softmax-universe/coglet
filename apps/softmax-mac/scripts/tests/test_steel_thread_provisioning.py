@@ -87,7 +87,9 @@ class SteelThreadProvisioningTests(unittest.TestCase):
                 self.assertFalse((self.tmp / "unmapped").exists())
 
     def test_install_writes_dual_bindings_catalogs_and_work_router(self):
-        self._assert_install_writes_dual_bindings_catalogs_and_work_router()
+        for offset in (0, -900_000, 8_000_000_000):
+            with self.subTest(offset=offset):
+                self._assert_install_writes_dual_bindings_catalogs_and_work_router(offset)
 
     def test_install_preserves_aliased_ancestor_in_work_router(self):
         alias = self.tmp / "alias"
@@ -96,8 +98,8 @@ class SteelThreadProvisioningTests(unittest.TestCase):
         self.tmp.mkdir(mode=0o700)
         self._assert_install_writes_dual_bindings_catalogs_and_work_router()
 
-    def _assert_install_writes_dual_bindings_catalogs_and_work_router(self):
-        out = self.tmp / "runtime"
+    def _assert_install_writes_dual_bindings_catalogs_and_work_router(self, offset=8_000_000_000):
+        out = self.tmp / f"runtime-{offset}"
         wal = out / "state.wal"
         hosted_hub = "1" * 64
         hosted_exec = "coglet:" + "2" * 64
@@ -139,12 +141,12 @@ class SteelThreadProvisioningTests(unittest.TestCase):
                 coglet_hub_bin=self.fake_hub,
                 realtime_route="gemini_live",
                 household="7" * 32,
-                receiver_clock_offset=8_000_000_000,
+                receiver_clock_offset=offset,
             )
 
         self.assertEqual(summary["face_coglet"], face_coglet)
         self.assertEqual(summary["local_hub"], local_hub)
-        self.assertEqual(summary["receiver_clock_offset"], 8_000_000_000)
+        self.assertEqual(summary["receiver_clock_offset"], offset)
         self.assertEqual(len(pin_payloads), 1)
         self.assertEqual(pin_payloads[0]["role"], "Origin")
         self.assertEqual(pin_payloads[0]["attending"], f"hub:{hosted_hub}")
@@ -167,7 +169,7 @@ class SteelThreadProvisioningTests(unittest.TestCase):
         )
 
         work_router = json.loads((out / "work_router.json").read_text(encoding="utf-8"))
-        self.assertEqual(work_router["peering"]["drive"]["peers"][f"hub:{hosted_hub}"]["receiver_clock_offset"], 8_000_000_000)
+        self.assertEqual(work_router["peering"]["drive"]["peers"][f"hub:{hosted_hub}"]["receiver_clock_offset"], offset)
         # Preserve the lexical path: resolving it here contradicts the installer's
         # no-follow directory validation (and differs for macOS /var aliases).
         self.assertEqual(work_router["hub_state_dir"], os.path.abspath(out / "hub_state"))
@@ -188,7 +190,7 @@ class SteelThreadProvisioningTests(unittest.TestCase):
                 coglet_hub_bin=self.fake_hub,
             )
 
-        symlink_out = self.tmp / "symlink_runtime"
+        symlink_out = self.tmp / f"symlink_runtime-{offset}"
         symlink_out.mkdir()
         (symlink_out / "runtime.json").symlink_to(self.tmp / "missing-target.json")
         with self.assertRaises(ValueError):

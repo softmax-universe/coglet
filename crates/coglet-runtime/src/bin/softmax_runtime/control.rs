@@ -26,6 +26,10 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(test)]
+#[path = "control_shutdown_tests.rs"]
+mod shutdown_tests;
+
 const CONTROL_FD: i32 = 4;
 const MAX_COMMAND: usize = 2048;
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(3);
@@ -417,7 +421,10 @@ pub(super) fn serve(
     // main exits. Remain below RuntimeHelperProcess's two-second reap deadline;
     // an overrun remains unknown, never fabricated or automatically replayed.
     let drained = drain_native(&service, Duration::from_secs(1));
-    result.and(drained)
+    match (result, drained) {
+        (Err(control), Err(drain)) => Err(format!("{control}; {drain}")),
+        (control, drain) => control.and(drain),
+    }
 }
 
 fn drain_native(service: &Mutex<RuntimeService>, grace: Duration) -> Result<(), String> {
@@ -430,10 +437,14 @@ fn drain_native(service: &Mutex<RuntimeService>, grace: Duration) -> Result<(), 
                 }
             }
             Err(std::sync::TryLockError::WouldBlock) => {}
-            Err(std::sync::TryLockError::Poisoned(_)) => return Err("runtime shutdown custody poisoned".into()),
+            Err(std::sync::TryLockError::Poisoned(_)) => {
+                return Err("runtime shutdown custody poisoned".into());
+            }
         }
         if Instant::now() >= deadline {
-            return Err("native shutdown reconciliation grace expired; outcome may be unknown".into());
+            return Err(
+                "native shutdown reconciliation grace expired; outcome may be unknown".into(),
+            );
         }
         thread::sleep(Duration::from_millis(5));
     }
