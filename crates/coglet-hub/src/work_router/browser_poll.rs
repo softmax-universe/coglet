@@ -10,7 +10,7 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
         token TEXT NOT NULL UNIQUE, channel TEXT NOT NULL, lifetime TEXT NOT NULL,
         origin_link TEXT NOT NULL, executor_link TEXT NOT NULL,
         origin_surface TEXT NOT NULL, executor_surface TEXT NOT NULL,
-        held INTEGER NOT NULL, finished INTEGER NOT NULL,
+        held INTEGER NOT NULL, finished INTEGER NOT NULL, until INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY(request,kind,cursor));",
     )?;
     const LINK: &str = "ROW.link IN (p.origin_link,p.executor_link)";
@@ -32,7 +32,7 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
             for row in rows {
                 db.execute_batch(&format!(
                     "CREATE TRIGGER IF NOT EXISTS browser_poll_{table}_{verb}_{row} BEFORE {verb} ON {table}
-                     WHEN EXISTS(SELECT 1 FROM work_browser_polls p WHERE held=1 AND {})
+                     WHEN EXISTS(SELECT 1 FROM work_browser_polls p WHERE held=1 AND p.until > CAST(strftime('%s','now') AS INTEGER) AND {})
                      BEGIN SELECT RAISE(ABORT,'browser poll unresolved'); END;",
                     scope.replace("ROW", row)
                 ))?;
@@ -42,7 +42,7 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
     db.execute_batch(
         "CREATE TRIGGER IF NOT EXISTS browser_poll_scoped_memory_clock_UPDATE_OLD
         BEFORE UPDATE ON scoped_memory_clock
-        WHEN OLD.high IS NOT NEW.high AND EXISTS(SELECT 1 FROM work_browser_polls WHERE held=1)
+        WHEN OLD.high IS NOT NEW.high AND EXISTS(SELECT 1 FROM work_browser_polls WHERE held=1 AND until > CAST(strftime('%s','now') AS INTEGER))
         BEGIN SELECT RAISE(ABORT,'browser poll unresolved'); END;",
     )?;
     Ok(())
@@ -195,6 +195,10 @@ pub(super) fn begin(
     if now >= deadline {
         return Err(Error::DeadlineExceeded);
     }
+    // A dead receiver cannot resolve; bound the revocation fence in wall time.
+    let hold_until = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(i64::MAX, |d| d.as_secs() as i64 + coglet_proto::authority::BROWSER_POLL_HOLD_SECS);
     let channel = hex::encode(lease.channel_binding);
     let token = digest(&json!([channel, lease.id, body["poll"]]))?;
     if tx.query_row(
@@ -216,9 +220,9 @@ pub(super) fn begin(
     match old {
         Some((n, false, false)) if n + 1 == poll.ordinal => {
             tx.execute(
-                "UPDATE work_browser_polls SET ordinal=?4,token=?5,held=1
+                "UPDATE work_browser_polls SET ordinal=?4,token=?5,held=1,until=?6
                 WHERE request=?1 AND kind=?2 AND cursor=?3",
-                params![request, poll.kind, poll.cursor, poll.ordinal, token],
+                params![request, poll.kind, poll.cursor, poll.ordinal, token, hold_until],
             )?;
         }
         None if poll.ordinal == 1 => {
@@ -232,7 +236,7 @@ pub(super) fn begin(
                 return Err(Error::Denied);
             }
             tx.execute(
-                "INSERT INTO work_browser_polls VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,1,0)",
+                "INSERT INTO work_browser_polls VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,1,0,?12)",
                 params![
                     request,
                     poll.kind,
@@ -244,7 +248,8 @@ pub(super) fn begin(
                     o.id()?,
                     e.id()?,
                     surfaces[0],
-                    surfaces[1]
+                    surfaces[1],
+                    hold_until
                 ],
             )?;
         }

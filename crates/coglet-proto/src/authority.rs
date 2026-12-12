@@ -37,6 +37,7 @@ mod peering;
 pub use peering::EnrollmentPin;
 mod browser_boundary;
 mod browser_poll;
+pub use browser_poll::BROWSER_POLL_HOLD_SECS;
 mod delegation;
 mod operator;
 pub mod patches;

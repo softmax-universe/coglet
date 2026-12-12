@@ -1,11 +1,15 @@
 //! Durable extension of the signed browser poll boundary.
 use super::*;
 
+/// Longest a signed browser poll may keep revocation fenced without resolving.
+pub const BROWSER_POLL_HOLD_SECS: i64 = 60;
+
 impl Authority {
     pub(super) fn initialize_browser_poll(db: &Connection) -> Result<()> {
         db.execute_batch(
             "CREATE TABLE IF NOT EXISTS proto_browser_poll_holds(
             token TEXT NOT NULL, hub TEXT NOT NULL, target TEXT NOT NULL,
+            until INTEGER NOT NULL,
             PRIMARY KEY(token,target), UNIQUE(hub,target));",
         )?;
         for (table, scope) in [
@@ -20,7 +24,7 @@ impl Authority {
                 for row in rows {
                     db.execute_batch(&format!(
                         "CREATE TRIGGER IF NOT EXISTS browser_hold_{table}_{verb}_{row} BEFORE {verb} ON {table}
-                         WHEN EXISTS(SELECT 1 FROM proto_browser_poll_holds h WHERE {})
+                         WHEN EXISTS(SELECT 1 FROM proto_browser_poll_holds h WHERE h.until > CAST(strftime('%s','now') AS INTEGER) AND {})
                          BEGIN SELECT RAISE(ABORT,'browser poll unresolved'); END;",
                         scope.replace("ROW", row)
                     ))?;
@@ -37,10 +41,16 @@ impl Authority {
         hub: EndpointId,
         targets: [&str; 2],
     ) -> Result<()> {
+        // One physical nonblocking poll is short. A hold whose receiver died
+        // lapses by wall time, so it cannot block revocation forever; the poll
+        // row stays unresolved and still forbids any replay or new cursor.
+        let until = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(i64::MAX, |d| d.as_secs() as i64 + BROWSER_POLL_HOLD_SECS);
         for target in targets {
             tx.execute(
-                "INSERT INTO proto_browser_poll_holds VALUES(?1,?2,?3)",
-                params![token, hub.to_string(), target],
+                "INSERT INTO proto_browser_poll_holds VALUES(?1,?2,?3,?4)",
+                params![token, hub.to_string(), target, until],
             )?;
         }
         Ok(())
