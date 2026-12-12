@@ -147,11 +147,15 @@ async fn run_async(
     }
     // Keep the original parser stream: Value would erase duplicate pin fields.
     let config: FileConfig = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
-    let browser_original = composition.as_ref().and_then(|owner| owner.browser_original());
+    let browser_original = composition
+        .as_ref()
+        .and_then(|owner| owner.browser_original());
     if browser_original.is_some()
         && (!config.identity_stdin || config.identity_path.is_some() || config.invite.is_some())
     {
-        return Err("original browser receiver requires retained stdin identity without enrollment".into());
+        return Err(
+            "original browser receiver requires retained stdin identity without enrollment".into(),
+        );
     }
     let hub = config.hub.parse().map_err(|e| format!("{e}"))?;
     let device = config.device.parse().map_err(|e| format!("{e}"))?;
@@ -211,15 +215,28 @@ async fn run_async(
     };
     #[cfg(feature = "native-engine")]
     let handler = if let Some((binding, owner)) = browser_original.clone() {
-        if config.home_peering.is_some() || device_config.profile.is_some() || !providers.is_empty() {
+        if config.home_peering.is_some() || device_config.profile.is_some() || !providers.is_empty()
+        {
             return Err("browser receiver requires original adapter ownership".into());
         }
         DeviceHandler::new_with_browser_original_adapters(
-            device_config, authority, &config.validator_path, clock, config.adapters, binding, owner,
+            device_config,
+            authority,
+            &config.validator_path,
+            clock,
+            config.adapters,
+            binding,
+            owner,
         )?
     } else {
         DeviceHandler::new_with_receiver_collaborators(
-            device_config, authority, &config.validator_path, clock, config.adapters, providers, collaborators,
+            device_config,
+            authority,
+            &config.validator_path,
+            clock,
+            config.adapters,
+            providers,
+            collaborators,
         )?
     };
     #[cfg(not(feature = "native-engine"))]
@@ -321,7 +338,11 @@ async fn run_async(
     let (stop_composition, stopped) = tokio::sync::oneshot::channel();
     let composed = async {
         match &composition {
-            Some(owner) => owner.run_connected(composed_handler, session.clone(), stopped).await,
+            Some(owner) => {
+                owner
+                    .run_connected(composed_handler, session.clone(), stopped)
+                    .await
+            }
             None => std::future::pending().await,
         }
     };

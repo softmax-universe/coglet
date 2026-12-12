@@ -85,7 +85,11 @@ pub(super) async fn remote_hub(
     binding: &BrowserBinding,
     origin_wasm_sha256: String,
 ) -> RemoteHub {
-    let device = Endpoint::builder(presets::Minimal).secret_key(key(seed, 2)).bind().await.unwrap();
+    let device = Endpoint::builder(presets::Minimal)
+        .secret_key(key(seed, 2))
+        .bind()
+        .await
+        .unwrap();
     let hub = Endpoint::builder(presets::Minimal)
         .secret_key(env.hub_key.clone())
         .alpns(vec![ALPN.to_vec()])
@@ -201,9 +205,13 @@ pub(super) async fn run_owner(
     // OpenSSL/key generation and the loopback TLS handshake block. Prepare the
     // provider fixture before negotiating either browser or speech health;
     // otherwise setup alone can consume their unchanged 3s receive leases.
-    let provider_fixture = (mode.starts_with("owner-provider")
-        || mode.starts_with("owner-supervisor"))
-    .then(|| provider_peer::pair_with_ingress_wait(Duration::from_secs(60), mode == "owner-supervisor-remote-denied"));
+    let provider_fixture =
+        (mode.starts_with("owner-provider") || mode.starts_with("owner-supervisor")).then(|| {
+            provider_peer::pair_with_ingress_wait(
+                Duration::from_secs(60),
+                mode == "owner-supervisor-remote-denied",
+            )
+        });
     let runtime = handler.share_service(&binding.browser_executor).unwrap();
     let now = || {
         runtime

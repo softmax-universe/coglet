@@ -39,12 +39,14 @@ fn fixture() -> (TestDir, Authority, EndpointId, EndpointId, [String; 2]) {
     a.open_window(Duration::from_secs(60)).unwrap();
     let grants = targets
         .iter()
-        .flat_map(|t| ["hub.start", "hub.stop"].map(|method| Grant {
-            method: method.into(),
-            target: Some(t.clone()),
-            expires: 1000,
-            generation: 7,
-        }))
+        .flat_map(|t| {
+            ["hub.start", "hub.stop"].map(|method| Grant {
+                method: method.into(),
+                target: Some(t.clone()),
+                expires: 1000,
+                generation: 7,
+            })
+        })
         .collect();
     let invite = a
         .issue_invite(hub, Duration::from_secs(60), grants)
@@ -147,7 +149,11 @@ fn browser_poll_uncertain_authority_hold_survives_reopen_and_blocks_exact_mutati
     let (dir, a, hub, device, t) = fixture();
     let path = dir.path().join("authority.sqlite");
     let result: std::result::Result<(), String> = a.browser_poll_boundary(
-        hub, device, [(&t[0], 13), (&t[1], 13)], || Some(1), Some("original-poll"),
+        hub,
+        device,
+        [(&t[0], 13), (&t[1], 13)],
+        || Some(1),
+        Some("original-poll"),
         |recheck| {
             recheck()?;
             let concurrent = Authority::open(&path).unwrap();
@@ -169,8 +175,16 @@ fn browser_poll_uncertain_authority_hold_survives_reopen_and_blocks_exact_mutati
 fn browser_poll_runtime_order_allows_begin_and_resolve_with_concurrent_stop() {
     let (_dir, a, hub, device, targets) = fixture();
     let target = targets[0].clone();
-    let scope = Scope { actor: format!("hub:{hub}"), ticket: None };
-    let grant = Grant { method: "hub.stop".into(), target: Some(target.clone()), expires: 1000, generation: 7 };
+    let scope = Scope {
+        actor: format!("hub:{hub}"),
+        ticket: None,
+    };
+    let grant = Grant {
+        method: "hub.stop".into(),
+        target: Some(target.clone()),
+        expires: 1000,
+        generation: 7,
+    };
     a.provision_scope(hub, &scope, &grant).unwrap();
     let order = a.lock_runtime_order().unwrap();
     let runtime = Arc::new(Mutex::new(()));
@@ -181,16 +195,41 @@ fn browser_poll_runtime_order_allows_begin_and_resolve_with_concurrent_stop() {
     let (starting, started) = std::sync::mpsc::channel();
     let stop = std::thread::spawn(move || {
         starting.send(()).unwrap();
-        stop_authority.runtime_boundary(hub, device, &target, &scope, &grant, 13, None,
-            || { let _ = entered.send(()); Some(1) },
-            |_, _| { let _runtime = stop_runtime.lock().unwrap(); Ok(()) })
+        stop_authority.runtime_boundary(
+            hub,
+            device,
+            &target,
+            &scope,
+            &grant,
+            13,
+            None,
+            || {
+                let _ = entered.send(());
+                Some(1)
+            },
+            |_, _| {
+                let _runtime = stop_runtime.lock().unwrap();
+                Ok(())
+            },
+        )
     });
     started.recv_timeout(Duration::from_secs(2)).unwrap();
-    a.browser_poll_boundary(hub, device, [(&targets[0], 13), (&targets[1], 13)],
-        || Some(1), Some("ordered-poll"), |_| {
-            assert!(ready.try_recv().is_err(), "Stop must wait outside Authority");
-            a.resolve_browser_poll("ordered-poll").map_err(|e| e.to_string())
-        }).unwrap();
+    a.browser_poll_boundary(
+        hub,
+        device,
+        [(&targets[0], 13), (&targets[1], 13)],
+        || Some(1),
+        Some("ordered-poll"),
+        |_| {
+            assert!(
+                ready.try_recv().is_err(),
+                "Stop must wait outside Authority"
+            );
+            a.resolve_browser_poll("ordered-poll")
+                .map_err(|e| e.to_string())
+        },
+    )
+    .unwrap();
     drop(running);
     drop(order);
     ready.recv_timeout(Duration::from_secs(2)).unwrap();

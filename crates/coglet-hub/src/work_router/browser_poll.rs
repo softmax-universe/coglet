@@ -39,10 +39,12 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
             }
         }
     }
-    db.execute_batch("CREATE TRIGGER IF NOT EXISTS browser_poll_scoped_memory_clock_UPDATE_OLD
+    db.execute_batch(
+        "CREATE TRIGGER IF NOT EXISTS browser_poll_scoped_memory_clock_UPDATE_OLD
         BEFORE UPDATE ON scoped_memory_clock
         WHEN OLD.high IS NOT NEW.high AND EXISTS(SELECT 1 FROM work_browser_polls WHERE held=1)
-        BEGIN SELECT RAISE(ABORT,'browser poll unresolved'); END;")?;
+        BEGIN SELECT RAISE(ABORT,'browser poll unresolved'); END;",
+    )?;
     Ok(())
 }
 
@@ -163,7 +165,9 @@ pub(super) fn begin(
         )
     };
     let (pair_origin, pair_executor) = browser_local::pair(&tx, &o)?.ok_or(Error::Denied)?;
-    if pair_origin != o || pair_executor != e { return Err(Error::Denied); }
+    if pair_origin != o || pair_executor != e {
+        return Err(Error::Denied);
+    }
     let unix = crate::memory_boundary::clock(&tx, clock.unix_s)?;
     // Both witnesses (including the local pair) and any catalog registrar
     // must remain current through the physical poll.
@@ -188,7 +192,9 @@ pub(super) fn begin(
             now,
         )?);
     }
-    if now >= deadline { return Err(Error::DeadlineExceeded); }
+    if now >= deadline {
+        return Err(Error::DeadlineExceeded);
+    }
     let channel = hex::encode(lease.channel_binding);
     let token = digest(&json!([channel, lease.id, body["poll"]]))?;
     if tx.query_row(

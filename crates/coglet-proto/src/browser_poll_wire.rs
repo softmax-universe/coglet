@@ -48,18 +48,28 @@ pub(super) fn check_reply(request: &Value, reply: &Value) -> Result<(), Transpor
 }
 
 fn hex(value: &str, size: usize) -> bool {
-    value.len() == size && value.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    value.len() == size
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 fn valid(operation: &Value, body: &Value) -> bool {
     let shared = || {
         body.as_object().is_some_and(|b| b.len() == 4)
-            && body["owner_lifetime"].as_str().is_some_and(|id| hex(id, 32))
+            && body["owner_lifetime"]
+                .as_str()
+                .is_some_and(|id| hex(id, 32))
             && body["clock"].as_u64().is_some_and(|n| n > 0)
             && BrowserPollKey::decode(&body["poll"]).is_some()
     };
     match operation.as_str() {
-        Some("poll.begin") => shared() && body["digest"].as_str().is_some_and(|digest| hex(digest, 64)),
+        Some("poll.begin") => {
+            shared()
+                && body["digest"]
+                    .as_str()
+                    .is_some_and(|digest| hex(digest, 64))
+        }
         Some("poll.resolve") => {
             shared()
                 && matches!(
@@ -67,8 +77,10 @@ fn valid(operation: &Value, body: &Value) -> bool {
                     Some("pending" | "complete" | "failed")
                 )
         }
-        Some("open" | "intent.request" | "intent.complete" | "intent.cancel"
-            | "intent.assign.ack" | "intent.report.ack") => true,
+        Some(
+            "open" | "intent.request" | "intent.complete" | "intent.cancel" | "intent.assign.ack"
+            | "intent.report.ack",
+        ) => true,
         _ => false,
     }
 }
@@ -78,10 +90,11 @@ fn valid_reply(request: &Value, result: &Value) -> bool {
     let len = result.as_object().map(|r| r.len());
     match request["operation"].as_str() {
         Some("poll.begin") => {
-            (len == Some(1) && result["refused"] == *key) || len == Some(5)
-                && result["poll"] == *key
-                && matches!((result["unix"].as_u64(), result["expires"].as_u64()), (Some(a), Some(b)) if a < b)
-                && matches!((result["clock"].as_u64(), result["deadline"].as_u64()), (Some(a), Some(b)) if a > 0 && a < b)
+            (len == Some(1) && result["refused"] == *key)
+                || len == Some(5)
+                    && result["poll"] == *key
+                    && matches!((result["unix"].as_u64(), result["expires"].as_u64()), (Some(a), Some(b)) if a < b)
+                    && matches!((result["clock"].as_u64(), result["deadline"].as_u64()), (Some(a), Some(b)) if a > 0 && a < b)
         }
         Some("poll.resolve") => len == Some(1) && result["resolved"] == *key,
         _ => true,

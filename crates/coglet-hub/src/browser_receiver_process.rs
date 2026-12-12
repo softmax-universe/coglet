@@ -26,22 +26,46 @@ struct Owner {
 }
 impl Composition for Owner {
     fn browser_original(&self) -> Option<(BrowserBinding, String)> {
-        Some((self.selection.binding.clone(), self.selection.origin.target.clone()))
+        Some((
+            self.selection.binding.clone(),
+            self.selection.origin.target.clone(),
+        ))
     }
-    fn entry_authorities(&self, _: &Value) -> Result<BTreeMap<String, Arc<dyn coglet_runtime::RuntimeEntryAuthority>>> {
+    fn entry_authorities(
+        &self,
+        _: &Value,
+    ) -> Result<BTreeMap<String, Arc<dyn coglet_runtime::RuntimeEntryAuthority>>> {
         Err(denied())
     }
-    fn run(&self, _: DeviceHandler, _: oneshot::Receiver<()>) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
+    fn run(
+        &self,
+        _: DeviceHandler,
+        _: oneshot::Receiver<()>,
+    ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         Box::pin(async { Err(denied()) })
     }
     fn run_connected(
-        &self, handler: DeviceHandler, session: Session, stop: oneshot::Receiver<()>,
+        &self,
+        handler: DeviceHandler,
+        session: Session,
+        stop: oneshot::Receiver<()>,
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         Box::pin(async move {
-            let channels = self.channels.lock().map_err(|_| denied())?.take().ok_or_else(denied)?;
+            let channels = self
+                .channels
+                .lock()
+                .map_err(|_| denied())?
+                .take()
+                .ok_or_else(denied)?;
             let until = self.until;
-            let origin = self.selection.origin.witness(session.peer(),session.local());
-            let executor = self.selection.executor.witness(session.peer(),session.local());
+            let origin = self
+                .selection
+                .origin
+                .witness(session.peer(), session.local());
+            let executor = self
+                .selection
+                .executor
+                .witness(session.peer(), session.local());
             let binding = self.selection.binding.clone();
             tokio::task::spawn_blocking(move || {
                 let connection = channels.bootstrap.connect()?;
@@ -67,25 +91,50 @@ impl Composition for Owner {
 
 pub fn run_receiver(receiver: &Path, original: &Path) -> Result<()> {
     let mut bytes = Vec::new();
-    protected_file(original)?.take(CONFIG_LIMIT+1).read_to_end(&mut bytes).map_err(|_| denied())?;
-    if bytes.len() as u64 > CONFIG_LIMIT { return Err(denied()); }
+    protected_file(original)?
+        .take(CONFIG_LIMIT + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| denied())?;
+    if bytes.len() as u64 > CONFIG_LIMIT {
+        return Err(denied());
+    }
     let shape: Value = serde_json::from_slice(&bytes).map_err(|_| denied())?;
-    if ["origin", "executor", "binding"].iter().any(|key| !shape[key].is_object()) {
+    if ["origin", "executor", "binding"]
+        .iter()
+        .any(|key| !shape[key].is_object())
+    {
         return Err(denied());
     }
     let selection: Selection = serde_json::from_slice(&bytes).map_err(|_| denied())?;
-    if !selection.binding.valid() || selection.origin.target == selection.executor.target
+    if !selection.binding.valid()
+        || selection.origin.target == selection.executor.target
         || selection.executor.target != selection.binding.browser_executor
-        || !(1..=30_000).contains(&selection.lifetime_ms) {
+        || !(1..=30_000).contains(&selection.lifetime_ms)
+    {
         return Err(denied());
     }
     protected_file(receiver)?;
     let until = Instant::now() + Duration::from_millis(selection.lifetime_ms);
-    let (control,surface,administrator) = checked_administrator_channels(5,6,7)?;
+    let (control, surface, administrator) = checked_administrator_channels(5, 6, 7)?;
     // fd0 is exclusively the existing receiver's retained identity ingress.
-    let bootstrap = read_bootstrap(8,until)?;
-    unsafe { for fd in 5..=8 { libc::close(fd); } }
-    run_with_composition(receiver.to_str().ok_or_else(denied)?,Some(Arc::new(Owner {
-        selection,until,channels:Mutex::new(Some(Channels {bootstrap,control,surface,administrator})),
-    }))).map_err(|_| denied())
+    let bootstrap = read_bootstrap(8, until)?;
+    unsafe {
+        for fd in 5..=8 {
+            libc::close(fd);
+        }
+    }
+    run_with_composition(
+        receiver.to_str().ok_or_else(denied)?,
+        Some(Arc::new(Owner {
+            selection,
+            until,
+            channels: Mutex::new(Some(Channels {
+                bootstrap,
+                control,
+                surface,
+                administrator,
+            })),
+        })),
+    )
+    .map_err(|_| denied())
 }
