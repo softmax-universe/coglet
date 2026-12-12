@@ -369,6 +369,74 @@ fn fence(tx: &Transaction<'_>, link: &str) -> Result<()> {
         AND terminal IS NULL",[link])?;
     Ok(())
 }
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn provider_preflight(
+    tx: &Transaction<'_>,
+    owner: &Witness,
+    original: &Value,
+    owner_generation: u64,
+    executor_generation: u64,
+    ready: &dyn Readiness,
+    initial: (Option<u64>, u64, u64),
+) -> Result<(WorkLink, WorkLink, (u64, u64))> {
+    let request = field(original, "request")?;
+    let (origin_item, origin_link) = guard_item(tx, WorkRole::Origin, request)?;
+    let (executor_item, executor_link) = guard_item(tx, WorkRole::Executor, request)?;
+    let (o, e) = browser_local::pair(tx, &origin_link)?.ok_or(Error::Denied)?;
+    if origin_item.link != o.id()?
+        || executor_item.link != e.id()?
+        || executor_link.id()? != e.id()?
+        || origin_link.owner != owner.target
+        || original["owner"] != origin_link.owner
+        || original["executor"] != executor_link.executor
+        || origin_link.witness.delegation_generation != owner_generation
+        || executor_link.witness.delegation_generation != executor_generation
+        || ready.registration()["delegation_generation"] != executor_generation
+        || origin_item.digest != digest(original)?
+        || executor_item.digest != origin_item.digest
+        || tuple(&skeleton(&origin_item)?)? != tuple(original)?
+        || tuple(&skeleton(&executor_item)?)? != tuple(original)?
+        || origin_item.cancel
+        || executor_item.cancel
+        || origin_item.state != "reported"
+        || executor_item.state != "terminal"
+        || origin_item.terminal.is_none()
+        || executor_item.terminal != origin_item.terminal
+    {
+        return Err(Error::Denied);
+    }
+    let (unix, origin_now, executor_now) = initial;
+    if origin_now >= origin_item.local_deadline
+        || executor_now >= executor_item.local_deadline
+        || executor_now < ready.sampled_at()
+    {
+        return Err(Error::DeadlineExceeded);
+    }
+    check_link_witness(tx, &origin_link, Some(owner), unix)?;
+    check_link_witness(tx, &executor_link, None, unix)?;
+    // Terminal compaction scrubbed item.body; revalidate the actual original
+    // request against BOTH selected current catalog bindings explicitly.
+    catalog::validate_opt(tx, &origin_item.link, "intent.request", original)?;
+    catalog::validate_opt(tx, &executor_item.link, "intent.request", original)?;
+    let sampled = WorkClock {
+        unix_s: unix,
+        logical_us: Some(ready.sampled_at()),
+    };
+    check_work_readiness(tx, WorkRole::Origin, request, ready, &sampled)?;
+    check_work_readiness(tx, WorkRole::Executor, request, ready, &sampled)?;
+    let report = origin_item.terminal.as_ref().ok_or(Error::Denied)?;
+    if report["status"] == "succeeded" {
+        check_joined(tx, WorkRole::Origin, request, report)?;
+        check_joined(tx, WorkRole::Executor, request, report)?;
+    }
+    Ok((
+        o,
+        e,
+        (origin_item.local_deadline, executor_item.local_deadline),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -475,71 +543,4 @@ mod tests {
         ));
         tx.commit().unwrap();
     }
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(super) fn provider_preflight(
-    tx: &Transaction<'_>,
-    owner: &Witness,
-    original: &Value,
-    owner_generation: u64,
-    executor_generation: u64,
-    ready: &dyn Readiness,
-    initial: (Option<u64>, u64, u64),
-) -> Result<(WorkLink, WorkLink, (u64, u64))> {
-    let request = field(original, "request")?;
-    let (origin_item, origin_link) = guard_item(tx, WorkRole::Origin, request)?;
-    let (executor_item, executor_link) = guard_item(tx, WorkRole::Executor, request)?;
-    let (o, e) = browser_local::pair(tx, &origin_link)?.ok_or(Error::Denied)?;
-    if origin_item.link != o.id()?
-        || executor_item.link != e.id()?
-        || executor_link.id()? != e.id()?
-        || origin_link.owner != owner.target
-        || original["owner"] != origin_link.owner
-        || original["executor"] != executor_link.executor
-        || origin_link.witness.delegation_generation != owner_generation
-        || executor_link.witness.delegation_generation != executor_generation
-        || ready.registration()["delegation_generation"] != executor_generation
-        || origin_item.digest != digest(original)?
-        || executor_item.digest != origin_item.digest
-        || tuple(&skeleton(&origin_item)?)? != tuple(original)?
-        || tuple(&skeleton(&executor_item)?)? != tuple(original)?
-        || origin_item.cancel
-        || executor_item.cancel
-        || origin_item.state != "reported"
-        || executor_item.state != "terminal"
-        || origin_item.terminal.is_none()
-        || executor_item.terminal != origin_item.terminal
-    {
-        return Err(Error::Denied);
-    }
-    let (unix, origin_now, executor_now) = initial;
-    if origin_now >= origin_item.local_deadline
-        || executor_now >= executor_item.local_deadline
-        || executor_now < ready.sampled_at()
-    {
-        return Err(Error::DeadlineExceeded);
-    }
-    check_link_witness(tx, &origin_link, Some(owner), unix)?;
-    check_link_witness(tx, &executor_link, None, unix)?;
-    // Terminal compaction scrubbed item.body; revalidate the actual original
-    // request against BOTH selected current catalog bindings explicitly.
-    catalog::validate_opt(tx, &origin_item.link, "intent.request", original)?;
-    catalog::validate_opt(tx, &executor_item.link, "intent.request", original)?;
-    let sampled = WorkClock {
-        unix_s: unix,
-        logical_us: Some(ready.sampled_at()),
-    };
-    check_work_readiness(tx, WorkRole::Origin, request, ready, &sampled)?;
-    check_work_readiness(tx, WorkRole::Executor, request, ready, &sampled)?;
-    let report = origin_item.terminal.as_ref().ok_or(Error::Denied)?;
-    if report["status"] == "succeeded" {
-        check_joined(tx, WorkRole::Origin, request, report)?;
-        check_joined(tx, WorkRole::Executor, request, report)?;
-    }
-    Ok((
-        o,
-        e,
-        (origin_item.local_deadline, executor_item.local_deadline),
-    ))
 }
