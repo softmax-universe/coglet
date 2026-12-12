@@ -161,7 +161,7 @@ impl Store {
             executor,
             registration.binding(),
             &browser::registration_value(registration),
-            now,
+            || Ok(*now),
         )
     }
 
@@ -172,7 +172,7 @@ impl Store {
         executor: &Witness,
         binding: &BrowserBinding,
         registration: &Value,
-        now: &WorkClock,
+        clock: impl Fn() -> Result<WorkClock>,
     ) -> Result<(WorkLink, WorkLink)> {
         if !valid_common("correlation-id", household)
             || !valid_common("coglet-id", &origin.target)
@@ -209,6 +209,7 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let now = &clock()?;
         check_witness(&tx, &o.witness, Some(origin), now.unix_s)?;
         check_witness(&tx, &e.witness, Some(executor), now.unix_s)?;
         let old: Option<String> = tx
@@ -266,9 +267,18 @@ impl Store {
         request: &str,
         now: &WorkClock,
     ) -> Result<WorkReceipt> {
+        self.work_browser_local_admit_clock(origin, request, || Ok(*now))
+    }
+    pub(super) fn work_browser_local_admit_clock(
+        &mut self,
+        origin: &Witness,
+        request: &str,
+        clock: impl Fn() -> Result<WorkClock>,
+    ) -> Result<WorkReceipt> {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let now = &clock()?;
         let (item, link) = guard_item(&tx, WorkRole::Origin, request)?;
         let (_, e) = pair(&tx, &link)?.ok_or(Error::Denied)?;
         check_link_witness(&tx, &link, Some(origin), now.unix_s)?;

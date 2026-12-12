@@ -264,17 +264,18 @@ impl BrowserRemote {
             {
                 return Err(Error::Denied);
             }
-            let now = WorkClock {
-                unix_s: unix_now(),
-                logical_us: Some(clock),
-            };
             store.work_browser_pin_device_pair(
                 &s.household,
                 &origin,
                 &executor,
                 &s.binding,
                 registration,
-                &now,
+                || {
+                    Ok(WorkClock {
+                        unix_s: unix_now(),
+                        logical_us: Some(clock),
+                    })
+                },
             )?;
             let mut epochs = [0; 2];
             for (i, role, w, surface) in [
@@ -560,7 +561,13 @@ impl BrowserRemote {
                     None,
                 )?;
                 let event = if result.accepted && !result.replayed {
-                    store.work_browser_local_admit(w, request, &sample()?.0.work)?;
+                    store.work_browser_local_admit_clock(w, request, || {
+                        let (fresh, t) = sample()?;
+                        if t >= num(action, "deadline")? {
+                            return Err(Error::DeadlineExceeded);
+                        }
+                        Ok(fresh.work)
+                    })?;
                     let observed = std::cell::Cell::new(logical);
                     store.work_router_assign_inner_browser(
                         Some(&executor),
