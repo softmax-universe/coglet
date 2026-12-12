@@ -46,6 +46,7 @@ owner_cases! {
     installed_supervisor_child_recipient_drives_original_compiled_terminal => ("owner-supervisor-child", 175),
     installed_supervisor_remote_compiled_delayed_execution_and_original_terminal => ("owner-supervisor-remote", 175),
     installed_supervisor_remote_denied_open_and_approved_second_call => ("owner-supervisor-remote-denied", 175),
+    installed_supervisor_remote_execution_and_disclosure_denied_deadline_terminal => ("owner-supervisor-remote-timeout-denied", 175),
 }
 
 fn witness(env: &Env, target: &str) -> Witness {
@@ -325,6 +326,7 @@ pub(super) async fn run_owner(
             provider_fixture.unwrap(),
             (mode != "owner-supervisor").then_some(mode.ends_with("-denied")),
             mode == "owner-supervisor-child",
+            mode == "owner-supervisor-remote-timeout-denied",
             remote.as_ref(),
         )
         .await;

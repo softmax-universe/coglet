@@ -349,7 +349,10 @@ impl BrowserInstalledSupervisor {
                     if !provider.terminal_pending(&call)? {
                         continue;
                     }
-                    if denied.get(&request) == Some(&false) && !already_refused.contains(&request) {
+                    if denied.get(&request) == Some(&false)
+                        && !already_refused.contains(&request)
+                        && !provider.terminal_is_deadline_failure(&call)?
+                    {
                         // Explicit refusal of the actual compiled terminal only.
                         // If any other trusted driver granted disclosure, this
                         // refusal fails and retires instead of publishing it.

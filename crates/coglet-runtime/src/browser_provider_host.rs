@@ -366,6 +366,20 @@ impl InstalledBrowserProvider {
                 .is_ok())
     }
 
+    /// Exact compiled public deadline failure, never an authority grant. This
+    /// distinguishes it from a private terminal requiring explicit refusal.
+    pub fn terminal_is_deadline_failure(&self, call: &str) -> Result<bool> {
+        let c = Call::current(self.calls.get(call))?;
+        let proof = c.proof.as_ref().ok_or("unavailable: request not bound")?;
+        let service = Self::service(&self.handler, &self.owner)?;
+        let service = service.lock().map_err(|_| "unavailable")?;
+        let Some(action) = c.terminal_action(&service)? else {
+            return Ok(false);
+        };
+        let now = service.supervised_clock_mapping()?.0;
+        Ok(service.deadline_terminal(&proof.identity.request, &action, now))
+    }
+
     /// Reserve ONLY the actual compiled Face's original pending terminal. The
     /// result/report checks and independent disclosure remain in RuntimeService;
     /// this owner accepts no result payload and does not create a success.

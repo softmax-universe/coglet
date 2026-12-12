@@ -21,6 +21,7 @@ pub(super) async fn run(
     ),
     publish_terminal: Option<bool>,
     child_control: bool,
+    deny_execution: bool,
     remote: Option<&RemoteHub>,
 ) {
     let lock = StateLock::acquire(&env.root).unwrap();
@@ -111,6 +112,7 @@ pub(super) async fn run(
             &parent,
             provider_peer,
             publish_terminal.unwrap(),
+            deny_execution,
             None,
         )
         .await;
@@ -158,6 +160,7 @@ pub(super) async fn run(
             &handle,
             provider_peer,
             deny_disclosure,
+            deny_execution,
             remote,
         )
         .await;

@@ -129,7 +129,7 @@ async fn run(mode: &str, seed: u8) {
     env.handler = Some(handler.clone());
     let budgets = json!({"compute":1_000_000_000,"compute_mode":native_compute_mode(),"memory_pages":1024,"wall_time_us":20_000_000,"max_events":16,"host_bytes":64_000_000});
     let face_manifest = json!({"version":"1.0","id":owner,"subscriptions":["speech.work_intent","intent.report","speech.start","speech.end","speech.barge_in"],"required_capabilities":FACE_OPS,"exclusive_outputs":["audio.mic","audio.speaker"],"budgets":budgets});
-    let face_config = serde_json::to_vec(&json!({"catalog_sha256":INTENT_PIN,"speech_source":speech_source,"router_source":source,"executor":executor,"timeout_us":29_999_890,"browser":pin})).unwrap();
+    let face_config = serde_json::to_vec(&json!({"catalog_sha256":INTENT_PIN,"speech_source":speech_source,"router_source":source,"executor":executor,"timeout_us":if mode == "owner-supervisor-remote-timeout-denied" {2_000_000} else {29_999_890},"browser":pin})).unwrap();
     let identity = serde_json::to_vec(&json!({"coglet":owner})).unwrap();
     let patch = env.bundle_code(
         1,

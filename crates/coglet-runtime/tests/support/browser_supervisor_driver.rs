@@ -87,6 +87,7 @@ pub(super) async fn run(
     handle: &impl OriginalControl,
     provider_peer: provider_peer::Peer,
     deny_disclosure: bool,
+    deny_execution: bool,
     remote: Option<&RemoteHub>,
 ) {
     let source = format!("surface:{}", key(175, 4).public());
@@ -124,7 +125,7 @@ pub(super) async fn run(
     };
     let metadata = admit(0, &"d".repeat(32));
     let call = metadata["call"].as_str().unwrap();
-    let two_calls = deny_disclosure && remote.is_some();
+    let two_calls = deny_disclosure && remote.is_some() && !deny_execution;
     let mut second = two_calls.then(|| {
         let end = std::time::Instant::now() + Duration::from_secs(2);
         loop {
@@ -193,10 +194,14 @@ pub(super) async fn run(
                     }
                 }
                 // Explicit TEST administrator decision: not deployment consent.
-                supervisor.administrator_decide(&id, false, true).unwrap();
+                supervisor
+                    .administrator_decide(&id, false, !deny_execution)
+                    .unwrap();
                 assert!(supervisor.administrator_decide(&id, false, true).is_err());
                 if remote.is_some() && !two_calls {
-                    supervisor.administrator_decide(&id, true, true).unwrap();
+                    supervisor
+                        .administrator_decide(&id, true, !deny_execution)
+                        .unwrap();
                 }
                 approved = Some(id);
             }
@@ -222,7 +227,7 @@ pub(super) async fn run(
         let terminal = request(handle, json!({"op":"terminal"}));
         if !terminal.is_null() {
             if terminal == metadata && !first_settled {
-                if let Some(remote) = remote {
+                if let Some(remote) = remote.filter(|_| !deny_execution) {
                     assert_remote_acks(&remote.store, approved.as_deref().unwrap(), true);
                 }
                 first_settled = true;
@@ -273,6 +278,28 @@ pub(super) async fn run(
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
     let id = approved.unwrap();
+    if deny_execution {
+        assert!(
+            peer.operations.is_empty(),
+            "denied execution must never open or keep"
+        );
+        assert!(origin.lock().unwrap().browser_report_receipt(&id).is_err());
+        provider_peer.start.send(false).unwrap();
+        assert_eq!(request(handle, json!({"op":"terminal"})), Value::Null);
+        supervisor.retire(StopReason::Stop).unwrap();
+        let text =
+            super::super::denial::decode_provider_frames(&provider_peer.done.join().unwrap());
+        assert!(text.contains("fixture-original-call"));
+        assert_eq!(text.matches("deadline_exceeded").count(), 1);
+        assert!(text.contains("effect unknown") && text.contains("retryable"));
+        assert!(
+            !text.contains("Opened the requested page.")
+                && !text.contains("https://")
+                && !text.contains("CANARY")
+                && !text.contains("started")
+        );
+        return;
+    }
     assert!(origin.lock().unwrap().browser_report_receipt(&id).is_ok());
     let executor = handler
         .share_service(&format!("coglet:{}", key(175, 6).public()))

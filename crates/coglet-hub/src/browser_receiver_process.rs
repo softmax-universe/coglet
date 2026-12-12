@@ -1,7 +1,7 @@
 //! Explicit original browser composition of the existing signed router receiver.
 use super::*;
 use coglet_proto::transport::Session;
-use coglet_runtime::router_service::{Composition, run_with_composition};
+use coglet_runtime::router_service::{Composition, run_with_composition_bytes};
 use std::{future::Future, pin::Pin, sync::Mutex};
 use tokio::sync::oneshot;
 
@@ -89,6 +89,49 @@ impl Composition for Owner {
     }
 }
 
+fn read_protected_config(file: File) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    file.take(CONFIG_LIMIT + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| denied())?;
+    if bytes.len() as u64 > CONFIG_LIMIT {
+        return Err(denied());
+    }
+    Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn receiver_configuration_retains_validated_descriptor_after_path_replacement() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("receiver.json");
+        fs::write(&path, b"{\"validated\":true}").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        let file = protected_file(&path).unwrap();
+        let replacement = dir.path().join("replacement.json");
+        fs::write(&replacement, b"{\"validated\":false}").unwrap();
+        fs::rename(&replacement, &path).unwrap();
+        assert_eq!(
+            read_protected_config(file).unwrap(),
+            b"{\"validated\":true}"
+        );
+    }
+
+    #[test]
+    fn receiver_configuration_bounds_descriptor_reads() {
+        let mut file = tempfile::tempfile().unwrap();
+        use std::io::{Seek, Write};
+        file.write_all(&vec![b' '; CONFIG_LIMIT as usize + 1])
+            .unwrap();
+        file.rewind().unwrap();
+        assert!(read_protected_config(file).is_err());
+    }
+}
+
 pub fn run_receiver(receiver: &Path, original: &Path) -> Result<()> {
     let mut bytes = Vec::new();
     protected_file(original)?
@@ -113,7 +156,7 @@ pub fn run_receiver(receiver: &Path, original: &Path) -> Result<()> {
     {
         return Err(denied());
     }
-    protected_file(receiver)?;
+    let receiver_bytes = read_protected_config(protected_file(receiver)?)?;
     let until = Instant::now() + Duration::from_millis(selection.lifetime_ms);
     let (control, surface, administrator) = checked_administrator_channels(5, 6, 7)?;
     // fd0 is exclusively the existing receiver's retained identity ingress.
@@ -123,8 +166,8 @@ pub fn run_receiver(receiver: &Path, original: &Path) -> Result<()> {
             libc::close(fd);
         }
     }
-    run_with_composition(
-        receiver.to_str().ok_or_else(denied)?,
+    run_with_composition_bytes(
+        &receiver_bytes,
         Some(Arc::new(Owner {
             selection,
             until,

@@ -126,9 +126,31 @@ async fn run_async(
     composition: Option<Arc<dyn Composition>>,
     factory: Option<Arc<dyn LocalCollaboratorFactory>>,
 ) -> Result<(), String> {
-    let started = std::time::Instant::now();
     let bytes = fs::read(path).map_err(|e| e.to_string())?;
-    let value: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+    run_async_bytes(&bytes, composition, factory).await
+}
+
+/// Use the exact configuration bytes read from a caller-validated descriptor.
+/// Parsing and all receiver authority checks are shared with ordinary startup.
+pub fn run_with_composition_bytes(
+    bytes: &[u8],
+    composition: Option<Arc<dyn Composition>>,
+) -> Result<(), String> {
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_io()
+        .enable_time()
+        .build()
+        .map_err(|e| e.to_string())?
+        .block_on(run_async_bytes(bytes, composition, None))
+}
+
+async fn run_async_bytes(
+    bytes: &[u8],
+    composition: Option<Arc<dyn Composition>>,
+    factory: Option<Arc<dyn LocalCollaboratorFactory>>,
+) -> Result<(), String> {
+    let started = std::time::Instant::now();
+    let value: Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
     // Serde's struct deserializer also accepts sequences. Trusted-local closed
     // configuration is JSON objects, not positional arrays.
     if !home_config_shape(&value)
@@ -146,7 +168,7 @@ async fn run_async(
         return Err("installed Work cannot bypass a producer output lease".into());
     }
     // Keep the original parser stream: Value would erase duplicate pin fields.
-    let config: FileConfig = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+    let config: FileConfig = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
     let browser_original = composition
         .as_ref()
         .and_then(|owner| owner.browser_original());
