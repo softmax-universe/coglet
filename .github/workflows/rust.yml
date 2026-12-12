@@ -824,6 +824,7 @@ jobs:
           && needs.source.outputs.run-rust == 'true'
           && needs.source.outputs.reuse-verified != 'true'
           && needs.source.outputs.scope == 'exact-head'
+          && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
         uses: actions/upload-artifact@v4
         with:
           name: Verified-ci-rust-${{ needs.source.outputs.tree-hash }}
