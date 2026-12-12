@@ -312,7 +312,7 @@ impl RuntimeService {
         }
         Ok(None)
     }
-    fn reject_undispatched(&mut self, action: &Value, now: u64, code: &str) -> Result<()> {
+    pub(super) fn reject_undispatched(&mut self, action: &Value, now: u64, code: &str) -> Result<()> {
         let mut next = self.state.clone();
         let payload = json!({"id":action["id"],"correlation_id":action["correlation_id"],"accepted":false,
             "error":{"code":code,"message":"Runtime dispatch refused","retryable":false}});

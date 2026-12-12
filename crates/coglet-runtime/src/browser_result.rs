@@ -42,8 +42,11 @@ impl RuntimeService {
             .pending_actions
             .get(action)
             .ok_or("pending result missing")?;
-        if intent["args"]["status"] != "succeeded" {
-            return Err("permission_denied: only an unstarted success can be refused".into());
+        let declined_effect = intent["args"]["status"] == "failed"
+            && intent["args"]["value"] == json!({"code":"permission_denied",
+                "message":"Browser work did not complete.","retryable":false});
+        if intent["args"]["status"] != "succeeded" && !declined_effect {
+            return Err("permission_denied: terminal cannot be refused".into());
         }
         let mut next = self.state.clone();
         next.browser_custody
