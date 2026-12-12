@@ -289,6 +289,20 @@ async fn remote_browser_store_chain_fences_each_poll_and_rejects_wrong_owner_tup
         env.call(&session, &o, "poll.begin", begin(1)).unwrap()["refused"],
         key(1)
     );
+    for bad in [json!("PRIVATE https://example.com"), json!({"nested":"x"})] {
+        let mut private = receipt.clone();
+        private["registration"]["history_digest"] = bad;
+        assert!(
+            env.call(
+                &session,
+                &e,
+                "intent.assign.ack",
+                json!({"owner_lifetime":lease,"clock":1000,"receipt":private}),
+            )
+            .is_err(),
+            "non-digest history_digest must not be retained"
+        );
+    }
     env.call(
         &session,
         &e,
@@ -567,6 +581,29 @@ async fn remote_lease_lapse_settles_originals_unknown_and_late_receipts_are_audi
         )
         .unwrap();
     assert!(audited >= 1, "late receipt must leave an audit-only record");
+    // A mismatched tuple is NOT recorded as a late receipt of the original.
+    let before = audited;
+    let mut forged = act.clone();
+    forged["action"]["args"]["turn"] = json!("forged-turn");
+    let _ = env.call(
+        &session,
+        &o,
+        "intent.request",
+        json!({"owner_lifetime":lease,"clock":1000,"act":forged}),
+    );
+    let after: i64 = env
+        .store
+        .db
+        .query_row(
+            "SELECT COUNT(*) FROM audit WHERE record LIKE '%browser_remote.late%audit_only%'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        before, after,
+        "mismatched tuple must not be audited as the original"
+    );
     let unchanged: i64 = env
         .store
         .db

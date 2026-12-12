@@ -119,17 +119,24 @@ impl BrowserRemote {
     /// A receipt/request outside the current owner lifetime is audit-only: it is
     /// checked against a retained original and recorded, never applied.
     fn audit_late(store: &mut Store, household: &str, role: WorkRole, body: &Value, op: &str) {
-        let request = [&body["act"]["action"]["args"], &body["receipt"]["tuple"]]
+        let claimed = [&body["act"]["action"]["args"], &body["receipt"]["tuple"]]
             .into_iter()
-            .find_map(|v| v["request"].as_str());
-        let Some(request) = request else { return };
+            .find(|v| v["request"].is_string());
+        let Some(claimed) = claimed else { return };
+        let Some(request) = claimed["request"].as_str() else {
+            return;
+        };
         let Ok(tx) = store
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)
         else {
             return;
         };
-        if matches!(load_item(&tx, role, request), Ok(Some(_))) {
+        // Bind to the retained original: the full immutable tuple must match.
+        let bound = matches!(load_item(&tx, role, request), Ok(Some(item))
+            if skeleton(&item).and_then(|s| tuple(&s)).ok() == tuple(claimed).ok()
+                && tuple(claimed).is_ok());
+        if bound {
             let _ = crate::audit(
                 &tx,
                 json!({"method":"browser_remote.late","household":household,
@@ -392,6 +399,12 @@ impl BrowserRemote {
                             "device",
                         ],
                     )?;
+                    if !receipt["registration"]["history_digest"]
+                        .as_str()
+                        .is_some_and(|d| coglet_types_current::browser_work::hex(d, 64))
+                    {
+                        return Err(Error::Denied);
+                    }
                     store.work_browser_ack_assignment_data(w, receipt, &clock, true)?;
                 }
             };
