@@ -188,7 +188,7 @@ pub(super) fn check_event_epoch(
     epoch: u64,
     w: &Witness,
     adapter_us: u64,
-) -> Result<()> {
+) -> Result<u64> {
     let s = load_surface(tx, surface)?.ok_or(Error::Denied)?;
     let e = load_epoch(tx, surface, epoch)?.ok_or(Error::Denied)?;
     if s.role != role
@@ -199,49 +199,12 @@ pub(super) fn check_event_epoch(
     {
         return Err(Error::Denied);
     }
-    Ok(())
+    Ok(e.expires_us)
 }
 
-fn valid_value(rule: &str, v: &Value) -> bool {
-    encode(v).is_ok_and(|b| {
-        coglet_types_current::decode_profile(&b)
-            .is_ok_and(|d| coglet_types_current::validate(rule, &d).is_ok())
-    })
-}
-fn i64_of(n: u64) -> Result<i64> {
-    i64::try_from(n).map_err(|_| Error::Invalid)
-}
-fn role_of(s: &str) -> Result<WorkRole> {
-    match s {
-        "origin" => Ok(WorkRole::Origin),
-        "executor" => Ok(WorkRole::Executor),
-        _ => Err(Error::Encoding(serde::de::Error::custom("role"))),
-    }
-}
-fn permitted(role: WorkRole, capability: &str) -> bool {
-    match role {
-        WorkRole::Origin => matches!(capability, CAP_REQUEST | CAP_CANCEL),
-        WorkRole::Executor => capability == "intent.complete",
-    }
-}
-
-/// Semantic refusals become durable terminal rejections. Everything else
-/// (storage, audit, encoding, capacity, split authority) rolls the transaction
-/// back and records nothing, so the identical retry can repair it.
-fn refusal(e: &Error) -> Option<(&'static str, &'static str)> {
-    use coglet_proto::authority::AuthorityError as A;
-    Some(match e {
-        Error::Denied | Error::Authority(A::PermissionDenied) => ("permission_denied", "refused"),
-        Error::Unauthenticated | Error::Authority(A::Unauthenticated) => {
-            ("unauthenticated", "refused")
-        }
-        Error::Invalid | Error::Authority(A::InvalidArgument) => ("invalid_argument", "refused"),
-        Error::Conflict(_) => ("conflict", "refused"),
-        Error::DeadlineExceeded => ("deadline_exceeded", "refused"),
-        Error::UnsupportedVersion => ("unsupported_version", "refused"),
-        _ => return None,
-    })
-}
+#[path = "adapter_util.rs"]
+mod util;
+use util::{i64_of, permitted, refusal, role_of, valid_value};
 
 struct Surface {
     role: WorkRole,
@@ -381,7 +344,7 @@ fn evaluate(
     w: &Witness,
     now: &AdapterNow,
     adapter_us: u64,
-    readiness: Option<&coglet_runtime::browser_work::BrowserExecutionReadiness>,
+    readiness: Option<&dyn browser::Readiness>,
 ) -> Result<Applied> {
     // Old/unknown epochs fail for NEW IDs even if the coglet later regains it.
     if e.grant_epoch != surf.epoch {
@@ -430,6 +393,7 @@ fn evaluate(
     })
 }
 
+type AdapterObserver<'a> = dyn FnMut() -> Result<(AdapterNow, Box<dyn browser::Readiness>)> + 'a;
 impl Store {
     // ----------------------------------------------------------------- admin
     /// Pin grant epoch `e.grant_epoch` for `e.surface`. Epochs strictly increase;
@@ -569,21 +533,25 @@ impl Store {
             coglet_runtime::browser_work::BrowserExecutionReadiness,
         )>,
     ) -> Result<ActOutcome> {
-        self.work_adapter_act_inner(surface, w, act, None, Some(&mut observe))
+        self.work_adapter_act_inner(
+            surface,
+            w,
+            act,
+            None,
+            Some(&mut || {
+                let (now, ready) = observe()?;
+                Ok((now, Box::new(ready)))
+            }),
+        )
     }
 
-    fn work_adapter_act_inner(
+    pub(super) fn work_adapter_act_inner(
         &mut self,
         surface: &str,
         w: &Witness,
         act: &Value,
         now: Option<&AdapterNow>,
-        mut observe: Option<
-            &mut dyn FnMut() -> Result<(
-                AdapterNow,
-                coglet_runtime::browser_work::BrowserExecutionReadiness,
-            )>,
-        >,
+        mut observe: Option<&mut AdapterObserver<'_>>,
     ) -> Result<ActOutcome> {
         let e = parse_envelope(surface, act)?;
         let tx = self
@@ -621,7 +589,7 @@ impl Store {
             .map(|(now, _)| now)
             .or(now)
             .ok_or(Error::Denied)?;
-        let readiness = sampled.as_ref().map(|(_, ready)| ready);
+        let readiness = sampled.as_ref().map(|(_, ready)| ready.as_ref());
         let (Some(adapter_us), Some(_), Some(_)) =
             (now.adapter_us, now.work.unix_s, now.work.logical_us)
         else {
@@ -698,7 +666,13 @@ impl Store {
                 return Err(Error::DeadlineExceeded);
             }
             let request = field(&e.args, "request")?;
-            browser::check_work_readiness(&tx, WorkRole::Executor, request, &ready, &fresh.work)?;
+            browser::check_work_readiness(
+                &tx,
+                WorkRole::Executor,
+                request,
+                ready.as_ref(),
+                &fresh.work,
+            )?;
             let (item, link) = guard_item(&tx, WorkRole::Executor, request)?;
             if fresh.work.logical_us.ok_or(Error::DeadlineExceeded)? >= item.local_deadline {
                 return Err(Error::DeadlineExceeded);

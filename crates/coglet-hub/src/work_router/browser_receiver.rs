@@ -140,7 +140,12 @@ impl Store {
         {
             return Err(Error::DeadlineExceeded);
         }
-        self.work_browser_ack_assignment(witness, &receipt, &ack_clock)?;
+        self.work_browser_ack_assignment_data(
+            witness,
+            &serde_json::to_value(&receipt)?,
+            &ack_clock,
+            retained,
+        )?;
         Ok(receipt)
     }
 
@@ -249,7 +254,12 @@ impl Store {
         {
             return Err(Error::DeadlineExceeded);
         }
-        self.work_browser_ack_report(witness, &receipt, &ack_clock)?;
+        self.work_browser_ack_report_data(
+            witness,
+            &serde_json::to_value(&receipt)?,
+            &ack_clock,
+            retained,
+        )?;
         Ok(receipt)
     }
 
