@@ -381,6 +381,17 @@ fn browser_native_tls_original_call_fixed_frames_and_partial_ciphertext() {
 
 #[test]
 fn browser_native_tls_actual_tcp_pending_revoke_no_later_ciphertext() {
+    assert_no_ciphertext_after_pending_fence(true);
+}
+
+#[test]
+fn browser_remote_owner_source_lost_store_boundary_after_pending_fences_tls() {
+    // Simulate loss of the canonical Store boundary at the next physical poll.
+    // The original receipt, native disclosure and writable TCP socket all remain.
+    assert_no_ciphertext_after_pending_fence(false);
+}
+
+fn assert_no_ciphertext_after_pending_fence(revoke_disclosure: bool) {
     let (mut connection, peer, mut f, proof) = original("openai");
     connection.test_limit_write(1);
     let mut writer = connection.bind_original_call(proof).unwrap();
@@ -434,23 +445,51 @@ fn browser_native_tls_actual_tcp_pending_revoke_no_later_ciphertext() {
             .unwrap()
     );
     let before_fence = filled + writer.test_ciphertext_written();
-    f.fixture
-        .service
-        .revoke_browser_provider_disclosure(&id)
-        .unwrap();
-    assert!(
+    if revoke_disclosure {
         f.fixture
             .service
-            .poll_browser_provider_result_with_boundary(
-                &f.speech,
-                &mut attempt,
-                &mut writer,
-                999,
-                &mut cx,
-                Some(&|_| Ok(()))
-            )
-            .is_err()
-    );
+            .revoke_browser_provider_disclosure(&id)
+            .unwrap();
+    }
+    let boundary_calls = std::cell::Cell::new(0);
+    let result = f
+        .fixture
+        .service
+        .poll_browser_provider_result_with_boundary(
+            &f.speech,
+            &mut attempt,
+            &mut writer,
+            999,
+            &mut cx,
+            Some(&|_| {
+                boundary_calls.set(boundary_calls.get() + 1);
+                Err("unavailable: canonical Store boundary lost".into())
+            }),
+        );
+    if revoke_disclosure {
+        assert!(result.is_err());
+        assert_eq!(boundary_calls.get(), 0);
+    } else {
+        assert!(matches!(result, Ok(Poll::Ready(Err(_)))), "{result:?}");
+        assert!(boundary_calls.get() > 0);
+    }
+    assert!(attempt.finished());
+    if !revoke_disclosure {
+        // Restoring only reachability cannot revive the original TLS cursor.
+        assert!(
+            f.fixture
+                .service
+                .poll_browser_provider_result_with_boundary(
+                    &f.speech,
+                    &mut attempt,
+                    &mut writer,
+                    999,
+                    &mut cx,
+                    Some(&|_| panic!("retired cursor reentered the writer boundary")),
+                )
+                .is_err()
+        );
+    }
     drop(writer);
     assert!(
         connection
@@ -462,7 +501,7 @@ fn browser_native_tls_actual_tcp_pending_revoke_no_later_ciphertext() {
     assert_eq!(
         captured.len(),
         before_fence,
-        "revoked ciphertext must never follow filler"
+        "fenced ciphertext must never follow filler"
     );
     assert!(captured.iter().filter(|b| **b == 0x5a).count() >= filled);
     assert!(f.fixture.service.browser_report_receipt(&id).is_ok());

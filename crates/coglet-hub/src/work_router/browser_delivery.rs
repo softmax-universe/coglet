@@ -96,6 +96,13 @@ impl Store {
         router: &SurfaceSession,
         now: &AdapterNow,
     ) -> Result<Value> {
+        self.work_browser_retain_delivery_for(role, w, request, router.surface(), router.grant_epoch(), now)
+    }
+
+    pub(super) fn work_browser_retain_delivery_for(
+        &mut self, role: WorkRole, w: &Witness, request: &str, surface: &str,
+        epoch: u64, now: &AdapterNow,
+    ) -> Result<Value> {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -104,10 +111,10 @@ impl Store {
         let adapter_us = now.adapter_us.ok_or(Error::DeadlineExceeded)?;
         adapter::check_event_epoch(
             &tx,
-            router.surface(),
+            surface,
             role,
             &w.target,
-            router.grant_epoch(),
+            epoch,
             w,
             adapter_us,
         )?;
@@ -143,7 +150,7 @@ impl Store {
                 }
                 let correlation: String = tx.query_row(
                     "SELECT correlation FROM work_adapter_actions WHERE coglet=?1 AND id=?2 AND request=?2 AND surface=?3 AND accepted=1 AND capability='intent.request'",
-                    params![link.owner,request,router.surface()], |r| r.get(0),
+                    params![link.owner,request,surface], |r| r.get(0),
                 ).optional()?.ok_or(Error::Denied)?;
                 (
                     "intent.report",
@@ -153,8 +160,8 @@ impl Store {
             }
         };
         if let Some((source, epoch, event)) = load(&tx, role, request)? {
-            if source != router.surface()
-                || epoch != router.grant_epoch()
+            if source != surface
+                || epoch != epoch
                 || event["payload"] != payload
                 || event["correlation_id"] != correlation
             {
@@ -169,16 +176,16 @@ impl Store {
         if count >= MAX_ITEMS {
             return Err(Error::Full);
         }
-        let seq = adapter::reserve_seq_in(&tx, router.surface(), 1)?;
-        let event = json!({"source":router.surface(),"kind":kind,"seq":seq,
+        let seq = adapter::reserve_seq_in(&tx, surface, 1)?;
+        let event = json!({"source":surface,"kind":kind,"seq":seq,
             "logical_time":adapter_us,"correlation_id":correlation,"payload":payload});
         if tx.execute(
             "INSERT INTO work_browser_deliveries VALUES(?1,?2,?3,?4,?5)",
             params![
                 role.as_str(),
                 request,
-                router.surface(),
-                router.grant_epoch().to_string(),
+                surface,
+                epoch.to_string(),
                 serde_json::to_string(&event)?
             ],
         )? != 1

@@ -381,7 +381,7 @@ fn evaluate(
     w: &Witness,
     now: &AdapterNow,
     adapter_us: u64,
-    readiness: Option<&coglet_runtime::browser_work::BrowserExecutionReadiness>,
+    readiness: Option<&dyn browser::Readiness>,
 ) -> Result<Applied> {
     // Old/unknown epochs fail for NEW IDs even if the coglet later regains it.
     if e.grant_epoch != surf.epoch {
@@ -569,20 +569,20 @@ impl Store {
             coglet_runtime::browser_work::BrowserExecutionReadiness,
         )>,
     ) -> Result<ActOutcome> {
-        self.work_adapter_act_inner(surface, w, act, None, Some(&mut observe))
+        self.work_adapter_act_inner(surface, w, act, None, Some(&mut || {
+            let (now, ready) = observe()?;
+            Ok((now, Box::new(ready)))
+        }))
     }
 
-    fn work_adapter_act_inner(
+    pub(super) fn work_adapter_act_inner(
         &mut self,
         surface: &str,
         w: &Witness,
         act: &Value,
         now: Option<&AdapterNow>,
         mut observe: Option<
-            &mut dyn FnMut() -> Result<(
-                AdapterNow,
-                coglet_runtime::browser_work::BrowserExecutionReadiness,
-            )>,
+            &mut dyn FnMut() -> Result<(AdapterNow, Box<dyn browser::Readiness>)>,
         >,
     ) -> Result<ActOutcome> {
         let e = parse_envelope(surface, act)?;
@@ -621,7 +621,7 @@ impl Store {
             .map(|(now, _)| now)
             .or(now)
             .ok_or(Error::Denied)?;
-        let readiness = sampled.as_ref().map(|(_, ready)| ready);
+        let readiness = sampled.as_ref().map(|(_, ready)| ready.as_ref());
         let (Some(adapter_us), Some(_), Some(_)) =
             (now.adapter_us, now.work.unix_s, now.work.logical_us)
         else {
@@ -698,7 +698,7 @@ impl Store {
                 return Err(Error::DeadlineExceeded);
             }
             let request = field(&e.args, "request")?;
-            browser::check_work_readiness(&tx, WorkRole::Executor, request, &ready, &fresh.work)?;
+            browser::check_work_readiness(&tx, WorkRole::Executor, request, ready.as_ref(), &fresh.work)?;
             let (item, link) = guard_item(&tx, WorkRole::Executor, request)?;
             if fresh.work.logical_us.ok_or(Error::DeadlineExceeded)? >= item.local_deadline {
                 return Err(Error::DeadlineExceeded);
