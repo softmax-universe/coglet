@@ -146,7 +146,7 @@ pub(super) fn complete_browser_tx(
     w: &Witness,
     report: &Value,
     now: &WorkClock,
-    readiness: Option<&coglet_runtime::browser_work::BrowserExecutionReadiness>,
+    readiness: Option<&dyn browser::Readiness>,
 ) -> Result<(String, bool)> {
     if work_admission::retained(tx, field(report, "request")?)?.is_some() {
         return Err(Error::Unavailable);
@@ -158,7 +158,7 @@ pub(super) fn complete_retained_tx(
     w: &Witness,
     report: &Value,
     now: &WorkClock,
-    readiness: Option<&coglet_runtime::browser_work::BrowserExecutionReadiness>,
+    readiness: Option<&dyn browser::Readiness>,
 ) -> Result<(String, bool)> {
     intent_contract::validate_payload("intent.complete", report)?;
     let id = field(report, "request")?.to_owned();

@@ -1,0 +1,254 @@
+//! Finite device-attested browser custody on the canonical Hub Store.
+use super::*;
+use coglet_proto::transport::RequestContext;
+use coglet_runtime::browser_work::BrowserCompletionEvidence;
+use coglet_types_current::browser_work::BrowserBinding;
+use std::time::{Duration, Instant};
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BrowserRemoteSettings {
+    household: String,
+    origin: WitnessPin,
+    executor: WitnessPin,
+    binding: BrowserBinding,
+    origin_surface: String,
+    executor_surface: String,
+    origin_wasm_sha256: String,
+}
+
+pub(crate) struct BrowserRemote {
+    settings: BrowserRemoteSettings,
+    lease: Option<Lease>,
+}
+struct Lease {
+    id: String,
+    until: Instant,
+    anchor: (Instant, u64),
+    epoch: [u64; 2],
+    registration: Value,
+}
+
+struct DeviceReadiness {
+    binding: BrowserBinding,
+    registration: Value,
+    request: String,
+    now: u64,
+}
+impl browser::Readiness for DeviceReadiness {
+    fn request(&self) -> Option<&str> { Some(&self.request) }
+    fn sampled_at(&self) -> u64 { self.now }
+    fn binding(&self) -> &BrowserBinding { &self.binding }
+    fn registration(&self) -> Value { self.registration.clone() }
+}
+
+pub(super) fn exact(value: &Value, keys: &[&str]) -> Result<()> {
+    if value.as_object().is_some_and(|map| map.len() == keys.len()
+        && keys.iter().all(|key| map.contains_key(*key))) {
+        Ok(())
+    } else {
+        Err(Error::Invalid)
+    }
+}
+
+impl BrowserRemote {
+    pub(crate) fn new(settings: BrowserRemoteSettings) -> Result<Self> {
+        let o = settings.origin.witness()?;
+        let e = settings.executor.witness()?;
+        if !settings.binding.valid() || o.hub != e.hub || o.device != e.device
+            || o.target == e.target || e.target != settings.binding.browser_executor
+            || settings.origin.method != "hub.inbox" || settings.executor.method != "hub.inbox"
+            || !valid_common("correlation-id", &settings.household)
+            || !valid_common("surface-id", &settings.origin_surface)
+            || !valid_common("surface-id", &settings.executor_surface)
+            || settings.origin_surface == settings.executor_surface
+            || !coglet_types_current::browser_work::hex(&settings.origin_wasm_sha256, 64)
+        {
+            return Err(Error::Denied);
+        }
+        Ok(Self { settings, lease: None })
+    }
+
+    pub(crate) fn operation(
+        &mut self, store: &mut Store, context: &RequestContext, wire: &Value, unix: Option<u64>,
+    ) -> Result<Value> {
+        let s = &self.settings;
+        let origin = s.origin.witness()?;
+        let executor = s.executor.witness()?;
+        if context.peer != origin.device || context.local != origin.hub {
+            return Err(Error::Denied);
+        }
+        let params = &wire["params"];
+        let operation = field(params, "operation")?;
+        let body = &params["body"];
+        let (role, w, surface, index) = match operation {
+            "intent.complete" | "intent.assign.ack" => (WorkRole::Executor, &executor, &s.executor_surface, 1),
+            _ => (WorkRole::Origin, &origin, &s.origin_surface, 0),
+        };
+        if wire["target"] != w.target { return Err(Error::Denied); }
+        if operation == "open" {
+            exact(body, &["clock", "registration", "binding", "sources"])?;
+            let clock = num(body, "clock")?;
+            let registration = &body["registration"];
+            exact(registration, &["revision", "code_generation", "delegation_generation", "router", "device"])?;
+            if self.lease.as_ref().is_some_and(|old| Instant::now() < old.until)
+                || clock == 0 || registration["code_generation"].as_u64().is_none_or(|n| n == 0)
+                || !registration["revision"].as_str().is_some_and(|r| coglet_types_current::browser_work::hex(r, 64))
+                || registration["delegation_generation"] != s.executor.delegation_generation
+                || body["binding"] != serde_json::to_value(&s.binding)?
+                || body["sources"] != json!([s.origin_surface, s.executor_surface])
+            { return Err(Error::Denied); }
+            let now = WorkClock { unix_s: unix, logical_us: Some(clock) };
+            store.work_browser_pin_device_pair(&s.household, &origin, &executor, &s.binding, registration, &now)?;
+            let mut epochs = [0;2];
+            for (i, role, w, surface) in [(0, WorkRole::Origin, &origin, &s.origin_surface),
+                                         (1, WorkRole::Executor, &executor, &s.executor_surface)] {
+                let epoch = store.work_adapter_surface_state(surface)?.map_or(0, |v| v.0)
+                    .checked_add(1).ok_or(Error::Full)?;
+                store.work_adapter_pin_epoch(&AdapterEpoch {
+                    surface: surface.clone(), role, coglet: w.target.clone(), grant_epoch: epoch,
+                    expires_us: clock.checked_add(30_000_000).ok_or(Error::Full)?,
+                    witness: WitnessPin::of(w),
+                })?;
+                epochs[i] = epoch;
+            }
+            let started = Instant::now();
+            let id = field(wire, "correlation_id")?.to_owned();
+            self.lease = Some(Lease { id, until: started + Duration::from_secs(30), anchor: (started, clock),
+                epoch: epochs, registration: registration.clone() });
+            return Ok(json!({"epochs":epochs}));
+        }
+        let lease = self.lease.as_ref().ok_or(Error::Unavailable)?;
+        if Instant::now() >= lease.until || body["owner_lifetime"] != lease.id { return Err(Error::Unavailable); }
+        let projected = lease.anchor.1.checked_add(u64::try_from(lease.anchor.0.elapsed().as_micros()).map_err(|_| Error::Full)?)
+            .ok_or(Error::Full)?;
+        let logical = projected.max(num(body, "clock")?);
+        let clock = WorkClock { unix_s: unix, logical_us: Some(logical) };
+        let now = AdapterNow { adapter_us: Some(logical), work: clock };
+        let act = &body["act"];
+        let action = &act["action"];
+        let receipt = &body["receipt"];
+        let request = field(
+            if operation.ends_with(".ack") { &receipt["tuple"] } else { &action["args"] },
+            "request",
+        )?;
+        if operation.ends_with(".ack") {
+            exact(body, &["owner_lifetime", "clock", "receipt"])?;
+            if receipt["grant_epoch"] != lease.epoch[index] { return Err(Error::Denied); }
+            match role {
+                WorkRole::Origin => {
+                    exact(receipt, &["tuple","request_digest","request_action","correlation","report_sha256",
+                        "event_sha256","source","grant_epoch","receiver","receiver_revision",
+                        "receiver_code_generation","receiver_wasm_sha256","binding"])?;
+                    if receipt["receiver_wasm_sha256"] != s.origin_wasm_sha256
+                        || receipt["receiver_code_generation"].as_u64().is_none_or(|n| n == 0)
+                        || !receipt["receiver_revision"].as_str().is_some_and(|r| coglet_types_current::browser_work::hex(r, 64))
+                    { return Err(Error::Denied); }
+                    store.work_browser_ack_report_data(w, receipt, &clock, true)?;
+                }
+                WorkRole::Executor => {
+                    exact(receipt, &["tuple","request_digest","correlation","event_sha256","source","grant_epoch","registration"])?;
+                    exact(&receipt["registration"], &["binding","revision","code_generation","delegation_generation","history_digest","router","device"])?;
+                    store.work_browser_ack_assignment_data(w, receipt, &clock, true)?;
+                }
+            };
+            return Ok(json!({"ack":digest(receipt)?}));
+        }
+
+        if action["capability"] != operation || action["coglet"] != w.target
+            || act["grant_epoch"] != lease.epoch[index] {
+            return Err(Error::Denied);
+        }
+        let ready = || -> Box<dyn browser::Readiness> {
+            Box::new(DeviceReadiness {
+                binding: s.binding.clone(), registration: lease.registration.clone(), request: request.into(), now: logical,
+            })
+        };
+        let (outcome, event) = match operation {
+            "intent.request" => {
+                exact(body, &["owner_lifetime","clock","act"])?;
+                if action["args"]["kind"] != "do" || action["args"]["app"] != "browser"
+                    || action["args"]["executor"] != executor.target { return Err(Error::Denied); }
+                let result = store.work_adapter_act(surface, w, act, &now)?;
+                let event = if result.accepted && !result.replayed {
+                    store.work_browser_local_admit(w, request, &clock)?;
+                    store.work_router_assign_inner_browser(Some(&executor), request, true,
+                        |_| Ok(clock), Some(&mut || Ok(ready())))?;
+                    Some(store.work_browser_retain_delivery_for(WorkRole::Executor, &executor,
+                        request, &s.executor_surface, lease.epoch[1], &now)?)
+                } else { None };
+                (result, event)
+            }
+            "intent.complete" => {
+                exact(body, &["owner_lifetime","clock","act","evidence"])?;
+                if !store.work_browser_assignment_acknowledged(request)? { return Err(Error::Denied); }
+                if action["args"]["status"] == "succeeded" {
+                    store.retain_remote_browser_evidence(&origin, &executor, request, &body["evidence"], &clock)?;
+                } else if !body["evidence"].is_null() { return Err(Error::Denied); }
+                let result = store.work_adapter_act_inner(surface, w, act, None, Some(&mut || Ok((now, ready()))))?;
+                let event = if result.accepted && !result.replayed
+                    && store.work_browser_pair_report(&origin, request, || Ok((clock, ready())))? {
+                    Some(store.work_browser_retain_delivery_for(WorkRole::Origin, &origin,
+                        request, &s.origin_surface, lease.epoch[0], &now)?)
+                } else { None };
+                (result, event)
+            }
+            "intent.cancel" => {
+                exact(body, &["owner_lifetime","clock","act"])?;
+                (store.work_adapter_act(surface, w, act, &now)?, None)
+            }
+            _ => return Err(Error::Denied),
+        };
+        let id = field(action, "id")?;
+        let seq = if outcome.accepted { store.work_adapter_outcome_reserve(surface, id)? } else { None };
+        // This is an admission outcome, not a delivery acknowledgement. Original
+        // request/effect/report delivery is never retried after uncertain entry.
+        Ok(json!({"accept":outcome.receipt,"seq":seq,"event":event}))
+    }
+}
+
+impl Store {
+    fn retain_remote_browser_evidence(
+        &mut self, origin: &Witness, executor: &Witness, request: &str, evidence: &Value, now: &WorkClock,
+    ) -> Result<()> {
+        use super::browser::agreement::{check_completion_evidence, retained_pin};
+        let projection = BrowserCompletionEvidence::decode(evidence.clone()).map_err(|_| Error::Denied)?;
+        let original = self.work_adapter_action(&origin.target, request)?.filter(|a| a.accepted).ok_or(Error::Denied)?;
+        let action = &original.envelope["act"]["action"];
+        let args = &action["args"];
+        let tx = self.db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let body = json!({"projection":evidence,"tuple":tuple(args)?,"binding":projection.binding,
+            "request_digest":projection.request_digest,"revision":projection.revision,
+            "code_generation":projection.code_generation,"delegation_generation":projection.delegation_generation});
+        let body = serde_json::to_string(&body)?;
+        for (role, witness) in [(WorkRole::Origin, origin), (WorkRole::Executor, executor)] {
+            let (item, link) = guard_item(&tx, role, request)?;
+            check_link_witness(&tx, &link, Some(witness), now.unix_s)?;
+            let (binding, registration) = retained_pin(&tx, role, request)?;
+            check_completion_evidence(args, field(action, "correlation_id")?, &binding, &registration, &projection)?;
+            if item.digest != projection.request_digest { return Err(Error::Denied); }
+            let old: Option<String> = tx.query_row(
+                "SELECT body FROM work_browser_receipts WHERE role=?1 AND request=?2",
+                params![role.as_str(), request], |r| r.get(0)).optional()?;
+            if let Some(old) = old {
+                if old != body { return Err(Error::Conflict(0)); }
+                continue;
+            }
+            for operation in [&projection.open, &projection.keep] {
+                let hash = digest(&serde_json::to_value(operation)?)?;
+                tx.execute("INSERT OR IGNORE INTO work_browser_operations VALUES(?1,?2,?3,?4)",
+                    params![executor.target,operation.action_id,request,hash])?;
+                let owner: (String,String) = tx.query_row(
+                    "SELECT request,digest FROM work_browser_operations WHERE consumer=?1 AND action=?2",
+                    params![executor.target,operation.action_id], |r| Ok((r.get(0)?,r.get(1)?)))?;
+                if owner != (request.to_owned(),hash) { return Err(Error::Conflict(0)); }
+            }
+            tx.execute("INSERT INTO work_browser_receipts VALUES(?1,?2,?3,?4)",
+                params![role.as_str(),request,item.digest,body])?;
+            audit(&tx,json!({"method":"work_browser.joined","request":request,
+                "outcome":if item.cancel || item.terminal.is_some() {"audit_only"} else {"retained"}}))?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+}
