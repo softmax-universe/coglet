@@ -563,6 +563,54 @@ async fn remote_browser_store_chain_fences_each_poll_and_rejects_wrong_owner_tup
         )
         .is_err()
     );
+    // Source regression: the lease lapses while the evidence transaction waits
+    // on the canonical writer; nothing durable may be admitted after it.
+    {
+        let blocker = rusqlite::Connection::open(env._dir.path().join("kernel.db")).unwrap();
+        blocker.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let live_until = env.remote.lease.as_ref().unwrap().until;
+        env.remote.lease.as_mut().unwrap().until = Instant::now() + Duration::from_millis(150);
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(400));
+            blocker.execute_batch("COMMIT").unwrap();
+        });
+        let late = env.call(
+            &session,
+            &e,
+            "intent.complete",
+            json!({"owner_lifetime":lease,"clock":1000,"act":complete,"evidence":evidence}),
+        );
+        release.join().unwrap();
+        env.remote.lease.as_mut().unwrap().until = live_until;
+        assert!(late.is_err());
+        for t in ["work_browser_receipts", "work_browser_operations"] {
+            let n: i64 = env
+                .store
+                .db
+                .query_row(&format!("SELECT COUNT(*) FROM {t}"), [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(n, 0, "no {t} after lease lapse");
+        }
+    }
+    // After an effect poll began, a failure without the fixed effect-unknown
+    // marker cannot become the original's terminal.
+    {
+        let mut bare = complete.clone();
+        bare["action"]["args"]["status"] = json!("failed");
+        bare["action"]["args"]["summary"] = json!("");
+        bare["action"]["args"]["error"] = json!({"code":"unavailable",
+            "message":"Browser work did not complete.","retryable":false});
+        assert!(
+            env.call(
+                &session,
+                &e,
+                "intent.complete",
+                json!({"owner_lifetime":lease,"clock":1000,"act":bare,"evidence":null})
+            )
+            .is_err(),
+            "uncertain effect must keep its unknown marker"
+        );
+    }
     let count = |t: &str| -> i64 {
         env.store
             .db

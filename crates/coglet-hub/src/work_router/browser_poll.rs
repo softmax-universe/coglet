@@ -171,16 +171,18 @@ pub(super) fn begin(
     if body["digest"] != request_digest {
         return Err(Error::Denied);
     }
-    let entered = std::time::Instant::now();
     let sampled = clock.logical_us.ok_or(Error::DeadlineExceeded)?;
     let tx = store
         .db
         .transaction_with_behavior(TransactionBehavior::Immediate)?;
-    // The writer lock may have been contended past the sampled clock: advance it
-    // by the monotonic time spent waiting, and refuse past the lease itself.
-    let now = sampled
-        .checked_add(u64::try_from(entered.elapsed().as_micros()).map_err(|_| Error::Full)?)
-        .ok_or(Error::Full)?;
+    // Everything since the RPC-entry sample (ACK and original lookups, writer
+    // wait) is re-projected from the lease anchor; refuse past the lease itself.
+    let now = lease
+        .anchor
+        .1
+        .checked_add(u64::try_from(lease.anchor.0.elapsed().as_micros()).map_err(|_| Error::Full)?)
+        .ok_or(Error::Full)?
+        .max(sampled);
     if std::time::Instant::now() >= lease.until {
         return Err(Error::Unavailable);
     }

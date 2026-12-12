@@ -492,6 +492,11 @@ impl BrowserRemote {
             return Err(Error::Denied);
         }
         let sample = || -> Result<(AdapterNow, u64)> {
+            // Judged inside each canonical writer: an expired owner lease is
+            // no clock, so nothing durable is admitted after it lapses.
+            if Instant::now() >= lease.until {
+                return Err(Error::Unavailable);
+            }
             let t = lease
                 .anchor
                 .1
@@ -610,6 +615,17 @@ impl BrowserRemote {
                     )?;
                 } else if !body["evidence"].is_null() || !fixed_failure(&action["args"]) {
                     return Err(Error::Denied);
+                } else if action["args"]["error"].get("details").is_none() {
+                    // Once an effect poll began the effect is uncertain: the
+                    // failure must carry the fixed `effect: unknown` marker.
+                    let begun: bool = store.db.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM work_browser_polls WHERE request=?1 AND kind='effect')",
+                        [request],
+                        |r| r.get(0),
+                    )?;
+                    if begun {
+                        return Err(Error::Denied);
+                    }
                 }
                 let result = store.work_adapter_act_inner(
                     surface,
