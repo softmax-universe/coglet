@@ -108,6 +108,7 @@ impl RuntimeService {
                     .is_some_and(|d| d <= now)
             })
     }
+    #[cfg_attr(not(feature = "browser-provider-native"), allow(dead_code))]
     pub(crate) fn deadline_terminal(&self, request: &str, action: &str, now: u64) -> bool {
         self.state
             .runtime
