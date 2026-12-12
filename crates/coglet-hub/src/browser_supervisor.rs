@@ -201,9 +201,11 @@ impl Lifetime {
 /// disclosure. The original SDK gets only `handoff`, never a serialized pointer.
 /// Drive on bounded blocking execution, not an audio thread or the UI reactor.
 pub struct BrowserInstalledSupervisor {
+    #[cfg(feature = "browser-installed-host")]
+    receiver: Option<DeviceHandler>,
     peer: NativeBrowserOriginalControlPeer,
     router: BrowserInstalledRouter,
-    lifetime: Lifetime,
+    lifetime: Option<Lifetime>,
     closed: bool,
     // Independent, immutable explicit decisions, valid only in this lifetime.
     execution_decisions: BTreeMap<String, bool>,
@@ -274,9 +276,44 @@ impl BrowserInstalledSupervisor {
             return Err(Error::DeadlineExceeded);
         }
         Ok(Self {
+            #[cfg(feature = "browser-installed-host")]
+            receiver: None,
             peer,
             router,
-            lifetime: state,
+            lifetime: Some(state),
+            closed: false,
+            execution_decisions: BTreeMap::new(),
+            disclosure_decisions: BTreeMap::new(),
+            refused_disclosures: BTreeSet::new(),
+        })
+    }
+    #[cfg(feature = "browser-installed-host")]
+    #[allow(clippy::too_many_arguments)]
+    pub async fn open_remote(
+        session: coglet_proto::transport::Session,
+        handler: &DeviceHandler,
+        binding: &BrowserBinding,
+        browser: BrowserWorkAdapterSession,
+        origin: Witness,
+        executor: Witness,
+        connection: NativeBrowserProviderConnection,
+        speech: SurfaceSession,
+        lifetime: Duration,
+    ) -> Result<Self> {
+        let provider =
+            InstalledBrowserProvider::attach(handler.clone(), origin.target.clone(), connection)
+                .map_err(|_| Error::Denied)?;
+        let peer =
+            NativeBrowserOriginalControlPeer::new(provider, speech).map_err(|_| Error::Denied)?;
+        let router = BrowserInstalledRouter::open_remote(
+            handler, session, binding, origin, executor, browser, lifetime,
+        )
+        .await?;
+        Ok(Self {
+            receiver: Some(handler.clone()),
+            peer,
+            router,
+            lifetime: None,
             closed: false,
             execution_decisions: BTreeMap::new(),
             disclosure_decisions: BTreeMap::new(),
@@ -389,6 +426,13 @@ impl BrowserInstalledSupervisor {
         if decisions.contains_key(request) || decisions.len() >= 128 {
             return Err(Error::Denied);
         }
+        #[cfg(feature = "browser-installed-host")]
+        let _order = self
+            .receiver
+            .as_ref()
+            .map(DeviceHandler::lock_browser_receiver_order)
+            .transpose()
+            .map_err(|_| Error::Unavailable)?;
         let action = self.router.administrator_original(request)?;
         if !disclosure
             && !self
@@ -414,7 +458,7 @@ impl BrowserInstalledSupervisor {
                 }
                 let result = if !allow {
                     if disclosure {
-                        Ok(())
+                        router.refuse_original_disclosure(request)
                     } else {
                         router.refuse_private_execution(request)
                     }
@@ -455,10 +499,19 @@ impl BrowserInstalledSupervisor {
         if !self.terminal_capacity()? {
             return Err(Error::Full);
         }
+        #[cfg(feature = "browser-installed-host")]
+        let _order = self
+            .receiver
+            .as_ref()
+            .map(DeviceHandler::lock_browser_receiver_order)
+            .transpose()
+            .map_err(|_| Error::Unavailable)?;
         let result = self
             .peer
             .drive(|provider, speech| drive(provider, speech, &mut self.router))
             .map_err(|_| Error::Unavailable);
+        #[cfg(feature = "browser-installed-host")]
+        drop(_order);
         if result.is_err() {
             self.retire(StopReason::DriverFailure)?;
         }
@@ -504,7 +557,10 @@ impl BrowserInstalledSupervisor {
         self.closed = true;
         self.peer.fence();
         self.router.close();
-        self.lifetime.retire(reason)
+        if let Some(lifetime) = &mut self.lifetime {
+            lifetime.retire(reason)?;
+        }
+        Ok(())
     }
 }
 impl Drop for BrowserInstalledSupervisor {
