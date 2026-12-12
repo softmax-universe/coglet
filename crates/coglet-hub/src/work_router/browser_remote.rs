@@ -344,9 +344,11 @@ mod tests {
     }
 
     async fn connect(hub: &Endpoint, device: &Endpoint, kernel: &Kernel, invite: Option<String>) -> (Session, Session) {
-        let (outgoing, incoming) = tokio::join!(device.connect(hub.addr(), ALPN), async {
-            hub.accept().await.unwrap().await.unwrap()
-        });
+        let (outgoing, incoming) = tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::join!(device.connect(hub.addr(), ALPN), async {
+                hub.accept().await.unwrap().await.unwrap()
+            })
+        }).await.expect("source fixture QUIC connection deadline");
         let remote = Session::new(outgoing.unwrap(), device.id(), Role::Device).unwrap();
         let local = Session::new(incoming, hub.id(), Role::Hub).unwrap();
         let serving = local.clone();
@@ -361,7 +363,8 @@ mod tests {
 
     #[tokio::test]
     async fn remote_browser_store_admits_original_request_only_inside_one_authenticated_lease() {
-        let endpoint = || Endpoint::builder(presets::Minimal).alpns(vec![ALPN.to_vec()]).bind();
+        let endpoint = || Endpoint::builder(presets::Minimal).alpns(vec![ALPN.to_vec()])
+            .bind_addr(std::net::SocketAddr::from(([127, 0, 0, 1], 0))).unwrap().bind();
         let hub = endpoint().await.unwrap();
         let device = endpoint().await.unwrap();
         let mut env = Env::new(hub.id(), device.id());
