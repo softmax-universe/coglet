@@ -48,7 +48,9 @@ enum Phase {
 /// Errors retire the channel. A replacement owner must not redispatch
 /// an uncertain browser effect. Receiver reconciliation uses retained receipts.
 pub struct BrowserInstalledRouter {
-    store: Store,
+    store: Option<Store>,
+    #[cfg(feature = "browser-installed-host")]
+    remote: Option<remote::Remote>,
     origin: BrowserRouterSession,
     executor: BrowserRouterSession,
     browser: BrowserWorkAdapterSession,
@@ -65,7 +67,6 @@ pub struct BrowserInstalledRouter {
 
 // Structural Store reconstruction only; the caller additionally retains the
 // exact current runtime/session/lifetime guards. This is NOT signed admission.
-#[cfg(feature = "browser-provider-native")]
 fn administrator_stored_action(
     store: &Store,
     owner: &str,
@@ -124,6 +125,10 @@ fn send(session: &mut BrowserRouterSession, message: Value) -> Result<()> {
     session.send(&message).map_err(|_| Error::Unavailable)
 }
 
+#[cfg(feature = "browser-installed-host")]
+#[path = "browser_installed_remote.rs"]
+mod remote;
+
 fn capabilities() -> Result<Vec<Value>> {
     if hex::encode(Sha256::digest(CATALOG)) != coglet_types_current::browser_work::INTENT_PIN {
         return Err(Error::Unavailable);
@@ -179,6 +184,11 @@ fn negotiate(
         expires_us: expires,
         witness: WitnessPin::of(witness),
     })?;
+    negotiate_at(session, witness, role, epoch, start, expires)
+}
+fn negotiate_at(session: &mut BrowserRouterSession, witness: &Witness, role: WorkRole,
+    epoch: u64, start: u64, expires: u64) -> Result<()> {
+    let surface = session.session().surface().to_owned();
     let corr = |part: &str| {
         hex::encode(
             &Sha256::digest(format!("coglet/installed-work/{surface}/{epoch}/{part}").as_bytes())
@@ -314,7 +324,9 @@ impl BrowserInstalledRouter {
                 .map_err(|_| Error::Denied)?;
         }
         Ok(Self {
-            store,
+            store: Some(store),
+            #[cfg(feature = "browser-installed-host")]
+            remote: None,
             origin,
             executor,
             browser,
@@ -366,6 +378,9 @@ impl BrowserInstalledRouter {
         // observe Stop or a code transition. Retire before receiving/publishing
         // anything even in that case; a no-op guest wake is not liveness proof.
         self.boundary = "current_owners";
+        #[cfg(feature = "browser-installed-host")]
+        if let Some(remote) = &self.remote { remote.check_link()?; }
+
         for session in [&self.origin, &self.executor] {
             session.check_current().map_err(|_| Error::Unavailable)?;
         }
@@ -483,6 +498,8 @@ impl BrowserInstalledRouter {
     /// observation grants nothing; administrator IPC never supplies assignments.
     #[cfg(feature = "browser-provider-native")]
     pub(crate) fn administrator_original(&self, request: &str) -> Result<Value> {
+        #[cfg(feature = "browser-installed-host")]
+        if self.remote.is_some() { return self.remote_original(request); }
         if self.retired || Instant::now() >= self.until || !self.requests.contains_key(request) {
             return Err(Error::Denied);
         }
@@ -493,7 +510,7 @@ impl BrowserInstalledRouter {
             .check_current()
             .map_err(|_| Error::Unavailable)?;
         let action = administrator_stored_action(
-            &self.store,
+            self.store.as_ref().ok_or(Error::Unavailable)?,
             &self.origin_witness.target,
             &self.executor_witness.target,
             request,
@@ -571,14 +588,7 @@ impl BrowserInstalledRouter {
         self.executor
             .check_current()
             .map_err(|_| Error::Unavailable)?;
-        let original = self
-            .store
-            .work_adapter_action(&self.origin_witness.target, request)?
-            .ok_or(Error::Denied)?;
-        if !original.accepted || original.capability != "intent.request" {
-            return Err(Error::Denied);
-        }
-        let action = &original.envelope["act"]["action"];
+        let action = self.original_for_execution(request)?;
         if action["coglet"] != self.origin_witness.target
             || action["id"] != request
             || action["args"]["request"] != request
@@ -631,6 +641,8 @@ impl BrowserInstalledRouter {
         publication: &mut coglet_runtime::InstalledBrowserPublication<'_>,
         cx: &mut std::task::Context<'_>,
     ) -> Result<std::task::Poll<std::io::Result<bool>>> {
+        #[cfg(feature = "browser-installed-host")]
+        if self.remote.is_some() { return self.remote_provider(publication, cx); }
         if self.retired || Instant::now() >= self.until {
             publication.abort();
             return Err(Error::Unavailable);
@@ -647,7 +659,7 @@ impl BrowserInstalledRouter {
             let original = native.request()?;
             let ready = native.readiness()?;
             let initial = native.sample()?;
-            self.store
+            self.store.as_mut().ok_or(Error::Unavailable)?
                 .work_browser_poll_provider(
                     owner,
                     &original,
@@ -720,7 +732,16 @@ impl BrowserInstalledRouter {
             .map_err(|_| Error::Denied)?;
         self.boundary = "browser_prepare";
         if let Some((request, action)) = selected {
-            self.dispatch = Some(self.store.work_browser_prepare_dispatch_current(
+            #[cfg(feature = "browser-installed-host")]
+            if let Some(remote) = &self.remote {
+                remote.check_assignment(&request)?;
+                let time = sample(&runtime)?.work.logical_us.ok_or(Error::DeadlineExceeded)?;
+                self.dispatch = Some(remote.authorize(|| runtime.prepare_browser_work_dispatch(
+                    &self.registration, self.executor.session(), self.browser.session(), &request, &action, time,
+                ))?);
+                return Ok(false);
+            }
+            self.dispatch = Some(self.store.as_mut().ok_or(Error::Unavailable)?.work_browser_prepare_dispatch_current(
                 &self.executor_witness,
                 &request,
                 &action,
@@ -763,7 +784,28 @@ impl BrowserInstalledRouter {
             .and_then(|p| p.with_origin(&origin, self.origin.session()))
             .map_err(|_| Error::Denied)?;
         self.boundary = "browser_poll";
-        let result = self.store.work_browser_poll_dispatch(
+        #[cfg(feature = "browser-installed-host")]
+        let result = if let Some(remote) = &self.remote {
+            remote.check_assignment(&request)?;
+            let time = sample(&runtime)?.work.logical_us.ok_or(Error::DeadlineExceeded)?;
+            remote.handler.with_browser_receiver_authority(&remote.owner, &remote.executor, |current| {
+                runtime.poll_browser_work_dispatch(&self.registration, self.executor.session(), browser,
+                    attempt, time, |bytes| writer.poll_write(&permit, bytes, &mut || {
+                        current().and_then(|_| remote.live()).map_err(std::io::Error::other)
+                    }))
+            }).map_err(|_| Error::Denied)?
+        } else { self.store.as_mut().ok_or(Error::Unavailable)?.work_browser_poll_dispatch(
+            &self.executor_witness,
+            &runtime,
+            &self.registration,
+            self.executor.session(),
+            browser,
+            attempt,
+            || sample(&runtime).map(|n| n.work).unwrap_or_default(),
+            |bytes, recheck| writer.poll_write(&permit, bytes, recheck),
+        )? };
+        #[cfg(not(feature = "browser-installed-host"))]
+        let result = self.store.as_mut().ok_or(Error::Unavailable)?.work_browser_poll_dispatch(
             &self.executor_witness,
             &runtime,
             &self.registration,
@@ -813,6 +855,8 @@ impl BrowserInstalledRouter {
     }
 
     fn origin_act(&mut self, act: &Value) -> Result<()> {
+        #[cfg(feature = "browser-installed-host")]
+        if self.remote.is_some() { return self.remote_act(WorkRole::Origin, act); }
         let action = &act["action"];
         let capability = action["capability"].as_str().ok_or(Error::Invalid)?;
         if !matches!(capability, "intent.request" | "intent.cancel") {
@@ -824,20 +868,20 @@ impl BrowserInstalledRouter {
             .to_owned();
         let surface = self.origin.session().surface().to_owned();
         // Exact historical retries are metadata-only and must not re-fence work.
-        let old = self.store.work_adapter_lookup(&surface, act)?;
+        let old = self.store.as_mut().ok_or(Error::Unavailable)?.work_adapter_lookup(&surface, act)?;
         if old.is_none() && capability == "intent.cancel" {
             self.fence_cancel(action, &request)?;
         }
         let outcome = match old {
             Some(old) => old,
-            None => self.store.work_adapter_act(
+            None => self.store.as_mut().ok_or(Error::Unavailable)?.work_adapter_act(
                 &surface,
                 &self.origin_witness,
                 act,
                 &now(&self.origin)?,
             )?,
         };
-        Self::answer(&mut self.store, &mut self.origin, act, &outcome)?;
+        Self::answer(self.store.as_mut().ok_or(Error::Unavailable)?, &mut self.origin, act, &outcome)?;
         if outcome.accepted && capability == "intent.request" {
             if !self.requests.contains_key(&request) && self.requests.len() >= MAX_ITEMS as usize {
                 return Err(Error::Full);
@@ -849,12 +893,19 @@ impl BrowserInstalledRouter {
         Ok(())
     }
 
+    fn original_for_execution(&self, request: &str) -> Result<Value> {
+        #[cfg(feature = "browser-installed-host")]
+        if self.remote.is_some() { return self.remote_original(request); }
+        administrator_stored_action(self.store.as_ref().ok_or(Error::Unavailable)?,
+            &self.origin_witness.target, &self.executor_witness.target, request)
+    }
+
     fn fence_cancel(&mut self, action: &Value, request: &str) -> Result<()> {
         // Authenticate the original request/owner and exact tuple before the
         // stricter runtime publication fence. Store still validates cancel epoch,
         // deadline and current Authority in the ordinary action transaction.
         let original = self
-            .store
+            .store.as_mut().ok_or(Error::Unavailable)?
             .work_adapter_action(&self.origin_witness.target, request)?
             .ok_or(Error::Denied)?;
         if !original.accepted
@@ -882,6 +933,8 @@ impl BrowserInstalledRouter {
     }
 
     fn executor_act(&mut self, act: &Value) -> Result<()> {
+        #[cfg(feature = "browser-installed-host")]
+        if self.remote.is_some() { return self.remote_act(WorkRole::Executor, act); }
         if act["action"]["capability"] != "intent.complete" {
             return Err(Error::Denied);
         }
@@ -890,7 +943,7 @@ impl BrowserInstalledRouter {
             .ok_or(Error::Invalid)?
             .to_owned();
         let surface = self.executor.session().surface().to_owned();
-        let old = self.store.work_adapter_lookup(&surface, act)?;
+        let old = self.store.as_mut().ok_or(Error::Unavailable)?.work_adapter_lookup(&surface, act)?;
         let outcome = match old {
             Some(old) => old,
             None => {
@@ -905,20 +958,20 @@ impl BrowserInstalledRouter {
                             clock.work.logical_us.ok_or(Error::DeadlineExceeded)?,
                         )
                         .map_err(|_| Error::Denied)?;
-                    self.store.work_browser_retain_joined(
+                    self.store.as_mut().ok_or(Error::Unavailable)?.work_browser_retain_joined(
                         WorkRole::Executor,
                         &self.executor_witness,
                         &evidence,
                         &clock.work,
                     )?;
-                    self.store.work_browser_retain_joined(
+                    self.store.as_mut().ok_or(Error::Unavailable)?.work_browser_retain_joined(
                         WorkRole::Origin,
                         &self.origin_witness,
                         &evidence,
                         &clock.work,
                     )?;
                 }
-                self.store.work_browser_adapter_complete(
+                self.store.as_mut().ok_or(Error::Unavailable)?.work_browser_adapter_complete(
                     &surface,
                     &self.executor_witness,
                     act,
@@ -938,7 +991,7 @@ impl BrowserInstalledRouter {
                 )?
             }
         };
-        Self::answer(&mut self.store, &mut self.executor, act, &outcome)?;
+        Self::answer(self.store.as_mut().ok_or(Error::Unavailable)?, &mut self.executor, act, &outcome)?;
         if outcome.accepted {
             if !self.requests.contains_key(&request) && self.requests.len() >= MAX_ITEMS as usize {
                 return Err(Error::Full);
@@ -980,6 +1033,8 @@ impl BrowserInstalledRouter {
     }
 
     fn advance(&mut self, request: &str, stage: Stage) -> Result<()> {
+        #[cfg(feature = "browser-installed-host")]
+        if self.remote.is_some() { return self.remote_advance(request, stage); }
         // One lock order across provider/effect/report owners: origin, executor,
         // then the Store writer. No runtime lock is acquired after Store entry.
         let os = self.origin.service();
@@ -998,12 +1053,12 @@ impl BrowserInstalledRouter {
             .map_err(|_| Error::Denied)?;
         match stage {
             Stage::Admitted => {
-                self.store.work_browser_local_admit(
+                self.store.as_mut().ok_or(Error::Unavailable)?.work_browser_local_admit(
                     &self.origin_witness,
                     request,
                     &sample(&runtime)?.work,
                 )?;
-                self.store.work_browser_assign_for(
+                self.store.as_mut().ok_or(Error::Unavailable)?.work_browser_assign_for(
                     &self.executor_witness,
                     request,
                     true,
@@ -1026,7 +1081,7 @@ impl BrowserInstalledRouter {
             Stage::Approved | Stage::AwaitingApproval => {
                 // Runtime receipt reconciliation precedes any new event delivery.
                 // The Store receiver owns the event, sequence and acknowledgement.
-                self.store.work_browser_deliver_assignment_current(
+                self.store.as_mut().ok_or(Error::Unavailable)?.work_browser_deliver_assignment_current(
                     &self.executor_witness,
                     request,
                     &self.registration,
@@ -1052,20 +1107,20 @@ impl BrowserInstalledRouter {
                     Ok((clock, ready))
                 };
                 if !self
-                    .store
+                    .store.as_mut().ok_or(Error::Unavailable)?
                     .work_browser_local_report(&self.origin_witness, request, observe)?
                 {
                     self.requests.remove(request);
                     return Ok(());
                 }
-                self.store.work_browser_take_report(
+                self.store.as_mut().ok_or(Error::Unavailable)?.work_browser_take_report(
                     &self.origin_witness,
                     request,
                     true,
                     &sample(&runtime)?.work,
                     observe,
                 )?;
-                self.store.work_browser_deliver_report_current(
+                self.store.as_mut().ok_or(Error::Unavailable)?.work_browser_deliver_report_current(
                     &self.origin_witness,
                     request,
                     &runtime,

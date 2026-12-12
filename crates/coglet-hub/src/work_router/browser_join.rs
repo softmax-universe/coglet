@@ -43,34 +43,36 @@ pub(super) fn initialize_join(db: &Connection) -> Result<()> {
         BEGIN SELECT RAISE(ABORT,'browser operation is immutable'); END;")?;
     Ok(())
 }
+pub(in crate::work_router) trait Readiness {
+    fn request(&self) -> Option<&str>;
+    fn sampled_at(&self) -> u64;
+    fn binding(&self) -> &BrowserBinding;
+    fn registration(&self) -> Value;
+}
+impl Readiness for BrowserExecutionReadiness {
+    fn request(&self) -> Option<&str> { self.request() }
+    fn sampled_at(&self) -> u64 { self.sampled_at() }
+    fn binding(&self) -> &BrowserBinding { self.binding() }
+    fn registration(&self) -> Value {
+        json!({"revision":self.revision(),"code_generation":self.code_generation(),
+            "delegation_generation":self.delegation_generation(),"router":self.router(),
+            "device":self.device()})
+    }
+}
 pub(in crate::work_router) fn check_readiness(
-    tx: &Transaction<'_>,
-    role: WorkRole,
-    request: &str,
-    ready: &BrowserExecutionReadiness,
-    now: &WorkClock,
+    tx: &Transaction<'_>, role: WorkRole, request: &str, ready: &dyn Readiness, now: &WorkClock,
 ) -> Result<()> {
     if !guard(tx, role, request)? || now.logical_us != Some(ready.sampled_at()) {
         return Err(Error::Denied);
     }
-    let (b, reg) = retained_pin(tx, role, request)?;
-    if b != *ready.binding()
-        || reg["revision"] != ready.revision()
-        || reg["code_generation"] != ready.code_generation()
-        || reg["delegation_generation"] != ready.delegation_generation()
-        || reg["router"] != ready.router()
-        || reg["device"] != ready.device()
-    {
+    let (binding, reg) = retained_pin(tx, role, request)?;
+    if binding != *ready.binding() || reg != ready.registration() {
         return Err(Error::Denied);
     }
     Ok(())
 }
 pub(in crate::work_router) fn check_work_readiness(
-    tx: &Transaction<'_>,
-    role: WorkRole,
-    request: &str,
-    ready: &BrowserExecutionReadiness,
-    now: &WorkClock,
+    tx: &Transaction<'_>, role: WorkRole, request: &str, ready: &dyn Readiness, now: &WorkClock,
 ) -> Result<()> {
     if ready.request() != Some(request) {
         return Err(Error::Denied);
@@ -96,7 +98,7 @@ pub(in crate::work_router) fn check_joined(
     let (b, reg) = retained_pin(tx, role, request)?;
     if evidence["request_digest"] != item.digest
         || evidence["tuple"] != tuple(report)?
-        || evidence["binding"] != serde_json::to_value(b)?
+        || evidence["binding"] != serde_json::to_value(&b)?
         || evidence["revision"] != reg["revision"]
         || evidence["code_generation"] != reg["code_generation"]
         || evidence["delegation_generation"] != reg["delegation_generation"]
@@ -104,6 +106,16 @@ pub(in crate::work_router) fn check_joined(
         || report.get("error").is_some()
     {
         return Err(Error::Denied);
+    }
+    if let Some(projection) = evidence.get("projection") {
+        let (envelope, correlation): (String, String) = tx.query_row(
+            "SELECT envelope,correlation FROM work_adapter_actions WHERE id=?1 AND request=?1 AND accepted=1 AND capability='intent.request'",
+            [request], |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let envelope: Value = serde_json::from_str(&envelope)?;
+        let projection = coglet_runtime::browser_work::BrowserCompletionEvidence::decode(projection.clone())
+            .map_err(|_| Error::Denied)?;
+        return check_completion_evidence(&envelope["act"]["action"]["args"], &correlation, &b, &reg, &projection);
     }
     for (key, operation) in [("open", "browser.open"), ("keep", "browser.keep")] {
         let op = &evidence[key];
@@ -143,7 +155,12 @@ impl Store {
         now: &WorkClock,
         retained: bool,
     ) -> Result<()> {
-        let data = serde_json::to_value(receipt)?;
+        self.work_browser_ack_report_data(w, &serde_json::to_value(receipt)?, now, retained)
+    }
+
+    pub(in crate::work_router) fn work_browser_ack_report_data(
+        &mut self, w: &Witness, data: &Value, now: &WorkClock, retained: bool,
+    ) -> Result<()> {
         let request = field(&data["tuple"], "request")?;
         let tx = self
             .db
@@ -163,8 +180,8 @@ impl Store {
         {
             return Err(Error::Denied);
         }
-        browser_delivery::check_ack_in(&tx, WorkRole::Origin, request, &data, retained)?;
-        let body = serde_json::to_string(receipt)?;
+        browser_delivery::check_ack_in(&tx, WorkRole::Origin, request, data, retained)?;
+        let body = serde_json::to_string(data)?;
         let previous: Option<String> = tx
             .query_row(
                 "SELECT body FROM work_browser_report_acks WHERE request=?1",
@@ -173,7 +190,7 @@ impl Store {
             )
             .optional()?;
         if let Some(old) = previous {
-            return if old == body {
+            return if serde_json::from_str::<Value>(&old)? == *data {
                 Ok(())
             } else {
                 Err(Error::Conflict(0))
@@ -230,7 +247,14 @@ impl Store {
         now: &WorkClock,
         retained: bool,
     ) -> Result<()> {
-        let request = field(receipt.tuple(), "request")?;
+        self.work_browser_ack_assignment_data(w, &serde_json::to_value(receipt)?, now, retained)
+    }
+
+    pub(in crate::work_router) fn work_browser_ack_assignment_data(
+        &mut self, w: &Witness, data: &Value, now: &WorkClock, retained: bool,
+    ) -> Result<()> {
+        let request = field(&data["tuple"], "request")?;
+        let registration = &data["registration"];
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -239,15 +263,15 @@ impl Store {
         let (binding, reg) = retained_pin(&tx, WorkRole::Executor, request)?;
         if !item.attempted
             || item.state == "claimed"
-            || item.digest != receipt.request_digest()
-            || tuple(&skeleton(&item)?)? != *receipt.tuple()
-            || binding != *receipt.binding()
-            || reg["revision"] != receipt.revision()
-            || reg["code_generation"] != receipt.code_generation()
-            || reg["delegation_generation"] != receipt.delegation_generation()
-            || reg["router"] != receipt.router()
-            || reg["device"] != receipt.device()
-            || receipt.grant_epoch() == 0
+            || item.digest != data["request_digest"]
+            || tuple(&skeleton(&item)?)? != data["tuple"]
+            || binding != serde_json::from_value::<BrowserBinding>(registration["binding"].clone())?
+            || reg["revision"] != registration["revision"]
+            || reg["code_generation"] != registration["code_generation"]
+            || reg["delegation_generation"] != registration["delegation_generation"]
+            || reg["router"] != registration["router"]
+            || reg["device"] != registration["device"]
+            || data["grant_epoch"].as_u64().is_none_or(|epoch| epoch == 0)
         {
             return Err(Error::Denied);
         }
@@ -255,10 +279,10 @@ impl Store {
             &tx,
             WorkRole::Executor,
             request,
-            &serde_json::to_value(receipt)?,
+            data,
             retained,
         )?;
-        let body = serde_json::to_string(receipt)?;
+        let body = serde_json::to_string(data)?;
         let previous: Option<String> = tx
             .query_row(
                 "SELECT body FROM work_browser_assignment_acks WHERE request=?1",
@@ -267,7 +291,7 @@ impl Store {
             )
             .optional()?;
         if let Some(previous) = previous {
-            return if previous == body {
+            return if serde_json::from_str::<Value>(&previous)? == *data {
                 Ok(())
             } else {
                 Err(Error::Conflict(0))
@@ -402,7 +426,7 @@ impl Store {
                 *slot.borrow_mut() = Some(ready);
                 Ok(clock)
             },
-            Some(&mut || slot.borrow_mut().take().ok_or(Error::Unavailable)),
+            Some(&mut || Ok(Box::new(slot.borrow_mut().take().ok_or(Error::Unavailable)?))),
         )
     }
     /// Local authenticated receipt import, not a new complete payload field.

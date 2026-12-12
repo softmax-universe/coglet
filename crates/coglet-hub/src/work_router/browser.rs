@@ -2,7 +2,7 @@
 //! Historical WorkLinks and intent catalogs are never rewritten by this module.
 use super::*;
 #[path = "browser_agreement.rs"]
-mod agreement;
+pub(super) mod agreement;
 #[cfg(test)]
 #[path = "browser_join_tests.rs"]
 mod join_tests;
@@ -13,7 +13,7 @@ pub(super) use agreement::local_retain_origin_pin;
 pub(super) use binding as local_binding;
 use coglet_runtime::browser_work::BrowserRegistration;
 use coglet_types_current::browser_work::{BrowserBinding, INTENT_PIN};
-pub(super) use joined::{check_joined, check_readiness, check_work_readiness};
+pub(super) use joined::{Readiness, check_joined, check_readiness, check_work_readiness};
 
 pub(super) fn initialize(db: &Connection) -> Result<()> {
     joined::initialize_join(db)?;
@@ -41,7 +41,7 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
     )?;
     Ok(())
 }
-fn registration_value(registration: &BrowserRegistration) -> Value {
+pub(super) fn registration_value(registration: &BrowserRegistration) -> Value {
     json!({"revision":registration.revision(),"code_generation":registration.code_generation(),
         "delegation_generation":registration.delegation_generation(),
         "router":registration.router(),"device":registration.device()})
@@ -224,20 +224,32 @@ impl Store {
         registration: &BrowserRegistration,
         now: &WorkClock,
     ) -> Result<()> {
-        let b = registration.binding();
+        Self::work_browser_pin_registration_record(
+            tx, link, w, registration.binding(), &registration_value(registration), now,
+        )
+    }
+
+    pub(super) fn work_browser_pin_registration_record(
+        tx: &Transaction<'_>,
+        link: &WorkLink,
+        w: &Witness,
+        b: &BrowserBinding,
+        registration: &Value,
+        now: &WorkClock,
+    ) -> Result<()> {
         let expected_router = match link.role {
             WorkRole::Origin => &link.remote_router,
             WorkRole::Executor => &link.local_router,
         };
         if !b.valid()
             || b.browser_executor != link.executor
-            || registration.router()
+            || registration["router"]
                 != expected_router
                     .strip_prefix("hub:")
                     .unwrap_or(expected_router)
             || (link.role == WorkRole::Executor
-                && (registration.device() != link.witness.device
-                    || registration.delegation_generation() != link.witness.delegation_generation))
+                && (registration["device"] != link.witness.device
+                    || registration["delegation_generation"] != link.witness.delegation_generation))
             // Until a separate runtime clock projection is qualified, refuse
             // incompatible domains before installing or admitting browser work.
             || link.clock_offset != 0
@@ -254,7 +266,7 @@ impl Store {
         }
         check_witness(tx, &link.witness, Some(w), now.unix_s)?;
         let body = serde_json::to_string(b)?;
-        let reg = serde_json::to_string(&registration_value(registration))?;
+        let reg = serde_json::to_string(registration)?;
         let old: Option<(String,String)> = tx.query_row(
             "SELECT body,registration FROM work_browser_bindings WHERE link=?1 AND generation=?2",
             params![id,b.generation.to_string()], |r| Ok((r.get(0)?,r.get(1)?)),

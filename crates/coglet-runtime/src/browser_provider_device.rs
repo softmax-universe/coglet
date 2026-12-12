@@ -148,6 +148,24 @@ impl DeviceHandler {
         }
         result
     }
+    /// Receiver-owned signed delegations and kill fence through one local poll.
+    pub fn with_browser_receiver_authority<T>(
+        &self, owner: &str, executor: &str,
+        apply: impl FnOnce(&dyn Fn() -> Result<()>) -> Result<T>,
+    ) -> Result<T> {
+        self.require_kill_clear()?;
+        let origin = self.pin(owner)?.delegation_generation;
+        let consumer = self.pin(executor)?.delegation_generation;
+        self.inner.authority.browser_delegation_boundary(
+            self.inner.config.hub, self.inner.config.device, [(owner, origin), (executor, consumer)],
+            self.clock_fn(),
+            |check| apply(&|| {
+                check()?;
+                self.require_kill_clear()
+            }),
+        )
+    }
+
     /// Standalone signed-runtime boundary. Installed Store routing uses the
     /// transaction-aware seam above, NEVER nests this Authority writer in Store.
     pub fn poll_native_browser_provider_result(
