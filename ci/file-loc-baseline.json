@@ -9,7 +9,7 @@
   "apps/visualizer/src/styles/observatory.css": 2023,
   "coglets/factory/src/executive.rs": 1232,
   "coglets/memory/runner/src/lib.rs": 1439,
-  "crates/coglet-hub/src/browser_installed_router.rs": 1093,
+  "crates/coglet-hub/src/browser_installed_router.rs": 1077,
   "crates/coglet-hub/src/build.rs": 1071,
   "crates/coglet-hub/src/build/operator.rs": 1027,
   "crates/coglet-hub/src/kernel.rs": 1092,

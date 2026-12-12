@@ -107,6 +107,8 @@ impl BrowserInstalledRouter {
     /// Retire all original entry channels before ordinary cancellation/teardown.
     /// This is not proof of rollback or of a completed browser effect.
     pub fn close(&mut self) {
+        #[cfg(feature = "browser-installed-host")]
+        self.remote_fence_all();
         self.retired = true;
         if let Some(mut attempt) = self.dispatch.take() {
             attempt.retire();
@@ -529,6 +531,9 @@ impl BrowserInstalledRouter {
             let original = native.request()?;
             #[cfg(feature = "browser-installed-host")]
             if let Some(remote) = self.remote.as_mut() {
+                if native.deadline_failure() {
+                    return remote.poll_deadline_failure(self.until, |check| native.poll(check));
+                }
                 let cursor = native.cursor().to_owned();
                 native.readiness()?;
                 return remote.poll(
