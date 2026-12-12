@@ -398,6 +398,46 @@ async fn remote_browser_store_chain_fences_each_poll_and_rejects_wrong_owner_tup
         )
         .unwrap();
 
+    // A resolve on a LIVE lease after the original deadline is also audit-only.
+    // Fixture: reopen the keep poll as unfinished so it can be polled again.
+    env.store
+        .db
+        .execute(
+            "UPDATE work_browser_polls SET finished=0 WHERE cursor=?1",
+            [keep["poll"]["cursor"].as_str().unwrap()],
+        )
+        .unwrap();
+    let mut late_poll = begin(2);
+    late_poll["poll"]["cursor"] = keep["poll"]["cursor"].clone();
+    env.call(&session, &o, "poll.begin", late_poll.clone())
+        .unwrap();
+    let mut late = resolve(2);
+    late["poll"] = late_poll["poll"].clone();
+    late["progress"] = json!("complete");
+    late["clock"] = json!(20_000_001u64);
+    env.call(&session, &o, "poll.resolve", late).unwrap();
+    let (held, finished): (i64, i64) = env
+        .store
+        .db
+        .query_row(
+            "SELECT held,finished FROM work_browser_polls ORDER BY rowid DESC LIMIT 1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(
+        (held, finished),
+        (0, 2),
+        "late live resolve is failed progress"
+    );
+    env.store
+        .db
+        .execute(
+            "UPDATE work_browser_polls SET finished=1 WHERE finished=2",
+            [],
+        )
+        .unwrap();
+
     let (pin, registration) =
         browser::retained_pin(&env.store.db, WorkRole::Executor, request.as_str().unwrap())
             .unwrap();

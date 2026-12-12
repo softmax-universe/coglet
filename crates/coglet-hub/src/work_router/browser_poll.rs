@@ -80,7 +80,7 @@ pub(super) fn resolve(
     store: &mut Store,
     body: &Value,
     channel: &[u8; 32],
-    live: bool,
+    live_now: Option<u64>,
 ) -> Result<Value> {
     exact(body, &["owner_lifetime", "clock", "poll", "progress"])?;
     let poll = BrowserPollKey::decode(&body["poll"]).ok_or(Error::Invalid)?;
@@ -90,10 +90,26 @@ pub(super) fn resolve(
         Some("failed") => 2,
         _ => return Err(Error::Invalid),
     };
-    let progress = if live { progress } else { progress.max(2) };
     let tx = store
         .db
         .transaction_with_behavior(TransactionBehavior::Immediate)?;
+    // Success progress needs a live lease AND both originals still inside their
+    // own deadline; a late receipt releases the hold as failed (audit-only).
+    let in_time = match live_now {
+        Some(anchor) => {
+            let now = anchor.max(num(body, "clock")?);
+            [WorkRole::Origin, WorkRole::Executor]
+                .into_iter()
+                .all(|role| {
+                    load_item(&tx, role, &poll.request)
+                        .ok()
+                        .flatten()
+                        .is_some_and(|item| now < item.local_deadline)
+                })
+        }
+        None => false,
+    };
+    let progress = if in_time { progress } else { progress.max(2) };
     let token = digest(&json!([
         hex::encode(channel),
         body["owner_lifetime"],

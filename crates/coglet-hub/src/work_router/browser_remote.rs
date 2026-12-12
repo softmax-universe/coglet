@@ -296,12 +296,17 @@ impl BrowserRemote {
             return Ok(json!({"epochs":epochs}));
         }
         if operation == "poll.resolve" {
-            let live = self.lease.as_ref().is_some_and(|lease| {
-                channel_binding == lease.channel_binding
+            let now = self.lease.as_ref().and_then(|lease| {
+                (channel_binding == lease.channel_binding
                     && Instant::now() < lease.until
-                    && body["owner_lifetime"] == lease.id
+                    && body["owner_lifetime"] == lease.id)
+                    .then(|| {
+                        let elapsed = u64::try_from(lease.anchor.0.elapsed().as_micros()).ok()?;
+                        lease.anchor.1.checked_add(elapsed)
+                    })
+                    .flatten()
             });
-            return super::browser_poll::resolve(store, body, &channel_binding, live);
+            return super::browser_poll::resolve(store, body, &channel_binding, now);
         }
         if self
             .lease
