@@ -527,7 +527,7 @@ impl RuntimeService {
             })
             .ok_or("permission_denied")?
             .clone();
-        self.reject_undispatched(&intent, now, "permission_denied")
+        self.reject_action(&intent, now, "permission_denied")
     }
 
     /// Host calls only under the original WorkRouter writer/current owner fence.
