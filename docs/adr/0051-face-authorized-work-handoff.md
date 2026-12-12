@@ -80,6 +80,30 @@ The installed native orchestration follows only after this seam and a real
 qualified provider writer exist; URLSession queue admission is not that writer.
 No browser activation, identities, enrollment or release changes are conferred.
 
+## Implementation amendment: original browser remote receiver
+
+The operator-authorized finite transport amendment permits the original browser
+owner on the existing Mini receiver to exchange `intent.request`,
+`intent.complete`, `intent.cancel` and retained assignment/report acknowledgements
+with the canonical remote Work Store. This supersedes the no-new-RPC restriction
+below only for this closed browser composition; it does not authorize generic
+execution, private memory routing, new enrollment or replacement identities.
+
+The opt-in `hub.browser_work` exchange uses the existing authenticated Device to
+Hub session. Its closed operations are `open`, `intent.request`,
+`intent.complete`, `intent.cancel`, `intent.assign.ack` and `intent.report.ack`.
+The canonical Store independently admits ordinary original actions and retains
+joined receipts before report publication. A receiver ACK is authenticated by the
+pinned receiver session, exact original tuple/digest, compiled artifact and
+positive binding generation, never by a payload principal alone. Session loss or
+replacement cannot renew the finite original owner lease or redispatch work.
+
+Mini retains its existing Authority, actual runtime WALs, browser actuator and
+original provider writer. Retained evidence is not current permission: independent
+current operation, exact-request private execution and original provider-destination
+disclosure checks apply at effects and every physical final-writer/Pending poll.
+Default activation remains OFF; source fixtures grant no deployment consent.
+
 ## Implementation amendment: bounded durable memory custody
 
 [ADR-0048 Amendment B](0048-scoped-memory-query-boundary.md#amendment-b-bounded-private-replay-custody-and-fresh-command-recovery)

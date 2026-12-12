@@ -8,12 +8,14 @@ mod denial;
 mod provider_peer;
 #[path = "browser_installed_supervisor.rs"]
 mod supervisor;
-use coglet_hub::{Store, memory_boundary::Witness};
+use coglet_hub::{
+    Kernel, Store, memory_boundary::Witness, operator::service::Service, work_router::WitnessPin,
+};
 use std::io::{Read, Write};
 
 macro_rules! owner_cases {
     ($($name:ident => ($mode:literal, $seed:literal)),* $(,)?) => {$(
-        #[ignore = "requires qualified Face/browser Wasm and COGLET_SIGNED_TEST_VALIDATOR"]
+        #[ignore = "requires COGLET_FACE_WASM and COGLET_BROWSER_WORK_WASM"]
         #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
         async fn $name() { super::run($mode, $seed).await; }
     )*};
@@ -42,6 +44,7 @@ owner_cases! {
     installed_supervisor_compiled_terminal_uses_finite_original_driver => ("owner-supervisor-driver", 175),
     installed_supervisor_explicit_disclosure_denial_uses_compiled_failure => ("owner-supervisor-driver-denied", 175),
     installed_supervisor_child_recipient_drives_original_compiled_terminal => ("owner-supervisor-child", 175),
+    installed_supervisor_remote_compiled_delayed_execution_and_original_terminal => ("owner-supervisor-remote", 175),
 }
 
 fn witness(env: &Env, target: &str) -> Witness {
@@ -60,6 +63,108 @@ fn witness(env: &Env, target: &str) -> Witness {
             expires: T0 + 100_000,
         },
         delegation_generation: DELEGATION_GEN,
+    }
+}
+pub(super) struct RemoteHub {
+    pub(super) session: Session,
+    pub(super) store: Store,
+    _endpoint: Endpoint,
+    serve: JoinHandle<()>,
+}
+impl Drop for RemoteHub {
+    fn drop(&mut self) {
+        self.serve.abort();
+    }
+}
+
+pub(super) async fn remote_hub(
+    env: &Env,
+    seed: u8,
+    owner: &str,
+    binding: &BrowserBinding,
+    origin_wasm_sha256: String,
+) -> RemoteHub {
+    let hub = Endpoint::builder(presets::Minimal)
+        .secret_key(env.hub_key.clone())
+        .alpns(vec![ALPN.to_vec()])
+        .bind_addr(std::net::SocketAddr::from(([127, 0, 0, 1], 0)))
+        .unwrap()
+        .bind()
+        .await
+        .unwrap();
+    let root = env.root.join("remote-hub");
+    std::fs::create_dir(&root).unwrap();
+    let kernel = Kernel::open(&root, hub.id(), Arc::new(|| Some(T0))).unwrap();
+    let authority = Authority::open(root.join("kernel.db")).unwrap();
+    let pin = |target: &str, role| {
+        let mut w = witness(env, target);
+        w.grant.method = "hub.inbox".into();
+        (w, key(seed, role))
+    };
+    let (origin, executor) = (pin(owner, 3), pin(&binding.browser_executor, 6));
+    let ttl = Duration::from_secs(30);
+    authority.open_window(ttl).unwrap();
+    let invite = authority
+        .issue_invite(
+            hub.id(),
+            ttl,
+            vec![origin.0.grant.clone(), executor.0.grant.clone()],
+        )
+        .unwrap();
+    authority.enroll(hub.id(), Some(&invite)).unwrap();
+    for (w, signer) in [&origin, &executor] {
+        authority
+            .provision_scope(w.hub, &w.scope, &w.grant)
+            .unwrap();
+        let delegation = Env::delegation_for(
+            signer,
+            &w.target,
+            w.hub.to_string(),
+            w.device.to_string(),
+            DELEGATION_GEN,
+            DELEGATION_EXPIRES,
+            &["hub.inbox"],
+        );
+        authority
+            .accept_delegation(w.hub, w.device, &w.target, &delegation, || Some(T0))
+            .unwrap();
+    }
+    let settings = serde_json::from_value(json!({
+        "household":"1".repeat(32), "binding":binding,
+        "origin":WitnessPin::of(&origin.0), "executor":WitnessPin::of(&executor.0),
+        "origin_surface":format!("surface:{}",key(seed,5).public()),
+        "executor_surface":format!("surface:{}",key(seed,8).public()),
+        "origin_wasm_sha256":origin_wasm_sha256
+    }))
+    .unwrap();
+    let kernel = kernel.with_browser_work(settings).unwrap();
+    let invite = kernel.invite(env.endpoint.id(), ttl, vec![]).await.unwrap();
+    let (outgoing, incoming) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(env.endpoint.connect(hub.addr(), ALPN), async {
+            hub.accept().await.unwrap().await.unwrap()
+        })
+    })
+    .await
+    .expect("remote fixture QUIC connection deadline");
+    let session = Session::new(outgoing.unwrap(), env.endpoint.id(), Role::Device).unwrap();
+    let server = Session::new(incoming, hub.id(), Role::Hub).unwrap();
+    let token = kernel.transport_connected(server.peer()).await.unwrap();
+    let service = Arc::new(Service::unprovisioned(kernel));
+    let serve = tokio::spawn(async move {
+        let _ = server
+            .clone()
+            .serve(service.connection(server, token))
+            .await;
+    });
+    let reply = session.request(json!({"method":"hub.enroll","target":null,"timeout_ms":5000,
+        "correlation_id":"b".repeat(32),"params":{"offer":{"versions":["2.0"]},"invite":invite}
+    })).await.unwrap();
+    assert_eq!(reply["type"], "reply", "{reply}");
+    RemoteHub {
+        session,
+        store: Store::open(root.join("kernel.db")).unwrap(),
+        _endpoint: hub,
+        serve,
     }
 }
 fn wire(
@@ -88,6 +193,7 @@ pub(super) async fn run_owner(
     mut browser: coglet_runtime::socket::BrowserWorkAdapterSession,
     mut peer: std::os::unix::net::UnixStream,
     pressure: std::os::unix::net::UnixStream,
+    remote: Option<RemoteHub>,
 ) {
     // OpenSSL/key generation and the loopback TLS handshake block. Prepare the
     // provider fixture before negotiating either browser or speech health;
@@ -208,6 +314,7 @@ pub(super) async fn run_owner(
             provider_fixture.unwrap(),
             (mode != "owner-supervisor").then_some(mode.ends_with("-denied")),
             mode == "owner-supervisor-child",
+            remote.as_ref(),
         )
         .await;
         drop(pressure);

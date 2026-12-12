@@ -12,5 +12,4 @@ if [[ "${COGLET_HELPER_HOST_ONLY:-}" == "1" ]]; then
 fi
 # shellcheck source=helper-build-common.sh
 source "$script_dir/helper-build-common.sh"
-# Repeated --features keeps each feature a distinct CSV argument.
-package_rust_helper "$root/Cargo.toml" "coglet-runtime" "cogletd" "$destination" "--no-default-features,--features,native-engine,--features,device" router-receiver
+package_rust_helper "$root/Cargo.toml" "coglet-hub" "browser-installed-host" "$destination" "--no-default-features,--features,browser-router-receiver" router-receiver

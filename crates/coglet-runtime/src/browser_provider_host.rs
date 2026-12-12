@@ -30,8 +30,73 @@ pub trait NativeBrowserProviderPoll {
         &mut self,
         check: &dyn Fn(Option<u64>, u64, u64) -> Result<()>,
     ) -> Result<Poll<std::io::Result<bool>>>;
+    /// Receiver-local Authority composition for a remote canonical Work Store.
+    fn poll_receiver(
+        &mut self,
+        registration: &crate::browser_work::BrowserRegistration,
+        origin_router: &SurfaceSession,
+        executor_router: &SurfaceSession,
+        browser: &SurfaceSession,
+        check: &dyn Fn(Option<u64>, u64, u64) -> Result<()>,
+    ) -> Result<Poll<std::io::Result<bool>>>;
 }
 impl RuntimeService {
+    /// Recover the destination from authenticated native ingress in the original
+    /// WAL instance, never from an approval, provider alias or remote reply.
+    pub fn original_browser_provider_destination(
+        &self,
+        action: &Value,
+    ) -> Result<&crate::browser_work::BrowserProviderDestination> {
+        let args = &action["args"];
+        let request = args["request"].as_str().ok_or("permission_denied")?;
+        let original = self
+            .state
+            .dispatches
+            .get(request)
+            .ok_or("permission_denied")?;
+        let pin = original
+            .browser_origin
+            .as_ref()
+            .ok_or("permission_denied")?;
+        let call = args["call"].as_str().ok_or("permission_denied")?;
+        let ingress = self
+            .state
+            .browser_custody
+            .native_provider_calls
+            .get(call)
+            .ok_or("permission_denied")?;
+        let envelope: Value = coglet_types::decode_profile(
+            &hex::decode(&original.envelope_hex).map_err(|_| "permission_denied")?,
+        )?
+        .deserialized()
+        .map_err(|_| "permission_denied")?;
+        if envelope["body"]["action"] != *action
+            || original.intent["args"] != *args
+            || Some(&ingress.instance) != self.policy_instance.as_ref()
+            || args["turn"] != ingress.turn
+            || args["epoch"] != ingress.epoch
+            || action["correlation_id"] != ingress.correlation
+            || pin.speech_source != ingress.source
+            || pin.speech_epoch != ingress.source_epoch
+            || ingress.arguments_sha256
+                != digest(&cbor(&json!({"app":args["app"],"request":args["text"]}))?)
+        {
+            return Err("permission_denied".into());
+        }
+        Ok(&ingress.destination)
+    }
+
+    pub fn check_installed_browser_disclosure(
+        &self,
+        request: &str,
+        destination: &crate::browser_work::BrowserProviderDestination,
+    ) -> Result<()> {
+        self.check_browser_provider_disclosure(
+            request,
+            destination,
+            self.supervised_clock_mapping()?.0,
+        )
+    }
     pub(crate) fn native_provider_store_request(&self, request: &str) -> Result<Value> {
         self.state
             .dispatches
