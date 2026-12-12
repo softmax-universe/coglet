@@ -2,7 +2,7 @@
 //! No provider argument or independently chosen call association is trusted.
 use super::*;
 use crate::SurfaceSession;
-use crate::browser_work::{BrowserProviderPollIdentity, NativeBrowserCallBinding};
+use crate::browser_work::{BrowserProviderDestination, BrowserProviderPollIdentity, NativeBrowserCallBinding};
 use crate::execution::browser_provider_native::NativeBrowserOriginalCall;
 
 /// Runtime admission observation, not execution/disclosure consent. No Clone or
@@ -81,6 +81,19 @@ impl RuntimeService {
             Ok(())
         })?;
         Ok(NativeBrowserCallReceipt { binding })
+    }
+
+    /// Recover only the destination bound to the original action and ingress WAL.
+    pub fn original_browser_provider_destination(&self, action: &Value) -> Result<&BrowserProviderDestination> {
+        let request = action["id"].as_str().ok_or("permission_denied")?;
+        let original = self.state.dispatches.get(request).ok_or("permission_denied")?;
+        let wire: Value = coglet_types::decode_profile(&hex::decode(&original.envelope_hex)
+            .map_err(|_| "permission_denied")?)?.deserialized().map_err(|_| "permission_denied")?;
+        if wire["body"]["action"] != *action { return Err("permission_denied".into()); }
+        let call = action["args"]["call"].as_str().ok_or("permission_denied")?;
+        let binding = self.state.browser_custody.native_provider_calls.get(call).ok_or("permission_denied")?;
+        self.bind_native_browser_provider_request(NativeBrowserCallReceipt { binding: binding.clone() }, request)?;
+        Ok(&binding.destination)
     }
 
     /// Consume the original ingress observation and pin ALL original request

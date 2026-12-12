@@ -13,7 +13,7 @@ pub(super) use agreement::local_retain_origin_pin;
 pub(super) use binding as local_binding;
 use coglet_runtime::browser_work::BrowserRegistration;
 use coglet_types_current::browser_work::{BrowserBinding, INTENT_PIN};
-pub(super) use joined::{Readiness, check_joined, check_readiness, check_work_readiness};
+pub(super) use joined::{Readiness, check_joined, check_readiness, check_work_readiness, dispatch_preflight, retained_pin};
 
 pub(super) fn initialize(db: &Connection) -> Result<()> {
     joined::initialize_join(db)?;
@@ -467,15 +467,6 @@ mod tests {
         ));
         tx.commit().unwrap();
     }
-}
-
-pub(super) fn dispatch_preflight(item: &Item, link: &WorkLink, original: &Value) -> Result<()> {
-    if item.cancel || item.terminal.is_some() || item.state != "assigned"
-        || link.clock_offset != 0 || item.body.as_ref() != Some(original)
-    {
-        return Err(Error::Denied);
-    }
-    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]

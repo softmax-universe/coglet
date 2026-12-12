@@ -47,7 +47,7 @@ mod browser;
 mod browser_delivery;
 mod browser_local;
 pub(crate) mod browser_remote;
-mod browser_poll;
+pub(crate) mod browser_poll;
 pub use browser_remote::BrowserRemoteSettings;
 mod browser_receiver;
 pub mod catalog;
@@ -343,7 +343,6 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
     browser_local::initialize(db)?;
     retirement::initialize(db)?;
     work_admission::initialize(db)?;
-    browser_poll::initialize(db)?;
     Ok(())
 }
 
@@ -469,7 +468,7 @@ fn check_link_witness(
     check_witness(tx, &link.witness, supplied, now_unix)?;
     browser_local::check_link_authority(tx, link, now_unix)?;
     let now_unix = Some(crate::memory_boundary::clock(tx, now_unix)?);
-    catalog::check_authority(tx, link, now_unix)
+    catalog::check_authority(tx, link, now_unix).map(|_| ())
 }
 fn guard_item(tx: &Transaction<'_>, role: WorkRole, request: &str) -> Result<(Item, WorkLink)> {
     if retirement::contains(tx, role, request)? {

@@ -45,6 +45,7 @@ owner_cases! {
     installed_supervisor_explicit_disclosure_denial_uses_compiled_failure => ("owner-supervisor-driver-denied", 175),
     installed_supervisor_child_recipient_drives_original_compiled_terminal => ("owner-supervisor-child", 175),
     installed_supervisor_remote_compiled_delayed_execution_and_original_terminal => ("owner-supervisor-remote", 175),
+    installed_supervisor_remote_denied_open_and_approved_second_call => ("owner-supervisor-remote-denied", 175),
 }
 
 fn witness(env: &Env, target: &str) -> Witness {
@@ -68,7 +69,7 @@ fn witness(env: &Env, target: &str) -> Witness {
 pub(super) struct RemoteHub {
     pub(super) session: Session,
     pub(super) store: Store,
-    _endpoint: Endpoint,
+    _endpoints: (Endpoint, Endpoint),
     serve: JoinHandle<()>,
 }
 impl Drop for RemoteHub {
@@ -84,6 +85,7 @@ pub(super) async fn remote_hub(
     binding: &BrowserBinding,
     origin_wasm_sha256: String,
 ) -> RemoteHub {
+    let device = Endpoint::builder(presets::Minimal).secret_key(key(seed, 2)).bind().await.unwrap();
     let hub = Endpoint::builder(presets::Minimal)
         .secret_key(env.hub_key.clone())
         .alpns(vec![ALPN.to_vec()])
@@ -138,9 +140,10 @@ pub(super) async fn remote_hub(
     }))
     .unwrap();
     let kernel = kernel.with_browser_work(settings).unwrap();
+    kernel.open_window(ttl).await.unwrap();
     let invite = kernel.invite(env.endpoint.id(), ttl, vec![]).await.unwrap();
     let (outgoing, incoming) = tokio::time::timeout(Duration::from_secs(5), async {
-        tokio::join!(env.endpoint.connect(hub.addr(), ALPN), async {
+        tokio::join!(device.connect(hub.addr(), ALPN), async {
             hub.accept().await.unwrap().await.unwrap()
         })
     })
@@ -163,7 +166,7 @@ pub(super) async fn remote_hub(
     RemoteHub {
         session,
         store: Store::open(root.join("kernel.db")).unwrap(),
-        _endpoint: hub,
+        _endpoints: (hub, device),
         serve,
     }
 }
@@ -200,7 +203,7 @@ pub(super) async fn run_owner(
     // otherwise setup alone can consume their unchanged 3s receive leases.
     let provider_fixture = (mode.starts_with("owner-provider")
         || mode.starts_with("owner-supervisor"))
-    .then(|| provider_peer::pair_with_ingress_wait("openai", Duration::from_secs(60)));
+    .then(|| provider_peer::pair_with_ingress_wait(Duration::from_secs(60), mode == "owner-supervisor-remote-denied"));
     let runtime = handler.share_service(&binding.browser_executor).unwrap();
     let now = || {
         runtime

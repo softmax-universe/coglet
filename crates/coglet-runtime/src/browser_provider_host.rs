@@ -40,51 +40,6 @@ impl RuntimeService {
         )
     }
 
-    /// Recover the destination from authenticated native ingress in the original
-    /// WAL instance, never from an approval, provider alias or remote reply.
-    pub fn original_browser_provider_destination(
-        &self,
-        action: &Value,
-    ) -> Result<&crate::browser_work::BrowserProviderDestination> {
-        let args = &action["args"];
-        let request = args["request"].as_str().ok_or("permission_denied")?;
-        let original = self
-            .state
-            .dispatches
-            .get(request)
-            .ok_or("permission_denied")?;
-        let pin = original
-            .browser_origin
-            .as_ref()
-            .ok_or("permission_denied")?;
-        let call = args["call"].as_str().ok_or("permission_denied")?;
-        let ingress = self
-            .state
-            .browser_custody
-            .native_provider_calls
-            .get(call)
-            .ok_or("permission_denied")?;
-        let envelope: Value = coglet_types::decode_profile(
-            &hex::decode(&original.envelope_hex).map_err(|_| "permission_denied")?,
-        )?
-        .deserialized()
-        .map_err(|_| "permission_denied")?;
-        if envelope["body"]["action"] != *action
-            || original.intent["args"] != *args
-            || Some(&ingress.instance) != self.policy_instance.as_ref()
-            || args["turn"] != ingress.turn
-            || args["epoch"] != ingress.epoch
-            || action["correlation_id"] != ingress.correlation
-            || pin.speech_source != ingress.source
-            || pin.speech_epoch != ingress.source_epoch
-            || ingress.arguments_sha256
-                != digest(&cbor(&json!({"app":args["app"],"request":args["text"]}))?)
-        {
-            return Err("permission_denied".into());
-        }
-        Ok(&ingress.destination)
-    }
-
     pub(crate) fn native_provider_store_request(&self, request: &str) -> Result<Value> {
         self.state
             .dispatches
@@ -363,18 +318,10 @@ impl InstalledBrowserProvider {
         };
         // A rejected success can remain pending until the next compiled wake.
         // It is not readiness for the separately generated fixed public failure.
-        let denied = c.proof.as_ref().is_some_and(|proof| {
-            service
-                .state
-                .browser_custody
-                .denied_results
-                .contains_key(&proof.identity.request)
-        });
+        let request = &c.proof.as_ref().ok_or("permission_denied")?.identity.request;
         let args = &service.state.runtime.pending_actions[&action]["args"];
-        Ok(!denied
-            || (args["status"] == "failed"
-                && args["value"]
-                    == serde_json::json!({"code":"permission_denied","message":"work failed","retryable":false})))
+        Ok(!service.state.browser_custody.denied_results.contains_key(request)
+            || service.public_browser_failure(request, &action, args))
     }
 
     /// Pre-reservation driver readiness, NOT a publication lease. An undecided

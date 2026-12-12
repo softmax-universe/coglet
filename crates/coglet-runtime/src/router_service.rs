@@ -297,12 +297,10 @@ async fn run_async(
     }
     // Readiness is `unavailable` until this point and again once serve ends.
     let _serving = handler.begin_serving(&session)?;
-    let status = json!({"device":device.to_string(),"hub":hub.to_string()});
-    if browser_original.is_some() {
-        eprintln!("{status}");
-    } else {
-        println!("{status}");
-    }
+    println!(
+        "{}",
+        json!({"device":device.to_string(),"hub":hub.to_string()})
+    );
     let relay_handler = handler.clone();
     let relay_session = session.clone();
     let relay = async move {
