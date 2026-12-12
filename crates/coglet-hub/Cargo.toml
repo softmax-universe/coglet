@@ -48,7 +48,7 @@ coglet-engine = { path = "../coglet-engine" }
 coglet-gate = { path = "../coglet-gate", optional = true }
 coglet-db = { path = "../coglet-db", optional = true }
 coglet-worker-control = { path = "../coglet-worker-control", optional = true }
-# Host-only realtime token minting (ADR-0050); AwsSecretStore + RealtimeTokenMinter.
+# Host-only realtime token minting (ADR-0050); BrokerSecretStore + RealtimeTokenMinter.
 coglet-llm = { path = "../coglet-llm", features = ["runtime-authority"] }
 coglet-runtime = { path = "../coglet-runtime", default-features = false, features = ["device"] }
 coglet-transform = { path = "../coglet-transform" }

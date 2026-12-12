@@ -9,16 +9,17 @@ async fn native_shadow_aws_pool_rotates_secret_in_one_session() {
 }
 
 async fn exercise_rotation() {
+    use coglet_llm::broker_secrets::{BrokerSecret, TokenBrokerStore};
     let mut shadow = Shadow::start(0xc4).await;
     let canaries = [
         format!("synthetic-rotation-first-{}", shadow.coglet),
         format!("synthetic-rotation-second-{}", shadow.coglet),
     ];
     let pool = Pool::with_canaries(Mode::Success, canaries.to_vec(), None);
-    let exe = shadow.root.join("rotation-aws");
+    let exe = shadow.root.join("rotation-broker");
     // No complete canary is retained in the executable or configuration. A/B
     // remain split argv pieces, solely for this synthetic host-side fixture.
-    std::fs::write(&exe, "#!/bin/sh\na=$1; b=$2; c=$3; d=$4; count=$5; shift 5\n[ \"$*\" = 'secretsmanager get-secret-value --secret-id fixture/native --version-stage AWSCURRENT --output json' ] || exit 8\n[ \"$AWS_MAX_ATTEMPTS\" = 1 ] || exit 9\nif [ -f \"$count\" ]; then left=$c; right=$d; else left=$a; right=$b; fi\nprintf . >> \"$count\"\nprintf '{\"SecretString\":\"%s%s\"}\\n' \"$left\" \"$right\"\n").unwrap();
+    std::fs::write(&exe, "#!/bin/sh\na=$1; b=$2; c=$3; d=$4; count=$5; shift 5\n[ \"$1 $2 $3\" = 'exec --scope user/coglet-pool-llm-token' ] || exit 8\nif [ -f \"$count\" ]; then left=$c; right=$d; else left=$a; right=$b; fi\nprintf . >> \"$count\"\nshift 6\nCOGLET_POOL_LLM_TOKEN=\"$left$right\" exec \"$@\"\n").unwrap();
     std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o700)).unwrap();
     let count_path = shadow.root.join("rotation-count");
     let mut args = Vec::new();
@@ -28,8 +29,11 @@ async fn exercise_rotation() {
         args.push(canary[split..].into());
     }
     args.push(count_path.clone().into_os_string());
-    let store = AwsSecretStore::with_executable(
-        BTreeMap::from([("host/pool".into(), "fixture/native".into())]),
+    let store = TokenBrokerStore::with_executable(
+        BTreeMap::from([(
+            "host/pool".into(),
+            BrokerSecret::new("user/coglet-pool-llm-token", "COGLET_POOL_LLM_TOKEN"),
+        )]),
         Duration::from_secs(2),
         exe.into_os_string(),
         args,

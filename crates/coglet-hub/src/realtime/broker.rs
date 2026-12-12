@@ -1,5 +1,5 @@
 //! Request-time host broker accessor. No startup vending or key cache.
-use coglet_llm::{Result, aws_secrets::AwsSecretStore, http::SecretStore};
+use coglet_llm::{Result, http::SecretStore};
 use serde::Deserialize;
 use std::{
     collections::BTreeMap,
@@ -154,19 +154,6 @@ impl SecretStore for BrokerSecretStore {
     fn get(&mut self, name: &str) -> Result<String> {
         let provider = *self.settings.secrets.get(name).ok_or(UNAVAILABLE)?;
         self.fetch(provider)
-    }
-}
-
-pub enum HostSecretStore {
-    Aws(AwsSecretStore),
-    Broker(BrokerSecretStore),
-}
-impl SecretStore for HostSecretStore {
-    fn get(&mut self, name: &str) -> Result<String> {
-        match self {
-            Self::Aws(store) => store.get(name),
-            Self::Broker(store) => store.get(name),
-        }
     }
 }
 

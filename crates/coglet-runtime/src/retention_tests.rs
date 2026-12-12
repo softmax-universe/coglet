@@ -6,7 +6,7 @@
 use super::*;
 use coglet_llm::{
     Gateway, Route,
-    aws_secrets::AwsSecretStore,
+    broker_secrets::{BrokerSecret, TokenBrokerStore},
     driver::{Receiver, StepTarget},
     http::{Api, HttpConfig, HttpProvider},
 };
@@ -207,7 +207,7 @@ fn secret_store_values_absent_from_retained_artifacts() {
         "synthetic-host-key-private-canary-{}",
         root.path().file_name().unwrap().to_string_lossy()
     );
-    let exe = root.path().join("fixture-aws");
+    let exe = root.path().join("fixture-broker");
     std::fs::write(&exe, fixture::AWS).unwrap();
     std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o700)).unwrap();
     let cases: Value =
@@ -294,8 +294,11 @@ fn secret_store_values_absent_from_retained_artifacts() {
         let pool = Pool::new(mode, canary.clone());
         let count = dir.join("aws-lookups");
         let (left, right) = canary.split_at(canary.len() / 2);
-        let store = AwsSecretStore::with_executable(
-            BTreeMap::from([("host/pool".into(), "fixture/opaque-id".into())]),
+        let store = TokenBrokerStore::with_executable(
+            BTreeMap::from([(
+                "host/pool".into(),
+                BrokerSecret::new("user/coglet-pool-llm-token", "COGLET_POOL_LLM_TOKEN"),
+            )]),
             if matches!(mode, Mode::AwsTimeout) {
                 Duration::from_millis(100)
             } else {

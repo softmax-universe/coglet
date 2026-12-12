@@ -2,7 +2,7 @@
 #![cfg(unix)]
 use coglet_llm::{
     Admission, Gateway, Provider, Route,
-    aws_secrets::AwsSecretStore,
+    broker_secrets::{BrokerSecret, TokenBrokerStore},
     http::{Api, HttpConfig, HttpProvider},
 };
 use serde_json::json;
@@ -161,26 +161,28 @@ fn secret_store_values_absent_from_retained_artifacts() {
         std::process::id()
     ));
     std::fs::create_dir_all(&root).unwrap();
-    let executable = root.join("fake-aws");
+    let executable = root.join("fake-broker");
     // The fake creates the key at execution, never embeds its contiguous value.
-    std::fs::write(&executable, r##"#!/bin/sh
+    std::fs::write(
+        &executable,
+        r##"#!/bin/sh
 left=$1
 right=$2
 count=$3
 mode=$4
 shift 4
-[ "$*" = 'secretsmanager get-secret-value --secret-id fixture/opaque-id --version-stage AWSCURRENT --output json' ] || exit 8
-[ "$AWS_MAX_ATTEMPTS" = 1 ] || exit 9
-[ "$AWS_CLI_AUTO_PROMPT" = off ] || exit 10
-[ "$AWS_IGNORE_CONFIGURED_ENDPOINT_URLS" = true ] || exit 11
+[ "$1 $2 $3" = 'exec --scope user/coglet-pool-llm-token' ] || exit 8
 printf . >> "$count"
 printf '%s%s' "$left" "$right" >&2
 case "$mode" in
   AwsError) printf '%s%s' "$left" "$right"; exit 1 ;;
   AwsTimeout) exec sleep 2 ;;
 esac
-printf '{"SecretString":"%s%s"}\n' "$left" "$right"
-"##).unwrap();
+shift 6
+COGLET_POOL_LLM_TOKEN="$left$right" exec "$@"
+"##,
+    )
+    .unwrap();
     std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
     let coglet = format!("coglet:{}", "a".repeat(64));
     let request = json!({"id":"1".repeat(32),"correlation_id":"c".repeat(32),"capability":"llm.complete","model":"subscription","input":{"prompt":"synthetic query"}});
@@ -207,8 +209,11 @@ printf '{"SecretString":"%s%s"}\n' "$left" "$right"
         std::fs::create_dir(&dir).unwrap();
         let count = dir.join("aws-lookups.txt");
         let (left, right) = canary.split_at(canary.len() / 2);
-        let store = AwsSecretStore::with_executable(
-            BTreeMap::from([("host/pool".into(), "fixture/opaque-id".into())]),
+        let store = TokenBrokerStore::with_executable(
+            BTreeMap::from([(
+                "host/pool".into(),
+                BrokerSecret::new("user/coglet-pool-llm-token", "COGLET_POOL_LLM_TOKEN"),
+            )]),
             if matches!(mode, Mode::AwsTimeout) {
                 Duration::from_millis(100)
             } else {
@@ -336,7 +341,7 @@ printf '{"SecretString":"%s%s"}\n' "$left" "$right"
         assert_eq!(
             std::fs::read_to_string(&count).unwrap(),
             ".",
-            "exactly one AWS lookup, no fallback/retry"
+            "exactly one broker lookup, no fallback/retry"
         );
         let hits = pool.finish();
         assert_eq!(

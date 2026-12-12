@@ -21,7 +21,7 @@ fn settings() -> Value {
         "origin":{"trace_id":"ab".repeat(16),"coglet":format!("coglet:{}","2".repeat(64)),"code_hash":"a".repeat(64),"manifest_hash":"b".repeat(64),"code_tree_hash":"c".repeat(64)},
         "authority_file":"/synthetic/authority.db","readiness_socket":"/synthetic/ready.sock","runtime_uid":unsafe{libc::geteuid()},
         "grant_generation":1,"delegation_generation":1,"budget":2000,"route":"fixture","provider":"pool",
-        "endpoint":"http://127.0.0.1:1/v1/chat/completions","model":"fixture","secret_name":"fixture","aws_secret_id":"synthetic",
+        "endpoint":"http://127.0.0.1:1/v1/chat/completions","model":"fixture","secret_name":"fixture","broker_scope":"user/synthetic","broker_env":"SYNTHETIC_SECRET",
         "ceiling":1026,"max_output_tokens":1,"max_prompt_bytes":1,"input_micro_per_token":1,"output_micro_per_token":1})
 }
 fn start(root: &Path, config: &Value) -> ChildGuard {

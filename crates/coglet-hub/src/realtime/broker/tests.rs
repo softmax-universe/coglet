@@ -90,17 +90,10 @@ fn host_policy_is_closed_and_build_never_vends() {
         .build()
         .unwrap();
     assert!(minter.has_route("openai_realtime"));
-    for change in [
-        "cross-provider",
-        "ambiguous",
-        "relative",
-        "timeout",
-        "unknown-secret",
-    ] {
+    for change in ["cross-provider", "relative", "timeout", "unknown-secret"] {
         let mut v = value.clone();
         match change {
             "cross-provider" => v["routes"][0]["secret_name"] = json!("gemini"),
-            "ambiguous" => v["secrets"] = json!({"openai":"aws-id"}),
             "relative" => v["broker"]["executable"] = json!("broker"),
             "timeout" => v["broker"]["timeout_secs"] = json!(11),
             _ => v["routes"][0]["secret_name"] = json!("wire-selected"),
@@ -111,6 +104,19 @@ fn host_policy_is_closed_and_build_never_vends() {
                 .build()
                 .is_err(),
             "{change}"
+        );
+    }
+    // The legacy AWS Secrets Manager policy is gone: its fields no longer parse.
+    for (key, legacy) in [
+        ("secrets", json!({"openai": "aws-id"})),
+        ("aws_executable", json!("/usr/bin/aws")),
+        ("aws_timeout_secs", json!(5)),
+    ] {
+        let mut v = value.clone();
+        v[key] = legacy;
+        assert!(
+            serde_json::from_value::<RealtimeSettings>(v).is_err(),
+            "{key}"
         );
     }
     let mut v = value;

@@ -1,4 +1,4 @@
-//! Synthetic loopback-only provider and AWS CLI fixtures for the retention test.
+//! Synthetic loopback-only provider and token-broker fixtures for the retention test.
 use serde_json::json;
 use std::{
     io::{Read, Write},
@@ -132,14 +132,13 @@ right=$2
 count=$3
 mode=$4
 shift 4
-[ "$*" = 'secretsmanager get-secret-value --secret-id fixture/opaque-id --version-stage AWSCURRENT --output json' ] || exit 8
-[ "$AWS_MAX_ATTEMPTS" = 1 ] || exit 9
-[ "$AWS_IGNORE_CONFIGURED_ENDPOINT_URLS" = true ] || exit 10
+[ "$1 $2 $3" = 'exec --scope user/coglet-pool-llm-token' ] || exit 8
 printf . >> "$count"
 printf '%s%s' "$left" "$right" >&2
 case "$mode" in
   AwsError) printf '%s%s' "$left" "$right"; exit 1 ;;
   AwsTimeout) exec sleep 2 ;;
 esac
-printf '{"SecretString":"%s%s"}\n' "$left" "$right"
+shift 6
+COGLET_POOL_LLM_TOKEN="$left$right" exec "$@"
 "##;
