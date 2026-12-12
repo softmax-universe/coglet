@@ -79,7 +79,13 @@ impl Store {
     /// Trusted startup provisioning. Reopen requires the exact immutable policy;
     /// never resets budgets, exposure or original request bindings.
     pub fn work_ask_provision(&mut self, target: &str, policy: &AskPolicy) -> Result<()> {
-        policy.validate()?;
+        self.work_ask_provision_all(&[(target, policy)])
+    }
+    /// Validate and commit the complete startup policy set atomically.
+    pub(crate) fn work_ask_provision_all(&mut self, policies: &[(&str, &AskPolicy)]) -> Result<()> {
+        for (_, policy) in policies {
+            policy.validate()?;
+        }
         self.db.busy_timeout(Duration::ZERO)?;
         let mut tx = self
             .db
@@ -93,23 +99,25 @@ impl Store {
             CREATE TRIGGER IF NOT EXISTS work_ask_binding_no_replace BEFORE INSERT ON work_ask_binding WHEN EXISTS(SELECT 1 FROM work_ask_binding WHERE work=NEW.work OR rowid=NEW.rowid OR (coglet=NEW.coglet AND llm=NEW.llm)) BEGIN SELECT RAISE(ABORT,'immutable ask binding'); END;
             CREATE TRIGGER IF NOT EXISTS work_ask_binding_no_update BEFORE UPDATE ON work_ask_binding BEGIN SELECT RAISE(ABORT,'immutable ask binding'); END;
             CREATE TRIGGER IF NOT EXISTS work_ask_binding_no_delete BEFORE DELETE ON work_ask_binding BEGIN SELECT RAISE(ABORT,'immutable ask binding'); END;")?;
-        let exists: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM work_ask_policy WHERE target=?)",
-            [target],
-            |r| r.get(0),
-        )?;
-        if !exists {
-            if tx.execute(
-                "INSERT INTO work_ask_policy VALUES(?,?)",
-                params![target, policy.bytes()?],
-            )? != 1
-            {
-                return Err(Error::Unavailable);
+        for &(target, policy) in policies {
+            let exists: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM work_ask_policy WHERE target=?)",
+                [target],
+                |r| r.get(0),
+            )?;
+            if !exists {
+                if tx.execute(
+                    "INSERT INTO work_ask_policy VALUES(?,?)",
+                    params![target, policy.bytes()?],
+                )? != 1
+                {
+                    return Err(Error::Unavailable);
+                }
+                transaction::set_budget(&mut tx, target, policy.budget)
+                    .map_err(|_| Error::Unavailable)?;
             }
-            transaction::set_budget(&mut tx, target, policy.budget)
-                .map_err(|_| Error::Unavailable)?;
+            policy.check(&tx, target)?;
         }
-        policy.check(&tx, target)?;
         tx.commit()?;
         Ok(())
     }

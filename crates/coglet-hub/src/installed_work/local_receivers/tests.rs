@@ -66,7 +66,6 @@ fn existing_store_is_retained_by_original_factory_and_inputs_are_once_only() {
     ));
     let original = Arc::downgrade(&store);
     let owner = Host::with_local_receivers(Vec::new(), Vec::new());
-    let peer = iroh::SecretKey::generate().public();
     let settings: Settings = serde_json::from_value(serde_json::json!({
         "root": root.path(), "identity_path": root.path().join("identity"),
         "listen": "127.0.0.1:9", "target": "fixture", "source": "fixture",
@@ -76,23 +75,7 @@ fn existing_store_is_retained_by_original_factory_and_inputs_are_once_only() {
     *owner.prepared.lock().unwrap() = Some(Prepared {
         settings,
         store: store.clone(),
-        witness: Witness {
-            hub: peer,
-            device: peer,
-            target: "fixture".into(),
-            scope: coglet_proto::authority::Scope {
-                actor: "fixture".into(),
-                ticket: None,
-            },
-            grant: coglet_proto::authority::Grant {
-                method: "manage.step".into(),
-                target: Some("fixture".into()),
-                expires: 1,
-                generation: 1,
-            },
-            delegation_generation: 1,
-        },
-        peer,
+        targets: Vec::new(),
     });
     let factory = owner.local_collaborator_factory().unwrap().unwrap();
     assert_eq!(

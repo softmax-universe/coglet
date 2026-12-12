@@ -130,14 +130,6 @@ impl Service {
     }
     #[cfg(feature = "installed-work-host")]
     pub fn with_executor(mut self, executor: Arc<crate::installed_work::Executor>) -> Self {
-        let source = executor.clock.clone();
-        self.router = PeeringRouter::new(
-            self.local,
-            self.router.store().clone(),
-            Arc::new(move || source.observe().ok().map(|s| s.logical_us())),
-            Arc::new(|| true),
-            PeeringLimits::default(),
-        );
         self.executor = Some(executor);
         self
     }
@@ -398,19 +390,24 @@ impl PeeringHandler for Service {
                 return peer_failure(corr, "resource_exhausted", true);
             };
             #[cfg(feature = "installed-work-host")]
-            let router =
-                if let Some(executor) = self.executor.as_ref().and_then(|e| e.for_peer(ctx.peer)) {
-                    let source = executor.clock.clone();
-                    PeeringRouter::new(
-                        self.local,
-                        self.router.store().clone(),
-                        Arc::new(move || source.observe().ok().map(|s| s.logical_us())),
-                        Arc::new(|| true),
-                        PeeringLimits::default(),
-                    )
-                } else {
-                    self.router.clone()
+            let router = if let Some(dispatcher) = &self.executor {
+                let Some(executor) = dispatcher.for_peer(ctx.peer) else {
+                    return peer_failure(corr, "permission_denied", false);
                 };
+                if request["target"].as_str() != Some(executor.target()) {
+                    return peer_failure(corr, "permission_denied", false);
+                }
+                let source = executor.clock.clone();
+                PeeringRouter::new(
+                    self.local,
+                    self.router.store().clone(),
+                    Arc::new(move || source.observe().ok().map(|s| s.logical_us())),
+                    Arc::new(|| true),
+                    PeeringLimits::default(),
+                )
+            } else {
+                self.router.clone()
+            };
             #[cfg(not(feature = "installed-work-host"))]
             let router = self.router.clone();
             let reply = router.handle_route(ctx, request).await;

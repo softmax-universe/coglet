@@ -41,7 +41,7 @@ fn legacy_settings_and_additive_targets_are_bounded_and_exact() {
     value["additional_targets"][0]["owner_override"] = json!(true);
     assert!(serde_json::from_value::<Settings>(value).is_err());
 }
-fn provision(
+pub(crate) fn provision(
     root: &std::path::Path,
     n: u8,
     hub: iroh::EndpointId,
@@ -151,4 +151,94 @@ fn prepares_two_exact_target_authorities_from_same_store_and_rejects_ambiguous_p
         .work_router_pin_link(&colliding)
         .unwrap();
     assert!(Host::default().entry_authorities(&value).is_err());
+}
+fn ask_policy() -> Value {
+    json!({"route":"subscription","sender":format!("hub:{}", "ab".repeat(32)),
+        "provider":"fixture","endpoint":"http://127.0.0.1:1/v1/chat/completions",
+        "model":"fixture","secret_name":"fixture","max_output_tokens":16,
+        "max_prompt_bytes":4096,"input_micro_per_token":1,"output_micro_per_token":1,
+        "timeout_ms":1000,"budget":10000})
+}
+#[test]
+fn startup_rejections_never_persist_partial_ask_policies() {
+    use coglet_runtime::router_service::Composition;
+    for mode in [
+        "missing-witness",
+        "ambiguous-peer",
+        "invalid-policy",
+        "retained-policy",
+        "already-prepared",
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let hub = iroh::SecretKey::from_bytes(&[70; 32]).public();
+        let p1 = iroh::SecretKey::from_bytes(&[71; 32]).public();
+        let p2 = iroh::SecretKey::from_bytes(&[72; 32]).public();
+        let one = provision(dir.path(), 10, hub, p1);
+        let two = provision(
+            dir.path(),
+            20,
+            hub,
+            if mode == "ambiguous-peer" { p1 } else { p2 },
+        );
+        let mut value = settings();
+        value["root"] = json!(dir.path());
+        value["target"] = json!(one.executor);
+        value["ask"] = ask_policy();
+        value["additional_targets"] = json!([{"target":two.executor,
+            "source":format!("surface:{}", "cc".repeat(32)), "ask":ask_policy()}]);
+        value["peering"]["links"] = json!(
+            [one.clone(), two.clone()]
+                .iter()
+                .map(|l| json!({
+            "household":l.household,"local_router":l.local_router,"remote_router":l.remote_router,
+            "attending":l.remote_router}))
+                .collect::<Vec<_>>()
+        );
+        let path = dir.path().join("kernel.db");
+        let host = Host::default();
+        if mode == "missing-witness" {
+            value["additional_targets"][0]["target"] = json!(format!("coglet:{}", "ee".repeat(32)));
+        } else if mode == "invalid-policy" {
+            value["additional_targets"][0]["ask"]["budget"] = json!(0);
+        } else if mode == "retained-policy" {
+            let p: AskPolicy = serde_json::from_value(ask_policy()).unwrap();
+            Store::open(&path)
+                .unwrap()
+                .work_ask_provision(&two.executor, &p)
+                .unwrap();
+            value["additional_targets"][0]["ask"]["model"] = json!("changed");
+        } else if mode == "already-prepared" {
+            host.entry_authorities(&value).unwrap();
+            value["ask"]["model"] = json!("changed");
+        }
+        assert!(host.entry_authorities(&value).is_err(), "{mode}");
+        // Logical database snapshot is used below; SQLite may checkpoint on open/close.
+        let db = rusqlite::Connection::open(&path).unwrap();
+        let count: i64 = db
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE name='work_ask_policy'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        if mode == "already-prepared" || mode == "retained-policy" {
+            assert_eq!(count, 1);
+            let rows: i64 = db
+                .query_row("SELECT COUNT(*) FROM work_ask_policy", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(rows, if mode == "already-prepared" { 2 } else { 1 });
+            let policies: Vec<Vec<u8>> = db
+                .prepare("SELECT policy FROM work_ask_policy")
+                .unwrap()
+                .query_map([], |r| r.get(0))
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap();
+            for p in policies {
+                assert_eq!(serde_json::from_slice::<Value>(&p).unwrap(), ask_policy());
+            }
+        } else {
+            assert_eq!(count, 0, "{mode}: refused startup created ask schema");
+        }
+    }
 }

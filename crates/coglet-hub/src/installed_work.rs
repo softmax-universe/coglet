@@ -75,9 +75,16 @@ impl Executor {
             gate: Arc::new(tokio::sync::Mutex::new(())),
         }
     }
-    #[cfg(test)]
-    pub(crate) fn set_additional_for_test(&mut self, additional: Vec<Self>) {
-        self.additional = additional;
+    pub(crate) fn target(&self) -> &str {
+        &self.witness.target
+    }
+    pub(crate) fn dispatcher(mut all: Vec<Self>) -> crate::Result<Self> {
+        if all.is_empty() {
+            return Err(Error::Invalid);
+        }
+        let mut primary = all.remove(0);
+        primary.additional = all;
+        Ok(primary)
     }
     pub fn with_ask_policy(mut self, policy: Arc<AskPolicy>) -> Self {
         self.ask = Some(policy);
@@ -537,7 +544,7 @@ pub struct Host {
 #[cfg(feature = "private-ownership-foundation")]
 mod local_receivers;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 impl coglet_runtime::router_service::Composition for Host {
     #[cfg(feature = "private-ownership-foundation")]
     fn local_collaborator_factory(
@@ -565,6 +572,11 @@ impl coglet_runtime::router_service::Composition for Host {
         {
             return Err("installed Work requires an existing sole Store and pinned peers".into());
         }
+        // Serialize startup and refuse repeated owners before any policy writes.
+        let mut slot = self.prepared.lock().map_err(|_| "Work owner poisoned")?;
+        if slot.is_some() {
+            return Err("Work owner already configured".into());
+        }
         let store =
             Store::open(settings.root.join("kernel.db")).map_err(|_| "Work Store unavailable")?;
         let bindings = settings.targets()?;
@@ -573,7 +585,7 @@ impl coglet_runtime::router_service::Composition for Host {
         let mut targets = Vec::new();
         let mut peers = BTreeSet::new();
         for binding in bindings {
-            let mut guard = store.lock().map_err(|_| "Work owner poisoned")?;
+            let guard = store.lock().map_err(|_| "Work owner poisoned")?;
             let mut witnesses = Vec::new();
             let bodies = guard.db.prepare(
                 "SELECT body FROM work_router_links WHERE role='executor' AND active=1 AND executor=?1 ORDER BY link"
@@ -613,11 +625,6 @@ impl coglet_runtime::router_service::Composition for Host {
                 }
             }
             let (_, witness) = witnesses.first().ok_or("Work witness unavailable")?;
-            if let Some(policy) = &binding.ask {
-                guard
-                    .work_ask_provision(&binding.target, policy)
-                    .map_err(|_| "Work ask policy refused")?;
-            }
             drop(guard);
             let provider = crate::runtime_entry::StoreEntryAuthority::new(
                 store.clone(),
@@ -645,9 +652,22 @@ impl coglet_runtime::router_service::Composition for Host {
                 witnesses,
             });
         }
-        let mut slot = self.prepared.lock().map_err(|_| "Work owner poisoned")?;
-        if slot.is_some() {
-            return Err("Work owner already configured".into());
+        let policies = targets
+            .iter()
+            .filter_map(|target| {
+                target
+                    .settings
+                    .ask
+                    .as_ref()
+                    .map(|p| (target.settings.target.as_str(), p))
+            })
+            .collect::<Vec<_>>();
+        if !policies.is_empty() {
+            store
+                .lock()
+                .map_err(|_| "Work owner poisoned")?
+                .work_ask_provision_all(&policies)
+                .map_err(|_| "Work ask policy refused")?;
         }
         *slot = Some(Prepared {
             settings,
@@ -704,9 +724,8 @@ impl coglet_runtime::router_service::Composition for Host {
                     binding.ask.map(Arc::new),
                 );
             }
-            let mut executor = all.remove(0);
+            let executor = Executor::dispatcher(all).map_err(|_| "Work targets unavailable")?;
             let peer = executor.peer.ok_or("Work peer unavailable")?;
-            executor.additional = all;
             let executor = Arc::new(executor);
             use std::os::unix::fs::PermissionsExt;
             let meta = std::fs::symlink_metadata(&settings.identity_path)

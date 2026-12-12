@@ -7,6 +7,9 @@ use coglet_runtime::{NativeEngine, RuntimeClockSource, RuntimeService, TrustedEx
 mod work_fixture;
 #[path = "work_admission_native_tests.rs"]
 mod admission;
+#[cfg(feature = "installed-work-host")]
+#[path = "multi_target_tests.rs"]
+mod multi_target;
 
 struct NativeSource {
     _dir: tempfile::TempDir,
@@ -190,8 +193,7 @@ fn multiple_target_executors_select_their_own_native_clock_and_once_only_claim()
         None,
     );
     // Construct the same flat dispatcher as Host::run.
-    let mut dispatcher = all.remove(0);
-    dispatcher.set_additional_for_test(all);
+    let dispatcher = Executor::dispatcher(all).unwrap();
     let a = dispatcher.for_peer(p1).unwrap();
     let b = dispatcher.for_peer(p2).unwrap();
     let c = dispatcher.for_peer(p3).unwrap();
