@@ -95,10 +95,9 @@ impl Authority {
         let Ok(state) = self.0.lock() else {
             return false;
         };
-        let live = until.saturating_sub(BROWSER_POLL_FINAL_MARGIN_SECS) > wall_secs();
         // Also re-read the exact signed delegations: a wall-clock step back
         // must not revive a hold whose lapse already let a revocation commit.
-        live && targets.iter().all(|(target, signed)| {
+        let rows = targets.iter().all(|(target, signed)| {
             let count = |sql: &str, p: &[&dyn rusqlite::ToSql]| {
                 state
                     .db
@@ -116,7 +115,9 @@ impl Authority {
                 "SELECT COUNT(*) FROM proto_delegations WHERE hub=?1 AND coglet=?2 AND purpose='delegation' AND active=1 AND device=?3 AND signed=?4",
                 &[&hub, target, &device, signed],
             )
-        })
+        });
+        // Margin LAST: slow reads above must not consume it unnoticed.
+        rows && until.saturating_sub(BROWSER_POLL_FINAL_MARGIN_SECS) > wall_secs()
     }
 
     pub fn resolve_browser_poll_in(tx: &rusqlite::Transaction<'_>, token: &str) -> Result<()> {

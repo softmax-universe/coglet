@@ -214,6 +214,8 @@ fn browser_poll_runtime_order_allows_begin_and_resolve_with_concurrent_stop() {
         )
     });
     started.recv_timeout(Duration::from_secs(2)).unwrap();
+    // Give Stop time to block on the runtime order lock before the poll.
+    std::thread::sleep(Duration::from_millis(200));
     a.browser_poll_boundary(
         hub,
         device,
