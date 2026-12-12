@@ -44,6 +44,17 @@ impl crate::execution::browser_provider_host::NativeBrowserProviderPoll
     fn cursor(&self) -> &str {
         self.attempt.original.0.action()
     }
+    fn deadline_failure(&self) -> bool {
+        let Ok(now) = self.origin.supervised_clock_mapping().map(|m| m.0) else {
+            return false;
+        };
+        self.attempt.public_failure
+            && self.origin.deadline_terminal(
+                &self.identity.request,
+                self.attempt.original.0.action(),
+                now,
+            )
+    }
     fn binding(&self) -> &coglet_types::browser_work::BrowserBinding {
         &self.identity.origin.binding
     }
