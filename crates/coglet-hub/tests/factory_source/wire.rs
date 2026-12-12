@@ -100,6 +100,12 @@ impl Server {
         self.state.lock().unwrap().drop_create = true;
     }
     pub(super) fn finish(&self, job: &WorkerJob) {
+        self.finish_files(
+            job,
+            json!({"/code/skill.txt":hex::encode(b"synthetic fixed rule")}),
+        );
+    }
+    pub(super) fn finish_files(&self, job: &WorkerJob, files: Value) {
         let mut s = self.state.lock().unwrap();
         let card = s.card.as_mut().unwrap();
         card["status"] = json!("done");
@@ -109,7 +115,7 @@ impl Server {
             json!({"id":run,"status":"done","outcome":"completed","ended_at":"2026-12-09T00:00:00+00:00",
             "summary":"synthetic candidate","completion":{"factory_candidate":{
             "request_sha256":job.digest(),"ticket":job.value()["ticket"],"revision":1,"target":job.value()["target"],"base":job.value()["base"],"run_id":run,
-            "files":{"/code/skill.txt":hex::encode(b"synthetic fixed rule")}}}}),
+            "files":files}}}),
         ];
     }
 }

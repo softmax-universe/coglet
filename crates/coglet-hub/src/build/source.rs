@@ -125,9 +125,111 @@ fn read_bounded(
     Ok(reader.files)
 }
 
+/// Apply the same plain-tree grammar and bounds to retained in-memory inputs.
+/// A patch may introduce a file/directory collision absent from either input.
+pub(super) fn validate(files: &BTreeMap<String, Vec<u8>>) -> Result<()> {
+    if files.len() > MAX_SOURCE_FILES {
+        return Err(Error::Full);
+    }
+    let mut total = 0usize;
+    for (path, bytes) in files {
+        let parts: Vec<_> = path.split('/').collect();
+        if parts.len() > MAX_SOURCE_DEPTH + 1
+            || parts.iter().any(|p| {
+                p.is_empty()
+                    || matches!(*p, "." | "..")
+                    || p.len() > 128
+                    || p.eq_ignore_ascii_case(".git")
+                    || !p
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
+            })
+        {
+            return Err(Error::Denied);
+        }
+        let mut prefix = String::new();
+        for part in parts.iter().take(parts.len() - 1) {
+            if !prefix.is_empty() {
+                prefix.push('/');
+            }
+            prefix.push_str(part);
+            if files.contains_key(&prefix) {
+                return Err(Error::Denied);
+            }
+        }
+        total = total.checked_add(bytes.len()).ok_or(Error::Full)?;
+        if bytes.len() > MAX_INPUT || total > MAX_SOURCE_BYTES {
+            return Err(Error::Full);
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn validate_wasm(wasm: &[u8], manifest: &serde_json::Value, r3: bool) -> Result<()> {
+    let mut features = wasmparser::WasmFeatures::MUTABLE_GLOBAL
+        | wasmparser::WasmFeatures::SIGN_EXTENSION
+        | wasmparser::WasmFeatures::MULTI_VALUE
+        | wasmparser::WasmFeatures::BULK_MEMORY
+        | wasmparser::WasmFeatures::REFERENCE_TYPES;
+    if r3 {
+        features |=
+            wasmparser::WasmFeatures::FLOATS | wasmparser::WasmFeatures::SATURATING_FLOAT_TO_INT;
+    }
+    wasmparser::Validator::new_with_features(features)
+        .validate_all(wasm)
+        .map_err(|_| Error::Denied)?;
+    super::admit_wasm(
+        wasm,
+        manifest["budgets"]["memory_pages"]
+            .as_u64()
+            .ok_or(Error::Invalid)?,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn retained_source_bounds_match_plain_tree_admission() {
+        let valid = BTreeMap::from([("dir/file.txt".into(), b"retained".to_vec())]);
+        validate(&valid).unwrap();
+        for path in [
+            "",
+            "/file",
+            "a//b",
+            "a/../b",
+            "a/.git/b",
+            "a/with space",
+            "a/é",
+        ] {
+            assert!(
+                validate(&BTreeMap::from([(path.into(), vec![])])).is_err(),
+                "{path}"
+            );
+        }
+        let mut collision = valid.clone();
+        collision.insert("dir".into(), vec![]);
+        assert!(validate(&collision).is_err());
+        let mut too_many = BTreeMap::new();
+        for n in 0..=MAX_SOURCE_FILES {
+            too_many.insert(format!("f{n}"), vec![]);
+        }
+        assert!(matches!(validate(&too_many), Err(Error::Full)));
+        assert!(matches!(
+            validate(&BTreeMap::from([("large".into(), vec![0; MAX_INPUT + 1])])),
+            Err(Error::Full)
+        ));
+        let too_deep = std::iter::repeat_n("d", MAX_SOURCE_DEPTH + 2)
+            .collect::<Vec<_>>()
+            .join("/");
+        assert!(validate(&BTreeMap::from([(too_deep, vec![])])).is_err());
+        let total_over = BTreeMap::from([
+            ("one".into(), vec![0; MAX_INPUT]),
+            ("two".into(), vec![0; MAX_INPUT]),
+            ("three".into(), vec![0; MAX_INPUT]),
+        ]);
+        assert!(matches!(validate(&total_over), Err(Error::Full)));
+    }
     #[test]
     fn source_walk_bounds_empty_directory_breadth() {
         let root = tempfile::tempdir().unwrap();

@@ -4,6 +4,8 @@
 #![allow(dead_code, unused_imports)]
 extern crate coglet_types_current as coglet_types;
 include!("../../coglet-runtime/tests/support/factory_database.rs");
+#[path = "factory_source/build.rs"]
+mod candidate_build;
 #[path = "../../coglet-runtime/tests/factory_tickets/mod.rs"]
 mod driver;
 #[path = "factory_source/wire.rs"]
