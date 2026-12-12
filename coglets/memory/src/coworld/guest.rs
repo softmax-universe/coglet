@@ -18,6 +18,9 @@ struct Config {
 #[serde(deny_unknown_fields)]
 struct State {
     next_index: u64,
+    // Absent only in pre-cursor snapshots; preserve their canonical encoding.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    byte_cursor: Option<u64>,
     memory: Memory,
     replies: Vec<Value>,
 }
@@ -87,20 +90,43 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         }
         None => State {
             next_index: 0,
+            byte_cursor: Some(0),
             memory: Memory::new(config.coworld.clone()).map_err(invalid)?,
             replies: vec![],
         },
     };
-    let inbox = ctx.read_file(INBOX)?.unwrap_or_default();
-    if inbox.len() > crate::coworld::MAX_BYTES || (!inbox.is_empty() && !inbox.ends_with(b"\n")) {
-        return Err(HostError::ResourceExhausted);
+    // One-time migration: the previously committed prefix was at most MAX_BYTES.
+    // Read only that bounded prefix, even if later appends already exceed the old cap.
+    let mut changed = state.byte_cursor.is_none();
+    if state.byte_cursor.is_none() {
+        let mut cursor = 0;
+        if state.next_index > 0 {
+            let prefix = ctx
+                .read_file_range(INBOX, 0, crate::coworld::MAX_BYTES + 1)?
+                .ok_or(HostError::InvalidArgument)?;
+            let mut count = 0;
+            for (i, b) in prefix.iter().enumerate() {
+                if *b == b'\n' {
+                    count += 1;
+                    if count == state.next_index {
+                        cursor = i as u64 + 1;
+                        break;
+                    }
+                }
+            }
+            if cursor == 0 || cursor > crate::coworld::MAX_BYTES as u64 {
+                return Err(HostError::InvalidArgument);
+            }
+        }
+        state.byte_cursor = Some(cursor);
     }
-    let lines: Vec<_> = inbox.split(|b| *b == b'\n').collect();
-    if state.next_index > (lines.len() - 1) as u64 {
+    let cursor = state.byte_cursor.ok_or(HostError::InvalidArgument)?;
+    if (cursor == 0) != (state.next_index == 0)
+        || (cursor > 0 && ctx.read_file_range(INBOX, cursor - 1, 1)?.as_deref() != Some(b"\n"))
+    {
         return Err(HostError::InvalidArgument);
     }
     let mut replies = Vec::new();
-    let mut changed = false;
     for e in events {
         if e.kind == "runtime.manage_step" {
             continue;
@@ -114,7 +140,23 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
             .and_then(coglet_types::Value::as_integer)
             .and_then(|v| usize::try_from(v).ok())
             .ok_or(HostError::InvalidArgument)?;
-        let row_bytes = lines.get(position).ok_or(HostError::InvalidArgument)?;
+        // Runtime inbox notifications are trusted indexes into an immutable log.
+        // Already committed notifications cannot cause effects or replace receipts.
+        if (position as u64) < state.next_index {
+            continue;
+        }
+        if position as u64 != state.next_index {
+            return Err(HostError::Conflict);
+        }
+        let cursor = state.byte_cursor.ok_or(HostError::InvalidArgument)?;
+        let bytes = ctx
+            .read_file_range(INBOX, cursor, 65537)?
+            .ok_or(HostError::InvalidArgument)?;
+        let end = bytes
+            .iter()
+            .position(|b| *b == b'\n')
+            .ok_or(HostError::ResourceExhausted)?;
+        let row_bytes = &bytes[..end];
         let row: Value = read(row_bytes, 65536)?;
         // Decode JSON directly: arbitrary_precision's private Number serializer
         // is not a CBOR integer when workspace features are unified.
@@ -129,12 +171,6 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
             || inner.kind != "memory.command"
         {
             return Err(HostError::InvalidArgument);
-        }
-        if (position as u64) < state.next_index {
-            continue;
-        }
-        if position as u64 != state.next_index {
-            return Err(HostError::Conflict);
         }
         // A bound row receives a terminal reply even when its command refuses.
         // Otherwise stale CAS/invalid queries would poison the immutable inbox.
@@ -206,12 +242,22 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
             Err(_) => reply["error"] = json!("command_refused"),
         }
         replies.push(reply);
-        state.next_index += 1;
+        state.next_index = state
+            .next_index
+            .checked_add(1)
+            .ok_or(HostError::ResourceExhausted)?;
+        state.byte_cursor = Some(
+            cursor
+                .checked_add(end as u64 + 1)
+                .ok_or(HostError::ResourceExhausted)?,
+        );
         changed = true;
     }
     if changed {
         crate::coworld::bounded(&replies, 65536).map_err(invalid)?;
-        state.replies = replies;
+        if !replies.is_empty() {
+            state.replies = replies;
+        }
         let bytes = serde_json::to_vec(&state).map_err(invalid)?;
         if bytes.len() > MAX_STATE {
             return Err(HostError::ResourceExhausted);
