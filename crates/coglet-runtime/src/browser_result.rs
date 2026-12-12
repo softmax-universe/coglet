@@ -9,6 +9,9 @@ use crate::{
 fn permission_failure() -> Value {
     json!({"code":"permission_denied","message":"work failed","retryable":false})
 }
+fn timeout_failure() -> Value {
+    json!({"code":"deadline_exceeded","message":"work deadline elapsed; effect unknown","retryable":false,"details":{"effect":"unknown"}})
+}
 fn declined_effect(args: &Value) -> bool {
     args["status"] == "failed"
         && args["value"]
@@ -85,11 +88,32 @@ impl RuntimeService {
             .runtime
             .pending_actions
             .get(action)
-            .is_some_and(|a| self.public_browser_failure(request, action, &a["args"]))
+            .is_some_and(|a| {
+                self.public_browser_failure(request, action, &a["args"])
+                    || self.timeout_browser_failure(request, &a["args"], now)
+            })
         {
             return Err("permission_denied: no fixed public browser failure".into());
         }
         self.prepare_browser_result_dispatch(speech, request, action, now)
+    }
+    /// Face's fixed unknown-effect terminal at the ORIGINAL deadline. It carries
+    /// no private data, so it needs no disclosure grant and no live report.
+    pub(super) fn timeout_browser_failure(&self, request: &str, args: &Value, now: u64) -> bool {
+        args["status"] == "failed"
+            && args["value"] == timeout_failure()
+            && self.state.dispatches.get(request).is_some_and(|o| {
+                o.intent["args"]["deadline"]
+                    .as_u64()
+                    .is_some_and(|d| d <= now)
+            })
+    }
+    pub(crate) fn deadline_terminal(&self, request: &str, action: &str, now: u64) -> bool {
+        self.state
+            .runtime
+            .pending_actions
+            .get(action)
+            .is_some_and(|a| self.timeout_browser_failure(request, &a["args"], now))
     }
     pub(super) fn public_browser_failure(&self, request: &str, action: &str, args: &Value) -> bool {
         self.state
@@ -182,8 +206,7 @@ impl RuntimeService {
         // report was admitted earlier. It does not revive success/disclosure.
         let timeout = elapsed
             && result["args"]["status"] == "failed"
-            && result["args"]["value"]
-                == json!({"code":"deadline_exceeded","message":"work deadline elapsed; effect unknown","retryable":false,"details":{"effect":"unknown"}});
+            && result["args"]["value"] == timeout_failure();
         // An ordinary authenticated failed intent.request outcome releases the
         // call without an intent.report. Match only Face's exact redaction of
         // that retained error, never a guest-supplied error or private message.

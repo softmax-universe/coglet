@@ -200,6 +200,30 @@ impl Remote {
         .map_err(|_| Error::Unavailable)
     }
 
+    /// Face's fixed deadline-elapsed unknown-effect failure. It discloses nothing
+    /// private and no assign/report ACK or live disclosure can exist at expiry, so
+    /// there is no remote poll hold; receiver authority, kill and the link still
+    /// gate EVERY physical write.
+    pub(super) fn poll_deadline_failure(
+        &self,
+        until: std::time::Instant,
+        apply: impl FnOnce(
+            &dyn Fn(Option<u64>, u64, u64) -> coglet_runtime::Result<()>,
+        ) -> coglet_runtime::Result<std::task::Poll<std::io::Result<bool>>>,
+    ) -> coglet_runtime::Result<std::task::Poll<std::io::Result<bool>>> {
+        self.handler
+            .with_browser_receiver_authority(&self.owner, &self.executor, |authority| {
+                apply(&|_, _, _| {
+                    authority()?;
+                    self.check_link().map_err(|e| e.to_string())?;
+                    if std::time::Instant::now() >= until {
+                        return Err("unavailable".into());
+                    }
+                    Ok(())
+                })
+            })
+    }
+
     pub(super) fn poll(
         &mut self,
         kind: &str,

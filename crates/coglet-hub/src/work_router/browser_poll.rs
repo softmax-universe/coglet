@@ -198,7 +198,9 @@ pub(super) fn begin(
     // A dead receiver cannot resolve; bound the revocation fence in wall time.
     let hold_until = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_or(i64::MAX, |d| d.as_secs() as i64 + coglet_proto::authority::BROWSER_POLL_HOLD_SECS);
+        .map_or(i64::MAX, |d| {
+            d.as_secs() as i64 + coglet_proto::authority::BROWSER_POLL_HOLD_SECS
+        });
     let channel = hex::encode(lease.channel_binding);
     let token = digest(&json!([channel, lease.id, body["poll"]]))?;
     if tx.query_row(
@@ -222,7 +224,14 @@ pub(super) fn begin(
             tx.execute(
                 "UPDATE work_browser_polls SET ordinal=?4,token=?5,held=1,until=?6
                 WHERE request=?1 AND kind=?2 AND cursor=?3",
-                params![request, poll.kind, poll.cursor, poll.ordinal, token, hold_until],
+                params![
+                    request,
+                    poll.kind,
+                    poll.cursor,
+                    poll.ordinal,
+                    token,
+                    hold_until
+                ],
             )?;
         }
         None if poll.ordinal == 1 => {

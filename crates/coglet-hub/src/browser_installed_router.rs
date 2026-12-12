@@ -531,6 +531,9 @@ impl BrowserInstalledRouter {
             let original = native.request()?;
             #[cfg(feature = "browser-installed-host")]
             if let Some(remote) = self.remote.as_mut() {
+                if native.deadline_failure() {
+                    return remote.poll_deadline_failure(self.until, |check| native.poll(check));
+                }
                 let cursor = native.cursor().to_owned();
                 native.readiness()?;
                 return remote.poll(

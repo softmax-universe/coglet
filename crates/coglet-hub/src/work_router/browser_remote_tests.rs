@@ -246,6 +246,15 @@ async fn remote_browser_store_chain_fences_each_poll_and_rejects_wrong_owner_tup
     assert_eq!(reply["accept"]["accepted"], true);
     assert_eq!(reply["event"]["kind"], "intent.assign");
     assert_eq!(reply["event"]["payload"], act["action"]["args"]);
+    let args = &act["action"]["args"];
+    let binding = env.remote.settings.binding.clone();
+    let evidence = json!({"request_digest":digest(args).unwrap(),
+        "correlation_id":act["action"]["correlation_id"],"binding":binding,"revision":"e".repeat(64),
+        "code_generation":1,"delegation_generation":4,
+        "open_arguments_sha256":digest(&json!({"url":"https://example.com/",
+            "task_label":coglet_types_current::browser_work::TASK_LABEL})).unwrap(),
+        "open":{"action_id":"4".repeat(32),"grant_epoch":1},
+        "keep":{"action_id":"8".repeat(32),"grant_epoch":1}});
     // No started result: complete before an authenticated assignment ACK is denied.
     let mut report = tuple(&act["action"]["args"]).unwrap();
     report["status"] = json!("succeeded");
@@ -259,9 +268,10 @@ async fn remote_browser_store_chain_fences_each_poll_and_rejects_wrong_owner_tup
             &e,
             "intent.complete",
             json!({"owner_lifetime":lease,"clock":1000,"act":complete,
-        "evidence":null})
+        "evidence":evidence})
         )
-        .is_err()
+        .is_err(),
+        "valid evidence is still refused before the authenticated assignment ACK"
     );
     let args = &act["action"]["args"];
     let event = &reply["event"];
@@ -352,14 +362,6 @@ async fn remote_browser_store_chain_fences_each_poll_and_rejects_wrong_owner_tup
     done["progress"] = json!("complete");
     env.call(&session, &o, "poll.resolve", done).unwrap();
 
-    let binding = env.remote.settings.binding.clone();
-    let evidence = json!({"request_digest":digest(args).unwrap(),
-        "correlation_id":act["action"]["correlation_id"],"binding":binding,"revision":"e".repeat(64),
-        "code_generation":1,"delegation_generation":4,
-        "open_arguments_sha256":digest(&json!({"url":"https://example.com/",
-            "task_label":coglet_types_current::browser_work::TASK_LABEL})).unwrap(),
-        "open":{"action_id":"4".repeat(32),"grant_epoch":1},
-        "keep":{"action_id":"8".repeat(32),"grant_epoch":1}});
     let (pin, registration) =
         browser::retained_pin(&env.store.db, WorkRole::Executor, request.as_str().unwrap())
             .unwrap();
