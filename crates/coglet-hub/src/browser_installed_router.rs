@@ -100,7 +100,9 @@ mod negotiate;
 #[cfg(feature = "browser-installed-host")]
 #[path = "browser_installed_remote.rs"]
 mod remote;
-use negotiate::{logical_time, negotiate, negotiate_at, now, sample, send};
+#[cfg(feature = "browser-installed-host")]
+use negotiate::negotiate_at;
+use negotiate::{logical_time, negotiate, now, sample, send};
 impl BrowserInstalledRouter {
     /// Retire all original entry channels before ordinary cancellation/teardown.
     /// This is not proof of rollback or of a completed browser effect.
