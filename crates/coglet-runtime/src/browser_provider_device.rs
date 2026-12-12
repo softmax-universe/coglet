@@ -56,10 +56,55 @@ impl crate::execution::browser_provider_host::NativeBrowserProviderPoll
         self.consumer
             .native_provider_store_readiness(&self.identity)
     }
-    /// ONE native progress poll. The supplied Store check is invoked at EVERY
-    /// physical writer boundary (including response.create/TLS flushes), not
-    /// merely once before formatting. Neither callback may re-enter owners.
     fn poll(&mut self, store_check: &dyn Fn(Option<u64>, u64, u64) -> Result<()>) -> ProviderPoll {
+        self.poll_guarded(store_check, |_, _| Ok(()))
+    }
+    fn poll_receiver(
+        &mut self,
+        registration: &crate::browser_work::BrowserRegistration,
+        origin_router: &crate::SurfaceSession,
+        executor_router: &crate::SurfaceSession,
+        browser: &crate::SurfaceSession,
+        check: &dyn Fn(Option<u64>, u64, u64) -> Result<()>,
+    ) -> ProviderPoll {
+        if self.readiness()?.pin != registration.pin() {
+            return Err("permission_denied".into());
+        }
+        self.origin.check_browser_origin_work(
+            origin_router,
+            &self.identity.request,
+            self.origin.supervised_clock_mapping()?.0,
+        )?;
+        self.consumer.browser_work_readiness(
+            registration,
+            executor_router,
+            browser,
+            &self.identity.request,
+            self.consumer.supervised_clock_mapping()?.0,
+        )?;
+        let owner = self.owner;
+        self.poll_guarded(check, |consumer, origin_now| {
+            origin_router.authorize(owner, "intent.report", "event", origin_now)?;
+            crate::browser_work::check_browser_grants(
+                registration,
+                executor_router,
+                executor_router.surface(),
+                executor_router.grant_epoch(),
+                browser,
+                browser.grant_epoch(),
+                consumer.supervised_clock_mapping()?.0,
+            )
+        })
+    }
+}
+
+impl NativeBrowserProviderPoll<'_, '_, '_> {
+    /// Re-enter the receiver gate at every physical write and Pending wake.
+    fn poll_guarded(
+        &mut self,
+        store_check: &dyn Fn(Option<u64>, u64, u64) -> Result<()>,
+        receiver_check: impl Fn(&RuntimeService, u64) -> Result<()>,
+    ) -> ProviderPoll {
         let public_failure = self.attempt.public_failure;
         let gate = |origin_now| {
             self.handler.require_kill_clear()?;
@@ -74,6 +119,7 @@ impl crate::execution::browser_provider_host::NativeBrowserProviderPoll
                     return Err("permission_denied".into());
                 }
             }
+            receiver_check(self.consumer, origin_now)?;
             let executor_now = self.consumer.supervised_clock_mapping()?.0;
             store_check((self.handler.clock_fn())(), origin_now, executor_now)?;
             self.handler.require_kill_clear()
