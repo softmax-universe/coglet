@@ -2,7 +2,7 @@
 use crate::{Error, Result, Store, audit};
 use coglet_proto::{
     authority::{Authority, AuthorityError, Grant},
-    transport::{OperationHandler, RequestContext},
+    transport::{OperationHandler, RequestContext, Session},
 };
 use iroh::EndpointId;
 use rusqlite::{OptionalExtension, params};
@@ -180,13 +180,6 @@ impl State {
         Ok(r)
     }
     fn operation(&mut self, context: RequestContext, request: &Value) -> Result<Value> {
-        if request["method"] == "hub.browser_work" {
-            if context.local != self.hub || context.deadline <= tokio::time::Instant::now() {
-                return Err(Error::Denied);
-            }
-            return self.browser_work.as_mut().ok_or(Error::Unavailable)?
-                .operation(&mut self.store, &context, request, (self.clock)());
-        }
         if context.local != self.hub || !valid("hub-request", request) {
             return Err(Error::Invalid);
         }
@@ -953,6 +946,32 @@ impl Kernel {
         self.realtime = Some(minter);
         self
     }
+    pub(crate) async fn browser_work(
+        &self,
+        session: Session,
+        context: RequestContext,
+        request: Value,
+    ) -> Value {
+        let id = request["correlation_id"].clone();
+        let result = self
+            .work(move |s| {
+                if context.local != s.hub
+                    || context.local != session.local()
+                    || context.peer != session.peer()
+                    || context.deadline <= tokio::time::Instant::now()
+                {
+                    return Err(Error::Denied);
+                }
+                s.browser_work.as_mut().ok_or(Error::Unavailable)?
+                    .operation(&mut s.store, &session, &request, (s.clock)())
+            })
+            .await;
+        match result {
+            Ok(result) => json!({"type":"reply","correlation_id":id,"result":result}),
+            Err(error) => failure(id, error),
+        }
+    }
+
     /// authorize -> admit -> audit attempt -> guarded secret read (bounded worker)
     /// -> provider (no kernel lock) -> re-authorize -> audit outcome.
     /// The token is never persisted or audited.
