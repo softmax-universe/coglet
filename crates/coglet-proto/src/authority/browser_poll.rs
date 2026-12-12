@@ -3,6 +3,10 @@ use super::*;
 
 /// Longest a signed browser poll may keep revocation fenced without resolving.
 pub const BROWSER_POLL_HOLD_SECS: i64 = 60;
+/// A physical poll must start with at least this much hold left, so the short
+/// check-to-syscall gap cannot realistically straddle expiry (the Authority
+/// lock cannot span the poll: the same Authority resolves it from `apply`).
+pub const BROWSER_POLL_FINAL_MARGIN_SECS: i64 = 10;
 
 impl Authority {
     pub(super) fn initialize_browser_poll(db: &Connection) -> Result<()> {
@@ -40,7 +44,7 @@ impl Authority {
         token: &str,
         hub: EndpointId,
         targets: [&str; 2],
-    ) -> Result<()> {
+    ) -> Result<i64> {
         // One physical nonblocking poll is short. A hold whose receiver died
         // lapses by wall time, so it cannot block revocation forever; the poll
         // row stays unresolved and still forbids any replay or new cursor.
@@ -59,25 +63,44 @@ impl Authority {
                 params![token, hub.to_string(), target, until],
             )?;
         }
-        Ok(())
+        Ok(until)
     }
 
-    /// True only while the exact original hold row still fences revocation.
-    /// A physical poll must call this immediately before its final syscall: a
-    /// lapsed, reclaimed or resolved hold means mutations may have proceeded,
-    /// so cached delegations are no longer current.
-    pub(super) fn browser_poll_hold_current(&self, token: &str, hub: EndpointId) -> bool {
+    /// True only while this exact hold instance (token, hub, both targets and
+    /// the `until` stamped at retention) still fences revocation with margin
+    /// to spare. A physical poll must call this immediately before its final
+    /// syscall: a lapsed, reclaimed, replaced or resolved hold means mutations
+    /// may have proceeded, so cached delegations are no longer current.
+    pub(super) fn browser_poll_hold_current(
+        &self,
+        token: &str,
+        hub: EndpointId,
+        device: EndpointId,
+        targets: [(&str, &str); 2],
+        until: i64,
+    ) -> bool {
         let Ok(state) = self.0.lock() else {
             return false;
         };
-        state
-            .db
-            .query_row(
-                "SELECT COUNT(*) FROM proto_browser_poll_holds WHERE token=?1 AND hub=?2 AND until>?3",
-                params![token, hub.to_string(), wall_secs()],
-                |r| r.get::<_, i64>(0),
+        let live = until.saturating_sub(BROWSER_POLL_FINAL_MARGIN_SECS) > wall_secs();
+        // Also re-read the exact signed delegations: a wall-clock step back
+        // must not revive a hold whose lapse already let a revocation commit.
+        live && targets.iter().all(|(target, signed)| {
+            let count = |sql: &str, p: &[&dyn rusqlite::ToSql]| {
+                state
+                    .db
+                    .query_row(sql, p, |r| r.get::<_, i64>(0))
+                    .is_ok_and(|n| n == 1)
+            };
+            let (hub, device) = (hub.to_string(), device.to_string());
+            count(
+                "SELECT COUNT(*) FROM proto_browser_poll_holds WHERE token=?1 AND hub=?2 AND target=?3 AND until=?4",
+                &[&token, &hub, target, &until],
+            ) && count(
+                "SELECT COUNT(*) FROM proto_delegations WHERE hub=?1 AND coglet=?2 AND purpose='delegation' AND active=1 AND device=?3 AND signed=?4",
+                &[&hub, target, &device, signed],
             )
-            .is_ok_and(|n| n == 2)
+        })
     }
 
     pub fn resolve_browser_poll_in(tx: &rusqlite::Transaction<'_>, token: &str) -> Result<()> {
@@ -103,7 +126,7 @@ impl Authority {
     }
 }
 
-fn wall_secs() -> i64 {
+pub(super) fn wall_secs() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(i64::MAX, |d| d.as_secs() as i64)

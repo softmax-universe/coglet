@@ -252,14 +252,18 @@ async fn hub_browser_work_poll_begin_and_resolve_round_trip_over_iroh() {
     );
     let reply = pair.client.request(resolve).await.unwrap();
     assert_eq!(reply["result"]["resolved"], poll);
-    // Closed wire: an unknown operation never reaches the handler.
+    // Closed wire: an unknown operation is refused by the server session,
+    // before handler admission (raw stream bypasses the typed client check).
     let before = pair.handler.other_calls.load(Ordering::SeqCst);
-    assert!(
-        pair.client
-            .request(work("45", "poll.replay", json!({})))
-            .await
-            .is_err()
-    );
+    let (mut send, mut recv) = pair.raw.open_bi().await.unwrap();
+    write_frame(&mut send, &work("45", "poll.replay", json!({})))
+        .await
+        .unwrap();
+    send.finish().unwrap();
+    let refused = tokio::time::timeout(Duration::from_secs(5), read_frame(&mut recv))
+        .await
+        .unwrap();
+    assert!(refused.map_or(true, |frame| frame.get("error").is_some()));
     assert_eq!(pair.handler.other_calls.load(Ordering::SeqCst), before);
     pair.close().await;
 }
