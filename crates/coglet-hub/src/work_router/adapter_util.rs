@@ -45,7 +45,7 @@ pub(super) fn refusal(e: &Error) -> Option<(&'static str, &'static str)> {
 impl Store {
     /// Read-only precheck of the envelope window the ordinary adapter will
     /// enforce, so callers can refuse before retaining any dependent evidence.
-    pub(super) fn work_adapter_precheck_window(
+    pub(in crate::work_router) fn work_adapter_precheck_window(
         &self,
         surface: &str,
         grant_epoch: u64,

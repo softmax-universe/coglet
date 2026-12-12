@@ -471,6 +471,12 @@ impl BrowserRemote {
                     return Err(Error::Denied);
                 }
                 store.remote_completion_live(&executor, request, &clock)?;
+                store.work_adapter_precheck_window(
+                    surface,
+                    num(act, "grant_epoch")?,
+                    num(action, "deadline")?,
+                    logical,
+                )?;
                 if action["args"]["status"] == "succeeded" {
                     store.retain_remote_browser_evidence(
                         &origin,
