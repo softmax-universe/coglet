@@ -528,14 +528,24 @@ impl BrowserRemote {
                         t,
                     ))
                 };
-                store.remote_completion_live(&executor, request, &sample()?.0.work)?;
+                // True: the identical completion already committed on the executor
+                // but its origin join did not (transient writer failure): finish
+                // the join without any new executor write or evidence.
+                let resume = store.remote_completion_live(
+                    &executor,
+                    request,
+                    &origin,
+                    &action["args"],
+                    &sample()?.0.work,
+                )?;
                 if !action["id"].as_str().is_some_and(|i| {
                     i.len() == 32 && i.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
                 }) {
                     return Err(Error::Invalid);
                 }
                 store.work_adapter_precheck(surface, act, sample()?.1)?;
-                if action["args"]["status"] == "succeeded" {
+                if resume {
+                } else if action["args"]["status"] == "succeeded" {
                     store.retain_remote_browser_evidence(
                         &origin,
                         &executor,
@@ -563,7 +573,7 @@ impl BrowserRemote {
                     }),
                 )?;
                 let event = if result.accepted
-                    && !result.replayed
+                    && (!result.replayed || resume)
                     && store.work_browser_pair_report(&origin, request, || {
                         let (fresh, t) = sample()?;
                         Ok((
@@ -612,7 +622,17 @@ impl BrowserRemote {
         };
         let id = field(action, "id")?;
         let seq = if outcome.accepted {
-            store.work_adapter_outcome_reserve(surface, id)?
+            // A replay never allocates a second outcome sequence for the same
+            // accepted action: it returns the one already reserved.
+            match outcome
+                .replayed
+                .then(|| store.work_adapter_outcome_seq(surface, id))
+                .transpose()?
+                .flatten()
+            {
+                Some(seq) => Some(seq),
+                None => store.work_adapter_outcome_reserve(surface, id)?,
+            }
         } else {
             None
         };
@@ -629,13 +649,25 @@ impl Store {
         &mut self,
         executor: &Witness,
         request: &str,
+        origin: &Witness,
+        args: &Value,
         now: &WorkClock,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let (item, link) = guard_item(&tx, WorkRole::Executor, request)?;
         check_link_witness(&tx, &link, Some(executor), now.unix_s)?;
+        if item.terminal.as_ref() == Some(args) && !item.cancel {
+            let (o, olink) = guard_item(&tx, WorkRole::Origin, request)?;
+            check_link_witness(&tx, &olink, Some(origin), now.unix_s)?;
+            if o.terminal.is_none()
+                && !o.cancel
+                && now.logical_us.is_some_and(|t| t < o.local_deadline)
+            {
+                return Ok(true);
+            }
+        }
         if item.cancel
             || item.terminal.is_some()
             || now.logical_us.is_none_or(|t| t >= item.local_deadline)
@@ -647,7 +679,7 @@ impl Store {
             tx.commit()?;
             return Err(Error::DeadlineExceeded);
         }
-        Ok(())
+        Ok(false)
     }
 
     fn retain_remote_browser_evidence(

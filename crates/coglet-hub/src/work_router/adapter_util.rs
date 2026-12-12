@@ -64,6 +64,23 @@ impl Store {
         self.work_adapter_precheck_window(surface, e.grant_epoch, e.deadline, adapter_us)
     }
 
+    /// The outcome sequence already reserved for an accepted action, if any.
+    pub(in crate::work_router) fn work_adapter_outcome_seq(
+        &self,
+        surface: &str,
+        id: &str,
+    ) -> Result<Option<u64>> {
+        self.db
+            .query_row(
+                "SELECT seq FROM work_adapter_outcomes WHERE id=?2 AND surface=?1",
+                params![surface, id],
+                |r| r.get::<_, i64>(0),
+            )
+            .optional()?
+            .map(|n| u64::try_from(n).map_err(|_| Error::Full))
+            .transpose()
+    }
+
     fn work_adapter_precheck_window(
         &self,
         surface: &str,

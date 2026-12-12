@@ -497,6 +497,15 @@ async fn remote_browser_store_chain_fences_each_poll_and_rejects_wrong_owner_tup
         })
         .unwrap();
     assert_eq!(retained, 0, "mismatched tuple retains no evidence");
+    let origin_before: (String, String) = env
+        .store
+        .db
+        .query_row(
+            "SELECT body, state FROM work_router_items WHERE role='origin'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
     let reply = env
         .call(
             &session,
@@ -508,6 +517,47 @@ async fn remote_browser_store_chain_fences_each_poll_and_rejects_wrong_owner_tup
         .unwrap();
     let event = &reply["event"];
     assert_eq!(event["kind"], "intent.report");
+    // Simulate a transient failure of the origin join after the executor
+    // terminal committed: the identical retry finishes the join, nothing else.
+    let executor_terminal: String = env
+        .store
+        .db
+        .query_row(
+            "SELECT terminal FROM work_router_items WHERE role='executor'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    env.store
+        .db
+        .execute_batch("DROP TRIGGER work_router_items_immutable")
+        .unwrap();
+    env.store
+        .db
+        .execute(
+            "UPDATE work_router_items SET terminal=NULL, terminal_digest=NULL, body=?1, state=?2, remote_terminal=0 WHERE role='origin'",
+            [&origin_before.0, &origin_before.1],
+        )
+        .unwrap();
+    let resumed = env
+        .call(
+            &session,
+            &e,
+            "intent.complete",
+            json!({"owner_lifetime":lease,"clock":1000,"act":complete,"evidence":evidence}),
+        )
+        .unwrap();
+    assert_eq!(resumed["event"]["kind"], "intent.report");
+    let after: String = env
+        .store
+        .db
+        .query_row(
+            "SELECT terminal FROM work_router_items WHERE role='executor'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(after, executor_terminal, "no second executor terminal");
     let mut provider = begin(1);
     provider["poll"]["kind"] = json!("provider");
     assert_eq!(
@@ -807,4 +857,37 @@ async fn routine_owner_lifetime_churn_does_not_exhaust_epoch_capacity() {
         env.remote.lease = None;
         env.open(&session).unwrap();
     }
+}
+
+#[tokio::test]
+async fn replayed_request_returns_the_one_reserved_outcome_sequence() {
+    let endpoint = || {
+        Endpoint::builder(presets::Minimal)
+            .alpns(vec![ALPN.to_vec()])
+            .bind_addr(std::net::SocketAddr::from(([127, 0, 0, 1], 0)))
+            .unwrap()
+            .bind()
+    };
+    let hub = endpoint().await.unwrap();
+    let device = endpoint().await.unwrap();
+    let mut env = Env::new(hub.id(), device.id());
+    let kernel = Kernel::open(env._dir.path(), hub.id(), Arc::new(|| Some(100))).unwrap();
+    kernel.open_window(Duration::from_secs(60)).await.unwrap();
+    let invite = kernel
+        .invite(device.id(), Duration::from_secs(60), vec![])
+        .await
+        .unwrap();
+    let (session, _peer) = connect(&hub, &device, &kernel, Some(invite)).await;
+    let (o, e) = (env.origin.clone(), env.executor.clone());
+    let act = env.request_act(1, &e);
+    env.open(&session).unwrap();
+    let lease = "a".repeat(32);
+    let body = json!({"owner_lifetime":lease,"clock":1000,"act":act});
+    let first = env
+        .call(&session, &o, "intent.request", body.clone())
+        .unwrap();
+    let again = env.call(&session, &o, "intent.request", body).unwrap();
+    assert!(first["seq"].is_u64());
+    assert_eq!(first["seq"], again["seq"]);
+    assert!(again["event"].is_null(), "a replay never redispatches");
 }
