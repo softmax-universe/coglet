@@ -75,6 +75,17 @@ impl Executor {
             gate: Arc::new(tokio::sync::Mutex::new(())),
         }
     }
+    pub(crate) fn target(&self) -> &str {
+        &self.witness.target
+    }
+    pub(crate) fn dispatcher(mut all: Vec<Self>) -> crate::Result<Self> {
+        if all.is_empty() {
+            return Err(Error::Invalid);
+        }
+        let mut primary = all.remove(0);
+        primary.additional = all;
+        Ok(primary)
+    }
     pub fn with_ask_policy(mut self, policy: Arc<AskPolicy>) -> Self {
         self.ask = Some(policy);
         self
@@ -86,6 +97,24 @@ impl Executor {
         std::iter::once(self)
             .chain(self.additional.iter())
             .find(|e| e.accepts_peer(peer))
+    }
+    pub(crate) fn append_target(
+        all: &mut Vec<Self>,
+        runtime: RuntimeRef,
+        clock: RuntimeClockSource,
+        source: &str,
+        witnesses: Vec<(iroh::EndpointId, Witness)>,
+        ask: Option<Arc<AskPolicy>>,
+    ) {
+        let gate = Arc::new(tokio::sync::Mutex::new(()));
+        for (peer, witness) in witnesses {
+            let mut executor =
+                Self::with_clock(runtime.clone(), witness, source.into(), clock.clone());
+            executor.peer = Some(peer);
+            executor.gate = gate.clone();
+            executor.ask = ask.clone();
+            all.push(executor);
+        }
     }
     fn session(&self, now: u64) -> crate::Result<SurfaceSession> {
         let mut s = SurfaceSession::with_service(
@@ -462,11 +491,49 @@ struct Settings {
     peering: crate::peering_service::Settings,
     #[serde(default)]
     ask: Option<AskPolicy>,
+    /// Additive owner-bound runtimes on the existing listener. The legacy
+    /// target remains primary so its original-peer lifetime is unchanged.
+    #[serde(default)]
+    additional_targets: Vec<TargetSettings>,
+}
+#[derive(Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TargetSettings {
+    target: String,
+    source: String,
+    #[serde(default)]
+    ask: Option<AskPolicy>,
+}
+impl Settings {
+    fn targets(&self) -> Result<Vec<TargetSettings>, String> {
+        let mut targets = vec![TargetSettings {
+            target: self.target.clone(),
+            source: self.source.clone(),
+            ask: self.ask.clone(),
+        }];
+        targets.extend(self.additional_targets.clone());
+        if targets.len() > 64 {
+            return Err("too many Work targets".into());
+        }
+        let mut seen = BTreeSet::new();
+        for binding in &targets {
+            SurfaceBinding::new(binding.source.clone(), vec![binding.target.clone()])
+                .map_err(|_| "Work source invalid")?;
+            if !seen.insert(binding.target.clone()) {
+                return Err("Work target duplicated".into());
+            }
+        }
+        Ok(targets)
+    }
+}
+struct PreparedTarget {
+    settings: TargetSettings,
+    witnesses: Vec<(iroh::EndpointId, Witness)>,
 }
 struct Prepared {
     settings: Settings,
     store: Arc<Mutex<Store>>,
-    witnesses: Vec<(iroh::EndpointId, Witness)>,
+    targets: Vec<PreparedTarget>,
 }
 #[derive(Default)]
 pub struct Host {
@@ -476,6 +543,8 @@ pub struct Host {
 }
 #[cfg(feature = "private-ownership-foundation")]
 mod local_receivers;
+#[cfg(test)]
+pub(crate) mod tests;
 impl coglet_runtime::router_service::Composition for Host {
     #[cfg(feature = "private-ownership-foundation")]
     fn local_collaborator_factory(
@@ -503,82 +572,107 @@ impl coglet_runtime::router_service::Composition for Host {
         {
             return Err("installed Work requires an existing sole Store and pinned peers".into());
         }
-        let mut store =
-            Store::open(settings.root.join("kernel.db")).map_err(|_| "Work Store unavailable")?;
-        let mut witnesses = Vec::new();
-        let bodies = store.db.prepare(
-            "SELECT body FROM work_router_links WHERE role='executor' AND active=1 AND executor=?1 ORDER BY link"
-        ).map_err(|_| "Work links unavailable")?.query_map([&settings.target], |r| r.get::<_, String>(0))
-            .map_err(|_| "Work links unavailable")?.collect::<Result<Vec<_>, _>>()
-            .map_err(|_| "Work links unavailable")?;
-        for configured in &settings.peering.links {
-            for body in &bodies {
-                let link: crate::work_router::WorkLink =
-                    serde_json::from_str(&body).map_err(|_| "Work link invalid")?;
-                if link.private.is_some() {
-                    continue;
-                }
-                if configured.household != link.household
-                    || configured.local_router != link.local_router
-                    || configured.remote_router != link.remote_router
-                {
-                    continue;
-                }
-                let witness = store
-                    .work_router_pinned_witness_for(
-                        WorkRole::Executor,
-                        &settings.target,
-                        (&link.origin, &link.local_router, &link.remote_router),
-                    )
-                    .map_err(|_| "Work witness unavailable")?;
-                let peer = link
-                    .remote_router
-                    .strip_prefix("hub:")
-                    .ok_or("Work peer invalid")?
-                    .parse()
-                    .map_err(|_| "Work peer invalid")?;
-                if witnesses.iter().any(|(p, _)| *p == peer) {
-                    return Err("Work peer ambiguous".into());
-                }
-                witnesses.push((peer, witness));
-            }
-        }
-        let (_, witness) = witnesses.first().ok_or("Work witness unavailable")?;
-        if let Some(policy) = &settings.ask {
-            store
-                .work_ask_provision(&settings.target, policy)
-                .map_err(|_| "Work ask policy refused")?;
-        }
-        let store = Arc::new(Mutex::new(store));
-        let provider = crate::runtime_entry::StoreEntryAuthority::new(
-            store.clone(),
-            Witness {
-                hub: witness.hub,
-                device: witness.device,
-                target: witness.target.clone(),
-                scope: witness.scope.clone(),
-                grant: witness.grant.clone(),
-                delegation_generation: witness.delegation_generation,
-            },
-            Arc::new(unix),
-        );
-        let provider =
-            provider.with_work_witnesses(witnesses.iter().map(|(_, w)| w.clone()).collect());
-        let provider = if let Some(policy) = &settings.ask {
-            provider.with_ask_policy(Arc::new(policy.clone()))
-        } else {
-            provider
-        };
-        let provider: Arc<dyn coglet_runtime::RuntimeEntryAuthority> = Arc::new(provider);
-        let providers = std::collections::BTreeMap::from([(settings.target.clone(), provider)]);
+        // Serialize startup and refuse repeated owners before any policy writes.
         let mut slot = self.prepared.lock().map_err(|_| "Work owner poisoned")?;
         if slot.is_some() {
             return Err("Work owner already configured".into());
         }
+        let store =
+            Store::open(settings.root.join("kernel.db")).map_err(|_| "Work Store unavailable")?;
+        let bindings = settings.targets()?;
+        let store = Arc::new(Mutex::new(store));
+        let mut providers = std::collections::BTreeMap::new();
+        let mut targets = Vec::new();
+        let mut peers = BTreeSet::new();
+        for binding in bindings {
+            let guard = store.lock().map_err(|_| "Work owner poisoned")?;
+            let mut witnesses = Vec::new();
+            let bodies = guard.db.prepare(
+                "SELECT body FROM work_router_links WHERE role='executor' AND active=1 AND executor=?1 ORDER BY link"
+            ).map_err(|_| "Work links unavailable")?.query_map([&binding.target], |r| r.get::<_, String>(0))
+                .map_err(|_| "Work links unavailable")?.collect::<Result<Vec<_>, _>>()
+                .map_err(|_| "Work links unavailable")?;
+            for configured in &settings.peering.links {
+                for body in &bodies {
+                    let link: crate::work_router::WorkLink =
+                        serde_json::from_str(&body).map_err(|_| "Work link invalid")?;
+                    if link.private.is_some() {
+                        continue;
+                    }
+                    if configured.household != link.household
+                        || configured.local_router != link.local_router
+                        || configured.remote_router != link.remote_router
+                    {
+                        continue;
+                    }
+                    let witness = guard
+                        .work_router_pinned_witness_for(
+                            WorkRole::Executor,
+                            &binding.target,
+                            (&link.origin, &link.local_router, &link.remote_router),
+                        )
+                        .map_err(|_| "Work witness unavailable")?;
+                    let peer = link
+                        .remote_router
+                        .strip_prefix("hub:")
+                        .ok_or("Work peer invalid")?
+                        .parse()
+                        .map_err(|_| "Work peer invalid")?;
+                    if !peers.insert(peer) {
+                        return Err("Work peer ambiguous".into());
+                    }
+                    witnesses.push((peer, witness));
+                }
+            }
+            let (_, witness) = witnesses.first().ok_or("Work witness unavailable")?;
+            drop(guard);
+            let provider = crate::runtime_entry::StoreEntryAuthority::new(
+                store.clone(),
+                Witness {
+                    hub: witness.hub,
+                    device: witness.device,
+                    target: witness.target.clone(),
+                    scope: witness.scope.clone(),
+                    grant: witness.grant.clone(),
+                    delegation_generation: witness.delegation_generation,
+                },
+                Arc::new(unix),
+            );
+            let provider =
+                provider.with_work_witnesses(witnesses.iter().map(|(_, w)| w.clone()).collect());
+            let provider = if let Some(policy) = &binding.ask {
+                provider.with_ask_policy(Arc::new(policy.clone()))
+            } else {
+                provider
+            };
+            let provider: Arc<dyn coglet_runtime::RuntimeEntryAuthority> = Arc::new(provider);
+            providers.insert(binding.target.clone(), provider);
+            targets.push(PreparedTarget {
+                settings: binding,
+                witnesses,
+            });
+        }
+        let policies = targets
+            .iter()
+            .filter_map(|target| {
+                target
+                    .settings
+                    .ask
+                    .as_ref()
+                    .map(|p| (target.settings.target.as_str(), p))
+            })
+            .collect::<Vec<_>>();
+        if !policies.is_empty() {
+            store
+                .lock()
+                .map_err(|_| "Work owner poisoned")?
+                .work_ask_provision_all(&policies)
+                .map_err(|_| "Work ask policy refused")?;
+        }
         *slot = Some(Prepared {
             settings,
             store,
-            witnesses,
+            targets,
         });
         Ok(providers)
     }
@@ -591,60 +685,48 @@ impl coglet_runtime::router_service::Composition for Host {
             let Prepared {
                 settings,
                 store,
-                mut witnesses,
+                targets,
             } = self
                 .prepared
                 .lock()
                 .map_err(|_| "Work owner poisoned")?
                 .take()
                 .ok_or("Work owner not configured")?;
-            let runtime = handler
-                .share_service(&settings.target)
-                .ok_or("Work installed receiver unavailable")?;
-            // Startup is outside all Store locks. Retry only a busy observation;
-            // never initialize an epoch or replace the already-open receiver.
-            let clock = tokio::time::timeout(Duration::from_secs(1), async {
-                loop {
-                    match RuntimeClockSource::bind(runtime.clone()) {
-                        Ok(clock) => break Ok(clock),
-                        Err(error) if error == "runtime clock source busy" => {
-                            tokio::time::sleep(Duration::from_millis(5)).await
+            let mut all = Vec::new();
+            for PreparedTarget {
+                settings: binding,
+                witnesses,
+            } in targets
+            {
+                let runtime = handler
+                    .share_service(&binding.target)
+                    .ok_or("Work installed receiver unavailable")?;
+                // Bind each receiver's own retained clock, never the primary's.
+                let clock = tokio::time::timeout(Duration::from_secs(1), async {
+                    loop {
+                        match RuntimeClockSource::bind(runtime.clone()) {
+                            Ok(clock) => break Ok(clock),
+                            Err(error) if error == "runtime clock source busy" => {
+                                tokio::time::sleep(Duration::from_millis(5)).await
+                            }
+                            Err(_) => break Err("Work receiver unavailable"),
                         }
-                        Err(_) => break Err("Work receiver unavailable"),
                     }
-                }
-            })
-            .await
-            .map_err(|_| "Work receiver busy")??;
-            let (peer, witness) = witnesses.remove(0);
-            SurfaceBinding::new(settings.source.clone(), vec![witness.target.clone()])
-                .map_err(|_| "Work source invalid")?;
-            let executor = Arc::new({
-                let mut executor = Executor::with_clock(
-                    runtime.clone(),
-                    witness,
-                    settings.source.clone(),
-                    clock.clone(),
+                })
+                .await
+                .map_err(|_| "Work receiver busy")??;
+                Executor::append_target(
+                    &mut all,
+                    runtime,
+                    clock,
+                    &binding.source,
+                    witnesses,
+                    binding.ask.map(Arc::new),
                 );
-                executor.peer = Some(peer);
-                for (peer, witness) in witnesses {
-                    let mut other = Executor::with_clock(
-                        runtime.clone(),
-                        witness,
-                        settings.source.clone(),
-                        clock.clone(),
-                    );
-                    other.peer = Some(peer);
-                    other.gate = executor.gate.clone();
-                    other.ask = settings.ask.clone().map(Arc::new);
-                    executor.additional.push(other);
-                }
-                if let Some(policy) = settings.ask {
-                    executor.with_ask_policy(Arc::new(policy))
-                } else {
-                    executor
-                }
-            });
+            }
+            let executor = Executor::dispatcher(all).map_err(|_| "Work targets unavailable")?;
+            let peer = executor.peer.ok_or("Work peer unavailable")?;
+            let executor = Arc::new(executor);
             use std::os::unix::fs::PermissionsExt;
             let meta = std::fs::symlink_metadata(&settings.identity_path)
                 .map_err(|_| "Work identity unavailable")?;

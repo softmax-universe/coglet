@@ -130,14 +130,6 @@ impl Service {
     }
     #[cfg(feature = "installed-work-host")]
     pub fn with_executor(mut self, executor: Arc<crate::installed_work::Executor>) -> Self {
-        let source = executor.clock.clone();
-        self.router = PeeringRouter::new(
-            self.local,
-            self.router.store().clone(),
-            Arc::new(move || source.observe().ok().map(|s| s.logical_us())),
-            Arc::new(|| true),
-            PeeringLimits::default(),
-        );
         self.executor = Some(executor);
         self
     }
@@ -397,7 +389,28 @@ impl PeeringHandler for Service {
             let Ok(_permit) = self.operations.try_acquire() else {
                 return peer_failure(corr, "resource_exhausted", true);
             };
-            let reply = self.router.handle_route(ctx, request).await;
+            #[cfg(feature = "installed-work-host")]
+            let router = if let Some(dispatcher) = &self.executor {
+                let Some(executor) = dispatcher.for_peer(ctx.peer) else {
+                    return peer_failure(corr, "permission_denied", false);
+                };
+                if request["target"].as_str() != Some(executor.target()) {
+                    return peer_failure(corr, "permission_denied", false);
+                }
+                let source = executor.clock.clone();
+                PeeringRouter::new(
+                    self.local,
+                    self.router.store().clone(),
+                    Arc::new(move || source.observe().ok().map(|s| s.logical_us())),
+                    Arc::new(|| true),
+                    PeeringLimits::default(),
+                )
+            } else {
+                self.router.clone()
+            };
+            #[cfg(not(feature = "installed-work-host"))]
+            let router = self.router.clone();
+            let reply = router.handle_route(ctx, request).await;
             if reply["method"] == "peer.accepted" {
                 let store = self.router.store().clone();
                 // Bounded off-reactor custody only. Never assign/complete without a real consumer.
