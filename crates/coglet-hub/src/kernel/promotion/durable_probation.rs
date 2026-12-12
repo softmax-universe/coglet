@@ -156,6 +156,7 @@ enum Mode {
 enum Claim {
     Owned(String),
     Unresolved(String),
+    InterruptedBegin(String),
 }
 
 type Clock = Arc<dyn Fn() -> Result<(String, u64)> + Send + Sync>;
@@ -246,6 +247,17 @@ impl Driver {
         };
         let token = match claim {
             Claim::Owned(token) => token,
+            Claim::InterruptedBegin(token) => {
+                // Reopening an applied operation without its original forward
+                // authority can only contain it, never start fresh probation.
+                return self
+                    .fence(
+                        &token,
+                        "interrupted_before_probation",
+                        FailureEvidence::default(),
+                    )
+                    .await;
+            }
             Claim::Unresolved(token) => {
                 return self
                     .fence(
@@ -459,7 +471,7 @@ fn claim(
             return Err(Error::Denied);
         }
     } else {
-        if !begin || supervisor.applied.binding().router != hub.to_string() {
+        if supervisor.applied.binding().router != hub.to_string() {
             return Err(Error::Denied);
         }
         lifecycle::Current::load(&tx, supervisor)?
@@ -489,7 +501,11 @@ fn claim(
         )?)?;
     }
     tx.commit()?;
-    Ok(Claim::Owned(token))
+    Ok(if saved.is_none() && !begin {
+        Claim::InterruptedBegin(token)
+    } else {
+        Claim::Owned(token)
+    })
 }
 
 fn applied_dispatch(tx: &Transaction<'_>, op: &str) -> Result<(custody::Attempt, Value)> {
