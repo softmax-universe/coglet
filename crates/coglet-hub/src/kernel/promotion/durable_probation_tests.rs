@@ -756,7 +756,9 @@ async fn final_writer_clock_unavailable_or_wrong_boot_requires_reserved_fence() 
 fn interrupted_claim(rig: &Rig) -> String {
     match claim(&mut rig.db(), &rig.supervisor, rig.hub, true).unwrap() {
         Claim::Owned(token) => token,
-        Claim::Unresolved(_) => panic!("fixture must acquire a fresh claim"),
+        Claim::Unresolved(_) | Claim::InterruptedBegin(_) => {
+            panic!("fixture must acquire a fresh begin claim")
+        }
     }
 }
 
