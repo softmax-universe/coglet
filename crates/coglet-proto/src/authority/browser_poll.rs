@@ -148,11 +148,11 @@ pub(super) fn wall_secs() -> i64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(i64::MAX, |d| d.as_secs() as i64);
     #[cfg(test)]
-    let now = now.saturating_add(WALL_SKEW.with(|s| s.get()));
+    let now = WALL_FIXED.with(|f| f.get()).unwrap_or(now);
     now
 }
 
 #[cfg(test)]
 thread_local! {
-    pub(super) static WALL_SKEW: std::cell::Cell<i64> = const { std::cell::Cell::new(0) };
+    pub(super) static WALL_FIXED: std::cell::Cell<Option<i64>> = const { std::cell::Cell::new(None) };
 }

@@ -294,9 +294,9 @@ fn browser_poll_lapsed_hold_does_not_block_fresh_request_or_revocation() {
 
 #[test]
 fn browser_poll_final_check_needs_exact_live_hold_with_margin_and_signed_delegation() {
-    use super::browser_poll::WALL_SKEW;
+    use super::browser_poll::WALL_FIXED;
     let (_dir, a, hub, device, t) = fixture();
-    let run = |token: &str, skew: i64| {
+    let run = |token: &str, remaining: i64| {
         a.browser_poll_boundary(
             hub,
             device,
@@ -305,18 +305,25 @@ fn browser_poll_final_check_needs_exact_live_hold_with_margin_and_signed_delegat
             Some(token),
             |recheck| {
                 recheck()?;
-                // Hold rows untouched; only the wall clock approaches `until`.
-                WALL_SKEW.with(|s| s.set(skew));
+                // Hold rows untouched; a fixed wall clock leaves `remaining` s.
+                let until = a.0.lock().unwrap().db.query_row(
+                    "SELECT until FROM proto_browser_poll_holds LIMIT 1",
+                    [],
+                    |r| r.get::<_, i64>(0),
+                );
+                WALL_FIXED.with(|f| f.set(Some(until.unwrap() - remaining)));
                 let late = recheck();
-                WALL_SKEW.with(|s| s.set(0));
+                WALL_FIXED.with(|f| f.set(None));
                 late.map(|_| ())
             },
         )
     };
-    // 49s elapsed: 11s left > 10s margin. 51s: inside the margin, refused.
-    run("margin-ok", 49).unwrap();
+    // 11s left passes; exactly the 10s margin (and below) is refused.
+    run("margin-ok", 11).unwrap();
     expire_holds(&a);
-    assert!(run("margin-late", 51).is_err());
+    assert!(run("margin-exact", 10).is_err());
+    expire_holds(&a);
+    assert!(run("margin-late", 5).is_err());
     expire_holds(&a);
     // Exact retained row required: any changed `until` is not this hold.
     let result: std::result::Result<(), String> = a.browser_poll_boundary(
