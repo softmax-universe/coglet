@@ -203,6 +203,11 @@ async fn run(mode: &str, seed: u8) {
         )
         .await
         .unwrap();
+    let remote = if mode.starts_with("owner-supervisor-remote") {
+        Some(installed_owner::remote_hub(&env, seed, &owner, &pin, digest(&face_code)).await)
+    } else {
+        None
+    };
     let (stream, peer) =
         if mode == "owner-provider-swift" {
             let path = std::env::var_os("COGLET_INSTALLED_SWIFT_SOCKET").expect("Swift socket");
@@ -227,7 +232,7 @@ async fn run(mode: &str, seed: u8) {
         .await
         .unwrap();
     installed_owner::run_owner(
-        mode, &mut env, &handler, &owner, &pin, browser, peer, pressure,
+        mode, &mut env, &handler, &owner, &pin, browser, peer, pressure, remote,
     )
     .await;
 }

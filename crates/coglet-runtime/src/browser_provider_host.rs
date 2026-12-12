@@ -23,6 +23,7 @@ pub trait NativeBrowserProviderPoll {
     fn owner_generation(&self) -> u64;
     fn executor_generation(&self) -> u64;
     fn request(&self) -> Result<Value>;
+    fn cursor(&self) -> &str;
     fn binding(&self) -> &crate::browser_work::BrowserBinding;
     fn sample(&self) -> Result<(Option<u64>, u64, u64)>;
     fn readiness(&self) -> Result<crate::browser_work::BrowserExecutionReadiness>;
@@ -32,6 +33,14 @@ pub trait NativeBrowserProviderPoll {
     ) -> Result<Poll<std::io::Result<bool>>>;
 }
 impl RuntimeService {
+    pub fn check_original_browser_disclosure(&self, action: &Value, now: u64) -> Result<()> {
+        self.check_browser_provider_disclosure(
+            action["id"].as_str().ok_or("permission_denied")?,
+            self.original_browser_provider_destination(action)?,
+            now,
+        )
+    }
+
     pub(crate) fn native_provider_store_request(&self, request: &str) -> Result<Value> {
         self.state
             .dispatches
@@ -310,18 +319,19 @@ impl InstalledBrowserProvider {
         };
         // A rejected success can remain pending until the next compiled wake.
         // It is not readiness for the separately generated fixed public failure.
-        let denied = c.proof.as_ref().is_some_and(|proof| {
-            service
-                .state
-                .browser_custody
-                .denied_results
-                .contains_key(&proof.identity.request)
-        });
+        let request = &c
+            .proof
+            .as_ref()
+            .ok_or("permission_denied")?
+            .identity
+            .request;
         let args = &service.state.runtime.pending_actions[&action]["args"];
-        Ok(!denied
-            || (args["status"] == "failed"
-                && args["value"]
-                    == serde_json::json!({"code":"permission_denied","message":"work failed","retryable":false})))
+        Ok(!service
+            .state
+            .browser_custody
+            .denied_results
+            .contains_key(request)
+            || service.public_browser_failure(request, &action, args))
     }
 
     /// Pre-reservation driver readiness, NOT a publication lease. An undecided

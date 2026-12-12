@@ -1802,6 +1802,23 @@ fn browser_custody_real_receipts_join_original_operations_and_redact_projection(
     for forbidden in ["CANARY", "https://", "nodes", "title"] {
         assert!(!encoded.contains(forbidden), "{forbidden}");
     }
+    let completion = serde_json::to_value(evidence.completion_evidence().unwrap()).unwrap();
+    let projection =
+        crate::browser_work::BrowserCompletionEvidence::decode(completion.clone()).unwrap();
+    assert_eq!(projection.request_digest, evidence.request_digest());
+    assert_eq!(projection.correlation_id, evidence.correlation_id());
+    assert_eq!(projection.binding, *evidence.binding());
+    assert_eq!(projection.open.action_id, evidence.open().action_id());
+    assert_eq!(projection.keep.action_id, evidence.keep().action_id());
+    assert_eq!(
+        projection.open_arguments_sha256,
+        evidence.open().arguments_sha256()
+    );
+    assert!(completion["keep"].get("arguments_sha256").is_none());
+    let completion = completion.to_string();
+    for forbidden in ["CANARY", "https://", "nodes", "title", "tab_id", "nav_seq"] {
+        assert!(!completion.contains(forbidden), "{forbidden}");
+    }
     f.dispatch("6", 160).unwrap();
     assert!(
         f.service

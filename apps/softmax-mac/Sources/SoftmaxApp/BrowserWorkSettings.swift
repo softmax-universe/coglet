@@ -20,6 +20,7 @@ import CogletTypes
     private let browser = BrowserSurfaceOwner()
     private var config: URL?
     private var consumer: URL?
+    private var receiverConfig: URL?
     private var epoch = UUID()
     private var runtimeGeneration: UInt64?
     private var providerGeneration: String?
@@ -31,14 +32,20 @@ import CogletTypes
 
     init(shell: ShellModel, session: RealtimeVoiceSession) { self.shell = shell; self.session = session }
 
-    func select() {
+    func select(remoteReceiver: Bool = false) {
         guard !busy, !selected, let shell, !shell.testing, !shell.runtime.isTerminating,
               shell.ptt.state == .idle else { return }
         session.clearNativeMedia() // retire the preceding selection before minting this epoch
-        // Explicit local selection cannot create signed registrations or grants.
+        // Explicit selection cannot create signed registrations or grants.
         let panel = NSOpenPanel(); panel.canChooseDirectories = false; panel.allowsMultipleSelection = false
         panel.message = "Select the existing signed browser owner's private configuration. This does not install or authorize it."
         guard panel.runModal() == .OK, let config = panel.url else { return }
+        var receiverConfig: URL?
+        if remoteReceiver {
+            panel.message = "Select the existing receiver’s private router service configuration."
+            guard panel.runModal() == .OK, let receiver = panel.url else { return }
+            receiverConfig = receiver
+        }
         let directory = NSOpenPanel(); directory.canChooseDirectories = true; directory.canChooseFiles = false
         directory.allowsMultipleSelection = false
         directory.message = "Select the independently provisioned browser-work runtime directory. Existing histories are never reset."
@@ -53,6 +60,7 @@ import CogletTypes
                     localizedReason: "Select the installed browser pair for one finite voice session; execution and disclosure require separate decisions"),
                       epoch == current, !shell.runtime.isTerminating, shell.ptt.state == .idle else { return }
                 _ = try shell.browserService.authenticatedRuntimeLease()
+                self.receiverConfig = receiverConfig
                 self.config = config; self.consumer = consumer; selected = true; consumed = false
                 fifo = NativeRealtimeFIFO<Input>(fence: { [weak self] in self?.fence() })
                 session.selectNativeMedia(retire: { [weak self] in self?.retire() }) { [weak self] token, id in
@@ -72,7 +80,7 @@ import CogletTypes
         let lease = try shell.browserService.authenticatedRuntimeLease()
         await shell.runtime.stop()
         guard epoch == expected, selected, lease.isCurrent, !shell.runtime.isTerminating else { throw HubError.unavailable }
-        await shell.runtime.startInstalledBrowser(configURL: config, browserDirectory: consumer,
+        await shell.runtime.startInstalledBrowser(configURL: config, browserDirectory: consumer, receiverConfigURL: receiverConfig,
             bootstrap: .init(provider: token.route == .openaiRealtime ? "openai" : "gemini",
                              token: token.token, model: token.model, session: id)) { [self] mailbox in
                 guard epoch == expected, selected, lease.isCurrent, !Task.isCancelled else { throw HubError.unavailable }
@@ -166,7 +174,7 @@ import CogletTypes
     }
     func retire() {
         epoch = UUID(); busy = false; fifo.retire(); fence()
-        config = nil; consumer = nil; runtimeGeneration = nil; providerGeneration = nil
+        config = nil; consumer = nil; receiverConfig = nil; runtimeGeneration = nil; providerGeneration = nil
     }
     func disable() { retire(); session.clearNativeMedia() }
 }
@@ -204,6 +212,8 @@ struct BrowserWorkControls: View {
                 .disabled(owner.selected || owner.busy)
                 .nativeBrowserSetting(id: "settings.connectedapps.work.select", registry: registry,
                     role: "button", label: "Select installed browser pair", verbs: ["press"], failure: failure)
+            Button("Select existing remote receiver…") { owner.select(remoteReceiver: true) }
+                .disabled(owner.selected || owner.busy)
             Button("Retire browser voice session") { owner.disable() }
                 .nativeBrowserSetting(id: "settings.connectedapps.work.retire", registry: registry,
                     role: "button", label: "Retire browser voice session", verbs: ["press"], failure: failure)
