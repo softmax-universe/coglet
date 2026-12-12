@@ -452,6 +452,13 @@ impl BrowserRemote {
             "intent.complete" => {
                 exact(body, &["owner_lifetime", "clock", "act", "evidence"])?;
                 super::browser_poll::require_ack_epoch(&store.db, request, false, lease.epoch[1])?;
+                let original = store
+                    .work_adapter_action(&origin.target, request)?
+                    .filter(|a| a.accepted)
+                    .ok_or(Error::Denied)?;
+                if tuple(&action["args"])? != tuple(&original.envelope["act"]["action"]["args"])? {
+                    return Err(Error::Denied);
+                }
                 if action["args"]["status"] == "succeeded" {
                     store.retain_remote_browser_evidence(
                         &origin,
@@ -543,6 +550,24 @@ impl Store {
                 |r| r.get::<_, bool>(0),
             )? {
                 return Err(Error::Denied);
+            }
+        }
+        // A late, cancelled or terminal original never retains evidence: record
+        // an audit-only entry and refuse before any receipt/operation row exists.
+        for (role, witness) in [(WorkRole::Origin, origin), (WorkRole::Executor, executor)] {
+            let (item, link) = guard_item(&tx, role, request)?;
+            check_link_witness(&tx, &link, Some(witness), now.unix_s)?;
+            let late = !item.live()
+                || item.cancel
+                || item.terminal.is_some()
+                || now.logical_us.is_none_or(|t| t >= item.local_deadline);
+            if late {
+                audit(
+                    &tx,
+                    json!({"method":"work_browser.joined","request":request,"outcome":"audit_only"}),
+                )?;
+                tx.commit()?;
+                return Err(Error::DeadlineExceeded);
             }
         }
         let body = json!({"projection":evidence,"tuple":tuple(args)?,"binding":projection.binding,

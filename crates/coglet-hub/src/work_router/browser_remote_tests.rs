@@ -420,6 +420,26 @@ async fn remote_browser_store_chain_fences_each_poll_and_rejects_wrong_owner_tup
     }
     let mut complete = complete;
     complete["action"]["args"]["summary"] = json!(coglet_types_current::browser_work::SUMMARY);
+    // Original tuple mismatch (deadline) is refused before evidence is retained.
+    let mut moved = complete.clone();
+    moved["action"]["args"]["deadline"] = json!(args["deadline"].as_u64().unwrap() + 1);
+    assert!(
+        env.call(
+            &session,
+            &e,
+            "intent.complete",
+            json!({"owner_lifetime":lease,"clock":1000,"act":moved,"evidence":evidence})
+        )
+        .is_err()
+    );
+    let retained: i64 = env
+        .store
+        .db
+        .query_row("SELECT COUNT(*) FROM work_browser_receipts", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(retained, 0, "mismatched tuple retains no evidence");
     let reply = env
         .call(
             &session,
