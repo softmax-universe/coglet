@@ -276,6 +276,29 @@ async fn remote_browser_store_chain_fences_each_poll_and_rejects_wrong_owner_tup
     assert_eq!(reply["accept"]["accepted"], true);
     assert_eq!(reply["event"]["kind"], "intent.assign");
     assert_eq!(reply["event"]["payload"], act["action"]["args"]);
+    // Source regression: a browser original on a different configured pair's
+    // household is not cancellable merely because it shares this Witness.
+    let cancel_act = json!({"grant_epoch":1,"action":{"coglet":o,"id":"9".repeat(32),
+        "capability":"intent.cancel","args":tuple(&act["action"]["args"]).unwrap(),
+        "deadline":10_000_000u64,"correlation_id":"5".repeat(32)}});
+    let household = env.remote.settings.household.clone();
+    env.remote.settings.household = "6".repeat(32);
+    assert!(matches!(
+        env.call(
+            &session,
+            &o,
+            "intent.cancel",
+            json!({"owner_lifetime":lease,"clock":1000,"act":cancel_act})
+        ),
+        Err(Error::Denied)
+    ));
+    env.remote.settings.household = household;
+    assert!(
+        !load_item(&env.store.db, WorkRole::Origin, &"1".repeat(32))
+            .unwrap()
+            .unwrap()
+            .cancel
+    );
     let args = &act["action"]["args"];
     let binding = env.remote.settings.binding.clone();
     let evidence = json!({"request_digest":digest(args).unwrap(),

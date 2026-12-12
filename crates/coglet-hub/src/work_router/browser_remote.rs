@@ -705,11 +705,14 @@ impl BrowserRemote {
             }
             "intent.cancel" => {
                 exact(body, &["owner_lifetime", "clock", "act"])?;
-                // Only the configured browser pair's originals: the generic
-                // cancel path would accept any other link sharing this Witness.
+                // Only the configured pair's browser originals: the generic
+                // cancel path would accept another link sharing this Witness.
                 let browser: bool = store.db.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM work_browser_items WHERE role='origin' AND request=?1)",
-                    [request],
+                    "SELECT EXISTS(SELECT 1 FROM work_browser_items b
+                     JOIN work_router_links l ON l.link=b.link
+                     WHERE b.role='origin' AND b.request=?1 AND l.role='origin'
+                     AND l.household=?2 AND l.owner=?3 AND l.executor=?4)",
+                    params![request, s.household, origin.target, executor.target],
                     |r| r.get(0),
                 )?;
                 if !browser {
