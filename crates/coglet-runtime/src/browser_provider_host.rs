@@ -30,15 +30,6 @@ pub trait NativeBrowserProviderPoll {
         &mut self,
         check: &dyn Fn(Option<u64>, u64, u64) -> Result<()>,
     ) -> Result<Poll<std::io::Result<bool>>>;
-    /// Receiver-local Authority composition for a remote canonical Work Store.
-    fn poll_receiver(
-        &mut self,
-        registration: &crate::browser_work::BrowserRegistration,
-        origin_router: &SurfaceSession,
-        executor_router: &SurfaceSession,
-        browser: &SurfaceSession,
-        check: &dyn Fn(Option<u64>, u64, u64) -> Result<()>,
-    ) -> Result<Poll<std::io::Result<bool>>>;
 }
 impl RuntimeService {
     /// Recover the destination from authenticated native ingress in the original
@@ -86,17 +77,6 @@ impl RuntimeService {
         Ok(&ingress.destination)
     }
 
-    pub fn check_installed_browser_disclosure(
-        &self,
-        request: &str,
-        destination: &crate::browser_work::BrowserProviderDestination,
-    ) -> Result<()> {
-        self.check_browser_provider_disclosure(
-            request,
-            destination,
-            self.supervised_clock_mapping()?.0,
-        )
-    }
     pub(crate) fn native_provider_store_request(&self, request: &str) -> Result<Value> {
         self.state
             .dispatches

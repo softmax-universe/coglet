@@ -159,9 +159,9 @@ impl Store {
                 )
             }
         };
-        if let Some((source, epoch, event)) = load(&tx, role, request)? {
+        if let Some((source, retained_epoch, event)) = load(&tx, role, request)? {
             if source != surface
-                || epoch != epoch
+                || retained_epoch != epoch
                 || event["payload"] != payload
                 || event["correlation_id"] != correlation
             {
