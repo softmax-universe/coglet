@@ -333,6 +333,34 @@ async fn remote_browser_store_chain_fences_each_poll_and_rejects_wrong_owner_tup
             "non-digest history_digest must not be retained"
         );
     }
+    // Source regression: the owner lease lapses while the first-delivery ACK
+    // waits on the canonical writer, so the lease is judged inside the writer
+    // and the late receipt stays audit-only (never retained as an ordinary ACK).
+    {
+        let blocker = rusqlite::Connection::open(env._dir.path().join("kernel.db")).unwrap();
+        blocker.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let live_until = env.remote.lease.as_ref().unwrap().until;
+        env.remote.lease.as_mut().unwrap().until = Instant::now() + Duration::from_millis(150);
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(400));
+            blocker.execute_batch("COMMIT").unwrap();
+        });
+        let late = env.call(
+            &session,
+            &e,
+            "intent.assign.ack",
+            json!({"owner_lifetime":lease,"clock":1000,"receipt":receipt}),
+        );
+        release.join().unwrap();
+        env.remote.lease.as_mut().unwrap().until = live_until;
+        assert!(late.is_err(), "ACK after lease lapse in writer is refused");
+        assert!(
+            !env.store
+                .work_browser_assignment_acknowledged(args["request"].as_str().unwrap())
+                .unwrap(),
+            "late ACK must not be retained"
+        );
+    }
     env.call(
         &session,
         &e,

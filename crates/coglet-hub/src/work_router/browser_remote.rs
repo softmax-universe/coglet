@@ -406,9 +406,11 @@ impl BrowserRemote {
                     )
                     .ok_or(Error::Full)?
                     .max(logical);
+                // An expired owner lease is no clock: the ACK writer then keeps a
+                // late receipt audit-only instead of persisting it.
                 Ok(WorkClock {
                     unix_s: unix,
-                    logical_us: Some(t),
+                    logical_us: (Instant::now() < lease.until).then_some(t),
                 })
             };
             if receipt["grant_epoch"] != lease.epoch[index] {
