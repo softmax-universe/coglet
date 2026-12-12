@@ -65,6 +65,17 @@ fn frames(handle: &impl OriginalControl, messages: Vec<Value>) {
     }
 }
 
+fn assert_remote_acks(store: &Store, request: &str, acknowledged: bool) {
+    assert_eq!(
+        store.work_browser_assignment_acknowledged(request).unwrap(),
+        acknowledged
+    );
+    assert_eq!(
+        store.work_browser_report_acknowledged(request).unwrap(),
+        acknowledged
+    );
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn run(
     env: &Env,
@@ -76,6 +87,7 @@ pub(super) async fn run(
     handle: &impl OriginalControl,
     provider_peer: provider_peer::Peer,
     deny_disclosure: bool,
+    remote: Option<&RemoteHub>,
 ) {
     let source = format!("surface:{}", key(175, 4).public());
     let now = || origin.lock().unwrap().supervised_clock_mapping().unwrap().0;
@@ -110,6 +122,7 @@ pub(super) async fn run(
     let mut peer = super::super::denial::browser_peer::Peer::default();
     let mut approved = None;
     let mut awaiting_disclosure = 0;
+    let mut waiting_for_execution = 0;
     let until = std::time::Instant::now() + Duration::from_secs(25);
     loop {
         assert!(
@@ -124,7 +137,8 @@ pub(super) async fn run(
             .write_all(&(bytes.len() as u32).to_be_bytes())
             .unwrap();
         browser.write_all(&bytes).unwrap();
-        supervisor.poll().unwrap();
+        // Match the receiver driver, which polls off the async worker.
+        tokio::task::block_in_place(|| supervisor.poll()).unwrap();
         if approved.is_none() {
             let pending = supervisor.administrator_pending().unwrap();
             if let Some(id) = pending["execution"].as_array().unwrap().first() {
@@ -135,6 +149,17 @@ pub(super) async fn run(
                         .unwrap()
                         .contains(&json!(id))
                 );
+                if let Some(remote) = remote {
+                    assert_remote_acks(&remote.store, &id, false);
+                    peer.respond(browser, now());
+                    assert!(peer.operations.is_empty(), "effect before consent");
+                    assert_eq!(request(handle, json!({"op":"terminal"})), Value::Null);
+                    waiting_for_execution += 1;
+                    if waiting_for_execution < 6 {
+                        tokio::time::sleep(Duration::from_millis(5)).await;
+                        continue;
+                    }
+                }
                 // Explicit TEST administrator decision: not deployment consent.
                 supervisor.administrator_decide(&id, false, true).unwrap();
                 assert!(supervisor.administrator_decide(&id, false, true).is_err());
@@ -144,6 +169,9 @@ pub(super) async fn run(
         peer.respond(browser, now());
         let terminal = request(handle, json!({"op":"terminal"}));
         if !terminal.is_null() {
+            if let Some(remote) = remote {
+                assert_remote_acks(&remote.store, approved.as_deref().unwrap(), true);
+            }
             assert_eq!(
                 terminal, metadata,
                 "exact post-WAL metadata after final writer"
@@ -222,6 +250,9 @@ pub(super) async fn run(
     }
     assert!(text.contains("fixture-original-call"));
     assert!(!text.contains("https://") && !text.contains("CANARY") && !text.contains("started"));
+    if remote.is_some() {
+        return;
+    }
     let db = rusqlite::Connection::open(env.root.join("authority.sqlite")).unwrap();
     assert_eq!(
         db.query_row("SELECT state FROM browser_supervisor", [], |r| r

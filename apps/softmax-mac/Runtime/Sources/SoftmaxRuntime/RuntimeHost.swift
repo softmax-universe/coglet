@@ -60,12 +60,13 @@ final class RuntimeHelperProcess: @unchecked Sendable {
                       browserControl: RuntimeControlPair? = nil,
                       browserSurface: RuntimeControlPair? = nil,
                       browserAdministrator: RuntimeControlPair? = nil,
+                      browserBootstrapFD: Int32? = nil,
                       terminationSignal: Int32 = SIGTERM,
                       onExit: @escaping @Sendable (pid_t) -> Void) throws -> RuntimeHelperProcess {
         var stagedFDs: [Int32] = []
         defer { stagedFDs.forEach { _ = Darwin.close($0) } }
         func stage(_ fd: Int32) throws -> Int32 {
-            let copy = fcntl(fd, F_DUPFD_CLOEXEC, 8)
+            let copy = fcntl(fd, F_DUPFD_CLOEXEC, 9)
             guard copy >= 0 else { throw HostFailure("Cannot stage helper descriptor (\(errno))") }
             stagedFDs.append(copy)
             return copy
@@ -78,6 +79,7 @@ final class RuntimeHelperProcess: @unchecked Sendable {
         let browserSource = try browserControl.map { try stage($0.child) }
         let surfaceSource = try browserSurface.map { try stage($0.child) }
         let administratorSource = try browserAdministrator.map { try stage($0.child) }
+        let bootstrapSource = try browserBootstrapFD.map { try stage($0) }
         // Stage low stdio sources before the first action can overwrite them.
         let stdinSource = try stdinFD.map { $0 < 8 ? try stage($0) : $0 }
         let stdoutSource = try stdoutPipeWriteFD.map { $0 < 8 ? try stage($0) : $0 }
@@ -123,6 +125,11 @@ final class RuntimeHelperProcess: @unchecked Sendable {
         if let administratorSource {
             guard posix_spawn_file_actions_adddup2(&actions, administratorSource, 7) == 0 else { throw HostFailure("browser administrator setup failed") }
         }
+        if let bootstrapSource {
+            guard posix_spawn_file_actions_adddup2(&actions, bootstrapSource, 8) == 0 else {
+                throw HostFailure("browser bootstrap setup failed")
+            }
+        }
         let controlEndpoint = try control.map { RuntimeMCPControl(descriptor: try $0.retainParent()) }
         // A close request names the parent's fd. If a remap has already
         // replaced it, the new child destination must stay open (e.g. when a
@@ -133,6 +140,7 @@ final class RuntimeHelperProcess: @unchecked Sendable {
         if browserControl != nil { childDestinations.insert(5) }
         if browserSurface != nil { childDestinations.insert(6) }
         if browserAdministrator != nil { childDestinations.insert(7) }
+        if bootstrapSource != nil { childDestinations.insert(8) }
         for fd in closeFDs where !childDestinations.contains(fd) {
             guard posix_spawn_file_actions_addclose(&actions, fd) == 0 else { throw HostFailure("helper descriptor close setup failed") }
         }
@@ -422,7 +430,7 @@ private actor RuntimeExecutor {
         }
     }
     func prepareInstalledBrowser(configURL: URL, browserDirectory: URL,
-                                 bootstrap: RuntimeBrowserBootstrap, generation: UInt64) throws -> BrowserSurfaceMailbox {
+                                 receiverConfigURL: URL?, bootstrap: RuntimeBrowserBootstrap, generation: UInt64) throws -> BrowserSurfaceMailbox {
         guard !active else { throw HostFailure("Runtime already running") }
         let fm = FileManager.default
         for directory in [root, root.appendingPathComponent("logs"), root.appendingPathComponent("tmp")] {
@@ -449,14 +457,20 @@ private actor RuntimeExecutor {
                 speechIdentity: speechSource, owner: origin,
                 browserConfiguration: Data(contentsOf: browserDirectory.appendingPathComponent("runtime.json")),
                 browserIdentity: browserSource, browserOwner: executor)
-            let executable = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/coglet-browser-host")
+            let launch = RuntimeBrowserLaunch(original: configURL, receiver: receiverConfigURL)
+            let executable = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/" + launch.helper)
             guard fm.isExecutableFile(atPath: executable.path) else { throw HostFailure("Bundled installed browser host missing") }
             let process = try RuntimeInstalledBrowserProcess(selection: selection, bootstrap: bootstrap) { input, output, control, surface, admin in
                 try custody.spawnBrowser {
-                    try RuntimeHelperProcess.spawn(executable: executable, arguments: ["--config", configURL.path],
+                    let identity = try receiverConfigURL.map { _ in try RuntimeRetainedIdentity(executable) }
+                    let child = try RuntimeHelperProcess.spawn(executable: executable, arguments: launch.arguments,
                         root: root, log: root.appendingPathComponent("logs/browser-host.log"), lockFD: lockFD,
-                        stdoutPipeWriteFD: output.child, stdinFD: input.child,
-                        browserControl: control, browserSurface: surface, browserAdministrator: admin, onExit: onHelperExit)
+                        stdoutPipeWriteFD: output.child, stdinFD: identity?.pipe.fileHandleForReading.fileDescriptor ?? input.child,
+                        browserControl: control, browserSurface: surface, browserAdministrator: admin,
+                        browserBootstrapFD: identity == nil ? nil : input.child, onExit: onHelperExit)
+                    do { try identity?.deliver(to: child) }
+                    catch { child.terminate(grace: 0); throw error }
+                    return child
                 }
             }
             installedBrowser = process; helper = process.child; self.generation = generation; owner = origin
@@ -1337,7 +1351,8 @@ private final class HelperExitRelay: @unchecked Sendable {
     /// that SAME incarnation in the callback. This is not enrollment, consent,
     /// or adoption of an existing provider socket. Ordinary start() still refuses
     /// browser-work installations until the app selects this installed mode.
-    public func startInstalledBrowser(configURL: URL, browserDirectory: URL, bootstrap: RuntimeBrowserBootstrap,
+    public func startInstalledBrowser(configURL: URL, browserDirectory: URL, receiverConfigURL: URL? = nil,
+                                      bootstrap: RuntimeBrowserBootstrap,
                                       attach: @MainActor (BrowserSurfaceMailbox) throws -> Void) async {
         guard !busy, !isTerminating, state != .running else { return }
         busy = true; defer { busy = false }
@@ -1346,7 +1361,7 @@ private final class HelperExitRelay: @unchecked Sendable {
             try custody.beginBrowserStart()
             installedBrowserMode = true
             let mailbox = try await executor.prepareInstalledBrowser(configURL: configURL, browserDirectory: browserDirectory,
-                bootstrap: bootstrap, generation: expected)
+                receiverConfigURL: receiverConfigURL, bootstrap: bootstrap, generation: expected)
             guard !isTerminating, installedBrowserMode, generation == expected else { throw HostFailure("Browser startup superseded") }
             browserMailbox = mailbox
             try attach(mailbox)

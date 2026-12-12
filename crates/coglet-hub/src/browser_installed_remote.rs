@@ -28,17 +28,32 @@ impl Remote {
         self.live().map_err(|_| Error::Unavailable)
     }
 
-    fn check_assignment(&self, request: &str) -> Result<()> {
+    pub(super) fn original_action(&self, request: &str) -> Option<&Value> {
+        self.originals.get(request)
+    }
+
+    pub(super) fn check_assignment(&self, request: &str) -> Result<()> {
         self.check_link()?;
         if self.assignments.contains(request) { Ok(()) } else { Err(Error::Denied) }
     }
 
+    pub(super) fn with_current<T>(
+        &self,
+        apply: impl FnOnce(&dyn Fn() -> coglet_runtime::Result<()>) -> coglet_runtime::Result<T>,
+    ) -> coglet_runtime::Result<T> {
+        self.handler
+            .with_browser_receiver_authority(&self.owner, &self.executor, |current| {
+                let check = || {
+                    current()?;
+                    self.live()
+                };
+                check()?;
+                apply(&check)
+            })
+    }
+
     fn authorize<T>(&self, apply: impl FnOnce() -> coglet_runtime::Result<T>) -> Result<T> {
-        self.handler.with_browser_receiver_authority(&self.owner, &self.executor, |current| {
-            current()?;
-            self.live()?;
-            apply()
-        }).map_err(|_| Error::Denied)
+        self.with_current(|_| apply()).map_err(|_| Error::Denied)
     }
 
     async fn exchange(&self, id: &str, target: &str, operation: &str, body: Value) -> Result<Value> {
@@ -74,6 +89,14 @@ impl BrowserInstalledRouter {
             || executor_witness.target != binding.browser_executor
             || session.peer() != origin_witness.hub || session.peer() != executor_witness.hub
             || session.local() != origin_witness.device || session.local() != executor_witness.device
+            || [&origin_witness, &executor_witness].into_iter().any(|w| {
+                handler
+                    .config()
+                    .targets
+                    .get(&w.target)
+                    .map(|p| p.delegation_generation)
+                    != Some(w.delegation_generation)
+            })
             || browser.session().surface() != binding.browser_adapter
         { return Err(Error::Denied); }
         let until = Instant::now() + lifetime;

@@ -147,6 +147,11 @@ async fn run_async(
     }
     // Keep the original parser stream: Value would erase duplicate pin fields.
     let config: FileConfig = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+    if composition.as_ref().is_some_and(|owner| owner.browser_original().is_some())
+        && (!config.identity_stdin || config.identity_path.is_some() || config.invite.is_some())
+    {
+        return Err("original browser receiver requires retained stdin identity without enrollment".into());
+    }
     let hub = config.hub.parse().map_err(|e| format!("{e}"))?;
     let device = config.device.parse().map_err(|e| format!("{e}"))?;
     let key = identity::load(config.identity_path.as_deref(), config.identity_stdin)?;
