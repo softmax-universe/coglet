@@ -147,7 +147,8 @@ async fn run_async(
     }
     // Keep the original parser stream: Value would erase duplicate pin fields.
     let config: FileConfig = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
-    if composition.as_ref().is_some_and(|owner| owner.browser_original().is_some())
+    let browser_original = composition.as_ref().and_then(|owner| owner.browser_original());
+    if browser_original.is_some()
         && (!config.identity_stdin || config.identity_path.is_some() || config.invite.is_some())
     {
         return Err("original browser receiver requires retained stdin identity without enrollment".into());
@@ -209,7 +210,7 @@ async fn run_async(
         None => ReceiverCollaborators::default(),
     };
     #[cfg(feature = "native-engine")]
-    let handler = if let Some((binding, owner)) = composition.as_ref().and_then(|o| o.browser_original()) {
+    let handler = if let Some((binding, owner)) = browser_original.clone() {
         if config.home_peering.is_some() || device_config.profile.is_some() || !providers.is_empty() {
             return Err("browser receiver requires original adapter ownership".into());
         }
@@ -296,10 +297,12 @@ async fn run_async(
     }
     // Readiness is `unavailable` until this point and again once serve ends.
     let _serving = handler.begin_serving(&session)?;
-    println!(
-        "{}",
-        json!({"device":device.to_string(),"hub":hub.to_string()})
-    );
+    let status = json!({"device":device.to_string(),"hub":hub.to_string()});
+    if browser_original.is_some() {
+        eprintln!("{status}");
+    } else {
+        println!("{status}");
+    }
     let relay_handler = handler.clone();
     let relay_session = session.clone();
     let relay = async move {

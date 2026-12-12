@@ -15,6 +15,20 @@ struct RuntimeBrowserLaunch {
         if let receiver { return ["--remote-receiver", receiver.path, original.path] }
         return ["--config", original.path]
     }
+
+    func spawn(executable: URL, root: URL, lockFD: Int32?, input: RuntimeControlPair,
+               output: RuntimeControlPair, control: RuntimeControlPair, surface: RuntimeControlPair,
+               admin: RuntimeControlPair, onExit: @escaping @Sendable (pid_t) -> Void) throws -> RuntimeHelperProcess {
+        let identity = try receiver.map { _ in try RuntimeRetainedIdentity(executable) }
+        let child = try RuntimeHelperProcess.spawn(executable: executable, arguments: arguments,
+            root: root, log: root.appendingPathComponent("logs/browser-host.log"), lockFD: lockFD,
+            stdoutPipeWriteFD: output.child, stdinFD: identity?.pipe.fileHandleForReading.fileDescriptor ?? input.child,
+            browserControl: control, browserSurface: surface, browserAdministrator: admin,
+            browserBootstrapFD: identity == nil ? nil : input.child, onExit: onExit)
+        do { try identity?.deliver(to: child) }
+        catch { child.terminate(grace: 0); throw error }
+        return child
+    }
 }
 
 /// The signed app owns the same retained item as the operator launcher.
