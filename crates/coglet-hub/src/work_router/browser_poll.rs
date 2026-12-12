@@ -149,6 +149,7 @@ pub(super) fn begin(
     witnesses: [&Witness; 2],
     surfaces: [&str; 2],
     clock: WorkClock,
+    skew: u64,
     ready: &dyn browser::Readiness,
 ) -> Result<Value> {
     exact(body, &["owner_lifetime", "clock", "poll", "digest"])?;
@@ -171,7 +172,7 @@ pub(super) fn begin(
     if body["digest"] != request_digest {
         return Err(Error::Denied);
     }
-    let sampled = clock.logical_us.ok_or(Error::DeadlineExceeded)?;
+    clock.logical_us.ok_or(Error::DeadlineExceeded)?;
     let tx = store
         .db
         .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -182,7 +183,8 @@ pub(super) fn begin(
         .1
         .checked_add(u64::try_from(lease.anchor.0.elapsed().as_micros()).map_err(|_| Error::Full)?)
         .ok_or(Error::Full)?
-        .max(sampled);
+        .checked_add(skew)
+        .ok_or(Error::Full)?;
     if std::time::Instant::now() >= lease.until {
         return Err(Error::Unavailable);
     }

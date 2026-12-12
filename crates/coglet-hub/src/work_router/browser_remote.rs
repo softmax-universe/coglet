@@ -344,6 +344,9 @@ impl BrowserRemote {
             )
             .ok_or(Error::Full)?;
         let logical = projected.max(num(body, "clock")?);
+        // Caller clock ahead of the lease projection stays ahead: every later
+        // in-writer sample adds the same skew to the advancing lease anchor.
+        let skew = logical - projected;
         let clock = WorkClock {
             unix_s: unix,
             logical_us: Some(logical),
@@ -368,6 +371,7 @@ impl BrowserRemote {
                 [&origin, &executor],
                 [&s.origin_surface, &s.executor_surface],
                 clock,
+                skew,
                 &ready(request),
             ) {
                 Err(
@@ -405,7 +409,8 @@ impl BrowserRemote {
                             .map_err(|_| Error::Full)?,
                     )
                     .ok_or(Error::Full)?
-                    .max(logical);
+                    .checked_add(skew)
+                    .ok_or(Error::Full)?;
                 // An expired owner lease is no clock: the ACK writer then keeps a
                 // late receipt audit-only instead of persisting it.
                 Ok(WorkClock {
@@ -504,7 +509,8 @@ impl BrowserRemote {
                     u64::try_from(lease.anchor.0.elapsed().as_micros()).map_err(|_| Error::Full)?,
                 )
                 .ok_or(Error::Full)?
-                .max(logical);
+                .checked_add(skew)
+                .ok_or(Error::Full)?;
             Ok((
                 AdapterNow {
                     adapter_us: Some(t),
