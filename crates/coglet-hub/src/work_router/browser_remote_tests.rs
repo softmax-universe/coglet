@@ -196,6 +196,36 @@ async fn remote_browser_store_chain_fences_each_poll_and_rejects_wrong_owner_tup
     ));
     let epochs = env.open(&session).unwrap()["epochs"].clone();
     assert_eq!(epochs, json!([1, 1]));
+    // Source regression: a valid request waits on the canonical writer past
+    // its action deadline. The physical assignment must never be returned.
+    let mut delayed = act.clone();
+    delayed["action"]["id"] = json!("8".repeat(32));
+    delayed["action"]["args"]["request"] = delayed["action"]["id"].clone();
+    delayed["action"]["deadline"] = json!(100_000u64);
+    let blocker = rusqlite::Connection::open(env._dir.path().join("kernel.db")).unwrap();
+    blocker.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(200));
+        blocker.execute_batch("COMMIT").unwrap();
+    });
+    let result = env.call(
+        &session,
+        &o,
+        "intent.request",
+        json!({"owner_lifetime":"a".repeat(32),"clock":1000,"act":delayed}),
+    );
+    release.join().unwrap();
+    assert!(
+        result.as_ref().map_or(true, |r| r["event"].is_null()),
+        "{result:?}"
+    );
+    assert_ne!(
+        env.store
+            .work_router_state(WorkRole::Executor, &"8".repeat(32))
+            .unwrap()
+            .as_deref(),
+        Some("assigned")
+    );
     // A second concurrent open cannot replace the live lease.
     assert!(matches!(env.open(&session), Err(Error::Denied)));
     let lease = "a".repeat(32);
@@ -680,6 +710,18 @@ async fn remote_browser_store_chain_fences_each_poll_and_rejects_wrong_owner_tup
         json!({"owner_lifetime":lease,"clock":1000,"receipt":receipt}),
     )
     .unwrap();
+    // A lost completion reply may be reconciled after the receiver ACK, but
+    // must not deliver the already admitted report to the compiled Face again.
+    let replay = env
+        .call(
+            &session,
+            &e,
+            "intent.complete",
+            json!({"owner_lifetime":lease,"clock":1000,"act":complete,"evidence":evidence}),
+        )
+        .unwrap();
+    assert!(replay["event"].is_null());
+    assert_eq!(replay["seq"], reply["seq"]);
     env.call(&session, &o, "poll.begin", provider.clone())
         .unwrap();
     assert!(cancel().is_err());

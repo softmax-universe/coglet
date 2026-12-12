@@ -467,6 +467,26 @@ impl BrowserRemote {
         {
             return Err(Error::Denied);
         }
+        let sample = || -> Result<(AdapterNow, u64)> {
+            let t = lease
+                .anchor
+                .1
+                .checked_add(
+                    u64::try_from(lease.anchor.0.elapsed().as_micros()).map_err(|_| Error::Full)?,
+                )
+                .ok_or(Error::Full)?
+                .max(logical);
+            Ok((
+                AdapterNow {
+                    adapter_us: Some(t),
+                    work: WorkClock {
+                        unix_s: unix,
+                        logical_us: Some(t),
+                    },
+                },
+                t,
+            ))
+        };
         let (outcome, event) = match operation {
             "intent.request" => {
                 exact(body, &["owner_lifetime", "clock", "act"])?;
@@ -476,15 +496,30 @@ impl BrowserRemote {
                 {
                     return Err(Error::Denied);
                 }
+                // Admission is metadata-only; assignment below resamples under
+                // its canonical writer after any admission lock wait.
                 let result = store.work_adapter_act(surface, w, act, &now)?;
                 let event = if result.accepted && !result.replayed {
-                    store.work_browser_local_admit(w, request, &clock)?;
+                    store.work_browser_local_admit(w, request, &sample()?.0.work)?;
+                    let observed = std::cell::Cell::new(logical);
                     store.work_router_assign_inner_browser(
                         Some(&executor),
                         request,
                         true,
-                        |_| Ok(clock),
-                        Some(&mut || Ok(Box::new(ready(request)))),
+                        |_| {
+                            let (fresh, t) = sample()?;
+                            if t >= num(action, "deadline")? {
+                                return Err(Error::DeadlineExceeded);
+                            }
+                            observed.set(t);
+                            Ok(fresh.work)
+                        },
+                        Some(&mut || {
+                            Ok(Box::new(DeviceReadiness {
+                                now: observed.get(),
+                                ..ready(request)
+                            }))
+                        }),
                     )?;
                     Some(store.work_browser_retain_delivery_for(
                         WorkRole::Executor,
@@ -492,7 +527,7 @@ impl BrowserRemote {
                         request,
                         &s.executor_surface,
                         lease.epoch[1],
-                        &now,
+                        &sample()?.0,
                     )?)
                 } else {
                     None
@@ -517,27 +552,6 @@ impl BrowserRemote {
                 {
                     return Err(Error::Denied);
                 }
-                let sample = || -> Result<(AdapterNow, u64)> {
-                    let t = lease
-                        .anchor
-                        .1
-                        .checked_add(
-                            u64::try_from(lease.anchor.0.elapsed().as_micros())
-                                .map_err(|_| Error::Full)?,
-                        )
-                        .ok_or(Error::Full)?
-                        .max(logical);
-                    Ok((
-                        AdapterNow {
-                            adapter_us: Some(t),
-                            work: WorkClock {
-                                unix_s: unix,
-                                logical_us: Some(t),
-                            },
-                        },
-                        t,
-                    ))
-                };
                 // Join/Deliver: the identical accepted completion already committed
                 // but its origin join or report delivery did not (transient writer
                 // failure): finish it without any new executor write or evidence.
@@ -584,7 +598,7 @@ impl BrowserRemote {
                     }),
                 )?;
                 let event = if result.accepted
-                    && (!result.replayed || resume != Resume::No)
+                    && (!result.replayed || matches!(resume, Resume::Join | Resume::Deliver))
                     && (resume == Resume::Deliver
                         || store.work_browser_pair_report(&origin, request, || {
                             let (fresh, t) = sample()?;
@@ -659,6 +673,7 @@ enum Resume {
     No,
     Join,
     Deliver,
+    Receipt,
 }
 
 impl Store {
@@ -693,7 +708,16 @@ impl Store {
                     return Ok(Resume::Join);
                 }
                 if o.terminal.as_ref() == Some(args) {
-                    return Ok(Resume::Deliver);
+                    let acked: bool = tx.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM work_browser_report_acks WHERE request=?1)",
+                        [request],
+                        |r| r.get(0),
+                    )?;
+                    return Ok(if acked {
+                        Resume::Receipt
+                    } else {
+                        Resume::Deliver
+                    });
                 }
             }
         }
