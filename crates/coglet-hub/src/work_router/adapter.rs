@@ -585,11 +585,10 @@ impl Store {
             None => None,
         };
         let clock = now.as_mut().map(|sample| sample()).transpose()?;
-        let now = sampled
-            .as_ref()
-            .map(|(now, _)| now)
-            .or(clock.as_ref())
-            .ok_or(Error::Denied)?;
+        let now = match sampled.as_ref() {
+            Some((now, _)) => now,
+            None => clock.as_ref().ok_or(Error::Denied)?,
+        };
         let readiness = sampled.as_ref().map(|(_, ready)| ready.as_ref());
         let (Some(adapter_us), Some(_), Some(_)) =
             (now.adapter_us, now.work.unix_s, now.work.logical_us)
