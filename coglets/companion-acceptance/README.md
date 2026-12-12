@@ -74,6 +74,18 @@ The normal finite grant leases, native per-call gates, interruption and resource
 kill paths are unchanged. Removing an operation requires a fresh explicit install,
 not editing an active config/WAL; live SDK grant revocation also fails closed.
 
+## Scripted transcript seam (no audio)
+
+When launched with `--companion-acceptance-directory`, the app also polls
+`<directory>/acceptance-transcripts.txt` (owner-only regular file, no symlink,
+at most 64 KiB). Each newline-terminated line that starts with `acceptance `
+(ASCII, at most 96 bytes, no surrounding whitespace) is delivered once through the
+same `RuntimeHost.submitTranscript` path as local speech, so a person need not
+speak. Lines present at launch are ignored and an unterminated tail waits. The
+guest's exact-phrase match, catalogs, grants, TCC and consent checks are unchanged;
+a normal launch without the flag has no such reader. Screen Recording, microphone
+permission and a real Escape keypress remain attended steps.
+
 ## S1–S5 operation selection
 
 Each command has `{"capability":"...", "args":{...}}` and must name an operation
