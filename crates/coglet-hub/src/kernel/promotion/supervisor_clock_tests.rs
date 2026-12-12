@@ -246,7 +246,7 @@ fn supervisor_clock_crash_child() {
     let mut store = Store::open(path).unwrap();
     read(&mut store.db, "boot-child", 100).unwrap();
     if std::env::var_os("COGLET_CLOCK_CRASH_PENDING").is_some() {
-        begin_check(&mut store.db).unwrap();
+        begin_check(&mut store.db, false).unwrap();
     }
     // Abrupt death after the COMMIT, without dropping this live connection.
     #[cfg(unix)]
