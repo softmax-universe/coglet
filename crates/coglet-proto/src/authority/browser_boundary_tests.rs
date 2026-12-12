@@ -437,3 +437,28 @@ fn browser_poll_final_check_denies_after_hub_revocation_even_if_hold_rows_return
     )
     .unwrap();
 }
+
+#[test]
+fn browser_poll_held_path_denies_delegation_expiring_during_verification() {
+    let (_dir, a, hub, device, t) = fixture();
+    let now = Cell::new(1);
+    let step = Cell::new(0);
+    let result = a.browser_poll_boundary(
+        hub,
+        device,
+        [(&t[0], 13), (&t[1], 13)],
+        || {
+            let v = now.get();
+            now.set(v + step.get());
+            Some(v)
+        },
+        Some("expiring"),
+        |recheck| {
+            // Each trusted-clock sample jumps past the 1000 expiry afterwards.
+            step.set(1000);
+            assert!(recheck().is_err());
+            Ok(())
+        },
+    );
+    result.unwrap();
+}

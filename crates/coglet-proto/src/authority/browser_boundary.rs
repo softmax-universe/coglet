@@ -90,7 +90,17 @@ impl Authority {
                     return Err(deny());
                 }
             }
-            Ok(now)
+            // Signature checking takes time: sample again and require both
+            // delegations to outlive the sample taken just before success.
+            let end = clock().ok_or_else(deny)?;
+            if end < now
+                || signed.iter().any(|(_, _, v, _)| {
+                    !v["statement"]["expires"].as_u64().is_some_and(|e| end < e)
+                })
+            {
+                return Err(deny());
+            }
+            Ok(end)
         };
         recheck()?;
         if let Some(token) = hold {
