@@ -18,5 +18,6 @@
   "promotion": "draft-validated",
   "tickets": "draft-validated",
   "peering": "draft-validated",
-  "intent": "draft-validated"
+  "intent": "draft-validated",
+  "browser-poll": "draft-validated"
 }
