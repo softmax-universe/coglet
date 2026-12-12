@@ -17,18 +17,21 @@ class ScreenAwarenessSettingsTests(unittest.TestCase):
         self.assertIn("ScreenSurfaceOwner(adapter: model.screenAdapter)", shell)
         self.assertIn("ScreenAwarenessSettings(adapter: model.screenAdapter", settings)
         self.assertIn("permitsPermissionRequests: !model.testing", settings)
-        self.assertIn("@State private var enabled = false", view)
+        self.assertNotIn("@State private var enabled", view)
         self.assertIn("await adapter.requestUserOptInPermission()", view)
         self.assertIn("await adapter.setCaptureEnabled(false)", view)
         self.assertNotIn("UserDefaults", view)
+        self.assertEqual(view.count("guard permitsPermissionRequests"), 2)
         self.assertLess(view.index("guard permitsPermissionRequests"), view.index("requestUserOptInPermission()"))
-        task = view.split(".task {", 1)[1]
-        self.assertIn("adapter.isCaptureEnabled()", task)
-        self.assertNotIn("requestUserOptInPermission", task)
+        self.assertNotIn(".task {", view)
+        self.assertIn("until the runtime session ends", view)
+        self.assertIn("after a runtime restart or relaunch, enable again here", view)
 
     def test_guest_control_cannot_opt_in_even_with_approval(self):
         view = (APP / "ScreenAwarenessSettings.swift").read_text()
-        registration = view.split('.coglet(id: "settings.privacy.screen_awareness"', 1)[1]
+        registration = view.split("func nativeScreenSetting", 1)[1]
+        self.assertIn('id: "settings.privacy.screen_awareness.enable"', view)
+        self.assertIn('id: "settings.privacy.screen_awareness.disable"', view)
         self.assertIn("sensitive: true", registration)
         self.assertIn('"redacted"', registration)
         self.assertIn("invoke: { _ in throw ControlRegistryFailure.unsupported }", registration)

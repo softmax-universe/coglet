@@ -1,47 +1,59 @@
 import SwiftUI
 import SoftmaxAppSurface
 
-/// Session-local opt-in only. TCC permission alone never enables screen capture,
+/// Local opt-in only. TCC permission alone never enables screen capture,
 /// and neither an app-control grant nor a guest action may enable this policy.
 struct ScreenAwarenessSettings: View {
     let adapter: ScreenCaptureAdapter
     let permitsPermissionRequests: Bool
     let registry: ControlRegistry
     let failure: (ControlRegistryFailure) -> Void
-    @State private var enabled = false
     @State private var busy = false
     @State private var denied = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Screen awareness").softmaxFont(SoftmaxDesignTokens.fontBody, weight: .semibold)
-            Text("Allow on-demand screen capture for this app session. Softmax and its overlays are excluded. Turning this off purges cached frames; relaunching starts disabled.")
-            Button(enabled ? "Disable Screen Awareness" : "Enable Screen Awareness…") {
-                guard permitsPermissionRequests else { return }
-                busy = true
-                Task { @MainActor in
-                    if enabled {
-                        await adapter.setCaptureEnabled(false)
-                        enabled = false
-                        denied = false
-                    } else {
-                        enabled = await adapter.requestUserOptInPermission()
-                        denied = !enabled
+            Text("Allow on-demand screen capture until the runtime session ends. Softmax and its overlays are excluded. Disabling purges cached frames; after a runtime restart or relaunch, enable again here.")
+            HStack {
+                Button("Enable Screen Awareness…") {
+                    guard permitsPermissionRequests else { return }
+                    busy = true
+                    Task { @MainActor in
+                        denied = !(await adapter.requestUserOptInPermission())
+                        busy = false
                     }
-                    busy = false
                 }
+                .nativeScreenSetting(id: "settings.privacy.screen_awareness.enable", registry: registry,
+                    label: "Enable Screen Awareness", failure: failure)
+                Button("Disable Screen Awareness") {
+                    guard permitsPermissionRequests else { return }
+                    busy = true
+                    Task { @MainActor in
+                        await adapter.setCaptureEnabled(false)
+                        denied = false
+                        busy = false
+                    }
+                }
+                .nativeScreenSetting(id: "settings.privacy.screen_awareness.disable", registry: registry,
+                    label: "Disable Screen Awareness", failure: failure)
             }
             .disabled(busy)
-            .coglet(id: "settings.privacy.screen_awareness", registry: registry,
-                window: "settings", route: "privacy", role: "button", label: "Screen awareness",
-                sensitive: true, verbs: ["press"],
-                value: { .map([.init("kind", .text("redacted"))]) }, failure: failure,
-                invoke: { _ in throw ControlRegistryFailure.unsupported })
             if denied {
                 Text("Screen Recording permission was not granted. Enable it in macOS System Settings, then try again here.")
             }
         }
         .softmaxFont(SoftmaxDesignTokens.fontBody)
-        .task { enabled = await adapter.isCaptureEnabled() }
+    }
+}
+
+/// Commands, not cached state: runtime teardown may revoke capture while this
+/// page remains mounted. Neither button claims the adapter is currently enabled.
+@MainActor private extension View {
+    func nativeScreenSetting(id: String, registry: ControlRegistry, label: String,
+                             failure: @escaping (ControlRegistryFailure) -> Void) -> some View {
+        coglet(id: id, registry: registry, window: "settings", route: "privacy", role: "button", label: label,
+            sensitive: true, verbs: ["press"], value: { .map([.init("kind", .text("redacted"))]) }, failure: failure,
+            invoke: { _ in throw ControlRegistryFailure.unsupported })
     }
 }
