@@ -217,7 +217,8 @@ fn authorize(tx: &Transaction<'_>, pin: &WitnessPin, now: Option<u64>) -> Result
         &w.grant,
         w.delegation_generation,
         now,
-    )?.expires_at())
+    )?
+    .expires_at())
 }
 pub(super) fn check_authority(
     tx: &Transaction<'_>,

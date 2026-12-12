@@ -96,12 +96,24 @@ impl Store {
         router: &SurfaceSession,
         now: &AdapterNow,
     ) -> Result<Value> {
-        self.work_browser_retain_delivery_for(role, w, request, router.surface(), router.grant_epoch(), now)
+        self.work_browser_retain_delivery_for(
+            role,
+            w,
+            request,
+            router.surface(),
+            router.grant_epoch(),
+            now,
+        )
     }
 
     pub(super) fn work_browser_retain_delivery_for(
-        &mut self, role: WorkRole, w: &Witness, request: &str, surface: &str,
-        epoch: u64, now: &AdapterNow,
+        &mut self,
+        role: WorkRole,
+        w: &Witness,
+        request: &str,
+        surface: &str,
+        epoch: u64,
+        now: &AdapterNow,
     ) -> Result<Value> {
         let tx = self
             .db
@@ -109,15 +121,7 @@ impl Store {
         let (item, link) = guard_item(&tx, role, request)?;
         check_link_witness(&tx, &link, Some(w), now.work.unix_s)?;
         let adapter_us = now.adapter_us.ok_or(Error::DeadlineExceeded)?;
-        adapter::check_event_epoch(
-            &tx,
-            surface,
-            role,
-            &w.target,
-            epoch,
-            w,
-            adapter_us,
-        )?;
+        adapter::check_event_epoch(&tx, surface, role, &w.target, epoch, w, adapter_us)?;
         if !browser::guard(&tx, role, request)?
             || item.cancel
             || now.work.logical_us.ok_or(Error::DeadlineExceeded)? >= item.local_deadline
@@ -245,7 +249,12 @@ impl Store {
         mut clock: impl FnMut(&RuntimeService) -> AdapterNow,
     ) -> Result<BrowserAssignmentReceipt> {
         if let Ok(receipt) = runtime.browser_assignment_receipt(request) {
-            self.work_browser_ack_assignment_data(w, &serde_json::to_value(&receipt)?, &clock(runtime).work, true)?;
+            self.work_browser_ack_assignment_data(
+                w,
+                &serde_json::to_value(&receipt)?,
+                &clock(runtime).work,
+                true,
+            )?;
             return Ok(receipt);
         }
         let event = match self.work_browser_delivery(WorkRole::Executor, request)? {
@@ -316,7 +325,12 @@ impl Store {
         origin_clock: impl FnMut(&RuntimeService) -> Result<u64>,
     ) -> Result<BrowserReportReceipt> {
         if let Ok(receipt) = origin.browser_report_receipt(request) {
-            self.work_browser_ack_report_data(w, &serde_json::to_value(&receipt)?, &clock().work, true)?;
+            self.work_browser_ack_report_data(
+                w,
+                &serde_json::to_value(&receipt)?,
+                &clock().work,
+                true,
+            )?;
             return Ok(receipt);
         }
         let event = match self.work_browser_delivery(WorkRole::Origin, request)? {

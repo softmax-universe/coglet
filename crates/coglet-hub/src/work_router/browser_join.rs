@@ -66,9 +66,15 @@ pub(in crate::work_router) trait Readiness {
     fn registration(&self) -> Value;
 }
 impl Readiness for BrowserExecutionReadiness {
-    fn request(&self) -> Option<&str> { self.request() }
-    fn sampled_at(&self) -> u64 { self.sampled_at() }
-    fn binding(&self) -> &BrowserBinding { self.binding() }
+    fn request(&self) -> Option<&str> {
+        self.request()
+    }
+    fn sampled_at(&self) -> u64 {
+        self.sampled_at()
+    }
+    fn binding(&self) -> &BrowserBinding {
+        self.binding()
+    }
     fn registration(&self) -> Value {
         json!({"revision":self.revision(),"code_generation":self.code_generation(),
             "delegation_generation":self.delegation_generation(),"router":self.router(),
@@ -76,7 +82,11 @@ impl Readiness for BrowserExecutionReadiness {
     }
 }
 pub(in crate::work_router) fn check_readiness(
-    tx: &Transaction<'_>, role: WorkRole, request: &str, ready: &dyn Readiness, now: &WorkClock,
+    tx: &Transaction<'_>,
+    role: WorkRole,
+    request: &str,
+    ready: &dyn Readiness,
+    now: &WorkClock,
 ) -> Result<()> {
     if !guard(tx, role, request)? || now.logical_us != Some(ready.sampled_at()) {
         return Err(Error::Denied);
@@ -88,7 +98,11 @@ pub(in crate::work_router) fn check_readiness(
     Ok(())
 }
 pub(in crate::work_router) fn check_work_readiness(
-    tx: &Transaction<'_>, role: WorkRole, request: &str, ready: &dyn Readiness, now: &WorkClock,
+    tx: &Transaction<'_>,
+    role: WorkRole,
+    request: &str,
+    ready: &dyn Readiness,
+    now: &WorkClock,
 ) -> Result<()> {
     if ready.request() != Some(request) {
         return Err(Error::Denied);
@@ -129,9 +143,16 @@ pub(in crate::work_router) fn check_joined(
             [request], |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
         let envelope: Value = serde_json::from_str(&envelope)?;
-        let projection = coglet_runtime::browser_work::BrowserCompletionEvidence::decode(projection.clone())
-            .map_err(|_| Error::Denied)?;
-        return check_completion_evidence(&envelope["act"]["action"]["args"], &correlation, &b, &reg, &projection);
+        let projection =
+            coglet_runtime::browser_work::BrowserCompletionEvidence::decode(projection.clone())
+                .map_err(|_| Error::Denied)?;
+        return check_completion_evidence(
+            &envelope["act"]["action"]["args"],
+            &correlation,
+            &b,
+            &reg,
+            &projection,
+        );
     }
     for (key, operation) in [("open", "browser.open"), ("keep", "browser.keep")] {
         let op = &evidence[key];
@@ -166,7 +187,11 @@ impl Store {
     }
 
     pub(in crate::work_router) fn work_browser_ack_report_data(
-        &mut self, w: &Witness, data: &Value, now: &WorkClock, retained: bool,
+        &mut self,
+        w: &Witness,
+        data: &Value,
+        now: &WorkClock,
+        retained: bool,
     ) -> Result<()> {
         let request = field(&data["tuple"], "request")?;
         let tx = self
@@ -249,7 +274,11 @@ impl Store {
     }
 
     pub(in crate::work_router) fn work_browser_ack_assignment_data(
-        &mut self, w: &Witness, data: &Value, now: &WorkClock, retained: bool,
+        &mut self,
+        w: &Witness,
+        data: &Value,
+        now: &WorkClock,
+        retained: bool,
     ) -> Result<()> {
         let request = field(&data["tuple"], "request")?;
         let registration = &data["registration"];
@@ -273,13 +302,7 @@ impl Store {
         {
             return Err(Error::Denied);
         }
-        browser_delivery::check_ack_in(
-            &tx,
-            WorkRole::Executor,
-            request,
-            data,
-            retained,
-        )?;
+        browser_delivery::check_ack_in(&tx, WorkRole::Executor, request, data, retained)?;
         let body = serde_json::to_string(data)?;
         let previous: Option<String> = tx
             .query_row(
@@ -427,7 +450,11 @@ impl Store {
                 *slot.borrow_mut() = Some(ready);
                 Ok(clock)
             },
-            Some(&mut || Ok(Box::new(slot.borrow_mut().take().ok_or(Error::Unavailable)?))),
+            Some(&mut || {
+                Ok(Box::new(
+                    slot.borrow_mut().take().ok_or(Error::Unavailable)?,
+                ))
+            }),
         )
     }
     /// Local authenticated receipt import, not a new complete payload field.
@@ -591,8 +618,13 @@ impl Store {
         let (item, link) = guard_item(&tx, WorkRole::Executor, request)?;
         let now = clock();
         check_link_witness(&tx, &link, Some(w), now.unix_s)?;
-        dispatch_preflight(&item, &link, &runtime.browser_work_request(request)
-            .map_err(|_| Error::Denied)?)?;
+        dispatch_preflight(
+            &item,
+            &link,
+            &runtime
+                .browser_work_request(request)
+                .map_err(|_| Error::Denied)?,
+        )?;
         let fresh = clock();
         if fresh.unix_s < now.unix_s
             || fresh.logical_us < now.logical_us
@@ -655,9 +687,16 @@ impl Store {
     }
 }
 
-pub(in crate::work_router) fn dispatch_preflight(item: &Item, link: &WorkLink, original: &Value) -> Result<()> {
-    if item.cancel || item.terminal.is_some() || item.state != "assigned"
-        || link.clock_offset != 0 || item.body.as_ref() != Some(original)
+pub(in crate::work_router) fn dispatch_preflight(
+    item: &Item,
+    link: &WorkLink,
+    original: &Value,
+) -> Result<()> {
+    if item.cancel
+        || item.terminal.is_some()
+        || item.state != "assigned"
+        || link.clock_offset != 0
+        || item.body.as_ref() != Some(original)
     {
         return Err(Error::Denied);
     }
@@ -687,7 +726,13 @@ impl Store {
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let (o, e, deadlines) = provider_preflight(
-            &tx, owner, original, owner_generation, executor_generation, ready, initial,
+            &tx,
+            owner,
+            original,
+            owner_generation,
+            executor_generation,
+            ready,
+            initial,
         )?;
         let (unix, origin_now, executor_now) = initial;
         let observed = std::cell::Cell::new((

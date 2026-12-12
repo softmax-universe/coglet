@@ -211,10 +211,7 @@ impl Store {
         now: &WorkClock,
         guard: impl FnOnce(&Transaction<'_>) -> Result<T>,
         mut browser_current: Option<
-            &mut dyn FnMut() -> Result<(
-                WorkClock,
-                Box<dyn browser::Readiness>,
-            )>,
+            &mut dyn FnMut() -> Result<(WorkClock, Box<dyn browser::Readiness>)>,
         >,
     ) -> Result<(Value, T)> {
         let (item, link) = {

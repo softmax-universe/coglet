@@ -3,7 +3,9 @@
 //! The ordinary adapter ledgers remain the only request/completion producers.
 //! Installation pins confer neither per-request private consent nor disclosure.
 use super::*;
-use coglet_runtime::browser_work::{BrowserBinding, BrowserExecutionReadiness, BrowserRegistration};
+use coglet_runtime::browser_work::{
+    BrowserBinding, BrowserExecutionReadiness, BrowserRegistration,
+};
 
 pub(super) fn initialize(db: &Connection) -> Result<()> {
     db.execute_batch("CREATE TABLE IF NOT EXISTS work_browser_local_pairs(
@@ -154,8 +156,12 @@ impl Store {
         now: &WorkClock,
     ) -> Result<(WorkLink, WorkLink)> {
         self.work_browser_pin_device_pair(
-            household, origin, executor, registration.binding(),
-            &browser::registration_value(registration), now,
+            household,
+            origin,
+            executor,
+            registration.binding(),
+            &browser::registration_value(registration),
+            now,
         )
     }
 

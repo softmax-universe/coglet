@@ -39,7 +39,12 @@ pub(crate) async fn attach_intent_owners(
     origin_witness: &Witness,
     executor_witness: &Witness,
     lifetime: Duration,
-) -> Result<(BrowserRegistration, BrowserRouterSession, BrowserRouterSession, Instant)> {
+) -> Result<(
+    BrowserRegistration,
+    BrowserRouterSession,
+    BrowserRouterSession,
+    Instant,
+)> {
     // Refuse obvious mismatches before consuming either one-shot intent claim.
     if !binding.valid()
         || lifetime.is_zero()
@@ -132,9 +137,15 @@ pub async fn open(
     executor_witness: Witness,
     lifetime: Duration,
 ) -> Result<BrowserInstalledRouter> {
-    let (registration, origin, executor, deadline) =
-        attach_intent_owners(handler, binding, &mut browser, &origin_witness, &executor_witness, lifetime)
-            .await?;
+    let (registration, origin, executor, deadline) = attach_intent_owners(
+        handler,
+        binding,
+        &mut browser,
+        &origin_witness,
+        &executor_witness,
+        lifetime,
+    )
+    .await?;
     let lifetime = deadline
         .checked_duration_since(std::time::Instant::now())
         .ok_or(Error::DeadlineExceeded)?;
