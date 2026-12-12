@@ -94,7 +94,10 @@ public enum AcceptanceTranscriptFile {
         } catch { refused = true }
     }
     func drain() async {
-        guard !refused, ready(), let lines = try? AcceptanceTranscriptFile.lines(directory: directory, after: offset) else { return }
+        guard !refused, ready() else { return }
+        let lines: [AcceptanceTranscriptFile.Line]
+        do { lines = try AcceptanceTranscriptFile.lines(directory: directory, after: offset) }
+        catch { refused = true; return }
         for line in lines {
             guard !Task.isCancelled, ready() else { return }
             offset = line.end

@@ -52,6 +52,18 @@ import XCTest
         await inbox.drain(); try append("acceptance fresh\n", d); await inbox.drain()
         XCTAssertEqual(seen, [])
     }
+    func testUnsafeInputAfterStartupRemainsRefusedAfterPermissionRepair() async throws {
+        let d = try directory()
+        var seen: [String] = []
+        let inbox = AcceptanceTranscriptInbox(directory: d, ready: { true }, submit: { seen.append($0) })
+        inbox.prime()
+        try write("acceptance unsafe\n", d, mode: 0o644)
+        await inbox.drain()
+        try FileManager.default.setAttributes([.posixPermissions: 0o600],
+            ofItemAtPath: d.appendingPathComponent(AcceptanceTranscriptFile.name).path)
+        await inbox.drain(); try append("acceptance fresh\n", d); await inbox.drain()
+        XCTAssertEqual(seen, [])
+    }
     func testFIFOWithoutWriterIsRefusedWithoutBlocking() throws {
         let d = try directory()
         XCTAssertEqual(mkfifo(d.appendingPathComponent(AcceptanceTranscriptFile.name).path, 0o600), 0)
