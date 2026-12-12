@@ -260,8 +260,8 @@ async fn remote_browser_store_chain_fences_each_poll_and_rejects_wrong_owner_tup
     report["status"] = json!("succeeded");
     report["summary"] = json!("Opened the requested page.");
     let complete = json!({"grant_epoch":1,"action":{"coglet":e,"id":"6".repeat(32),
-        "capability":"intent.complete","args":report,"deadline":10_000_000u64,
-        "correlation_id":"7".repeat(32)}});
+        "capability":"intent.complete","args":report,"deadline":20_000_000u64,
+        "correlation_id":"5".repeat(32)}});
     assert!(
         env.call(
             &session,
@@ -444,6 +444,39 @@ async fn remote_browser_store_chain_fences_each_poll_and_rejects_wrong_owner_tup
         "expired envelope retains no evidence"
     );
     assert_eq!(count("work_browser_operations"), 0);
+    // Changed correlation, changed action deadline, or private success text is
+    // refused before evidence or the rejected envelope is written.
+    for (pointer, wrong) in [
+        ("/action/correlation_id", json!("7".repeat(32))),
+        ("/action/deadline", json!(19_000_000u64)),
+        (
+            "/action/args/summary",
+            json!("opened https://example.com/private"),
+        ),
+    ] {
+        let mut changed = complete.clone();
+        *changed.pointer_mut(pointer).unwrap() = wrong;
+        assert!(
+            env.call(
+                &session,
+                &e,
+                "intent.complete",
+                json!({"owner_lifetime":lease,"clock":1000,"act":changed,"evidence":evidence})
+            )
+            .is_err(),
+            "{pointer}"
+        );
+    }
+    let rejected: i64 = env
+        .store
+        .db
+        .query_row(
+            "SELECT COUNT(*) FROM work_adapter_actions WHERE envelope LIKE '%private%'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(rejected, 0, "rejected private text is never persisted");
     // Original tuple mismatch (deadline) is refused before evidence is retained.
     let mut moved = complete.clone();
     moved["action"]["args"]["deadline"] = json!(args["deadline"].as_u64().unwrap() + 1);
@@ -603,8 +636,8 @@ async fn remote_lease_lapse_settles_originals_unknown_and_late_receipts_are_audi
     report["status"] = json!("succeeded");
     report["summary"] = json!("Opened the requested page.");
     let complete = json!({"grant_epoch":1,"action":{"coglet":e,"id":"6".repeat(32),
-        "capability":"intent.complete","args":report,"deadline":10_000_000u64,
-        "correlation_id":"7".repeat(32)}});
+        "capability":"intent.complete","args":report,"deadline":20_000_000u64,
+        "correlation_id":"5".repeat(32)}});
     assert!(
         env.call(
             &session,

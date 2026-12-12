@@ -456,15 +456,21 @@ impl BrowserRemote {
                     .work_adapter_action(&origin.target, request)?
                     .filter(|a| a.accepted)
                     .ok_or(Error::Denied)?;
-                if tuple(&action["args"])? != tuple(&original.envelope["act"]["action"]["args"])? {
+                let first = &original.envelope["act"]["action"];
+                // Closed original binding, checked before ANY write: tuple,
+                // correlation and deadline are the original's; success text is
+                // the fixed sentence with no error/extra fields.
+                if tuple(&action["args"])? != tuple(&first["args"])?
+                    || action["correlation_id"] != first["correlation_id"]
+                    || action["deadline"] != first["args"]["deadline"]
+                    || (action["args"]["status"] == "succeeded"
+                        && (action["args"]["summary"]
+                            != coglet_types_current::browser_work::SUMMARY
+                            || action["args"].as_object().is_none_or(|m| m.len() != 9)))
+                {
                     return Err(Error::Denied);
                 }
-                store.work_adapter_precheck_window(
-                    surface,
-                    num(act, "grant_epoch")?,
-                    num(action, "deadline")?,
-                    logical,
-                )?;
+                store.remote_completion_live(&executor, request, &clock)?;
                 if action["args"]["status"] == "succeeded" {
                     store.retain_remote_browser_evidence(
                         &origin,
@@ -528,6 +534,33 @@ impl BrowserRemote {
 }
 
 impl Store {
+    /// A cancelled, terminal or past-deadline original takes no completion:
+    /// record audit-only and refuse before any receipt/terminal write.
+    fn remote_completion_live(
+        &mut self,
+        executor: &Witness,
+        request: &str,
+        now: &WorkClock,
+    ) -> Result<()> {
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let (item, link) = guard_item(&tx, WorkRole::Executor, request)?;
+        check_link_witness(&tx, &link, Some(executor), now.unix_s)?;
+        if item.cancel
+            || item.terminal.is_some()
+            || now.logical_us.is_none_or(|t| t >= item.local_deadline)
+        {
+            audit(
+                &tx,
+                json!({"method":"work_browser.completion","request":request,"outcome":"audit_only"}),
+            )?;
+            tx.commit()?;
+            return Err(Error::DeadlineExceeded);
+        }
+        Ok(())
+    }
+
     fn retain_remote_browser_evidence(
         &mut self,
         origin: &Witness,

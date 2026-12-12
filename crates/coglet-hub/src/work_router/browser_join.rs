@@ -201,7 +201,7 @@ impl Store {
         check_link_witness(&tx, &link, Some(w), now.unix_s)?;
         let (binding, _) = retained_pin(&tx, WorkRole::Origin, request)?;
         let terminal = item.terminal.as_ref().ok_or(Error::Unavailable)?;
-        if retained && item.cancel {
+        if retained && (item.cancel || now.logical_us.is_none_or(|t| t >= item.local_deadline)) {
             audit(
                 &tx,
                 json!({"method":"work_browser.report.receiver_ack","request":request,"outcome":"audit_only"}),

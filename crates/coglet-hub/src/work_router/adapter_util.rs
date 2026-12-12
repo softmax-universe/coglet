@@ -41,3 +41,28 @@ pub(super) fn refusal(e: &Error) -> Option<(&'static str, &'static str)> {
         _ => return None,
     })
 }
+
+impl Store {
+    /// Read-only precheck of the envelope window the ordinary adapter will
+    /// enforce, so callers can refuse before retaining any dependent evidence.
+    pub(super) fn work_adapter_precheck_window(
+        &self,
+        surface: &str,
+        grant_epoch: u64,
+        deadline: u64,
+        adapter_us: u64,
+    ) -> Result<()> {
+        let tx = self.db.unchecked_transaction()?;
+        let pin = load_epoch(&tx, surface, grant_epoch)?.ok_or(Error::Denied)?;
+        if adapter_us >= pin.expires_us {
+            return Err(Error::Denied);
+        }
+        if deadline <= adapter_us {
+            return Err(Error::DeadlineExceeded);
+        }
+        if deadline - adapter_us > MAX_ACTION_AHEAD_US {
+            return Err(Error::Invalid);
+        }
+        Ok(())
+    }
+}
