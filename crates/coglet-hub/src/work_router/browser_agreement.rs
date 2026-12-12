@@ -24,25 +24,6 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
         BEGIN SELECT RAISE(ABORT,'original browser request pin is immutable'); END;")?;
     Ok(())
 }
-pub(in crate::work_router) fn retained_pin(
-    tx: &Connection,
-    role: WorkRole,
-    request: &str,
-) -> Result<(BrowserBinding, Value)> {
-    let (body, registration): (String, String) = tx
-        .query_row(
-            "SELECT b.body,b.registration FROM work_browser_bindings b JOIN work_browser_items i
-        ON i.link=b.link AND i.generation=b.generation WHERE i.role=?1 AND i.request=?2",
-            params![role.as_str(), request],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
-        .optional()?
-        .ok_or(Error::Unavailable)?;
-    Ok((
-        serde_json::from_str(&body)?,
-        serde_json::from_str(&registration)?,
-    ))
-}
 /// Validate the closed receipt projection against the already admitted action.
 pub(in crate::work_router) fn check_completion_evidence(
     original: &Value,

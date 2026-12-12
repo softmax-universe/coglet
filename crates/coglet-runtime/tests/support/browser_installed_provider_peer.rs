@@ -18,8 +18,8 @@ pub(super) struct Peer {
     pub done: thread::JoinHandle<Vec<u8>>,
 }
 pub(super) fn pair_with_ingress_wait(
-    provider: &str,
     ingress_wait: Duration,
+    second: bool,
 ) -> (NativeBrowserProviderConnection, Peer) {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path();
@@ -101,8 +101,6 @@ pub(super) fn pair_with_ingress_wait(
     }
     let socket = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
     let (start, rx) = mpsc::channel();
-    let provider = provider.to_owned();
-    let server_provider = provider.clone();
     let done = thread::spawn(move || {
         let (tcp, _) = listener.accept().unwrap();
         tcp.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
@@ -126,16 +124,15 @@ pub(super) fn pair_with_ingress_wait(
             "{key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
         )));
         stream.write_all(format!("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n").as_bytes()).unwrap();
-        let call = if server_provider == "openai" {
-            serde_json::json!({"type":"response.function_call_arguments.done","name":"face.do","call_id":"fixture-original-call","arguments":"{\"app\":\"browser\",\"request\":\"open https://example.com/\"}"})
-        } else {
-            serde_json::json!({"toolCall":{"functionCalls":[{"id":"fixture-original-call","name":"face.do","args":{"app":"browser","request":"open https://example.com/"}}]}})
-        };
-        let payload = serde_json::to_vec(&call).unwrap();
-        let mut frame = vec![0x81, 126];
-        frame.extend_from_slice(&(payload.len() as u16).to_be_bytes());
-        frame.extend(payload);
-        stream.write_all(&frame).unwrap();
+        for id in ["fixture-original-call", "fixture-second-call"].into_iter().take(1 + usize::from(second)) {
+            let call = serde_json::json!({"type":"response.function_call_arguments.done","name":"face.do",
+                "call_id":id,"arguments":"{\"app\":\"browser\",\"request\":\"open https://example.com/\"}"});
+            let payload = serde_json::to_vec(&call).unwrap();
+            let mut frame = vec![0x81, 126];
+            frame.extend_from_slice(&(payload.len() as u16).to_be_bytes());
+            frame.extend(payload);
+            stream.write_all(&frame).unwrap();
+        }
         stream.flush().unwrap();
         let raw = rx.recv_timeout(ingress_wait).unwrap();
         let mut captured = Vec::new();
@@ -153,7 +150,6 @@ pub(super) fn pair_with_ingress_wait(
         }
         captured
     });
-    assert_eq!(provider, "openai");
     let mut connection =
         NativeBrowserProviderConnection::fixture_openai_loopback(socket, Arc::new(client)).unwrap();
     let deadline = Instant::now() + Duration::from_secs(3);

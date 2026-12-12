@@ -15,6 +15,17 @@ final class RuntimeSpawnDescriptorTests: XCTestCase {
         XCTAssertEqual(remote.arguments, ["--remote-receiver", receiver.path, original.path])
     }
 
+    func testInstalledBrowserReceiverStatusThenClock() throws {
+        var pending = true
+        let status = Data(#"{"device":"receiver","hub":"router"}"#.utf8)
+        XCTAssertNil(try RuntimeInstalledBrowserClock.startupClock(status, receiverPending: &pending))
+        XCTAssertThrowsError(try RuntimeInstalledBrowserClock.startupClock(status, receiverPending: &pending))
+        let clock = Data(#"{"stage":"clock","origin":"face","executor":"browser","speech_source":"speech","browser_source":"adapter","anchor":"a","instance":"b","runtime_us":42,"continuous_us":43}"#.utf8)
+        XCTAssertEqual(try RuntimeInstalledBrowserClock.startupClock(clock, receiverPending: &pending)?.runtime_us, 42)
+        pending = true
+        XCTAssertEqual(try RuntimeInstalledBrowserClock.startupClock(clock, receiverPending: &pending)?.continuous_us, 43)
+    }
+
     func testRetainedIdentityRejectsDifferentSignedExecutable() {
         XCTAssertThrowsError(try RuntimeRetainedIdentity(URL(fileURLWithPath: "/bin/cat")))
     }

@@ -146,6 +146,7 @@ impl Store {
         presence::initialize(&tx)?;
         peering::initialize(&tx)?;
         work_router::initialize(&tx)?;
+        work_router::browser_poll::initialize(&tx)?;
         #[cfg(feature = "private-ownership-foundation")]
         kernel::private_ownership::initialize(&tx)?;
         tx.commit()?;

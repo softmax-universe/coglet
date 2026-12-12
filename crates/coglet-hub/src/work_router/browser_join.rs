@@ -1,8 +1,5 @@
 //! Explicit local custody composition; no new transport or private-export grant.
-use super::{
-    agreement::{check_completion_evidence, retained_pin},
-    *,
-};
+use super::{agreement::check_completion_evidence, *};
 use coglet_runtime::browser_work::{
     BrowserAssignmentReceipt, BrowserExecutionReadiness, BrowserJoinedEvidence,
     BrowserRegistration, BrowserReportReceipt,
@@ -42,6 +39,25 @@ pub(super) fn initialize_join(db: &Connection) -> Result<()> {
         CREATE TRIGGER IF NOT EXISTS work_browser_operations_d BEFORE DELETE ON work_browser_operations
         BEGIN SELECT RAISE(ABORT,'browser operation is immutable'); END;")?;
     Ok(())
+}
+pub(in crate::work_router) fn retained_pin(
+    tx: &Connection,
+    role: WorkRole,
+    request: &str,
+) -> Result<(BrowserBinding, Value)> {
+    let (body, registration): (String, String) = tx
+        .query_row(
+            "SELECT b.body,b.registration FROM work_browser_bindings b JOIN work_browser_items i
+        ON i.link=b.link AND i.generation=b.generation WHERE i.role=?1 AND i.request=?2",
+            params![role.as_str(), request],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?
+        .ok_or(Error::Unavailable)?;
+    Ok((
+        serde_json::from_str(&body)?,
+        serde_json::from_str(&registration)?,
+    ))
 }
 pub(in crate::work_router) trait Readiness {
     fn request(&self) -> Option<&str>;
@@ -146,16 +162,7 @@ impl Store {
         receipt: &BrowserReportReceipt,
         now: &WorkClock,
     ) -> Result<()> {
-        self.work_browser_ack_report_inner(w, receipt, now, false)
-    }
-    pub(in crate::work_router) fn work_browser_ack_report_inner(
-        &mut self,
-        w: &Witness,
-        receipt: &BrowserReportReceipt,
-        now: &WorkClock,
-        retained: bool,
-    ) -> Result<()> {
-        self.work_browser_ack_report_data(w, &serde_json::to_value(receipt)?, now, retained)
+        self.work_browser_ack_report_data(w, &serde_json::to_value(receipt)?, now, false)
     }
 
     pub(in crate::work_router) fn work_browser_ack_report_data(
@@ -238,16 +245,7 @@ impl Store {
         receipt: &BrowserAssignmentReceipt,
         now: &WorkClock,
     ) -> Result<()> {
-        self.work_browser_ack_assignment_inner(w, receipt, now, false)
-    }
-    pub(in crate::work_router) fn work_browser_ack_assignment_inner(
-        &mut self,
-        w: &Witness,
-        receipt: &BrowserAssignmentReceipt,
-        now: &WorkClock,
-        retained: bool,
-    ) -> Result<()> {
-        self.work_browser_ack_assignment_data(w, &serde_json::to_value(receipt)?, now, retained)
+        self.work_browser_ack_assignment_data(w, &serde_json::to_value(receipt)?, now, false)
     }
 
     pub(in crate::work_router) fn work_browser_ack_assignment_data(
@@ -655,6 +653,18 @@ impl Store {
         }
         result
     }
+}
+
+pub(in crate::work_router) fn dispatch_preflight(item: &Item, link: &WorkLink, original: &Value) -> Result<()> {
+    if item.cancel || item.terminal.is_some() || item.state != "assigned"
+        || link.clock_offset != 0 || item.body.as_ref() != Some(original)
+    {
+        return Err(Error::Denied);
+    }
+    Ok(())
+}
+
+impl Store {
     /// Final provider publication boundary, entered ONLY from the opaque native
     /// poll after locking the original origin, then executor. Unlike dispatch,
     /// both Store items are terminal here; immutable receipts are not permits.

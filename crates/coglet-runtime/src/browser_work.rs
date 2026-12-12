@@ -604,7 +604,8 @@ pub struct BrowserJoinedEvidence {
 }
 /// Closed projection for an authenticated receiver's ordinary completion.
 /// Decoded projections are data. They do not confer receiver authority.
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct BrowserCompletionEvidence {
     pub request_digest: String,
     pub correlation_id: String,
@@ -628,25 +629,10 @@ impl BrowserCompletionEvidence {
     /// Accept only closed records at both levels. Serde's derived struct
     /// deserializer also accepts positional arrays in self-describing codecs.
     pub fn decode(value: serde_json::Value) -> crate::Result<Self> {
-        use serde::Deserialize;
-
         if !value.is_object() || !value["open"].is_object() || !value["keep"].is_object() {
             return Err("invalid_argument: browser completion evidence record".into());
         }
-        #[derive(Deserialize)]
-        #[serde(remote = "BrowserCompletionEvidence", deny_unknown_fields)]
-        struct Fields {
-            request_digest: String,
-            correlation_id: String,
-            binding: BrowserBinding,
-            revision: String,
-            code_generation: u64,
-            delegation_generation: u64,
-            open_arguments_sha256: String,
-            open: BrowserCompletionOperation,
-            keep: BrowserCompletionOperation,
-        }
-        Fields::deserialize(value)
+        serde_json::from_value(value)
             .map_err(|_| "invalid_argument: browser completion evidence".into())
     }
 }

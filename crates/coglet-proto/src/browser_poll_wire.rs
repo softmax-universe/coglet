@@ -14,13 +14,8 @@ pub struct BrowserPollKey {
 impl BrowserPollKey {
     pub fn decode(value: &Value) -> Option<Self> {
         let key: Self = serde_json::from_value(value.clone()).ok()?;
-        let id = |s: &str| {
-            s.len() == 32
-                && s.bytes()
-                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-        };
-        (id(&key.request)
-            && id(&key.cursor)
+        (hex(&key.request, 32)
+            && hex(&key.cursor, 32)
             && matches!(key.kind.as_str(), "effect" | "provider")
             && (1..=4096).contains(&key.ordinal))
         .then_some(key)
@@ -52,22 +47,19 @@ pub(super) fn check_reply(request: &Value, reply: &Value) -> Result<(), Transpor
     validate("profile-map", &reply["result"])
 }
 
+fn hex(value: &str, size: usize) -> bool {
+    value.len() == size && value.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
 fn valid(operation: &Value, body: &Value) -> bool {
-    let hex = |v: &Value, size| {
-        v.as_str().is_some_and(|s| {
-            s.len() == size
-                && s.bytes()
-                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-        })
-    };
     let shared = || {
         body.as_object().is_some_and(|b| b.len() == 4)
-            && hex(&body["owner_lifetime"], 32)
+            && body["owner_lifetime"].as_str().is_some_and(|id| hex(id, 32))
             && body["clock"].as_u64().is_some_and(|n| n > 0)
             && BrowserPollKey::decode(&body["poll"]).is_some()
     };
     match operation.as_str() {
-        Some("poll.begin") => shared() && hex(&body["digest"], 64),
+        Some("poll.begin") => shared() && body["digest"].as_str().is_some_and(|digest| hex(digest, 64)),
         Some("poll.resolve") => {
             shared()
                 && matches!(
