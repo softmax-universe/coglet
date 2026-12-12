@@ -79,7 +79,7 @@ impl DeviceHandler {
         }
     }
 
-    pub(super) fn clock_fn(&self) -> impl Fn() -> Option<u64> + Send + 'static {
+    pub(super) fn clock_fn(&self) -> impl Fn() -> Option<u64> + Send + 'static + use<> {
         let clock = self.inner.clock.clone();
         move || clock()
     }

@@ -1,6 +1,7 @@
 //! Bidirectional operation transport on an authenticated iroh connection.
 //! Enrollment and operation authority are supplied by the service; this module
 //! never turns transport identity or negotiation into a grant.
+pub use crate::browser_poll_wire::BrowserPollKey;
 use crate::scheduler::{Classification, PeerScheduler};
 use crate::wire::{read_frame, write_frame};
 use iroh::{EndpointId, endpoint::Connection};
@@ -1043,6 +1044,7 @@ impl Session {
             if reply.as_object().is_none_or(|o| o.len() != 3)
                 || reply["correlation_id"] != request["correlation_id"]
                 || !reply["result"].is_object()
+                || !crate::browser_poll_wire::valid_reply(&request["params"], &reply["result"])
             {
                 return Err(error("browser work reply shape"));
             }
@@ -1120,9 +1122,10 @@ impl Session {
                 || request["params"].as_object().is_none_or(|p| p.len() != 2)
                 || !matches!(request["params"]["operation"].as_str(), Some(
                     "open" | "intent.request" | "intent.complete" | "intent.cancel"
-                    | "intent.assign.ack" | "intent.report.ack"
+                    | "intent.assign.ack" | "intent.report.ack" | "poll.begin" | "poll.resolve"
                 ))
                 || !request["params"]["body"].is_object()
+                || !crate::browser_poll_wire::valid(&request["params"]["operation"], &request["params"]["body"])
             {
                 return Err(error("browser work request shape"));
             }

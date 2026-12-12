@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "id": {"type": "string", "minLength": 32, "maxLength": 32, "pattern": "^[0-9a-f]+$"},
+    "positive": {"type": "integer", "minimum": 1, "maximum": 18446744073709551615},
+    "poll": {
+      "type": "object", "additionalProperties": false,
+      "required": ["request", "kind", "cursor", "ordinal"],
+      "properties": {
+        "request": {"$ref": "#/$defs/id"},
+        "kind": {"enum": ["effect", "provider"]},
+        "cursor": {"$ref": "#/$defs/id"},
+        "ordinal": {"type": "integer", "minimum": 1, "maximum": 4096}
+      }
+    }
+  },
+  "type": "object", "additionalProperties": false, "required": ["operation", "body"],
+  "properties": {
+    "operation": {"enum": ["poll.begin", "poll.resolve"]},
+    "body": {
+      "type": "object", "additionalProperties": false, "maxProperties": 4,
+      "required": ["owner_lifetime", "clock", "poll"],
+      "properties": {
+        "owner_lifetime": {"$ref": "#/$defs/id"}, "clock": {"$ref": "#/$defs/positive"},
+        "poll": {"$ref": "#/$defs/poll"}, "progress": {"enum": ["pending", "complete", "failed"]},
+        "digest": {"type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[0-9a-f]+$"}
+      }
+    }
+  },
+  "if": {"properties": {"operation": {"const": "poll.begin"}}},
+  "then": {"properties": {"body": {"required": ["digest"]}}},
+  "else": {"properties": {"body": {"required": ["progress"]}}}
+}

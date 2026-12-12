@@ -23,6 +23,7 @@ pub trait NativeBrowserProviderPoll {
     fn owner_generation(&self) -> u64;
     fn executor_generation(&self) -> u64;
     fn request(&self) -> Result<Value>;
+    fn cursor(&self) -> &str;
     fn binding(&self) -> &crate::browser_work::BrowserBinding;
     fn sample(&self) -> Result<(Option<u64>, u64, u64)>;
     fn readiness(&self) -> Result<crate::browser_work::BrowserExecutionReadiness>;
@@ -32,6 +33,13 @@ pub trait NativeBrowserProviderPoll {
     ) -> Result<Poll<std::io::Result<bool>>>;
 }
 impl RuntimeService {
+    pub fn check_original_browser_disclosure(&self, action: &Value, now: u64) -> Result<()> {
+        self.check_browser_provider_disclosure(
+            action["id"].as_str().ok_or("permission_denied")?,
+            self.original_browser_provider_destination(action)?, now,
+        )
+    }
+
     /// Recover the destination from authenticated native ingress in the original
     /// WAL instance, never from an approval, provider alias or remote reply.
     pub fn original_browser_provider_destination(
