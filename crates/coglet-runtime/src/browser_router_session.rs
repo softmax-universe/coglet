@@ -192,6 +192,19 @@ impl BrowserRouterSession {
         #[cfg(not(feature = "native-engine"))]
         Err("unavailable: native engine not built".into())
     }
+    /// Publication must not reserve a terminal while the executor's compiled
+    /// wake still owns unresolved custody. A finished thread is not sufficient:
+    /// poll_guest must join and validate its result first.
+    pub fn guest_idle(&self) -> bool {
+        #[cfg(feature = "native-engine")]
+        {
+            self.wake.is_none()
+        }
+        #[cfg(not(feature = "native-engine"))]
+        {
+            true
+        }
+    }
     /// Select only an actual compiled Face intent action; never an arbitrary ID.
     pub fn next_act(&mut self) -> Result<Option<Value>> {
         if self.gate.as_ref().is_some_and(|gate| !gate.is_open()) {

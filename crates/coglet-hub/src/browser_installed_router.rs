@@ -248,6 +248,9 @@ impl BrowserInstalledRouter {
     pub fn last_boundary(&self) -> &'static str {
         self.boundary
     }
+    pub(crate) fn publication_idle(&self) -> bool {
+        self.origin.guest_idle() && self.executor.guest_idle()
+    }
     fn poll_inner(&mut self) -> Result<bool> {
         if Instant::now() >= self.until {
             return Err(Error::DeadlineExceeded);
@@ -431,7 +434,10 @@ impl BrowserInstalledRouter {
         let original = self.administrator_original(request)?;
         // A compiled guest may have detached the WAL writer since the last
         // poll. Wait for that SAME writer before acquiring SQL authority.
-        let mut runtime = self.origin.lock_committed().map_err(|_| Error::Unavailable)?;
+        let mut runtime = self
+            .origin
+            .lock_committed()
+            .map_err(|_| Error::Unavailable)?;
         let time = logical_time(&runtime)?;
         #[cfg(feature = "browser-installed-host")]
         if let Some(remote) = &self.remote {
