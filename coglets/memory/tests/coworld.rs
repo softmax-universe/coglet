@@ -242,8 +242,24 @@ impl Host for Overlay {
         panic!("no effects")
     }
     fn read_file(&mut self, p: &str) -> Result<Option<Vec<u8>>, HostError> {
-        assert!([guest::CONFIG, guest::STATE, "/data/inbox.jsonl"].contains(&p));
+        assert!(
+            [guest::CONFIG, guest::STATE].contains(&p),
+            "inbox must use bounded reads"
+        );
         Ok(self.files.get(p).cloned())
+    }
+    fn read_file_range(
+        &mut self,
+        p: &str,
+        offset: u64,
+        limit: usize,
+    ) -> Result<Option<Vec<u8>>, HostError> {
+        assert_eq!(p, "/data/inbox.jsonl");
+        assert!(limit <= 65537 || (offset == 0 && limit == 1024 * 1024 + 1));
+        Ok(self.files.get(p).map(|bytes| {
+            let start = usize::try_from(offset).unwrap().min(bytes.len());
+            bytes[start..bytes.len().min(start + limit)].to_vec()
+        }))
     }
     fn write_file(&mut self, p: &str, b: &[u8]) -> Result<(), HostError> {
         assert_eq!(p, guest::STATE);
@@ -269,6 +285,124 @@ fn run(h: &mut Overlay, events: &[Event]) -> Result<(), HostError> {
     guest::wake(&mut Context::new(&mut staged, 0, 0, 0), events)?;
     *h = staged;
     Ok(())
+}
+#[test]
+fn growing_inbox_does_not_wedge_memory_and_replay_preserves_receipts() {
+    let mut h = Overlay::default();
+    h.files
+        .insert(guest::CONFIG.into(), br#"{"coworld":"arena"}"#.to_vec());
+    for n in 0..2700 {
+        let e = command(
+            &mut h,
+            n,
+            json!({"method":"memory.query","coworld":"arena","query":{"kind":"safety"}}),
+        );
+        run(&mut h, &[e]).unwrap();
+    }
+    assert!(h.files["/data/inbox.jsonl"].len() > 1024 * 1024);
+    let w = command(
+        &mut h,
+        2700,
+        json!({"method":"memory.write","coworld":"arena","expected_revision":0,"write":{"kind":"skill","skill":skill("house")}}),
+    );
+    run(&mut h, std::slice::from_ref(&w)).unwrap();
+    let q = command(
+        &mut h,
+        2701,
+        json!({"method":"memory.query","coworld":"arena","query":{"kind":"skills","intent":"house","capabilities":["mc.place"],"k":1}}),
+    );
+    run(&mut h, std::slice::from_ref(&q)).unwrap();
+    let state: Value = serde_json::from_slice(&h.files[guest::STATE]).unwrap();
+    assert_eq!(state["replies"][0]["value"][0]["id"], "house");
+    let before = h.files[guest::STATE].clone();
+    run(&mut h, &[w, q]).unwrap();
+    assert_eq!(h.files[guest::STATE], before);
+    // Reopening uses only retained files, not process-local cursor/cache state.
+    let mut reopened = Overlay {
+        files: h.files,
+        fail: false,
+    };
+    let e = command(
+        &mut reopened,
+        2702,
+        json!({"method":"memory.write","coworld":"arena","expected_revision":1,"write":{"kind":"set_aside","entry":{"skill_id":"house","version":1,"reason":"surprise","set_aside_at":1,"rollback_version":null}}}),
+    );
+    run(&mut reopened, &[e]).unwrap();
+    let state: Value = serde_json::from_slice(&reopened.files[guest::STATE]).unwrap();
+    assert_eq!(state["next_index"], 2703);
+    assert!(state["replies"][0].get("error").is_none(), "{state}");
+}
+#[test]
+fn cursor_migration_preserves_receipts_and_handles_already_large_log() {
+    let mut h = Overlay::default();
+    h.files
+        .insert(guest::CONFIG.into(), br#"{"coworld":"arena"}"#.to_vec());
+    let e = command(
+        &mut h,
+        0,
+        json!({"method":"memory.query","coworld":"arena","query":{"kind":"safety"}}),
+    );
+    run(&mut h, std::slice::from_ref(&e)).unwrap();
+    let old = String::from_utf8(h.files[guest::STATE].clone()).unwrap();
+    let cursor = serde_json::from_str::<Value>(&old).unwrap()["byte_cursor"]
+        .as_u64()
+        .unwrap();
+    // Old struct encoding: no byte_cursor field, same field order otherwise.
+    h.files.insert(
+        guest::STATE.into(),
+        old.replace(&format!(",\"byte_cursor\":{cursor}"), "")
+            .into_bytes(),
+    );
+    let mut events = vec![];
+    for n in 1..2700 {
+        events.push(command(
+            &mut h,
+            n,
+            json!({"method":"memory.query","coworld":"arena","query":{"kind":"safety"}}),
+        ));
+    }
+    assert!(h.files["/data/inbox.jsonl"].len() > 1024 * 1024);
+    run(&mut h, &[e]).unwrap();
+    let migrated: Value = serde_json::from_slice(&h.files[guest::STATE]).unwrap();
+    assert_eq!(migrated["byte_cursor"], cursor);
+    assert_eq!(
+        migrated["replies"],
+        serde_json::from_str::<Value>(&old).unwrap()["replies"]
+    );
+    for batch in events.chunks(16) {
+        run(&mut h, batch).unwrap();
+    }
+    let state: Value = serde_json::from_slice(&h.files[guest::STATE]).unwrap();
+    assert_eq!(state["next_index"], 2700);
+    assert_eq!(state["byte_cursor"], h.files["/data/inbox.jsonl"].len());
+}
+#[test]
+fn bounded_cursor_rejects_truncation_gaps_partial_rows_and_rolls_back() {
+    let mut h = Overlay::default();
+    h.files
+        .insert(guest::CONFIG.into(), br#"{"coworld":"arena"}"#.to_vec());
+    let q = json!({"method":"memory.query","coworld":"arena","query":{"kind":"safety"}});
+    let e = command(&mut h, 0, q.clone());
+    run(&mut h, &[e]).unwrap();
+    let first = command(&mut h, 1, q.clone());
+    let second = command(&mut h, 2, q);
+    let before = h.files[guest::STATE].clone();
+    assert!(run(&mut h, std::slice::from_ref(&second)).is_err());
+    assert_eq!(h.files[guest::STATE], before);
+    let full = h.files["/data/inbox.jsonl"].clone();
+    h.files.get_mut("/data/inbox.jsonl").unwrap().pop();
+    assert!(run(&mut h, &[first.clone(), second.clone()]).is_err());
+    assert_eq!(h.files[guest::STATE], before);
+    h.files.insert("/data/inbox.jsonl".into(), full);
+    h.fail = true;
+    assert!(run(&mut h, &[first.clone(), second.clone()]).is_err());
+    assert_eq!(h.files[guest::STATE], before);
+    h.fail = false;
+    run(&mut h, &[first, second]).unwrap();
+    h.files.insert("/data/inbox.jsonl".into(), vec![]);
+    let mut manage: Event = serde_json::from_value(json!({"source":"runtime","seq":0,"logical_time":0,"kind":"runtime.manage_step","payload":{},"correlation_id":"0".repeat(32)})).unwrap();
+    manage.kind = "runtime.manage_step".into();
+    assert!(run(&mut h, &[manage]).is_err());
 }
 #[test]
 fn near_full_query_preserves_write_and_refusal_receipts() {
