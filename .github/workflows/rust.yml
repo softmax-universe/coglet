@@ -60,6 +60,7 @@ jobs:
         id: select
         env:
           SOURCE_EVENT: ${{ github.event_name }}
+          SOURCE_PR_DRAFT: ${{ github.event.pull_request.draft == true }}
           SOURCE_RUN_SHA: ${{ github.sha }}
           SOURCE_PR_HEAD: ${{ github.event.pull_request.head.sha }}
           SOURCE_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}

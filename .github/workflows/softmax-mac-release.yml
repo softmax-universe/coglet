@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   proof:
-    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.adhoc)
+    if: (github.event_name == 'pull_request' && !github.event.pull_request.draft) || (github.event_name == 'workflow_dispatch' && inputs.adhoc)
     runs-on: blacksmith-12vcpu-macos-27
     timeout-minutes: 75
     steps:
