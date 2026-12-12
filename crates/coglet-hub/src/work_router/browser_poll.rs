@@ -10,7 +10,7 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
         token TEXT NOT NULL UNIQUE, channel TEXT NOT NULL, lifetime TEXT NOT NULL,
         origin_link TEXT NOT NULL, executor_link TEXT NOT NULL,
         origin_surface TEXT NOT NULL, executor_surface TEXT NOT NULL,
-        held INTEGER NOT NULL, finished INTEGER NOT NULL, until INTEGER NOT NULL DEFAULT 0,
+        held INTEGER NOT NULL, finished INTEGER NOT NULL, until INTEGER NOT NULL DEFAULT 0, deadline INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY(request,kind,cursor));",
     )?;
     const LINK: &str = "ROW.link IN (p.origin_link,p.executor_link)";
@@ -95,17 +95,31 @@ pub(super) fn resolve(
         .transaction_with_behavior(TransactionBehavior::Immediate)?;
     // Success progress needs a live lease AND both originals still inside their
     // own deadline; a late receipt releases the hold as failed (audit-only).
+    // The effective deadline stored by `begin` (originals, epochs) also bounds it.
+    let began: i64 = tx
+        .query_row(
+            "SELECT deadline FROM work_browser_polls WHERE token=?1 AND held=1",
+            [&digest(&json!([
+                hex::encode(channel),
+                body["owner_lifetime"],
+                body["poll"]
+            ]))?],
+            |r| r.get(0),
+        )
+        .optional()?
+        .unwrap_or(0);
     let in_time = match live_now {
         Some(anchor) => {
             let now = anchor.max(num(body, "clock")?);
-            [WorkRole::Origin, WorkRole::Executor]
-                .into_iter()
-                .all(|role| {
-                    load_item(&tx, role, &poll.request)
-                        .ok()
-                        .flatten()
-                        .is_some_and(|item| now < item.local_deadline)
-                })
+            u64::try_from(began).is_ok_and(|d| now < d)
+                && [WorkRole::Origin, WorkRole::Executor]
+                    .into_iter()
+                    .all(|role| {
+                        load_item(&tx, role, &poll.request)
+                            .ok()
+                            .flatten()
+                            .is_some_and(|item| now < item.local_deadline)
+                    })
         }
         None => false,
     };
@@ -256,7 +270,7 @@ pub(super) fn begin(
     match old {
         Some((n, false, false)) if n + 1 == poll.ordinal => {
             tx.execute(
-                "UPDATE work_browser_polls SET ordinal=?4,token=?5,held=1,until=?6
+                "UPDATE work_browser_polls SET ordinal=?4,token=?5,held=1,until=?6,deadline=?7
                 WHERE request=?1 AND kind=?2 AND cursor=?3",
                 params![
                     request,
@@ -264,7 +278,8 @@ pub(super) fn begin(
                     poll.cursor,
                     poll.ordinal,
                     token,
-                    hold_until
+                    hold_until,
+                    i64::try_from(deadline).unwrap_or(i64::MAX)
                 ],
             )?;
         }
@@ -279,7 +294,7 @@ pub(super) fn begin(
                 return Err(Error::Denied);
             }
             tx.execute(
-                "INSERT INTO work_browser_polls VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,1,0,?12)",
+                "INSERT INTO work_browser_polls VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,1,0,?12,?13)",
                 params![
                     request,
                     poll.kind,
@@ -292,7 +307,8 @@ pub(super) fn begin(
                     e.id()?,
                     surfaces[0],
                     surfaces[1],
-                    hold_until
+                    hold_until,
+                    i64::try_from(deadline).unwrap_or(i64::MAX)
                 ],
             )?;
         }
