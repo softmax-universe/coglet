@@ -1,0 +1,83 @@
+import Foundation
+
+/// Explicit attended-acceptance seam: lets a local operator deliver the exact
+/// final-transcript text that a person would otherwise speak, without audio.
+/// It is inert unless the app was launched with `--companion-acceptance-directory`
+/// and only reads an owner-only regular file inside that private directory. Text
+/// goes through the same `RuntimeHost.submitTranscript` path as local speech, so
+/// every guest, catalog, grant, consent and TCC check is unchanged.
+public enum AcceptanceTranscriptFile {
+    public static let name = "acceptance-transcripts.txt"
+    public static let maxBytes = 65_536
+    public static let maxLineBytes = 96
+    public struct Line: Equatable, Sendable { public let text: String; public let end: Int }
+    public struct Failure: Error, Equatable { public let reason: String }
+
+    private static func read(_ directory: URL) throws -> Data? {
+        let fd = Darwin.open(directory.appendingPathComponent(name).path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+        if fd < 0 {
+            if errno == ENOENT { return nil }
+            throw Failure(reason: "unreadable")
+        }
+        defer { Darwin.close(fd) }
+        var st = stat()
+        guard fstat(fd, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG, st.st_uid == getuid(),
+              (st.st_mode & 0o077) == 0, st.st_size >= 0, Int(st.st_size) <= maxBytes else {
+            throw Failure(reason: "unsafe")
+        }
+        return try FileHandle(fileDescriptor: fd, closeOnDealloc: false).readToEnd() ?? Data()
+    }
+    /// Current length, so lines written before launch are never replayed.
+    public static func size(directory: URL) -> Int { ((try? read(directory)) ?? nil)?.count ?? 0 }
+    /// Complete newline-terminated lines after `offset`. Invalid lines are
+    /// consumed with empty text; an unterminated tail waits for its newline.
+    public static func lines(directory: URL, after offset: Int) throws -> [Line] {
+        guard let data = try read(directory), offset >= 0, offset <= data.count else { return [] }
+        var out: [Line] = []
+        var start = offset
+        while start < data.count, let nl = data[start...].firstIndex(of: 0x0A) {
+            let raw = data[start..<nl]
+            start = nl + 1
+            guard raw.count <= maxLineBytes, raw.allSatisfy({ $0 < 128 }),
+                  let text = String(data: raw, encoding: .utf8), text.hasPrefix("acceptance "),
+                  text.trimmingCharacters(in: .whitespacesAndNewlines) == text else {
+                out.append(.init(text: "", end: start)); continue
+            }
+            out.append(.init(text: text, end: start))
+        }
+        return out
+    }
+}
+
+@MainActor public final class AcceptanceTranscriptInbox {
+    private let directory: URL
+    private let ready: @MainActor () -> Bool
+    private let submit: @MainActor (String) async -> Void
+    private var offset = 0
+    private var task: Task<Void, Never>?
+    public init(directory: URL, ready: @escaping @MainActor () -> Bool, submit: @escaping @MainActor (String) async -> Void) {
+        self.directory = directory; self.ready = ready; self.submit = submit
+    }
+    /// Ignores anything already in the file, then polls for appended lines.
+    public func start() {
+        guard task == nil else { return }
+        prime()
+        task = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                await self.drain()
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+        }
+    }
+    public func stop() { task?.cancel(); task = nil }
+    func prime() { offset = AcceptanceTranscriptFile.size(directory: directory) }
+    func drain() async {
+        guard ready(), let lines = try? AcceptanceTranscriptFile.lines(directory: directory, after: offset) else { return }
+        for line in lines {
+            guard ready() else { return }
+            offset = line.end
+            if !line.text.isEmpty { await submit(line.text) }
+        }
+    }
+}

@@ -301,6 +301,7 @@ final class ShellModel: ObservableObject {
     #endif
     private var runtimeSubscription: AnyCancellable?
     private var speechDelivery: Task<Void, Never>?
+    private var acceptanceTranscripts: AcceptanceTranscriptInbox?
     func configureRuntime() {
         guard !testing, !runtime.isTerminating, speechDelivery == nil else { return }
         runtimeSubscription = runtime.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
@@ -314,6 +315,18 @@ final class ShellModel: ObservableObject {
             faceHost.perform(action) { [weak self] error in self?.runtime.complete(action, error: error) }
         }
         Task { await runtime.start() }
+        // Explicit attended-acceptance launch only: an operator-appended transcript
+        // line takes the same RuntimeHost.submitTranscript path as local speech.
+        let launch = ProcessInfo.processInfo.arguments
+        if let i = launch.firstIndex(of: "--companion-acceptance-directory"), launch.indices.contains(i + 1) {
+            let inbox = AcceptanceTranscriptInbox(directory: URL(fileURLWithPath: launch[i + 1]),
+                ready: { [weak self] in self?.runtime.state == .running && self?.runtime.isTerminating == false },
+                submit: { [weak self] text in
+                    guard let self else { return }
+                    await runtime.submitTranscript(text, generation: runtime.generation)
+                })
+            acceptanceTranscripts = inbox; inbox.start()
+        }
         speechDelivery = Task { [weak self] in
             guard let self else { return }
             for await input in ptt.speechInput {
