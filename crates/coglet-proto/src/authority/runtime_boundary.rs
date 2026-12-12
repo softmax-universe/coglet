@@ -39,6 +39,7 @@ pub struct RuntimeAuthorizationWindow<'tx, 'db> {
 }
 
 impl RuntimeAuthorizationWindow<'_, '_> {
+    pub fn expires_at(&self) -> u64 { self.expires }
     /// Fail closed on missing time, rollback, or the exclusive expiry boundary.
     pub fn check_at(&self, now: Option<u64>) -> Result<()> {
         match now {
