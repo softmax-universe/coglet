@@ -1,6 +1,29 @@
 // Included under clock::tests to exercise real RuntimeService/WAL custody with
 // deterministic kernel faults. These are not installed-host/provider proofs.
 #[test]
+fn source_watch_missing_anchor_is_read_only_and_requires_explicit_initialization() {
+    use crate::RuntimeClockSource;
+    use std::sync::{Arc, Mutex};
+    let (dir, setup) = fixture("source-missing-anchor");
+    let path = dir.join("wal");
+    let service = Arc::new(Mutex::new(RuntimeService::open(&path, &setup, 128).unwrap()));
+    let before = std::fs::read(&path).unwrap();
+    let error = RuntimeClockSource::bind(service.clone()).err().unwrap();
+    assert_eq!(error, "runtime clock mapping missing");
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    // A failed observation must not poison a not-yet-established epoch. This
+    // disposable fixture uses the public native initializer, not WAL rewriting.
+    service.lock().unwrap().supervised_now().unwrap();
+    let initialized = std::fs::read(&path).unwrap();
+    let source = RuntimeClockSource::bind(service.clone()).unwrap();
+    assert_eq!(source.observe().unwrap().coglet(), setup["manifest"]["id"]);
+    assert_eq!(std::fs::read(&path).unwrap(), initialized);
+    drop(source);
+    drop(service);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn source_watch_fences_rollback_above_durable_time_across_clones() {
     use crate::RuntimeClockSource;
     use std::sync::atomic::{AtomicU64, Ordering};

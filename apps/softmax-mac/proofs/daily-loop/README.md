@@ -21,6 +21,12 @@ A successful run proves only the silent tool loop, not the parent live daily loo
 - A write result timeout is uncertain. Preserve the evidence and runtime; do not
   retry that assignment or re-run the same attempt. The runner reserves a new
   evidence file exclusively before launch and records an unknown outcome first.
+  A new evidence filename does not authorize another run on a consumed fixture:
+  the Python runner refuses an existing `runtime.wal` (even empty or symlinked),
+  and permanently reserves `.daily-loop-attempt` before starting its Swift owner.
+  Never delete either file to retry. This reservation serializes Python proof
+  runners only; the native runtime retains its own exclusive WAL writer lock.
+  Internal helper restart within the original attempt is still supported.
 - SIGINT/SIGTERM and timeout request the Swift owner's irreversible RuntimeHost
   termination fence and synchronous custody reaper (helpers use separate process
   groups). Python bounds cooperative cleanup to five seconds before its SIGKILL

@@ -46,6 +46,32 @@ def runtime_root(path):
     return root
 
 
+ATTEMPT_MARKER = ".daily-loop-attempt"
+
+
+def require_fresh_attempt(root):
+    # A new evidence filename is not permission to replay an interrupted write.
+    # Never open/reset a retained WAL or remove an old attempt reservation.
+    if os.path.lexists(root / "runtime.wal"):
+        raise ValueError("retained runtime WAL: inspect prior outcome; do not replay")
+    if os.path.lexists(root / ATTEMPT_MARKER):
+        raise ValueError("prior daily-loop attempt: inspect retained evidence; do not replay")
+
+
+def reserve_attempt(root):
+    if os.path.lexists(root / "runtime.wal"):
+        raise ValueError("retained runtime WAL: inspect prior outcome; do not replay")
+    fd = os.open(root / ATTEMPT_MARKER, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as marker:
+        marker.write("silent driver attempt reserved; never remove to replay\n")
+        marker.flush(); os.fsync(marker.fileno())
+    directory = os.open(root, os.O_RDONLY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
 def evaluate(stdout, returncode):
     try:
         rows = [json.loads(line) for line in stdout.splitlines()]
@@ -125,6 +151,7 @@ def main():
     if platform.system() != "Darwin":
         parser.error("native macOS required")
     root = runtime_root(args.runtime)
+    require_fresh_attempt(root)
     helpers = verified_helpers(args.app, {"cogletd": args.cogletd_sha256, "coglet-hub": args.hub_sha256}, args.team)
     package = Path(__file__).resolve().parents[1] / "proofs/daily-loop"
     # Build before reserving a live attempt; no assignments have been submitted yet.
@@ -152,6 +179,9 @@ def main():
             evidence.seek(0); json.dump(report, evidence, indent=2); evidence.truncate(); evidence.flush(); os.fsync(evidence.fileno())
         save()
         try:
+            # Kept forever, including interruption before the first tool call.
+            # O_EXCL serializes proof runners; this is not a runtime writer lock.
+            reserve_attempt(root)
             stdout, returncode = run_bounded([str(executable), str(root), "--acknowledge-live-write"], env)
             passed = evaluate(stdout, returncode)
             report.update(status="passed" if passed else "failed_or_unknown", native_silent_daily_loop=passed,

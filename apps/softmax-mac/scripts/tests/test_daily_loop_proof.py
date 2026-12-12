@@ -58,6 +58,30 @@ class DailyLoopProofTests(unittest.TestCase):
                 with self.assertRaises(ValueError): proof.runtime_root(alias)
                 with self.assertRaises(ValueError): proof.runtime_root(home)
 
+    def test_consumed_fixture_refuses_even_with_new_evidence_name(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            proof.require_fresh_attempt(root)
+            (root / "runtime.wal").write_bytes(b"retained state")
+            with self.assertRaisesRegex(ValueError, "retained runtime WAL"):
+                proof.require_fresh_attempt(root)
+            self.assertEqual((root / "runtime.wal").read_bytes(), b"retained state")
+            (root / "runtime.wal").unlink()
+            (root / "runtime.wal").symlink_to(root / "missing")
+            with self.assertRaises(ValueError):
+                proof.require_fresh_attempt(root)
+            with self.assertRaises(ValueError):
+                proof.reserve_attempt(root)
+
+    def test_attempt_reservation_is_exclusive_and_survives_interruption(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            proof.reserve_attempt(root)
+            with self.assertRaises(FileExistsError):
+                proof.reserve_attempt(root)
+            with self.assertRaisesRegex(ValueError, "prior daily-loop attempt"):
+                proof.require_fresh_attempt(root)
+
     def test_artifact_digest_mismatch_fails_before_launch(self):
         with tempfile.TemporaryDirectory() as directory:
             app = Path(directory).resolve() / "App.app"
