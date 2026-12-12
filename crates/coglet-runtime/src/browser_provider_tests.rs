@@ -73,6 +73,47 @@ fn browser_provider_denial_releases_only_fixed_public_failure_once() {
     assert!(f.fixture.service.browser_report_receipt(&id).is_ok());
 }
 
+#[test]
+fn browser_provider_deadline_unknown_effect_publishes_without_disclosure_or_report() {
+    let timeout = json!({"code":"deadline_exceeded","message":"work deadline elapsed; effect unknown",
+        "retryable":false,"details":{"effect":"unknown"}});
+    let mut f = ResultFixture::new("failed", timeout.clone());
+    let id = "1".repeat(32);
+    let action = "7".repeat(32);
+    let d = destination("openai");
+    // Before the original deadline this is neither a public failure nor disclosed.
+    assert!(
+        f.fixture
+            .service
+            .prepare_browser_provider_permission_failure(&f.speech, &id, &action, &d, 999)
+            .is_err()
+    );
+    assert!(f.fixture.service.deadline_terminal(&id, &action, 1000));
+    // At the original deadline: no report, no ACK, no disclosure grant.
+    let mut a = f
+        .fixture
+        .service
+        .prepare_browser_provider_permission_failure(&f.speech, &id, &action, &d, 1000)
+        .unwrap();
+    let (mut writer, mut reader) = SocketWriter::new(d);
+    let mut cx = Context::from_waker(Waker::noop());
+    assert!(matches!(
+        f.fixture
+            .service
+            .poll_browser_provider_result(&f.speech, &mut a, &mut writer, 1000, &mut cx)
+            .unwrap(),
+        Poll::Ready(Ok(true))
+    ));
+    let mut bytes = [0; 2048];
+    let n = reader.read(&mut bytes).unwrap();
+    let frames = decode_frames(&bytes[..n]);
+    let output: Value =
+        serde_json::from_str(frames[0]["item"]["output"].as_str().unwrap()).unwrap();
+    assert_eq!(output, json!({"status":"failed","value":timeout}));
+    let text = output.to_string();
+    assert!(!text.contains("https://") && !text.contains("Opened the requested page."));
+}
+
 use crate::browser_work::{BrowserProviderDestination, BrowserProviderWriter};
 use std::{
     io::{Read, Write},

@@ -21,6 +21,7 @@ pub(super) async fn run(
     ),
     publish_terminal: Option<bool>,
     child_control: bool,
+    remote: Option<&RemoteHub>,
 ) {
     let lock = StateLock::acquire(&env.root).unwrap();
     let path = env.root.join("authority.sqlite");
@@ -38,19 +39,41 @@ pub(super) async fn run(
     );
     let (connection, provider_peer) = provider;
     let household = "1".repeat(32);
-    let opening = BrowserInstalledSupervisor::open(
-        Store::open(&path).unwrap(),
-        &lock,
-        handler,
-        &household,
-        binding,
-        browser,
-        witness(env, owner),
-        witness(env, &binding.browser_executor),
-        connection,
-        speech,
-        Duration::from_secs(30),
-    );
+    let opening = async {
+        let mut origin = witness(env, owner);
+        let mut executor = witness(env, &binding.browser_executor);
+        if let Some(remote) = remote {
+            origin.grant.method = "hub.inbox".into();
+            executor.grant.method = "hub.inbox".into();
+            BrowserInstalledSupervisor::open_remote(
+                remote.session.clone(),
+                handler,
+                binding,
+                browser,
+                origin,
+                executor,
+                connection,
+                speech,
+                Duration::from_secs(30),
+            )
+            .await
+        } else {
+            BrowserInstalledSupervisor::open(
+                Store::open(&path).unwrap(),
+                &lock,
+                handler,
+                &household,
+                binding,
+                browser,
+                origin,
+                executor,
+                connection,
+                speech,
+                Duration::from_secs(30),
+            )
+            .await
+        }
+    };
     tokio::pin!(opening);
     let mut supervisor = loop {
         tokio::select! {
@@ -88,6 +111,7 @@ pub(super) async fn run(
             &parent,
             provider_peer,
             publish_terminal.unwrap(),
+            None,
         )
         .await;
         // The driver already retired the actual supervisor. The sole control
@@ -134,6 +158,7 @@ pub(super) async fn run(
             &handle,
             provider_peer,
             deny_disclosure,
+            remote,
         )
         .await;
         unsafe { (handle.release)(handle.context) };
