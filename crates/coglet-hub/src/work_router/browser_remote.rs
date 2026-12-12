@@ -527,7 +527,7 @@ impl BrowserRemote {
                         request,
                         &s.executor_surface,
                         lease.epoch[1],
-                        &sample()?.0,
+                        || Ok(sample()?.0),
                     )?)
                 } else {
                     None
@@ -633,7 +633,7 @@ impl BrowserRemote {
                         request,
                         &s.origin_surface,
                         lease.epoch[0],
-                        &sample()?.0,
+                        || Ok(sample()?.0),
                     )?)
                 } else {
                     None
@@ -709,7 +709,7 @@ impl Store {
                 }
                 if o.terminal.as_ref() == Some(args) {
                     let acked: bool = tx.query_row(
-                        "SELECT EXISTS(SELECT 1 FROM work_browser_report_acks WHERE request=?1)",
+                        "SELECT EXISTS(SELECT 1 FROM work_browser_deliveries WHERE role='origin' AND request=?1)",
                         [request],
                         |r| r.get(0),
                     )?;

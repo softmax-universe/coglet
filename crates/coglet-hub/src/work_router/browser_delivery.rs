@@ -102,7 +102,7 @@ impl Store {
             request,
             router.surface(),
             router.grant_epoch(),
-            now,
+            || Ok(*now),
         )
     }
 
@@ -113,11 +113,13 @@ impl Store {
         request: &str,
         surface: &str,
         epoch: u64,
-        now: &AdapterNow,
+        now: impl FnOnce() -> Result<AdapterNow>,
     ) -> Result<Value> {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        // Sampled inside the canonical writer, after any lock wait.
+        let now = &now()?;
         let (item, link) = guard_item(&tx, role, request)?;
         check_link_witness(&tx, &link, Some(w), now.work.unix_s)?;
         let adapter_us = now.adapter_us.ok_or(Error::DeadlineExceeded)?;

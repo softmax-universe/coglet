@@ -609,6 +609,20 @@ async fn remote_browser_store_chain_fences_each_poll_and_rejects_wrong_owner_tup
         .unwrap();
     let event = &reply["event"];
     assert_eq!(event["kind"], "intent.report");
+    // Retained report delivery is uncertain admission, never permission to
+    // redeliver the same report.
+    let retry = env
+        .call(
+            &session,
+            &e,
+            "intent.complete",
+            json!({"owner_lifetime":lease,"clock":1000,"act":complete,"evidence":evidence}),
+        )
+        .unwrap();
+    assert!(
+        retry["event"].is_null(),
+        "retained report is not redelivered"
+    );
     // Simulate a transient failure of the origin join after the executor
     // terminal committed: the identical retry finishes the join, nothing else.
     let executor_terminal: String = env
@@ -622,7 +636,11 @@ async fn remote_browser_store_chain_fences_each_poll_and_rejects_wrong_owner_tup
         .unwrap();
     env.store
         .db
-        .execute_batch("DROP TRIGGER work_router_items_immutable")
+        .execute_batch(
+            "DROP TRIGGER work_router_items_immutable;
+             DROP TRIGGER work_browser_deliveries_d;
+             DELETE FROM work_browser_deliveries WHERE role='origin';",
+        )
         .unwrap();
     env.store
         .db
@@ -653,6 +671,9 @@ async fn remote_browser_store_chain_fences_each_poll_and_rejects_wrong_owner_tup
         )
         .unwrap();
     assert_eq!(resumed["event"]["kind"], "intent.report");
+    // The synthetic pre-delivery failure removed the first retained event, so
+    // the receiver acknowledges the one event actually retained by the resume.
+    let event = &resumed["event"];
     let after: String = env
         .store
         .db
