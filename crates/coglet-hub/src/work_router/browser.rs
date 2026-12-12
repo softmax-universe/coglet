@@ -13,7 +13,10 @@ pub(super) use agreement::local_retain_origin_pin;
 pub(super) use binding as local_binding;
 use coglet_runtime::browser_work::BrowserRegistration;
 use coglet_types_current::browser_work::{BrowserBinding, INTENT_PIN};
-pub(super) use joined::{Readiness, check_joined, check_readiness, check_work_readiness, dispatch_preflight, retained_pin};
+pub(super) use joined::{
+    Readiness, check_joined, check_readiness, check_work_readiness, dispatch_preflight,
+    retained_pin,
+};
 
 pub(super) fn initialize(db: &Connection) -> Result<()> {
     joined::initialize_join(db)?;
@@ -225,7 +228,12 @@ impl Store {
         now: &WorkClock,
     ) -> Result<()> {
         Self::work_browser_pin_registration_record(
-            tx, link, w, registration.binding(), &registration_value(registration), now,
+            tx,
+            link,
+            w,
+            registration.binding(),
+            &registration_value(registration),
+            now,
         )
     }
 
@@ -471,8 +479,12 @@ mod tests {
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn provider_preflight(
-    tx: &Transaction<'_>, owner: &Witness, original: &Value,
-    owner_generation: u64, executor_generation: u64, ready: &dyn Readiness,
+    tx: &Transaction<'_>,
+    owner: &Witness,
+    original: &Value,
+    owner_generation: u64,
+    executor_generation: u64,
+    ready: &dyn Readiness,
     initial: (Option<u64>, u64, u64),
 ) -> Result<(WorkLink, WorkLink, (u64, u64))> {
     let request = field(original, "request")?;
@@ -525,5 +537,9 @@ pub(super) fn provider_preflight(
         check_joined(tx, WorkRole::Origin, request, report)?;
         check_joined(tx, WorkRole::Executor, request, report)?;
     }
-    Ok((o, e, (origin_item.local_deadline, executor_item.local_deadline)))
+    Ok((
+        o,
+        e,
+        (origin_item.local_deadline, executor_item.local_deadline),
+    ))
 }

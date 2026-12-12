@@ -59,9 +59,7 @@ impl Store {
         request: &str,
         authority_current: bool,
         mut observe: impl FnMut(&Transaction<'_>) -> Result<WorkClock>,
-        mut browser_current: Option<
-            &mut dyn FnMut() -> Result<Box<dyn browser::Readiness>>,
-        >,
+        mut browser_current: Option<&mut dyn FnMut() -> Result<Box<dyn browser::Readiness>>>,
     ) -> Result<Value> {
         // ONE writer owns the exact link/item, current Authority, peering and
         // assignment mutation. Separate disclosure/read transactions allow an

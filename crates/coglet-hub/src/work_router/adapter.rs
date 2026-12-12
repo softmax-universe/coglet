@@ -569,10 +569,16 @@ impl Store {
             coglet_runtime::browser_work::BrowserExecutionReadiness,
         )>,
     ) -> Result<ActOutcome> {
-        self.work_adapter_act_inner(surface, w, act, None, Some(&mut || {
-            let (now, ready) = observe()?;
-            Ok((now, Box::new(ready)))
-        }))
+        self.work_adapter_act_inner(
+            surface,
+            w,
+            act,
+            None,
+            Some(&mut || {
+                let (now, ready) = observe()?;
+                Ok((now, Box::new(ready)))
+            }),
+        )
     }
 
     pub(super) fn work_adapter_act_inner(
@@ -581,9 +587,7 @@ impl Store {
         w: &Witness,
         act: &Value,
         now: Option<&AdapterNow>,
-        mut observe: Option<
-            &mut dyn FnMut() -> Result<(AdapterNow, Box<dyn browser::Readiness>)>,
-        >,
+        mut observe: Option<&mut dyn FnMut() -> Result<(AdapterNow, Box<dyn browser::Readiness>)>>,
     ) -> Result<ActOutcome> {
         let e = parse_envelope(surface, act)?;
         let tx = self
@@ -698,7 +702,13 @@ impl Store {
                 return Err(Error::DeadlineExceeded);
             }
             let request = field(&e.args, "request")?;
-            browser::check_work_readiness(&tx, WorkRole::Executor, request, ready.as_ref(), &fresh.work)?;
+            browser::check_work_readiness(
+                &tx,
+                WorkRole::Executor,
+                request,
+                ready.as_ref(),
+                &fresh.work,
+            )?;
             let (item, link) = guard_item(&tx, WorkRole::Executor, request)?;
             if fresh.work.logical_us.ok_or(Error::DeadlineExceeded)? >= item.local_deadline {
                 return Err(Error::DeadlineExceeded);

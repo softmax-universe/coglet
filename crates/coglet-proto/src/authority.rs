@@ -164,20 +164,25 @@ impl Authority {
           CREATE TABLE IF NOT EXISTS proto_grants(peer TEXT NOT NULL, method TEXT NOT NULL, target TEXT NOT NULL, expires TEXT NOT NULL, generation TEXT NOT NULL, PRIMARY KEY(peer,method,target));")?;
         patches::initialize(&mut db).map_err(|_| AuthorityError::Storage)?;
         Self::initialize_browser_poll(&db)?;
-        Ok(Self(Arc::new(Mutex::new(State {
-            db,
-            window: None,
-            operator_window: None,
-            invites: HashMap::new(),
-            rate_epoch: Instant::now(),
-            attempts: HashMap::new(),
-            total_attempts: 0,
-        })), Arc::new(Mutex::new(()))))
+        Ok(Self(
+            Arc::new(Mutex::new(State {
+                db,
+                window: None,
+                operator_window: None,
+                invites: HashMap::new(),
+                rate_epoch: Instant::now(),
+                attempts: HashMap::new(),
+                total_attempts: 0,
+            })),
+            Arc::new(Mutex::new(())),
+        ))
     }
     /// Acquire before either Authority or a coordinator when an operation
     /// needs both. This orders receiver browser work against lifecycle calls.
     pub fn lock_runtime_order(&self) -> std::result::Result<std::sync::MutexGuard<'_, ()>, String> {
-        self.1.lock().map_err(|_| "authority storage unavailable".into())
+        self.1
+            .lock()
+            .map_err(|_| "authority storage unavailable".into())
     }
 
     /// Open an operator-controlled monotonic enrollment window. Default closed.
