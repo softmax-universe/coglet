@@ -459,6 +459,12 @@ impl BrowserRemote {
                 if tuple(&action["args"])? != tuple(&original.envelope["act"]["action"]["args"])? {
                     return Err(Error::Denied);
                 }
+                store.work_adapter_precheck_window(
+                    surface,
+                    num(act, "grant_epoch")?,
+                    num(action, "deadline")?,
+                    logical,
+                )?;
                 if action["args"]["status"] == "succeeded" {
                     store.retain_remote_browser_evidence(
                         &origin,

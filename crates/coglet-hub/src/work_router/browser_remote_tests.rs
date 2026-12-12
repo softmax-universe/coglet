@@ -420,6 +420,30 @@ async fn remote_browser_store_chain_fences_each_poll_and_rejects_wrong_owner_tup
     }
     let mut complete = complete;
     complete["action"]["args"]["summary"] = json!(coglet_types_current::browser_work::SUMMARY);
+    // An expired completion envelope is refused before evidence is retained.
+    let mut expired = complete.clone();
+    expired["action"]["deadline"] = json!(1u64);
+    assert!(
+        env.call(
+            &session,
+            &e,
+            "intent.complete",
+            json!({"owner_lifetime":lease,"clock":1000,"act":expired,"evidence":evidence})
+        )
+        .is_err()
+    );
+    let count = |t: &str| -> i64 {
+        env.store
+            .db
+            .query_row(&format!("SELECT COUNT(*) FROM {t}"), [], |r| r.get(0))
+            .unwrap()
+    };
+    assert_eq!(
+        count("work_browser_receipts"),
+        0,
+        "expired envelope retains no evidence"
+    );
+    assert_eq!(count("work_browser_operations"), 0);
     // Original tuple mismatch (deadline) is refused before evidence is retained.
     let mut moved = complete.clone();
     moved["action"]["args"]["deadline"] = json!(args["deadline"].as_u64().unwrap() + 1);
