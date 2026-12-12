@@ -19,6 +19,20 @@ impl Authority {
             &dyn Fn() -> std::result::Result<u64, String>,
         ) -> std::result::Result<T, String>,
     ) -> std::result::Result<T, String> {
+        self.browser_poll_boundary(hub, device, targets, clock, None, apply)
+    }
+
+    pub fn browser_poll_boundary<T>(
+        &self,
+        hub: EndpointId,
+        device: EndpointId,
+        targets: [(&str, u64); 2],
+        clock: impl Fn() -> Option<u64>,
+        hold: Option<&str>,
+        apply: impl FnOnce(
+            &dyn Fn() -> std::result::Result<u64, String>,
+        ) -> std::result::Result<T, String>,
+    ) -> std::result::Result<T, String> {
         let deny = || "permission_denied".to_owned();
         let mut state = self.0.lock().map_err(|_| deny())?;
         let tx = state
@@ -65,6 +79,13 @@ impl Authority {
             Ok(now)
         };
         recheck()?;
+        if let Some(token) = hold {
+            Self::retain_browser_poll_in(&tx, token, hub, targets.map(|(target, _)| target))
+                .map_err(|_| deny())?;
+            tx.commit().map_err(|_| deny())?;
+            drop(state);
+            return apply(&recheck);
+        }
         let result = apply(&recheck);
         // Read-only authority transaction. Its writer fence is held until after
         // apply returns, including on error/Pending; never retained for readiness.

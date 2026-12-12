@@ -21,12 +21,12 @@ pub(crate) struct BrowserRemote {
     settings: BrowserRemoteSettings,
     lease: Option<Lease>,
 }
-struct Lease {
-    id: String,
-    channel_binding: [u8; 32],
+pub(super) struct Lease {
+    pub(super) id: String,
+    pub(super) channel_binding: [u8; 32],
     until: Instant,
-    anchor: (Instant, u64),
-    epoch: [u64; 2],
+    pub(super) anchor: (Instant, u64),
+    pub(super) epoch: [u64; 2],
     registration: Value,
 }
 
@@ -120,6 +120,9 @@ impl BrowserRemote {
                 epoch: epochs, registration: registration.clone() });
             return Ok(json!({"epochs":epochs}));
         }
+        if operation == "poll.resolve" {
+            return super::browser_poll::resolve(store, body, &channel_binding);
+        }
         let lease = self.lease.as_ref().ok_or(Error::Unavailable)?;
         if channel_binding != lease.channel_binding
             || Instant::now() >= lease.until || body["owner_lifetime"] != lease.id
@@ -131,6 +134,15 @@ impl BrowserRemote {
         let logical = projected.max(num(body, "clock")?);
         let clock = WorkClock { unix_s: unix, logical_us: Some(logical) };
         let now = AdapterNow { adapter_us: Some(logical), work: clock };
+        let ready = |request: &str| DeviceReadiness {
+            binding: s.binding.clone(), registration: lease.registration.clone(),
+            request: request.into(), now: logical,
+        };
+        if operation == "poll.begin" {
+            let request = field(&body["poll"], "request")?;
+            return super::browser_poll::begin(store, body, lease, [&origin, &executor],
+                [&s.origin_surface, &s.executor_surface], clock, &ready(request));
+        }
         let act = &body["act"];
         let action = &act["action"];
         let receipt = &body["receipt"];
@@ -165,11 +177,6 @@ impl BrowserRemote {
             || act["grant_epoch"] != lease.epoch[index] {
             return Err(Error::Denied);
         }
-        let ready = || -> Box<dyn browser::Readiness> {
-            Box::new(DeviceReadiness {
-                binding: s.binding.clone(), registration: lease.registration.clone(), request: request.into(), now: logical,
-            })
-        };
         let (outcome, event) = match operation {
             "intent.request" => {
                 exact(body, &["owner_lifetime","clock","act"])?;
@@ -179,7 +186,7 @@ impl BrowserRemote {
                 let event = if result.accepted && !result.replayed {
                     store.work_browser_local_admit(w, request, &clock)?;
                     store.work_router_assign_inner_browser(Some(&executor), request, true,
-                        |_| Ok(clock), Some(&mut || Ok(ready())))?;
+                        |_| Ok(clock), Some(&mut || Ok(Box::new(ready(request)))))?;
                     Some(store.work_browser_retain_delivery_for(WorkRole::Executor, &executor,
                         request, &s.executor_surface, lease.epoch[1], &now)?)
                 } else { None };
@@ -187,13 +194,15 @@ impl BrowserRemote {
             }
             "intent.complete" => {
                 exact(body, &["owner_lifetime","clock","act","evidence"])?;
-                if !store.work_browser_assignment_acknowledged(request)? { return Err(Error::Denied); }
+                super::browser_poll::require_ack_epoch(&store.db, request, false, lease.epoch[1])?;
                 if action["args"]["status"] == "succeeded" {
                     store.retain_remote_browser_evidence(&origin, &executor, request, &body["evidence"], &clock)?;
                 } else if !body["evidence"].is_null() { return Err(Error::Denied); }
-                let result = store.work_adapter_act_inner(surface, w, act, None, Some(&mut || Ok((now, ready()))))?;
+                let result = store.work_adapter_act_inner(surface, w, act, None, Some(&mut || Ok((now, Box::new(ready(request))))))?;
                 let event = if result.accepted && !result.replayed
-                    && store.work_browser_pair_report(&origin, request, || Ok((clock, ready())))? {
+                    && store.work_browser_pair_report(&origin, request, || Ok((clock, Box::new(ready(request)))))? {
+                    store.work_router_take_report_browser_guarded(&origin, request, true, &clock,
+                        |_| Ok(()), Some(&mut || Ok((clock, Box::new(ready(request))))))?;
                     Some(store.work_browser_retain_delivery_for(WorkRole::Origin, &origin,
                         request, &s.origin_surface, lease.epoch[0], &now)?)
                 } else { None };
@@ -223,6 +232,14 @@ impl Store {
         let action = &original.envelope["act"]["action"];
         let args = &action["args"];
         let tx = self.db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        for operation in [&projection.open, &projection.keep] {
+            if !tx.query_row("SELECT EXISTS(SELECT 1 FROM work_browser_polls WHERE request=?1
+                AND kind='effect' AND cursor=?2 AND held=0 AND finished=1)",
+                params![request,operation.action_id], |r| r.get::<_,bool>(0))?
+            {
+                return Err(Error::Denied);
+            }
+        }
         let body = json!({"projection":evidence,"tuple":tuple(args)?,"binding":projection.binding,
             "request_digest":projection.request_digest,"revision":projection.revision,
             "code_generation":projection.code_generation,"delegation_generation":projection.delegation_generation});
@@ -366,7 +383,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn remote_browser_store_admits_original_request_only_inside_one_authenticated_lease() {
+    async fn remote_browser_store_chain_fences_each_poll_and_rejects_wrong_owner_tuple_or_missing_ack() {
         let endpoint = || Endpoint::builder(presets::Minimal).alpns(vec![ALPN.to_vec()])
             .bind_addr(std::net::SocketAddr::from(([127, 0, 0, 1], 0))).unwrap().bind();
         let hub = endpoint().await.unwrap();
@@ -412,5 +429,87 @@ mod tests {
             "correlation_id":"7".repeat(32)}});
         assert!(env.call(&session, &e, "intent.complete", json!({"owner_lifetime":lease,"clock":1000,"act":complete,
             "evidence":null})).is_err());
+        let args = &act["action"]["args"];
+        let event = &reply["event"];
+        let receipt = json!({"tuple":tuple(args).unwrap(),"request_digest":digest(args).unwrap(),
+            "correlation":event["correlation_id"],"event_sha256":digest(event).unwrap(),
+            "source":event["source"],"grant_epoch":1,"registration":{
+                "binding":env.remote.settings.binding,"revision":"e".repeat(64),"code_generation":1,
+                "delegation_generation":4,"history_digest":"8".repeat(64),
+                "router":env.hub.to_string(),"device":env.device.to_string()}});
+        let request = args["request"].clone();
+        let key = |ordinal| json!({"request":request,"kind":"effect","cursor":"4".repeat(32),"ordinal":ordinal});
+        let begin = |ordinal| json!({"owner_lifetime":lease,"clock":1000,"poll":key(ordinal),"digest":digest(args).unwrap()});
+        let resolve = |ordinal| json!({"owner_lifetime":lease,"clock":1000,"poll":key(ordinal),"progress":"pending"});
+        assert!(env.call(&session, &o, "poll.begin", begin(1)).is_err());
+        env.call(&session, &e, "intent.assign.ack",
+            json!({"owner_lifetime":lease,"clock":1000,"receipt":receipt})).unwrap();
+        assert!(env.call(&session, &o, "poll.begin", begin(2)).is_err());
+        env.call(&session, &o, "poll.begin", begin(1)).unwrap();
+        assert!(env.call(&session, &o, "poll.begin", begin(1)).is_err());
+        assert!(env.call(&session, &o, "poll.resolve", resolve(2)).is_err());
+        assert!(env.call(&reconnected, &o, "poll.resolve", resolve(1)).is_err());
+        // Race from a second SQLite connection, including after Store reopen.
+        let path = env._dir.path().join("kernel.db");
+        let reopened = Store::open(&path).unwrap();
+        let cancel = || reopened.db.execute("UPDATE work_router_items SET cancel=1 WHERE request=?1",
+            [request.as_str().unwrap()]);
+        assert!(cancel().is_err());
+        assert!(Authority::open(&path).unwrap().revoke_peer(env.hub).is_err());
+        env.call(&session, &o, "poll.resolve", resolve(1)).unwrap();
+        env.call(&session, &o, "poll.begin", begin(2)).unwrap();
+        // Lease expiry and process restart preserve the uncertain hold.
+        let saved = env.remote.lease.take();
+        assert!(env.open(&reconnected).is_err());
+        assert!(cancel().is_err());
+        let mut done = resolve(2);
+        done["progress"] = json!("complete");
+        env.call(&session, &o, "poll.resolve", done).unwrap();
+        env.remote.lease = saved;
+
+        let mut keep = begin(1);
+        keep["poll"]["cursor"] = json!("8".repeat(32));
+        let mut wrong = keep.clone();
+        wrong["digest"] = json!("0".repeat(64));
+        assert!(env.call(&session, &o, "poll.begin", wrong).is_err());
+        env.call(&session, &o, "poll.begin", keep.clone()).unwrap();
+        let mut done = resolve(1);
+        done["poll"] = keep["poll"].clone();
+        done["progress"] = json!("complete");
+        env.call(&session, &o, "poll.resolve", done).unwrap();
+
+        let binding = env.remote.settings.binding.clone();
+        let evidence = json!({"request_digest":digest(args).unwrap(),
+            "correlation_id":act["action"]["correlation_id"],"binding":binding,"revision":"e".repeat(64),
+            "code_generation":1,"delegation_generation":4,
+            "open_arguments_sha256":digest(&json!({"url":"https://example.com/",
+                "task_label":coglet_types_current::browser_work::TASK_LABEL})).unwrap(),
+            "open":{"action_id":"4".repeat(32),"grant_epoch":1},
+            "keep":{"action_id":"8".repeat(32),"grant_epoch":1}});
+        let mut complete = complete;
+        complete["action"]["args"]["summary"] = json!(coglet_types_current::browser_work::SUMMARY);
+        let reply = env.call(&session, &e, "intent.complete", json!({"owner_lifetime":lease,
+            "clock":1000,"act":complete,"evidence":evidence})).unwrap();
+        let event = &reply["event"];
+        assert_eq!(event["kind"], "intent.report");
+        let mut provider = begin(1);
+        provider["poll"]["kind"] = json!("provider");
+        assert!(env.call(&session, &o, "poll.begin", provider.clone()).is_err());
+        let receipt = json!({"tuple":tuple(&event["payload"]).unwrap(),"request_digest":digest(args).unwrap(),
+            "request_action":request,"correlation":event["correlation_id"],"report_sha256":digest(&event["payload"]).unwrap(),
+            "event_sha256":digest(event).unwrap(),"source":event["source"],"grant_epoch":1,
+            "receiver":o,"receiver_revision":"a".repeat(64),"receiver_code_generation":1,
+            "receiver_wasm_sha256":"9".repeat(64),"binding":binding});
+        env.call(&session, &o, "intent.report.ack",
+            json!({"owner_lifetime":lease,"clock":1000,"receipt":receipt})).unwrap();
+        env.call(&session, &o, "poll.begin", provider.clone()).unwrap();
+        assert!(cancel().is_err());
+        let mut done = resolve(1);
+        done["poll"] = provider["poll"].clone();
+        done["progress"] = json!("complete");
+        env.call(&session, &o, "poll.resolve", done).unwrap();
+        assert_eq!(cancel().unwrap(), 2);
+        provider["poll"]["ordinal"] = json!(2);
+        assert!(env.call(&session, &o, "poll.begin", provider).is_err());
     }
 }

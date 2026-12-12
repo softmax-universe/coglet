@@ -91,7 +91,7 @@ execution, private memory routing, new enrollment or replacement identities.
 
 The opt-in `hub.browser_work` exchange uses the existing authenticated Device to
 Hub session. Its closed operations are `open`, `intent.request`,
-`intent.complete`, `intent.cancel`, `intent.assign.ack` and `intent.report.ack`.
+`intent.complete`, `intent.cancel`, `intent.assign.ack`, `intent.report.ack`, `poll.begin` and `poll.resolve`.
 The canonical Store independently admits ordinary original actions and retains
 joined receipts before report publication. A receiver ACK is authenticated by the
 pinned receiver session, exact original tuple/digest, compiled artifact and
@@ -102,6 +102,18 @@ Mini retains its existing Authority, actual runtime WALs, browser actuator and
 original provider writer. Retained evidence is not current permission: independent
 current operation, exact-request private execution and original provider-destination
 disclosure checks apply at effects and every physical final-writer/Pending poll.
+The [closed poll amendment](../../spec/messages/browser-poll.schema.json)
+binds each begin and resolve to the original TLS channel, owner lifetime,
+request digest, cursor and consecutive ordinal. Mini retains its signed
+delegation fence and the Store retains the checked request, pair, adapter
+epochs and underlying authority in their existing SQLite databases. Both
+holds span one original writer poll including Pending. A matching returned
+poll can resolve after lease expiry on the original channel. Missing or
+uncertain returns leave the hold durable across restart and forbid retries.
+Temporal gates still run immediately before the physical write. Effect entry
+also requires the exact original provider disclosure grant. Resolution records
+cursor progress only and carries no terminal result or replacement permission.
+
 Default activation remains OFF; source fixtures grant no deployment consent.
 
 ## Implementation amendment: bounded durable memory custody
