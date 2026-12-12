@@ -496,6 +496,21 @@ impl RuntimeService {
         })?;
         Ok(())
     }
+    pub fn refuse_browser_work_dispatch(
+        &mut self, registration: &BrowserRegistration, router: &SurfaceSession,
+        browser: &SurfaceSession, request: &str, action: &str, now: u64,
+    ) -> Result<()> {
+        self.browser_work_readiness(registration, router, browser, request, now)?;
+        let work = self.state.browser_custody.work.get(request).ok_or("permission_denied")?;
+        let intent = self.state.runtime.pending_actions.get(action).filter(|intent| {
+            matches!(intent["capability"].as_str(), Some("browser.open" | "browser.keep"))
+                && intent["correlation_id"] == work.correlation
+                && intent["deadline"] == work.request["deadline"]
+                && !self.state.dispatches.contains_key(action)
+        }).ok_or("permission_denied")?.clone();
+        self.reject_undispatched(&intent, now, "permission_denied")
+    }
+
     /// Host calls only under the original WorkRouter writer/current owner fence.
     /// Bytes are emitted once. A retained ID is audit/reconciliation, NOT resend.
     pub fn prepare_browser_work_dispatch(

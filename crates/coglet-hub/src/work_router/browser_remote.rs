@@ -455,8 +455,11 @@ mod tests {
         let cancel = || reopened.db.execute("UPDATE work_router_items SET cancel=1 WHERE request=?1",
             [request.as_str().unwrap()]);
         assert!(cancel().is_err());
+        let advance = || reopened.db.execute("UPDATE scoped_memory_clock SET high='999999' WHERE id=1", []);
+        assert!(advance().is_err());
         assert!(Authority::open(&path).unwrap().revoke_peer(env.hub).is_err());
         env.call(&session, &o, "poll.resolve", resolve(1)).unwrap();
+        reopened.db.execute("UPDATE scoped_memory_clock SET high=high WHERE id=1", []).unwrap();
         env.call(&session, &o, "poll.begin", begin(2)).unwrap();
         // Lease expiry and process restart preserve the uncertain hold.
         let saved = env.remote.lease.take();
