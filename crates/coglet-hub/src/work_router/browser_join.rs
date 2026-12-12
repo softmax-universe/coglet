@@ -183,20 +183,22 @@ impl Store {
         receipt: &BrowserReportReceipt,
         now: &WorkClock,
     ) -> Result<()> {
-        self.work_browser_ack_report_data(w, &serde_json::to_value(receipt)?, now, false)
+        self.work_browser_ack_report_data(w, &serde_json::to_value(receipt)?, || Ok(*now), false)
     }
 
     pub(in crate::work_router) fn work_browser_ack_report_data(
         &mut self,
         w: &Witness,
         data: &Value,
-        now: &WorkClock,
+        now: impl FnOnce() -> Result<WorkClock>,
         retained: bool,
     ) -> Result<()> {
         let request = field(&data["tuple"], "request")?;
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        // Sampled inside the canonical writer, after any lock wait.
+        let now = &now()?;
         let (item, link) = guard_item(&tx, WorkRole::Origin, request)?;
         check_link_witness(&tx, &link, Some(w), now.unix_s)?;
         let (binding, _) = retained_pin(&tx, WorkRole::Origin, request)?;
@@ -278,14 +280,19 @@ impl Store {
         receipt: &BrowserAssignmentReceipt,
         now: &WorkClock,
     ) -> Result<()> {
-        self.work_browser_ack_assignment_data(w, &serde_json::to_value(receipt)?, now, false)
+        self.work_browser_ack_assignment_data(
+            w,
+            &serde_json::to_value(receipt)?,
+            || Ok(*now),
+            false,
+        )
     }
 
     pub(in crate::work_router) fn work_browser_ack_assignment_data(
         &mut self,
         w: &Witness,
         data: &Value,
-        now: &WorkClock,
+        now: impl FnOnce() -> Result<WorkClock>,
         retained: bool,
     ) -> Result<()> {
         let request = field(&data["tuple"], "request")?;
@@ -293,6 +300,8 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        // Sampled inside the canonical writer, after any lock wait.
+        let now = &now()?;
         let (item, link) = guard_item(&tx, WorkRole::Executor, request)?;
         check_link_witness(&tx, &link, Some(w), now.unix_s)?;
         let (binding, reg) = retained_pin(&tx, WorkRole::Executor, request)?;

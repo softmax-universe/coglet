@@ -406,9 +406,20 @@ async fn remote_browser_store_chain_fences_each_poll_and_rejects_wrong_owner_tup
     done["progress"] = json!("complete");
     // A receipt after the owner lifetime lapsed releases the hold but is
     // audit-only: it is recorded as failed progress, never as success.
-    let live = env.remote.lease.take();
+    // Source regression: the lease lapses while the resolution waits on the
+    // canonical writer, so the lease must be judged inside the writer.
+    let blocker = rusqlite::Connection::open(env._dir.path().join("kernel.db")).unwrap();
+    blocker.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let live_until = env.remote.lease.as_ref().unwrap().until;
+    env.remote.lease.as_mut().unwrap().until =
+        std::time::Instant::now() + Duration::from_millis(150);
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(400));
+        blocker.execute_batch("COMMIT").unwrap();
+    });
     env.call(&session, &o, "poll.resolve", done).unwrap();
-    env.remote.lease = live;
+    release.join().unwrap();
+    env.remote.lease.as_mut().unwrap().until = live_until;
     let (held, finished): (i64, i64) = env
         .store
         .db

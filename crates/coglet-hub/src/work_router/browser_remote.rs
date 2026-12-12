@@ -296,16 +296,22 @@ impl BrowserRemote {
             return Ok(json!({"epochs":epochs}));
         }
         if operation == "poll.resolve" {
-            let now = self.lease.as_ref().and_then(|lease| {
-                (channel_binding == lease.channel_binding
-                    && Instant::now() < lease.until
-                    && body["owner_lifetime"] == lease.id)
-                    .then(|| {
-                        let elapsed = u64::try_from(lease.anchor.0.elapsed().as_micros()).ok()?;
-                        lease.anchor.1.checked_add(elapsed)
-                    })
-                    .flatten()
-            });
+            // Lease validity and the logical clock are sampled inside the
+            // canonical writer, after any lock wait.
+            let lease = self.lease.as_ref();
+            let now = || {
+                lease.and_then(|lease| {
+                    (channel_binding == lease.channel_binding
+                        && Instant::now() < lease.until
+                        && body["owner_lifetime"] == lease.id)
+                        .then(|| {
+                            let elapsed =
+                                u64::try_from(lease.anchor.0.elapsed().as_micros()).ok()?;
+                            lease.anchor.1.checked_add(elapsed)
+                        })
+                        .flatten()
+                })
+            };
             return super::browser_poll::resolve(store, body, &channel_binding, now);
         }
         if self
@@ -389,6 +395,22 @@ impl BrowserRemote {
         )?;
         if operation.ends_with(".ack") {
             exact(body, &["owner_lifetime", "clock", "receipt"])?;
+            // Resampled inside each canonical ACK writer, after any lock wait.
+            let ack_now = || -> Result<WorkClock> {
+                let t = lease
+                    .anchor
+                    .1
+                    .checked_add(
+                        u64::try_from(lease.anchor.0.elapsed().as_micros())
+                            .map_err(|_| Error::Full)?,
+                    )
+                    .ok_or(Error::Full)?
+                    .max(logical);
+                Ok(WorkClock {
+                    unix_s: unix,
+                    logical_us: Some(t),
+                })
+            };
             if receipt["grant_epoch"] != lease.epoch[index] {
                 return Err(Error::Denied);
             }
@@ -422,7 +444,7 @@ impl BrowserRemote {
                     {
                         return Err(Error::Denied);
                     }
-                    store.work_browser_ack_report_data(w, receipt, &clock, true)?;
+                    store.work_browser_ack_report_data(w, receipt, ack_now, true)?;
                 }
                 WorkRole::Executor => {
                     exact(
@@ -455,7 +477,7 @@ impl BrowserRemote {
                     {
                         return Err(Error::Denied);
                     }
-                    store.work_browser_ack_assignment_data(w, receipt, &clock, true)?;
+                    store.work_browser_ack_assignment_data(w, receipt, ack_now, true)?;
                 }
             };
             return Ok(json!({"ack":digest(receipt)?}));
@@ -527,7 +549,13 @@ impl BrowserRemote {
                         request,
                         &s.executor_surface,
                         lease.epoch[1],
-                        || Ok(sample()?.0),
+                        || {
+                            let (fresh, t) = sample()?;
+                            if t >= num(action, "deadline")? {
+                                return Err(Error::DeadlineExceeded);
+                            }
+                            Ok(fresh)
+                        },
                     )?)
                 } else {
                     None

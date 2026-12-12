@@ -80,7 +80,7 @@ pub(super) fn resolve(
     store: &mut Store,
     body: &Value,
     channel: &[u8; 32],
-    live_now: Option<u64>,
+    live_now: impl FnOnce() -> Option<u64>,
 ) -> Result<Value> {
     exact(body, &["owner_lifetime", "clock", "poll", "progress"])?;
     let poll = BrowserPollKey::decode(&body["poll"]).ok_or(Error::Invalid)?;
@@ -108,7 +108,7 @@ pub(super) fn resolve(
         )
         .optional()?
         .unwrap_or(0);
-    let in_time = match live_now {
+    let in_time = match live_now() {
         Some(anchor) => {
             let now = anchor.max(num(body, "clock")?);
             u64::try_from(began).is_ok_and(|d| now < d)

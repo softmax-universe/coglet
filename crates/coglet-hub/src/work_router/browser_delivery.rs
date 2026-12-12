@@ -254,7 +254,7 @@ impl Store {
             self.work_browser_ack_assignment_data(
                 w,
                 &serde_json::to_value(&receipt)?,
-                &clock(runtime).work,
+                || Ok(clock(runtime).work),
                 true,
             )?;
             return Ok(receipt);
@@ -330,7 +330,7 @@ impl Store {
             self.work_browser_ack_report_data(
                 w,
                 &serde_json::to_value(&receipt)?,
-                &clock().work,
+                || Ok(clock().work),
                 true,
             )?;
             return Ok(receipt);
