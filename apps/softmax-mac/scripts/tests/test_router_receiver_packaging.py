@@ -40,7 +40,7 @@ class RouterReceiverPackagingTests(unittest.TestCase):
             environment = dict(os.environ, PATH=str(tools)+os.pathsep+os.environ['PATH'],
                                COGLET_HELPER_HOST_ONLY='1', SOFTMAX_CI_PREBUILT_HELPER_DIR=str(prebuilt))
             command = ['bash', str(ROOT/'scripts/build-router-receiver-helper.sh'), str(destination)]
-            binary = prebuilt/'cogletd'
+            binary = prebuilt/NAME
             for features in (None, 'engine=wamr app-runtime=1', EXPECTED):
                 if features is not None:
                     binary.write_text('#!/bin/sh\nprintf "%s\\n" "'+features+'"\n')
@@ -52,7 +52,7 @@ class RouterReceiverPackagingTests(unittest.TestCase):
                 else:
                     self.assertEqual(destination.read_bytes(), binary.read_bytes())
                 self.assertEqual(app_runtime.read_bytes(), b'original app-supervised runtime')
-                self.assertFalse(list(destination.parent.glob('.cogletd.*')))
+                self.assertFalse(list(destination.parent.glob('.browser-installed-host.*')))
 
     def test_release_refuses_wrong_receiver_slice(self):
         import json
@@ -79,14 +79,17 @@ class RouterReceiverPackagingTests(unittest.TestCase):
         launcher = (ROOT/'tools/retained_receiver.swift').read_text()
         self.assertIn('identifier \\"'+identifier+'\\" and certificate leaf[subject.OU] = '+release.TEAM, launcher)
         self.assertNotIn('identifier cogletd and', launcher)
+        runtime = (ROOT/'Runtime/Sources/SoftmaxRuntime/RuntimeInstalledBrowserProcess.swift').read_text()
+        self.assertIn(f'identifier "{identifier}" and certificate leaf[subject.OU] = {release.TEAM}', runtime)
+        self.assertLess(runtime.index('SecCodeCheckValidity'), runtime.index('SecItemCopyMatching'))
         builder = (ROOT/'scripts/build-router-receiver-helper.sh').read_text()
-        self.assertIn('"coglet-runtime" "cogletd"', builder)
-        self.assertIn('--no-default-features,--features,native-engine,--features,device', builder)
+        self.assertIn('"coglet-hub" "browser-installed-host"', builder)
+        self.assertIn('--no-default-features,--features,browser-router-receiver', builder)
         project = (ROOT/'project.yml').read_text()
         self.assertIn('build-router-receiver-helper.sh', project)
         self.assertIn('Helpers/'+NAME, project)
         workflow = (ROOT.parents[1]/'.github/workflows/softmax-mac.yml').read_text()
-        self.assertIn('Helpers/'+NAME+' "$RUNNER_TEMP/ui-helpers/cogletd"', workflow)
+        self.assertIn('Helpers/'+NAME+' "$RUNNER_TEMP/ui-helpers/coglet-router-receiver"', workflow)
         # The app-owned runtime's source binary and supervision contract are unchanged.
         self.assertIn('"softmax-runtime"', (ROOT/'scripts/build-runtime-helper.sh').read_text())
 
