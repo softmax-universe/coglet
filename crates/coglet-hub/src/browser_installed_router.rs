@@ -1186,7 +1186,7 @@ impl BrowserInstalledRouter {
                         &mut origin,
                         self.origin.session(),
                         || sample(&runtime).unwrap_or_default(),
-                        |origin| logical_time(origin),
+                        logical_time,
                     )?;
                 self.requests.insert(request.to_owned(), Stage::Returned);
             }
