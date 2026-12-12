@@ -61,7 +61,7 @@ fn integer(s: &str) -> Result<u64> {
 /// observed regression just because its diagnostic could not be persisted.
 /// A competing observation may refuse while the owner is in flight; it cannot
 /// clear the guard or manufacture a definitive crash diagnosis.
-fn begin_check(db: &mut Connection) -> Result<()> {
+fn begin_check(db: &mut Connection, reacquire: bool) -> Result<()> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let check: Option<(bool, bool)> = tx
         .query_row(
@@ -71,19 +71,30 @@ fn begin_check(db: &mut Connection) -> Result<()> {
         )
         .optional()?;
     if let Some((true, reported)) = check {
-        if !reported {
-            audit(
-                &tx,
-                json!({"method":"operator.promotion_clock","outcome":"uncertain",
-                "reason":"uncompleted_or_inflight_observation"}),
-            )?;
-            tx.execute(
-                "UPDATE promotion_clock_check SET reported=1 WHERE singleton=1",
-                [],
-            )?;
-            tx.commit()?;
+        if !reacquire {
+            if !reported {
+                audit(
+                    &tx,
+                    json!({"method":"operator.promotion_clock","outcome":"uncertain",
+                    "reason":"uncompleted_or_inflight_observation"}),
+                )?;
+                tx.execute(
+                    "UPDATE promotion_clock_check SET reported=1 WHERE singleton=1",
+                    [],
+                )?;
+                tx.commit()?;
+            }
+            return Err(Error::Denied);
         }
-        return Err(Error::Denied);
+        // Original-source reacquisition by the single process-exclusive owner:
+        // the previous owner crashed/dropped. The pinned anchor, durable fault
+        // flag and boot/high-water regression checks below still refuse; the
+        // anchor is never reset and the reacquisition is audited.
+        audit(
+            &tx,
+            json!({"method":"operator.promotion_clock","outcome":"reacquired",
+            "reason":"previous_owner_not_retired"}),
+        )?;
     }
     let faulted: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM promotion_supervisor_clock WHERE faulted=1)",
@@ -128,7 +139,7 @@ fn sample_with_custody(
     sample: impl FnOnce() -> Result<(String, u64)>,
     retain_pending: bool,
 ) -> Result<SupervisorTime> {
-    begin_check(db)?;
+    begin_check(db, retain_pending)?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let retained: Option<(String,String,String,bool)> = tx.query_row(
         "SELECT boot,origin_ms,high_ms,faulted FROM promotion_supervisor_clock WHERE singleton=1",

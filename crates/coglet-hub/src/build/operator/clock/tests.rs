@@ -65,12 +65,19 @@ fn original_clock_boot_regression_and_sampler_error_are_sticky_across_reopen() {
             .db
             .execute_batch("DROP TRIGGER reject_audit")
             .unwrap();
-        assert!(OriginalClockSource::open(&mut reopened, epoch).is_err());
-        assert!(pending(&reopened));
+        // Healthy-looking same-boot sampler after a crashed faulted owner: the
+        // callback fault is not durable (callbacks never write), so only boot
+        // or high-water regression can refuse; the regressing cases must.
+        let healthy = OriginalClockSource::acquire(
+            &mut reopened,
+            epoch,
+            Arc::new(|| Ok(("original-boot".into(), 50))),
+        );
+        assert!(healthy.is_err());
     }
 }
 #[test]
-fn original_clock_interrupted_owner_and_callback_retirement_remain_pending() {
+fn original_clock_interrupted_owner_reacquires_same_boot_and_never_reanchors() {
     for keep_callback in [false, true] {
         let (root, mut store, epoch, _, source) = fixture();
         let callback = source.callback(&epoch).unwrap();
@@ -81,11 +88,55 @@ fn original_clock_interrupted_owner_and_callback_retirement_remain_pending() {
             drop(source); // Same durable state as SIGKILL: no cleanup write.
         }
         drop(callback);
+        assert!(pending(&store));
         drop(store);
         let mut reopened = Store::open(root.path().join("kernel.db")).unwrap();
-        assert!(OriginalClockSource::open(&mut reopened, epoch).is_err());
-        assert!(pending(&reopened));
+        // Boot change or regression after the crash still latches, never reanchors.
+        let bad = OriginalClockSource::acquire(
+            &mut reopened,
+            epoch.clone(),
+            Arc::new(|| Ok(("changed-boot".into(), 500))),
+        );
+        assert!(bad.is_err());
+        assert!(
+            OriginalClockSource::acquire(
+                &mut reopened,
+                epoch.clone(),
+                Arc::new(|| Ok(("original-boot".into(), 500))),
+            )
+            .is_err(),
+            "fault is sticky"
+        );
     }
+    // Same boot, monotonic: the original anchor is reacquired and retires cleanly.
+    let (root, store, epoch, _, source) = fixture();
+    drop(source);
+    drop(store);
+    let mut reopened = Store::open(root.path().join("kernel.db")).unwrap();
+    let again = OriginalClockSource::acquire(
+        &mut reopened,
+        epoch.clone(),
+        Arc::new(|| Ok(("original-boot".into(), 150))),
+    )
+    .unwrap();
+    assert_eq!(again.now_ms().unwrap(), 150);
+    let origin: String = reopened
+        .db
+        .query_row(
+            "SELECT origin_ms FROM promotion_supervisor_clock",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(origin, "100", "original anchor retained");
+    again.retire(&mut reopened).unwrap();
+    assert!(!pending(&reopened));
+    let regress = OriginalClockSource::acquire(
+        &mut reopened,
+        epoch,
+        Arc::new(|| Ok(("original-boot".into(), 120))),
+    );
+    assert!(regress.is_err(), "regression after reacquisition refuses");
 }
 #[test]
 fn original_clock_readonly_callback_inside_writer_and_clean_retirement() {
