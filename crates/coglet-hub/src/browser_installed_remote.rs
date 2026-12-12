@@ -79,15 +79,16 @@ impl BrowserInstalledRouter {
             || browser.session().surface() != binding.browser_adapter
         { return Err(Error::Denied); }
         let until = Instant::now() + lifetime;
-        let prepare = async {
+        let (origin_target, executor_target) = (origin_witness.target.clone(), executor_witness.target.clone());
+        let prepare = async move {
             use coglet_runtime::browser_work::BrowserRouterRole;
-            handler.verify_browser_clock_origin(&origin_witness.target, binding).await
+            handler.verify_browser_clock_origin(&origin_target, binding).await
                 .map_err(|_| Error::Denied)?;
             let registration = handler.authenticate_browser_registration(binding).await
                 .map_err(|_| Error::Denied)?;
-            let origin = handler.attach_browser_work_router(&origin_witness.target, binding, BrowserRouterRole::Origin).await
+            let origin = handler.attach_browser_work_router(&origin_target, binding, BrowserRouterRole::Origin).await
                 .map_err(|_| Error::Denied)?;
-            let executor = handler.attach_browser_work_router(&executor_witness.target, binding, BrowserRouterRole::Executor).await
+            let executor = handler.attach_browser_work_router(&executor_target, binding, BrowserRouterRole::Executor).await
                 .map_err(|_| Error::Denied)?;
             Ok::<_, Error>((registration, origin, executor))
         };

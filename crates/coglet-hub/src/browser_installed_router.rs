@@ -659,7 +659,7 @@ impl BrowserInstalledRouter {
             let original = native.request()?;
             let ready = native.readiness()?;
             let initial = native.sample()?;
-            self.store.as_mut().ok_or(Error::Unavailable)?
+            self.store.as_mut().ok_or_else(|| Error::Unavailable.to_string())?
                 .work_browser_poll_provider(
                     owner,
                     &original,
