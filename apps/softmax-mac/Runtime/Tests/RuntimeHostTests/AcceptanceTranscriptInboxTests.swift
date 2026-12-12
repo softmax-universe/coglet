@@ -27,6 +27,38 @@ import XCTest
         await inbox.drain()
         XCTAssertEqual(seen, ["acceptance one", "acceptance part ial"])
     }
+    private func append(_ text: String, _ d: URL) throws {
+        let h = try FileHandle(forWritingTo: d.appendingPathComponent(AcceptanceTranscriptFile.name))
+        defer { try? h.close() }
+        try h.seekToEnd(); try h.write(contentsOf: Data(text.utf8))
+    }
+    func testPreexistingPartialLineIsDiscardedThroughFirstAppendedNewline() async throws {
+        let d = try directory(); try write("old ", d)
+        var seen: [String] = []
+        let inbox = AcceptanceTranscriptInbox(directory: d, ready: { true }, submit: { seen.append($0) })
+        inbox.prime()
+        try append("acceptance go", d); await inbox.drain()
+        XCTAssertEqual(seen, [])
+        try append("\nacceptance fresh\n", d); await inbox.drain(); await inbox.drain()
+        XCTAssertEqual(seen, ["acceptance fresh"])
+    }
+    func testUnsafeBaselineRemainsRefusedAfterPermissionRepair() async throws {
+        let d = try directory(); try write("acceptance old\n", d, mode: 0o644)
+        var seen: [String] = []
+        let inbox = AcceptanceTranscriptInbox(directory: d, ready: { true }, submit: { seen.append($0) })
+        inbox.prime()
+        try FileManager.default.setAttributes([.posixPermissions: 0o600],
+            ofItemAtPath: d.appendingPathComponent(AcceptanceTranscriptFile.name).path)
+        await inbox.drain(); try append("acceptance fresh\n", d); await inbox.drain()
+        XCTAssertEqual(seen, [])
+    }
+    func testFIFOWithoutWriterIsRefusedWithoutBlocking() throws {
+        let d = try directory()
+        XCTAssertEqual(mkfifo(d.appendingPathComponent(AcceptanceTranscriptFile.name).path, 0o600), 0)
+        let started = ProcessInfo.processInfo.systemUptime
+        XCTAssertThrowsError(try AcceptanceTranscriptFile.baseline(directory: d))
+        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - started, 1)
+    }
     func testNotReadyDefersWithoutConsuming() async throws {
         let d = try directory()
         var ready = false; var seen: [String] = []
@@ -45,6 +77,6 @@ import XCTest
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: target.path)
         try FileManager.default.createSymbolicLink(at: d.appendingPathComponent(AcceptanceTranscriptFile.name), withDestinationURL: target)
         XCTAssertThrowsError(try AcceptanceTranscriptFile.lines(directory: d, after: 0))
-        XCTAssertEqual(AcceptanceTranscriptFile.size(directory: d), 0)
+        XCTAssertThrowsError(try AcceptanceTranscriptFile.baseline(directory: d))
     }
 }

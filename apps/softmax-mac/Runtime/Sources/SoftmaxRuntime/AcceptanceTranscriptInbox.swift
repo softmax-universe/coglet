@@ -14,7 +14,7 @@ public enum AcceptanceTranscriptFile {
     public struct Failure: Error, Equatable { public let reason: String }
 
     private static func read(_ directory: URL) throws -> Data? {
-        let fd = Darwin.open(directory.appendingPathComponent(name).path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+        let fd = Darwin.open(directory.appendingPathComponent(name).path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
         if fd < 0 {
             if errno == ENOENT { return nil }
             throw Failure(reason: "unreadable")
@@ -27,8 +27,11 @@ public enum AcceptanceTranscriptFile {
         }
         return try FileHandle(fileDescriptor: fd, closeOnDealloc: false).readToEnd() ?? Data()
     }
-    /// Current length, so lines written before launch are never replayed.
-    public static func size(directory: URL) -> Int { ((try? read(directory)) ?? nil)?.count ?? 0 }
+    /// Establish a baseline without converting refused files into empty input.
+    static func baseline(directory: URL) throws -> (offset: Int, partial: Bool) {
+        let data = try read(directory) ?? Data()
+        return (data.count, !data.isEmpty && data.last != 0x0A)
+    }
     /// Complete newline-terminated lines after `offset`. Invalid lines are
     /// consumed with empty text; an unterminated tail waits for its newline.
     public static func lines(directory: URL, after offset: Int) throws -> [Line] {
@@ -54,6 +57,8 @@ public enum AcceptanceTranscriptFile {
     private let ready: @MainActor () -> Bool
     private let submit: @MainActor (String) async -> Void
     private var offset = 0
+    private var discardPartial = false
+    private var refused = false
     private var task: Task<Void, Never>?
     public init(directory: URL, ready: @escaping @MainActor () -> Bool, submit: @escaping @MainActor (String) async -> Void) {
         self.directory = directory; self.ready = ready; self.submit = submit
@@ -71,12 +76,19 @@ public enum AcceptanceTranscriptFile {
         }
     }
     public func stop() { task?.cancel(); task = nil }
-    func prime() { offset = AcceptanceTranscriptFile.size(directory: directory) }
+    func prime() {
+        guard !refused else { return }
+        do {
+            let baseline = try AcceptanceTranscriptFile.baseline(directory: directory)
+            offset = baseline.offset; discardPartial = baseline.partial
+        } catch { refused = true }
+    }
     func drain() async {
-        guard ready(), let lines = try? AcceptanceTranscriptFile.lines(directory: directory, after: offset) else { return }
+        guard !refused, ready(), let lines = try? AcceptanceTranscriptFile.lines(directory: directory, after: offset) else { return }
         for line in lines {
-            guard ready() else { return }
+            guard !Task.isCancelled, ready() else { return }
             offset = line.end
+            if discardPartial { discardPartial = false; continue }
             if !line.text.isEmpty { await submit(line.text) }
         }
     }
