@@ -429,8 +429,9 @@ impl BrowserInstalledRouter {
         destination: &coglet_runtime::browser_work::BrowserProviderDestination,
     ) -> Result<()> {
         let original = self.administrator_original(request)?;
-        let service = self.origin.service();
-        let mut runtime = service.lock().map_err(|_| Error::Unavailable)?;
+        // A compiled guest may have detached the WAL writer since the last
+        // poll. Wait for that SAME writer before acquiring SQL authority.
+        let mut runtime = self.origin.lock_committed().map_err(|_| Error::Unavailable)?;
         let time = logical_time(&runtime)?;
         #[cfg(feature = "browser-installed-host")]
         if let Some(remote) = &self.remote {

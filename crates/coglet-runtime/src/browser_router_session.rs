@@ -102,6 +102,13 @@ impl BrowserRouterSession {
     pub fn service(&self) -> Arc<Mutex<RuntimeService>> {
         self.service.clone()
     }
+    /// Administrator appends need the original committed WAL writer, not only
+    /// the coordinator lock. Acquire before SQL authority; the detached guest
+    /// must be able to reinstall its writer while this waits.
+    #[cfg(feature = "device")]
+    pub fn lock_committed(&self) -> Result<std::sync::MutexGuard<'_, RuntimeService>> {
+        RuntimeService::lock_committed(&self.service)
+    }
     /// Only adapter negotiation and original action admission replies. Assignment
     /// and report enter through Store's retained receiver joins, never this API.
     pub fn send(&mut self, message: &Value) -> Result<()> {

@@ -403,6 +403,12 @@ impl BrowserRemote {
                         AuthorityError::PermissionDenied | AuthorityError::InvalidArgument,
                     ),
                 ) => Ok(json!({"refused":body["poll"]})),
+                Ok(mut reply) => {
+                    // `unix_now()` rounds UP for conservative expiry checks;
+                    // that future bound is not an observed rollback floor.
+                    reply["unix"] = json!(unix.ok_or(Error::Denied)?);
+                    Ok(reply)
+                }
                 other => other,
             };
         }
@@ -615,12 +621,11 @@ impl BrowserRemote {
                     .filter(|a| a.accepted)
                     .ok_or(Error::Denied)?;
                 let first = &original.envelope["act"]["action"];
-                // Closed original binding, checked before ANY write: tuple,
-                // correlation and deadline are the original's; success text is
-                // the fixed sentence with no error/extra fields.
+                // The immutable tuple includes the original Work deadline.
+                // The OUTER action deadline is adapter-clock translated and is
+                // checked separately by work_adapter_precheck below.
                 if tuple(&action["args"])? != tuple(&first["args"])?
                     || action["correlation_id"] != first["correlation_id"]
-                    || action["deadline"] != first["args"]["deadline"]
                     || !closed_completion(&action["args"])
                 {
                     return Err(Error::Denied);
