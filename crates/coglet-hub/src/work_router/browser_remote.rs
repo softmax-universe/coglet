@@ -84,6 +84,24 @@ impl BrowserRemote {
         })
     }
 
+    fn settle_lapsed(
+        s: &BrowserRemoteSettings,
+        lease: &mut Option<Lease>,
+        store: &mut Store,
+    ) -> Result<()> {
+        if lease.is_none() {
+            return Ok(());
+        }
+        let (o, e) = (s.origin.witness()?, s.executor.witness()?);
+        let tx = store
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        retire_browser_local_in(&tx, &o.target, &e.target, &s.household)?;
+        tx.commit()?;
+        *lease = None;
+        Ok(())
+    }
+
     pub(crate) fn operation(
         &mut self,
         store: &mut Store,
@@ -128,7 +146,15 @@ impl BrowserRemote {
                 .lease
                 .as_ref()
                 .is_some_and(|old| Instant::now() < old.until)
-                || clock == 0
+            {
+                return Err(Error::Denied);
+            }
+            // The previous owner lifetime lapsed: its unfinished originals can
+            // never be completed. Settle them failed/effect-unknown BEFORE the
+            // replacement lease so late receipts are audit-only. A live poll hold
+            // refuses this open; the lapsed lease is kept and retried.
+            Self::settle_lapsed(s, &mut self.lease, store)?;
+            if clock == 0
                 || registration["code_generation"]
                     .as_u64()
                     .is_none_or(|n| n == 0)
@@ -187,6 +213,14 @@ impl BrowserRemote {
         }
         if operation == "poll.resolve" {
             return super::browser_poll::resolve(store, body, &channel_binding);
+        }
+        if self
+            .lease
+            .as_ref()
+            .is_some_and(|old| Instant::now() >= old.until)
+        {
+            // Best effort: a live poll hold defers settlement to the next call.
+            let _ = Self::settle_lapsed(s, &mut self.lease, store);
         }
         let Some(lease) = self.lease.as_ref().filter(|lease| {
             channel_binding == lease.channel_binding
