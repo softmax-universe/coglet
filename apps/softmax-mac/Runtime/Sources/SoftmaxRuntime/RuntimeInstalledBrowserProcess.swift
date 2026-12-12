@@ -173,6 +173,15 @@ struct RuntimeInstalledBrowserClock: Decodable {
     let runtime_us: UInt64
     let continuous_us: UInt64
 
+    static func startupClock(_ line: Data, receiverPending: inout Bool) throws -> Self? {
+        if receiverPending, let fields = try? JSONSerialization.jsonObject(with: line) as? [String: String],
+           fields.count == 2, fields["device"] != nil, fields["hub"] != nil {
+            receiverPending = false
+            return nil
+        }
+        return try JSONDecoder().decode(Self.self, from: line)
+    }
+
     func mapping(for selection: RuntimeInstalledBrowserSelection) throws -> RuntimeWorkClockMapping {
         func hex(_ value: String) -> Bool {
             value.utf8.count == 64 && value.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
@@ -261,6 +270,7 @@ final class RuntimeInstalledBrowserProcess {
 
     private static func readClock(_ fd: Int32, child: RuntimeHelperProcess, start: UInt64, lifetime: UInt64) throws -> RuntimeInstalledBrowserClock {
         var line = Data()
+        var receiverPending = true
         while true {
             let now = try runtimeContinuousMicros()
             guard now >= start, now - start < lifetime, child.isAlive else { throw HostFailure("Original browser startup expired") }
@@ -268,7 +278,9 @@ final class RuntimeInstalledBrowserProcess {
             let n = try runtimeControlRead(fd, into: &byte, count: 1)
             if n == 0 { usleep(1000); continue }
             if byte == 10 {
-                return try JSONDecoder().decode(RuntimeInstalledBrowserClock.self, from: line)
+                if let clock = try RuntimeInstalledBrowserClock.startupClock(line, receiverPending: &receiverPending) { return clock }
+                line.removeAll(keepingCapacity: true)
+                continue
             }
             line.append(byte)
             guard line.count <= 4096 else { throw HostFailure("Original browser startup record exceeded bound") }

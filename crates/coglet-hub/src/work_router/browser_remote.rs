@@ -1,6 +1,6 @@
 //! Finite device-attested browser custody on the canonical Hub Store.
 use super::*;
-use coglet_proto::transport::Session;
+use coglet_proto::{authority::AuthorityError, transport::Session};
 use coglet_runtime::browser_work::BrowserCompletionEvidence;
 use coglet_types_current::browser_work::BrowserBinding;
 use std::time::{Duration, Instant};
@@ -44,12 +44,9 @@ impl browser::Readiness for DeviceReadiness {
 }
 
 pub(super) fn exact(value: &Value, keys: &[&str]) -> Result<()> {
-    if value.as_object().is_some_and(|map| map.len() == keys.len()
-        && keys.iter().all(|key| map.contains_key(*key))) {
-        Ok(())
-    } else {
-        Err(Error::Invalid)
-    }
+    value.as_object()
+        .filter(|map| map.len() == keys.len() && keys.iter().all(|key| map.contains_key(*key)))
+        .map(|_| ()).ok_or(Error::Invalid)
 }
 
 impl BrowserRemote {
@@ -123,12 +120,11 @@ impl BrowserRemote {
         if operation == "poll.resolve" {
             return super::browser_poll::resolve(store, body, &channel_binding);
         }
-        let lease = self.lease.as_ref().ok_or(Error::Unavailable)?;
-        if channel_binding != lease.channel_binding
-            || Instant::now() >= lease.until || body["owner_lifetime"] != lease.id
-        {
-            return Err(Error::Unavailable);
-        }
+        let Some(lease) = self.lease.as_ref().filter(|lease| {
+            channel_binding == lease.channel_binding && Instant::now() < lease.until && body["owner_lifetime"] == lease.id
+        }) else {
+            return if operation == "poll.begin" { Ok(json!({"refused":body["poll"]})) } else { Err(Error::Unavailable) };
+        };
         let projected = lease.anchor.1.checked_add(u64::try_from(lease.anchor.0.elapsed().as_micros()).map_err(|_| Error::Full)?)
             .ok_or(Error::Full)?;
         let logical = projected.max(num(body, "clock")?);
@@ -140,8 +136,14 @@ impl BrowserRemote {
         };
         if operation == "poll.begin" {
             let request = field(&body["poll"], "request")?;
-            return super::browser_poll::begin(store, body, lease, [&origin, &executor],
-                [&s.origin_surface, &s.executor_surface], clock, &ready(request));
+            // These application errors prove that begin returned before commit.
+            return match super::browser_poll::begin(store, body, lease, [&origin, &executor],
+                [&s.origin_surface, &s.executor_surface], clock, &ready(request)) {
+                Err(Error::Denied | Error::Invalid | Error::DeadlineExceeded | Error::Unavailable
+                    | Error::Authority(AuthorityError::PermissionDenied | AuthorityError::InvalidArgument)) =>
+                    Ok(json!({"refused":body["poll"]})),
+                other => other,
+            };
         }
         let act = &body["act"];
         let action = &act["action"];
@@ -226,7 +228,7 @@ impl Store {
     fn retain_remote_browser_evidence(
         &mut self, origin: &Witness, executor: &Witness, request: &str, evidence: &Value, now: &WorkClock,
     ) -> Result<()> {
-        use super::browser::agreement::{check_completion_evidence, retained_pin};
+        use super::browser::{agreement::check_completion_evidence, retained_pin};
         let projection = BrowserCompletionEvidence::decode(evidence.clone()).map_err(|_| Error::Denied)?;
         let original = self.work_adapter_action(&origin.target, request)?.filter(|a| a.accepted).ok_or(Error::Denied)?;
         let action = &original.envelope["act"]["action"];
@@ -276,8 +278,7 @@ impl Store {
     }
 }
 
-/// Source regression for the remote Store boundary. Deterministic fixtures only:
-/// this is NOT enrollment, compiled-Face, native-provider or live-link acceptance.
+/// Synthetic Store regression for the canonical remote boundary.
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -441,12 +442,12 @@ mod tests {
         let key = |ordinal| json!({"request":request,"kind":"effect","cursor":"4".repeat(32),"ordinal":ordinal});
         let begin = |ordinal| json!({"owner_lifetime":lease,"clock":1000,"poll":key(ordinal),"digest":digest(args).unwrap()});
         let resolve = |ordinal| json!({"owner_lifetime":lease,"clock":1000,"poll":key(ordinal),"progress":"pending"});
-        assert!(env.call(&session, &o, "poll.begin", begin(1)).is_err());
+        assert_eq!(env.call(&session, &o, "poll.begin", begin(1)).unwrap()["refused"], key(1));
         env.call(&session, &e, "intent.assign.ack",
             json!({"owner_lifetime":lease,"clock":1000,"receipt":receipt})).unwrap();
-        assert!(env.call(&session, &o, "poll.begin", begin(2)).is_err());
+        assert_eq!(env.call(&session, &o, "poll.begin", begin(2)).unwrap()["refused"], key(2));
         env.call(&session, &o, "poll.begin", begin(1)).unwrap();
-        assert!(env.call(&session, &o, "poll.begin", begin(1)).is_err());
+        assert_eq!(env.call(&session, &o, "poll.begin", begin(1)).unwrap()["refused"], key(1));
         assert!(env.call(&session, &o, "poll.resolve", resolve(2)).is_err());
         assert!(env.call(&reconnected, &o, "poll.resolve", resolve(1)).is_err());
         // Race from a second SQLite connection, including after Store reopen.
@@ -474,7 +475,7 @@ mod tests {
         keep["poll"]["cursor"] = json!("8".repeat(32));
         let mut wrong = keep.clone();
         wrong["digest"] = json!("0".repeat(64));
-        assert!(env.call(&session, &o, "poll.begin", wrong).is_err());
+        assert_eq!(env.call(&session, &o, "poll.begin", wrong).unwrap()["refused"], keep["poll"]);
         env.call(&session, &o, "poll.begin", keep.clone()).unwrap();
         let mut done = resolve(1);
         done["poll"] = keep["poll"].clone();
@@ -489,6 +490,31 @@ mod tests {
                 "task_label":coglet_types_current::browser_work::TASK_LABEL})).unwrap(),
             "open":{"action_id":"4".repeat(32),"grant_epoch":1},
             "keep":{"action_id":"8".repeat(32),"grant_epoch":1}});
+        let (pin, registration) = browser::retained_pin(&env.store.db, WorkRole::Executor,
+            request.as_str().unwrap()).unwrap();
+        let check_evidence = |value| {
+            let projection = BrowserCompletionEvidence::decode(value).map_err(|_| Error::Denied)?;
+            browser::agreement::check_completion_evidence(
+                args, act["action"]["correlation_id"].as_str().unwrap(), &pin, &registration, &projection)
+        };
+        assert!(check_evidence(evidence.clone()).is_ok());
+        for (pointer, wrong) in [
+            ("/request_digest", json!("b".repeat(64))), ("/correlation_id", json!("7".repeat(32))),
+            ("/binding/generation", json!(2)), ("/revision", json!("f".repeat(64))),
+            ("/code_generation", json!(2)), ("/delegation_generation", json!(3)),
+            ("/open_arguments_sha256", json!("c".repeat(64))), ("/keep/grant_epoch", json!(5)),
+            ("/keep/action_id", evidence["open"]["action_id"].clone()),
+            ("/open", json!([evidence["open"]["action_id"], 1])),
+        ] {
+            let mut changed = evidence.clone();
+            *changed.pointer_mut(pointer).unwrap() = wrong;
+            assert!(check_evidence(changed).is_err(), "{pointer}");
+        }
+        for field in ["url", "dom", "snapshot", "tab_id", "arguments_sha256", "error"] {
+            let mut changed = evidence.clone();
+            changed["open"][field] = json!("private");
+            assert!(check_evidence(changed).is_err(), "{field}");
+        }
         let mut complete = complete;
         complete["action"]["args"]["summary"] = json!(coglet_types_current::browser_work::SUMMARY);
         let reply = env.call(&session, &e, "intent.complete", json!({"owner_lifetime":lease,
@@ -497,22 +523,35 @@ mod tests {
         assert_eq!(event["kind"], "intent.report");
         let mut provider = begin(1);
         provider["poll"]["kind"] = json!("provider");
-        assert!(env.call(&session, &o, "poll.begin", provider.clone()).is_err());
+        assert_eq!(env.call(&session, &o, "poll.begin", provider.clone()).unwrap()["refused"], provider["poll"]);
         let receipt = json!({"tuple":tuple(&event["payload"]).unwrap(),"request_digest":digest(args).unwrap(),
             "request_action":request,"correlation":event["correlation_id"],"report_sha256":digest(&event["payload"]).unwrap(),
             "event_sha256":digest(event).unwrap(),"source":event["source"],"grant_epoch":1,
             "receiver":o,"receiver_revision":"a".repeat(64),"receiver_code_generation":1,
             "receiver_wasm_sha256":"9".repeat(64),"binding":binding});
+        for (field, wrong) in [
+            ("source", json!(format!("surface:{}", "f".repeat(64)))),
+            ("grant_epoch", json!(4)), ("correlation", json!("7".repeat(32))),
+            ("event_sha256", json!("b".repeat(64))),
+        ] {
+            let mut changed = receipt.clone();
+            changed[field] = wrong;
+            assert!(env.call(&session, &o, "intent.report.ack",
+                json!({"owner_lifetime":lease,"clock":1000,"receipt":changed})).is_err(), "{field}");
+        }
+        assert!(env.call(&session, &e, "intent.assign.ack", json!({"owner_lifetime":lease,"clock":1000,"receipt":receipt})).is_err());
         env.call(&session, &o, "intent.report.ack",
             json!({"owner_lifetime":lease,"clock":1000,"receipt":receipt})).unwrap();
         env.call(&session, &o, "poll.begin", provider.clone()).unwrap();
         assert!(cancel().is_err());
         let mut done = resolve(1);
         done["poll"] = provider["poll"].clone();
-        done["progress"] = json!("complete");
+        // An acknowledged pre-entry failure quiesces custody but burns the cursor.
+        done["progress"] = json!("failed");
         env.call(&session, &o, "poll.resolve", done).unwrap();
-        assert_eq!(cancel().unwrap(), 2);
         provider["poll"]["ordinal"] = json!(2);
-        assert!(env.call(&session, &o, "poll.begin", provider).is_err());
+        assert_eq!(env.call(&session, &o, "poll.begin", provider.clone()).unwrap()["refused"], provider["poll"]);
+        assert_eq!(cancel().unwrap(), 2);
+        assert_eq!(advance().unwrap(), 1);
     }
 }
