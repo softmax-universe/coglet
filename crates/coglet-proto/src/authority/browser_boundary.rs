@@ -63,9 +63,18 @@ impl Authority {
             signed.push((target, generation, value));
         }
         let first = clock().ok_or_else(deny)?;
+        let retained = std::cell::Cell::new(false);
         let recheck = || {
             let now = clock().ok_or_else(deny)?;
             if now < first {
+                return Err(deny());
+            }
+            // After the hold is retained the transaction is released, so the
+            // delegations stay current only while the exact hold row is live.
+            if let Some(token) = hold
+                && retained.get()
+                && !self.browser_poll_hold_current(token, hub)
+            {
                 return Err(deny());
             }
             for (target, generation, value) in &signed {
@@ -83,6 +92,7 @@ impl Authority {
             Self::retain_browser_poll_in(&tx, token, hub, targets.map(|(target, _)| target))
                 .map_err(|_| deny())?;
             tx.commit().map_err(|_| deny())?;
+            retained.set(true);
             drop(state);
             return apply(&recheck);
         }

@@ -44,9 +44,15 @@ impl Authority {
         // One physical nonblocking poll is short. A hold whose receiver died
         // lapses by wall time, so it cannot block revocation forever; the poll
         // row stays unresolved and still forbids any replay or new cursor.
-        let until = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(i64::MAX, |d| d.as_secs() as i64 + BROWSER_POLL_HOLD_SECS);
+        let now = wall_secs();
+        // A lapsed hold no longer fences anything (its triggers ignore it) and
+        // its late physical writer is denied by `browser_poll_hold_current`;
+        // reclaim it so the UNIQUE(hub,target) key cannot deny fresh work.
+        tx.execute(
+            "DELETE FROM proto_browser_poll_holds WHERE until <= ?1",
+            [now],
+        )?;
+        let until = now.saturating_add(BROWSER_POLL_HOLD_SECS);
         for target in targets {
             tx.execute(
                 "INSERT INTO proto_browser_poll_holds VALUES(?1,?2,?3,?4)",
@@ -54,6 +60,24 @@ impl Authority {
             )?;
         }
         Ok(())
+    }
+
+    /// True only while the exact original hold row still fences revocation.
+    /// A physical poll must call this immediately before its final syscall: a
+    /// lapsed, reclaimed or resolved hold means mutations may have proceeded,
+    /// so cached delegations are no longer current.
+    pub(super) fn browser_poll_hold_current(&self, token: &str, hub: EndpointId) -> bool {
+        let Ok(state) = self.0.lock() else {
+            return false;
+        };
+        state
+            .db
+            .query_row(
+                "SELECT COUNT(*) FROM proto_browser_poll_holds WHERE token=?1 AND hub=?2 AND until>?3",
+                params![token, hub.to_string(), wall_secs()],
+                |r| r.get::<_, i64>(0),
+            )
+            .is_ok_and(|n| n == 2)
     }
 
     pub fn resolve_browser_poll_in(tx: &rusqlite::Transaction<'_>, token: &str) -> Result<()> {
@@ -77,4 +101,10 @@ impl Authority {
         tx.commit()?;
         Ok(())
     }
+}
+
+fn wall_secs() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(i64::MAX, |d| d.as_secs() as i64)
 }

@@ -44,6 +44,17 @@ impl OperationHandler for Handler {
                     };
                     json!({"selection":{"version":selected},"device":ctx.peer.to_string(),"hub":ctx.local.to_string()})
                 }
+                "hub.browser_work" => {
+                    self.other_calls.fetch_add(1, Ordering::SeqCst);
+                    let poll = &request["params"]["body"]["poll"];
+                    match request["params"]["operation"].as_str().unwrap() {
+                        "poll.begin" => {
+                            json!({"poll":poll,"unix":10,"expires":70,"clock":5,"deadline":65})
+                        }
+                        "poll.resolve" => json!({"resolved":poll}),
+                        _ => json!({}),
+                    }
+                }
                 "presence.get" | "presence.set" => {
                     self.other_calls.fetch_add(1, Ordering::SeqCst);
                     json!({"cogent":request["params"]["cogent"],"attention":format!("coglet:{}","11".repeat(32)),"present":[],"limit":4,"revision":0})
@@ -209,6 +220,47 @@ async fn remote_browser_owner_cannot_use_reverse_actions_or_action_shaped_events
             .is_err()
     );
     assert_eq!(pair.handler.other_calls.load(Ordering::SeqCst), 0);
+    pair.close().await;
+}
+
+#[tokio::test]
+async fn hub_browser_work_poll_begin_and_resolve_round_trip_over_iroh() {
+    let pair = Pair::new().await;
+    pair.handler.release.add_permits(1);
+    pair.client
+        .request(enroll("41", json!(["2.1"])))
+        .await
+        .unwrap();
+    let target = format!("coglet:{}", "11".repeat(32));
+    let poll =
+        json!({"request":"22".repeat(16),"kind":"effect","cursor":"33".repeat(16),"ordinal":1});
+    let work = |id: &str, operation: &str, body: Value| {
+        json!({"correlation_id":id.repeat(16),"method":"hub.browser_work","target":target,
+            "timeout_ms":5000,"params":{"operation":operation,"body":body}})
+    };
+    let begin = work(
+        "42",
+        "poll.begin",
+        json!({"owner_lifetime":"44".repeat(16),"clock":5,"poll":poll,"digest":"aa".repeat(32)}),
+    );
+    let reply = pair.client.request(begin).await.unwrap();
+    assert_eq!(reply["result"]["poll"], poll);
+    let resolve = work(
+        "43",
+        "poll.resolve",
+        json!({"owner_lifetime":"44".repeat(16),"clock":6,"poll":poll,"progress":"pending"}),
+    );
+    let reply = pair.client.request(resolve).await.unwrap();
+    assert_eq!(reply["result"]["resolved"], poll);
+    // Closed wire: an unknown operation never reaches the handler.
+    let before = pair.handler.other_calls.load(Ordering::SeqCst);
+    assert!(
+        pair.client
+            .request(work("45", "poll.replay", json!({})))
+            .await
+            .is_err()
+    );
+    assert_eq!(pair.handler.other_calls.load(Ordering::SeqCst), before);
     pair.close().await;
 }
 

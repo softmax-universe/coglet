@@ -235,3 +235,57 @@ fn browser_poll_runtime_order_allows_begin_and_resolve_with_concurrent_stop() {
     ready.recv_timeout(Duration::from_secs(2)).unwrap();
     stop.join().unwrap().unwrap();
 }
+
+fn expire_holds(a: &Authority) {
+    a.0.lock()
+        .unwrap()
+        .db
+        .execute("UPDATE proto_browser_poll_holds SET until=1", [])
+        .unwrap();
+}
+
+#[test]
+fn browser_poll_lapsed_hold_denies_late_final_writer_recheck() {
+    let (_dir, a, hub, device, t) = fixture();
+    let result: std::result::Result<(), String> = a.browser_poll_boundary(
+        hub,
+        device,
+        [(&t[0], 13), (&t[1], 13)],
+        || Some(1),
+        Some("late-poll"),
+        |recheck| {
+            recheck()?;
+            expire_holds(&a);
+            // Revocation is no longer fenced once the hold lapsed, so the
+            // cached signed delegations must not authorize the final syscall.
+            assert!(recheck().is_err());
+            Ok(())
+        },
+    );
+    result.unwrap();
+}
+
+#[test]
+fn browser_poll_lapsed_hold_does_not_block_fresh_request_or_revocation() {
+    let (_dir, a, hub, device, t) = fixture();
+    let begin = |token: &str| {
+        a.browser_poll_boundary(
+            hub,
+            device,
+            [(&t[0], 13), (&t[1], 13)],
+            || Some(1),
+            Some(token),
+            |recheck| recheck().map(|_| ()),
+        )
+    };
+    begin("stale").unwrap();
+    // The unresolved live hold still fences mutations and fresh holds.
+    assert!(a.revoke_delegation(hub, &t[0]).is_err());
+    assert!(begin("fresh-too-early").is_err());
+    expire_holds(&a);
+    begin("fresh").unwrap();
+    assert!(a.resolve_browser_poll("stale").is_err());
+    assert!(a.revoke_delegation(hub, &t[0]).is_err());
+    a.resolve_browser_poll("fresh").unwrap();
+    a.revoke_delegation(hub, &t[0]).unwrap();
+}
