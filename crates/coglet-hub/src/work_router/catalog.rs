@@ -206,9 +206,9 @@ pub(super) fn validate_opt(
 pub(super) fn validate_tuple(payload: &Value) -> Result<()> {
     intent_contract::validate_payload("intent.cancel", &tuple(payload)?)
 }
-fn authorize(tx: &Transaction<'_>, pin: &WitnessPin, now: Option<u64>) -> Result<()> {
+fn authorize(tx: &Transaction<'_>, pin: &WitnessPin, now: Option<u64>) -> Result<u64> {
     let w = pin.witness()?;
-    Authority::authorize_runtime_in(
+    Ok(Authority::authorize_runtime_window_in(
         tx,
         w.hub,
         w.device,
@@ -217,14 +217,14 @@ fn authorize(tx: &Transaction<'_>, pin: &WitnessPin, now: Option<u64>) -> Result
         &w.grant,
         w.delegation_generation,
         now,
-    )?;
-    Ok(())
+    )?
+    .expires_at())
 }
 pub(super) fn check_authority(
     tx: &Transaction<'_>,
     link: &WorkLink,
     now: Option<u64>,
-) -> Result<()> {
+) -> Result<u64> {
     let id = link.id()?;
     let pin = &link.witness;
     if let Some(s) = saved(tx, &id)? {
@@ -244,10 +244,9 @@ pub(super) fn check_authority(
             return Err(Error::Denied);
         }
         artifact(&s.raw, &s.binding)?;
-        authorize(tx, &s.registrar, now)?;
-        authorize(tx, &s.consumer, now)?;
+        return Ok(authorize(tx, &s.registrar, now)?.min(authorize(tx, &s.consumer, now)?));
     }
-    Ok(())
+    Ok(u64::MAX)
 }
 impl Store {
     /// Trusted-local opt-in, never a grant or a guest/peer-selected schema.

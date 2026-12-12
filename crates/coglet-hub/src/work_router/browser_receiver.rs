@@ -134,13 +134,21 @@ impl Store {
             tx.commit()?;
             (receipt, fresh)
         };
-        let ack_clock = clock(runtime).work;
-        if ack_clock.unix_s < admitted_clock.unix_s
-            || ack_clock.logical_us < admitted_clock.logical_us
-        {
-            return Err(Error::DeadlineExceeded);
-        }
-        self.work_browser_ack_assignment(witness, &receipt, &ack_clock)?;
+        self.work_browser_ack_assignment_data(
+            witness,
+            &serde_json::to_value(&receipt)?,
+            // Sampled inside the canonical ACK writer, after any lock wait.
+            || {
+                let ack_clock = clock(runtime).work;
+                if ack_clock.unix_s < admitted_clock.unix_s
+                    || ack_clock.logical_us < admitted_clock.logical_us
+                {
+                    return Err(Error::DeadlineExceeded);
+                }
+                Ok(ack_clock)
+            },
+            retained,
+        )?;
         Ok(receipt)
     }
 
@@ -242,14 +250,22 @@ impl Store {
                     .map_err(|_| Error::Denied)
             },
         )??;
-        let ack_clock = clock().work;
         let admitted_clock = observed.get().ok_or(Error::Unavailable)?;
-        if ack_clock.unix_s < admitted_clock.unix_s
-            || ack_clock.logical_us < admitted_clock.logical_us
-        {
-            return Err(Error::DeadlineExceeded);
-        }
-        self.work_browser_ack_report(witness, &receipt, &ack_clock)?;
+        self.work_browser_ack_report_data(
+            witness,
+            &serde_json::to_value(&receipt)?,
+            // Sampled inside the canonical ACK writer, after any lock wait.
+            || {
+                let ack_clock = clock().work;
+                if ack_clock.unix_s < admitted_clock.unix_s
+                    || ack_clock.logical_us < admitted_clock.logical_us
+                {
+                    return Err(Error::DeadlineExceeded);
+                }
+                Ok(ack_clock)
+            },
+            retained,
+        )?;
         Ok(receipt)
     }
 

@@ -46,6 +46,11 @@ mod adapter;
 mod browser;
 mod browser_delivery;
 mod browser_local;
+#[allow(dead_code)] // wired by the stacked hub PR
+pub(crate) mod browser_poll;
+#[allow(dead_code)] // wired by the stacked hub PR
+pub(crate) mod browser_remote;
+pub use browser_remote::BrowserRemoteSettings;
 mod browser_receiver;
 pub mod catalog;
 pub use browser::BrowserRequestPin;
@@ -343,9 +348,9 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
     Ok(())
 }
 
-#[cfg(all(unix, feature = "browser-provider-native"))]
+#[allow(dead_code)] // wired by the stacked hub PR
 mod browser_recovery;
-#[cfg(all(unix, feature = "browser-provider-native"))]
+#[allow(unused_imports)]
 pub(crate) use browser_recovery::retire_browser_local_in;
 
 struct Item {
@@ -465,7 +470,7 @@ fn check_link_witness(
     check_witness(tx, &link.witness, supplied, now_unix)?;
     browser_local::check_link_authority(tx, link, now_unix)?;
     let now_unix = Some(crate::memory_boundary::clock(tx, now_unix)?);
-    catalog::check_authority(tx, link, now_unix)
+    catalog::check_authority(tx, link, now_unix).map(|_| ())
 }
 fn guard_item(tx: &Transaction<'_>, role: WorkRole, request: &str) -> Result<(Item, WorkLink)> {
     if retirement::contains(tx, role, request)? {

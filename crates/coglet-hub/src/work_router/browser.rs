@@ -2,7 +2,7 @@
 //! Historical WorkLinks and intent catalogs are never rewritten by this module.
 use super::*;
 #[path = "browser_agreement.rs"]
-mod agreement;
+pub(super) mod agreement;
 #[cfg(test)]
 #[path = "browser_join_tests.rs"]
 mod join_tests;
@@ -13,7 +13,10 @@ pub(super) use agreement::local_retain_origin_pin;
 pub(super) use binding as local_binding;
 use coglet_runtime::browser_work::BrowserRegistration;
 use coglet_types_current::browser_work::{BrowserBinding, INTENT_PIN};
-pub(super) use joined::{check_joined, check_readiness, check_work_readiness};
+pub(super) use joined::{
+    Readiness, check_joined, check_readiness, check_work_readiness, dispatch_preflight,
+    retained_pin,
+};
 
 pub(super) fn initialize(db: &Connection) -> Result<()> {
     joined::initialize_join(db)?;
@@ -41,7 +44,7 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
     )?;
     Ok(())
 }
-fn registration_value(registration: &BrowserRegistration) -> Value {
+pub(super) fn registration_value(registration: &BrowserRegistration) -> Value {
     json!({"revision":registration.revision(),"code_generation":registration.code_generation(),
         "delegation_generation":registration.delegation_generation(),
         "router":registration.router(),"device":registration.device()})
@@ -224,20 +227,37 @@ impl Store {
         registration: &BrowserRegistration,
         now: &WorkClock,
     ) -> Result<()> {
-        let b = registration.binding();
+        Self::work_browser_pin_registration_record(
+            tx,
+            link,
+            w,
+            registration.binding(),
+            &registration_value(registration),
+            now,
+        )
+    }
+
+    pub(super) fn work_browser_pin_registration_record(
+        tx: &Transaction<'_>,
+        link: &WorkLink,
+        w: &Witness,
+        b: &BrowserBinding,
+        registration: &Value,
+        now: &WorkClock,
+    ) -> Result<()> {
         let expected_router = match link.role {
             WorkRole::Origin => &link.remote_router,
             WorkRole::Executor => &link.local_router,
         };
         if !b.valid()
             || b.browser_executor != link.executor
-            || registration.router()
+            || registration["router"]
                 != expected_router
                     .strip_prefix("hub:")
                     .unwrap_or(expected_router)
             || (link.role == WorkRole::Executor
-                && (registration.device() != link.witness.device
-                    || registration.delegation_generation() != link.witness.delegation_generation))
+                && (registration["device"] != link.witness.device
+                    || registration["delegation_generation"] != link.witness.delegation_generation))
             // Until a separate runtime clock projection is qualified, refuse
             // incompatible domains before installing or admitting browser work.
             || link.clock_offset != 0
@@ -254,7 +274,7 @@ impl Store {
         }
         check_witness(tx, &link.witness, Some(w), now.unix_s)?;
         let body = serde_json::to_string(b)?;
-        let reg = serde_json::to_string(&registration_value(registration))?;
+        let reg = serde_json::to_string(registration)?;
         let old: Option<(String,String)> = tx.query_row(
             "SELECT body,registration FROM work_browser_bindings WHERE link=?1 AND generation=?2",
             params![id,b.generation.to_string()], |r| Ok((r.get(0)?,r.get(1)?)),
@@ -349,6 +369,74 @@ fn fence(tx: &Transaction<'_>, link: &str) -> Result<()> {
         AND terminal IS NULL",[link])?;
     Ok(())
 }
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn provider_preflight(
+    tx: &Transaction<'_>,
+    owner: &Witness,
+    original: &Value,
+    owner_generation: u64,
+    executor_generation: u64,
+    ready: &dyn Readiness,
+    initial: (Option<u64>, u64, u64),
+) -> Result<(WorkLink, WorkLink, (u64, u64))> {
+    let request = field(original, "request")?;
+    let (origin_item, origin_link) = guard_item(tx, WorkRole::Origin, request)?;
+    let (executor_item, executor_link) = guard_item(tx, WorkRole::Executor, request)?;
+    let (o, e) = browser_local::pair(tx, &origin_link)?.ok_or(Error::Denied)?;
+    if origin_item.link != o.id()?
+        || executor_item.link != e.id()?
+        || executor_link.id()? != e.id()?
+        || origin_link.owner != owner.target
+        || original["owner"] != origin_link.owner
+        || original["executor"] != executor_link.executor
+        || origin_link.witness.delegation_generation != owner_generation
+        || executor_link.witness.delegation_generation != executor_generation
+        || ready.registration()["delegation_generation"] != executor_generation
+        || origin_item.digest != digest(original)?
+        || executor_item.digest != origin_item.digest
+        || tuple(&skeleton(&origin_item)?)? != tuple(original)?
+        || tuple(&skeleton(&executor_item)?)? != tuple(original)?
+        || origin_item.cancel
+        || executor_item.cancel
+        || origin_item.state != "reported"
+        || executor_item.state != "terminal"
+        || origin_item.terminal.is_none()
+        || executor_item.terminal != origin_item.terminal
+    {
+        return Err(Error::Denied);
+    }
+    let (unix, origin_now, executor_now) = initial;
+    if origin_now >= origin_item.local_deadline
+        || executor_now >= executor_item.local_deadline
+        || executor_now < ready.sampled_at()
+    {
+        return Err(Error::DeadlineExceeded);
+    }
+    check_link_witness(tx, &origin_link, Some(owner), unix)?;
+    check_link_witness(tx, &executor_link, None, unix)?;
+    // Terminal compaction scrubbed item.body; revalidate the actual original
+    // request against BOTH selected current catalog bindings explicitly.
+    catalog::validate_opt(tx, &origin_item.link, "intent.request", original)?;
+    catalog::validate_opt(tx, &executor_item.link, "intent.request", original)?;
+    let sampled = WorkClock {
+        unix_s: unix,
+        logical_us: Some(ready.sampled_at()),
+    };
+    check_work_readiness(tx, WorkRole::Origin, request, ready, &sampled)?;
+    check_work_readiness(tx, WorkRole::Executor, request, ready, &sampled)?;
+    let report = origin_item.terminal.as_ref().ok_or(Error::Denied)?;
+    if report["status"] == "succeeded" {
+        check_joined(tx, WorkRole::Origin, request, report)?;
+        check_joined(tx, WorkRole::Executor, request, report)?;
+    }
+    Ok((
+        o,
+        e,
+        (origin_item.local_deadline, executor_item.local_deadline),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
