@@ -59,6 +59,23 @@ pub(super) fn exact(value: &Value, keys: &[&str]) -> Result<()> {
         .ok_or(Error::Invalid)
 }
 
+/// The only failure the compiled browser-work principal may publish: the fixed
+/// redacted message, non-retryable, optional unknown-effect detail, no extras.
+pub(crate) fn fixed_failure(report: &Value) -> bool {
+    let error = &report["error"];
+    report["status"] == "failed"
+        && report["summary"] == ""
+        && error["message"] == "Browser work did not complete."
+        && error["retryable"] == false
+        && error.as_object().is_some_and(|m| {
+            m.keys()
+                .all(|k| matches!(k.as_str(), "code" | "message" | "retryable" | "details"))
+        })
+        && error
+            .get("details")
+            .is_none_or(|d| *d == json!({"effect":"unknown"}))
+}
+
 impl BrowserRemote {
     pub(crate) fn new(settings: BrowserRemoteSettings) -> Result<Self> {
         let o = settings.origin.witness()?;
@@ -89,9 +106,6 @@ impl BrowserRemote {
         lease: &mut Option<Lease>,
         store: &mut Store,
     ) -> Result<()> {
-        if lease.is_none() {
-            return Ok(());
-        }
         let (o, e) = (s.origin.witness()?, s.executor.witness()?);
         let tx = store
             .db
@@ -100,6 +114,29 @@ impl BrowserRemote {
         tx.commit()?;
         *lease = None;
         Ok(())
+    }
+
+    /// A receipt/request outside the current owner lifetime is audit-only: it is
+    /// checked against a retained original and recorded, never applied.
+    fn audit_late(store: &mut Store, household: &str, role: WorkRole, body: &Value, op: &str) {
+        let request = [&body["act"]["action"]["args"], &body["receipt"]["tuple"]]
+            .into_iter()
+            .find_map(|v| v["request"].as_str());
+        let Some(request) = request else { return };
+        let Ok(tx) = store
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+        else {
+            return;
+        };
+        if matches!(load_item(&tx, role, request), Ok(Some(_))) {
+            let _ = crate::audit(
+                &tx,
+                json!({"method":"browser_remote.late","household":household,
+                       "operation":op,"request":request,"outcome":"audit_only"}),
+            );
+            let _ = tx.commit();
+        }
     }
 
     pub(crate) fn operation(
@@ -227,6 +264,9 @@ impl BrowserRemote {
                 && Instant::now() < lease.until
                 && body["owner_lifetime"] == lease.id
         }) else {
+            if operation != "poll.begin" {
+                Self::audit_late(store, &s.household, role, body, operation);
+            }
             return if operation == "poll.begin" {
                 Ok(json!({"refused":body["poll"]}))
             } else {
@@ -407,7 +447,7 @@ impl BrowserRemote {
                         &body["evidence"],
                         &clock,
                     )?;
-                } else if !body["evidence"].is_null() {
+                } else if !body["evidence"].is_null() || !fixed_failure(&action["args"]) {
                     return Err(Error::Denied);
                 }
                 let result = store.work_adapter_act_inner(

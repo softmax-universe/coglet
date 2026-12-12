@@ -556,4 +556,94 @@ async fn remote_lease_lapse_settles_originals_unknown_and_late_receipts_are_audi
         )
         .is_err()
     );
+    // The late receipt is recorded audit-only; terminals/fences are untouched.
+    let audited: i64 = env
+        .store
+        .db
+        .query_row(
+            "SELECT COUNT(*) FROM audit WHERE record LIKE '%browser_remote.late%audit_only%'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(audited >= 1, "late receipt must leave an audit-only record");
+    let unchanged: i64 = env
+        .store
+        .db
+        .query_row(
+            "SELECT COUNT(*) FROM work_router_items WHERE json_extract(terminal,'$.status')='failed' AND cancel=1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(unchanged, 2);
+}
+
+#[test]
+fn fixed_failure_vocabulary_refuses_private_text_and_extra_fields() {
+    use super::browser_remote::fixed_failure;
+    let ok = json!({"status":"failed","summary":"","error":{"code":"unavailable",
+        "message":"Browser work did not complete.","retryable":false,
+        "details":{"effect":"unknown"}}});
+    assert!(fixed_failure(&ok));
+    let mut bad = ok.clone();
+    bad["error"]["message"] = json!("PRIVATE https://example.com/private");
+    assert!(!fixed_failure(&bad));
+    let mut retry = ok.clone();
+    retry["error"]["retryable"] = json!(true);
+    assert!(!fixed_failure(&retry));
+    let mut detail = ok.clone();
+    detail["error"]["details"] = json!({"effect":"unknown","url":"https://x"});
+    assert!(!fixed_failure(&detail));
+    let mut extra = ok.clone();
+    extra["error"]["url"] = json!("https://x");
+    assert!(!fixed_failure(&extra));
+    let mut win = ok;
+    win["status"] = json!("succeeded");
+    assert!(!fixed_failure(&win));
+}
+
+#[tokio::test]
+async fn hub_restart_open_settles_orphaned_originals_unknown() {
+    let endpoint = || {
+        Endpoint::builder(presets::Minimal)
+            .alpns(vec![ALPN.to_vec()])
+            .bind_addr(std::net::SocketAddr::from(([127, 0, 0, 1], 0)))
+            .unwrap()
+            .bind()
+    };
+    let hub = endpoint().await.unwrap();
+    let device = endpoint().await.unwrap();
+    let mut env = Env::new(hub.id(), device.id());
+    let kernel = Kernel::open(env._dir.path(), hub.id(), Arc::new(|| Some(100))).unwrap();
+    kernel.open_window(Duration::from_secs(60)).await.unwrap();
+    let invite = kernel
+        .invite(device.id(), Duration::from_secs(60), vec![])
+        .await
+        .unwrap();
+    let (session, _peer) = connect(&hub, &device, &kernel, Some(invite)).await;
+    let (o, e) = (env.origin.clone(), env.executor.clone());
+    let act = env.request_act(1, &e);
+    env.open(&session).unwrap();
+    let lease = "a".repeat(32);
+    env.call(
+        &session,
+        &o,
+        "intent.request",
+        json!({"owner_lifetime":lease,"clock":1000,"act":act}),
+    )
+    .unwrap();
+    // Hub restart: the in-memory lease is gone; the Store still holds the original.
+    env.remote.lease = None;
+    env.open(&session).unwrap();
+    let unknown: i64 = env
+        .store
+        .db
+        .query_row(
+            "SELECT COUNT(*) FROM work_router_items WHERE json_extract(terminal,'$.error.details.effect')='unknown' AND cancel=1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(unknown, 2);
 }
