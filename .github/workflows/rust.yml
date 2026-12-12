@@ -60,6 +60,7 @@ jobs:
         id: select
         env:
           SOURCE_EVENT: ${{ github.event_name }}
+          SOURCE_PR_DRAFT: ${{ github.event.pull_request.draft == true }}
           SOURCE_RUN_SHA: ${{ github.sha }}
           SOURCE_PR_HEAD: ${{ github.event.pull_request.head.sha }}
           SOURCE_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
@@ -94,7 +95,7 @@ jobs:
   transform-native:
     needs: [source]
     timeout-minutes: 60
-    if: needs.source.outputs.run-rust == 'true' && needs.source.outputs.reuse-verified != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    if: needs.source.outputs.run-rust == 'true' && needs.source.outputs.reuse-verified != 'true'
     name: transform-native (${{ matrix.label }}, ${{ matrix.arch }})
     strategy:
       fail-fast: false
@@ -134,7 +135,7 @@ jobs:
   transform-publication:
     needs: [source]
     timeout-minutes: 45
-    if: needs.source.outputs.run-rust == 'true' && needs.source.outputs.reuse-verified != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    if: needs.source.outputs.run-rust == 'true' && needs.source.outputs.reuse-verified != 'true'
     runs-on: blacksmith-16vcpu-ubuntu-2404
     permissions:
       contents: read
@@ -212,7 +213,7 @@ jobs:
   transform-runtime-arm:
     needs: [source, transform-publication]
     timeout-minutes: 45
-    if: needs.source.outputs.run-rust == 'true' && needs.source.outputs.reuse-verified != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    if: needs.source.outputs.run-rust == 'true' && needs.source.outputs.reuse-verified != 'true'
     runs-on: blacksmith-4vcpu-ubuntu-2404-arm
     steps:
       - name: Report R3 generation qualification
@@ -265,7 +266,7 @@ jobs:
   factory:
     needs: [source]
     timeout-minutes: 45
-    if: needs.source.outputs.run-rust == 'true' && needs.source.outputs.reuse-verified != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    if: needs.source.outputs.run-rust == 'true' && needs.source.outputs.reuse-verified != 'true'
     # Independent runner/private target: preserve the entire owned qualification
     # while removing its serial cost from the core critical path.
     runs-on: blacksmith-16vcpu-ubuntu-2404
@@ -304,7 +305,7 @@ jobs:
   memory:
     needs: [source]
     timeout-minutes: 60
-    if: needs.source.outputs.run-rust == 'true' && needs.source.outputs.reuse-verified != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    if: needs.source.outputs.run-rust == 'true' && needs.source.outputs.reuse-verified != 'true'
     # Independent runner/private target: preserve the standalone compiled-memory
     # qualification while removing its serial cost from the rust-core critical path.
     runs-on: blacksmith-16vcpu-ubuntu-2404
@@ -372,7 +373,7 @@ jobs:
   r3-aggregate:
     needs: [source, transform-native, transform-publication, transform-runtime-arm]
     timeout-minutes: 30
-    if: always() && needs.source.outputs.run-rust == 'true' && needs.source.outputs.reuse-verified != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    if: always() && needs.source.outputs.run-rust == 'true' && needs.source.outputs.reuse-verified != 'true'
     runs-on: blacksmith-16vcpu-ubuntu-2404
     steps:
       - name: Source selection and both native architecture legs are mandatory
@@ -426,7 +427,7 @@ jobs:
   rust-core:
     needs: [source]
     timeout-minutes: 45
-    if: needs.source.outputs.run-rust == 'true' && needs.source.outputs.reuse-verified != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    if: needs.source.outputs.run-rust == 'true' && needs.source.outputs.reuse-verified != 'true'
     runs-on: blacksmith-16vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@v4
@@ -496,7 +497,7 @@ jobs:
   rust-runtime:
     needs: [source]
     timeout-minutes: 30
-    if: needs.source.outputs.run-rust == 'true' && needs.source.outputs.reuse-verified != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    if: needs.source.outputs.run-rust == 'true' && needs.source.outputs.reuse-verified != 'true'
     # Independent runner/private target: preserve the post-workspace foundation,
     # daemon lifecycle, native M3 handoff/restore, AOT fail-closed, and duplex-audio
     # qualification while removing its serial cost from the rust-core critical path.
@@ -621,7 +622,7 @@ jobs:
   rust-e2e:
     needs: [source]
     timeout-minutes: 45
-    if: needs.source.outputs.run-rust == 'true' && needs.source.outputs.reuse-verified != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    if: needs.source.outputs.run-rust == 'true' && needs.source.outputs.reuse-verified != 'true'
     runs-on: blacksmith-16vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@v4
@@ -724,17 +725,6 @@ jobs:
           set -euo pipefail
           test '${{ needs.source.result }}' = 'success'
           reuse='${{ needs.source.outputs.reuse-verified }}'
-          if [ '${{ github.event_name }}' = 'pull_request' ] && [ '${{ github.event.pull_request.draft }}' = 'true' ]; then
-            test '${{ needs.transform-native.result }}' = 'skipped'
-            test '${{ needs.transform-publication.result }}' = 'skipped'
-            test '${{ needs.transform-runtime-arm.result }}' = 'skipped'
-            test '${{ needs.r3-aggregate.result }}' = 'skipped'
-            test '${{ needs.rust-core.result }}' = 'skipped'
-            test '${{ needs.rust-runtime.result }}' = 'skipped'
-            test '${{ needs.rust-e2e.result }}' = 'skipped'
-            test '${{ needs.factory.result }}' = 'skipped'
-            test '${{ needs.memory.result }}' = 'skipped'
-          else
           case "${{ needs.source.outputs.run-rust }}:${reuse:-false}" in
             true:false)
               test '${{ needs.transform-native.result }}' = 'success'
@@ -777,7 +767,6 @@ jobs:
               exit 1
               ;;
           esac
-          fi
       - name: Record verified Rust CI input tree
         if: >-
           success()
@@ -786,7 +775,6 @@ jobs:
           && needs.source.outputs.run-rust == 'true'
           && needs.source.outputs.reuse-verified != 'true'
           && needs.source.outputs.scope == 'exact-head'
-          && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
         env:
           TREE_HASH: ${{ needs.source.outputs.tree-hash }}
           CHECKED_OUT_SHA: ${{ needs.source.outputs.sha }}
@@ -824,7 +812,6 @@ jobs:
           && needs.source.outputs.run-rust == 'true'
           && needs.source.outputs.reuse-verified != 'true'
           && needs.source.outputs.scope == 'exact-head'
-          && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
         uses: actions/upload-artifact@v4
         with:
           name: Verified-ci-rust-${{ needs.source.outputs.tree-hash }}
