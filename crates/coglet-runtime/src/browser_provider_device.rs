@@ -41,6 +41,9 @@ impl crate::execution::browser_provider_host::NativeBrowserProviderPoll
         self.origin
             .native_provider_store_request(&self.identity.request)
     }
+    fn cursor(&self) -> &str {
+        self.attempt.original.0.action()
+    }
     fn binding(&self) -> &coglet_types::browser_work::BrowserBinding {
         &self.identity.origin.binding
     }
@@ -153,17 +156,32 @@ impl DeviceHandler {
         &self, owner: &str, executor: &str,
         apply: impl FnOnce(&dyn Fn() -> Result<()>) -> Result<T>,
     ) -> Result<T> {
+        self.browser_receiver_poll_boundary(owner, executor, None, apply)
+    }
+
+    pub fn browser_receiver_poll_boundary<T>(
+        &self, owner: &str, executor: &str, hold: Option<&str>,
+        apply: impl FnOnce(&dyn Fn() -> Result<()>) -> Result<T>,
+    ) -> Result<T> {
         self.require_kill_clear()?;
         let origin = self.pin(owner)?.delegation_generation;
         let consumer = self.pin(executor)?.delegation_generation;
-        self.inner.authority.browser_delegation_boundary(
+        self.inner.authority.browser_poll_boundary(
             self.inner.config.hub, self.inner.config.device, [(owner, origin), (executor, consumer)],
-            self.clock_fn(),
+            self.clock_fn(), hold,
             |check| apply(&|| {
                 check()?;
                 self.require_kill_clear()
             }),
         )
+    }
+
+    pub fn browser_poll_clock(&self) -> impl Fn() -> Option<u64> + use<> {
+        self.clock_fn()
+    }
+
+    pub fn resolve_browser_receiver_poll(&self, token: &str) -> Result<()> {
+        self.inner.authority.resolve_browser_poll(token).map_err(|e| e.to_string())
     }
 
     /// Standalone signed-runtime boundary. Installed Store routing uses the

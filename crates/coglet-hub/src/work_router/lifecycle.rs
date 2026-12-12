@@ -213,7 +213,7 @@ impl Store {
         mut browser_current: Option<
             &mut dyn FnMut() -> Result<(
                 WorkClock,
-                coglet_runtime::browser_work::BrowserExecutionReadiness,
+                Box<dyn browser::Readiness>,
             )>,
         >,
     ) -> Result<(Value, T)> {
@@ -258,7 +258,7 @@ impl Store {
                 return Err(Error::DeadlineExceeded);
             }
             check_link_witness(&tx, &link, Some(w), fresh.unix_s)?;
-            browser::check_work_readiness(&tx, WorkRole::Origin, request, &ready, &fresh)?;
+            browser::check_work_readiness(&tx, WorkRole::Origin, request, ready.as_ref(), &fresh)?;
             browser::check_joined(&tx, WorkRole::Origin, request, &report)?;
             if item.remote_terminal {
                 crate::peering::authorize_disclosure_in(

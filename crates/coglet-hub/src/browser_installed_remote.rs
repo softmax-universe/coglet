@@ -1,7 +1,7 @@
 //! Original receiver-side browser owner. The authenticated remote Store owns
 //! Work provenance. Current operation and disclosure permission stay on Mini.
 use super::*;
-use coglet_proto::transport::Session;
+use coglet_proto::transport::{BrowserPollKey, Session};
 use coglet_runtime::browser_work::BrowserBinding;
 use std::collections::BTreeSet;
 
@@ -15,6 +15,7 @@ pub(super) struct Remote {
     originals: BTreeMap<String, Value>,
     deliveries: BTreeMap<String, Value>,
     assignments: BTreeSet<String>,
+    ordinals: BTreeMap<(String, String, String), u32>,
 }
 impl Remote {
     fn live(&self) -> std::result::Result<(), String> {
@@ -44,6 +45,71 @@ impl Remote {
                 apply()
             })
             .map_err(|_| Error::Denied)
+    }
+
+    pub(super) fn original_action(&self, request: &str) -> Result<Value> {
+        self.originals.get(request).cloned().ok_or(Error::Denied)
+    }
+
+    pub(super) fn clock(&self) -> impl Fn() -> Option<u64> + use<> {
+        self.handler.browser_poll_clock()
+    }
+
+    pub(super) fn poll(
+        &mut self, kind: &str, cursor: &str, original: &Value, until: Instant,
+        initial: (Option<u64>, u64, u64),
+        apply: impl FnOnce(&dyn Fn(Option<u64>, u64, u64) -> coglet_runtime::Result<()>)
+            -> coglet_runtime::Result<std::task::Poll<std::io::Result<bool>>>,
+    ) -> coglet_runtime::Result<std::task::Poll<std::io::Result<bool>>> {
+        use std::task::Poll;
+        self.live()?;
+        let request = original["request"].as_str().ok_or("permission_denied")?;
+        let local = self.originals.get(request).ok_or("permission_denied")?;
+        if &local["args"] != original || !self.assignments.contains(request) {
+            return Err("permission_denied".into());
+        }
+        let ordinal = self.ordinals.entry((request.into(),kind.into(),cursor.into())).or_default();
+        *ordinal = ordinal.checked_add(1).filter(|n| *n <= 4096).ok_or("permission_denied")?;
+        let key = json!(BrowserPollKey {request:request.into(),kind:kind.into(),cursor:cursor.into(),ordinal:*ordinal});
+        let digest = |v: &Value| coglet_runtime::cbor(v).map(|b| coglet_runtime::digest(&b));
+        let token = digest(&json!([hex::encode(self.binding), self.lifetime, key]))?;
+        let origin_anchor = Instant::now();
+        let (unix, origin, executor) = initial;
+        self.handler.browser_receiver_poll_boundary(&self.owner, &self.executor, Some(&token), |authority| {
+            let response = self.submit(&self.owner, "poll.begin",
+                json!({"poll":key,"digest":digest(original)?}), origin.max(executor)).map_err(|e| e.to_string())?;
+            if response["poll"] != key { return Err("permission_denied".into()); }
+            let floor = response["unix"].as_u64().ok_or("permission_denied")?;
+            let expiry = response["expires"].as_u64().ok_or("permission_denied")?;
+            let start = response["clock"].as_u64().ok_or("permission_denied")?;
+            let deadline = response["deadline"].as_u64().ok_or("permission_denied")?;
+            let observed = std::cell::Cell::new(initial);
+            let check = |current, o, e| {
+                authority()?;
+                self.live()?;
+                let (old, last_o, last_e) = observed.get();
+                if !matches!(current, Some(t) if Some(t) >= unix && Some(t) >= old && t >= floor && t < expiry)
+                    || Instant::now() >= until || o < last_o || e < last_e || o >= deadline || e >= deadline
+                    || u64::try_from(origin_anchor.elapsed().as_micros()).ok()
+                        .and_then(|delta| start.checked_add(delta)).is_none_or(|time| time >= deadline)
+                {
+                    return Err("deadline_exceeded".into());
+                }
+                observed.set((current,o,e));
+                Ok(())
+            };
+            let result = apply(&check)?;
+            let progress = match result {
+                Poll::Ready(Ok(true)) => "complete",
+                Poll::Ready(Err(_)) => "failed",
+                _ => "pending",
+            };
+            let response = self.submit(&self.owner, "poll.resolve", json!({"poll":key,"progress":progress}),
+                observed.get().1.max(observed.get().2)).map_err(|e| e.to_string())?;
+            if response["resolved"] != key { return Err("permission_denied".into()); }
+            self.handler.resolve_browser_receiver_poll(&token)?;
+            Ok(result)
+        })
     }
 
     async fn exchange(&self, id: &str, target: &str, operation: &str, body: Value) -> Result<Value> {
@@ -99,7 +165,7 @@ impl BrowserInstalledRouter {
             binding: session.channel_binding().map_err(|_| Error::Unavailable)?, session,
             lifetime: correlation(), handler: handler.clone(), owner: origin_witness.target.clone(),
             executor: executor_witness.target.clone(), originals: BTreeMap::new(), deliveries: BTreeMap::new(),
-            assignments: BTreeSet::new(),
+            assignments: BTreeSet::new(), ordinals: BTreeMap::new(),
         };
         let start = now(&origin)?.adapter_us.ok_or(Error::DeadlineExceeded)?;
         let reply = remote.exchange(&remote.lifetime, &remote.owner, "open", json!({
@@ -154,6 +220,9 @@ impl BrowserInstalledRouter {
                 for field in ["request","owner","executor","turn","call","epoch","deadline"] {
                     if req[field] != original["args"][field] { return Err(Error::Denied); }
                 }
+                if action["coglet"] != remote.owner { return Err(Error::Denied); }
+                self.origin.service().lock().map_err(|_| Error::Unavailable)?
+                    .fence_original_browser_publication(self.origin.session(), request).map_err(|_| Error::Denied)?;
                 let es = self.executor.service();
                 let mut runtime = es.lock().map_err(|_| Error::Unavailable)?;
                 if runtime.browser_assignment_receipt(request).is_ok() {

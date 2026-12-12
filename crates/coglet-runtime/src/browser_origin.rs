@@ -49,6 +49,17 @@ impl RuntimeService {
         Ok(())
     }
 
+    /// Retire the authenticated original before forwarding its ordinary cancel.
+    pub fn fence_original_browser_publication(&mut self, router: &SurfaceSession, request: &str) -> Result<()> {
+        let original = self.state.dispatches.get(request).ok_or("permission_denied")?;
+        if original.surface != router.surface() || original.browser_origin.is_none() {
+            return Err("permission_denied".into());
+        }
+        let mut next = self.state.clone();
+        Self::fence_browser_origins(&mut next, router.surface(), |args| args["request"] == request);
+        self.commit_dispatch(next)
+    }
+
     fn browser_origin_call_key(args: &Value) -> String {
         digest(&crate::cbor(&json!([args["turn"], args["call"], args["epoch"]])).unwrap())
     }

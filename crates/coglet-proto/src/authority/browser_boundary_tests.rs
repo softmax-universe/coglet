@@ -141,3 +141,26 @@ fn browser_delegation_other_connection_revoke_waits_for_final_poll_fence() {
         .is_err()
     );
 }
+
+#[test]
+fn browser_poll_uncertain_authority_hold_survives_reopen_and_blocks_exact_mutations() {
+    let (dir, a, hub, device, t) = fixture();
+    let path = dir.path().join("authority.sqlite");
+    let result: std::result::Result<(), String> = a.browser_poll_boundary(
+        hub, device, [(&t[0], 13), (&t[1], 13)], || Some(1), Some("original-poll"),
+        |recheck| {
+            recheck()?;
+            let concurrent = Authority::open(&path).unwrap();
+            assert!(concurrent.revoke_delegation(hub, &t[0]).is_err());
+            Err("uncertain return".into())
+        },
+    );
+    assert!(result.is_err());
+    drop(a);
+    let reopened = Authority::open(&path).unwrap();
+    assert!(reopened.resolve_browser_poll("wrong-ordinal").is_err());
+    assert!(reopened.revoke_delegation(hub, &t[1]).is_err());
+    assert!(reopened.revoke_peer(hub).is_err());
+    reopened.resolve_browser_poll("original-poll").unwrap();
+    reopened.revoke_delegation(hub, &t[1]).unwrap();
+}
