@@ -397,7 +397,23 @@ impl PeeringHandler for Service {
             let Ok(_permit) = self.operations.try_acquire() else {
                 return peer_failure(corr, "resource_exhausted", true);
             };
-            let reply = self.router.handle_route(ctx, request).await;
+            #[cfg(feature = "installed-work-host")]
+            let router =
+                if let Some(executor) = self.executor.as_ref().and_then(|e| e.for_peer(ctx.peer)) {
+                    let source = executor.clock.clone();
+                    PeeringRouter::new(
+                        self.local,
+                        self.router.store().clone(),
+                        Arc::new(move || source.observe().ok().map(|s| s.logical_us())),
+                        Arc::new(|| true),
+                        PeeringLimits::default(),
+                    )
+                } else {
+                    self.router.clone()
+                };
+            #[cfg(not(feature = "installed-work-host"))]
+            let router = self.router.clone();
+            let reply = router.handle_route(ctx, request).await;
             if reply["method"] == "peer.accepted" {
                 let store = self.router.store().clone();
                 // Bounded off-reactor custody only. Never assign/complete without a real consumer.

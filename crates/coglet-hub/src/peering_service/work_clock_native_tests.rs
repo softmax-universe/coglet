@@ -135,6 +135,80 @@ impl NativeSource {
     }
 }
 
+#[cfg(feature = "installed-work-host")]
+#[test]
+fn multiple_target_executors_select_their_own_native_clock_and_once_only_claim() {
+    use crate::installed_work::Executor;
+    use coglet_proto::authority::{Grant, Scope};
+    let first = NativeSource::new(
+        &format!("coglet:{}", "aa".repeat(32)),
+        105_118_250_710,
+        None,
+    );
+    let second = NativeSource::new(
+        &format!("coglet:{}", "bb".repeat(32)),
+        378_159_776_647,
+        None,
+    );
+    let p1 = iroh::SecretKey::from_bytes(&[90; 32]).public();
+    let p2 = iroh::SecretKey::from_bytes(&[91; 32]).public();
+    let p3 = iroh::SecretKey::from_bytes(&[92; 32]).public();
+    let witness = |n: &NativeSource| {
+        let target = n.setup["manifest"]["id"].as_str().unwrap().to_owned();
+        Witness {
+            hub: p1,
+            device: p2,
+            target: target.clone(),
+            scope: Scope {
+                actor: format!("hub:{p1}"),
+                ticket: None,
+            },
+            grant: Grant {
+                method: "hub.inbox".into(),
+                target: Some(target),
+                generation: 1,
+                expires: u64::MAX,
+            },
+            delegation_generation: 1,
+        }
+    };
+    let mut all = Vec::new();
+    Executor::append_target(
+        &mut all,
+        first.runtime.clone(),
+        RuntimeClockSource::bind(first.runtime.clone()).unwrap(),
+        &admission::source(),
+        vec![(p1, witness(&first)), (p3, witness(&first))],
+        None,
+    );
+    Executor::append_target(
+        &mut all,
+        second.runtime.clone(),
+        RuntimeClockSource::bind(second.runtime.clone()).unwrap(),
+        &admission::source(),
+        vec![(p2, witness(&second))],
+        None,
+    );
+    // Construct the same flat dispatcher as Host::run.
+    let mut dispatcher = all.remove(0);
+    dispatcher.set_additional_for_test(all);
+    let a = dispatcher.for_peer(p1).unwrap();
+    let b = dispatcher.for_peer(p2).unwrap();
+    let c = dispatcher.for_peer(p3).unwrap();
+    assert!(a.clock.observe().unwrap().logical_us() < 106_000_000_000);
+    assert!(b.clock.observe().unwrap().logical_us() > 378_000_000_000);
+    assert!(c.clock.observe().unwrap().logical_us() < 106_000_000_000);
+    assert!(a.claim());
+    assert!(!a.claim());
+    assert!(b.claim());
+    assert!(c.claim());
+    assert!(
+        dispatcher
+            .for_peer(iroh::SecretKey::from_bytes(&[93; 32]).public())
+            .is_none()
+    );
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn installed_service_real_native_work_admission_both_clock_signs_and_refuses_reopen() {
     qualify_service(false, false).await;
