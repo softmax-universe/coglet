@@ -1,6 +1,7 @@
 //! Link administration and origin request/report lifecycle.
 use super::*;
 
+type LifecycleCurrent<'a> = dyn FnMut() -> Result<(WorkClock, Box<dyn browser::Readiness>)> + 'a;
 impl Store {
     // ---------------------------------------------------------------- admin
     /// Pin (or re-activate an identical) exact work link. Never installs a grant.
@@ -210,9 +211,7 @@ impl Store {
         authority_current: bool,
         now: &WorkClock,
         guard: impl FnOnce(&Transaction<'_>) -> Result<T>,
-        mut browser_current: Option<
-            &mut dyn FnMut() -> Result<(WorkClock, Box<dyn browser::Readiness>)>,
-        >,
+        mut browser_current: Option<&mut LifecycleCurrent<'_>>,
     ) -> Result<(Value, T)> {
         let (item, link) = {
             let tx = self

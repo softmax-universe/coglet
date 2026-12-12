@@ -430,6 +430,7 @@ fn evaluate(
     })
 }
 
+type AdapterObserver<'a> = dyn FnMut() -> Result<(AdapterNow, Box<dyn browser::Readiness>)> + 'a;
 impl Store {
     // ----------------------------------------------------------------- admin
     /// Pin grant epoch `e.grant_epoch` for `e.surface`. Epochs strictly increase;
@@ -587,7 +588,7 @@ impl Store {
         w: &Witness,
         act: &Value,
         now: Option<&AdapterNow>,
-        mut observe: Option<&mut dyn FnMut() -> Result<(AdapterNow, Box<dyn browser::Readiness>)>>,
+        mut observe: Option<&mut AdapterObserver<'_>>,
     ) -> Result<ActOutcome> {
         let e = parse_envelope(surface, act)?;
         let tx = self
