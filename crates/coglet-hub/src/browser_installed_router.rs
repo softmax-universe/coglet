@@ -107,6 +107,8 @@ impl BrowserInstalledRouter {
     /// Retire all original entry channels before ordinary cancellation/teardown.
     /// This is not proof of rollback or of a completed browser effect.
     pub fn close(&mut self) {
+        #[cfg(feature = "browser-installed-host")]
+        self.remote_fence_all();
         self.retired = true;
         if let Some(mut attempt) = self.dispatch.take() {
             attempt.retire();

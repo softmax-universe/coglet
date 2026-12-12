@@ -422,6 +422,26 @@ impl BrowserInstalledRouter {
             phase: Phase::OriginWake,
         })
     }
+    /// Retirement/lease loss: fence every original's publication and any held
+    /// receiver work FIRST. Unknown settlement happens on the hub when the lapsed
+    /// lease is replaced; nothing here claims rollback or success.
+    pub(super) fn remote_fence_all(&mut self) {
+        let Some(remote) = self.remote.as_mut() else {
+            return;
+        };
+        for request in std::mem::take(&mut remote.originals).into_keys() {
+            if let Ok(mut origin) = self.origin.service().lock() {
+                let _ = origin.fence_original_browser_publication(self.origin.session(), &request);
+            }
+            if let Ok(mut runtime) = self.executor.service().lock()
+                && runtime.browser_assignment_receipt(&request).is_ok()
+            {
+                let _ = runtime.fence_browser_work(&request);
+            }
+            remote.assignments.remove(&request);
+            remote.deliveries.remove(&request);
+        }
+    }
     pub(super) fn remote_original(&self, request: &str) -> Result<Value> {
         let remote = self.remote.as_ref().ok_or(Error::Unavailable)?;
         remote.check_link()?;

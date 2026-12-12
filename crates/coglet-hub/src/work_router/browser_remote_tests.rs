@@ -479,3 +479,79 @@ async fn remote_browser_store_chain_fences_each_poll_and_rejects_wrong_owner_tup
     assert_eq!(cancel().unwrap(), 2);
     assert_eq!(advance().unwrap(), 1);
 }
+
+#[tokio::test]
+async fn remote_lease_lapse_settles_originals_unknown_and_late_receipts_are_audit_only() {
+    let endpoint = || {
+        Endpoint::builder(presets::Minimal)
+            .alpns(vec![ALPN.to_vec()])
+            .bind_addr(std::net::SocketAddr::from(([127, 0, 0, 1], 0)))
+            .unwrap()
+            .bind()
+    };
+    let hub = endpoint().await.unwrap();
+    let device = endpoint().await.unwrap();
+    let mut env = Env::new(hub.id(), device.id());
+    let kernel = Kernel::open(env._dir.path(), hub.id(), Arc::new(|| Some(100))).unwrap();
+    kernel.open_window(Duration::from_secs(60)).await.unwrap();
+    let invite = kernel
+        .invite(device.id(), Duration::from_secs(60), vec![])
+        .await
+        .unwrap();
+    let (session, _peer) = connect(&hub, &device, &kernel, Some(invite)).await;
+    let (o, e) = (env.origin.clone(), env.executor.clone());
+    let act = env.request_act(1, &e);
+    env.open(&session).unwrap();
+    let lease = "a".repeat(32);
+    env.call(
+        &session,
+        &o,
+        "intent.request",
+        json!({"owner_lifetime":lease,"clock":1000,"act":act}),
+    )
+    .unwrap();
+    // The Mini lost the link: its lease lapses with the original unfinished.
+    env.remote.lease.as_mut().unwrap().until = Instant::now() - Duration::from_secs(1);
+    let late = || json!({"owner_lifetime":lease,"clock":1000,"act":act});
+    assert!(matches!(
+        env.call(&session, &o, "intent.request", late()),
+        Err(Error::Unavailable)
+    ));
+    assert!(env.remote.lease.is_none());
+    // Both roles are settled failed/nonretryable/effect-unknown and fenced.
+    let rows: Vec<(String, i64, String)> = {
+        let mut q = env
+            .store
+            .db
+            .prepare("SELECT role,cancel,terminal FROM work_router_items ORDER BY role")
+            .unwrap();
+        q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .collect::<std::result::Result<_, _>>()
+            .unwrap()
+    };
+    assert_eq!(rows.len(), 2);
+    for (_, cancel, terminal) in rows {
+        let t: Value = serde_json::from_str(&terminal).unwrap();
+        assert_eq!(cancel, 1);
+        assert_eq!(t["status"], "failed");
+        assert_eq!(t["error"]["retryable"], false);
+        assert_eq!(t["error"]["details"]["effect"], "unknown");
+    }
+    // A late completion from the lapsed owner can never settle the original.
+    let mut report = tuple(&act["action"]["args"]).unwrap();
+    report["status"] = json!("succeeded");
+    report["summary"] = json!("Opened the requested page.");
+    let complete = json!({"grant_epoch":1,"action":{"coglet":e,"id":"6".repeat(32),
+        "capability":"intent.complete","args":report,"deadline":10_000_000u64,
+        "correlation_id":"7".repeat(32)}});
+    assert!(
+        env.call(
+            &session,
+            &e,
+            "intent.complete",
+            json!({"owner_lifetime":lease,"clock":1000,"act":complete,"evidence":null})
+        )
+        .is_err()
+    );
+}
