@@ -1,6 +1,9 @@
 //! Synthetic native guest + actual current receiving-runtime Authority controls.
 use super::*;
-use coglet_llm::http::SecretStore;
+use coglet_llm::{
+    broker_secrets::{BrokerSecret, TokenBrokerStore},
+    http::SecretStore,
+};
 
 fn config(endpoint: &str) -> HttpConfig {
     HttpConfig {
@@ -52,12 +55,15 @@ async fn native_pool_current_authority_fences_secret_wait_reply_and_restart() {
                 as Box<dyn FnOnce() + Send>)
         };
         let pool = Pool::with_hook(Mode::Success, canary.clone(), hook);
-        let exe = shadow.root.join("fixture-authority-aws");
-        std::fs::write(&exe, "#!/bin/sh\nleft=$1; right=$2; shift 2\n[ \"$*\" = 'secretsmanager get-secret-value --secret-id fixture/native --version-stage AWSCURRENT --output json' ] || exit 8\nprintf '{\"SecretString\":\"%s%s\"}\\n' \"$left\" \"$right\"\n").unwrap();
+        let exe = shadow.root.join("fixture-authority-broker");
+        std::fs::write(&exe, "#!/bin/sh\nleft=$1; right=$2; shift 2\n[ \"$1 $2 $3\" = 'exec --scope user/coglet-pool-llm-token' ] || exit 8\nshift 6\nCOGLET_POOL_LLM_TOKEN=\"$left$right\" exec \"$@\"\n").unwrap();
         std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o700)).unwrap();
         let split = canary.len() / 2;
-        let mut aws = AwsSecretStore::with_executable(
-            BTreeMap::from([("host/pool".into(), "fixture/native".into())]),
+        let mut aws = TokenBrokerStore::with_executable(
+            BTreeMap::from([(
+                "host/pool".into(),
+                BrokerSecret::new("user/coglet-pool-llm-token", "COGLET_POOL_LLM_TOKEN"),
+            )]),
             Duration::from_secs(2),
             exe.into_os_string(),
             vec![canary[..split].into(), canary[split..].into()],

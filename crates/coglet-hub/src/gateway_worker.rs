@@ -3,7 +3,7 @@
 use crate::{operator::service::Service, session_inbox::SessionInbox};
 use coglet_llm::{
     Call, Completion, Gateway, Provider, Route,
-    aws_secrets::AwsSecretStore,
+    broker_secrets::{BrokerSecret, TokenBrokerStore},
     driver::{Receiver, StepTarget},
     http::{Api, HttpConfig, SecretStore},
     runtime_authority::{AuthorizedPool, RuntimeAuthority, RuntimePins},
@@ -83,7 +83,10 @@ pub struct Settings {
     pub endpoint: String,
     pub model: String,
     pub secret_name: String,
-    pub aws_secret_id: String,
+    /// `token-broker` scope vending the pool token (e.g. `user/coglet-pool-llm-token`).
+    pub broker_scope: String,
+    /// Environment variable the broker injects for that scope (e.g. `COGLET_POOL_LLM_TOKEN`).
+    pub broker_env: String,
     pub ceiling: i64,
     pub max_output_tokens: u32,
     pub max_prompt_bytes: u32,
@@ -129,12 +132,18 @@ impl Settings {
         if self.ceiling < self.http().validate_loopback()? {
             return Err("gateway ceiling below configured pricing".into());
         }
-        // Constructor only: checks the exact opaque ID policy without lookup.
-        AwsSecretStore::new(
-            BTreeMap::from([(self.secret_name.clone(), self.aws_secret_id.clone())]),
-            Duration::from_secs(5),
-        )?;
+        // Constructor only: checks the exact broker scope policy without lookup.
+        self.secrets()?;
         Ok(())
+    }
+    fn secrets(&self) -> Result<TokenBrokerStore> {
+        TokenBrokerStore::new(
+            BTreeMap::from([(
+                self.secret_name.clone(),
+                BrokerSecret::new(self.broker_scope.clone(), self.broker_env.clone()),
+            )]),
+            Duration::from_secs(10),
+        )
     }
     fn http(&self) -> HttpConfig {
         HttpConfig {
@@ -405,10 +414,7 @@ pub fn run(
         Arc::new(now),
     )?
     .requiring_confirmation();
-    let secrets = AwsSecretStore::new(
-        BTreeMap::from([(s.secret_name.clone(), s.aws_secret_id.clone())]),
-        Duration::from_secs(5),
-    )?;
+    let secrets = s.secrets()?;
     let pool = authority.pool(s.http(), secrets, s.provider.clone())?;
     if s.ceiling < pool.required_ceiling() {
         return Err("gateway ceiling below configured pricing".into());
@@ -526,7 +532,7 @@ mod tests {
             "origin":{"trace_id":"ab".repeat(16),"coglet":format!("coglet:{}","2".repeat(64)),"code_hash":"a".repeat(64),"manifest_hash":"b".repeat(64),"code_tree_hash":"c".repeat(64)},
             "authority_file":"/synthetic/authority.db","readiness_socket":"/synthetic/ready.sock","runtime_uid":1000,
             "grant_generation":1,"delegation_generation":1,"budget":2000,"route":"fixture","provider":"pool",
-            "endpoint":"http://127.0.0.1:1/v1/chat/completions","model":"fixture","secret_name":"fixture","aws_secret_id":"synthetic",
+            "endpoint":"http://127.0.0.1:1/v1/chat/completions","model":"fixture","secret_name":"fixture","broker_scope":"user/synthetic","broker_env":"SYNTHETIC_SECRET",
             "ceiling":1026,"max_output_tokens":1,"max_prompt_bytes":1,"input_micro_per_token":1,"output_micro_per_token":1
         })).unwrap()
     }
@@ -634,7 +640,8 @@ mod tests {
             ("output_micro_per_token", json!(i64::MAX)),
             ("ceiling", json!(1025)),
             ("model", json!("")),
-            ("aws_secret_id", json!("-unsafe")),
+            ("broker_scope", json!("-unsafe")),
+            ("broker_env", json!("lower-case")),
             ("secret_name", json!("")),
         ] {
             let mut invalid = value.clone();
@@ -661,7 +668,8 @@ mod tests {
             "provider",
             "model",
             "secret_name",
-            "aws_secret_id",
+            "broker_scope",
+            "broker_env",
         ] {
             let mut invalid = value.clone();
             invalid[field] = json!("different");
@@ -731,7 +739,7 @@ mod tests {
             "device":iroh::SecretKey::generate().public().to_string(),"actor":format!("hub:{}","1".repeat(64)),"origin":pin,
             "authority_file":"/synthetic/authority.db","readiness_socket":"/synthetic/ready.sock","runtime_uid":1000,
             "grant_generation":1,"delegation_generation":1,"budget":100,"route":"fixture","provider":"pool",
-            "endpoint":"http://127.0.0.1:1/v1/chat/completions","model":"fixture","secret_name":"fixture","aws_secret_id":"synthetic",
+            "endpoint":"http://127.0.0.1:1/v1/chat/completions","model":"fixture","secret_name":"fixture","broker_scope":"user/synthetic","broker_env":"SYNTHETIC_SECRET",
             "ceiling":1026,"max_output_tokens":1,"max_prompt_bytes":1,"input_micro_per_token":1,"output_micro_per_token":1
         })).unwrap();
         s.validate().unwrap();

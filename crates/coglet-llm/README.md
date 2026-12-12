@@ -119,22 +119,23 @@ settlement through a fixture writer; not native/private deployment qualification
    (or supply a closure). Keys are fetched at dispatch, can rotate without restart,
    and are never stored in the gateway DB, reply or debug logs. The library does
    not select an OS secret store or read a global environment credential itself.
-   On Unix, `aws_secrets::AwsSecretStore` optionally supplies a host-only AWS CLI
-   accessor: give it an exact logical-name -> opaque AWS secret ID map and a
-   nonzero deadline. Each lookup executes `aws secretsmanager get-secret-value
-   --secret-id <configured ID> --version-stage AWSCURRENT --output json` afresh.
-   It accepts one nonempty text SecretString (no control characters), rejects
-   binary/duplicate/malformed responses and structured JSON secret payloads, bounds
-   stdout to 128 KiB, discards stderr,
-   and sanitizes errors/Debug. There is no shell, cache, fallback or retry; CLI
-   retries/pager/auto-prompt and configured endpoint overrides are disabled.
+   On Unix, `broker_secrets::TokenBrokerStore` optionally supplies a host-only
+   `token-broker` accessor: give it an exact logical-name -> `BrokerSecret { scope,
+   env }` map and a nonzero deadline (e.g. `user/coglet-pool-llm-token` /
+   `COGLET_POOL_LLM_TOKEN`, `user/coglet-gemini-api-key` / `GEMINI_API_KEY`). Each
+   lookup executes `token-broker exec --scope <scope> --reason <reason> -- /bin/sh
+   -c 'printf %s "$(printenv "$1")"' sh <ENV>` afresh. It accepts one nonempty
+   printable-ASCII value, bounds stdout to 16 KiB over a private socket, discards
+   stderr, kills the broker's process group, and sanitizes errors/Debug. There is
+   no cache, fallback or retry. Application secrets are never read from AWS
+   Secrets Manager.
    `with_executable` is a trusted host-only executable/prefix-argument seam, not
-   guest policy. The CLI uses ambient AWS role credentials/region; the deployment
-   must trust PATH, the executable, AWS config and any credential_process. The
+   guest policy. The broker uses the host's enrolled identity; the deployment
+   must trust PATH and the executable. The
    timeout kills/reaps the direct process, not arbitrary descendant processes;
    nonblocking stdout still prevents descendants extending the accessor wait.
    This is not a production gateway, credential-memory zeroization, or complete
-   scope/privacy/retention qualification. No AWS service access occurs in tests.
+   scope/privacy/retention qualification. No broker or vendor access occurs in tests.
    Do not put keys in route names, URLs, fixtures or policy revisions.
 5. Route `Call.provider` to that adapter using `dispatch_next_checked`:
 
@@ -179,9 +180,9 @@ invented proto grant called `llm.complete`. Invalid/missing time, changed genera
 ended tickets and independent revocation deny each new check.
 
 Use `authority.receiver(authenticated_transport)` with `Gateway::bind_step/pump`
-and `authority.pool(http_config, AwsSecretStore, versioned_provider_identity)` as
+and `authority.pool(http_config, TokenBrokerStore, versioned_provider_identity)` as
 the Provider. Only a literal-loopback HTTP subscription pool is admitted; there is
-no direct-provider fallback. The provider rechecks before AWS access and again
+no direct-provider fallback. The provider rechecks before broker access and again
 after that blocking lookup immediately before HTTP send. A post-claim denial
 stays uncertain; it cannot invent an unbilled receipt or authorize a resend. The
 receiver rechecks before append/readback; only the receiving runtime allocates
@@ -203,7 +204,7 @@ reply disclosure is refused. This is not transport cancellation or distributed
 atomic authorization. The embedder must protect the local Authority file/config,
 serialize source sequence ownership, authenticate the transport and run bounded
 blocking workers. It is not a remote file-sharing protocol or an installed daemon.
-The runtime's provider dependency stays dev-only; no HTTP/AWS client is added to
+The runtime's provider dependency stays dev-only; no HTTP/broker client is added to
 its production library or Apple consumers. Native process qualification selectors
 and remaining acceptance gaps are in `docs/m1b2-slice-c-retention.md`.
 
@@ -333,9 +334,9 @@ boundary -> real runtime replay and compares each state hash; altered recordings
 fail. The guest is the deterministic MockEngine; native-engine qualification and
 full language-neutral hub/runtime conformance are **not** claimed by these tests.
 
-`secret_store_values_absent_from_retained_artifacts` uses a fake AWS executable
+`secret_store_values_absent_from_retained_artifacts` uses a fake token-broker executable
 and actual loopback subscription-pool TCP requests in success, 401, 503, body-timeout,
-credential-reflection, AWS failure and AWS timeout cases. It scans every artifact it
+credential-reflection, broker failure and broker timeout cases. It scans every artifact it
 creates (gateway SQLite, live WAL/SHM, recorded CBOR, delivery intents and diagnostic
 files) before/after reopening the gateway, and proves no repeated provider/secret
 lookup after restart. `COGLET_RETAIN_SYNTHETIC_ARTIFACTS=1` retains its synthetic
@@ -356,7 +357,7 @@ before every delivery (a denial after allocation holds the router). This hold is
 deliberately fail-closed: a permanently conflicting or undeliverable allocated
 message blocks later messages for its router until an operator resolves it.
 Ambiguous outcomes stay `uncertain` across restart and are never resent.
-`tests/driver.rs` runs it over the real TCP pool and fixture AWS vault; the
+`tests/driver.rs` runs it over the real TCP pool and fixture broker vault; the
 receiver's grant source there is a fixture, not a serialized runtime grant.
 
 Optional paid live smoke is ignored by default. Start

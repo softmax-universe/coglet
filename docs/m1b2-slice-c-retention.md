@@ -10,7 +10,7 @@ embedding. No wire method, ABI grant name or runtime production dependency chang
 `execution::receiver::tests::retention::secret_store_values_absent_from_retained_artifacts`
 (in `crates/coglet-runtime/src/retention_tests.rs`) runs eight cases: success,
 HTTP rejection, ambiguous HTTP error, HTTP timeout, reflected successful response,
-AWS CLI error, AWS CLI timeout, and revoke after binding/before admission. Each
+token-broker error, token-broker timeout, and revoke after binding/before admission. Each
 case closes/reopens both the real gateway database and runtime WAL and verifies
 there is no provider resend or repeated receiver delivery.
 
@@ -20,7 +20,7 @@ executable fixture, calls a literal-loopback TCP pool, then uses the production
 receiver coordinator's `receiver_admit`/`receiver_apply`. Confirmation reads the
 exact canonical line from the receiver snapshot; the test does not allocate or
 predict the inbox index. Terminal replies are consumed by a second runtime step
-before export. No AWS network call, paid provider, private data, or deployment.
+before export. No broker or network call, paid provider, private data, or deployment.
 
 Every runtime snapshot file is decoded and scanned, including `/code`, `/data`
 and `/logs`. All retained on-disk files are recursively inventoried and scanned,
@@ -77,12 +77,12 @@ private workspace:
 
 `native_shadow_aws_pool_retention_success_error_timeout_restart` in
 `tests/support/shadow_aws_retention.rs` composes the actual `cogletd` child,
-reviewed compiled Baby Bear guest, fake AWS executable and real loopback HTTP
+reviewed compiled Baby Bear guest, fake token-broker executable and real loopback HTTP
 pool in success, HTTP rejection and body-timeout modes. The fake pool verifies
 that the canary appears in the authorization header, never the request body.
 The driver uses the explicit `subscription-pool-only` fixture route. Gateway
 and SIGKILL daemon restart preserve the original binding and do not repeat the
-provider call or AWS lookup. Settled replies exercise the native trace publisher;
+provider call or broker lookup. Settled replies exercise the native trace publisher;
 its decoded blobs are scanned, imported and independently replayed with a fresh
 NativeEngine after the gateway/provider/pool are dropped. Timeout stays uncertain
 and does not manufacture a terminal trace. All retained child files (including
@@ -95,7 +95,7 @@ an independent connection to the actual daemon's Authority database, with the
 SAME local ABI operations policy and grant/delegation generation pins. Spending
 additionally requires current exact `hub.inbox` actor/ticket authority: this is
 not a new `llm.complete` proto grant. The normal-build `AuthorizedPool` permits
-only literal-loopback pool routes and rechecks after blocking AWS lookup, before
+only literal-loopback pool routes and rechecks after blocking broker lookup, before
 send. `AuthorizedReceiver` rechecks before disclosure; the authenticated daemon
 still owns the final inbox authorization, durable admission and allocated line.
 No SQL or service lock is held over network waiting. A revoke after a send cannot
@@ -108,18 +108,18 @@ revocation while the pool holds a reply. The secret-wait case must make zero HTT
 requests; the reply-wait case retains one definitive provider outcome but no inbox
 line or source-sequence allocation. A new checker and daemon process after restart
 cannot redispatch either case. Native retention also covers reflected success and
-AWS error/timeout; ambiguous cases retain reservation and produce no settled trace.
+broker error/timeout; ambiguous cases retain reservation and produce no settled trace.
 
 This qualifies a trusted-local embedding over a receiver Authority file, NOT a
 remote router service or installed product rollout. Host provisioning must protect
 that file and pins, and supply an authenticated transport. The separate
 `native_shadow_aws_pool_rotates_secret_in_one_session` selector retains one actual
-daemon session, gateway and AuthorizedPool/AwsSecretStore for two turns. The fake
-AWS executable returns distinct A/B values; the TCP pool verifies each exact
+daemon session, gateway and AuthorizedPool/TokenBrokerStore for two turns. The fake
+token-broker executable returns distinct A/B values; the TCP pool verifies each exact
 header, while both raw/hex canaries are scanned after each settled native turn,
 after process restart and in the four-step trace independently replayed without
 the provider. Two lookups/two HTTP calls and no resend are required. This is
-synthetic dispatch-time rotation, not real AWS staging or deployed credentials.
+synthetic dispatch-time rotation, not real broker staging or deployed credentials.
 The pinned product guest never emits `/logs`; that absence is asserted rather
 than fabricating native log content. Natural native `/logs` positive coverage
 remains separate from the scripted selector's log controls.

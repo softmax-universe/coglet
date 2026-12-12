@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use std::{collections::BTreeMap, path::Path};
 
 #[cfg(unix)]
-pub mod aws_secrets;
+pub mod broker_secrets;
 pub mod delivery;
 pub mod driver;
 pub mod http;

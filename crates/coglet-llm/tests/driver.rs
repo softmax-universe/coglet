@@ -3,7 +3,7 @@
 #![cfg(unix)]
 use coglet_llm::{
     Gateway, Route,
-    aws_secrets::AwsSecretStore,
+    broker_secrets::{BrokerSecret, TokenBrokerStore},
     driver::{Receiver, StepTarget},
     http::{Api, HttpConfig, HttpProvider},
     recovery::RequestState,
@@ -221,15 +221,16 @@ impl Rig {
             std::env::temp_dir().join(format!("coglet-driver-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
-        let exe = root.join("fake-aws");
+        let exe = root.join("fake-broker");
         std::fs::write(
             &exe,
             r#"#!/bin/sh
 vault=$1
 shift
-[ "$*" = 'secretsmanager get-secret-value --secret-id fixture/opaque-id --version-stage AWSCURRENT --output json' ] || exit 8
+[ "$1 $2 $3" = 'exec --scope user/coglet-pool-llm-token' ] || exit 8
 [ -r "$vault" ] || exit 1
-printf '{"SecretString":"%s"}\n' "$(cat "$vault")"
+shift 6
+COGLET_POOL_LLM_TOKEN="$(cat "$vault")" exec "$@"
 "#,
         )
         .unwrap();
@@ -260,10 +261,13 @@ printf '{"SecretString":"%s"}\n' "$(cat "$vault")"
         g.set_budget(&self.coglet, 100_000).unwrap();
         g
     }
-    fn provider(&self) -> HttpProvider<AwsSecretStore> {
-        let exe: PathBuf = self.root.join("fake-aws");
-        let store = AwsSecretStore::with_executable(
-            BTreeMap::from([("host/pool".into(), "fixture/opaque-id".into())]),
+    fn provider(&self) -> HttpProvider<TokenBrokerStore> {
+        let exe: PathBuf = self.root.join("fake-broker");
+        let store = TokenBrokerStore::with_executable(
+            BTreeMap::from([(
+                "host/pool".into(),
+                BrokerSecret::new("user/coglet-pool-llm-token", "COGLET_POOL_LLM_TOKEN"),
+            )]),
             Duration::from_secs(2),
             exe.into_os_string(),
             vec![self.vault.clone().into_os_string()],

@@ -5,7 +5,7 @@ use super::*;
 mod authority_tests;
 #[path = "shadow_secret_rotation.rs"]
 mod rotation_tests;
-use coglet_llm::aws_secrets::AwsSecretStore;
+use coglet_llm::broker_secrets::{BrokerSecret, TokenBrokerStore};
 use std::os::unix::fs::PermissionsExt;
 
 #[derive(Clone, Copy, Debug)]
@@ -175,10 +175,10 @@ async fn exercise() {
         let mut shadow = Shadow::start(0xb1 + index as u8).await;
         let canary = format!("synthetic-native-canary-{}-{index}", shadow.coglet);
         let pool = Pool::start(mode, canary.clone());
-        let exe = shadow.root.join("fixture-aws");
+        let exe = shadow.root.join("fixture-broker");
         // Split synthetic bytes in argv, so the host-only fixture does not
         // plant a complete canary in the retained executable itself.
-        std::fs::write(&exe, "#!/bin/sh\nleft=$1; right=$2; count=$3; shift 3\n[ \"$*\" = 'secretsmanager get-secret-value --secret-id fixture/native --version-stage AWSCURRENT --output json' ] || exit 8\n[ \"$AWS_MAX_ATTEMPTS\" = 1 ] || exit 9\nprintf . >> \"$count\"\nprintf '{\"SecretString\":\"%s%s\"}\\n' \"$left\" \"$right\"\n").unwrap();
+        std::fs::write(&exe, "#!/bin/sh\nleft=$1; right=$2; count=$3; shift 3\n[ \"$1 $2 $3\" = 'exec --scope user/coglet-pool-llm-token' ] || exit 8\nprintf . >> \"$count\"\nshift 6\nCOGLET_POOL_LLM_TOKEN=\"$left$right\" exec \"$@\"\n").unwrap();
         if matches!(mode, Mode::AwsError | Mode::AwsTimeout) {
             let tail = if matches!(mode, Mode::AwsError) {
                 "printf '%s%s' \"$left\" \"$right\" >&2; exit 1"
@@ -194,8 +194,11 @@ async fn exercise() {
         std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o700)).unwrap();
         let count_path = shadow.root.join("aws-count");
         let split = canary.len() / 2;
-        let store = AwsSecretStore::with_executable(
-            BTreeMap::from([("host/pool".into(), "fixture/native".into())]),
+        let store = TokenBrokerStore::with_executable(
+            BTreeMap::from([(
+                "host/pool".into(),
+                BrokerSecret::new("user/coglet-pool-llm-token", "COGLET_POOL_LLM_TOKEN"),
+            )]),
             Duration::from_secs(2),
             exe.into_os_string(),
             vec![
