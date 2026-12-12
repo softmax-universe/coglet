@@ -193,6 +193,19 @@ impl BrowserRemote {
         wire: &Value,
         unix: Option<u64>,
     ) -> Result<Value> {
+        let entered = Instant::now();
+        // Conservatively advance the trusted Unix sample through writer waits.
+        // Rounding up avoids extending Authority expiry by a partial second.
+        let unix_now = || {
+            unix.and_then(|t| {
+                t.checked_add(
+                    entered
+                        .elapsed()
+                        .as_secs()
+                        .checked_add(u64::from(entered.elapsed().subsec_nanos() != 0))?,
+                )
+            })
+        };
         let s = &self.settings;
         let origin = s.origin.witness()?;
         let executor = s.executor.witness()?;
@@ -252,7 +265,7 @@ impl BrowserRemote {
                 return Err(Error::Denied);
             }
             let now = WorkClock {
-                unix_s: unix,
+                unix_s: unix_now(),
                 logical_us: Some(clock),
             };
             store.work_browser_pin_device_pair(
@@ -358,14 +371,6 @@ impl BrowserRemote {
         // Caller clock ahead of the lease projection stays ahead: every later
         // in-writer sample adds the same skew to the advancing lease anchor.
         let skew = logical - projected;
-        let clock = WorkClock {
-            unix_s: unix,
-            logical_us: Some(logical),
-        };
-        let now = AdapterNow {
-            adapter_us: Some(logical),
-            work: clock,
-        };
         let ready = |request: &str| DeviceReadiness {
             binding: s.binding.clone(),
             registration: lease.registration.clone(),
@@ -381,7 +386,10 @@ impl BrowserRemote {
                 lease,
                 [&origin, &executor],
                 [&s.origin_surface, &s.executor_surface],
-                clock,
+                || WorkClock {
+                    unix_s: unix_now(),
+                    logical_us: Some(logical),
+                },
                 skew,
                 &ready(request),
             ) {
@@ -425,7 +433,7 @@ impl BrowserRemote {
                 // An expired owner lease is no clock: the ACK writer then keeps a
                 // late receipt audit-only instead of persisting it.
                 Ok(WorkClock {
-                    unix_s: unix,
+                    unix_s: unix_now(),
                     logical_us: (Instant::now() < lease.until).then_some(t),
                 })
             };
@@ -526,7 +534,7 @@ impl BrowserRemote {
                 AdapterNow {
                     adapter_us: Some(t),
                     work: WorkClock {
-                        unix_s: unix,
+                        unix_s: unix_now(),
                         logical_us: Some(t),
                     },
                 },
@@ -544,7 +552,13 @@ impl BrowserRemote {
                 }
                 // Admission is metadata-only; assignment below resamples under
                 // its canonical writer after any admission lock wait.
-                let result = store.work_adapter_act(surface, w, act, &now)?;
+                let result = store.work_adapter_act_inner(
+                    surface,
+                    w,
+                    act,
+                    Some(&mut || Ok(sample()?.0)),
+                    None,
+                )?;
                 let event = if result.accepted && !result.replayed {
                     store.work_browser_local_admit(w, request, &sample()?.0.work)?;
                     let observed = std::cell::Cell::new(logical);
@@ -718,7 +732,16 @@ impl BrowserRemote {
                 if !browser {
                     return Err(Error::Denied);
                 }
-                (store.work_adapter_act(surface, w, act, &now)?, None)
+                (
+                    store.work_adapter_act_inner(
+                        surface,
+                        w,
+                        act,
+                        Some(&mut || Ok(sample()?.0)),
+                        None,
+                    )?,
+                    None,
+                )
             }
             _ => return Err(Error::Denied),
         };

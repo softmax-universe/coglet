@@ -510,7 +510,7 @@ impl Store {
         act: &Value,
         now: &AdapterNow,
     ) -> Result<ActOutcome> {
-        self.work_adapter_act_inner(surface, w, act, Some(now), None)
+        self.work_adapter_act_inner(surface, w, act, Some(&mut || Ok(*now)), None)
     }
 
     /// Ordinary `intent.complete` envelope + terminal + receipt in ONE Store
@@ -550,7 +550,7 @@ impl Store {
         surface: &str,
         w: &Witness,
         act: &Value,
-        now: Option<&AdapterNow>,
+        mut now: Option<&mut dyn FnMut() -> Result<AdapterNow>>,
         mut observe: Option<&mut AdapterObserver<'_>>,
     ) -> Result<ActOutcome> {
         let e = parse_envelope(surface, act)?;
@@ -584,10 +584,11 @@ impl Store {
             }
             None => None,
         };
+        let clock = now.as_mut().map(|sample| sample()).transpose()?;
         let now = sampled
             .as_ref()
             .map(|(now, _)| now)
-            .or(now)
+            .or(clock.as_ref())
             .ok_or(Error::Denied)?;
         let readiness = sampled.as_ref().map(|(_, ready)| ready.as_ref());
         let (Some(adapter_us), Some(_), Some(_)) =

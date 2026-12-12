@@ -148,7 +148,7 @@ pub(super) fn begin(
     lease: &Lease,
     witnesses: [&Witness; 2],
     surfaces: [&str; 2],
-    clock: WorkClock,
+    clock: impl Fn() -> WorkClock,
     skew: u64,
     ready: &dyn browser::Readiness,
 ) -> Result<Value> {
@@ -172,10 +172,11 @@ pub(super) fn begin(
     if body["digest"] != request_digest {
         return Err(Error::Denied);
     }
-    clock.logical_us.ok_or(Error::DeadlineExceeded)?;
     let tx = store
         .db
         .transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let clock = clock();
+    clock.logical_us.ok_or(Error::DeadlineExceeded)?;
     // Everything since the RPC-entry sample (ACK and original lookups, writer
     // wait) is re-projected from the lease anchor; refuse past the lease itself.
     let now = lease

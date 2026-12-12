@@ -226,6 +226,13 @@ async fn remote_browser_store_chain_fences_each_poll_and_rejects_wrong_owner_tup
             .as_deref(),
         Some("assigned")
     );
+    assert!(
+        !env.store
+            .work_adapter_action(&o, &"8".repeat(32))
+            .unwrap()
+            .is_some_and(|a| a.accepted),
+        "writer wait must not retain a stale accepted origin request"
+    );
     // A second concurrent open cannot replace the live lease.
     assert!(matches!(env.open(&session), Err(Error::Denied)));
     let lease = "a".repeat(32);
@@ -293,14 +300,49 @@ async fn remote_browser_store_chain_fences_each_poll_and_rejects_wrong_owner_tup
         Err(Error::Denied)
     ));
     env.remote.settings.household = household;
-    let tx = env.store.db.unchecked_transaction().unwrap();
     assert!(
-        !load_item(&tx, WorkRole::Origin, &"1".repeat(32))
+        !env.store
+            .db
+            .query_row(
+                "SELECT cancel FROM work_router_items WHERE role='origin' AND request=?1",
+                [&"1".repeat(32)],
+                |r| r.get::<_, bool>(0),
+            )
             .unwrap()
-            .unwrap()
-            .cancel
     );
-    drop(tx);
+    // The matching pair still cannot cancel using a clock sampled before a
+    // writer wait that outlives its owner lease.
+    {
+        let blocker = rusqlite::Connection::open(env._dir.path().join("kernel.db")).unwrap();
+        blocker.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let live_until = env.remote.lease.as_ref().unwrap().until;
+        env.remote.lease.as_mut().unwrap().until = Instant::now() + Duration::from_millis(150);
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(400));
+            blocker.execute_batch("COMMIT").unwrap();
+        });
+        assert!(
+            env.call(
+                &session,
+                &o,
+                "intent.cancel",
+                json!({"owner_lifetime":lease,"clock":1000,"act":cancel_act})
+            )
+            .is_err()
+        );
+        release.join().unwrap();
+        env.remote.lease.as_mut().unwrap().until = live_until;
+        assert!(
+            !env.store
+                .db
+                .query_row(
+                    "SELECT cancel FROM work_router_items WHERE role='origin' AND request=?1",
+                    [&"1".repeat(32)],
+                    |r| r.get::<_, bool>(0),
+                )
+                .unwrap()
+        );
+    }
     let args = &act["action"]["args"];
     let binding = env.remote.settings.binding.clone();
     let evidence = json!({"request_digest":digest(args).unwrap(),
@@ -356,6 +398,30 @@ async fn remote_browser_store_chain_fences_each_poll_and_rejects_wrong_owner_tup
             )
             .is_err(),
             "non-digest history_digest must not be retained"
+        );
+    }
+    // Source regression: a trusted Unix clock exhausted during a writer wait
+    // cannot retain an ACK using its still-valid RPC-entry Authority sample.
+    {
+        let blocker = rusqlite::Connection::open(env._dir.path().join("kernel.db")).unwrap();
+        blocker.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(1100));
+            blocker.execute_batch("COMMIT").unwrap();
+        });
+        let wire = json!({"method":"hub.browser_work","target":e,"correlation_id":"a".repeat(32),
+            "params":{"operation":"intent.assign.ack","body":{
+                "owner_lifetime":lease,"clock":1000,"receipt":receipt}}});
+        assert!(
+            env.remote
+                .operation(&mut env.store, &session, &wire, Some(u64::MAX - 1))
+                .is_err()
+        );
+        release.join().unwrap();
+        assert!(
+            !env.store
+                .work_browser_assignment_acknowledged(args["request"].as_str().unwrap())
+                .unwrap()
         );
     }
     // Source regression: the owner lease lapses while the first-delivery ACK
