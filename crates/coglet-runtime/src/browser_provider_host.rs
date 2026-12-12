@@ -24,6 +24,9 @@ pub trait NativeBrowserProviderPoll {
     fn executor_generation(&self) -> u64;
     fn request(&self) -> Result<Value>;
     fn cursor(&self) -> &str;
+    /// True for Face's fixed deadline-elapsed unknown-effect terminal: public,
+    /// no private disclosure, and no live report/ACK can exist for it.
+    fn deadline_failure(&self) -> bool;
     fn binding(&self) -> &crate::browser_work::BrowserBinding;
     fn sample(&self) -> Result<(Option<u64>, u64, u64)>;
     fn readiness(&self) -> Result<crate::browser_work::BrowserExecutionReadiness>;
@@ -344,12 +347,16 @@ impl InstalledBrowserProvider {
         let proof = c.proof.as_ref().ok_or("unavailable: request not bound")?;
         let service = Self::service(&self.handler, &self.owner)?;
         let service = service.lock().map_err(|_| "unavailable")?;
+        let Some(action) = c.terminal_action(&service)? else {
+            return Ok(false);
+        };
         let now = service.supervised_clock_mapping()?.0;
         Ok(service
             .state
             .browser_custody
             .denied_results
             .contains_key(&proof.identity.request)
+            || service.deadline_terminal(&proof.identity.request, &action, now)
             || service
                 .check_browser_provider_disclosure(
                     &proof.identity.request,
@@ -383,6 +390,7 @@ impl InstalledBrowserProvider {
             .browser_custody
             .denied_results
             .contains_key(&proof.identity.request)
+            || service.deadline_terminal(&proof.identity.request, &action, now)
         {
             RuntimeService::prepare_browser_provider_permission_failure
         } else {
