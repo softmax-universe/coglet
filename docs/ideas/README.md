@@ -61,3 +61,6 @@ created: 2026-12-02
 Product-specific skills and ideas moved to [CraftMax](https://github.com/softmax-universe/craftmax/tree/main/skills/cogent); its [ArcDirector catalog](https://github.com/softmax-universe/craftmax/blob/main/docs/ideas/arcdirector-catalog.md) records the product-specific review.
 ArcDirector's System One `choose` is folded into
 [typed decisions](typed-decisions-system-one.md) (#349).
+| [DISCERN Preserve-at-Write / Resolve-at-Read & Transactional Belief Ledgers for Hub Memory](discern-preserve-at-write-and-belief-ledgers.md) | `proposed` | high | — | `neurips-2026-cl-workshops` |
+| [PRO-LONG Programmatic Lossless Journal Querying & Compact Explicit Owned-DB State](prolong-programmatic-journal-and-explicit-state.md) | `proposed` | high | — | `neurips-2026-cl-workshops` |
+| [Minimal Recursive Invoke Primitive & MemCryst Bidirectional Memory-Skill Coevolution](minimal-invoke-harness-and-memcryst-skill-coevolution.md) | `proposed` | medium | — | `neurips-2026-cl-workshops` |
