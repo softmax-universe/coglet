@@ -489,27 +489,16 @@ impl BrowserInstalledRouter {
     /// observation grants nothing; administrator IPC never supplies assignments.
     #[cfg(feature = "browser-provider-native")]
     pub(crate) fn administrator_original(&self, request: &str) -> Result<Value> {
-        #[cfg(feature = "browser-installed-host")]
-        if self.remote.is_some() { return self.remote_original(request); }
         if self.retired || Instant::now() >= self.until || !self.requests.contains_key(request) {
             return Err(Error::Denied);
         }
-        self.origin
-            .check_current()
-            .map_err(|_| Error::Unavailable)?;
-        self.executor
-            .check_current()
-            .map_err(|_| Error::Unavailable)?;
-        let action = administrator_stored_action(
-            self.store.as_ref().ok_or(Error::Unavailable)?,
-            &self.origin_witness.target,
-            &self.executor_witness.target,
-            request,
-        )?;
+        self.origin.check_current().map_err(|_| Error::Unavailable)?;
+        self.executor.check_current().map_err(|_| Error::Unavailable)?;
+        let action = self.original_for_execution(request)?;
         let service = self.origin.service();
         let runtime = service.lock().map_err(|_| Error::Unavailable)?;
         self.check_origin(&runtime, request)?;
-        Ok(action.clone())
+        Ok(action)
     }
 
     /// Explicit refusal must also suppress receipt reconciliation. It grants
@@ -536,7 +525,7 @@ impl BrowserInstalledRouter {
     pub(crate) fn refuse_original_disclosure(&mut self, _request: &str) -> Result<()> {
         #[cfg(feature = "browser-installed-host")]
         if let Some(remote) = &mut self.remote {
-            remote.refuse_disclosure(_request);
+            remote.refusals.insert(_request.into());
         }
         Ok(())
     }
@@ -695,17 +684,16 @@ impl BrowserInstalledRouter {
                 if !matches!(stage, Stage::Received) {
                     continue;
                 }
+                let Some(action) = self.executor.pending_effect(request).map_err(|_| Error::Denied)?
+                else { continue };
                 #[cfg(feature = "browser-installed-host")]
-                if let Some(remote) = &self.remote
-                    && !remote.effect_eligible(&origin, request)?
-                {
+                if let Some(remote) = &self.remote && !remote.effect_eligible(&origin, request)? {
+                    // An undecided request cannot head-of-line block another effect.
+                    self.boundary = "browser_effect_waiting_disclosure";
                     continue;
                 }
-                if let Some(action) = self.executor.pending_effect(request).map_err(|_| Error::Denied)?
-                {
-                    selected = Some((request.clone(), action));
-                    break;
-                }
+                selected = Some((request.clone(), action));
+                break;
             }
             selected
         } else {
@@ -729,7 +717,7 @@ impl BrowserInstalledRouter {
             if let Some(remote) = &self.remote {
                 self.dispatch = remote.prepare_effect(self, &mut runtime, &request, &action)?;
                 if self.dispatch.is_none() {
-                    self.remote.as_mut().unwrap().finish_refusal(&request);
+                    self.requests.insert(request, Stage::Refused);
                 }
                 return Ok(self.dispatch.is_none());
             }
@@ -776,26 +764,21 @@ impl BrowserInstalledRouter {
             .and_then(|p| p.with_origin(&origin, self.origin.session()))
             .map_err(|_| Error::Denied)?;
         self.boundary = "browser_poll";
-        let mut poll = |store: &mut Option<Store>, #[cfg(feature = "browser-installed-host")] remote: &mut Option<remote::Remote>| {
-            #[cfg(feature = "browser-installed-host")]
-            if let Some(remote) = remote {
-                return remote.poll_effect(
-                    &request, &origin, &runtime, &self.registration, &self.executor,
-                    browser, attempt, &mut writer, &permit, self.until,
-                );
-            }
-            store.as_mut().ok_or(Error::Unavailable)?.work_browser_poll_dispatch(
-                &self.executor_witness,
-                &runtime,
-                &self.registration,
-                self.executor.session(),
-                browser,
-                attempt,
-                || sample(&runtime).map(|n| n.work).unwrap_or_default(),
+        #[cfg(feature = "browser-installed-host")]
+        let remote_result = self.remote.as_mut().map(|remote| remote.poll_effect(
+            &request, &origin, &runtime, &self.registration, &self.executor,
+            browser, attempt, &mut writer, &permit, self.until,
+        ));
+        #[cfg(not(feature = "browser-installed-host"))]
+        let remote_result: Option<Result<_>> = None;
+        let result = match remote_result {
+            Some(result) => result?,
+            None => self.store.as_mut().ok_or(Error::Unavailable)?.work_browser_poll_dispatch(
+                &self.executor_witness, &runtime, &self.registration, self.executor.session(),
+                browser, attempt, || sample(&runtime).map(|n| n.work).unwrap_or_default(),
                 |bytes, recheck| writer.poll_write(&permit, bytes, recheck),
-            )
+            )?,
         };
-        let result = poll(&mut self.store, #[cfg(feature = "browser-installed-host")] &mut self.remote)?;
         match result {
             std::task::Poll::Ready(Ok(true)) => {
                 self.dispatch = None;

@@ -188,7 +188,7 @@ pub(super) fn check_event_epoch(
     epoch: u64,
     w: &Witness,
     adapter_us: u64,
-) -> Result<()> {
+) -> Result<u64> {
     let s = load_surface(tx, surface)?.ok_or(Error::Denied)?;
     let e = load_epoch(tx, surface, epoch)?.ok_or(Error::Denied)?;
     if s.role != role
@@ -199,7 +199,7 @@ pub(super) fn check_event_epoch(
     {
         return Err(Error::Denied);
     }
-    Ok(())
+    Ok(e.expires_us)
 }
 
 fn valid_value(rule: &str, v: &Value) -> bool {
