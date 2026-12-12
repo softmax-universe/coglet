@@ -173,7 +173,7 @@ impl BrowserRemote {
                             role,
                             request,
                             &body["receipt"],
-                            false,
+                            true,
                         )
                         .is_ok())));
         if bound {
@@ -529,10 +529,9 @@ impl BrowserRemote {
                     ))
                 };
                 store.remote_completion_live(&executor, request, &sample()?.0.work)?;
-                if !action["id"]
-                    .as_str()
-                    .is_some_and(|i| i.len() == 32 && i.bytes().all(|b| b.is_ascii_hexdigit()))
-                {
+                if !action["id"].as_str().is_some_and(|i| {
+                    i.len() == 32 && i.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+                }) {
                     return Err(Error::Invalid);
                 }
                 store.work_adapter_precheck_window(
