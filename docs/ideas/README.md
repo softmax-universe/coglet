@@ -64,3 +64,5 @@ ArcDirector's System One `choose` is folded into
 | [DISCERN Preserve-at-Write / Resolve-at-Read & Transactional Belief Ledgers for Hub Memory](discern-preserve-at-write-and-belief-ledgers.md) | `proposed` | high | — | `neurips-2026-cl-workshops` |
 | [PRO-LONG Programmatic Lossless Journal Querying & Compact Explicit Owned-DB State](prolong-programmatic-journal-and-explicit-state.md) | `proposed` | high | — | `neurips-2026-cl-workshops` |
 | [Minimal Recursive Invoke Primitive & MemCryst Bidirectional Memory-Skill Coevolution](minimal-invoke-harness-and-memcryst-skill-coevolution.md) | `proposed` | medium | — | `neurips-2026-cl-workshops` |
+| [HyperSkill Composable Skill Hypergraphs & Scope-Aware Experience Reuse](hyperskill-composition-and-scope-aware-reuse.md) | `proposed` | high | — | `neurips-2026-cl-workshops-batch2` |
+| [SLAaaT: Switching Task-Specialized LoRA Adapters as an Explicit Capability Tool](slaaat-lora-adapter-switching-as-tool.md) | `proposed` | medium | — | `neurips-2026-cl-workshops-batch2` |
