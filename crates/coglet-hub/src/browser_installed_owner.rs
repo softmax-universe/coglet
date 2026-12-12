@@ -9,13 +9,15 @@ use crate::browser_installed_router::BrowserInstalledRouter;
 use crate::memory_boundary::Witness;
 use crate::{Error, Result, Store};
 use coglet_runtime::DeviceHandler;
-use coglet_runtime::browser_work::{BrowserBinding, BrowserRouterRole};
+use coglet_runtime::browser_work::{
+    BrowserBinding, BrowserRegistration, BrowserRouterRole, BrowserRouterSession,
+};
 use coglet_runtime::socket::BrowserWorkAdapterSession;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-/// Attach both intent owners through the SAME production DeviceHandler, then
-/// transfer them and the original browser channel to the bounded router.
+/// Attach both intent owners through the same production DeviceHandler
+/// while servicing SDK control in either installed composition.
 ///
 /// No caller-created registration or separate origin/executor handler is
 /// accepted. Authentication uses the installed signing key, current delegation,
@@ -30,17 +32,14 @@ use std::time::Duration;
 /// private execution/disclosure authority or native browser operation grants.
 /// The caller must still qualify the typed actuator/provider/lifecycle bridge;
 /// successful construction is NOT qualification or browser-work activation.
-#[allow(clippy::too_many_arguments)]
-pub async fn open(
-    store: Store,
+pub(crate) async fn attach_intent_owners(
     handler: &DeviceHandler,
-    household: &str,
     binding: &BrowserBinding,
-    mut browser: BrowserWorkAdapterSession,
-    origin_witness: Witness,
-    executor_witness: Witness,
+    browser: &mut BrowserWorkAdapterSession,
+    origin_witness: &Witness,
+    executor_witness: &Witness,
     lifetime: Duration,
-) -> Result<BrowserInstalledRouter> {
+) -> Result<(BrowserRegistration, BrowserRouterSession, BrowserRouterSession, Instant)> {
     // Refuse obvious mismatches before consuming either one-shot intent claim.
     if !binding.valid()
         || lifetime.is_zero()
@@ -59,10 +58,10 @@ pub async fn open(
     if !browser.session().belongs_to_service(&executor_service) {
         return Err(Error::Denied);
     }
-    let deadline = std::time::Instant::now()
+    let deadline = Instant::now()
         .checked_add(lifetime)
         .ok_or(Error::DeadlineExceeded)?;
-    let (registration, origin, executor) = {
+    {
         let prepare = async {
             let registration = handler
                 .authenticate_browser_registration(binding)
@@ -102,12 +101,12 @@ pub async fn open(
                 )
                 .await
                 .map_err(|_| Error::Denied)?;
-            Ok::<_, Error>((registration, origin, executor))
+            Ok::<_, Error>((registration, origin, executor, deadline))
         };
         tokio::pin!(prepare);
         loop {
             tokio::select! {
-                result = &mut prepare => break result?,
+                result = &mut prepare => return result,
                 _ = tokio::time::sleep(Duration::from_millis(10)) => {
                     if std::time::Instant::now() >= deadline { browser.close(); return Err(Error::DeadlineExceeded); }
                     // Control only: never dispatch an action or run a guest while
@@ -118,7 +117,24 @@ pub async fn open(
                 }
             }
         }
-    };
+    }
+}
+
+/// Transfer the authenticated original owners and browser channel to the local Store router.
+#[allow(clippy::too_many_arguments)]
+pub async fn open(
+    store: Store,
+    handler: &DeviceHandler,
+    household: &str,
+    binding: &BrowserBinding,
+    mut browser: BrowserWorkAdapterSession,
+    origin_witness: Witness,
+    executor_witness: Witness,
+    lifetime: Duration,
+) -> Result<BrowserInstalledRouter> {
+    let (registration, origin, executor, deadline) =
+        attach_intent_owners(handler, binding, &mut browser, &origin_witness, &executor_witness, lifetime)
+            .await?;
     let lifetime = deadline
         .checked_duration_since(std::time::Instant::now())
         .ok_or(Error::DeadlineExceeded)?;
