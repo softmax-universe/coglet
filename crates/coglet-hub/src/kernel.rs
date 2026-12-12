@@ -2,7 +2,7 @@
 use crate::{Error, Result, Store, audit};
 use coglet_proto::{
     authority::{Authority, AuthorityError, Grant},
-    transport::{OperationHandler, RequestContext, Session},
+    transport::{OperationHandler, RequestContext},
 };
 use iroh::EndpointId;
 use rusqlite::{OptionalExtension, params};
@@ -17,6 +17,7 @@ use std::{
 };
 use tokio::sync::Semaphore;
 mod actions;
+mod browser_work;
 #[cfg(unix)]
 pub mod console;
 #[cfg(unix)]
@@ -35,7 +36,6 @@ pub mod saga;
 mod sender;
 #[cfg(test)]
 mod tests;
-
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct EventGrant {
@@ -795,7 +795,6 @@ impl Kernel {
         })
         .await
     }
-
     pub async fn presence_grant(
         &self,
         actor: String,
@@ -809,7 +808,6 @@ impl Kernel {
         })
         .await
     }
-
     pub async fn presence_revoke_grant(
         &self,
         actor: String,
@@ -936,42 +934,10 @@ impl crate::realtime::SecretAccess for RealtimeSecretAccess {
 impl Kernel {
     /// Install trusted host realtime policy (ADR-0050). Without it every request
     /// from a granted peer fails `unavailable`; an ungranted peer is still denied.
-    pub fn with_browser_work(self, settings: crate::work_router::BrowserRemoteSettings) -> Result<Self> {
-        self.state.lock().map_err(|_| Error::Unavailable)?.browser_work =
-            Some(crate::work_router::browser_remote::BrowserRemote::new(settings)?);
-        Ok(self)
-    }
-
     pub fn with_realtime(mut self, minter: Arc<dyn crate::realtime::RealtimeMinter>) -> Self {
         self.realtime = Some(minter);
         self
     }
-    pub(crate) async fn browser_work(
-        &self,
-        session: Session,
-        context: RequestContext,
-        request: Value,
-    ) -> Value {
-        let id = request["correlation_id"].clone();
-        let result = self
-            .work(move |s| {
-                if context.local != s.hub
-                    || context.local != session.local()
-                    || context.peer != session.peer()
-                    || context.deadline <= tokio::time::Instant::now()
-                {
-                    return Err(Error::Denied);
-                }
-                s.browser_work.as_mut().ok_or(Error::Unavailable)?
-                    .operation(&mut s.store, &session, &request, (s.clock)())
-            })
-            .await;
-        match result {
-            Ok(result) => json!({"type":"reply","correlation_id":id,"result":result}),
-            Err(error) => failure(id, error),
-        }
-    }
-
     /// authorize -> admit -> audit attempt -> guarded secret read (bounded worker)
     /// -> provider (no kernel lock) -> re-authorize -> audit outcome.
     /// The token is never persisted or audited.

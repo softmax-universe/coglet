@@ -14,6 +14,7 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
         PRIMARY KEY(request,kind,cursor));",
     )?;
     for (table, scope) in [
+        ("scoped_memory_clock", "ROW.id=1"),
         ("work_router_items", "ROW.request=p.request"),
         ("work_router_retirements", "ROW.request=p.request"),
         (
@@ -43,9 +44,14 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
             ("UPDATE", &["OLD", "NEW"][..]),
         ] {
             for row in rows {
+                let unchanged = if table == "scoped_memory_clock" && verb == "UPDATE" {
+                    " AND (OLD.id IS NOT NEW.id OR OLD.high IS NOT NEW.high)"
+                } else {
+                    ""
+                };
                 db.execute_batch(&format!(
                     "CREATE TRIGGER IF NOT EXISTS browser_poll_{table}_{verb}_{row} BEFORE {verb} ON {table}
-                     WHEN EXISTS(SELECT 1 FROM work_browser_polls p WHERE held=1 AND {})
+                     WHEN EXISTS(SELECT 1 FROM work_browser_polls p WHERE held=1 AND {}){unchanged}
                      BEGIN SELECT RAISE(ABORT,'browser poll unresolved'); END;",
                     scope.replace("ROW", row)
                 ))?;

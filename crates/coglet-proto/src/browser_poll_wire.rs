@@ -1,3 +1,4 @@
+use crate::transport::{TransportError, error, validate, validate_unknown_envelope};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -26,7 +27,32 @@ impl BrowserPollKey {
     }
 }
 
-pub(super) fn valid(operation: &Value, body: &Value) -> bool {
+pub(super) fn check_request(request: &Value) -> Result<(), TransportError> {
+    validate_unknown_envelope(request)?;
+    validate("coglet-id", &request["target"])?;
+    let params = &request["params"];
+    if request.get("context").is_some()
+        || params.as_object().is_none_or(|p| p.len() != 2)
+        || !params["body"].is_object()
+        || !valid(&params["operation"], &params["body"])
+    {
+        return Err(error("browser work request shape"));
+    }
+    Ok(())
+}
+
+pub(super) fn check_reply(request: &Value, reply: &Value) -> Result<(), TransportError> {
+    if reply.as_object().is_none_or(|o| o.len() != 3)
+        || reply["correlation_id"] != request["correlation_id"]
+        || !reply["result"].is_object()
+        || !valid_reply(&request["params"], &reply["result"])
+    {
+        return Err(error("browser work reply shape"));
+    }
+    validate("profile-map", &reply["result"])
+}
+
+fn valid(operation: &Value, body: &Value) -> bool {
     let hex = |v: &Value, size| {
         v.as_str().is_some_and(|s| {
             s.len() == size
@@ -49,16 +75,18 @@ pub(super) fn valid(operation: &Value, body: &Value) -> bool {
                     Some("pending" | "complete" | "failed")
                 )
         }
-        _ => true,
+        Some("open" | "intent.request" | "intent.complete" | "intent.cancel"
+            | "intent.assign.ack" | "intent.report.ack") => true,
+        _ => false,
     }
 }
 
-pub(super) fn valid_reply(request: &Value, result: &Value) -> bool {
+fn valid_reply(request: &Value, result: &Value) -> bool {
     let key = &request["body"]["poll"];
     let len = result.as_object().map(|r| r.len());
     match request["operation"].as_str() {
         Some("poll.begin") => {
-            len == Some(5)
+            (len == Some(1) && result["refused"] == *key) || len == Some(5)
                 && result["poll"] == *key
                 && matches!((result["unix"].as_u64(), result["expires"].as_u64()), (Some(a), Some(b)) if a < b)
                 && matches!((result["clock"].as_u64(), result["deadline"].as_u64()), (Some(a), Some(b)) if a > 0 && a < b)

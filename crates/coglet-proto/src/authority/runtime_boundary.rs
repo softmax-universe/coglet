@@ -466,6 +466,7 @@ impl Authority {
         {
             return Err(denied());
         }
+        let _order = self.lock_runtime_order()?;
         let mut state = self.0.lock().map_err(|_| "authority storage unavailable")?;
         let tx = state
             .db

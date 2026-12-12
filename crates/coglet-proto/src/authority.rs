@@ -98,7 +98,7 @@ a.test_issue_invite(peer, &"11".repeat(32), Duration::from_secs(60), vec![]);
 "#
 )]
 #[derive(Clone)]
-pub struct Authority(Arc<Mutex<State>>);
+pub struct Authority(Arc<Mutex<State>>, Arc<Mutex<()>>);
 
 fn digest(secret: &str) -> String {
     hex::encode(Sha256::digest(secret.as_bytes()))
@@ -172,8 +172,14 @@ impl Authority {
             rate_epoch: Instant::now(),
             attempts: HashMap::new(),
             total_attempts: 0,
-        }))))
+        })), Arc::new(Mutex::new(()))))
     }
+    /// Acquire before either Authority or a coordinator when an operation
+    /// needs both. This orders receiver browser work against lifecycle calls.
+    pub fn lock_runtime_order(&self) -> std::result::Result<std::sync::MutexGuard<'_, ()>, String> {
+        self.1.lock().map_err(|_| "authority storage unavailable".into())
+    }
+
     /// Open an operator-controlled monotonic enrollment window. Default closed.
     pub fn open_window(&self, duration: Duration) -> Result<()> {
         let until = Instant::now()

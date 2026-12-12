@@ -93,7 +93,7 @@ pub enum ManageError {
 }
 // Unknown methods have no parameter schema. Validate the common envelope and
 // profile map instead, preserving reset semantics for malformed/extra fields.
-fn validate_unknown_envelope(request: &Value) -> Result<(), TransportError> {
+pub(super) fn validate_unknown_envelope(request: &Value) -> Result<(), TransportError> {
     let fields = request.as_object().ok_or_else(|| error("request map"))?;
     if fields.keys().any(|key| {
         !matches!(
@@ -123,7 +123,7 @@ fn validate_unknown_envelope(request: &Value) -> Result<(), TransportError> {
     Ok(())
 }
 
-fn error(e: impl std::fmt::Display) -> TransportError {
+pub(super) fn error(e: impl std::fmt::Display) -> TransportError {
     TransportError(e.to_string())
 }
 
@@ -637,7 +637,7 @@ impl Drop for StreamGuard {
     }
 }
 
-fn validate(rule: &str, value: &Value) -> Result<(), TransportError> {
+pub(super) fn validate(rule: &str, value: &Value) -> Result<(), TransportError> {
     let value = crate::wire::profile(value).map_err(error)?;
     coglet_router_types::validate(rule, &value).map_err(error)
 }
@@ -825,7 +825,6 @@ impl Session {
     ) -> Result<Value, TransportError> {
         self.upload(request, source, "manage.patch").await
     }
-
     async fn upload<B: tokio::io::AsyncRead + Unpin>(
         &self,
         request: Value,
@@ -1038,17 +1037,9 @@ impl Session {
         .await
         .map_err(error)?
     }
-
     fn check_reply(&self, request: &Value, reply: &Value) -> Result<(), TransportError> {
         if request["method"] == "hub.browser_work" && reply["type"] == "reply" {
-            if reply.as_object().is_none_or(|o| o.len() != 3)
-                || reply["correlation_id"] != request["correlation_id"]
-                || !reply["result"].is_object()
-                || !crate::browser_poll_wire::valid_reply(&request["params"], &reply["result"])
-            {
-                return Err(error("browser work reply shape"));
-            }
-            return validate("profile-map", &reply["result"]);
+            return crate::browser_poll_wire::check_reply(request, reply);
         }
         validate("hub-frame", reply)?;
         if reply["correlation_id"] != request["correlation_id"] {
@@ -1102,7 +1093,6 @@ impl Session {
         }
         Ok(())
     }
-
     fn offered_version(&self, request: &Value) -> Option<u8> {
         let offers = request["params"]["offer"]["versions"].as_array()?;
         let selected = self.selected.load(Ordering::Acquire);
@@ -1113,30 +1103,15 @@ impl Session {
             .into_iter()
             .find(|v| offers.contains(&json!(version_name(*v))))
     }
-
     fn validate_request(&self, request: &Value) -> Result<(), TransportError> {
         if request["method"] == "hub.browser_work" {
-            validate_unknown_envelope(request)?;
-            validate("coglet-id", &request["target"])?;
-            if request.get("context").is_some()
-                || request["params"].as_object().is_none_or(|p| p.len() != 2)
-                || !matches!(request["params"]["operation"].as_str(), Some(
-                    "open" | "intent.request" | "intent.complete" | "intent.cancel"
-                    | "intent.assign.ack" | "intent.report.ack" | "poll.begin" | "poll.resolve"
-                ))
-                || !request["params"]["body"].is_object()
-                || !crate::browser_poll_wire::valid(&request["params"]["operation"], &request["params"]["body"])
-            {
-                return Err(error("browser work request shape"));
-            }
-            Ok(())
+            crate::browser_poll_wire::check_request(request)
         } else if request["method"] == "hub.install" {
             crate::signing::validate_install_request(request, (self.clock)()).map_err(error)
         } else {
             validate("hub-request", request)
         }
     }
-
     fn canonical_request(&self, mut request: Value) -> Result<Value, TransportError> {
         if let Some(method) = request["method"].as_str() {
             let canonical =
@@ -1164,7 +1139,6 @@ impl Session {
             Err(_) => Err(error("connection version changed")),
         }
     }
-
     pub async fn serve(self, handler: Arc<dyn OperationHandler>) -> Result<(), TransportError> {
         let mut tasks = tokio::task::JoinSet::new();
         loop {
@@ -1183,7 +1157,6 @@ impl Session {
             }
         }
     }
-
     async fn respond(
         &self,
         mut streams: StreamGuard,
@@ -1203,11 +1176,9 @@ impl Session {
             // validation. Only a closed, well-framed envelope may receive a
             // correlated refusal; it is never passed to an operation handler.
             let unknown_method = request["method"].as_str().is_some_and(|method| {
-                if method == "hub.browser_work" {
-                    return false;
-                }
-                crate::manage_names::canonical_method(method, (self.clock)())
-                    .map_or(true, |name| validate("hub-method", &json!(name)).is_err())
+                method != "hub.browser_work"
+                    && crate::manage_names::canonical_method(method, (self.clock)())
+                        .map_or(true, |name| validate("hub-method", &json!(name)).is_err())
             });
             // Install signature validation is stricter than the closed wire
             // schema. A schema-valid envelope with a bad proof is bad arguments,

@@ -151,6 +151,10 @@ impl DeviceHandler {
         }
         result
     }
+    pub fn lock_browser_receiver_order(&self) -> Result<std::sync::MutexGuard<'_, ()>> {
+        self.inner.authority.lock_runtime_order()
+    }
+
     /// Receiver-owned signed delegations and kill fence through one local poll.
     pub fn with_browser_receiver_authority<T>(
         &self, owner: &str, executor: &str,
@@ -194,6 +198,7 @@ impl DeviceHandler {
         writer: &mut crate::NativeBrowserProviderWriter<'_>,
         cx: &mut Context<'_>,
     ) -> ProviderPoll {
+        let _order = self.lock_browser_receiver_order()?;
         self.with_native_browser_provider_poll(owner, speech, attempt, writer, cx, |poll| {
             let owner = poll.owner().to_owned();
             let executor = poll.executor().to_owned();
