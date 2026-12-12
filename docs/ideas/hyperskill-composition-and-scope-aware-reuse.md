@@ -1,0 +1,54 @@
+---
+status: proposed
+priority: high
+issue: null
+source: neurips-2026-cl-workshops-batch2
+created: 2026-12-12
+proposal_id: hyperskill-composition-and-scope-aware-reuse
+origin: neurips-2026-cl-workshops-batch2
+subsystem: [skills, memory, router]
+touched_paths: []
+critic_verdict: pending
+requires_human_choice: false
+estimate:
+  slices: 1
+  cost_usd_p50: 3.5
+  cost_usd_p90: 9.0
+  wall_minutes_p50: 25.0
+  wall_minutes_p90: 60.0
+  runs_p50: 2
+  runs_p90: 4
+  judge_revisions_p50: 0.0
+  judge_revisions_p90: 1.0
+  basis: cold-start prior
+---
+
+# HyperSkill Composable Skill Hypergraphs & Scope-Aware Experience Reuse
+
+## 0. Offer Brief
+
+- **Target & Payoff:** Upgrade coglet skill capsules from flat isolated entries into a **composable skill hypergraph** (`HyperSkill`) with explicit **scope profiles** (`Skill Profile`) so skills compose across multi-coglet workflows without firing on mismatched domains.
+- **Paper Sources (NeurIPS 2026):**
+  - *HyperSkill: Self-Evolving LLM Agents via Hypergraph-Structured Skill Memory* — Ruiyao Xu, Tiankai Yang, Wei-Chieh Huang (CLEA 2026, [PDF](https://clea-neurips.github.io/papers/CLEA2026_10.pdf))
+  - *Skill Profile: Scope-Aware Experience Reuse for Agent Skill Adaptation* — Xinyu Hou, Amela Fejza, Ruofei Lai, Pavlos Vougiouklis, Jeff Z. Pan (TTCL 2026)
+- **Mechanism & Non-Goals:** Extension to `execution-grounded-skill-capsules`; keeps skill storage in Coglet's lightweight local store.
+
+## Problem / Motivation
+
+Isolated skill records miss higher-order relationships—many real tasks require *jointly* invoking a specific combination of tools, preconditions, and coglets (*HyperSkill*). Conversely, retrieving a skill outside its validated domain causes negative transfer (*Skill Profile*).
+
+## Proposed Design
+
+1. **Hypergraph Skill Edges (`HyperSkill`):**
+   - Model each composite workflow as a hyperedge connecting `(precondition_atoms, required_coglets/tools, skill_capsule_ids, postcondition_atoms)` so retrieval surfaces coordinated skill bundles rather than single disconnected snippets.
+2. **Explicit Skill Scope Profiles (`Skill Profile`):**
+   - Attach a typed `scope_profile` (`adapter_kinds`, `required_capabilities`, `domain_tags`, `negative_exclusions`) to every skill capsule; reject skill injection whenever the current coglet/adapter context falls outside the declared scope.
+
+## What Not to Take / Non-Goals
+
+- External graph database servers (represent hyperedges as normalized SQLite tables).
+- Unbounded automatic hypergraph expansion without execution-grounded verification.
+
+## Acceptance Criteria
+
+- [ ] Unit tests verify multi-skill hyperedge retrieval returns coordinated skill bundles for composite tasks and blocks out-of-scope skills cleanly.
