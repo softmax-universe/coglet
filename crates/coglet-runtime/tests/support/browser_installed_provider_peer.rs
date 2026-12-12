@@ -124,7 +124,10 @@ pub(super) fn pair_with_ingress_wait(
             "{key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
         )));
         stream.write_all(format!("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n").as_bytes()).unwrap();
-        for id in ["fixture-original-call", "fixture-second-call"].into_iter().take(1 + usize::from(second)) {
+        for id in ["fixture-original-call", "fixture-second-call"]
+            .into_iter()
+            .take(1 + usize::from(second))
+        {
             let call = serde_json::json!({"type":"response.function_call_arguments.done","name":"face.do",
                 "call_id":id,"arguments":"{\"app\":\"browser\",\"request\":\"open https://example.com/\"}"});
             let payload = serde_json::to_vec(&call).unwrap();

@@ -36,7 +36,8 @@ impl RuntimeService {
     pub fn check_original_browser_disclosure(&self, action: &Value, now: u64) -> Result<()> {
         self.check_browser_provider_disclosure(
             action["id"].as_str().ok_or("permission_denied")?,
-            self.original_browser_provider_destination(action)?, now,
+            self.original_browser_provider_destination(action)?,
+            now,
         )
     }
 
@@ -318,9 +319,18 @@ impl InstalledBrowserProvider {
         };
         // A rejected success can remain pending until the next compiled wake.
         // It is not readiness for the separately generated fixed public failure.
-        let request = &c.proof.as_ref().ok_or("permission_denied")?.identity.request;
+        let request = &c
+            .proof
+            .as_ref()
+            .ok_or("permission_denied")?
+            .identity
+            .request;
         let args = &service.state.runtime.pending_actions[&action]["args"];
-        Ok(!service.state.browser_custody.denied_results.contains_key(request)
+        Ok(!service
+            .state
+            .browser_custody
+            .denied_results
+            .contains_key(request)
             || service.public_browser_failure(request, &action, args))
     }
 

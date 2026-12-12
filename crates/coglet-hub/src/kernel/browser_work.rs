@@ -4,12 +4,19 @@ use coglet_proto::transport::Session;
 
 impl Kernel {
     pub fn with_browser_work(self, settings: BrowserRemoteSettings) -> Result<Self> {
-        self.state.lock().map_err(|_| Error::Unavailable)?.browser_work =
-            Some(BrowserRemote::new(settings)?);
+        self.state
+            .lock()
+            .map_err(|_| Error::Unavailable)?
+            .browser_work = Some(BrowserRemote::new(settings)?);
         Ok(self)
     }
 
-    pub(crate) async fn browser_work(&self, session: Session, context: RequestContext, request: Value) -> Value {
+    pub(crate) async fn browser_work(
+        &self,
+        session: Session,
+        context: RequestContext,
+        request: Value,
+    ) -> Value {
         let id = request["correlation_id"].clone();
         let result = self
             .work(move |s| {
@@ -19,7 +26,9 @@ impl Kernel {
                 {
                     return Err(Error::Denied);
                 }
-                s.browser_work.as_mut().ok_or(Error::Unavailable)?
+                s.browser_work
+                    .as_mut()
+                    .ok_or(Error::Unavailable)?
                     .operation(&mut s.store, &session, &request, (s.clock)())
             })
             .await;

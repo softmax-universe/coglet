@@ -110,11 +110,17 @@ pub(super) async fn run(
     );
     let turn = "2".repeat(32);
     let admit = |sequence, correlation: &str| {
-        request(handle, json!({"op":"barrier","position":{"source":source,"next_sequence":sequence,
-            "grant_epoch":1,"work_epoch":1},"frames":[]}));
-        request(handle, json!({"op":"admit","source":source,"owner":owner,"grant_epoch":1,
+        request(
+            handle,
+            json!({"op":"barrier","position":{"source":source,"next_sequence":sequence,
+            "grant_epoch":1,"work_epoch":1},"frames":[]}),
+        );
+        request(
+            handle,
+            json!({"op":"admit","source":source,"owner":owner,"grant_epoch":1,
             "work_epoch":1,"sequence":sequence,"logical_time":now(),"correlation_id":correlation,
-            "turn":turn}))
+            "turn":turn}),
+        )
     };
     let metadata = admit(0, &"d".repeat(32));
     let call = metadata["call"].as_str().unwrap();
@@ -123,7 +129,9 @@ pub(super) async fn run(
         let end = std::time::Instant::now() + Duration::from_secs(2);
         loop {
             let frame = request(handle, json!({"op":"receive_media"}));
-            if !frame.is_null() { break; }
+            if !frame.is_null() {
+                break;
+            }
             assert!(std::time::Instant::now() < end, "second native TLS call");
             std::thread::yield_now();
         }
@@ -153,13 +161,20 @@ pub(super) async fn run(
         browser.write_all(&bytes).unwrap();
         // Match the receiver driver, which polls off the async worker.
         let progressed = tokio::task::block_in_place(|| supervisor.poll()).unwrap();
-        let boundary = supervisor.drive_original(|_, _, router| Ok((router.last_boundary(), None))).unwrap();
+        let boundary = supervisor
+            .drive_original(|_, _, router| Ok((router.last_boundary(), None)))
+            .unwrap();
         if approved.is_none() {
             let pending = supervisor.administrator_pending().unwrap();
-            let original_request = supervisor.drive_original(|provider, _, _| {
-                Ok((provider.bind_committed_request(call)?, None))
-            }).unwrap();
-            if let Some(id) = original_request.filter(|id| pending["execution"].as_array().unwrap().contains(&json!(id))) {
+            let original_request = supervisor
+                .drive_original(|provider, _, _| Ok((provider.bind_committed_request(call)?, None)))
+                .unwrap();
+            if let Some(id) = original_request.filter(|id| {
+                pending["execution"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!(id))
+            }) {
                 assert!(
                     pending["disclosure"]
                         .as_array()
@@ -188,9 +203,15 @@ pub(super) async fn run(
         }
         if two_calls && boundary == "browser_effect_waiting_disclosure" && !declined {
             assert!(peer.operations.is_empty());
-            supervisor.administrator_decide(approved.as_deref().unwrap(), true, false).unwrap();
+            supervisor
+                .administrator_decide(approved.as_deref().unwrap(), true, false)
+                .unwrap();
             declined = true;
-        } else if declined && progressed && boundary == "browser_prepare" && second_approved.is_none() {
+        } else if declined
+            && progressed
+            && boundary == "browser_prepare"
+            && second_approved.is_none()
+        {
             let pending = supervisor.administrator_pending().unwrap();
             let id = pending["execution"][0].as_str().unwrap();
             supervisor.administrator_decide(id, false, true).unwrap();
@@ -207,9 +228,15 @@ pub(super) async fn run(
                 first_settled = true;
             } else {
                 assert_eq!(Some(terminal), second.take());
-                assert_remote_acks(&remote.unwrap().store, second_approved.as_deref().unwrap(), true);
+                assert_remote_acks(
+                    &remote.unwrap().store,
+                    second_approved.as_deref().unwrap(),
+                    true,
+                );
             }
-            if first_settled && second.is_none() { break; }
+            if first_settled && second.is_none() {
+                break;
+            }
         }
         if remote.is_some() {
             tokio::time::sleep(Duration::from_millis(5)).await;
@@ -250,7 +277,13 @@ pub(super) async fn run(
     let executor = handler
         .share_service(&format!("coglet:{}", key(175, 6).public()))
         .unwrap();
-    assert!(executor.lock().unwrap().browser_assignment_receipt(&id).is_ok());
+    assert!(
+        executor
+            .lock()
+            .unwrap()
+            .browser_assignment_receipt(&id)
+            .is_ok()
+    );
     assert_eq!(peer.operations, ["browser.open", "browser.keep"]);
     provider_peer.start.send(false).unwrap();
     assert_eq!(
@@ -275,8 +308,13 @@ pub(super) async fn run(
         assert!(text.contains("permission_denied") && text.contains("fixture-second-call"));
         assert_eq!(text.matches("Opened the requested page.").count(), 1);
         let db = rusqlite::Connection::open(env.root.join("remote-hub/kernel.db")).unwrap();
-        let polls: i64 = db.query_row("SELECT COUNT(*) FROM work_browser_polls WHERE request=? AND kind='effect'",
-            [&id], |r| r.get(0)).unwrap();
+        let polls: i64 = db
+            .query_row(
+                "SELECT COUNT(*) FROM work_browser_polls WHERE request=? AND kind='effect'",
+                [&id],
+                |r| r.get(0),
+            )
+            .unwrap();
         assert_eq!(polls, 0, "denied original never entered the browser");
     } else if deny_disclosure {
         assert!(!text.contains("Opened the requested page."));

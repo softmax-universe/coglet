@@ -441,12 +441,22 @@ fn browser_native_tls_pending_fence(revoke_disclosure: bool) {
     );
     let before_fence = filled + writer.test_ciphertext_written();
     if revoke_disclosure {
-        f.fixture.service.revoke_browser_provider_disclosure(&id).unwrap();
+        f.fixture
+            .service
+            .revoke_browser_provider_disclosure(&id)
+            .unwrap();
     }
-    let result = f.fixture.service.poll_browser_provider_result_with_boundary(
-        &f.speech, &mut attempt, &mut writer, 999, &mut cx,
-        Some(&|_| Err("unavailable: canonical Store boundary lost".into())),
-    );
+    let result = f
+        .fixture
+        .service
+        .poll_browser_provider_result_with_boundary(
+            &f.speech,
+            &mut attempt,
+            &mut writer,
+            999,
+            &mut cx,
+            Some(&|_| Err("unavailable: canonical Store boundary lost".into())),
+        );
     assert_eq!(result.is_err(), revoke_disclosure);
     if !revoke_disclosure {
         assert!(matches!(result, Ok(Poll::Ready(Err(_)))));

@@ -182,21 +182,32 @@ async fn enrollment_excludes_overlaps_and_preselection_request_without_fin() {
 async fn remote_browser_owner_cannot_use_reverse_actions_or_action_shaped_events() {
     let pair = Pair::new().await;
     pair.handler.release.add_permits(1);
-    pair.client.request(enroll("31", json!(["2.1"]))).await.unwrap();
+    pair.client
+        .request(enroll("31", json!(["2.1"])))
+        .await
+        .unwrap();
     let target = format!("coglet:{}", "11".repeat(32));
     let action = json!({"coglet":target,"id":"32".repeat(16),"capability":"intent.request",
         "deadline":1000,"correlation_id":"33".repeat(16),"args":{}});
     let reverse = json!({"correlation_id":"34".repeat(16),"method":"hub.actions",
         "target":target,"timeout_ms":5000,"context":{"actor":target},"params":{"action":action}});
     assert!(pair.client.request(reverse.clone()).await.is_err());
-    assert_eq!(pair.raw_request(reverse).await["error"]["code"], "permission_denied");
+    assert_eq!(
+        pair.raw_request(reverse).await["error"]["code"],
+        "permission_denied"
+    );
     let disguised = json!({"correlation_id":"35".repeat(16),"method":"hub.events",
         "target":target,"timeout_ms":5000,"params":{"offset":0,"events":[action]}});
     assert!(pair.client.request(disguised.clone()).await.is_err());
     let (mut send, mut recv) = pair.raw.open_bi().await.unwrap();
     write_frame(&mut send, &disguised).await.unwrap();
     send.finish().unwrap();
-    assert!(tokio::time::timeout(Duration::from_secs(5), read_frame(&mut recv)).await.unwrap().is_err());
+    assert!(
+        tokio::time::timeout(Duration::from_secs(5), read_frame(&mut recv))
+            .await
+            .unwrap()
+            .is_err()
+    );
     assert_eq!(pair.handler.other_calls.load(Ordering::SeqCst), 0);
     pair.close().await;
 }

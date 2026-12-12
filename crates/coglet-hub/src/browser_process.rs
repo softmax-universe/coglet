@@ -502,17 +502,22 @@ pub fn run(config_path: &Path) -> Result<()> {
             .await
             .map_err(|_| denied())
         };
-        let supervisor =
-            tokio::time::timeout_at(tokio::time::Instant::from_std(until), prepare)
-                .await
-                .map_err(|_| denied())??;
-        tokio::task::spawn_blocking(move || drive_supervisor(supervisor, control, administrator, until, None))
-            .await.map_err(|_| denied())?
+        let supervisor = tokio::time::timeout_at(tokio::time::Instant::from_std(until), prepare)
+            .await
+            .map_err(|_| denied())??;
+        tokio::task::spawn_blocking(move || {
+            drive_supervisor(supervisor, control, administrator, until, None)
+        })
+        .await
+        .map_err(|_| denied())?
     })
 }
 
 fn drive_supervisor(
-    mut supervisor: BrowserInstalledSupervisor, control: UnixStream, administrator: UnixStream, until: Instant,
+    mut supervisor: BrowserInstalledSupervisor,
+    control: UnixStream,
+    administrator: UnixStream,
+    until: Instant,
     mut stopped: Option<tokio::sync::oneshot::Receiver<()>>,
 ) -> Result<()> {
     std::thread::scope(move |scope| {
@@ -525,7 +530,12 @@ fn drive_supervisor(
         println!("{}", serde_json::json!({"stage":"ready"}));
         let mut result = Ok(());
         let reason = loop {
-            if stopped.as_mut().is_some_and(|stop| !matches!(stop.try_recv(), Err(tokio::sync::oneshot::error::TryRecvError::Empty))) {
+            if stopped.as_mut().is_some_and(|stop| {
+                !matches!(
+                    stop.try_recv(),
+                    Err(tokio::sync::oneshot::error::TryRecvError::Empty)
+                )
+            }) {
                 break StopReason::Disconnect;
             }
             if worker.is_finished() {

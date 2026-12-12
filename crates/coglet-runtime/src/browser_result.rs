@@ -10,7 +10,9 @@ fn permission_failure() -> Value {
     json!({"code":"permission_denied","message":"work failed","retryable":false})
 }
 fn declined_effect(args: &Value) -> bool {
-    args["status"] == "failed" && args["value"] == json!({"code":"permission_denied",
+    args["status"] == "failed"
+        && args["value"]
+            == json!({"code":"permission_denied",
         "message":"Browser work did not complete.","retryable":false})
 }
 impl RuntimeService {
@@ -78,20 +80,28 @@ impl RuntimeService {
         action: &str,
         now: u64,
     ) -> Result<BrowserResultAttempt> {
-        if !self.state.runtime.pending_actions.get(action).is_some_and(|a| {
-            self.public_browser_failure(request, action, &a["args"])
-        }) {
+        if !self
+            .state
+            .runtime
+            .pending_actions
+            .get(action)
+            .is_some_and(|a| self.public_browser_failure(request, action, &a["args"]))
+        {
             return Err("permission_denied: no fixed public browser failure".into());
         }
         self.prepare_browser_result_dispatch(speech, request, action, now)
     }
     pub(super) fn public_browser_failure(&self, request: &str, action: &str, args: &Value) -> bool {
-        self.state.browser_custody.denied_results.get(request).is_some_and(|id| {
-            if id == action {
-                return declined_effect(args);
-            }
-            args["status"] == "failed" && args["value"] == permission_failure()
-        })
+        self.state
+            .browser_custody
+            .denied_results
+            .get(request)
+            .is_some_and(|id| {
+                if id == action {
+                    return declined_effect(args);
+                }
+                args["status"] == "failed" && args["value"] == permission_failure()
+            })
     }
     pub(super) fn check_browser_result(
         &self,
