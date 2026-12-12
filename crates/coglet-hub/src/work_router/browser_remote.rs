@@ -1,6 +1,6 @@
 //! Finite device-attested browser custody on the canonical Hub Store.
 use super::*;
-use coglet_proto::transport::RequestContext;
+use coglet_proto::transport::Session;
 use coglet_runtime::browser_work::BrowserCompletionEvidence;
 use coglet_types_current::browser_work::BrowserBinding;
 use std::time::{Duration, Instant};
@@ -23,6 +23,7 @@ pub(crate) struct BrowserRemote {
 }
 struct Lease {
     id: String,
+    channel_binding: [u8; 32],
     until: Instant,
     anchor: (Instant, u64),
     epoch: [u64; 2],
@@ -70,14 +71,15 @@ impl BrowserRemote {
     }
 
     pub(crate) fn operation(
-        &mut self, store: &mut Store, context: &RequestContext, wire: &Value, unix: Option<u64>,
+        &mut self, store: &mut Store, session: &Session, wire: &Value, unix: Option<u64>,
     ) -> Result<Value> {
         let s = &self.settings;
         let origin = s.origin.witness()?;
         let executor = s.executor.witness()?;
-        if context.peer != origin.device || context.local != origin.hub {
+        if session.peer() != origin.device || session.local() != origin.hub {
             return Err(Error::Denied);
         }
+        let channel_binding = session.channel_binding().map_err(|_| Error::Unavailable)?;
         let params = &wire["params"];
         let operation = field(params, "operation")?;
         let body = &params["body"];
@@ -114,12 +116,16 @@ impl BrowserRemote {
             }
             let started = Instant::now();
             let id = field(wire, "correlation_id")?.to_owned();
-            self.lease = Some(Lease { id, until: started + Duration::from_secs(30), anchor: (started, clock),
+            self.lease = Some(Lease { id, channel_binding, until: started + Duration::from_secs(30), anchor: (started, clock),
                 epoch: epochs, registration: registration.clone() });
             return Ok(json!({"epochs":epochs}));
         }
         let lease = self.lease.as_ref().ok_or(Error::Unavailable)?;
-        if Instant::now() >= lease.until || body["owner_lifetime"] != lease.id { return Err(Error::Unavailable); }
+        if channel_binding != lease.channel_binding
+            || Instant::now() >= lease.until || body["owner_lifetime"] != lease.id
+        {
+            return Err(Error::Unavailable);
+        }
         let projected = lease.anchor.1.checked_add(u64::try_from(lease.anchor.0.elapsed().as_micros()).map_err(|_| Error::Full)?)
             .ok_or(Error::Full)?;
         let logical = projected.max(num(body, "clock")?);
@@ -260,7 +266,10 @@ mod tests {
     use super::*;
     use coglet_proto::authority::{Authority, Grant, Scope};
     use coglet_proto::signing;
-    use iroh::SecretKey;
+    use crate::Kernel;
+    use coglet_proto::transport::{ALPN, Role};
+    use iroh::{Endpoint, SecretKey, endpoint::presets};
+    use std::sync::Arc;
 
     struct Env {
         _dir: tempfile::TempDir,
@@ -273,17 +282,13 @@ mod tests {
         origin_surface: String,
         binding: BrowserBinding,
     }
-    fn enroll(a: &Authority, hub: iroh::EndpointId, device: iroh::EndpointId, first: bool) -> (String, WitnessPin) {
-        let coglet = SecretKey::generate();
+    fn grant(coglet: &SecretKey) -> Grant {
+        Grant { method: "hub.inbox".into(), target: Some(format!("coglet:{}", coglet.public())), generation: 5, expires: u64::MAX }
+    }
+    fn enroll(a: &Authority, hub: iroh::EndpointId, device: iroh::EndpointId, coglet: &SecretKey) -> (String, WitnessPin) {
         let target = format!("coglet:{}", coglet.public());
         let scope = Scope { actor: format!("hub:{hub}"), ticket: None };
-        let grant = Grant { method: "hub.inbox".into(), target: Some(target.clone()), generation: 5, expires: u64::MAX };
-        if first {
-            a.open_window(Duration::from_secs(60)).unwrap();
-            let invite = a.issue_invite(hub, Duration::from_secs(60), vec![grant.clone()]).unwrap();
-            a.enroll(hub, Some(&invite)).unwrap();
-        }
-        a.provision_scope(hub, &scope, &grant).unwrap();
+        a.provision_scope(hub, &scope, &grant(coglet)).unwrap();
         let st = json!({"purpose":"delegation","coglet":target,"hub":hub.to_string(),"device":device.to_string(),
             "generation":4,"expires":u64::MAX,"methods":["hub.inbox"]});
         let sig = coglet.sign(&signing::preimage("delegation", &st).unwrap());
@@ -295,14 +300,17 @@ mod tests {
         (target, pin)
     }
     impl Env {
-        fn new() -> Self {
+        fn new(hub: iroh::EndpointId, device: iroh::EndpointId) -> Self {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("kernel.db");
             let store = Store::open(&path).unwrap();
             let a = Authority::open(&path).unwrap();
-            let (hub, device) = (SecretKey::generate().public(), SecretKey::generate().public());
-            let (origin, op) = enroll(&a, hub, device, true);
-            let (executor, ep) = enroll(&a, hub, device, false);
+            let (origin_key, executor_key) = (SecretKey::generate(), SecretKey::generate());
+            a.open_window(Duration::from_secs(60)).unwrap();
+            let invite = a.issue_invite(hub, Duration::from_secs(60), vec![grant(&origin_key), grant(&executor_key)]).unwrap();
+            a.enroll(hub, Some(&invite)).unwrap();
+            let (origin, op) = enroll(&a, hub, device, &origin_key);
+            let (executor, ep) = enroll(&a, hub, device, &executor_key);
             let surface = |c: char| format!("surface:{}", c.to_string().repeat(64));
             let binding = BrowserBinding { role: "browser-work/v1".into(), browser_executor: executor.clone(),
                 wasm_sha256: "c".repeat(64), browser_adapter: surface('d'),
@@ -314,62 +322,86 @@ mod tests {
             Self { _dir: dir, store, remote: BrowserRemote::new(settings).unwrap(), hub, device, origin,
                 executor, origin_surface: surface('e'), binding }
         }
-        fn call(&mut self, target: &str, operation: &str, body: Value) -> Result<Value> {
-            let context = RequestContext { peer: self.device, local: self.hub,
-                deadline: tokio::time::Instant::now() + Duration::from_secs(5), invocation: std::sync::Arc::new(()) };
+        fn call(&mut self, session: &Session, target: &str, operation: &str, body: Value) -> Result<Value> {
             let wire = json!({"method":"hub.browser_work","target":target,"correlation_id":"a".repeat(32),
                 "params":{"operation":operation,"body":body}});
-            self.remote.operation(&mut self.store, &context, &wire, Some(100))
+            self.remote.operation(&mut self.store, session, &wire, Some(100))
         }
-        fn open(&mut self) -> Result<Value> {
+        fn open(&mut self, session: &Session) -> Result<Value> {
             let registration = json!({"revision":"e".repeat(64),"code_generation":1,"delegation_generation":4,
                 "router":self.hub.to_string(),"device":self.device.to_string()});
             let (o, binding) = (self.origin.clone(), serde_json::to_value(&self.binding).unwrap());
             let sources = json!([self.origin_surface, format!("surface:{}", "f".repeat(64))]);
-            self.call(&o, "open", json!({"clock":1000,"registration":registration,"binding":binding,"sources":sources}))
+            self.call(session, &o, "open", json!({"clock":1000,"registration":registration,"binding":binding,"sources":sources}))
         }
         fn request_act(&self, epoch: u64, executor: &str) -> Value {
             let args = json!({"request":"1".repeat(32),"owner":self.origin,"executor":executor,"turn":"2".repeat(32),
-                "call":"3".repeat(32),"epoch":1,"deadline":5_000_000u64,"kind":"do","app":"browser",
+                "call":"3".repeat(32),"epoch":1,"deadline":20_000_000u64,"kind":"do","app":"browser",
                 "text":"open https://example.com/"});
-            json!({"grant_epoch":epoch,"action":{"coglet":self.origin,"id":"4".repeat(32),"capability":"intent.request",
-                "args":args,"deadline":1_000_000u64,"correlation_id":"5".repeat(32)}})
+            json!({"grant_epoch":epoch,"action":{"coglet":self.origin,"id":args["request"],"capability":"intent.request",
+                "args":args,"deadline":10_000_000u64,"correlation_id":"5".repeat(32)}})
         }
     }
 
-    #[test]
-    fn remote_browser_store_admits_original_request_only_inside_one_authenticated_lease() {
-        let mut env = Env::new();
+    async fn connect(hub: &Endpoint, device: &Endpoint, kernel: &Kernel, invite: Option<String>) -> (Session, Session) {
+        let (outgoing, incoming) = tokio::join!(device.connect(hub.addr(), ALPN), async {
+            hub.accept().await.unwrap().await.unwrap()
+        });
+        let remote = Session::new(outgoing.unwrap(), device.id(), Role::Device).unwrap();
+        let local = Session::new(incoming, hub.id(), Role::Hub).unwrap();
+        let serving = local.clone();
+        let kernel = Arc::new(kernel.clone());
+        tokio::spawn(async move { let _ = serving.serve(kernel).await; });
+        let reply = remote.request(json!({"method":"hub.enroll","target":null,
+            "correlation_id":"b".repeat(32),"timeout_ms":5000,
+            "params":{"invite":invite,"offer":{"versions":["2.0"]}}})).await.unwrap();
+        assert_eq!(reply["type"], "reply");
+        (local, remote)
+    }
+
+    #[tokio::test]
+    async fn remote_browser_store_admits_original_request_only_inside_one_authenticated_lease() {
+        let endpoint = || Endpoint::builder(presets::Minimal).alpns(vec![ALPN.to_vec()]).bind();
+        let hub = endpoint().await.unwrap();
+        let device = endpoint().await.unwrap();
+        let mut env = Env::new(hub.id(), device.id());
+        let kernel = Kernel::open(env._dir.path(), hub.id(), Arc::new(|| Some(100))).unwrap();
+        kernel.open_window(Duration::from_secs(60)).await.unwrap();
+        let invite = kernel.invite(device.id(), Duration::from_secs(60), vec![]).await.unwrap();
+        let (session, _peer) = connect(&hub, &device, &kernel, Some(invite)).await;
         let act = env.request_act(1, &env.executor.clone());
         let body = |lifetime: &str| json!({"owner_lifetime":lifetime,"clock":1000,"act":act});
         let o = env.origin.clone();
         // Missing/lost lease is unavailable; nothing is admitted.
-        assert!(matches!(env.call(&o, "intent.request", body("x")), Err(Error::Unavailable)));
-        let epochs = env.open().unwrap()["epochs"].clone();
+        assert!(matches!(env.call(&session, &o, "intent.request", body("x")), Err(Error::Unavailable)));
+        let epochs = env.open(&session).unwrap()["epochs"].clone();
         assert_eq!(epochs, json!([1, 1]));
         // A second concurrent open cannot replace the live lease.
-        assert!(matches!(env.open(), Err(Error::Denied)));
+        assert!(matches!(env.open(&session), Err(Error::Denied)));
         let lease = "a".repeat(32);
         // Wrong lifetime (lost link/replaced owner) is unavailable.
-        assert!(matches!(env.call(&o, "intent.request", body("b")), Err(Error::Unavailable)));
+        assert!(matches!(env.call(&session, &o, "intent.request", body("b")), Err(Error::Unavailable)));
         // Executor mismatch (original tuple) and reversed target are denied.
         let wrong = env.request_act(1, &o);
-        assert!(env.call(&o, "intent.request", json!({"owner_lifetime":lease,"clock":1000,"act":wrong})).is_err());
+        assert!(env.call(&session, &o, "intent.request", json!({"owner_lifetime":lease,"clock":1000,"act":wrong})).is_err());
         let e = env.executor.clone();
-        assert!(matches!(env.call(&e, "intent.request", body(&lease)), Err(Error::Denied)));
+        assert!(matches!(env.call(&session, &e, "intent.request", body(&lease)), Err(Error::Denied)));
         // Wrong grant epoch (binding replacement) is denied.
         let stale = env.request_act(9, &e);
-        assert!(env.call(&o, "intent.request", json!({"owner_lifetime":lease,"clock":1000,"act":stale})).is_err());
-        let reply = env.call(&o, "intent.request", body(&lease)).unwrap();
+        assert!(env.call(&session, &o, "intent.request", json!({"owner_lifetime":lease,"clock":1000,"act":stale})).is_err());
+        let (reconnected, _new_peer) = connect(&hub, &device, &kernel, None).await;
+        assert_ne!(session.channel_binding().unwrap(), reconnected.channel_binding().unwrap());
+        assert!(matches!(env.call(&reconnected, &o, "intent.request", body(&lease)), Err(Error::Unavailable)));
+        let reply = env.call(&session, &o, "intent.request", body(&lease)).unwrap();
         assert_eq!(reply["accept"]["accepted"], true);
         assert_eq!(reply["event"]["kind"], "intent.assign");
         assert_eq!(reply["event"]["payload"], act["action"]["args"]);
         // No started result: complete before an authenticated assignment ACK is denied.
         let complete = json!({"grant_epoch":1,"action":{"coglet":e,"id":"6".repeat(32),"capability":"intent.complete",
             "args":{"request":"1".repeat(32),"owner":o,"executor":e,"turn":"2".repeat(32),"call":"3".repeat(32),
-            "epoch":1,"deadline":5_000_000u64,"status":"succeeded","summary":"Opened the requested page."},
-            "deadline":1_000_000u64,"correlation_id":"7".repeat(32)}});
-        assert!(env.call(&e, "intent.complete", json!({"owner_lifetime":lease,"clock":1000,"act":complete,
+            "epoch":1,"deadline":20_000_000u64,"status":"succeeded","summary":"Opened the requested page."},
+            "deadline":10_000_000u64,"correlation_id":"7".repeat(32)}});
+        assert!(env.call(&session, &e, "intent.complete", json!({"owner_lifetime":lease,"clock":1000,"act":complete,
             "evidence":null})).is_err());
     }
 }
