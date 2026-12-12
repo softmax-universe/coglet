@@ -14,7 +14,6 @@ import class SoftmaxCore.BrowserSurfaceMailbox
 import class SoftmaxCore.BrowserTaskLifetime
 import enum SoftmaxCore.BrowserTaskCleanupStatus
 import enum SoftmaxCore.BrowserSurfaceMailboxError
-
 public enum RuntimeState: String, Sendable { case running, stopped, error }
 public struct InstalledCoglet: Identifiable, Sendable {
     public let id: String
@@ -26,7 +25,6 @@ struct HostFailure: Swift.Error, CustomStringConvertible {
     let description: String
     init(_ description: String) { self.description = description }
 }
-
 
 /// S5a: the WAMR runtime executes ONLY in the bundled `Contents/Helpers/cogletd`
 /// child. A process-fatal guest/runtime fault kills the helper, never the app.
@@ -41,7 +39,6 @@ final class RuntimeHelperProcess: @unchecked Sendable {
     private var source: DispatchSourceProcess?
     private var reaped = false
     private let lock = NSLock()
-
     static func executable() throws -> URL {
         #if COGLET_RUNTIME_TEST_HOOKS
         if let path = ProcessInfo.processInfo.environment["COGLET_RUNTIME_HELPER"] { return URL(fileURLWithPath: path) }
@@ -50,7 +47,6 @@ final class RuntimeHelperProcess: @unchecked Sendable {
         guard FileManager.default.isExecutableFile(atPath: bundled.path) else { throw HostFailure("Bundled runtime helper missing") }
         return bundled
     }
-
     /// Spawn with the inherited supervision lock as fd 3 (so an orphaned helper
     /// keeps the directory fenced) and the app control channel as fd 4. Other descriptors are closed.
     static func spawn(executable: URL, arguments: [String], root: URL, log: URL, lockFD: Int32?,
@@ -125,10 +121,8 @@ final class RuntimeHelperProcess: @unchecked Sendable {
         if let administratorSource {
             guard posix_spawn_file_actions_adddup2(&actions, administratorSource, 7) == 0 else { throw HostFailure("browser administrator setup failed") }
         }
-        if let bootstrapSource {
-            guard posix_spawn_file_actions_adddup2(&actions, bootstrapSource, 8) == 0 else {
-                throw HostFailure("browser bootstrap setup failed")
-            }
+        if let bootstrapSource, posix_spawn_file_actions_adddup2(&actions, bootstrapSource, 8) != 0 {
+            throw HostFailure("browser bootstrap setup failed")
         }
         let controlEndpoint = try control.map { RuntimeMCPControl(descriptor: try $0.retainParent()) }
         // A close request names the parent's fd. If a remap has already
@@ -462,15 +456,9 @@ private actor RuntimeExecutor {
             guard fm.isExecutableFile(atPath: executable.path) else { throw HostFailure("Bundled installed browser host missing") }
             let process = try RuntimeInstalledBrowserProcess(selection: selection, bootstrap: bootstrap) { input, output, control, surface, admin in
                 try custody.spawnBrowser {
-                    let identity = try receiverConfigURL.map { _ in try RuntimeRetainedIdentity(executable) }
-                    let child = try RuntimeHelperProcess.spawn(executable: executable, arguments: launch.arguments,
-                        root: root, log: root.appendingPathComponent("logs/browser-host.log"), lockFD: lockFD,
-                        stdoutPipeWriteFD: output.child, stdinFD: identity?.pipe.fileHandleForReading.fileDescriptor ?? input.child,
-                        browserControl: control, browserSurface: surface, browserAdministrator: admin,
-                        browserBootstrapFD: identity == nil ? nil : input.child, onExit: onHelperExit)
-                    do { try identity?.deliver(to: child) }
-                    catch { child.terminate(grace: 0); throw error }
-                    return child
+                    try launch.spawn(executable: executable, root: root, lockFD: lockFD,
+                        input: input, output: output, control: control, surface: surface,
+                        admin: admin, onExit: onHelperExit)
                 }
             }
             installedBrowser = process; helper = process.child; self.generation = generation; owner = origin
@@ -603,9 +591,7 @@ private actor RuntimeExecutor {
             try launchWorkHub(config: workRouter, work: faceWork, cogletID: cogletID, routerSocket: routerSocket)
         }
     }
-
     private var workClockRelay: RuntimeWorkClockRelay?
-
     private func launchWorkHub(config: WorkRouterConfig, work: FaceWorkProvisioning, cogletID: String, routerSocket: URL) throws {
         let serveConfigURL = root.appendingPathComponent("helper/work_hub_config.json")
         guard let control = helper?.mcpControl else { throw HostFailure("Runtime clock control unavailable") }
@@ -1351,8 +1337,7 @@ private final class HelperExitRelay: @unchecked Sendable {
     /// that SAME incarnation in the callback. This is not enrollment, consent,
     /// or adoption of an existing provider socket. Ordinary start() still refuses
     /// browser-work installations until the app selects this installed mode.
-    public func startInstalledBrowser(configURL: URL, browserDirectory: URL, receiverConfigURL: URL? = nil,
-                                      bootstrap: RuntimeBrowserBootstrap,
+    public func startInstalledBrowser(configURL: URL, browserDirectory: URL, receiverConfigURL: URL? = nil, bootstrap: RuntimeBrowserBootstrap,
                                       attach: @MainActor (BrowserSurfaceMailbox) throws -> Void) async {
         guard !busy, !isTerminating, state != .running else { return }
         busy = true; defer { busy = false }

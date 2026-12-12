@@ -2,7 +2,8 @@
 //! Work provenance. Current operation and disclosure permission stay on Mini.
 use super::*;
 use coglet_proto::transport::{BrowserPollKey, Session};
-use coglet_runtime::browser_work::BrowserBinding;
+use coglet_runtime::browser_work::{BrowserBinding, BrowserDispatchAttempt, BrowserDispatchWritePermit};
+use coglet_runtime::{SurfaceSession, socket::BrowserWorkSocketWriter};
 use std::collections::BTreeSet;
 
 pub(super) struct Remote {
@@ -15,6 +16,7 @@ pub(super) struct Remote {
     originals: BTreeMap<String, Value>,
     deliveries: BTreeMap<String, Value>,
     assignments: BTreeSet<String>,
+    refusals: BTreeMap<String, bool>,
     ordinals: BTreeMap<(String, String, String), u32>,
 }
 impl Remote {
@@ -24,11 +26,9 @@ impl Remote {
         }
         Ok(())
     }
-
     pub(super) fn check_link(&self) -> Result<()> {
         self.live().map_err(|_| Error::Unavailable)
     }
-
     pub(super) fn check_assignment(&self, request: &str) -> Result<()> {
         self.check_link()?;
         if self.assignments.contains(request) { Ok(()) } else { Err(Error::Denied) }
@@ -47,12 +47,102 @@ impl Remote {
             .map_err(|_| Error::Denied)
     }
 
+    #[cfg(feature = "browser-provider-native")]
+    pub(super) fn provision_disclosure(
+        &self, runtime: &mut RuntimeService, origin: &BrowserRouterSession, original: &Value,
+        request: &str, destination: &coglet_runtime::browser_work::BrowserProviderDestination,
+    ) -> Result<()> {
+        if runtime
+            .original_browser_provider_destination(original)
+            .map_err(|_| Error::Denied)?
+            != destination
+        {
+            return Err(Error::Denied);
+        }
+        self.authorize(|| {
+            let time = runtime.supervised_clock_mapping()?.0;
+            runtime.check_browser_origin_work(origin.session(), request, time)?;
+            runtime.provision_browser_provider_disclosure(request, destination, time)
+        })
+    }
+
+    pub(super) fn provision_execution(
+        &self, origin: &RuntimeService, session: &BrowserRouterSession, action: &Value,
+        request: &str, provision: impl FnOnce() -> coglet_runtime::Result<()>,
+    ) -> Result<()> {
+        origin.original_browser_provider_destination(action).map_err(|_| Error::Denied)?;
+        self.authorize(|| {
+            let time = origin.supervised_clock_mapping()?.0;
+            origin.check_browser_origin_work(session.session(), request, time)?;
+            provision()
+        })
+    }
     pub(super) fn original_action(&self, request: &str) -> Result<Value> {
         self.originals.get(request).cloned().ok_or(Error::Denied)
     }
 
-    pub(super) fn clock(&self) -> impl Fn() -> Option<u64> + use<> {
-        self.handler.browser_poll_clock()
+    pub(super) fn refuse_disclosure(&mut self, request: &str) {
+        self.refusals.insert(request.into(), false);
+    }
+
+    pub(super) fn finish_refusal(&mut self, request: &str) {
+        self.refusals.insert(request.into(), true);
+    }
+
+    pub(super) fn effect_eligible(&self, origin: &RuntimeService, request: &str) -> Result<bool> {
+        if let Some(refused) = self.refusals.get(request) {
+            return Ok(!refused);
+        }
+        Ok(origin.check_original_browser_disclosure(&self.original_action(request)?,
+            origin.supervised_clock_mapping().map_err(|_| Error::Denied)?.0).is_ok())
+    }
+
+    pub(super) fn prepare_effect(
+        &self, router: &BrowserInstalledRouter, runtime: &mut RuntimeService,
+        request: &str, action: &str,
+    ) -> Result<Option<BrowserDispatchAttempt>> {
+        self.check_assignment(request)?;
+        self.authorize(|| {
+            let time = runtime.supervised_clock_mapping()?.0;
+            let (registration, executor, browser) = (&router.registration, router.executor.session(), router.browser.session());
+            if self.refusals.get(request) == Some(&false) {
+                runtime.refuse_browser_work_dispatch(registration, executor, browser, request, action, time)?;
+                return Ok(None);
+            }
+            runtime.prepare_browser_work_dispatch(registration, executor, browser, request, action, time).map(Some)
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn poll_effect(
+        &mut self, request: &str,
+        origin: &RuntimeService, runtime: &RuntimeService,
+        registration: &BrowserRegistration, executor: &BrowserRouterSession,
+        browser: &SurfaceSession, attempt: &mut BrowserDispatchAttempt,
+        writer: &mut BrowserWorkSocketWriter<'_>, permit: &BrowserDispatchWritePermit<'_>,
+        until: Instant,
+    ) -> Result<std::task::Poll<std::io::Result<bool>>> {
+        let original = runtime.browser_work_request(request).map_err(|_| Error::Denied)?;
+        let cursor = attempt.action().to_owned();
+        let action = self.original_action(request)?;
+        let remote_clock = self.handler.browser_poll_clock();
+        let clocks = || -> coglet_runtime::Result<_> {
+            Ok((remote_clock(), origin.supervised_clock_mapping()?.0, runtime.supervised_clock_mapping()?.0))
+        };
+        let initial = clocks().map_err(|_| Error::Denied)?;
+        runtime.browser_work_readiness(registration, executor.session(), browser, request, initial.2)
+            .map_err(|_| Error::Denied)?;
+        origin.check_original_browser_disclosure(&action, initial.1).map_err(|_| Error::Denied)?;
+        self.poll("effect", &cursor, &original, until, initial, |check| {
+            runtime.poll_browser_work_dispatch(registration, executor.session(), browser,
+                attempt, runtime.supervised_clock_mapping()?.0, |bytes| {
+                    writer.poll_write(permit, bytes, &mut || {
+                        let (unix,o,e) = clocks().map_err(std::io::Error::other)?;
+                        origin.check_original_browser_disclosure(&action,o).map_err(std::io::Error::other)?;
+                        check(unix,o,e).map_err(std::io::Error::other)
+                    })
+                })
+        }).map_err(|_| Error::Unavailable)
     }
 
     pub(super) fn poll(
@@ -75,9 +165,14 @@ impl Remote {
         let token = digest(&json!([hex::encode(self.binding), self.lifetime, key]))?;
         let origin_anchor = Instant::now();
         let (unix, origin, executor) = initial;
+        let request_digest = digest(original)?;
         self.handler.browser_receiver_poll_boundary(&self.owner, &self.executor, Some(&token), |authority| {
             let response = self.submit(&self.owner, "poll.begin",
-                json!({"poll":key,"digest":digest(original)?}), origin.max(executor)).map_err(|e| e.to_string())?;
+                json!({"poll":key,"digest":request_digest}), origin.max(executor)).map_err(|e| e.to_string())?;
+            if response["refused"] == key {
+                self.handler.resolve_browser_receiver_poll(&token)?;
+                return Err("permission_denied".into());
+            }
             if response["poll"] != key { return Err("permission_denied".into()); }
             let floor = response["unix"].as_u64().ok_or("permission_denied")?;
             let expiry = response["expires"].as_u64().ok_or("permission_denied")?;
@@ -98,17 +193,17 @@ impl Remote {
                 observed.set((current,o,e));
                 Ok(())
             };
-            let result = apply(&check)?;
-            let progress = match result {
-                Poll::Ready(Ok(true)) => "complete",
-                Poll::Ready(Err(_)) => "failed",
+            let result = apply(&check);
+            let progress = match &result {
+                Ok(Poll::Ready(Ok(true))) => "complete",
+                Err(_) | Ok(Poll::Ready(Err(_))) => "failed",
                 _ => "pending",
             };
             let response = self.submit(&self.owner, "poll.resolve", json!({"poll":key,"progress":progress}),
                 observed.get().1.max(observed.get().2)).map_err(|e| e.to_string())?;
             if response["resolved"] != key { return Err("permission_denied".into()); }
             self.handler.resolve_browser_receiver_poll(&token)?;
-            Ok(result)
+            result
         })
     }
 
@@ -121,7 +216,6 @@ impl Remote {
         if reply["type"] != "reply" || reply["correlation_id"] != id { return Err(Error::Denied); }
         Ok(reply["result"].clone())
     }
-
     fn submit(&self, target: &str, operation: &str, mut body: Value, clock: u64) -> Result<Value> {
         body["owner_lifetime"] = json!(self.lifetime);
         body["clock"] = json!(clock);
@@ -165,7 +259,7 @@ impl BrowserInstalledRouter {
             binding: session.channel_binding().map_err(|_| Error::Unavailable)?, session,
             lifetime: correlation(), handler: handler.clone(), owner: origin_witness.target.clone(),
             executor: executor_witness.target.clone(), originals: BTreeMap::new(), deliveries: BTreeMap::new(),
-            assignments: BTreeSet::new(), ordinals: BTreeMap::new(),
+            assignments: BTreeSet::new(), refusals: BTreeMap::new(), ordinals: BTreeMap::new(),
         };
         let start = now(&origin)?.adapter_us.ok_or(Error::DeadlineExceeded)?;
         let reply = remote.exchange(&remote.lifetime, &remote.owner, "open", json!({
@@ -189,7 +283,6 @@ impl BrowserInstalledRouter {
             origin_witness,executor_witness,requests:BTreeMap::new(), dispatch:None,until,retired:false,
             boundary:"opened_remote",phase:Phase::OriginWake })
     }
-
     pub(super) fn remote_original(&self, request: &str) -> Result<Value> {
         let remote = self.remote.as_ref().ok_or(Error::Unavailable)?;
         remote.check_link()?;
@@ -202,7 +295,7 @@ impl BrowserInstalledRouter {
         let origin = os.lock().map_err(|_| Error::Unavailable)?;
         origin.check_browser_origin_work(self.origin.session(),request,
             sample(&origin)?.work.logical_us.ok_or(Error::DeadlineExceeded)?).map_err(|_| Error::Denied)?;
-        remote.originals.get(request).cloned().ok_or(Error::Denied)
+        remote.original_action(request)
     }
 
     pub(super) fn remote_act(&mut self, role: WorkRole, act: &Value) -> Result<()> {
@@ -274,7 +367,6 @@ impl BrowserInstalledRouter {
         }
         Ok(())
     }
-
     pub(super) fn remote_advance(&mut self, request: &str, stage: Stage) -> Result<()> {
         self.remote_original(request)?;
         let remote = self.remote.as_mut().ok_or(Error::Unavailable)?;
