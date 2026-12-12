@@ -44,6 +44,17 @@ impl OperationHandler for Handler {
                     };
                     json!({"selection":{"version":selected},"device":ctx.peer.to_string(),"hub":ctx.local.to_string()})
                 }
+                "hub.browser_work" => {
+                    self.other_calls.fetch_add(1, Ordering::SeqCst);
+                    let poll = &request["params"]["body"]["poll"];
+                    match request["params"]["operation"].as_str().unwrap() {
+                        "poll.begin" => {
+                            json!({"poll":poll,"unix":10,"expires":70,"clock":5,"deadline":65})
+                        }
+                        "poll.resolve" => json!({"resolved":poll}),
+                        _ => json!({}),
+                    }
+                }
                 "presence.get" | "presence.set" => {
                     self.other_calls.fetch_add(1, Ordering::SeqCst);
                     json!({"cogent":request["params"]["cogent"],"attention":format!("coglet:{}","11".repeat(32)),"present":[],"limit":4,"revision":0})
@@ -178,6 +189,85 @@ async fn enrollment_excludes_overlaps_and_preselection_request_without_fin() {
     assert_eq!(pair.handler.other_calls.load(Ordering::SeqCst), 0);
     pair.close().await;
 }
+#[tokio::test]
+async fn remote_browser_owner_cannot_use_reverse_actions_or_action_shaped_events() {
+    let pair = Pair::new().await;
+    pair.handler.release.add_permits(1);
+    pair.client
+        .request(enroll("31", json!(["2.1"])))
+        .await
+        .unwrap();
+    let target = format!("coglet:{}", "11".repeat(32));
+    let action = json!({"coglet":target,"id":"32".repeat(16),"capability":"intent.request",
+        "deadline":1000,"correlation_id":"33".repeat(16),"args":{}});
+    let reverse = json!({"correlation_id":"34".repeat(16),"method":"hub.actions",
+        "target":target,"timeout_ms":5000,"context":{"actor":target},"params":{"action":action}});
+    assert!(pair.client.request(reverse.clone()).await.is_err());
+    assert_eq!(
+        pair.raw_request(reverse).await["error"]["code"],
+        "permission_denied"
+    );
+    let disguised = json!({"correlation_id":"35".repeat(16),"method":"hub.events",
+        "target":target,"timeout_ms":5000,"params":{"offset":0,"events":[action]}});
+    assert!(pair.client.request(disguised.clone()).await.is_err());
+    let (mut send, mut recv) = pair.raw.open_bi().await.unwrap();
+    write_frame(&mut send, &disguised).await.unwrap();
+    send.finish().unwrap();
+    assert!(
+        tokio::time::timeout(Duration::from_secs(5), read_frame(&mut recv))
+            .await
+            .unwrap()
+            .is_err()
+    );
+    assert_eq!(pair.handler.other_calls.load(Ordering::SeqCst), 0);
+    pair.close().await;
+}
+
+#[tokio::test]
+async fn hub_browser_work_poll_begin_and_resolve_round_trip_over_iroh() {
+    let pair = Pair::new().await;
+    pair.handler.release.add_permits(1);
+    pair.client
+        .request(enroll("41", json!(["2.1"])))
+        .await
+        .unwrap();
+    let target = format!("coglet:{}", "11".repeat(32));
+    let poll =
+        json!({"request":"22".repeat(16),"kind":"effect","cursor":"33".repeat(16),"ordinal":1});
+    let work = |id: &str, operation: &str, body: Value| {
+        json!({"correlation_id":id.repeat(16),"method":"hub.browser_work","target":target,
+            "timeout_ms":5000,"params":{"operation":operation,"body":body}})
+    };
+    let begin = work(
+        "42",
+        "poll.begin",
+        json!({"owner_lifetime":"44".repeat(16),"clock":5,"poll":poll,"digest":"aa".repeat(32)}),
+    );
+    let reply = pair.client.request(begin).await.unwrap();
+    assert_eq!(reply["result"]["poll"], poll);
+    let resolve = work(
+        "43",
+        "poll.resolve",
+        json!({"owner_lifetime":"44".repeat(16),"clock":6,"poll":poll,"progress":"pending"}),
+    );
+    let reply = pair.client.request(resolve).await.unwrap();
+    assert_eq!(reply["result"]["resolved"], poll);
+    // Closed wire: an unknown operation is refused by the server session,
+    // before handler admission (raw stream bypasses the typed client check).
+    let before = pair.handler.other_calls.load(Ordering::SeqCst);
+    let (mut send, mut recv) = pair.raw.open_bi().await.unwrap();
+    write_frame(&mut send, &work("45", "poll.replay", json!({})))
+        .await
+        .unwrap();
+    send.finish().unwrap();
+    let refused = tokio::time::timeout(Duration::from_secs(5), read_frame(&mut recv))
+        .await
+        .unwrap();
+    assert!(refused.map_or(true, |frame| frame.get("error").is_some()));
+    assert_eq!(pair.handler.other_calls.load(Ordering::SeqCst), before);
+    pair.close().await;
+}
+
 #[tokio::test]
 async fn greatest_supported_selection_allows_typed_device_presence_on_21() {
     let pair = Pair::new().await;

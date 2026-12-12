@@ -1,6 +1,7 @@
 //! Router protocol over the frozen `coglet/hub/0` framing ALPN.
 //! Session selects current message versions; the ALPN is not a message version.
 pub mod authority;
+mod browser_poll_wire;
 pub mod git_metadata;
 mod historical_artifact;
 pub mod manage_code;

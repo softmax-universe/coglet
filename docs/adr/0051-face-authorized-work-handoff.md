@@ -80,6 +80,26 @@ The installed native orchestration follows only after this seam and a real
 qualified provider writer exist; URLSession queue admission is not that writer.
 No browser activation, identities, enrollment or release changes are conferred.
 
+## Implementation amendment: original browser remote receiver
+
+The default-off original Mini receiver exchanges browser Work with the canonical
+Store over its existing authenticated Device-to-Hub session. This exception to
+the no-new-RPC decision permits only `hub.browser_work` open, intent request,
+complete and cancel, retained assignment/report ACKs, and
+[begin/resolve polls](../../spec/messages/browser-poll.schema.json).
+The Store independently admits actions and joins evidence. ACKs bind the
+original tuple and digest, receiver session, compiled artifact and generation.
+
+Mini retains its Authority, runtime WALs, browser actuator and provider writer.
+Current operation, exact-request execution and original provider disclosure
+gate each effect. Both stores retain custody through each physical poll,
+including Pending. Polls bind the original channel, lifetime, request digest,
+cursor and consecutive ordinal. A matching resolution may arrive after expiry.
+Resolution records cursor progress only. Definitive refusal ends the attempt.
+Uncertain returns retain holds across restart and forbid replay. Temporal checks
+run at the physical boundary. Enrollment, replacement identities, private
+memory routing and deployment require separate authority.
+
 ## Implementation amendment: bounded durable memory custody
 
 [ADR-0048 Amendment B](0048-scoped-memory-query-boundary.md#amendment-b-bounded-private-replay-custody-and-fresh-command-recovery)

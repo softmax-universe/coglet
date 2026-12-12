@@ -39,6 +39,9 @@ pub struct RuntimeAuthorizationWindow<'tx, 'db> {
 }
 
 impl RuntimeAuthorizationWindow<'_, '_> {
+    pub fn expires_at(&self) -> u64 {
+        self.expires
+    }
     /// Fail closed on missing time, rollback, or the exclusive expiry boundary.
     pub fn check_at(&self, now: Option<u64>) -> Result<()> {
         match now {
@@ -465,6 +468,7 @@ impl Authority {
         {
             return Err(denied());
         }
+        let _order = self.lock_runtime_order()?;
         let mut state = self.0.lock().map_err(|_| "authority storage unavailable")?;
         let tx = state
             .db
