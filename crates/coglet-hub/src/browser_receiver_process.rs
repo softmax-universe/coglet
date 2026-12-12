@@ -70,7 +70,7 @@ pub fn run_receiver(receiver: &Path, original: &Path) -> Result<()> {
     protected_file(original)?.take(CONFIG_LIMIT+1).read_to_end(&mut bytes).map_err(|_| denied())?;
     if bytes.len() as u64 > CONFIG_LIMIT { return Err(denied()); }
     let shape: Value = serde_json::from_slice(&bytes).map_err(|_| denied())?;
-    if !shape.is_object() || !shape["origin"].is_object() || !shape["executor"].is_object() || !shape["binding"].is_object() {
+    if ["origin", "executor", "binding"].iter().any(|key| !shape[key].is_object()) {
         return Err(denied());
     }
     let selection: Selection = serde_json::from_slice(&bytes).map_err(|_| denied())?;

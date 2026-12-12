@@ -3,7 +3,7 @@ use super::browser_remote::{Lease, exact};
 use super::*;
 use coglet_proto::transport::BrowserPollKey;
 
-pub(super) fn initialize(db: &Connection) -> Result<()> {
+pub(crate) fn initialize(db: &Connection) -> Result<()> {
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS work_browser_polls(
         request TEXT NOT NULL, kind TEXT NOT NULL, cursor TEXT NOT NULL, ordinal INTEGER NOT NULL,
@@ -13,30 +13,16 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
         held INTEGER NOT NULL, finished INTEGER NOT NULL,
         PRIMARY KEY(request,kind,cursor));",
     )?;
+    const LINK: &str = "ROW.link IN (p.origin_link,p.executor_link)";
+    const SURFACE: &str = "ROW.surface IN (p.origin_surface,p.executor_surface)";
     for (table, scope) in [
-        ("scoped_memory_clock", "ROW.id=1"),
         ("work_router_items", "ROW.request=p.request"),
         ("work_router_retirements", "ROW.request=p.request"),
-        (
-            "work_router_links",
-            "ROW.link IN (p.origin_link,p.executor_link)",
-        ),
-        (
-            "work_browser_heads",
-            "ROW.link IN (p.origin_link,p.executor_link)",
-        ),
-        (
-            "work_catalog_bindings",
-            "ROW.link IN (p.origin_link,p.executor_link)",
-        ),
-        (
-            "work_adapter_surfaces",
-            "ROW.surface IN (p.origin_surface,p.executor_surface)",
-        ),
-        (
-            "work_adapter_epochs",
-            "ROW.surface IN (p.origin_surface,p.executor_surface)",
-        ),
+        ("work_router_links", LINK),
+        ("work_browser_heads", LINK),
+        ("work_catalog_bindings", LINK),
+        ("work_adapter_surfaces", SURFACE),
+        ("work_adapter_epochs", SURFACE),
     ] {
         for (verb, rows) in [
             ("INSERT", &["NEW"][..]),
@@ -44,20 +30,19 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
             ("UPDATE", &["OLD", "NEW"][..]),
         ] {
             for row in rows {
-                let unchanged = if table == "scoped_memory_clock" && verb == "UPDATE" {
-                    " AND (OLD.id IS NOT NEW.id OR OLD.high IS NOT NEW.high)"
-                } else {
-                    ""
-                };
                 db.execute_batch(&format!(
                     "CREATE TRIGGER IF NOT EXISTS browser_poll_{table}_{verb}_{row} BEFORE {verb} ON {table}
-                     WHEN EXISTS(SELECT 1 FROM work_browser_polls p WHERE held=1 AND {}){unchanged}
+                     WHEN EXISTS(SELECT 1 FROM work_browser_polls p WHERE held=1 AND {})
                      BEGIN SELECT RAISE(ABORT,'browser poll unresolved'); END;",
                     scope.replace("ROW", row)
                 ))?;
             }
         }
     }
+    db.execute_batch("CREATE TRIGGER IF NOT EXISTS browser_poll_scoped_memory_clock_UPDATE_OLD
+        BEFORE UPDATE ON scoped_memory_clock
+        WHEN OLD.high IS NOT NEW.high AND EXISTS(SELECT 1 FROM work_browser_polls WHERE held=1)
+        BEGIN SELECT RAISE(ABORT,'browser poll unresolved'); END;")?;
     Ok(())
 }
 
@@ -177,24 +162,23 @@ pub(super) fn begin(
             (origin_item.local_deadline, item.local_deadline),
         )
     };
+    let (pair_origin, pair_executor) = browser_local::pair(&tx, &o)?.ok_or(Error::Denied)?;
+    if pair_origin != o || pair_executor != e { return Err(Error::Denied); }
     let unix = crate::memory_boundary::clock(&tx, clock.unix_s)?;
-    let expires = check_witness_window(&tx, &o.witness, Some(owner), Some(unix))?
-        .expires_at()
-        .min(check_witness_window(&tx, &e.witness, Some(executor), Some(unix))?.expires_at());
-    check_link_witness(&tx, &o, Some(owner), Some(unix))?;
-    check_link_witness(&tx, &e, Some(executor), Some(unix))?;
-    let deadline = deadlines
-        .0
-        .min(deadlines.1)
-        .min(lease.anchor.1.saturating_add(30_000_000));
-    if now >= deadline {
-        return Err(Error::DeadlineExceeded);
+    // Both witnesses (including the local pair) and any catalog registrar
+    // must remain current through the physical poll.
+    let mut expires = u64::MAX;
+    for (link, witness) in [(&o, owner), (&e, executor)] {
+        expires = expires
+            .min(check_witness_window(&tx, &link.witness, Some(witness), Some(unix))?.expires_at())
+            .min(catalog::check_authority(&tx, link, Some(unix))?);
     }
+    let mut deadline = deadlines.0.min(deadlines.1);
     for (i, role) in [WorkRole::Origin, WorkRole::Executor]
         .into_iter()
         .enumerate()
     {
-        adapter::check_event_epoch(
+        deadline = deadline.min(adapter::check_event_epoch(
             &tx,
             surfaces[i],
             role,
@@ -202,8 +186,9 @@ pub(super) fn begin(
             lease.epoch[i],
             witnesses[i],
             now,
-        )?;
+        )?);
     }
+    if now >= deadline { return Err(Error::DeadlineExceeded); }
     let channel = hex::encode(lease.channel_binding);
     let token = digest(&json!([channel, lease.id, body["poll"]]))?;
     if tx.query_row(
@@ -232,7 +217,7 @@ pub(super) fn begin(
         }
         None if poll.ordinal == 1 => {
             let (count, unfinished): (u32, u32) = tx.query_row(
-                "SELECT COUNT(*),COUNT(CASE WHEN finished=0 THEN 1 END)
+                "SELECT COUNT(*),COUNT(CASE WHEN finished!=1 THEN 1 END)
                  FROM work_browser_polls WHERE request=?1 AND kind=?2",
                 params![request, poll.kind],
                 |r| Ok((r.get(0)?, r.get(1)?)),

@@ -16,35 +16,19 @@ pub(super) struct Remote {
     originals: BTreeMap<String, Value>,
     deliveries: BTreeMap<String, Value>,
     assignments: BTreeSet<String>,
-    refusals: BTreeMap<String, bool>,
+    pub(super) refusals: BTreeSet<String>,
     ordinals: BTreeMap<(String, String, String), u32>,
 }
 impl Remote {
-    fn live(&self) -> std::result::Result<(), String> {
-        if self.session.channel_binding().ok() != Some(self.binding) {
-            return Err("unavailable: original hub session lost".into());
-        }
-        Ok(())
-    }
     pub(super) fn check_link(&self) -> Result<()> {
-        self.live().map_err(|_| Error::Unavailable)
+        if self.session.channel_binding().ok() == Some(self.binding) { Ok(()) } else { Err(Error::Unavailable) }
     }
-    pub(super) fn check_assignment(&self, request: &str) -> Result<()> {
-        self.check_link()?;
-        if self.assignments.contains(request) { Ok(()) } else { Err(Error::Denied) }
-    }
-
-    pub(super) fn authorize<T>(
-        &self,
-        apply: impl FnOnce() -> coglet_runtime::Result<T>,
-    ) -> Result<T> {
-        self.handler
-            .with_browser_receiver_authority(&self.owner, &self.executor, |current| {
-                current()?;
-                self.live()?;
-                apply()
-            })
-            .map_err(|_| Error::Denied)
+    fn authorize<T>(&self, apply: impl FnOnce() -> coglet_runtime::Result<T>) -> Result<T> {
+        self.handler.with_browser_receiver_authority(&self.owner, &self.executor, |current| {
+            current()?;
+            self.check_link().map_err(|e| e.to_string())?;
+            apply()
+        }).map_err(|_| Error::Denied)
     }
 
     #[cfg(feature = "browser-provider-native")]
@@ -52,11 +36,7 @@ impl Remote {
         &self, runtime: &mut RuntimeService, origin: &BrowserRouterSession, original: &Value,
         request: &str, destination: &coglet_runtime::browser_work::BrowserProviderDestination,
     ) -> Result<()> {
-        if runtime
-            .original_browser_provider_destination(original)
-            .map_err(|_| Error::Denied)?
-            != destination
-        {
+        if runtime.original_browser_provider_destination(original).map_err(|_| Error::Denied)? != destination {
             return Err(Error::Denied);
         }
         self.authorize(|| {
@@ -81,18 +61,8 @@ impl Remote {
         self.originals.get(request).cloned().ok_or(Error::Denied)
     }
 
-    pub(super) fn refuse_disclosure(&mut self, request: &str) {
-        self.refusals.insert(request.into(), false);
-    }
-
-    pub(super) fn finish_refusal(&mut self, request: &str) {
-        self.refusals.insert(request.into(), true);
-    }
-
     pub(super) fn effect_eligible(&self, origin: &RuntimeService, request: &str) -> Result<bool> {
-        if let Some(refused) = self.refusals.get(request) {
-            return Ok(!refused);
-        }
+        if self.refusals.contains(request) { return Ok(true); }
         Ok(origin.check_original_browser_disclosure(&self.original_action(request)?,
             origin.supervised_clock_mapping().map_err(|_| Error::Denied)?.0).is_ok())
     }
@@ -101,11 +71,11 @@ impl Remote {
         &self, router: &BrowserInstalledRouter, runtime: &mut RuntimeService,
         request: &str, action: &str,
     ) -> Result<Option<BrowserDispatchAttempt>> {
-        self.check_assignment(request)?;
+        if !self.assignments.contains(request) { return Err(Error::Denied); }
         self.authorize(|| {
             let time = runtime.supervised_clock_mapping()?.0;
             let (registration, executor, browser) = (&router.registration, router.executor.session(), router.browser.session());
-            if self.refusals.get(request) == Some(&false) {
+            if self.refusals.contains(request) {
                 runtime.refuse_browser_work_dispatch(registration, executor, browser, request, action, time)?;
                 return Ok(None);
             }
@@ -152,7 +122,11 @@ impl Remote {
             -> coglet_runtime::Result<std::task::Poll<std::io::Result<bool>>>,
     ) -> coglet_runtime::Result<std::task::Poll<std::io::Result<bool>>> {
         use std::task::Poll;
-        self.live()?;
+        self.check_link().map_err(|e| e.to_string())?;
+        let (unix, origin, executor) = initial;
+        if origin.max(executor) == 0 || unix.is_none() || Instant::now() >= until {
+            return Err("deadline_exceeded".into());
+        }
         let request = original["request"].as_str().ok_or("permission_denied")?;
         let local = self.originals.get(request).ok_or("permission_denied")?;
         if &local["args"] != original || !self.assignments.contains(request) {
@@ -164,7 +138,6 @@ impl Remote {
         let digest = |v: &Value| coglet_runtime::cbor(v).map(|b| coglet_runtime::digest(&b));
         let token = digest(&json!([hex::encode(self.binding), self.lifetime, key]))?;
         let origin_anchor = Instant::now();
-        let (unix, origin, executor) = initial;
         let request_digest = digest(original)?;
         self.handler.browser_receiver_poll_boundary(&self.owner, &self.executor, Some(&token), |authority| {
             let response = self.submit(&self.owner, "poll.begin",
@@ -181,18 +154,21 @@ impl Remote {
             let observed = std::cell::Cell::new(initial);
             let check = |current, o, e| {
                 authority()?;
-                self.live()?;
+                self.check_link().map_err(|e| e.to_string())?;
+                let fresh = (self.handler.browser_poll_clock())();
                 let (old, last_o, last_e) = observed.get();
-                if !matches!(current, Some(t) if Some(t) >= unix && Some(t) >= old && t >= floor && t < expiry)
+                if !matches!(fresh, Some(t) if fresh >= current && current >= unix && current >= old && t >= floor && t < expiry)
                     || Instant::now() >= until || o < last_o || e < last_e || o >= deadline || e >= deadline
                     || u64::try_from(origin_anchor.elapsed().as_micros()).ok()
                         .and_then(|delta| start.checked_add(delta)).is_none_or(|time| time >= deadline)
                 {
                     return Err("deadline_exceeded".into());
                 }
-                observed.set((current,o,e));
+                observed.set((fresh,o,e));
                 Ok(())
             };
+            // A returned refusal or I/O error ends this cursor. An uncertain
+            // begin/resolve reply leaves Mini fenced.
             let result = apply(&check);
             let progress = match &result {
                 Ok(Poll::Ready(Ok(true))) => "complete",
@@ -212,7 +188,6 @@ impl Remote {
         let reply = self.session.request(json!({"method":"hub.browser_work","target":target,
             "correlation_id":id,"timeout_ms":500,"params":{"operation":operation,"body":body}}))
             .await.map_err(|_| Error::Unavailable)?;
-        self.check_link()?;
         if reply["type"] != "reply" || reply["correlation_id"] != id { return Err(Error::Denied); }
         Ok(reply["result"].clone())
     }
@@ -252,14 +227,11 @@ impl BrowserInstalledRouter {
                 handler, binding, &mut browser, &origin_witness, &executor_witness, lifetime,
             ).await?;
         let es = executor.service();
-        if !browser.session().belongs_to_service(&es) || origin.session().surface() == executor.session().surface() {
-            return Err(Error::Denied);
-        }
         let remote = Remote {
             binding: session.channel_binding().map_err(|_| Error::Unavailable)?, session,
             lifetime: correlation(), handler: handler.clone(), owner: origin_witness.target.clone(),
             executor: executor_witness.target.clone(), originals: BTreeMap::new(), deliveries: BTreeMap::new(),
-            assignments: BTreeSet::new(), refusals: BTreeMap::new(), ordinals: BTreeMap::new(),
+            assignments: BTreeSet::new(), refusals: BTreeSet::new(), ordinals: BTreeMap::new(),
         };
         let start = now(&origin)?.adapter_us.ok_or(Error::DeadlineExceeded)?;
         let reply = remote.exchange(&remote.lifetime, &remote.owner, "open", json!({
@@ -286,15 +258,6 @@ impl BrowserInstalledRouter {
     pub(super) fn remote_original(&self, request: &str) -> Result<Value> {
         let remote = self.remote.as_ref().ok_or(Error::Unavailable)?;
         remote.check_link()?;
-        if self.retired || Instant::now() >= self.until || !self.requests.contains_key(request) {
-            return Err(Error::Denied);
-        }
-        self.origin.check_current().map_err(|_| Error::Denied)?;
-        self.executor.check_current().map_err(|_| Error::Denied)?;
-        let os = self.origin.service();
-        let origin = os.lock().map_err(|_| Error::Unavailable)?;
-        origin.check_browser_origin_work(self.origin.session(),request,
-            sample(&origin)?.work.logical_us.ok_or(Error::DeadlineExceeded)?).map_err(|_| Error::Denied)?;
         remote.original_action(request)
     }
 
@@ -325,7 +288,7 @@ impl BrowserInstalledRouter {
                 &mut self.origin
             }
             (WorkRole::Executor, "intent.complete") => {
-                remote.check_assignment(request)?;
+                if !remote.assignments.contains(request) { return Err(Error::Denied); }
                 let es = self.executor.service();
                 let runtime = es.lock().map_err(|_| Error::Unavailable)?;
                 let time = sample(&runtime)?.work.logical_us.ok_or(Error::DeadlineExceeded)?;
@@ -368,7 +331,6 @@ impl BrowserInstalledRouter {
         Ok(())
     }
     pub(super) fn remote_advance(&mut self, request: &str, stage: Stage) -> Result<()> {
-        self.remote_original(request)?;
         let remote = self.remote.as_mut().ok_or(Error::Unavailable)?;
         let event = remote.deliveries.remove(request).ok_or(Error::Denied)?;
         let report = matches!(stage, Stage::Complete);
@@ -379,7 +341,7 @@ impl BrowserInstalledRouter {
             let mut executor = es.lock().map_err(|_| Error::Unavailable)?;
             let origin_now = sample(&origin)?.work.logical_us.ok_or(Error::DeadlineExceeded)?;
             let executor_now = sample(&executor)?.work.logical_us.ok_or(Error::DeadlineExceeded)?;
-            let original = &remote.originals[request];
+            let original = remote.originals.get(request).ok_or(Error::Denied)?;
             if event["correlation_id"] != original["correlation_id"] { return Err(Error::Denied); }
             origin.check_browser_origin_work(self.origin.session(),request,origin_now).map_err(|_| Error::Denied)?;
             if report {

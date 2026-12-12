@@ -80,7 +80,7 @@ pub(super) fn check_in(
     {
         return Err(Error::Denied);
     }
-    adapter::check_event_epoch(tx, &source, role, &w.target, epoch, w, adapter_us)
+    adapter::check_event_epoch(tx, &source, role, &w.target, epoch, w, adapter_us).map(|_| ())
 }
 impl Store {
     /// Retain one exact assignment/report event AND its source sequence in ONE
@@ -245,7 +245,7 @@ impl Store {
         mut clock: impl FnMut(&RuntimeService) -> AdapterNow,
     ) -> Result<BrowserAssignmentReceipt> {
         if let Ok(receipt) = runtime.browser_assignment_receipt(request) {
-            self.work_browser_ack_assignment_inner(w, &receipt, &clock(runtime).work, true)?;
+            self.work_browser_ack_assignment_data(w, &serde_json::to_value(&receipt)?, &clock(runtime).work, true)?;
             return Ok(receipt);
         }
         let event = match self.work_browser_delivery(WorkRole::Executor, request)? {
@@ -316,7 +316,7 @@ impl Store {
         origin_clock: impl FnMut(&RuntimeService) -> Result<u64>,
     ) -> Result<BrowserReportReceipt> {
         if let Ok(receipt) = origin.browser_report_receipt(request) {
-            self.work_browser_ack_report_inner(w, &receipt, &clock().work, true)?;
+            self.work_browser_ack_report_data(w, &serde_json::to_value(&receipt)?, &clock().work, true)?;
             return Ok(receipt);
         }
         let event = match self.work_browser_delivery(WorkRole::Origin, request)? {

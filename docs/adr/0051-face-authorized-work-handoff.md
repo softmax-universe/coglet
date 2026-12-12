@@ -82,39 +82,23 @@ No browser activation, identities, enrollment or release changes are conferred.
 
 ## Implementation amendment: original browser remote receiver
 
-The operator-authorized finite transport amendment permits the original browser
-owner on the existing Mini receiver to exchange `intent.request`,
-`intent.complete`, `intent.cancel` and retained assignment/report acknowledgements
-with the canonical remote Work Store. This supersedes the no-new-RPC restriction
-below only for this closed browser composition; it does not authorize generic
-execution, private memory routing, new enrollment or replacement identities.
+The default-off original Mini receiver exchanges browser Work with the canonical
+Store over its existing authenticated Device-to-Hub session. This exception to
+the no-new-RPC decision permits only `hub.browser_work` open, intent request,
+complete and cancel, retained assignment/report ACKs, and
+[begin/resolve polls](../../spec/messages/browser-poll.schema.json).
+The Store independently admits actions and joins evidence. ACKs bind the
+original tuple and digest, receiver session, compiled artifact and generation.
 
-The opt-in `hub.browser_work` exchange uses the existing authenticated Device to
-Hub session. Its closed operations are `open`, `intent.request`,
-`intent.complete`, `intent.cancel`, `intent.assign.ack`, `intent.report.ack`, `poll.begin` and `poll.resolve`.
-The canonical Store independently admits ordinary original actions and retains
-joined receipts before report publication. A receiver ACK is authenticated by the
-pinned receiver session, exact original tuple/digest, compiled artifact and
-positive binding generation, never by a payload principal alone. Session loss or
-replacement cannot renew the finite original owner lease or redispatch work.
-
-Mini retains its existing Authority, actual runtime WALs, browser actuator and
-original provider writer. Retained evidence is not current permission: independent
-current operation, exact-request private execution and original provider-destination
-disclosure checks apply at effects and every physical final-writer/Pending poll.
-The [closed poll amendment](../../spec/messages/browser-poll.schema.json)
-binds each begin and resolve to the original TLS channel, owner lifetime,
-request digest, cursor and consecutive ordinal. Mini retains its signed
-delegation fence and the Store retains the checked request, pair, adapter
-epochs and underlying authority in their existing SQLite databases. Both
-holds span one original writer poll including Pending. A matching returned
-poll can resolve after lease expiry on the original channel. Missing or
-uncertain returns leave the hold durable across restart and forbid retries.
-Temporal gates still run immediately before the physical write. Effect entry
-also requires the exact original provider disclosure grant. Resolution records
-cursor progress only and carries no terminal result or replacement permission.
-
-Default activation remains OFF; source fixtures grant no deployment consent.
+Mini retains its Authority, runtime WALs, browser actuator and provider writer.
+Current operation, exact-request execution and original provider disclosure
+gate each effect. Both stores retain custody through each physical poll,
+including Pending. Polls bind the original channel, lifetime, request digest,
+cursor and consecutive ordinal. A matching resolution may arrive after expiry.
+Resolution records cursor progress only. Definitive refusal ends the attempt.
+Uncertain returns retain holds across restart and forbid replay. Temporal checks
+run at the physical boundary. Enrollment, replacement identities, private
+memory routing and deployment require separate authority.
 
 ## Implementation amendment: bounded durable memory custody
 

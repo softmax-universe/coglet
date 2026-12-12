@@ -19,16 +19,8 @@ impl Kernel {
                 {
                     return Err(Error::Denied);
                 }
-                let result = s.browser_work
-                    .as_mut()
-                    .ok_or(Error::Unavailable)?
-                    .operation(&mut s.store, &session, &request, (s.clock)());
-                match result {
-                    Err(Error::Denied | Error::Invalid | Error::DeadlineExceeded)
-                        if request["params"]["operation"] == "poll.begin" =>
-                        Ok(json!({"refused": request["params"]["body"]["poll"]})),
-                    other => other,
-                }
+                s.browser_work.as_mut().ok_or(Error::Unavailable)?
+                    .operation(&mut s.store, &session, &request, (s.clock)())
             })
             .await;
         match result {

@@ -289,7 +289,7 @@ impl BrowserInstalledSupervisor {
     }
     #[cfg(feature = "browser-installed-host")]
     #[allow(clippy::too_many_arguments)]
-    pub(crate) async fn open_remote(
+    pub async fn open_remote(
         session: coglet_proto::transport::Session, handler: &DeviceHandler, binding: &BrowserBinding,
         browser: BrowserWorkAdapterSession, origin: Witness, executor: Witness,
         connection: NativeBrowserProviderConnection, speech: SurfaceSession, lifetime: Duration,
@@ -477,14 +477,14 @@ impl BrowserInstalledSupervisor {
             return Err(Error::Full);
         }
         #[cfg(feature = "browser-installed-host")]
-        let receiver = self.receiver.clone();
-        #[cfg(feature = "browser-installed-host")]
-        let _order = receiver.as_ref().map(DeviceHandler::lock_browser_receiver_order)
+        let _order = self.receiver.as_ref().map(DeviceHandler::lock_browser_receiver_order)
             .transpose().map_err(|_| Error::Unavailable)?;
         let result = self
             .peer
             .drive(|provider, speech| drive(provider, speech, &mut self.router))
             .map_err(|_| Error::Unavailable);
+        #[cfg(feature = "browser-installed-host")]
+        drop(_order);
         if result.is_err() {
             self.retire(StopReason::DriverFailure)?;
         }

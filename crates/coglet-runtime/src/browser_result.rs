@@ -9,6 +9,10 @@ use crate::{
 fn permission_failure() -> Value {
     json!({"code":"permission_denied","message":"work failed","retryable":false})
 }
+fn declined_effect(args: &Value) -> bool {
+    args["status"] == "failed" && args["value"] == json!({"code":"permission_denied",
+        "message":"Browser work did not complete.","retryable":false})
+}
 impl RuntimeService {
     /// Trusted-local final writer may refuse an unprepared success. This grants
     /// no effect/disclosure: it permanently burns that success and journals only
@@ -42,16 +46,20 @@ impl RuntimeService {
             .pending_actions
             .get(action)
             .ok_or("pending result missing")?;
-        let declined_effect = intent["args"]["status"] == "failed"
-            && intent["args"]["value"] == json!({"code":"permission_denied",
-                "message":"Browser work did not complete.","retryable":false});
-        if intent["args"]["status"] != "succeeded" && !declined_effect {
+        let declined = declined_effect(&intent["args"])
+            && self.state.browser_custody.reports.contains_key(request);
+        if intent["args"]["status"] != "succeeded" && !declined {
             return Err("permission_denied: terminal cannot be refused".into());
         }
         let mut next = self.state.clone();
         next.browser_custody
             .denied_results
             .insert(request.into(), action.into());
+        // Face already settled the failed report. Keep that fixed terminal;
+        // only a refused success needs a second compiled wake.
+        if declined {
+            return self.commit_dispatch(next);
+        }
         let event = json!({"source":intent["coglet"],"kind":"runtime.action_rejected",
             "seq":next.runtime.next_source_seq,"logical_time":now,
             "correlation_id":intent["correlation_id"],
@@ -70,23 +78,20 @@ impl RuntimeService {
         action: &str,
         now: u64,
     ) -> Result<BrowserResultAttempt> {
-        if !self
-            .state
-            .browser_custody
-            .denied_results
-            .contains_key(request)
-            || self
-                .state
-                .runtime
-                .pending_actions
-                .get(action)
-                .is_none_or(|a| {
-                    a["args"]["status"] != "failed" || a["args"]["value"] != permission_failure()
-                })
-        {
+        if !self.state.runtime.pending_actions.get(action).is_some_and(|a| {
+            self.public_browser_failure(request, action, &a["args"])
+        }) {
             return Err("permission_denied: no fixed public browser failure".into());
         }
         self.prepare_browser_result_dispatch(speech, request, action, now)
+    }
+    pub(super) fn public_browser_failure(&self, request: &str, action: &str, args: &Value) -> bool {
+        self.state.browser_custody.denied_results.get(request).is_some_and(|id| {
+            if id == action {
+                return declined_effect(args);
+            }
+            args["status"] == "failed" && args["value"] == permission_failure()
+        })
     }
     pub(super) fn check_browser_result(
         &self,
@@ -155,7 +160,7 @@ impl RuntimeService {
         {
             return Err("permission_denied: original public failure already reserved".into());
         }
-        if denied.is_some() && !permission_release {
+        if denied.is_some() && !self.public_browser_failure(request, action, &result["args"]) {
             return Err("permission_denied: original success permanently refused".into());
         }
         let elapsed = original.intent["args"]["deadline"]
