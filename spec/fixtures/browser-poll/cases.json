@@ -1,0 +1,4 @@
+[
+  {"operation":"poll.begin","body":{"owner_lifetime":"11111111111111111111111111111111","clock":1,"poll":{"request":"22222222222222222222222222222222","kind":"effect","cursor":"33333333333333333333333333333333","ordinal":1},"digest":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}},
+  {"operation":"poll.resolve","body":{"owner_lifetime":"11111111111111111111111111111111","clock":2,"poll":{"request":"22222222222222222222222222222222","kind":"effect","cursor":"33333333333333333333333333333333","ordinal":1},"progress":"pending"}}
+]

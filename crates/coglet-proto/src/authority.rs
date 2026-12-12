@@ -36,6 +36,7 @@ pub mod accepted_refs;
 mod peering;
 pub use peering::EnrollmentPin;
 mod browser_boundary;
+mod browser_poll;
 mod delegation;
 mod operator;
 pub mod patches;
@@ -97,7 +98,7 @@ a.test_issue_invite(peer, &"11".repeat(32), Duration::from_secs(60), vec![]);
 "#
 )]
 #[derive(Clone)]
-pub struct Authority(Arc<Mutex<State>>);
+pub struct Authority(Arc<Mutex<State>>, Arc<Mutex<()>>);
 
 fn digest(secret: &str) -> String {
     hex::encode(Sha256::digest(secret.as_bytes()))
@@ -162,16 +163,28 @@ impl Authority {
           CREATE TABLE IF NOT EXISTS proto_ended_tickets(actor TEXT NOT NULL, ticket TEXT NOT NULL, PRIMARY KEY(actor,ticket));
           CREATE TABLE IF NOT EXISTS proto_grants(peer TEXT NOT NULL, method TEXT NOT NULL, target TEXT NOT NULL, expires TEXT NOT NULL, generation TEXT NOT NULL, PRIMARY KEY(peer,method,target));")?;
         patches::initialize(&mut db).map_err(|_| AuthorityError::Storage)?;
-        Ok(Self(Arc::new(Mutex::new(State {
-            db,
-            window: None,
-            operator_window: None,
-            invites: HashMap::new(),
-            rate_epoch: Instant::now(),
-            attempts: HashMap::new(),
-            total_attempts: 0,
-        }))))
+        Self::initialize_browser_poll(&db)?;
+        Ok(Self(
+            Arc::new(Mutex::new(State {
+                db,
+                window: None,
+                operator_window: None,
+                invites: HashMap::new(),
+                rate_epoch: Instant::now(),
+                attempts: HashMap::new(),
+                total_attempts: 0,
+            })),
+            Arc::new(Mutex::new(())),
+        ))
     }
+    /// Acquire before either Authority or a coordinator when an operation
+    /// needs both. This orders receiver browser work against lifecycle calls.
+    pub fn lock_runtime_order(&self) -> std::result::Result<std::sync::MutexGuard<'_, ()>, String> {
+        self.1
+            .lock()
+            .map_err(|_| "authority storage unavailable".into())
+    }
+
     /// Open an operator-controlled monotonic enrollment window. Default closed.
     pub fn open_window(&self, duration: Duration) -> Result<()> {
         let until = Instant::now()

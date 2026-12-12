@@ -39,11 +39,13 @@ fn fixture() -> (TestDir, Authority, EndpointId, EndpointId, [String; 2]) {
     a.open_window(Duration::from_secs(60)).unwrap();
     let grants = targets
         .iter()
-        .map(|t| Grant {
-            method: "hub.start".into(),
-            target: Some(t.clone()),
-            expires: 1000,
-            generation: 7,
+        .flat_map(|t| {
+            ["hub.start", "hub.stop"].map(|method| Grant {
+                method: method.into(),
+                target: Some(t.clone()),
+                expires: 1000,
+                generation: 7,
+            })
         })
         .collect();
     let invite = a
@@ -51,7 +53,7 @@ fn fixture() -> (TestDir, Authority, EndpointId, EndpointId, [String; 2]) {
         .unwrap();
     a.enroll(hub, Some(&invite)).unwrap();
     for (key, target) in keys.iter().zip(&targets) {
-        let statement = json!({"purpose":"delegation","coglet":target,"hub":hub.to_string(),"device":device.to_string(),"generation":13,"expires":1000,"methods":["hub.start"]});
+        let statement = json!({"purpose":"delegation","coglet":target,"hub":hub.to_string(),"device":device.to_string(),"generation":13,"expires":1000,"methods":["hub.start","hub.stop"]});
         let sig = key.sign(&signing::preimage("delegation", &statement).unwrap());
         let signed = json!({"statement":statement,"signer":key.public().to_string(),"signature":hex::encode(sig.to_bytes())});
         a.accept_delegation(hub, device, target, &signed, || Some(1))
@@ -140,4 +142,96 @@ fn browser_delegation_other_connection_revoke_waits_for_final_poll_fence() {
         )
         .is_err()
     );
+}
+
+#[test]
+fn browser_poll_uncertain_authority_hold_survives_reopen_and_blocks_exact_mutations() {
+    let (dir, a, hub, device, t) = fixture();
+    let path = dir.path().join("authority.sqlite");
+    let result: std::result::Result<(), String> = a.browser_poll_boundary(
+        hub,
+        device,
+        [(&t[0], 13), (&t[1], 13)],
+        || Some(1),
+        Some("original-poll"),
+        |recheck| {
+            recheck()?;
+            let concurrent = Authority::open(&path).unwrap();
+            assert!(concurrent.revoke_delegation(hub, &t[0]).is_err());
+            Err("uncertain return".into())
+        },
+    );
+    assert!(result.is_err());
+    drop(a);
+    let reopened = Authority::open(&path).unwrap();
+    assert!(reopened.resolve_browser_poll("wrong-ordinal").is_err());
+    assert!(reopened.revoke_delegation(hub, &t[1]).is_err());
+    assert!(reopened.revoke_peer(hub).is_err());
+    reopened.resolve_browser_poll("original-poll").unwrap();
+    reopened.revoke_delegation(hub, &t[1]).unwrap();
+}
+
+#[test]
+fn browser_poll_runtime_order_allows_begin_and_resolve_with_concurrent_stop() {
+    let (_dir, a, hub, device, targets) = fixture();
+    let target = targets[0].clone();
+    let scope = Scope {
+        actor: format!("hub:{hub}"),
+        ticket: None,
+    };
+    let grant = Grant {
+        method: "hub.stop".into(),
+        target: Some(target.clone()),
+        expires: 1000,
+        generation: 7,
+    };
+    a.provision_scope(hub, &scope, &grant).unwrap();
+    let order = a.lock_runtime_order().unwrap();
+    let runtime = Arc::new(Mutex::new(()));
+    let stop_runtime = runtime.clone();
+    let running = runtime.lock().unwrap();
+    let stop_authority = a.clone();
+    let (entered, ready) = std::sync::mpsc::channel();
+    let (starting, started) = std::sync::mpsc::channel();
+    let stop = std::thread::spawn(move || {
+        starting.send(()).unwrap();
+        stop_authority.runtime_boundary(
+            hub,
+            device,
+            &target,
+            &scope,
+            &grant,
+            13,
+            None,
+            || {
+                let _ = entered.send(());
+                Some(1)
+            },
+            |_, _| {
+                let _runtime = stop_runtime.lock().unwrap();
+                Ok(())
+            },
+        )
+    });
+    started.recv_timeout(Duration::from_secs(2)).unwrap();
+    a.browser_poll_boundary(
+        hub,
+        device,
+        [(&targets[0], 13), (&targets[1], 13)],
+        || Some(1),
+        Some("ordered-poll"),
+        |_| {
+            assert!(
+                ready.try_recv().is_err(),
+                "Stop must wait outside Authority"
+            );
+            a.resolve_browser_poll("ordered-poll")
+                .map_err(|e| e.to_string())
+        },
+    )
+    .unwrap();
+    drop(running);
+    drop(order);
+    ready.recv_timeout(Duration::from_secs(2)).unwrap();
+    stop.join().unwrap().unwrap();
 }
