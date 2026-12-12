@@ -3,6 +3,7 @@
 //! an origin pin. Remote transfer remains unavailable without its own reviewed
 //! authenticated custody mechanism.
 use super::*;
+use coglet_runtime::browser_work::BrowserCompletionEvidence;
 
 pub struct BrowserRequestPin {
     request: String,
@@ -23,6 +24,44 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
         BEGIN SELECT RAISE(ABORT,'original browser request pin is immutable'); END;")?;
     Ok(())
 }
+/// Validate the closed receipt projection against the already admitted action.
+pub(in crate::work_router) fn check_completion_evidence(
+    original: &Value,
+    correlation: &str,
+    binding: &BrowserBinding,
+    registration: &Value,
+    evidence: &BrowserCompletionEvidence,
+) -> Result<()> {
+    use coglet_types_current::browser_work::{TASK_LABEL, command_url, hex};
+    let url = field(original, "text")
+        .ok()
+        .and_then(command_url)
+        .ok_or(Error::Denied)?;
+    if !binding.valid()
+        || original["kind"] != "do"
+        || original["app"] != "browser"
+        || original["executor"] != binding.browser_executor
+        || evidence.binding != *binding
+        || evidence.request_digest != digest(original)?
+        || !hex(correlation, 32)
+        || evidence.correlation_id != correlation
+        || !hex(&evidence.revision, 64)
+        || evidence.revision != registration["revision"]
+        || evidence.code_generation != registration["code_generation"]
+        || evidence.delegation_generation == 0
+        || evidence.delegation_generation != registration["delegation_generation"]
+        || !hex(&evidence.open.action_id, 32)
+        || !hex(&evidence.keep.action_id, 32)
+        || evidence.open.action_id == evidence.keep.action_id
+        || evidence.open.grant_epoch == 0
+        || evidence.open.grant_epoch != evidence.keep.grant_epoch
+        || evidence.open_arguments_sha256 != digest(&json!({"url":url,"task_label":TASK_LABEL}))?
+    {
+        return Err(Error::Denied);
+    }
+    Ok(())
+}
+
 fn registration(tx: &Connection, link: &str, b: &BrowserBinding) -> Result<Value> {
     let body: String = tx.query_row(
         "SELECT registration FROM work_browser_bindings WHERE link=?1 AND generation=?2",

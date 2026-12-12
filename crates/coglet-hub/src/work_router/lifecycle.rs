@@ -1,6 +1,7 @@
 //! Link administration and origin request/report lifecycle.
 use super::*;
 
+type LifecycleCurrent<'a> = dyn FnMut() -> Result<(WorkClock, Box<dyn browser::Readiness>)> + 'a;
 impl Store {
     // ---------------------------------------------------------------- admin
     /// Pin (or re-activate an identical) exact work link. Never installs a grant.
@@ -210,12 +211,7 @@ impl Store {
         authority_current: bool,
         now: &WorkClock,
         guard: impl FnOnce(&Transaction<'_>) -> Result<T>,
-        mut browser_current: Option<
-            &mut dyn FnMut() -> Result<(
-                WorkClock,
-                coglet_runtime::browser_work::BrowserExecutionReadiness,
-            )>,
-        >,
+        mut browser_current: Option<&mut LifecycleCurrent<'_>>,
     ) -> Result<(Value, T)> {
         let (item, link) = {
             let tx = self
@@ -258,7 +254,7 @@ impl Store {
                 return Err(Error::DeadlineExceeded);
             }
             check_link_witness(&tx, &link, Some(w), fresh.unix_s)?;
-            browser::check_work_readiness(&tx, WorkRole::Origin, request, &ready, &fresh)?;
+            browser::check_work_readiness(&tx, WorkRole::Origin, request, ready.as_ref(), &fresh)?;
             browser::check_joined(&tx, WorkRole::Origin, request, &report)?;
             if item.remote_terminal {
                 crate::peering::authorize_disclosure_in(
