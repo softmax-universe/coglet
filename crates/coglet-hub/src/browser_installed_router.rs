@@ -573,13 +573,11 @@ impl BrowserInstalledRouter {
             {
                 return Err(Error::Denied);
             }
-            return remote
-                .with_current(|_| {
-                    let time = runtime.supervised_clock_mapping()?.0;
-                    runtime.check_browser_origin_work(self.origin.session(), request, time)?;
-                    runtime.provision_browser_provider_disclosure(request, destination, time)
-                })
-                .map_err(|_| Error::Denied);
+            return remote.authorize(|| {
+                let time = runtime.supervised_clock_mapping()?.0;
+                runtime.check_browser_origin_work(self.origin.session(), request, time)?;
+                runtime.provision_browser_provider_disclosure(request, destination, time)
+            });
         }
         let _ = original;
         runtime
@@ -645,16 +643,14 @@ impl BrowserInstalledRouter {
             origin
                 .original_browser_provider_destination(&action)
                 .map_err(|_| Error::Denied)?;
-            remote
-                .with_current(|_| {
-                    origin.check_browser_origin_work(
-                        self.origin.session(),
-                        request,
-                        origin.supervised_clock_mapping()?.0,
-                    )?;
-                    provision()
-                })
-                .map_err(|_| Error::Denied)?;
+            remote.authorize(|| {
+                origin.check_browser_origin_work(
+                    self.origin.session(),
+                    request,
+                    origin.supervised_clock_mapping()?.0,
+                )?;
+                provision()
+            })?;
         } else {
             provision().map_err(|_| Error::Denied)?;
         }
@@ -685,27 +681,6 @@ impl BrowserInstalledRouter {
             publication.abort();
             return Err(Error::Unavailable);
         }
-        #[cfg(feature = "browser-installed-host")]
-        if let Some(remote) = &self.remote {
-            if let Err(error) = remote.check_link() {
-                publication.abort();
-                return Err(error);
-            }
-            // Stop can arrive while the original provider cursor waits for TCP.
-            for index in 0..8 {
-                match self.browser.poll_receive() {
-                    Ok(std::task::Poll::Pending) => break,
-                    Ok(std::task::Poll::Ready(())) if index == 7 => {
-                        return Ok(std::task::Poll::Pending);
-                    }
-                    Ok(std::task::Poll::Ready(())) => (),
-                    Err(_) => {
-                        publication.abort();
-                        return Err(Error::Unavailable);
-                    }
-                }
-            }
-        }
         let binding = self.registration.binding();
         let owner = &self.origin_witness;
         let result = publication.poll_with_store_boundary(cx, |native| {
@@ -716,37 +691,6 @@ impl BrowserInstalledRouter {
                 return Err("permission_denied".into());
             }
             let original = native.request()?;
-            #[cfg(feature = "browser-installed-host")]
-            if let Some(remote) = &self.remote {
-                let denied = "permission_denied";
-                let request = original["request"].as_str().ok_or(denied)?;
-                let action = remote.original_action(request).ok_or(denied)?;
-                let deadline = original["deadline"].as_u64().ok_or(denied)?;
-                if !matches!(self.requests.get(request), Some(Stage::Returned))
-                    || action["args"] != original
-                    || native.owner_generation() != owner.delegation_generation
-                    || native.executor_generation() != self.executor_witness.delegation_generation
-                {
-                    return Err(denied.into());
-                }
-                return remote.with_current(|current| {
-                    native.poll_receiver(
-                        &self.registration,
-                        self.origin.session(),
-                        self.executor.session(),
-                        self.browser.session(),
-                        &|_, origin_now, executor_now| {
-                            if Instant::now() >= self.until
-                                || origin_now >= deadline
-                                || executor_now >= deadline
-                            {
-                                return Err("deadline_exceeded".into());
-                            }
-                            current()
-                        },
-                    )
-                });
-            }
             let ready = native.readiness()?;
             let initial = native.sample()?;
             self.store.as_mut().ok_or_else(|| Error::Unavailable.to_string())?
@@ -766,11 +710,12 @@ impl BrowserInstalledRouter {
 
     fn poll_effect(&mut self) -> Result<bool> {
         // Receiver authority cannot serialize a remote Store fence with this
-        // physical write. Never substitute liveness for canonical currentness.
+        // physical write. Refuse before taking a runtime lock or preparing a cursor.
         #[cfg(feature = "browser-installed-host")]
         if self.remote.is_some() {
             return Err(Error::Unavailable);
         }
+        let store = self.store.as_mut().ok_or(Error::Unavailable)?;
         // Native guest wakes may queue public health after the earlier control
         // poll. Drain at most one original control frame BEFORE taking runtime
         // locks or preparing a cursor. Backpressure is not channel retirement,
@@ -827,45 +772,8 @@ impl BrowserInstalledRouter {
             )
             .map_err(|_| Error::Denied)?;
         self.boundary = "browser_prepare";
-        #[cfg(feature = "browser-installed-host")]
-        let remote_effect = if let Some(remote) = &self.remote {
-            remote.check_assignment(&request)?;
-            let original = remote.original_action(&request).ok_or(Error::Denied)?;
-            if runtime
-                .browser_work_request(&request)
-                .map_err(|_| Error::Denied)?
-                != original["args"]
-            {
-                return Err(Error::Denied);
-            }
-            let destination = origin
-                .original_browser_provider_destination(original)
-                .map_err(|_| Error::Denied)?;
-            Some((remote, destination))
-        } else {
-            None
-        };
         if let Some((request, action)) = selected {
-            #[cfg(feature = "browser-installed-host")]
-            if let Some((remote, destination)) = remote_effect {
-                self.dispatch = Some(
-                    remote
-                        .with_current(|_| {
-                            origin.check_installed_browser_disclosure(&request, destination)?;
-                            runtime.prepare_browser_work_dispatch(
-                                &self.registration,
-                                self.executor.session(),
-                                self.browser.session(),
-                                &request,
-                                &action,
-                                runtime.supervised_clock_mapping()?.0,
-                            )
-                        })
-                        .map_err(|_| Error::Denied)?,
-                );
-                return Ok(false);
-            }
-            self.dispatch = Some(self.store.as_mut().ok_or(Error::Unavailable)?.work_browser_prepare_dispatch_current(
+            self.dispatch = Some(store.work_browser_prepare_dispatch_current(
                 &self.executor_witness,
                 &request,
                 &action,
@@ -908,47 +816,16 @@ impl BrowserInstalledRouter {
             .and_then(|p| p.with_origin(&origin, self.origin.session()))
             .map_err(|_| Error::Denied)?;
         self.boundary = "browser_poll";
-        let result = match self.store.as_mut() {
-            Some(store) => store.work_browser_poll_dispatch(
-                &self.executor_witness,
-                &runtime,
-                &self.registration,
-                self.executor.session(),
-                browser,
-                attempt,
-                || sample(&runtime).map(|n| n.work).unwrap_or_default(),
-                |bytes, recheck| writer.poll_write(&permit, bytes, recheck),
-            )?,
-            #[cfg(feature = "browser-installed-host")]
-            None => {
-                let (remote, destination) = remote_effect.ok_or(Error::Unavailable)?;
-                remote
-                    .with_current(|current| {
-                        origin.check_installed_browser_disclosure(&request, destination)?;
-                        runtime.poll_browser_work_dispatch(
-                            &self.registration,
-                            self.executor.session(),
-                            browser,
-                            attempt,
-                            runtime.supervised_clock_mapping()?.0,
-                            |bytes| {
-                                writer.poll_write(&permit, bytes, &mut || {
-                                    if Instant::now() >= self.until {
-                                        return Err(std::io::ErrorKind::TimedOut.into());
-                                    }
-                                    origin
-                                        .check_installed_browser_disclosure(&request, destination)
-                                        .and_then(|()| current())
-                                        .map_err(|_| std::io::ErrorKind::PermissionDenied.into())
-                                })
-                            },
-                        )
-                    })
-                    .map_err(|_| Error::Denied)?
-            }
-            #[cfg(not(feature = "browser-installed-host"))]
-            None => return Err(Error::Unavailable),
-        };
+        let result = store.work_browser_poll_dispatch(
+            &self.executor_witness,
+            &runtime,
+            &self.registration,
+            self.executor.session(),
+            browser,
+            attempt,
+            || sample(&runtime).map(|n| n.work).unwrap_or_default(),
+            |bytes, recheck| writer.poll_write(&permit, bytes, recheck),
+        )?;
         match result {
             std::task::Poll::Ready(Ok(true)) => {
                 self.dispatch = None;
