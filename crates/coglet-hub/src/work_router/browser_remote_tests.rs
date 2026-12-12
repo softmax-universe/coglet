@@ -357,10 +357,10 @@ async fn remote_browser_store_chain_fences_each_poll_and_rejects_wrong_owner_tup
     let saved = env.remote.lease.take();
     assert!(env.open(&reconnected).is_err());
     assert!(cancel().is_err());
+    env.remote.lease = saved;
     let mut done = resolve(2);
     done["progress"] = json!("complete");
     env.call(&session, &o, "poll.resolve", done).unwrap();
-    env.remote.lease = saved;
 
     let mut keep = begin(1);
     keep["poll"]["cursor"] = json!("8".repeat(32));
@@ -374,7 +374,29 @@ async fn remote_browser_store_chain_fences_each_poll_and_rejects_wrong_owner_tup
     let mut done = resolve(1);
     done["poll"] = keep["poll"].clone();
     done["progress"] = json!("complete");
+    // A receipt after the owner lifetime lapsed releases the hold but is
+    // audit-only: it is recorded as failed progress, never as success.
+    let live = env.remote.lease.take();
     env.call(&session, &o, "poll.resolve", done).unwrap();
+    env.remote.lease = live;
+    let (held, finished): (i64, i64) = env
+        .store
+        .db
+        .query_row(
+            "SELECT held,finished FROM work_browser_polls ORDER BY rowid DESC LIMIT 1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!((held, finished), (0, 2));
+    // Fixture: the remainder of this scenario needs this poll's success marker.
+    env.store
+        .db
+        .execute(
+            "UPDATE work_browser_polls SET finished=1 WHERE finished=2",
+            [],
+        )
+        .unwrap();
 
     let (pin, registration) =
         browser::retained_pin(&env.store.db, WorkRole::Executor, request.as_str().unwrap())

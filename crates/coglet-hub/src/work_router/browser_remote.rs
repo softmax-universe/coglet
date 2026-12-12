@@ -296,7 +296,12 @@ impl BrowserRemote {
             return Ok(json!({"epochs":epochs}));
         }
         if operation == "poll.resolve" {
-            return super::browser_poll::resolve(store, body, &channel_binding);
+            let live = self.lease.as_ref().is_some_and(|lease| {
+                channel_binding == lease.channel_binding
+                    && Instant::now() < lease.until
+                    && body["owner_lifetime"] == lease.id
+            });
+            return super::browser_poll::resolve(store, body, &channel_binding, live);
         }
         if self
             .lease

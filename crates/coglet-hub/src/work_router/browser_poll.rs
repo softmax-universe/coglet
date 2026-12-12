@@ -73,7 +73,15 @@ pub(super) fn require_ack_epoch(
     Ok(())
 }
 
-pub(super) fn resolve(store: &mut Store, body: &Value, channel: &[u8; 32]) -> Result<Value> {
+/// `live` is true only inside the current owner lifetime. A late receipt always
+/// releases its hold (the revocation fence must not outlive the poll) but is
+/// audit-only: it is recorded as failed progress, never as completion evidence.
+pub(super) fn resolve(
+    store: &mut Store,
+    body: &Value,
+    channel: &[u8; 32],
+    live: bool,
+) -> Result<Value> {
     exact(body, &["owner_lifetime", "clock", "poll", "progress"])?;
     let poll = BrowserPollKey::decode(&body["poll"]).ok_or(Error::Invalid)?;
     let progress = match body["progress"].as_str() {
@@ -82,6 +90,7 @@ pub(super) fn resolve(store: &mut Store, body: &Value, channel: &[u8; 32]) -> Re
         Some("failed") => 2,
         _ => return Err(Error::Invalid),
     };
+    let progress = if live { progress } else { progress.max(2) };
     let tx = store
         .db
         .transaction_with_behavior(TransactionBehavior::Immediate)?;
