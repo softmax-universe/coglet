@@ -165,7 +165,17 @@ impl BrowserRemote {
         // Bind to the retained original: the full immutable tuple must match.
         let bound = matches!(load_item(&tx, role, request), Ok(Some(item))
             if skeleton(&item).and_then(|s| tuple(&s)).ok() == tuple(claimed).ok()
-                && tuple(claimed).is_ok());
+                && tuple(claimed).is_ok()
+                && (body["receipt"].is_null()
+                    || (body["receipt"]["request_digest"] == item.digest
+                        && super::browser_delivery::check_ack_in(
+                            &tx,
+                            role,
+                            request,
+                            &body["receipt"],
+                            false,
+                        )
+                        .is_ok())));
         if bound {
             let _ = crate::audit(
                 &tx,
@@ -519,11 +529,17 @@ impl BrowserRemote {
                     ))
                 };
                 store.remote_completion_live(&executor, request, &sample()?.0.work)?;
+                if !action["id"]
+                    .as_str()
+                    .is_some_and(|i| i.len() == 32 && i.bytes().all(|b| b.is_ascii_hexdigit()))
+                {
+                    return Err(Error::Invalid);
+                }
                 store.work_adapter_precheck_window(
                     surface,
                     num(act, "grant_epoch")?,
                     num(action, "deadline")?,
-                    logical,
+                    sample()?.1,
                 )?;
                 if action["args"]["status"] == "succeeded" {
                     store.retain_remote_browser_evidence(
