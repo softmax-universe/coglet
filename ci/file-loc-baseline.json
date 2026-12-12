@@ -4,7 +4,7 @@
   "apps/softmax-mac/Runtime/Sources/SoftmaxRuntime/RuntimeHost.swift": 1686,
   "apps/softmax-mac/Sources/SoftmaxApp/Overlay/OverlayAdapter.swift": 1448,
   "apps/softmax-mac/Sources/SoftmaxApp/Screen/ScreenCaptureAdapter.swift": 1199,
-  "apps/softmax-mac/Sources/SoftmaxApp/SoftmaxApp.swift": 1268,
+  "apps/softmax-mac/Sources/SoftmaxApp/SoftmaxApp.swift": 1247,
   "apps/visualizer/src/model/topology.ts": 1264,
   "apps/visualizer/src/styles/observatory.css": 2023,
   "coglets/factory/src/executive.rs": 1232,
