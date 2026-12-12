@@ -6,19 +6,17 @@
 //! always precedes any secret read. Nothing here writes a token or key to the
 //! audit store, receipts or errors.
 use coglet_llm::{
-    aws_secrets::AwsSecretStore,
     http::SecretStore,
     realtime_token::{RealtimeProvider, RealtimeTokenConfig, RealtimeTokenMinter},
 };
 use serde::Deserialize;
 pub mod broker;
-use broker::{BrokerSecretStore, BrokerSettings, HostSecretStore};
+use broker::{BrokerSecretStore, BrokerSettings};
 #[cfg(test)]
 mod secret_access_tests;
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, VecDeque},
-    ffi::OsString,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
@@ -159,21 +157,9 @@ impl<S: SecretStore + Send + 'static> RealtimeMinter for LlmRealtimeMinter<S> {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RealtimeSettings {
-    /// Logical secret name -> opaque AWS Secrets Manager ID.
-    #[serde(default)]
-    pub secrets: BTreeMap<String, String>,
-    /// Optional request-time broker backend, mutually exclusive with AWS.
-    #[serde(default)]
-    pub broker: Option<BrokerSettings>,
-    #[serde(default = "default_aws_timeout")]
-    pub aws_timeout_secs: u64,
-    /// Absolute path of the `aws` CLI (default: `aws` on PATH).
-    #[serde(default)]
-    pub aws_executable: Option<String>,
+    /// Request-time `token-broker` backend (logical secret name -> provider).
+    pub broker: BrokerSettings,
     pub routes: Vec<RouteSettings>,
-}
-fn default_aws_timeout() -> u64 {
-    10
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -196,24 +182,19 @@ fn default_mint_timeout() -> u64 {
 impl RealtimeSettings {
     /// Build the production host-backed minter. reqwest's blocking client panics
     /// when built inside an async context, so construct it on a plain thread.
-    pub fn build(self) -> Result<LlmRealtimeMinter<HostSecretStore>, String> {
+    pub fn build(self) -> Result<LlmRealtimeMinter<BrokerSecretStore>, String> {
         std::thread::spawn(move || self.build_on_thread())
             .join()
             .map_err(|_| "realtime setup failed".to_owned())?
     }
-    fn build_on_thread(self) -> Result<LlmRealtimeMinter<HostSecretStore>, String> {
-        if self.broker.is_some() && (!self.secrets.is_empty() || self.aws_executable.is_some()) {
-            return Err("ambiguous realtime secret policy".into());
-        }
+    fn build_on_thread(self) -> Result<LlmRealtimeMinter<BrokerSecretStore>, String> {
         let mut configs = Vec::new();
         for r in self.routes {
-            let known = match &self.broker {
-                Some(broker) => broker
-                    .secrets
-                    .get(&r.secret_name)
-                    .is_some_and(|p| p.route() == r.route),
-                None => self.secrets.contains_key(&r.secret_name),
-            };
+            let known = self
+                .broker
+                .secrets
+                .get(&r.secret_name)
+                .is_some_and(|p| p.route() == r.route);
             if !known {
                 return Err("realtime route names an unknown secret".into());
             }
@@ -227,29 +208,9 @@ impl RealtimeSettings {
                 timeout: Duration::from_secs(r.timeout_secs),
             });
         }
-        let (secrets, timeout, exe) = (
-            self.secrets,
-            Duration::from_secs(self.aws_timeout_secs),
-            self.aws_executable,
-        );
         LlmRealtimeMinter::new(configs, || {
-            if let Some(settings) = &self.broker {
-                return BrokerSecretStore::new(settings.clone())
-                    .map(HostSecretStore::Broker)
-                    .map_err(|_| "invalid broker secret policy".to_owned());
-            }
-            let result = match &exe {
-                Some(path) => AwsSecretStore::with_executable(
-                    secrets.clone(),
-                    timeout,
-                    OsString::from(path),
-                    vec![],
-                ),
-                None => AwsSecretStore::new(secrets.clone(), timeout),
-            };
-            result
-                .map(HostSecretStore::Aws)
-                .map_err(|_| "invalid AWS secret policy".to_owned())
+            BrokerSecretStore::new(self.broker.clone())
+                .map_err(|_| "invalid broker secret policy".to_owned())
         })
     }
 }

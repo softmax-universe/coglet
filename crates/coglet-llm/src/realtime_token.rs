@@ -1,7 +1,7 @@
 //! Ephemeral Realtime voice session-token minting (ADR-0049 §1, slice S1).
 //!
 //! The hub resolves the real provider API key through a host [`SecretStore`]
-//! (normally [`crate::aws_secrets::AwsSecretStore`]) and exchanges it for a
+//! (normally [`crate::broker_secrets::TokenBrokerStore`]) and exchanges it for a
 //! short-lived, single-session client token. Only that ephemeral token crosses
 //! to `Softmax.app`; the provider key never ships in the app bundle and never
 //! enters a coglet. Invoke on a bounded blocking worker, never an async reactor.

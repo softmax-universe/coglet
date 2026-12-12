@@ -18,7 +18,7 @@ or separately authenticated entry point beside the iroh grant model. The user
 (David, 2026-12-01) selected a new framed router method instead.
 
 Constraints: authorization precedes any secret read; the provider key is
-host-only (`AwsSecretStore`); TTL ≤ 600 s; only the ephemeral token crosses to the
+host-only (`BrokerSecretStore`); TTL ≤ 600 s; only the ephemeral token crosses to the
 app; nothing secret reaches a coglet, audit log or receipt.
 
 ## Decision
@@ -52,8 +52,8 @@ Add router method `hub.realtime_token` (Router 2.2):
 - Additive: older 2.0/2.1 peers never send it. Delegations cannot name it.
 - Security: token is a bearer credential valid ≤ 600 s on the wire to the owner
   device only; it is excluded from audit, receipts and error details.
-- Operational: a router needs trusted host realtime policy and AWS Secrets
-  Manager access; without it the method fails `unavailable`.
+- Operational: a router needs trusted host realtime policy and `token-broker`
+  access; without it the method fails `unavailable`.
 - Migration debt: the serving router (`coglet-proto`/`coglet-hub`) still validates
   against the frozen `coglet-types-hub0` snapshot, which cannot carry this method.
   The first implementation overlays an exact local validator for this one method

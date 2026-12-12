@@ -91,14 +91,15 @@ fn token_reply() -> Value {
     json!({"value":"ek_ephemeral_canary_91","expires_at": 99_999_999})
 }
 
-/// Fake `aws` CLI that records every invocation and prints the provider key.
+/// Fake `token-broker` that records every invocation and prints the provider key.
+/// Returns (settings-ready script path, marker path).
 fn aws(dir: &Path) -> (PathBuf, PathBuf) {
-    let marker = dir.join("aws-called");
-    let script = dir.join("aws");
+    let marker = dir.join("broker-called");
+    let script = dir.join("token-broker");
     std::fs::write(
         &script,
         format!(
-            "#!/bin/sh\necho x >> '{}'\nprintf '%s' '{{\"SecretString\":\"{KEY}\"}}'\n",
+            "#!/bin/sh\necho x >> '{}'\nprintf '%s' '{KEY}'\n",
             marker.display()
         ),
     )
@@ -107,7 +108,8 @@ fn aws(dir: &Path) -> (PathBuf, PathBuf) {
     (script, marker)
 }
 fn settings(script: &Path, endpoint: &str, ttl: u64) -> Value {
-    json!({"secrets":{"openai-key":"opaque/secret-id"},"aws_executable":script,
+    json!({"broker":{"executable":script,"python_executable":"/usr/bin/python3","timeout_secs":5,
+            "secrets":{"openai-key":"openai_realtime"}},
         "routes":[{"route":"openai_realtime","endpoint":endpoint,"model":"gpt-realtime",
                    "secret_name":"openai-key","ttl_secs":ttl}]})
 }

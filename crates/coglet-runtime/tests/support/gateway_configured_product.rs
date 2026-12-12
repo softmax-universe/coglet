@@ -279,11 +279,11 @@ async fn exercise(mode: u8, memory_helper: Option<&Path>) {
     let pool = Pool::with_mode(canary.clone(), mode);
     let fake = rig.root.join("fake");
     std::fs::create_dir(&fake).unwrap();
-    let aws = fake.join("aws");
-    std::fs::write(&aws, b"#!/usr/bin/python3\nimport json,os,sys\nassert sys.argv[1:3]==['secretsmanager','get-secret-value']\nwith open(os.environ['SYNTHETIC_COUNT'],'ab') as f: f.write(b'.')\nprint(json.dumps({'SecretString':os.environ['SYNTHETIC_CANARY']}))\n").unwrap();
+    let aws = fake.join("token-broker");
+    std::fs::write(&aws, b"#!/usr/bin/python3\nimport os,sys\nassert sys.argv[1:4]==['exec','--scope','user/synthetic'] and sys.argv[6]=='--'\nwith open(os.environ['SYNTHETIC_COUNT'],'ab') as f: f.write(b'.')\nos.environ['SYNTHETIC_SECRET']=os.environ['SYNTHETIC_CANARY']\nos.execv(sys.argv[7],sys.argv[7:])\n").unwrap();
     std::fs::set_permissions(&aws, std::fs::Permissions::from_mode(0o700)).unwrap();
     let config = json!({"peers":[{"device":rig.device.to_string(),"grants":[{"method":"hub.health","expires":SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs()+3600,"generation":0}]}],
-        "gateway":{"device":rig.device.to_string(),"actor":actor,"origin":pin,"authority_file":rig.root.join("authority.sqlite"),"readiness_socket":ready,"runtime_uid":unsafe{libc::geteuid()},"grant_generation":7,"delegation_generation":9,"budget":100000,"route":"subscription","provider":"pool","endpoint":pool.endpoint,"model":"synthetic","secret_name":"synthetic","aws_secret_id":"synthetic","ceiling":10000,"max_output_tokens":64,"max_prompt_bytes":4096,"input_micro_per_token":1,"output_micro_per_token":1}});
+        "gateway":{"device":rig.device.to_string(),"actor":actor,"origin":pin,"authority_file":rig.root.join("authority.sqlite"),"readiness_socket":ready,"runtime_uid":unsafe{libc::geteuid()},"grant_generation":7,"delegation_generation":9,"budget":100000,"route":"subscription","provider":"pool","endpoint":pool.endpoint,"model":"synthetic","secret_name":"synthetic","broker_scope":"user/synthetic","broker_env":"SYNTHETIC_SECRET","ceiling":10000,"max_output_tokens":64,"max_prompt_bytes":4096,"input_micro_per_token":1,"output_micro_per_token":1}});
     std::fs::set_permissions(
         rig.root.join("authority.sqlite"),
         std::fs::Permissions::from_mode(0o600),
