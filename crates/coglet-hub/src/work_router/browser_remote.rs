@@ -299,6 +299,17 @@ impl BrowserRemote {
             // Lease validity and the logical clock are sampled inside the
             // canonical writer, after any lock wait.
             let lease = self.lease.as_ref();
+            // Caller clock ahead of the lease projection stays ahead after the
+            // writer wait (same skew as every other in-writer sample).
+            let skew = lease
+                .and_then(|l| {
+                    let t = l
+                        .anchor
+                        .1
+                        .checked_add(u64::try_from(l.anchor.0.elapsed().as_micros()).ok()?)?;
+                    Some(num(body, "clock").ok()?.saturating_sub(t))
+                })
+                .unwrap_or(0);
             let now = || {
                 lease.and_then(|lease| {
                     (channel_binding == lease.channel_binding
@@ -307,7 +318,7 @@ impl BrowserRemote {
                         .then(|| {
                             let elapsed =
                                 u64::try_from(lease.anchor.0.elapsed().as_micros()).ok()?;
-                            lease.anchor.1.checked_add(elapsed)
+                            lease.anchor.1.checked_add(elapsed)?.checked_add(skew)
                         })
                         .flatten()
                 })
@@ -694,6 +705,16 @@ impl BrowserRemote {
             }
             "intent.cancel" => {
                 exact(body, &["owner_lifetime", "clock", "act"])?;
+                // Only the configured browser pair's originals: the generic
+                // cancel path would accept any other link sharing this Witness.
+                let browser: bool = store.db.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM work_browser_items WHERE role='origin' AND request=?1)",
+                    [request],
+                    |r| r.get(0),
+                )?;
+                if !browser {
+                    return Err(Error::Denied);
+                }
                 (store.work_adapter_act(surface, w, act, &now)?, None)
             }
             _ => return Err(Error::Denied),
