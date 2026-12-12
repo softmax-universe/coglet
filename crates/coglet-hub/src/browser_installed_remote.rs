@@ -28,32 +28,22 @@ impl Remote {
         self.live().map_err(|_| Error::Unavailable)
     }
 
-    pub(super) fn original_action(&self, request: &str) -> Option<&Value> {
-        self.originals.get(request)
-    }
-
     pub(super) fn check_assignment(&self, request: &str) -> Result<()> {
         self.check_link()?;
         if self.assignments.contains(request) { Ok(()) } else { Err(Error::Denied) }
     }
 
-    pub(super) fn with_current<T>(
+    pub(super) fn authorize<T>(
         &self,
-        apply: impl FnOnce(&dyn Fn() -> coglet_runtime::Result<()>) -> coglet_runtime::Result<T>,
-    ) -> coglet_runtime::Result<T> {
+        apply: impl FnOnce() -> coglet_runtime::Result<T>,
+    ) -> Result<T> {
         self.handler
             .with_browser_receiver_authority(&self.owner, &self.executor, |current| {
-                let check = || {
-                    current()?;
-                    self.live()
-                };
-                check()?;
-                apply(&check)
+                current()?;
+                self.live()?;
+                apply()
             })
-    }
-
-    fn authorize<T>(&self, apply: impl FnOnce() -> coglet_runtime::Result<T>) -> Result<T> {
-        self.with_current(|_| apply()).map_err(|_| Error::Denied)
+            .map_err(|_| Error::Denied)
     }
 
     async fn exchange(&self, id: &str, target: &str, operation: &str, body: Value) -> Result<Value> {
@@ -84,10 +74,7 @@ impl BrowserInstalledRouter {
         origin_witness: Witness, executor_witness: Witness, mut browser: BrowserWorkAdapterSession,
         lifetime: Duration,
     ) -> Result<Self> {
-        if !binding.valid() || lifetime.is_zero() || lifetime > Duration::from_secs(30)
-            || origin_witness.target == executor_witness.target
-            || executor_witness.target != binding.browser_executor
-            || session.peer() != origin_witness.hub || session.peer() != executor_witness.hub
+        if session.peer() != origin_witness.hub || session.peer() != executor_witness.hub
             || session.local() != origin_witness.device || session.local() != executor_witness.device
             || [&origin_witness, &executor_witness].into_iter().any(|w| {
                 handler
@@ -97,33 +84,13 @@ impl BrowserInstalledRouter {
                     .map(|p| p.delegation_generation)
                     != Some(w.delegation_generation)
             })
-            || browser.session().surface() != binding.browser_adapter
-        { return Err(Error::Denied); }
-        let until = Instant::now() + lifetime;
-        let (origin_target, executor_target) = (origin_witness.target.clone(), executor_witness.target.clone());
-        let prepare = async move {
-            use coglet_runtime::browser_work::BrowserRouterRole;
-            handler.verify_browser_clock_origin(&origin_target, binding).await
-                .map_err(|_| Error::Denied)?;
-            let registration = handler.authenticate_browser_registration(binding).await
-                .map_err(|_| Error::Denied)?;
-            let origin = handler.attach_browser_work_router(&origin_target, binding, BrowserRouterRole::Origin).await
-                .map_err(|_| Error::Denied)?;
-            let executor = handler.attach_browser_work_router(&executor_target, binding, BrowserRouterRole::Executor).await
-                .map_err(|_| Error::Denied)?;
-            Ok::<_, Error>((registration, origin, executor))
-        };
-        tokio::pin!(prepare);
-        let (registration, mut origin, mut executor) = loop {
-            tokio::select! {
-                result = &mut prepare => break result?,
-                _ = tokio::time::sleep(Duration::from_millis(10)) => {
-                    if Instant::now() >= until { return Err(Error::DeadlineExceeded); }
-                    let _ = browser.poll_receive().map_err(|_| Error::Unavailable)?;
-                    let _ = browser.poll_control().map_err(|_| Error::Unavailable)?;
-                }
-            }
-        };
+        {
+            return Err(Error::Denied);
+        }
+        let (registration, mut origin, mut executor, until) =
+            crate::browser_installed_owner::attach_intent_owners(
+                handler, binding, &mut browser, &origin_witness, &executor_witness, lifetime,
+            ).await?;
         let es = executor.service();
         if !browser.session().belongs_to_service(&es) || origin.session().surface() == executor.session().surface() {
             return Err(Error::Denied);

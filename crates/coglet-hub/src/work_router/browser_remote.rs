@@ -279,8 +279,6 @@ mod tests {
         device: iroh::EndpointId,
         origin: String,
         executor: String,
-        origin_surface: String,
-        binding: BrowserBinding,
     }
     fn grant(coglet: &SecretKey) -> Grant {
         Grant { method: "hub.inbox".into(), target: Some(format!("coglet:{}", coglet.public())), generation: 5, expires: u64::MAX }
@@ -316,11 +314,16 @@ mod tests {
                 wasm_sha256: "c".repeat(64), browser_adapter: surface('d'),
                 intent_catalog_sha256: coglet_types_current::browser_work::INTENT_PIN.into(),
                 browser_catalog_sha256: coglet_types_current::browser_work::BROWSER_PIN.into(), generation: 1 };
-            let settings: BrowserRemoteSettings = serde_json::from_value(json!({"household":"7".repeat(32),
-                "origin":op,"executor":ep,"binding":binding,"origin_surface":surface('e'),
-                "executor_surface":surface('f'),"origin_wasm_sha256":"9".repeat(64)})).unwrap();
-            Self { _dir: dir, store, remote: BrowserRemote::new(settings).unwrap(), hub, device, origin,
-                executor, origin_surface: surface('e'), binding }
+            let settings = BrowserRemoteSettings {
+                household: "7".repeat(32),
+                origin: op,
+                executor: ep,
+                binding,
+                origin_surface: surface('e'),
+                executor_surface: surface('f'),
+                origin_wasm_sha256: "9".repeat(64),
+            };
+            Self { _dir: dir, store, remote: BrowserRemote::new(settings).unwrap(), hub, device, origin, executor }
         }
         fn call(&mut self, session: &Session, target: &str, operation: &str, body: Value) -> Result<Value> {
             let wire = json!({"method":"hub.browser_work","target":target,"correlation_id":"a".repeat(32),
@@ -330,9 +333,10 @@ mod tests {
         fn open(&mut self, session: &Session) -> Result<Value> {
             let registration = json!({"revision":"e".repeat(64),"code_generation":1,"delegation_generation":4,
                 "router":self.hub.to_string(),"device":self.device.to_string()});
-            let (o, binding) = (self.origin.clone(), serde_json::to_value(&self.binding).unwrap());
-            let sources = json!([self.origin_surface, format!("surface:{}", "f".repeat(64))]);
-            self.call(session, &o, "open", json!({"clock":1000,"registration":registration,"binding":binding,"sources":sources}))
+            let settings = &self.remote.settings;
+            let body = json!({"clock":1000,"registration":registration,"binding":settings.binding,
+                "sources":[settings.origin_surface, settings.executor_surface]});
+            self.call(session, &self.origin.clone(), "open", body)
         }
         fn request_act(&self, epoch: u64, executor: &str) -> Value {
             let args = json!({"request":"1".repeat(32),"owner":self.origin,"executor":executor,"turn":"2".repeat(32),
@@ -400,10 +404,12 @@ mod tests {
         assert_eq!(reply["event"]["kind"], "intent.assign");
         assert_eq!(reply["event"]["payload"], act["action"]["args"]);
         // No started result: complete before an authenticated assignment ACK is denied.
-        let complete = json!({"grant_epoch":1,"action":{"coglet":e,"id":"6".repeat(32),"capability":"intent.complete",
-            "args":{"request":"1".repeat(32),"owner":o,"executor":e,"turn":"2".repeat(32),"call":"3".repeat(32),
-            "epoch":1,"deadline":20_000_000u64,"status":"succeeded","summary":"Opened the requested page."},
-            "deadline":10_000_000u64,"correlation_id":"7".repeat(32)}});
+        let mut report = tuple(&act["action"]["args"]).unwrap();
+        report["status"] = json!("succeeded");
+        report["summary"] = json!("Opened the requested page.");
+        let complete = json!({"grant_epoch":1,"action":{"coglet":e,"id":"6".repeat(32),
+            "capability":"intent.complete","args":report,"deadline":10_000_000u64,
+            "correlation_id":"7".repeat(32)}});
         assert!(env.call(&session, &e, "intent.complete", json!({"owner_lifetime":lease,"clock":1000,"act":complete,
             "evidence":null})).is_err());
     }
