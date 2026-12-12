@@ -539,6 +539,19 @@ async fn remote_browser_store_chain_fences_each_poll_and_rejects_wrong_owner_tup
             [&origin_before.0, &origin_before.1],
         )
         .unwrap();
+    // A fresh action id is NOT the accepted completion: recovery never mints a
+    // second accepted completion for the same original.
+    let mut fresh = complete.clone();
+    fresh["action"]["id"] = json!("7".repeat(32));
+    assert!(
+        env.call(
+            &session,
+            &e,
+            "intent.complete",
+            json!({"owner_lifetime":lease,"clock":1000,"act":fresh,"evidence":evidence}),
+        )
+        .is_err()
+    );
     let resumed = env
         .call(
             &session,

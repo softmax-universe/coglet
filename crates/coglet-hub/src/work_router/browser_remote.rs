@@ -24,7 +24,7 @@ pub(crate) struct BrowserRemote {
 pub(super) struct Lease {
     pub(super) id: String,
     pub(super) channel_binding: [u8; 32],
-    until: Instant,
+    pub(super) until: Instant,
     pub(super) anchor: (Instant, u64),
     pub(super) epoch: [u64; 2],
     registration: Value,
@@ -528,14 +528,15 @@ impl BrowserRemote {
                         t,
                     ))
                 };
-                // True: the identical completion already committed on the executor
-                // but its origin join did not (transient writer failure): finish
-                // the join without any new executor write or evidence.
+                // Join/Deliver: the identical accepted completion already committed
+                // but its origin join or report delivery did not (transient writer
+                // failure): finish it without any new executor write or evidence.
                 let resume = store.remote_completion_live(
                     &executor,
                     request,
                     &origin,
                     &action["args"],
+                    action["id"].as_str().unwrap_or_default(),
                     &sample()?.0.work,
                 )?;
                 if !action["id"].as_str().is_some_and(|i| {
@@ -544,7 +545,7 @@ impl BrowserRemote {
                     return Err(Error::Invalid);
                 }
                 store.work_adapter_precheck(surface, act, sample()?.1)?;
-                if resume {
+                if resume != Resume::No {
                 } else if action["args"]["status"] == "succeeded" {
                     store.retain_remote_browser_evidence(
                         &origin,
@@ -573,17 +574,18 @@ impl BrowserRemote {
                     }),
                 )?;
                 let event = if result.accepted
-                    && (!result.replayed || resume)
-                    && store.work_browser_pair_report(&origin, request, || {
-                        let (fresh, t) = sample()?;
-                        Ok((
-                            fresh.work,
-                            Box::new(DeviceReadiness {
-                                now: t,
-                                ..ready(request)
-                            }),
-                        ))
-                    })? {
+                    && (!result.replayed || resume != Resume::No)
+                    && (resume == Resume::Deliver
+                        || store.work_browser_pair_report(&origin, request, || {
+                            let (fresh, t) = sample()?;
+                            Ok((
+                                fresh.work,
+                                Box::new(DeviceReadiness {
+                                    now: t,
+                                    ..ready(request)
+                                }),
+                            ))
+                        })?) {
                     store.work_router_take_report_browser_guarded(
                         &origin,
                         request,
@@ -642,6 +644,13 @@ impl BrowserRemote {
     }
 }
 
+#[derive(PartialEq, Eq)]
+enum Resume {
+    No,
+    Join,
+    Deliver,
+}
+
 impl Store {
     /// A cancelled, terminal or past-deadline original takes no completion:
     /// record audit-only and refuse before any receipt/terminal write.
@@ -651,21 +660,31 @@ impl Store {
         request: &str,
         origin: &Witness,
         args: &Value,
+        completion_id: &str,
         now: &WorkClock,
-    ) -> Result<bool> {
+    ) -> Result<Resume> {
+        // The retry must be the SAME accepted completion action, not a fresh id.
+        let known = match args["request"].as_str() {
+            Some(_) => self
+                .work_adapter_action(&executor.target, completion_id)?
+                .is_some_and(|a| a.accepted),
+            None => false,
+        };
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let (item, link) = guard_item(&tx, WorkRole::Executor, request)?;
         check_link_witness(&tx, &link, Some(executor), now.unix_s)?;
-        if item.terminal.as_ref() == Some(args) && !item.cancel {
+        if known && item.terminal.as_ref() == Some(args) && !item.cancel {
             let (o, olink) = guard_item(&tx, WorkRole::Origin, request)?;
             check_link_witness(&tx, &olink, Some(origin), now.unix_s)?;
-            if o.terminal.is_none()
-                && !o.cancel
-                && now.logical_us.is_some_and(|t| t < o.local_deadline)
-            {
-                return Ok(true);
+            if !o.cancel && now.logical_us.is_some_and(|t| t < o.local_deadline) {
+                if o.terminal.is_none() {
+                    return Ok(Resume::Join);
+                }
+                if o.terminal.as_ref() == Some(args) {
+                    return Ok(Resume::Deliver);
+                }
             }
         }
         if item.cancel
@@ -679,7 +698,7 @@ impl Store {
             tx.commit()?;
             return Err(Error::DeadlineExceeded);
         }
-        Ok(false)
+        Ok(Resume::No)
     }
 
     fn retain_remote_browser_evidence(
