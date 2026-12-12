@@ -14,7 +14,15 @@ public enum AcceptanceTranscriptFile {
     public struct Failure: Error, Equatable { public let reason: String }
 
     private static func read(_ directory: URL) throws -> Data? {
-        let fd = Darwin.open(directory.appendingPathComponent(name).path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
+        // Operator-owned local input, not a boundary against same-user processes.
+        let dir = Darwin.open(directory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard dir >= 0 else { throw Failure(reason: "unsafe directory") }
+        defer { Darwin.close(dir) }
+        var parent = stat()
+        guard fstat(dir, &parent) == 0, parent.st_uid == getuid(), (parent.st_mode & 0o077) == 0 else {
+            throw Failure(reason: "unsafe directory")
+        }
+        let fd = openat(dir, name, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
         if fd < 0 {
             if errno == ENOENT { return nil }
             throw Failure(reason: "unreadable")
@@ -25,7 +33,9 @@ public enum AcceptanceTranscriptFile {
               (st.st_mode & 0o077) == 0, st.st_size >= 0, Int(st.st_size) <= maxBytes else {
             throw Failure(reason: "unsafe")
         }
-        return try FileHandle(fileDescriptor: fd, closeOnDealloc: false).readToEnd() ?? Data()
+        let data = try FileHandle(fileDescriptor: fd, closeOnDealloc: false).read(upToCount: maxBytes + 1) ?? Data()
+        guard data.count <= maxBytes else { throw Failure(reason: "oversized") }
+        return data
     }
     /// Establish a baseline without converting refused files into empty input.
     static func baseline(directory: URL) throws -> (offset: Int, partial: Bool) {

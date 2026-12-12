@@ -59,6 +59,20 @@ import XCTest
         XCTAssertThrowsError(try AcceptanceTranscriptFile.baseline(directory: d))
         XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - started, 1)
     }
+    func testSizeBoundaryAndPrivateDirectory() throws {
+        let d = try directory()
+        try write(String(repeating: "x", count: AcceptanceTranscriptFile.maxBytes), d)
+        XCTAssertEqual(try AcceptanceTranscriptFile.baseline(directory: d).offset, AcceptanceTranscriptFile.maxBytes)
+        try append("x", d)
+        XCTAssertThrowsError(try AcceptanceTranscriptFile.baseline(directory: d))
+        try write("acceptance a\n", d)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: d.path)
+        XCTAssertThrowsError(try AcceptanceTranscriptFile.baseline(directory: d))
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: d.path)
+        let link = d.appendingPathComponent("directory-link")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: d)
+        XCTAssertThrowsError(try AcceptanceTranscriptFile.baseline(directory: link))
+    }
     func testNotReadyDefersWithoutConsuming() async throws {
         let d = try directory()
         var ready = false; var seen: [String] = []
