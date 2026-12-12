@@ -318,14 +318,14 @@ fn browser_poll_final_check_needs_exact_live_hold_with_margin_and_signed_delegat
     };
     run("margin").unwrap();
     expire_holds(&a);
-    // Replacement under the SAME token (reclaim) must not satisfy the
-    // original hold's delayed final check.
+    // A hold row that is not the exact retained instance (until changed)
+    // must not satisfy the delayed final check.
     let result: std::result::Result<(), String> = a.browser_poll_boundary(
         hub,
         device,
         [(&t[0], 13), (&t[1], 13)],
         || Some(1),
-        Some("margin"),
+        Some("margin-2"),
         |recheck| {
             recheck()?;
             let held =
@@ -365,6 +365,61 @@ fn browser_poll_wall_clock_rollback_cannot_revive_revoked_delegation() {
                 .db
                 .execute("UPDATE proto_browser_poll_holds SET until=?1", [revived])
                 .unwrap();
+            assert!(recheck().is_err());
+            Ok(())
+        },
+    )
+    .unwrap();
+}
+
+#[test]
+fn browser_poll_token_is_never_reusable_after_reclaim_so_stale_resolve_cannot_touch_replacement() {
+    let (_dir, a, hub, device, t) = fixture();
+    let hold = |token: &str| {
+        a.browser_poll_boundary(
+            hub,
+            device,
+            [(&t[0], 13), (&t[1], 13)],
+            || Some(1),
+            Some(token),
+            |recheck| recheck().map(|_| ()),
+        )
+    };
+    hold("original").unwrap();
+    expire_holds(&a);
+    hold("replacement").unwrap();
+    // The reclaimed token cannot come back to shadow or delete the live hold.
+    assert!(hold("original").is_err());
+    assert!(a.resolve_browser_poll("original").is_err());
+    assert!(a.revoke_delegation(hub, &t[0]).is_err());
+    a.resolve_browser_poll("replacement").unwrap();
+    assert!(hold("replacement").is_err());
+}
+
+#[test]
+fn browser_poll_final_check_denies_after_hub_revocation_even_if_hold_rows_return() {
+    let (_dir, a, hub, device, t) = fixture();
+    a.browser_poll_boundary(
+        hub,
+        device,
+        [(&t[0], 13), (&t[1], 13)],
+        || Some(1),
+        Some("peer"),
+        |recheck| {
+            recheck()?;
+            let db = |sql: &str| a.0.lock().unwrap().db.execute(sql, []).unwrap();
+            let rows = a.0.lock().unwrap().db.query_row(
+                "SELECT until FROM proto_browser_poll_holds LIMIT 1",
+                [],
+                |r| r.get::<_, i64>(0),
+            );
+            let until = rows.unwrap();
+            db("UPDATE proto_browser_poll_holds SET until=1");
+            a.revoke_peer(hub).unwrap();
+            // Wall clock steps back: the exact original rows are live again.
+            db(&format!(
+                "UPDATE proto_browser_poll_holds SET until={until}"
+            ));
             assert!(recheck().is_err());
             Ok(())
         },

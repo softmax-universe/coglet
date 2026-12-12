@@ -14,7 +14,8 @@ impl Authority {
             "CREATE TABLE IF NOT EXISTS proto_browser_poll_holds(
             token TEXT NOT NULL, hub TEXT NOT NULL, target TEXT NOT NULL,
             until INTEGER NOT NULL,
-            PRIMARY KEY(token,target), UNIQUE(hub,target));",
+            PRIMARY KEY(token,target), UNIQUE(hub,target));
+            CREATE TABLE IF NOT EXISTS proto_browser_poll_tokens(token TEXT PRIMARY KEY);",
         )?;
         for (table, scope) in [
             ("proto_peers", "ROW.peer=h.hub"),
@@ -48,6 +49,10 @@ impl Authority {
         // One physical nonblocking poll is short. A hold whose receiver died
         // lapses by wall time, so it cannot block revocation forever; the poll
         // row stays unresolved and still forbids any replay or new cursor.
+        // A token names exactly one hold instance for all time: a delayed
+        // final check or resolve of a reclaimed hold can never match a later
+        // replacement (the primary key denies reuse, live or lapsed).
+        tx.execute("INSERT INTO proto_browser_poll_tokens VALUES(?1)", [token])?;
         let now = wall_secs();
         // A lapsed hold no longer fences anything (its triggers ignore it) and
         // its late physical writer is denied by `browser_poll_hold_current`;
@@ -94,6 +99,9 @@ impl Authority {
             };
             let (hub, device) = (hub.to_string(), device.to_string());
             count(
+                "SELECT COUNT(*) FROM proto_peers WHERE peer=?1",
+                &[&hub],
+            ) && count(
                 "SELECT COUNT(*) FROM proto_browser_poll_holds WHERE token=?1 AND hub=?2 AND target=?3 AND until=?4",
                 &[&token, &hub, target, &until],
             ) && count(
