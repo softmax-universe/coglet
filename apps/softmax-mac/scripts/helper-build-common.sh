@@ -20,6 +20,9 @@ package_rust_helper() {
   if [[ "${HOST_ONLY:-0}" == "1" ]]; then
     if [[ -n "${SOFTMAX_CI_PREBUILT_HELPER_DIR:-}" ]]; then
       local prebuilt="$SOFTMAX_CI_PREBUILT_HELPER_DIR/$bin_name"
+      if [[ "$feature_check" == "router-receiver" ]]; then
+        prebuilt="$SOFTMAX_CI_PREBUILT_HELPER_DIR/coglet-router-receiver"
+      fi
       [[ -f "$prebuilt" ]] || { echo "missing prebuilt helper: $prebuilt" >&2; exit 1; }
       mkdir -p "$(dirname "$destination")"
       local staging

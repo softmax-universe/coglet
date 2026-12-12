@@ -286,7 +286,7 @@ impl RuntimeService {
                     continue;
                 }
                 if action["deadline"].as_u64().is_some_and(|d| d <= now) {
-                    self.reject_undispatched(&action, now, "deadline_exceeded")?;
+                    self.reject_action(&action, now, "deadline_exceeded")?;
                     continue;
                 }
                 if session
@@ -303,7 +303,7 @@ impl RuntimeService {
                 if session.translate_action(&action, now).is_err()
                     || self.check_new_provider_action(session, &action).is_err()
                 {
-                    self.reject_undispatched(&action, now, "invalid_argument")?;
+                    self.reject_action(&action, now, "invalid_argument")?;
                     continue;
                 }
             }
@@ -312,7 +312,7 @@ impl RuntimeService {
         }
         Ok(None)
     }
-    fn reject_undispatched(&mut self, action: &Value, now: u64, code: &str) -> Result<()> {
+    pub(super) fn reject_action(&mut self, action: &Value, now: u64, code: &str) -> Result<()> {
         let mut next = self.state.clone();
         let payload = json!({"id":action["id"],"correlation_id":action["correlation_id"],"accepted":false,
             "error":{"code":code,"message":"Runtime dispatch refused","retryable":false}});

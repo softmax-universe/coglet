@@ -4,6 +4,32 @@ import XCTest
 @testable import SoftmaxRuntime
 
 final class RuntimeSpawnDescriptorTests: XCTestCase {
+    func testInstalledBrowserLaunchDefaultsLocalAndRequiresExplicitReceiver() {
+        let original = URL(fileURLWithPath: "/private/original.json")
+        let receiver = URL(fileURLWithPath: "/private/receiver.json")
+        let local = RuntimeBrowserLaunch(original: original, receiver: nil)
+        XCTAssertEqual(local.helper, "coglet-browser-host")
+        XCTAssertEqual(local.arguments, ["--config", original.path])
+        let remote = RuntimeBrowserLaunch(original: original, receiver: receiver)
+        XCTAssertEqual(remote.helper, "coglet-router-receiver")
+        XCTAssertEqual(remote.arguments, ["--remote-receiver", receiver.path, original.path])
+    }
+
+    func testInstalledBrowserReceiverStatusThenClock() throws {
+        var pending = true
+        let status = Data(#"{"device":"receiver","hub":"router"}"#.utf8)
+        XCTAssertNil(try RuntimeInstalledBrowserClock.startupClock(status, receiverPending: &pending))
+        XCTAssertThrowsError(try RuntimeInstalledBrowserClock.startupClock(status, receiverPending: &pending))
+        let clock = Data(#"{"stage":"clock","origin":"face","executor":"browser","speech_source":"speech","browser_source":"adapter","anchor":"a","instance":"b","runtime_us":42,"continuous_us":43}"#.utf8)
+        XCTAssertEqual(try RuntimeInstalledBrowserClock.startupClock(clock, receiverPending: &pending)?.runtime_us, 42)
+        pending = true
+        XCTAssertEqual(try RuntimeInstalledBrowserClock.startupClock(clock, receiverPending: &pending)?.continuous_us, 43)
+    }
+
+    func testRetainedIdentityRejectsDifferentSignedExecutable() {
+        XCTAssertThrowsError(try RuntimeRetainedIdentity(URL(fileURLWithPath: "/bin/cat")))
+    }
+
     func testCloseOnExecLockAtLowDescriptorsSurvivesSpawn() throws {
         let fixtureVariable = "COGLET_TEST_LOW_SPAWN_DESCRIPTOR_ROOT"
         if let path = ProcessInfo.processInfo.environment[fixtureVariable] {
@@ -53,13 +79,20 @@ final class RuntimeSpawnDescriptorTests: XCTestCase {
             let browser = try RuntimeControlPair()
             let surface = try RuntimeControlPair()
             let administrator = try RuntimeControlPair()
+            let identity = Pipe()
+            try identity.fileHandleForWriting.write(contentsOf: Data("identity\n".utf8))
+            try identity.fileHandleForWriting.close()
+            let bootstrap = try RuntimeControlPair()
+            let record = Array("provider\n".utf8)
+            XCTAssertEqual(record.withUnsafeBytes { Darwin.write(bootstrap.parent, $0.baseAddress, $0.count) }, record.count)
             let exited = DispatchSemaphore(value: 0)
             let child = try RuntimeHelperProcess.spawn(
                 executable: URL(fileURLWithPath: "/bin/sh"),
-                arguments: ["-c", "printf '%s\\n' \"$1\" >&3 && printf C >&4 && printf B >&5 && printf S >&6 && printf A >&7", "descriptor-probe", String(fd)],
+                arguments: ["-c", "printf '%s\\n' \"$1\" >&3 && printf C >&4 && printf B >&5 && printf S >&6 && printf A >&7 && read -r key && read -r provider <&8 && test \"$key\" = identity && test \"$provider\" = provider", "descriptor-probe", String(fd)],
                 root: root, log: root.appendingPathComponent("probe.log"), lockFD: fd,
+                stdinFD: identity.fileHandleForReading.fileDescriptor,
                 control: control, browserControl: browser, browserSurface: surface,
-                browserAdministrator: administrator, onExit: { _ in exited.signal() }
+                browserAdministrator: administrator, browserBootstrapFD: bootstrap.child, onExit: { _ in exited.signal() }
             )
             defer { child.terminate(grace: 0) }
             guard exited.wait(timeout: .now() + 5) == .success else {
