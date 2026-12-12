@@ -239,6 +239,9 @@ struct SettingsView: View {
                             Text("Audio is captured only while push-to-talk is listening (maximum 120 seconds). A selected cloud voice streams that audio while push-to-talk is listening and commits the turn when listening stops. Prewarming connects the provider but never opens the microphone.")
                             Text("Microphone: \(model.permissions.microphone.rawValue)")
                             Text("Input Monitoring: \(model.permissions.inputMonitoring.rawValue)")
+                            ScreenAwarenessSettings(adapter: model.screenAdapter, permitsPermissionRequests: !model.testing,
+                                registry: model.appControls,
+                                failure: model.appControlFailure)
                             CogletButton("Microphone Settings", id: "settings.privacy.microphone_settings",
                                 registry: model.appControls, window: "settings", route: "privacy", sensitive: true,
                                 adapterSynchronous: false,

@@ -43,7 +43,7 @@ public final class OverlayWorkerSupervisor: @unchecked Sendable {
         var staticCode: SecStaticCode?
         guard SecCodeCopySelf([], &code) == errSecSuccess, let code,
               SecCodeCopyStaticCode(code, [], &staticCode) == errSecSuccess, let staticCode,
-              SecCodeCopySigningInformation(staticCode, [], &info) == errSecSuccess,
+              SecCodeCopySigningInformation(staticCode, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
               let info, let team = (info as NSDictionary)[kSecCodeInfoTeamIdentifier] as? String,
               team.range(of: "^[A-Z0-9]{10}$", options: .regularExpression) != nil else {
             throw OverlayWorkerFailure.permissionDenied
