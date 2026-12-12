@@ -76,6 +76,18 @@ pub trait Composition: Send + Sync {
     ) -> Result<Option<Arc<dyn LocalCollaboratorFactory>>, String> {
         Ok(None)
     }
+    /// Select original owners before receiver recovery opens any adapter listener.
+    fn browser_original(&self) -> Option<(crate::browser_work::BrowserBinding, String)> {
+        None
+    }
+    fn run_connected(
+        &self,
+        handler: DeviceHandler,
+        _session: Session,
+        stop: tokio::sync::oneshot::Receiver<()>,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + Send + '_>> {
+        self.run(handler, stop)
+    }
     fn entry_authorities(
         &self,
         settings: &Value,
@@ -114,9 +126,31 @@ async fn run_async(
     composition: Option<Arc<dyn Composition>>,
     factory: Option<Arc<dyn LocalCollaboratorFactory>>,
 ) -> Result<(), String> {
-    let started = std::time::Instant::now();
     let bytes = fs::read(path).map_err(|e| e.to_string())?;
-    let value: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+    run_async_bytes(&bytes, composition, factory).await
+}
+
+/// Use the exact configuration bytes read from a caller-validated descriptor.
+/// Parsing and all receiver authority checks are shared with ordinary startup.
+pub fn run_with_composition_bytes(
+    bytes: &[u8],
+    composition: Option<Arc<dyn Composition>>,
+) -> Result<(), String> {
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_io()
+        .enable_time()
+        .build()
+        .map_err(|e| e.to_string())?
+        .block_on(run_async_bytes(bytes, composition, None))
+}
+
+async fn run_async_bytes(
+    bytes: &[u8],
+    composition: Option<Arc<dyn Composition>>,
+    factory: Option<Arc<dyn LocalCollaboratorFactory>>,
+) -> Result<(), String> {
+    let started = std::time::Instant::now();
+    let value: Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
     // Serde's struct deserializer also accepts sequences. Trusted-local closed
     // configuration is JSON objects, not positional arrays.
     if !home_config_shape(&value)
@@ -134,7 +168,17 @@ async fn run_async(
         return Err("installed Work cannot bypass a producer output lease".into());
     }
     // Keep the original parser stream: Value would erase duplicate pin fields.
-    let config: FileConfig = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+    let config: FileConfig = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+    let browser_original = composition
+        .as_ref()
+        .and_then(|owner| owner.browser_original());
+    if browser_original.is_some()
+        && (!config.identity_stdin || config.identity_path.is_some() || config.invite.is_some())
+    {
+        return Err(
+            "original browser receiver requires retained stdin identity without enrollment".into(),
+        );
+    }
     let hub = config.hub.parse().map_err(|e| format!("{e}"))?;
     let device = config.device.parse().map_err(|e| format!("{e}"))?;
     let key = identity::load(config.identity_path.as_deref(), config.identity_stdin)?;
@@ -151,6 +195,7 @@ async fn run_async(
     }
     let providers = match (&config.work_executor, &composition) {
         (None, None) => BTreeMap::new(),
+        (None, Some(owner)) if owner.browser_original().is_some() => BTreeMap::new(),
         (Some(settings), Some(owner)) if settings.is_object() => {
             owner.entry_authorities(settings)?
         }
@@ -191,15 +236,31 @@ async fn run_async(
         None => ReceiverCollaborators::default(),
     };
     #[cfg(feature = "native-engine")]
-    let handler = DeviceHandler::new_with_receiver_collaborators(
-        device_config,
-        authority,
-        &config.validator_path,
-        clock,
-        config.adapters,
-        providers,
-        collaborators,
-    )?;
+    let handler = if let Some((binding, owner)) = browser_original.clone() {
+        if config.home_peering.is_some() || device_config.profile.is_some() || !providers.is_empty()
+        {
+            return Err("browser receiver requires original adapter ownership".into());
+        }
+        DeviceHandler::new_with_browser_original_adapters(
+            device_config,
+            authority,
+            &config.validator_path,
+            clock,
+            config.adapters,
+            binding,
+            owner,
+        )?
+    } else {
+        DeviceHandler::new_with_receiver_collaborators(
+            device_config,
+            authority,
+            &config.validator_path,
+            clock,
+            config.adapters,
+            providers,
+            collaborators,
+        )?
+    };
     #[cfg(not(feature = "native-engine"))]
     let handler = {
         if !providers.is_empty() || factory.is_some() {
@@ -299,11 +360,15 @@ async fn run_async(
     let (stop_composition, stopped) = tokio::sync::oneshot::channel();
     let composed = async {
         match &composition {
-            Some(owner) => owner.run(composed_handler, stopped).await,
+            Some(owner) => {
+                owner
+                    .run_connected(composed_handler, session.clone(), stopped)
+                    .await
+            }
             None => std::future::pending().await,
         }
     };
-    let serve = session.serve(Arc::new(handler));
+    let serve = session.clone().serve(Arc::new(handler));
     let peering = async {
         match config.home_peering {
             Some(settings) => settings.run(endpoint.clone(), home_authority).await,

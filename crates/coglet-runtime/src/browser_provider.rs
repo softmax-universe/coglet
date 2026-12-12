@@ -220,10 +220,17 @@ impl RuntimeService {
         if !destination.valid() {
             return Err(denied());
         }
-        let frames = provider_frames(
-            destination,
-            json!({"status":"failed","value":{"code":"permission_denied","message":"work failed","retryable":false}}),
-        )?;
+        let timeout = self
+            .state
+            .runtime
+            .pending_actions
+            .get(action)
+            .filter(|a| self.timeout_browser_failure(request, &a["args"], now))
+            .map(|a| a["args"]["value"].clone());
+        let value = timeout.unwrap_or_else(
+            || json!({"code":"permission_denied","message":"work failed","retryable":false}),
+        );
+        let frames = provider_frames(destination, json!({"status":"failed","value":value}))?;
         let original =
             self.prepare_browser_permission_failure_dispatch(speech, request, action, now)?;
         Ok(BrowserProviderAttempt {

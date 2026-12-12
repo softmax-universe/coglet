@@ -53,6 +53,8 @@ struct Config {
     /// pinned private runtime socket); absent = disabled. See `work_service`.
     #[serde(default)]
     work_adapter: Option<coglet_hub::work_service::Settings>,
+    #[serde(default)]
+    browser_work: Option<coglet_hub::work_router::BrowserRemoteSettings>,
     /// Optional fixed IPv4 UDP port for `iroh::Endpoint`; absent = ephemeral `:0`.
     #[serde(default)]
     bind_port: Option<u16>,
@@ -554,6 +556,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     )?;
     let kernel = match config.realtime {
         Some(settings) => kernel.with_realtime(Arc::new(settings.build()?)),
+        None => kernel,
+    };
+    let kernel = match config.browser_work {
+        Some(settings) => kernel.with_browser_work(settings)?,
         None => kernel,
     };
     let mut invites = BTreeMap::new();

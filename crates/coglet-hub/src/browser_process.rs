@@ -33,6 +33,9 @@ use std::{
 
 #[path = "browser_administrator.rs"]
 mod administrator;
+#[path = "browser_receiver_process.rs"]
+mod receiver;
+pub use receiver::run_receiver;
 
 type Result<T> = std::result::Result<T, String>;
 const CONFIG_LIMIT: u64 = 1_048_576;
@@ -499,19 +502,42 @@ pub fn run(config_path: &Path) -> Result<()> {
             .await
             .map_err(|_| denied())
         };
-        let mut supervisor =
-            tokio::time::timeout_at(tokio::time::Instant::from_std(until), prepare)
-                .await
-                .map_err(|_| denied())??;
+        let supervisor = tokio::time::timeout_at(tokio::time::Instant::from_std(until), prepare)
+            .await
+            .map_err(|_| denied())??;
+        tokio::task::spawn_blocking(move || {
+            drive_supervisor(supervisor, control, administrator, until, None)
+        })
+        .await
+        .map_err(|_| denied())?
+    })
+}
+
+fn drive_supervisor(
+    mut supervisor: BrowserInstalledSupervisor,
+    control: UnixStream,
+    administrator: UnixStream,
+    until: Instant,
+    mut stopped: Option<tokio::sync::oneshot::Receiver<()>>,
+) -> Result<()> {
+    std::thread::scope(move |scope| {
         let mut administrator = administrator::Channel::new(administrator, until)?;
         let child = supervisor.handoff_child().map_err(|_| denied())?;
         let worker = std::thread::Builder::new()
             .name("browser-original-control".into())
-            .spawn(move || child.serve(control))
+            .spawn_scoped(scope, move || child.serve(control))
             .map_err(|_| denied())?;
         println!("{}", serde_json::json!({"stage":"ready"}));
         let mut result = Ok(());
         let reason = loop {
+            if stopped.as_mut().is_some_and(|stop| {
+                !matches!(
+                    stop.try_recv(),
+                    Err(tokio::sync::oneshot::error::TryRecvError::Empty)
+                )
+            }) {
+                break StopReason::Disconnect;
+            }
             if worker.is_finished() {
                 break StopReason::Disconnect;
             }
@@ -526,7 +552,7 @@ pub fn run(config_path: &Path) -> Result<()> {
                 result = Err(denied());
                 break StopReason::DriverFailure;
             }
-            tokio::time::sleep(Duration::from_millis(5)).await;
+            std::thread::sleep(Duration::from_millis(5));
         };
         // Fence synchronously FIRST. The dispatcher sees that fence in its
         // bounded read loop; join it before dropping SDK/actuator/runtime state.
