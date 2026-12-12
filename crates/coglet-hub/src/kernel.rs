@@ -17,6 +17,7 @@ use std::{
 };
 use tokio::sync::Semaphore;
 mod actions;
+mod browser_work;
 #[cfg(unix)]
 pub mod console;
 #[cfg(unix)]
@@ -35,7 +36,6 @@ pub mod saga;
 mod sender;
 #[cfg(test)]
 mod tests;
-
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct EventGrant {
@@ -65,6 +65,7 @@ struct Liveness {
     sessions: std::collections::BTreeSet<u64>,
 }
 struct State {
+    browser_work: Option<crate::work_router::browser_remote::BrowserRemote>,
     realtime_replies: Vec<realtime_publication::Binding>,
     elapsed: Arc<dyn Fn() -> Duration + Send + Sync>,
     presence_clock: Arc<dyn Fn() -> Option<crate::presence::MonotonicSample> + Send + Sync>,
@@ -451,6 +452,7 @@ impl Kernel {
         sender::initialize(&store.db)?;
         Ok(Self {
             state: Arc::new(Mutex::new(State {
+                browser_work: None,
                 realtime_replies: Vec::new(),
                 elapsed,
                 presence_clock,
@@ -793,7 +795,6 @@ impl Kernel {
         })
         .await
     }
-
     pub async fn presence_grant(
         &self,
         actor: String,
@@ -807,7 +808,6 @@ impl Kernel {
         })
         .await
     }
-
     pub async fn presence_revoke_grant(
         &self,
         actor: String,
