@@ -100,38 +100,6 @@ fn read_protected_config(file: File) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::os::unix::fs::PermissionsExt;
-
-    #[test]
-    fn receiver_configuration_retains_validated_descriptor_after_path_replacement() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("receiver.json");
-        fs::write(&path, b"{\"validated\":true}").unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
-        let file = protected_file(&path).unwrap();
-        let replacement = dir.path().join("replacement.json");
-        fs::write(&replacement, b"{\"validated\":false}").unwrap();
-        fs::rename(&replacement, &path).unwrap();
-        assert_eq!(
-            read_protected_config(file).unwrap(),
-            b"{\"validated\":true}"
-        );
-    }
-
-    #[test]
-    fn receiver_configuration_bounds_descriptor_reads() {
-        let mut file = tempfile::tempfile().unwrap();
-        use std::io::{Seek, Write};
-        file.write_all(&vec![b' '; CONFIG_LIMIT as usize + 1])
-            .unwrap();
-        file.rewind().unwrap();
-        assert!(read_protected_config(file).is_err());
-    }
-}
-
 pub fn run_receiver(receiver: &Path, original: &Path) -> Result<()> {
     let mut bytes = Vec::new();
     protected_file(original)?
@@ -180,4 +148,36 @@ pub fn run_receiver(receiver: &Path, original: &Path) -> Result<()> {
         })),
     )
     .map_err(|_| denied())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn receiver_configuration_retains_validated_descriptor_after_path_replacement() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("receiver.json");
+        fs::write(&path, b"{\"validated\":true}").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        let file = protected_file(&path).unwrap();
+        let replacement = dir.path().join("replacement.json");
+        fs::write(&replacement, b"{\"validated\":false}").unwrap();
+        fs::rename(&replacement, &path).unwrap();
+        assert_eq!(
+            read_protected_config(file).unwrap(),
+            b"{\"validated\":true}"
+        );
+    }
+
+    #[test]
+    fn receiver_configuration_bounds_descriptor_reads() {
+        let mut file = tempfile::tempfile().unwrap();
+        use std::io::{Seek, Write};
+        file.write_all(&vec![b' '; CONFIG_LIMIT as usize + 1])
+            .unwrap();
+        file.rewind().unwrap();
+        assert!(read_protected_config(file).is_err());
+    }
 }
