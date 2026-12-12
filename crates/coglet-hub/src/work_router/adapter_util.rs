@@ -43,9 +43,28 @@ pub(super) fn refusal(e: &Error) -> Option<(&'static str, &'static str)> {
 }
 
 impl Store {
-    /// Read-only precheck of the envelope window the ordinary adapter will
-    /// enforce, so callers can refuse before retaining any dependent evidence.
-    pub(in crate::work_router) fn work_adapter_precheck_window(
+    /// Read-only precheck of the whole `act` envelope and the window the ordinary
+    /// adapter will enforce (schema, action-id collision, epoch, deadline), so
+    /// callers refuse before retaining any dependent evidence.
+    pub(in crate::work_router) fn work_adapter_precheck(
+        &self,
+        surface: &str,
+        act: &Value,
+        adapter_us: u64,
+    ) -> Result<()> {
+        let e = super::parse_envelope(surface, act)?;
+        {
+            let tx = self.db.unchecked_transaction()?;
+            if let Some(row) = super::load_row(&tx, &e.coglet, &e.id)?
+                && row.digest != e.digest
+            {
+                return Err(Error::Conflict(0));
+            }
+        }
+        self.work_adapter_precheck_window(surface, e.grant_epoch, e.deadline, adapter_us)
+    }
+
+    fn work_adapter_precheck_window(
         &self,
         surface: &str,
         grant_epoch: u64,

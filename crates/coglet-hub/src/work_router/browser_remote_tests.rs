@@ -781,3 +781,30 @@ fn closed_completion_refuses_free_text_code_and_extra_fields() {
     extra["url"] = json!("https://example.com/");
     assert!(!super::closed_completion(&extra));
 }
+
+#[tokio::test]
+async fn routine_owner_lifetime_churn_does_not_exhaust_epoch_capacity() {
+    let endpoint = || {
+        Endpoint::builder(presets::Minimal)
+            .alpns(vec![ALPN.to_vec()])
+            .bind_addr(std::net::SocketAddr::from(([127, 0, 0, 1], 0)))
+            .unwrap()
+            .bind()
+    };
+    let hub = endpoint().await.unwrap();
+    let device = endpoint().await.unwrap();
+    let mut env = Env::new(hub.id(), device.id());
+    let kernel = Kernel::open(env._dir.path(), hub.id(), Arc::new(|| Some(100))).unwrap();
+    kernel.open_window(Duration::from_secs(60)).await.unwrap();
+    let invite = kernel
+        .invite(device.id(), Duration::from_secs(60), vec![])
+        .await
+        .unwrap();
+    let (session, _peer) = connect(&hub, &device, &kernel, Some(invite)).await;
+    // 600 lifetimes = 1200 pins: the former 1024 Store-wide cap (512 lifetimes)
+    // would have refused routine 30 s lease churn here.
+    for _ in 0..600 {
+        env.remote.lease = None;
+        env.open(&session).unwrap();
+    }
+}

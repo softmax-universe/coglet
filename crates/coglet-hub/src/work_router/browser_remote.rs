@@ -534,19 +534,14 @@ impl BrowserRemote {
                 }) {
                     return Err(Error::Invalid);
                 }
-                store.work_adapter_precheck_window(
-                    surface,
-                    num(act, "grant_epoch")?,
-                    num(action, "deadline")?,
-                    sample()?.1,
-                )?;
+                store.work_adapter_precheck(surface, act, sample()?.1)?;
                 if action["args"]["status"] == "succeeded" {
                     store.retain_remote_browser_evidence(
                         &origin,
                         &executor,
                         request,
                         &body["evidence"],
-                        &clock,
+                        &|| Ok(sample()?.0.work),
                     )?;
                 } else if !body["evidence"].is_null() || !fixed_failure(&action["args"]) {
                     return Err(Error::Denied);
@@ -570,15 +565,31 @@ impl BrowserRemote {
                 let event = if result.accepted
                     && !result.replayed
                     && store.work_browser_pair_report(&origin, request, || {
-                        Ok((clock, Box::new(ready(request))))
+                        let (fresh, t) = sample()?;
+                        Ok((
+                            fresh.work,
+                            Box::new(DeviceReadiness {
+                                now: t,
+                                ..ready(request)
+                            }),
+                        ))
                     })? {
                     store.work_router_take_report_browser_guarded(
                         &origin,
                         request,
                         true,
-                        &clock,
+                        &sample()?.0.work,
                         |_| Ok(()),
-                        Some(&mut || Ok((clock, Box::new(ready(request))))),
+                        Some(&mut || {
+                            let (fresh, t) = sample()?;
+                            Ok((
+                                fresh.work,
+                                Box::new(DeviceReadiness {
+                                    now: t,
+                                    ..ready(request)
+                                }),
+                            ))
+                        }),
                     )?;
                     Some(store.work_browser_retain_delivery_for(
                         WorkRole::Origin,
@@ -586,7 +597,7 @@ impl BrowserRemote {
                         request,
                         &s.origin_surface,
                         lease.epoch[0],
-                        &now,
+                        &sample()?.0,
                     )?)
                 } else {
                     None
@@ -645,7 +656,7 @@ impl Store {
         executor: &Witness,
         request: &str,
         evidence: &Value,
-        now: &WorkClock,
+        clock: &dyn Fn() -> Result<WorkClock>,
     ) -> Result<()> {
         use super::browser::{agreement::check_completion_evidence, retained_pin};
         let projection =
@@ -659,6 +670,8 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        // Sampled inside the writer transaction, not at RPC entry.
+        let now = &clock()?;
         for operation in [&projection.open, &projection.keep] {
             if !tx.query_row(
                 "SELECT EXISTS(SELECT 1 FROM work_browser_polls WHERE request=?1

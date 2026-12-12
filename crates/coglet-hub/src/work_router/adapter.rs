@@ -34,12 +34,12 @@
 //!
 //! Finite capacity: [`MAX_ACTIONS`] immutable rows (accepted and rejected alike,
 //! never evicted, then `Error::Full` without recording), [`MAX_SURFACES`],
-//! [`MAX_EPOCHS`] pins, envelopes of at most [`MAX_ENVELOPE_BYTES`].
+//! [`MAX_EPOCHS`] pins (two per remote browser owner lifetime; exhaustion fails closed), envelopes of at most [`MAX_ENVELOPE_BYTES`].
 use super::*;
 
 pub const MAX_ACTIONS: i64 = 4096;
 pub const MAX_SURFACES: i64 = 64;
-pub const MAX_EPOCHS: i64 = 1024;
+pub const MAX_EPOCHS: i64 = 16384;
 pub const MAX_ENVELOPE_BYTES: usize = 64 * 1024;
 pub const MAX_SEQ_RESERVE: u64 = 128;
 /// Farthest accepted action deadline ahead of the adapter clock (spec: 60 s).
