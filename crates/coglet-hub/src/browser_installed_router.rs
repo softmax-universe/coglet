@@ -558,6 +558,7 @@ impl BrowserInstalledRouter {
         request: &str,
         destination: &coglet_runtime::browser_work::BrowserProviderDestination,
     ) -> Result<()> {
+        self.require_store_writer()?;
         self.administrator_original(request)?;
         let service = self.origin.service();
         let mut runtime = service.lock().map_err(|_| Error::Unavailable)?;
@@ -576,6 +577,7 @@ impl BrowserInstalledRouter {
     /// operation or provider disclosure; the existing runtime WAL owns consent.
     /// No caller-supplied assignment, URL, correlation or result is accepted.
     pub fn provision_private_execution(&mut self, request: &str) -> Result<()> {
+        self.require_store_writer()?;
         if self.retired
             || Instant::now() >= self.until
             || !matches!(self.requests.get(request), Some(Stage::AwaitingApproval))
@@ -641,9 +643,7 @@ impl BrowserInstalledRouter {
         publication: &mut coglet_runtime::InstalledBrowserPublication<'_>,
         cx: &mut std::task::Context<'_>,
     ) -> Result<std::task::Poll<std::io::Result<bool>>> {
-        #[cfg(feature = "browser-installed-host")]
-        if self.remote.is_some() { return self.remote_provider(publication, cx); }
-        if self.retired || Instant::now() >= self.until {
+        if self.require_store_writer().is_err() || self.retired || Instant::now() >= self.until {
             publication.abort();
             return Err(Error::Unavailable);
         }
@@ -672,6 +672,16 @@ impl BrowserInstalledRouter {
                 .map_err(|e| e.to_string())?
         });
         result.map_err(|_| Error::Denied)
+    }
+
+    fn require_store_writer(&mut self) -> Result<()> {
+        // A remote Store reply releases its transaction before a Mini syscall.
+        // The existing remote protocol cannot fence a Pending or partial write.
+        if self.store.is_none() {
+            self.boundary = "canonical_store_writer_unavailable";
+            return Err(Error::Unavailable);
+        }
+        Ok(())
     }
 
     fn poll_effect(&mut self) -> Result<bool> {
@@ -710,6 +720,7 @@ impl BrowserInstalledRouter {
         if self.dispatch.is_none() && selected.is_none() {
             return Ok(false);
         }
+        self.require_store_writer()?;
         let os = self.origin.service();
         let origin = os.lock().map_err(|_| Error::Unavailable)?;
         let es = self.executor.service();
@@ -732,15 +743,6 @@ impl BrowserInstalledRouter {
             .map_err(|_| Error::Denied)?;
         self.boundary = "browser_prepare";
         if let Some((request, action)) = selected {
-            #[cfg(feature = "browser-installed-host")]
-            if let Some(remote) = &self.remote {
-                remote.check_assignment(&request)?;
-                let time = sample(&runtime)?.work.logical_us.ok_or(Error::DeadlineExceeded)?;
-                self.dispatch = Some(remote.authorize(|| runtime.prepare_browser_work_dispatch(
-                    &self.registration, self.executor.session(), self.browser.session(), &request, &action, time,
-                ))?);
-                return Ok(false);
-            }
             self.dispatch = Some(self.store.as_mut().ok_or(Error::Unavailable)?.work_browser_prepare_dispatch_current(
                 &self.executor_witness,
                 &request,
@@ -784,27 +786,6 @@ impl BrowserInstalledRouter {
             .and_then(|p| p.with_origin(&origin, self.origin.session()))
             .map_err(|_| Error::Denied)?;
         self.boundary = "browser_poll";
-        #[cfg(feature = "browser-installed-host")]
-        let result = if let Some(remote) = &self.remote {
-            remote.check_assignment(&request)?;
-            let time = sample(&runtime)?.work.logical_us.ok_or(Error::DeadlineExceeded)?;
-            remote.handler.with_browser_receiver_authority(&remote.owner, &remote.executor, |current| {
-                runtime.poll_browser_work_dispatch(&self.registration, self.executor.session(), browser,
-                    attempt, time, |bytes| writer.poll_write(&permit, bytes, &mut || {
-                        current().and_then(|_| remote.live()).map_err(std::io::Error::other)
-                    }))
-            }).map_err(|_| Error::Denied)?
-        } else { self.store.as_mut().ok_or(Error::Unavailable)?.work_browser_poll_dispatch(
-            &self.executor_witness,
-            &runtime,
-            &self.registration,
-            self.executor.session(),
-            browser,
-            attempt,
-            || sample(&runtime).map(|n| n.work).unwrap_or_default(),
-            |bytes, recheck| writer.poll_write(&permit, bytes, recheck),
-        )? };
-        #[cfg(not(feature = "browser-installed-host"))]
         let result = self.store.as_mut().ok_or(Error::Unavailable)?.work_browser_poll_dispatch(
             &self.executor_witness,
             &runtime,
