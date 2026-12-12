@@ -363,7 +363,11 @@ impl coglet_proto::transport::OperationHandler for Connection {
         request: Value,
     ) -> Pin<Box<dyn Future<Output = Value> + Send + 'a>> {
         Box::pin(async move {
-            let reply = self.service.kernel.handle(context, request).await;
+            let reply = if request["method"] == "hub.browser_work" {
+                self.service.kernel.browser_work(self.session.clone(), context, request).await
+            } else {
+                self.service.kernel.handle(context, request).await
+            };
             if reply["type"] == "reply" {
                 let _ = self.service.attach_token(self.session.clone(), self.token);
             }
