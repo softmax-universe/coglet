@@ -24,7 +24,7 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
         BEGIN SELECT RAISE(ABORT,'original browser request pin is immutable'); END;")?;
     Ok(())
 }
-pub(super) fn retained_pin(
+pub(in crate::work_router) fn retained_pin(
     tx: &Connection,
     role: WorkRole,
     request: &str,
@@ -44,7 +44,7 @@ pub(super) fn retained_pin(
     ))
 }
 /// Validate the closed receipt projection against the already admitted action.
-pub(super) fn check_completion_evidence(
+pub(in crate::work_router) fn check_completion_evidence(
     original: &Value,
     correlation: &str,
     binding: &BrowserBinding,

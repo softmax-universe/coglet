@@ -60,7 +60,7 @@ impl Store {
         authority_current: bool,
         mut observe: impl FnMut(&Transaction<'_>) -> Result<WorkClock>,
         mut browser_current: Option<
-            &mut dyn FnMut() -> Result<coglet_runtime::browser_work::BrowserExecutionReadiness>,
+            &mut dyn FnMut() -> Result<Box<dyn browser::Readiness>>,
         >,
     ) -> Result<Value> {
         // ONE writer owns the exact link/item, current Authority, peering and
@@ -86,7 +86,7 @@ impl Store {
         now.logical_us.ok_or(Error::DeadlineExceeded)?;
         if browser_work {
             let readiness = browser_current.as_mut().ok_or(Error::Unavailable)?()?;
-            browser::check_readiness(&tx, WorkRole::Executor, request, &readiness, &now)?;
+            browser::check_readiness(&tx, WorkRole::Executor, request, readiness.as_ref(), &now)?;
         }
         check_link_witness(&tx, &link, consumer, now.unix_s)?;
         if browser_local::pair(&tx, &link)?.is_none() {
@@ -110,7 +110,7 @@ impl Store {
         check_link_witness(&tx, &link, consumer, fresh.unix_s)?;
         if browser_work {
             let readiness = browser_current.as_mut().ok_or(Error::Unavailable)?()?;
-            browser::check_readiness(&tx, WorkRole::Executor, request, &readiness, &fresh)?;
+            browser::check_readiness(&tx, WorkRole::Executor, request, readiness.as_ref(), &fresh)?;
         }
         if item.cancel
             || !matches!(item.state.as_str(), "claimed" | "assigned")

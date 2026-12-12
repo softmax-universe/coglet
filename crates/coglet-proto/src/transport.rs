@@ -64,7 +64,7 @@ impl Role {
         match method {
             "hub.receipt" | "hub.cancel" | "presence.request" => true,
             "hub.enroll" | "hub.events" | "hub.health" | "presence.get" | "presence.set"
-            | "hub.realtime_token" => self == Role::Device,
+            | "hub.realtime_token" | "hub.browser_work" => self == Role::Device,
             _ => self == Role::Hub,
         }
     }
@@ -1039,6 +1039,15 @@ impl Session {
     }
 
     fn check_reply(&self, request: &Value, reply: &Value) -> Result<(), TransportError> {
+        if request["method"] == "hub.browser_work" && reply["type"] == "reply" {
+            if reply.as_object().is_none_or(|o| o.len() != 3)
+                || reply["correlation_id"] != request["correlation_id"]
+                || !reply["result"].is_object()
+            {
+                return Err(error("browser work reply shape"));
+            }
+            return validate("profile-map", &reply["result"]);
+        }
         validate("hub-frame", reply)?;
         if reply["correlation_id"] != request["correlation_id"] {
             return Err(error("correlation mismatch"));
@@ -1104,7 +1113,21 @@ impl Session {
     }
 
     fn validate_request(&self, request: &Value) -> Result<(), TransportError> {
-        if request["method"] == "hub.install" {
+        if request["method"] == "hub.browser_work" {
+            validate_unknown_envelope(request)?;
+            validate("coglet-id", &request["target"])?;
+            if request.get("context").is_some()
+                || request["params"].as_object().is_none_or(|p| p.len() != 2)
+                || !matches!(request["params"]["operation"].as_str(), Some(
+                    "open" | "intent.request" | "intent.complete" | "intent.cancel"
+                    | "intent.assign.ack" | "intent.report.ack"
+                ))
+                || !request["params"]["body"].is_object()
+            {
+                return Err(error("browser work request shape"));
+            }
+            Ok(())
+        } else if request["method"] == "hub.install" {
             crate::signing::validate_install_request(request, (self.clock)()).map_err(error)
         } else {
             validate("hub-request", request)
@@ -1177,6 +1200,9 @@ impl Session {
             // validation. Only a closed, well-framed envelope may receive a
             // correlated refusal; it is never passed to an operation handler.
             let unknown_method = request["method"].as_str().is_some_and(|method| {
+                if method == "hub.browser_work" {
+                    return false;
+                }
                 crate::manage_names::canonical_method(method, (self.clock)())
                     .map_or(true, |name| validate("hub-method", &json!(name)).is_err())
             });

@@ -203,7 +203,7 @@ impl Lifetime {
 pub struct BrowserInstalledSupervisor {
     peer: NativeBrowserOriginalControlPeer,
     router: BrowserInstalledRouter,
-    lifetime: Lifetime,
+    lifetime: Option<Lifetime>,
     closed: bool,
     // Independent, immutable explicit decisions, valid only in this lifetime.
     execution_decisions: BTreeMap<String, bool>,
@@ -276,12 +276,26 @@ impl BrowserInstalledSupervisor {
         Ok(Self {
             peer,
             router,
-            lifetime: state,
+            lifetime: Some(state),
             closed: false,
             execution_decisions: BTreeMap::new(),
             disclosure_decisions: BTreeMap::new(),
             refused_disclosures: BTreeSet::new(),
         })
+    }
+    #[cfg(feature = "browser-installed-host")]
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn open_remote(
+        session: coglet_proto::transport::Session, handler: &DeviceHandler, binding: &BrowserBinding,
+        browser: BrowserWorkAdapterSession, origin: Witness, executor: Witness,
+        connection: NativeBrowserProviderConnection, speech: SurfaceSession, lifetime: Duration,
+    ) -> Result<Self> {
+        let provider = InstalledBrowserProvider::attach(handler.clone(), origin.target.clone(), connection)
+            .map_err(|_| Error::Denied)?;
+        let peer = NativeBrowserOriginalControlPeer::new(provider, speech).map_err(|_| Error::Denied)?;
+        let router = BrowserInstalledRouter::open_remote(handler,session,binding,origin,executor,browser,lifetime).await?;
+        Ok(Self { peer,router,lifetime:None,closed:false,execution_decisions:BTreeMap::new(),
+            disclosure_decisions:BTreeMap::new(),refused_disclosures:BTreeSet::new() })
     }
     /// Exactly one child-local control owner; no function pointer crosses IPC.
     pub fn handoff_child(&mut self) -> Result<coglet_runtime::NativeBrowserChildControl> {
@@ -504,7 +518,8 @@ impl BrowserInstalledSupervisor {
         self.closed = true;
         self.peer.fence();
         self.router.close();
-        self.lifetime.retire(reason)
+        if let Some(lifetime) = &mut self.lifetime { lifetime.retire(reason)?; }
+        Ok(())
     }
 }
 impl Drop for BrowserInstalledSupervisor {

@@ -65,6 +65,7 @@ struct Liveness {
     sessions: std::collections::BTreeSet<u64>,
 }
 struct State {
+    browser_work: Option<crate::work_router::browser_remote::BrowserRemote>,
     realtime_replies: Vec<realtime_publication::Binding>,
     elapsed: Arc<dyn Fn() -> Duration + Send + Sync>,
     presence_clock: Arc<dyn Fn() -> Option<crate::presence::MonotonicSample> + Send + Sync>,
@@ -179,6 +180,13 @@ impl State {
         Ok(r)
     }
     fn operation(&mut self, context: RequestContext, request: &Value) -> Result<Value> {
+        if request["method"] == "hub.browser_work" {
+            if context.local != self.hub || context.deadline <= tokio::time::Instant::now() {
+                return Err(Error::Denied);
+            }
+            return self.browser_work.as_mut().ok_or(Error::Unavailable)?
+                .operation(&mut self.store, &context, request, (self.clock)());
+        }
         if context.local != self.hub || !valid("hub-request", request) {
             return Err(Error::Invalid);
         }
@@ -451,6 +459,7 @@ impl Kernel {
         sender::initialize(&store.db)?;
         Ok(Self {
             state: Arc::new(Mutex::new(State {
+                browser_work: None,
                 realtime_replies: Vec::new(),
                 elapsed,
                 presence_clock,
@@ -934,6 +943,12 @@ impl crate::realtime::SecretAccess for RealtimeSecretAccess {
 impl Kernel {
     /// Install trusted host realtime policy (ADR-0050). Without it every request
     /// from a granted peer fails `unavailable`; an ungranted peer is still denied.
+    pub fn with_browser_work(self, settings: crate::work_router::BrowserRemoteSettings) -> Result<Self> {
+        self.state.lock().map_err(|_| Error::Unavailable)?.browser_work =
+            Some(crate::work_router::browser_remote::BrowserRemote::new(settings)?);
+        Ok(self)
+    }
+
     pub fn with_realtime(mut self, minter: Arc<dyn crate::realtime::RealtimeMinter>) -> Self {
         self.realtime = Some(minter);
         self
