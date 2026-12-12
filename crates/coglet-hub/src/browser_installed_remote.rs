@@ -2,24 +2,22 @@
 //! Work provenance. Current operation and disclosure permission stay on Mini.
 use super::*;
 use coglet_proto::transport::Session;
-use coglet_runtime::{InstalledBrowserPublication, browser_work::BrowserBinding};
+use coglet_runtime::browser_work::BrowserBinding;
 use std::collections::BTreeSet;
-use std::task::{Context, Poll};
 
 pub(super) struct Remote {
     session: Session,
     binding: [u8; 32],
     lifetime: String,
-    pub(super) handler: DeviceHandler,
-    pub(super) owner: String,
-    pub(super) executor: String,
+    handler: DeviceHandler,
+    owner: String,
+    executor: String,
     originals: BTreeMap<String, Value>,
     deliveries: BTreeMap<String, Value>,
     assignments: BTreeSet<String>,
-    returns: BTreeSet<String>,
 }
 impl Remote {
-    pub(super) fn live(&self) -> std::result::Result<(), String> {
+    fn live(&self) -> std::result::Result<(), String> {
         if self.session.channel_binding().ok() != Some(self.binding) {
             return Err("unavailable: original hub session lost".into());
         }
@@ -30,12 +28,12 @@ impl Remote {
         self.live().map_err(|_| Error::Unavailable)
     }
 
-    pub(super) fn check_assignment(&self, request: &str) -> Result<()> {
+    fn check_assignment(&self, request: &str) -> Result<()> {
         self.check_link()?;
         if self.assignments.contains(request) { Ok(()) } else { Err(Error::Denied) }
     }
 
-    pub(super) fn authorize<T>(&self, apply: impl FnOnce() -> coglet_runtime::Result<T>) -> Result<T> {
+    fn authorize<T>(&self, apply: impl FnOnce() -> coglet_runtime::Result<T>) -> Result<T> {
         self.handler.with_browser_receiver_authority(&self.owner, &self.executor, |current| {
             current()?;
             self.live()?;
@@ -111,7 +109,7 @@ impl BrowserInstalledRouter {
             binding: session.channel_binding().map_err(|_| Error::Unavailable)?, session,
             lifetime: correlation(), handler: handler.clone(), owner: origin_witness.target.clone(),
             executor: executor_witness.target.clone(), originals: BTreeMap::new(), deliveries: BTreeMap::new(),
-            assignments: BTreeSet::new(), returns: BTreeSet::new(),
+            assignments: BTreeSet::new(),
         };
         let start = now(&origin)?.adapter_us.ok_or(Error::DeadlineExceeded)?;
         let reply = remote.exchange(&remote.lifetime, &remote.owner, "open", json!({
@@ -166,13 +164,12 @@ impl BrowserInstalledRouter {
                 for field in ["request","owner","executor","turn","call","epoch","deadline"] {
                     if req[field] != original["args"][field] { return Err(Error::Denied); }
                 }
-                remote.assignments.remove(request);
-                remote.returns.remove(request);
                 let es = self.executor.service();
                 let mut runtime = es.lock().map_err(|_| Error::Unavailable)?;
                 if runtime.browser_assignment_receipt(request).is_ok() {
                     runtime.fence_browser_work(request).map_err(|_| Error::Denied)?;
                 }
+                remote.assignments.remove(request);
                 &mut self.origin
             }
             (WorkRole::Executor, "intent.complete") => {
@@ -253,28 +250,9 @@ impl BrowserInstalledRouter {
         let digest = coglet_runtime::digest(&coglet_runtime::cbor(&receipt).map_err(|_| Error::Invalid)?);
         let response = remote.submit(target, operation, json!({"receipt":receipt}),clock)?;
         if response["ack"] != digest { return Err(Error::Denied); }
-        if report { remote.returns.insert(request.into()); } else { remote.assignments.insert(request.into()); }
+        if !report { remote.assignments.insert(request.into()); }
         self.requests.insert(request.into(), if report { Stage::Returned } else { Stage::Received });
         Ok(())
     }
 
-    pub(super) fn remote_provider(
-        &mut self, publication: &mut InstalledBrowserPublication<'_>, cx: &mut Context<'_>,
-    ) -> Result<Poll<std::io::Result<bool>>> {
-        let remote = self.remote.as_ref().ok_or(Error::Unavailable)?;
-        if self.retired || Instant::now() >= self.until || remote.check_link().is_err() {
-            publication.abort();
-            return Err(Error::Unavailable);
-        }
-        publication.poll_with_store_boundary(cx, |native| {
-            let original = native.request()?;
-            let request = original["request"].as_str().ok_or("permission_denied")?;
-            if !remote.returns.contains(request) || remote.originals[request]["args"] != original
-                || native.owner() != remote.owner || native.executor() != remote.executor
-                || native.binding() != self.registration.binding() { return Err("permission_denied".into()); }
-            remote.handler.with_browser_receiver_authority(&remote.owner, &remote.executor, |current| {
-                native.poll(&|_, _, _| current().and_then(|_| remote.live()))
-            })
-        }).map_err(|_| Error::Denied)
-    }
 }
