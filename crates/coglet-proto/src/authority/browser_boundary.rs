@@ -100,6 +100,12 @@ impl Authority {
             {
                 return Err(deny());
             }
+            if retained
+                .get()
+                .is_some_and(|until| !Self::browser_poll_margin_left(until))
+            {
+                return Err(deny());
+            }
             Ok(end)
         };
         recheck()?;

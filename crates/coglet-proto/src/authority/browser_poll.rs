@@ -116,8 +116,13 @@ impl Authority {
                 &[&hub, target, &device, signed],
             )
         });
-        // Margin LAST: slow reads above must not consume it unnoticed.
-        rows && until.saturating_sub(BROWSER_POLL_FINAL_MARGIN_SECS) > wall_secs()
+        rows && Self::browser_poll_margin_left(until)
+    }
+
+    /// Cheap pure clock comparison, repeated as the very last step of the final
+    /// check so slow reads or signature work cannot consume the margin unseen.
+    pub(super) fn browser_poll_margin_left(until: i64) -> bool {
+        until.saturating_sub(BROWSER_POLL_FINAL_MARGIN_SECS) > wall_secs()
     }
 
     pub fn resolve_browser_poll_in(tx: &rusqlite::Transaction<'_>, token: &str) -> Result<()> {

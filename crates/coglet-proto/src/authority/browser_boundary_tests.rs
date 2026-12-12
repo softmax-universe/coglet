@@ -462,3 +462,43 @@ fn browser_poll_held_path_denies_delegation_expiring_during_verification() {
     );
     result.unwrap();
 }
+
+#[test]
+fn browser_poll_margin_is_rechecked_after_final_trusted_clock_sample() {
+    use super::browser_poll::WALL_FIXED;
+    let (_dir, a, hub, device, t) = fixture();
+    let calls = Cell::new(0);
+    a.browser_poll_boundary(
+        hub,
+        device,
+        [(&t[0], 13), (&t[1], 13)],
+        || {
+            // Inside the held recheck the clock is sampled twice (initial, then
+            // FINAL after signature work); `calls` is rebased to 100 in apply
+            // so only the final sample (102) moves the wall clock.
+            calls.set(calls.get() + 1);
+            if calls.get() == 102 {
+                let until = a.0.lock().map(|s| {
+                    s.db.query_row(
+                        "SELECT until FROM proto_browser_poll_holds LIMIT 1",
+                        [],
+                        |r| r.get::<_, i64>(0),
+                    )
+                });
+                if let Ok(Ok(until)) = until {
+                    WALL_FIXED.with(|f| f.set(Some(until - 5)));
+                }
+            }
+            Some(1)
+        },
+        Some("late-margin"),
+        |recheck| {
+            calls.set(100);
+            let result = recheck();
+            WALL_FIXED.with(|f| f.set(None));
+            assert!(result.is_err());
+            Ok(())
+        },
+    )
+    .unwrap();
+}
