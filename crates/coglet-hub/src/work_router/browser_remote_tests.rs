@@ -293,12 +293,14 @@ async fn remote_browser_store_chain_fences_each_poll_and_rejects_wrong_owner_tup
         Err(Error::Denied)
     ));
     env.remote.settings.household = household;
+    let tx = env.store.db.unchecked_transaction().unwrap();
     assert!(
-        !load_item(&env.store.db, WorkRole::Origin, &"1".repeat(32))
+        !load_item(&tx, WorkRole::Origin, &"1".repeat(32))
             .unwrap()
             .unwrap()
             .cancel
     );
+    drop(tx);
     let args = &act["action"]["args"];
     let binding = env.remote.settings.binding.clone();
     let evidence = json!({"request_digest":digest(args).unwrap(),
