@@ -47,6 +47,7 @@ mod browser;
 mod browser_delivery;
 mod browser_local;
 pub(crate) mod browser_remote;
+mod browser_poll;
 pub use browser_remote::BrowserRemoteSettings;
 mod browser_receiver;
 pub mod catalog;
@@ -342,6 +343,7 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
     browser_local::initialize(db)?;
     retirement::initialize(db)?;
     work_admission::initialize(db)?;
+    browser_poll::initialize(db)?;
     Ok(())
 }
 

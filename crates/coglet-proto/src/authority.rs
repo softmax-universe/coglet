@@ -36,6 +36,7 @@ pub mod accepted_refs;
 mod peering;
 pub use peering::EnrollmentPin;
 mod browser_boundary;
+mod browser_poll;
 mod delegation;
 mod operator;
 pub mod patches;
@@ -162,6 +163,7 @@ impl Authority {
           CREATE TABLE IF NOT EXISTS proto_ended_tickets(actor TEXT NOT NULL, ticket TEXT NOT NULL, PRIMARY KEY(actor,ticket));
           CREATE TABLE IF NOT EXISTS proto_grants(peer TEXT NOT NULL, method TEXT NOT NULL, target TEXT NOT NULL, expires TEXT NOT NULL, generation TEXT NOT NULL, PRIMARY KEY(peer,method,target));")?;
         patches::initialize(&mut db).map_err(|_| AuthorityError::Storage)?;
+        Self::initialize_browser_poll(&db)?;
         Ok(Self(Arc::new(Mutex::new(State {
             db,
             window: None,
