@@ -201,14 +201,6 @@ impl Store {
         check_link_witness(&tx, &link, Some(w), now.unix_s)?;
         let (binding, _) = retained_pin(&tx, WorkRole::Origin, request)?;
         let terminal = item.terminal.as_ref().ok_or(Error::Unavailable)?;
-        if retained && (item.cancel || now.logical_us.is_none_or(|t| t >= item.local_deadline)) {
-            audit(
-                &tx,
-                json!({"method":"work_browser.report.receiver_ack","request":request,"outcome":"audit_only"}),
-            )?;
-            tx.commit()?;
-            return Err(Error::Denied);
-        }
         if data["tuple"] != tuple(terminal)?
             || data["request_digest"] != item.digest
             || data["request_action"] != request
@@ -221,6 +213,14 @@ impl Store {
             return Err(Error::Denied);
         }
         browser_delivery::check_ack_in(&tx, WorkRole::Origin, request, data, retained)?;
+        if retained && (item.cancel || now.logical_us.is_none_or(|t| t >= item.local_deadline)) {
+            audit(
+                &tx,
+                json!({"method":"work_browser.report.receiver_ack","request":request,"outcome":"audit_only"}),
+            )?;
+            tx.commit()?;
+            return Err(Error::Denied);
+        }
         let body = serde_json::to_string(data)?;
         let previous: Option<String> = tx
             .query_row(
@@ -296,18 +296,6 @@ impl Store {
         let (item, link) = guard_item(&tx, WorkRole::Executor, request)?;
         check_link_witness(&tx, &link, Some(w), now.unix_s)?;
         let (binding, reg) = retained_pin(&tx, WorkRole::Executor, request)?;
-        if retained
-            && (item.cancel
-                || item.terminal.is_some()
-                || now.logical_us.is_none_or(|t| t >= item.local_deadline))
-        {
-            audit(
-                &tx,
-                json!({"method":"work_browser.assign.receiver_ack","request":request,"outcome":"audit_only"}),
-            )?;
-            tx.commit()?;
-            return Err(Error::DeadlineExceeded);
-        }
         if !item.attempted
             || item.state == "claimed"
             || item.digest != data["request_digest"]
@@ -323,6 +311,18 @@ impl Store {
             return Err(Error::Denied);
         }
         browser_delivery::check_ack_in(&tx, WorkRole::Executor, request, data, retained)?;
+        if retained
+            && (item.cancel
+                || item.terminal.is_some()
+                || now.logical_us.is_none_or(|t| t >= item.local_deadline))
+        {
+            audit(
+                &tx,
+                json!({"method":"work_browser.assign.receiver_ack","request":request,"outcome":"audit_only"}),
+            )?;
+            tx.commit()?;
+            return Err(Error::DeadlineExceeded);
+        }
         let body = serde_json::to_string(data)?;
         let previous: Option<String> = tx
             .query_row(

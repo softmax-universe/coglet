@@ -761,3 +761,23 @@ async fn hub_restart_open_settles_orphaned_originals_unknown() {
         .unwrap();
     assert_eq!(unknown, 2);
 }
+
+#[test]
+fn closed_completion_refuses_free_text_code_and_extra_fields() {
+    let tuple = json!({"request":"r","owner":"o","executor":"e","turn":"t","call":"c","epoch":1,"deadline":9});
+    let failure = |code: &str| {
+        let mut a = tuple.clone();
+        a["status"] = json!("failed");
+        a["summary"] = json!("");
+        a["error"] =
+            json!({"code":code,"message":"Browser work did not complete.","retryable":false});
+        a
+    };
+    assert!(super::closed_completion(&failure("unavailable")));
+    assert!(!super::closed_completion(&failure(
+        "https://example.com/private"
+    )));
+    let mut extra = failure("unavailable");
+    extra["url"] = json!("https://example.com/");
+    assert!(!super::closed_completion(&extra));
+}

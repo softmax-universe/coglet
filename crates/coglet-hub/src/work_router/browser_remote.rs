@@ -63,8 +63,25 @@ pub(super) fn exact(value: &Value, keys: &[&str]) -> Result<()> {
 /// redacted message, non-retryable, optional unknown-effect detail, no extras.
 pub(crate) fn fixed_failure(report: &Value) -> bool {
     let error = &report["error"];
+    let code_ok = error["code"].as_str().is_some_and(|c| {
+        matches!(
+            c,
+            "invalid_argument"
+                | "unsupported_version"
+                | "unauthenticated"
+                | "permission_denied"
+                | "not_found"
+                | "conflict"
+                | "resource_exhausted"
+                | "unavailable"
+                | "deadline_exceeded"
+                | "cancelled"
+                | "internal"
+        )
+    });
     report["status"] == "failed"
         && report["summary"] == ""
+        && code_ok
         && error["message"] == "Browser work did not complete."
         && error["retryable"] == false
         && error.as_object().is_some_and(|m| {
@@ -74,6 +91,19 @@ pub(crate) fn fixed_failure(report: &Value) -> bool {
         && error
             .get("details")
             .is_none_or(|d| *d == json!({"effect":"unknown"}))
+}
+
+/// Closed completion payload: the seven original tuple fields plus status,
+/// summary and (failure only) the fixed error. Nothing else is admitted.
+fn closed_completion(args: &Value) -> bool {
+    let n = args.as_object().map_or(0, serde_json::Map::len);
+    match args["status"].as_str() {
+        Some("succeeded") => {
+            n == 9 && args["summary"] == coglet_types_current::browser_work::SUMMARY
+        }
+        Some("failed") => n == 10 && fixed_failure(args),
+        _ => false,
+    }
 }
 
 impl BrowserRemote {
@@ -463,14 +493,32 @@ impl BrowserRemote {
                 if tuple(&action["args"])? != tuple(&first["args"])?
                     || action["correlation_id"] != first["correlation_id"]
                     || action["deadline"] != first["args"]["deadline"]
-                    || (action["args"]["status"] == "succeeded"
-                        && (action["args"]["summary"]
-                            != coglet_types_current::browser_work::SUMMARY
-                            || action["args"].as_object().is_none_or(|m| m.len() != 9)))
+                    || !closed_completion(&action["args"])
                 {
                     return Err(Error::Denied);
                 }
-                store.remote_completion_live(&executor, request, &clock)?;
+                let sample = || -> Result<(AdapterNow, u64)> {
+                    let t = lease
+                        .anchor
+                        .1
+                        .checked_add(
+                            u64::try_from(lease.anchor.0.elapsed().as_micros())
+                                .map_err(|_| Error::Full)?,
+                        )
+                        .ok_or(Error::Full)?
+                        .max(logical);
+                    Ok((
+                        AdapterNow {
+                            adapter_us: Some(t),
+                            work: WorkClock {
+                                unix_s: unix,
+                                logical_us: Some(t),
+                            },
+                        },
+                        t,
+                    ))
+                };
+                store.remote_completion_live(&executor, request, &sample()?.0.work)?;
                 store.work_adapter_precheck_window(
                     surface,
                     num(act, "grant_epoch")?,
@@ -493,7 +541,16 @@ impl BrowserRemote {
                     w,
                     act,
                     None,
-                    Some(&mut || Ok((now, Box::new(ready(request))))),
+                    Some(&mut || {
+                        let (fresh, t) = sample()?;
+                        Ok((
+                            fresh,
+                            Box::new(DeviceReadiness {
+                                now: t,
+                                ..ready(request)
+                            }),
+                        ))
+                    }),
                 )?;
                 let event = if result.accepted
                     && !result.replayed
