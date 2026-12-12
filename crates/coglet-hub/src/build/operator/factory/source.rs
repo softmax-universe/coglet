@@ -10,6 +10,10 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+#[path = "source_candidate.rs"]
+mod candidate;
+pub use candidate::FactorySourceRecipe;
+
 /// Provision out of band after original ticket/disclosure review, never decode
 /// this from a model, remote ticket, worker result or ordinary router request.
 /// This initial profile admits EXACT approved source jobs, not arbitrary goals.
@@ -84,6 +88,7 @@ impl FactorySourceDispatcher {
             CREATE TRIGGER IF NOT EXISTS factory_source_admissions_no_replace BEFORE INSERT ON factory_source_admissions_v1
             WHEN EXISTS(SELECT 1 FROM factory_source_admissions_v1 WHERE owner=NEW.owner AND ticket=NEW.ticket)
             BEGIN SELECT RAISE(ABORT,'retained Factory source admission'); END;")?;
+        candidate::install(store)?;
         Ok(Self {
             pin,
             key,
@@ -224,6 +229,9 @@ impl FactorySourceDispatcher {
         let status = guarded.poll_source(&job, clock).map_err(adapter)?;
         self.authenticate(store, peer, request, guest)?;
         self.current(&record)?;
+        if let WorkerStatus::Candidate(candidate) = &status {
+            self.retain_candidate(store, &record, candidate)?;
+        }
         Ok(status)
     }
 
