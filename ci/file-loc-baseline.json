@@ -16,7 +16,7 @@
   "crates/coglet-hub/src/mcp_gateway/service.rs": 1144,
   "crates/coglet-hub/src/peering.rs": 1607,
   "crates/coglet-hub/src/presence.rs": 1882,
-  "crates/coglet-hub/src/work_router/adapter.rs": 1029,
+  "crates/coglet-hub/src/work_router/adapter.rs": 1003,
   "crates/coglet-mock/examples/app_surface_peer.rs": 2457,
   "crates/coglet-proto/src/transport.rs": 1393,
   "crates/coglet-runtime/src/database_service.rs": 1076,

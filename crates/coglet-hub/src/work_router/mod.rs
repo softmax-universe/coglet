@@ -346,9 +346,7 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
     Ok(())
 }
 
-#[cfg(all(unix, feature = "browser-provider-native"))]
 mod browser_recovery;
-#[cfg(all(unix, feature = "browser-provider-native"))]
 pub(crate) use browser_recovery::retire_browser_local_in;
 
 struct Item {
