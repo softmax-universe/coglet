@@ -602,7 +602,67 @@ pub struct BrowserJoinedEvidence {
     pub(crate) open: BrowserOperationEvidence,
     pub(crate) keep: BrowserOperationEvidence,
 }
+/// Closed projection for an authenticated receiver's ordinary completion.
+/// Decoded projections are data. They do not confer receiver authority.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BrowserCompletionEvidence {
+    pub request_digest: String,
+    pub correlation_id: String,
+    pub binding: BrowserBinding,
+    pub revision: String,
+    pub code_generation: u64,
+    pub delegation_generation: u64,
+    pub open_arguments_sha256: String,
+    pub open: BrowserCompletionOperation,
+    pub keep: BrowserCompletionOperation,
+}
+
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BrowserCompletionOperation {
+    pub action_id: String,
+    pub grant_epoch: u64,
+}
+
+impl BrowserCompletionEvidence {
+    /// Accept only closed records at both levels. Serde's derived struct
+    /// deserializer also accepts positional arrays in self-describing codecs.
+    pub fn decode(value: serde_json::Value) -> crate::Result<Self> {
+        if !value.is_object() || !value["open"].is_object() || !value["keep"].is_object() {
+            return Err("invalid_argument: browser completion evidence record".into());
+        }
+        serde_json::from_value(value)
+            .map_err(|_| "invalid_argument: browser completion evidence".into())
+    }
+}
+
 impl BrowserJoinedEvidence {
+    pub fn completion_evidence(&self) -> crate::Result<BrowserCompletionEvidence> {
+        let operation = |receipt: &BrowserOperationEvidence| {
+            if !receipt.permits_success() || receipt.correlation_id != self.correlation_id {
+                return Err("permission_denied: browser completion evidence".to_owned());
+            }
+            Ok(BrowserCompletionOperation {
+                action_id: receipt.action_id.clone(),
+                grant_epoch: receipt.grant_epoch,
+            })
+        };
+        Ok(BrowserCompletionEvidence {
+            request_digest: self.request_digest.clone(),
+            correlation_id: self.correlation_id.clone(),
+            binding: self.binding.clone(),
+            revision: self.revision.clone(),
+            code_generation: self.code_generation,
+            delegation_generation: self.delegation_generation,
+            // The original command already identifies the open arguments. Keep
+            // arguments contain a small integer tab ID and stay local, even hashed.
+            open_arguments_sha256: self.open.arguments_sha256.clone(),
+            open: operation(&self.open)?,
+            keep: operation(&self.keep)?,
+        })
+    }
+
     pub fn request(&self) -> &serde_json::Value {
         &self.request
     }

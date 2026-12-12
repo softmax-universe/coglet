@@ -1,5 +1,5 @@
 //! Explicit local custody composition; no new transport or private-export grant.
-use super::*;
+use super::{agreement::check_completion_evidence, *};
 use coglet_runtime::browser_work::{
     BrowserAssignmentReceipt, BrowserExecutionReadiness, BrowserJoinedEvidence,
     BrowserRegistration, BrowserReportReceipt,
@@ -40,7 +40,11 @@ pub(super) fn initialize_join(db: &Connection) -> Result<()> {
         BEGIN SELECT RAISE(ABORT,'browser operation is immutable'); END;")?;
     Ok(())
 }
-fn retained_pin(tx: &Connection, role: WorkRole, request: &str) -> Result<(BrowserBinding, Value)> {
+pub(in crate::work_router) fn retained_pin(
+    tx: &Connection,
+    role: WorkRole,
+    request: &str,
+) -> Result<(BrowserBinding, Value)> {
     let (body, registration): (String, String) = tx
         .query_row(
             "SELECT b.body,b.registration FROM work_browser_bindings b JOIN work_browser_items i
@@ -55,24 +59,40 @@ fn retained_pin(tx: &Connection, role: WorkRole, request: &str) -> Result<(Brows
         serde_json::from_str(&registration)?,
     ))
 }
+pub(in crate::work_router) trait Readiness {
+    fn request(&self) -> Option<&str>;
+    fn sampled_at(&self) -> u64;
+    fn binding(&self) -> &BrowserBinding;
+    fn registration(&self) -> Value;
+}
+impl Readiness for BrowserExecutionReadiness {
+    fn request(&self) -> Option<&str> {
+        self.request()
+    }
+    fn sampled_at(&self) -> u64 {
+        self.sampled_at()
+    }
+    fn binding(&self) -> &BrowserBinding {
+        self.binding()
+    }
+    fn registration(&self) -> Value {
+        json!({"revision":self.revision(),"code_generation":self.code_generation(),
+            "delegation_generation":self.delegation_generation(),"router":self.router(),
+            "device":self.device()})
+    }
+}
 pub(in crate::work_router) fn check_readiness(
     tx: &Transaction<'_>,
     role: WorkRole,
     request: &str,
-    ready: &BrowserExecutionReadiness,
+    ready: &dyn Readiness,
     now: &WorkClock,
 ) -> Result<()> {
     if !guard(tx, role, request)? || now.logical_us != Some(ready.sampled_at()) {
         return Err(Error::Denied);
     }
-    let (b, reg) = retained_pin(tx, role, request)?;
-    if b != *ready.binding()
-        || reg["revision"] != ready.revision()
-        || reg["code_generation"] != ready.code_generation()
-        || reg["delegation_generation"] != ready.delegation_generation()
-        || reg["router"] != ready.router()
-        || reg["device"] != ready.device()
-    {
+    let (binding, reg) = retained_pin(tx, role, request)?;
+    if binding != *ready.binding() || reg != ready.registration() {
         return Err(Error::Denied);
     }
     Ok(())
@@ -81,7 +101,7 @@ pub(in crate::work_router) fn check_work_readiness(
     tx: &Transaction<'_>,
     role: WorkRole,
     request: &str,
-    ready: &BrowserExecutionReadiness,
+    ready: &dyn Readiness,
     now: &WorkClock,
 ) -> Result<()> {
     if ready.request() != Some(request) {
@@ -108,7 +128,7 @@ pub(in crate::work_router) fn check_joined(
     let (b, reg) = retained_pin(tx, role, request)?;
     if evidence["request_digest"] != item.digest
         || evidence["tuple"] != tuple(report)?
-        || evidence["binding"] != serde_json::to_value(b)?
+        || evidence["binding"] != serde_json::to_value(&b)?
         || evidence["revision"] != reg["revision"]
         || evidence["code_generation"] != reg["code_generation"]
         || evidence["delegation_generation"] != reg["delegation_generation"]
@@ -116,6 +136,23 @@ pub(in crate::work_router) fn check_joined(
         || report.get("error").is_some()
     {
         return Err(Error::Denied);
+    }
+    if let Some(projection) = evidence.get("projection") {
+        let (envelope, correlation): (String, String) = tx.query_row(
+            "SELECT envelope,correlation FROM work_adapter_actions WHERE id=?1 AND request=?1 AND accepted=1 AND capability='intent.request'",
+            [request], |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let envelope: Value = serde_json::from_str(&envelope)?;
+        let projection =
+            coglet_runtime::browser_work::BrowserCompletionEvidence::decode(projection.clone())
+                .map_err(|_| Error::Denied)?;
+        return check_completion_evidence(
+            &envelope["act"]["action"]["args"],
+            &correlation,
+            &b,
+            &reg,
+            &projection,
+        );
     }
     for (key, operation) in [("open", "browser.open"), ("keep", "browser.keep")] {
         let op = &evidence[key];
@@ -146,7 +183,16 @@ impl Store {
         receipt: &BrowserReportReceipt,
         now: &WorkClock,
     ) -> Result<()> {
-        let data = serde_json::to_value(receipt)?;
+        self.work_browser_ack_report_data(w, &serde_json::to_value(receipt)?, now, false)
+    }
+
+    pub(in crate::work_router) fn work_browser_ack_report_data(
+        &mut self,
+        w: &Witness,
+        data: &Value,
+        now: &WorkClock,
+        retained: bool,
+    ) -> Result<()> {
         let request = field(&data["tuple"], "request")?;
         let tx = self
             .db
@@ -166,7 +212,8 @@ impl Store {
         {
             return Err(Error::Denied);
         }
-        let body = serde_json::to_string(receipt)?;
+        browser_delivery::check_ack_in(&tx, WorkRole::Origin, request, data, retained)?;
+        let body = serde_json::to_string(data)?;
         let previous: Option<String> = tx
             .query_row(
                 "SELECT body FROM work_browser_report_acks WHERE request=?1",
@@ -175,7 +222,7 @@ impl Store {
             )
             .optional()?;
         if let Some(old) = previous {
-            return if old == body {
+            return if serde_json::from_str::<Value>(&old)? == *data {
                 Ok(())
             } else {
                 Err(Error::Conflict(0))
@@ -223,7 +270,18 @@ impl Store {
         receipt: &BrowserAssignmentReceipt,
         now: &WorkClock,
     ) -> Result<()> {
-        let request = field(receipt.tuple(), "request")?;
+        self.work_browser_ack_assignment_data(w, &serde_json::to_value(receipt)?, now, false)
+    }
+
+    pub(in crate::work_router) fn work_browser_ack_assignment_data(
+        &mut self,
+        w: &Witness,
+        data: &Value,
+        now: &WorkClock,
+        retained: bool,
+    ) -> Result<()> {
+        let request = field(&data["tuple"], "request")?;
+        let registration = &data["registration"];
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -232,19 +290,20 @@ impl Store {
         let (binding, reg) = retained_pin(&tx, WorkRole::Executor, request)?;
         if !item.attempted
             || item.state == "claimed"
-            || item.digest != receipt.request_digest()
-            || tuple(&skeleton(&item)?)? != *receipt.tuple()
-            || binding != *receipt.binding()
-            || reg["revision"] != receipt.revision()
-            || reg["code_generation"] != receipt.code_generation()
-            || reg["delegation_generation"] != receipt.delegation_generation()
-            || reg["router"] != receipt.router()
-            || reg["device"] != receipt.device()
-            || receipt.grant_epoch() == 0
+            || item.digest != data["request_digest"]
+            || tuple(&skeleton(&item)?)? != data["tuple"]
+            || binding != serde_json::from_value::<BrowserBinding>(registration["binding"].clone())?
+            || reg["revision"] != registration["revision"]
+            || reg["code_generation"] != registration["code_generation"]
+            || reg["delegation_generation"] != registration["delegation_generation"]
+            || reg["router"] != registration["router"]
+            || reg["device"] != registration["device"]
+            || data["grant_epoch"].as_u64().is_none_or(|epoch| epoch == 0)
         {
             return Err(Error::Denied);
         }
-        let body = serde_json::to_string(receipt)?;
+        browser_delivery::check_ack_in(&tx, WorkRole::Executor, request, data, retained)?;
+        let body = serde_json::to_string(data)?;
         let previous: Option<String> = tx
             .query_row(
                 "SELECT body FROM work_browser_assignment_acks WHERE request=?1",
@@ -253,7 +312,7 @@ impl Store {
             )
             .optional()?;
         if let Some(previous) = previous {
-            return if previous == body {
+            return if serde_json::from_str::<Value>(&previous)? == *data {
                 Ok(())
             } else {
                 Err(Error::Conflict(0))
@@ -305,7 +364,10 @@ impl Store {
             authority_current,
             now,
             |_| Ok(()),
-            Some(&mut observe),
+            Some(&mut || {
+                let (clock, ready) = observe()?;
+                Ok((clock, Box::new(ready)))
+            }),
         )
         .map(|(report, ())| report)
     }
@@ -388,7 +450,11 @@ impl Store {
                 *slot.borrow_mut() = Some(ready);
                 Ok(clock)
             },
-            Some(&mut || slot.borrow_mut().take().ok_or(Error::Unavailable)),
+            Some(&mut || {
+                Ok(Box::new(
+                    slot.borrow_mut().take().ok_or(Error::Unavailable)?,
+                ))
+            }),
         )
     }
     /// Local authenticated receipt import, not a new complete payload field.
@@ -423,6 +489,20 @@ impl Store {
             || evidence.keep().correlation_id() != evidence.correlation_id()
         {
             return Err(Error::Denied);
+        }
+        // Compiled adapter admissions carry the original correlation. Historical
+        // direct Store fixtures without an adapter action keep their local path.
+        let correlation: Option<String> = tx
+            .query_row(
+                "SELECT correlation FROM work_adapter_actions WHERE coglet=?1 AND id=?2
+             AND request=?2 AND capability='intent.request' AND accepted=1",
+                params![link.owner, request],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(correlation) = correlation {
+            let projection = evidence.completion_evidence().map_err(|_| Error::Denied)?;
+            check_completion_evidence(evidence.request(), &correlation, &b, &reg, &projection)?;
         }
         let body = serde_json::to_string(evidence)?;
         let existing: Option<String> = tx
@@ -538,19 +618,13 @@ impl Store {
         let (item, link) = guard_item(&tx, WorkRole::Executor, request)?;
         let now = clock();
         check_link_witness(&tx, &link, Some(w), now.unix_s)?;
-        if item.cancel
-            || item.terminal.is_some()
-            || item.state != "assigned"
-            || link.clock_offset != 0
-            || item.body.as_ref()
-                != Some(
-                    &runtime
-                        .browser_work_request(request)
-                        .map_err(|_| Error::Denied)?,
-                )
-        {
-            return Err(Error::Denied);
-        }
+        dispatch_preflight(
+            &item,
+            &link,
+            &runtime
+                .browser_work_request(request)
+                .map_err(|_| Error::Denied)?,
+        )?;
         let fresh = clock();
         if fresh.unix_s < now.unix_s
             || fresh.logical_us < now.logical_us
@@ -611,6 +685,25 @@ impl Store {
         }
         result
     }
+}
+
+pub(in crate::work_router) fn dispatch_preflight(
+    item: &Item,
+    link: &WorkLink,
+    original: &Value,
+) -> Result<()> {
+    if item.cancel
+        || item.terminal.is_some()
+        || item.state != "assigned"
+        || link.clock_offset != 0
+        || item.body.as_ref() != Some(original)
+    {
+        return Err(Error::Denied);
+    }
+    Ok(())
+}
+
+impl Store {
     /// Final provider publication boundary, entered ONLY from the opaque native
     /// poll after locking the original origin, then executor. Unlike dispatch,
     /// both Store items are terminal here; immutable receipts are not permits.
@@ -632,56 +725,16 @@ impl Store {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let request = field(original, "request")?;
-        let (origin_item, origin_link) = guard_item(&tx, WorkRole::Origin, request)?;
-        let (executor_item, executor_link) = guard_item(&tx, WorkRole::Executor, request)?;
-        let (o, e) = browser_local::pair(&tx, &origin_link)?.ok_or(Error::Denied)?;
-        if origin_item.link != o.id()?
-            || executor_item.link != e.id()?
-            || executor_link.id()? != e.id()?
-            || origin_link.owner != owner.target
-            || original["owner"] != origin_link.owner
-            || original["executor"] != executor_link.executor
-            || origin_link.witness.delegation_generation != owner_generation
-            || executor_link.witness.delegation_generation != executor_generation
-            || ready.delegation_generation() != executor_generation
-            || origin_item.digest != digest(original)?
-            || executor_item.digest != origin_item.digest
-            || tuple(&skeleton(&origin_item)?)? != tuple(original)?
-            || tuple(&skeleton(&executor_item)?)? != tuple(original)?
-            || origin_item.cancel
-            || executor_item.cancel
-            || origin_item.state != "reported"
-            || executor_item.state != "terminal"
-            || origin_item.terminal.is_none()
-            || executor_item.terminal != origin_item.terminal
-        {
-            return Err(Error::Denied);
-        }
+        let (o, e, deadlines) = provider_preflight(
+            &tx,
+            owner,
+            original,
+            owner_generation,
+            executor_generation,
+            ready,
+            initial,
+        )?;
         let (unix, origin_now, executor_now) = initial;
-        if origin_now >= origin_item.local_deadline
-            || executor_now >= executor_item.local_deadline
-            || executor_now < ready.sampled_at()
-        {
-            return Err(Error::DeadlineExceeded);
-        }
-        check_link_witness(&tx, &origin_link, Some(owner), unix)?;
-        check_link_witness(&tx, &executor_link, None, unix)?;
-        // Terminal compaction scrubbed item.body; revalidate the actual original
-        // request against BOTH selected current catalog bindings explicitly.
-        catalog::validate_opt(&tx, &origin_item.link, "intent.request", original)?;
-        catalog::validate_opt(&tx, &executor_item.link, "intent.request", original)?;
-        let sampled = WorkClock {
-            unix_s: unix,
-            logical_us: Some(ready.sampled_at()),
-        };
-        check_work_readiness(&tx, WorkRole::Origin, request, ready, &sampled)?;
-        check_work_readiness(&tx, WorkRole::Executor, request, ready, &sampled)?;
-        let report = origin_item.terminal.as_ref().ok_or(Error::Denied)?;
-        if report["status"] == "succeeded" {
-            check_joined(&tx, WorkRole::Origin, request, report)?;
-            check_joined(&tx, WorkRole::Executor, request, report)?;
-        }
         let observed = std::cell::Cell::new((
             unix.ok_or(Error::DeadlineExceeded)?,
             origin_now,
@@ -698,7 +751,7 @@ impl Store {
                     &observed,
                     &refused,
                     (unix, origin, executor),
-                    (origin_item.local_deadline, executor_item.local_deadline),
+                    deadlines,
                     |u| {
                         origin_window.check_at(Some(u)).is_ok()
                             && executor_window.check_at(Some(u)).is_ok()
@@ -887,83 +940,5 @@ fn commit_dispatch_boundary<T>(tx: Transaction<'_>, result: Result<T>) -> Result
 }
 
 #[cfg(test)]
-mod dispatch_clock_tests {
-    use super::*;
-    #[test]
-    fn provider_clock_projection_checks_both_windows_and_both_runtime_epochs() {
-        use std::cell::Cell;
-        // Pure clock unit proof, not signed Store/native-provider qualification.
-        for (owner_bound, executor_bound) in [(200, 300), (300, 200)] {
-            let observed = Cell::new((100, 10, 20));
-            let refused = Cell::new(false);
-            let check = |u| {
-                check_provider_poll_clocks(&observed, &refused, (Some(u), 11, 21), (40, 50), |t| {
-                    t < owner_bound && t < executor_bound
-                })
-            };
-            assert!(check(199).is_ok());
-            assert!(check(200).is_err());
-            assert_eq!(observed.get(), (200, 11, 21));
-            assert!(check(199).is_err(), "expired window cannot be revived");
-        }
-        for current in [
-            (None, 11, 21),
-            (Some(99), 11, 21),
-            (Some(101), 9, 21),
-            (Some(101), 11, 19),
-            (Some(101), 40, 21),
-            (Some(101), 11, 50),
-        ] {
-            let observed = Cell::new((100, 10, 20));
-            let refused = Cell::new(false);
-            assert!(
-                check_provider_poll_clocks(&observed, &refused, current, (40, 50), |_| true)
-                    .is_err()
-            );
-            assert!(
-                check_provider_poll_clocks(
-                    &observed,
-                    &refused,
-                    (Some(102), 39, 49),
-                    (40, 50),
-                    |_| true
-                )
-                .is_err(),
-                "denial is sticky"
-            );
-            assert!(observed.get().0 >= 100);
-        }
-    }
-    #[test]
-    fn dispatch_commit_failure_never_returns_reserved_token() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut store = Store::open(dir.path().join("store.db")).unwrap();
-        // Deferred FK failure occurs at COMMIT, after the external boundary.
-        store.db.execute_batch("PRAGMA foreign_keys=ON;
-            CREATE TABLE dispatch_parent(id INTEGER PRIMARY KEY);
-            CREATE TABLE dispatch_child(id INTEGER REFERENCES dispatch_parent(id) DEFERRABLE INITIALLY DEFERRED);
-            CREATE TRIGGER fail_dispatch_commit AFTER UPDATE ON scoped_memory_clock
-            BEGIN INSERT INTO dispatch_child VALUES(1); END;").unwrap();
-        let tx = store
-            .db
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .unwrap();
-        crate::memory_boundary::clock(&tx, Some(105)).unwrap();
-        let dropped = std::cell::Cell::new(false);
-        struct Token<'a>(&'a std::cell::Cell<bool>);
-        impl Drop for Token<'_> {
-            fn drop(&mut self) {
-                self.0.set(true);
-            }
-        }
-        // The runtime reservation/cursor is owned outside the SQL transaction;
-        // failure must drop the return token, never undo that external state.
-        assert!(commit_dispatch_boundary(tx, Ok(Token(&dropped))).is_err());
-        assert!(dropped.get());
-        let count: i64 = store
-            .db
-            .query_row("SELECT COUNT(*) FROM dispatch_child", [], |r| r.get(0))
-            .unwrap();
-        assert_eq!(count, 0);
-    }
-}
+#[path = "browser_join_clock_tests.rs"]
+mod dispatch_clock_tests;

@@ -35,6 +35,31 @@ fn load(tx: &Connection, role: WorkRole, request: &str) -> Result<Option<(String
     })
     .transpose()
 }
+/// The receiver's retained admission must identify the original delivery, even
+/// when acknowledgement happens after the original runtime session closes.
+pub(super) fn check_ack_in(
+    tx: &Transaction<'_>,
+    role: WorkRole,
+    request: &str,
+    ack: &Value,
+    require_retained: bool,
+) -> Result<()> {
+    if let Some((source, epoch, event)) = load(tx, role, request)? {
+        let event_digest =
+            coglet_runtime::digest(&coglet_runtime::cbor(&event).map_err(|_| Error::Invalid)?);
+        if ack["source"] != source
+            || ack["grant_epoch"] != epoch
+            || ack["correlation"] != event["correlation_id"]
+            || ack["event_sha256"] != event_digest
+        {
+            return Err(Error::Denied);
+        }
+    } else if require_retained {
+        return Err(Error::Denied);
+    }
+    Ok(())
+}
+
 /// Recheck the original delivery under the SAME writer as receiver WAL entry.
 /// Epoch advancement and adapter expiry cannot race between retain and admit.
 #[allow(clippy::too_many_arguments)]
@@ -55,7 +80,7 @@ pub(super) fn check_in(
     {
         return Err(Error::Denied);
     }
-    adapter::check_event_epoch(tx, &source, role, &w.target, epoch, w, adapter_us)
+    adapter::check_event_epoch(tx, &source, role, &w.target, epoch, w, adapter_us).map(|_| ())
 }
 impl Store {
     /// Retain one exact assignment/report event AND its source sequence in ONE
@@ -71,21 +96,32 @@ impl Store {
         router: &SurfaceSession,
         now: &AdapterNow,
     ) -> Result<Value> {
+        self.work_browser_retain_delivery_for(
+            role,
+            w,
+            request,
+            router.surface(),
+            router.grant_epoch(),
+            now,
+        )
+    }
+
+    pub(super) fn work_browser_retain_delivery_for(
+        &mut self,
+        role: WorkRole,
+        w: &Witness,
+        request: &str,
+        surface: &str,
+        epoch: u64,
+        now: &AdapterNow,
+    ) -> Result<Value> {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let (item, link) = guard_item(&tx, role, request)?;
         check_link_witness(&tx, &link, Some(w), now.work.unix_s)?;
         let adapter_us = now.adapter_us.ok_or(Error::DeadlineExceeded)?;
-        adapter::check_event_epoch(
-            &tx,
-            router.surface(),
-            role,
-            &w.target,
-            router.grant_epoch(),
-            w,
-            adapter_us,
-        )?;
+        adapter::check_event_epoch(&tx, surface, role, &w.target, epoch, w, adapter_us)?;
         if !browser::guard(&tx, role, request)?
             || item.cancel
             || now.work.logical_us.ok_or(Error::DeadlineExceeded)? >= item.local_deadline
@@ -118,7 +154,7 @@ impl Store {
                 }
                 let correlation: String = tx.query_row(
                     "SELECT correlation FROM work_adapter_actions WHERE coglet=?1 AND id=?2 AND request=?2 AND surface=?3 AND accepted=1 AND capability='intent.request'",
-                    params![link.owner,request,router.surface()], |r| r.get(0),
+                    params![link.owner,request,surface], |r| r.get(0),
                 ).optional()?.ok_or(Error::Denied)?;
                 (
                     "intent.report",
@@ -127,9 +163,9 @@ impl Store {
                 )
             }
         };
-        if let Some((source, epoch, event)) = load(&tx, role, request)? {
-            if source != router.surface()
-                || epoch != router.grant_epoch()
+        if let Some((source, retained_epoch, event)) = load(&tx, role, request)? {
+            if source != surface
+                || retained_epoch != epoch
                 || event["payload"] != payload
                 || event["correlation_id"] != correlation
             {
@@ -144,16 +180,16 @@ impl Store {
         if count >= MAX_ITEMS {
             return Err(Error::Full);
         }
-        let seq = adapter::reserve_seq_in(&tx, router.surface(), 1)?;
-        let event = json!({"source":router.surface(),"kind":kind,"seq":seq,
+        let seq = adapter::reserve_seq_in(&tx, surface, 1)?;
+        let event = json!({"source":surface,"kind":kind,"seq":seq,
             "logical_time":adapter_us,"correlation_id":correlation,"payload":payload});
         if tx.execute(
             "INSERT INTO work_browser_deliveries VALUES(?1,?2,?3,?4,?5)",
             params![
                 role.as_str(),
                 request,
-                router.surface(),
-                router.grant_epoch().to_string(),
+                surface,
+                epoch.to_string(),
                 serde_json::to_string(&event)?
             ],
         )? != 1
@@ -213,18 +249,12 @@ impl Store {
         mut clock: impl FnMut(&RuntimeService) -> AdapterNow,
     ) -> Result<BrowserAssignmentReceipt> {
         if let Ok(receipt) = runtime.browser_assignment_receipt(request) {
-            let (source, epoch, event) =
-                load(&self.db, WorkRole::Executor, request)?.ok_or(Error::Denied)?;
-            if receipt.source() != source
-                || receipt.grant_epoch() != epoch
-                || receipt.event_sha256()
-                    != coglet_runtime::digest(
-                        &coglet_runtime::cbor(&event).map_err(|_| Error::Invalid)?,
-                    )
-            {
-                return Err(Error::Denied);
-            }
-            self.work_browser_ack_assignment(w, &receipt, &clock(runtime).work)?;
+            self.work_browser_ack_assignment_data(
+                w,
+                &serde_json::to_value(&receipt)?,
+                &clock(runtime).work,
+                true,
+            )?;
             return Ok(receipt);
         }
         let event = match self.work_browser_delivery(WorkRole::Executor, request)? {
@@ -295,19 +325,12 @@ impl Store {
         origin_clock: impl FnMut(&RuntimeService) -> Result<u64>,
     ) -> Result<BrowserReportReceipt> {
         if let Ok(receipt) = origin.browser_report_receipt(request) {
-            let (source, epoch, event) =
-                load(&self.db, WorkRole::Origin, request)?.ok_or(Error::Denied)?;
-            let receipt_value = serde_json::to_value(&receipt)?;
-            if receipt_value["source"] != source
-                || receipt_value["grant_epoch"] != epoch
-                || receipt_value["event_sha256"]
-                    != coglet_runtime::digest(
-                        &coglet_runtime::cbor(&event).map_err(|_| Error::Invalid)?,
-                    )
-            {
-                return Err(Error::Denied);
-            }
-            self.work_browser_ack_report(w, &receipt, &clock().work)?;
+            self.work_browser_ack_report_data(
+                w,
+                &serde_json::to_value(&receipt)?,
+                &clock().work,
+                true,
+            )?;
             return Ok(receipt);
         }
         let event = match self.work_browser_delivery(WorkRole::Origin, request)? {

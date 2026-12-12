@@ -3,7 +3,9 @@
 //! The ordinary adapter ledgers remain the only request/completion producers.
 //! Installation pins confer neither per-request private consent nor disclosure.
 use super::*;
-use coglet_runtime::browser_work::{BrowserExecutionReadiness, BrowserRegistration};
+use coglet_runtime::browser_work::{
+    BrowserBinding, BrowserExecutionReadiness, BrowserRegistration,
+};
 
 pub(super) fn initialize(db: &Connection) -> Result<()> {
     db.execute_batch("CREATE TABLE IF NOT EXISTS work_browser_local_pairs(
@@ -153,15 +155,34 @@ impl Store {
         registration: &BrowserRegistration,
         now: &WorkClock,
     ) -> Result<(WorkLink, WorkLink)> {
+        self.work_browser_pin_device_pair(
+            household,
+            origin,
+            executor,
+            registration.binding(),
+            &browser::registration_value(registration),
+            now,
+        )
+    }
+
+    pub(super) fn work_browser_pin_device_pair(
+        &mut self,
+        household: &str,
+        origin: &Witness,
+        executor: &Witness,
+        binding: &BrowserBinding,
+        registration: &Value,
+        now: &WorkClock,
+    ) -> Result<(WorkLink, WorkLink)> {
         if !valid_common("correlation-id", household)
             || !valid_common("coglet-id", &origin.target)
             || !valid_common("coglet-id", &executor.target)
             || origin.target == executor.target
             || origin.hub != executor.hub
             || origin.device != executor.device
-            || registration.router() != executor.hub.to_string()
-            || registration.device() != executor.device.to_string()
-            || registration.binding().browser_executor != executor.target
+            || registration["router"] != executor.hub.to_string()
+            || registration["device"] != executor.device.to_string()
+            || binding.browser_executor != executor.target
         {
             return Err(Error::Denied);
         }
@@ -215,8 +236,8 @@ impl Store {
         }
         insert_link(&tx, &o)?;
         insert_link(&tx, &e)?;
-        Self::work_browser_pin_registration_in(&tx, &o, origin, registration, now)?;
-        Self::work_browser_pin_registration_in(&tx, &e, executor, registration, now)?;
+        Self::work_browser_pin_registration_record(&tx, &o, origin, binding, registration, now)?;
+        Self::work_browser_pin_registration_record(&tx, &e, executor, binding, registration, now)?;
         if old.is_none()
             && tx.execute(
                 "INSERT INTO work_browser_local_pairs VALUES(?1,?2)",
@@ -312,6 +333,18 @@ impl Store {
         request: &str,
         mut observe: impl FnMut() -> Result<(WorkClock, BrowserExecutionReadiness)>,
     ) -> Result<bool> {
+        self.work_browser_pair_report(origin, request, || {
+            let (clock, ready) = observe()?;
+            Ok((clock, Box::new(ready)))
+        })
+    }
+
+    pub(super) fn work_browser_pair_report(
+        &mut self,
+        origin: &Witness,
+        request: &str,
+        mut observe: impl FnMut() -> Result<(WorkClock, Box<dyn browser::Readiness>)>,
+    ) -> Result<bool> {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -336,7 +369,7 @@ impl Store {
             tx.commit()?;
             return Ok(false);
         }
-        browser::check_work_readiness(&tx, WorkRole::Origin, request, &ready, &now)?;
+        browser::check_work_readiness(&tx, WorkRole::Origin, request, ready.as_ref(), &now)?;
         if report["status"] == "succeeded" {
             browser::check_joined(&tx, WorkRole::Origin, request, report)?;
         }
@@ -352,7 +385,7 @@ impl Store {
             return Err(Error::DeadlineExceeded);
         }
         check_link_witness(&tx, &link, Some(origin), fresh.unix_s)?;
-        browser::check_work_readiness(&tx, WorkRole::Origin, request, &ready, &fresh)?;
+        browser::check_work_readiness(&tx, WorkRole::Origin, request, ready.as_ref(), &fresh)?;
         tx.commit()?;
         Ok(true)
     }
