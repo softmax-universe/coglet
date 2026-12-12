@@ -6,6 +6,14 @@ pub const BROWSER_POLL_HOLD_SECS: i64 = 60;
 /// A physical poll must start with at least this much hold left, so the short
 /// check-to-syscall gap cannot realistically straddle expiry (the Authority
 /// lock cannot span the poll: the same Authority resolves it from `apply`).
+///
+/// Residual (bounded, documented): a receiver suspended longer than this margin
+/// between the final check and its one nonblocking syscall, or a forward wall
+/// clock step across it, can let an ordinary revocation commit first. The
+/// physical poll is then one nonblocking read whose outcome is still resolved
+/// through the original authenticated hub resolution. Fencing the syscall
+/// itself would need the Authority lock held across `apply`, which the same
+/// Authority's resolve callback would deadlock on.
 pub const BROWSER_POLL_FINAL_MARGIN_SECS: i64 = 10;
 
 impl Authority {
@@ -135,7 +143,15 @@ impl Authority {
 }
 
 pub(super) fn wall_secs() -> i64 {
-    std::time::SystemTime::now()
+    let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_or(i64::MAX, |d| d.as_secs() as i64)
+        .map_or(i64::MAX, |d| d.as_secs() as i64);
+    #[cfg(test)]
+    let now = now.saturating_add(WALL_SKEW.with(|s| s.get()));
+    now
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(super) static WALL_SKEW: std::cell::Cell<i64> = const { std::cell::Cell::new(0) };
 }

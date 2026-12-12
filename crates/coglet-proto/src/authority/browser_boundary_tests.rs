@@ -292,8 +292,9 @@ fn browser_poll_lapsed_hold_does_not_block_fresh_request_or_revocation() {
 
 #[test]
 fn browser_poll_final_check_needs_exact_live_hold_with_margin_and_signed_delegation() {
+    use super::browser_poll::WALL_SKEW;
     let (_dir, a, hub, device, t) = fixture();
-    let run = |token: &str| {
+    let run = |token: &str, skew: i64| {
         a.browser_poll_boundary(
             hub,
             device,
@@ -302,24 +303,20 @@ fn browser_poll_final_check_needs_exact_live_hold_with_margin_and_signed_delegat
             Some(token),
             |recheck| {
                 recheck()?;
-                // Nearly lapsed: inside the final margin the poll is refused.
-                a.0.lock()
-                    .unwrap()
-                    .db
-                    .execute(
-                        "UPDATE proto_browser_poll_holds SET until=?1",
-                        [super::browser_poll::wall_secs() + 5],
-                    )
-                    .unwrap();
-                assert!(recheck().is_err());
-                Ok(())
+                // Hold rows untouched; only the wall clock approaches `until`.
+                WALL_SKEW.with(|s| s.set(skew));
+                let late = recheck();
+                WALL_SKEW.with(|s| s.set(0));
+                late.map(|_| ())
             },
         )
     };
-    run("margin").unwrap();
+    // 49s elapsed: 11s left > 10s margin. 51s: inside the margin, refused.
+    run("margin-ok", 49).unwrap();
     expire_holds(&a);
-    // A hold row that is not the exact retained instance (until changed)
-    // must not satisfy the delayed final check.
+    assert!(run("margin-late", 51).is_err());
+    expire_holds(&a);
+    // Exact retained row required: any changed `until` is not this hold.
     let result: std::result::Result<(), String> = a.browser_poll_boundary(
         hub,
         device,
@@ -328,12 +325,11 @@ fn browser_poll_final_check_needs_exact_live_hold_with_margin_and_signed_delegat
         Some("margin-2"),
         |recheck| {
             recheck()?;
-            let held =
-                a.0.lock()
-                    .unwrap()
-                    .db
-                    .execute("UPDATE proto_browser_poll_holds SET until=until+1", []);
-            held.unwrap();
+            a.0.lock()
+                .unwrap()
+                .db
+                .execute("UPDATE proto_browser_poll_holds SET until=until+1", [])
+                .unwrap();
             assert!(recheck().is_err());
             Ok(())
         },
@@ -352,14 +348,20 @@ fn browser_poll_wall_clock_rollback_cannot_revive_revoked_delegation() {
         Some("rollback"),
         |recheck| {
             recheck()?;
-            // Lapse, revoke, then the hold row "returns" (clock stepped back).
+            // Lapse, revoke, then the exact hold row "returns" (clock stepped back).
+            let until = a.0.lock().unwrap().db.query_row(
+                "SELECT until FROM proto_browser_poll_holds LIMIT 1",
+                [],
+                |r| r.get::<_, i64>(0),
+            );
+            let until = until.unwrap();
             a.0.lock()
                 .unwrap()
                 .db
                 .execute("UPDATE proto_browser_poll_holds SET until=1", [])
                 .unwrap();
             a.revoke_delegation(hub, &t[0]).unwrap();
-            let revived = super::browser_poll::wall_secs() + 60;
+            let revived = until;
             a.0.lock()
                 .unwrap()
                 .db

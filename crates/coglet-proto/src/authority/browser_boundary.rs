@@ -65,6 +65,19 @@ impl Authority {
         let first = clock().ok_or_else(deny)?;
         let retained = std::cell::Cell::new(None::<i64>);
         let recheck = || {
+            // Database custody first, trusted clock and signatures LAST: a wait
+            // for the Authority mutex must not age the freshly sampled expiry.
+            if let (Some(token), Some(until)) = (hold, retained.get())
+                && !self.browser_poll_hold_current(
+                    token,
+                    hub,
+                    device,
+                    [0, 1].map(|i| (signed[i].0, signed[i].3.as_str())),
+                    until,
+                )
+            {
+                return Err(deny());
+            }
             let now = clock().ok_or_else(deny)?;
             if now < first {
                 return Err(deny());
@@ -76,19 +89,6 @@ impl Authority {
                 if current != *generation || !methods.iter().any(|m| m == "hub.start") {
                     return Err(deny());
                 }
-            }
-            // Last: after the hold is retained the transaction is released, so
-            // delegations stay current only while this exact hold is live.
-            if let (Some(token), Some(until)) = (hold, retained.get())
-                && !self.browser_poll_hold_current(
-                    token,
-                    hub,
-                    device,
-                    [0, 1].map(|i| (signed[i].0, signed[i].3.as_str())),
-                    until,
-                )
-            {
-                return Err(deny());
             }
             Ok(now)
         };
