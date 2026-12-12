@@ -326,6 +326,45 @@ fn scripted_dispatch(
     (checked.bundle, request, reply)
 }
 
+#[tokio::test]
+async fn reopened_applied_before_begin_is_contained_without_forward_authority() {
+    let rig = Rig::new(true).await;
+    let reopened = rig.open();
+    let revoke = rig.reserved(rig.revoke_reply(), true);
+    assert!(matches!(
+        rig.check(&reopened).await.unwrap(),
+        SupervisionDecision::RollbackRequired(_)
+    ));
+    revoke.await.unwrap();
+    let db = rig.db();
+    assert_eq!(terminal_count(&db), 1);
+    assert_eq!(pending(&db), None);
+    let phase: String = db
+        .query_row("SELECT state FROM promotion_state", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(phase, "rollback_required");
+    let pins: i64 = db
+        .query_row("SELECT count(*) FROM promotion_probation_pins", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(pins, 0); // No fresh success or policy pins were fabricated.
+    assert!(matches!(rig.check(&reopened).await, Err(Error::Denied)));
+}
+
+#[tokio::test]
+async fn interrupted_begin_without_terminal_dispatch_cannot_create_probation() {
+    let rig = Rig::new(false).await;
+    assert!(matches!(rig.check(&rig.open()).await, Err(Error::Denied)));
+    let checks: i64 = rig
+        .db()
+        .query_row("SELECT count(*) FROM promotion_probation_checks", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(checks, 0);
+}
+
 fn terminal_count(db: &Connection) -> i64 {
     db.query_row(
         "SELECT count(*) FROM promotion_probation_history WHERE decision='rollback_required'",
@@ -717,7 +756,9 @@ async fn final_writer_clock_unavailable_or_wrong_boot_requires_reserved_fence() 
 fn interrupted_claim(rig: &Rig) -> String {
     match claim(&mut rig.db(), &rig.supervisor, rig.hub, true).unwrap() {
         Claim::Owned(token) => token,
-        Claim::Unresolved(_) => panic!("fixture must acquire a fresh claim"),
+        Claim::Unresolved(_) | Claim::InterruptedBegin(_) => {
+            panic!("fixture must acquire a fresh begin claim")
+        }
     }
 }
 
