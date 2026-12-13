@@ -282,12 +282,14 @@ async fn work_calibration_both_signs_preserve_tuple_mapping_and_expiry() {
         }
         let mut changed = p.f.action.clone();
         changed["correlation_id"] = json!("c".repeat(32));
-        assert!(
-            p.source
-                .calibrate_work_request(&p.session, &"c".repeat(32), &changed)
-                .await
-                .is_err()
-        );
+        let error = p
+            .source
+            .calibrate_work_request(&p.session, &"c".repeat(32), &changed)
+            .await
+            .err()
+            .expect("changed correlation must refuse");
+        assert_eq!(error, "Work calibration peer observation unavailable");
+        assert!(!error.contains(&changed["correlation_id"].as_str().unwrap()));
         // Outer Surface deadline is explicitly NOT part of the original tuple.
         changed = p.f.action.clone();
         changed["deadline"] = json!(17);

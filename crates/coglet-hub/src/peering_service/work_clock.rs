@@ -33,6 +33,11 @@ pub(super) struct Source {
 fn failure() -> TransportError {
     TransportError("original Work clock unavailable".into())
 }
+// Only call-site literals are accepted; no request, pin, payload or error text.
+fn refused_at(stage: &'static str) -> TransportError {
+    eprintln!("original Work clock refused: {stage}");
+    failure()
+}
 fn digest(value: &Value) -> crate::Result<String> {
     Ok(hex::encode(Sha256::digest(
         coglet_proto::wire::encode(value).map_err(|_| Error::Invalid)?,
@@ -292,24 +297,27 @@ impl Service {
         request: &str,
         pin: &str,
     ) -> std::result::Result<PeerClockSample, TransportError> {
-        let source = self.work_clock.clone().ok_or_else(failure)?;
+        let source = self
+            .work_clock
+            .clone()
+            .ok_or_else(|| refused_at("source_missing"))?;
         if source.coglet != coglet
             || !binding.is_current()
             || binding.local() != self.local
             || !self.links.contains_key(&binding.peer())
         {
-            return Err(failure());
+            return Err(refused_at("peer_binding"));
         }
         let peer_pin = self
             .links
             .get(&binding.peer())
             .cloned()
-            .ok_or_else(failure)?;
+            .ok_or_else(|| refused_at("peer_missing"))?;
         let permit = self
             .operations
             .clone()
             .try_acquire_owned()
-            .map_err(|_| failure())?;
+            .map_err(|_| refused_at("capacity"))?;
         let (store, local, coglet, request, pin) = (
             self.router.store().clone(),
             self.local,
@@ -323,24 +331,26 @@ impl Service {
             let _permit = permit;
             let started = Instant::now();
             if !binding.is_current() {
-                return Err(failure());
+                return Err(refused_at("peer_retired"));
             }
             let before = current(
-                &mut *store.try_lock().map_err(|_| failure())?,
+                &mut *store.try_lock().map_err(|_| refused_at("store_busy"))?,
                 local,
                 binding.peer(),
                 &coglet,
                 &request,
                 &pin,
             )
-            .map_err(|_| failure())?;
+            .map_err(|_| refused_at("store_before"))?;
             if before["attending"] != peer_pin.attending
                 || before["link"]["household"] != peer_pin.household
             {
-                return Err(failure());
+                return Err(refused_at("store_peer_mismatch"));
             }
             let (boot, start) = coglet_runtime::supervisor_clock_sample().map_err(|_| failure())?;
-            let sample = source.sample(&request, &pin)?;
+            let sample = source
+                .sample(&request, &pin)
+                .map_err(|_| refused_at("native_sample"))?;
             let (after_boot, end) =
                 coglet_runtime::supervisor_clock_sample().map_err(|_| failure())?;
             if boot != after_boot
@@ -348,22 +358,22 @@ impl Service {
                 || sample.continuous_us < start
                 || sample.continuous_us > end
             {
-                return Err(failure());
+                return Err(refused_at("native_bracket"));
             }
             let after = current(
-                &mut *store.try_lock().map_err(|_| failure())?,
+                &mut *store.try_lock().map_err(|_| refused_at("store_busy"))?,
                 local,
                 binding.peer(),
                 &coglet,
                 &request,
                 &pin,
             )
-            .map_err(|_| failure())?;
+            .map_err(|_| refused_at("store_after"))?;
             if before != after
                 || !binding.is_current()
                 || started.elapsed() >= Duration::from_secs(3)
             {
-                return Err(failure());
+                return Err(refused_at("source_changed"));
             }
             Ok(sample)
         })
