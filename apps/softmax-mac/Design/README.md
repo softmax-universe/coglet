@@ -1,6 +1,6 @@
 # Softmax Mac design package
 
-This is the **Companion** product design, not the signed application. Start with [the design of record](../../../../docs/design/softmax-app.md) and [implementation plan](../../../../docs/design/softmax-app-implementation.md).
+This is the **Companion** product design, not the signed application. Start with [the design of record](../../../docs/design/softmax-app.md) and [implementation plan](../../../docs/design/softmax-app-implementation.md).
 
 The browser-era prototypes, icon explorations and November 24 audit captures have been retired. Native snapshot coverage lives in `apps/softmax-mac/Tests/DesignSnapshots/`; its verifier is `apps/softmax-mac/scripts/check-design-snapshots.py`.
 

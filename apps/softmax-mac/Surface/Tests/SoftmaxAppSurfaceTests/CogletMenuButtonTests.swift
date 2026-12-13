@@ -174,10 +174,10 @@ final class CogletMenuButtonTests: XCTestCase {
 
     private func assertQueuedRefusal(_ name: String, expected: ControlRegistryFailure? = nil,
                                      file: StaticString = #filePath, line: UInt = #line,
-                                     mutate: @escaping (Fixture, Task<Void, Error>?) -> Void) async throws {
+                                     mutate: @escaping (Fixture, Task<Void, Swift.Error>?) -> Void) async throws {
         let f = fixture(); defer { f.win.close() }
         let request = try f.registry.prepare(args("chat.menu"), sensitive: false)
-        var task: Task<Void, Error>?
+        var task: Task<Void, Swift.Error>?
         f.view.presentationGate = { mutate(f, task) }
         let registry = f.registry, state = f.state
         task = Task { @MainActor in try await registry.performAsync(request, authorized: { state.authorized }) }
