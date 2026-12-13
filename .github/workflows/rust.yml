@@ -127,6 +127,9 @@ jobs:
           rustup show active-toolchain
           python3 crates/coglet-transform/tests/check_runner.py
           python3 crates/coglet-transform/check.py --native-leg
+          if [[ '${{ matrix.label }}' == macos-27 ]]; then
+            cargo test --locked -p coglet-hub --lib build:: -- --test-threads=1
+          fi
       # Attempt-scoped names prevent collisions and isolate current consumers;
       # they do NOT preserve prior GitHub artifacts across full reruns.
       # Before rerunning, archive complete evidence and independently verify

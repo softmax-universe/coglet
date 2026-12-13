@@ -22,6 +22,7 @@ declare -A EXCLUDE=(
   [coglet-cli]='depends on coglet-engine-wamr'
   [coglet-gate]='native rehearsal depends on coglet-engine-wamr'
   [coglet-transform]='native publication depends on coglet-engine-wamr; required macos-27 transform-native covers it'
+  [coglet-hub]='R3 depends on coglet-transform native publication (WAMR); covered on native macOS'
   [coglet-llm]='reqwest/rustls -> aws-lc-sys needs CoreServices.h'
   [coglet-mock]='depends on coglet-llm'
 )
