@@ -23,6 +23,7 @@ pub(super) enum AppGuestFault {
 pub struct NativeEngine {
     code: Vec<u8>,
     read_profile: bool,
+    admission_budgets: Value,
     /// Immutable admission proof for `code`; every step still gets a fresh native instance.
     module: coglet_engine_wamr::Module,
     runtime_bytes: u32,
@@ -63,6 +64,7 @@ impl NativeEngine {
         Ok(Self {
             code,
             read_profile,
+            admission_budgets: budgets.clone(),
             module,
             runtime_bytes,
             stack_bytes,
@@ -281,9 +283,13 @@ mod browser_guest_wasi_tests;
 mod expiry;
 
 #[cfg(test)]
+#[path = "native_cache_tests.rs"]
+mod cache_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
-    fn pin_fixture() -> (NativeEngine, Value, StepHost) {
+    pub(super) fn pin_fixture() -> (NativeEngine, Value, StepHost) {
         let code = wat::parse_str(
             "(module (memory (export \"memory\") 1 2)
                 (func (export \"abi_alloc\") (param i32) (result i32) i32.const 0)
@@ -448,7 +454,7 @@ mod tests {
     }
 }
 
-#[derive(Clone, serde::Deserialize)]
+#[derive(Clone, PartialEq, Eq, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NativeSchedule {
     pub trace_id: String,
@@ -500,6 +506,17 @@ impl crate::RuntimeService {
         }
         let code = hex::decode(&self.state.runtime.files.files()["/code/bin/step.wasm"])
             .map_err(|e| e.to_string())?;
+        // Repeated managed steps restore this engine after detached execution.
+        // Reuse only an exact admission: code, schedule, budgets and ABI profile.
+        // All gateway/trace/reservation checks above still run on cache hits.
+        if let Some((previous, engine)) = &self.native
+            && previous == &config
+            && engine.code == code
+            && engine.admission_budgets == self.state.runtime.manifest["budgets"]
+            && engine.read_profile == crate::guest_read::selected(&self.state.runtime.manifest)
+        {
+            return Ok(());
+        }
         let engine = NativeEngine::with_profile(
             code,
             &self.state.runtime.manifest["budgets"],
