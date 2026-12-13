@@ -46,6 +46,6 @@ accepted isolation contract.
 
 This is a Linux interpreter + local mock route. It does not qualify AOT, native
 EO1/iOS, acoustic speech, remote LLM providers, publish transforms, Git deployment,
-or every native ABI role. See `docs/reviews/spec-v0-m1-gates.md` for named Phase 2
+or every native ABI role. See [`docs/reviews/spec-v0-m1-gates.md`](https://github.com/softmax-universe/coglet/blob/f91bf295ada3e4b2dcb470e4bbfc6e5c36c16ec6/docs/reviews/spec-v0-m1-gates.md) for named Phase 2
 evidence and remaining refused/unqualified routes. A B gate is not globally
 closed merely because this route does not exercise it.

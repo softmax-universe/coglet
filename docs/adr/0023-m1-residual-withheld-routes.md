@@ -10,7 +10,7 @@
 
 [ADR-0014](0014-m1-echo-fixture-catalog.md) accepts a bounded compiled-echo,
 local mock, authenticated iroh enrollment and offline replay proof. It neither
-qualifies every B row in the [M1 ledger](../reviews/spec-v0-m1-gates.md) nor
+qualifies every B row in the [M1 ledger](https://github.com/softmax-universe/coglet/blob/f91bf295ada3e4b2dcb470e4bbfc6e5c36c16ec6/docs/reviews/spec-v0-m1-gates.md) nor
 permits production `cogletd` to run `test.echo`. Residual owner
 `t_01a20c2f7b9bb95a` found that the current router exposes event/action
 boundaries, not the positive publication, ownership-transfer and private-read /

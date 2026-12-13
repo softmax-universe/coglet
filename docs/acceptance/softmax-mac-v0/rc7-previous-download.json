@@ -1,9 +1,0 @@
-{
-  "observed_at": "2026-11-30T09:16:59.569607+00:00",
-  "release": "softmax-mac-v0.0.1-rc6",
-  "bytes": 28834652,
-  "sha256": "f85d47969369b396393ca936e64c9ad4b82d1898db8a46a9e14921a2cc550a9a",
-  "quarantine": "0083;6b0d3ee5;Safari;35E25B4C-7FEA-4186-A88E-A095D509C7CA",
-  "downloaded_by": "Safari GitHub release download; native Save confirmed",
-  "tag_commit": "78b3a48b1b0ebe01d6d1ff0c30380942df5a357f"
-}

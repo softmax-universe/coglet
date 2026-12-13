@@ -548,8 +548,8 @@ final class ShellModel: ObservableObject {
     }
 
     func openPrivacy(_ pane: String) {
-        guard !testing, let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") else { return }
-        NSWorkspace.shared.open(url)
+        guard !testing else { return }
+        NativePrivacySettings.open(pane, requestAccess: { self.requestInputMonitoring() })
     }
 }
 

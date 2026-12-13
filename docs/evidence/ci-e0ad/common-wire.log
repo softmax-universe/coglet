@@ -1,3 +1,0 @@
-{"source": "e0ad7240a48a9ac7f5af223ffe0cea3ef29dc945", "host": "hermes-worker-a3", "name": "common-wire", "command": ["python3", "crates/coglet-runtime/tools/manage-preinstall-conformance.py", "--installed", "--tail", "--scratch", "/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/integration-main/e0ad-gates/common-scratch", "--output", "/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/integration-main/e0ad-gates/common.json"], "watchdog_seconds": 1200, "start": "2026-11-29T23:34:57.361260+00:00", "env": {"RUST_TEST_THREADS": "1", "RUST_BACKTRACE": "1"}}
-reference: 50 PASS / 0 skips
-mock: 50 PASS / 0 skips

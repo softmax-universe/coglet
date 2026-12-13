@@ -1,5 +1,5 @@
 ---
-status: idea
+status: shipped
 priority: medium
 issue: 334
 source: eshear/theory-of-exceptions, softmax-universe/autospec
@@ -30,3 +30,6 @@ Mortal worker sessions lose operational lessons when they exit, and deleting fai
 
 - [ ] Worker handoff template supports structured `task`, `project`, and `role` note sections.
 - [ ] `docs/ideas/` lifecycle preserves `weak-evidence` and `rejected` records with commit SHAs instead of deleting them.
+## Evidence & Outcome
+
+The repository adopted bounded project/worker/judge notes and the preserved `passed` / `weak-evidence` / `rejected` lifecycle in [PR #408](https://github.com/softmax-universe/coglet/pull/408). See [OPTIMIZE.md](../../OPTIMIZE.md) and [the project notes](../../.repopt/notes/project.md). The shipped lifecycle uses `passed`, not the originally suggested `no-result` status.
