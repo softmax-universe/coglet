@@ -65,6 +65,12 @@ enum Commands {
     },
     /// Validate a trace and print only run metadata, not private files or events
     Inspect { trace: PathBuf },
+    /// Query step metadata in ONE frozen trace (16 MiB/4096 steps max); no payloads
+    JournalQuery {
+        trace: PathBuf,
+        #[command(flatten)]
+        query: coglet_cli::journal_query::Query,
+    },
     /// List metadata for *.json frozen traces in a local directory (sorted by name)
     List { directory: PathBuf },
     /// Create a new private device key; print its public node ID
@@ -293,6 +299,9 @@ async fn execute(cli: Cli) -> Result<Value> {
         }
         Commands::Replay { trace, package } => replay(&package, &read_json(&trace)?),
         Commands::Inspect { trace } => inspect(&read_json(&trace)?),
+        Commands::JournalQuery { trace, query } => {
+            coglet_cli::journal_query::query_file(&trace, &query)
+        }
         Commands::List { directory } => {
             let mut paths = std::fs::read_dir(directory)?
                 .map(|e| e.map(|e| e.path()))

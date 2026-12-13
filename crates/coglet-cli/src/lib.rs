@@ -12,6 +12,7 @@ use std::{
 
 pub mod backup;
 pub mod enrollment;
+pub mod journal_query;
 pub mod operator;
 pub mod process;
 pub mod receiver;
