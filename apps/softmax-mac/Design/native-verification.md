@@ -31,9 +31,18 @@ The explicit state matrix in `scripts/check-design-snapshots.py` must agree with
 `manifest.json`; missing references or removed coverage fail closed. It covers
 light/dark, standard/increased contrast, onboarding chapters and all permission
 and login-item statuses, every Settings tab and its largest-text equivalent,
-all HUD/menu states, template glyphs, Face states/expressions, and About/licences.
+all HUD and native menu states, status-item template glyphs, Face states/expressions, and About/licences.
 Largest text uses the same explicit 1.6× text-size preference offered by the Mac
 app; it does not pretend that macOS implements iOS Dynamic Type.
+
+The menu fixtures open the production AppKit menu at each fixed presentation
+state and capture its native content window during tracking. They retain both
+scale groups in the 368-entry matrix. AppKit supplies menu typography, so the
+app's text-scale preference does not resize the native rows. The committed
+SwiftUI menu references remain in place pending inspection and replacement
+using native CI artifacts. A mismatch remains a snapshot gate failure.
+`testCatalogCoverageMenuBarNativeStatusItem` also attaches live open and hover
+captures and checks pointer and keyboard behavior.
 
 References belong in `Tests/DesignSnapshots/`. The first capture is deliberately
 red until its images are inspected and committed. CI never records new goldens

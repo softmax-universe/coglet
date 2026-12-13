@@ -1,5 +1,6 @@
-import SwiftUI
 import AppKit
+import CogletTypes
+import Combine
 import SoftmaxCore
 import SoftmaxAppSurface
 
@@ -31,62 +32,237 @@ enum MenuPresentation: String, CaseIterable {
     }
 }
 
-struct MenuTemplate: View {
-    var state: MenuPresentation
-    var animate = true
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.softmaxFreezeMotion) private var freezeMotion
-    var body: some View {
-        TimelineView(.animation(minimumInterval: Double(SoftmaxDesignTokens.motionMenuFrameMs) / 1000,
-                                paused: reduceMotion || freezeMotion || !animate || (state != .listening && state != .speaking))) { context in
-            let frame = Int(context.date.timeIntervalSinceReferenceDate / (Double(SoftmaxDesignTokens.motionMenuFrameMs) / 1000)) % 4
-            let suffix = !reduceMotion && !freezeMotion && animate && (state == .listening || state == .speaking) ? "-\(frame)" : ""
-            Image("menu-\(state.rawValue)\(suffix)").renderingMode(.template)
-                .resizable().frame(width: 18, height: 18)
-        }.accessibilityHidden(true)
+@MainActor
+final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
+    private struct Command {
+        let item: NSMenuItem
+        let registryLabel: String
+        let sensitive: Bool
+        let perform: () -> Void
+        let invoke: (CBORValue) throws -> Void
+        let invokeAsync: ControlRegistry.AsyncInvocation?
     }
-}
 
-struct SoftmaxMenuView: View {
-    @ObservedObject var model: ShellModel
-    @Environment(\.dismiss) private var dismiss
-    var showFace: () -> Void
-    var showChat: (Bool) -> Void
-    var settings: () -> Void
-    var about: () -> Void
-    var quit: () -> Void
-    var presentation: MenuPresentation? = nil
-    var searchCommands: () -> Void = {}
-    var dismissOverlay: (() -> Void)? = nil
-    var body: some View {
-        VStack(alignment: .leading, spacing: SoftmaxDesignTokens.spacing[2]) {
-            HStack { MenuTemplate(state: presentation ?? model.menuPresentation); Text((presentation ?? model.menuPresentation).label).fontWeight(.semibold) }
-            Text("Push-to-talk: \(model.hotkeyName)")
-            Text(model.hubStatus)
-            Text("Voice: \(model.voiceRouteLabel)")
-            if let name = model.hubConnection?.pairing?.name { Text(name) }
-            Text(model.testing ? "Local runtime: not connected" : "Local runtime: \(model.runtime.state.rawValue)")
-            if model.updates.updateAvailable || presentation == .update { Text("Update available · install from Updates") }
-            if model.overlayVisible, let dismissOverlay {
-                Divider()
-                Button("Dismiss Overlay") { dismiss(); dismissOverlay() }
-                    .keyboardShortcut(.escape, modifiers: [])
+    private let model: ShellModel
+    private let dismissOverlay: () -> Void
+    private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    private let menu = NSMenu()
+    private var commands: [Command] = []
+    private var mounts: [ControlRegistry.Mount] = []
+    private var statusObservation: AnyCancellable?
+    private var animation: Timer?
+    private var presentation: MenuPresentation?
+    private var iconName: String?
+    private var overlayItem: NSMenuItem?
+    private var snapshotPresentation: MenuPresentation?
+
+    init(model: ShellModel, showFace: @escaping () -> Void, showChat: @escaping (Bool) -> Void,
+         settings: @escaping () -> Void, about: @escaping () -> Void, quit: @escaping () -> Void,
+         searchCommands: @escaping () -> Void, dismissOverlay: @escaping () -> Void) {
+        self.model = model
+        self.dismissOverlay = dismissOverlay
+        super.init()
+        menu.delegate = self
+        menu.autoenablesItems = false
+
+        let checkUpdates: @MainActor (ControlRegistry.EffectContext?) async throws -> Void = { context in
+            try await model.updates.checkForUpdates(context: context)
+        }
+        add("Open Face", id: "menu.open_face", action: showFace)
+        add("Open Chat", id: "menu.open_chat") { showChat(false) }
+        add("Open Voice", id: "menu.open_voice") { showChat(true) }
+        add("Commands…", id: "menu.commands", key: "k", registryLabel: "Commands… ⌘K", action: searchCommands)
+        add("Settings…", id: "menu.settings", key: ",", action: settings)
+        add("Check for Updates…", id: "menu.check_updates", sensitive: true,
+            adapterSynchronous: false, enabled: model.updates.enabled,
+            invokeAsync: { _, context in try await checkUpdates(context) }) {
+                Task { try? await checkUpdates(nil) }
             }
-            Divider()
-            CogletButton("Open Face", id: "menu.open_face", registry: model.appControls, window: "menu_bar", route: "menu", failure: model.appControlFailure) { dismiss(); showFace() }
-            CogletButton("Open Chat", id: "menu.open_chat", registry: model.appControls, window: "menu_bar", route: "menu", failure: model.appControlFailure) { dismiss(); showChat(false) }
-            CogletButton("Open Voice", id: "menu.open_voice", registry: model.appControls, window: "menu_bar", route: "menu", failure: model.appControlFailure) { dismiss(); showChat(true) }
-            Divider()
-            CogletButton("Commands…  ⌘K", id: "menu.commands", registry: model.appControls, window: "menu_bar", route: "menu", failure: model.appControlFailure) { dismiss(); searchCommands() }
-            CogletButton("Settings…", id: "menu.settings", registry: model.appControls, window: "menu_bar", route: "menu", failure: model.appControlFailure) { dismiss(); settings() }.keyboardShortcut(",")
-            CogletAsyncButton("Check for Updates…", id: "menu.check_updates", registry: model.appControls, window: "menu_bar", route: "menu", sensitive: true, failure: model.appControlFailure) { context in
-                try await model.updates.checkForUpdates(context: context)
-            }.disabled(!model.updates.enabled)
-            CogletButton("About Softmax", id: "menu.about", registry: model.appControls, window: "menu_bar", route: "menu", failure: model.appControlFailure) { dismiss(); about() }
-            Divider()
-            CogletButton("Quit Softmax", id: "menu.quit", registry: model.appControls, window: "menu_bar", route: "menu", sensitive: true, adapterSynchronous: false, failure: model.appControlFailure, action: quit).keyboardShortcut("q")
-        }.buttonStyle(.borderless).padding(SoftmaxDesignTokens.spacing[3])
-            .frame(width: 322, alignment: .leading).modifier(SoftmaxTheme())
+        add("About Softmax", id: "menu.about", action: about)
+        add("Quit Softmax", id: "menu.quit", key: "q", sensitive: true, adapterSynchronous: false, action: quit)
+
+        let dismiss = NSMenuItem(title: "Dismiss Overlay", action: #selector(dismissOverlayItem), keyEquivalent: "\u{1b}")
+        dismiss.target = self
+        dismiss.keyEquivalentModifierMask = []
+        identify(dismiss, as: "menu.native.dismiss_overlay")
+        overlayItem = dismiss
+        menuNeedsUpdate(menu)
+        statusItem.menu = menu
+
+        statusObservation = model.objectWillChange.merge(with: model.updates.objectWillChange, model.runtime.objectWillChange)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] in self?.refreshStatus() }
+        refreshStatus()
+    }
+
+    private func add(_ title: String, id: String, key: String = "", registryLabel: String? = nil, sensitive: Bool = false,
+                     adapterSynchronous: Bool = true, enabled: Bool = true,
+                     invokeAsync: ControlRegistry.AsyncInvocation? = nil, action: @escaping () -> Void) {
+        let item = NSMenuItem(title: title, action: #selector(selectItem(_:)), keyEquivalent: key)
+        item.target = self
+        identify(item, as: id)
+        item.isEnabled = enabled
+        commands.append(Command(item: item, registryLabel: registryLabel ?? title, sensitive: sensitive, perform: action, invoke: { [weak self] _ in
+            guard adapterSynchronous else { throw ControlRegistryFailure.unsupported }
+            guard let self else { throw ControlRegistryFailure.unavailable }
+            self.menu.cancelTracking()
+            action()
+        }, invokeAsync: invokeAsync))
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard !model.menuBarOpen else { return }
+        menu.removeAllItems()
+        let presentation = snapshotPresentation ?? model.menuPresentation
+        addInfo(presentation.label, id: "status")
+        addInfo("Push-to-talk: \(model.hotkeyName)", id: "hotkey")
+        addInfo(model.hubStatus, id: "hub")
+        addInfo("Voice: \(model.voiceRouteLabel)", id: "voice")
+        if let name = model.hubConnection?.pairing?.name { addInfo(name, id: "pairing") }
+        addInfo(model.testing ? "Local runtime: not connected" : "Local runtime: \(model.runtime.state.rawValue)", id: "runtime")
+        if model.updates.updateAvailable || snapshotPresentation == .update {
+            addInfo("Update available · install from Updates", id: "update")
+        }
+        if model.overlayVisible, let overlayItem {
+            addSeparator("overlay")
+            menu.addItem(overlayItem)
+        }
+        for command in commands {
+            if let id = command.item.identifier?.rawValue, ["menu.open_face", "menu.commands", "menu.quit"].contains(id) {
+                addSeparator(id)
+            }
+            menu.addItem(command.item)
+        }
+    }
+
+    // The isolated snapshot launch tracks this same menu with a fixed state.
+    func withSnapshotMenu<T>(state: MenuPresentation, appearance: NSAppearance,
+                             render: (NSMenu) throws -> T) rethrows -> T {
+        let previousAppearance = menu.appearance
+        snapshotPresentation = state
+        menu.appearance = appearance
+        defer {
+            menu.cancelTracking()
+            menu.appearance = previousAppearance
+            snapshotPresentation = nil
+        }
+        return try render(menu)
+    }
+
+    func removeSnapshotStatusItem() {
+        animation?.invalidate()
+        NSStatusBar.system.removeStatusItem(statusItem)
+    }
+
+    private func addSeparator(_ group: String) {
+        let separator = NSMenuItem.separator()
+        identify(separator, as: "menu.separator." + group)
+        menu.addItem(separator)
+    }
+
+    private func addInfo(_ title: String, id: String) {
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        identify(item, as: "menu.info." + id)
+        item.isEnabled = false
+        menu.addItem(item)
+    }
+
+    private func identify(_ item: NSMenuItem, as id: String) {
+        item.identifier = NSUserInterfaceItemIdentifier(id)
+        // Match the native CogletMenuButton's runtime-checked AX setter.
+        let setter = NSSelectorFromString("setAccessibilityIdentifier:")
+        if item.responds(to: setter) { _ = item.perform(setter, with: id) }
+    }
+
+    func menuWillOpen(_ menu: NSMenu) {
+        guard !model.menuBarOpen else { return }
+        for command in commands {
+            let item = command.item
+            guard let id = item.identifier?.rawValue else { continue }
+            do {
+                mounts.append(try model.appControls.mount(id: id, window: "menu_bar", route: "menu",
+                    role: "button", label: command.registryLabel, sensitive: command.sensitive, verbs: ["press"],
+                    value: { .map([.init("kind", .text("none"))]) },
+                    enabled: { item.isEnabled }, visible: { [weak self] in
+                        guard let self else { return false }
+                        return self.model.menuBarOpen && item.menu === self.menu && !item.isHidden
+                    }, invokeAsync: command.invokeAsync, invoke: command.invoke))
+            } catch let failure as ControlRegistryFailure {
+                model.appControlFailure(failure)
+            } catch {
+                model.appControlFailure(.invalidRegistration)
+            }
+        }
+        model.menuBarOpen = true
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        for mount in mounts {
+            do { try model.appControls.unmount(mount) }
+            catch { model.appControlFailure(.invalidRegistration) }
+        }
+        mounts.removeAll()
+        model.menuBarOpen = false
+    }
+
+    #if DEBUG
+    var highlightedID: String? { menu.highlightedItem?.identifier?.rawValue }
+    #endif
+
+    @objc private func selectItem(_ item: NSMenuItem) {
+        guard item.isEnabled, let command = commands.first(where: { $0.item === item }) else { return }
+        afterTracking(command.perform)
+    }
+
+    @objc private func dismissOverlayItem() {
+        afterTracking(dismissOverlay)
+    }
+
+    // Window creation and modal Quit run after AppKit has ended menu tracking.
+    private func afterTracking(_ action: @escaping () -> Void) {
+        // Menu actions are main-actor closures supplied by the owner; hop is explicit.
+        nonisolated(unsafe) let action = action
+        RunLoop.main.perform(inModes: [.default]) { MainActor.assumeIsolated { action() } }
+    }
+
+    private func refreshStatus() {
+        guard let button = statusItem.button else { return }
+        let state = model.menuPresentation
+        let label = "Softmax, \(state.label), \(model.hubStatus)"
+        if button.toolTip != label {
+            button.setAccessibilityTitle(label)
+            button.setAccessibilityLabel(label)
+            button.toolTip = label
+        }
+        guard presentation != state else { return }
+        presentation = state
+        animation?.invalidate()
+        animation = nil
+        let animated = state == .listening || state == .speaking
+        updateImage(frame: animated ? 0 : nil)
+        if animated {
+            let interval = Double(SoftmaxDesignTokens.motionMenuFrameMs) / 1000
+            let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    let frame = Int(Date.timeIntervalSinceReferenceDate / interval) % 4
+                    self?.updateImage(frame: frame)
+                }
+            }
+            RunLoop.main.add(timer, forMode: .default)
+            animation = timer
+        }
+    }
+
+    private func updateImage(frame: Int?) {
+        guard let presentation else { return }
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let suffix = reduceMotion ? "" : frame.map { "-\($0)" } ?? ""
+        let name = "menu-\(presentation.rawValue)\(suffix)"
+        guard name != iconName, let image = NSImage(named: NSImage.Name(name))?.copy() as? NSImage else { return }
+        image.isTemplate = true
+        image.size = NSSize(width: 18, height: 18)
+        statusItem.button?.image = image
+        iconName = name
     }
 }
 

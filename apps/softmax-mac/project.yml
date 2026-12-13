@@ -198,6 +198,21 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.softmax.app.ui-tests
         GENERATE_INFOPLIST_FILE: YES
         TEST_TARGET_NAME: SoftmaxApp
+  SoftmaxStatusMenuTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources: [Tests/SoftmaxStatusMenuTests]
+    dependencies:
+      - target: SoftmaxApp
+      - package: SoftmaxAppSurface
+      - package: CogletSurfaceSDK
+        product: CogletTypes
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.softmax.app.status-menu-tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/Softmax.app/Contents/MacOS/Softmax
+        BUNDLE_LOADER: $(TEST_HOST)
   ExtensionSurfaceOwnerTests:
     type: bundle.unit-test
     platform: macOS
@@ -282,6 +297,7 @@ schemes:
         ExtensionSurfaceOwnerTests: [test]
         MacOSStepConsentTests: [test]
         UpdatePolicyTests: [test]
+        SoftmaxStatusMenuTests: [test]
         SoftmaxUITests: [test]
     test:
       targets:
@@ -291,6 +307,7 @@ schemes:
         - ExtensionSurfaceOwnerTests
         - MacOSStepConsentTests
         - UpdatePolicyTests
+        - SoftmaxStatusMenuTests
         - SoftmaxUITests
       gatherCoverageData: true
       environmentVariables:
