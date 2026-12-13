@@ -213,7 +213,7 @@ fn bounded_prompt_uses_only_selected_context_and_a_byte_identical_prefix() {
     assert_eq!(r.reads, 1);
     assert_eq!(r.requests.len(), 9);
     let prefix = r.requests[0].input["system"].as_text().unwrap();
-    assert!(prefix.contains("stop"));
+    assert!(prefix.contains(r#""stop""#));
     for req in &r.requests {
         assert_eq!(req.input.len(), 2);
         assert_eq!(req.input["system"].as_text(), Some(prefix));
