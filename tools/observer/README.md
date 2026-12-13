@@ -83,11 +83,14 @@ logs already implement this JSON contract.
   cached total. `tokenCoverage` is cached tokens divided by prompt tokens only
   for calls with provider measurements, not all calls. `measurementCoverage` is
   measured calls / calls. Missing cached totals and zero-denominator token
-  coverage are null; measured zero stays zero. Unsafe integer sums refuse.
+  coverage are null; measured zero stays zero. Unsafe measured integer sums refuse.
+  Legacy prompt-only aggregate overflow is null with `promptTotalExact: false`,
+  without changing the core verdict.
 - `efficiency.prefixCache.coglets` groups by provider/route/coglet and counts
   prefix and kit comparisons/changes independently between consecutive calls in
   timestamp order. Missing route/coglet prevents comparison; missing digest
-  breaks that digest's chain. Equal timestamps do not establish order. Changes
+  breaks that digest's chain. Equal timestamps do not establish order, and
+  comparisons touching either side of a tied group are skipped. Changes
   are diagnostic churn, not a defect; digest equality never implies a cache hit.
   Only counts/identifiers, not digests or prompt text, enter these summaries.
   JSON and Markdown contain the same diagnostics. Authored fixtures verify

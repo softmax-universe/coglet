@@ -23,7 +23,7 @@ const diagnostics = rows => evaluateEpisode(episode(rows)).efficiency.prefixCach
 test('provider measured tokens use measured denominator; absent is not measured zero', () => {
   const d = diagnostics([row(1, { cached_tokens: 50 }), row(2), row(3, { cached_tokens: 0 })]);
   assert.deepEqual(d.routes, [{ provider: 'provider', route: 'fast', calls: 3, promptSamples: 3,
-    promptTokens: 300, measuredCalls: 2, measuredPromptTokens: 200, cachedTokens: 50,
+    promptTokens: 300, promptTotalExact: true, measuredCalls: 2, measuredPromptTokens: 200, cachedTokens: 50,
     tokenCoverage: .25, measurementCoverage: 2 / 3 }]);
   assert.equal(diagnostics([row(1)]).routes[0].cachedTokens, null);
   assert.equal(diagnostics([row(1)]).routes[0].tokenCoverage, null);
@@ -74,7 +74,28 @@ test('invalid optional counts, identifiers, digests, duplicate calls and budgets
     assert.throws(() => diagnostics([row(1, { [key]: value })]), new RegExp(key));
   assert.throws(() => diagnostics([row(1), row(1)]), /duplicate/);
   assert.throws(() => diagnostics(Array(MAX_USAGE_ROWS + 1).fill({})), /budget/);
-  assert.throws(() => diagnostics([row(1, { prompt_tokens: Number.MAX_SAFE_INTEGER }), row(2)]), /safe integer/);
+  assert.throws(() => diagnostics([row(1, { prompt_tokens: Number.MAX_SAFE_INTEGER, cached_tokens: 0 }),
+    row(2, { cached_tokens: 0 })]), /safe integer/);
+});
+
+test('tied timestamps break both adjacent boundaries independent of input order', () => {
+  const x = row(2, { call_id: 'x' }), y = row(2, { call_id: 'y', prefix_digest: b });
+  for (const middle of [[x, y], [y, x]]) {
+    const c = diagnostics([row(1), ...middle, row(3, { prefix_digest: b }),
+      row(4, { prefix_digest: b })]).coglets[0];
+    assert.deepEqual(c.prefix, { comparisons: 1, changes: 0 });
+    assert.deepEqual(c.kit, { comparisons: 1, changes: 0 });
+  }
+});
+
+test('legacy unsafe aggregate remains passing with an explicitly unknown optional total', () => {
+  const e = episode([{ timestamp: 1, prompt_tokens: Number.MAX_SAFE_INTEGER },
+    { timestamp: 2, prompt_tokens: 20 }]);
+  const card = evaluateEpisode(e);
+  assert.equal(card.status, 'pass');
+  assert.equal(card.efficiency.prefixCache.routes[0].promptTokens, null);
+  assert.equal(card.efficiency.prefixCache.routes[0].promptTotalExact, false);
+  assert.equal(card.efficiency.prefixCache.routes[0].promptSamples, 2);
 });
 
 test('offline CLI writes JSON and Markdown with measured coverage, churn and no prompt content', async () => {

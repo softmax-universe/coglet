@@ -35,18 +35,30 @@ export function validateCacheUsage(rows) {
 // Input is already clipped and timestamp-sorted. Tied timestamps are ambiguous,
 // not consecutive. Missing digests break the chain rather than bridging a gap.
 export function prefixCacheDiagnostics(rows, timestamp) {
-  const routes = new Map(), coglets = new Map();
+  const routes = new Map(), coglets = new Map(), times = new Map();
+  const scope = row => JSON.stringify([row.provider ?? null, row.route, row.coglet]);
+  for (const row of rows) if (row.route && row.coglet) {
+    const key = JSON.stringify([scope(row), timestamp(row.timestamp)]);
+    times.set(key, (times.get(key) ?? 0) + 1);
+  }
+  const unambiguous = row => times.get(JSON.stringify([scope(row), timestamp(row.timestamp)])) === 1;
   for (const row of rows) {
     const provider = row.provider ?? null, route = row.route ?? null;
     const routeKey = JSON.stringify([provider, route]);
     if (!routes.has(routeKey)) routes.set(routeKey, { provider, route, calls: 0,
-      promptSamples: 0, promptTokens: null, measuredCalls: 0,
+      promptSamples: 0, promptTokens: null, promptTotalExact: true, measuredCalls: 0,
       measuredPromptTokens: null, cachedTokens: null, tokenCoverage: null, measurementCoverage: null });
     const r = routes.get(routeKey);
     r.calls++;
     if (tokenCount(row.prompt_tokens)) {
       r.promptSamples++;
-      r.promptTokens = sum(r.promptTokens ?? 0, row.prompt_tokens);
+      // Legacy prompt usage must not become invalid because an optional total
+      // cannot be represented exactly. Keep its sample count, but mark unknown.
+      if (r.promptTotalExact) {
+        const total = (r.promptTokens ?? 0) + row.prompt_tokens;
+        r.promptTotalExact = Number.isSafeInteger(total);
+        r.promptTokens = r.promptTotalExact ? total : null;
+      }
     }
     if (own(row, 'cached_tokens')) {
       r.measuredCalls++;
@@ -61,7 +73,8 @@ export function prefixCacheDiagnostics(rows, timestamp) {
     const c = coglets.get(key), previous = c.previous;
     c.calls++;
     for (const [field, name] of [['prefix_digest', 'prefix'], ['kit_digest', 'kit']]) {
-      if (previous && timestamp(previous.timestamp) < timestamp(row.timestamp) && previous[field] && row[field]) {
+      if (previous && unambiguous(previous) && unambiguous(row) &&
+        timestamp(previous.timestamp) < timestamp(row.timestamp) && previous[field] && row[field]) {
         c[name].comparisons++;
         if (previous[field] !== row[field]) c[name].changes++;
       }
