@@ -13,8 +13,6 @@ docs CI runner is Ubuntu 24.04, whose system Python satisfies this requirement.
 | `sdk/guest-rust`, `sdk/fast-loop`, `sdk/memory` | `coglet-hub`, `coglet-llm` |
 | `coglet-engine*` | `coglet-hub`, `coglet-llm` |
 | `coglet-gate` | `coglet-hub`, `coglet-llm` |
-| `coglet-optimizer` | `coglet-hub`, `coglet-engine*` |
-| `coglet-brane` | Everything except `coglet-types` |
 | `coglet-types` | Every internal crate |
 
 Every direct dependency is checked, including target-specific, optional, build,
@@ -36,12 +34,12 @@ wire schemas. They are not new protocol messages or an ABI extension.
 |---|---|---|
 | `AcceptedPolicyPatch` | `coglet-gate` / `GateSealer` | fast-loop / policy installer |
 | `GateAttestation` | `coglet-gate` / `GateSealer` | router promotion path |
-| `RollbackRequest` | `coglet-optimizer` / `OptimizerSealer` | fast-loop / policy installer |
-| `SetAsideStatements` | `coglet-optimizer` / `OptimizerSealer` | fast-loop abstention state |
+| `RollbackRequest` | Types contract tests only / `OptimizerSealer` | fast-loop / policy installer |
+| `SetAsideStatements` | Types contract tests only / `OptimizerSealer` | fast-loop abstention state |
 
-The Optimizer owns patch/rollback requests per `docs/plan.md` Decisions, while the
-gate grants acceptance only after admission. A gate live-prediction failure is a
-recommendation to the Optimizer; it does not forge an optimizer rollback command.
+The retired optimizer envelopes have no live sealing owner; `OptimizerSealer`
+remains reserved to Types contract tests, not a replacement authority. Gate grants
+acceptance only after admission; a failed prediction does not forge a rollback.
 Read-only opening is intentionally non-exclusive; it does not mutate runtime
 state. Installing, freshness/replay checks, target/version checks, and matching
 patch bytes to the attested candidate remain consumer/authority responsibilities.
@@ -50,7 +48,7 @@ Exact constructors and accessors:
 
 ```rust,ignore
 GateSealer::acquire() -> GateSealer
-OptimizerSealer::acquire() -> OptimizerSealer
+OptimizerSealer::acquire() -> OptimizerSealer // Types contract tests only
 AcceptedPolicyPatch::seal(&GateSealer, AcceptedPolicyPatchBody) -> Result<AcceptedPolicyPatch, SealError>
 GateAttestation::seal(&GateSealer, GateAttestationBody) -> Result<GateAttestation, SealError>
 RollbackRequest::seal(&OptimizerSealer, RollbackRequestBody) -> Result<RollbackRequest, SealError>
