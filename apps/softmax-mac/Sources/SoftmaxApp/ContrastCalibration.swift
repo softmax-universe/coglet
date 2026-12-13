@@ -12,6 +12,16 @@ struct ContrastCalibrationView: View {
                 .font(.system(size: SoftmaxDesignTokens.fontBody))
                 .foregroundStyle(SoftmaxDesignTokens.Light.danger).accessibilityIdentifier("production-body-danger")
             Text("Appearance").font(.body).foregroundStyle(.primary).accessibilityIdentifier("native-body-primary")
+            Form {
+                Section("Grouped row text") {
+                    Text("Version 0.1.0").modifier(SettingsRowText())
+                    Text("Microphone authorization is unavailable. Check System Settings → Privacy & Security → Microphone and restart Softmax.")
+                        .modifier(SettingsRowText()).modifier(SoftmaxErrorText())
+                }
+            }
+            .formStyle(.grouped)
+            .environment(\.groupedSettingsText, true)
+            .frame(height: 180)
         }
         .padding(24).frame(width: 760, height: 540, alignment: .topLeading)
         .background(.white).environment(\.colorScheme, .light)

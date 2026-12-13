@@ -172,6 +172,7 @@ struct SettingsView: View {
             // controls inside the viewport but outside its native hit region.
             .id(model.selectedTab)
         }.frame(minWidth: 760, minHeight: 540).modifier(SoftmaxTheme())
+            .environment(\.groupedSettingsText, true)
             .onAppear { capture(.viewAppear) }
             .onDisappear { capture(.viewDisappear) }
             .onChange(of: model.selectedTab) { capture(.viewSelection) }
