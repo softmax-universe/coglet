@@ -1,6 +1,6 @@
 """Initial preparation and staging tests, not hosted qualification."""
 import copy
-import gzip
+import lzma
 import json
 import os
 from pathlib import Path
@@ -26,7 +26,7 @@ class PreparationTests(unittest.TestCase):
         key = TrustKey('operator',b'x'*32)
         self.source_authority = ExportAuthority(store,key,self.revoked)
         self.recipe_authority = RecipeAuthority(store,key,self.revoked)
-        trace = json.loads(gzip.decompress((ROOT/'tools/visualizer/native/fixtures/m2-gridbot-trace.json.gz').read_bytes()))
+        trace = json.loads(lzma.decompress((ROOT/'tools/visualizer/native/fixtures/m2-gridbot-trace.json.xz').read_bytes()))
         self.trace = trace
         self.sources = Sources(trace=json.dumps(trace).encode(),snapshot=json.dumps(trace['initial_files']).encode(),
             driver=b'\x7fELFtest',worker=b'worker',step=0,sender='a'*64,recipient='b'*64,

@@ -5,7 +5,7 @@ The existing fixture is a genuine cogletd/WAMR Gridbot recording. Its recorded
 adapter outcomes are synthetic world outcomes; no model outcomes are present.
 """
 import argparse
-import gzip
+import lzma
 import hashlib
 import json
 from pathlib import Path
@@ -22,7 +22,7 @@ def main():
     driver = args.driver.resolve()
     out = args.output.resolve()
     out.mkdir(parents=True, exist_ok=False)
-    raw = gzip.decompress((ROOT/'tools/visualizer/native/fixtures/m2-gridbot-trace.json.gz').read_bytes())
+    raw = lzma.decompress((ROOT/'tools/visualizer/native/fixtures/m2-gridbot-trace.json.xz').read_bytes())
     source = out/'source-trace.json'
     source.write_bytes(raw)
     request = b'{"receipt_index":0,"result":{"what_if":true}}'

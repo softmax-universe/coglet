@@ -5,7 +5,7 @@ Run: python3 tests/unforged_proof/native_replay_checks.py --driver PATH
 This is local oracle coverage, NOT hosted stage-2 qualification.
 """
 import argparse
-import gzip
+import lzma
 import json
 from pathlib import Path
 import subprocess
@@ -21,7 +21,7 @@ class NativeReplayChecks(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.trace = Path(self.temp.name) / 'recorded.json'
-        self.trace.write_bytes(gzip.decompress((ROOT / 'tools/visualizer/native/fixtures/m2-gridbot-trace.json.gz').read_bytes()))
+        self.trace.write_bytes(lzma.decompress((ROOT / 'tools/visualizer/native/fixtures/m2-gridbot-trace.json.xz').read_bytes()))
 
     def invoke(self, *args, data=None):
         return subprocess.run([str(DRIVER), *map(str, args)], input=data, capture_output=True, timeout=120)

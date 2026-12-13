@@ -75,8 +75,8 @@ def main():
         if checked.returncode:
             raise RuntimeError('synthetic model native archive verification failed')
     elif args.synthetic_gridbot_oracle:
-        import gzip
-        fixture = json.loads(gzip.decompress((ROOT/'tools/visualizer/native/fixtures/m2-gridbot-trace.json.gz').read_bytes()))
+        import lzma
+        fixture = json.loads(lzma.decompress((ROOT/'tools/visualizer/native/fixtures/m2-gridbot-trace.json.xz').read_bytes()))
         for key in ('coglet','code_hash','manifest_hash','initial_files','initial_hash'):
             if trace[key] != fixture[key]:
                 raise RuntimeError('not the committed synthetic Gridbot fixture: '+key)

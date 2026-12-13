@@ -11,7 +11,7 @@ No old trace is rehashed or converted. All records come from fresh real WAMR
 execution; the native helper exports only this stopped synthetic test WAL.
 """
 import argparse
-import gzip
+import lzma
 import hashlib
 import json
 import os
@@ -137,8 +137,8 @@ def main():
         for name in ('native-m2-gridbot-trace', 'world-m2-gridbot-trace'):
             write(FIXTURES / (name + '.json'), display)
             write(FIXTURES / (name + '.provenance.json'), dict(common, records_only_sha256=sha((FIXTURES / (name + '.json')).read_bytes())))
-        compressed = gzip.compress(raw, mtime=0)
-        (NATIVE / 'm2-gridbot-trace.json.gz').write_bytes(compressed)
+        compressed = lzma.compress(raw, format=lzma.FORMAT_XZ, check=lzma.CHECK_CRC64, preset=9 | lzma.PRESET_EXTREME)
+        (NATIVE / 'm2-gridbot-trace.json.xz').write_bytes(compressed)
         write(NATIVE / 'provenance.json', dict(common, fixture_sha256=sha(compressed),
               canonical_trace_sha256=sha(raw), canonical_trace_bytes=len(raw), final_hash=trace['final_hash'], records=len(trace['records'])))
         print('Recaptured CLI and Gridbot fixture traces with real WAMR execution and independent replay.')

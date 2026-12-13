@@ -105,7 +105,7 @@ surfaces/
 sim/
   worlds/gridbot  cartpole  arm2d  duplex-audio  paint
   scenarios/                recorded traces, fault-injection scripts
-apps/visualizer/            web: live view (manage client) + simulated mode
+tools/visualizer/           local live inspector + simulated mode
 apps/softmax-mac/           the Softmax app for Mac, with its own adapter (ADR-0030)
 coglets/
   echo  counter  gridbot-pilot  face  fast-loop  factory (generic ticket API + mock factory)

@@ -12,7 +12,7 @@ COGLET_VISUALIZER_NATIVE="$PWD/target/release/coglet-visualizer-native" \
   uv run --project tools/visualizer --locked pytest tools/visualizer/native/tests -q
 ```
 
-`fixtures/m2-gridbot-trace.json.gz` is a complete canonical ABI trace, not the
+`fixtures/m2-gridbot-trace.json.xz` is a complete canonical ABI trace, not the
 records-only display projection in the viewer tests. Its compressed and expanded
 SHA-256, producer revision, proof hash and final state hash are in
 `fixtures/provenance.json`. The fixture contains synthetic M2 test data, not a
@@ -25,7 +25,7 @@ termination, the normal proof invocation executes independent native replay and
 this helper's `export` opens only that stopped synthetic test WAL, preserving the
 complete initial state, pending state, manifest/code blobs, records and trailing
 boundary through `RuntimeService::export_trace`. The generator verifies exported
-step hashes against the actual proof before publishing gzip bytes and provenance.
+step hashes against the actual proof before publishing xz bytes and provenance.
 No old trace is converted or rehashed; no live router WAL or database is scraped.
 Hashes bind bytes, not producer signatures, cutoff authentication or admission/
 transform qualification.

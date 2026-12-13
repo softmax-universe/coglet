@@ -7,7 +7,7 @@ then existing service signing and one-use fixture admission. max-steps=1 is an
 honest behavioral rejection control, not a successful policy gate.
 """
 import argparse
-import gzip
+import lzma
 import json
 import os
 from pathlib import Path
@@ -34,7 +34,7 @@ def main():
     args=p.parse_args()
     if not args.synthetic_transport_only:raise Refused('synthetic-only factory probe')
     # Only this committed public synthetic guest is eligible for this testbed CLI.
-    fixture=json.loads(gzip.decompress((ROOT/'tools/visualizer/native/fixtures/m2-gridbot-trace.json.gz').read_bytes()))
+    fixture=json.loads(lzma.decompress((ROOT/'tools/visualizer/native/fixtures/m2-gridbot-trace.json.xz').read_bytes()))
     wasm=bytes.fromhex(fixture['initial_files']['/code/bin/step.wasm'])
     source=run('git','rev-parse','HEAD',cwd=ROOT).decode().strip()
     out=args.output.resolve();out.mkdir(parents=True,exist_ok=False)
