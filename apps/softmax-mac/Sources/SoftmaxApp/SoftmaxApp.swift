@@ -864,15 +864,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 guard let self else { throw AppSurfaceFailure.unavailable }
                 return try self.appSnapshot()
             }, currentRoute: { [weak self] in self?.appRoute($0) },
-            navigate: { [weak self] window, route in
+            canonicalRoute: { window, route in
+                window == "settings" ? (SettingsTab(route: route)?.route ?? route) : route
+            }, navigate: { [weak self] window, route in
                 guard let self else { throw AppSurfaceFailure.unavailable }
                 guard !self.hasUnqualifiedAppModal, self.model.hubPairingRoute == nil,
                       !self.model.signOutConfirmationOpen, !self.model.keyboardShortcutsOpen else { throw AppSurfaceFailure.unavailable }
                 switch window {
                 case "settings":
-                    guard let tab = SettingsTab.allCases.first(where: { $0.route == route }) else {
-                        throw AppSurfaceFailure.unsupported
-                    }
+                    guard let tab = SettingsTab(route: route) else { throw AppSurfaceFailure.unsupported }
                     self.showSettings(tab: tab)
                 case "onboarding":
                     guard let index = ["welcome", "permissions", "hub"].firstIndex(of: route) else {

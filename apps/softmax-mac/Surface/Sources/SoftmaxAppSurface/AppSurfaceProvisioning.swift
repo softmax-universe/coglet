@@ -5,7 +5,7 @@ import CogletSurface
 /// guest request here. The embedded runtime receives these SAME original bytes.
 /// Selecting a catalog/profile does not add manifest operations or resource leases.
 public struct AppSurfaceProvisioning {
-    public static let catalogPin = "2447411437b09454bae904b42aa72b6a42a98529609637d67ae93a5919aefb60"
+    public static let catalogPin = "e4d36e25abc15a350695a01fe989b89798a080c2436a9fbeabc14ef553014e43"
     public static let screenCatalogPin = "8ccf3072cf5cefb5e4836099801bd73493a0c627f597bbe87fa21fa7b8c7ddf5"
     /// Immutable rc9 catalog: retain its ledger identity; only unchanged native schemas are admitted.
     public static let legacyOverlayCatalogPin = "bcc43a4e883b6e06a93bfc09d65d6af365bbd2b5b8464ecaab78f452168f079f"

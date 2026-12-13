@@ -15,7 +15,8 @@ class SettingsConsolidationTests(unittest.TestCase):
         self.assertEqual(routes, [(token, token) for token in ("general", "voice", "permissions", "connections")])
         cddl = (ROOT / "Surface/softmax-app.cddl").read_text()
         definition = re.search(r"^app-settings-route = (.+)$", cddl, re.M)[1]
-        self.assertEqual(re.findall(r'"(\w+)"', definition), [route for _, route in routes])
+        legacy = ["hotkey", "audio", "hub", "coglets", "updates", "privacy", "connectedapps"]
+        self.assertEqual(re.findall(r'"(\w+)"', definition), [route for _, route in routes] + legacy)
         self.assertIn("Form {", settings)
         self.assertIn(".formStyle(.grouped)", settings)
         self.assertIn(".id(model.selectedTab)", settings)

@@ -449,6 +449,12 @@ final class AppSurfaceWireTests: XCTestCase {
             $0["window"] as? String == "settings" && $0["route"] as? String == "general"
         }
         _ = try observe(route: "general")
+        for (alias, route) in [("hotkey", "voice"), ("hub", "connections"), ("audio", "voice"),
+                               ("coglets", "connections"), ("privacy", "permissions"),
+                               ("connectedapps", "connections"), ("updates", "general")] {
+            try act("softmax.app.navigate", ["window": "settings", "route": alias])
+            _ = try observe(route: route)
+        }
         let search = settings.textFields["settings.search"]
         XCTAssertTrue(search.waitForExistence(timeout: 5))
         let focusMark = try peer.snapshot().count

@@ -42,8 +42,8 @@ def cases(rules):
     add('connections-wrong-window','app-location',False,dict(window='about',route='connections'))
     add('voice-location','app-location',True,dict(window='settings',route='voice'))
     add('permissions-location','app-location',True,dict(window='settings',route='permissions'))
-    for retired in ('hotkey', 'audio', 'hub', 'coglets', 'updates', 'privacy', 'connectedapps'):
-        add('retired-settings-route-' + retired,'app-location',False,dict(window='settings',route=retired))
+    for alias in ('hotkey', 'audio', 'hub', 'coglets', 'updates', 'privacy', 'connectedapps'):
+        add('legacy-settings-route-' + alias,'app-location',True,dict(window='settings',route=alias))
     add('unknown-settings-route','app-location',False,dict(window='settings',route='browser'))
     add('bad-window-route','app-location',False,dict(window='about',route='permissions'))
     add('unknown-window','app-window-args',False,dict(window='arbitrary'))

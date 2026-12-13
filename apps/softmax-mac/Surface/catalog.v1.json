@@ -1717,6 +1717,34 @@
         {
           "op": "literal",
           "value": "connections"
+        },
+        {
+          "op": "literal",
+          "value": "hotkey"
+        },
+        {
+          "op": "literal",
+          "value": "audio"
+        },
+        {
+          "op": "literal",
+          "value": "hub"
+        },
+        {
+          "op": "literal",
+          "value": "coglets"
+        },
+        {
+          "op": "literal",
+          "value": "updates"
+        },
+        {
+          "op": "literal",
+          "value": "privacy"
+        },
+        {
+          "op": "literal",
+          "value": "connectedapps"
         }
       ],
       "op": "union"

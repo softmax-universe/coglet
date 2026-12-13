@@ -118,6 +118,7 @@ public final class AppSurfaceAdapter {
     private let registry: ControlRegistry
     private let captureState: () throws -> CBORValue
     private let currentRoute: (String) -> String?
+    private let canonicalRoute: (String, String) -> String
     private let navigateHost: (String, String) throws -> Void
     private let openHost: (String) throws -> Void
     private let closeHost: (String) throws -> Void
@@ -125,10 +126,12 @@ public final class AppSurfaceAdapter {
     public init(registry: ControlRegistry,
                 captureState: @escaping () throws -> CBORValue,
                 currentRoute: @escaping (String) -> String?,
+                canonicalRoute: @escaping (String, String) -> String = { _, route in route },
                 navigate: @escaping (String, String) throws -> Void,
                 open: @escaping (String) throws -> Void,
                 close: @escaping (String) throws -> Void) {
         self.registry = registry; self.captureState = captureState; self.currentRoute = currentRoute
+        self.canonicalRoute = canonicalRoute
         self.navigateHost = navigate; self.openHost = open; self.closeHost = close
     }
 
@@ -241,7 +244,7 @@ public final class AppSurfaceAdapter {
             guard currentRoute(window) != nil else { throw AppSurfaceFailure.unavailable }
             try gateEffect(gate)
             try wrap { try self.navigateHost(window, route) }
-            guard currentRoute(window) == route else { throw AppSurfaceFailure.unavailable }
+            guard currentRoute(window) == canonicalRoute(window, route) else { throw AppSurfaceFailure.unavailable }
             try wrap { try self.registry.nativeStateChanged() }
         case .open(let window):
             try gateEffect(gate)

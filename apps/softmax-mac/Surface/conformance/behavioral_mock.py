@@ -18,7 +18,7 @@ from coglet_surface.catalog import TrustedExtensionCatalog
 from coglet_surface.surface import Operation, Rejection, Surface
 from coglet_surface.transport import UnixListener, serve
 
-CATALOG_PIN = '2447411437b09454bae904b42aa72b6a42a98529609637d67ae93a5919aefb60'
+CATALOG_PIN = 'e4d36e25abc15a350695a01fe989b89798a080c2436a9fbeabc14ef553014e43'
 IDENTITY = 'surface:' + 'a' * 64
 OWNER = 'coglet:' + 'b' * 64
 OPERATIONS = tuple('softmax.app.' + n for n in (

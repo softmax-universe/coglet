@@ -1160,6 +1160,27 @@
         },
         {
           "const": "connections"
+        },
+        {
+          "const": "hotkey"
+        },
+        {
+          "const": "audio"
+        },
+        {
+          "const": "hub"
+        },
+        {
+          "const": "coglets"
+        },
+        {
+          "const": "updates"
+        },
+        {
+          "const": "privacy"
+        },
+        {
+          "const": "connectedapps"
         }
       ]
     },

@@ -18,6 +18,16 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .connections: "connections"
         }
     }
+    init?(route: String) {
+        switch route {
+        case "general", "updates": self = .general
+        case "voice", "hotkey", "audio": self = .voice
+        case "permissions", "privacy": self = .permissions
+        case "connections", "hub", "coglets", "connectedapps": self = .connections
+        default: return nil
+        }
+    }
+
     var keywords: String {
         switch self {
         case .general: "login startup appearance theme dock orb face text size updates version download install release"
