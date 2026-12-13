@@ -1,4 +1,5 @@
 // Product-neutral observer contract. No world, provider, or fixed guest topology.
+import { validateCacheUsage, prefixCacheDiagnostics } from './prefix-cache.mjs';
 export const SCHEMA = 'coglet-episode-scorecard/v1';
 export const MILESTONES = ['input_to_hud_ms', 'submit_to_ack_ms',
   'submit_to_first_reply_ms', 'submit_to_first_action_ms'];
@@ -78,6 +79,7 @@ export function evaluateEpisode(episode) {
     if (!recent.length || values.length !== recent.length) missing.push(`milestone:${key}`);
     return [key, summary(values)];
   }));
+  validateCacheUsage(array(episode.usage));
   const usage = array(episode.usage).filter(u => {
     const at = timestamp(u.timestamp);
     return Number.isFinite(at) && (!Number.isFinite(start) || at >= start) && (!Number.isFinite(end) || at <= end);
@@ -104,7 +106,8 @@ export function evaluateEpisode(episode) {
     status: defects.length ? 'fail' : missing.length ? 'incomplete' : 'pass', passed: !defects.length && !missing.length,
     reliability: { ...counts, cogletHealth: health },
     efficiency: { durationMs, llmRounds: rounds.length, modelLatencyMs: summary(latencies),
-      turnLatency: { window: 4, turns: recent.length, milestones }, promptTokens },
+      turnLatency: { window: 4, turns: recent.length, milestones }, promptTokens,
+      prefixCache: prefixCacheDiagnostics(usage, timestamp) },
     uiMemoryParity: ui, coverage: { events: events.length, missing }, defects };
 }
 
