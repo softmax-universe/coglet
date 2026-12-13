@@ -185,6 +185,7 @@ state require separate accounting. This spike is single-memory only.
 From the repository root, on Linux x86_64 with README prerequisites:
 
 ```sh
+# Historical spike: first check out f91bf295ada3e4b2dcb470e4bbfc6e5c36c16ec6 in a separate checkout.
 ./spikes/wamr-cap/run.sh
 python3 spikes/wamr-cap/summarize.py spikes/wamr-cap/results
 # Independently recompute the retained historical samples:
