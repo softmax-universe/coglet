@@ -29,17 +29,17 @@ class SettingsSafetyPolicy(unittest.TestCase):
 
     def test_voice_provider_picker_and_every_alias_are_registered_sensitive(self):
         source = (APP / 'Windows.swift').read_text()
-        ids = ['settings.audio.voice_route' + suffix for suffix in
-               ['', '.local_mac', '.openai_realtime', '.gemini_live', '.text']]
-        for identity in ids:
-            with self.subTest(identity=identity):
-                tail = source.split('id: "' + identity + '"', 1)[1]
-                declaration = tail.split('failure: model.appControlFailure', 1)[0]
-                self.assertIn('sensitive: true', declaration)
-        self.assertIn('}.pickerStyle(.radioGroup).labelsHidden()', source)
-        picker = (ROOT / 'Surface/Sources/SoftmaxAppSurface/SwiftUIRegisteredPicker.swift').read_text()
-        self.assertEqual(picker.count('sensitive: Bool = false'), 2)
-        self.assertEqual(picker.count('label: label, sensitive: sensitive, verbs:'), 2)
+        voice_group = source.split('CogletRadioGroup("Voice route"', 1)[1].split(
+            'failure: model.appControlFailure', 1)[0]
+        self.assertEqual(re.findall(r'id: "(settings\.audio\.voice_route[^"]*)"', voice_group), [
+            'settings.audio.voice_route', 'settings.audio.voice_route.local_mac',
+            'settings.audio.voice_route.openai_realtime', 'settings.audio.voice_route.gemini_live',
+            'settings.audio.voice_route.text',
+        ])
+        self.assertIn('sensitive: true', voice_group)
+        radio = (ROOT / 'Surface/Sources/SoftmaxAppSurface/CogletRadioGroup.swift').read_text()
+        self.assertIn('label: identity.title, sensitive: identity.sensitive, verbs: ["select"]', radio)
+        self.assertIn('label: choice.label, sensitive: identity.sensitive, verbs: ["press"]', radio)
         self.assertNotIn('receives that audio after release', source)
 
     def test_sensitive_async_commands_refuse_before_external_effect(self):
@@ -129,11 +129,11 @@ class SettingsSafetyPolicy(unittest.TestCase):
     def test_scroll_reveal_requires_native_hittability_before_stopping(self):
         source = (ROOT / 'Tests/SoftmaxUITests/SoftmaxUITests.swift').read_text()
         reveal = source.split('private func reveal(_ element:', 1)[1].split('func testLargestTextScrolling()', 1)[0]
-        loop = reveal.split('for _ in 0..<8 {', 1)[1].split('XCTAssertTrue(scroll.frame.contains', 1)[0]
-        self.assertIn('if scroll.frame.contains(element.frame) && element.isHittable { break }', loop)
+        loop = re.split(r'for _ in 0\.\.<\d+ \{', reveal, maxsplit=1)[1].split('XCTAssertTrue(scroll.frame.contains', 1)[0]
+        self.assertIn('if element.exists && scroll.frame.contains(element.frame) && element.isHittable { break }', loop)
         self.assertIn('element.frame.midY < scroll.frame.midY', loop)
-        self.assertIn('scroll.scroll(byDeltaX: 0, deltaY: aboveCenter ? 200 : -200)', loop)
-        self.assertIn('if element.frame == old { break }', loop)
+        self.assertIn('scroll.scroll(byDeltaX: 0, deltaY: aboveCenter ? 240 : -240)', loop)
+        self.assertEqual(loop.count('break'), 1, 'A stationary clipped frame must not end the search')
         self.assertIn('scroll.frame.contains(element.frame) && element.isHittable', reveal)
         self.assertIn('XCTAssertEqual(result, .completed', reveal)
         self.assertNotIn('.click()', reveal)
@@ -142,7 +142,8 @@ class SettingsSafetyPolicy(unittest.TestCase):
         source = (ROOT / 'Tests/SoftmaxUITests/SoftmaxUITests.swift').read_text()
         reveal = source.split('private func revealAutomationPolicy(', 1)[1].split('private func reveal(', 1)[0]
         self.assertIn('settings.staticTexts.matching(NSPredicate(format: "value == %@ OR label == %@",', reveal)
-        self.assertIn('guard warning.waitForExistence(timeout: 5) else {', reveal)
+        self.assertIn('reveal(warning, in: scroll)', reveal)
+        self.assertIn('XCTAssertTrue(warning.exists,', reveal)
         self.assertNotIn('settings.staticTexts[', reveal)
         self.assertIn('Existing name allowlists do not authorize execution.', reveal)
 

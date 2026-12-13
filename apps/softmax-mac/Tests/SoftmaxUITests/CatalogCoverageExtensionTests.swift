@@ -600,7 +600,7 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         guard let palette = openPalette(app) else { return }
         let search = palette.textFields["Search commands and settings"]
         let command = { (id: String) in "command_palette.command." + id }
-        let rows = ["settings-General", "settings-Voice", "settings-Permissions", "settings-Connections",
+        let rows = ["settings-General", "settings-Hotkey", "settings-Privacy", "settings-Connectedapps",
                     "face", "chat", "voice", "about"]
         try captureCoverage(scope: palette, owner: "command_palette", route: "commands", tag: "default",
             sentinel: search, anchors: ["command_palette.search"] + rows.map(command),
@@ -611,7 +611,7 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         palette.typeText("privacy")
         XCTAssertTrue(palette.buttons["About Softmax"].waitForNonExistence(timeout: 5))
         try captureCoverage(scope: palette, owner: "command_palette", route: "commands", tag: "filtered-privacy",
-            sentinel: palette.buttons["Settings → Permissions"], anchors: ["command_palette.search", command("settings-Permissions")],
+            sentinel: palette.buttons["Settings → Permissions"], anchors: ["command_palette.search", command("settings-Privacy")],
             absent: [command("about"), command("face"), command("settings-General")])
         palette.typeKey("a", modifierFlags: .command)
         palette.typeText("zz-no-matches")

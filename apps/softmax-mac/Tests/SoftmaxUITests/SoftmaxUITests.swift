@@ -278,7 +278,9 @@ final class SoftmaxUITests: XCTestCase {
         let origin = settings.textFields["settings.connectedapps.origin"]
         reveal(origin, in: settings.scrollViews.firstMatch)
         origin.click(); origin.typeText("https://example.com")
-        settings.buttons["settings.connectedapps.origin.add"].click()
+        let allowSite = settings.buttons["settings.connectedapps.origin.add"]
+        reveal(allowSite, in: settings.scrollViews.firstMatch)
+        allowSite.click()
         XCTAssertTrue(settings.staticTexts["https://example.com"].waitForExistence(timeout: 3))
         reveal(settings.buttons[browserOriginRemovalID("https://example.com")], in: settings.scrollViews.firstMatch)
         settings.buttons[browserOriginRemovalID("https://example.com")].click()
@@ -490,7 +492,9 @@ final class SoftmaxUITests: XCTestCase {
         func addOrigin(_ value: String) {
             reveal(origin, in: settings.scrollViews.firstMatch)
             origin.click(); origin.typeText(value)
-            settings.buttons["settings.connectedapps.origin.add"].click()
+            let allowSite = settings.buttons["settings.connectedapps.origin.add"]
+            reveal(allowSite, in: settings.scrollViews.firstMatch)
+            allowSite.click()
         }
         addOrigin("https://first.example")
         addOrigin("https://second.example")
@@ -728,19 +732,16 @@ final class SoftmaxUITests: XCTestCase {
             "The settings title must remain above the grouped form")
         for id in ["supervised_drive", "finder_window_counts"] {
             let toggle = settings.checkBoxes["settings.connectedapps.macos." + id]
-            XCTAssertTrue(toggle.waitForExistence(timeout: 5))
             reveal(toggle, in: scroll)
+            XCTAssertTrue(toggle.exists, id)
         }
         // AppKit exposes SwiftUI Text as value, not necessarily label. Predicate
         // values also avoid XCTest's 128-character identifier-subscript limit.
         let warning = settings.staticTexts.matching(NSPredicate(format: "value == %@ OR label == %@",
             "Shortcuts are unavailable until their immutable workflow effects can be reviewed. Existing name allowlists do not authorize execution.",
             "Shortcuts are unavailable until their immutable workflow effects can be reviewed. Existing name allowlists do not authorize execution.")).firstMatch
-        guard warning.waitForExistence(timeout: 5) else {
-            XCTFail("The full immutable-workflow warning must be exposed by native accessibility")
-            return
-        }
         reveal(warning, in: scroll)
+        XCTAssertTrue(warning.exists, "The full immutable-workflow warning must be exposed by native accessibility")
         let image = XCTAttachment(screenshot: settings.screenshot())
         image.name = attachmentName; image.lifetime = .keepAlways; add(image)
         // Visibility only: never enable automation or request OS permissions.
@@ -759,15 +760,16 @@ final class SoftmaxUITests: XCTestCase {
         }, object: app)
         XCTAssertEqual(XCTWaiter.wait(for: [foreground], timeout: 5), .completed,
             "Scrolling reachability requires the owning app in the foreground")
-        for _ in 0..<8 {
-            if scroll.frame.contains(element.frame) && element.isHittable { break }
-            let old = element.frame
-            // Full containment near the viewport edge is not a native hit-test
-            // guarantee. Continue revealing a contained but unhittable target
-            // toward the viewport center instead of only polling its old spot.
-            let aboveCenter = element.frame.midY < scroll.frame.midY
-            scroll.scroll(byDeltaX: 0, deltaY: aboveCenter ? 200 : -200)
-            if element.frame == old { break }
+        for _ in 0..<12 {
+            if element.exists && scroll.frame.contains(element.frame) && element.isHittable { break }
+            // A clipped row can report the same frame across scroll events.
+            // Keep scrolling toward the target within the bounded attempt count.
+            let aboveCenter = element.exists && element.frame.midY < scroll.frame.midY
+            scroll.scroll(byDeltaX: 0, deltaY: aboveCenter ? 240 : -240)
+        }
+        guard element.exists else {
+            XCTFail("Could not find native text/control after scrolling: \(element)")
+            return
         }
         XCTAssertTrue(scroll.frame.contains(element.frame), "Text/control must be fully reachable, not clipped: \(element)")
         // Preserve both full containment and native hittability throughout the
@@ -812,8 +814,8 @@ final class SoftmaxUITests: XCTestCase {
             general.name = "\(appearance)-largest-general-scrolled"; general.lifetime = .keepAlways; add(general)
             settings.buttons["settings.tab.connections"].click()
             let check = settings.buttons["settings.coglets.mcp.check_installed"]
-            XCTAssertTrue(check.waitForExistence(timeout: 5))
             reveal(check, in: settings.scrollViews.firstMatch)
+            XCTAssertTrue(check.exists)
             let disable = settings.buttons["settings.coglets.mcp.disable"]
             XCTAssertTrue(disable.exists)
             XCTAssertFalse(disable.isEnabled)

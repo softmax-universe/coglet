@@ -43,7 +43,7 @@ struct BrowserSettingsView: View {
             ForEach(BrowserKind.allCases, id: \.self) { kind in
                 let entry = service.trust.entry(for: kind)
                 let reason = service.unavailableReason(kind)
-                HStack {
+                VStack(alignment: .leading, spacing: 4) {
                     Toggle(entry?.displayName ?? kind.rawValue, isOn: Binding(
                         get: { service.enabled.contains(kind) },
                         set: { $0 ? service.enable(kind) : service.disable(kind) }))
@@ -61,14 +61,15 @@ struct BrowserSettingsView: View {
             Text("Allowed sites (default: none)").fontWeight(.semibold)
             ForEach(allowed, id: \.self) { item in
                 HStack {
-                    Text(item)
+                    Text(verbatim: item)
                     Button("Remove") { service.store.removeAllowedOrigin(item); allowed = service.store.allowedOrigins }
                         .nativeBrowserSetting(id: browserOriginRemovalID(item), registry: registry,
                             role: "button", label: "Remove allowed site", verbs: ["press"], failure: failure)
                 }
             }
             HStack {
-                TextField("https://example.com", text: $origin).textFieldStyle(.roundedBorder)
+                TextField("Allowed site origin", text: $origin, prompt: Text(verbatim: "https://example.com"))
+                    .textFieldStyle(.roundedBorder)
                     .accessibilityLabel("Allowed site origin")
                     .nativeBrowserSetting(id: "settings.connectedapps.origin", registry: registry,
                         role: "text_field", label: "Allowed site origin", verbs: ["type_text"], failure: failure)

@@ -143,17 +143,25 @@ struct SettingsView: View {
                     .accessibilityIdentifier("settings.detail.title")
                     .padding(SoftmaxDesignTokens.spacing[4])
                 Form {
-                    switch model.selectedTab {
-                    case .general: generalSections
-                    case .voice: voiceSections
-                    case .permissions: PermissionsSettings(model: model)
-                    case .connections: connectionSections
+                    Group {
+                        switch model.selectedTab {
+                        case .general: generalSections
+                        case .voice: voiceSections
+                        case .permissions: PermissionsSettings(model: model)
+                        case .connections: connectionSections
+                        }
+                        if let message = model.attentionMessage {
+                            Section { Text(message).modifier(SoftmaxErrorText()).textSelection(.enabled) }
+                        }
                     }
-                    if let message = model.attentionMessage {
-                        Section { Text(message).modifier(SoftmaxErrorText()).textSelection(.enabled) }
-                    }
+                    .softmaxFont(SoftmaxDesignTokens.fontBody, weight: .medium)
+                    .foregroundColor(scheme == .dark ? SoftmaxDesignTokens.Dark.ink : SoftmaxDesignTokens.Light.ink)
+                    // Grouped forms otherwise promote Settings toggles to switches.
+                    .toggleStyle(.checkbox)
                 }
                 .formStyle(.grouped)
+                .scrollContentBackground(.hidden)
+                .background(scheme == .dark ? SoftmaxDesignTokens.Dark.background : SoftmaxDesignTokens.Light.background)
             }
             // Each route owns its native scroll/document and accessibility subtree.
             // Reusing the owner across differently sized pages can leave rendered
@@ -188,6 +196,18 @@ struct SettingsView: View {
             }
     }
 
+    // Grouped Form splits SwiftUI radio pickers into separate rows and
+    // repeats the parent AX identifier on each. AppKit owns one group and its leaves.
+    private var settingsRadioFontSize: CGFloat { SoftmaxDesignTokens.fontBody * layoutTextScale }
+
+    private var textSizeSelection: Binding<String> {
+        let scales = ["standard": 1.0, "large": 1.3, "largest": 1.6]
+        return Binding(
+            get: { scales.first { $0.value == textScale }?.key ?? "" },
+            set: { if let scale = scales[$0] { textScale = scale } }
+        )
+    }
+
     @ViewBuilder
     private var generalSections: some View {
         Section("Startup") {
@@ -201,35 +221,20 @@ struct SettingsView: View {
             // audit rejects on this surface; draw the title with the 14 pt body token.
             VStack(alignment: .leading, spacing: 4) {
                 Text("Appearance").softmaxFont(SoftmaxDesignTokens.fontBody).accessibilityHidden(true)
-                Picker("Appearance", selection: $appearance) {
-                    ForEach(["System", "Light", "Dark"], id: \.self) { choice in
-                        Text(choice).cogletPickerChoice(id: "settings.general.appearance." + choice.lowercased(),
-                            registry: model.appControls, window: "settings", route: "general", label: choice,
-                            selection: $appearance, choice: choice, failure: model.appControlFailure).tag(choice)
-                    }
-                }.pickerStyle(.radioGroup).labelsHidden()
-                    .cogletPickerSelection(id: "settings.general.appearance", registry: model.appControls,
-                        window: "settings", route: "general", label: "Appearance", selection: $appearance,
-                        choices: [("System", "System"), ("Light", "Light"), ("Dark", "Dark")],
-                        failure: model.appControlFailure)
+                CogletRadioGroup("Appearance", id: "settings.general.appearance", registry: model.appControls,
+                    window: "settings", route: "general",
+                    choices: ["System", "Light", "Dark"].map { choice in
+                        .init(value: choice, label: choice, id: "settings.general.appearance." + choice.lowercased())
+                    }, selection: $appearance, fontSize: settingsRadioFontSize, failure: model.appControlFailure)
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text("Text size").softmaxFont(SoftmaxDesignTokens.fontBody).accessibilityHidden(true)
-                Picker("Text size", selection: $textScale) {
-                    Text("Standard").cogletPickerChoice(id: "settings.general.text_size.standard",
-                        registry: model.appControls, window: "settings", route: "general", label: "Standard",
-                        selection: $textScale, choice: 1.0, failure: model.appControlFailure).tag(1.0)
-                    Text("Large").cogletPickerChoice(id: "settings.general.text_size.large",
-                        registry: model.appControls, window: "settings", route: "general", label: "Large",
-                        selection: $textScale, choice: 1.3, failure: model.appControlFailure).tag(1.3)
-                    Text("Largest").cogletPickerChoice(id: "settings.general.text_size.largest",
-                        registry: model.appControls, window: "settings", route: "general", label: "Largest",
-                        selection: $textScale, choice: 1.6, failure: model.appControlFailure).tag(1.6)
-                }.pickerStyle(.radioGroup).labelsHidden()
-                    .cogletPickerSelection(id: "settings.general.text_size", registry: model.appControls,
-                        window: "settings", route: "general", label: "Text size", selection: $textScale,
-                        choices: [(1.0, "standard"), (1.3, "large"), (1.6, "largest")],
-                        failure: model.appControlFailure)
+                CogletRadioGroup("Text size", id: "settings.general.text_size", registry: model.appControls,
+                    window: "settings", route: "general", choices: [
+                        .init(value: "standard", label: "Standard", id: "settings.general.text_size.standard"),
+                        .init(value: "large", label: "Large", id: "settings.general.text_size.large"),
+                        .init(value: "largest", label: "Largest", id: "settings.general.text_size.largest")
+                    ], selection: textSizeSelection, fontSize: settingsRadioFontSize, failure: model.appControlFailure)
             }
         }
         Section("Updates") {
@@ -255,31 +260,17 @@ struct SettingsView: View {
             Text("Default system input · voice processing and echo cancellation enabled.")
             VStack(alignment: .leading, spacing: 4) {
                 Text("Voice route").softmaxFont(SoftmaxDesignTokens.fontBody).accessibilityHidden(true)
-                Picker("Voice route", selection: $model.preferredVoiceRoute) {
-                    Text("On-device Mac speech").cogletPickerChoice(id: "settings.audio.voice_route.local_mac",
-                        registry: model.appControls, window: "settings", route: "hotkey", label: "On-device Mac speech",
-                        selection: $model.preferredVoiceRoute, choice: VoiceRoute.localMac, sensitive: true,
-                        failure: model.appControlFailure).tag(VoiceRoute.localMac)
-                    Text("OpenAI Realtime · sends PTT audio").cogletPickerChoice(id: "settings.audio.voice_route.openai_realtime",
-                        registry: model.appControls, window: "settings", route: "hotkey", label: "OpenAI Realtime · sends PTT audio",
-                        selection: $model.preferredVoiceRoute, choice: VoiceRoute.openaiRealtime, sensitive: true,
-                        failure: model.appControlFailure).tag(VoiceRoute.openaiRealtime)
-                    Text("Gemini Live · sends PTT audio").cogletPickerChoice(id: "settings.audio.voice_route.gemini_live",
-                        registry: model.appControls, window: "settings", route: "hotkey", label: "Gemini Live · sends PTT audio",
-                        selection: $model.preferredVoiceRoute, choice: VoiceRoute.geminiLive, sensitive: true,
-                        failure: model.appControlFailure).tag(VoiceRoute.geminiLive)
-                    Text("Text only").cogletPickerChoice(id: "settings.audio.voice_route.text",
-                        registry: model.appControls, window: "settings", route: "hotkey", label: "Text only",
-                        selection: $model.preferredVoiceRoute, choice: VoiceRoute.text, sensitive: true,
-                        failure: model.appControlFailure).tag(VoiceRoute.text)
-                }.pickerStyle(.radioGroup).labelsHidden()
-                    // Changing providers is a privacy-sensitive setting on BOTH
-                    // parent select and child press paths, never ordinary app.invoke.
-                    .cogletPickerSelection(id: "settings.audio.voice_route", registry: model.appControls,
-                        window: "settings", route: "hotkey", label: "Voice route", selection: $model.preferredVoiceRoute,
-                        choices: [(VoiceRoute.localMac, "local_mac"), (VoiceRoute.openaiRealtime, "openai_realtime"),
-                                  (VoiceRoute.geminiLive, "gemini_live"), (VoiceRoute.text, "text")],
-                        sensitive: true, failure: model.appControlFailure)
+                // Both the group and its choices require sensitive Settings authority.
+                CogletRadioGroup("Voice route", id: "settings.audio.voice_route", registry: model.appControls,
+                    window: "settings", route: "hotkey", choices: [
+                        .init(value: "local_mac", label: "On-device Mac speech", id: "settings.audio.voice_route.local_mac"),
+                        .init(value: "openai_realtime", label: "OpenAI Realtime · sends PTT audio", id: "settings.audio.voice_route.openai_realtime"),
+                        .init(value: "gemini_live", label: "Gemini Live · sends PTT audio", id: "settings.audio.voice_route.gemini_live"),
+                        .init(value: "text", label: "Text only", id: "settings.audio.voice_route.text")
+                    ], selection: Binding(
+                        get: { model.preferredVoiceRoute.rawValue },
+                        set: { if let route = VoiceRoute(rawValue: $0) { model.preferredVoiceRoute = route } }
+                    ), fontSize: settingsRadioFontSize, sensitive: true, failure: model.appControlFailure)
             }
             Text("Active: \(model.voiceRouteLabel)")
             if let reason = model.voiceRouteReason {
