@@ -589,8 +589,9 @@ cat "$file"
         assert_eq!(q.repo(), REPO);
         assert_eq!(q.workflow_path(), WORKFLOW);
         assert_eq!((q.run_id(), q.run_attempt()), (7, 2));
-        assert_eq!(q.jobs().len(), 3);
-        assert_eq!(q.artifacts().len(), 2);
+        let native_legs = if cfg!(target_os = "macos") { 3 } else { 2 };
+        assert_eq!(q.jobs().len(), 1 + native_legs);
+        assert_eq!(q.artifacts().len(), native_legs);
         assert_eq!(
             q.transform_exe_sha256(),
             trust.artifacts[&trust.target_artifact].transform_exe_sha256
