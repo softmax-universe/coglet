@@ -16,12 +16,20 @@ class HubPackagingTests(unittest.TestCase):
             destination = Path(directory) / "existing helper"
             destination.write_bytes(b"original")
             entry = SCRIPT[0]
-            for args in ([], ["unknown", str(destination)], ["runtime"],
+            for args in ([], ["unknown", str(destination)], ["runtime"], ["runtime", ""],
                          ["runtime", str(destination), "extra"]):
                 with self.subTest(args=args):
                     result = subprocess.run(["bash", entry, *args], capture_output=True)
                     self.assertEqual(result.returncode, 64)
                     self.assertEqual(destination.read_bytes(), b"original")
+
+    def test_workflow_helper_scripts_exist(self):
+        import re
+        repo = Path(__file__).resolve().parents[3]
+        for workflow in (repo / ".github/workflows").glob("*.yml"):
+            for path in re.findall(r"apps/softmax-mac/scripts/build-[a-z-]+\.sh", workflow.read_text()):
+                with self.subTest(workflow=workflow.name, script=path):
+                    self.assertTrue((repo / path).is_file())
 
     def _make_fake_tools(self, root: Path, host_triple: str = 'aarch64-apple-darwin') -> Path:
         tools = root / 'bin'

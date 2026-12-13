@@ -5,7 +5,7 @@ script_dir="$(cd "$(dirname "$0")" && pwd)"
 app="$(cd "$script_dir/.." && pwd)"
 repo="$(cd "$script_dir/../../.." && pwd)"
 usage() { echo "usage: build-helper.sh {hub|runtime|browser|router-receiver|work-hub} DESTINATION" >&2; exit 64; }
-[[ $# == 2 ]] || usage
+[[ $# == 2 && -n "$2" ]] || usage
 helper="$1"
 destination="$2"
 manifest="$repo/Cargo.toml"

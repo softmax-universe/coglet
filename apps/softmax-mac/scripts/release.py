@@ -44,7 +44,15 @@ def run(*args, input=None, capture=False, sensitive=False):
     return p.stdout if capture else ''
 
 
+def reject_mcp_deployment(app):
+    """Retired acceptance resources must never become signed release authority."""
+    resource = Path(app)/'Contents/Resources/mcp-deployment.v1.json'
+    if resource.exists() or resource.is_symlink():
+        raise ValueError('Archive already contains an MCP deployment')
+
+
 def sign_tree(app, identity, mode):
+    reject_mcp_deployment(app)
     app = app.resolve()
     entitlements = None if mode == 'development' else ROOT/'release.entitlements'
     expected = {} if entitlements is None else OUTER_ENTITLEMENTS
