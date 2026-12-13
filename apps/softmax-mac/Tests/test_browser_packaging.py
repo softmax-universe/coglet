@@ -13,7 +13,7 @@ sys.path.insert(0, str(APP / 'scripts'))
 from browser_host_features import EXPECTED, validate_features, verify_binary
 import release
 
-SCRIPT = APP / 'scripts/build-browser-helper.sh'
+SCRIPT = APP / 'scripts/build-helper.sh'
 
 
 class BrowserPackagingTests(unittest.TestCase):
@@ -68,7 +68,7 @@ else:
         self.destination = self.root / 'App With Spaces.app/Contents/Helpers/coglet-browser-host'
 
     def run_build(self):
-        return subprocess.run(['bash', str(SCRIPT), str(self.destination)],
+        return subprocess.run(['bash', str(SCRIPT), "browser", str(self.destination)],
                               env=self.env, text=True, capture_output=True, timeout=30)
 
     def test_universal_build_checks_both_slices_and_ignores_dev_prebuilt_settings(self):
@@ -165,7 +165,7 @@ else:
 
     def test_project_and_prebuilt_ci_inventory_include_installed_host(self):
         project = (APP / 'project.yml').read_text()
-        self.assertIn('scripts/build-browser-helper.sh', project)
+        self.assertIn('scripts/build-helper.sh" browser', project)
         self.assertIn('$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/coglet-browser-host', project)
         workflow = (APP.parents[1] / '.github/workflows/softmax-mac.yml').read_text()
         self.assertIn('Helpers/coglet-browser-host "$RUNNER_TEMP/ui-helpers/browser-installed-host"', workflow)

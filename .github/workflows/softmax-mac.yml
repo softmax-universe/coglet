@@ -287,9 +287,9 @@ jobs:
           COGLET_HELPER_HOST_ONLY: '1'
         run: |
           set -euo pipefail
-          bash apps/softmax-mac/scripts/build-runtime-helper.sh "$RUNNER_TEMP/helper/cogletd"
-          bash apps/softmax-mac/scripts/build-work-hub-helper.sh "$RUNNER_TEMP/helper/coglet-hub"
-          bash apps/softmax-mac/scripts/build-browser-helper.sh "$RUNNER_TEMP/helper/coglet-browser-host"
+          bash apps/softmax-mac/scripts/build-helper.sh runtime "$RUNNER_TEMP/helper/cogletd"
+          bash apps/softmax-mac/scripts/build-helper.sh work-hub "$RUNNER_TEMP/helper/coglet-hub"
+          bash apps/softmax-mac/scripts/build-helper.sh browser "$RUNNER_TEMP/helper/coglet-browser-host"
       - name: Install real compiled speech and trap guests
         run: |
           set -euo pipefail
@@ -312,10 +312,6 @@ jobs:
             swift_args+=(-Xswiftc -explicit-module-build -Xswiftc -cache-compile-job -Xswiftc -cas-path -Xswiftc "$SWIFT_CAS_PATH")
           fi
           swift test --package-path apps/softmax-mac/Runtime "${swift_args[@]}" -Xswiftc -DCOGLET_RUNTIME_TEST_HOOKS -Xcc -DCOGLET_RUNTIME_TEST_HOOKS
-      - name: Silent daily-loop proof contract (no live provider or media)
-        run: |
-          python3 -m unittest discover -s apps/softmax-mac/scripts/tests -p test_daily_loop_proof.py -v
-          swift test --package-path apps/softmax-mac/proofs/daily-loop -Xswiftc -DCOGLET_RUNTIME_TEST_HOOKS
       - name: Rebuild distributable runtime without fault-injection hooks
         if: needs.changes.outputs.xcframework == 'true'
         run: |

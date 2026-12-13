@@ -97,27 +97,27 @@ targets:
         outputFiles:
           - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/SoftmaxMCPHost
       - name: Bundle universal hub transport
-        script: bash "$SRCROOT/scripts/build-hub-helper.sh" "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/softmax-hub-link"
+        script: bash "$SRCROOT/scripts/build-helper.sh" hub "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/softmax-hub-link"
         basedOnDependencyAnalysis: false
         outputFiles:
           - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/softmax-hub-link
       - name: Bundle universal runtime helper (cogletd, out-of-process WAMR)
-        script: bash "$SRCROOT/scripts/build-runtime-helper.sh" "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/cogletd"
+        script: bash "$SRCROOT/scripts/build-helper.sh" runtime "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/cogletd"
         basedOnDependencyAnalysis: false
         outputFiles:
           - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/cogletd
       - name: Bundle universal managed router receiver (not app-owned runtime)
-        script: bash "$SRCROOT/scripts/build-router-receiver-helper.sh" "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/coglet-router-receiver"
+        script: bash "$SRCROOT/scripts/build-helper.sh" router-receiver "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/coglet-router-receiver"
         basedOnDependencyAnalysis: false
         outputFiles:
           - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/coglet-router-receiver
       - name: Bundle universal installed browser host (child-owned WAMR)
-        script: bash "$SRCROOT/scripts/build-browser-helper.sh" "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/coglet-browser-host"
+        script: bash "$SRCROOT/scripts/build-helper.sh" browser "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/coglet-browser-host"
         basedOnDependencyAnalysis: false
         outputFiles:
           - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/coglet-browser-host
       - name: Bundle universal work hub helper (coglet-hub)
-        script: bash "$SRCROOT/scripts/build-work-hub-helper.sh" "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/coglet-hub"
+        script: bash "$SRCROOT/scripts/build-helper.sh" work-hub "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/coglet-hub"
         basedOnDependencyAnalysis: false
         outputFiles:
           - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/coglet-hub

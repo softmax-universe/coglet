@@ -477,4 +477,30 @@ class ReleasePolicyTests(unittest.TestCase):
         with patch.object(release,'run',side_effect=['{"id":"test-rejection","status":"Invalid"}',None]):
             with self.assertRaises(RuntimeError): release.notarize(Path('app.zip'),Path('temp'))
 
+class UnconfiguredDeploymentTests(unittest.TestCase):
+    def test_archive_without_deployment_is_admitted(self):
+        with tempfile.TemporaryDirectory() as directory:
+            release.reject_mcp_deployment(Path(directory))
+
+    def test_sign_tree_refuses_stale_deployment_before_any_signing_command(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app = Path(directory)
+            resource = app / "Contents/Resources/mcp-deployment.v1.json"
+            resource.parent.mkdir(parents=True)
+            resource.write_text("{}")
+            with patch.object(release, "run") as command:
+                with self.assertRaises(ValueError): release.sign_tree(app, "-", "adhoc")
+                command.assert_not_called()
+
+    def test_stale_file_directory_and_dangling_symlink_are_rejected(self):
+        for kind in ("file", "directory", "symlink"):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as directory:
+                app = Path(directory)
+                resource = app / "Contents/Resources/mcp-deployment.v1.json"
+                resource.parent.mkdir(parents=True)
+                if kind == "file": resource.write_text("{}")
+                elif kind == "directory": resource.mkdir()
+                else: resource.symlink_to(resource.with_name("absent.json"))
+                with self.assertRaises(ValueError): release.reject_mcp_deployment(app)
+
 if __name__=='__main__': unittest.main()
