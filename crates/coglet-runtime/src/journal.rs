@@ -15,8 +15,13 @@ const MAX_TRANSACTION: usize = 64 * 1024 * 1024;
 #[cfg(test)]
 #[path = "phase_wal_tests.rs"]
 mod phase_tests;
+#[path = "journal_snapshot.rs"]
+mod snapshot;
+#[cfg(test)]
+#[path = "journal_staged_tests.rs"]
+mod staged_tests;
 #[path = "journal_delta.rs"]
-mod state_delta;
+pub(crate) mod state_delta;
 
 /// Internal WAL, NOT the exported ABI journal. One fsynced frame atomically
 /// holds all runtime host state and an optional ABI record. The ABI stream is
@@ -363,6 +368,10 @@ impl DurableStore {
             if log_delta.as_deref() == Some("") {
                 return Err("WAL log stream delta is empty".into());
             }
+            let record_delta = entries
+                .iter()
+                .position(|(k, _)| is_text(k, "journal_delta_v2"))
+                .map(|i| entries.remove(i).1);
             let mut transaction: Value = V::Map(entries.clone())
                 .deserialized()
                 .map_err(|e| e.to_string())?;
@@ -373,9 +382,15 @@ impl DurableStore {
                 return Err("unexpected WAL fields".into());
             }
             let hash = object.remove("hash").ok_or("missing WAL checksum")?;
+            if record_delta.is_some() && (!modern || db_record.is_some()) {
+                return Err("invalid WAL journal delta".into());
+            }
             let expected = if db_record.is_some() || modern {
                 let mut unhashed = entries;
                 unhashed.retain(|(k, _)| !is_text(k, "hash"));
+                if let Some(delta) = &record_delta {
+                    unhashed.push((V::Text("journal_delta_v2".into()), delta.clone()));
+                }
                 if let Some(hex_text) = &db_record {
                     unhashed.push((V::Text("db_record".into()), V::Text(hex_text.clone())));
                 }
@@ -401,17 +416,45 @@ impl DurableStore {
             // Verify the original physical frame BEFORE reconstructing state.
             // The hash binds both the delta and its exact predecessor. Never
             // rewrite committed bytes, ABI records or the initial trust basis.
-            if let Some(delta) = transaction.get(state_delta::KEY) {
-                if !modern || transaction.get("state").is_some() {
+            let staged_delta = transaction.get(state_delta::STAGED_KEY).is_some();
+            if let Some(delta) = transaction
+                .get(state_delta::KEY)
+                .or_else(|| transaction.get(state_delta::STAGED_KEY))
+            {
+                if !modern
+                    || transaction.get("state").is_some()
+                    || (staged_delta && transaction.get(state_delta::KEY).is_some())
+                {
                     return Err("invalid WAL state delta frame".into());
                 }
-                let recovered = state_delta::apply(
-                    state.as_ref().ok_or("WAL delta without a predecessor")?,
-                    delta,
-                )?;
+                let basis = state.as_ref().ok_or("WAL delta without a predecessor")?;
+                let recovered = if staged_delta {
+                    state_delta::apply_staged(basis, delta)?
+                } else {
+                    state_delta::apply(basis, delta)?
+                };
                 let object = transaction.as_object_mut().unwrap();
                 object.remove(state_delta::KEY);
+                object.remove(state_delta::STAGED_KEY);
                 object.insert("state".into(), recovered);
+            }
+            if let Some(delta) = record_delta {
+                if !transaction["journal"].is_null() {
+                    return Err("WAL journal delta alongside record".into());
+                }
+                let delta = project(&delta, 0)?;
+                let mut record = state_delta::apply_compact(
+                    &snapshot::record_basis(&transaction["state"]),
+                    &delta,
+                )?;
+                if let Some(changes) = record.get_mut("boundary") {
+                    state_delta::boundary_fields(
+                        changes,
+                        &transaction["state"]["runtime"]["files"],
+                        true,
+                    )?;
+                }
+                transaction["journal"] = record;
             }
             let record = transaction.get("journal").ok_or("missing WAL journal")?;
             if log_delta.is_some() && record.is_null() && db_record.is_none() {
@@ -604,15 +647,24 @@ impl DurableStore {
             let (state_key, encoded_state) = state_delta::encode(self.state.as_deref(), state)?;
             let mut map = vec![
                 (V::Text(state_key.into()), encoded_state),
-                (
-                    V::Text("journal".into()),
-                    profile_value(record.unwrap_or(&Value::Null), 0)?,
-                ),
+                (V::Text("journal".into()), V::Null),
                 (
                     V::Text("previous".into()),
                     profile_value(&self.previous, 0)?,
                 ),
             ];
+            if let Some(record) = record {
+                // Keep the historical layout for small records (including
+                // lightweight native trap diagnostics); factor large snapshots.
+                if crate::cbor_size(record)? < 1024 * 1024 {
+                    map[1].1 = profile_value(record, 0)?;
+                } else {
+                    map.push((
+                        V::Text("journal_delta_v2".into()),
+                        snapshot::record_delta(state, record)?,
+                    ));
+                }
+            }
             Self::push_log_fields(&mut map, delta)?;
             let hash = digest(&coglet_types::encode_profile(&V::Map(map.clone()))?);
             #[cfg(all(test, feature = "native-engine"))]

@@ -277,6 +277,18 @@ fn legacy_prefix_is_lenient_only_before_activation_and_never_backfilled() {
     // (which have no recorded order to verify) while leaving the last one honest.
     for frame in &mut frames[..activation] {
         take(frame, "log_stream_version");
+        // Materialize the physical-only journal factoring before synthesizing
+        // a genuine pre-marker legacy frame.
+        if let Some(delta) = take(frame, "journal_delta_v2") {
+            let state: Value = field(frame, "state").deserialized().unwrap();
+            let delta: Value = delta.deserialized().unwrap();
+            let files = &state["runtime"]["files"];
+            let basis = json!({"input_files":files,"output_files":files});
+            let mut record = crate::journal::state_delta::apply_compact(&basis, &delta).unwrap();
+            crate::journal::state_delta::boundary_fields(&mut record["boundary"], files, true)
+                .unwrap();
+            *field(frame, "journal") = crate::profile_value(&record, 0).unwrap();
+        }
     }
     edit_state(&mut frames[activation - 2], |state| {
         state["runtime"]["files"]["/logs/stdout"] = json!(hex_of(b"scribble"));

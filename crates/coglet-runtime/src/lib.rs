@@ -178,6 +178,19 @@ pub fn cbor(value: &Value) -> Result<Vec<u8>> {
     Ok(out)
 }
 
+// Count and validate without cloning or serializing immutable payload bytes.
+fn cbor_size(value: &Value) -> Result<usize> {
+    struct Count(usize);
+    impl CborSink for Count {
+        fn extend_from_slice(&mut self, bytes: &[u8]) {
+            self.0 += bytes.len();
+        }
+    }
+    let mut count = Count(0);
+    put_json_cbor(&mut count, value)?;
+    Ok(count.0)
+}
+
 trait CborSink {
     fn extend_from_slice(&mut self, bytes: &[u8]);
     fn push(&mut self, byte: u8) {

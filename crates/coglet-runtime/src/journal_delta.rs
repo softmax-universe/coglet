@@ -3,7 +3,7 @@
 //! A singleton array replaces a value (including null, arrays and objects).
 //! A map edits an existing object recursively; [] removes an existing key.
 //! Paths are literal map keys, not JSON pointers. Arrays are replaced atomically.
-use crate::{Result, cbor};
+use crate::Result;
 use serde_json::{Map, Value};
 
 pub(super) const KEY: &str = "state_delta_v1";
@@ -11,14 +11,58 @@ pub(super) const KEY: &str = "state_delta_v1";
 // when it saves at least half the state bytes, so metadata never amplifies it.
 const MIN_STATE: usize = 1024 * 1024;
 
-fn difference(before: &Value, after: &Value) -> Value {
+#[cfg(test)]
+pub(super) fn difference(before: &Value, after: &Value) -> Value {
+    diff(before, after, false)
+}
+pub(super) fn compact_difference(before: &Value, after: &Value) -> Value {
+    diff(before, after, true)
+}
+fn diff(before: &Value, after: &Value, compact: bool) -> Value {
+    if compact && let (Some(old), Some(new)) = (before.as_array(), after.as_array()) {
+        let edits: Map<String, Value> = new
+            .iter()
+            .enumerate()
+            .filter_map(|(i, v)| match old.get(i) {
+                Some(prior) if prior == v => None,
+                Some(prior) => Some((i.to_string(), diff(prior, v, true))),
+                None => Some((i.to_string(), serde_json::json!([v]))),
+            })
+            .collect();
+        return serde_json::json!(["array", new.len(), edits]);
+    }
+    if compact && let (Some(old), Some(new)) = (before.as_str(), after.as_str()) {
+        // UTF-8 boundaries make these byte offsets lossless for all text, not
+        // just the hex filesystem convention. Keep only the changed middle.
+        let mut prefix = old
+            .bytes()
+            .zip(new.bytes())
+            .take_while(|(a, b)| a == b)
+            .count();
+        while !old.is_char_boundary(prefix) || !new.is_char_boundary(prefix) {
+            prefix -= 1;
+        }
+        let mut suffix = old.as_bytes()[prefix..]
+            .iter()
+            .rev()
+            .zip(new.as_bytes()[prefix..].iter().rev())
+            .take_while(|(a, b)| a == b)
+            .count();
+        while !old.is_char_boundary(old.len() - suffix) || !new.is_char_boundary(new.len() - suffix)
+        {
+            suffix -= 1;
+        }
+        if prefix + suffix > 64 {
+            return serde_json::json!([prefix, suffix, &new[prefix..new.len() - suffix]]);
+        }
+    }
     if let (Some(before), Some(after)) = (before.as_object(), after.as_object()) {
         let mut edits = Map::new();
         for (key, value) in after {
             match before.get(key) {
                 Some(old) if old == value => (),
                 Some(old) => {
-                    edits.insert(key.clone(), difference(old, value));
+                    edits.insert(key.clone(), diff(old, value, compact));
                 }
                 None => {
                     edits.insert(key.clone(), Value::Array(vec![value.clone()]));
@@ -34,36 +78,170 @@ fn difference(before: &Value, after: &Value) -> Value {
     }
 }
 
+// v2 factors the optional staged runtime against the SAME frame's runtime.
+// A staged snapshot is derived data, but v1 treated null -> object atomically
+// and consequently copied every installed binary (including initial_setup).
+pub(super) const STAGED_KEY: &str = "state_delta_v2";
+
+// Boundary audits carry cumulative before/after files. Factor those fields
+// against this frame's runtime files just like the ABI snapshot pair.
+pub(crate) fn boundary_fields(changes: &mut Value, files: &Value, unpack: bool) -> Result<()> {
+    if let Some(changes) = changes.as_array_mut() {
+        for change in changes {
+            let path = change.get("path").and_then(Value::as_str).unwrap_or("");
+            let basis = files.get(path).unwrap_or(&Value::Null);
+            for key in ["before", "after"] {
+                if let Some(value) = change.get_mut(key) {
+                    *value = if unpack {
+                        apply_compact(basis, value)?
+                    } else {
+                        compact_difference(basis, value)
+                    };
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn packed(state: &Value) -> Value {
+    let mut state = state.clone();
+    if let Some(staged) = state.get("staged_boundary").and_then(Value::as_object)
+        && let Some(runtime) = staged.get("runtime")
+        && let Some(basis) = state.get("runtime")
+    {
+        let delta = compact_difference(basis, runtime);
+        state["staged_boundary"]["runtime"] = delta;
+    }
+    let files = state["runtime"]["files"].clone();
+    if let Some(changes) = state.pointer_mut("/staged_boundary/changes") {
+        boundary_fields(changes, &files, false).expect("packing is infallible");
+    }
+    if let Some(changes) = state.pointer_mut("/runtime/unresolved_attempt/boundary") {
+        boundary_fields(changes, &files, false).expect("packing is infallible");
+    }
+    state
+}
+
+pub(super) fn apply_staged(before: &Value, delta: &Value) -> Result<Value> {
+    let mut state = apply_compact(&packed(before), delta)?;
+    if let Some(staged) = state.get("staged_boundary").and_then(Value::as_object)
+        && let Some(delta) = staged.get("runtime")
+    {
+        let runtime = apply_compact(
+            state.get("runtime").ok_or("missing staged WAL basis")?,
+            delta,
+        )?;
+        state["staged_boundary"]["runtime"] = runtime;
+    }
+    let files = state["runtime"]["files"].clone();
+    if let Some(changes) = state.pointer_mut("/staged_boundary/changes") {
+        boundary_fields(changes, &files, true)?;
+    }
+    if let Some(changes) = state.pointer_mut("/runtime/unresolved_attempt/boundary") {
+        boundary_fields(changes, &files, true)?;
+    }
+    // Check the expanded state too: factoring must not bypass the state budget.
+    if crate::cbor_size(&state)? > super::MAX_TRANSACTION {
+        return Err("resource_exhausted: materialized WAL state too large".into());
+    }
+    Ok(state)
+}
+
 pub(super) fn encode(
     before: Option<&Value>,
     after: &Value,
 ) -> Result<(&'static str, coglet_types::Value)> {
     // Retain the full materialized-state budget and profile/depth validation,
     // even when the physical frame is small. Deltas are not a budget escape.
-    let full = crate::profile_value(after, 0)?;
-    let size = coglet_types::encode_profile(&full)?.len();
+    let size = crate::cbor_size(after)?;
     if size > super::MAX_TRANSACTION {
         return Err("resource_exhausted: materialized WAL state too large".into());
     }
     if size >= MIN_STATE
         && let Some(before) = before
     {
-        let delta = difference(before, after);
+        let staged = before.get("staged_boundary").is_some_and(Value::is_object)
+            || after.get("staged_boundary").is_some_and(Value::is_object);
+        let delta = compact_difference(&packed(before), &packed(after));
         // A replacement wrapper can exceed the profile depth at its limit;
         // use the already validated full state in that case.
         if let Ok(encoded) = crate::profile_value(&delta, 1)
             && let Ok(bytes) = coglet_types::encode_profile(&encoded)
-            && bytes.len() < size / 2
+            && (staged || bytes.len() < size / 2)
         {
-            return Ok((KEY, encoded));
+            return Ok((STAGED_KEY, encoded));
         }
     }
-    Ok(("state", full))
+    Ok(("state", crate::profile_value(after, 0)?))
 }
 
 pub(super) fn apply(before: &Value, delta: &Value) -> Result<Value> {
-    fn edit(value: &mut Value, delta: &Value) -> Result<()> {
+    apply_inner(before, delta, false)
+}
+pub(crate) fn apply_compact(before: &Value, delta: &Value) -> Result<Value> {
+    apply_inner(before, delta, true)
+}
+fn apply_inner(before: &Value, delta: &Value, compact: bool) -> Result<Value> {
+    fn edit(value: &mut Value, delta: &Value, compact: bool) -> Result<()> {
         match delta {
+            Value::Array(values) if compact && values.len() == 3 && values[0] == "array" => {
+                let array = value
+                    .as_array_mut()
+                    .ok_or("WAL array delta requires array")?;
+                let len = values[1]
+                    .as_u64()
+                    .and_then(|n| usize::try_from(n).ok())
+                    .ok_or("invalid WAL array length")?;
+                let edits = values[2].as_object().ok_or("invalid WAL array edits")?;
+                // Growth must supply every new element; never allocate a claimed
+                // length before checking it against the bounded physical edits.
+                if len > array.len().saturating_add(edits.len()) {
+                    return Err("missing WAL array entries".into());
+                }
+                let old_len = array.len();
+                for (key, delta) in edits {
+                    let i: usize = key.parse().map_err(|_| "invalid WAL array index")?;
+                    if i >= len || key != &i.to_string() {
+                        return Err("invalid WAL array index".into());
+                    }
+                    if i < old_len {
+                        edit(&mut array[i], delta, true)?;
+                    } else if !delta.as_array().is_some_and(|v| v.len() == 1) {
+                        return Err("invalid new WAL array element".into());
+                    }
+                }
+                for i in old_len..len {
+                    let delta = edits.get(&i.to_string()).ok_or("missing WAL array entry")?;
+                    array.push(delta[0].clone());
+                }
+                array.truncate(len);
+            }
+            Value::Array(values) if compact && values.len() == 3 => {
+                let old = value.as_str().ok_or("WAL splice requires text")?;
+                let prefix = values[0]
+                    .as_u64()
+                    .and_then(|n| usize::try_from(n).ok())
+                    .ok_or("invalid WAL splice prefix")?;
+                let suffix = values[1]
+                    .as_u64()
+                    .and_then(|n| usize::try_from(n).ok())
+                    .ok_or("invalid WAL splice suffix")?;
+                let middle = values[2].as_str().ok_or("invalid WAL splice text")?;
+                if prefix > old.len()
+                    || suffix > old.len() - prefix
+                    || !old.is_char_boundary(prefix)
+                    || !old.is_char_boundary(old.len() - suffix)
+                {
+                    return Err("invalid WAL splice bounds".into());
+                }
+                *value = Value::String(format!(
+                    "{}{}{}",
+                    &old[..prefix],
+                    middle,
+                    &old[old.len() - suffix..]
+                ));
+            }
             Value::Array(values) if values.len() == 1 => *value = values[0].clone(),
             Value::Object(edits) => {
                 let object = value
@@ -75,7 +253,7 @@ pub(super) fn apply(before: &Value, delta: &Value) -> Result<Value> {
                             .remove(key)
                             .ok_or("WAL delta removes a missing key")?;
                     } else if let Some(value) = object.get_mut(key) {
-                        edit(value, delta)?;
+                        edit(value, delta, compact)?;
                     } else if let Value::Array(values) = delta
                         && values.len() == 1
                     {
@@ -90,8 +268,8 @@ pub(super) fn apply(before: &Value, delta: &Value) -> Result<Value> {
         Ok(())
     }
     let mut state = before.clone();
-    edit(&mut state, delta)?;
-    if cbor(&state)?.len() > super::MAX_TRANSACTION {
+    edit(&mut state, delta, compact)?;
+    if crate::cbor_size(&state)? > super::MAX_TRANSACTION {
         return Err("resource_exhausted: materialized WAL state too large".into());
     }
     Ok(state)
@@ -100,3 +278,7 @@ pub(super) fn apply(before: &Value, delta: &Value) -> Result<Value> {
 #[cfg(test)]
 #[path = "journal_delta_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "journal_compact_tests.rs"]
+mod compact_tests;
