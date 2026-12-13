@@ -598,6 +598,35 @@ cat "$file"
         );
         assert!(!raw.retained_blobs().is_empty());
     }
+    /// Real macOS runtime check: only a thin little-endian arm64 Mach-O
+    /// executable is admitted for the macOS pin; ELF, fat, foreign-CPU and
+    /// non-executable Mach-O images are rejected as Artifact.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn darwin_pin_admits_only_thin_arm64_macho_executable() {
+        let real = std::fs::read(std::env::current_exe().unwrap()).unwrap();
+        assert_eq!(&real[..4], b"\xcf\xfa\xed\xfe", "test host binary is thin Mach-O");
+        let (raw, trust) = fixture_with_executable(Some(real.clone()), None);
+        assert!(verify_ci_qualification(&raw, &trust).is_ok());
+        let mutate = |f: &dyn Fn(&mut Vec<u8>)| {
+            let mut bytes = real.clone();
+            f(&mut bytes);
+            let (raw, trust) = fixture_with_executable(Some(bytes), None);
+            verify_ci_qualification(&raw, &trust)
+        };
+        let mut elf = vec![0u8; 64];
+        elf[..6].copy_from_slice(b"\x7fELF\x02\x01");
+        elf[18..20].copy_from_slice(&[183, 0]);
+        for (label, result) in [
+            ("elf", mutate(&|b| *b = elf.clone())),
+            ("fat", mutate(&|b| b[..4].copy_from_slice(b"\xca\xfe\xba\xbe"))),
+            ("x86_64", mutate(&|b| b[4..8].copy_from_slice(&[7, 0, 0, 1]))),
+            ("dylib", mutate(&|b| b[12..16].copy_from_slice(&[6, 0, 0, 0]))),
+            ("short", mutate(&|b| b.truncate(16))),
+        ] {
+            assert_eq!(result.err(), Some(QualificationError::Artifact), "{label}");
+        }
+    }
     fn check_attempt_scoped_names() {
         for suffixes in [
             ["-attempt-2", "-attempt-2"],
