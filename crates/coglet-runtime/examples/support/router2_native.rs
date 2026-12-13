@@ -37,7 +37,6 @@ use crate::native_oracle as oracle;
 use crate::router2_common::{transfer, unary};
 use crate::sender;
 use crate::sender_oracle;
-use crate::sql_snapshot;
 use backend::Backend;
 type Error = Box<dyn std::error::Error + Send + Sync>;
 const NOW: u64 = 1_800_000_000;

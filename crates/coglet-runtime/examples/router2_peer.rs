@@ -80,7 +80,6 @@ async fn dispatch(mode: &str) -> Result<(), Error> {
         .into()),
     }
 }
-const NOW: u64 = 1_800_000_000;
 use backend::Backend;
 #[cfg(feature = "native-engine")]
 #[allow(dead_code)]
