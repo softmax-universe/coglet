@@ -161,4 +161,49 @@ Suggested mechanism: Fast Loop submits typed diffs from observations and committ
 `memory.query` takes `coworld` and `query`: `voxel` takes `at`; `world` takes pinned `revision`, `offset`, `limit` (1..64), returning typed `records`/`next_offset`; `skills` takes `intent`, currently admitted `capabilities`, `k` (1..8). Pin revision across pages. Private replies carry inbox ID/revision, never provider disclosure authority. Overlarge query replies return `reply_too_large` (retry new ID, lower limit/k), never truncation; fixed write/refusal receipts are reserved separately.
 Limits: 1 MiB model, 8192 cells, 128 entities/type and skills; 64 KiB writes/reply batches, 48 KiB skills. Null block means known air, absent means unknown. Named diffs explicitly upsert/remove; inventories replace. Ground inference chooses modal top solid column height outside structure footprints, >=3 columns, lower-y ties; not terrain-safety proof. Structures take classification precedence.
 Skill writes: `{"kind":"skill","skill":...}`; closed types in `src/coworld/skill.rs` retain primitive parameter schemas, gates, unique verifier/run/artifact-digest pass/fail metadata. Retrieval filters ALL gates before lexical overlap, pass count, ID ranking. General entries replicate locally; foreign-world entries refuse. Evidence is metadata, not signature verification. Blueprints, palettes, acyclic recipe graphs are data; procedural entries hold digests only. Executable installation remains Optimizer `manage.patch` + R3.
+### Declarative skill bundles (bounded HyperSkill slice)
+
+The same trusted-local `memory.command` inbox accepts CAS writes
+`{"kind":"bundle","bundle":...}` and
+`{"kind":"skill_profile","profile":{"skill_id":"roof","scope_profile":...}}`.
+A bundle has `id`, ordered unique `members` (existing skill IDs, not bundles),
+`preconditions`, descriptive `postconditions`, and `scope_profile`.
+A profile has `adapter_kinds`, `required_capabilities`, `domain_tags`, and
+`negative_exclusions` arrays. The optional snapshot collections `bundles` and
+`skill_profiles` are default-empty and omitted when empty; old snapshots retain
+exact encoding. Profiles are keyed separately so old Skill records and the
+existing capability-only `skills` query do not change.
+
+Query `{"kind":"bundle","id":"house","context":{"adapter_kind":"minecraft","capabilities":["mc.place"],"domain_tags":["building"],"preconditions":["stocked"]}}`
+returns `{bundle,skills}` with skills in member order, or `command_refused` with
+no partial result. Empty adapter lists allow any adapter; otherwise one must
+match. All declared domain, capability and precondition labels must be present.
+Negative exclusions match the current adapter kind or any domain tag and win
+against positive matches. Bundle and every member's profile/gates are checked;
+any set-aside member refuses the entire bundle. Profiles absent on legacy skills
+are unrestricted beyond their existing scope and capability gates. A later skill
+or profile replacement is checked on the next query, not cached as eligibility.
+Postconditions are never injected into current facts or used to execute a chain.
+
+Bounds: 64 bundles, 8 members/bundle, 128 member profiles, 32 unique labels/list,
+128 bytes/label, within the existing 64 KiB write and 1 MiB snapshot ceilings.
+Validation and CAS failures leave encoded Memory bytes and revision unchanged;
+the inbox cursor/reply still advances with a terminal refusal.
+
+Exact limitation: this is only the opt-in trusted-local coworld command boundary,
+not an added frozen guest frame, Hub endpoint, remote admission path or private
+corpus query. The caller must supply current admitted context. Labels grant no
+authority; there is no execution, installation, provider disclosure, private
+history access or new database. This implements a bounded first slice of the
+HyperSkill idea, not the full proposed hypergraph/adaptation system.
+
+Public integration tests in `tests/composition.rs` drive the actual inbox wake:
+`composition_guest_persists_reopens_same_ordered_bundle`,
+`composition_refuses_context_mismatches_and_set_aside_without_partial_results`,
+`composition_member_profiles_and_current_capabilities_filter_every_member`, and
+`composition_invalid_writes_are_atomic_and_old_snapshots_roundtrip`.
+Run `cargo test --locked --manifest-path coglets/memory/Cargo.toml --features coworld`
+with a private `CARGO_TARGET_DIR`. These are public host-seam tests, not a claim
+of compiled WAMR bundle execution or deployed runner qualification.
+
 `coworld::cache::LocalCache` embeds in Fast Loop: hydrate authorized committed Memory bytes outside dispatch; 64-cell read-through is in-process only, without I/O/callbacks. Require latest committed revision per read; stale/unhydrated yields None/safe fallback. Refresh clears cells; failed refresh, disconnect/revocation invalidate availability. Hydration is outside sub-50ms reflex budget. Tests print 8192-cell lookup timing, not device SLA. No live installation/authenticated world-memory service is claimed.
