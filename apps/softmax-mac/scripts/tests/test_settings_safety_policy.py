@@ -70,11 +70,13 @@ class SettingsSafetyPolicy(unittest.TestCase):
     def test_input_monitoring_settings_register_before_opening_and_keep_test_guard(self):
         source = (APP / 'SoftmaxApp.swift').read_text()
         command = source.split('func openPrivacy(_ pane: String)', 1)[1].split('\n    }', 1)[0]
-        self.assertLess(command.index('guard !testing'), command.index('InputMonitoringSettings.open'))
-        self.assertIn('if pane == "Privacy_ListenEvent"', command)
-        self.assertIn('status: permissions.inputMonitoring', command)
+        self.assertLess(command.index('guard !testing'), command.index('NativePrivacySettings.open'))
         self.assertIn('requestAccess: { self.requestInputMonitoring() }', command)
-        self.assertIn('openSettings: { NSWorkspace.shared.open(url) }', command)
+        native = (APP / 'PrivacySettings.swift').read_text()
+        self.assertIn('if pane == "Privacy_ListenEvent"', native)
+        self.assertIn('status: .inputMonitoring(granted: CGPreflightListenEventAccess())', native)
+        self.assertIn('requestAccess: requestAccess', native)
+        self.assertIn('openSettings: { NSWorkspace.shared.open(url) }', native)
         request = source.split('func requestInputMonitoring()', 1)[1].split('\n    }', 1)[0]
         self.assertIn('CGRequestListenEventAccess()', request)
         automation = (APP / 'Automation/MacOSAutomationSettings.swift').read_text()

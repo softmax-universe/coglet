@@ -554,14 +554,8 @@ final class ShellModel: ObservableObject {
     }
 
     func openPrivacy(_ pane: String) {
-        guard !testing, let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") else { return }
-        if pane == "Privacy_ListenEvent" {
-            InputMonitoringSettings.open(status: permissions.inputMonitoring,
-                requestAccess: { self.requestInputMonitoring() },
-                openSettings: { NSWorkspace.shared.open(url) })
-        } else {
-            NSWorkspace.shared.open(url)
-        }
+        guard !testing else { return }
+        NativePrivacySettings.open(pane, requestAccess: { self.requestInputMonitoring() })
     }
 }
 
