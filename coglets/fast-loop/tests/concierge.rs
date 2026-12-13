@@ -78,6 +78,7 @@ impl Host for Rig<'_> {
     }
 
     fn write_file(&mut self, path: &str, bytes: &[u8]) -> Result<(), HostError> {
+        assert_ne!(path, SUMMARY);
         if let Some(host) = &mut self.runtime {
             return host
                 .guest_write(path, bytes)
@@ -186,7 +187,6 @@ fn bounded_prompt_uses_only_selected_context_and_a_byte_identical_prefix() {
         let state = data(&req);
         let history = state["exchanges"].as_array().unwrap();
         assert_eq!(history.len(), n.min(5));
-
         assert_eq!(state["phase"], "Idle");
         let user = req.input["user"].as_text().unwrap();
         assert!(!user.contains("UNRELATED"));
@@ -211,7 +211,9 @@ fn bounded_prompt_uses_only_selected_context_and_a_byte_identical_prefix() {
     r.reply(&second, json!({"load_context":true}));
     r.caps(&["face.say"]);
     assert_eq!(r.reads, 1);
+    assert_eq!(r.requests.len(), 9);
     let prefix = r.requests[0].input["system"].as_text().unwrap();
+    assert!(prefix.contains("stop"));
     for req in &r.requests {
         assert_eq!(req.input.len(), 2);
         assert_eq!(req.input["system"].as_text(), Some(prefix));
