@@ -104,7 +104,7 @@ def native_leg():
     arch = {"arm64": "aarch64"}.get(arch, arch)
     if sys.platform == "darwin":
         EXPECTED["coglet_transform"].add(
-            "qualification::test_fixtures::tests::darwin_qualification_accepts_only_native_arm64_executable"
+            "qualification::test_fixtures::tests::darwin_pin_admits_only_thin_arm64_macho_executable"
         )
     assert arch in {"x86_64", "aarch64"}
     run(["git", "diff", "--exit-code", "HEAD", "--", "crates/coglet-transform", "crates/coglet-engine", "crates/coglet-engine-wamr", "crates/coglet-engine-wasmtime", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo/config.toml"])
