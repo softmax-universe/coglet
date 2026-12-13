@@ -1,5 +1,5 @@
 name: Rust Linux cache
-description: Enable mold when available and restore the job-specific Rust cache on Linux x86_64
+description: Pin the repo toolchain, enable mold when available and restore the job-specific Rust cache on Linux x86_64
 inputs:
   key:
     description: Job-specific Rust cache key
@@ -7,6 +7,14 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Pin the repository toolchain for nested cargo invocations
+      shell: bash
+      # Tests spawn cargo outside the checkout, where rust-toolchain.toml is not
+      # discovered; without this they fall back to the runner default rustc and
+      # mix compiler versions in the shared target directory (E0514).
+      run: |
+        channel=$(python3 -c 'import tomllib; print(tomllib.load(open("rust-toolchain.toml", "rb"))["toolchain"]["channel"])')
+        echo "RUSTUP_TOOLCHAIN=${channel}-x86_64-unknown-linux-gnu" >>"$GITHUB_ENV"
     - name: Enable fast Linux linker (mold)
       shell: bash
       run: |
