@@ -159,7 +159,7 @@ import SoftmaxCore
             let existing = Set(NSApp.windows.filter(\.isVisible).map(\.windowNumber))
             let capture = MenuCapture(menu: menu, existingWindows: existing)
             let timer = Timer(timeInterval: 0.05, repeats: true) { [capture] timer in
-                MainActor.assumeIsolated { capture.sample(timer: timer) }
+                if MainActor.assumeIsolated({ capture.sample() }) { timer.invalidate() }
             }
             RunLoop.main.add(timer, forMode: .common)
             RunLoop.main.add(timer, forMode: .eventTracking)
@@ -188,28 +188,28 @@ import SoftmaxCore
             self.existingWindows = existingWindows
         }
 
-        func sample(timer: Timer) {
+        /// Returns true once capture is finished and the caller should stop sampling.
+        func sample() -> Bool {
             let elapsed = ProcessInfo.processInfo.systemUptime - started
             if elapsed >= 2 {
-                timer.invalidate()
                 menu.cancelTracking()
-                return
+                return true
             }
-            guard elapsed >= 0.2, menu.highlightedItem == nil else { return }
+            guard elapsed >= 0.2, menu.highlightedItem == nil else { return false }
             let windows = NSApp.windows.filter {
                 $0.isVisible && !existingWindows.contains($0.windowNumber)
                     && NSStringFromClass(type(of: $0)).contains("Menu")
             }
             guard windows.count == 1, let content = windows.first?.contentView,
-                  let bitmap = content.bitmapImageRepForCachingDisplay(in: content.bounds) else { return }
+                  let bitmap = content.bitmapImageRepForCachingDisplay(in: content.bounds) else { return false }
             content.cacheDisplay(in: content.bounds, to: bitmap)
-            guard let frame = bitmap.representation(using: .png, properties: [:]) else { return }
+            guard let frame = bitmap.representation(using: .png, properties: [:]) else { return false }
             identicalFrames = frame == previous ? identicalFrames + 1 : 1
             previous = frame
-            guard identicalFrames >= 3 else { return }
+            guard identicalFrames >= 3 else { return false }
             bytes = frame
-            timer.invalidate()
             menu.cancelTracking()
+            return true
         }
     }
 

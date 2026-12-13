@@ -218,7 +218,9 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
     }
 
     // Window creation and modal Quit run after AppKit has ended menu tracking.
-    private func afterTracking(_ action: @escaping @MainActor () -> Void) {
+    private func afterTracking(_ action: @escaping () -> Void) {
+        // Menu actions are main-actor closures supplied by the owner; hop is explicit.
+        nonisolated(unsafe) let action = action
         RunLoop.main.perform(inModes: [.default]) { MainActor.assumeIsolated { action() } }
     }
 
