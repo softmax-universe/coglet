@@ -1,5 +1,6 @@
 //! Guest ABI 1.0. Successful imports stage effects, not external completion.
 //! No ambient time or randomness is used; contexts receive recorded runtime inputs.
+pub mod cable;
 #[cfg(feature = "database")]
 pub mod database;
 
@@ -56,7 +57,7 @@ pub trait Host {
     }
 }
 
-pub use coglet_guest_macros::coglet;
+pub use coglet_guest_macros::{cable, coglet};
 
 #[cfg(target_arch = "wasm32")]
 #[doc(hidden)]

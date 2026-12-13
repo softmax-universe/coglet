@@ -46,8 +46,13 @@ pub mod database;
 #[path = "../tests/support/database_fixture.rs"]
 mod database_fixture;
 mod entry_authority;
+pub mod event_queue;
 mod execution;
 pub use entry_authority::{RuntimeEntryApply, RuntimeEntryAuthority};
+pub use event_queue::{
+    CogletEventQueue, HubRegistrationReceipt, OutboundEnvelope, RouteDisposition,
+    SupervisorInterrupt,
+};
 use execution::hash_upgrade;
 pub mod ffi;
 mod filesystem;

@@ -1,6 +1,17 @@
+mod cable;
+
 use proc_macro::TokenStream;
 use quote::quote;
 use syn::{ItemFn, parse_macro_input};
+
+/// Generate a declarative cable module combining hub registration, an ordered
+/// internal worker mail-routing table, Erlang-style inbound destructuring handlers,
+/// and typed outbound structuring emitters.
+#[proc_macro]
+pub fn cable(input: TokenStream) -> TokenStream {
+    let module = parse_macro_input!(input as cable::CableModule);
+    cable::expand(module).unwrap_or_else(|err| err.to_compile_error().into())
+}
 
 /// Export a synchronous `fn(&mut Context<H>, &[Event]) -> Result<(), HostError>`.
 #[proc_macro_attribute]
