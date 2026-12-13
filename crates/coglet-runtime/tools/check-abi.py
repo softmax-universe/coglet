@@ -118,7 +118,7 @@ def main():
         ET.SubElement(report, "testcase", name=name)
     ET.ElementTree(report).write(output / "native-replay.xml", encoding="utf-8", xml_declaration=True)
     # CI checkout fetch-depth:0 supplies the remote tag without network access
-    # during qualification (also compatible with offline dependency-bundle proofs).
+    # during qualification.
     tag = subprocess.check_output(["git", "rev-parse", "--verify", "refs/tags/spec-v0"], cwd=ROOT, text=True).strip()
     if tag != "c348fdeca3c162bdaeef0f65b4da74f5ecfb59f3":
         raise RuntimeError("spec-v0 tag changed or unavailable")

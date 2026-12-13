@@ -166,6 +166,19 @@ def is_skip_safe(suite: str, path: str) -> bool:
     """Return True iff `path` provably cannot affect `suite`."""
     if not path:
         return False
+    if suite == "flightdeck":
+        # Browser tests load only this package. Include repository-level tool
+        # configuration and every input to the workflow's path decision.
+        return not (
+            path.startswith("surfaces/flightdeck-ui/")
+            or path in {
+                ".github/workflows/docs.yml",
+                ".npmrc", ".node-version", ".nvmrc", "package.json", "package-lock.json",
+                "surfaces/.npmrc",
+                "scripts/ci/ci_inputs.py", "scripts/ci/ci_paths.py",
+                "scripts/ci/test_ci_inputs.py", "scripts/ci/test_ci_paths.py",
+            }
+        )
     # Any workflow or CI script change must fail closed for the affected suite.
     if path.startswith((".github/", "scripts/ci/", "ci/")):
         softmax_mac_ci_files = (
@@ -183,8 +196,7 @@ def is_skip_safe(suite: str, path: str) -> bool:
             ".github/workflows/python.yml",
             ".github/workflows/rust.yml",
             ".github/workflows/apple-check.yml",
-            ".github/workflows/ios-runtime-release.yml",
-            ".github/workflows/macos-runtime-release.yml",
+            ".github/workflows/apple-runtime-release.yml",
             ".github/workflows/swift.yml",
             ".github/workflows/surface-readiness.yml",
             ".github/workflows/wamr-platforms.yml",
@@ -194,8 +206,7 @@ def is_skip_safe(suite: str, path: str) -> bool:
             ".github/workflows/docs.yml",
             ".github/workflows/go.yml",
             ".github/workflows/apple-check.yml",
-            ".github/workflows/ios-runtime-release.yml",
-            ".github/workflows/macos-runtime-release.yml",
+            ".github/workflows/apple-runtime-release.yml",
             ".github/workflows/swift.yml",
             ".github/workflows/wamr-platforms.yml",
         ):
@@ -206,8 +217,7 @@ def is_skip_safe(suite: str, path: str) -> bool:
             ".github/workflows/python.yml",
             ".github/workflows/rust.yml",
             ".github/workflows/apple-check.yml",
-            ".github/workflows/ios-runtime-release.yml",
-            ".github/workflows/macos-runtime-release.yml",
+            ".github/workflows/apple-runtime-release.yml",
             ".github/workflows/wamr-platforms.yml",
         ):
             return True
@@ -229,8 +239,7 @@ def is_skip_safe(suite: str, path: str) -> bool:
             return True
         if suite == "conformance" and path in (
             ".github/workflows/docs.yml",
-            ".github/workflows/ios-runtime-release.yml",
-            ".github/workflows/macos-runtime-release.yml",
+            ".github/workflows/apple-runtime-release.yml",
             ".github/workflows/wamr-platforms.yml",
         ):
             return True
@@ -344,7 +353,7 @@ def is_skip_safe(suite: str, path: str) -> bool:
     raise ValueError(f"Unknown CI suite: {suite}")
 
 
-SUITES = ("rust", "apple-check", "go", "python", "swift-codegen", "conformance")
+SUITES = ("rust", "apple-check", "go", "python", "swift-codegen", "conformance", "flightdeck")
 
 
 def needs_suite(suite: str, paths: list[str]) -> bool:
@@ -357,11 +366,14 @@ def needs_suite(suite: str, paths: list[str]) -> bool:
     return any(not is_skip_safe(suite, p) for p in cleaned)
 
 
-def changed_paths_from_git(repo: Path, base_sha: str, head_sha: str) -> list[str] | None:
-    if not base_sha or not head_sha:
+def changed_paths_from_git(repo: Path, base_sha: str, head_sha: str, *, three_dot: bool = True) -> list[str] | None:
+    if not HEX_OID_RE.fullmatch(base_sha) or not HEX_OID_RE.fullmatch(head_sha):
         return None
+    base = f"{base_sha}^{{commit}}"
+    head = f"{head_sha}^{{commit}}"
+    revisions = [f"{base}...{head}"] if three_dot else [base, head]
     result = subprocess.run(
-        ["git", "-C", str(repo), "diff", "--name-only", "--no-renames", "-z", f"{base_sha}...{head_sha}"],
+        ["git", "-C", str(repo), "diff", "--name-only", "--no-renames", "-z", *revisions, "--"],
         capture_output=True,
     )
     if result.returncode != 0:
@@ -376,15 +388,13 @@ def should_run(
     repo: Path,
     base_sha: str = "",
     head_sha: str = "",
-    bundle_mode: str = "",
 ) -> bool:
     if suite not in SUITES:
         raise ValueError(f"Unknown CI suite: {suite}")
-    if bundle_mode and bundle_mode != "normal":
+    push_diff = suite == "flightdeck" and event == "push"
+    if not push_diff and event not in ("pull_request", "merge_group"):
         return True
-    if event not in ("pull_request", "merge_group"):
-        return True
-    paths = changed_paths_from_git(repo, base_sha, head_sha)
+    paths = changed_paths_from_git(repo, base_sha, head_sha, three_dot=not push_diff)
     if paths is None:
         return True
     return needs_suite(suite, paths)
@@ -398,8 +408,7 @@ def main(argv: list[str]) -> int:
     event = os.environ.get("EVENT_NAME", "")
     base_sha = os.environ.get("BASE_SHA", "")
     head_sha = os.environ.get("HEAD_SHA", "")
-    bundle_mode = os.environ.get("BUNDLE_MODE", "")
-    run = should_run(suite, event, Path.cwd(), base_sha, head_sha, bundle_mode)
+    run = should_run(suite, event, Path.cwd(), base_sha, head_sha)
     print("true" if run else "false")
     return 0
 

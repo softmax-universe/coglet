@@ -31,35 +31,35 @@ class ParallelQualification(unittest.TestCase):
 
     def test_exact_source_and_independent_runner_dag(self):
         workflow = jobs()
-        self.assertEqual(set(workflow), {'source', 'transform-native', 'transform-publication', 'transform-runtime-arm', 'r3-aggregate', 'factory', 'memory', 'rust-core', 'rust-runtime', 'rust-e2e', 'rust'})
+        self.assertEqual(set(workflow), {'source', 'transform-native', 'transform-publication', 'transform-runtime-x86', 'transform-runtime-arm', 'r3-aggregate', 'factory', 'memory', 'rust-core', 'rust-runtime', 'rust-e2e', 'rust-visualizer', 'rust'})
         self.assertIn('    needs: [source]\n', workflow['factory'])
         self.assertIn('    needs: [source]\n', workflow['memory'])
         self.assertIn('    needs: [source]\n', workflow['rust-core'])
         self.assertIn('    needs: [source]\n', workflow['rust-runtime'])
         self.assertIn('    needs: [source]\n', workflow['rust-e2e'])
-        self.assertIn('    needs: [source, transform-native, transform-publication, transform-runtime-arm]\n', workflow['r3-aggregate'])
-        for name in ('factory', 'memory', 'r3-aggregate', 'rust-core', 'rust-runtime', 'rust-e2e'):
+        self.assertIn('    needs: [source, transform-native, transform-publication, transform-runtime-x86, transform-runtime-arm]\n', workflow['r3-aggregate'])
+        for name in ('factory', 'memory', 'r3-aggregate', 'rust-core', 'rust-runtime', 'rust-e2e', 'rust-visualizer'):
             job = workflow[name]
             self.assertIn('    runs-on: blacksmith-16vcpu-ubuntu-2404\n', job)
             self.assertEqual(job.count('uses: actions/checkout@v4'), 1)
             self.assertIn('ref: ${{ needs.source.outputs.sha }}', job)
             self.assertNotIn('continue-on-error', job)
+        self.assertIn('    needs: [source]\n', workflow['rust-visualizer'])
         aggregate = workflow['rust']
-        self.assertIn('    needs: [source, transform-native, transform-publication, transform-runtime-arm, r3-aggregate, rust-core, rust-runtime, rust-e2e, factory, memory]\n', aggregate)
+        self.assertIn('    needs: [source, transform-native, transform-publication, transform-runtime-x86, transform-runtime-arm, r3-aggregate, rust-core, rust-runtime, rust-e2e, rust-visualizer, factory, memory]\n', aggregate)
         self.assertIn('    if: always()\n', aggregate)
         self.assertNotIn('actions/checkout', aggregate)
 
     def test_required_aggregate_executes_and_rejects_every_non_success(self):
         aggregate = jobs()['rust']
         shell = aggregate.split('        run: |\n', 1)[1].split('\n      - ', 1)[0]
-        dependencies = ('source', 'transform-native', 'transform-publication', 'transform-runtime-arm', 'r3-aggregate', 'rust-core', 'rust-runtime', 'rust-e2e', 'factory', 'memory')
-        legs = ('transform-native', 'transform-publication', 'transform-runtime-arm', 'r3-aggregate', 'rust-core', 'rust-runtime', 'rust-e2e', 'factory', 'memory')
-        def run(values, run_rust='true', reuse_verified='false', event='pull_request', bundle_mode='normal', workflow='rust'):
+        dependencies = ('source', 'transform-native', 'transform-publication', 'transform-runtime-x86', 'transform-runtime-arm', 'r3-aggregate', 'rust-core', 'rust-runtime', 'rust-e2e', 'rust-visualizer', 'factory', 'memory')
+        legs = ('transform-native', 'transform-publication', 'transform-runtime-x86', 'transform-runtime-arm', 'r3-aggregate', 'rust-core', 'rust-runtime', 'rust-e2e', 'rust-visualizer', 'factory', 'memory')
+        def run(values, run_rust='true', reuse_verified='false', event='pull_request', workflow='rust'):
             script = (
                 shell.replace('${{ needs.source.outputs.run-rust }}', run_rust)
                 .replace('${{ needs.source.outputs.reuse-verified }}', reuse_verified)
                 .replace('${{ github.event_name }}', event)
-                .replace("${{ inputs.bundle-mode || 'normal' }}", bundle_mode)
                 .replace('${{ github.workflow }}', workflow)
             )
             for dep in dependencies:
@@ -82,13 +82,11 @@ class ParallelQualification(unittest.TestCase):
             for result in ('failure', 'cancelled', 'success', ''):
                 with self.subTest(run_rust='false', leg=leg, result=result):
                     self.assertNotEqual(run({**skipped_legs, leg: result}, 'false'), 0)
-        # Verified merge_group reuse: permitted ONLY on merge_group + normal + direct rust workflow.
-        self.assertEqual(run(skipped_legs, 'true', reuse_verified='true', event='merge_group', bundle_mode='normal', workflow='rust'), 0)
+        # Verified merge_group reuse: permitted ONLY on merge_group + direct rust workflow.
+        self.assertEqual(run(skipped_legs, 'true', reuse_verified='true', event='merge_group', workflow='rust'), 0)
         for bad_event in ('pull_request', 'push', 'workflow_dispatch'):
             self.assertNotEqual(run(skipped_legs, 'true', reuse_verified='true', event=bad_event), 0)
-        for bad_mode in ('prepare', 'proof'):
-            self.assertNotEqual(run(skipped_legs, 'true', reuse_verified='true', event='merge_group', bundle_mode=bad_mode), 0)
-        self.assertNotEqual(run(skipped_legs, 'true', reuse_verified='true', event='merge_group', bundle_mode='normal', workflow='dependency-mirror'), 0)
+        self.assertNotEqual(run(skipped_legs, 'true', reuse_verified='true', event='merge_group', workflow='stability'), 0)
         self.assertNotEqual(run(skipped_legs, 'false', reuse_verified='true', event='merge_group'), 0)
         self.assertNotEqual(run({}, 'true', reuse_verified='true', event='merge_group'), 0)
         # Missing or invalid run-rust / reuse-verified output always fails closed.
@@ -111,9 +109,6 @@ class ParallelQualification(unittest.TestCase):
         self.assertIn('key: cargo-machete-0.9.1-${{ runner.os }}-${{ runner.arch }}', cache)
         self.assertIn('cargo install cargo-machete --version 0.9.1 --locked', cache)
         self.assertIn("steps.machete-cache.outputs.cache-hit != 'true'", cache)
-        # Every audit/cache/install step is excluded from prepare/proof; no
-        # registry access is introduced into the offline mirror qualification.
-        self.assertEqual(cache.count("if: (inputs.bundle-mode || 'normal') == 'normal'"), 3)
         self.assertIn('run: cargo machete', cache)
         self.assertNotIn('continue-on-error', cache)
         self.assertLess(core.index('run: cargo machete'), core.index('cargo clippy'))
@@ -180,7 +175,6 @@ class ParallelQualification(unittest.TestCase):
             'python3 sdk/guest-rust/tests/check_reports.py',
             'name: reference-coglets-wasm-',
             'bash tests/m1/run.sh', 'bash sim/check-native.sh',
-            'bash tools/visualizer/check-native.sh', 'name: visualizer-native-proof-',
             'python crates/coglet-runtime/tools/test_profile_fixture_bridge.py',
             'python -m unittest discover -s conformance/tests -p test_expect_close.py -v',
             'python conformance/run --registry conformance/impls-surface02-runtime.toml',
@@ -190,63 +184,28 @@ class ParallelQualification(unittest.TestCase):
             with self.subTest(job='rust-e2e', command=command):
                 self.assertIn(command, e2e)
 
-    def test_shared_union_closure_and_single_capture_preserve_bundle_modes(self):
+        self.assertIn('bash tools/visualizer/check-native.sh', workflow['rust-visualizer'])
+        self.assertIn('name: visualizer-native-proof-', workflow['rust-visualizer'])
+        self.assertNotIn('visualizer/check-native.sh', e2e)
+
+    def test_linux_setup_uses_separate_cache_keys(self):
         workflow = jobs()
-        for name in ('rust-core', 'rust-runtime', 'rust-e2e', 'factory', 'memory'):
+        keys = set()
+        for name in ('rust-core', 'rust-runtime', 'rust-e2e', 'rust-visualizer', 'factory', 'memory', 'r3-aggregate'):
             job = workflow[name]
-            self.assertEqual(job.count('uses: ./.github/actions/dependency-restore'), 1)
-            self.assertIn('job: rust\n', job)
-            self.assertNotIn('job: factory', job)
-            self.assertIn("mode: ${{ inputs.bundle-mode || 'normal' }}", job)
-            self.assertIn("release: ${{ inputs.bundle-release || 'auto' }}", job)
-            if name not in ('memory', 'rust-core'):
-                self.assertIn("enable-cache: ${{ inputs.bundle-mode != 'proof' }}", job)
-        self.assertNotIn('dependency-capture', workflow['factory'])
-        self.assertNotIn('dependency-capture', workflow['memory'])
-        self.assertNotIn('dependency-capture', workflow['rust-runtime'])
-        self.assertNotIn('dependency-capture', workflow['rust-e2e'])
-        core = workflow['rust-core']
-        self.assertEqual(core.count('uses: ./.github/actions/dependency-capture'), 1)
-        fetch = "if: inputs.bundle-mode == 'prepare'\n        run: cargo fetch --locked --manifest-path coglets/factory/Cargo.toml"
-        self.assertIn(fetch, core)
-        self.assertLess(core.index(fetch), core.index('uses: ./.github/actions/dependency-capture'))
-        self.assertIn("uses: ./.github/actions/dependency-capture\n        if: inputs.bundle-mode == 'prepare'\n        with:\n          job: rust", core)
-        capture = (ROOT / '.github/actions/dependency-capture/action.yml').read_text()
-        self.assertIn('name: dependency-${{ inputs.job }}', capture)
-        restore = (ROOT / '.github/actions/dependency-restore/action.yml').read_text()
-        self.assertIn('required=(--required)', restore)
-        self.assertIn("if: inputs.mode == 'proof'", restore)
-        self.assertIn('scripts/ci/deny_registries.py', restore)
-        mirror = (ROOT / '.github/workflows/dependency-mirror.yml').read_text()
-        self.assertIn('needs: [transport, prepare-rust, prepare-conformance]', mirror)
-        self.assertNotIn('continue-on-error', mirror)
+            self.assertEqual(job.count('uses: ./.github/actions/rust-linux-cache'), 1)
+            key = job.split('uses: ./.github/actions/rust-linux-cache', 1)[1].split('key: ', 1)[1].splitlines()[0]
+            self.assertNotIn(key, keys)
+            keys.add(key)
 
-    def test_memory_locks_are_fetched_on_the_capture_runner(self):
-        core = jobs()['rust-core']
-        marker = 'name: Complete Memory Cargo closure for all four workspaces'
-        self.assertLess(core.index(marker), core.index('uses: ./.github/actions/dependency-capture'))
-        step = core.split(marker, 1)[1]
-        step = step.split('      - uses: ./.github/actions/dependency-capture', 1)[0]
-        self.assertIn("if: inputs.bundle-mode == 'prepare'", step)
-        for manifest in (
-            'coglets/memory/Cargo.toml',
-            'coglets/memory/host/Cargo.toml',
-            'coglets/memory/runner/Cargo.toml',
-            'hosted-memory/Cargo.toml',
-        ):
-            self.assertTrue((ROOT / manifest).with_name('Cargo.lock').is_file())
-            self.assertIn(f'cargo fetch --locked --manifest-path {manifest}', step)
-
-    def test_shared_rust_bundle_restoration_is_fail_closed(self):
-        spec = importlib.util.spec_from_file_location('bundle_parallel', ROOT / 'scripts/ci/dependency_bundle.py')
-        assert spec is not None and spec.loader is not None
-        bundle = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(bundle)
-        def missing(name, directory):
-            raise FileNotFoundError('fixture unavailable')
-        self.assertFalse(bundle.restore_one('rust-cargo-fixture', {}, missing))
-        with self.assertRaisesRegex(RuntimeError, 'required dependency bundle'):
-            bundle.restore_one('rust-cargo-fixture', {}, missing, required=True)
+    def test_r3_runtimes_depend_only_on_source_and_publication(self):
+        workflow = jobs()
+        producer = workflow['transform-publication']
+        self.assertIn('check_r3.py --publication', producer)
+        self.assertNotIn('check_r3.py --runtime', producer)
+        for job in ('transform-runtime-x86', 'transform-runtime-arm'):
+            self.assertIn('needs: [source, transform-publication]', workflow[job])
+            self.assertIn('check_r3.py --runtime', workflow[job])
 
 
 if __name__ == '__main__':

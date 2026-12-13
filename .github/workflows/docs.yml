@@ -32,7 +32,6 @@ jobs:
       - name: Validate Softmax Mac design assets
         run: python3 scripts/check-assets.py
       - uses: actions/setup-node@v4
-        if: hashFiles('skills/**/*.mjs', 'skills/**/*.js', 'tools/observer/*.mjs') != ''
         with:
           node-version: '24'
       - name: Run generic Observer and Coach offline tests
@@ -59,7 +58,31 @@ jobs:
         with:
           args: --offline --include-fragments --no-progress './**/*.md'
           fail: true
+      - name: Classify Flightdeck test inputs
+        id: flightdeck
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          MERGE_BASE: ${{ github.event.merge_group.base_sha }}
+          MERGE_HEAD: ${{ github.event.merge_group.head_sha }}
+          PUSH_BASE: ${{ github.event.before }}
+          PUSH_HEAD: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/test_ci_paths.py -v
+          case "$EVENT_NAME" in
+            pull_request) export BASE_SHA="$PR_BASE" HEAD_SHA="$PR_HEAD" ;;
+            merge_group) export BASE_SHA="$MERGE_BASE" HEAD_SHA="$MERGE_HEAD" ;;
+            push) export BASE_SHA="$PUSH_BASE" HEAD_SHA="$PUSH_HEAD" ;;
+          esac
+          run="$(python3 scripts/ci/ci_paths.py flightdeck)"
+          case "$run" in
+            true|false) echo "run=$run" >> "$GITHUB_OUTPUT" ;;
+            *) echo "Invalid Flightdeck classification" >&2; exit 1 ;;
+          esac
       - name: Test reusable Flightdeck inspector
+        if: steps.flightdeck.outputs.run == 'true'
         working-directory: surfaces/flightdeck-ui
         run: |
           npm ci --ignore-scripts
