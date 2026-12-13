@@ -19,6 +19,37 @@ use std::{fmt, io::Read, time::Duration};
 pub const MAX_TOKEN_TTL: Duration = Duration::from_secs(600);
 const MAX_RECEIPT: usize = 65_536;
 
+/// Pure OpenAI GA Realtime transcription session update. Send after connecting
+/// an authorized transcription session; this does not mint a token or send audio.
+/// Rebuild between turns when context changes. Language is a two-letter ISO-639-1
+/// hint (None means automatic detection). Context is data, not session instructions.
+pub fn transcription_session_update(
+    context: &crate::transcript_cleaner::VoiceContext,
+    language: Option<&str>,
+) -> Result<Value> {
+    if language.is_some_and(|s| s.len() != 2 || !s.bytes().all(|b| b.is_ascii_lowercase())) {
+        return Err("invalid transcription language".into());
+    }
+    let mut transcription = json!({
+        "model": "gpt-4o-transcribe",
+        "prompt": context.prompt(),
+    });
+    if let Some(language) = language {
+        transcription["language"] = json!(language);
+    }
+    Ok(json!({
+        "type": "session.update",
+        "session": {
+            "type": "transcription",
+            "audio": {"input": {
+                "format": {"type": "audio/pcm", "rate": 24000},
+                "transcription": transcription,
+                "turn_detection": {"type": "server_vad"},
+            }},
+        },
+    }))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RealtimeProvider {
     /// OpenAI Realtime API (`POST /v1/realtime/client_secrets`).

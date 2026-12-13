@@ -20,6 +20,7 @@ pub mod recovery;
 #[cfg(feature = "runtime-authority")]
 pub mod runtime_authority;
 pub mod transaction;
+pub mod transcript_cleaner;
 
 pub type Result<T> = std::result::Result<T, String>;
 fn db(e: rusqlite::Error) -> String {

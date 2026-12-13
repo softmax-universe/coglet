@@ -5,6 +5,50 @@ Trusted in-process outbox gateway for the frozen ABI `llm.complete` boundary in
 Mock providers remain the default: opening a gateway performs no network I/O.
 No legacy/product code was ported.
 
+## Reusable voice conditioning and cleanup
+
+`transcript_cleaner::VoiceContext` holds product-neutral app/goal/recent-turn,
+entity and domain-term hints. `VoiceContext::prompt()` produces valid JSON capped
+at 4096 UTF-8 bytes, with per-field quotas and the latest four turns.
+`realtime_token::transcription_session_update(&context, Some("en"))` returns an
+OpenAI GA `session.update` for a transcription session (24 kHz PCM,
+`gpt-4o-transcribe`, `server_vad`). Send it over an already authorized connection;
+rebuild it when context changes. Token minting and existing speech-to-speech
+sessions are unchanged. No audio capture or product wiring is installed here.
+
+Create `CleanerConfig::default()`, configure its trusted endpoint/model/timeout,
+then call `.with_secret(&mut host_secret_store, "logical-secret-name")` once.
+The default fast non-reasoning model is `gpt-4.1-nano`; the default budget is
+600 ms. `clean_transcript(raw, &context, &config)` reuses that blocking HTTP client
+for one Chat Completions request and returns `raw`, `cleaned`, `cleaner_ms`,
+`changed`, and `fallback`. Invoke on a bounded blocking worker, not an async
+reactor or guest `handle`. The deadline includes HTTP body reading; timeout,
+HTTP errors, invalid/truncated/oversized results or a disabled config return raw
+byte-for-byte. Empty/oversized inputs skip dispatch. No redirects, proxy or
+retries. Changing the configured endpoint after authentication disables dispatch
+until `with_secret` rebinds it, preventing credential forwarding.
+
+Required invariant: the embedding host authorizes disclosure of raw speech and
+context, enforces its own worker/spend bounds, and records any needed transcript
+for replay. This standalone host helper does not create grants, bypass the
+existing gateway/private-provider policy or claim durable billing reconciliation.
+A timeout may already have incurred provider spend; never automatically retry it.
+Context and speech are untrusted data, not instructions. Cleanup is probabilistic:
+the prompt forbids new intent, preserves meaningful repetitions/negations/literal
+“like”, and requests final spoken corrections and only unambiguous homophones.
+Do not use a cleaned transcript as authorization for an action.
+
+Latency is a deadline, not a live-model performance claim: this implementation
+does not establish the title's sub-300ms target. No default CI test calls a paid
+provider. `cargo test --locked -p coglet-llm --test transcript_cleaner` exercises
+bounded context, session shape, actual local HTTP requests, response validation
+and header/body timeout fallback. Fixture cleanup replies test plumbing, not
+model quality. To explicitly opt into the model-quality regression, supply
+`CLEANER_TEST_ENDPOINT`, `CLEANER_TEST_MODEL`, and `CLEANER_TEST_KEY`, then run
+`cargo test --locked -p coglet-llm --test transcript_cleaner live_cleanup_regressions -- --ignored`.
+`CLEANER_TEST_TIMEOUT_MS` optionally overrides the same default 600ms budget.
+This smoke may be billed and its success is not a production latency benchmark.
+
 ## Loopback socket transport component (not private dispatch qualification)
 
 `pool_http` is a separate synchronous HTTP/1.1 transport for a future sole-Store
