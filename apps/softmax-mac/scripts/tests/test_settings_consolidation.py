@@ -34,6 +34,14 @@ class SettingsConsolidationTests(unittest.TestCase):
         for section in ("Startup", "Appearance", "Updates", "Shortcuts", "Audio", "Hub pairing", "Connected Apps", "MCP", "Advanced"):
             self.assertIn(f'Section("{section}")', settings)
 
+    def test_grouped_explanatory_copy_has_opaque_leaf_surface(self):
+        source = (APP / "SettingsRowText.swift").read_text()
+        self.assertIn("if grouped {", source)
+        self.assertIn(".background(scheme == .dark", source)
+        self.assertIn("SoftmaxDesignTokens.Dark.surface : SoftmaxDesignTokens.Light.surface", source)
+        settings = (APP / "Windows.swift").read_text()
+        self.assertIn('Text("Click the orb for chat, right-click for voice, or drag it to a screen edge.").modifier(SettingsRowText())', settings)
+
     def test_permission_actions_have_one_owner_and_keep_moved_ids(self):
         settings = (APP / "Windows.swift").read_text().split("struct LoginItemControls", 1)[0]
         permissions = (APP / "PermissionsSettings.swift").read_text()

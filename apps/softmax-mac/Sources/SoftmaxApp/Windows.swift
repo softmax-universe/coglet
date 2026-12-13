@@ -218,7 +218,7 @@ struct SettingsView: View {
         Section("Startup") {
             CogletToggle("Show floating orb", id: "floatingOrbToggle", registry: model.appControls,
                 window: "settings", route: "general", isOn: $model.orbEnabled, failure: model.appControlFailure)
-            Text("Click the orb for chat, right-click for voice, or drag it to a screen edge.")
+            Text("Click the orb for chat, right-click for voice, or drag it to a screen edge.").modifier(SettingsRowText())
             LoginItemControls(model: model, window: "settings", route: "general", idPrefix: "settings.general")
         }
         Section("Appearance") {

@@ -25,6 +25,11 @@ struct SettingsRowText: ViewModifier {
                 .foregroundColor(isError
                     ? (scheme == .dark ? SoftmaxDesignTokens.Dark.danger : SoftmaxDesignTokens.Light.danger)
                     : (scheme == .dark ? .white : .black))
+                // Resolve text against opaque pixels at the leaf. Native Form
+                // rows use a material even when listRowBackground is supplied;
+                // inherited row ink alone does not remove that compositing.
+                .background(scheme == .dark
+                    ? SoftmaxDesignTokens.Dark.surface : SoftmaxDesignTokens.Light.surface)
         } else {
             content
         }
