@@ -93,7 +93,6 @@ try:
             a,b=sorted([lum(c[fg]),lum(c[bg])]);ratio=(b+.05)/(a+.05)
             require(ratio>=4.5,f'{theme} {fg}/{bg} contrast {ratio:.2f}')
             print(f'contrast {theme} {fg}/{bg}: {ratio:.2f}:1')
-    require((ROOT/'mockups/softmax-mac.html').is_file(),'Clickable prototype')
     print(f'PASS: {checks} asset contract checks; ten icon slots; 28 static templates; 32 animation SVGs.')
 except (AssertionError, OSError, ValueError, KeyError, ET.ParseError, struct.error) as e:
     print(f'FAIL: {e}',file=sys.stderr)

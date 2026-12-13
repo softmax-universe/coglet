@@ -13,7 +13,6 @@ pub mod private_ownership;
 pub mod quarantine;
 pub mod realtime;
 /// Exact identities of retained records, never current admission or aliases.
-#[path = "../../../archive/hub0/retired_method.rs"]
 pub mod retired_method;
 pub mod scheduler;
 pub mod signing;

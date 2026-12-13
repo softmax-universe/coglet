@@ -12,4 +12,4 @@ if [[ "${COGLET_HELPER_HOST_ONLY:-}" == "1" ]]; then
 fi
 # shellcheck source=helper-build-common.sh
 source "$script_dir/helper-build-common.sh"
-package_rust_helper "$root/Cargo.toml" "coglet-hub" "browser-installed-host" "$destination" "--no-default-features,--features,browser-router-receiver" router-receiver
+package_rust_helper "$root/Cargo.toml" "coglet-hub" "coglet-router-receiver" "$destination" "--no-default-features,--features,browser-installed-host" router-receiver

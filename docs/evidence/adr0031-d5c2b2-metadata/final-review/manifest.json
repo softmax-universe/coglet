@@ -1,9 +1,0 @@
-{
-  "head": "67df2487f036f15371464ee20be69e660fca4e69",
-  "files": {
-    "modules.rs": "c729f9605a238143288dbdcbada4edb5b36c7927ba6070ecec2fc2f235aeba5b",
-    "metadata.rs": "d785f54ad6ca116c7cd7f78df9b857004c2fce23b8aa5f35f2ca5077fbd88112",
-    "strict.rs": "4393a0d77f9a9d9a7d720c2cc34e8a63128d39cf36b13b47074b3ad07d7cd55b",
-    "tree.rs": "f77364999a0ed85a6dee981fcebf96583ac37a2bee5aff52a9f64519e3b10948"
-  }
-}

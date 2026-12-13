@@ -213,12 +213,9 @@ impl RuntimeService {
         let configured = Runtime::from_fixture(setup)?;
         if guest_read::selected(&configured.manifest)
             && (!configured.reads.is_empty()
-                || crate::boundary::inbox_with_profile(
-                    &configured.files,
-                    configured.contract_profile,
-                )?
-                .iter()
-                .any(|message| message["event"]["kind"] == guest_read::REPLY))
+                || crate::boundary::inbox_shared(&configured.files, configured.contract_profile)?
+                    .iter()
+                    .any(|message| message["event"]["kind"] == guest_read::REPLY))
         {
             return Err("initial guest read custody must come from the runtime WAL".into());
         }
@@ -342,7 +339,7 @@ impl RuntimeService {
                 private_ingress_receipts: BTreeMap::new(),
             };
             let messages =
-                crate::boundary::inbox_with_profile(&state.runtime.files, state.contract_profile)?;
+                crate::boundary::inbox_shared(&state.runtime.files, state.contract_profile)?;
             for index in &state.runtime.inbox_wakes {
                 let message = &messages[*index as usize];
                 let seq = state.runtime.next_source_seq;

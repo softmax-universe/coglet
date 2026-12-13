@@ -162,7 +162,7 @@ approval results can produce an approval prompt; adapter status fields cannot.
 
     node --test skills/babybear/tests/*.test.mjs
     python3 scripts/check_structure.py
-    bash scripts/check-assets.sh
+    python3 scripts/check-assets.py
 
 Tests use synthetic adapter replies, no accounts, secrets, network or devices.
 Reference policies: BabyBear `hub/context/skills/{asana,assets,apple-watch,email,

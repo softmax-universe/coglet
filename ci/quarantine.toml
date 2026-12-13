@@ -18,3 +18,9 @@
 # card = "t_0123456789abcdef"
 # since = 2026-11-24
 # reason = "ComputeExhausted instead of DeadlineExceeded on a loaded runner (run 45320071426)"
+
+[[rust]]
+id = "execution::wal_runtime_growth_tests::receiver_runtime_250_steps_with_multimegabyte_code"
+card = "t_69014a2466554d5c"
+since = 2026-12-13
+reason = "history-dependent latency ratio failed first50=2.88s/last50=11.68s (bound 4x+100ms) in rust-core run 49113632855 on PR #709; same source passed on main job 151068392453 and in an exact-head local run"

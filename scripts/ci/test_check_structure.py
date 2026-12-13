@@ -58,8 +58,8 @@ helper.workspace = true
 ''')
         self.assertIn("coglet-engine-new -> helper -> coglet-llm", self.run_guard(1))
 
-    def test_types_and_brane_are_leaf_contracts(self):
-        for name in ("coglet-types", "coglet-brane"):
+    def test_types_is_a_leaf_contract(self):
+        for name in ("coglet-types",):
             with self.subTest(name=name):
                 self.package("crates/helper", "helper")
                 self.package(f"crates/{name}", name, '''[build-dependencies]
@@ -74,8 +74,6 @@ helper = { path = "../helper" }
             ("crates/coglet-engine-wamr", "coglet-engine-wamr", "coglet-llm"),
             ("crates/coglet-gate", "coglet-gate", "coglet-hub"),
             ("crates/coglet-gate", "coglet-gate", "coglet-llm"),
-            ("crates/coglet-optimizer", "coglet-optimizer", "coglet-hub"),
-            ("crates/coglet-optimizer", "coglet-optimizer", "coglet-engine"),
         ]
         for directory, source, target in cases:
             with self.subTest(source=source, target=target):
@@ -97,12 +95,6 @@ alias = {{ package = "{target}", path = "../../crates/{target}" }}
         self.package("crates/coglet-types", "coglet-types")
         self.package("crates/coglet-llm", "coglet-llm")
         self.package("crates/coglet-gate", "coglet-gate", source="use coglet_types::sealed::GateSealer;\n")
-        self.package("crates/coglet-optimizer", "coglet-optimizer", '''[dependencies]
-coglet-llm = { path = "../coglet-llm" }
-''', source="use coglet_types::sealed::OptimizerSealer;\n")
-        self.package("crates/coglet-brane", "coglet-brane", '''[dependencies]
-coglet-types = { path = "../coglet-types" }
-''')
         self.package("coglets/fast-loop", "fast-loop")
         self.run_guard()
 
@@ -119,8 +111,8 @@ coglet-types = { path = "../coglet-types" }
                 self.package("coglets/rogue", "rogue", source=source)
                 self.assertIn("unauthorized", self.run_guard(1))
 
-    def test_optimizer_cannot_seal_gate_messages(self):
-        self.package("crates/coglet-optimizer", "coglet-optimizer", source="GateSealer::acquire();")
+    def test_retired_optimizer_has_no_sealing_rights(self):
+        self.package("crates/coglet-optimizer", "coglet-optimizer", source="OptimizerSealer::acquire();")
         self.assertIn("unauthorized", self.run_guard(1))
 
     def test_authority_name_spoof_at_wrong_path_fails(self):

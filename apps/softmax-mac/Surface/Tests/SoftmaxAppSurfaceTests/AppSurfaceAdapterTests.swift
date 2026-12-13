@@ -1,3 +1,5 @@
+import CogletSurface
+import CogletTypes
 import XCTest
 @testable import SoftmaxAppSurface
 
@@ -297,7 +299,7 @@ final class AppSurfaceAdapterTests: XCTestCase, @unchecked Sendable {
         try await MainActor.run {
             let h = try Host(); let a = h.adapter!
             let state = try a.read("softmax.app.state", args: self.empty)
-            try CBORCodec.validate("app-state-result", state)
+            try AppCBORCodec.validate("app-state-result", state)
             fail(.invalidArguments) { _ = try a.read("softmax.app.state", args: self.obj(["x": .null])) }
             // Snapshot revision must be the registry's.
             let stale = AppSurfaceAdapter(registry: h.registry, captureState: { try h.snapshot(revision: 1) },
@@ -321,11 +323,11 @@ final class AppSurfaceAdapterTests: XCTestCase, @unchecked Sendable {
                 self.obj(["window": .text("settings"), "after": after, "limit": .unsigned(limit), "revision": revision])
             }
             let first = try a.read("softmax.app.controls", args: args(limit: 3))
-            try CBORCodec.validate("app-controls-result", first)
+            try AppCBORCodec.validate("app-controls-result", first)
             guard case .map(let f) = first, case .text(let cursor)? = f.first(where: { $0.key == "next" })?.value,
                   case .unsigned(let rev)? = f.first(where: { $0.key == "revision" })?.value else { return XCTFail("no cursor") }
             let second = try a.read("softmax.app.controls", args: args(after: .text(cursor), limit: 128, revision: .unsigned(rev)))
-            try CBORCodec.validate("app-controls-result", second)
+            try AppCBORCodec.validate("app-controls-result", second)
             XCTAssertNotEqual(first, second)
             // Cursor without revision is a generated-rule violation; wrong revision conflicts.
             fail(.invalidArguments) { _ = try a.read("softmax.app.controls", args: args(after: .text(cursor), limit: 1)) }

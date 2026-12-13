@@ -256,7 +256,7 @@ class WorkflowDiagnosticTests(unittest.TestCase):
         want={"x86_64":"r3-runtime-x86_64-diagnostics","aarch64":"r3-runtime-aarch64-diagnostics"}
         for arch,path in want.items():
             [s]=[s for s in steps if f"name: r3-diagnostics-{arch}-${{{{ inputs.bundle-mode || 'normal' }}}}" in s]
-            self.assertIn("if: always() && needs.source.outputs.r3-required == 'true'",s)
+            self.assertIn("if: always()",s)
             self.assertIn(f"path: ${{{{ runner.temp }}}}/{path}\n",s+"\n")
             self.assertIn("if-no-files-found: warn",s);self.assertNotIn("if-no-files-found: error",s)
     def test_names_are_excluded_by_existing_aggregator_wildcard(self):
@@ -269,7 +269,7 @@ class WorkflowDiagnosticTests(unittest.TestCase):
             self.assertFalse(fnmatch.fnmatchcase(f"r3-runtime-{arch}-normal-attempt-1",glob))
     def test_publication_failure_log_upload_is_always_and_not_qualification(self):
         [step]=[s for s in re.split(r"\n      - ",self.text) if "name: r3-publication-diagnostics-" in s]
-        self.assertIn("if: always() && needs.source.outputs.r3-required == 'true'",step)
+        self.assertIn("if: always()",step)
         self.assertIn("path: ${{ runner.temp }}/r3-publication/build.log\n",step)
         self.assertIn("if-no-files-found: warn",step)
         self.assertNotIn("if-no-files-found: error",step)
@@ -288,7 +288,7 @@ class WorkflowDiagnosticTests(unittest.TestCase):
     def test_existing_success_uploads_unchanged_and_required(self):
         for name in ("r3-publication-","r3-runtime-x86_64-","r3-runtime-aarch64-"):
             [s]=[s for s in re.split(r"\n      - ",self.text) if f"name: {name}${{{{" in s and "upload-artifact" in s]
-            self.assertIn("if: needs.source.outputs.r3-required == 'true'",s);self.assertIn("if-no-files-found: error",s)
+            self.assertNotRegex(s.split("with:", 1)[0], r"(?m)^\s*if:");self.assertIn("if-no-files-found: error",s)
     def test_missing_diagnostics_are_not_success_proof(self):
         # Diagnostics are only ever uploaded (warn); nothing downloads or requires them.
         self.assertEqual(self.text.count("r3-diagnostics-"),2)

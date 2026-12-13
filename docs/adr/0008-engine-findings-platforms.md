@@ -9,7 +9,7 @@
 The [runtime platform notes](../design/coglet-runtime.md#platform-notes) require
 validation before depending on WAMR for the EO1; iOS must use interpreter-only
 execution. This spike is independent of the skeleton/spec work and lives in
-[`spikes/wamr-platforms`](../../spikes/wamr-platforms/README.md). No source from
+[`tests/wamr-platforms`](https://github.com/softmax-universe/coglet/tree/f91bf295ada3e4b2dcb470e4bbfc6e5c36c16ec6/spikes/wamr-platforms/README.md). No source from
 retired implementations is ported and no normative `spec/` file is changed.
 
 Read-only hardware context: Baby Bear `pods/eo1/README.md`, `AGENTS.md`,
@@ -28,9 +28,9 @@ emulator checks from hardware acceptance. No live device operation was attempted
 - One small core-Wasm module, memory initial 1/max 2 pages, 16 KiB interpreter
   stack, zero application heap; fixed 2 MiB WAMR allocator pool.
 
-Run `bash spikes/wamr-platforms/test-armv7.sh`. The dedicated
+Run `bash tests/wamr-platforms/test-armv7.sh`. The dedicated
 `.github/workflows/wamr-platforms.yml` runs this command and uploads fresh raw
-results. Checked-in [`evidence/`](../../spikes/wamr-platforms/evidence/) is a
+results. Checked-in [`evidence/`](https://github.com/softmax-universe/coglet/tree/f91bf295ada3e4b2dcb470e4bbfc6e5c36c16ec6/spikes/wamr-platforms/evidence/) is a
 local 2026-11-23 run; it is not presented as a hosted CI run.
 
 ## Observed ARMv7 results
@@ -76,7 +76,7 @@ platform headers, system stubs and linker. A licensed SDK plus compatible Linux
 cross-toolchain might work, but was not supplied or tested; do not claim iOS is
 impossible from Linux in principle.
 
-The [README](../../spikes/wamr-platforms/README.md#ios-stop-at-the-sdk-boundary)
+The [README](https://github.com/softmax-universe/coglet/tree/f91bf295ada3e4b2dcb470e4bbfc6e5c36c16ec6/spikes/wamr-platforms/README.md#ios-stop-at-the-sdk-boundary)
 provides exact Mac prerequisites and commands. `build-ios.sh` configures CMake
 for `iOS`, `arm64`, `iphoneos`, deployment target 15.0, builds a static WAMR
 archive with the **same interpreter-only** feature settings and then links this

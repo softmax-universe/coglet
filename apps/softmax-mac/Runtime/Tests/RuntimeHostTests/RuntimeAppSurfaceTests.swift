@@ -4,16 +4,14 @@ import CogletSurface
 import CogletTypes
 import class SoftmaxAppSurface.ControlRegistry
 import class SoftmaxAppSurface.AppSurfaceAdapter
-import enum SoftmaxAppSurface.CBORValue
-import struct SoftmaxAppSurface.CBORMapEntry
 @testable import SoftmaxRuntime
 
 /// Real cogletd helper (WAMR over the private socket) and production RuntimeHost with a MainActor command fixture.
 /// NOT the app's live AppDelegate/SwiftUI tree or a coglet-mock acceptance proof.
 final class RuntimeAppSurfaceTests: XCTestCase {
     @MainActor func testProductionHostCompletesPinnedFocusOnlyAfterNativeWitness() async throws {
-        typealias N = SoftmaxAppSurface.CBORValue
-        func object(_ fields: [String: N]) -> N { .map(fields.map { SoftmaxAppSurface.CBORMapEntry($0.key, $0.value) }) }
+        typealias N = CogletTypes.CBORValue
+        func object(_ fields: [String: N]) -> N { .map(fields.map { CogletTypes.CBORMapEntry($0.key, $0.value) }) }
         let source = try XCTUnwrap(ProcessInfo.processInfo.environment["SOFTMAX_ECHO_INSTALL"])
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("app-host-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: root.appendingPathComponent("surface"), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])

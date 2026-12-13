@@ -17,7 +17,7 @@ Keep last accepted preferences separate from drafts and errors. A microphone tes
 
 ## Native acceptance matrix
 
-- **Assets**: run `scripts/check-assets.sh`, compile iconset in Xcode, load every template into `NSImage` with `isTemplate=true`, capture seven states on light/dark native menu bars at 1×/2×. Animated listening and speaking remain distinguishable; Reduce Motion is static.
+- **Assets**: run `scripts/check-assets.py`, compile iconset in Xcode, load every template into `NSImage` with `isTemplate=true`, capture seven states on light/dark native menu bars at 1×/2×. Animated listening and speaking remain distinguishable; Reduce Motion is static.
 - **Permissions**: clean-account allow, deny, revoke and return-from-System-Settings flows for microphone and the qualified hotkey API; denial must leave visible Talk/Settings available. Login-item opt-in remains independent.
 - **PTT**: hold/release, repeat, toggle, missed key-up, lost hub, removed device, Escape while held, Escape during thinking, stale response after cancellation, barge-in during speaking. Exactly one send on release; none on cancellation.
 - **Navigation**: every surface by mouse and keyboard, searchable list counts/highlights/empty state, palette synonyms, Arrow/Return, Back, focus restoration after modal dismissal, no hotkey capture while recording a shortcut.

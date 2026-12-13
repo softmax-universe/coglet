@@ -470,11 +470,9 @@ impl RuntimeService {
         if self.state.runtime.unresolved_attempt.is_some() {
             return Err("unresolved attempt prevents sealing".into());
         }
-        let old_count = crate::boundary::inbox_with_profile(
-            &self.state.runtime.files,
-            self.state.contract_profile,
-        )?
-        .len();
+        let old_count =
+            crate::boundary::inbox_shared(&self.state.runtime.files, self.state.contract_profile)?
+                .len();
         let mut next = self.state.clone();
         // Both terminal receipts and ordinary authenticated hub.inbox appends
         // reserve their wake while staging. Sealing must queue only appends
@@ -503,8 +501,7 @@ impl RuntimeService {
         let record = next
             .runtime
             .seal_boundary_inner(trace_id, logical_time, &all_changes)?;
-        let messages =
-            crate::boundary::inbox_with_profile(&next.runtime.files, next.contract_profile)?;
+        let messages = crate::boundary::inbox_shared(&next.runtime.files, next.contract_profile)?;
         for message in &messages[old_count + staged_count..] {
             let seq = next.runtime.next_source_seq;
             next.runtime.next_source_seq =

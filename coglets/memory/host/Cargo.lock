@@ -108,6 +108,8 @@ dependencies = [
 name = "coglet-engine"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
+ "wasm-encoder",
  "wasmparser",
 ]
 
@@ -143,12 +145,12 @@ name = "coglet-memory-guest-host-proof"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "coglet-engine",
  "coglet-memory",
  "coglet-runtime",
  "coglet-types",
  "hex",
  "serde_json",
- "wasm-encoder",
  "wasmparser",
 ]
 

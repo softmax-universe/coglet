@@ -165,7 +165,6 @@ PAGES = [
     ("app-integration.md", "app-integration.html", "App integration"),
     ("softmax-app.md", "softmax-app.html", "The Softmax app"),
     ("cognitive-architecture.md", "cognitive-architecture.html", "Cognitive architecture"),
-    ("unforged.md", "unforged.html", "Coglets on unforged (dropped)"),
     ("unforged-staging.md", "unforged-staging.html", "Unforged staging (superseded)"),
     ("secrets.md", "secrets.html", "Secrets and adapters"),
     ("llms.md", "llms.html", "LLMs on coglets"),

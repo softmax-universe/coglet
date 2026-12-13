@@ -1,3 +1,4 @@
+import CogletTypes
 import SwiftUI
 import AppKit
 import AVFoundation
@@ -8,7 +9,6 @@ import FaceMac
 import Combine
 import SoftmaxRuntime
 import SoftmaxAppSurface
-
 // Diagnostic only: no I/O during navigation, no text or arbitrary model content.
 @MainActor
 enum SettingsArrowCapture {
@@ -523,8 +523,8 @@ final class ShellModel: ObservableObject {
     }
 
     func openPrivacy(_ pane: String) {
-        guard !testing, let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") else { return }
-        NSWorkspace.shared.open(url)
+        guard !testing else { return }
+        NativePrivacySettings.open(pane, requestAccess: { self.requestInputMonitoring() })
     }
 }
 
@@ -1091,7 +1091,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                             customActions: root?.accessibilityCustomActions()?.map { $0.name } ?? [])
                     },
                     presentationFixtureEnabled: presentationEnabled,
-                    snapshot: try? Data(SoftmaxAppSurface.CBORCodec.encodeProfile(self.appSnapshot())),
+                    snapshot: try? Data(CogletTypes.CBORCodec.encodeProfile(self.appSnapshot())),
                     unqualifiedModal: self.hasUnqualifiedAppModal)
                 do {
                     let output = try JSONEncoder().encode(probe)
@@ -1155,10 +1155,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         default: return nil
         }
     }
-    private func appSnapshot() throws -> SoftmaxAppSurface.CBORValue {
-        typealias Value = SoftmaxAppSurface.CBORValue
+    private func appSnapshot() throws -> CogletTypes.CBORValue {
+        typealias Value = CogletTypes.CBORValue
         func object(_ fields: [(String, Value)]) -> Value {
-            .map(fields.map { SoftmaxAppSurface.CBORMapEntry($0.0, $0.1) })
+            .map(fields.map { CogletTypes.CBORMapEntry($0.0, $0.1) })
         }
         func meter(_ elapsed: Double, _ level: Float) throws -> (Value, Value) {
             guard elapsed.isFinite, (0...120).contains(elapsed), level.isFinite, (0...1).contains(level) else {
@@ -1205,7 +1205,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let snapshot = object([("revision", .unsigned(model.appControls.revision)), ("windows", .array(windows)),
             ("focus", try model.appControls.focusedControl()), ("settings", settings), ("ptt", ptt), ("hud", hud),
             ("hub", .text(hub)), ("face", faceState)])
-        try SoftmaxAppSurface.CBORCodec.validate("app-state-result", snapshot)
+        try AppCBORCodec.validate("app-state-result", snapshot)
         return snapshot
     }
 

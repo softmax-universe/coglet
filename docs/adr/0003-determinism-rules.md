@@ -5,7 +5,7 @@
 - Authors: default (Hermes worker), task t_01a205d4af9cc355
 - Related PR: https://github.com/softmax-universe/coglet/pull/5
 - Supersedes / superseded by: none
-- Evidence: [`spikes/cross-engine-hash/`](../../spikes/cross-engine-hash/) and its CI job `spike-cross-engine-hash`
+- Evidence: [`spikes/cross-engine-hash/`](https://github.com/softmax-universe/coglet/tree/f91bf295ada3e4b2dcb470e4bbfc6e5c36c16ec6/spikes/cross-engine-hash/) and its CI job `spike-cross-engine-hash`
 - Relates to: `docs/design/coglet-runtime.md` §Revised runtime model; plan ground rule 5 ("both engines must reach identical state hashes")
 
 ## Context

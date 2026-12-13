@@ -4,7 +4,7 @@
 
 Read alongside [the build plan](../plan.md) and [the runtime design](coglet-runtime.md). This document changes no protocol. The current main branch had no `apps/softmax-mac/` implementation when this study began. All sample account, version, coglet and connection content in the prototype is labelled; none is live telemetry.
 
-[Clickable prototype](../../apps/softmax-mac/Design/mockups/softmax-mac.html) · [assets and build recipe](../../apps/softmax-mac/Design/README.md) · [implementation plan](softmax-app-implementation.md).
+[assets and build recipe](../../apps/softmax-mac/Design/README.md) · [implementation plan](softmax-app-implementation.md).
 
 ## Audience and jobs
 
@@ -22,7 +22,7 @@ Three directions are selectable across the prototype's surfaces:
 - **Companion / selected:** transient menu extra plus a separate 280 pt Face panel and compact HUD. Recommended because menu-bar-first should not mean workspace-first.
 - **Stage / divergent:** a centered 340 pt Face. More expressive, but too interruptive for everyday utility use.
 
-Eight flat icon concepts are preserved in `Design/concepts/`. Companion's two eyes and short mouth survive at small sizes, share a silhouette with Face, and avoid letters or model branding. The 1024 SVG has a macOS-style inset rounded tile on transparent corners (not an iOS full-bleed icon). Near-black tile, mint-jade Face, no glow or glossy gradient. Light/dark menu templates use the same alpha silhouette, not recolored app icons.
+The browser-era prototype, icon explorations and November 24 audit captures have been retired; Git history preserves the original study. Companion's two eyes and short mouth survive at small sizes, share a silhouette with Face, and avoid letters or model branding. The 1024 SVG has a macOS-style inset rounded tile on transparent corners (not an iOS full-bleed icon). Near-black tile, mint-jade Face, no glow or glossy gradient. Light/dark menu templates use the same alpha silhouette, not recolored app icons.
 
 ## Surfaces and states
 
@@ -130,6 +130,6 @@ No Dock icon by default; no web dashboard or developer trace explorer inside thi
 
 ## Verification and acceptance boundary
 
-Run `bash scripts/check-assets.sh` and the Playwright recipe in the asset README. CI runs the asset checker. Screenshots in `Design/mockups/screenshots/` show both themes and all surfaces; state selectors make every modeled state reachable. Template proof images are mockup/browser renders on light/dark bars, **not native AppKit screenshots**. Native NSImage template inversion, SVG-to-PDF compilation, menu positioning, keyboard permissions, voice latency, microphone failure cancellation, Swift token compilation, Finder layout and VoiceOver require macOS integration verification before claiming an implemented app.
+Run `python3 scripts/check-assets.py` for the retained asset contract. CI runs the asset checker. Native snapshot references live in `apps/softmax-mac/Tests/DesignSnapshots/` and are checked by `apps/softmax-mac/scripts/check-design-snapshots.py`; browser renders are not native acceptance evidence. Native NSImage template inversion, SVG-to-PDF compilation, menu positioning, keyboard permissions, voice latency, microphone failure cancellation, Swift token compilation, Finder layout and VoiceOver require macOS integration verification before claiming an implemented app.
 
 Slop self-audit: **0/10**, with SF Pro deliberately selected for native controls; no generic tech gradient, violet default, feature-card grid, accent rail, blur, monument metric, icon topper, center-stack product layout or wrong surface. The centered Face in the explicitly rejected Stage direction is intentional comparison, not the selected composition. App icon and About are appropriately centered identity surfaces. Review screenshots at normal size, not only via automated overflow assertions.

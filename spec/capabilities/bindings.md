@@ -88,5 +88,5 @@ unknown/missing fields and valid-sibling negatives. It also checks exact directi
 empty result/read arguments, the generic-envelope bypass and reserved/test-name
 exclusion. `surface/bindings.fixture` is semantic binding data, not a codec corpus
 with a universal entry rule. These checks are specification tests, not a runtime.
-[The M1 inventory](../../docs/reviews/spec-v0-m1-gates.md) identifies the owners of
+[The M1 inventory](https://github.com/softmax-universe/coglet/blob/f91bf295ada3e4b2dcb470e4bbfc6e5c36c16ec6/docs/reviews/spec-v0-m1-gates.md) identifies the owners of
 authentication, temporal behavior, provider and native implementation qualification.

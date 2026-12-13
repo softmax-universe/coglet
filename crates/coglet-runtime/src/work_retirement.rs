@@ -251,7 +251,7 @@ impl RuntimeService {
         if let Some(changes) = inputs["boundary"].as_array() {
             runtime.apply_boundary_changes(changes)?;
         }
-        for message in crate::boundary::inbox_with_profile(&runtime.files, state.contract_profile)?
+        for message in crate::boundary::inbox_shared(&runtime.files, state.contract_profile)?.iter()
         {
             Self::check_work_event(state, &message["event"])?;
         }
@@ -259,7 +259,7 @@ impl RuntimeService {
         // never apply the combined detached input boundary to it a second time.
         if let Some(staged) = &state.staged_boundary {
             for message in
-                crate::boundary::inbox_with_profile(&staged.runtime.files, state.contract_profile)?
+                crate::boundary::inbox_shared(&staged.runtime.files, state.contract_profile)?.iter()
             {
                 Self::check_work_event(state, &message["event"])?;
             }

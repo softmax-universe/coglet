@@ -64,9 +64,31 @@ fn marked(service: &RuntimeService) -> bool {
 
 #[test]
 fn hundred_managed_steps_reuse_module_and_recover_wal() {
-    let (root, setup, service, config) = fixture();
+    let (root, setup, mut service, config) = fixture();
+    if let Some(rows) = std::env::var("COGLET_PROFILE_INBOX_ROWS")
+        .ok()
+        .and_then(|n| n.parse::<usize>().ok())
+    {
+        // Profiling-only seed after managed installation (which requires empty data).
+        let mut raw = Vec::new();
+        for index in 0..rows {
+            let source = format!("hub:{}", "1".repeat(64));
+            let id = format!("{:032x}", index + 1_000_000);
+            let line = json!({"id":id,"index":index,"sender":source,"event":{"source":source,"kind":"test.message","seq":index,"logical_time":10,"payload":{"pad":"x".repeat(100)},"correlation_id":id}});
+            raw.extend(serde_json::to_vec(&line).unwrap());
+            raw.push(b'\n');
+        }
+        let mut files = service.state.runtime.files.files().clone();
+        files.insert("/data/inbox.jsonl".into(), hex::encode(raw));
+        service.state.runtime.files = crate::Snapshot::new(files).unwrap();
+        service
+            .store
+            .commit(&serde_json::to_value(&service.state).unwrap(), None)
+            .unwrap();
+    }
     let shared = std::sync::Arc::new(std::sync::Mutex::new(service));
     for step in 1..=100 {
+        let started = std::time::Instant::now();
         let id = format!("{step:032x}");
         let (run, schedule, mut engine) = {
             let mut service = shared.lock().unwrap();
@@ -89,6 +111,9 @@ fn hundred_managed_steps_reuse_module_and_recover_wal() {
             .unwrap()
             .receiver_restore_native(&id, schedule, engine)
             .unwrap();
+        if std::env::var_os("COGLET_PROFILE_INBOX_ROWS").is_some() && step % 25 == 0 {
+            eprintln!("step {step}: {:?}", started.elapsed());
+        }
     }
     let service = shared.lock().unwrap();
     assert_eq!(service.records().len(), 100);

@@ -36,9 +36,9 @@ fn decode(raw: &[u8]) -> Value {
         .unwrap()
 }
 fn wasm() -> Vec<u8> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    std::fs::read(root.join("target/m1-guests/wasm32-unknown-unknown/release/coglet_echo.wasm"))
-        .expect("run bash tests/m1/run.sh before the M1 suite")
+    let path = std::env::var_os("COGLET_ECHO_SMOKE_WASM")
+        .expect("run bash tests/m1/run.sh; COGLET_ECHO_SMOKE_WASM is required");
+    std::fs::read(Path::new(&path)).expect("read compiled echo guest")
 }
 fn setup(code: &[u8]) -> Value {
     let cases: Value =
@@ -279,6 +279,7 @@ async fn enroll_real_kernel() {
     hub.close().await;
 }
 #[tokio::test]
+#[ignore = "requires compiled guest; use the qualification runner"]
 async fn hello_coglet() {
     tokio::time::timeout(Duration::from_secs(30), enroll_real_kernel())
         .await
@@ -335,6 +336,7 @@ fn echo_roundtrip() -> usize {
     queue_depth
 }
 #[test]
+#[ignore = "requires compiled guest; use the qualification runner"]
 fn replay_state_hash() {
     let mut live = Live::new();
     live.start();
@@ -391,6 +393,7 @@ fn replay_state_hash() {
     );
 }
 #[test]
+#[ignore = "requires compiled guest; use the qualification runner"]
 fn production_runtime_rejects_test_echo() {
     for fixture_service in [false, true] {
         let dir = tempfile::tempdir().unwrap();
@@ -436,6 +439,7 @@ fn production_runtime_rejects_test_echo() {
     }
 }
 #[test]
+#[ignore = "requires compiled guest; use the qualification runner"]
 fn fixture_catalog_requires_explicit_grant() {
     grants::runtime_grant_negatives();
     for mode in ["missing", "wrong_actor", "expired", "revoked", "valid"] {

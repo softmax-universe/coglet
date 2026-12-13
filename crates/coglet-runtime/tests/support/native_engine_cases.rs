@@ -135,17 +135,16 @@ fn exercise_native(ffi: bool, abort: bool, name: &str) {
         assert_eq!(recovered.records().len(), 1);
     }
 }
-#[cfg(feature = "echo-smoke")]
 #[test]
+#[ignore = "requires compiled guest at COGLET_ECHO_SMOKE_WASM"]
 fn ffi_compiled_echo_timer_wake_starts_executes_and_stops() {
     compiled_echo_timer_wake(true, "ffi-compiled-echo");
 }
-#[cfg(feature = "echo-smoke")]
 #[test]
+#[ignore = "requires compiled guest at COGLET_ECHO_SMOKE_WASM"]
 fn socket_compiled_echo_timer_wake_starts_executes_and_stops() {
     compiled_echo_timer_wake(false, "socket-compiled-echo");
 }
-#[cfg(feature = "echo-smoke")]
 fn compiled_echo_timer_wake(ffi: bool, name: &str) {
     let _guard = FFI_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let path = std::env::var_os("COGLET_ECHO_SMOKE_WASM")

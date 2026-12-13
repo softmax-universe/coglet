@@ -62,7 +62,7 @@ private final class BackendWire {
 }
 
 private typealias W = CogletTypes.CBORValue
-private typealias N = SoftmaxAppSurface.CBORValue
+private typealias N = CogletTypes.CBORValue
 private func obj(_ values: [String: W]) -> W { .map(values.map { .init($0.key, $0.value) }) }
 private let owner = "coglet:" + String(repeating: "b", count: 64)
 private let cid = String(repeating: "1", count: 32)
@@ -855,7 +855,6 @@ final class AppSurfaceBackendTests: XCTestCase, @unchecked Sendable {
     }
 
     private func invoke(_ control: String) -> W { obj(["window": .text("settings"), "control": .text(control), "verb": .text("press")]) }
-    private func native(_ body: W) throws -> N { try SoftmaxAppSurface.CBORCodec.decodeProfile(CogletTypes.CBORCodec.encodeProfile(body)) }
 
     func testRealSDKDurablePendingDispatchUsesMainOwnerAndReadsCopiedState() async throws {
         let (host, capture) = try await MainActor.run { let h = try Host(); return (h, try h.adapter.capture()) }

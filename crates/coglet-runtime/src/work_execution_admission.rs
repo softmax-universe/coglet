@@ -159,10 +159,8 @@ impl RuntimeService {
                         .staged_boundary
                         .as_ref()
                         .map_or(&state.runtime, |s| &s.runtime);
-                    let rows = crate::boundary::inbox_with_profile(
-                        &runtime.files,
-                        state.contract_profile,
-                    )?;
+                    let rows =
+                        crate::boundary::inbox_shared(&runtime.files, state.contract_profile)?;
                     let row = wake["payload"]["index"]
                         .as_u64()
                         .and_then(|i| rows.get(i as usize))
@@ -279,7 +277,7 @@ impl RuntimeService {
                 .records()
                 .iter()
                 .any(|r| r["events"].as_array().is_some_and(|es| es.iter().any(seen)))
-            || crate::boundary::inbox_with_profile(
+            || crate::boundary::inbox_shared(
                 &self
                     .state
                     .staged_boundary
@@ -609,7 +607,7 @@ impl RuntimeService {
         }
         let now = self.check_calibrated_work(request)?;
         let mut next = self.state.clone();
-        let event = json!({"source":sender,"kind":"llm.reply","seq":crate::boundary::inbox_with_profile(&next.staged_boundary.as_ref().map_or(&next.runtime,|s| &s.runtime).files,next.contract_profile)?.len(),"logical_time":now,
+        let event = json!({"source":sender,"kind":"llm.reply","seq":crate::boundary::inbox_shared(&next.staged_boundary.as_ref().map_or(&next.runtime,|s| &s.runtime).files,next.contract_profile)?.len(),"logical_time":now,
             "correlation_id":original["correlation_id"],"payload":reply});
         // hub.inbox is the canonical provider boundary, with router provenance.
         Self::stage_inbox(&mut next, event, now, "hub.inbox", sender, &original["id"])?;

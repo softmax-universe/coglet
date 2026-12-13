@@ -49,7 +49,7 @@ A1: `python3 -m unittest discover -s scripts -p test_check_checkout.py -v`; time
 
 A2: `python3 -m unittest discover -s scripts -p test_check_architecture_spine.py -v && python3 scripts/check_architecture_spine.py`.
 
-Both: `python3 scripts/check_structure.py && bash scripts/check-assets.sh`; offline docs links; independent review and merged PR.
+Both: `python3 scripts/check_structure.py && python3 scripts/check-assets.py`; offline docs links; independent review and merged PR.
 
 ## 4. Subsystem Touch-Set
 

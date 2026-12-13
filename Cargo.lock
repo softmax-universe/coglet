@@ -438,24 +438,19 @@ dependencies = [
 ]
 
 [[package]]
-name = "coglet-brane"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "coglet-cli"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
+ "coglet-engine",
  "coglet-hub",
  "coglet-proto",
  "coglet-runtime",
  "coglet-trace",
+ "coglet-transform",
  "coglet-types",
+ "ed25519-dalek 2.2.0",
  "hex",
  "iroh",
  "libc",
@@ -465,7 +460,6 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "tokio",
- "wasm-encoder 0.245.1",
  "wasmparser 0.245.1",
  "wat",
 ]
@@ -503,6 +497,8 @@ dependencies = [
 name = "coglet-engine"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
+ "wasm-encoder 0.245.1",
  "wasmparser 0.245.1",
  "wat",
 ]
@@ -523,7 +519,6 @@ dependencies = [
 name = "coglet-engine-wasmtime"
 version = "0.1.0"
 dependencies = [
- "coglet-brane",
  "coglet-engine",
  "coglet-engine-wamr",
  "coglet-fs",
@@ -633,7 +628,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "wasm-encoder 0.245.1",
  "wasmparser 0.245.1",
 ]
 
@@ -721,16 +715,6 @@ dependencies = [
  "tempfile",
  "tokio",
  "wat",
-]
-
-[[package]]
-name = "coglet-optimizer"
-version = "0.1.0"
-dependencies = [
- "coglet-llm",
- "serde",
- "serde_json",
- "tempfile",
 ]
 
 [[package]]

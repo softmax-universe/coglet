@@ -1,7 +1,8 @@
 # M1 Linux integration (ADR-0014)
 
 Run `rustup target add wasm32-unknown-unknown && bash tests/m1/run.sh`.
-The explicit `m1-tests` test target is release-only: echo's unchanged source
+The ignored `m1` tests are selected by the runner with `native-engine` and
+`COGLET_ECHO_SMOKE_WASM`; qualification is release-only: echo's unchanged source
 sets a one-second action deadline. Debug host/WAL overhead does not qualify that
 latency. The test uses real clocks and never extends the guest deadline.
 
@@ -46,6 +47,6 @@ accepted isolation contract.
 
 This is a Linux interpreter + local mock route. It does not qualify AOT, native
 EO1/iOS, acoustic speech, remote LLM providers, publish transforms, Git deployment,
-or every native ABI role. See `docs/reviews/spec-v0-m1-gates.md` for named Phase 2
+or every native ABI role. See [`docs/reviews/spec-v0-m1-gates.md`](https://github.com/softmax-universe/coglet/blob/f91bf295ada3e4b2dcb470e4bbfc6e5c36c16ec6/docs/reviews/spec-v0-m1-gates.md) for named Phase 2
 evidence and remaining refused/unqualified routes. A B gate is not globally
 closed merely because this route does not exercise it.

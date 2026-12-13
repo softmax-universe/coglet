@@ -89,7 +89,7 @@ with targeted negative controls, not waived as later runtime work:
    backchannel and provider session/tool operations), not only their schemas.
 
 The acceptance revision will record the exact resolution and test for each item.
-See [the review ledger](../reviews/spec-v0-cross-spec.md) for current evidence and
+See [the review ledger](https://github.com/softmax-universe/coglet/blob/f91bf295ada3e4b2dcb470e4bbfc6e5c36c16ec6/docs/reviews/spec-v0-cross-spec.md) for current evidence and
 items requiring further adjudication. This proposed ADR does not silently change
 any existing wire schema.
 
@@ -161,7 +161,7 @@ modes before execution; the per-call spike setter does not prove this contract.
 Separate host memory/stack bounds remain required qualification, not a promise
 that linear pages bound total RSS.
 
-The freeze inventory `docs/reviews/spec-v0-m1-gates.md` gives each remaining row
+The freeze inventory [`docs/reviews/spec-v0-m1-gates.md`](https://github.com/softmax-universe/coglet/blob/f91bf295ada3e4b2dcb470e4bbfc6e5c36c16ec6/docs/reviews/spec-v0-m1-gates.md) gives each remaining row
 exactly one disposition. Real-engine metering, platform acceptance, transform
 qualification, native speech behavior and authenticated relay authority are M1
 qualification gates, NOT unspecified semantics or permission to run unqualified
@@ -238,7 +238,7 @@ qualification gate on surface Rust **t_01a205e673b63cb9** and surface Swift
 **t_01a205e6f7d2d882**; it may only append spans consistently with these rules,
 never revise an archived span. Core runtime/fs persistence, heard-path privacy
 and debug exclusions, and hub.actions sender epoch-map retention have separate
-named M1 owners/proofs in `docs/reviews/spec-v0-m1-gates.md`. No native or durable
+named M1 owners/proofs in [`docs/reviews/spec-v0-m1-gates.md`](https://github.com/softmax-universe/coglet/blob/f91bf295ada3e4b2dcb470e4bbfc6e5c36c16ec6/docs/reviews/spec-v0-m1-gates.md). No native or durable
 implementation qualification, ADR acceptance or freeze acceptance is claimed.
 
 ## Alternatives

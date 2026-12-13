@@ -16,6 +16,24 @@ final class PermissionTests: XCTestCase {
         XCTAssertEqual(PermissionStatus.inputMonitoring(granted: false), .notGranted)
     }
 
+    func testInputMonitoringSettingsRequestsBeforeOpeningForEveryNonGrantedStatus() {
+        for status in PermissionStatus.allCases where status != .granted {
+            var effects: [String] = []
+            InputMonitoringSettings.open(status: status,
+                requestAccess: { effects.append("request") },
+                openSettings: { effects.append("open") })
+            XCTAssertEqual(effects, ["request", "open"], "status: \(status)")
+        }
+    }
+
+    func testInputMonitoringSettingsSkipsRequestWhenGrantedButStillOpens() {
+        var effects: [String] = []
+        InputMonitoringSettings.open(status: .granted,
+            requestAccess: { effects.append("request") },
+            openSettings: { effects.append("open") })
+        XCTAssertEqual(effects, ["open"])
+    }
+
     func testCaptureReadinessRequiresBothPermissions() {
         for mic in PermissionStatus.allCases {
             for input in PermissionStatus.allCases {

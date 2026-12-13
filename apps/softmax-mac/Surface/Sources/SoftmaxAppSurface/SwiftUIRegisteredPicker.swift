@@ -41,7 +41,7 @@ public extension View {
         let declared = choices
         let wires = declared.map(\.wire)
         let wellFormed = !declared.isEmpty && declared.count <= 127 && Set(wires).count == wires.count
-            && wires.allSatisfy { (try? CBORCodec.validate("app-selection", .text($0))) != nil }
+            && wires.allSatisfy { (try? AppCBORCodec.validate("app-selection", .text($0))) != nil }
         return coglet(id: id, registry: registry, window: window, route: route,
             role: "picker", label: label, sensitive: sensitive, verbs: ["select"],
             value: {

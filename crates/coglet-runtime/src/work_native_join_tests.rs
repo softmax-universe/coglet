@@ -360,8 +360,7 @@ async fn calibrated_native_ask_exact_reply_continuation_and_timer_retirement() {
         let next = rt.state.staged_boundary.as_ref().unwrap();
         assert!(next.runtime.pending_llm.is_empty());
         let rows =
-            crate::boundary::inbox_with_profile(&next.runtime.files, rt.state.contract_profile)
-                .unwrap();
+            crate::boundary::inbox_shared(&next.runtime.files, rt.state.contract_profile).unwrap();
         assert_eq!(
             rows.last().unwrap()["sender"],
             format!("hub:{}", "e".repeat(64))

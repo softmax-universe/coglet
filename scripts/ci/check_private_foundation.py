@@ -102,7 +102,7 @@ def inventory(output, required):
     return set(names)
 
 
-def validate_run(output, names):
+def validate_run(output, names, filtered=0):
     outcomes = re.findall(r"^test (\S+) \.\.\. (\S+)$", output, re.MULTILINE)
     summaries = re.findall(
         r"^test result: ok\. (\d+) passed; (\d+) failed; (\d+) ignored; (\d+) measured; (\d+) filtered out;",
@@ -110,7 +110,7 @@ def validate_run(output, names):
     )
     if (len(outcomes) != len(names) or {n for n, _ in outcomes} != names
             or any(status != "ok" for _, status in outcomes)
-            or summaries != [(str(len(names)), "0", "0", "0", "0")]):
+            or summaries != [(str(len(names)), "0", "0", "0", str(filtered))]):
         raise ValueError("foundation execution missing, duplicated, filtered, skipped or failed")
 
 
@@ -218,14 +218,26 @@ def main():
     for package, required in REQUIRED.items():
         base = ["cargo", "test", "--locked", "-p", package, "--lib"]
         if package != "coglet-proto":
-            base += ["--features", "private-ownership-foundation"]
-        names = inventory(run(package + ".list", base + ["--", "--list"]), required)
-        # Never use quarantine/filter helpers for this foundation inventory.
-        validate_run(run(package + ".test", base + ["--", "--test-threads=4"]), names)
+            base += ["--features", "private-ownership-foundation,coglet-hub/private-ownership-foundation"]
+        # Artifact-only scoped-memory qualifications are ignored and unrelated
+        # to this ADR-0038 inventory. Exclude the same module from list and run;
+        # every required foundation name still must be present and execute.
+        artifact_filters = (
+            "scoped_memory::",
+            "installed_service_real_store_compiled_work_both_clock_signs",
+            "calibrated_ask_loopback_all_provider_phases_and_uncertain_no_resend",
+        ) if package == "coglet-hub" else ()
+        selection = [arg for pattern in artifact_filters for arg in ("--skip", pattern)]
+        all_names = inventory(run(package + ".list", base + ["--", "--list"]), required)
+        excluded = {name for name in all_names if any(pattern in name for pattern in artifact_filters)}
+        if required & excluded:
+            raise ValueError("required foundation case cannot be excluded")
+        names = all_names - excluded
+        validate_run(run(package + ".test", base + ["--", "--test-threads=4", *selection]), names, len(excluded))
         counts[package] = len(names)
     native_name = "execution::private_store_tests::database::private_store_native_database_admission_readback_and_wal_provenance"
     native = run("private-store-database", ["cargo", "test", "--locked", "-p", "coglet-runtime",
-                 "--features", "private-ownership-foundation,native-engine", "--lib", native_name,
+                 "--features", "private-ownership-foundation,native-engine,coglet-hub/private-ownership-foundation", "--lib", native_name,
                  "--", "--exact"])
     if (re.findall(r"^test (\S+) \.\.\. (\S+)$", native, re.MULTILINE) != [(native_name, "ok")]
             or not re.search(r"^test result: ok\. 1 passed; 0 failed; 0 ignored; 0 measured; \d+ filtered out;", native, re.MULTILINE)):
@@ -240,7 +252,7 @@ def main():
         "database_receiver::trusted_local_database_marker_recovery_rejects_conflicts_before_wal_mutation",
     }
     receiver = run("database-receiver", ["cargo", "test", "--locked", "-p", "coglet-runtime",
-        "--features", "private-ownership-foundation,native-engine", "--test", "device_lifecycle", "database_receiver",
+        "--features", "private-ownership-foundation,native-engine,coglet-hub/private-ownership-foundation", "--test", "device_lifecycle", "database_receiver",
         "--", "--test-threads=1"])
     outcomes = re.findall(r"^test (\S+) \.\.\. (\S+)$", receiver, re.MULTILINE)
     if (len(outcomes) != len(receiver_names) or {name for name, _ in outcomes} != receiver_names
@@ -250,7 +262,7 @@ def main():
     # Same declarative, language-neutral observation traces on the actual
     # encrypted receiver and independent finite mock. No filters or skip path.
     run("wire-build", ["cargo", "build", "--locked", "-p", "coglet-runtime",
-                       "--features", "private-ownership-foundation", "--example", "private_observation_peer"])
+                       "--features", "private-ownership-foundation,coglet-hub/private-ownership-foundation", "--example", "private_observation_peer"])
     run("wire", ["python3", "scripts/ci/check_private_wire.py", "--evidence", str(evidence / "wire")])
     write_manifest(run, evidence, counts, deadline)
 

@@ -68,7 +68,7 @@ impl Runtime {
                 return Err("invalid initial LLM request ledger".into());
             }
         }
-        let inbox = crate::boundary::inbox_with_profile(&files, contract_profile)?;
+        let inbox = crate::boundary::inbox_shared(&files, contract_profile)?;
         let inbox_wakes: VecDeque<u64> =
             serde_json::from_value(setup["initial_inbox_wakes"].clone())
                 .map_err(|e| e.to_string())?;
