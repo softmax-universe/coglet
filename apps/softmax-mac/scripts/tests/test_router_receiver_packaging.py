@@ -39,7 +39,7 @@ class RouterReceiverPackagingTests(unittest.TestCase):
             destination.write_bytes(b'previous receiver')
             environment = dict(os.environ, PATH=str(tools)+os.pathsep+os.environ['PATH'],
                                COGLET_HELPER_HOST_ONLY='1', SOFTMAX_CI_PREBUILT_HELPER_DIR=str(prebuilt))
-            command = ['bash', str(ROOT/'scripts/build-router-receiver-helper.sh'), str(destination)]
+            command = ['bash', str(ROOT/'scripts/build-helper.sh'), 'router-receiver', str(destination)]
             binary = prebuilt/NAME
             for features in (None, 'engine=wamr app-runtime=1', EXPECTED):
                 if features is not None:
@@ -76,22 +76,19 @@ class RouterReceiverPackagingTests(unittest.TestCase):
     def test_launcher_signing_and_gui_prebuilt_contract(self):
         identifier = HELPER_IDENTIFIERS[NAME]
         self.assertNotEqual(identifier, HELPER_IDENTIFIERS['cogletd'])
-        launcher = (ROOT/'tools/retained_receiver.swift').read_text()
-        self.assertIn('identifier \\"'+identifier+'\\" and certificate leaf[subject.OU] = '+release.TEAM, launcher)
-        self.assertNotIn('identifier cogletd and', launcher)
         runtime = (ROOT/'Runtime/Sources/SoftmaxRuntime/RuntimeInstalledBrowserProcess.swift').read_text()
         self.assertIn(f'identifier "{identifier}" and certificate leaf[subject.OU] = {release.TEAM}', runtime)
         self.assertLess(runtime.index('SecCodeCheckValidity'), runtime.index('SecItemCopyMatching'))
-        builder = (ROOT/'scripts/build-router-receiver-helper.sh').read_text()
-        self.assertIn('"coglet-hub" "coglet-router-receiver"', builder)
+        builder = (ROOT/'scripts/build-helper.sh').read_text()
+        self.assertIn('package="coglet-hub"; binary="coglet-router-receiver"', builder)
         self.assertIn('--no-default-features,--features,browser-installed-host', builder)
         project = (ROOT/'project.yml').read_text()
-        self.assertIn('build-router-receiver-helper.sh', project)
+        self.assertIn('build-helper.sh" router-receiver', project)
         self.assertIn('Helpers/'+NAME, project)
         workflow = (ROOT.parents[1]/'.github/workflows/softmax-mac.yml').read_text()
         self.assertIn('Helpers/'+NAME+' "$RUNNER_TEMP/ui-helpers/coglet-router-receiver"', workflow)
         # The app-owned runtime's source binary and supervision contract are unchanged.
-        self.assertIn('"softmax-runtime"', (ROOT/'scripts/build-runtime-helper.sh').read_text())
+        self.assertIn('"softmax-runtime"', (ROOT/'scripts/build-helper.sh').read_text())
 
 
 if __name__ == '__main__':

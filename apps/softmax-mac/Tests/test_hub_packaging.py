@@ -5,12 +5,32 @@ import subprocess
 import tempfile
 import unittest
 
-SCRIPT = Path(__file__).resolve().parents[1] / 'scripts/build-hub-helper.sh'
-RUNTIME_SCRIPT = Path(__file__).resolve().parents[1] / 'scripts/build-runtime-helper.sh'
-WORK_HUB_SCRIPT = Path(__file__).resolve().parents[1] / 'scripts/build-work-hub-helper.sh'
+SCRIPT = [str(Path(__file__).resolve().parents[1] / "scripts/build-helper.sh"), "hub"]
+RUNTIME_SCRIPT = [str(Path(__file__).resolve().parents[1] / "scripts/build-helper.sh"), "runtime"]
+WORK_HUB_SCRIPT = [str(Path(__file__).resolve().parents[1] / "scripts/build-helper.sh"), "work-hub"]
 
 
 class HubPackagingTests(unittest.TestCase):
+    def test_unknown_or_missing_selector_refuses_without_touching_destination(self):
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "existing helper"
+            destination.write_bytes(b"original")
+            entry = SCRIPT[0]
+            for args in ([], ["unknown", str(destination)], ["runtime"], ["runtime", ""],
+                         ["runtime", str(destination), "extra"]):
+                with self.subTest(args=args):
+                    result = subprocess.run(["bash", entry, *args], capture_output=True)
+                    self.assertEqual(result.returncode, 64)
+                    self.assertEqual(destination.read_bytes(), b"original")
+
+    def test_workflow_helper_scripts_exist(self):
+        import re
+        repo = Path(__file__).resolve().parents[3]
+        for workflow in (repo / ".github/workflows").glob("*.yml"):
+            for path in re.findall(r"apps/softmax-mac/scripts/build-[a-z-]+\.sh", workflow.read_text()):
+                with self.subTest(workflow=workflow.name, script=path):
+                    self.assertTrue((repo / path).is_file())
+
     def _make_fake_tools(self, root: Path, host_triple: str = 'aarch64-apple-darwin') -> Path:
         tools = root / 'bin'
         tools.mkdir()
@@ -78,7 +98,7 @@ fi
             env.pop('COGLET_HELPER_HOST_ONLY', None)
             env.pop('COGLET_HELPER_DEV_DEBUG', None)
             env.pop('SOFTMAX_CI_PREBUILT_HELPER_DIR', None)
-            result = subprocess.run(['bash', str(SCRIPT), str(destination)], env=env,
+            result = subprocess.run(['bash', *SCRIPT, str(destination)], env=env,
                                     text=True, capture_output=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertTrue(destination.is_file())
@@ -105,7 +125,7 @@ fi
                 env.pop('COGLET_HELPER_DEV_DEBUG', None)
                 env.pop('SOFTMAX_CI_PREBUILT_HELPER_DIR', None)
                 env[flag] = '1'
-                result = subprocess.run(['bash', str(SCRIPT), str(destination)], env=env,
+                result = subprocess.run(['bash', *SCRIPT, str(destination)], env=env,
                                         text=True, capture_output=True)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertTrue(destination.is_file())
@@ -132,7 +152,7 @@ fi
                            COGLET_HELPER_HOST_ONLY='1', COGLET_HELPER_DEV_DEBUG='1')
                 env.pop('SOFTMAX_HUB_HELPER_HOST_ONLY', None)
                 env.pop('SOFTMAX_CI_PREBUILT_HELPER_DIR', None)
-                result = subprocess.run(['bash', str(script), str(destination)], env=env,
+                result = subprocess.run(['bash', *script, str(destination)], env=env,
                                         text=True, capture_output=True)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertTrue(destination.is_file())
@@ -154,7 +174,7 @@ fi
                 env.pop('SOFTMAX_HUB_HELPER_HOST_ONLY', None)
                 env.pop('COGLET_HELPER_HOST_ONLY', None)
                 env.pop('SOFTMAX_CI_PREBUILT_HELPER_DIR', None)
-                result = subprocess.run(['bash', str(script), str(destination)], env=env,
+                result = subprocess.run(['bash', *script, str(destination)], env=env,
                                         text=True, capture_output=True)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 cargo = [line for line in (root / 'build.log').read_text().splitlines() if line.startswith('cargo ')]
@@ -185,21 +205,21 @@ fi
                 COGLET_HELPER_HOST_ONLY='1',
                 SOFTMAX_CI_PREBUILT_HELPER_DIR=str(prebuilt),
             )
-            res = subprocess.run(['bash', str(RUNTIME_SCRIPT), str(destination)], env=env, text=True, capture_output=True)
+            res = subprocess.run(['bash', *RUNTIME_SCRIPT, str(destination)], env=env, text=True, capture_output=True)
             self.assertEqual(res.returncode, 0, res.stderr)
             self.assertTrue(destination.is_file())
             self.assertFalse(any(l.startswith('cargo ') for l in build_log.read_text().splitlines()))
 
             # 2. Missing prebuilt binary fails closed.
             missing_dest = root / 'App.app/Contents/Helpers/coglet-hub'
-            res_missing = subprocess.run(['bash', str(WORK_HUB_SCRIPT), str(missing_dest)], env=env, text=True, capture_output=True)
+            res_missing = subprocess.run(['bash', *WORK_HUB_SCRIPT, str(missing_dest)], env=env, text=True, capture_output=True)
             self.assertNotEqual(res_missing.returncode, 0)
 
             # 3. Universal/release mode ignores SOFTMAX_CI_PREBUILT_HELPER_DIR completely.
             build_log.write_text('')
             env.pop('COGLET_HELPER_HOST_ONLY', None)
             env.pop('SOFTMAX_HUB_HELPER_HOST_ONLY', None)
-            res_univ = subprocess.run(['bash', str(RUNTIME_SCRIPT), str(destination)], env=env, text=True, capture_output=True)
+            res_univ = subprocess.run(['bash', *RUNTIME_SCRIPT, str(destination)], env=env, text=True, capture_output=True)
             self.assertEqual(res_univ.returncode, 0, res_univ.stderr)
             cargo = [l for l in build_log.read_text().splitlines() if l.startswith('cargo ')]
             self.assertEqual(len(cargo), 2)

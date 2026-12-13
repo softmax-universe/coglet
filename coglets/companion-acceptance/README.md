@@ -15,76 +15,13 @@ phrases do nothing. State contains only sequence/utterance/step fences, not
 transcripts, screen content or tool results. Host denial aborts the step; there
 is no automatic retry. Successful staging is not native completion.
 
-## Release and explicit installation
+## Retired Mac acceptance harness
 
-The normal release script builds this guest, applies the existing R3 publication
-transform/validator, and includes an **inert** `CompanionAcceptance` resource
-bundle *before* app signing/notarization. It includes the Wasm, publication
-provenance, five original digest-pinned catalogs, this guide, example plan, and
-standalone Python installer. Packaging it does not change the normal runtime,
-guest, bindings, provider selection, grants or consent defaults.
-
-For a source build (Rust `wasm32-wasip1` required):
-
-```sh
-python3 apps/softmax-mac/tools/install_companion_acceptance.py \
-  --build-bundle "$TMPDIR/CompanionAcceptance"
-```
-
-For a signed release, use its bundled installer. Review and copy `example.json`
-to `acceptance-plan.json`; choose exact local binding identities and replace
-`display_id: 0` with the actual attended display ID. The example deliberately
-contains **no MCP write, GUI automation or provider enrollment**. Commands use
-literal arguments, not a substitution language; choose fresh stream/session IDs
-when testing a new speech session. Native schema/semantic checks still apply.
-
-```sh
-bundle="/Applications/Softmax.app/Contents/Resources/CompanionAcceptance"
-parent="$HOME/Library/Application Support/Softmax"
-# Parent must exist. This NEW sibling leaves the production runtime untouched.
-acceptance="$parent/acceptance-runtime"
-python3 "$bundle/install_companion_acceptance.py" \
-  --guest adr0049-attended-v1 --config "$HOME/acceptance-plan.json" \
-  --output-dir "$acceptance" --wal "$acceptance/runtime.wal" \
-  --grant speech.speak_chunk --grant screen.capture \
-  --grant overlay.sketch --grant overlay.figure --grant overlay.clear \
-  --grant browser.open
-```
-
-The installer requires **every exact selected operation** to be independently
-repeated as `--grant`; missing, extra, duplicate and wildcard selections fail.
-The directory must be new (including no preexisting symlink), the WAL absolute
-and inside it. Files are owner-only. Reinstallation over history is refused;
-there is no migration, overwrite, WAL reset or permission inference.
-
-Quit the existing app normally, then use the supported release selection:
-
-```sh
-open /Applications/Softmax.app --args \
-  --companion-acceptance-directory "$acceptance"
-```
-
-This explicit launch selects the separate install, including for the app-owned
-MCP attachment. A normal launch without the flag continues using production.
-Do not run two copies against one runtime directory. Stop/disable the runtime,
-use the native kill/revoke controls, or quit the acceptance app to revoke its
-connection. Releasing a catalog or selecting a capability is never TCC, browser
-sensitive-operation consent, MCP helper enrollment or provider-disclosure consent.
-The normal finite grant leases, native per-call gates, interruption and resource
-kill paths are unchanged. Removing an operation requires a fresh explicit install,
-not editing an active config/WAL; live SDK grant revocation also fails closed.
-
-## Scripted transcript seam (no audio)
-
-When launched with `--companion-acceptance-directory`, the app also polls
-`<directory>/acceptance-transcripts.txt` (owner-only regular file, no symlink,
-at most 64 KiB). Each newline-terminated line that starts with `acceptance `
-(ASCII, at most 96 bytes, no surrounding whitespace) is delivered once through the
-same `RuntimeHost.submitTranscript` path as local speech, so a person need not
-speak. Lines present at launch are ignored and an unterminated tail waits. The
-guest's exact-phrase match, catalogs, grants, TCC and consent checks are unchanged;
-a normal launch without the flag has no such reader. Screen Recording, microphone
-permission and a real Escape keypress remain attended steps.
+The RC16–RC20 Mac installer, transcript seam and release resource bundle have
+been retired. This guest remains a standalone SDK test fixture; it is not
+packaged by the app release or admitted through a dedicated RuntimeHost profile.
+Deferred end-to-end qualification is tracked in
+[issue #708](https://github.com/softmax-universe/coglet/issues/708).
 
 ## S1–S5 operation selection
 
@@ -139,21 +76,6 @@ registration or claim private browser-return/model-disclosure qualification.
 ```sh
 CARGO_TARGET_DIR=target/companion-acceptance \
   cargo test --locked --manifest-path coglets/companion-acceptance/Cargo.toml
-COGLET_ACCEPTANCE_BUNDLE="$TMPDIR/CompanionAcceptance" \
-  python3 -m unittest discover -s apps/softmax-mac/scripts/tests \
-  -p test_companion_acceptance_provisioning.py -v
-CARGO_TARGET_DIR=target/companion-acceptance \
-  cargo build --locked -p coglet-runtime --features native-engine --lib
-python3 apps/softmax-mac/tools/test_companion_acceptance_runtime.py \
-  --bundle "$TMPDIR/CompanionAcceptance" \
-  --library target/companion-acceptance/debug/libcoglet_runtime.so
 ```
 
-The last command uses compiled guest Wasm in real WAMR through the normal C
-service, validates all selected action families against their pinned schemas,
-revokes the action grants using protocol frames, checks journal checksums and
-reopens the WAL without replaying effects. It performs **no native OS, browser,
-MCP or provider effects** and is not physical acceptance. On macOS additionally
-run `AcceptanceSurfaceProvisioningTests` in `apps/softmax-mac/Runtime`, then the
-signed-release and attended S1–S5 suite on the designated mini. Linux cannot
-qualify Swift/AppKit compilation, notarization, TCC, acoustics or native effects.
+These guest tests do not qualify native OS, browser, MCP, provider or audio effects.
