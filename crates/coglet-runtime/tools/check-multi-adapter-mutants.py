@@ -31,8 +31,8 @@ def main():
     if args.copy_target:
         subprocess.run(["cp", "-a", "--reflink=auto", str(source / "target"), str(target)], check=True)
     env = dict(os.environ, CARGO_TARGET_DIR=str(target), TMPDIR=str(args.test_tmp.resolve()), RUST_TEST_THREADS="1")
-    device = checkout / "crates/coglet-runtime/src/device.rs"
-    bindings = checkout / "crates/coglet-runtime/src/device_adapters.rs"
+    device = checkout / "crates/coglet-runtime/src/device/mod.rs"
+    bindings = checkout / "crates/coglet-runtime/src/device/device_adapters.rs"
     originals = {p: p.read_text() for p in [device, bindings]}
     mutants = [
         ("skip-owner-check", bindings,

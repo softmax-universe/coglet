@@ -17,7 +17,7 @@ The runtime WAL contains only its initial snapshot: no clock anchor, guest
 attempt, dispatch or committed guest intent. Simulator qualification did not
 exercise the physical application's sandbox restriction.
 
-`crates/coglet-runtime/src/clock.rs` currently requires
+`crates/coglet-runtime/src/execution/clock.rs` currently requires
 `sysctlbyname("kern.bootsessionuuid")` on both macOS and iOS. A release that
 links for iPhoneOS is not evidence that this kernel identity is accessible
 inside an installed iOS application. No permission or entitlement expansion

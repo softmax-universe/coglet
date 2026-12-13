@@ -22,7 +22,7 @@ class MacPathsTests(unittest.TestCase):
     def test_rust_implementation_only_skips_native_build(self):
         self.assertFalse(needs_mac([
             'crates/coglet-runtime/src/database.rs',
-            'crates/coglet-runtime/src/native_engine.rs',
+            'crates/coglet-runtime/src/execution/native_engine.rs',
             'crates/coglet-proto/src/lib.rs',
             'crates/coglet-mock/src/lib.rs',
             'crates/coglet-engine-wamr/src/lib.rs',
@@ -44,7 +44,7 @@ class MacPathsTests(unittest.TestCase):
         for path in ("crates/coglet-hub/src/bin/browser_installed_host.rs",
                      "crates/coglet-hub/src/browser_process.rs",
                      "crates/coglet-hub/Cargo.toml",
-                     "crates/coglet-runtime/src/browser_provider_native.rs"):
+                     "crates/coglet-runtime/src/execution/browser_provider_native.rs"):
             with self.subTest(path=path):
                 self.assertTrue(needs_mac([path]))
                 self.assertTrue(needs_ui_app([path]))

@@ -62,7 +62,7 @@ Run a transactional post-check invariant verifier in debug/test builds (and as a
 
 ### 2. Pre-Dispatch Version-Bound Obligation Gate in `coglet-runtime`
 
-Wrap external host-call dispatch (Wasm host imports, browser provider actions in `crates/coglet-runtime/src/browser_runtime.rs`, peered RPCs in `crates/coglet-hub/src/peering_service.rs`) with a two-phase fenced flow:
+Wrap external host-call dispatch (Wasm host imports, browser provider actions in `crates/coglet-runtime/src/execution/browser_runtime.rs`, peered RPCs in `crates/coglet-hub/src/peering_service.rs`) with a two-phase fenced flow:
 
 1. **Pre-dispatch WAL commit:** Atomically allocate `(req_id, issue_version, grant_epoch)` in `coord_obligations`, transition the matched grant `free -> inflight`, and record the pre-step DB/workspace savepoint digest *before* invoking the external provider or subprocess.
 2. **Result fence (`receive_result`):** On return, verify `current_context_version == issue_version` and `active_lease_epoch == grant_epoch` inside `BEGIN IMMEDIATE`.

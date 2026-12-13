@@ -74,10 +74,10 @@ PRIVATE_FOUNDATION_INPUTS = (
     "scripts/ci/test_private_foundation.py",
     "crates/coglet-runtime/Cargo.toml",
     "crates/coglet-hub/Cargo.toml",
-    "crates/coglet-runtime/src/private_read.rs",
-    "crates/coglet-runtime/src/private_publication.rs",
+    "crates/coglet-runtime/src/execution/private_read.rs",
+    "crates/coglet-runtime/src/device/private_publication.rs",
     "crates/coglet-runtime/src/private_read_component_tests.rs",
-    "crates/coglet-runtime/src/private_publication_tests.rs",
+    "crates/coglet-runtime/src/device/private_publication_tests.rs",
 )
 
 

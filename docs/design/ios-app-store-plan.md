@@ -74,7 +74,7 @@ The following low-risk, non-breaking hardening changes land with this plan:
 ### Phase 3: iOS runtime lifecycle and multi-instance FFI
 
 - **WAL rollover across iOS process kills:**
-  Under [ADR-0039](../adr/0039-ios-process-runtime-clock.md) ([clock.rs](../../crates/coglet-runtime/src/clock.rs)), iOS uses a per-process CSPRNG epoch so reopening an anchored WAL after OS termination/jetsam refuses startup by design. Add a first-class host-side WAL rotation API that retains prior WALs read-only for receipt reconciliation/audit and starts a fresh unanchored WAL carrying durable `/data` state forward without renewing expired leases or grants.
+  Under [ADR-0039](../adr/0039-ios-process-runtime-clock.md) ([clock.rs](../../crates/coglet-runtime/src/execution/clock.rs)), iOS uses a per-process CSPRNG epoch so reopening an anchored WAL after OS termination/jetsam refuses startup by design. Add a first-class host-side WAL rotation API that retains prior WALs read-only for receipt reconciliation/audit and starts a fresh unanchored WAL carrying durable `/data` state forward without renewing expired leases or grants.
 - **Replace process-global FFI statics with explicit handles:**
   Refactor [ffi.rs](../../crates/coglet-runtime/src/ffi.rs) (and WAMR owner slots in [bridge.c](../../crates/coglet-engine-wamr/native/bridge.c)) from single process-global `BINDING`/`RUNTIME` statics to opaque `*mut CogletRuntime` handles so iOS apps can run multiple coglets or concurrent live + shadow sessions without global lock contention.
 - **iOS memory pressure and Data Protection integration:**
