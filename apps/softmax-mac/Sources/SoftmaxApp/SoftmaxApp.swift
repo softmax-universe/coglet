@@ -124,39 +124,8 @@ struct SoftmaxApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
     var body: some Scene {
-        MenuBarExtra {
-            SoftmaxWindowRoot {
-                SoftmaxMenuView(model: delegate.model, showFace: { delegate.showFace() },
-                    showChat: { delegate.showConversation(voice: $0) }, settings: { delegate.showSettings() },
-                    about: { delegate.showAbout() }, quit: { delegate.quit() }, searchCommands: { delegate.showCommands() },
-                    dismissOverlay: { delegate.dismissOverlay() })
-            }
-            .onAppear { delegate.model.menuBarOpen = true }
-            .onDisappear { delegate.model.menuBarOpen = false }
-        } label: {
-            StatusLabel(model: delegate.model)
-        }.menuBarExtraStyle(.window)
-    }
-}
-
-struct StatusLabel: View {
-    @ObservedObject var model: ShellModel
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var frame = 0
-    private var animated: Bool { !reduceMotion && [.listening, .speaking].contains(model.menuPresentation) }
-    var body: some View {
-        Image("menu-\(model.menuPresentation.rawValue)\(animated ? "-\(frame)" : "")").renderingMode(.template)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Softmax, \(model.menuPresentation.label), \(model.hubStatus)")
-            .help("Softmax, \(model.menuPresentation.label), \(model.hubStatus)")
-            .task(id: model.menuPresentation.rawValue + String(reduceMotion)) {
-                frame = 0
-                while animated && !Task.isCancelled {
-                    try? await Task.sleep(for: .milliseconds(Int(SoftmaxDesignTokens.motionMenuFrameMs)))
-                    guard !Task.isCancelled else { return }
-                    frame = (frame + 1) % 4
-                }
-            }
+        // AppDelegate owns the accessory's status item and all product windows.
+        Settings { EmptyView() }.commandsRemoved()
     }
 }
 
@@ -572,9 +541,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var orbSubscription: AnyCancellable?
     private let commands = CommandPaletteController()
     private var commandMonitor: Any?
+    private var statusMenu: SoftmaxStatusMenu?
     private let browserSurfaceOwner = BrowserSurfaceOwner()
     #if DEBUG
     private var catalogProbeTask: Task<Void, Never>?
+    private var catalogProbeTimer: Timer?
+    private var lastCatalogProbeRequest: String?
     private var catalogSignOutFixture: CatalogSignOutFixture?
     private var wireProof: AppSurfaceWireProof?
     #endif
@@ -608,8 +580,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         #endif
         NSApp.setActivationPolicy(.accessory)
+        statusMenu = SoftmaxStatusMenu(model: model, showFace: { [weak self] in self?.showFace() },
+            showChat: { [weak self] in self?.showConversation(voice: $0) },
+            settings: { [weak self] in self?.showSettings() }, about: { [weak self] in self?.showAbout() },
+            quit: { [weak self] in self?.quit() }, searchCommands: { [weak self] in self?.showCommands() },
+            dismissOverlay: { [weak self] in self?.dismissOverlay() })
         commandMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self else { return event }
+            guard let self, !self.model.menuBarOpen else { return event }
             SettingsArrowCapture.record(.arrival) {
                 .init(selected: self.model.selectedTab, keyCode: event.keyCode, eventTime: event.timestamp)
             }
@@ -721,6 +698,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.runtime.finishTermination()
         #if DEBUG
         wireProof?.stop()
+        catalogProbeTimer?.invalidate()
         #endif
         if let commandMonitor { NSEvent.removeMonitor(commandMonitor) }
         model.realtimeVoice?.close()
@@ -1053,6 +1031,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let registrationFailed: Bool
             let registrations: [ControlRegistry.Registration]
             let menuDiagnostics: CogletMenuButton.DiagnosticSnapshot
+            let statusMenuHighlight: String?
             let signOutFixture: CatalogSignOutFixture.Witness?
             struct OrbOwner: Encodable {
                 let windowVisible: Bool
@@ -1068,19 +1047,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let snapshot: Data?
             let unqualifiedModal: Bool
         }
-        catalogProbeTask = Task { @MainActor [weak self] in
-            var lastRequest: String?
-            while !Task.isCancelled {
-                do { try await Task.sleep(for: .milliseconds(100)) }
-                catch { return }
-                guard let self else { return }
+        // AppKit's native dropdown tracks in a nested event-tracking run loop.
+        // Read the probe there while the real menu and its mounts are still open.
+        let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] timer in
+            MainActor.assumeIsolated {
+                guard let self else { timer.invalidate(); return }
                 let input = directory.appendingPathComponent("request")
                 guard let metadata = try? FileManager.default.attributesOfItem(atPath: input.path),
                       metadata[.type] as? FileAttributeType == .typeRegular,
                       (metadata[.size] as? NSNumber)?.intValue == 36,
                       let bytes = try? Data(contentsOf: input), bytes.count == 36,
                       let request = String(data: bytes, encoding: .utf8), UUID(uuidString: request) != nil,
-                      request != lastRequest else { continue }
+                      request != self.lastCatalogProbeRequest else { return }
                 let presentationEnabled = arguments.contains("--catalog-presentation-fixture")
                 let commandFile = directory.appendingPathComponent(request + ".presentation")
                 if presentationEnabled, FileManager.default.fileExists(atPath: commandFile.path) {
@@ -1088,9 +1066,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                           info[.type] as? FileAttributeType == .typeRegular,
                           ((info[.size] as? NSNumber)?.intValue ?? 65) <= 16,
                           let bytes = try? Data(contentsOf: commandFile), bytes.count <= 16,
-                          let command = String(data: bytes, encoding: .utf8) else { return }
+                          let command = String(data: bytes, encoding: .utf8) else { timer.invalidate(); return }
                     do { try self.applyCatalogPresentation(command) }
-                    catch { return } // Never acknowledge a failed presentation request.
+                    catch { timer.invalidate(); return } // Never acknowledge a failed presentation request.
                 }
                 // Refresh the real native owner before copying actual membership.
                 self.model.synchronizeAppSurface?()
@@ -1098,6 +1076,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     registrationFailed: self.model.appControlRegistrationFailed,
                     registrations: self.model.appControls.registrationInventory(),
                     menuDiagnostics: CogletMenuButton.diagnosticSnapshot,
+                    statusMenuHighlight: self.statusMenu?.highlightedID,
                     signOutFixture: self.catalogSignOutFixture?.witness,
                     // Independent AppKit owner/action inventory: never derive
                     // custom action names or owning nodes from the registry.
@@ -1119,10 +1098,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 do {
                     let output = try JSONEncoder().encode(probe)
                     try output.write(to: directory.appendingPathComponent("response.json"), options: .atomic)
-                    lastRequest = request
-                } catch { return } // UI test times out, never consumes a stale nonce.
+                    self.lastCatalogProbeRequest = request
+                } catch { timer.invalidate(); return } // UI test times out, never consumes a stale nonce.
             }
         }
+        catalogProbeTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+        RunLoop.main.add(timer, forMode: .eventTracking)
     }
     #endif
 

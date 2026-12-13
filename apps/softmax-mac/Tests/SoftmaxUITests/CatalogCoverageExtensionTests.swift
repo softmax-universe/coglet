@@ -39,6 +39,7 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
             let dropped: Int
         }
         let menuDiagnostics: MenuDiagnostics
+        let statusMenuHighlight: String?
         struct SignOutFixture: Decodable {
             let identityLoads: Int
             let storageMutations: Int
@@ -170,7 +171,8 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
     private func captureCoverage(scope: XCUIElement, owner: String, route: String, tag: String,
         sentinel: XCUIElement, anchors: [String], absent: [String] = [],
         expecting: [String: (role: String, verbs: [String], sensitive: Bool)] = [:],
-        types: [XCUIElement.ElementType]? = nil, restrictRegisteredTo: Set<String>? = nil) throws -> CoverageResult? {
+        types: [XCUIElement.ElementType]? = nil, restrictRegisteredTo: Set<String>? = nil,
+        nativeMenuRows: [MCPNativeControlCensus.Node] = []) throws -> CoverageResult? {
         let checkpoint = owner + "." + route + "." + tag
         guard scope.waitForExistence(timeout: 10), sentinel.waitForExistence(timeout: 5) else {
             XCTFail("native state readiness failed: " + checkpoint)
@@ -193,7 +195,7 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
                 let id = chrome[nativeID] ?? nativeID
                 actual.append(id)
                 census.append(node)
-                records.append(["type": String(describing: type), "native_role": type == .button ? "button" : "non-button", "raw_id": nativeID, "id": id,
+                records.append(["type": String(describing: type), "native_role": type == .button ? "button" : type == .menuItem ? "menuItem" : "non-button", "raw_id": nativeID, "id": id,
                     "label": node.label ?? "", "enabled": node.enabled ?? false, "hittable": node.hittable ?? false,
                     "frame": node.frame,
                     "classification": type == .textView ? "text-view-editability-unqualified-included" : "interactive"])
@@ -204,13 +206,15 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         let entries = probe.registrations.filter { $0.window == owner && $0.route == route }
         var visible = Set(entries.filter(\.visible).map(\.id))
         if let restrict = restrictRegisteredTo { visible = visible.intersection(restrict) }
-        let native = MCPNativeControlCensus.expectedDefault(owner: owner, route: route)
+        let native = MCPNativeControlCensus.expectedDefault(owner: owner, route: route) + nativeMenuRows
         let nativeNodes = records.compactMap { record -> MCPNativeControlCensus.Node? in
             guard let id = record["id"] as? String, let role = record["native_role"] as? String,
                   let enabled = record["enabled"] as? Bool else { return nil }
             return .init(id: id, role: role, enabled: enabled)
         }
-        let failures = (catalogMembershipFailures(actual: actual, registered: visible.union(native.map(\.id)))
+        let unregisteredMenuRows = Set(nativeMenuRows.map(\.id)).intersection(probe.registrations.map(\.id))
+        let failures = (unregisteredMenuRows.map { "native-only-registered:" + $0 }
+            + catalogMembershipFailures(actual: actual, registered: visible.union(native.map(\.id)))
             + MCPNativeControlCensus.failures(actual: nativeNodes,
                 allRegisteredIDs: Set(probe.registrations.map(\.id)), expected: native)).sorted()
         var evidence: [String: Any] = ["checkpoint": checkpoint, "request": fresh.nonce, "ax": records,
@@ -497,56 +501,92 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
     // MARK: - menu_bar (real status item, not a synthetic menu fixture)
 
     @MainActor
+    private func statusItems(_ app: XCUIApplication) -> XCUIElementQuery {
+        app.menuBars.descendants(matching: .statusItem)
+            .matching(NSPredicate(format: "title BEGINSWITH %@ OR label BEGINSWITH %@", "Softmax, ", "Softmax, "))
+    }
+
+    @MainActor
+    private func assertStatusMenuRoute(_ probe: CoverageProbe, open: Bool) throws {
+        let snapshot = try CogletTypes.CBORCodec.decodeProfile(Array(try XCTUnwrap(probe.snapshot)))
+        guard case .array(let windows) = probeField(snapshot, "windows") else {
+            return XCTFail("missing window inventory")
+        }
+        let window = try XCTUnwrap(windows.first { probeField($0, "window") == .text("menu_bar") })
+        XCTAssertEqual(probeField(window, "open"), .boolean(open))
+        XCTAssertEqual(probeField(window, "route"), open ? .text("menu") : .null)
+        if !open {
+            XCTAssertFalse(probe.registrations.contains { $0.window == "menu_bar" }, "closed menu must unmount")
+        }
+    }
+
+    @MainActor
     func testCatalogCoverageMenuBarNativeStatusItem() throws {
         let app = try launchProbed()
         defer { finish(app) }
         XCTAssertTrue(app.windows["Welcome to Softmax"].waitForExistence(timeout: 10))
-        // Discover the actual app-owned status item by its public native title.
-        // macOS exposes this MenuBarExtra as AXTitle, not XCUI label (native
-        // hierarchy evidence: run 46133302623). Never derive native candidates
-        // from the registry/probe response.
-        let statusItems = app.menuBars.descendants(matching: .statusItem)
-            .matching(NSPredicate(format: "title BEGINSWITH %@", "Softmax, "))
-        guard waitUntil(5, { statusItems.count == 1 }) else {
+        let candidates = statusItems(app)
+        guard waitUntil(5, { candidates.count == 1 }) else {
             let evidence = XCTAttachment(string: app.debugDescription)
             evidence.name = "menu-bar-status-item-discovery"; evidence.lifetime = .keepAlways; add(evidence)
-            return XCTFail("expected exactly one independently discovered Softmax status item")
+            return XCTFail("expected one Softmax status item")
         }
-        let status = statusItems.firstMatch
+        let status = candidates.firstMatch
+        try assertStatusMenuRoute(XCTUnwrap(try freshProbe("menu-before-open")).probe, open: false)
         let ids = ["menu.open_face", "menu.open_chat", "menu.open_voice", "menu.commands",
             "menu.settings", "menu.check_updates", "menu.about", "menu.quit"]
         let expecting = Dictionary(uniqueKeysWithValues: ids.map {
             ($0, (role: "button", verbs: ["press"], sensitive: $0 == "menu.check_updates" || $0 == "menu.quit"))
         })
         status.click()
-        // The real MenuBarExtra popup is an AX Dialog, not a Window (native
-        // run 46137551839, menu-bar-popup-discovery). Keep the full popup as
-        // the census scope; do not intersect its descendants with registry IDs.
-        let menu = app.dialogs.containing(.button, identifier: "menu.open_chat").firstMatch
+        let menu = app.menus.containing(.menuItem, identifier: "menu.open_chat").firstMatch
         guard menu.waitForExistence(timeout: 5) else {
             let evidence = XCTAttachment(string: app.debugDescription)
             evidence.name = "menu-bar-popup-discovery"; evidence.lifetime = .keepAlways; add(evidence)
-            return XCTFail("real status-item click did not expose the native menu window")
+            return XCTFail("status-item click did not expose a native menu")
         }
-        // Exact full descendant multiset, including disabled Update and Quit;
-        // no registered-side intersection and no native candidate subtraction.
-        try captureCoverage(scope: menu, owner: "menu_bar", route: "menu", tag: "status-item-open",
-            sentinel: menu.buttons["menu.open_chat"], anchors: ids, expecting: expecting)
         let hierarchy = XCTAttachment(string: menu.debugDescription)
         hierarchy.name = "menu-bar-open-native-hierarchy"; hierarchy.lifetime = .keepAlways; add(hierarchy)
-        // Ordinary native navigation proves that the inspected menu is usable.
-        // Never press Update or Quit during this coverage checkpoint.
-        menu.buttons["menu.open_chat"].click()
+        func census(_ tag: String) throws {
+            // Disabled informational rows belong to the native menu. AppKit can
+            // also expose its named separators as AXMenuItems.
+            let info = ["status", "hotkey", "hub", "voice", "runtime"].map { "menu.info." + $0 }
+            let separators = ["menu.open_face", "menu.commands", "menu.quit"]
+                .map { "menu.separator." + $0 }.filter { menu.menuItems[$0].exists }
+            let rows = (info + separators).map { MCPNativeControlCensus.Node(id: $0, role: "menuItem", enabled: false) }
+            let result = try XCTUnwrap(try captureCoverage(scope: menu, owner: "menu_bar", route: "menu", tag: tag,
+                sentinel: menu.menuItems["menu.open_chat"], anchors: ids, expecting: expecting,
+                types: coverageTypes + [.menuItem], nativeMenuRows: rows))
+            try assertStatusMenuRoute(result.probe, open: true)
+            XCTAssertEqual(Set(result.entries.map(\.id)), Set(ids))
+            for entry in result.entries {
+                let item = menu.menuItems[entry.id]
+                XCTAssertTrue(item.exists, entry.id)
+                XCTAssertEqual(item.isEnabled, entry.id != "menu.check_updates", entry.id)
+                XCTAssertEqual(entry.enabled, item.isEnabled, entry.id)
+            }
+        }
+        try census("status-item-open")
+        let opened = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        opened.name = "native-status-menu-open"; opened.lifetime = .keepAlways; add(opened)
+        // Move the pointer without clicking, then witness AppKit's own highlight.
+        menu.menuItems["menu.open_face"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).hover()
+        XCTAssertEqual(try XCTUnwrap(try freshProbe("menu-hover-face")).probe.statusMenuHighlight, "menu.open_face")
+        let hovered = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        hovered.name = "native-status-menu-hover"; hovered.lifetime = .keepAlways; add(hovered)
+
+        app.typeKey(.downArrow, modifierFlags: [])
+        XCTAssertEqual(try XCTUnwrap(try freshProbe("menu-down-to-chat")).probe.statusMenuHighlight, "menu.open_chat")
+        app.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(app.dialogs["Softmax Conversation"].waitForExistence(timeout: 5))
         XCTAssertTrue(menu.waitForNonExistence(timeout: 5))
-        try assertNoVisibleRegistrations(window: "menu_bar", tag: "open-chat-dismissed")
+        try assertStatusMenuRoute(XCTUnwrap(try freshProbe("menu-return-dismissed")).probe, open: false)
+
         status.click()
-        try captureCoverage(scope: menu, owner: "menu_bar", route: "menu", tag: "status-item-reopened",
-            sentinel: menu.buttons["menu.open_chat"], anchors: ids, expecting: expecting)
-        // Clicking the actual status item again dismisses the same presentation.
-        status.click()
+        try census("status-item-reopened")
+        app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(menu.waitForNonExistence(timeout: 5))
-        try assertNoVisibleRegistrations(window: "menu_bar", tag: "status-item-dismissed")
+        try assertStatusMenuRoute(XCTUnwrap(try freshProbe("menu-escape-dismissed")).probe, open: false)
     }
 
     // MARK: - command_palette
@@ -982,12 +1022,11 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         XCTAssertTrue(app.windows["Welcome to Softmax"].waitForExistence(timeout: 10))
         let active = try XCTUnwrap(try freshProbe("quit-active-prerequisite", presentation: "thinking"))
         try snapshotHUD(active.probe, state: "thinking", visible: true)
-        let statusItems = app.menuBars.descendants(matching: .statusItem)
-            .matching(NSPredicate(format: "title BEGINSWITH %@", "Softmax, "))
-        XCTAssertTrue(waitUntil(5, { statusItems.count == 1 }))
+        let candidates = statusItems(app)
+        XCTAssertTrue(waitUntil(5, { candidates.count == 1 }))
         for tag in ["open", "reopen"] {
-            let quit = app.buttons["menu.quit"]
-            if !quit.exists { statusItems.firstMatch.click() }
+            let quit = app.menuItems["menu.quit"]
+            if !quit.exists { candidates.firstMatch.click() }
             XCTAssertTrue(quit.waitForExistence(timeout: 5))
             XCTAssertTrue(quit.isEnabled)
             quit.click() // Real shared user handler; never invoke via adapter.
@@ -1021,6 +1060,7 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
             XCTAssertTrue(app.state == .runningForeground || app.state == .runningBackground)
             let live = try XCTUnwrap(try freshProbe("quit-" + tag + "-cancel-live"))
             try snapshotHUD(live.probe, state: "thinking", visible: true)
+            try assertStatusMenuRoute(live.probe, open: false)
             XCTAssertFalse(live.probe.registrations.contains { $0.window == "quit_confirmation" },
                 "OS alert must not leave fabricated semantic mounts")
         }

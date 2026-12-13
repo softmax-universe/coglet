@@ -108,10 +108,16 @@ import SoftmaxCore
                     try capture("hud-\(state.rawValue)", NSSize(width: 320, height: 88), TalkHUDView(state: state, level: 0.4, elapsed: 8, hotkey: "Right Option"))
                     try capture("hud-\(state.rawValue)-large", NSSize(width: 320, height: 141), TalkHUDView(state: state, level: 0.4, elapsed: 8, hotkey: "Right Option").environment(\.softmaxTextScale, 1.6))
                 }
+                let statusMenu = SoftmaxStatusMenu(model: model, showFace: {}, showChat: { _ in },
+                    settings: {}, about: {}, quit: {}, searchCommands: {}, dismissOverlay: {})
+                defer { statusMenu.removeSnapshotStatusItem() }
                 for state in MenuPresentation.allCases {
-                    try capture("menu-\(state.rawValue)", NSSize(width: 322, height: 440), SoftmaxMenuView(model: model, showFace: {}, showChat: { _ in }, settings: {}, about: {}, quit: {}, presentation: state))
-                    try capture("menu-\(state.rawValue)-large", NSSize(width: 322, height: 704), SoftmaxMenuView(model: model, showFace: {}, showChat: { _ in }, settings: {}, about: {}, quit: {}, presentation: state).environment(\.softmaxTextScale, 1.6))
-                    try capture("template-\(state.rawValue)", NSSize(width: 36, height: 36), MenuTemplate(state: state, animate: false).padding(9).modifier(SoftmaxTheme()))
+                    let suffix = scaleGroup == "1.6" ? "-large" : ""
+                    let key = "\(theme)-menu-\(state.rawValue)\(suffix)"
+                    try renderMenuSnapshot(statusMenu, state: state, scheme: scheme, contrast: contrast,
+                        key: key, root: root)
+                    manifest.append(key)
+                    try capture("template-\(state.rawValue)", NSSize(width: 36, height: 36), MenuTemplate(state: state).padding(9).modifier(SoftmaxTheme()))
                 }
                 let host = FaceHost(shell: model)
                 try capture("face-idle", NSSize(width: 280, height: 330), FacePanelView(host: host, hide: {}, resize: {}))
@@ -134,6 +140,77 @@ import SoftmaxCore
             }
         }
         try JSONSerialization.data(withJSONObject: manifest.sorted(), options: [.prettyPrinted]).write(to: root.appendingPathComponent("manifest-\(scaleGroup).json"))
+    }
+
+    private static func renderMenuSnapshot(_ owner: SoftmaxStatusMenu, state: MenuPresentation,
+                                           scheme: ColorScheme, contrast: ColorSchemeContrast,
+                                           key: String, root: URL) throws {
+        let name: NSAppearance.Name = contrast == .increased
+            ? (scheme == .dark ? .accessibilityHighContrastDarkAqua : .accessibilityHighContrastAqua)
+            : (scheme == .dark ? .darkAqua : .aqua)
+        guard let appearance = NSAppearance(named: name), let screen = NSScreen.main else {
+            throw CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: "No native menu appearance or screen: \(key)"])
+        }
+        let frame = screen.visibleFrame
+        let pointer = NSEvent.mouseLocation
+        // Place the menu away from the stationary cursor so it opens unhighlighted.
+        let origin = NSPoint(x: pointer.x < frame.midX ? frame.midX + 16 : frame.minX + 16, y: frame.midY)
+        let bytes = try owner.withSnapshotMenu(state: state, appearance: appearance) { menu in
+            let existing = Set(NSApp.windows.filter(\.isVisible).map(\.windowNumber))
+            let capture = MenuCapture(menu: menu, existingWindows: existing)
+            let timer = Timer(timeInterval: 0.05, repeats: true) { [capture] timer in
+                MainActor.assumeIsolated { capture.sample(timer: timer) }
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            RunLoop.main.add(timer, forMode: .eventTracking)
+            defer { timer.invalidate() }
+            // popUp returns only after the event-tracking timer closes the menu.
+            _ = menu.popUp(positioning: nil, at: origin, in: nil)
+            guard let bytes = capture.bytes else {
+                throw CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: "Native menu bitmap did not settle: \(key)"])
+            }
+            return bytes
+        }
+        try bytes.write(to: root.appendingPathComponent(key + ".png"))
+    }
+
+    @MainActor
+    private final class MenuCapture {
+        let menu: NSMenu
+        let existingWindows: Set<Int>
+        let started = ProcessInfo.processInfo.systemUptime
+        var previous: Data?
+        var identicalFrames = 0
+        private(set) var bytes: Data?
+
+        init(menu: NSMenu, existingWindows: Set<Int>) {
+            self.menu = menu
+            self.existingWindows = existingWindows
+        }
+
+        func sample(timer: Timer) {
+            let elapsed = ProcessInfo.processInfo.systemUptime - started
+            if elapsed >= 2 {
+                timer.invalidate()
+                menu.cancelTracking()
+                return
+            }
+            guard elapsed >= 0.2, menu.highlightedItem == nil else { return }
+            let windows = NSApp.windows.filter {
+                $0.isVisible && !existingWindows.contains($0.windowNumber)
+                    && NSStringFromClass(type(of: $0)).contains("Menu")
+            }
+            guard windows.count == 1, let content = windows.first?.contentView,
+                  let bitmap = content.bitmapImageRepForCachingDisplay(in: content.bounds) else { return }
+            content.cacheDisplay(in: content.bounds, to: bitmap)
+            guard let frame = bitmap.representation(using: .png, properties: [:]) else { return }
+            identicalFrames = frame == previous ? identicalFrames + 1 : 1
+            previous = frame
+            guard identicalFrames >= 3 else { return }
+            bytes = frame
+            timer.invalidate()
+            menu.cancelTracking()
+        }
     }
 
     private static func renderSnapshot<V: View>(
@@ -205,5 +282,13 @@ import SoftmaxCore
             }
             try bytes.write(to: root.appendingPathComponent(key + ".png"))
         }
+    }
+}
+
+private struct MenuTemplate: View {
+    var state: MenuPresentation
+    var body: some View {
+        Image("menu-\(state.rawValue)").renderingMode(.template)
+            .resizable().frame(width: 18, height: 18).accessibilityHidden(true)
     }
 }
