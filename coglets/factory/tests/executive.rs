@@ -12,6 +12,7 @@ use rusqlite::{Connection, params};
 use serde_json::json;
 
 const TASK: &str = "11111111111111111111111111111111";
+mod capability;
 mod goals;
 mod research;
 struct TestHost {
@@ -21,6 +22,8 @@ struct TestHost {
     files: std::collections::BTreeMap<String, Vec<u8>>,
     timers: Vec<serde_json::Value>,
     revision: u64,
+    logs: Vec<coglet_guest_rust::LogEntry>,
+    fail_timer: bool,
 }
 impl TestHost {
     fn new() -> Self {
@@ -34,6 +37,8 @@ impl TestHost {
             files: Default::default(),
             timers: vec![],
             revision: 0,
+            logs: vec![],
+            fail_timer: false,
         };
         let mut repo = Repository::new(&mut host);
         repo.create_object(&object(TASK, "task", "pending", json!({"context_ids":[]})))
@@ -61,6 +66,7 @@ impl TestHost {
         let before = self.staged.len();
         let files_before = self.files.clone();
         let timers_before = self.timers.len();
+        let logs_before = self.logs.len();
         let changes_before = self.db.total_changes();
         self.db.execute_batch("BEGIN IMMEDIATE").unwrap();
         let result = coglet_factory::wake(&mut Context::new(self, e.seq, e.logical_time, 3), &[e]);
@@ -69,6 +75,7 @@ impl TestHost {
             self.staged.truncate(before);
             self.files = files_before;
             self.timers.truncate(timers_before);
+            self.logs.truncate(logs_before);
         } else {
             self.db.execute_batch("COMMIT").unwrap();
             if self.db.total_changes() != changes_before {
@@ -159,7 +166,15 @@ impl Host for TestHost {
         Ok(())
     }
     fn call(&mut self, operation: Operation, bytes: &[u8]) -> i32 {
+        if operation == Operation::Log {
+            self.logs
+                .push(coglet_types::decode_typed("abi::log-entry", bytes).unwrap());
+            return 0;
+        }
         if operation == Operation::Timer {
+            if self.fail_timer {
+                return 3;
+            }
             let value = coglet_types::decode_profile(bytes).unwrap();
             self.timers.push(serde_json::to_value(value).unwrap());
             return 0;
@@ -364,6 +379,8 @@ fn crash_after_commit_recovers() {
         files: h.files.clone(),
         timers: h.timers.clone(),
         revision: h.revision,
+        logs: vec![],
+        fail_timer: false,
     };
     reopened.run(task_event("task.failed", 1));
     assert!(reopened.staged.is_empty());
@@ -541,6 +558,8 @@ fn backlog_completes_after_restart() {
         files: h.files.clone(),
         timers: h.timers.clone(),
         revision: h.revision,
+        logs: vec![],
+        fail_timer: false,
     };
     restarted.run(event("runtime.timer", 4, []));
     assert_eq!(restarted.staged.len(), 1);
@@ -611,6 +630,8 @@ fn large_persisted_backlog_drains_one_bounded_context_per_wake() {
         files: h.files.clone(),
         timers: h.timers.clone(),
         revision: h.revision,
+        logs: vec![],
+        fail_timer: false,
     };
     for n in 0..12 {
         let response = h.response(
