@@ -342,6 +342,9 @@ impl BrowserInstalledSupervisor {
         let (progressed, refused) = self.drive_original(|provider, speech, router| {
             let mut refused = Vec::new();
             let progressed = router.poll().map_err(|e| e.to_string())?;
+            if !router.publication_idle() {
+                return Ok(((progressed, refused), None));
+            }
             // At most four original admissions can be live. Binding discovers
             // ONLY the compiled Face's committed/prepared ordinary request.
             for call in provider.pending_calls() {

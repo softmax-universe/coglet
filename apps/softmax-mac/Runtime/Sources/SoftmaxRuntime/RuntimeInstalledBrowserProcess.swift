@@ -2,10 +2,87 @@ import CogletSurface
 import CogletTypes
 import Darwin
 import Foundation
+import Security
 import SoftmaxAppSurface
 import class SoftmaxCore.BrowserSurfaceMailbox
 
-/// Bootstrap goes only to the original child's anonymous stdin, never argv,
+struct RuntimeBrowserLaunch {
+    let original: URL
+    let receiver: URL?
+
+    var helper: String { receiver == nil ? "coglet-browser-host" : "coglet-router-receiver" }
+    var arguments: [String] {
+        if let receiver { return ["--remote-receiver", receiver.path, original.path] }
+        return ["--config", original.path]
+    }
+
+    func spawn(executable: URL, root: URL, lockFD: Int32?, input: RuntimeControlPair,
+               output: RuntimeControlPair, control: RuntimeControlPair, surface: RuntimeControlPair,
+               admin: RuntimeControlPair, onExit: @escaping @Sendable (pid_t) -> Void) throws -> RuntimeHelperProcess {
+        let identity = try receiver.map { _ in try RuntimeRetainedIdentity(executable) }
+        let child = try RuntimeHelperProcess.spawn(executable: executable, arguments: arguments,
+            root: root, log: root.appendingPathComponent("logs/browser-host.log"), lockFD: lockFD,
+            stdoutPipeWriteFD: output.child, stdinFD: identity?.pipe.fileHandleForReading.fileDescriptor ?? input.child,
+            browserControl: control, browserSurface: surface, browserAdministrator: admin,
+            browserBootstrapFD: identity == nil ? nil : input.child, onExit: onExit)
+        do { try identity?.deliver(to: child) }
+        catch { child.terminate(grace: 0); throw error }
+        return child
+    }
+}
+
+/// The signed app owns the same retained item as the operator launcher.
+/// Authenticate the directly supervised child before accessing that item.
+struct RuntimeRetainedIdentity {
+    let pipe = Pipe()
+    private let requirement: SecRequirement
+
+    init(_ executable: URL) throws {
+        let text = #"anchor apple generic and identifier "com.softmax.coglet-router-receiver" and certificate leaf[subject.OU] = Z7589R323Y"#
+        var required: SecRequirement?
+        var code: SecStaticCode?
+        guard SecRequirementCreateWithString(text as CFString, [], &required) == errSecSuccess,
+              let required,
+              SecStaticCodeCreateWithPath(executable as CFURL, [], &code) == errSecSuccess,
+              let code, SecStaticCodeCheckValidity(code, SecCSFlags(rawValue: kSecCSStrictValidate), required) == errSecSuccess,
+              fcntl(pipe.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1) == 0 else {
+            throw HostFailure("Retained receiver refused")
+        }
+        requirement = required
+    }
+
+    func deliver(to child: RuntimeHelperProcess) throws {
+        let writer = pipe.fileHandleForWriting
+        try pipe.fileHandleForReading.close()
+        defer { try? writer.close() }
+        var running: SecCode?
+        let attributes = [kSecGuestAttributePid as String: NSNumber(value: child.pid)]
+        guard child.isAlive,
+              SecCodeCopyGuestWithAttributes(nil, attributes as CFDictionary, [], &running) == errSecSuccess,
+              let running, SecCodeCheckValidity(running, [], requirement) == errSecSuccess else {
+            throw HostFailure("Retained receiver refused")
+        }
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "com.softmax.mac.hub",
+            kSecAttrAccount as String: "iroh-device",
+            kSecUseDataProtectionKeychain as String: true,
+            kSecAttrSynchronizable as String: false,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+            kSecUseAuthenticationUI as String: kSecUseAuthenticationUIFail
+        ]
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+              var key = result as? Data, key.count == 32 else { throw HostFailure("Retained receiver refused") }
+        result = nil
+        defer { key.resetBytes(in: key.startIndex..<key.endIndex) }
+        try writer.write(contentsOf: key)
+        try writer.close()
+    }
+}
+
+/// Bootstrap goes only to the original child's anonymous descriptor, never argv,
 /// environment, a file or diagnostics. It cannot adopt a Foundation connection.
 public struct RuntimeBrowserBootstrap: Encodable, Sendable {
     let provider: String
@@ -96,6 +173,15 @@ struct RuntimeInstalledBrowserClock: Decodable {
     let runtime_us: UInt64
     let continuous_us: UInt64
 
+    static func startupClock(_ line: Data, receiverPending: inout Bool) throws -> Self? {
+        if receiverPending, let fields = try? JSONSerialization.jsonObject(with: line) as? [String: String],
+           fields.count == 2, fields["device"] != nil, fields["hub"] != nil {
+            receiverPending = false
+            return nil
+        }
+        return try JSONDecoder().decode(Self.self, from: line)
+    }
+
     func mapping(for selection: RuntimeInstalledBrowserSelection) throws -> RuntimeWorkClockMapping {
         func hex(_ value: String) -> Bool {
             value.utf8.count == 64 && value.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
@@ -184,6 +270,7 @@ final class RuntimeInstalledBrowserProcess {
 
     private static func readClock(_ fd: Int32, child: RuntimeHelperProcess, start: UInt64, lifetime: UInt64) throws -> RuntimeInstalledBrowserClock {
         var line = Data()
+        var receiverPending = true
         while true {
             let now = try runtimeContinuousMicros()
             guard now >= start, now - start < lifetime, child.isAlive else { throw HostFailure("Original browser startup expired") }
@@ -191,7 +278,9 @@ final class RuntimeInstalledBrowserProcess {
             let n = try runtimeControlRead(fd, into: &byte, count: 1)
             if n == 0 { usleep(1000); continue }
             if byte == 10 {
-                return try JSONDecoder().decode(RuntimeInstalledBrowserClock.self, from: line)
+                if let clock = try RuntimeInstalledBrowserClock.startupClock(line, receiverPending: &receiverPending) { return clock }
+                line.removeAll(keepingCapacity: true)
+                continue
             }
             line.append(byte)
             guard line.count <= 4096 else { throw HostFailure("Original browser startup record exceeded bound") }

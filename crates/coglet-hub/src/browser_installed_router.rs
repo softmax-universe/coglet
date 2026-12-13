@@ -11,14 +11,12 @@ use crate::{Error, Result, Store, memory_boundary::Witness};
 use coglet_runtime::browser_work::{BrowserRegistration, BrowserRouterSession};
 use coglet_runtime::socket::BrowserWorkAdapterSession;
 use coglet_runtime::{DeviceHandler, RuntimeService};
+use negotiate::LEASE_US;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-
-use negotiate::LEASE_US;
-
 #[derive(Clone, Copy)]
 enum Stage {
     Admitted,
@@ -30,7 +28,6 @@ enum Stage {
     Complete,
     Returned,
 }
-
 #[derive(Clone, Copy)]
 enum Phase {
     OriginWake,
@@ -40,7 +37,6 @@ enum Phase {
     Effect,
     Receiver,
 }
-
 /// Sole owner of two attached intent sessions, one original browser channel,
 /// and one Store writer. Call `poll` on bounded blocking execution; native wakes
 /// use one bounded worker while the sole control/cursor owner keeps polling.
@@ -242,11 +238,14 @@ impl BrowserInstalledRouter {
         }
         result
     }
-
     /// Fixed local diagnostic only. Contains no request, origin, payload or
     /// private error; never a provider result or authority/recovery token.
     pub fn last_boundary(&self) -> &'static str {
         self.boundary
+    }
+    #[cfg(feature = "browser-provider-native")]
+    pub(crate) fn publication_idle(&self) -> bool {
+        self.origin.guest_idle() && self.executor.guest_idle()
     }
     fn poll_inner(&mut self) -> Result<bool> {
         if Instant::now() >= self.until {
@@ -419,7 +418,6 @@ impl BrowserInstalledRouter {
         }
         Ok(())
     }
-
     /// Independent disclosure for the authenticated ORIGINAL provider destination.
     /// Neither the IPC caller nor a Store row can nominate a replacement endpoint.
     #[cfg(feature = "browser-provider-native")]
@@ -429,8 +427,12 @@ impl BrowserInstalledRouter {
         destination: &coglet_runtime::browser_work::BrowserProviderDestination,
     ) -> Result<()> {
         let original = self.administrator_original(request)?;
-        let service = self.origin.service();
-        let mut runtime = service.lock().map_err(|_| Error::Unavailable)?;
+        // A compiled guest may have detached the WAL writer since the last
+        // poll. Wait for that SAME writer before acquiring SQL authority.
+        let mut runtime = self
+            .origin
+            .lock_committed()
+            .map_err(|_| Error::Unavailable)?;
         let time = logical_time(&runtime)?;
         #[cfg(feature = "browser-installed-host")]
         if let Some(remote) = &self.remote {
@@ -447,7 +449,6 @@ impl BrowserInstalledRouter {
             .provision_browser_provider_disclosure(request, destination, time)
             .map_err(|_| Error::Denied)
     }
-
     /// Trusted-local administrator decision for ONE already admitted original
     /// request. Never call automatically from config, a guest/provider request,
     /// registration or a receipt. This grants only private execution, not any
@@ -504,7 +505,6 @@ impl BrowserInstalledRouter {
         self.requests.insert(request.to_owned(), Stage::Approved);
         Ok(())
     }
-
     /// Poll the exclusive original provider cursor under this router's selected
     /// Store pair. No result payload, replacement connection or caller clock is
     /// accepted. Runtime owners are locked before the sole Store writer; every

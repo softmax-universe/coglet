@@ -102,6 +102,13 @@ impl BrowserRouterSession {
     pub fn service(&self) -> Arc<Mutex<RuntimeService>> {
         self.service.clone()
     }
+    /// Administrator appends need the original committed WAL writer, not only
+    /// the coordinator lock. Acquire before SQL authority; the detached guest
+    /// must be able to reinstall its writer while this waits.
+    #[cfg(feature = "device")]
+    pub fn lock_committed(&self) -> Result<std::sync::MutexGuard<'_, RuntimeService>> {
+        RuntimeService::lock_committed(&self.service)
+    }
     /// Only adapter negotiation and original action admission replies. Assignment
     /// and report enter through Store's retained receiver joins, never this API.
     pub fn send(&mut self, message: &Value) -> Result<()> {
@@ -184,6 +191,19 @@ impl BrowserRouterSession {
         }
         #[cfg(not(feature = "native-engine"))]
         Err("unavailable: native engine not built".into())
+    }
+    /// Publication must not reserve a terminal while the executor's compiled
+    /// wake still owns unresolved custody. A finished thread is not sufficient:
+    /// poll_guest must join and validate its result first.
+    pub fn guest_idle(&self) -> bool {
+        #[cfg(feature = "native-engine")]
+        {
+            self.wake.is_none()
+        }
+        #[cfg(not(feature = "native-engine"))]
+        {
+            true
+        }
     }
     /// Select only an actual compiled Face intent action; never an arbitrary ID.
     pub fn next_act(&mut self) -> Result<Option<Value>> {
