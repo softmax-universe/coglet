@@ -139,7 +139,9 @@ jobs:
           cargo run --quiet --locked -p coglet-runtime --features native-engine --example qualify_apple_guest -- coglets/echo/target/wasm32-unknown-unknown/release/coglet_echo.wasm
       - name: Release C ABI and socket production echo timer-wake smoke (no surface echo roundtrip)
         # The socket control barrier qualifies release latency, as in tests/m1/run.sh.
-        run: COGLET_ECHO_SMOKE_WASM="$PWD/coglets/echo/target/wasm32-unknown-unknown/release/coglet_echo.wasm" cargo test --release --locked -p coglet-runtime --features echo-smoke --test native_operational -- --test-threads=1
+        run: |
+          cargo test --release --locked -p coglet-runtime --features native-engine --test native_operational -- --test-threads=1
+          COGLET_ECHO_SMOKE_WASM="$PWD/coglets/echo/target/wasm32-unknown-unknown/release/coglet_echo.wasm" cargo test --release --locked -p coglet-runtime --features native-engine --test native_operational compiled_echo_timer_wake_starts_executes_and_stops -- --ignored --test-threads=1
   ios-runtime:
     runs-on: blacksmith-12vcpu-macos-27
     timeout-minutes: 40

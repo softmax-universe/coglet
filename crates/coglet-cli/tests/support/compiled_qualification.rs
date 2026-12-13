@@ -1,6 +1,6 @@
 //! Hermetic DEV-ONLY CI envelope; the wrapper executes the real native transform.
 //! Neither this synthetic envelope nor the other-architecture stub proves CI custody.
-use crate::build::R3Config;
+use coglet_hub::build::R3Config;
 pub use coglet_transform as transform;
 use serde_json::json;
 use std::{collections::BTreeMap, path::Path};
