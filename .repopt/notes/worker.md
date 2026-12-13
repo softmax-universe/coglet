@@ -13,6 +13,7 @@
 - Transcript export: `cargo test --locked -p coglet-runtime --features native-engine --lib transcript_export`; without feature only projection unit test runs. Use ordinary DeviceHandler opening/binding and compiled Wasm WASI inbox reads, not host-snapshot observers.
 - Retire deferred exports at source-purge, including grant epoch replacement; transport liveness != current Surface authority. Hold real cursor reply across retirement; held submission ACK != undoing committed remote storage.
 
+- Generic observation: `node --test tools/observer/test/*.test.mjs` (also docs CI). `tools/observer/README.md` defines normalized SSE/JSONL episode inputs, four-turn milestone quantiles, explicit S8 audit hooks and append-only proposal ledger. Fixture pass is not live/native acceptance; Coach emits idempotent card payloads without CP mutation.
 - Flightdeck inspector: `cd surfaces/flightdeck-ui && npm ci && npm test && npx playwright install chromium && npm run test:browser`. Pass an explicit owner/helper/session `scope`; data is read-only and only layout is persisted. Keep product adapters out of the renderer.
 
 ## Recovery and interrupted turns
