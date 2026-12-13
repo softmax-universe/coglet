@@ -16,9 +16,7 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-
 use negotiate::LEASE_US;
-
 #[derive(Clone, Copy)]
 enum Stage {
     Admitted,
@@ -30,7 +28,6 @@ enum Stage {
     Complete,
     Returned,
 }
-
 #[derive(Clone, Copy)]
 enum Phase {
     OriginWake,
@@ -40,7 +37,6 @@ enum Phase {
     Effect,
     Receiver,
 }
-
 /// Sole owner of two attached intent sessions, one original browser channel,
 /// and one Store writer. Call `poll` on bounded blocking execution; native wakes
 /// use one bounded worker while the sole control/cursor owner keeps polling.
@@ -422,7 +418,6 @@ impl BrowserInstalledRouter {
         }
         Ok(())
     }
-
     /// Independent disclosure for the authenticated ORIGINAL provider destination.
     /// Neither the IPC caller nor a Store row can nominate a replacement endpoint.
     #[cfg(feature = "browser-provider-native")]
@@ -454,7 +449,6 @@ impl BrowserInstalledRouter {
             .provision_browser_provider_disclosure(request, destination, time)
             .map_err(|_| Error::Denied)
     }
-
     /// Trusted-local administrator decision for ONE already admitted original
     /// request. Never call automatically from config, a guest/provider request,
     /// registration or a receipt. This grants only private execution, not any
@@ -511,7 +505,6 @@ impl BrowserInstalledRouter {
         self.requests.insert(request.to_owned(), Stage::Approved);
         Ok(())
     }
-
     /// Poll the exclusive original provider cursor under this router's selected
     /// Store pair. No result payload, replacement connection or caller clock is
     /// accepted. Runtime owners are locked before the sole Store writer; every
