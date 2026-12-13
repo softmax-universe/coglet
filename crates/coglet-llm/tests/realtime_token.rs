@@ -118,7 +118,7 @@ fn transcription_mint_keeps_key_in_host_and_uses_transcription_intent() {
         })
         .unwrap();
     let (headers, body) = rx.recv_timeout(Duration::from_secs(5)).unwrap();
-    assert!(headers.contains("authorization: Bearer ***"));
+    assert!(headers.contains(&format!("authorization: Bearer {}", "fixture-secret")));
     assert_eq!(body["session"]["type"], "transcription");
     assert!(body["session"].get("model").is_none());
     assert!(body["session"]["audio"].get("output").is_none());
