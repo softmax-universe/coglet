@@ -39,7 +39,10 @@ pub(super) async fn installed_worker(
                 Arc::new(|| wall_clock().unix_s),
             )))
             .unwrap();
-        runtime.enable_native(schedule(&executor.setup)).unwrap();
+        let mut config: coglet_runtime::NativeSchedule = schedule(&executor.setup);
+        config.runtime_bytes = 16 * 1024 * 1024;
+        config.stack_bytes = 65_536;
+        runtime.enable_native(config).unwrap();
     }
     let worker =
         crate::installed_work::Executor::new(executor.runtime.clone(), w, source()).unwrap();

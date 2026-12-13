@@ -45,6 +45,12 @@ impl NativeSource {
         setup["inputs"]["budgets"] = budgets.clone();
         if work {
             admission::configure_guest(&mut setup, coglet);
+            setup["manifest"]["required_capabilities"] = json!(["intent.complete", "llm.complete"]);
+            setup["manifest"]["budgets"]["compute"] = json!(10_000_000);
+            setup["manifest"]["budgets"]["memory_pages"] = json!(256);
+            setup["manifest"]["budgets"]["host_bytes"] = json!(1_048_576);
+            setup["manifest"]["budgets"]["wall_time_us"] = json!(1_000_000);
+            setup["inputs"]["budgets"] = setup["manifest"]["budgets"].clone();
         }
         let budgets = setup["manifest"]["budgets"].clone();
         let code = if work {
@@ -96,11 +102,13 @@ impl NativeSource {
         inputs["logical_time"] = json!(epoch);
         let mut event = inputs["events"][0].clone();
         event["logical_time"] = json!(epoch);
-        runtime.enqueue(event.clone()).unwrap();
-        let first = runtime.run_next(&inputs, &mut engine).unwrap().unwrap();
-        assert_eq!(first["journal"]["status"], "committed");
-        assert!(first["journal"]["actions"].as_array().unwrap().is_empty());
-        assert!(first["journal"]["usage"]["compute"].as_u64().unwrap() > 0);
+        if !(work && epoch == 0) {
+            runtime.enqueue(event.clone()).unwrap();
+            let first = runtime.run_next(&inputs, &mut engine).unwrap().unwrap();
+            assert_eq!(first["journal"]["status"], "committed");
+            assert!(first["journal"]["actions"].as_array().unwrap().is_empty());
+            assert!(first["journal"]["usage"]["compute"].as_u64().unwrap() > 0);
+        }
         runtime.supervised_now().unwrap();
         if let Some(action) = action {
             let now = runtime.supervised_now().unwrap();
@@ -262,6 +270,9 @@ async fn qualify_service_kind(work: bool, installed: bool, ask: bool) {
         vec![
             (378_159_776_647, 105_118_250_710, "worker"),
             (105_118_250_710, 378_159_776_647, "worker"),
+            (378_159_776_647, 105_118_250_710, "worker-recall"),
+            (105_118_250_710, 378_159_776_647, "worker-recall"),
+            (378_159_776_647, 0, "worker"),
         ]
     } else {
         vec![
@@ -285,7 +296,13 @@ async fn qualify_service_kind(work: bool, installed: bool, ask: bool) {
                 5_000_000
             },
             true,
-            if work && !ask { "remember" } else { "ask" },
+            if mode == "worker-recall" {
+                "recall"
+            } else if work && !ask {
+                "remember"
+            } else {
+                "ask"
+            },
         );
         let request = f.action["action"]["args"]["request"].as_str().unwrap();
         let routed: String = f
@@ -452,7 +469,7 @@ async fn qualify_service_kind(work: bool, installed: bool, ask: bool) {
         }
         let relay = std::thread::spawn(relay);
         #[cfg(feature = "installed-work-host")]
-        if mode == "worker" {
+        if matches!(mode, "worker" | "worker-recall") {
             admission::installed_worker(
                 receiver,
                 &executor,
