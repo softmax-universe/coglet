@@ -1047,18 +1047,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let snapshot: Data?
             let unqualifiedModal: Bool
         }
-        // AppKit's native dropdown tracks in a nested event-tracking run loop.
-        // Read the probe there while the real menu and its mounts are still open.
         let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] timer in
-            MainActor.assumeIsolated {
-                guard let self else { timer.invalidate(); return }
+            let shouldStop = MainActor.assumeIsolated { () -> Bool in
+                guard let self else { return true }
                 let input = directory.appendingPathComponent("request")
                 guard let metadata = try? FileManager.default.attributesOfItem(atPath: input.path),
                       metadata[.type] as? FileAttributeType == .typeRegular,
                       (metadata[.size] as? NSNumber)?.intValue == 36,
                       let bytes = try? Data(contentsOf: input), bytes.count == 36,
                       let request = String(data: bytes, encoding: .utf8), UUID(uuidString: request) != nil,
-                      request != self.lastCatalogProbeRequest else { return }
+                      request != self.lastCatalogProbeRequest else { return false }
                 let presentationEnabled = arguments.contains("--catalog-presentation-fixture")
                 let commandFile = directory.appendingPathComponent(request + ".presentation")
                 if presentationEnabled, FileManager.default.fileExists(atPath: commandFile.path) {
@@ -1066,9 +1064,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                           info[.type] as? FileAttributeType == .typeRegular,
                           ((info[.size] as? NSNumber)?.intValue ?? 65) <= 16,
                           let bytes = try? Data(contentsOf: commandFile), bytes.count <= 16,
-                          let command = String(data: bytes, encoding: .utf8) else { timer.invalidate(); return }
+                          let command = String(data: bytes, encoding: .utf8) else { return true }
                     do { try self.applyCatalogPresentation(command) }
-                    catch { timer.invalidate(); return } // Never acknowledge a failed presentation request.
+                    catch { return true } // Never acknowledge a failed presentation request.
                 }
                 // Refresh the real native owner before copying actual membership.
                 self.model.synchronizeAppSurface?()
@@ -1099,8 +1097,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     let output = try JSONEncoder().encode(probe)
                     try output.write(to: directory.appendingPathComponent("response.json"), options: .atomic)
                     self.lastCatalogProbeRequest = request
-                } catch { timer.invalidate(); return } // UI test times out, never consumes a stale nonce.
+                } catch { return true } // UI test times out, never consumes a stale nonce.
+                return false
             }
+            if shouldStop { timer.invalidate() }
         }
         catalogProbeTimer = timer
         RunLoop.main.add(timer, forMode: .common)
