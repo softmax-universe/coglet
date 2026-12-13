@@ -11,7 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// Maximum UTF-8 bytes sent as ASR hints (not a token count).
+/// Maximum UTF-8 bytes sent as Stage 2 cleaner context (not ASR hints).
 pub const MAX_CONTEXT_BYTES: usize = 4096;
 pub const MAX_TRANSCRIPT_BYTES: usize = 16_384;
 const MAX_RESPONSE_BYTES: usize = 65_536;
@@ -28,6 +28,46 @@ pub struct VoiceContext {
 }
 
 impl VoiceContext {
+    /// ASR prompts are preceding transcript tokens, NOT instructions. Only
+    /// proper-name entities belong here; full context is reserved for Stage 2.
+    /// Keep complete names and separators within 64 UTF-8 bytes (and chars).
+    pub fn asr_prompt(&self) -> String {
+        let mut names = Vec::new();
+        let mut bytes = 1; // final period
+        for entity in &self.entities {
+            let name = entity.trim();
+            if name.len() > 63 {
+                continue;
+            }
+            let words: Vec<_> = name.split_whitespace().collect();
+            if words.is_empty()
+                || words.len() > 3
+                || !words.iter().all(|word| {
+                    word.chars().next().is_some_and(char::is_uppercase)
+                        && word
+                            .chars()
+                            .all(|c| c.is_alphanumeric() || c == '-' || c == '\'')
+                })
+            {
+                continue;
+            }
+            let name = words.join(" ");
+            if names.contains(&name) {
+                continue;
+            }
+            let added = name.len() + if names.is_empty() { 0 } else { 2 };
+            if bytes + added <= 64 {
+                bytes += added;
+                names.push(name);
+            }
+        }
+        if names.is_empty() {
+            String::new()
+        } else {
+            format!("{}.", names.join(", "))
+        }
+    }
+
     /// A bounded valid JSON object, even for long, escaped or multibyte inputs.
     /// Field/item quotas prevent a long goal from crowding out vocabulary.
     pub fn prompt(&self) -> String {
@@ -179,15 +219,40 @@ pub fn clean_transcript(
     config: &CleanerConfig,
 ) -> CleanedTranscript {
     let start = Instant::now();
-    let cleaned = attempt(raw, context, config, start);
+    // Retain the exact raw receipt, but remove the known ASR hallucination
+    // prefix even when Stage 2 is disabled/unavailable. Do not rewrite oversize
+    // inputs that would otherwise skip dispatch.
+    let speech = if raw.len() <= MAX_TRANSCRIPT_BYTES {
+        strip_asr_prefix(raw)
+    } else {
+        raw
+    };
+    let cleaned = attempt(speech, context, config, start);
     let fallback = cleaned.is_none();
-    let cleaned = cleaned.unwrap_or_else(|| raw.to_owned());
+    let cleaned = cleaned.unwrap_or_else(|| speech.to_owned());
+    let cleaned = if raw.len() <= MAX_TRANSCRIPT_BYTES {
+        strip_asr_prefix(&cleaned).to_owned()
+    } else {
+        cleaned
+    };
     CleanedTranscript {
         raw: raw.to_owned(),
         changed: cleaned != raw,
         cleaned,
         cleaner_ms: u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX),
         fallback,
+    }
+}
+
+fn strip_asr_prefix(text: &str) -> &str {
+    let trimmed = text.trim_start();
+    if trimmed
+        .get(..8)
+        .is_some_and(|s| s.eq_ignore_ascii_case("ChatGPT,"))
+    {
+        trimmed[8..].trim_start()
+    } else {
+        text
     }
 }
 
