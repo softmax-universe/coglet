@@ -161,10 +161,10 @@ class Partitions(unittest.TestCase):
     def test_required_features_match_cargo_default_native_selection(self):
         targets = [{"name": "factory_database", "kind": ["test"], "test": True},
                    {"name": "enabled", "kind": ["test"], "test": True, "required-features": ["transitive"]},
-                   {"name": "opt_in", "kind": ["test"], "test": True, "required-features": ["m1-tests"]}]
+                   {"name": "opt_in", "kind": ["test"], "test": True, "required-features": ["opt-in-fixture"]}]
         metadata = {"packages": [{"name": "coglet-runtime", "targets": targets,
                                   "features": {"default": ["daemon"], "daemon": ["transitive"],
-                                               "transitive": [], "m1-tests": []}}]}
+                                               "transitive": [], "opt-in-fixture": []}}]}
         self.assertEqual(native.runtime_targets(metadata), ["--test", "enabled"])
 
     def test_unknown_target_kind_refused(self):

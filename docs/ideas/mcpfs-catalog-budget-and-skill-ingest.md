@@ -1,5 +1,5 @@
 ---
-status: ready
+status: shipped
 priority: high
 issue: 513
 source: openai/mcpfs (vfs/src/catalog_budget.rs, vfs/src/tool/help.rs, vfs/src/mcp.rs, vfs/src/tree.rs)
@@ -40,3 +40,6 @@ However, `openai/mcpfs` solves two adjacent host/factory problems that Coglet's 
 
 - [ ] `node --test skills/macos-mcp/tests/*.test.mjs` covers pre-allocation catalog/cursor budget exhaustion and diamond/cyclic `$defs` `Work`-cap refusal while preserving `schema_sha256` pin checks.
 - [ ] `cargo test --locked -p coglet-proto` covers `manage-code-path` collision/overlong encoding (`._value`, `._opaque`, `._suffix.`, `._sha256-`), skill-root confinement, `sha256`/size mismatch refusal, and `Patch::prepare` + `code_tree_hash` round-trip verification.
+## Evidence & Outcome
+
+Catalog budgets and skill staging shipped in [PR #526](https://github.com/softmax-universe/coglet/pull/526) and [PR #523](https://github.com/softmax-universe/coglet/pull/523), respectively; issue #513 is closed. See [`skills/macos-mcp/`](../../skills/macos-mcp/README.md) and [`crates/coglet-proto/`](../../crates/coglet-proto/README.md).

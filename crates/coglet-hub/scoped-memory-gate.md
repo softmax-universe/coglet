@@ -42,8 +42,8 @@ receiver qualification is inferred from this finite synthetic gate.
 
 ## Executable slice and limits
 
-Enable explicitly with `coglet-hub/scoped-memory-fixture`; it is additionally
-`cfg(test)` and Unix-only. Default tests do not require an external Wasm artifact.
+Select explicitly with `cargo test -p coglet-hub --lib scoped_memory -- --ignored`;
+it is `cfg(test)` and Unix-only and requires `COGLET_MEMORY_WASM`. Default tests do not require an external Wasm artifact.
 The fixture itself adds only the transaction-bound Authority eligibility seam;
 it does not consume the separate production memory APIs or operator configuration.
 
@@ -76,10 +76,10 @@ not rebuilt or relabeled):
 export CARGO_TARGET_DIR=/home/ubuntu/.hermes/kanban/workspaces/t_01a2227414d94696/m1b2-scoped-target
 export CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
 export COGLET_MEMORY_WASM=/home/ubuntu/.hermes/kanban/workspaces/t_01a2227414d94696/memory-guest-repair-target/wasm32-wasip1/release/coglet_memory_guest.wasm
-cargo test --offline --locked -j2 -p coglet-hub --features scoped-memory-fixture --lib -- --nocapture
+cargo test --offline --locked -j2 -p coglet-hub --lib scoped_memory -- --ignored --nocapture
 cargo test --offline --locked -j2 -p coglet-proto --lib
 cargo test --offline --locked -j2 -p coglet-proto --test authority --test scoped_authority --test delegation
-cargo clippy --offline --locked -j2 -p coglet-hub -p coglet-proto --features coglet-hub/scoped-memory-fixture --all-targets -- -D warnings
+cargo clippy --offline --locked -j2 -p coglet-hub -p coglet-proto --all-targets -- -D warnings
 cargo fmt -p coglet-hub -p coglet-proto --check
 ```
 

@@ -8,7 +8,7 @@ Do not change the expected `permission_denied` to match an observed product erro
 
 From the repository root:
 
-    cargo build --locked -p coglet-runtime --features native-engine --example router2_caps_peer
+    cargo build --locked -p coglet-runtime --features native-engine --example router2_peer
     bash sdk/guest-rust/build-guests.sh
     conformance/run --registry crates/coglet-mock/router2-pending-grant.toml --cases crates/coglet-mock/pending-router2 --junit target/router2-pending-grant.xml
 

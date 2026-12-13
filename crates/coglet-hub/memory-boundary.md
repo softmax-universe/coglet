@@ -201,7 +201,7 @@ ceiling/actor-spoof refusals and audit-failure queued recovery; its explicit ign
 privileged selector actually runs a root subprocess and then an authorized service
 UID positive control. Default ignored status is not privileged proof.
 
-The existing `scoped-memory-fixture` compiled guest still uses its separate
+The existing ignored `scoped_memory` compiled guest still uses its separate
 **test-only** runner/schema; it has NOT been relabeled as this production API.
 The normal-build standalone runner now exercises real compiled query execution,
 Store runtime pins, immutable pre-readable union and WAL-reopen refusal for one

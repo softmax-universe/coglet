@@ -3,12 +3,11 @@
 //! Full SQL storage-class-preserving snapshots and exact WAL bytes must remain
 //! unchanged across each refused request. No recovery, copied WAL, writable SQL,
 //! shadow receipt, alternate target, or repaired file is accepted as evidence.
+#[allow(dead_code)]
+use crate::native_oracle as native;
 use rusqlite::{Connection, OpenFlags, types::ValueRef};
 use serde_json::{Value, json};
 use std::path::Path;
-#[allow(dead_code)]
-#[path = "router2_native_oracle.rs"]
-mod native;
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
 pub struct Baseline {

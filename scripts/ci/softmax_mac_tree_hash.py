@@ -29,7 +29,6 @@ Security & fail-closed guarantees:
 from __future__ import annotations
 
 import argparse
-import hashlib
 import io
 import json
 import os
@@ -39,37 +38,19 @@ import subprocess
 import sys
 import urllib.error
 import urllib.parse
-import urllib.request
 import zipfile
 
-from softmax_mac_paths import is_mac_path
+from ci_inputs import is_mac_tree_input as is_tree_input
 
 WORKFLOW_PATH = ".github/workflows/softmax-mac.yml"
 ARTIFACT_PREFIX = "Softmax-mac-verified-"
-ATTESTATION_FILENAME = "attestation.json"
-ATTESTATION_SCHEMA = 1
-DOMAIN_SEPARATOR = b"softmax-mac-tree-v1\0"
-MAX_ATTESTATION_BYTES = 65536
-HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
-HEX_OID_RE = re.compile(r"^[0-9a-f]{40}([0-9a-f]{24})?$")
-
-# Direct non-Rust scripts and lockfiles invoked by `.github/workflows/softmax-mac.yml`
-# steps in addition to `softmax_mac_paths.py` (`is_mac_path`).
-EXTRA_TREE_PREFIXES = (
-    "conformance/softmax_app_settings_safety/",
+from ci_inputs import (
+    ATTESTATION_FILENAME, ATTESTATION_SCHEMA, MAX_ATTESTATION_BYTES,
+    HEX64_RE, HEX_OID_RE, GitHubActionsClient,
+    StripCrossOriginAuthRedirectHandler, commit_exists, _step_succeeded, _parse_bool,
+    compute_tree_hash as _compute_tree_hash,
 )
-EXTRA_TREE_FILES = frozenset({
-    "conformance/wire.py",
-    "codegen/cddl.py",
-    "codegen/swift.py",
-    "spec/tests/Gemfile",
-    "spec/tests/Gemfile.lock",
-    "spec/tests/reference_cddl.py",
-    "spec/tests/reference_cddl.rb",
-    "docs/adr/0003-determinism-rules.md",
-    "crates/coglet-engine/src/nancanon.rs",
-    "crates/coglet-runtime/examples/qualify_apple_guest.rs",
-})
+DOMAIN_SEPARATOR = b"softmax-mac-tree-v1\0"
 
 REQUIRED_MACOS_STEPS = (
     "Build and test app (unit bundles)",
@@ -91,19 +72,6 @@ ATTESTATION_STEP_NAME = "Record verified Softmax Mac input tree"
 XCFRAMEWORK_STEP_NAME = "Rebuild distributable runtime without fault-injection hooks"
 
 
-def is_tree_input(path: str) -> bool:
-    """Return True iff `path` can affect the `Softmax Mac / macos` job."""
-    if not path:
-        return False
-    if is_mac_path(path):
-        return True
-    if path in EXTRA_TREE_FILES or path.startswith(EXTRA_TREE_PREFIXES):
-        return True
-    if path == "Package.resolved" or path.endswith("/Package.resolved"):
-        return True
-    return False
-
-
 def artifact_name_for_hash(tree_hash: str) -> str:
     if not HEX64_RE.fullmatch(tree_hash):
         raise ValueError(f"invalid tree hash: {tree_hash!r}")
@@ -111,56 +79,7 @@ def artifact_name_for_hash(tree_hash: str) -> str:
 
 
 def compute_tree_hash(repo: Path, rev: str = "HEAD") -> str:
-    """Compute deterministic SHA-256 over all Softmax-Mac-relevant git tree entries at `rev`."""
-    if not rev or rev.startswith("-"):
-        raise ValueError(f"invalid git revision: {rev!r}")
-    res = subprocess.run(
-        ["git", "-C", str(repo), "ls-tree", "-r", "--full-tree", "-z", rev],
-        capture_output=True,
-        check=False,
-    )
-    if res.returncode != 0:
-        stderr = res.stderr.decode("utf-8", errors="replace").strip()
-        raise RuntimeError(f"git ls-tree failed for {rev!r}: {stderr}")
-
-    matched: list[tuple[bytes, str, str, str]] = []
-    for raw_entry in res.stdout.split(b"\0"):
-        if not raw_entry:
-            continue
-        if b"\t" not in raw_entry:
-            raise ValueError(f"malformed git ls-tree entry: {raw_entry!r}")
-        header_bytes, raw_path = raw_entry.split(b"\t", 1)
-        parts = header_bytes.decode("ascii").split(" ")
-        if len(parts) != 3:
-            raise ValueError(f"malformed git ls-tree header: {header_bytes!r}")
-        mode, obj_type, oid = parts
-        if not HEX_OID_RE.fullmatch(oid):
-            raise ValueError(f"invalid git object id: {oid!r}")
-        decoded_path = raw_path.decode("utf-8", errors="surrogateescape")
-        if is_tree_input(decoded_path):
-            matched.append((raw_path, mode, obj_type, oid))
-
-    if not matched:
-        raise ValueError(f"no Softmax Mac input files matched in git tree {rev!r}")
-
-    matched.sort(key=lambda item: item[0])
-    digest = hashlib.sha256(DOMAIN_SEPARATOR)
-    for raw_path, mode, obj_type, oid in matched:
-        digest.update(f"{mode} {obj_type} {oid}\t".encode("ascii"))
-        digest.update(raw_path)
-        digest.update(b"\0")
-    return digest.hexdigest()
-
-
-def commit_exists(repo: Path, rev: str) -> bool:
-    if not rev or not HEX_OID_RE.fullmatch(rev):
-        return False
-    res = subprocess.run(
-        ["git", "-C", str(repo), "cat-file", "-e", f"{rev}^{{tree}}"],
-        capture_output=True,
-        check=False,
-    )
-    return res.returncode == 0
+    return _compute_tree_hash(repo, rev, predicate=is_tree_input, domain=DOMAIN_SEPARATOR)
 
 
 def write_attestation(
@@ -195,71 +114,6 @@ def write_attestation(
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     return payload
-
-
-class StripCrossOriginAuthRedirectHandler(urllib.request.HTTPRedirectHandler):
-    """Strip Authorization header when GitHub redirects artifact downloads to blob storage."""
-
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
-        if redirected is None:
-            return None
-        orig = urllib.parse.urlsplit(req.full_url)
-        new = urllib.parse.urlsplit(newurl)
-        if (orig.scheme.lower(), orig.netloc.lower()) != (
-            new.scheme.lower(),
-            new.netloc.lower(),
-        ):
-            redirected.headers.pop("Authorization", None)
-            redirected.unredirected_hdrs.pop("Authorization", None)
-        return redirected
-
-
-class GitHubActionsClient:
-    def __init__(self, api_base: str, token: str, timeout: float = 15.0):
-        self.api_base = api_base.rstrip("/")
-        self.token = token
-        self.timeout = timeout
-        self._opener = urllib.request.build_opener(StripCrossOriginAuthRedirectHandler())
-
-    def _headers(self, accept: str) -> dict[str, str]:
-        return {
-            "Authorization": f"Bearer {self.token}",
-            "Accept": accept,
-            "X-GitHub-Api-Version": "2022-11-28",
-            "User-Agent": "coglet-softmax-mac-tree-hash/1.0",
-        }
-
-    def get_json(self, path_or_url: str) -> dict:
-        url = (
-            path_or_url
-            if path_or_url.startswith(("http://", "https://"))
-            else f"{self.api_base}/{path_or_url.lstrip('/')}"
-        )
-        req = urllib.request.Request(url, headers=self._headers("application/vnd.github+json"))
-        with self._opener.open(req, timeout=self.timeout) as resp:
-            raw = resp.read(2 * 1024 * 1024)
-        data = json.loads(raw.decode("utf-8"))
-        if not isinstance(data, dict):
-            raise ValueError(f"expected JSON object from {url}")
-        return data
-
-    def get_zip_bytes(self, url: str, max_bytes: int = MAX_ATTESTATION_BYTES) -> bytes:
-        req = urllib.request.Request(url, headers=self._headers("application/vnd.github+json"))
-        with self._opener.open(req, timeout=self.timeout) as resp:
-            data = resp.read(max_bytes + 1)
-        if len(data) > max_bytes:
-            raise ValueError(f"artifact zip exceeds {max_bytes} bytes")
-        return data
-
-
-def _step_succeeded(steps: list[dict], step_name: str) -> bool:
-    return any(
-        isinstance(step, dict)
-        and step.get("name") == step_name
-        and step.get("conclusion") == "success"
-        for step in steps
-    )
 
 
 def verify_run_and_macos_job(
@@ -507,15 +361,6 @@ def check_reuse(
         return False, f"API/git verification error (failing closed): {exc}"
 
     return False, f"no prior verified Softmax Mac run found for tree {tree_hash[:16]}"
-
-
-def _parse_bool(raw: str) -> bool:
-    lowered = raw.strip().lower()
-    if lowered == "true":
-        return True
-    if lowered == "false":
-        return False
-    raise argparse.ArgumentTypeError(f"expected 'true' or 'false', got {raw!r}")
 
 
 def main(argv: list[str] | None = None) -> int:

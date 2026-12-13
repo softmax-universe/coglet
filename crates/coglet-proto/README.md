@@ -204,7 +204,7 @@ cargo test --locked -p coglet-proto --doc
 ## Archived Git ref/fetch acceptance (ADR-0031)
 
 The retired Git ref-acceptance and published-export integration tests were removed with the
-Git wire; row-by-row dispositions are in `docs/evidence/adr0031-b2/mapping.md`.
+Git wire; row-by-row dispositions are in [`docs/evidence/adr0031-b2/mapping.md`](https://github.com/softmax-universe/coglet/blob/f91bf295ada3e4b2dcb470e4bbfc6e5c36c16ec6/docs/evidence/adr0031-b2/mapping.md).
 Current patch authority, replay, race and recovery coverage is `manage_patch`,
 `manage_store_recovery` and `authority::patches_tests`.
 
@@ -332,12 +332,12 @@ original scope, atomic CAS/receipt/audit and executable/provenance admission.
 
 The obsolete Git responder hook, initiator APIs and published-snapshot fetch
 configuration have been deleted; current schemas already reject the removed wire.
-The prior transport tests are archived/mapped in `docs/evidence/adr0031-b2/mapping.md`,
+The prior transport tests are archived/mapped in [`docs/evidence/adr0031-b2/mapping.md`](https://github.com/softmax-universe/coglet/blob/f91bf295ada3e4b2dcb470e4bbfc6e5c36c16ec6/docs/evidence/adr0031-b2/mapping.md),
 not counted as passing current tests. Current replacement coverage includes
 `manage_stream_iroh`, `manage_session_boundaries`, current scheduler saturation,
 common reference/mock patch+tail conformance and production runtime install,
 receipt/recovery and generation-lifetime targets. See
-`docs/evidence/adr0031-c-lifetime.md` and the core acceptance ledger for exact
+[`docs/evidence/adr0031-c-lifetime.md`](https://github.com/softmax-universe/coglet/blob/f91bf295ada3e4b2dcb470e4bbfc6e5c36c16ec6/docs/evidence/adr0031-c-lifetime.md) and the core acceptance ledger for exact
 commands, counts and honest handler-versus-daemon/native boundaries. Historical
 signed bundle validation and retained recovery data remain separate, bounded
 compatibility custody pending the remaining deletion gate; no live Git transfer

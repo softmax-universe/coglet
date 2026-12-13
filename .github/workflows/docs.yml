@@ -30,7 +30,7 @@ jobs:
       - name: Verify Linux request-time Realtime broker accessor
         run: python3 -m unittest discover -s scripts -p test_realtime_broker_bridge.py -v
       - name: Validate Softmax Mac design assets
-        run: bash scripts/check-assets.sh
+        run: python3 scripts/check-assets.py
       - uses: actions/setup-node@v4
         if: hashFiles('skills/**/*.mjs', 'skills/**/*.js', 'tools/observer/*.mjs') != ''
         with:

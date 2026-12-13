@@ -1,2 +1,0 @@
-{"source": "e0ad7240a48a9ac7f5af223ffe0cea3ef29dc945", "host": "hermes-worker-a3", "name": "common-build", "command": ["cargo", "build", "--locked", "-j2", "-p", "coglet-runtime", "--example", "manage_preinstall_peer"], "watchdog_seconds": 1800, "start": "2026-11-29T23:34:57.025380+00:00", "env": {"RUST_TEST_THREADS": "1", "RUST_BACKTRACE": "1"}}
-    Finished `dev` profile [unoptimized] target(s) in 0.22s

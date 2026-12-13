@@ -82,7 +82,7 @@ The prior 75-ms residual proof remains part of the record.
 ## Verification
 
 The implementation and local evidence are recorded in
-[`../reviews/conformance-step5/README.md`](../reviews/conformance-step5/README.md).
+[`../reviews/conformance-step5/README.md`](https://github.com/softmax-universe/coglet/blob/f91bf295ada3e4b2dcb470e4bbfc6e5c36c16ec6/docs/reviews/conformance-step5/README.md).
 CI, independent exact-head review, queue landing and postmerge acceptance remain
 separate required gates; local results alone do not satisfy them.
 

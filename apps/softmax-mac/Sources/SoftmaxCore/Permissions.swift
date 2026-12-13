@@ -38,6 +38,15 @@ public struct PermissionSnapshot: Equatable, Sendable {
     }
 }
 
+/// Register the app with macOS before revealing Input Monitoring settings.
+/// The request result is deliberately ignored: denied access still needs the pane.
+public enum InputMonitoringSettings {
+    public static func open(status: PermissionStatus, requestAccess: () -> Void, openSettings: () -> Void) {
+        if status != .granted { requestAccess() }
+        openSettings()
+    }
+}
+
 public enum LoginItemStatus: String, Sendable {
     case disabled, enabled, requiresApproval, unavailable, unknown
     public init(serviceRawValue: Int) {

@@ -30,5 +30,5 @@ From the repository root, no install or network is needed:
 # All four packs, or replace * with one pack name:
 node --test skills/*/tests/*.test.mjs
 python3 scripts/check_structure.py
-bash scripts/check-assets.sh
+python3 scripts/check-assets.py
 ```

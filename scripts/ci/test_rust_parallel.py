@@ -15,6 +15,20 @@ def jobs():
 
 
 class ParallelQualification(unittest.TestCase):
+    def test_current_source_has_no_legacy_generation_waivers(self):
+        workflow = (ROOT / '.github/workflows/rust.yml').read_text()
+        self.assertNotIn('rust_source.py', workflow)
+        self.assertNotIn('-boundary', workflow)
+        self.assertNotRegex(workflow, r'outputs\.[\w-]+-required')
+        source = jobs()['source']
+        self.assertIn('SELECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}', source)
+        self.assertIn('echo "scope=exact-head"', source)
+        self.assertIn('python3 scripts/ci/ci_paths.py rust', source)
+        self.assertIn('PR_DRAFT', source)
+        self.assertIn('fetch-depth: 0', source)  # still needed for three-dot path diffs
+        for name in ('rust_source.py', 'test_rust_source.py'):
+            self.assertFalse((ROOT / 'scripts/ci' / name).exists())
+
     def test_exact_source_and_independent_runner_dag(self):
         workflow = jobs()
         self.assertEqual(set(workflow), {'source', 'transform-native', 'transform-publication', 'transform-runtime-arm', 'r3-aggregate', 'factory', 'memory', 'rust-core', 'rust-runtime', 'rust-e2e', 'rust'})

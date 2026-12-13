@@ -37,7 +37,8 @@ mod attach_daemon;
 mod console;
 // Hermetic DEV-ONLY CI envelope shared with the builder tests. The selected
 // tools execute for real; synthetic CI/other-architecture bytes prove no CI custody.
-use coglet_hub::compiled_test_fixture as compiled_qualification;
+#[path = "support/compiled_qualification.rs"]
+mod compiled_qualification;
 const METHODS: [&str; 6] = [
     "manage.patch",
     "hub.install",

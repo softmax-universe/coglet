@@ -17,7 +17,10 @@ case = os.environ['COGLET_CONFORMANCE_CASE']
 if case == 'sender-lifecycle-deploy-stop-status':
     os.execv('/usr/bin/env', ['env', 'python3', str(Path(__file__).with_name('router2_lifecycle_peer.py'))])
 if case in ('sender-action-semantic-relay', 'sender-action-ticketed-semantic-relay'):
-    peer = 'router2_action_peer'
-    os.execv(str(ROOT / 'target/debug/examples' / peer), [peer])
+    os.execv(str(ROOT / 'target/debug/examples/router2_peer'), ['router2_peer', 'action'])
 peer = 'router2_saturation_peer' if case in SATURATION_CASES else 'router2_atomicity_peer' if case in ATOMICITY_CASES else 'router2_boundary_peer' if case in ('sender-native-inbox-cancel', 'native-inbox-boundary-queued', 'native-queue-backpressure') else 'router2_action_peer' if case == 'action-expired-current' else 'router2_caps_peer' if case in ('native-start-missing-capability', 'native-start-missing-required-grant') else 'router2_native_peer' if case in NATIVE_CASES else 'router2_installed_peer' if case in INSTALLED_CASES else 'router2_refusal_peer' if case in REFUSAL_CASES else 'router2_patch_peer' if case in PATCH_CASES else 'router2_tail_peer' if case in TAIL_CASES else 'router2_manage_peer' if case in MANAGE_CASES else 'router2_conformance_peer'
-os.execv(str(ROOT / 'target/debug/examples' / peer), [peer])
+if peer in ('router2_conformance_peer', 'router2_refusal_peer', 'router2_saturation_peer'):
+    os.execv(str(ROOT / 'target/debug/examples' / peer), [peer])
+else:
+    subcommand = peer.removeprefix('router2_').removesuffix('_peer')
+    os.execv(str(ROOT / 'target/debug/examples/router2_peer'), ['router2_peer', subcommand])

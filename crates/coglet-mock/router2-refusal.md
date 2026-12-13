@@ -27,7 +27,7 @@ still requires reset1. The raw peer and neutral vectors do not normalize produce
 errors or restore removed methods. Their success is part of this refusal group, not a
 replacement for any original activation/publication acceptance case.
 
-Thirteen additional runtime-facing cases use `router2_manage_peer` and the
+Thirteen additional runtime-facing cases use `router2_peer manage` and the
 actual `DeviceHandler` on each backend's enrolled encrypted connection. Frames
 are written raw in the router-to-device direction, without client normalization.
 The runtime responder `Session::with_clock` receives its own fixture clock:
@@ -274,7 +274,7 @@ the overall runner still returns INCOMPLETE until those separate groups pass.
 `queued-revocation-and-crash-atomicity` is implemented by three real-wire cases
 on both `router2-reference` and `router2-mock` (zero skips): `queued-revocation-ticket-end`,
 `queued-revocation-grant-revoked` and `queued-revocation-crash-atomicity`.
-`router2_atomicity_peer` installs the busy WAMR counter, holds a real native
+`router2_peer atomicity` installs the busy WAMR counter, holds a real native
 step (unresolved attempt) and queues ticketed and ticketless `manage.write`
 frames behind it over the raw trusted-local transport. An operator handle (a
 second `Authority` on the same SQLite file) then acts; every expectation comes

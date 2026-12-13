@@ -133,7 +133,7 @@ but never authorize automatic replay of a write.
 ```sh
 node --test skills/macos-mcp/tests/*.test.mjs
 python3 scripts/check_structure.py
-bash scripts/check-assets.sh
+python3 scripts/check-assets.py
 ```
 
 Tests use synthetic adapter final outcomes to exercise schema pins, pagination,

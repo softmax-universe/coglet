@@ -45,7 +45,7 @@ Reconnection invalidates the mapping for NEW actions; no new action is sent unti
 a fresh sample exists. Reconcile old requests with their retained envelopes,
 never retranslate/re-admit them. A terminal rejection permits a new ID under the
 recovery rules below. Actual durable retention/crash behavior is runtime M1 gate
-R-retry in the [freeze inventory](../docs/reviews/spec-v0-m1-gates.md).
+R-retry in the [freeze inventory](https://github.com/softmax-universe/coglet/blob/f91bf295ada3e4b2dcb470e4bbfc6e5c36c16ec6/docs/reviews/spec-v0-m1-gates.md).
 Clock rollback is a fatal protocol error. Cross-source event clocks are not
 compared numerically.
 
