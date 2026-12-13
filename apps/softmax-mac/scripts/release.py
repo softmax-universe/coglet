@@ -13,7 +13,6 @@ import subprocess
 import sys
 import tempfile
 from xml.parsers.expat import ExpatError
-from release_deployment import install_mcp_deployment
 from browser_host_features import validate_features as validate_browser_host_features
 from router_receiver_features import validate as validate_router_receiver_features
 from release_policy import (
@@ -45,42 +44,8 @@ def run(*args, input=None, capture=False, sensitive=False):
     return p.stdout if capture else ''
 
 
-RETAINED_RECEIVER = 'Contents/Helpers/RetainedReceiver.app'
-RETAINED_ENTITLEMENTS = {
-    'com.apple.application-identifier': TEAM + '.com.softmax.app',
-    'com.apple.developer.team-identifier': TEAM,
-}
-
-
-def build_retained_receiver(app):
-    """Package an inert operator launcher; never read Keychain at build time."""
-    bundle = app/RETAINED_RECEIVER
-    contents = bundle/'Contents'
-    (contents/'MacOS').mkdir(parents=True, exist_ok=False)
-    (contents/'Info.plist').write_bytes(plistlib.dumps({
-        'CFBundleIdentifier': 'com.softmax.app',
-        'CFBundleExecutable': 'retained_receiver',
-        'CFBundlePackageType': 'APPL',
-        'CFBundleVersion': '1',
-        'LSUIElement': True,
-    }))
-    with tempfile.TemporaryDirectory() as directory:
-        slices = []
-        for arch in ('arm64', 'x86_64'):
-            output = Path(directory)/arch
-            run('xcrun', 'swiftc', '-parse-as-library', '-O', '-target',
-                arch + '-apple-macos14.0', ROOT/'tools/retained_receiver.swift', '-o', output)
-            slices.append(output)
-        executable = contents/'MacOS/retained_receiver'
-        run('lipo', '-create', *slices, '-output', executable)
-        for arch in ('arm64', 'x86_64'):
-            run('lipo', executable, '-verify_arch', arch)
-
-
 def sign_tree(app, identity, mode):
     app = app.resolve()
-    receiver = app/RETAINED_RECEIVER
-    receiver_entitlements = app.parent/'RetainedReceiver-signing.entitlements'
     entitlements = None if mode == 'development' else ROOT/'release.entitlements'
     expected = {} if entitlements is None else OUTER_ENTITLEMENTS
     if entitlements is not None and plistlib.loads(entitlements.read_bytes()) != expected:
@@ -111,10 +76,6 @@ def sign_tree(app, identity, mode):
         }
         generated = app.parent/'Softmax-signing.entitlements'
         entitlements = generated
-        if receiver.exists():
-            if plistlib.loads((receiver/'Contents/Info.plist').read_bytes()).get('CFBundleIdentifier') != 'com.softmax.app':
-                raise ValueError('Unexpected retained receiver identifier')
-            (receiver/'Contents/embedded.provisionprofile').write_bytes(profile_path.read_bytes())
 
     worker_entitlements = ROOT/'OverlayWorker/worker.entitlements'
     if plistlib.loads(worker_entitlements.read_bytes()) != JIT:
@@ -127,26 +88,19 @@ def sign_tree(app, identity, mode):
     try:
         if generated is not None:
             generated.write_bytes(plistlib.dumps(expected))
-            if receiver.exists():
-                receiver_entitlements.write_bytes(plistlib.dumps(RETAINED_ENTITLEMENTS))
         for target, _, identifier in targets:
             extra = ['--identifier', identifier] if identifier else []
             policy = entitlements if target == app else worker_entitlements if target == worker else None
-            if target == receiver and mode == 'developer-id':
-                policy = receiver_entitlements
             if policy is not None:
                 extra += ['--entitlements', policy]
             run('codesign', '--force', '--sign', identity, *options, *extra, target)
     finally:
         if generated is not None:
             generated.unlink(missing_ok=True)
-            receiver_entitlements.unlink(missing_ok=True)
 
     run('codesign', '--verify', '--deep', '--strict', '--verbose=2', app)
     for target, executable, identifier in targets:
         policy = expected if target == app else JIT if target == worker else {}
-        if target == receiver and mode == 'developer-id':
-            policy = RETAINED_ENTITLEMENTS
         verify_signature(target, executable, identity, TEAM if mode == 'developer-id' else None,
                          identifier, policy)
 
@@ -330,12 +284,6 @@ def main():
             'ARCHS=arm64 x86_64','ONLY_ACTIVE_ARCH=NO')
         app=archive/'Products/Applications/Softmax.app'
         verify_helpers(app)
-        build_retained_receiver(app)
-        # Ship an inert SDK-built, R3-validated acceptance guest and installer. No
-        # runtime configuration or grants are activated by packaging the bundle.
-        run(sys.executable, ROOT/'tools/install_companion_acceptance.py', '--build-bundle',
-            app/'Contents/Resources/CompanionAcceptance')
-        managed_deployment = install_mcp_deployment(app, args.tag)
         private, public = prepare_sparkle_key(args.mode)
         configure_bundle(app,version,build,args.mode,public if args.mode=='adhoc' else None)
         sign_tree(app,identity,args.mode)
@@ -372,7 +320,6 @@ def main():
         prefix=f'https://github.com/softmax-universe/coglet/releases/download/{args.tag}/'
         sign_and_verify_appcast(tools, out, dmg, version, build, prefix, private, public)
         (out/'verification.json').write_text(json.dumps({'tag':args.tag,'version':version,'build':build,
-            'managed_mcp_deployment':managed_deployment,
             'mode':args.mode,'source':os.environ.get('GITHUB_SHA'),'notarized':args.mode=='developer-id',
             'sparkle_signature_verified':True,'sparkle_feed_signature_verified':True,'production_key':bool(os.environ.get('SPARKLE_PRIVATE_KEY'))},indent=2))
         print('VERIFIED:',out,flush=True)

@@ -105,7 +105,7 @@ a same-user `cogletd` already reparented to launchd) before taking `host.lock`.
 `HelperCrashRecoveryTests` proves the crash path with a real SIGKILL.
 
 The separate finite installed browser composition is packaged by
-`scripts/build-browser-helper.sh` as `Contents/Helpers/coglet-browser-host`
+`scripts/build-helper.sh browser` as `Contents/Helpers/coglet-browser-host`
 (`coglet-hub`'s `browser-installed-host` binary and feature). It does not enable
 browser authority in the generic `coglet-hub`, and WAMR remains child-owned,
 never linked into the Swift app. The build checks the strict JSON `--features`
