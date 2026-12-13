@@ -11,12 +11,12 @@ use crate::{Error, Result, Store, memory_boundary::Witness};
 use coglet_runtime::browser_work::{BrowserRegistration, BrowserRouterSession};
 use coglet_runtime::socket::BrowserWorkAdapterSession;
 use coglet_runtime::{DeviceHandler, RuntimeService};
+use negotiate::LEASE_US;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use negotiate::LEASE_US;
 #[derive(Clone, Copy)]
 enum Stage {
     Admitted,
