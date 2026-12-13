@@ -29,7 +29,7 @@ fn fixture_with_executable(
     let head = "a".repeat(40);
     let repo = json!({"id": REPO_ID, "full_name": REPO, "fork":false});
     let run = json!({"repository":repo,"head_repository":repo,"head_sha":head,"path":WORKFLOW,"workflow_id":WORKFLOW_ID,"id":7,"run_attempt":2,"status":"completed","conclusion":"success","event":"push"});
-    let jobs = vec![
+    let mut jobs = vec![
         json!({"name":"rust","run_id":7,"run_attempt":2,"head_sha":head,"status":"completed","conclusion":"success"}),
         json!({"name":"transform-native (ubuntu-24.04, x86_64)","run_id":7,"run_attempt":2,"head_sha":head,"status":"completed","conclusion":"success"}),
         json!({"name":"transform-native (ubuntu-24.04-arm, aarch64)","run_id":7,"run_attempt":2,"head_sha":head,"status":"completed","conclusion":"success"}),
@@ -37,7 +37,13 @@ fn fixture_with_executable(
     let mut artifacts = Vec::new();
     let mut pins = BTreeMap::new();
     let mut blobs = BTreeMap::new();
-    for arch in ["x86_64", "aarch64"] {
+    let darwin = cfg!(target_os = "macos");
+    let mut platforms = vec![("x86_64", "linux"), ("aarch64", "linux")];
+    if darwin {
+        platforms.push(("aarch64", "macos"));
+        jobs.push(json!({"name":"transform-native (macos-27, aarch64)","run_id":7,"run_attempt":2,"head_sha":head,"status":"completed","conclusion":"success"}));
+    }
+    for (arch, os) in platforms {
         let mut exe = vec![0u8; 64];
         exe[..6].copy_from_slice(b"\x7fELF\x02\x01");
         exe[18..20].copy_from_slice(if arch == "x86_64" {
@@ -45,12 +51,18 @@ fn fixture_with_executable(
         } else {
             &[183, 0]
         });
-        if arch == std::env::consts::ARCH
+        if os == "macos" {
+            exe[..4].copy_from_slice(b"\xcf\xfa\xed\xfe");
+            exe[4..8].copy_from_slice(&[12, 0, 0, 1]);
+            exe[12..16].copy_from_slice(&[2, 0, 0, 0]);
+        }
+        if os == std::env::consts::OS
+            && arch == std::env::consts::ARCH
             && let Some(bytes) = &executable
         {
             exe = bytes.clone();
         }
-        let gate = if arch == std::env::consts::ARCH {
+        let gate = if os == std::env::consts::OS && arch == std::env::consts::ARCH {
             gate.clone().unwrap_or_else(|| exe.clone())
         } else {
             exe.clone()
@@ -75,12 +87,14 @@ fn fixture_with_executable(
         }
         let bytes = zip.finish().unwrap().into_inner();
         let archive_sha256 = sha256_hex(&bytes);
-        let name = format!("transform-native-{arch}-normal");
+        let platform = if os == "macos" { "-macos" } else { "" };
+        let name = format!("transform-native-{arch}{platform}-normal");
         pins.insert(
             name.clone(),
             ArtifactPin {
                 archive_sha256: archive_sha256.clone(),
                 arch: arch.into(),
+                os: os.into(),
                 transform_exe_sha256: hashes["coglet-transform"].clone(),
                 corpus_sha256: hashes["fuzz.corpus"].clone(),
                 results_sha256: hashes["fuzz.results"].clone(),
@@ -99,7 +113,11 @@ fn fixture_with_executable(
             .map(|j| j["name"].as_str().unwrap().to_owned())
             .collect(),
         artifacts: pins,
-        target_artifact: format!("transform-native-{}-normal", std::env::consts::ARCH),
+        target_artifact: format!(
+            "transform-native-{}{}-normal",
+            std::env::consts::ARCH,
+            if darwin { "-macos" } else { "" }
+        ),
     };
     (
         RawCiEvidence {
