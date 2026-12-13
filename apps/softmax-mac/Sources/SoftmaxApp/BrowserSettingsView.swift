@@ -52,8 +52,7 @@ struct BrowserSettingsView: View {
                             registry: registry, role: "toggle", label: entry?.displayName ?? kind.rawValue,
                             verbs: ["toggle"], failure: failure)
                     if let reason, !service.enabled.contains(kind) {
-                        Text(reason).modifier(SettingsRowText()).softmaxFont(SoftmaxDesignTokens.fontBody, weight: .medium)
-                            .foregroundStyle(.primary)
+                        Text(reason).modifier(SettingsRowText())
                     }
                     if service.connectedBrowser == kind { Text("Connected").foregroundStyle(.secondary) }
                 }

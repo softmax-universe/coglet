@@ -207,7 +207,7 @@ struct BrowserWorkControls: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Finite Face browser work").modifier(SettingsRowText()).fontWeight(.semibold)
-            Text(owner.status).modifier(SettingsRowText()).softmaxFont(SoftmaxDesignTokens.fontBody, weight: .medium)
+            Text(owner.status).modifier(SettingsRowText())
             HStack {
                 Button("Select installed browser pair…") { owner.select() }
                     .disabled(owner.selected || owner.busy)
