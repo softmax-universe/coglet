@@ -63,12 +63,19 @@ impl CiQualification {
 pub struct ArtifactPin {
     pub archive_sha256: String,
     pub arch: String,
+    /// Protected executable platform. Historical pins are Linux.
+    #[serde(default = "linux_platform")]
+    pub os: String,
     pub transform_exe_sha256: String,
     pub corpus_sha256: String,
     pub results_sha256: String,
     pub lock_sha256: String,
     pub compiler_sha256: String,
 }
+fn linux_platform() -> String {
+    "linux".into()
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TrustRoot {
@@ -522,12 +529,12 @@ fn validate_trust(t: &TrustRoot, attempt: u64) -> Result<()> {
     if !t.github_client.is_absolute()
         || !hex_pin(&t.head_sha, 40)
         || t.required_jobs.is_empty()
-        || t.artifacts.len() != 2
+        || !(2..=3).contains(&t.artifacts.len())
         || !t.artifacts.contains_key(&t.target_artifact)
     {
         return Err(QualificationError::Identity);
     }
-    let required = BTreeSet::from([
+    let mut required = BTreeSet::from([
         "rust".to_owned(),
         "transform-native (ubuntu-24.04, x86_64)".to_owned(),
         "transform-native (ubuntu-24.04-arm, aarch64)".to_owned(),
@@ -542,13 +549,28 @@ fn validate_trust(t: &TrustRoot, attempt: u64) -> Result<()> {
             .into_iter()
             .collect::<BTreeSet<_>>()
     };
+    let macos = t.artifacts.values().any(|pin| pin.os == "macos");
+    if macos {
+        required.insert("transform-native (macos-27, aarch64)".into());
+    }
+    let pair = |suffix: &str| {
+        let mut names = pair(suffix);
+        if macos {
+            names.insert(format!("transform-native-aarch64-macos-normal{suffix}"));
+        }
+        names
+    };
     if !required.is_subset(&t.required_jobs)
         || (names != pair("") && names != pair(&format!("-attempt-{attempt}")))
     {
         return Err(QualificationError::Jobs);
     }
     for (name, pin) in &t.artifacts {
-        let base = format!("transform-native-{}-normal", pin.arch);
+        let base = match pin.os.as_str() {
+            "linux" => format!("transform-native-{}-normal", pin.arch),
+            "macos" if pin.arch == "aarch64" => "transform-native-aarch64-macos-normal".into(),
+            _ => return Err(QualificationError::Mode),
+        };
         if name != &base && name != &format!("{base}-attempt-{attempt}") {
             return Err(QualificationError::Mode);
         }
@@ -772,7 +794,19 @@ fn verify_archive(
     } else {
         &[183, 0]
     };
-    if exe.get(..6) != Some(b"\x7fELF\x02\x01") || exe.get(18..20) != Some(machine) {
+    let native = match pin.os.as_str() {
+        "linux" => exe.get(..6) == Some(b"\x7fELF\x02\x01") && exe.get(18..20) == Some(machine),
+        // Thin little-endian 64-bit Mach-O, ARM64 CPU, executable file type.
+        // Fat binaries and foreign CPU/format are deliberately not admitted.
+        "macos" if pin.arch == "aarch64" => {
+            exe.len() >= 32
+                && exe.get(..4) == Some(b"\xcf\xfa\xed\xfe")
+                && exe.get(4..8) == Some(&[12, 0, 0, 1])
+                && exe.get(12..16) == Some(&[2, 0, 0, 0])
+        }
+        _ => false,
+    };
+    if !native {
         return Err(QualificationError::Artifact);
     }
     if files.get("fuzz.results").map(Vec::len) != Some(960 * 80) {

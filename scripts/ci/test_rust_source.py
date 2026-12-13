@@ -329,7 +329,8 @@ class WorkflowBinding(unittest.TestCase):
             native,
         )
         self.assertEqual(len(re.findall(r"(?m)^\s+if:", native)), 1)
-        self.assertEqual(re.findall(r"^            arch: (\w+)$", native, re.M), ["x86_64", "aarch64"])
+        self.assertEqual(re.findall(r"^            arch: (\w+)$", native, re.M), ["x86_64", "aarch64", "aarch64"])
+        self.assertIn("label: macos-27\n            arch: aarch64\n            platform-suffix: -macos", native)
         self.assertIn("check.py --native-leg", native)
         aggregate = jobs["r3-aggregate"]
         self.assertIn(

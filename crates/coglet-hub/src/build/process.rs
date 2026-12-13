@@ -1,6 +1,25 @@
-//! Private Linux supervisor for fixed trusted Git commands.
-//! Darwin remains denied: its 512 MiB RLIMIT_AS setup fails on the native target.
-//! A portable waitid alone is not equivalent bounded execution.
+//! Private supervisor for fixed trusted Git commands.
+//! Linux uses an absolute 512 MiB AS ceiling. Darwin reserves a large shared
+//! region at startup: its fixed inherited ceiling is the supervisor's measured
+//! virtual size plus 512 MiB, not a per-descendant refreshed allocation budget.
+
+#[cfg(target_os = "macos")]
+fn virtual_size() -> std::io::Result<u64> {
+    let mut info = std::mem::MaybeUninit::<libc::mach_task_basic_info>::uninit();
+    let mut count = libc::MACH_TASK_BASIC_INFO_COUNT;
+    let result = unsafe {
+        libc::task_info(
+            libc::mach_task_self_,
+            libc::MACH_TASK_BASIC_INFO,
+            info.as_mut_ptr().cast(),
+            &mut count,
+        )
+    };
+    if result != libc::KERN_SUCCESS || count != libc::MACH_TASK_BASIC_INFO_COUNT {
+        return Err(std::io::Error::other("task virtual size unavailable"));
+    }
+    Ok(unsafe { info.assume_init() }.virtual_size)
+}
 use crate::{Error, Result};
 use std::{process::Command, time::Duration};
 
@@ -16,7 +35,22 @@ fn exited_without_reaping(pid: nix::unistd::Pid) -> nix::Result<bool> {
     .map(|status| !matches!(status, WaitStatus::StillAlive))
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(target_os = "macos")]
+fn exited_without_reaping(pid: nix::unistd::Pid) -> nix::Result<bool> {
+    let mut info = std::mem::MaybeUninit::<libc::siginfo_t>::zeroed();
+    let result = unsafe {
+        libc::waitid(
+            libc::P_PID,
+            pid.as_raw() as libc::id_t,
+            info.as_mut_ptr(),
+            libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+        )
+    };
+    nix::errno::Errno::result(result)?;
+    Ok(unsafe { info.assume_init().si_pid() } != 0)
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) fn run(mut command: Command, max: usize, wall: Duration) -> Result<Vec<u8>> {
     use nix::{
         sys::{
@@ -28,11 +62,18 @@ pub(super) fn run(mut command: Command, max: usize, wall: Duration) -> Result<Ve
     use std::{io::Read, os::unix::process::CommandExt, sync::mpsc, time::Instant};
     let capture_limit = max.checked_add(1).ok_or(Error::Invalid)? as u64;
     command.process_group(0);
+    #[cfg(target_os = "linux")]
+    let address_limit = 512 * 1024 * 1024;
+    #[cfg(target_os = "macos")]
+    let address_limit = virtual_size()
+        .map_err(|_| Error::Denied)?
+        .checked_add(512 * 1024 * 1024)
+        .ok_or(Error::Denied)?;
     // Only async-signal-safe setrlimit calls between fork and exec.
     unsafe {
-        command.pre_exec(|| {
+        command.pre_exec(move || {
             setrlimit(Resource::RLIMIT_CPU, 5, 5).map_err(std::io::Error::other)?;
-            setrlimit(Resource::RLIMIT_AS, 512 * 1024 * 1024, 512 * 1024 * 1024)
+            setrlimit(Resource::RLIMIT_AS, address_limit, address_limit)
                 .map_err(std::io::Error::other)?;
             setrlimit(Resource::RLIMIT_FSIZE, 64 * 1024 * 1024, 64 * 1024 * 1024)
                 .map_err(std::io::Error::other)?;
@@ -96,11 +137,11 @@ pub(super) fn run(mut command: Command, max: usize, wall: Duration) -> Result<Ve
     }
     Ok(result)
 }
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub(super) fn run(_: Command, _: usize, _: Duration) -> Result<Vec<u8>> {
     Err(Error::Denied)
 }
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod tests {
     use super::*;
     use std::{
@@ -233,6 +274,7 @@ mod tests {
         }
         use nix::sys::resource::{Resource, getrlimit};
         assert_eq!(getrlimit(Resource::RLIMIT_CPU).unwrap(), (5, 5));
+        #[cfg(target_os = "linux")]
         assert_eq!(
             getrlimit(Resource::RLIMIT_AS).unwrap(),
             (512 * 1024 * 1024, 512 * 1024 * 1024)
@@ -242,10 +284,20 @@ mod tests {
             (64 * 1024 * 1024, 64 * 1024 * 1024)
         );
         // Check address-space enforcement, not just successful setrlimit calls.
+        #[cfg(target_os = "linux")]
+        let denied_size = 513 * 1024 * 1024;
+        #[cfg(target_os = "macos")]
+        let denied_size = {
+            let (soft, hard) = getrlimit(Resource::RLIMIT_AS).unwrap();
+            assert_eq!(soft, hard);
+            let current = virtual_size().unwrap();
+            assert!(soft > current, "positive allocation space must remain");
+            usize::try_from(soft - current + 1024 * 1024).unwrap()
+        };
         let mapping = unsafe {
             libc::mmap(
                 std::ptr::null_mut(),
-                513 * 1024 * 1024,
+                denied_size,
                 libc::PROT_READ | libc::PROT_WRITE,
                 libc::MAP_PRIVATE | libc::MAP_ANON,
                 -1,

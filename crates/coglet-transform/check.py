@@ -101,6 +101,11 @@ def native_leg():
     out.mkdir(parents=True, exist_ok=False)
     env = dict(os.environ, COGLET_TRANSFORM_EVIDENCE_DIR=str(out))
     arch = run(["uname", "-m"], capture_output=True).stdout.strip()
+    arch = {"arm64": "aarch64"}.get(arch, arch)
+    if sys.platform == "darwin":
+        EXPECTED["coglet_transform"].add(
+            "qualification::test_fixtures::tests::darwin_pin_admits_only_thin_arm64_macho_executable"
+        )
     assert arch in {"x86_64", "aarch64"}
     run(["git", "diff", "--exit-code", "HEAD", "--", "crates/coglet-transform", "crates/coglet-engine", "crates/coglet-engine-wamr", "crates/coglet-engine-wasmtime", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo/config.toml"])
     head = run(["git", "rev-parse", "HEAD"], capture_output=True).stdout.strip()

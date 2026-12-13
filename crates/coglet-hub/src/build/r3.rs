@@ -21,11 +21,11 @@ pub struct R3Config {
 }
 impl R3Config {
     pub(super) fn load(&self) -> Result<R3Profile> {
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         {
             return Err(Error::Denied);
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         {
             use std::{
                 io::Read,
@@ -75,7 +75,7 @@ impl R3Config {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn qualification_denied(stage: &'static str, error: coglet_transform::QualificationError) -> Error {
     use coglet_transform::QualificationError;
     use std::io::Write;
@@ -129,7 +129,8 @@ impl R3Profile {
             .artifacts
             .get(&trust.target_artifact)
             .ok_or(Error::Denied)?;
-        if !cfg!(target_os = "linux")
+        if !cfg!(any(target_os = "linux", target_os = "macos"))
+            || pin.os != std::env::consts::OS
             || pin.arch != std::env::consts::ARCH
             || issuer.verifying_key().to_bytes() != allowed_issuer
             || engine_artifact.is_empty()

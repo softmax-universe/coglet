@@ -29,7 +29,7 @@ fn fixture_with_executable(
     let head = "a".repeat(40);
     let repo = json!({"id": REPO_ID, "full_name": REPO, "fork":false});
     let run = json!({"repository":repo,"head_repository":repo,"head_sha":head,"path":WORKFLOW,"workflow_id":WORKFLOW_ID,"id":7,"run_attempt":2,"status":"completed","conclusion":"success","event":"push"});
-    let jobs = vec![
+    let mut jobs = vec![
         json!({"name":"rust","run_id":7,"run_attempt":2,"head_sha":head,"status":"completed","conclusion":"success"}),
         json!({"name":"transform-native (ubuntu-24.04, x86_64)","run_id":7,"run_attempt":2,"head_sha":head,"status":"completed","conclusion":"success"}),
         json!({"name":"transform-native (ubuntu-24.04-arm, aarch64)","run_id":7,"run_attempt":2,"head_sha":head,"status":"completed","conclusion":"success"}),
@@ -37,7 +37,13 @@ fn fixture_with_executable(
     let mut artifacts = Vec::new();
     let mut pins = BTreeMap::new();
     let mut blobs = BTreeMap::new();
-    for arch in ["x86_64", "aarch64"] {
+    let darwin = cfg!(target_os = "macos");
+    let mut platforms = vec![("x86_64", "linux"), ("aarch64", "linux")];
+    if darwin {
+        platforms.push(("aarch64", "macos"));
+        jobs.push(json!({"name":"transform-native (macos-27, aarch64)","run_id":7,"run_attempt":2,"head_sha":head,"status":"completed","conclusion":"success"}));
+    }
+    for (arch, os) in platforms {
         let mut exe = vec![0u8; 64];
         exe[..6].copy_from_slice(b"\x7fELF\x02\x01");
         exe[18..20].copy_from_slice(if arch == "x86_64" {
@@ -45,12 +51,18 @@ fn fixture_with_executable(
         } else {
             &[183, 0]
         });
-        if arch == std::env::consts::ARCH
+        if os == "macos" {
+            exe[..4].copy_from_slice(b"\xcf\xfa\xed\xfe");
+            exe[4..8].copy_from_slice(&[12, 0, 0, 1]);
+            exe[12..16].copy_from_slice(&[2, 0, 0, 0]);
+        }
+        if os == std::env::consts::OS
+            && arch == std::env::consts::ARCH
             && let Some(bytes) = &executable
         {
             exe = bytes.clone();
         }
-        let gate = if arch == std::env::consts::ARCH {
+        let gate = if os == std::env::consts::OS && arch == std::env::consts::ARCH {
             gate.clone().unwrap_or_else(|| exe.clone())
         } else {
             exe.clone()
@@ -75,12 +87,14 @@ fn fixture_with_executable(
         }
         let bytes = zip.finish().unwrap().into_inner();
         let archive_sha256 = sha256_hex(&bytes);
-        let name = format!("transform-native-{arch}-normal");
+        let platform = if os == "macos" { "-macos" } else { "" };
+        let name = format!("transform-native-{arch}{platform}-normal");
         pins.insert(
             name.clone(),
             ArtifactPin {
                 archive_sha256: archive_sha256.clone(),
                 arch: arch.into(),
+                os: os.into(),
                 transform_exe_sha256: hashes["coglet-transform"].clone(),
                 corpus_sha256: hashes["fuzz.corpus"].clone(),
                 results_sha256: hashes["fuzz.results"].clone(),
@@ -99,7 +113,11 @@ fn fixture_with_executable(
             .map(|j| j["name"].as_str().unwrap().to_owned())
             .collect(),
         artifacts: pins,
-        target_artifact: format!("transform-native-{}-normal", std::env::consts::ARCH),
+        target_artifact: format!(
+            "transform-native-{}{}-normal",
+            std::env::consts::ARCH,
+            if darwin { "-macos" } else { "" }
+        ),
     };
     (
         RawCiEvidence {
@@ -201,7 +219,7 @@ mod tests {
                     .iter().map(|(class, state)| {
                         let mut labels = format!("r3-ci acquisition operation={operation} exit=1\nr3-ci client-failure class={class} stderr={state} request_attempt=1\n");
                         if operation == "archive" {
-                            labels.push_str("r3-ci archive-failure artifact_id=2 run_id=7 run_attempt=2\n");
+                            labels.push_str(if cfg!(target_os = "macos") { "r3-ci archive-failure artifact_id=3 run_id=7 run_attempt=2\n" } else { "r3-ci archive-failure artifact_id=2 run_id=7 run_attempt=2\n" });
                         }
                         labels
                     }).collect()
@@ -297,6 +315,7 @@ case "$path" in
   */artifacts\?*) op=artifacts; file=artifacts.json ;;
   */artifacts/1/zip) op=archive; file=archive-1.zip ;;
   */artifacts/2/zip) op=archive; file=archive-2.zip ;;
+  */artifacts/3/zip) op=archive; file=archive-3.zip ;;
   *) exit 99 ;;
 esac
 printf '%s\n' "$op" >> calls
@@ -328,34 +347,37 @@ cat "$file"
                         "{operation}"
                     );
                 }
-                assert_eq!(
-                    fetched.retained_blobs(),
-                    &BTreeMap::from([
-                        (
-                            format!("repos/{REPO}/actions/runs/7/attempts/2"),
-                            std::fs::read(dir.0.join("run.json")).unwrap()
-                        ),
-                        (
-                            format!(
-                                "repos/{REPO}/actions/runs/7/attempts/2/jobs?per_page=100&page=1"
-                            ),
-                            std::fs::read(dir.0.join("jobs.json")).unwrap()
-                        ),
-                        (
-                            format!("repos/{REPO}/actions/runs/7/artifacts?per_page=100&page=1"),
-                            std::fs::read(dir.0.join("artifacts.json")).unwrap()
-                        ),
-                        (
-                            "artifact/transform-native-aarch64-normal.zip".into(),
-                            raw.blobs["artifact/transform-native-aarch64-normal.zip"].clone()
-                        ),
-                        (
-                            "artifact/transform-native-x86_64-normal.zip".into(),
-                            raw.blobs["artifact/transform-native-x86_64-normal.zip"].clone()
-                        ),
-                    ])
-                );
-                "run\njobs\nartifacts\narchive\narchive\n".to_owned()
+                let mut expected_blobs = BTreeMap::from([
+                    (
+                        format!("repos/{REPO}/actions/runs/7/attempts/2"),
+                        std::fs::read(dir.0.join("run.json")).unwrap(),
+                    ),
+                    (
+                        format!("repos/{REPO}/actions/runs/7/attempts/2/jobs?per_page=100&page=1"),
+                        std::fs::read(dir.0.join("jobs.json")).unwrap(),
+                    ),
+                    (
+                        format!("repos/{REPO}/actions/runs/7/artifacts?per_page=100&page=1"),
+                        std::fs::read(dir.0.join("artifacts.json")).unwrap(),
+                    ),
+                    (
+                        "artifact/transform-native-aarch64-normal.zip".into(),
+                        raw.blobs["artifact/transform-native-aarch64-normal.zip"].clone(),
+                    ),
+                    (
+                        "artifact/transform-native-x86_64-normal.zip".into(),
+                        raw.blobs["artifact/transform-native-x86_64-normal.zip"].clone(),
+                    ),
+                ]);
+                if cfg!(target_os = "macos") {
+                    let key = "artifact/transform-native-aarch64-macos-normal.zip";
+                    expected_blobs.insert(key.into(), raw.blobs[key].clone());
+                }
+                assert_eq!(fetched.retained_blobs(), &expected_blobs);
+                format!(
+                    "run\njobs\nartifacts\n{}",
+                    "archive\n".repeat(trust.artifacts.len())
+                )
             } else {
                 assert!(matches!(fetched, Err(QualificationError::Transport)));
                 let end = OPERATIONS.iter().position(|op| *op == operation).unwrap();
@@ -567,13 +589,56 @@ cat "$file"
         assert_eq!(q.repo(), REPO);
         assert_eq!(q.workflow_path(), WORKFLOW);
         assert_eq!((q.run_id(), q.run_attempt()), (7, 2));
-        assert_eq!(q.jobs().len(), 3);
-        assert_eq!(q.artifacts().len(), 2);
+        let native_legs = if cfg!(target_os = "macos") { 3 } else { 2 };
+        assert_eq!(q.jobs().len(), 1 + native_legs);
+        assert_eq!(q.artifacts().len(), native_legs);
         assert_eq!(
             q.transform_exe_sha256(),
             trust.artifacts[&trust.target_artifact].transform_exe_sha256
         );
         assert!(!raw.retained_blobs().is_empty());
+    }
+    /// Real macOS runtime check: only a thin little-endian arm64 Mach-O
+    /// executable is admitted for the macOS pin; ELF, fat, foreign-CPU and
+    /// non-executable Mach-O images are rejected as Artifact.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn darwin_pin_admits_only_thin_arm64_macho_executable() {
+        let real = std::fs::read(std::env::current_exe().unwrap()).unwrap();
+        assert_eq!(
+            &real[..4],
+            b"\xcf\xfa\xed\xfe",
+            "test host binary is thin Mach-O"
+        );
+        let (raw, trust) = fixture_with_executable(Some(real.clone()), None);
+        assert!(verify_ci_qualification(&raw, &trust).is_ok());
+        let mutate = |f: &dyn Fn(&mut Vec<u8>)| {
+            let mut bytes = real.clone();
+            f(&mut bytes);
+            let (raw, trust) = fixture_with_executable(Some(bytes), None);
+            verify_ci_qualification(&raw, &trust)
+        };
+        let mut elf = vec![0u8; 64];
+        elf[..6].copy_from_slice(b"\x7fELF\x02\x01");
+        elf[18..20].copy_from_slice(&[183, 0]);
+        for (label, result) in [
+            ("elf", mutate(&|b| *b = elf.clone())),
+            (
+                "fat",
+                mutate(&|b| b[..4].copy_from_slice(b"\xca\xfe\xba\xbe")),
+            ),
+            (
+                "x86_64",
+                mutate(&|b| b[4..8].copy_from_slice(&[7, 0, 0, 1])),
+            ),
+            (
+                "dylib",
+                mutate(&|b| b[12..16].copy_from_slice(&[6, 0, 0, 0])),
+            ),
+            ("short", mutate(&|b| b.truncate(16))),
+        ] {
+            assert_eq!(result.err(), Some(QualificationError::Artifact), "{label}");
+        }
     }
     fn check_attempt_scoped_names() {
         for suffixes in [
@@ -586,8 +651,12 @@ cat "$file"
             ["-attempt-2-extra", "-attempt-2-extra"],
         ] {
             let (mut raw, mut trust) = fixture();
-            for (arch, suffix) in ["x86_64", "aarch64"].into_iter().zip(suffixes) {
-                let old = format!("transform-native-{arch}-normal");
+            let mut legs = vec![("x86_64", "", suffixes[0]), ("aarch64", "", suffixes[1])];
+            if cfg!(target_os = "macos") {
+                legs.push(("aarch64", "-macos", suffixes[1]));
+            }
+            for (arch, platform, suffix) in legs {
+                let old = format!("transform-native-{arch}{platform}-normal");
                 let name = format!("{old}{suffix}");
                 let pin = trust.artifacts.remove(&old).unwrap();
                 trust.artifacts.insert(name.clone(), pin);
