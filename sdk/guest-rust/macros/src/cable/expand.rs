@@ -131,7 +131,7 @@ pub fn expand(module: CableModule) -> syn::Result<TokenStream> {
             if let FieldDecl::Bind { var, ty, .. } = f {
                 let vs = var.to_string();
                 all_vars.push(var.clone());
-                all_tys.push(ty.clone());
+                all_tys.push((**ty).clone());
                 extract_stmts.push(quote! {
                     let Ok(#var) = bindings.extract::<#ty>(#vs) else { return ::core::option::Option::None; };
                 });
@@ -196,7 +196,7 @@ pub fn expand(module: CableModule) -> syn::Result<TokenStream> {
             for f in &route.fields {
                 if let FieldDecl::Bind { var, ty, .. } = f {
                     vars.push(var.clone());
-                    tys.push(ty.clone());
+                    tys.push((**ty).clone());
                 }
             }
             let sig_fingerprint = tys

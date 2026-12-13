@@ -35,9 +35,18 @@ enum LitGuardDecl {
 }
 
 enum FieldDecl {
-    Ignore { key: String },
-    Literal { key: String, guard: LitGuardDecl },
-    Bind { key: String, var: Ident, ty: Type },
+    Ignore {
+        key: String,
+    },
+    Literal {
+        key: String,
+        guard: LitGuardDecl,
+    },
+    Bind {
+        key: String,
+        var: Ident,
+        ty: Box<Type>,
+    },
 }
 
 struct PathBindDecl {
@@ -335,7 +344,7 @@ fn parse_fields_block(input: ParseStream<'_>, allow_ignore: bool) -> syn::Result
             fields.push(FieldDecl::Bind {
                 key,
                 var: key_ident,
-                ty,
+                ty: Box::new(ty),
             });
         }
 
