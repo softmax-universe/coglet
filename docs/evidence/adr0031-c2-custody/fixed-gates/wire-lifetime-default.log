@@ -1,9 +1,0 @@
-{"source": "49d8dddf87492165345e212bb6cf908674e726f4", "host": "hermes-worker-a3", "name": "wire-lifetime-default", "command": ["cargo", "test", "--locked", "-j2", "-p", "coglet-runtime", "--test", "device_lifecycle", "generation_lifetime"], "start": "2026-11-29T20:45:02.311067+00:00"}
-    Finished `test` profile [unoptimized] target(s) in 0.16s
-     Running tests/device_lifecycle.rs (target/debug/build/coglet-runtime/550d756110128013/out/device_lifecycle-550d756110128013)
-
-running 1 test
-test generation_lifetime::generation_lifetime_real_receiver_retains_cas_across_local_authority_renewal ... ok
-
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 47 filtered out; finished in 3.21s
-

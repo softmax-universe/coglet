@@ -1,4 +1,0 @@
-{"case": "both", "result": "BrokenPipeError: [Errno 32] Broken pipe", "triggered": true, "state": "closed", "grants": []}
-{"case": "write", "result": "clean EOF", "triggered": true, "state": "closed", "grants": []}
-{"case": "both-partial", "result": "BrokenPipeError: [Errno 32] Broken pipe", "triggered": true, "state": "closed", "grants": []}
-{"case": "write-partial", "result": "ProtocolError: EOF mid-frame", "triggered": true, "state": "closed", "grants": []}

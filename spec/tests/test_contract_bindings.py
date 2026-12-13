@@ -107,10 +107,8 @@ class ContractBindings(unittest.TestCase):
             self.assertIn('`' + name + '`', text)
 
     def test_m1_inventory_has_one_disposition_and_owner_per_row(self):
-        text = (SPEC.parent / 'docs/reviews/spec-v0-m1-gates.md').read_text()
-        rows = [line.split('|')[1:-1] for line in text.splitlines()
-                if line.startswith('| ') and '**A**' in line or
-                line.startswith('| ') and '**B**' in line]
+        # Retain the frozen inventory contract, not the historical review dump.
+        rows = json.loads((SPEC / 'fixtures/m1-qualification.json').read_text())
         expected = {'E-budget', 'E-0001', 'E-0008', 'E-0003', 'H-transform',
                     'W-binding', 'W-llm', 'L-gateway', 'R-retry', 'W-reserved',
                     'R-origin', 'S-speech', 'H-relay-grants', 'H-private', 'H-synthesis', 'F-path',

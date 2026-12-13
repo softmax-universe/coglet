@@ -326,7 +326,7 @@ Retain existing registry exclusivity and bounded local owner event/ack tests.
 Run the same applicable language-neutral wire cases against reference and mock;
 component tests are not substitutes for authenticated receiver/transport proof.
 Only after these pass in required CI may the implementation PR mark H-private
-qualified in the [ledger](../reviews/spec-v0-m1-gates.md), naming exact tests
+qualified in the [ledger](https://github.com/softmax-universe/coglet/blob/f91bf295ada3e4b2dcb470e4bbfc6e5c36c16ec6/docs/reviews/spec-v0-m1-gates.md), naming exact tests
 and limitations. No native/acoustic or cross-device lease-migration claim.
 
 ## Approval

@@ -121,7 +121,7 @@ nav .pages a.here { background: var(--accent); border-color: var(--accent); colo
 <nav>
   <div class="brand">Cogent</div>
   <div class="sub">Generated from README.md. Do not edit.</div>
-  <div class="pages"><a href="index.html" class="here">Cogent</a><a href="coglets-and-runtime.html">Coglets and runtime</a><a href="app-integration.html">App integration</a><a href="softmax-app.html">The Softmax app</a><a href="cognitive-architecture.html">Cognitive architecture</a><a href="unforged.html">Coglets on unforged (dropped)</a><a href="unforged-staging.html">Unforged staging (superseded)</a><a href="secrets.html">Secrets and adapters</a><a href="llms.html">LLMs on coglets</a></div>
+  <div class="pages"><a href="index.html" class="here">Cogent</a><a href="coglets-and-runtime.html">Coglets and runtime</a><a href="app-integration.html">App integration</a><a href="softmax-app.html">The Softmax app</a><a href="cognitive-architecture.html">Cognitive architecture</a><a href="unforged-staging.html">Unforged staging (superseded)</a><a href="secrets.html">Secrets and adapters</a><a href="llms.html">LLMs on coglets</a></div>
   <input id="filter" type="search" placeholder="Filter types and APIs" aria-label="Filter">
   <ul>
   <li class="h2"><a href="#implementation-and-verification-map">Implementation and verification map</a></li><li class="h2"><a href="#adapter">Adapter</a></li><li class="h2"><a href="#coglet">Coglet</a></li><li class="h3"><a href="#kinds-of-coglet">Kinds of coglet</a></li><li class="h2"><a href="#runtime">Runtime</a></li><li class="h2"><a href="#router">Router</a></li><li class="h2"><a href="#hub">Hub</a></li><li class="h2"><a href="#face">Face</a></li><li class="h2"><a href="#cogent_1">Cogent</a></li><li class="h3"><a href="#presence">Presence</a></li><li class="h2"><a href="#a-request-end-to-end">A request, end to end</a></li>
@@ -149,7 +149,7 @@ split into pieces so they can be built in parallel.</p>
 <a href="cognitive-architecture.html">Cognitive architecture</a> ·
 <a href="secrets.html">Secrets and adapters</a> ·
 <a href="llms.html">LLMs on coglets</a> ·
-<a href="unforged.html">Coglets on unforged (dropped)</a> ·
+ ·
 <a href="unforged-staging.html">Unforged staging (superseded)</a></p>
 <figure class="diagram"><svg xmlns="http://www.w3.org/2000/svg" width="1040" height="762" viewBox="0 0 1040 762" role="img" aria-label="A cogent has no centre: every runtime it uses, on a laptop, a robot, a phone, in the Softmax Universe and on a Softmax-hosted runtime, runs a hub (a router and an optimizer), and the hubs&#x27; routers peer. Devices run Face and the coglets for their apps; the hosted runtime runs the factory, memory and a database. The cogent is present on Face and Blender on the laptop; the rest run on their own.">
 <style>
@@ -610,7 +610,7 @@ of other coglets' files unless explicitly granted. <strong>Skills arrive by patc
 new skill is a signed patch applied to <code>/code/skills/</code> between steps. (The
 earlier proposal to store coglets as Unforged Git refs was dropped on
 2026-12-01; see <a href="../plan.md">docs/plan.md</a> and historical
-<a href="unforged.html">Coglets on unforged</a>.)</p>
+<a href="unforged.md">Coglets on unforged</a>.)</p>
 <figure class="diagram"><svg xmlns="http://www.w3.org/2000/svg" width="960" height="430" viewBox="0 0 960 430" role="img" aria-label="A coglet in the middle, with the apps it uses through adapters on the left, the capabilities its runtime provides below, and its manager on the right, sending patches and receiving logs.">
 <style>
 .dg-bg{fill:#fffdf8;stroke:#e2dccd}

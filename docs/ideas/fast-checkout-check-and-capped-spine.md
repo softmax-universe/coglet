@@ -1,5 +1,5 @@
 ---
-status: idea
+status: shipped
 priority: medium
 issue: 335
 source: eshear/development-of-exceptions, eshear/theory-of-exceptions
@@ -28,3 +28,6 @@ Full Rust/WAMR/Swift builds take minutes and require heavy toolchains, so worker
 - [ ] `python3 scripts/check_checkout.py` runs in `< 5s` on a clean checkout with zero third-party packages.
 - [ ] CI `docs` job runs `check_checkout.py` to keep `docs/ideas/` frontmatter and index links valid.
 - [ ] Architecture spine stays under the 2,000-line cap and links to all active subsystems.
+## Evidence & Outcome
+
+The checkout preflight shipped in [PR #518](https://github.com/softmax-universe/coglet/pull/518), and the bounded architecture spine in [PR #520](https://github.com/softmax-universe/coglet/pull/520). See [`scripts/check_checkout.py`](../../scripts/check_checkout.py) and [the spine](../cogent-design/README.md).
