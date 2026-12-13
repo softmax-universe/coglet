@@ -656,3 +656,11 @@ fn cbor_map_to_json(map: &BTreeMap<String, Cbor>) -> Result<Value, HostError> {
             .collect::<Result<_, HostError>>()?,
     ))
 }
+
+/// Remove private concierge markers from an application goal title.
+pub fn goal_title(text: &str) -> String {
+    text.replace("[concierge]", "")
+        .replace("[concierge_acked]", "")
+        .trim()
+        .into()
+}

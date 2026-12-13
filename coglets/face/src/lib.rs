@@ -195,16 +195,16 @@ fn say_from_router<H: Host>(
                     row["event"]["kind"].as_str(),
                     Some(
                         "face.focus"
+                            | SAY_KIND
                             | "intent.report"
                             | "feature.update"
                             | "action.outcome"
                             | "runtime.action_rejected"
                     )
                 )
+                && let Ok(event) = serde_json::from_value::<Event>(row["event"].clone())
             {
-                if let Ok(event) = serde_json::from_value::<Event>(row["event"].clone()) {
-                    projection_events.push(event);
-                }
+                projection_events.push(event);
             }
             if let Some(receipt) = state.work.browser_receipt(own, &row["event"]) {
                 work_events.push(receipt);
@@ -422,7 +422,11 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
     let mut work_events = events.to_vec();
     let projecting = ctx.read_file(projection::CONFIG)?.is_some();
     let mut projection_events = if projecting {
-        events.to_vec()
+        events
+            .iter()
+            .filter(|e| e.kind != SAY_KIND)
+            .cloned()
+            .collect()
     } else {
         Vec::new()
     };

@@ -21,6 +21,7 @@ pub fn live_driver() -> routing::Router {
     routing::Router(routing::Config {
         coglet: COGLET.into(),
         user: USER.into(),
+        llm_sender: AUTHORITY.into(),
         world: WORLD.into(),
         slow: SLOW.into(),
         body: BODY.into(),

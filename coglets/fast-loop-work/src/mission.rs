@@ -75,6 +75,10 @@ pub struct UserIntent {
     pub phase: String,
     pub evidence: String,
     pub tasks: Vec<Task>,
+    #[serde(default)]
+    pub concierge_acked: bool,
+    #[serde(default)]
+    pub concierge_reply: Option<String>,
 }
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Progress {
@@ -90,6 +94,8 @@ pub struct IntentReport {
     pub status: String,
     pub progress: Progress,
     pub question: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub concierge_acked: bool,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Mission {
@@ -146,10 +152,20 @@ fn emit<H: Host>(
     ctx.emit(&action)
 }
 fn report<H: Host>(ctx: &mut Context<'_, H>, c: &Config, m: &Mission) -> Result<()> {
+    report_with_ack(ctx, c, m, false)
+}
+
+fn report_with_ack<H: Host>(
+    ctx: &mut Context<'_, H>,
+    c: &Config,
+    m: &Mission,
+    acked: bool,
+) -> Result<()> {
     let r = IntentReport {
         mission: m.id.clone(),
-        intent: m.intent.clone(),
+        intent: coglet_fast_loop::goal_title(&m.intent),
         status: m.status.clone(),
+        concierge_acked: acked && m.status == "working",
         progress: m.progress.clone(),
         question: (m.status == "needs_help")
             .then(|| "Please reconcile the interrupted mission.".into()),
@@ -274,6 +290,10 @@ fn reconcile<H: Host>(
     {
         return Err(bad());
     }
+    let acked = u.concierge_acked
+        && u.concierge_reply.as_ref().is_some_and(|reply| {
+            !reply.trim().is_empty() && reply.len() <= 512 && !reply.contains(['?', '？'])
+        });
     if s.requests.contains(&u.request) {
         return Ok(());
     }
@@ -291,7 +311,8 @@ fn reconcile<H: Host>(
         Reconcile::Extend => {
             let m = s.active.as_mut().ok_or_else(bad)?;
             if m.id != u.mission
-                || m.intent != u.intent
+                || coglet_fast_loop::goal_title(&m.intent)
+                    != coglet_fast_loop::goal_title(&u.intent)
                 || m.progress.unit != u.unit
                 || m.progress.phase != u.phase
                 || m.evidence != u.evidence
@@ -308,7 +329,7 @@ fn reconcile<H: Host>(
             if !m.started {
                 m.status = "working".into();
             }
-            report(ctx, c, m)?;
+            report_with_ack(ctx, c, m, acked)?;
         }
         Reconcile::PreemptPause => {
             let m = s.active.as_mut().ok_or_else(bad)?;
@@ -321,7 +342,7 @@ fn reconcile<H: Host>(
                 command(ctx, c, m, "slow.cancel")?;
                 s.cancelling = Some(m.id.clone());
             }
-            report(ctx, c, m)?;
+            report_with_ack(ctx, c, m, acked)?;
         }
         Reconcile::Replace => {
             if s.missions.contains(&u.mission) {
@@ -387,7 +408,7 @@ fn reconcile<H: Host>(
                 &watch_id(&m.id)?,
                 ctx.logical_time.checked_add(c.window_us).ok_or_else(bad)?,
             )?;
-            report(ctx, c, s.active.as_ref().unwrap())?;
+            report_with_ack(ctx, c, m, acked)?;
         }
     }
     if s.cancellation_failed {

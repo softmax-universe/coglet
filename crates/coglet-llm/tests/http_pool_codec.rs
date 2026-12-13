@@ -101,6 +101,17 @@ fn run(
     body: Vec<u8>,
     reject_retention: bool,
 ) -> (Result<()>, bool, Vec<u8>) {
+    run_input(api, status, body, reject_retention, &call(), None)
+}
+
+fn run_input(
+    api: Api,
+    status: u16,
+    body: Vec<u8>,
+    reject_retention: bool,
+    call: &Call,
+    cached: Option<u64>,
+) -> (Result<()>, bool, Vec<u8>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
     let server = thread::spawn(move || {
@@ -116,7 +127,7 @@ fn run(
         stream.write_all(&body).unwrap();
         raw
     });
-    let prepared = Prepared::new(config(address, api), &call(), &mut |_: &str| {
+    let prepared = Prepared::new(config(address, api), call, &mut |_: &str| {
         Ok(SECRET.to_owned())
     })
     .unwrap();
@@ -135,6 +146,7 @@ fn run(
             assert_eq!(completion.reply["request_id"], "1".repeat(32));
             assert_eq!(completion.reply["output"]["text"], "answer");
             assert_eq!(completion.cost, 13);
+            assert_eq!(completion.reply["output"]["cached_tokens"].as_u64(), cached);
             retained = true;
             Ok(())
         },
@@ -170,6 +182,57 @@ fn both_provider_codecs_use_real_tcp_and_borrowed_validated_receipt() {
         }
     }
 }
+#[test]
+fn split_and_cached_receipts_share_the_writer_gated_tcp_codec() {
+    let mut call = call();
+    let system = "é".repeat(31);
+    call.request["input"] = json!({"system":system,"user":"hi"});
+    for api in [Api::OpenAi, Api::Anthropic] {
+        let mut response = success(api);
+        let cached = if matches!(api, Api::OpenAi) {
+            response["usage"]["prompt_tokens_details"] = json!({"cached_tokens":2});
+            Some(2)
+        } else {
+            None
+        };
+        let (result, retained, raw) = run_input(
+            api,
+            200,
+            serde_json::to_vec(&response).unwrap(),
+            false,
+            &call,
+            cached,
+        );
+        assert_eq!(result, Ok(()));
+        assert!(retained);
+        let i = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+        let body: Value = serde_json::from_slice(&raw[i + 4..]).unwrap();
+        let user = json!({"role":"user","content":"hi"});
+        match api {
+            Api::OpenAi => assert_eq!(
+                body["messages"],
+                json!([{"role":"system","content":system},user])
+            ),
+            Api::Anthropic => {
+                assert_eq!(body["system"], system);
+                assert_eq!(body["messages"], json!([user]));
+            }
+        }
+    }
+    let mut response = success(Api::OpenAi);
+    response["usage"]["prompt_tokens_details"] = json!({"cached_tokens":3});
+    let (result, retained, _) = run_input(
+        Api::OpenAi,
+        200,
+        serde_json::to_vec(&response).unwrap(),
+        false,
+        &call,
+        None,
+    );
+    assert_eq!(result, Err(Error::Unsupported));
+    assert!(!retained);
+}
+
 #[test]
 fn invalid_or_credential_reflecting_receipts_never_reach_retention() {
     for api in [Api::OpenAi, Api::Anthropic] {
@@ -274,7 +337,7 @@ fn configured_deadline_includes_blocking_secret_preparation() {
 #[test]
 fn invalid_input_and_endpoint_refuse_before_secret_lookup() {
     let address = "127.0.0.1:1234".parse().unwrap();
-    for mode in 0..7 {
+    for mode in 0..9 {
         let mut cfg = config(address, Api::OpenAi);
         let mut call = call();
         match mode {
@@ -284,7 +347,9 @@ fn invalid_input_and_endpoint_refuse_before_secret_lookup() {
             3 => call.request["id"] = json!("bad"),
             4 => call.request["input"]["prompt"] = json!("x".repeat(65)),
             5 => call.request["extra"] = json!(true),
-            _ => cfg.endpoint = "http://127.0.0.1:1234/messages?query".into(),
+            6 => cfg.endpoint = "http://127.0.0.1:1234/messages?query".into(),
+            7 => call.request["input"] = json!({"system":"é".repeat(32),"user":"x"}),
+            _ => call.request["input"] = json!({"system":"policy","prompt":"legacy"}),
         };
         assert!(matches!(
             Prepared::new(cfg, &call, &mut |_: &str| {

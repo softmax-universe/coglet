@@ -5,6 +5,7 @@ use coglet_face::{
 };
 use coglet_fast_loop_work::mission;
 use coglet_guest_rust::{Action, Context, Event, Host, HostError, Operation};
+use coglet_types::Value as Cbor;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 const SLOW: &str = "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -870,4 +871,56 @@ fn configuration_is_opt_in_pinned_and_bounded() {
         run(&mut m, 1, &[]),
         Err(HostError::InvalidArgument)
     ));
+}
+
+#[test]
+fn acknowledged_slow_preamble_updates_progress_without_duplicate_chat_or_speech() {
+    let mut m = setup("ptt");
+    let mut tagged = focus(1, "castle");
+    tagged.payload.insert(
+        "intent".into(),
+        Cbor::Text("[concierge_acked] Build a castle [concierge]".into()),
+    );
+    let mut prep = report(1, "castle", "working", 0, 10);
+    prep.payload.remove("question");
+    prep.payload
+        .insert("concierge_acked".into(), Cbor::Bool(true));
+    let first = inbox(&mut m, &[tagged, prep]);
+    let actions = run(&mut m, 1, &[first]).unwrap();
+    assert_eq!(
+        args(last(&actions, "face.hud"))["text"],
+        "Build a castle (0% · 0/10)"
+    );
+    assert!(
+        actions
+            .iter()
+            .all(|a| !matches!(a.capability.as_str(), "face.chat" | "speech.speak_chunk"))
+    );
+}
+
+#[test]
+fn concierge_face_reply_uses_the_pinned_router_inbox_and_face_speech_ownership() {
+    let mut m = setup("ptt");
+    let say = event(
+        ROUTER,
+        "face.say",
+        1,
+        json!({"text":"I'll use the outline."}),
+    );
+    assert!(
+        run(&mut m, 1, std::slice::from_ref(&say))
+            .unwrap()
+            .is_empty()
+    );
+    let forged = event(SLOW, "face.say", 1, json!({"text":"Untrusted."}));
+    let w = inbox(&mut m, &[forged, say]);
+    let actions = run(&mut m, 2, &[w]).unwrap();
+    assert_eq!(
+        args(last(&actions, "face.chat"))["text"],
+        "I'll use the outline."
+    );
+    assert_eq!(
+        args(last(&actions, "speech.speak_chunk"))["text"],
+        "I'll use the outline."
+    );
 }

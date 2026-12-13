@@ -13,6 +13,8 @@ use coglet_types::Value as Cbor;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
+#[path = "concierge.rs"]
+mod concierge;
 #[path = "safety.rs"]
 pub mod safety;
 type Result<T> = std::result::Result<T, HostError>;
@@ -33,6 +35,7 @@ pub struct Skill {
 pub struct Config {
     pub coglet: String,
     pub user: String,
+    pub llm_sender: String,
     pub world: String,
     pub slow: String,
     pub body: String,
@@ -90,6 +93,8 @@ pub struct State {
     forbidden: Vec<String>,
     #[serde(default)]
     safety: safety::State,
+    #[serde(skip)]
+    concierge: concierge::Concierge,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -115,13 +120,14 @@ struct Queued {
 pub struct Router(pub Config);
 impl Router {
     pub fn load<H: Host>(&self, ctx: &mut Context<'_, H>) -> Result<State> {
-        let Some(bytes) = ctx.read_file(STATE_PATH)? else {
-            return Ok(State::default());
+        let mut s: State = match ctx.read_file(STATE_PATH)? {
+            Some(bytes) if bytes.len() <= MAX_STATE_BYTES => {
+                serde_json::from_slice(&bytes).map_err(|_| InvalidArgument)?
+            }
+            Some(_) => return Err(ResourceExhausted),
+            None => State::default(),
         };
-        if bytes.len() > MAX_STATE_BYTES {
-            return Err(ResourceExhausted);
-        }
-        let s: State = serde_json::from_slice(&bytes).map_err(|_| InvalidArgument)?;
+        s.concierge = concierge::Concierge::load(ctx)?;
         if s.seen.len() > 6
             || s.surprises.len() > 64
             || s.requested.len() > 64
@@ -173,7 +179,7 @@ impl Router {
             return Err(ResourceExhausted);
         }
         ctx.write_file(STATE_PATH, &bytes)?;
-        Ok(())
+        s.concierge.save(ctx)
     }
     fn inbox<H: Host>(
         &self,
@@ -238,12 +244,15 @@ impl Router {
         e: &Event,
         inbox: bool,
     ) -> Result<()> {
+        if e.kind == "llm.reply" && inbox && e.source == self.0.llm_sender {
+            return self.concierge_reply(ctx, s, e);
+        }
         let authority = match e.kind.as_str() {
             "memory.snapshot" => match &s.safety.config {
                 Some(c) => &c.memory,
                 None => return Ok(()),
             },
-            "user.request" => &self.0.user,
+            "user.request" | "user.steer" => &self.0.user,
             "world.observation" | "world.surprise" => &self.0.world,
             "slow.start" | "slow.step" | "slow.resume" | "slow.release" | "slow.cancel"
             | "slow.set_aside" => &self.0.slow,
@@ -538,15 +547,25 @@ impl Router {
         {
             Self::forbid(s, identity);
         }
+        let user = matches!(e.kind.as_str(), "user.request" | "user.steer");
+        if user {
+            let status = concierge::status(&p);
+            if !status {
+                s.concierge.supersede();
+            }
+            if status || p["intent"].as_str().and_then(|t| self.skill(t)).is_none() {
+                return self.concierge_input(ctx, s, e, &p, status);
+            }
+        }
         match e.kind.as_str() {
-            "user.request" | "world.observation" | "world.surprise"
+            "user.request" | "user.steer" | "world.observation" | "world.surprise"
                 if e.kind != "world.surprise"
                     || p["reflex"]
                         .as_str()
                         .and_then(|t| self.skill(t))
                         .is_some_and(|skill| skill.priority > 0) =>
             {
-                let trigger = if e.kind == "user.request" {
+                let trigger = if user {
                     p["intent"].as_str()
                 } else {
                     p["reflex"].as_str()

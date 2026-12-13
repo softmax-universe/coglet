@@ -2,7 +2,7 @@
 
 ## FSF-1 live routing and body custody
 
-Required invariants: exported `wake` routes user/world/surprise events through reviewed installed skills before Slow Loop, without LLM/remote memory. Novel work emits `slow.route`; tactical obstacles remain in Slow Loop. Only missing operations/reusable skills or three same-key policy surprises emit deduplicated `feature.request` toward Optimizer.
+The exported `wake` checks user, world and surprise inputs against installed skills. Installed reflexes use the deterministic body path. The [Fast concierge](#fast-concierge) handles novel user requests and steering. Tactical obstacles remain in Slow Loop. Only missing operations/reusable skills or three same-key policy surprises emit deduplicated `feature.request` toward Optimizer.
 
 Fast Loop is the sole body writer. Mission/lease/next-step checks fence Slow Loop work; only matching authoritative receipt-state evidence verifies installed `ExpectedResult` deltas. Surprise/failure durably bans operation/args/pre-state repetition; changed authoritative observations permit tactical replanning. Capacity fails closed.
 
@@ -11,6 +11,60 @@ Suggested private protocol: `user.request {intent}`, `world.observation {reflex?
 Terminals use schema-validated ABI `runtime.inbox`; bounded reads and independent durable offsets avoid lifetime-history limits. Runtime owns atomic rollback. Source pins/`body.*` are reference adapter hooks, not a deployed physical body or planner; no frozen ABI changes. `/data/live-routing.json` is private.
 
 Acceptance: `cargo test --locked -p coglet-fast-loop-reference` exercises public-entry routing and real WAMR/Wasmtime traces twice each, comparing all state/effect bytes. `--nocapture` prints request-handle timing: the 50ms guest budget excludes admission and physical completion.
+
+## Fast concierge
+
+This private application protocol runs in the reference Fast guest. Both
+`user.request` and `user.steer` use the installed user source pin and sequence
+fence. They carry `intent` plus optional compact `mood`, `owner_state`,
+`user_state` and `factory_summary` text. The embedding should mark semantic
+status queries with `kind: "status"`. Fast handles those and common status
+phrases locally using its goal and verified body cursor. Installed skills bypass
+the model and continue to use the same body lease and receipt checks.
+
+For novel requests, provision the gateway route `concierge` and grant the Fast
+guest `llm.complete`. The system message contains standing policy and the
+installed skill-trigger catalog in installed order. It is byte-identical for
+that installation across requests and both rounds. The separate user message
+contains the current request, goal, phase, the optional text fields above and
+up to five completed user/Face exchanges as text pairs. The two UTF-8 strings
+together may use at most 10,000 bytes. Fast clips individual fields, flattens
+control characters and checks the serialized prompt before staging it.
+
+Gateway replies come through the existing `llm.reply` inbox path. A reply has
+to match the installed gateway source, current request ID and original user
+correlation ID. Fast keeps one pending decision. New work and reflexes supersede
+older decisions. Status queries leave pending work alone. The concierge checkpoint
+is stored separately at `/data/concierge.json` so it cannot consume body
+checkpoint capacity. The model text must
+encode one JSON object with the following choices.
+
+- `face_reply: {kind, text}` stages the existing application action
+  `face.say {text}`. The embedding forwards it under the pinned router identity
+  to the Face inbox with the same correlation ID. Face owns playback and
+  applies its speech fences. The reply kind is `answer`, `status`, `clarify`
+  or `ack`.
+- Only an `ack` without a question can accompany
+  `route_slow: {mode, intent, context_hint}`. The mode is `start`, `steer` or
+  `cancel`. Fast stages Face first and adds `concierge_acked: true` and
+  `concierge_reply` to the existing `slow.route` handoff. The flag records a
+  staged acknowledgement. See the [Slow mission handoff](../fast-loop-work/README.md).
+- A first-round object containing only `load_context: true` allows one
+  bounded, read-only read of the local `/data/factory-summary.txt` projection.
+  It replaces the factory-summary field for the final model round. The model
+  cannot select a path or a remote read. A refusal, failure or unusable decision
+  yields a Face-only reply. A clarification always suppresses routing.
+
+The HTTP gateway accepts legacy `{prompt}` or separate `{system,user}` under
+the configured total byte ceiling. It forwards the split as OpenAI system/user
+messages or as Anthropic top-level system text and a user message. This lets a
+provider reuse its stable prefix where eligible. Optional OpenAI
+`cached_tokens` is validated output telemetry. The gateway bills all measured
+input tokens at the configured rate.
+
+Offline qualification uses the `routing` and `concierge` test targets, the
+Slow `fsf_mission_progress` target, the Face `fsf_surface_projection` target,
+and the LLM `providers` and `http_pool_codec` targets.
 
 A runnable ABI 1.0 Rust → `wasm32-wasip1` counter coglet using the additive
 `coglet_fast_loop::policy` SDK. The existing `FastLoop`, `Controller`, `Config`,

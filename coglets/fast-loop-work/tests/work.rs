@@ -782,3 +782,28 @@ fn unmapped_batch_refusal_survives_capacity_pressure_and_restoration() {
         assert_eq!(state["ledger"].as_array().unwrap().len(), 128);
     }
 }
+
+#[test]
+fn gateway_answer_accepts_optional_validated_cache_telemetry() {
+    for (telemetry, expected) in [
+        (json!({}), "succeeded"),
+        (json!({"input_tokens":5,"output_tokens":3}), "succeeded"),
+        (
+            json!({"input_tokens":5,"output_tokens":3,"cached_tokens":4}),
+            "succeeded",
+        ),
+        (
+            json!({"input_tokens":5,"output_tokens":3,"cached_tokens":6}),
+            "failed",
+        ),
+        (json!({"cached_tokens":4}), "failed"),
+    ] {
+        let mut s = sim();
+        let id = accepted(&mut s);
+        let mut output = telemetry;
+        output["text"] = json!("The answer.");
+        let e = inbox(&mut s, GATEWAY, &id, "succeeded", output);
+        run(&mut s, 2, 2, &[e]).unwrap();
+        assert_eq!(s.actions[0]["args"]["status"], expected);
+    }
+}

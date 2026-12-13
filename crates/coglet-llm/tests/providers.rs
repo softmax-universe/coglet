@@ -225,3 +225,79 @@ fn provider_error_mapping_never_leaks_body_or_retries_ambiguous_errors() {
     );
     join.join().unwrap();
 }
+
+#[test]
+fn split_prompts_reach_both_providers_with_cache_telemetry_and_full_billing() {
+    for (api, response) in [
+        (
+            Api::OpenAi,
+            json!({"choices":[{"message":{"content":"ok"}}],
+            "usage":{"prompt_tokens":8,"completion_tokens":2,"prompt_tokens_details":{"cached_tokens":6}}}),
+        ),
+        (
+            Api::Anthropic,
+            json!({"content":[{"type":"text","text":"ok"}],
+            "usage":{"input_tokens":8,"output_tokens":2}}),
+        ),
+    ] {
+        let (url, server) = fake(200, &response.to_string());
+        let mut provider =
+            HttpProvider::new(config(api, url), |_: &str| Ok("synthetic-key".into())).unwrap();
+        let mut call = call();
+        let system = "é".repeat(49);
+        call.request["input"] = json!({"system":system,"user":"hi"});
+        let receipt = provider.complete(&call).unwrap();
+        assert_eq!(receipt.cost, 12);
+        let raw = server.join().unwrap();
+        let body: serde_json::Value =
+            serde_json::from_str(raw.split_once("\r\n\r\n").unwrap().1).unwrap();
+        match api {
+            Api::OpenAi => {
+                assert_eq!(
+                    body["messages"],
+                    json!([{"role":"system","content":system},{"role":"user","content":"hi"}])
+                );
+                assert!(body.get("system").is_none());
+                assert_eq!(receipt.reply["output"]["cached_tokens"], 6);
+            }
+            Api::Anthropic => {
+                assert_eq!(body["system"], system);
+                assert_eq!(body["messages"], json!([{"role":"user","content":"hi"}]));
+                assert!(receipt.reply["output"].get("cached_tokens").is_none());
+            }
+        }
+    }
+}
+
+#[test]
+fn invalid_split_is_refused_before_secret_lookup_and_invalid_cache_usage_stays_uncertain() {
+    let mut provider = HttpProvider::new(
+        config(Api::OpenAi, "http://127.0.0.1:1/complete".into()),
+        |_: &str| panic!("invalid input must not reach secret lookup"),
+    )
+    .unwrap();
+    for input in [
+        json!({"system":"é".repeat(50),"user":"x"}),
+        json!({"system":"policy"}),
+        json!({"system":"policy","prompt":"legacy"}),
+        json!({"system":"policy","user":"request","prompt":"legacy"}),
+    ] {
+        let mut call = call();
+        call.request["input"] = input;
+        assert_eq!(
+            provider.complete(&call).unwrap().reply["error"]["code"],
+            "invalid_argument"
+        );
+    }
+    for cached in [json!(-1), json!(9), json!("6"), json!(0.5)] {
+        let response = json!({"choices":[{"message":{"content":"ok"}}],
+            "usage":{"prompt_tokens":8,"completion_tokens":2,"prompt_tokens_details":{"cached_tokens":cached}}});
+        let (url, server) = fake(200, &response.to_string());
+        let mut provider = HttpProvider::new(config(Api::OpenAi, url), |_: &str| {
+            Ok("synthetic-key".into())
+        })
+        .unwrap();
+        assert!(provider.complete(&call()).is_err());
+        server.join().unwrap();
+    }
+}

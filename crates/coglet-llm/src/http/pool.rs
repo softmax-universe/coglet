@@ -49,17 +49,10 @@ impl Prepared {
         let input = call.request["input"]
             .as_object()
             .ok_or(pool_http::Error::InvalidRequest)?;
-        let prompt = input
-            .get("prompt")
-            .and_then(serde_json::Value::as_str)
-            .ok_or(pool_http::Error::InvalidRequest)?;
-        if call.request["capability"] != "llm.complete"
-            || input.len() != 1
-            || prompt.len() > config.max_prompt_bytes as usize
-            || call.ceiling < ceiling
-        {
+        if call.request["capability"] != "llm.complete" || call.ceiling < ceiling {
             return Err(pool_http::Error::InvalidRequest);
         }
+        let body = request_body(&config, input).ok_or(pool_http::Error::InvalidRequest)?;
         let (url, _) = config
             .validated()
             .map_err(|_| pool_http::Error::InvalidRequest)?;
@@ -72,8 +65,7 @@ impl Prepared {
             url.port_or_known_default()
                 .ok_or(pool_http::Error::InvalidRequest)?,
         );
-        let body = serde_json::to_vec(&request_body(&config, prompt))
-            .map_err(|_| pool_http::Error::InvalidRequest)?;
+        let body = serde_json::to_vec(&body).map_err(|_| pool_http::Error::InvalidRequest)?;
         let secret = secrets
             .get(&config.secret_name)
             .map_err(|_| pool_http::Error::Denied)?;
