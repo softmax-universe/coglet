@@ -75,6 +75,25 @@ The existing ledger retains the exact catalog bytes, digest and normalized
 profile; a changed or removed catalog/profile requires an explicitly new ledger.
 Entry/resource names remain two-component under both profiles.
 
+Compose independently pinned artifacts before constructing the Surface:
+
+```go
+// a and b were each loaded with NewTrustedCatalog(exactBytes, reviewedPin).
+combined, err := surface.ComposeTrustedCatalogs(a, b)
+if err != nil { return err }
+// Pass combined as Config.TrustedCatalog; registration/read/act use both catalogs.
+```
+
+`ComposeTrustedCatalogs` accepts 1..16 verified artifacts, not nested compositions.
+Local IR rule names are artifact-scoped. Duplicate entries, resource declarations,
+operations or schema URIs are refused; disjoint artifacts may share a namespace.
+A single input keeps its original bytes/pin and can reopen an existing singular
+ledger. Multiple inputs retain a canonical digest-sorted set of exact bytes and
+pins; reordered inputs reopen the same ledger. Removing or altering any member,
+corrupting retained bytes, or upgrading a singular ledger to a composite identity
+is refused before recovery/save. Provision an explicitly new ledger for a changed
+identity. These are local provisioning identities, not new wire formats.
+
 Catalog regex rules deliberately admit a portable subset, not Rust's complete
 Unicode regex dialect. Explicit classes and ordinary repetitions are supported;
 shorthand classes/boundaries, inline flags, lookaround, backreferences,
