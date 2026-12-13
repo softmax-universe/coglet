@@ -29,10 +29,6 @@ jobs:
         run: |
           python3 scripts/ci/test_ci_paths.py -v
           echo "run=$(python3 scripts/ci/ci_paths.py apple-check)" >> "$GITHUB_OUTPUT"
-      - uses: ./.github/actions/dependency-restore
-        if: steps.paths.outputs.run == 'true'
-        with:
-          job: rust
       - name: Install pinned toolchain
         if: steps.paths.outputs.run == 'true'
         run: rustup show active-toolchain

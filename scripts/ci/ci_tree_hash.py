@@ -5,11 +5,11 @@ For `suite` in `("rust", "conformance")`, `compute_suite_tree_hash(repo, suite, 
 computes a domain-separated SHA-256 digest over all tracked Git tree entries at
 `rev` (`mode`, `type`, `oid`, NUL-delimited path) where `not ci_paths.is_skip_safe(suite, path)`.
 
-When a direct `normal`-mode run of `.github/workflows/<suite>.yml` passes all
+When a direct run of `.github/workflows/<suite>.yml` passes all
 mandatory suite jobs/steps, it uploads a tiny attestation artifact
 `Verified-ci-<suite>-<tree_hash>` containing `attestation.json`.
 
-When a PR enters `merge_group` (`bundle-mode == 'normal'`), `source` (`rust.yml`)
+When a PR enters `merge_group`, `source` (`rust.yml`)
 and `changes` (`conformance.yml`) check whether an earlier completed `success`
 run of `.github/workflows/<suite>.yml` in the same repository already verified
 that exact input tree digest.
@@ -18,7 +18,7 @@ Security & fail-closed guarantees:
 - Any Git, network, HTTP, timeout, ZIP, JSON, or schema error logs a diagnostic
   to stderr and outputs `"false"` (forcing a full suite execution).
 - Fork PR runs (`head_repository != repository`) are unconditionally rejected.
-- `workflow_call` runs (`dependency-mirror.yml`, `stability.yml`) are rejected via
+- `workflow_call` runs (`stability.yml`) are rejected via
   strict `run.path == ".github/workflows/<suite>.yml"` matching.
 - Skipped or previously-reused runs are rejected by verifying every mandatory
   qualification job (`rust`) or execution step (`conformance`) succeeded.
@@ -74,12 +74,15 @@ REQUIRED_RUST_JOBS = (
     "source",
     "transform-native (ubuntu-24.04, x86_64)",
     "transform-native (ubuntu-24.04-arm, aarch64)",
+    "transform-native (macos-27, aarch64)",
     "transform-publication",
+    "transform-runtime-x86",
     "transform-runtime-arm",
     "r3-aggregate",
     "rust-core",
     "rust-runtime",
     "rust-e2e",
+    "rust-visualizer",
     "factory",
     "memory",
     "rust",

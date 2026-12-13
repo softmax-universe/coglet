@@ -97,7 +97,7 @@ and equal context budgets; neither changes an admitted artifact. This is a new
 qualification input, not a runtime-default, ABI, engine, watchdog or deadline
 change. The fixed one-second thin build gate above is unchanged.
 
-The previous 100,000-microsecond archive failed in dependency-mirror run
+The previous 100,000-microsecond archive failed in historical CI run
 [`46062970164`](https://github.com/softmax-universe/coglet/actions/runs/46062970164),
 x86 job `140754533457`: step zero committed, step one aborted `wall` /
 `deadline_exceeded`, with 408,399 microseconds wall usage, **zero compute and no
@@ -135,8 +135,7 @@ this input correction.
 ### Required production-path/native qualification
 
 `r3-qualification` is an explicit test-only feature; it does not enable a default
-profile or add a wire method. Required `rust` CI (including merge groups and
-reusable dependency-mirror calls) depends on **all** of these nonconditional jobs:
+profile or add a wire method. Selected `rust` qualification requires **all** of these jobs:
 
 1. Existing `transform-native` x86_64/aarch64 jobs run the complete pinned
    960-case WAMR/Wasmtime/oracle corpus and all component inventories, including
@@ -152,7 +151,7 @@ reusable dependency-mirror calls) depends on **all** of these nonconditional job
    missing-file configurations before CI acquisition, and rejects wrong CI head
    and foreign issuer. The real signed publication and every digest-addressed
    evidence blob are exported before temporary Store custody closes.
-3. That job and `transform-runtime-arm` both run
+3. `transform-runtime-x86` and `transform-runtime-arm` both run
    `published_r3_runtime_journal_fs_trap_payload_chain` against the **same**
    signed archive, output Wasm, manifest, provenance and initial filesystem.
    Each native interpreter executes two commits, closes/reopens the actual WAL

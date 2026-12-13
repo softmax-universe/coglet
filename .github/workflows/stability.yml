@@ -82,8 +82,6 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
-      # Plain cargo (network allowed): this job is not required, so it skips the
-      # offline dependency bundle that rust.yml restores.
       - uses: astral-sh/setup-uv@v6
       - name: Install pinned toolchain
         run: rustup show active-toolchain

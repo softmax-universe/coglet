@@ -255,25 +255,25 @@ class WorkflowDiagnosticTests(unittest.TestCase):
         steps=self.steps();self.assertEqual(len(steps),2)
         want={"x86_64":"r3-runtime-x86_64-diagnostics","aarch64":"r3-runtime-aarch64-diagnostics"}
         for arch,path in want.items():
-            [s]=[s for s in steps if f"name: r3-diagnostics-{arch}-${{{{ inputs.bundle-mode || 'normal' }}}}" in s]
+            [s]=[s for s in steps if f"name: r3-diagnostics-{arch}-attempt-" in s]
             self.assertIn("if: always()",s)
             self.assertIn(f"path: ${{{{ runner.temp }}}}/{path}\n",s+"\n")
             self.assertIn("if-no-files-found: warn",s);self.assertNotIn("if-no-files-found: error",s)
     def test_names_are_excluded_by_existing_aggregator_wildcard(self):
         [pattern]=re.findall(r"pattern: (r3-runtime-\*-.*)",self.text)
-        glob=pattern.replace("${{ inputs.bundle-mode || 'normal' }}","normal").replace("${{ github.run_attempt }}","2")
-        self.assertEqual(glob,"r3-runtime-*-normal-attempt-2")
+        glob=pattern.replace("${{ github.run_attempt }}","2")
+        self.assertEqual(glob,"r3-runtime-*-attempt-2")
         for arch in ("x86_64","aarch64"):
-            self.assertFalse(fnmatch.fnmatchcase(f"r3-diagnostics-{arch}-normal-attempt-2",glob))
-            self.assertTrue(fnmatch.fnmatchcase(f"r3-runtime-{arch}-normal-attempt-2",glob))
-            self.assertFalse(fnmatch.fnmatchcase(f"r3-runtime-{arch}-normal-attempt-1",glob))
+            self.assertFalse(fnmatch.fnmatchcase(f"r3-diagnostics-{arch}-attempt-2",glob))
+            self.assertTrue(fnmatch.fnmatchcase(f"r3-runtime-{arch}-attempt-2",glob))
+            self.assertFalse(fnmatch.fnmatchcase(f"r3-runtime-{arch}-attempt-1",glob))
     def test_publication_failure_log_upload_is_always_and_not_qualification(self):
         [step]=[s for s in re.split(r"\n      - ",self.text) if "name: r3-publication-diagnostics-" in s]
         self.assertIn("if: always()",step)
         self.assertIn("path: ${{ runner.temp }}/r3-publication/build.log\n",step)
         self.assertIn("if-no-files-found: warn",step)
         self.assertNotIn("if-no-files-found: error",step)
-        self.assertFalse(fnmatch.fnmatchcase("r3-publication-diagnostics-normal-attempt-2","r3-runtime-*-normal-attempt-2"))
+        self.assertFalse(fnmatch.fnmatchcase("r3-publication-diagnostics-attempt-2","r3-runtime-*-attempt-2"))
     def test_failed_publication_inventory_retains_exact_log_and_refuses(self):
         # Synthetic runner control, not native execution or authenticated CI evidence.
         with tempfile.TemporaryDirectory() as d:
@@ -287,7 +287,7 @@ class WorkflowDiagnosticTests(unittest.TestCase):
             self.assertFalse((p/"manifest.json").exists())
     def test_existing_success_uploads_unchanged_and_required(self):
         for name in ("r3-publication-","r3-runtime-x86_64-","r3-runtime-aarch64-"):
-            [s]=[s for s in re.split(r"\n      - ",self.text) if f"name: {name}${{{{" in s and "upload-artifact" in s]
+            [s]=[s for s in re.split(r"\n      - ",self.text) if f"name: {name}attempt-${{{{" in s and "upload-artifact" in s]
             self.assertNotRegex(s.split("with:", 1)[0], r"(?m)^\s*if:");self.assertIn("if-no-files-found: error",s)
     def test_missing_diagnostics_are_not_success_proof(self):
         # Diagnostics are only ever uploaded (warn); nothing downloads or requires them.

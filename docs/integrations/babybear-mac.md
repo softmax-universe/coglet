@@ -23,7 +23,7 @@ a surface or the Baby Bear client.
 
 ## Immutable distribution
 
-`.github/workflows/macos-runtime-release.yml` uses dedicated `macos-runtime-v*`
+`.github/workflows/apple-runtime-release.yml` uses dedicated `macos-runtime-v*`
 tags, never product `v*` tags. PR/manual runs build and seal the archive without
 publishing. After exact-head review, green CI and queue landing, create a **new**
 tag such as `macos-runtime-v0.0.0-rc1` on the landed main SHA. Never move a tag or
