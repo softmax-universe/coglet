@@ -79,7 +79,7 @@ impl Runtime {
             reads,
         ) = self.stage_boundary(inputs["boundary"].as_array().ok_or("missing boundary")?)?;
         let inbox_wake_count = inbox_wakes.len();
-        let inbox = crate::boundary::inbox_with_profile(&input, self.contract_profile)?;
+        let inbox = crate::boundary::inbox_shared(&input, self.contract_profile)?;
         let mut pending_timers = self.pending_timers.clone();
         let mut expired_work_llm = Vec::new();
         for event in events {
