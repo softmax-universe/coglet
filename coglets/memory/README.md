@@ -186,7 +186,11 @@ or profile replacement is checked on the next query, not cached as eligibility.
 Postconditions are never injected into current facts or used to execute a chain.
 
 Bounds: 64 bundles, 8 members/bundle, 128 member profiles, 32 unique labels/list,
-128 bytes/label, within the existing 64 KiB write and 1 MiB snapshot ceilings.
+128 bytes/label, 48 KiB per resolved bundle (including member data), within the
+existing 64 KiB write and 1 MiB snapshot ceilings. Complete snapshot validation
+checks this aggregate even on later referenced-skill replacements, so an admitted
+bundle fits a single fresh inbox query. Multi-query batches still share the
+existing reply budget and may return `reply_too_large`.
 Validation and CAS failures leave encoded Memory bytes and revision unchanged;
 the inbox cursor/reply still advances with a terminal refusal.
 

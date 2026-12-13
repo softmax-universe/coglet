@@ -6,6 +6,9 @@ use std::collections::BTreeSet;
 pub const MAX_BUNDLES: usize = 64;
 pub const MAX_MEMBERS: usize = 8;
 pub const MAX_LABELS: usize = 32;
+// A single query must fit the existing 60,000-byte variable reply budget,
+// including its receipt wrapper. Batches can still exhaust their shared budget.
+pub const MAX_RESOLVED_BYTES: usize = 48 * 1024;
 
 fn labels(values: &[String]) -> Result<()> {
     require(values.len() <= MAX_LABELS)?;

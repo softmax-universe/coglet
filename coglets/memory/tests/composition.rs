@@ -198,6 +198,53 @@ fn composition_member_profiles_and_current_capabilities_filter_every_member() {
     assert_eq!(reply["value"].as_array().unwrap().len(), 2);
 }
 #[test]
+fn composition_aggregate_reply_bound_checks_admission_and_member_replacement() {
+    fn large_skill(h: &Overlay, id: &str) -> Value {
+        let mut skill = state(h)["memory"]["skills"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["id"] == id)
+            .unwrap()
+            .clone();
+        // Valid individual skill, but two such members cannot fit one reply.
+        skill["data"] = json!({"kind":"blueprint","palette":["stone"],"voxels":
+            (0..700).map(|x| json!({"at":{"x":x,"y":64,"z":0},"palette_index":0})).collect::<Vec<_>>()});
+        skill
+    }
+    let mut h = setup();
+    let roof = large_skill(&h, "roof");
+    let walls = large_skill(&h, "walls");
+    assert!(
+        write(&mut h, json!({"kind":"skill","skill":roof}))
+            .get("error")
+            .is_none()
+    );
+    assert!(
+        write(&mut h, json!({"kind":"bundle","bundle":bundle()}))
+            .get("error")
+            .is_none()
+    );
+    assert!(query(&mut h, context()).get("value").is_some());
+    let before = state(&h)["memory"].clone();
+    assert_eq!(
+        write(&mut h, json!({"kind":"skill","skill":walls}))["error"],
+        "command_refused"
+    );
+    assert_eq!(state(&h)["memory"], before);
+    assert!(query(&mut h, context()).get("value").is_some());
+
+    let mut h = setup();
+    write(&mut h, json!({"kind":"skill","skill":roof}));
+    write(&mut h, json!({"kind":"skill","skill":walls}));
+    let before = state(&h)["memory"].clone();
+    assert_eq!(
+        write(&mut h, json!({"kind":"bundle","bundle":bundle()}))["error"],
+        "command_refused"
+    );
+    assert_eq!(state(&h)["memory"], before);
+}
+#[test]
 fn composition_invalid_writes_are_atomic_and_old_snapshots_roundtrip() {
     let mut h = setup();
     for members in [

@@ -245,6 +245,17 @@ impl Memory {
         for bundle in &self.bundles {
             bundle.validate()?;
             require(bundle.members.iter().all(|id| self.skill(id).is_some()))?;
+            // Validate the aggregate on every write, including member replacement.
+            // Do not consult eligibility: an ineligible bundle may become eligible later.
+            let resolved = composition::ResolvedBundle {
+                bundle: bundle.clone(),
+                skills: bundle
+                    .members
+                    .iter()
+                    .map(|id| self.skill(id).unwrap().clone())
+                    .collect(),
+            };
+            bounded(&resolved, composition::MAX_RESOLVED_BYTES)?;
         }
         for profile in &self.skill_profiles {
             label(&profile.skill_id)?;
