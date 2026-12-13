@@ -21,15 +21,12 @@ struct SettingsRowText: ViewModifier {
     func body(content: Content) -> some View {
         if grouped {
             content
-                .font(.system(size: 15 * scale, weight: .medium))
+                .font(.system(size: 18 * scale, weight: .semibold))
                 .foregroundColor(isError
                     ? (scheme == .dark ? SoftmaxDesignTokens.Dark.danger : SoftmaxDesignTokens.Light.danger)
                     : (scheme == .dark ? .white : .black))
-                // Resolve text against opaque pixels at the leaf. Native Form
-                // rows use a material even when listRowBackground is supplied;
-                // inherited row ink alone does not remove that compositing.
-                .background(scheme == .dark
-                    ? SoftmaxDesignTokens.Dark.surface : SoftmaxDesignTokens.Light.surface)
+                // Keep copy on the native grouped row surface. A leaf fill
+                // creates conspicuous rectangles without improving the audit.
         } else {
             content
         }
