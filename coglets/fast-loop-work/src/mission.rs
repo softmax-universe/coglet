@@ -235,8 +235,8 @@ fn planned<H: Host>(
     } else {
         (Reconcile::Replace, r.id, r.intent)
     };
-    let mut binding = json!({"request":r.correlation,"reconciliation":mode,"mission":mission,
-        "intent":intent});
+    let mut binding =
+        json!({"request":r.correlation,"reconciliation":mode,"mission":mission,"intent":intent});
     plan.append(binding.as_object_mut().unwrap());
     let Ok(u) = serde_json::from_value::<UserIntent>(Value::Object(plan)) else {
         return Ok(());

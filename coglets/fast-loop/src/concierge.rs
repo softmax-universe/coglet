@@ -265,13 +265,11 @@ impl Router {
             return self.concierge_face(ctx, s, e, &pending.user, FALLBACK);
         };
         self.concierge_face(ctx, s, e, &pending.user, &reply)?;
-        // A clarification wins even if the model also emitted a route or
-        // mislabeled a question as an acknowledgement.
-        if kind != ReplyKind::Ack || reply.contains(['?', '？']) || decision.load_context.is_some()
-        {
-            return Ok(());
-        }
-        let Some(route) = decision.route_slow else {
+        let Some(route) = decision.route_slow.filter(|_| {
+            kind == ReplyKind::Ack
+                && !reply.contains(['?', '？'])
+                && decision.load_context.is_none()
+        }) else {
             return Ok(());
         };
         let Some(mode @ ("start" | "steer" | "cancel")) = route["mode"].as_str() else {

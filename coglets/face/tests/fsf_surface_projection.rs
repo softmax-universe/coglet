@@ -878,10 +878,11 @@ fn acknowledged_slow_preamble_updates_progress_without_duplicate_chat_or_speech(
     let mut tagged = focus(1, "castle");
     tagged.payload.insert(
         "intent".into(),
-        "[concierge_acked] Build a castle [concierge]".into(),
+        ciborium::Value::Text("[concierge_acked] Build a castle [concierge]".into()),
     );
     let mut prep = report(1, "castle", "working", 0, 10);
-    prep.payload.insert("concierge_acked".into(), true.into());
+    prep.payload
+        .insert("concierge_acked".into(), ciborium::Value::Bool(true));
     let first = inbox(&mut m, &[tagged, prep]);
     let actions = run(&mut m, 1, &[first]).unwrap();
     assert_eq!(
