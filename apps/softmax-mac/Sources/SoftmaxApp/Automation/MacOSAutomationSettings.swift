@@ -20,6 +20,7 @@ import SwiftUI
 struct MacOSAutomationSettings: View {
     let registry: ControlRegistry
     let failure: (ControlRegistryFailure) -> Void
+    let openPrivacy: (String) -> Void
     @Environment(\.colorScheme) private var scheme
     @State private var drive = false
     @State private var finder = false
@@ -58,12 +59,6 @@ struct MacOSAutomationSettings: View {
         .onAppear {
             drive = policy.stepEnabled
             finder = policy.templateEnabled
-        }
-    }
-
-    private func openPrivacy(_ pane: String) {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") {
-            NSWorkspace.shared.open(url)
         }
     }
 }

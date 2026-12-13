@@ -259,7 +259,8 @@ struct SettingsView: View {
                             BrowserSettingsView(service: model.browserService, registry: model.appControls, failure: model.appControlFailure)
                             BrowserWorkSettingsView(shell: model)
                             Divider()
-                            MacOSAutomationSettings(registry: model.appControls, failure: model.appControlFailure)
+                            MacOSAutomationSettings(registry: model.appControls, failure: model.appControlFailure,
+                                openPrivacy: model.openPrivacy)
                         }
                     }
                     if let message = model.attentionMessage { Text(message).modifier(SoftmaxErrorText()).textSelection(.enabled) }
