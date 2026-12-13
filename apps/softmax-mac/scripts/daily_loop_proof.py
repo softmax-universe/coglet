@@ -46,6 +46,25 @@ def runtime_root(path):
     return root
 
 
+def require_work_inputs(root):
+    """Reject speech-only fixtures before building or reserving a live attempt.
+
+    RuntimeHost remains the authority for catalog, binding and grant validation;
+    this only diagnoses missing installer inputs, never repairs a retained guest.
+    """
+    setup = json.loads((root / "runtime.json").read_text())["setup"]
+    manifest = setup["manifest"]
+    capabilities = {"intent.request", "intent.cancel", "speech.work_result", "speech.work_state"}
+    subscriptions = {"intent.report", "speech.work_intent", "speech.work_done"}
+    if (not capabilities.issubset(manifest.get("required_capabilities", []))
+            or not subscriptions.issubset(manifest.get("subscriptions", []))
+            or "/code/face/work.json" not in setup.get("initial_files", {})):
+        raise ValueError("Steel-Thread Work inputs missing; provision a distinct runtime with install_steel_thread.py")
+    for name in ("router_binding.json", "work_router.json"):
+        if not (root / name).is_file():
+            raise ValueError("Steel-Thread Work inputs missing: " + name)
+
+
 ATTEMPT_MARKER = ".daily-loop-attempt"
 
 
@@ -152,6 +171,7 @@ def main():
         parser.error("native macOS required")
     root = runtime_root(args.runtime)
     require_fresh_attempt(root)
+    require_work_inputs(root)
     helpers = verified_helpers(args.app, {"cogletd": args.cogletd_sha256, "coglet-hub": args.hub_sha256}, args.team)
     package = Path(__file__).resolve().parents[1] / "proofs/daily-loop"
     # Build before reserving a live attempt; no assignments have been submitted yet.
