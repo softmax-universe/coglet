@@ -36,6 +36,7 @@ pub mod saga;
 mod sender;
 #[cfg(test)]
 mod tests;
+pub mod turn;
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct EventGrant {
@@ -71,6 +72,7 @@ struct State {
     presence_clock: Arc<dyn Fn() -> Option<crate::presence::MonotonicSample> + Send + Sync>,
     live: std::collections::BTreeMap<EndpointId, Liveness>,
     next_connection: u64,
+    turns: Arc<turn::Telemetry>,
     console_targets: std::collections::BTreeSet<String>,
     console_events: std::collections::VecDeque<Value>,
     console_cursors: std::collections::BTreeMap<String, u64>,
@@ -90,6 +92,7 @@ struct DispatchFence {
 }
 #[derive(Clone)]
 pub struct Kernel {
+    turns: Arc<turn::Telemetry>,
     state: Arc<Mutex<State>>,
     blocking: Arc<Semaphore>,
     control: Arc<Semaphore>,
@@ -180,6 +183,7 @@ impl State {
         Ok(r)
     }
     fn operation(&mut self, context: RequestContext, request: &Value) -> Result<Value> {
+        let submitted = std::time::Instant::now();
         if context.local != self.hub || !valid("hub-request", request) {
             return Err(Error::Invalid);
         }
@@ -331,9 +335,24 @@ impl State {
                 }
                 let offset = request["params"]["offset"].as_u64().ok_or(Error::Invalid)?;
                 self.authorize(peer, target, method)?;
+                let retained_batch: bool = self.store.db.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM batches WHERE peer=?1 AND target=?2 AND offset=?3)",
+                    params![peer.to_string(), target, offset.to_string()], |r| r.get(0))?;
                 let next = self
                     .store
                     .admit_events(&peer.to_string(), target, offset, events)?;
+                // Payload-free turn receipt after authenticated durable admission,
+                // before any downstream observation/memory/model work. Event retries
+                // keep their original correlation and do not emit a second receipt.
+                for event in events {
+                    if !retained_batch && event["kind"] == "speech.end" {
+                        if let Some(id) = event["correlation_id"].as_str() {
+                            // Diagnostics must not turn a committed admission
+                            // into an apparent failure (and trigger replay).
+                            let _ = self.turns.admit(target, id, submitted);
+                        }
+                    }
+                }
                 // Non-consuming, payload-free observation AFTER durable admission.
                 // Cursor retries do not create new traffic. Disabled by default.
                 if self.console_targets.contains(target)
@@ -450,8 +469,11 @@ impl Kernel {
         let authority = Authority::open(root.as_ref().join("kernel.db"))?;
         #[cfg(unix)]
         sender::initialize(&store.db)?;
+        let turns = Arc::new(turn::Telemetry::default());
         Ok(Self {
+            turns: turns.clone(),
             state: Arc::new(Mutex::new(State {
+                turns,
                 browser_work: None,
                 realtime_replies: Vec::new(),
                 elapsed,

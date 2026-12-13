@@ -41,6 +41,7 @@ path = "src/bin/browser_installed_host.rs"
 required-features = ["browser-installed-host"]
 
 [dependencies]
+coglet-trace = { path = "../coglet-trace" }
 coglet-proto = { path = "../coglet-proto" }
 # All live router validation uses the current generated contract.
 coglet-types-current = { package = "coglet-types", path = "../coglet-types" }

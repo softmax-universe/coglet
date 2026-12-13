@@ -58,7 +58,7 @@ impl Kernel {
                         }
                     }
                 }
-                targets.push(json!({"coglet":target,"device":registration.device,"connected":connected,"events":events,"status":status}));
+                targets.push(json!({"coglet":target,"device":registration.device,"connected":connected,"events":events,"status":status,"turn_latency":s.turns.snapshot(target)?}));
             }
             let cogent = format!("hub:{}",s.hub);
             // Failure is unknown, never an empty/absent presence claim.

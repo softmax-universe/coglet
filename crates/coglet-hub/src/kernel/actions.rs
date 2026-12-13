@@ -124,7 +124,18 @@ impl Kernel {
             if pending>=256 {return Err(Error::Full);}
             tx.execute("INSERT INTO deliveries(target,id,intent,request) VALUES(?1,?2,?3,?4)",params![target,id,serde_json::to_string(&intent)?,serde_json::to_string(&request)?])?;
             audit(&tx,json!({"method":"hub.actions","operation_id":id,"target":target,"actor":context["actor"],"ticket":context["ticket"],"outcome":"retained"}))?;
-            tx.commit()?; Ok(request)
+            tx.commit()?;
+            if let Some(turn) = action["correlation_id"].as_str() {
+                let milestone = if action["capability"] == "speech.speak_chunk" {
+                    coglet_trace::latency::Milestone::FirstReply
+                } else {
+                    coglet_trace::latency::Milestone::FirstAction
+                };
+                if let Ok(mut latency) = s.turns.latency.lock() {
+                    latency.milestone(&target, turn, milestone);
+                }
+            }
+            Ok(request)
         }).await
     }
     /// Claims one dispatch durably before network I/O. A lost/ambiguous response

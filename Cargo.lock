@@ -648,6 +648,7 @@ dependencies = [
  "coglet-mock",
  "coglet-proto",
  "coglet-runtime",
+ "coglet-trace",
  "coglet-transform",
  "coglet-types",
  "coglet-worker-control",
