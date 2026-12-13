@@ -2,11 +2,10 @@
 //! Expectations are neutral Python inputs (`phases.*`), never wire replies or
 //! production state. Every durable frame is inspected so a transient applied
 //! write cannot be erased by a later restoration.
-use serde_json::{Value, json};
 #[allow(dead_code)]
-#[path = "router2_boundary_oracle.rs"]
-pub(crate) mod boundary;
+pub(crate) use crate::boundary_oracle as boundary;
 use boundary::native;
+use serde_json::{Value, json};
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
 /// First differing paths only: a failing proof names what differs, never the whole ledger.

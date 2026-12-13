@@ -2,11 +2,10 @@
 //! Expectations are neutral Python inputs, not successful wire replies. Observe
 //! queued/cancelled custody while a real native attempt remains unresolved, then
 //! again after its actual completion and before/after receiver reopen.
+#[allow(dead_code)]
+pub(crate) use crate::native_oracle as native;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-#[allow(dead_code)]
-#[path = "router2_native_oracle.rs"]
-pub(crate) mod native;
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
 fn same(got: &Value, want: &Value, what: &str) -> Result<(), Error> {

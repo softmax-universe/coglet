@@ -1,6 +1,7 @@
 use super::*;
 
 #[test]
+#[ignore = "requires compiled guest; use the qualification runner"]
 fn publication_and_restore_advance_clock_floor_across_reopen() {
     let mut f = Fixture::new();
     let mut r = f
@@ -21,6 +22,7 @@ fn publication_and_restore_advance_clock_floor_across_reopen() {
 }
 
 #[test]
+#[ignore = "requires compiled guest; use the qualification runner"]
 fn transaction_seam_acquires_writer_before_authority_reads() {
     let mut f = Fixture::new();
     let other = Store::open(f.path()).unwrap();
@@ -51,6 +53,7 @@ fn transaction_seam_acquires_writer_before_authority_reads() {
 }
 
 #[test]
+#[ignore = "requires compiled guest; use the qualification runner"]
 fn transaction_seam_refuses_stale_deferred_snapshot_after_revoke() {
     let mut f = Fixture::new();
     let other = Store::open(f.path()).unwrap();

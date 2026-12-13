@@ -1,8 +1,0 @@
-    Finished `test` profile [unoptimized] target(s) in 0.25s
-     Running unittests src/lib.rs (target/debug/build/coglet-runtime/32257056694293cd/out/coglet_runtime-32257056694293cd)
-
-running 1 test
-test device::manage_control_tests::production_installed_patch_cas_private_files_and_interrupted_sql_mirror ... ok
-
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 166 filtered out; finished in 3.92s
-

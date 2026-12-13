@@ -24,7 +24,7 @@ def runtime_targets(metadata):
         raise ValueError("expected exactly one runtime package")
     package = packages[0]
     # Match Cargo's default + native-engine feature closure. Explicit target
-    # selection otherwise incorrectly selects opt-in m1-tests/echo-smoke targets
+    # selection otherwise incorrectly selects feature-gated targets
     # that the original unfiltered Cargo invocation does not execute.
     enabled = {"default", "native-engine"}
     pending = list(enabled)

@@ -18,4 +18,4 @@ Run `pytest spec/tests`, `codegen/run --check`, the independent
 `codegen/cross_check.py`, harness regression tests and `conformance/run` in the
 pinned test environment. Schemas, goldens and executable case contracts are not
 an implementation or native/device conformance claim. See the
-[owned M1 qualification gates](../../docs/reviews/spec-v0-m1-gates.md).
+[owned M1 qualification gates](https://github.com/softmax-universe/coglet/blob/f91bf295ada3e4b2dcb470e4bbfc6e5c36c16ec6/docs/reviews/spec-v0-m1-gates.md).

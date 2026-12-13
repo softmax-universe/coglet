@@ -134,6 +134,10 @@ measurement) met every threshold: `analyze.py check thresholds.json rerun/` → 
 (barge stop p95 116.6 ms, heard error p95 80.3 ms, 60/60 word-exact, 0 over-credited,
 80/80 conformant, 0 missed).
 
+The original raw session and `thresholds.json` are archived in
+[Git history](https://github.com/softmax-universe/coglet/tree/f91bf295ada3e4b2dcb470e4bbfc6e5c36c16ec6/docs/acoustic/m2b-mini-2026-11-27).
+Restore that historical threshold file before re-verifying:
+
 To re-verify: `scripts/acoustic/run.sh <out> --barge-runs 15 --capture-runs 20
 --stimulus-runs 20 --seed N`, then `scripts/acoustic/analyze.py check
 docs/acoustic/m2b-mini-2026-11-27/thresholds.json <out>`.

@@ -32,8 +32,11 @@ pub fn transcription_session_update(
     }
     let mut transcription = json!({
         "model": "gpt-4o-transcribe",
-        "prompt": context.prompt(),
     });
+    let prompt = context.asr_prompt();
+    if !prompt.is_empty() {
+        transcription["prompt"] = json!(prompt);
+    }
     if let Some(language) = language {
         transcription["language"] = json!(language);
     }
@@ -126,6 +129,7 @@ pub struct RealtimeTokenMinter<S> {
     endpoint: Url,
     client: Client,
     secrets: S,
+    transcription_session: Option<Value>,
 }
 
 impl<S: SecretStore> RealtimeTokenMinter<S> {
@@ -169,12 +173,43 @@ impl<S: SecretStore> RealtimeTokenMinter<S> {
             endpoint,
             client,
             secrets,
+            transcription_session: None,
         })
+    }
+
+    /// OpenAI transcription-only minter. Policy/model/context must be authorized
+    /// by the embedding host, never taken directly from an untrusted app request.
+    /// `manual_turns` disables VAD so the host commits each utterance explicitly.
+    /// Reuses the same secret resolution, HTTP limits and receipt validation.
+    pub fn new_transcription(
+        config: RealtimeTokenConfig,
+        secrets: S,
+        context: &crate::transcript_cleaner::VoiceContext,
+        language: Option<&str>,
+        manual_turns: bool,
+    ) -> Result<Self> {
+        if config.provider != RealtimeProvider::OpenAiRealtime {
+            return Err("transcription mint requires OpenAI".into());
+        }
+        let mut session = transcription_session_update(context, language)?["session"].take();
+        session["audio"]["input"]["transcription"]["model"] = json!(config.model);
+        if manual_turns {
+            session["audio"]["input"]["turn_detection"] = Value::Null;
+        }
+        let mut minter = Self::new(config, secrets)?;
+        minter.transcription_session = Some(session);
+        Ok(minter)
     }
 
     /// Provider request body (pure; contains no secret).
     pub fn request_body(&self, now_unix: u64) -> Value {
         let ttl = self.config.ttl.as_secs();
+        if let Some(session) = &self.transcription_session {
+            return json!({
+                "expires_after": {"anchor": "created_at", "seconds": ttl},
+                "session": session,
+            });
+        }
         match self.config.provider {
             RealtimeProvider::OpenAiRealtime => {
                 let mut session = json!({"type": "realtime", "model": self.config.model});
@@ -252,7 +287,11 @@ impl<S: SecretStore> RealtimeTokenMinter<S> {
         }
         let body: Value =
             serde_json::from_slice(&raw).map_err(|_| "invalid realtime mint receipt")?;
-        parse_receipt(&self.config, &body, now_unix)
+        let mut token = parse_receipt(&self.config, &body, now_unix)?;
+        if self.transcription_session.is_some() {
+            token.connect_url = "wss://api.openai.com/v1/realtime?intent=transcription".into();
+        }
+        Ok(token)
     }
 }
 

@@ -18,8 +18,8 @@ The browser-era prototypes, icon explorations and November 24 audit captures hav
 From repository root, with Python 3, [uv](https://docs.astral.sh/uv/) and Cairo installed:
 
 ```sh
-uv run --with cairosvg==2.9.1 python apps/softmax-mac/Design/generate-assets.py
-bash scripts/check-assets.sh
+uv run --with cairosvg==2.9.1 --with pillow==13.0.0 python apps/softmax-mac/Design/generate-assets.py
+python3 scripts/check-assets.py
 ```
 
 The generator rebuilds all exports from its vector definitions and the JSON token definition; preserve edits there before regenerating. The asset checker uses only the Python standard library, validates dimensions and PNG CRCs, the complete macOS slot set, SVG monochrome constraints, animation frame presence/variation, layered Face sources, Swift-token correspondence and text contrast. The `docs` CI job runs it on pushes and PRs.

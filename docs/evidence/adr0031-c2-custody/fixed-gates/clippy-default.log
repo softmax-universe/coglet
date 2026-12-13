@@ -1,6 +1,0 @@
-{"source": "49d8dddf87492165345e212bb6cf908674e726f4", "host": "hermes-worker-a3", "name": "clippy-default", "command": ["cargo", "clippy", "--locked", "-j2", "-p", "coglet-proto", "-p", "coglet-runtime", "--all-targets", "--", "-D", "warnings"], "start": "2026-11-29T20:46:25.448634+00:00"}
-    Checking coglet-proto v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-proto)
-    Checking coglet-hub v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-hub)
-    Checking coglet-runtime v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-runtime)
-    Checking coglet-mock v0.1.0 (/home/ubuntu/.hermes/kanban/workspaces/t_01a2104f04bd501f/repo/crates/coglet-mock)
-    Finished `dev` profile [unoptimized] target(s) in 10.22s

@@ -29,7 +29,6 @@ Security & fail-closed guarantees:
 from __future__ import annotations
 
 import argparse
-import hashlib
 import io
 import json
 import os
@@ -46,7 +45,7 @@ if str(_SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPT_DIR))
 
 import ci_paths  # noqa: E402
-from softmax_mac_tree_hash import (  # noqa: E402
+from ci_inputs import (  # noqa: E402
     ATTESTATION_FILENAME,
     ATTESTATION_SCHEMA,
     HEX64_RE,
@@ -56,6 +55,7 @@ from softmax_mac_tree_hash import (  # noqa: E402
     _parse_bool,
     _step_succeeded,
     commit_exists,
+    compute_tree_hash as _compute_tree_hash,
 )
 
 SUITES = ("rust", "conformance")
@@ -127,44 +127,10 @@ def is_suite_tree_input(suite: str, path: str) -> bool:
 def compute_suite_tree_hash(repo: Path, suite: str, rev: str = "HEAD") -> str:
     """Compute deterministic domain-separated SHA-256 over `suite` inputs at `rev`."""
     _validate_suite(suite)
-    if not rev or rev.startswith("-"):
-        raise ValueError(f"invalid git revision: {rev!r}")
-    res = subprocess.run(
-        ["git", "-C", str(repo), "ls-tree", "-r", "--full-tree", "-z", rev],
-        capture_output=True,
-        check=False,
+    return _compute_tree_hash(
+        repo, rev, predicate=lambda path: is_suite_tree_input(suite, path),
+        domain=domain_separator_for_suite(suite),
     )
-    if res.returncode != 0:
-        stderr = res.stderr.decode("utf-8", errors="replace").strip()
-        raise RuntimeError(f"git ls-tree failed for {rev!r}: {stderr}")
-
-    matched: list[tuple[bytes, str, str, str]] = []
-    for raw_entry in res.stdout.split(b"\0"):
-        if not raw_entry:
-            continue
-        if b"\t" not in raw_entry:
-            raise ValueError(f"malformed git ls-tree entry: {raw_entry!r}")
-        header_bytes, raw_path = raw_entry.split(b"\t", 1)
-        parts = header_bytes.decode("ascii").split(" ")
-        if len(parts) != 3:
-            raise ValueError(f"malformed git ls-tree header: {header_bytes!r}")
-        mode, obj_type, oid = parts
-        if not HEX_OID_RE.fullmatch(oid):
-            raise ValueError(f"invalid git object id: {oid!r}")
-        decoded_path = raw_path.decode("utf-8", errors="surrogateescape")
-        if is_suite_tree_input(suite, decoded_path):
-            matched.append((raw_path, mode, obj_type, oid))
-
-    if not matched:
-        raise ValueError(f"no {suite} input files matched in git tree {rev!r}")
-
-    matched.sort(key=lambda item: item[0])
-    digest = hashlib.sha256(domain_separator_for_suite(suite))
-    for raw_path, mode, obj_type, oid in matched:
-        digest.update(f"{mode} {obj_type} {oid}\t".encode("ascii"))
-        digest.update(raw_path)
-        digest.update(b"\0")
-    return digest.hexdigest()
 
 
 def write_attestation(
