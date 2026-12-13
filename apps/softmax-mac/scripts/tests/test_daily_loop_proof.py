@@ -58,6 +58,44 @@ class DailyLoopProofTests(unittest.TestCase):
                 with self.assertRaises(ValueError): proof.runtime_root(alias)
                 with self.assertRaises(ValueError): proof.runtime_root(home)
 
+    def test_work_inputs_require_explicit_guest_selections_and_router_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            setup = {"manifest": {"required_capabilities": ["intent.request", "intent.cancel", "speech.work_result", "speech.work_state"],
+                                  "subscriptions": ["intent.report", "speech.work_intent", "speech.work_done"]},
+                     "initial_files": {"/code/face/work.json": "00"}}
+            def save():
+                (root / "runtime.json").write_text(json.dumps({"setup": setup}))
+            save()
+            for name in ("router_binding.json", "work_router.json"):
+                with self.assertRaisesRegex(ValueError, "Work inputs missing"):
+                    proof.require_work_inputs(root)
+                (root / name).write_text("{}")
+            proof.require_work_inputs(root)
+            for field in ("required_capabilities", "subscriptions"):
+                original = setup["manifest"][field][:]
+                for selection in original:
+                    setup["manifest"][field] = [s for s in original if s != selection]
+                    save()
+                    with self.assertRaisesRegex(ValueError, "Work inputs missing"):
+                        proof.require_work_inputs(root)
+                setup["manifest"][field] = original
+            setup["initial_files"].clear(); save()
+            with self.assertRaisesRegex(ValueError, "Work inputs missing"):
+                proof.require_work_inputs(root)
+            self.assertFalse((root / proof.ATTEMPT_MARKER).exists())
+            self.assertFalse((root / "runtime.wal").exists())
+
+    def test_missing_setup_and_manifest_diagnose_without_reserving(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for runtime in ({}, {"setup": {}}, {"setup": None}, {"setup": {"manifest": None}}, []):
+                (root / "runtime.json").write_text(json.dumps(runtime))
+                with self.assertRaisesRegex(ValueError, "Work inputs missing"):
+                    proof.require_work_inputs(root)
+                self.assertFalse((root / proof.ATTEMPT_MARKER).exists())
+                self.assertFalse((root / "runtime.wal").exists())
+
     def test_consumed_fixture_refuses_even_with_new_evidence_name(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
