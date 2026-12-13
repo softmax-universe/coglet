@@ -1,3 +1,4 @@
+import CogletTypes
 import SwiftUI
 import AppKit
 import SoftmaxAppSurface

@@ -1,10 +1,9 @@
-import Foundation
+import CogletTypes
 
-// Product-private exact UTF-8 lookup; generated CBOR maps intentionally aren't
-// Swift dictionaries (which normalize Unicode equality).
+// Generated product records use the SDK value without exporting SDK internals.
 extension CBORValue {
-    subscript(_ key: String) -> CBORValue? {
-        guard case .map(let fields) = self else { return nil }
-        return fields.first { $0.key.utf8.elementsEqual(key.utf8) }?.value
+    func requireMap() throws -> [CBORMapEntry] {
+        guard case .map(let entries) = self else { throw CBORFailure.invalid("expected map") }
+        return entries
     }
 }

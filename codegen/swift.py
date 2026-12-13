@@ -25,12 +25,12 @@ def field_name(value):
     return '`' + value + '`'
 
 
-def _compile_swift_ir(rules):
+def _compile_swift_ir(rules, codec='CBORCodec', message_protocol='CBORMessage'):
     from target_ir import require_v1
     require_v1(rules)
     definitions = dict(rules)
     names = {}
-    reserved = {'Swift', 'Foundation', 'Any', 'Set', 'Equatable', 'Sendable', 'CBORValue', 'CBORMapEntry', 'CBORCodec', 'CBORConvertible', 'CBORMessage', 'CBORFailure', 'SchemaNode', 'SchemaField', 'SchemaTupleItem', 'GeneratedSchema', 'NSRegularExpression', 'NSRange'}
+    reserved = {codec, message_protocol, 'Swift', 'Foundation', 'Any', 'Set', 'Equatable', 'Sendable', 'CBORValue', 'CBORMapEntry', 'CBORCodec', 'CBORConvertible', 'CBORMessage', 'CBORFailure', 'SchemaNode', 'SchemaField', 'SchemaTupleItem', 'GeneratedSchema', 'NSRegularExpression', 'NSRange'}
 
     def register(key, swift_name):
         if swift_name in reserved or swift_name in names.values():
@@ -195,7 +195,7 @@ def _compile_swift_ir(rules):
         if op not in ('record', 'union') or op == 'record' and 'rest' in node:
             type_blocks[key] = [f'public typealias {cls} = {typ(node, cls, key)}']
             continue
-        block = [f'public {"indirect enum" if op == "union" else "struct"} {cls}: CBORMessage, Sendable {{', f'    public static let schemaRule = {quote(key)}']
+        block = [f'public {"indirect enum" if op == "union" else "struct"} {cls}: {message_protocol}, Sendable {{', f'    public static let schemaRule = {quote(key)}']
         if op == 'record':
             fields = node['fields']
             ids = [field_name(f['name']) for f in fields]
@@ -207,18 +207,18 @@ def _compile_swift_ir(rules):
             args = ', '.join(f'{i}: {t}' + ('? = nil' if f['optional'] else '') for f, i, t in zip(fields, ids, types))
             block += [f'    public init({args}) {{']
             block += [f'        self.{i} = {i}' for i in ids]
-            block += ['    }', '    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {', '        try CBORCodec.checkDepth(depth)', '        try CBORCodec.validate(Self.schemaRule, cborValue)']
+            block += ['    }', '    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {', f'        try {codec}.checkDepth(depth)', f'        try {codec}.validate(Self.schemaRule, cborValue)']
             if fields:
                 block += ['        let entries = try cborValue.requireMap()']
                 for f, i, t in zip(fields, ids, types):
-                    lookup = 'CBORCodec.field(entries, ' + quote(f['name']) + ')'
+                    lookup = f'{codec}.field(entries, ' + quote(f['name']) + ')'
                     if f['optional']:
                         block += [f'        self.{i} = try {lookup}.map {{ try {t}.init(cborValue: $0, depth: depth + 1) }}']
                     else:
-                        block += [f'        self.{i} = try {t}.init(cborValue: CBORCodec.required({lookup}), depth: depth + 1)']
+                        block += [f'        self.{i} = try {t}.init(cborValue: {codec}.required({lookup}), depth: depth + 1)']
             else:
                 block += ['        _ = try cborValue.requireMap()']
-            block += ['    }', '    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {', '        try CBORCodec.checkDepth(depth)']
+            block += ['    }', '    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {', f'        try {codec}.checkDepth(depth)']
             if fields:
                 block += ['        var entries: [CBORMapEntry] = []']
                 for f, i in zip(fields, ids):
@@ -228,17 +228,17 @@ def _compile_swift_ir(rules):
                         block += [f'        entries.append(.init({quote(f["name"])}, try self.{i}.cborValue(depth: depth + 1)))']
             else:
                 block += ['        let entries: [CBORMapEntry] = []']
-            block += ['        let value = CBORValue.map(entries)', '        try CBORCodec.validate(Self.schemaRule, value)', '        return value', '    }']
+            block += ['        let value = CBORValue.map(entries)', f'        try {codec}.validate(Self.schemaRule, value)', '        return value', '    }']
         else:
             types = [typ(v, cls + 'Variant' + str(i + 1), key) for i, v in enumerate(node['items'])]
             block += [f'    case variant{i + 1}({t})' for i, t in enumerate(types)]
-            block += ['    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {', '        try CBORCodec.checkDepth(depth)']
+            block += ['    public init(cborValue: CBORValue, depth: Swift.Int = 0) throws {', f'        try {codec}.checkDepth(depth)']
             for i, (v, t) in enumerate(zip(node['items'], types)):
-                block += [f'        if (try? CBORCodec.validateNode({schema(v)}, cborValue)) != nil {{', f'            self = .variant{i + 1}(try {t}.init(cborValue: cborValue, depth: depth))', '            return', '        }']
-            block += ['        throw CBORFailure.invalid("no union branch matched")', '    }', '    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {', '        try CBORCodec.checkDepth(depth)', '        let value: CBORValue', '        switch self {']
+                block += [f'        if (try? {codec}.validateNode({schema(v)}, cborValue)) != nil {{', f'            self = .variant{i + 1}(try {t}.init(cborValue: cborValue, depth: depth))', '            return', '        }']
+            block += ['        throw CBORFailure.invalid("no union branch matched")', '    }', '    public func cborValue(depth: Swift.Int = 0) throws -> CBORValue {', f'        try {codec}.checkDepth(depth)', '        let value: CBORValue', '        switch self {']
             for i, branch in enumerate(node['items']):
-                block += [f'        case .variant{i + 1}(let v):', '            value = try v.cborValue(depth: depth)', f'            try CBORCodec.validateNode({schema(branch)}, value)']
-            block += ['        }', '        try CBORCodec.validate(Self.schemaRule, value)', '        return value', '    }']
+                block += [f'        case .variant{i + 1}(let v):', '            value = try v.cborValue(depth: depth)', f'            try {codec}.validateNode({schema(branch)}, value)']
+            block += ['        }', f'        try {codec}.validate(Self.schemaRule, value)', '        return value', '    }']
         block += ['}']
         type_blocks[key] = block
 
@@ -248,7 +248,7 @@ def _compile_swift_ir(rules):
     for key, node in definitions.items():
         if node['op'] == 'record' and 'rest' not in node:
             for field in node['fields']:
-                if field_name(field['name']).strip('`') in names.values():
+                if field_name(field['name']).strip('`') in set(names.values()) | {codec, message_protocol}:
                     raise ValueError('Swift field/type identifier collision in ' + key + ': ' + field['name'])
 
     schema_exprs = {key: schema(node) for key, node in definitions.items()}
@@ -362,12 +362,13 @@ def generate_swift_files(rules):
     return files
 
 
-def generate_swift(rules):
+def generate_swift(rules, *, codec='CBORCodec', message_protocol='CBORMessage', imports=()):
     """Single-file Swift output for standalone callers such as product app surfaces."""
-    names, definitions, _, type_blocks, schema_exprs = _compile_swift_ir(rules)
+    names, definitions, _, type_blocks, schema_exprs = _compile_swift_ir(rules, codec, message_protocol)
     lines = [
         HEADER,
         'import Foundation',
+        *('import ' + module for module in imports),
         '',
         'internal enum GeneratedSchema {',
         '    static let rules: [Swift.String: SchemaNode] = {',
@@ -381,7 +382,7 @@ def generate_swift(rules):
         '    }()',
         '',
         '    static func typedRoundTrip(rule: Swift.String, bytes: [Swift.UInt8]) throws -> [Swift.UInt8] {',
-        '        let value = try CBORCodec.decode(rule: rule, bytes: bytes)',
+        f'        let value = try {codec}.decode(rule: rule, bytes: bytes)',
         '        let typed: CBORValue',
         '        switch rule {',
     ]
@@ -390,7 +391,7 @@ def generate_swift(rules):
     lines += [
         '        default: throw CBORFailure.invalid("unknown typed rule")',
         '        }',
-        '        return try CBORCodec.encode(rule: rule, value: typed)',
+        f'        return try {codec}.encode(rule: rule, value: typed)',
         '    }',
         '}',
         '',
