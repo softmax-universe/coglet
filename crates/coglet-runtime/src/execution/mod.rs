@@ -431,6 +431,10 @@ struct StagedBoundary {
     runtime: Runtime,
 }
 
+#[cfg(test)]
+#[path = "../wal_runtime_growth_tests.rs"]
+mod wal_runtime_growth_tests;
+
 /// Serial durable coordinator. Admission and consumption commit host metadata
 /// together with files/journal; dispatchers may observe only committed state.
 pub struct RuntimeService {

@@ -1,4 +1,5 @@
 use super::*;
+use crate::cbor;
 use crate::journal::DurableStore;
 use serde_json::json;
 use std::io::Write;
@@ -93,7 +94,7 @@ fn delta_database_exact_bytes_artifact_receipt_and_logs_survive_reopen() {
     let mut exported = Vec::new();
     store.export_journal(&mut exported).unwrap();
     drop(store);
-    assert!(frames(&path)[1].get(KEY).is_some());
+    assert!(frames(&path)[1].get(STAGED_KEY).is_some());
     let reopened = DurableStore::open_completed(&path).unwrap();
     assert_eq!(reopened.state(), Some(&state));
     assert_eq!(reopened.database_record_bytes(0), Some(exact.as_slice()));
@@ -208,7 +209,7 @@ fn delta_wal_first_intent_shape_stays_below_eo1_headroom_and_recovers() {
     );
     let decoded = frames(&path);
     assert!(decoded[0].get("state").is_some());
-    assert!(decoded[1..].iter().all(|f| f.get(KEY).is_some()));
+    assert!(decoded[1..].iter().all(|f| f.get(STAGED_KEY).is_some()));
     drop(store);
     let mut reopened = DurableStore::open(&path).unwrap();
     assert_eq!(reopened.state(), Some(&state));
@@ -328,7 +329,7 @@ fn delta_wal_accepts_legacy_prefix_and_full_fallback_after_delta() {
     let bytes = std::fs::read(&path).unwrap();
     assert_eq!(&bytes[..prefix.len()], prefix);
     let decoded = frames(&path);
-    assert!(decoded[1].get(KEY).is_some());
+    assert!(decoded[1].get(STAGED_KEY).is_some());
     assert_eq!(decoded[2]["state"], json!({"small":true}));
     assert_eq!(
         DurableStore::open_completed(&path).unwrap().state(),
