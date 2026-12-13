@@ -350,19 +350,17 @@ final class SoftmaxUITests: XCTestCase {
         settings.buttons["settings.tab.connections"].click()
         XCTAssertFalse(grant.exists)
         XCTAssertFalse(settings.buttons["settings.connectedapps.macos.accessibility_settings"].exists)
-        let disclosure = settings.disclosureTriangles["Runtime & logs"]
+        let disclosure = settings.buttons["settings.connections.runtime_diagnostics"]
         let restart = settings.buttons["restartRuntime"]
         let scroll = settings.scrollViews.firstMatch
         XCTAssertFalse(restart.exists)
         reveal(disclosure, in: scroll)
-        disclosure.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
-            .withOffset(CGVector(dx: 26, dy: 0)).click()
+        disclosure.click()
         XCTAssertTrue(restart.waitForExistence(timeout: 5))
         reveal(restart, in: scroll)
         XCTAssertTrue(settings.buttons["settings.coglets.open_logs"].exists)
         reveal(disclosure, in: scroll)
-        disclosure.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
-            .withOffset(CGVector(dx: 26, dy: 0)).click()
+        disclosure.click()
         let collapsed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: restart)
         XCTAssertEqual(XCTWaiter.wait(for: [collapsed], timeout: 5), .completed)
     }
@@ -551,6 +549,12 @@ final class SoftmaxUITests: XCTestCase {
         let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"),
             object: settings.radioGroups["settings.general.appearance"])
         XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 5), .completed)
+        let voiceGroup = "settings.audio.voice_route"
+        XCTAssertEqual(settings.radioGroups.matching(identifier: voiceGroup).count, 1)
+        XCTAssertEqual(settings.radioButtons.count, 4)
+        for choice in ["local_mac", "openai_realtime", "gemini_live", "text"] {
+            XCTAssertEqual(settings.radioButtons.matching(identifier: voiceGroup + "." + choice).count, 1)
+        }
         settings.buttons["settings.tab.general"].click()
         XCTAssertTrue(settings.radioGroups["settings.general.appearance"].waitForExistence(timeout: 5))
         assertSelection(groups[0].0, groups[0].1, selected: "dark")

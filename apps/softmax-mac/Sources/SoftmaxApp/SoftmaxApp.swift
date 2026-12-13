@@ -186,7 +186,9 @@ final class ShellModel: ObservableObject {
             if menuBarOpen { realtimeVoice?.activity() }
         }
     }
-    @Published private(set) var appControlRegistrationFailed = false
+    // Read by the adapter and proof probes. A mount can fail during a SwiftUI
+    // update, so latching failure must not invalidate the view being mounted.
+    private(set) var appControlRegistrationFailed = false
     func appControlFailure(_ failure: ControlRegistryFailure) {
         // Never log native values, errors, tokens or text-field input.
         appControlRegistrationFailed = true

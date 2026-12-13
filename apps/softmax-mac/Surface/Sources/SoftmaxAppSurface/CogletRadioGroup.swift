@@ -103,8 +103,12 @@ public struct CogletRadioGroup: NSViewRepresentable {
                           choices.allSatisfy({ $0.id.hasPrefix(id + ".") }) else {
                         throw ControlRegistryFailure.invalidRegistration
                     }
-                    for choice in choices {
-                        try AppCBORCodec.validate("app-selection", .text(choice.value))
+                    // Sensitive groups project redacted values. Their native choices
+                    // can be outside app-selection, which still gates wire select.
+                    if !sensitive {
+                        for choice in choices {
+                            try AppCBORCodec.validate("app-selection", .text(choice.value))
+                        }
                     }
                     for choice in choices {
                         let button = RadioButton(title: choice.label, target: self, action: #selector(choose(_:)))
@@ -120,8 +124,8 @@ public struct CogletRadioGroup: NSViewRepresentable {
             }
             // Presentation changes retain native controls, focus and mounts.
             let pointSize = fontSize.isFinite && fontSize > 0 ? fontSize : 14
-            for button in buttons { button.font = .systemFont(ofSize: pointSize) }
-            invalidateIntrinsicContentSize()
+            let font = NSFont.systemFont(ofSize: pointSize)
+            for button in buttons where button.font != font { button.font = font }
             refreshButtons()
             synchronizePresentation()
             emitValues()
@@ -258,8 +262,9 @@ public struct CogletRadioGroup: NSViewRepresentable {
         }
         private func refreshButtons() {
             for (index, button) in buttons.enumerated() {
-                button.isEnabled = enabled
-                button.state = identity?.choices[index].value == selection?.wrappedValue ? .on : .off
+                let state: NSControl.StateValue = identity?.choices[index].value == selection?.wrappedValue ? .on : .off
+                if button.isEnabled != enabled { button.isEnabled = enabled }
+                if button.state != state { button.state = state }
             }
         }
         private func isEnabled(in native: NSWindow?) -> Bool {

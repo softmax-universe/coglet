@@ -369,6 +369,37 @@ final class CogletRadioGroupTests: XCTestCase {
         }
     }
 
+    func testSensitiveVoiceChoicesCanMountOutsideWireSelectionCatalog() throws {
+        let registry = ControlRegistry(revision: 0, currentRoute: { _ in "hotkey" })
+        let window = window(); defer { window.close() }
+        let parent = "settings.audio.voice_route"
+        let choices = ["local_mac", "openai_realtime", "gemini_live", "text"].map {
+            CogletRadioGroup.Choice(value: $0, label: $0, id: parent + "." + $0)
+        }
+        let group = CogletRadioGroup.NativeView(frame: .zero)
+        var selected = "local_mac"
+        group.configure(title: "Voice route", id: parent, registry: registry, window: "settings",
+            route: "hotkey", choices: choices, selection: Binding(get: { selected }, set: { selected = $0 }),
+            enabled: true, sensitive: true, failure: { XCTFail("Registration failed: \($0)") })
+        window.contentView?.addSubview(group)
+
+        let page = try controls(registry)
+        XCTAssertEqual(Set(page.keys), Set([parent] + choices.map(\.id)))
+        for control in page.values {
+            XCTAssertEqual(field(control, "sensitive"), .boolean(true))
+            XCTAssertEqual(field(control, "value"), .map([.init("kind", .text("redacted"))]))
+        }
+        let child = args(choices[1].id)
+        XCTAssertThrowsError(try registry.prepare(child, sensitive: false))
+        let request = try registry.prepare(child, sensitive: true)
+        XCTAssertThrowsError(try registry.perform(request, authorized: { false }))
+        XCTAssertEqual(selected, "local_mac")
+        try registry.perform(request, authorized: { true })
+        XCTAssertEqual(selected, "openai_realtime")
+        XCTAssertEqual(group.buttons[1].state, .on)
+        XCTAssertThrowsError(try registry.prepare(args(parent, value: "openai_realtime"), sensitive: true))
+    }
+
     func testInvalidChoiceStillRefusedBeforeRegistration() throws {
         let registry = ControlRegistry(revision: 0, currentRoute: { _ in "general" })
         let window = window(); defer { window.close() }
