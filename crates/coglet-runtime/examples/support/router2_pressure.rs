@@ -1,6 +1,6 @@
 //! Real native queue pressure; no handler-direct admissions or synthetic engine.
 //! All retained expectations originate in the neutral Python input generator.
-use crate::{Error, oracle, unary};
+use super::{Error, oracle, unary};
 use coglet_proto::wire;
 use coglet_runtime::RuntimeService;
 use serde_json::{Value, json};
