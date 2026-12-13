@@ -47,6 +47,14 @@ final class PeerClockSampler: @unchecked Sendable {
         return divisor.dividingFullWidth(value).quotient
     }
 
+    /// Read-only readiness check before reserving a live attempt. Keep the same
+    /// uncertainty bound as RuntimePeerClockSample; never warm up by entering WAL.
+    func preflight() throws {
+        let value = try sample()
+        guard value.afterUS >= value.beforeUS,
+              value.afterUS - value.beforeUS <= 500_000 else { throw ClockCommandError() }
+    }
+
     func sample() throws -> RuntimePeerClockSample {
         lock.lock(); defer { lock.unlock() }
         try Self.validateWrapper(executable)

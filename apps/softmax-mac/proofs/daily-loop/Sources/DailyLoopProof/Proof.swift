@@ -40,7 +40,7 @@ func receipt(_ phase: String, _ passed: Bool) {
     @MainActor static func main() async {
         setbuf(stdout, nil)
         let args = CommandLine.arguments
-        guard args.count == 3, args[2] == "--acknowledge-live-write",
+        guard args.count == 3, ["--acknowledge-live-write", "--check-peer-clock"].contains(args[2]),
               args[1].hasPrefix("/"),
               args[1].contains("/Library/Caches/hermes-coglet-fixtures/"),
               URL(fileURLWithPath: args[1]).standardizedFileURL.path == args[1],
@@ -71,6 +71,10 @@ func receipt(_ phase: String, _ passed: Bool) {
            let target = environment["COGLET_PROOF_RECEIVER"] {
             do {
                 let sampler = try PeerClockSampler(executable: URL(fileURLWithPath: command), peer: peer, target: target)
+                if args[2] == "--check-peer-clock" {
+                    try sampler.preflight()
+                    receipt("preflight", true); exit(0)
+                }
                 await host.configurePeerClockSamplerForTesting { try sampler.sample() }
             } catch {
                 receipt("preflight", false); exit(2)
@@ -78,6 +82,7 @@ func receipt(_ phase: String, _ passed: Bool) {
         } else if ["COGLET_PROOF_PEER_CLOCK_COMMAND", "COGLET_PROOF_PEER", "COGLET_PROOF_RECEIVER"].contains(where: { environment[$0] != nil }) {
             receipt("preflight", false); exit(2)
         }
+        guard args[2] != "--check-peer-clock" else { receipt("preflight", false); exit(2) }
         host.installScreenSurface(UnavailableOwner("screen."))
         host.installOverlaySurface(UnavailableOwner("overlay."))
         var session: String?
