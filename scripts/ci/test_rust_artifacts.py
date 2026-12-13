@@ -29,8 +29,8 @@ def field(step, key):
     return matches[0]
 
 
-def expand(name, attempt, mode="normal", arch="x86_64"):
-    return name.replace(MODE, mode).replace(ATTEMPT, str(attempt)).replace("${{ matrix.arch }}", arch)
+def expand(name, attempt, mode="normal", arch="x86_64", suffix=""):
+    return name.replace(MODE, mode).replace(ATTEMPT, str(attempt)).replace("${{ matrix.arch }}", arch).replace("${{ matrix.platform-suffix }}", suffix)
 
 
 def load(name, relative):
@@ -50,7 +50,7 @@ class WorkflowCustody(unittest.TestCase):
 
     def test_every_upload_and_download_is_current_attempt_only(self):
         uploads = [field(s, "name") for s in self.uploads]
-        expected = ["transform-native-${{ matrix.arch }}", "r3-publication",
+        expected = ["transform-native-${{ matrix.arch }}${{ matrix.platform-suffix }}", "r3-publication",
                     "r3-runtime-x86_64", "r3-publication-diagnostics", "r3-diagnostics-x86_64",
                     "r3-runtime-aarch64", "r3-diagnostics-aarch64",
                     "reference-coglets-wasm", "simulator-native-diagnostics",
@@ -59,7 +59,8 @@ class WorkflowCustody(unittest.TestCase):
         self.assertEqual([field(s, "pattern" if "pattern:" in s else "name")
                           for s in self.downloads],
                          [name + SUFFIX for name in
-                          ("r3-publication", "transform-native-*", "r3-runtime-*")])
+                          ("r3-publication", "transform-native-x86_64",
+                           "transform-native-aarch64", "r3-runtime-*")])
         for step in self.downloads:
             # Default same-run custody, no foreign run, token, ID or merged dirs.
             keys = re.findall(r"^          ([\w-]+):", step, re.M)
@@ -78,8 +79,10 @@ class WorkflowCustody(unittest.TestCase):
                 before = dict(store)
                 for step in self.uploads:
                     template = field(step, "name")
-                    for arch in (("x86_64", "aarch64") if "matrix.arch" in template else ("x86_64",)):
-                        name = expand(template, attempt, mode, arch)
+                    legs = ((("x86_64", ""), ("aarch64", ""), ("aarch64", "-macos"))
+                            if "matrix.arch" in template else (("x86_64", ""),))
+                    for arch, suffix in legs:
+                        name = expand(template, attempt, mode, arch, suffix)
                         self.assertNotIn(name, store, "v4 upload would collide")
                         store[name] = f"synthetic {name}".encode()
                 self.assertEqual({name: store[name] for name in before}, before)
