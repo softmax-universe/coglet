@@ -32,6 +32,66 @@ fn refused(_: impl std::fmt::Display) -> Error {
     Error::Denied
 }
 
+// Never format arbitrary native/transport errors: they may contain private data.
+// Exact matches only, so added context or provider text cannot escape this list.
+fn calibration_failure(error: &str) -> &'static str {
+    match error {
+        "Work calibration executor clock before unavailable" => "executor_clock_before",
+        "Work calibration executor clock after unavailable" => "executor_clock_after",
+        "Work calibration executor mismatch" => "executor_mismatch",
+        "Work calibration binding invalid" => "binding_invalid",
+        "Work calibration peer observation unavailable" => "peer_observation",
+        "Work calibration source retired or rolled back" => "source_retired",
+        "Work calibration overflow" => "overflow",
+        "Work calibration expired or unavailable" => "deadline_unavailable",
+        "missing Work request"
+        | "missing Work origin"
+        | "missing Work owner"
+        | "missing Work epoch"
+        | "missing Work deadline"
+        | "missing original correlation" => "invalid_original",
+        _ => "unavailable",
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn calibration_failure_labels_are_closed_and_never_include_error_text() {
+    for (error, label) in [
+        (
+            "Work calibration executor clock before unavailable",
+            "executor_clock_before",
+        ),
+        (
+            "Work calibration executor clock after unavailable",
+            "executor_clock_after",
+        ),
+        ("Work calibration executor mismatch", "executor_mismatch"),
+        ("Work calibration binding invalid", "binding_invalid"),
+        (
+            "Work calibration peer observation unavailable",
+            "peer_observation",
+        ),
+        (
+            "Work calibration source retired or rolled back",
+            "source_retired",
+        ),
+        ("Work calibration overflow", "overflow"),
+        (
+            "Work calibration expired or unavailable",
+            "deadline_unavailable",
+        ),
+        ("missing Work request", "invalid_original"),
+        ("private provider response", "unavailable"),
+        (
+            "Work calibration peer observation unavailable: private response",
+            "unavailable",
+        ),
+    ] {
+        assert_eq!(calibration_failure(error), label);
+    }
+}
+
 struct CancelOnDrop(Arc<AtomicBool>);
 impl Drop for CancelOnDrop {
     fn drop(&mut self) {
@@ -241,7 +301,10 @@ impl Executor {
                 .calibrate_work_request(&peer, &correlation[..32], &original)
                 .await
                 .map_err(|error| {
-                    eprintln!("installed Work calibration refused");
+                    eprintln!(
+                        "installed Work calibration refused: {}",
+                        calibration_failure(&error)
+                    );
                     refused(error)
                 })?;
             let now = self

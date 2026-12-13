@@ -32,7 +32,10 @@ impl RuntimeClockSource {
         exchange_correlation: &str,
         original: &Value,
     ) -> Result<WorkExecutionEvidence> {
-        let before = self.observe_when_ready().await?;
+        let before = self
+            .observe_when_ready()
+            .await
+            .map_err(|_| "Work calibration executor clock before unavailable")?;
         if original["args"]["executor"] != before.coglet() {
             return Err("Work calibration executor mismatch".into());
         }
@@ -40,12 +43,16 @@ impl RuntimeClockSource {
             .as_str()
             .ok_or("missing Work request")?;
         let origin = original["coglet"].as_str().ok_or("missing Work origin")?;
-        let pin = RuntimeService::work_request_binding_pin(original)?;
+        let pin = RuntimeService::work_request_binding_pin(original)
+            .map_err(|_| "Work calibration binding invalid")?;
         let peer = session
             .sample_work_clock(exchange_correlation, origin, request, &pin)
             .await
-            .map_err(|e| e.to_string())?;
-        let after = self.observe_when_ready().await?;
+            .map_err(|_| "Work calibration peer observation unavailable")?;
+        let after = self
+            .observe_when_ready()
+            .await
+            .map_err(|_| "Work calibration executor clock after unavailable")?;
         if !peer.is_current_for(session)
             || before.coglet() != after.coglet()
             || before.instance() != after.instance()
