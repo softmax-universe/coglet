@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "id": "offline-1",
+  "runId": "run-1",
+  "mode": "fixture",
+  "startedAt": 0,
+  "endedAt": 1000,
+  "expectedCoglets": [
+    "worker"
+  ],
+  "initial": {
+    "coglets": [
+      {
+        "name": "worker",
+        "health": "healthy",
+        "errors": 0
+      }
+    ]
+  },
+  "events": [
+    {
+      "id": "turn",
+      "type": "turn.latency",
+      "data": {
+        "id": "turn-1",
+        "input_to_hud_ms": 5,
+        "submit_to_ack_ms": 10,
+        "submit_to_first_reply_ms": 100,
+        "submit_to_first_action_ms": 200
+      }
+    },
+    {
+      "id": "round",
+      "type": "bus",
+      "data": {
+        "event": {
+          "type": "llm.complete",
+          "to": "any-model",
+          "ok": true,
+          "ms": 80
+        }
+      }
+    }
+  ],
+  "usage": [
+    {
+      "timestamp": 100,
+      "prompt_tokens": 30
+    }
+  ],
+  "ui": {
+    "checked": true,
+    "uiParity": true,
+    "memoryParity": true
+  }
+}
