@@ -23,9 +23,7 @@ use std::{
 #[allow(dead_code)]
 mod factory;
 #[rustfmt::skip]
-#[path = "../../../../spikes/cross-engine-hash/host-wasmtime/src/nancanon.rs"]
-#[allow(dead_code)]
-mod nancanon;
+use coglet_engine::nancanon;
 
 const C: &str = "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const HISTORY: &str = "CREATE TABLE IF NOT EXISTS schema_migrations(version BIGINT PRIMARY KEY NOT NULL, applied_at BIGINT NOT NULL, migration_hash TEXT NOT NULL);";

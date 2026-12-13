@@ -69,8 +69,8 @@ mod policy_local;
 pub mod presence;
 #[cfg(feature = "device")]
 mod receiver_action_driver;
-#[path = "../../../archive/hub0/retired_method.rs"]
-mod retired_method;
+#[cfg(feature = "device")]
+use coglet_proto::retired_method;
 mod router;
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "ios"))]
 pub mod socket;

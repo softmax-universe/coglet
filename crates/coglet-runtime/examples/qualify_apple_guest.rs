@@ -1,7 +1,6 @@
 //! Use the existing R3 publication transform without guest-SDK host dev-deps.
 #[rustfmt::skip]
-#[path = "../../../spikes/cross-engine-hash/host-wasmtime/src/nancanon.rs"]
-mod nancanon;
+use coglet_engine::nancanon;
 fn main() -> anyhow::Result<()> {
     for path in std::env::args().skip(1) {
         let bytes = std::fs::read(&path)?;

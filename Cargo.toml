@@ -3,7 +3,6 @@ resolver = "3"
 exclude = ["coglets/echo", "coglets/counter"]
 members = [
     "crates/coglet-types",
-    "crates/coglet-brane",
     "crates/coglet-db",
     "crates/coglet-engine",
     "crates/coglet-engine-wamr",
@@ -14,7 +13,30 @@ members = [
     "crates/coglet-hub",
     "crates/coglet-worker-control",
     "crates/coglet-llm",
-    "crates/coglet-optimizer",
+    "crates/coglet-gate",
+    "crates/coglet-trace",
+    "crates/coglet-transform",
+    "crates/coglet-mock",
+    "crates/coglet-cli",
+    "sdk/guest-rust",
+    "sdk/fast-loop",
+    "coglets/fast-loop",
+    "sdk/memory",
+    "sdk/surface-rust",
+]
+
+# Wasmtime is a dev cross-engine oracle; select it with -p or --workspace.
+default-members = [
+    "crates/coglet-types",
+    "crates/coglet-db",
+    "crates/coglet-engine",
+    "crates/coglet-engine-wamr",
+    "crates/coglet-fs",
+    "crates/coglet-runtime",
+    "crates/coglet-proto",
+    "crates/coglet-hub",
+    "crates/coglet-worker-control",
+    "crates/coglet-llm",
     "crates/coglet-gate",
     "crates/coglet-trace",
     "crates/coglet-transform",

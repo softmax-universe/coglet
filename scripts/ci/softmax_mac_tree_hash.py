@@ -67,7 +67,7 @@ EXTRA_TREE_FILES = frozenset({
     "spec/tests/reference_cddl.py",
     "spec/tests/reference_cddl.rb",
     "docs/adr/0003-determinism-rules.md",
-    "spikes/cross-engine-hash/host-wasmtime/src/nancanon.rs",
+    "crates/coglet-engine/src/nancanon.rs",
     "crates/coglet-runtime/examples/qualify_apple_guest.rs",
 })
 
