@@ -13,6 +13,8 @@
 - Transcript export: `cargo test --locked -p coglet-runtime --features native-engine --lib transcript_export`; without feature only projection unit test runs. Use ordinary DeviceHandler opening/binding and compiled Wasm WASI inbox reads, not host-snapshot observers.
 - Retire deferred exports at source-purge, including grant epoch replacement; transport liveness != current Surface authority. Hold real cursor reply across retirement; held submission ACK != undoing committed remote storage.
 
+- Flightdeck inspector: `cd surfaces/flightdeck-ui && npm ci && npm test && npx playwright install chromium && npm run test:browser`. Pass an explicit owner/helper/session `scope`; data is read-only and only layout is persisted. Keep product adapters out of the renderer.
+
 ## Recovery and interrupted turns
 
 - Recovery invariant: an automated WIP checkpoint is not a reviewed clean product head. Suggested check: inspect ancestry and the full path delta; an artifact-only checkpoint may sit over already-pushed clean source. Retain it as evidence and reconcile owner/PR effects before selecting source, never reset another owner's branch or blindly replay. [Checkpoint observation](session-checkpoint-custody-2026-12-09.md).
