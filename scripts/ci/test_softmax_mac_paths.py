@@ -1,3 +1,4 @@
+import os
 import pathlib
 import subprocess
 import sys
@@ -295,6 +296,42 @@ class MacPathsTests(unittest.TestCase):
         self.assertIn('softmax_mac_paths.py --ui-app', workflow)
         self.assertIn('--require-ui-app "$ui_app"', workflow)
         self.assertIn('--ui-app "$BUILT_UI_APP"', workflow)
+
+
+    def test_ui_toolchain_fingerprint_is_bound_to_checkout_root(self):
+        script = ROOT / 'apps/softmax-mac/scripts/ui-test-toolchain.sh'
+        env_base = {
+            'GIT_AUTHOR_NAME': 't', 'GIT_AUTHOR_EMAIL': 't@example.com',
+            'GIT_COMMITTER_NAME': 't', 'GIT_COMMITTER_EMAIL': 't@example.com',
+            'GIT_AUTHOR_DATE': '2000-01-01T00:00:00Z',
+            'GIT_COMMITTER_DATE': '2000-01-01T00:00:00Z',
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = pathlib.Path(tmp)
+            stubs = tmp_path / 'bin'
+            stubs.mkdir()
+            for name in ('sw_vers', 'xcode-select', 'xcodebuild', 'swift', 'xcrun'):
+                stub = stubs / name
+                stub.write_text('#!/bin/sh\necho stub-%s\n' % name)
+                stub.chmod(0o755)
+            env = {**os.environ, **env_base, 'PATH': f'{stubs}:{os.environ["PATH"]}'}
+
+            def make_repo(name):
+                repo = tmp_path / name
+                repo.mkdir()
+                for cmd in (['init', '-q'], ['commit', '-q', '--allow-empty', '-m', 'x']):
+                    subprocess.run(['git', *cmd], cwd=repo, env=env, check=True)
+                return repo
+
+            def fingerprint(repo):
+                return subprocess.run(
+                    ['bash', str(script)], cwd=repo, env=env, check=True,
+                    capture_output=True, text=True,
+                ).stdout.strip()
+
+            first, second = make_repo('a'), make_repo('b')
+            self.assertEqual(fingerprint(first), fingerprint(first))
+            self.assertNotEqual(fingerprint(first), fingerprint(second))
 
 
 if __name__ == '__main__':
