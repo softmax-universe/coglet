@@ -122,7 +122,7 @@ final class NativeObservationTests: XCTestCase {
             XCTAssertThrowsError(try continuation(enabledPage))
             let visiblePage = try first()
             var fields = try host.snapshot().requireMap()
-            fields = fields.map { $0.key == "connections" ? .init("connections", .text("connecting")) : $0 }
+            fields = fields.map { $0.key == "hub" ? .init("hub", .text("connecting")) : $0 }
             try refresh(.map(fields))
             XCTAssertThrowsError(try continuation(visiblePage))
             let changedRevision = host.registry.revision
