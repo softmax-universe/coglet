@@ -339,37 +339,7 @@ impl State {
                 }
                 let offset = request["params"]["offset"].as_u64().ok_or(Error::Invalid)?;
                 self.authorize(peer, target, method)?;
-                let retained_batch: bool = self.store.db.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM batches WHERE peer=?1 AND target=?2 AND offset=?3)",
-                    params![peer.to_string(), target, offset.to_string()], |r| r.get(0))?;
-                let next = self
-                    .store
-                    .admit_events(&peer.to_string(), target, offset, events)?;
-                // Payload-free turn receipt after authenticated durable admission,
-                // before any downstream observation/memory/model work. Event retries
-                // keep their original correlation and do not emit a second receipt.
-                for event in events {
-                    if !retained_batch && event["kind"] == "speech.end" {
-                        if let Some(id) = event["correlation_id"].as_str() {
-                            // Diagnostics must not turn a committed admission
-                            // into an apparent failure (and trigger replay).
-                            let _ = self.turns.admit(target, id, submitted);
-                        }
-                    }
-                }
-                // Non-consuming, payload-free observation AFTER durable admission.
-                // Cursor retries do not create new traffic. Disabled by default.
-                if self.console_targets.contains(target)
-                    && next > *self.console_cursors.get(target).unwrap_or(&0)
-                {
-                    for e in events {
-                        self.console_events.push_back(json!({"source":e["source"],"target":target,"kind":e["kind"],"seq":e["seq"].to_string(),"correlation_id":e["correlation_id"]}));
-                    }
-                    while self.console_events.len() > 128 {
-                        self.console_events.pop_front();
-                    }
-                    self.console_cursors.insert(target.to_owned(), next);
-                }
+                let next = self.admit_turn_events(peer, target, offset, events, submitted)?;
                 Ok(json!({"next_offset":next}))
             }
             "hub.health" => {

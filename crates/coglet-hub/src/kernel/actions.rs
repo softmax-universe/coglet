@@ -229,17 +229,15 @@ impl Kernel {
             let mut v=failure(json!(id),Error::Denied);
             v["error"]=json!({"code":"unavailable","message":"action effect is unknown; not replayed","retryable":false,"details":{"unknown_effect":true}});v
         });
-        if !attempted {
-            if let Some(turn) = request["params"]["action"]["correlation_id"].as_str() {
-                let _ = self.turn_stages(
-                    &target,
-                    turn,
-                    coglet_trace::latency::Measurements {
-                        adapter_ms: Some(adapter_started.elapsed().as_millis() as u64),
-                        ..Default::default()
-                    },
-                );
-            }
+        if !attempted && let Some(turn) = request["params"]["action"]["correlation_id"].as_str() {
+            let _ = self.turn_stages(
+                &target,
+                turn,
+                coglet_trace::latency::Measurements {
+                    adapter_ms: Some(adapter_started.elapsed().as_millis() as u64),
+                    ..Default::default()
+                },
+            );
         }
         // The local adapter always gets the original dispatch identity; preserve
         // the receiver's authoritative receipt rather than inventing action-accept.
