@@ -114,8 +114,9 @@ async fn calibrated_native_memory_needs_no_llm_lease() {
                 .0;
             assert!(!grants.iter().any(|g| g == "llm.complete"));
             assert!(rt.state.runtime.pending_llm.is_empty());
-            assert!(
-                rt.calibrated_work_completion(evidence.request()).is_ok(),
+            assert_eq!(
+                rt.calibrated_work_completion(evidence.request()).unwrap()["args"]["status"],
+                "succeeded",
                 "{kind}"
             );
         }
