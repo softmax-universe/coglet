@@ -66,6 +66,33 @@ logs already implement this JSON contract.
   Rows are clipped and sorted; prompt total, first/last, peak and growth are
   reported. A row/round count mismatch is incomplete. Use one provider/component
   stream per episode; the generic tool does not assume a model-port name.
+- Optional usage diagnostics: `call_id`, `provider`, `route`, `coglet`,
+  `prefix_digest`, `kit_digest`, and provider-measured `cached_tokens`. Identifiers
+  are opaque 1..128 ASCII characters (letters/digits initially, then letters,
+  digits or `._:/@+-`); digests are lowercase 64-character SHA-256 hex, never
+  prompt or kit text. Adapters must supply digests, not prompt content. Explicit
+  null/invalid optional fields refuse input, including clipped rows. At most
+  100,000 usage rows are accepted. A supplied call ID must be unique within its
+  provider/route (mirrored rows are not silently counted twice). No automatic
+  correlation with completion events is claimed.
+  `cached_tokens` must be a nonnegative safe integer no greater than a safe
+  integer `prompt_tokens`; invalid counts refuse input, never become zero.
+  Omitting cache fields preserves existing pass/fail and completeness rules.
+- `efficiency.prefixCache.routes` groups by provider/route (null means unknown),
+  reporting calls, prompt samples/total, measured calls/prompt total, and measured
+  cached total. `tokenCoverage` is cached tokens divided by prompt tokens only
+  for calls with provider measurements, not all calls. `measurementCoverage` is
+  measured calls / calls. Missing cached totals and zero-denominator token
+  coverage are null; measured zero stays zero. Unsafe integer sums refuse.
+- `efficiency.prefixCache.coglets` groups by provider/route/coglet and counts
+  prefix and kit comparisons/changes independently between consecutive calls in
+  timestamp order. Missing route/coglet prevents comparison; missing digest
+  breaks that digest's chain. Equal timestamps do not establish order. Changes
+  are diagnostic churn, not a defect; digest equality never implies a cache hit.
+  Only counts/identifiers, not digests or prompt text, enter these summaries.
+  JSON and Markdown contain the same diagnostics. Authored fixtures verify
+  arithmetic and reporting only, not live cache improvement. Scheduling, queue
+  measurements, producer layout and provider instrumentation remain out of scope.
 - ui: checked plus boolean uiParity and memoryParity and optional violations.
   parityChecks can replace the required boolean names, e.g. timelineParity and
   detailsStable. A missing check is incomplete; false or violations fail. Live
