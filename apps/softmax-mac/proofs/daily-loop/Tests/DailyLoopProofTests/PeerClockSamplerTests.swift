@@ -28,11 +28,17 @@ final class PeerClockSamplerTests: XCTestCase {
         }
         try install(String(repeating: "d", count: 64))
         let sampler = try PeerClockSampler(executable: command, peer: "hub:peer", target: "coglet:receiver")
+        XCTAssertNoThrow(try sampler.preflight())
         let first = try sampler.sample()
         XCTAssertEqual(first.logicalUS, 1234)
         XCTAssertEqual(first.instance, String(repeating: "d", count: 64))
         XCTAssertGreaterThanOrEqual(first.afterUS, first.beforeUS)
         XCTAssertEqual(try sampler.sample().instance, String(repeating: "d", count: 64))
+        // A valid but slow query must fail before any live attempt is reserved.
+        let fast = try String(contentsOf: command, encoding: .utf8)
+        try fast.replacingOccurrences(of: "#!/bin/sh\n", with: "#!/bin/sh\nsleep 0.6\n").write(to: command, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: command.path)
+        XCTAssertThrowsError(try sampler.preflight())
         try install(String(repeating: "e", count: 64))
         XCTAssertThrowsError(try sampler.sample())
         try install(String(repeating: "d", count: 64), extra: ",\"unexpected\":true")

@@ -96,6 +96,30 @@ class DailyLoopProofTests(unittest.TestCase):
                 self.assertFalse((root / proof.ATTEMPT_MARKER).exists())
                 self.assertFalse((root / "runtime.wal").exists())
 
+    def test_clock_preflight_failure_does_not_reserve_or_launch(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            wrapper = root / "clock"; wrapper.write_text("#!/bin/sh\nexit 1\n"); wrapper.chmod(0o700)
+            evidence = root / "evidence.json"
+            args = ["daily_loop_proof", "--runtime", str(root), "--app", str(root),
+                    "--cogletd-sha256", "a" * 64, "--hub-sha256", "b" * 64,
+                    "--team", "Z7589R323Y", "--evidence", str(evidence), "--acknowledge-live-write",
+                    "--peer-clock-command", str(wrapper), "--peer", "hub:peer", "--receiver", "coglet:receiver"]
+            def run(command, **kwargs):
+                if "--check-peer-clock" in command:
+                    raise subprocess.CalledProcessError(2, command)
+            with patch.object(sys, "argv", args), patch.object(proof.platform, "system", return_value="Darwin"), \
+                 patch.object(proof, "runtime_root", return_value=root), patch.object(proof, "require_work_inputs"), \
+                 patch.object(proof, "verified_helpers", return_value={"cogletd": {"path": "d"}, "coglet-hub": {"path": "h"}}), \
+                 patch.object(proof.subprocess, "run", side_effect=run) as commands, \
+                 patch.object(proof, "reserve_attempt") as reserve, patch.object(proof, "run_bounded") as launch:
+                with self.assertRaises(subprocess.CalledProcessError): proof.main()
+                self.assertEqual(commands.call_count, 2)  # build, then read-only sample
+                reserve.assert_not_called(); launch.assert_not_called()
+            self.assertFalse(evidence.exists())
+            self.assertFalse((root / proof.ATTEMPT_MARKER).exists())
+            self.assertFalse((root / "runtime.wal").exists())
+
     def test_consumed_fixture_refuses_even_with_new_evidence_name(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

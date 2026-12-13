@@ -193,6 +193,10 @@ def main():
             parser.error("peer clock wrapper and parent must be caller-owned and not writable by others")
         env.update(COGLET_PROOF_PEER_CLOCK_COMMAND=str(command), COGLET_PROOF_PEER=args.peer,
                    COGLET_PROOF_RECEIVER=args.receiver)
+    if args.peer_clock_command:
+        # Read-only native sampling before O_EXCL reservation or helper launch.
+        # The actual start/restart still recollects and validates a fresh sample.
+        subprocess.run([str(executable), str(root), "--check-peer-clock"], env=env, check=True, timeout=5)
     report = {"schema": "steel-thread-daily-loop/v1", "status": "outcome_unknown", "native_silent_daily_loop": False,
               "unestablished": UNESTABLISHED, "helpers": helpers, "runtime": str(root), "started_at_unix": time.time()}
     # Exclusive creation makes interrupted attempts visible and non-replayable.
