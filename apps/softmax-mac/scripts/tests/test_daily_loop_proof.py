@@ -86,6 +86,16 @@ class DailyLoopProofTests(unittest.TestCase):
             self.assertFalse((root / proof.ATTEMPT_MARKER).exists())
             self.assertFalse((root / "runtime.wal").exists())
 
+    def test_missing_setup_and_manifest_diagnose_without_reserving(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for runtime in ({}, {"setup": {}}, {"setup": None}, {"setup": {"manifest": None}}, []):
+                (root / "runtime.json").write_text(json.dumps(runtime))
+                with self.assertRaisesRegex(ValueError, "Work inputs missing"):
+                    proof.require_work_inputs(root)
+                self.assertFalse((root / proof.ATTEMPT_MARKER).exists())
+                self.assertFalse((root / "runtime.wal").exists())
+
     def test_consumed_fixture_refuses_even_with_new_evidence_name(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

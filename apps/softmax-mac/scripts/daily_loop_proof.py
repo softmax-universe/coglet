@@ -52,8 +52,11 @@ def require_work_inputs(root):
     RuntimeHost remains the authority for catalog, binding and grant validation;
     this only diagnoses missing installer inputs, never repairs a retained guest.
     """
-    setup = json.loads((root / "runtime.json").read_text())["setup"]
-    manifest = setup["manifest"]
+    runtime = json.loads((root / "runtime.json").read_text())
+    setup = runtime.get("setup", {}) if isinstance(runtime, dict) else {}
+    setup = setup if isinstance(setup, dict) else {}
+    manifest = setup.get("manifest", {})
+    manifest = manifest if isinstance(manifest, dict) else {}
     capabilities = {"intent.request", "intent.cancel", "speech.work_result", "speech.work_state"}
     subscriptions = {"intent.report", "speech.work_intent", "speech.work_done"}
     if (not capabilities.issubset(manifest.get("required_capabilities", []))
