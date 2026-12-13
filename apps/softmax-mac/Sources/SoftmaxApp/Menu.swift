@@ -35,6 +35,7 @@ enum MenuPresentation: String, CaseIterable {
 final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
     private struct Command {
         let item: NSMenuItem
+        let registryLabel: String
         let sensitive: Bool
         let perform: () -> Void
         let invoke: (SoftmaxAppSurface.CBORValue) throws -> Void
@@ -69,7 +70,7 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
         add("Open Face", id: "menu.open_face", action: showFace)
         add("Open Chat", id: "menu.open_chat") { showChat(false) }
         add("Open Voice", id: "menu.open_voice") { showChat(true) }
-        add("Commands…", id: "menu.commands", key: "k", action: searchCommands)
+        add("Commands…", id: "menu.commands", key: "k", registryLabel: "Commands… ⌘K", action: searchCommands)
         add("Settings…", id: "menu.settings", key: ",", action: settings)
         add("Check for Updates…", id: "menu.check_updates", sensitive: true,
             adapterSynchronous: false, enabled: model.updates.enabled,
@@ -93,14 +94,14 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
         refreshStatus()
     }
 
-    private func add(_ title: String, id: String, key: String = "", sensitive: Bool = false,
+    private func add(_ title: String, id: String, key: String = "", registryLabel: String? = nil, sensitive: Bool = false,
                      adapterSynchronous: Bool = true, enabled: Bool = true,
                      invokeAsync: ControlRegistry.AsyncInvocation? = nil, action: @escaping () -> Void) {
         let item = NSMenuItem(title: title, action: #selector(selectItem(_:)), keyEquivalent: key)
         item.target = self
         identify(item, as: id)
         item.isEnabled = enabled
-        commands.append(Command(item: item, sensitive: sensitive, perform: action, invoke: { [weak self] _ in
+        commands.append(Command(item: item, registryLabel: registryLabel ?? title, sensitive: sensitive, perform: action, invoke: { [weak self] _ in
             guard adapterSynchronous else { throw ControlRegistryFailure.unsupported }
             guard let self else { throw ControlRegistryFailure.unavailable }
             self.menu.cancelTracking()
@@ -179,7 +180,7 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
             guard let id = item.identifier?.rawValue else { continue }
             do {
                 mounts.append(try model.appControls.mount(id: id, window: "menu_bar", route: "menu",
-                    role: "button", label: item.title, sensitive: command.sensitive, verbs: ["press"],
+                    role: "button", label: command.registryLabel, sensitive: command.sensitive, verbs: ["press"],
                     value: { .map([.init("kind", .text("none"))]) },
                     enabled: { item.isEnabled }, visible: { [weak self] in
                         guard let self else { return false }
