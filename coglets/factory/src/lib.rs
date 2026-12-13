@@ -1,6 +1,6 @@
 //! Factory repository; every method's result is provisional until host step commit.
 //! There is deliberately no guest commit, DDL, SQL-text or migration capability.
-mod capability;
+pub mod capability;
 pub mod catalog;
 pub mod executive;
 pub mod goals;

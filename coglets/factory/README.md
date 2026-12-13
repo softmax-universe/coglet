@@ -53,10 +53,14 @@ or hyphens), and `expires_at` (absolute runtime logical time). The sender must m
 configured owner. Submit with increasing source sequences. Factory stores
 one request and its latest outcome in `factory-capability-slot`. The current
 admission replays idempotently, older sequences fail, and a new request can
-replace a terminal result. A successful ticket retains its own immutable
-proposal row after later tickets replace the slot. The completion log exposes
-the protected row key as `proposal_id`, and the embedding can list retained
-rows by type `factory_capability_proposal` and status `proposed`.
+replace a terminal result. Every terminal ticket retains an immutable row keyed
+by owner and ticket, preventing identity reuse after the slot is replaced.
+Non-proposed rows store only the terminal status and an empty payload.
+For recipes, the completion log exposes the protected row key as `proposal_id`.
+An embedding with repository read access can list rows by type
+`factory_capability_proposal` and status `proposed`, then call
+`Repository::retained_skill_recipe` with the row key to read the typed recipe
+and its ordered, fully bound invocations.
 
 Factory stages an asynchronous `llm.complete` request and a deadline
 timer in the admission step. A reply must arrive through the immutable

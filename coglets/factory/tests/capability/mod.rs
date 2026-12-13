@@ -1,10 +1,12 @@
 //! Authenticated wake, async calls and real SQLite repository transactions.
 use super::*;
+use coglet_factory::capability::SkillArgument;
 
 const POLICY: &str = "factory-capability-policy";
 const SLOT: &str = "factory-capability-slot";
 const TICKET: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const OTHER_TICKET: &str = "cccccccccccccccccccccccccccccccc";
+const THIRD_TICKET: &str = "dddddddddddddddddddddddddddddddd";
 const GATEWAY: &str = "coglet:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
 
 fn configure(h: &mut TestHost) {
@@ -16,7 +18,7 @@ fn configure(h: &mut TestHost) {
                 "navigate": {"description": "Move to an observed waypoint",
                     "observed_bindings": {"start": {"point": "entry"}, "finish": {"point": "exit"}}},
                 "sample": {"description": "Record an observation",
-                    "observed_bindings": {"at_entry": {"point": "entry", "count": 2}}}
+                    "observed_bindings": {"at_entry": {"point": "entry", "count": 2, "record": true}}}
             }
         })))
         .unwrap();
@@ -77,9 +79,13 @@ fn check_outcome(h: &TestHost, status: &str, health: &str) {
     let log = h.logs.last().unwrap();
     assert_eq!(log.fields["status"].as_text(), Some(status));
     assert_eq!(log.fields["health"].as_text(), Some(health));
-    for key in ["ticket", "request_id"] {
-        assert!(!log.message.contains(log.fields[key].as_text().unwrap()));
-    }
+    assert!(
+        log.message
+            .split(|c: char| !c.is_ascii_hexdigit())
+            .all(|word| word.len() < 32),
+        "summary leaked a hex identifier: {}",
+        log.message
+    );
     assert_eq!(h.count("outbox"), 0);
 }
 
@@ -132,7 +138,7 @@ fn capability_composes_grounded_waypoints_through_authenticated_wake() {
         slot["outcome"]["patch"]["steps"],
         json!([
             {"primitive":"navigate","args":{"point":"entry"}},
-            {"primitive":"sample","args":{"point":"entry","count":2}},
+            {"primitive":"sample","args":{"point":"entry","count":2,"record":true}},
             {"primitive":"navigate","args":{"point":"exit"}}
         ])
     );
@@ -157,6 +163,38 @@ fn capability_composes_grounded_waypoints_through_authenticated_wake() {
         .unwrap();
     assert_ne!(next, proposal);
     assert_eq!(h.get(next).1["skill_id"], patch["skill_id"]);
+    let retained = Repository::new(&mut h)
+        .retained_skill_recipe(&proposal)
+        .unwrap()
+        .unwrap();
+    assert_eq!(retained.skill_id, patch["skill_id"]);
+    assert_eq!(retained.skill_name, "inspection-route");
+    assert_eq!(retained.catalog, patch["catalog"]);
+    assert_eq!(
+        retained
+            .steps
+            .iter()
+            .map(|step| step.primitive.as_str())
+            .collect::<Vec<_>>(),
+        ["navigate", "sample", "navigate"]
+    );
+    assert_eq!(
+        retained.steps[0].args,
+        [("point".into(), SkillArgument::Text("entry".into()))].into()
+    );
+    assert_eq!(
+        retained.steps[1].args,
+        [
+            ("point".into(), SkillArgument::Text("entry".into())),
+            ("count".into(), SkillArgument::Integer(2)),
+            ("record".into(), SkillArgument::Boolean(true)),
+        ]
+        .into()
+    );
+    assert_eq!(
+        retained.steps[2].args,
+        [("point".into(), SkillArgument::Text("exit".into()))].into()
+    );
     let reused_ticket = inbox(&mut h, command(8, TICKET, 24), 8);
     assert!(matches!(
         h.run_failure(reused_ticket, false),
@@ -198,6 +236,8 @@ fn capability_distinguishes_semantic_rejection_from_invalid_provider_output() {
         h.run(wake);
         check_outcome(&h, status, health);
         assert!(h.get(SLOT).1["outcome"].get("patch").is_none());
+        replace_terminal(&mut h, 3, OTHER_TICKET);
+        assert_retained_conflict(&mut h, 5, TICKET, status);
     }
 }
 
@@ -255,6 +295,8 @@ fn capability_reconsiders_impossible_once_with_original_deadline() {
         check_outcome(&h, status, health);
         assert_eq!(h.staged.len(), 2);
         assert_eq!(h.timers.len(), 1);
+        replace_terminal(&mut h, now + 1, OTHER_TICKET);
+        assert_retained_conflict(&mut h, now + 3, TICKET, status);
     }
 }
 
@@ -302,7 +344,7 @@ fn capability_rejects_stale_catalog_and_records_deadline_and_provider_faults() {
     h.run(timer);
     assert_eq!(h.logs.len(), 2);
 
-    submit(&mut h, 22, TICKET, 30);
+    submit(&mut h, 22, THIRD_TICKET, 30);
     let mut reply = response(&h, "null");
     reply.payload.remove("output");
     reply
@@ -312,13 +354,68 @@ fn capability_rejects_stale_catalog_and_records_deadline_and_provider_faults() {
         "error".into(),
         Value::Map(vec![
             (Value::Text("code".into()), Value::Text("internal".into())),
-            (Value::Text("message".into()), Value::Text(TICKET.into())),
+            (
+                Value::Text("message".into()),
+                Value::Text(THIRD_TICKET.into()),
+            ),
             (Value::Text("retryable".into()), Value::Bool(false)),
         ]),
     );
     let wake = inbox(&mut h, reply, 23);
     h.run(wake);
     check_outcome(&h, "provider_failed", "degraded");
+    assert_retained_conflict(&mut h, 24, TICKET, "stale");
+    assert_retained_conflict(&mut h, 25, OTHER_TICKET, "timed_out");
+    replace_terminal(&mut h, 26, "ffffffffffffffffffffffffffffffff");
+    assert_retained_conflict(&mut h, 28, THIRD_TICKET, "provider_failed");
+}
+
+fn replace_terminal(h: &mut TestHost, seq: u64, ticket: &str) {
+    submit(h, seq, ticket, seq + 10);
+    let reply = response(h, r#"{"outcome":"outside_boundary"}"#);
+    let wake = inbox(h, reply, seq + 1);
+    h.run(wake);
+    check_outcome(h, "outside_boundary", "healthy");
+}
+
+fn assert_retained_conflict(h: &mut TestHost, seq: u64, ticket: &str, status: &str) {
+    let staged = h.staged.len();
+    let slot = h.get(SLOT);
+    assert_ne!(slot.1["request"]["ticket"], ticket);
+    assert_ne!(slot.0, "pending");
+    let wake = inbox(h, command(seq, ticket, seq + 10), seq);
+    assert_eq!(h.run_failure(wake, false), Err(HostError::Conflict));
+    assert_eq!(h.staged.len(), staged);
+    assert_eq!(h.get(SLOT), slot);
+
+    let mut repo = Repository::new(h);
+    let rows = repo
+        .query_objects("factory_capability_proposal", status, 16, 65536, None)
+        .unwrap()
+        .items;
+    assert!(!rows.is_empty());
+    for row in rows {
+        assert_eq!(row.data_json, "{}");
+        assert!(repo.retained_skill_recipe(&row.id).unwrap().is_none());
+    }
+}
+
+#[test]
+fn capability_retains_legacy_terminal_slot_before_replacing_it() {
+    let mut h = TestHost::new();
+    configure(&mut h);
+    replace_terminal(&mut h, 1, TICKET);
+    // Model a pre-retention database containing only the terminal singleton.
+    assert_eq!(
+        h.db.execute(
+            "DELETE FROM objects WHERE type = ?1",
+            ["factory_capability_proposal"],
+        )
+        .unwrap(),
+        1
+    );
+    replace_terminal(&mut h, 3, OTHER_TICKET);
+    assert_retained_conflict(&mut h, 5, TICKET, "outside_boundary");
 }
 
 #[test]

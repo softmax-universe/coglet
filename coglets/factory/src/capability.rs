@@ -15,6 +15,8 @@ const SLOT: &str = "factory-capability-slot";
 const PROPOSAL_PREFIX: &str = "factory-capability-proposal-";
 const PROPOSAL_TYPE: &str = "factory_capability_proposal";
 const PREFIX: &str = "ca9a";
+const FORMAT: &str = "memory.skills.recipe.v1";
+const TARGET: &str = "memory/skills";
 const MAX_STEPS: usize = 8;
 const MAX_REPLY: usize = 2048;
 const MAX_CATALOG: usize = 4096;
@@ -54,14 +56,13 @@ struct Policy {
 #[serde(deny_unknown_fields)]
 struct Primitive {
     description: String,
-    observed_bindings: BTreeMap<String, Arguments>,
+    observed_bindings: BTreeMap<String, BTreeMap<String, SkillArgument>>,
 }
 
-type Arguments = BTreeMap<String, Scalar>;
-
-#[derive(Clone, Deserialize, Serialize)]
+/// A scalar in a complete, observed argument binding.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(untagged)]
-enum Scalar {
+pub enum SkillArgument {
     Boolean(bool),
     Integer(i64),
     Text(String),
@@ -82,27 +83,59 @@ struct Selection {
     binding: String,
 }
 
-#[derive(Deserialize, Serialize)]
-struct Step {
-    primitive: String,
-    args: Arguments,
+/// One invocation in a proposed recipe, with its complete argument binding.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SkillInvocation {
+    pub primitive: String,
+    pub args: BTreeMap<String, SkillArgument>,
 }
 
-#[derive(Deserialize, Serialize)]
-struct Patch {
+/// Inert recipe data for a memory/skills consumer.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SkillRecipe {
     format: String,
     target: String,
-    skill_id: String,
-    skill_name: String,
-    catalog: String,
-    steps: Vec<Step>,
+    pub skill_id: String,
+    pub skill_name: String,
+    pub catalog: String,
+    pub steps: Vec<SkillInvocation>,
+}
+
+impl<H: DbHost> Repository<'_, H> {
+    /// Read and decode a retained memory/skills proposal by its logged proposal ID.
+    /// Returns `None` for a missing proposal or a terminal ticket without a recipe.
+    /// The result carries data only and grants no installation or execution authority.
+    pub fn retained_skill_recipe(&mut self, proposal: &str) -> Result<Option<SkillRecipe>> {
+        if !proposal.strip_prefix(PROPOSAL_PREFIX).is_some_and(valid_id) {
+            return Err(bad());
+        }
+        let Some(row) = self.get_object(proposal).map_err(db)? else {
+            return Ok(None);
+        };
+        if row.object_type != PROPOSAL_TYPE {
+            return Err(bad());
+        }
+        if row.status != "proposed" {
+            return Ok(None);
+        }
+        if row.data_json.len() > MAX_REPLY {
+            return Err(bad());
+        }
+        let recipe: SkillRecipe = parse(&row.data_json)?;
+        if recipe.format != FORMAT || recipe.target != TARGET {
+            return Err(bad());
+        }
+        Ok(Some(recipe))
+    }
 }
 
 #[derive(Deserialize, Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 enum Outcome {
     Pending,
-    Proposed { patch: Patch },
+    Proposed { patch: SkillRecipe },
     Impossible,
     OutsideBoundary,
     Stale,
@@ -153,7 +186,7 @@ fn valid_catalog(policy: &Policy) -> bool {
                         && args.iter().all(|(arg, value)| {
                             name(arg)
                                 && match value {
-                                    Scalar::Text(s) => bounded(s, 256),
+                                    SkillArgument::Text(s) => bounded(s, 256),
                                     _ => true,
                                 }
                         })
@@ -173,10 +206,10 @@ fn evaluate(policy: &Policy, catalog: &str, skill_name: &str, raw: &str) -> Outc
         }
         Err(_) => return Outcome::InvalidResponse,
     };
-    let mut patch = Patch {
-        format: "memory.skills.recipe.v1".into(),
-        target: "memory/skills".into(),
-        skill_id: id(&["memory/skills", &policy.owner, skill_name]),
+    let mut patch = SkillRecipe {
+        format: FORMAT.into(),
+        target: TARGET.into(),
+        skill_id: id(&[TARGET, &policy.owner, skill_name]),
         skill_name: skill_name.into(),
         catalog: catalog.into(),
         steps: Vec::with_capacity(steps.len()),
@@ -190,7 +223,7 @@ fn evaluate(policy: &Policy, catalog: &str, skill_name: &str, raw: &str) -> Outc
             return Outcome::OutsideBoundary;
         };
         // Bound the materialized recipe too. A short selection can expand.
-        patch.steps.push(Step {
+        patch.steps.push(SkillInvocation {
             primitive: step.primitive,
             args: args.clone(),
         });
@@ -331,7 +364,20 @@ pub(super) fn ticket<H: Host + DbHost>(context: &mut Context<'_, H>, event: &Eve
         outcome: Outcome::Pending,
     };
     let data = json(&slot)?;
-    if let Some((mut row, _)) = old {
+    if let Some((mut row, previous)) = old {
+        // Preserve a terminal slot written before failures had retained rows.
+        if !matches!(previous.outcome, Outcome::Proposed { .. }) {
+            let key = proposal_id(&previous.owner, &previous.request.ticket);
+            if repo.get_object(&key).map_err(db)?.is_none() {
+                retain(
+                    &mut repo,
+                    &key,
+                    &previous.outcome,
+                    &row.status,
+                    row.updated_at,
+                )?;
+            }
+        }
         row.status = "pending".into();
         row.data_json = data;
         row.updated_at = now;
@@ -468,10 +514,9 @@ fn finish<H: Host + DbHost>(
         ),
         Outcome::Pending => return Err(bad()),
     };
-    let proposal = if let Outcome::Proposed { patch } = &slot.outcome {
-        let key = proposal_id(&slot.owner, &slot.request.ticket);
-        repo.create_object(&new_object(&key, PROPOSAL_TYPE, status, json(patch)?, now))
-            .map_err(db)?;
+    let key = proposal_id(&slot.owner, &slot.request.ticket);
+    retain(&mut repo, &key, &slot.outcome, status, now)?;
+    let proposal = if matches!(slot.outcome, Outcome::Proposed { .. }) {
         Value::Text(key)
     } else {
         Value::Null
@@ -493,6 +538,23 @@ fn finish<H: Host + DbHost>(
         .into(),
     })?;
     Ok(true)
+}
+
+// The owner/ticket key is the durable identity. Unsuccessful tickets need only
+// a fixed-size marker and their terminal status, with no provider payload.
+fn retain<H: DbHost>(
+    repo: &mut Repository<'_, H>,
+    key: &str,
+    outcome: &Outcome,
+    status: &str,
+    now: u64,
+) -> Result<()> {
+    let data = match outcome {
+        Outcome::Proposed { patch } => json(patch)?,
+        _ => "{}".into(),
+    };
+    repo.create_object(&new_object(key, PROPOSAL_TYPE, status, data, now))
+        .map_err(db)
 }
 
 #[cfg(test)]
