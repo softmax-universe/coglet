@@ -9,12 +9,21 @@ No legacy/product code was ported.
 
 `transcript_cleaner::VoiceContext` holds product-neutral app/goal/recent-turn,
 entity and domain-term hints. `VoiceContext::prompt()` produces valid JSON capped
-at 4096 UTF-8 bytes, with per-field quotas and the latest four turns.
+at 4096 UTF-8 bytes, with per-field quotas and the latest four turns, strictly for
+Stage 2 (post-STT cleanup). `asr_prompt()` uses only short proper-name entities,
+comma-separated and capped at 64 UTF-8 bytes; empty hints omit `prompt` entirely.
+ASR prompts are preceding transcript tokens, not system instructions: never send
+goals, turns, domain-term lists or the full JSON context to audio decoding.
 `realtime_token::transcription_session_update(&context, Some("en"))` returns an
 OpenAI GA `session.update` for a transcription session (24 kHz PCM,
 `gpt-4o-transcribe`, `server_vad`). Send it over an already authorized connection;
-rebuild it when context changes. Token minting and existing speech-to-speech
-sessions are unchanged. No audio capture or product wiring is installed here.
+rebuild it when context changes. For transcription credentials, use
+`RealtimeTokenMinter::new_transcription(config, secrets, &context, language, manual_turns)`
+with a host-authorized ASR `config.model`. This mints `session.type=transcription`
+(no top-level session model/output voice); `manual_turns=true` disables VAD with
+`turn_detection=null`. Both `mint` and `mint_with_secret` return the transcription
+intent WebSocket URL. Existing speech-to-speech constructors are unchanged.
+No audio capture or product wiring is installed here.
 
 Create `CleanerConfig::default()`, configure its trusted endpoint/model/timeout,
 then call `.with_secret(&mut host_secret_store, "logical-secret-name")` once.
@@ -23,8 +32,9 @@ The default fast non-reasoning model is `gpt-4.1-nano`; the default budget is
 for one Chat Completions request and returns `raw`, `cleaned`, `cleaner_ms`,
 `changed`, and `fallback`. Invoke on a bounded blocking worker, not an async
 reactor or guest `handle`. The deadline includes HTTP body reading; timeout,
-HTTP errors, invalid/truncated/oversized results or a disabled config return raw
-byte-for-byte. Empty/oversized inputs skip dispatch. No redirects, proxy or
+HTTP errors, invalid/truncated/oversized results or a disabled config preserve
+speech, except that a leading case-insensitive `ChatGPT,` ASR hallucination prefix
+is removed from bounded inputs/results. The `raw` field always retains exact input. Empty/oversized inputs skip dispatch. No redirects, proxy or
 retries. Changing the configured endpoint after authentication disables dispatch
 until `with_secret` rebinds it, preventing credential forwarding.
 

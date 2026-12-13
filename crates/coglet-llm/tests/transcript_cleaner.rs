@@ -111,7 +111,7 @@ fn realtime_ga_update_is_dynamic_and_has_no_speech_generation() {
     assert_eq!(input["transcription"]["language"], "en");
     assert_eq!(input["turn_detection"]["type"], "server_vad");
     assert_eq!(input["format"], json!({"type":"audio/pcm","rate":24000}));
-    ctx.active_goal = "Assemble the lathe".into();
+    ctx.entities = vec!["Pip".into(), "Dot".into()];
     let second = transcription_session_update(&ctx, None).unwrap();
     assert_ne!(
         input["transcription"]["prompt"],
@@ -125,6 +125,85 @@ fn realtime_ga_update_is_dynamic_and_has_no_speech_generation() {
     for language in ["", "eng", "EN", "é"] {
         assert!(transcription_session_update(&ctx, Some(language)).is_err());
     }
+}
+
+#[test]
+fn asr_hints_are_only_bounded_names_not_context_or_json() {
+    let mut ctx = context();
+    ctx.entities = vec!["Pip".into(), "Dot".into()];
+    assert_eq!(ctx.asr_prompt(), "Pip, Dot.");
+    let update = transcription_session_update(&ctx, None).unwrap();
+    let prompt = update["session"]["audio"]["input"]["transcription"]["prompt"]
+        .as_str()
+        .unwrap();
+    for forbidden in [
+        "active_goal",
+        "recent_turns",
+        "Workshop",
+        "Prepare",
+        "bronze",
+        "lathe",
+        "{",
+        "}",
+    ] {
+        assert!(!prompt.contains(forbidden));
+    }
+    ctx.active_goal = "Different goal".into();
+    ctx.recent_turns = vec!["Different turn".into()];
+    assert_eq!(ctx.asr_prompt(), prompt);
+    for names in [
+        vec!["É".repeat(40), "東京".into(), "Dot".into()],
+        vec!["A".repeat(63), "Pip".into()],
+        vec!["Pip".into(); 100],
+        vec![
+            "{\"active_goal\":\"x\"}".into(),
+            "Do this command now".into(),
+            "lowercase".into(),
+        ],
+    ] {
+        ctx.entities = names;
+        let hints = ctx.asr_prompt();
+        assert!(hints.len() <= 64);
+        assert!(hints.chars().count() <= 64);
+        assert!(!hints.contains('{'));
+    }
+    ctx.entities.clear();
+    let update = transcription_session_update(&ctx, None).unwrap();
+    assert!(
+        update["session"]["audio"]["input"]["transcription"]
+            .get("prompt")
+            .is_none()
+    );
+}
+
+#[test]
+fn hallucinated_chatgpt_prefix_is_removed_with_and_without_stage_two() {
+    for raw in ["ChatGPT, send it", " chatgpt,  send it"] {
+        let result = clean_transcript(raw, &context(), &CleanerConfig::default());
+        assert_eq!(result.raw, raw);
+        assert_eq!(result.cleaned, "send it");
+        assert!(result.changed && result.fallback);
+    }
+    for raw in ["Ask ChatGPT, please", "ChatGPT is a name", "チャット"] {
+        assert_eq!(
+            clean_transcript(raw, &context(), &CleanerConfig::default()).cleaned,
+            raw
+        );
+    }
+    let (config, rx, handle) = fake(
+        200,
+        receipt("ChatGPT, send it").to_string(),
+        Duration::ZERO,
+        false,
+    );
+    let result = clean_transcript("ChatGPT, send it", &context(), &config);
+    assert_eq!(result.cleaned, "send it");
+    let request = rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    let data: Value =
+        serde_json::from_str(request["messages"][1]["content"].as_str().unwrap()).unwrap();
+    assert_eq!(data["raw"], "send it");
+    assert_eq!(data["context"], context().prompt());
+    handle.join().unwrap();
 }
 
 #[test]

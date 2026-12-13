@@ -86,8 +86,8 @@ The actual queued-death tests use test-local SQL pre-effect faults, observe wire
 QUEUED before owned cogletd SIGKILL, reopen original storage, reconnect with
 fresh authentication and require the SAME original ID terminal exactly once.
 A handler panic/reopen or SQL mirror of an already applied WAL is separate proof.
-See [B1 evidence](../../docs/evidence/adr0031-b1-c330.md),
-[C1 cancellation evidence](../../docs/evidence/adr0031-c-cancel.md), and the
+See [B1 evidence](https://github.com/softmax-universe/coglet/blob/f91bf295ada3e4b2dcb470e4bbfc6e5c36c16ec6/docs/evidence/adr0031-b1-c330.md),
+[C1 cancellation evidence](https://github.com/softmax-universe/coglet/blob/f91bf295ada3e4b2dcb470e4bbfc6e5c36c16ec6/docs/evidence/adr0031-c-cancel.md), and the
 [core acceptance ledger](../../docs/adr0031-core-acceptance.md) for exact source,
 commands and remaining whole-card gates.
 

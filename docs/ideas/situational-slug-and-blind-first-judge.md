@@ -1,5 +1,5 @@
 ---
-status: idea
+status: shipped
 priority: high
 issue: 333
 source: softmax-universe/autospec
@@ -29,3 +29,6 @@ Workers starting a fresh improvement cycle waste tokens rediscovering repo healt
 - [ ] `situational_slug` script outputs a `< 2 KB` markdown snapshot in `< 3s` from GitHub/git state.
 - [ ] Review workflow enforces blind diff/test inspection before reading author notes.
 - [ ] High-pressure tasks with repeated rejections surface automatically in the snapshot.
+## Evidence & Outcome
+
+The repository adopted the Repoptimizer v2 blind-first review workflow and loop telemetry in [PR #408](https://github.com/softmax-universe/coglet/pull/408), documented in [OPTIMIZE.md](../../OPTIMIZE.md). The original standalone `situational_slug` script and optional AutoSpec pilot were not delivered; the shipped approach uses Repoptimizer bundles and telemetry instead.

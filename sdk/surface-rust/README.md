@@ -46,7 +46,7 @@ authentication. Operator grants are intersected with what the backend implements
   events or provider sessions. `speech.stop` always answers `not_found` there.
 - Not implemented and never advertised: `speech.heard` / heard alignment, `speech.work_*`,
   heard-history, `llm.complete`, `runtime.inbox`, `test.echo`. Qualified native backends
-  and the named S-speech gates in `docs/reviews/spec-v0-m1-gates.md` remain open;
+  and the named S-speech gates in [`docs/reviews/spec-v0-m1-gates.md`](https://github.com/softmax-universe/coglet/blob/f91bf295ada3e4b2dcb470e4bbfc6e5c36c16ec6/docs/reviews/spec-v0-m1-gates.md) remain open;
   stream/session/tool state and the normalizer (`speech.rs`) are unit/integration tested
   only against `testing::ScriptedBackend`, a recording double, not real audio.
 - The socket transport verifies OS peer UID and private filesystem permissions;

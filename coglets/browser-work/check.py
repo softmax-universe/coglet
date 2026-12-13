@@ -60,11 +60,11 @@ def main():
          "--", "--ignored", "--nocapture"], env=env)
     if sys.platform in ("linux", "darwin"):
         run(["cargo", "test", "--locked", "-p", "coglet-runtime", "--features",
-             "native-engine,private-ownership-foundation", "--lib",
+             "native-engine,private-ownership-foundation,coglet-hub/private-ownership-foundation", "--lib",
              "compiled_face_first_request_held_detached_", "--", "--ignored",
              "--nocapture", "--test-threads=1"], env=env)
         run(["cargo", "test", "--locked", "-p", "coglet-runtime", "--features",
-             "native-engine,private-ownership-foundation", "--test",
+             "native-engine,private-ownership-foundation,coglet-hub/private-ownership-foundation", "--test",
              "browser_native_custody" if sys.platform == "darwin" else "device_lifecycle",
              "browser_", "--", "--ignored",
              "--nocapture", "--test-threads=1"], env=env)

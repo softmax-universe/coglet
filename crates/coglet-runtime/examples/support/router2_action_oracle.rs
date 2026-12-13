@@ -13,7 +13,7 @@
 //! * no dispatch, dispatch order, operation row, audit row, wake, pending work, staged
 //!   boundary, journal action/event or file effect; the supervised clock anchor is created
 //!   once at runtime time zero and never changes.
-use crate::native_oracle::{self as native, Frame};
+use super::native_oracle::{self as native, Frame};
 use serde_json::{Value, json};
 use std::path::Path;
 type Error = Box<dyn std::error::Error + Send + Sync>;
