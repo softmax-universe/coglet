@@ -177,13 +177,7 @@ and their exact feature contract; development signing uses the same inventory.
 The GUI smoke artifact stages this binary under its Cargo name `cogletd`, distinct
 from the app runtime's prebuilt name `softmax-runtime`.
 
-The operator-only `RetainedReceiver.app/Contents/MacOS/retained_receiver` accepts
-an absolute path to that signed managed helper and the existing receiver config.
-It requires the Apple anchor, pinned Team ID and receiver-specific identifier in
-both static and running-child checks before reading retained Keychain identity.
-Do not substitute the app runtime, invent supervision descriptors, regenerate keys
-or repeat prepared compiled-pair provisioning to start this receiver. Existing
-Authority and operation IDs remain owned by the delivery workflow.
+The retired RC16–RC20 retained-Keychain launcher is no longer bundled.
 
 ## Workflow and proof
 
