@@ -9,6 +9,8 @@
 //! "Reopen" retires the original handler/Authority/WAL custody and reopens the
 //! same files on the same encrypted link: not daemon death or process restart.
 //! No reply is synthesized and no expected value is derived from a wire reply.
+use crate::backend;
+use crate::handler_trace;
 use coglet_proto::{
     authority::{Authority, Grant, Scope},
     transport::{ALPN, Role, Session},
@@ -26,11 +28,7 @@ use std::{
     time::Duration,
 };
 use tokio::io::AsyncWriteExt;
-#[path = "../../coglet-mock/examples/support/router2_backend.rs"]
-pub mod backend;
-#[path = "support/router2_handler_trace.rs"]
-mod handler_trace;
-#[path = "support/router2_installed_oracle.rs"]
+#[path = "router2_installed_oracle.rs"]
 mod oracle;
 use backend::Backend;
 type Error = Box<dyn std::error::Error + Send + Sync>;
@@ -43,8 +41,7 @@ const CASES: &[&str] = &[
     "original-actor-ticket-receipt-reopen",
 ];
 
-#[tokio::main]
-async fn main() -> Result<(), Error> {
+pub async fn run() -> Result<(), Error> {
     let case = std::env::var("COGLET_CONFORMANCE_CASE")?;
     if !CASES.contains(&case.as_str()) {
         return Err("unsupported installed fixture".into());

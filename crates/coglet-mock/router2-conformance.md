@@ -60,7 +60,7 @@ implied by this staged implementation.
 
 ## Raw patch transfer tranche
 
-`router2_patch_peer` places the actual runtime `DeviceHandler` on the device side
+`router2_peer patch` places the actual runtime `DeviceHandler` on the device side
 of either router's accepted, negotiated 2.0 encrypted connection. The harness
 sends the actual request, chunk/end frames and malformed vectors. A trusted-local
 raw-connection seam preserves malformed input without Session client validation.
@@ -96,8 +96,8 @@ saturation/crash, qualified build/replay, CI, exact-head review and merge remain
 
 Additional narrow checks:
 
-    cargo test --locked -p coglet-runtime --example router2_patch_peer
-    cargo clippy --locked -p coglet-runtime --example router2_patch_peer -- -D warnings
+    cargo test --locked -p coglet-runtime --example router2_peer
+    cargo clippy --locked -p coglet-runtime --example router2_peer -- -D warnings
     cargo clippy --locked -p coglet-mock --all-targets --features test-controls -- -D warnings
 
 
@@ -162,7 +162,7 @@ Synthetic ABI/provenance remains an installation prerequisite only.
 
 ## Committed log tail tranche
 
-`router2_tail_peer` places the actual runtime `DeviceHandler` on the device side
+`router2_peer tail` places the actual runtime `DeviceHandler` on the device side
 of either router's accepted, negotiated 2.0 encrypted connection. Trusted-local
 signed staging plus `hub.install` is a prerequisite so `manage.tail_log` has an
 installed identity; it is **not** `git-push-activate` or qualified publication.
@@ -196,12 +196,12 @@ saturation/crash, qualified build/replay, CI, exact-head review and merge remain
 
 Additional narrow checks:
 
-    cargo test --locked -p coglet-runtime --example router2_tail_peer
-    cargo clippy --locked -p coglet-runtime --example router2_tail_peer -- -D warnings
+    cargo test --locked -p coglet-runtime --example router2_peer
+    cargo clippy --locked -p coglet-runtime --example router2_peer -- -D warnings
 
 ## Current manage.read / manage.write / hub.status tranche
 
-`router2_manage_peer` places the actual runtime `DeviceHandler` behind either
+`router2_peer manage` places the actual runtime `DeviceHandler` behind either
 router's accepted, negotiated 2.0 connection and sends every frame raw (one unary
 stream per operation). It uses only canonical `manage.read`, `manage.write` and
 `hub.status`; the removed debug names are not on the wire. Trusted-local signed
@@ -266,13 +266,13 @@ independent original-WAL oracle requires exactly that valid operation, receipt,
 audit and staged change, and no side effect from any rejected request. These
 are not native guest, sender-policy or daemon-crash qualification.
 
-    cargo test --locked -j2 -p coglet-runtime --example router2_manage_peer
-    cargo clippy --locked -j2 -p coglet-runtime --example router2_manage_peer -- -D warnings
+    cargo test --locked -j2 -p coglet-runtime --example router2_peer
+    cargo clippy --locked -j2 -p coglet-runtime --example router2_peer -- -D warnings
 
 
 ## Installed signed-patch CAS and retained custody
 
-`router2_installed_peer` replaces the four historical `fetch-published-*`
+`router2_peer installed` replaces the four historical `fetch-published-*`
 identities with actual installed-state `manage.patch` cases. Each versioned
 neutral case runs unchanged through both reference Kernel and MockHub listeners
 into DeviceHandler: original-receipt retry; a generation jump followed by a
@@ -310,15 +310,15 @@ cuts, wrong generations/setup/traces and corrupt/partial/reordered WAL. The sour
 SQL is opened read-only and original WAL is checked unchanged after controls.
 
     python3 crates/coglet-runtime/tools/generate_router2_installed_cases.py
-    cargo test --locked -p coglet-runtime --example router2_installed_peer
-    cargo clippy --locked -p coglet-runtime --example router2_installed_peer -- -D warnings
+    cargo test --locked -p coglet-runtime --example router2_peer
+    cargo clippy --locked -p coglet-runtime --example router2_peer -- -D warnings
 
 This remains a partial integration gate (exit 2 while any manifest entry is
 pending), not the full both-backend zero-skipped acceptance or final ship review.
 
 ## Receiver action expiry and capability-withdrawal controls
 
-`router2_action_peer` runs the real native counter before and after authorized
+`router2_peer action` runs the real native counter before and after authorized
 `hub.actions` expiry rejections. Deadlines 0 and 1 are receiving-runtime logical
 microseconds, not Unix authority-expiry seconds. The whole original strict WAL
 must match independent counter, ledger, rejection and clock-anchor expectations
@@ -352,7 +352,7 @@ Completion does not prove transport reply validation/publication, and callback
 future destruction does not establish native blocking-worker retirement. A later
 passing run does not diagnose a previously retained reset failure.
 
-`router2_caps_peer` installs an actual signed patch requiring `test.echo` under
+`router2_peer caps` installs an actual signed patch requiring `test.echo` under
 capable policy, retires the stopped handler, and withdraws only its local catalog
 entry. Refused `hub.start` must preserve exact original WAL bytes, install identity
 and every original authority SQL table/schema immediately. A separate capable
@@ -361,12 +361,12 @@ SUPPLEMENTAL: current policy validation returns retryable `unavailable`, whereas
 the original `start-missing-capability` acceptance requires `permission_denied`.
 The legacy identity stays pending; passing this control cannot hide that gap.
 
-    cargo test --locked -p coglet-runtime --features native-engine --example router2_action_peer --example router2_caps_peer
-    cargo clippy --locked -p coglet-runtime --features native-engine --example router2_action_peer --example router2_caps_peer -- -D warnings
+    cargo test --locked -p coglet-runtime --features native-engine --example router2_peer
+    cargo clippy --locked -p coglet-runtime --features native-engine --example router2_peer -- -D warnings
 ## Native active-boundary inbox cancellation
 
 `native-inbox-boundary-queued` replaces the original `inbox-boundary-queued`
-identity without using retired methods. `router2_boundary_peer` installs a
+identity without using retired methods. `router2_peer boundary` installs a
 minimal integer-only Wasm guest on the actual DeviceHandler behind either
 backend. Its first native step commits with no host effects; its second enters
 WAMR and runs until its admitted wall budget. Readiness requires the original
@@ -461,7 +461,7 @@ pending in the full gate until their own wire and durable oracles exist.
 `queued-revocation-and-crash-atomicity` is implemented by three real-wire cases
 on both `router2-reference` and `router2-mock` (zero skips): `queued-revocation-ticket-end`,
 `queued-revocation-grant-revoked` and `queued-revocation-crash-atomicity`.
-`router2_atomicity_peer` installs the busy WAMR counter, holds a real native
+`router2_peer atomicity` installs the busy WAMR counter, holds a real native
 step (unresolved attempt) and queues ticketed and ticketless `manage.write`
 frames behind it over the raw trusted-local transport. An operator handle (a
 second `Authority` on the same SQLite file) then acts; every expectation comes

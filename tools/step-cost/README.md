@@ -40,21 +40,10 @@ summed or used to infer a breakdown; an empty `phases_ns` is allowed. Timings
 are host observations, not replay inputs. No voice, JavaScript, concurrency,
 other-host or other-engine performance inference is supported.
 
-## Real producer integration (after slice 1 lands)
+## Producer status
 
-The fixture tests contain invented timings for validation only, not performance
-evidence. Once the native example is on main, use a fresh scratch output location:
-
-```sh
-OUT="$(mktemp -d)/samples.jsonl"
-cargo run --locked -p coglet-runtime --features native-engine --example step_cost_probe -- --out "$OUT" --warmup 20 --steps 100 --rate-hz 10
-python3 tools/step-cost/report.py "$OUT" --json --expected-steps 100
-```
-
-The producer is bounded to 120 seconds after build and uses isolated fixture
-storage, not production handles. A failed producer invocation is not a successful
-benchmark; retain its failure rather than replacing samples. Preserve original
-raw JSONL plus stdout/stderr and attach the raw samples and report to the PR/card,
-not in trailing source commits. Final acceptance requires the real producer run
-and replay evidence as well as the merged reporter PR. See the
+The unused native step-cost example was removed during the Wave 4B code audit.
+This directory retains the offline reporter and its validation tests, not a
+runnable benchmark producer. Fixture timings are invented for validation only,
+not performance evidence. Existing raw samples can still be checked against the
 [frozen phase-1 contract](../../docs/specs/active/2026-12-07-measure-first-runtime-step-cost.md).
