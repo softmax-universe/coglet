@@ -19,9 +19,8 @@ zip = { version = "7", default-features = false, features = ["deflate"] }
 wasm-encoder = { version = "=0.245.1", features = ["wasmparser"] }
 wasmparser = "=0.245.1"
 
-[target.'cfg(target_os = "linux")'.dependencies]
-# The publication executable is qualified only on native Linux. Keep the
-# portable transform/verifier library free of a Darwin WAMR native dependency.
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+# Native publication is exercised by the required Linux and Darwin component legs.
 coglet-engine = { path = "../coglet-engine" }
 coglet-engine-wamr = { path = "../coglet-engine-wamr" }
 

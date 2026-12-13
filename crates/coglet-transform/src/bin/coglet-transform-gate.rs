@@ -1,15 +1,15 @@
 //! Finite native publication gate, retained as an executable CI artifact.
 //! Compiled guests get a bounded, disposable WASI file overlay, never host I/O.
 //! This narrow gate executes two fresh steps; it is not general M3 replay.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     native::run()
 }
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    Err("native publication gate is qualified only on Linux".into())
+    Err("native publication gate requires Linux or macOS".into())
 }
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod native {
     use coglet_engine::{
         Engine, Error, GuestMemory, Host, Instance, Limits, Result as EngineResult, StepBudget,
