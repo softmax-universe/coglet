@@ -360,6 +360,7 @@ dependencies = [
  "coglet-llm",
  "coglet-proto",
  "coglet-runtime",
+ "coglet-trace",
  "coglet-transform",
  "coglet-types",
  "ed25519-dalek 2.2.0",
@@ -464,6 +465,17 @@ dependencies = [
  "sha2 0.10.9",
  "tokio",
  "wasmparser 0.245.1",
+]
+
+[[package]]
+name = "coglet-trace"
+version = "0.1.0"
+dependencies = [
+ "coglet-runtime",
+ "hex",
+ "rusqlite",
+ "serde_json",
+ "sha2 0.10.9",
 ]
 
 [[package]]

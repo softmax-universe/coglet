@@ -1,4 +1,5 @@
 //! Local durable hub trace archive. No remote authorization is implied by this API.
+pub mod latency;
 use coglet_runtime::Runtime;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::Value;

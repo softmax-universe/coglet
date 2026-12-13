@@ -169,7 +169,12 @@ async fn fence_loss(process: bool, cancel: bool) {
             ceiling: inner.required_ceiling(),
             request: json!({"id":"ab".repeat(16),"input":{"prompt":"synthetic"}}),
         };
-        let mut pool = Pool { inner, boundary };
+        let kernel = boundary.lock().unwrap().service.turn_kernel();
+        let mut pool = Pool {
+            inner,
+            boundary,
+            kernel,
+        };
         pool.complete(&call)
     });
     waiting.recv_timeout(Duration::from_secs(10)).unwrap();

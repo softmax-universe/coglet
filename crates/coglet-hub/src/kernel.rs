@@ -36,6 +36,7 @@ pub mod saga;
 mod sender;
 #[cfg(test)]
 mod tests;
+pub mod turn;
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct EventGrant {
@@ -71,6 +72,7 @@ struct State {
     presence_clock: Arc<dyn Fn() -> Option<crate::presence::MonotonicSample> + Send + Sync>,
     live: std::collections::BTreeMap<EndpointId, Liveness>,
     next_connection: u64,
+    turns: Arc<turn::Telemetry>,
     console_targets: std::collections::BTreeSet<String>,
     console_events: std::collections::VecDeque<Value>,
     console_cursors: std::collections::BTreeMap<String, u64>,
@@ -90,6 +92,7 @@ struct DispatchFence {
 }
 #[derive(Clone)]
 pub struct Kernel {
+    turns: Arc<turn::Telemetry>,
     state: Arc<Mutex<State>>,
     blocking: Arc<Semaphore>,
     control: Arc<Semaphore>,
@@ -179,7 +182,12 @@ impl State {
         )?;
         Ok(r)
     }
-    fn operation(&mut self, context: RequestContext, request: &Value) -> Result<Value> {
+    fn operation(
+        &mut self,
+        context: RequestContext,
+        request: &Value,
+        submitted: std::time::Instant,
+    ) -> Result<Value> {
         if context.local != self.hub || !valid("hub-request", request) {
             return Err(Error::Invalid);
         }
@@ -331,22 +339,7 @@ impl State {
                 }
                 let offset = request["params"]["offset"].as_u64().ok_or(Error::Invalid)?;
                 self.authorize(peer, target, method)?;
-                let next = self
-                    .store
-                    .admit_events(&peer.to_string(), target, offset, events)?;
-                // Non-consuming, payload-free observation AFTER durable admission.
-                // Cursor retries do not create new traffic. Disabled by default.
-                if self.console_targets.contains(target)
-                    && next > *self.console_cursors.get(target).unwrap_or(&0)
-                {
-                    for e in events {
-                        self.console_events.push_back(json!({"source":e["source"],"target":target,"kind":e["kind"],"seq":e["seq"].to_string(),"correlation_id":e["correlation_id"]}));
-                    }
-                    while self.console_events.len() > 128 {
-                        self.console_events.pop_front();
-                    }
-                    self.console_cursors.insert(target.to_owned(), next);
-                }
+                let next = self.admit_turn_events(peer, target, offset, events, submitted)?;
                 Ok(json!({"next_offset":next}))
             }
             "hub.health" => {
@@ -450,8 +443,11 @@ impl Kernel {
         let authority = Authority::open(root.as_ref().join("kernel.db"))?;
         #[cfg(unix)]
         sender::initialize(&store.db)?;
+        let turns = Arc::new(turn::Telemetry::default());
         Ok(Self {
+            turns: turns.clone(),
             state: Arc::new(Mutex::new(State {
+                turns,
                 browser_work: None,
                 realtime_replies: Vec::new(),
                 elapsed,
@@ -1050,12 +1046,14 @@ impl OperationHandler for Kernel {
         context: RequestContext,
         request: Value,
     ) -> Pin<Box<dyn Future<Output = Value> + Send + 'a>> {
+        let submitted = std::time::Instant::now();
         Box::pin(async move {
             let id = request["correlation_id"].clone();
             let result = if request["method"] == coglet_proto::realtime::METHOD {
                 self.realtime_token(context, request).await
             } else {
-                self.work(move |s| s.operation(context, &request)).await
+                self.work(move |s| s.operation(context, &request, submitted))
+                    .await
             };
             match result {
                 Ok(result) => json!({"type":"reply","correlation_id":id,"result":result}),

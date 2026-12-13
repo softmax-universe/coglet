@@ -192,6 +192,9 @@ pub struct Service {
     execution: tokio::sync::Mutex<()>,
 }
 impl Service {
+    pub(crate) fn turn_kernel(&self) -> Kernel {
+        self.kernel.clone()
+    }
     pub fn new(kernel: Kernel, service_uid: u32, provisioning: Provisioning) -> Result<Self> {
         provisioning.validate(service_uid)?;
         Ok(Self {
