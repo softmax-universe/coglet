@@ -249,7 +249,7 @@ struct SettingsView: View {
     @ViewBuilder
     private var voiceSections: some View {
         Section("Shortcuts") {
-            Text("Push-to-talk: \(model.hotkeyName)")
+            Text("Push-to-talk: \(model.hotkeyName)").modifier(SettingsRowText())
             CogletButton(model.recordingKey ? "Cancel Recording" : "Record Hotkey…",
                 id: "settings.hotkey.record", registry: model.appControls, window: "settings", route: "hotkey",
                 failure: model.appControlFailure, action: model.recordHotkey)
@@ -261,7 +261,7 @@ struct SettingsView: View {
                 failure: model.appControlFailure)
         }
         Section("Audio") {
-            Text("Default system input · voice processing and echo cancellation enabled.")
+            Text("Default system input · voice processing and echo cancellation enabled.").modifier(SettingsRowText())
             VStack(alignment: .leading, spacing: 4) {
                 Text("Voice route").softmaxFont(SoftmaxDesignTokens.fontBody).accessibilityHidden(true)
                 // Both the group and its choices require sensitive Settings authority.
@@ -281,9 +281,7 @@ struct SettingsView: View {
                 Text("Fallback: \(reason.replacingOccurrences(of: "_", with: " "))")
             }
             Text("Selecting a cloud voice permits sending push-to-talk audio to that provider. Provider keys stay on the hub. A failed cloud route falls back to on-device speech or text, never another cloud provider.")
-                // 14 pt medium preserves high-contrast stroke density at 1x resolution.
-                .softmaxFont(SoftmaxDesignTokens.fontBody, weight: .medium)
-                .foregroundStyle(contrast == .increased || forceContrast ? Color.primary : (scheme == .dark ? SoftmaxDesignTokens.Dark.ink : SoftmaxDesignTokens.Light.ink))
+                .modifier(SettingsRowText())
                 .fixedSize(horizontal: false, vertical: true)
             CogletToggle("Play sound cues", id: "settings.audio.sound_cues", registry: model.appControls,
                 window: "settings", route: "hotkey", isOn: $model.startSound, failure: model.appControlFailure)
@@ -296,7 +294,7 @@ struct SettingsView: View {
             HubSettings(model: model)
         }
         Section("Connected Apps") {
-            Text("Choose which apps Softmax may connect to. Nothing is connected until you turn it on here, and every submit, purchase, upload or similar action still asks you first.")
+            Text("Choose which apps Softmax may connect to. Nothing is connected until you turn it on here, and every submit, purchase, upload or similar action still asks you first.").modifier(SettingsRowText())
             BrowserSettingsView(service: model.browserService, registry: model.appControls, failure: model.appControlFailure)
             BrowserWorkSettingsView(shell: model)
             MacOSAutomationSettings(registry: model.appControls, failure: model.appControlFailure)

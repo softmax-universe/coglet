@@ -206,8 +206,8 @@ struct BrowserWorkControls: View {
     let failure: (ControlRegistryFailure) -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Finite Face browser work").fontWeight(.semibold)
-            Text(owner.status).softmaxFont(SoftmaxDesignTokens.fontBody, weight: .medium)
+            Text("Finite Face browser work").modifier(SettingsRowText()).fontWeight(.semibold)
+            Text(owner.status).modifier(SettingsRowText()).softmaxFont(SoftmaxDesignTokens.fontBody, weight: .medium)
             HStack {
                 Button("Select installed browser pair…") { owner.select() }
                     .disabled(owner.selected || owner.busy)
@@ -228,7 +228,7 @@ struct BrowserWorkControls: View {
     private func decisions(_ requests: [String], kind: RuntimeBrowserDecision, name: String) -> some View {
         ForEach(requests, id: \.self) { request in
             VStack(alignment: .leading) {
-                Text("Original request \(request): \(name)")
+                Text("Original request \(request): \(name)").modifier(SettingsRowText())
                 HStack {
                     Button("Allow \(name)") { owner.decide(kind, request: request, allow: true) }
                         .nativeBrowserSetting(id: BrowserWorkControlIDs.decision(disclosure: kind == .disclosure, request: request, allow: true), registry: registry,

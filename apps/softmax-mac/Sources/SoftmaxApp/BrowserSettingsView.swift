@@ -35,8 +35,8 @@ struct BrowserSettingsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Browsers").fontWeight(.semibold)
-            Text("Softmax can drive tabs in your signed-in Chromium browser through its extension. Native Messaging host manifests are installed only when you enable a browser here. Every submit, purchase, upload or similar action asks you first, every time.")
+            Text("Browsers").modifier(SettingsRowText()).fontWeight(.semibold)
+            Text("Softmax can drive tabs in your signed-in Chromium browser through its extension. Native Messaging host manifests are installed only when you enable a browser here. Every submit, purchase, upload or similar action asks you first, every time.").modifier(SettingsRowText())
                 // Match Audio's medium body copy: regular strokes at 1× can
                 // fail the native contrast audit even with opaque token ink.
                 .softmaxFont(SoftmaxDesignTokens.fontBody, weight: .medium)
@@ -52,13 +52,13 @@ struct BrowserSettingsView: View {
                             registry: registry, role: "toggle", label: entry?.displayName ?? kind.rawValue,
                             verbs: ["toggle"], failure: failure)
                     if let reason, !service.enabled.contains(kind) {
-                        Text(reason).softmaxFont(SoftmaxDesignTokens.fontBody, weight: .medium)
+                        Text(reason).modifier(SettingsRowText()).softmaxFont(SoftmaxDesignTokens.fontBody, weight: .medium)
                             .foregroundStyle(.primary)
                     }
                     if service.connectedBrowser == kind { Text("Connected").foregroundStyle(.secondary) }
                 }
             }
-            Text("Allowed sites (default: none)").fontWeight(.semibold)
+            Text("Allowed sites (default: none)").modifier(SettingsRowText()).fontWeight(.semibold)
             ForEach(allowed, id: \.self) { item in
                 HStack {
                     Text(verbatim: item)

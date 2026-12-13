@@ -14,7 +14,7 @@ struct ScreenAwarenessSettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Allow on-demand screen capture until the runtime session ends. Softmax and its overlays are excluded. Disabling purges cached frames; after a runtime restart or relaunch, enable again here.")
+            Text("Allow on-demand screen capture until the runtime session ends. Softmax and its overlays are excluded. Disabling purges cached frames; after a runtime restart or relaunch, enable again here.").modifier(SettingsRowText())
             HStack {
                 Button("Enable Screen Awareness…") {
                     guard permitsPermissionRequests else { return }

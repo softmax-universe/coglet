@@ -24,7 +24,7 @@ struct PermissionsSettings: View {
                     failure: model.appControlFailure) { model.openPrivacy("Privacy_Microphone") }
             }
             if let guidance = model.permissions.microphone.microphoneGuidance {
-                Text(guidance).modifier(SoftmaxErrorText()).fixedSize(horizontal: false, vertical: true)
+                Text(guidance).modifier(SettingsRowText()).modifier(SoftmaxErrorText()).fixedSize(horizontal: false, vertical: true)
             }
             if model.permissions.microphone == .notDetermined {
                 CogletAsyncButton("Allow Microphone", id: "settings.audio.allow_microphone",
@@ -60,7 +60,7 @@ struct PermissionsSettings: View {
                 registry: model.appControls, failure: model.appControlFailure, refreshPermissions: model.refreshPermissions)
         }
         Section("Voice privacy") {
-            Text("Audio is captured only while push-to-talk is listening (maximum 120 seconds). A selected cloud voice streams that audio while push-to-talk is listening and commits the turn when listening stops. Prewarming connects the provider but never opens the microphone.")
+            Text("Audio is captured only while push-to-talk is listening (maximum 120 seconds). A selected cloud voice streams that audio while push-to-talk is listening and commits the turn when listening stops. Prewarming connects the provider but never opens the microphone.").modifier(SettingsRowText())
         }
     }
 }
