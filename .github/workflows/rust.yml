@@ -128,6 +128,7 @@ jobs:
           python3 crates/coglet-transform/tests/check_runner.py
           python3 crates/coglet-transform/check.py --native-leg
           if [[ '${{ matrix.label }}' == macos-27 ]]; then
+            cargo check --locked -p coglet-hub --lib --bins
             cargo test --locked -p coglet-hub --lib build:: -- --test-threads=1
           fi
       # Attempt-scoped names prevent collisions and isolate current consumers;
