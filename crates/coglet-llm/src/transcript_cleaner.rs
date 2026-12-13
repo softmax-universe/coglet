@@ -35,7 +35,7 @@ impl VoiceContext {
             items
                 .iter()
                 .take(count)
-                .map(|s| prefix(s, bytes))
+                .map(|s| prefix(s, bytes).to_owned())
                 .collect::<Vec<_>>()
         };
         let mut value = json!({
