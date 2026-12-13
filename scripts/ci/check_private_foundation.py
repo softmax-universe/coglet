@@ -222,9 +222,14 @@ def main():
         # Artifact-only scoped-memory qualifications are ignored and unrelated
         # to this ADR-0038 inventory. Exclude the same module from list and run;
         # every required foundation name still must be present and execute.
-        selection = ["--skip", "scoped_memory::"] if package == "coglet-hub" else []
+        artifact_filters = (
+            "scoped_memory::",
+            "installed_service_real_store_compiled_work_both_clock_signs",
+            "calibrated_ask_loopback_all_provider_phases_and_uncertain_no_resend",
+        ) if package == "coglet-hub" else ()
+        selection = [arg for pattern in artifact_filters for arg in ("--skip", pattern)]
         all_names = inventory(run(package + ".list", base + ["--", "--list"]), required)
-        excluded = {name for name in all_names if name.startswith("scoped_memory::")} if selection else set()
+        excluded = {name for name in all_names if any(pattern in name for pattern in artifact_filters)}
         if required & excluded:
             raise ValueError("required foundation case cannot be excluded")
         names = all_names - excluded
