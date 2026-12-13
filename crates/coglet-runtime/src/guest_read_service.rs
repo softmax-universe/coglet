@@ -29,7 +29,7 @@ impl RuntimeService {
         if runtime.inbox_wakes.len() != 1 || runtime.inbox_wakes.front().copied() != index {
             return Ok(false);
         }
-        let inbox = crate::boundary::inbox_with_profile(&runtime.files, runtime.contract_profile)?;
+        let inbox = crate::boundary::inbox_shared(&runtime.files, runtime.contract_profile)?;
         let index = index.and_then(|index| usize::try_from(index).ok());
         let is_negative = |message: &Value| {
             message["event"]["kind"] == REPLY && message["event"]["payload"]["ok"] == false

@@ -2,33 +2,47 @@ use crate::{Result, Snapshot, validate};
 use serde_json::Value;
 use std::collections::BTreeSet;
 #[cfg(test)]
+#[path = "boundary_inbox_cache_tests.rs"]
+mod inbox_cache_tests;
+#[cfg(test)]
 #[path = "boundary_work_clock_tests.rs"]
 mod work_clock_tests;
 
-/// Parse exact canonical JSONL, then validate the embedded event as well as its
-/// container. Canonical reserialization also rejects duplicate JSON object keys.
-pub fn inbox_with_profile(files: &Snapshot, profile: crate::ContractProfile) -> Result<Vec<Value>> {
-    let raw = hex::decode(
-        files
-            .files()
-            .get("/data/inbox.jsonl")
-            .map(String::as_str)
-            .unwrap_or(""),
-    )
-    .map_err(|e| e.to_string())?;
+/// Validated, canonical inbox rows. The inbox is append-only, so a validated
+/// prefix is retained and only newly appended rows are parsed and validated.
+/// Validation is per-row plus index/duplicate-id invariants carried in the
+/// cache, so incremental validation accepts exactly what a full pass accepts.
+#[derive(Clone, Debug)]
+pub(crate) struct InboxCache {
+    profile: crate::ContractProfile,
+    rows: std::sync::Arc<Vec<Value>>,
+    ids: BTreeSet<String>,
+}
+#[cfg(test)]
+thread_local!(static PARSED_ROWS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
+/// Owned by immutable snapshots, never shared across unrelated guests.
+#[derive(Debug, Default)]
+pub(crate) struct InboxCaches(pub(crate) std::sync::Mutex<Vec<InboxCache>>);
+
+fn inbox_rows_from(
+    raw: &[u8],
+    rows: &mut Vec<Value>,
+    ids: &mut BTreeSet<String>,
+    profile: crate::ContractProfile,
+) -> Result<()> {
     if !raw.is_empty() && raw.last() != Some(&b'\n') {
         return Err("inbox missing LF".into());
     }
-    let mut result = Vec::new();
-    let mut ids = BTreeSet::new();
     for terminated in raw.split_inclusive(|b| *b == b'\n') {
+        #[cfg(test)]
+        PARSED_ROWS.with(|n| n.set(n.get() + 1));
         let line = &terminated[..terminated.len() - 1];
         let message: Value = serde_json::from_slice(line).map_err(|e| e.to_string())?;
         profile.validate("inbox-message", &message)?;
         if serde_json::to_vec(&message).map_err(|e| e.to_string())? != line {
             return Err("noncanonical inbox JSONL".into());
         }
-        if message["index"].as_u64() != Some(result.len() as u64)
+        if message["index"].as_u64() != Some(rows.len() as u64)
             || message["sender"] != message["event"]["source"]
         {
             return Err("inbox index/sender mismatch".into());
@@ -54,9 +68,43 @@ pub fn inbox_with_profile(files: &Snapshot, profile: crate::ContractProfile) -> 
             }
             _ => (),
         }
-        result.push(message);
+        rows.push(message);
     }
+    Ok(())
+}
+
+/// Shared, incrementally validated inbox rows (hot path).
+pub(crate) fn inbox_shared(
+    files: &Snapshot,
+    profile: crate::ContractProfile,
+) -> Result<std::sync::Arc<Vec<Value>>> {
+    let encoded = files
+        .files()
+        .get("/data/inbox.jsonl")
+        .map(String::as_str)
+        .unwrap_or("");
+    let mut cache = files.3.0.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(entry) = cache.iter().find(|entry| entry.profile == profile) {
+        return Ok(entry.rows.clone());
+    }
+    let raw = hex::decode(encoded).map_err(|e| e.to_string())?;
+    let mut rows = Vec::new();
+    let mut ids = BTreeSet::new();
+    inbox_rows_from(&raw, &mut rows, &mut ids, profile)?;
+    let result = std::sync::Arc::new(rows);
+    cache.push(InboxCache {
+        profile,
+        rows: result.clone(),
+        ids,
+    });
     Ok(result)
+}
+
+/// Parse exact canonical JSONL, then validate the embedded event as well as its
+/// container. Canonical reserialization also rejects duplicate JSON object keys.
+#[cfg(test)]
+pub fn inbox_with_profile(files: &Snapshot, profile: crate::ContractProfile) -> Result<Vec<Value>> {
+    Ok(inbox_shared(files, profile)?.as_ref().clone())
 }
 
 /// Input is an already authenticated applied mutation, not an authorization API.
@@ -157,13 +205,41 @@ pub(crate) fn apply_with_profile(
     } else {
         next.remove(path);
     }
-    let next = Snapshot::new(next)?;
+    let mut next = Snapshot::new(next)?;
+    if path != "/data/inbox.jsonl" {
+        next.3 = files.3.clone();
+    }
     if matches!(
         method,
         "hub.inbox" | "runtime.receipt" | crate::guest_read::REPLY
     ) {
-        let old_count = inbox_with_profile(files, profile)?.len();
-        let messages = inbox_with_profile(&next, profile)?;
+        let previous = inbox_shared(files, profile)?;
+        let old_count = previous.len();
+        // Prefix equality was checked above at the mutation boundary. No global
+        // lookup or repeated prefix scan is needed by subsequent readers.
+        let mut entry = files
+            .3
+            .0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .find(|entry| entry.profile == profile)
+            .unwrap()
+            .clone();
+        let suffix = &change["after"].as_str().unwrap()[before.as_str().unwrap_or("").len()..];
+        let raw = hex::decode(suffix).map_err(|e| e.to_string())?;
+        inbox_rows_from(
+            &raw,
+            std::sync::Arc::make_mut(&mut entry.rows),
+            &mut entry.ids,
+            profile,
+        )?;
+        let messages = entry.rows.clone();
+        next.3
+            .0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(entry);
         if messages.len() != old_count + 1 {
             return Err("one inbox append required per boundary".into());
         }

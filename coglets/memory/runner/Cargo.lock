@@ -330,6 +330,8 @@ dependencies = [
 name = "coglet-engine"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
+ "wasm-encoder 0.245.1",
  "wasmparser 0.245.1",
 ]
 

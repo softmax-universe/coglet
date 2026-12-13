@@ -67,7 +67,10 @@ impl Engine for ObservedTransition<'_> {
                 }
                 files.remove(&path);
             }
+            let cache = host.files.3.clone();
             host.files = Snapshot::new(files)?;
+            // Only guest-writable files were changed/removed above.
+            host.files.3 = cache;
             if host.files != output {
                 return Err("archive output mismatch".into());
             }

@@ -67,6 +67,22 @@ class SwiftEmitterTests(unittest.TestCase):
             self.assertNotIn('let entries = try cborValue.requireMap()', source)
             self.assertNotIn('var entries: [CBORMapEntry] = []', source)
 
+    def test_standalone_product_selects_validation_and_message_defaults(self):
+        rules = parse('child = {value: tstr}\nchoice = child / null')
+        source = generate_swift(rules, codec='AppCBORCodec',
+                                message_protocol='AppCBORMessage', imports=('CogletTypes',))
+        self.assertIn('import CogletTypes', source)
+        self.assertIn('struct Child: AppCBORMessage, Sendable', source)
+        self.assertIn('enum Choice: AppCBORMessage, Sendable', source)
+        for call in ('validate(', 'validateNode(', 'encode(', 'decode('):
+            self.assertIn('AppCBORCodec.' + call, source)
+        self.assertNotIn('try CBORCodec.', source)
+        self.assertIn('struct Child: CBORMessage, Sendable', generate_swift(rules))
+        for cddl in ('AppCBORCodec = tstr', 'AppCBORMessage = bool',
+                     'thing = {AppCBORCodec: tstr}'):
+            with self.subTest(cddl=cddl), self.assertRaisesRegex(ValueError, 'collision'):
+                generate_swift(parse(cddl), codec='AppCBORCodec', message_protocol='AppCBORMessage')
+
     def test_multi_file_split_by_namespace_and_shard(self):
         rules = {'alpha::one': {'op': 'record', 'fields': []}, 'beta::two': {'op': 'primitive', 'name': 'tstr'}}
         for i in range(65):

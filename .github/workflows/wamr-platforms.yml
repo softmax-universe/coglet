@@ -9,7 +9,7 @@ on:
       - 'Cargo.toml'
       - 'rust-toolchain.toml'
       - 'scripts/ci/*armv7_dependencies.py'
-      - 'spikes/wamr-platforms/**'
+      - 'tests/wamr-platforms/**'
       - 'crates/coglet-engine/**'
       - 'crates/coglet-engine-wamr/**'
       - 'crates/coglet-worker-control/**'
@@ -33,7 +33,6 @@ on:
       - 'spec/catalogs/**'
       - 'spec/products/babybear/**'
       - 'spec/fixtures/**'
-      - 'spikes/cross-engine-hash/host-wasmtime/src/nancanon.rs'
       - 'scripts/build-ios-runtime-xcframework.sh'
       - 'scripts/build-runtime-xcframework.sh'
       - 'scripts/tests/test_ios_runtime.py'
@@ -49,7 +48,7 @@ on:
       - 'Cargo.toml'
       - 'rust-toolchain.toml'
       - 'scripts/ci/*armv7_dependencies.py'
-      - 'spikes/wamr-platforms/**'
+      - 'tests/wamr-platforms/**'
       - 'crates/coglet-engine/**'
       - 'crates/coglet-engine-wamr/**'
       - 'crates/coglet-worker-control/**'
@@ -73,7 +72,6 @@ on:
       - 'spec/catalogs/**'
       - 'spec/products/babybear/**'
       - 'spec/fixtures/**'
-      - 'spikes/cross-engine-hash/host-wasmtime/src/nancanon.rs'
       - 'scripts/build-ios-runtime-xcframework.sh'
       - 'scripts/build-runtime-xcframework.sh'
       - 'scripts/tests/test_ios_runtime.py'
@@ -252,7 +250,7 @@ jobs:
         timeout-minutes: 10
         run: sudo python3 scripts/ci/install_armv7_dependencies.py
       - run: rustup toolchain install 1.91.1 --profile minimal && rustup target add --toolchain 1.91.1 armv7-unknown-linux-gnueabihf
-      - run: bash spikes/wamr-platforms/test-armv7.sh
+      - run: bash tests/wamr-platforms/test-armv7.sh
       - name: Qualify real engine crate on ARMv7 QEMU (not native EO1 evidence)
         run: |
           rustup target add armv7-unknown-linux-gnueabihf
@@ -261,4 +259,4 @@ jobs:
         if: always()
         with:
           name: wamr-armv7-measurements
-          path: spikes/wamr-platforms/results/
+          path: tests/wamr-platforms/results/

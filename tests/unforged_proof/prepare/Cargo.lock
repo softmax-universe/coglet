@@ -408,6 +408,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
+ "coglet-engine",
  "coglet-proto",
  "coglet-runtime",
  "coglet-trace",
@@ -421,7 +422,6 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "tokio",
- "wasm-encoder",
  "wasmparser",
 ]
 
@@ -443,6 +443,8 @@ dependencies = [
 name = "coglet-engine"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
+ "wasm-encoder",
  "wasmparser",
 ]
 

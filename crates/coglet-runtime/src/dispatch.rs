@@ -362,8 +362,7 @@ impl RuntimeService {
                 runtime: next.runtime.clone(),
             });
         let runtime = &mut staged.runtime;
-        let index =
-            crate::boundary::inbox_with_profile(&runtime.files, runtime.contract_profile)?.len();
+        let index = crate::boundary::inbox_shared(&runtime.files, runtime.contract_profile)?.len();
         let identity =
             local_slow_route::inbox_identity(method, &runtime.manifest["id"], original_id)?;
         let message = json!({"id":identity,"index":index,"sender":event["source"],"event":event});

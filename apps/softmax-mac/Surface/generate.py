@@ -85,10 +85,9 @@ def artifacts():
                               'https://json-schema.org/draft/2020-12/vocab/applicator': True,
                               'https://json-schema.org/draft/2020-12/vocab/validation': True, VOCAB: True},
               '$defs': {k: json_node(v) for k, v in rules.items()}}
-    # The existing emitter and dependency-free codec are compiled together in a
-    # standalone product module. SchemaNode is intentionally SDK-internal; merely
-    # importing CogletTypes would silently select built-in IR or fail compilation.
-    swift = generate_swift(rules)
+    # Values and profile encoding are shared; validation stays product-local.
+    swift = generate_swift(rules, codec='AppCBORCodec',
+                           message_protocol='AppCBORMessage', imports=('CogletTypes',))
     from product_fixtures import cases
     import cbor2
     corpus = cases(rules)
@@ -96,7 +95,6 @@ def artifacts():
         case['cbor_hex'] = cbor2.dumps(case['value'], canonical=True).hex()
     return {'fixtures.json': dump(corpus), 'softmax-app.schema.json': dump(schema), 'softmax-app.ir.json': dump(rules),
             'catalog.v1.json': raw, 'catalog.v1.sha256': (hashlib.sha256(raw).hexdigest() + '\n').encode(),
-            'Sources/SoftmaxAppSurface/CBOR.swift': (ROOT / 'sdk/surface-swift/Sources/CogletTypes/CBOR.swift').read_bytes(),
             'Sources/SoftmaxAppSurface/Generated/Types.swift': swift.encode()}
 
 
@@ -113,6 +111,6 @@ def main():
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(raw)
     if stale: raise SystemExit('stale product artifacts: ' + ', '.join(stale))
-    print(('checked' if args.check else 'generated') + ' 7 product artifacts; 13 operation bindings')
+    print(('checked' if args.check else 'generated') + ' 6 product artifacts; 13 operation bindings')
 
 if __name__ == '__main__': main()

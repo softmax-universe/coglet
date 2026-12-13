@@ -53,7 +53,7 @@ impl RuntimeService {
         }
         let original = json!([action["coglet"], id]);
         let identity = inbox_identity("hub.inbox", &target.manifest["id"], &original)?;
-        let rows = crate::boundary::inbox_with_profile(&target.files, target.contract_profile)?;
+        let rows = crate::boundary::inbox_shared(&target.files, target.contract_profile)?;
         let existing = rows.iter().find(|row| row["id"] == identity);
         if let Some(row) = existing {
             let event = &row["event"];

@@ -171,7 +171,7 @@ class TreeHashDeterminismTests(unittest.TestCase):
         self.assertTrue(th.is_tree_input("spec/tests/reference_cddl.py"))
         self.assertTrue(th.is_tree_input("spec/tests/reference_cddl.rb"))
         self.assertTrue(th.is_tree_input("docs/adr/0003-determinism-rules.md"))
-        self.assertTrue(th.is_tree_input("spikes/cross-engine-hash/host-wasmtime/src/nancanon.rs"))
+        self.assertTrue(th.is_tree_input("crates/coglet-engine/src/nancanon.rs"))
         self.assertTrue(th.is_tree_input("crates/coglet-runtime/examples/qualify_apple_guest.rs"))
         self.assertTrue(th.is_tree_input("codegen/swift.py"))
         self.assertFalse(th.is_tree_input("docs/adr/0031.md"))

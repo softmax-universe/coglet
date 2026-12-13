@@ -1,9 +1,9 @@
 //! In-process control envelopes; **not** frozen wire messages or signatures.
 //!
 //! `coglet-gate` alone acquires [`GateSealer`] and seals accepted patches and
-//! attestations. `coglet-optimizer` alone acquires [`OptimizerSealer`] and seals
-//! rollback/set-aside requests (docs/plan.md assigns patch/rollback ownership to
-//! the Optimizer; the gate emits recommendations, not optimizer commands).
+//! attestations. The experimental optimizer crate is retired; [`OptimizerSealer`]
+//! remains reserved to this crate's contract tests, with no live sealing owner.
+//! Rollback/set-aside envelope data remains available to existing readers.
 //! `scripts/check_structure.py` enforces those source-level rights: Rust cannot
 //! grant a constructor to a different crate. Never export tokens or sealing
 //! wrappers from an authority crate. This is a drift guard, not a hostile-code
@@ -67,7 +67,7 @@ pub struct OptimizerSealer {
 }
 
 impl OptimizerSealer {
-    /// Only `crates/coglet-optimizer` may reference/acquire this capability.
+    /// Reserved to Types contract tests since retirement of the experimental optimizer.
     pub fn acquire() -> Self {
         Self { _private: () }
     }

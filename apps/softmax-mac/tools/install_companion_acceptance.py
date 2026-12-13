@@ -109,7 +109,7 @@ def build_bundle(destination):
                   "original_sha256": metadata["original_sha256"], "rewritten_sha256": metadata["wasm_sha256"],
                   "recipe_sha256": digest(json.dumps(command, separators=(",", ":")).encode()),
                   "policy_sha256": digest((ROOT / "docs/adr/0003-determinism-rules.md").read_bytes()),
-                  "transform_sha256": digest((ROOT / "spikes/cross-engine-hash/host-wasmtime/src/nancanon.rs").read_bytes())}
+                  "transform_sha256": digest((ROOT / "crates/coglet-engine/src/nancanon.rs").read_bytes())}
     metadata["provenance_cbor"] = encode(provenance).hex()
     (destination / "bundle.json").write_text(json.dumps(metadata, indent=2) + "\n")
     shutil.copyfile(Path(__file__), destination / "install_companion_acceptance.py")

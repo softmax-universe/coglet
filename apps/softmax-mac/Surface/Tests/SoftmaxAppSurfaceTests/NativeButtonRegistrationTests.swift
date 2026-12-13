@@ -1,4 +1,6 @@
 #if canImport(AppKit)
+import CogletSurface
+import CogletTypes
 import AppKit
 import XCTest
 @testable import SoftmaxAppSurface

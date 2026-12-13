@@ -5,11 +5,11 @@ bounded archive owns the **literal original identities** used to interpret
 pre-manage records. It does not accept requests, provision grants, transform
 history, execute Git, export code, or complete historical queued work.
 
-`retired_method.rs` is a closed enum of `hub.git.push`, `hub.git.fetch`, and
+`crates/coglet-proto/src/retired_method.rs` is a closed enum of `hub.git.push`, `hub.git.fetch`, and
 `hub.git.refs`, the removed method family from ADR-0031. Its parser recognizes
 only exact originals, never `manage.patch` or another current method; `as_str`
 returns the original bytes, not an alias. Runtime recovery and the proto retained
-reader compile this same dependency-free representation. Current request and
+reader use this same representation from `coglet-proto`. Current request and
 provisioning validation still uses current generated types and rejects these
 identities. Negative wire/grant/delegation tests use these actual archive
 specimens without changing the receiver path or assertions.

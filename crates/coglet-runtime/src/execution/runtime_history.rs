@@ -113,14 +113,14 @@ impl Runtime {
     pub(super) fn apply_boundary_changes(&mut self, changes: &[Value]) -> Result<()> {
         for change in changes {
             let old_count =
-                crate::boundary::inbox_with_profile(&self.files, self.contract_profile)?.len();
+                crate::boundary::inbox_shared(&self.files, self.contract_profile)?.len();
             self.files = crate::boundary::apply_with_profile(
                 &self.files,
                 change,
                 &self.manifest["id"],
                 self.contract_profile,
             )?;
-            let messages = crate::boundary::inbox_with_profile(&self.files, self.contract_profile)?;
+            let messages = crate::boundary::inbox_shared(&self.files, self.contract_profile)?;
             for message in &messages[old_count..] {
                 let event = &message["event"];
                 if event["source"] == self.manifest["id"] {

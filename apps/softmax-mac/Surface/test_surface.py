@@ -52,6 +52,18 @@ class ProductTests(unittest.TestCase):
         for node in catalog['rules'].values(): closed(node)
         print(f'catalog: {len(raw)} bytes, {len(catalog["rules"])} closed rules, 13 bindings, pin {pin}')
 
+    def test_swift_product_imports_shared_codec_and_selects_product_validation(self):
+        generated = artifacts()
+        self.assertNotIn('Sources/SoftmaxAppSurface/CBOR.swift', generated)
+        self.assertFalse((HERE / 'Sources/SoftmaxAppSurface/CBOR.swift').exists())
+        source = generated['Sources/SoftmaxAppSurface/Generated/Types.swift'].decode()
+        self.assertIn('import CogletTypes', source)
+        self.assertIn(': AppCBORMessage, Sendable', source)
+        self.assertNotIn(': CBORMessage,', source)
+        self.assertNotIn('try CBORCodec.', source)
+        for call in ('validate(', 'validateNode(', 'encode(', 'decode('):
+            self.assertIn('AppCBORCodec.' + call, source)
+
     def test_all_embedded_catalog_pins_match_distribution(self):
         pin = (HERE / 'catalog.v1.sha256').read_text().strip()
         consumers = [
