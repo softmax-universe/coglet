@@ -654,11 +654,16 @@ impl DurableStore {
                 ),
             ];
             if let Some(record) = record {
-                map[1].1 = V::Null;
-                map.push((
-                    V::Text("journal_delta_v2".into()),
-                    snapshot::record_delta(state, record)?,
-                ));
+                // Keep the historical layout for small records (including
+                // lightweight native trap diagnostics); factor large snapshots.
+                if crate::cbor_size(record)? < 1024 * 1024 {
+                    map[1].1 = profile_value(record, 0)?;
+                } else {
+                    map.push((
+                        V::Text("journal_delta_v2".into()),
+                        snapshot::record_delta(state, record)?,
+                    ));
+                }
             }
             Self::push_log_fields(&mut map, delta)?;
             let hash = digest(&coglet_types::encode_profile(&V::Map(map.clone()))?);
