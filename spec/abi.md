@@ -6,7 +6,7 @@ Decision: [ADR-0006](../docs/adr/0006-coglet-abi.md), [PR #8](https://github.com
 Imports [common conventions](conventions.md) unchanged; MUST/SHOULD are normative.
 Core Wasm, not the component model. Engine budget and determinism requirements
 are specified below; real implementation qualification remains fail-closed under
-the [owned M1 gates](../docs/reviews/spec-v0-m1-gates.md). This document's presence
+the [owned M1 gates](https://github.com/softmax-universe/coglet/blob/f91bf295ada3e4b2dcb470e4bbfc6e5c36c16ec6/docs/reviews/spec-v0-m1-gates.md). This document's presence
 on a proposal branch is not final freeze acceptance.
 
 ## Guest exports and imports
@@ -265,7 +265,7 @@ The spike's per-call setter is evidence, not proof of this cumulative contract.
 
 Compute units and safe points are engine/build-specific, not portable fuel;
 separate host-memory/stack bounds are required (linear pages do not cap total RSS).
-These are explicit [engine M1 qualification gates](../docs/reviews/spec-v0-m1-gates.md),
+These are explicit [engine M1 qualification gates](https://github.com/softmax-universe/coglet/blob/f91bf295ada3e4b2dcb470e4bbfc6e5c36c16ec6/docs/reviews/spec-v0-m1-gates.md),
 not unspecified v0 behavior. The budget fields
 are engine-neutral: compute_mode selects a qualified engine/build accounting
 policy, not a WAMR API name; a future fuel/epochs engine fits without new fields.

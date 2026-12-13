@@ -1,8 +1,0 @@
-{
-  "installed": "201",
-  "quarantine": "0183;6b0d3ee5;Safari;35E25B4C-7FEA-4186-A88E-A095D509C7CA\n",
-  "codesign": "/Applications/Softmax.app: invalid or unsupported format for signature\nIn architecture: arm64\n",
-  "gatekeeper": "/Applications/Softmax.app: accepted\nsource=Notarized Developer ID\norigin=Developer ID Application: [subject redacted]\n",
-  "open": 0,
-  "first_open": "AXWindow||alert||pos=Optional(<AXValue <AX-pointer>> {value = x:1590.000000 y:294.000000 type = kAXValueCGPointType})\n AXImage||alert||pos=Optional(<AXValue <AX-pointer>> {value = x:1609.000000 y:313.000000 type = kAXValueCGPointType})\n AXStaticText|||\u201cSoftmax\u201d is an app downloaded from the Internet. Are you sure you want to open it?|pos=Optional(<AXValue <AX-pointer>> {value = x:1611.000000 y:393.000000 type = kAXValueCGPointType})\n AXStaticText|||Safari downloaded this file today at 1:16\u202fAM. Apple checked it for malicious software and none was detected.|pos=Optional(<AXValue <AX-pointer>> {value = x:1611.000000 y:451.000000 type = kAXValueCGPointType})\n AXButton||Help||pos=Optional(<AXValue <AX-pointer>> {value = x:1809.000000 y:305.000000 type = kAXValueCGPointType})\n AXButton|Cancel|||pos=Optional(<AXValue <AX-pointer>> {value = x:1605.000000 y:509.000000 type = kAXValueCGPointType})\n AXButton|Open|||pos=Optional(<AXValue <AX-pointer>> {value = x:1723.000000 y:509.000000 type = kAXValueCGPointType})\n"
-}

@@ -1,9 +1,0 @@
-{
-  "head": "67df2487f036f15371464ee20be69e660fca4e69",
-  "cases": 198,
-  "outcomes": {
-    "True": 135,
-    "False": 63
-  },
-  "mismatches": 0
-}
