@@ -108,7 +108,7 @@ class ContractBindings(unittest.TestCase):
 
     def test_m1_inventory_has_one_disposition_and_owner_per_row(self):
         # Retain the frozen inventory contract, not the historical review dump.
-        rows = json.loads((SPEC / 'fixtures/m1-qualification.json').read_text())
+        rows = json.loads((SPEC / 'tests/m1-qualification.json').read_text())
         expected = {'E-budget', 'E-0001', 'E-0008', 'E-0003', 'H-transform',
                     'W-binding', 'W-llm', 'L-gateway', 'R-retry', 'W-reserved',
                     'R-origin', 'S-speech', 'H-relay-grants', 'H-private', 'H-synthesis', 'F-path',
