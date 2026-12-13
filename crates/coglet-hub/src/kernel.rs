@@ -182,8 +182,12 @@ impl State {
         )?;
         Ok(r)
     }
-    fn operation(&mut self, context: RequestContext, request: &Value) -> Result<Value> {
-        let submitted = std::time::Instant::now();
+    fn operation(
+        &mut self,
+        context: RequestContext,
+        request: &Value,
+        submitted: std::time::Instant,
+    ) -> Result<Value> {
         if context.local != self.hub || !valid("hub-request", request) {
             return Err(Error::Invalid);
         }
@@ -1072,12 +1076,14 @@ impl OperationHandler for Kernel {
         context: RequestContext,
         request: Value,
     ) -> Pin<Box<dyn Future<Output = Value> + Send + 'a>> {
+        let submitted = std::time::Instant::now();
         Box::pin(async move {
             let id = request["correlation_id"].clone();
             let result = if request["method"] == coglet_proto::realtime::METHOD {
                 self.realtime_token(context, request).await
             } else {
-                self.work(move |s| s.operation(context, &request)).await
+                self.work(move |s| s.operation(context, &request, submitted))
+                    .await
             };
             match result {
                 Ok(result) => json!({"type":"reply","correlation_id":id,"result":result}),

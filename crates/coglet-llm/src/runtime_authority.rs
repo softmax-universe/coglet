@@ -162,6 +162,9 @@ pub struct AuthorizedPool<S> {
     provider: String,
 }
 impl<S: SecretStore> AuthorizedPool<S> {
+    pub fn take_timings(&mut self) -> Option<crate::http::Timings> {
+        self.inner.take_timings()
+    }
     pub fn required_ceiling(&self) -> i64 {
         self.inner.required_ceiling()
     }

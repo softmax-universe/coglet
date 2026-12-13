@@ -216,13 +216,32 @@ struct Transport {
 /// Run the live Session/process fence inside the post-secret callback too.
 struct Pool<S> {
     inner: AuthorizedPool<S>,
+    kernel: crate::kernel::Kernel,
     boundary: Arc<std::sync::Mutex<Boundary>>,
 }
 impl<S: SecretStore> Provider for Pool<S> {
     fn complete(&mut self, call: &Call) -> Result<Completion> {
-        self.inner.complete_checked(call, || {
+        let result = self.inner.complete_checked(call, || {
             self.boundary.lock().map_err(|_| "gateway lock")?.check()
-        })
+        });
+        if let (Some(turn), Some(t)) = (
+            call.request["correlation_id"].as_str(),
+            self.inner.take_timings(),
+        ) {
+            // No text, credentials or billing state crosses into telemetry.
+            let _ = self.kernel.turn_stages(
+                &call.coglet,
+                turn,
+                coglet_trace::latency::Measurements {
+                    preflight_ms: Some(t.preflight_ms),
+                    llm_total_ms: Some(t.total_ms),
+                    prompt_tokens: t.prompt_tokens,
+                    cached_tokens: t.cached_tokens,
+                    ..Default::default()
+                },
+            );
+        }
+        result
     }
 }
 impl Receiver for Transport {
@@ -378,7 +397,7 @@ pub fn run(
     };
     let boundary = Arc::new(std::sync::Mutex::new(Boundary {
         settings: s.clone(),
-        service,
+        service: service.clone(),
         session: session.clone(),
         token,
         stop: stop.clone(),
@@ -421,6 +440,7 @@ pub fn run(
     }
     let mut pool = Pool {
         inner: pool,
+        kernel: service.turn_kernel(),
         boundary: boundary.clone(),
     };
     let mut gateway = Gateway::open(

@@ -39,7 +39,16 @@ impl<F: FnMut(&str) -> Result<String>> SecretStore for F {
         self(name)
     }
 }
+/// Host-only measurements, never provider credentials or prompt/reply content.
+#[derive(Clone, Debug, Default)]
+pub struct Timings {
+    pub preflight_ms: u64,
+    pub total_ms: u64,
+    pub prompt_tokens: Option<u64>,
+    pub cached_tokens: Option<u64>,
+}
 pub struct HttpProvider<S> {
+    timings: Option<Timings>,
     config: HttpConfig,
     endpoint: Url,
     client: Client,
@@ -108,12 +117,16 @@ impl<S: SecretStore> HttpProvider<S> {
             .build()
             .map_err(|_| "provider client setup failed")?;
         Ok(Self {
+            timings: None,
             config,
             endpoint,
             client,
             secrets,
             ceiling,
         })
+    }
+    pub fn take_timings(&mut self) -> Option<Timings> {
+        self.timings.take()
     }
     pub fn required_ceiling(&self) -> i64 {
         self.ceiling
@@ -133,6 +146,8 @@ impl<S: SecretStore> HttpProvider<S> {
         call: &Call,
         mut authorize: impl FnMut() -> Result<()>,
     ) -> Result<Completion> {
+        self.timings = None;
+        let preflight = std::time::Instant::now();
         authorize().map_err(|_| "permission_denied".to_owned())?;
         let id = call.request["id"]
             .as_str()
@@ -184,6 +199,8 @@ impl<S: SecretStore> HttpProvider<S> {
             }
         }
         authorize().map_err(|_| "permission_denied".to_owned())?;
+        let started = std::time::Instant::now();
+        let preflight_ms = started.duration_since(preflight).as_millis() as u64;
         let response = builder
             .json(&body)
             .send()
@@ -210,7 +227,19 @@ impl<S: SecretStore> HttpProvider<S> {
         if raw.len() > 1_048_576 {
             return Err("oversized provider receipt".into());
         }
-        decode_receipt(&self.config, id, &raw, &secret_value)
+        let completion = decode_receipt(&self.config, id, &raw, &secret_value)?;
+        let value: Value = serde_json::from_slice(&raw).map_err(|_| "invalid provider receipt")?;
+        self.timings = Some(Timings {
+            preflight_ms,
+            total_ms: started.elapsed().as_millis() as u64,
+            prompt_tokens: completion.reply["output"]["input_tokens"].as_u64(),
+            cached_tokens: match self.config.api {
+                Api::OpenAi => value["usage"]["prompt_tokens_details"]["cached_tokens"].as_u64(),
+                // Nonzero Anthropic cache billing is independently refused above.
+                Api::Anthropic => value["usage"]["cache_read_input_tokens"].as_u64(),
+            },
+        });
+        Ok(completion)
     }
 }
 

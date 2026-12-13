@@ -103,6 +103,7 @@ impl Kernel {
         runtime_offset: Option<i64>,
     ) -> Result<Value> {
         let target = target.to_owned();
+        let telemetry = self.clone();
         self.work(move|s| {
             if !valid("action",&action) || !valid("hub-context",&context) || action["coglet"]!=target { return Err(Error::Invalid); }
             let id=action["id"].as_str().ok_or(Error::Invalid)?.to_owned();
@@ -131,9 +132,7 @@ impl Kernel {
                 } else {
                     coglet_trace::latency::Milestone::FirstAction
                 };
-                if let Ok(mut latency) = s.turns.latency.lock() {
-                    latency.milestone(&target, turn, milestone);
-                }
+                let _ = telemetry.turn_milestone(&target, turn, milestone);
             }
             Ok(request)
         }).await
@@ -208,6 +207,7 @@ impl Kernel {
         if let Some(reply) = reply {
             return Ok(reply);
         }
+        let adapter_started = std::time::Instant::now();
         let mut result = if attempted {
             None
         } else {
@@ -229,6 +229,18 @@ impl Kernel {
             let mut v=failure(json!(id),Error::Denied);
             v["error"]=json!({"code":"unavailable","message":"action effect is unknown; not replayed","retryable":false,"details":{"unknown_effect":true}});v
         });
+        if !attempted {
+            if let Some(turn) = request["params"]["action"]["correlation_id"].as_str() {
+                let _ = self.turn_stages(
+                    &target,
+                    turn,
+                    coglet_trace::latency::Measurements {
+                        adapter_ms: Some(adapter_started.elapsed().as_millis() as u64),
+                        ..Default::default()
+                    },
+                );
+            }
+        }
         // The local adapter always gets the original dispatch identity; preserve
         // the receiver's authoritative receipt rather than inventing action-accept.
         result["correlation_id"] = json!(id);

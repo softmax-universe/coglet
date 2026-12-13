@@ -61,26 +61,106 @@ impl Kernel {
         self.turns.snapshot(target)
     }
     pub fn turn_milestone(&self, target: &str, id: &str, milestone: Milestone) -> Result<bool> {
-        Ok(self
+        let changed = self
             .turns
             .latency
             .lock()
             .map_err(|_| Error::Unavailable)?
-            .milestone(target, id, milestone))
+            .milestone(target, id, milestone);
+        if changed {
+            let _ = self
+                .turns
+                .events
+                .send(json!({"kind":"turn.latency","target":target,
+                "snapshot":self.turns.snapshot(target)?}));
+        }
+        Ok(changed)
     }
     pub fn turn_stages(&self, target: &str, id: &str, measurements: Measurements) -> Result<bool> {
-        Ok(self
+        let changed = self
             .turns
             .latency
             .lock()
             .map_err(|_| Error::Unavailable)?
-            .stages(target, id, measurements))
+            .stages(target, id, measurements);
+        if changed {
+            let _ = self
+                .turns
+                .events
+                .send(json!({"kind":"turn.latency","target":target,
+                "snapshot":self.turns.snapshot(target)?}));
+        }
+        Ok(changed)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn authenticated_speech_admission_emits_once_and_denial_emits_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let hub = iroh::SecretKey::generate().public();
+        let peer = iroh::SecretKey::generate().public();
+        let key = iroh::SecretKey::generate();
+        let target = format!("coglet:{}", key.public());
+        let kernel = Kernel::open(dir.path(), hub, Arc::new(|| Some(1))).unwrap();
+        kernel.open_window(Duration::from_secs(60)).await.unwrap();
+        let invite = kernel
+            .invite(
+                peer,
+                Duration::from_secs(60),
+                vec![Grant {
+                    method: "hub.events".into(),
+                    target: Some(target.clone()),
+                    expires: 1000,
+                    generation: 0,
+                }],
+            )
+            .await
+            .unwrap();
+        kernel
+            .state
+            .lock()
+            .unwrap()
+            .authority
+            .enroll(peer, Some(&invite))
+            .unwrap();
+        let statement = json!({"purpose":"delegation","hub":hub.to_string(),"device":peer.to_string(),"coglet":target,"generation":1,"expires":1000,"methods":["hub.events"]});
+        let sig = key.sign(&coglet_proto::signing::preimage("delegation", &statement).unwrap());
+        kernel.register(Registration {
+            coglet:target.clone(), device:peer.to_string(), grant_generation:0,
+            delegation:json!({"statement":statement,"signer":key.public().to_string(),"signature":hex::encode(sig.to_bytes())}),
+            events:vec![EventGrant {source:"surface:1111111111111111111111111111111111111111111111111111111111111111".into(),kind:"speech.end".into()}], actions:vec![],
+        }).await.unwrap();
+        let context = |peer| RequestContext {
+            invocation: Default::default(),
+            peer,
+            local: hub,
+            deadline: tokio::time::Instant::now() + Duration::from_secs(5),
+        };
+        let turn = "ab".repeat(16);
+        let request = json!({"method":"hub.events","target":target,"correlation_id":"cd".repeat(16),"timeout_ms":5000,
+            "params":{"offset":0,"events":[{"source":"surface:1111111111111111111111111111111111111111111111111111111111111111","kind":"speech.end","seq":1,"logical_time":1,"correlation_id":turn,
+            "payload":{"utterance":"ef".repeat(16),"revision":1,"text":"private text","position_ms":0}}]}});
+        let mut events = kernel.subscribe_turn_events();
+        let denied = kernel
+            .handle(
+                context(iroh::SecretKey::generate().public()),
+                request.clone(),
+            )
+            .await;
+        assert_eq!(denied["type"], "error");
+        assert!(events.try_recv().is_err());
+        let reply = kernel.handle(context(peer), request.clone()).await;
+        assert_eq!(reply["type"], "reply", "{reply}");
+        let ack = events.try_recv().unwrap();
+        assert_eq!(ack["kind"], "turn.ack");
+        assert!(ack["submit_to_ack_ms"].as_u64().unwrap() < 250);
+        assert!(!ack.to_string().contains("private text"));
+        assert_eq!(kernel.handle(context(peer), request).await["type"], "reply");
+        assert!(events.try_recv().is_err());
+    }
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn ack_precedes_two_second_model_and_does_not_wait_for_kernel_io() {
         let dir = tempfile::tempdir().unwrap();
@@ -109,19 +189,81 @@ mod tests {
         assert_eq!(stream.try_recv().unwrap(), ack);
         release.send(()).unwrap();
         io.await.unwrap();
-        // A delayed backend is deliberately started only AFTER receipt emission.
-        let model = tokio::spawn(async {
-            tokio::time::sleep(Duration::from_millis(2000)).await;
-            Measurements {
-                prompt_tokens: Some(37),
-                cached_tokens: Some(12),
-                llm_total_ms: Some(2000),
-                ..Default::default()
+        // Exercise the real HTTP codec, not a synthetic usage record.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut bytes = Vec::new();
+            let mut byte = [0];
+            while !bytes.ends_with(b"\r\n\r\n") {
+                stream.read_exact(&mut byte).unwrap();
+                bytes.push(byte[0]);
             }
+            let headers = String::from_utf8(bytes).unwrap();
+            let len: usize = headers
+                .lines()
+                .find_map(|line| {
+                    let (key, value) = line.split_once(':')?;
+                    key.eq_ignore_ascii_case("content-length")
+                        .then(|| value.trim().parse().unwrap())
+                })
+                .unwrap();
+            stream.read_exact(&mut vec![0; len]).unwrap();
+            std::thread::sleep(Duration::from_millis(2000));
+            let body = r#"{"choices":[{"message":{"content":"reply"}}],"usage":{"prompt_tokens":37,"completion_tokens":1,"prompt_tokens_details":{"cached_tokens":12}}}"#;
+            write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body).unwrap();
+        });
+        let model = tokio::task::spawn_blocking(move || {
+            use coglet_llm::{
+                Call, Provider,
+                http::{Api, HttpConfig, HttpProvider},
+            };
+            let mut provider = HttpProvider::new(
+                HttpConfig {
+                    api: Api::OpenAi,
+                    endpoint: format!("http://{address}/v1/chat/completions"),
+                    model: "fixture".into(),
+                    secret_name: "fixture".into(),
+                    max_output_tokens: 10,
+                    max_prompt_bytes: 1024,
+                    input_micro_per_token: 1,
+                    output_micro_per_token: 1,
+                    timeout: Duration::from_secs(5),
+                },
+                |_: &str| Ok("private-fixture-secret".into()),
+            )
+            .unwrap();
+            provider
+                .complete(&Call {
+                    coglet: "fixture".into(),
+                    provider: "fixture".into(),
+                    ceiling: 3000,
+                    request: json!({"id":id,"input":{"prompt":"hello"}}),
+                })
+                .unwrap();
+            provider.take_timings().unwrap()
         });
         assert!(!model.is_finished());
-        let usage = model.await.unwrap();
-        kernel.turn_stages(&target, id, usage).unwrap();
+        let t = model.await.unwrap();
+        server.join().unwrap();
+        kernel
+            .turn_stages(
+                &target,
+                id,
+                Measurements {
+                    prompt_tokens: t.prompt_tokens,
+                    cached_tokens: t.cached_tokens,
+                    llm_total_ms: Some(t.total_ms),
+                    preflight_ms: Some(t.preflight_ms),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
         kernel
             .turn_milestone(&target, id, Milestone::FirstReply)
             .unwrap();
@@ -137,6 +279,10 @@ mod tests {
         assert_eq!(m["prompt_tokens"], 37);
         assert_eq!(m["cached_tokens"], 12);
         assert!(kernel.admit_turn(&target, id, submitted).unwrap().is_none());
+        let update = stream.try_recv().unwrap();
+        assert_eq!(update["kind"], "turn.latency");
+        assert_eq!(update["snapshot"]["rolling"]["prompt_tokens"]["p50"], 37);
+        while stream.try_recv().is_ok() {}
         assert!(stream.try_recv().is_err());
     }
 }
