@@ -306,7 +306,7 @@ def install(
         "rewritten_sha256": speech_echo.digest(wasm),
         "recipe_sha256": speech_echo.digest(recipe),
         "policy_sha256": speech_echo.digest((ROOT / "docs/adr/0003-determinism-rules.md").read_bytes()),
-        "transform_sha256": speech_echo.digest((ROOT / "spikes/cross-engine-hash/host-wasmtime/src/nancanon.rs").read_bytes()),
+        "transform_sha256": speech_echo.digest((ROOT / "crates/coglet-engine/src/nancanon.rs").read_bytes()),
     }
 
     intent_catalog = _read_catalog(

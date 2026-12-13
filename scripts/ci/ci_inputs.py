@@ -43,7 +43,7 @@ FILES = {
     "crates/coglet-runtime/src/lib.rs",
     "crates/coglet-runtime/Cargo.toml",
     "crates/coglet-runtime/cbindgen.toml",
-    "spikes/cross-engine-hash/host-wasmtime/src/nancanon.rs",
+    "crates/coglet-engine/src/nancanon.rs",
     "docs/adr/0003-determinism-rules.md",
     "spec/tests/reference_cddl.py",
     "spec/tests/reference_cddl.rb",
@@ -69,7 +69,7 @@ RUNTIME_ONLY_FILES = frozenset({
     "crates/coglet-runtime/src/surface.rs",
     "crates/coglet-runtime/src/lib.rs",
     "crates/coglet-runtime/Cargo.toml",
-    "spikes/cross-engine-hash/host-wasmtime/src/nancanon.rs",
+    "crates/coglet-engine/src/nancanon.rs",
     "Cargo.toml",
     "Cargo.lock",
     "rust-toolchain.toml",
@@ -419,7 +419,7 @@ EXTRA_TREE_FILES = frozenset({
     "spec/tests/reference_cddl.py",
     "spec/tests/reference_cddl.rb",
     "docs/adr/0003-determinism-rules.md",
-    "spikes/cross-engine-hash/host-wasmtime/src/nancanon.rs",
+    "crates/coglet-engine/src/nancanon.rs",
     "crates/coglet-runtime/examples/qualify_apple_guest.rs",
 })
 
@@ -624,5 +624,3 @@ def _parse_bool(raw: str) -> bool:
     if lowered == "false":
         return False
     raise argparse.ArgumentTypeError(f"expected 'true' or 'false', got {raw!r}")
-
-

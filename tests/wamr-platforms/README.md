@@ -14,7 +14,7 @@ sudo apt-get update
 sudo apt-get install -y cmake gcc-arm-linux-gnueabihf libc6-dev-armhf-cross qemu-user wabt time
 rustup toolchain install 1.91.1 --profile minimal
 rustup target add --toolchain 1.91.1 armv7-unknown-linux-gnueabihf
-bash spikes/wamr-platforms/test-armv7.sh
+bash tests/wamr-platforms/test-armv7.sh
 ```
 
 Run from any directory by supplying the script's absolute path. The crate has its
@@ -70,9 +70,9 @@ sudo xcodebuild -license accept
 xcrun --sdk iphoneos --show-sdk-path
 brew install cmake rustup
 rustup toolchain install 1.91.1 --profile minimal
-bash spikes/wamr-platforms/build-ios.sh
-file spikes/wamr-platforms/.cache/ios/libprobe_wamr.a
-file spikes/wamr-platforms/target/aarch64-apple-ios/release/wamr-platform-probe
+bash tests/wamr-platforms/build-ios.sh
+file tests/wamr-platforms/.cache/ios/libprobe_wamr.a
+file tests/wamr-platforms/target/aarch64-apple-ios/release/wamr-platform-probe
 ```
 
 If rustup is installed already, skip its Homebrew install; ensure rustup's

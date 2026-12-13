@@ -24,7 +24,11 @@ struct Canon {
 impl Reencode for Canon {
     type Error = std::convert::Infallible;
 
-    fn parse_function_body(&mut self, code: &mut CodeSection, func: FunctionBody<'_>) -> Result<(), Error<Self::Error>> {
+    fn parse_function_body(
+        &mut self,
+        code: &mut CodeSection,
+        func: FunctionBody<'_>,
+    ) -> Result<(), Error<Self::Error>> {
         let mut n = self.nparams[self.next];
         self.next += 1;
         let mut locals = vec![];
@@ -40,10 +44,30 @@ impl Reencode for Canon {
         for op in func.get_operators_reader()? {
             let op = op?;
             let kind = match &op {
-                O::F32Add | O::F32Sub | O::F32Mul | O::F32Div | O::F32Sqrt | O::F32Ceil | O::F32Floor
-                | O::F32Trunc | O::F32Nearest | O::F32Min | O::F32Max | O::F32DemoteF64 => Some(32),
-                O::F64Add | O::F64Sub | O::F64Mul | O::F64Div | O::F64Sqrt | O::F64Ceil | O::F64Floor
-                | O::F64Trunc | O::F64Nearest | O::F64Min | O::F64Max | O::F64PromoteF32 => Some(64),
+                O::F32Add
+                | O::F32Sub
+                | O::F32Mul
+                | O::F32Div
+                | O::F32Sqrt
+                | O::F32Ceil
+                | O::F32Floor
+                | O::F32Trunc
+                | O::F32Nearest
+                | O::F32Min
+                | O::F32Max
+                | O::F32DemoteF64 => Some(32),
+                O::F64Add
+                | O::F64Sub
+                | O::F64Mul
+                | O::F64Div
+                | O::F64Sqrt
+                | O::F64Ceil
+                | O::F64Floor
+                | O::F64Trunc
+                | O::F64Nearest
+                | O::F64Min
+                | O::F64Max
+                | O::F64PromoteF32 => Some(64),
                 _ => None,
             };
             f.instruction(&self.instruction(op)?);
@@ -62,7 +86,9 @@ impl Reencode for Canon {
                     self.inserted += 1;
                     f.instruction(&I::LocalSet(t64));
                     f.instruction(&I::LocalGet(t64));
-                    f.instruction(&I::F64Const(Ieee64::from(f64::from_bits(0x7ff8_0000_0000_0000))));
+                    f.instruction(&I::F64Const(Ieee64::from(f64::from_bits(
+                        0x7ff8_0000_0000_0000,
+                    ))));
                     f.instruction(&I::LocalGet(t64));
                     f.instruction(&I::LocalGet(t64));
                     f.instruction(&I::F64Eq);
@@ -101,9 +127,14 @@ pub fn canonicalize(bytes: &[u8]) -> Result<(Vec<u8>, usize)> {
         }
     }
     let nparams = fn_types.iter().map(|t| types[*t as usize]).collect();
-    let mut c = Canon { nparams, next: 0, inserted: 0 };
+    let mut c = Canon {
+        nparams,
+        next: 0,
+        inserted: 0,
+    };
     let mut module = wasm_encoder::Module::new();
-    c.parse_core_module(&mut module, Parser::new(0), bytes).map_err(|e| anyhow::anyhow!("{e:?}"))?;
+    c.parse_core_module(&mut module, Parser::new(0), bytes)
+        .map_err(|e| anyhow::anyhow!("{e:?}"))?;
     let _ = RoundtripReencoder; // keep the import used if the trait default changes
     Ok((module.finish(), c.inserted))
 }

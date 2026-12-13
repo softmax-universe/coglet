@@ -3,7 +3,7 @@
 //! This is archive vocabulary, NOT a current method catalog or alias table.
 //! Parsing identifies original custody only; it grants no admission/disclosure
 //! authority. Keep the literal old spellings here, openly, rather than encoding
-//! or normalizing historical bytes. See README.md for consumers and provenance.
+//! or normalizing historical bytes. See `archive/hub0/README.md` for consumers and provenance.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RetiredMethod {
     CodePush,

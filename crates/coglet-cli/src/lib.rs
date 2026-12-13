@@ -17,8 +17,7 @@ pub mod process;
 pub mod receiver;
 pub mod receiver_recovery;
 #[rustfmt::skip]
-#[path = "../../../spikes/cross-engine-hash/host-wasmtime/src/nancanon.rs"]
-mod nancanon;
+use coglet_engine::nancanon;
 
 pub const MAX_FILE: u64 = 64 * 1024 * 1024;
 pub fn read(path: &Path, limit: u64) -> Result<Vec<u8>> {
@@ -117,7 +116,7 @@ pub fn build(
     native(code.clone(), &manifest)?;
     let provenance = json!({"version":"2.0", "source_tree":source_tree,
         "recipe_sha256":digest(&recipe),"policy_sha256":digest(&policy),
-        "transform_sha256":digest(include_bytes!("../../../spikes/cross-engine-hash/host-wasmtime/src/nancanon.rs")),
+        "transform_sha256":digest(include_bytes!("../../coglet-engine/src/nancanon.rs")),
         "original_sha256":digest(&original),"rewritten_sha256":digest(&code)});
     checked("hub-build-record", &provenance)?;
     // Stage complete, fsynced pins before reserving a new destination. Errors

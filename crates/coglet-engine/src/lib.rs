@@ -3,6 +3,7 @@ use std::ops::Range;
 use std::time::Instant;
 pub mod admission;
 mod nan;
+pub mod nancanon;
 pub use admission::{Admission, DB_INPUT_MAX, DB_OUTPUT_CAPACITY, admit, admit_with};
 
 #[derive(Debug, Clone, PartialEq, Eq)]

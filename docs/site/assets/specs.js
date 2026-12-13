@@ -35,9 +35,9 @@
     messages:    { path: 'spec/messages', dir: true, label: 'spec/messages/', status: 'live' },
     fixtures:    { path: 'spec/fixtures', dir: true, label: 'spec/fixtures/', status: 'live' },
     conformance: { path: 'conformance', dir: true, label: 'conformance/', status: 'scaffold' },
-    spikeHash:   { path: 'spikes/cross-engine-hash', dir: true, label: 'spikes/cross-engine-hash/', status: 'live' },
-    spikeWamr:   { path: 'spikes/wamr-platforms', dir: true, label: 'spikes/wamr-platforms/', status: 'live' },
-    spikeCap:    { path: 'spikes/wamr-cap', dir: true, label: 'spikes/wamr-cap/', status: 'live' }
+    spikeHash:   { path: 'spikes/cross-engine-hash', ref: 'f91bf295ada3e4b2dcb470e4bbfc6e5c36c16ec6', dir: true, label: 'spikes/cross-engine-hash/', status: 'live' },
+    spikeWamr:   { path: 'tests/wamr-platforms', dir: true, label: 'tests/wamr-platforms/', status: 'live' },
+    spikeCap:    { path: 'spikes/wamr-cap', ref: 'f91bf295ada3e4b2dcb470e4bbfc6e5c36c16ec6', dir: true, label: 'spikes/wamr-cap/', status: 'live' }
   };
   var NOTE = {
     live: 'on main',
@@ -53,7 +53,7 @@
   };
 
   function href(s) {
-    return REPO + (s.dir ? '/tree/main/' : '/blob/main/') + s.path;
+    return REPO + (s.dir ? '/tree/' : '/blob/') + (s.ref || 'main') + '/' + s.path;
   }
 
   // Paths that exist only in an open PR link to the PR's files instead of a 404 on main.

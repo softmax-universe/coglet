@@ -3,7 +3,7 @@
 - Status: **proposed**
 - Date: 2026-11-23
 - Scope: findings for the v0 freeze, **not** acceptance of an ABI change
-- Experiment: [`spikes/wamr-cap/`](../../spikes/wamr-cap/README.md)
+- Experiment: [`spikes/wamr-cap/`](https://github.com/softmax-universe/coglet/tree/f91bf295ada3e4b2dcb470e4bbfc6e5c36c16ec6/spikes/wamr-cap/README.md)
 
 ## Context and version
 
@@ -23,12 +23,12 @@ frequency control or exclusive-host claim. AOT targets the compiler-detected
 
 The recorded run started at `2026-11-23T00:45:15+00:00` (host UTC). WAMR's own
 warning-log clock differs; it is not used for latency. See committed
-[provenance](../../spikes/wamr-cap/evidence/provenance.txt),
-[build configuration](../../spikes/wamr-cap/evidence/build-config.txt),
-[summary](../../spikes/wamr-cap/evidence/summary.json), and losslessly compressed
-raw [interpreter](../../spikes/wamr-cap/evidence/interp.csv.gz),
-[AOT](../../spikes/wamr-cap/evidence/aot.csv.gz), and
-[shared-memory AOT](../../spikes/wamr-cap/evidence/aot-shared.csv.gz) samples.
+[provenance](https://github.com/softmax-universe/coglet/tree/f91bf295ada3e4b2dcb470e4bbfc6e5c36c16ec6/spikes/wamr-cap/evidence/provenance.txt),
+[build configuration](https://github.com/softmax-universe/coglet/tree/f91bf295ada3e4b2dcb470e4bbfc6e5c36c16ec6/spikes/wamr-cap/evidence/build-config.txt),
+[summary](https://github.com/softmax-universe/coglet/tree/f91bf295ada3e4b2dcb470e4bbfc6e5c36c16ec6/spikes/wamr-cap/evidence/summary.json), and losslessly compressed
+raw [interpreter](https://github.com/softmax-universe/coglet/tree/f91bf295ada3e4b2dcb470e4bbfc6e5c36c16ec6/spikes/wamr-cap/evidence/interp.csv.gz),
+[AOT](https://github.com/softmax-universe/coglet/tree/f91bf295ada3e4b2dcb470e4bbfc6e5c36c16ec6/spikes/wamr-cap/evidence/aot.csv.gz), and
+[shared-memory AOT](https://github.com/softmax-universe/coglet/tree/f91bf295ada3e4b2dcb470e4bbfc6e5c36c16ec6/spikes/wamr-cap/evidence/aot-shared.csv.gz) samples.
 
 ## Findings
 
@@ -96,7 +96,7 @@ memory still loops after the termination request, even when compiled with
 `--enable-multi-thread`. The reproducible runner logs the request at 10 ms and
 requires external SIGKILL at 1 s (exit 137). An earlier exploratory run also had
 to be killed by a 30-second external timeout. No in-process recovery is claimed
-for that case. See [retained negative-control log](../../spikes/wamr-cap/evidence/aot-negative-control.txt).
+for that case. See [retained negative-control log](https://github.com/softmax-universe/coglet/tree/f91bf295ada3e4b2dcb470e4bbfc6e5c36c16ec6/spikes/wamr-cap/evidence/aot-negative-control.txt).
 
 At the pinned source, `check_suspend_flags` in
 [`aot_emit_control.c`](https://github.com/wasm-micro-runtime/wasm-micro-runtime/blob/0e47872fb4e57833dbeccf7c312a406fa2dac2bc/core/iwasm/compilation/aot_emit_control.c#L878-L917)
@@ -185,6 +185,7 @@ state require separate accounting. This spike is single-memory only.
 From the repository root, on Linux x86_64 with README prerequisites:
 
 ```sh
+# Historical spike: first check out f91bf295ada3e4b2dcb470e4bbfc6e5c36c16ec6 in a separate checkout.
 ./spikes/wamr-cap/run.sh
 python3 spikes/wamr-cap/summarize.py spikes/wamr-cap/results
 # Independently recompute the retained historical samples:
