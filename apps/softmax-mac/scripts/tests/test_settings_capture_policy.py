@@ -8,7 +8,8 @@ APP = (ROOT / 'Sources/SoftmaxApp/SoftmaxApp.swift').read_text()
 VIEW = (ROOT / 'Sources/SoftmaxApp/Windows.swift').read_text()
 UI = (ROOT / 'Tests/SoftmaxUITests/SoftmaxUITests.swift').read_text()
 METHOD = UI.split('func testSettingsFocusedSearchArrowNavigation() {', 1)[1].split('\n    @MainActor', 1)[0]
-COLLECTOR = APP.split('enum SettingsArrowCapture {', 1)[1].split('\n@MainActor\nfunc settingsArrowCapture', 1)[0]
+CAPTURE = (ROOT / 'Sources/SoftmaxApp/SettingsArrowCapture.swift').read_text()
+COLLECTOR = CAPTURE.split('enum SettingsArrowCapture {', 1)[1].split('\n@MainActor\nfunc settingsArrowCapture', 1)[0]
 
 
 class SettingsCapturePolicyTests(unittest.TestCase):
