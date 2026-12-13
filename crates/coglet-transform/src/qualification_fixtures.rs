@@ -219,7 +219,7 @@ mod tests {
                     .iter().map(|(class, state)| {
                         let mut labels = format!("r3-ci acquisition operation={operation} exit=1\nr3-ci client-failure class={class} stderr={state} request_attempt=1\n");
                         if operation == "archive" {
-                            labels.push_str("r3-ci archive-failure artifact_id=2 run_id=7 run_attempt=2\n");
+                            labels.push_str(if cfg!(target_os = "macos") { "r3-ci archive-failure artifact_id=3 run_id=7 run_attempt=2\n" } else { "r3-ci archive-failure artifact_id=2 run_id=7 run_attempt=2\n" });
                         }
                         labels
                     }).collect()
@@ -315,6 +315,7 @@ case "$path" in
   */artifacts\?*) op=artifacts; file=artifacts.json ;;
   */artifacts/1/zip) op=archive; file=archive-1.zip ;;
   */artifacts/2/zip) op=archive; file=archive-2.zip ;;
+  */artifacts/3/zip) op=archive; file=archive-3.zip ;;
   *) exit 99 ;;
 esac
 printf '%s\n' "$op" >> calls
@@ -346,34 +347,37 @@ cat "$file"
                         "{operation}"
                     );
                 }
-                assert_eq!(
-                    fetched.retained_blobs(),
-                    &BTreeMap::from([
-                        (
-                            format!("repos/{REPO}/actions/runs/7/attempts/2"),
-                            std::fs::read(dir.0.join("run.json")).unwrap()
-                        ),
-                        (
-                            format!(
-                                "repos/{REPO}/actions/runs/7/attempts/2/jobs?per_page=100&page=1"
-                            ),
-                            std::fs::read(dir.0.join("jobs.json")).unwrap()
-                        ),
-                        (
-                            format!("repos/{REPO}/actions/runs/7/artifacts?per_page=100&page=1"),
-                            std::fs::read(dir.0.join("artifacts.json")).unwrap()
-                        ),
-                        (
-                            "artifact/transform-native-aarch64-normal.zip".into(),
-                            raw.blobs["artifact/transform-native-aarch64-normal.zip"].clone()
-                        ),
-                        (
-                            "artifact/transform-native-x86_64-normal.zip".into(),
-                            raw.blobs["artifact/transform-native-x86_64-normal.zip"].clone()
-                        ),
-                    ])
-                );
-                "run\njobs\nartifacts\narchive\narchive\n".to_owned()
+                let mut expected_blobs = BTreeMap::from([
+                    (
+                        format!("repos/{REPO}/actions/runs/7/attempts/2"),
+                        std::fs::read(dir.0.join("run.json")).unwrap(),
+                    ),
+                    (
+                        format!("repos/{REPO}/actions/runs/7/attempts/2/jobs?per_page=100&page=1"),
+                        std::fs::read(dir.0.join("jobs.json")).unwrap(),
+                    ),
+                    (
+                        format!("repos/{REPO}/actions/runs/7/artifacts?per_page=100&page=1"),
+                        std::fs::read(dir.0.join("artifacts.json")).unwrap(),
+                    ),
+                    (
+                        "artifact/transform-native-aarch64-normal.zip".into(),
+                        raw.blobs["artifact/transform-native-aarch64-normal.zip"].clone(),
+                    ),
+                    (
+                        "artifact/transform-native-x86_64-normal.zip".into(),
+                        raw.blobs["artifact/transform-native-x86_64-normal.zip"].clone(),
+                    ),
+                ]);
+                if cfg!(target_os = "macos") {
+                    let key = "artifact/transform-native-aarch64-macos-normal.zip";
+                    expected_blobs.insert(key.into(), raw.blobs[key].clone());
+                }
+                assert_eq!(fetched.retained_blobs(), &expected_blobs);
+                format!(
+                    "run\njobs\nartifacts\n{}",
+                    "archive\n".repeat(trust.artifacts.len())
+                )
             } else {
                 assert!(matches!(fetched, Err(QualificationError::Transport)));
                 let end = OPERATIONS.iter().position(|op| *op == operation).unwrap();
@@ -604,8 +608,12 @@ cat "$file"
             ["-attempt-2-extra", "-attempt-2-extra"],
         ] {
             let (mut raw, mut trust) = fixture();
-            for (arch, suffix) in ["x86_64", "aarch64"].into_iter().zip(suffixes) {
-                let old = format!("transform-native-{arch}-normal");
+            let mut legs = vec![("x86_64", "", suffixes[0]), ("aarch64", "", suffixes[1])];
+            if cfg!(target_os = "macos") {
+                legs.push(("aarch64", "-macos", suffixes[1]));
+            }
+            for (arch, platform, suffix) in legs {
+                let old = format!("transform-native-{arch}{platform}-normal");
                 let name = format!("{old}{suffix}");
                 let pin = trust.artifacts.remove(&old).unwrap();
                 trust.artifacts.insert(name.clone(), pin);
