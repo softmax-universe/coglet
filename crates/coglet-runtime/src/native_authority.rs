@@ -97,15 +97,18 @@ impl RuntimeService {
                     && self.surface_epoch(&lease.pin.surface) == lease.pin.epoch
             })
             .collect();
-        let builtin = self
+        let work_kind = self
             .current_work_entry()?
-            .is_some_and(|(event, _)| event["payload"]["kind"] == "ask")
+            .and_then(|(event, _)| event["payload"]["kind"].as_str().map(str::to_owned));
+        let builtin = work_kind.as_deref() == Some("ask")
             && self
                 .entry_authority
                 .as_ref()
                 .is_some_and(|p| p.work_llm_enabled());
         let mut manifest = manifest.clone();
-        if builtin {
+        // Memory Work has no provider effect. Do not require an unrelated LLM
+        // lease to enter it, and do not add an LLM grant to its inputs.
+        if builtin || matches!(work_kind.as_deref(), Some("remember" | "recall")) {
             manifest["required_capabilities"]
                 .as_array_mut()
                 .ok_or("required capabilities")?
