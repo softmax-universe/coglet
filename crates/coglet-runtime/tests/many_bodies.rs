@@ -789,3 +789,125 @@ fn connected_production_routes_concurrent_bodies_cancel_drain_and_shared_memory(
     );
     assert!(active.is_empty());
 }
+
+#[test]
+fn full_ingress_preserves_dispatch_receipt_and_isolated_drain_progress() {
+    // Separate installed identities allow this regression to run concurrently
+    // with the existing composition ownership/custody regression.
+    let dir = tempfile::tempdir().unwrap();
+    let mut installation = json!({"config": config(), "setups": {
+        cog(1): dispatcher().initial,
+        cog(6): worker(6).initial,
+        cog(7): worker(7).initial,
+    }})
+    .to_string();
+    for n in 1..=7 {
+        installation = installation.replace(&cog(n), &cog(n + 20));
+        installation = installation.replace(&body(n), &body(n + 20));
+    }
+    // Configuration files are hex encoded in Runtime fixtures.
+    let mut installation: Value = serde_json::from_str(&installation).unwrap();
+    for setup in installation["setups"].as_object_mut().unwrap().values_mut() {
+        for (path, bytes) in setup["initial_files"].as_object_mut().unwrap() {
+            if !path.ends_with(".json") {
+                continue;
+            }
+            let mut raw = String::from_utf8(hex::decode(bytes.as_str().unwrap()).unwrap()).unwrap();
+            for n in 1..=7 {
+                raw = raw.replace(&cog(n), &cog(n + 20));
+                raw = raw.replace(&body(n), &body(n + 20));
+            }
+            *bytes = json!(hex::encode(raw));
+        }
+    }
+    let mut c = coglet_runtime::many_bodies::Composition::open(
+        &dir.path().join("full.wal"),
+        serde_json::from_value(installation["config"].clone()).unwrap(),
+        serde_json::from_value(installation["setups"].clone()).unwrap(),
+    )
+    .unwrap();
+    let stale = Assignment {
+        worker: cog(26),
+        body: body(26),
+        memory: cog(25),
+        lease: 99,
+        parcel: parcel("stale", 9),
+    };
+    c.submit(vec![parcel("full-a", 0), parcel("full-b", 1)])
+        .unwrap();
+    for _ in 1..MAX_PARCELS {
+        c.cancel(&stale).unwrap();
+    }
+    assert_eq!(c.cancel(&stale).unwrap_err(), "inbox full");
+    c.step(&mut Guest, 100).unwrap(); // Previously poisoned forever here.
+    assert_eq!(c.journals().len(), 1);
+    assert_eq!(c.journals()[0]["journal"]["status"], "committed");
+    assert_eq!(c.cancel(&stale).unwrap_err(), "inbox full");
+    for _ in 0..MAX_PARCELS + MAX_WORKERS {
+        if c.next_target().is_none() {
+            break;
+        }
+        c.step(&mut Guest, 100).unwrap();
+    }
+    assert!(c.next_target().is_none());
+    assert_eq!(c.commands().len(), 2);
+    for n in 26..=27 {
+        let gate = coglet_runtime::OutputGate::new_closed();
+        gate.enable().unwrap();
+        c.bind_output(&body(n), gate).unwrap();
+    }
+    let mut active = ActiveBodies::new();
+    publish_all(&mut c, &mut active);
+    let work = c.commands().to_vec();
+    let a: Assignment =
+        serde_json::from_value(work[0].action["args"]["assignment"].clone()).unwrap();
+    c.cancel(&a).unwrap();
+    pump(&mut c);
+    let cancel = c.commands().last().unwrap().clone();
+    publish_all(&mut c, &mut active);
+    for _ in 0..MAX_PARCELS {
+        c.cancel(&stale).unwrap();
+    }
+    assert_eq!(c.cancel(&stale).unwrap_err(), "inbox full");
+    // The cancelled body cannot use its old work receipt to skip its drain.
+    assert!(
+        c.receipt(
+            &work[0].body,
+            Receipt {
+                assignment: a,
+                outcome: Outcome::Completed
+            },
+            work[0].action["id"].as_str().unwrap(),
+        )
+        .is_err()
+    );
+    acknowledge(&mut c, &work[1], Outcome::Completed, &mut active);
+    assert!(active.contains_key(&work[0].body));
+    // Receipt routing must also work with 128 ingress wakes still ahead of it.
+    for _ in 0..MAX_PARCELS {
+        c.step(&mut Guest, 100).unwrap();
+    }
+    pump(&mut c);
+    assert_eq!(c.memory(&cog(21)).unwrap().len(), 1);
+    assert_eq!(
+        c.memory(&cog(21)).unwrap()[0]["receipt"]["assignment"]["worker"],
+        work[1].worker
+    );
+    for _ in 0..MAX_PARCELS {
+        c.cancel(&stale).unwrap();
+    }
+    acknowledge(&mut c, &cancel, Outcome::Drained, &mut active);
+    for _ in 0..MAX_PARCELS {
+        c.step(&mut Guest, 100).unwrap();
+    }
+    pump(&mut c);
+    assert!(active.is_empty());
+    let reports = c.memory(&cog(21)).unwrap();
+    assert_eq!(reports.len(), 2);
+    assert_eq!(reports[1]["receipt"]["outcome"], "drained");
+    assert_eq!(
+        reports[1]["receipt"]["assignment"]["worker"],
+        work[0].worker
+    );
+    assert!(c.memory(&cog(26)).is_err());
+}

@@ -82,6 +82,11 @@ struct State {
     seq: u64,
     time: u64,
 }
+// Ingress cannot consume the internal reserve. At most MAX_WORKERS bodies
+// are outstanding; dispatch/receipt wakes replace one another as they advance.
+// Keep this in the same transactional inbox so routing never commits partially.
+const INTERNAL_INBOX_LIMIT: usize = MAX_PARCELS + MAX_WORKERS;
+
 // Immutable process-lifetime body-to-WAL bindings complement the adapter gate.
 // Dropping an unresolved owner permits only the SAME WAL to recover, never a
 // competing composition. Cross-process custody remains the supervisor's job.
@@ -422,7 +427,7 @@ impl Composition {
             }
             _ => return Err("unsupported composition output".into()),
         };
-        if s.inbox.len() >= MAX_PARCELS {
+        if s.inbox.len() >= INTERNAL_INBOX_LIMIT {
             return Err("inbox full".into());
         }
         s.inbox.push_back(Delivery {
@@ -530,7 +535,7 @@ impl Composition {
             return Err("body receipt mismatch".into());
         }
         let mut next = self.state.clone();
-        if next.inbox.len() >= MAX_PARCELS {
+        if next.inbox.len() >= INTERNAL_INBOX_LIMIT {
             return Err("inbox full".into());
         }
         next.flights.get_mut(&a.worker).unwrap().terminal = true;
