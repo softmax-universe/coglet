@@ -57,6 +57,7 @@ mod host;
 mod journal;
 mod log_stream;
 pub use log_stream::{LogAppend, MAX_ENTRY_BYTES};
+pub mod many_bodies;
 #[cfg(unix)]
 pub mod mcp_connector;
 #[cfg(unix)]

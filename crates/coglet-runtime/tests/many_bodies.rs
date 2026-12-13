@@ -518,3 +518,274 @@ fn capability_matching_fills_specialized_and_flexible_idle_workers() {
     assert_eq!(a[1]["args"]["worker"], cog(6));
     d.replay();
 }
+
+fn connected(path: &std::path::Path) -> coglet_runtime::many_bodies::Composition {
+    use coglet_runtime::many_bodies::{Composition, Config};
+    let c: Config = serde_json::from_value(json!(config())).unwrap();
+    let setups = [
+        (cog(1), dispatcher().initial),
+        (cog(6), worker(6).initial),
+        (cog(7), worker(7).initial),
+    ]
+    .into_iter()
+    .collect();
+    Composition::open(path, c, setups).unwrap()
+}
+fn pump(c: &mut coglet_runtime::many_bodies::Composition) {
+    for _ in 0..32 {
+        if c.next_target().is_none() {
+            return;
+        }
+        c.step(&mut Guest, 100).unwrap();
+    }
+    panic!("routing did not quiesce");
+}
+type ActiveBodies = std::collections::BTreeMap<String, coglet_runtime::many_bodies::BodyCommand>;
+fn publish_all(c: &mut coglet_runtime::many_bodies::Composition, active: &mut ActiveBodies) {
+    let commands = c.commands().to_vec();
+    for cmd in commands.iter().filter(|c| !c.attempted) {
+        c.publish(
+            &cmd.worker,
+            cmd.action["id"].as_str().unwrap(),
+            || Ok(100),
+            |cmd| {
+                if cmd.action["capability"] == "body.work" {
+                    assert!(active.insert(cmd.body.clone(), cmd.clone()).is_none());
+                } else {
+                    assert_eq!(
+                        active[&cmd.body].action["args"]["assignment"],
+                        cmd.action["args"]["assignment"]
+                    );
+                }
+                Ok(())
+            },
+        )
+        .unwrap();
+    }
+}
+fn acknowledge(
+    c: &mut coglet_runtime::many_bodies::Composition,
+    cmd: &coglet_runtime::many_bodies::BodyCommand,
+    outcome: Outcome,
+    active: &mut ActiveBodies,
+) {
+    c.receipt(
+        &cmd.body,
+        Receipt {
+            assignment: serde_json::from_value(cmd.action["args"]["assignment"].clone()).unwrap(),
+            outcome,
+        },
+        cmd.action["id"].as_str().unwrap(),
+    )
+    .unwrap();
+    assert!(active.remove(&cmd.body).is_some());
+}
+#[test]
+fn connected_production_routes_concurrent_bodies_cancel_drain_and_shared_memory() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("composition.wal");
+    let mut c = connected(&path);
+    let mut active = ActiveBodies::new();
+    // Host ownership applies across independent compositions, not just config
+    // equality within a dispatcher. No second WAL may acquire the same bodies.
+    let cfg = serde_json::from_value(json!(config())).unwrap();
+    let setups = [
+        (cog(1), dispatcher().initial),
+        (cog(6), worker(6).initial),
+        (cog(7), worker(7).initial),
+    ]
+    .into_iter()
+    .collect();
+    assert!(
+        coglet_runtime::many_bodies::Composition::open(
+            &dir.path().join("competitor.wal"),
+            cfg,
+            setups
+        )
+        .is_err()
+    );
+    let left_gate = coglet_runtime::OutputGate::new_closed();
+    let right_gate = coglet_runtime::OutputGate::new_closed();
+    c.bind_output(&body(6), left_gate.clone()).unwrap();
+    c.bind_output(&body(7), right_gate.clone()).unwrap();
+    // A rejected wake is consumed and journaled, never a permanent inbox poison.
+    c.submit(vec![parcel("overlap-a", 0), parcel("overlap-b", 0)])
+        .unwrap();
+    pump(&mut c);
+    assert!(c.commands().is_empty());
+    assert_eq!(c.journals()[0]["journal"]["status"], "aborted");
+    c.submit(vec![parcel("connected-a", 0), parcel("connected-b", 1)])
+        .unwrap();
+    pump(&mut c);
+    assert_eq!(c.commands().len(), 2);
+    let work = c.commands().to_vec();
+    let a: Assignment =
+        serde_json::from_value(work[0].action["args"]["assignment"].clone()).unwrap();
+    // Closed gate and unpublished receipts cannot bypass host custody.
+    assert!(
+        c.publish(
+            &work[0].worker,
+            work[0].action["id"].as_str().unwrap(),
+            || Ok(100),
+            |_| panic!("closed gate published")
+        )
+        .is_err()
+    );
+    assert!(!c.commands()[0].attempted);
+    assert!(
+        c.receipt(
+            &work[0].body,
+            Receipt {
+                assignment: a.clone(),
+                outcome: Outcome::Completed
+            },
+            work[0].action["id"].as_str().unwrap()
+        )
+        .is_err()
+    );
+    left_gate.enable().unwrap();
+    right_gate.enable().unwrap();
+    publish_all(&mut c, &mut active);
+    assert_eq!(active.len(), 2);
+    // Both executions remain outstanding together, in persistent host state.
+    assert!(c.commands().iter().all(|c| c.attempted));
+    assert!(c.memory(&cog(1)).unwrap().is_empty());
+    drop(c);
+    let cfg = serde_json::from_value(json!(config())).unwrap();
+    let setups = [
+        (cog(1), dispatcher().initial),
+        (cog(6), worker(6).initial),
+        (cog(7), worker(7).initial),
+    ]
+    .into_iter()
+    .collect();
+    assert!(
+        coglet_runtime::many_bodies::Composition::open(
+            &dir.path().join("takeover.wal"),
+            cfg,
+            setups
+        )
+        .is_err()
+    );
+    let mut c = connected(&path);
+    assert_eq!(c.commands().len(), 2);
+    assert!(c.commands().iter().all(|c| c.attempted));
+    c.bind_output(&body(6), left_gate.clone()).unwrap();
+    c.bind_output(&body(7), right_gate.clone()).unwrap();
+    c.cancel(&a).unwrap();
+    pump(&mut c);
+    assert_eq!(c.commands().len(), 3);
+    let cancel = c.commands()[2].clone();
+    assert_eq!(cancel.body, work[0].body);
+    assert_eq!(cancel.action["capability"], "body.cancel");
+    publish_all(&mut c, &mut active);
+    // The other body's terminal receipt proceeds while the first drains.
+    acknowledge(&mut c, &work[1], Outcome::Completed, &mut active);
+    assert_eq!(active.len(), 1);
+    pump(&mut c);
+    assert_eq!(c.memory(&cog(2)).unwrap().len(), 1);
+    assert!(
+        c.receipt(
+            &work[0].body,
+            Receipt {
+                assignment: a,
+                outcome: Outcome::Completed
+            },
+            work[0].action["id"].as_str().unwrap()
+        )
+        .is_err()
+    );
+    acknowledge(&mut c, &cancel, Outcome::Drained, &mut active);
+    assert!(active.is_empty());
+    pump(&mut c);
+    assert_eq!(c.memory(&cog(4)).unwrap().len(), 2);
+    // Reuse the drained limb and retain completed results from both workers.
+    c.submit(vec![parcel("connected-c", 2)]).unwrap();
+    pump(&mut c);
+    publish_all(&mut c, &mut active);
+    let last = c.commands().last().unwrap().clone();
+    assert_eq!(last.worker, work[0].worker);
+    acknowledge(&mut c, &last, Outcome::Completed, &mut active);
+    pump(&mut c);
+    let reports = c.memory(&cog(1)).unwrap().to_vec();
+    assert_eq!(reports.len(), 3);
+    for id in 1..=5 {
+        assert_eq!(c.memory(&cog(id)).unwrap(), reports);
+    }
+    for cmd in &work {
+        assert!(
+            reports
+                .iter()
+                .any(|r| r["receipt"]["assignment"]["worker"] == cmd.worker
+                    && r["receipt"]["outcome"] == "completed")
+        );
+    }
+    assert!(c.memory(&cog(6)).is_err());
+    assert!(
+        c.journals()
+            .iter()
+            .skip(1)
+            .all(|r| r["journal"]["status"] == "committed")
+    );
+    drop(c);
+    let mut reopened = connected(&path);
+    assert_eq!(reopened.memory(&cog(3)).unwrap(), reports);
+    assert!(reopened.next_target().is_none());
+    assert!(
+        reopened
+            .publish(
+                &last.worker,
+                last.action["id"].as_str().unwrap(),
+                || Ok(100),
+                |_| panic!("repeated output")
+            )
+            .is_err()
+    );
+    reopened.bind_output(&body(6), left_gate).unwrap();
+    reopened.bind_output(&body(7), right_gate).unwrap();
+    reopened.submit(vec![parcel("ordered", 5)]).unwrap();
+    pump(&mut reopened);
+    let ordered = reopened.commands().last().unwrap().clone();
+    let assignment = serde_json::from_value(ordered.action["args"]["assignment"].clone()).unwrap();
+    reopened.cancel(&assignment).unwrap();
+    pump(&mut reopened);
+    let stop = reopened.commands().last().unwrap().clone();
+    assert!(
+        reopened
+            .publish(
+                &stop.worker,
+                stop.action["id"].as_str().unwrap(),
+                || Ok(100),
+                |_| panic!("cancel before work")
+            )
+            .is_err()
+    );
+    publish_all(&mut reopened, &mut active);
+    acknowledge(&mut reopened, &stop, Outcome::Drained, &mut active);
+    pump(&mut reopened);
+    assert!(
+        reopened
+            .publish(
+                &ordered.worker,
+                ordered.action["id"].as_str().unwrap(),
+                || Ok(100),
+                |_| panic!("work after drain")
+            )
+            .is_err()
+    );
+    reopened.submit(vec![parcel("expired", 6)]).unwrap();
+    pump(&mut reopened);
+    let expired = reopened.commands().last().unwrap().clone();
+    let deadline = expired.action["deadline"].as_u64().unwrap();
+    assert!(
+        reopened
+            .publish(
+                &expired.worker,
+                expired.action["id"].as_str().unwrap(),
+                || Ok(deadline),
+                |_| panic!("expired output")
+            )
+            .is_err()
+    );
+    assert!(active.is_empty());
+}

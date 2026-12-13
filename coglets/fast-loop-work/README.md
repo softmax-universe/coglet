@@ -186,11 +186,41 @@ stale receipts cannot free a replacement lease. State and staged effects require
 the runtime's ordinary atomic step commit; adapters must preserve delivery IDs.
 There is deliberately no timeout-based release, retry, lease stealing, or new
 security subsystem. This primitive requires parcel-aware body adapters and
-routing of these private actions/events; it does not retrofit existing adapters.
+parcel-aware adapter integration; it does not retrofit existing adapters.
+
+Production composition is available as `coglet_runtime::many_bodies::Composition`.
+Open it with one private WAL path, the shared `Config`, and ordinary runtime
+setup documents for fast and each worker. It checks the installed role files
+against that config and pins each body to its canonical WAL for the process
+lifetime. Dropping an owner allows that same WAL to recover; a different WAL
+cannot take over, including while an operation is unresolved.
+The WAL lock prevents a second owner of the same composition across processes;
+separate processes still require the adapter supervisor's existing custody.
+`submit`/`cancel` are trusted-local slow-loop ingress. While `next_target` is set,
+select that installed runtime's engine and call `step`; committed actions route
+worker assignments, cancellations and receipts without manual forwarding.
+Slow, face and factory remain existing external services, not cloned worker
+engines. All five brain identities read the same WAL-backed report collection
+through `memory`, including full parcel assignments and terminal outcomes.
+
+Bind each adapter's existing `OutputGate` with `bind_output`. The composition
+never enables it. `commands` exposes committed work/cancel commands; `publish`
+calls one nonblocking adapter send under that gate, after durably marking the
+attempt. Supply a trusted runtime logical clock callback: deadlines are checked
+under publication custody. The send callback retains the adapter's existing
+grant/catalog/epoch checks. Cancel publication follows the original work attempt;
+terminal or replaced flights cannot publish. Supply terminal responses through `receipt` from the authenticated
+adapter connection. This trusted-local API does not authenticate string IDs;
+do not expose its methods directly to untrusted network callers. A failed or
+interrupted publication is unknown and is never automatically retried. Reopen
+with the exact original config/setups; pending routing, flights, commands and
+shared reports survive, while gates must be explicitly rebound. Each runtime's
+journal is retained in the composition WAL and available through `journals`.
+This opt-in library composition does not start a daemon or provision grants.
 
 Permanent runtime acceptance tests are in `crates/coglet-runtime/tests/many_bodies.rs`:
 `cargo test --locked -p coglet-runtime --no-default-features --test many_bodies`.
 They execute the guest Context against the real transactional StepHost and WAL,
-including two-worker dispatch, shared memory identity, cancellation/drain,
+including connected concurrent outstanding work, shared memory results, cancellation/drain,
 nonoverlap, authenticated-source refusal, restart and deterministic replay.
 They do not qualify physical adapters or Wasm engine execution.
