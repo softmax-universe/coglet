@@ -40,4 +40,4 @@
 .flightdeck [role=tab][aria-selected=true] { border-color:#77c9ff; color:#77c9ff; }
 .flightdeck .fd-message { border-bottom:1px solid var(--fd-line); padding:8px 0; }
 .flightdeck .fd-message p { margin:4px 0; white-space:pre-wrap; overflow-wrap:anywhere; }
-.flightdeck .fd-latency { position:sticky; bottom:0; padding:7px; background:var(--fd-card); border:1px solid var(--fd-line); border-radius:20px; text-align:center; font-variant-numeric:tabular-nums; }
+.flightdeck .fd-latency { padding:7px; background:var(--fd-card); border:1px solid var(--fd-line); border-radius:20px; text-align:center; font-variant-numeric:tabular-nums; }

@@ -47,6 +47,7 @@ test('Chromium: keyboard identity, SSE repaint, reload persistence, icons and ch
     assert.equal(await page.locator('.fd-message').count(), 100);
     assert.match(await page.locator('.fd-message').first().textContent(), /Complete message 5/);
     assert.equal(await page.locator('button.fd-copy').count(), await page.locator('button.fd-copy svg').count());
+    assert.equal(await page.locator('.fd-latency').evaluate(node => getComputedStyle(node).position), 'static');
     assert.deepEqual(errors, []);
     if (process.env.FLIGHTDECK_SCREENSHOT) await page.screenshot({path:process.env.FLIGHTDECK_SCREENSHOT,fullPage:true});
   } finally { await browser.close(); await new Promise(resolve => server.close(resolve)); }
