@@ -154,11 +154,11 @@ struct SettingsView: View {
                             Section { Text(message).modifier(SoftmaxErrorText()).textSelection(.enabled) }
                         }
                     }
-                    .softmaxFont(SoftmaxDesignTokens.fontBody, weight: .medium)
-                    .foregroundColor(scheme == .dark ? SoftmaxDesignTokens.Dark.ink : SoftmaxDesignTokens.Light.ink)
-                    // Give native grouped rows an opaque backing. Their default
-                    // material makes plain labels vibrancy participants even when
-                    // an explicit ink color is inherited from the form content.
+                    // Native grouped forms apply their own label hierarchy. Use
+                    // the native primary style and a stronger body face so plain
+                    // row copy remains legible at the supported 1x display scale.
+                    .softmaxFont(SoftmaxDesignTokens.fontBody, weight: .semibold)
+                    .foregroundStyle(.primary)
                     .listRowBackground(scheme == .dark ? SoftmaxDesignTokens.Dark.surface : SoftmaxDesignTokens.Light.surface)
                     // Grouped forms otherwise promote Settings toggles to switches.
                     .toggleStyle(.checkbox)
