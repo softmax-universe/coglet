@@ -123,6 +123,8 @@ jobs:
     runs-on: blacksmith-12vcpu-macos-27
     # Cold-cache main pushes build universal arm64+x86_64 helpers + xcframework.
     timeout-minutes: 120
+    outputs:
+      ui-test-toolchain: ${{ steps.ui-products.outputs.toolchain }}
     env:
       # Keep Cargo C/ObjC dependency fingerprints consistent across standalone
       # builds, qualify_apple_guest, and xcodebuild helper scripts (project.yml).
@@ -360,21 +362,59 @@ jobs:
         if: needs.changes.outputs.ui_app == 'true'
         working-directory: apps/softmax-mac
         run: xcodegen generate
-      - name: Build and test app (unit bundles)
+      - name: Build Debug products for unit and UI tests
         if: needs.changes.outputs.ui_app == 'true'
         working-directory: apps/softmax-mac
         env:
           COGLET_HELPER_HOST_ONLY: ${{ needs.changes.outputs.universal == 'true' && '0' || '1' }}
           SOFTMAX_HUB_HELPER_HOST_ONLY: ${{ needs.changes.outputs.universal == 'true' && '0' || '1' }}
         run: >-
-          xcodebuild test -project Softmax.xcodeproj -scheme Softmax
-          -skip-testing:SoftmaxUITests
+          xcodebuild build-for-testing -project Softmax.xcodeproj -scheme Softmax
           -destination 'platform=macOS' -derivedDataPath build
-          -resultBundlePath UnitTestResults.xcresult
           -enableCodeCoverage NO
           CODE_SIGNING_ALLOWED=NO
           COMPILATION_CACHE_ENABLE_CACHING=YES
           COMPILATION_CACHE_LIMIT_SIZE=2147483648
+      - name: Build and test app (unit bundles)
+        if: needs.changes.outputs.ui_app == 'true'
+        working-directory: apps/softmax-mac
+        run: |
+          set -euo pipefail
+          set -- build/Build/Products/*.xctestrun
+          test "$#" = 1 && test -f "$1" || exit 1
+          xcodebuild test-without-building -xctestrun "$1" \
+            -skip-testing:SoftmaxUITests -destination 'platform=macOS' \
+            -resultBundlePath UnitTestResults.xcresult
+      - name: Stage relocatable UI test products before app signing
+        id: ui-products
+        if: needs.changes.outputs.ui_app == 'true'
+        working-directory: apps/softmax-mac
+        run: |
+          set -euo pipefail
+          products=build/Build/Products
+          set -- "$products"/*.xctestrun
+          test "$#" = 1 && test -f "$1" || exit 1
+          # SRCROOT test settings refer to workspace fixtures. Xcode product
+          # paths use __TESTROOT__, which follows the relocated xctestrun file.
+          stage="$(mktemp -d)"
+          cp "$1" "$stage/"
+          xctestrun="$stage/$(basename "$1")"
+          plutil -convert xml1 "$xctestrun"
+          if grep -F -q "$RUNNER_TEMP" "$xctestrun"; then
+            echo "::notice::XCTest products reference runner-local temporary files. The GUI job will build locally."
+            exit 0
+          fi
+          printf '%s\n' "$GITHUB_WORKSPACE" > "$stage/source-workspace"
+          tar -cf "$RUNNER_TEMP/softmax-ui-products.tar" -C "$products" Debug -C "$stage" "$(basename "$1")" source-workspace
+          toolchain="$(bash scripts/ui-test-toolchain.sh)"
+          echo "toolchain=$toolchain" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: steps.ui-products.outputs.toolchain != ''
+        with:
+          name: Softmax-ui-test-products-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/softmax-ui-products.tar
+          if-no-files-found: error
+          retention-days: 1
       - name: Release excludes private app wire proof
         if: needs.changes.outputs.ui_app == 'true'
         working-directory: apps/softmax-mac
@@ -462,7 +502,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: success() && needs.changes.outputs.ui_app == 'true'
         with:
-          name: Softmax-ui-helpers
+          name: Softmax-ui-helpers-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/ui-helpers
           if-no-files-found: error
           retention-days: 1
@@ -513,9 +553,9 @@ jobs:
       && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     # XCUITest Accessibility hierarchy (`SoftmaxUITests`), AppleEvent quit, and
     # reviewed macOS 26 PNG snapshot baselines require GitHub-hosted macos-latest's
-    # unlocked GUI session. Reusing the Rust helpers built on 12-vCPU Blacksmith
-    # avoids Cargo compilation here, though macos-latest maintains its own Swift/Xcode
-    # CAS cache (~18-21m warm; ~30-35m cold `xcodebuild test` + snapshot rendering).
+    # unlocked GUI session. Reuse upstream Debug XCTest products only on an
+    # identical OS/architecture/SDK/toolchain. Other images build locally with
+    # the upstream Rust helpers and the hosted Swift/Xcode CAS.
     runs-on: macos-latest
     timeout-minutes: 50
     env:
@@ -523,7 +563,49 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
+      - name: Check hosted GUI compatibility with upstream XCTest products
+        id: reuse
+        env:
+          UPSTREAM_TOOLCHAIN: ${{ needs.macos.outputs.ui-test-toolchain }}
+        run: |
+          set -euo pipefail
+          local_toolchain="$(bash apps/softmax-mac/scripts/ui-test-toolchain.sh)"
+          if [[ "$UPSTREAM_TOOLCHAIN" == "$local_toolchain" ]]; then
+            echo 'products=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'products=false' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/download-artifact@v4
+        if: steps.reuse.outputs.products == 'true'
+        with:
+          name: Softmax-ui-test-products-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ui-test-products
+      - name: Restore upstream XCTest products and relocate workspace references
+        if: steps.reuse.outputs.products == 'true'
+        working-directory: apps/softmax-mac
+        run: |
+          set -euo pipefail
+          products=build/Build/Products
+          mkdir -p "$products"
+          tar -xf "$RUNNER_TEMP/ui-test-products/softmax-ui-products.tar" -C "$products"
+          set -- "$products"/*.xctestrun
+          test "$#" = 1 && test -f "$1" || exit 1
+          python3 - "$1" "$products/source-workspace" <<'PYTHON'
+          import html, os, plistlib, sys
+          from pathlib import Path
+          manifest, source = map(Path, sys.argv[1:])
+          old_workspace = source.read_text().rstrip("\n")
+          assert old_workspace.startswith("/")
+          content = manifest.read_text().replace(
+              html.escape(old_workspace, quote=False),
+              html.escape(os.environ["GITHUB_WORKSPACE"], quote=False),
+          )
+          plistlib.loads(content.encode())
+          manifest.write_text(content)
+          PYTHON
+          test -x "$products/Debug/Softmax.app/Contents/MacOS/Softmax"
       - name: Detect Swift/Xcode toolchain and compilation cache support
+        if: steps.reuse.outputs.products == 'false'
         id: toolchain
         run: |
           set -euo pipefail
@@ -533,6 +615,7 @@ jobs:
           hash="$(printf '%s\n%s\n' "$swift_ver" "$xcode_ver" | shasum -a 256 | awk '{print substr($1,1,16)}')"
           echo "swift_xcode_hash=$hash" >> "$GITHUB_OUTPUT"
       - name: Cache Swift compilation CAS and Xcode packages
+        if: steps.reuse.outputs.products == 'false'
         uses: actions/cache@v4
         with:
           path: |
@@ -544,7 +627,7 @@ jobs:
             softmax-mac-swift-cas-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-
       - uses: actions/download-artifact@v4
         with:
-          name: Softmax-ui-helpers
+          name: Softmax-ui-helpers-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/ui-helpers
       - name: Install prebuilt Rust helpers for UI test harness
         run: |
@@ -559,11 +642,13 @@ jobs:
           cp "$RUNNER_TEMP/ui-helpers/app_surface_peer" target/debug/examples/app_surface_peer
           chmod 755 target/debug/examples/app_surface_peer
       - name: Install XcodeGen
+        if: steps.reuse.outputs.products == 'false'
         env:
           HOMEBREW_NO_AUTO_UPDATE: '1'
           HOMEBREW_NO_INSTALL_CLEANUP: '1'
         run: brew install xcodegen
       - name: Generate project
+        if: steps.reuse.outputs.products == 'false'
         working-directory: apps/softmax-mac
         run: xcodegen generate
       - name: Build and test app (UI smoke)
@@ -572,15 +657,26 @@ jobs:
           COGLET_HELPER_HOST_ONLY: '1'
           SOFTMAX_HUB_HELPER_HOST_ONLY: '1'
           SOFTMAX_CI_PREBUILT_HELPER_DIR: ${{ runner.temp }}/ui-helpers
-        run: >-
-          xcodebuild test -project Softmax.xcodeproj -scheme Softmax
-          -only-testing:SoftmaxUITests
-          -destination 'platform=macOS' -derivedDataPath build
-          -resultBundlePath TestResults.xcresult
-          -enableCodeCoverage NO
-          CODE_SIGNING_ALLOWED=NO
-          COMPILATION_CACHE_ENABLE_CACHING=YES
-          COMPILATION_CACHE_LIMIT_SIZE=2147483648
+        run: |
+          set -euo pipefail
+          case '${{ steps.reuse.outputs.products }}' in
+            true)
+              set -- build/Build/Products/*.xctestrun
+              test "$#" = 1 && test -f "$1" || exit 1
+              xcodebuild test-without-building -xctestrun "$1" \
+                -only-testing:SoftmaxUITests -destination 'platform=macOS' \
+                -resultBundlePath TestResults.xcresult
+              ;;
+            false)
+              xcodebuild test -project Softmax.xcodeproj -scheme Softmax \
+                -only-testing:SoftmaxUITests \
+                -destination 'platform=macOS' -derivedDataPath build \
+                -resultBundlePath TestResults.xcresult -enableCodeCoverage NO \
+                CODE_SIGNING_ALLOWED=NO COMPILATION_CACHE_ENABLE_CACHING=YES \
+                COMPILATION_CACHE_LIMIT_SIZE=2147483648
+              ;;
+            *) echo "Missing GUI toolchain compatibility result" >&2; exit 1 ;;
+          esac
       - name: Ordinary AppKit and Sparkle installer termination, actual kill/relaunch (real C ABI, isolated ledger)
         run: >-
           uv run --python 3.12 --with cbor2 python apps/softmax-mac/scripts/test-runtime-termination.py

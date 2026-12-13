@@ -37,7 +37,7 @@ class PathClassificationTests(unittest.TestCase):
 
     def test_spec_or_conformance_markdown_fails_closed(self):
         for path in ("spec/abi.md", "conformance/README.md"):
-            for suite in ci_paths.SUITES:
+            for suite in (s for s in ci_paths.SUITES if s != "flightdeck"):
                 with self.subTest(suite=suite, path=path):
                     self.assertTrue(ci_paths.needs_suite(suite, [path]))
 
@@ -133,7 +133,10 @@ class PathClassificationTests(unittest.TestCase):
         for paths in ([], [""], ["Cargo.toml"], ["Cargo.lock"], ["brand-new-dir/file.txt"]):
             for suite in ci_paths.SUITES:
                 with self.subTest(suite=suite, paths=paths):
-                    self.assertTrue(ci_paths.needs_suite(suite, paths))
+                    if suite == "flightdeck" and any(paths):
+                        self.assertFalse(ci_paths.needs_suite(suite, paths))
+                    else:
+                        self.assertTrue(ci_paths.needs_suite(suite, paths))
 
     def test_ci_classifier_and_own_workflow_edits_fail_closed(self):
         for suite in ci_paths.SUITES:
@@ -175,19 +178,59 @@ class PathClassificationTests(unittest.TestCase):
             self.assertTrue(ci_paths.should_run("rust", "pull_request", repo, base, ""))
             self.assertTrue(ci_paths.should_run("rust", "pull_request", repo, "deadbeef", head))
 
-    def test_reusable_workflows_isolate_concurrency_groups_by_callee_caller_and_mode(self):
-        # dependency-mirror.yml invokes rust.yml and conformance.yml in parallel via
-        # workflow_call on the same pull_request event; inside reusable workflows
-        # github.workflow is the caller's name ("dependency-mirror"), so each callee
-        # must include its own fixed prefix plus github.workflow and inputs.bundle-mode
-        # so parallel callees never cancel each other or the required direct runs.
-        for callee, name in (("rust", "rust.yml"), ("conformance", "conformance.yml")):
-            text = (ROOT / ".github/workflows" / name).read_text()
-            self.assertIn(
-                f"group: {callee}-${{{{ github.workflow }}}}-${{{{ inputs.bundle-mode || 'normal' }}}}-${{{{ github.event.pull_request.number || github.sha }}}}",
-                text,
-                name,
-            )
+    def test_flightdeck_selects_its_package_and_workflow_inputs(self):
+        for path in (
+            "surfaces/flightdeck-ui/index.mjs",
+            "surfaces/flightdeck-ui/package-lock.json",
+            "surfaces/flightdeck-ui/test/inspector.browser.mjs",
+            ".github/workflows/docs.yml",
+            ".npmrc",
+        ):
+            self.assertTrue(ci_paths.needs_suite("flightdeck", ["README.md", path]), path)
+        self.assertFalse(ci_paths.needs_suite("flightdeck", ["tools/observer/test/example.test.mjs"]))
+
+    def test_flightdeck_event_diffs_and_missing_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            def git(*args):
+                return subprocess.run(
+                    ["git", "-C", str(repo), *args], check=True, text=True, capture_output=True
+                ).stdout.strip()
+
+            git("init", "-b", "main")
+            git("config", "user.email", "test@example.com")
+            git("config", "user.name", "Test")
+            flightdeck = repo / "surfaces/flightdeck-ui/index.mjs"
+            flightdeck.parent.mkdir(parents=True)
+            flightdeck.write_text("export {};")
+            git("add", ".")
+            git("commit", "-m", "base")
+            base = git("rev-parse", "HEAD")
+            (repo / "README.md").write_text("docs only")
+            git("add", ".")
+            git("commit", "-m", "docs")
+            docs = git("rev-parse", "HEAD")
+            git("rm", str(flightdeck))
+            git("commit", "-m", "remove Flightdeck file")
+            removed = git("rev-parse", "HEAD")
+
+            for event in ("push", "pull_request", "merge_group"):
+                self.assertFalse(ci_paths.should_run("flightdeck", event, repo, base, docs))
+                self.assertTrue(ci_paths.should_run("flightdeck", event, repo, docs, removed))
+                self.assertTrue(ci_paths.should_run("flightdeck", event, repo, docs, docs))
+                self.assertTrue(ci_paths.should_run("flightdeck", event, repo, "0" * 40, docs))
+                self.assertTrue(ci_paths.should_run("flightdeck", event, repo, base, ""))
+            # Rewinding a branch removes the docs commit. Push compares both
+            # endpoint trees, so it can prove the change is irrelevant.
+            self.assertFalse(ci_paths.should_run("flightdeck", "push", repo, docs, base))
+            self.assertTrue(ci_paths.should_run("flightdeck", "workflow_dispatch", repo, base, docs))
+
+    def test_stability_conformance_call_keeps_a_distinct_concurrency_group(self):
+        conformance = (ROOT / ".github/workflows/conformance.yml").read_text()
+        stability = (ROOT / ".github/workflows/stability.yml").read_text()
+        self.assertIn("group: conformance-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}", conformance)
+        self.assertIn("uses: ./.github/workflows/conformance.yml", stability)
+        self.assertIn("stability-repeats:", stability)
 
     def test_coglet_mac_workflows_cancel_stale_prs_and_preserve_main(self):
         for prefix, name in (
@@ -211,6 +254,26 @@ class PathClassificationTests(unittest.TestCase):
             text = (ROOT / ".github/workflows" / name).read_text()
             self.assertNotIn("'conformance/**'", text, name)
             self.assertNotIn("'spec/**'", text, name)
+
+    def test_wamr_paths_cover_builders_fixtures_and_release_workflow(self):
+        workflow = (ROOT / ".github/workflows/wamr-platforms.yml").read_text()
+        triggers = workflow.split("  pull_request:\n", 1)[1].split("  workflow_dispatch:", 1)[0]
+        pr, push = triggers.split("  push:\n")
+        for paths in (pr, push):
+            for path in (
+                ".github/workflows/apple-runtime-release.yml",
+                "scripts/build-ios-runtime-xcframework.sh",
+                "scripts/build-runtime-xcframework.sh",
+                "scripts/ci/*armv7_dependencies.py",
+                "crates/coglet-engine-wamr/**",
+                "coglets/factory/**",
+                "conformance/abi-1.2/**",
+                "rust-toolchain.toml",
+            ):
+                self.assertIn(f"      - '{path}'\n", paths)
+            self.assertTrue(paths.rstrip().endswith("'!**/*.md'"))
+        self.assertNotIn("'Cargo.lock'", pr)
+        self.assertIn("'Cargo.lock'", push)
 
     def test_softmax_mac_ci_files_skip_unrelated_linux_suites(self):
         mac_ci_files = [

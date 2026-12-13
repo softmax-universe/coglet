@@ -254,6 +254,23 @@ class MacPathsTests(unittest.TestCase):
         )
         self.assertEqual(bad_flag.returncode, 2)
 
+    def test_hosted_ui_reuse_keeps_local_build_and_qualification(self):
+        workflow = (ROOT / '.github/workflows/softmax-mac.yml').read_text()
+        upstream, snapshots = workflow.split('  macos-snapshots:\n', 1)
+        self.assertIn('xcodebuild build-for-testing', upstream)
+        self.assertIn('-skip-testing:SoftmaxUITests', upstream)
+        self.assertLess(upstream.index('Stage relocatable UI test products'),
+                        upstream.index('Verify bundled helpers and inside-out signing'))
+        artifact = 'name: Softmax-ui-test-products-attempt-${{ github.run_attempt }}'
+        self.assertIn(artifact, upstream)
+        self.assertIn(artifact, snapshots)
+        self.assertIn('if [[ "$UPSTREAM_TOOLCHAIN" == "$local_toolchain" ]]', snapshots)
+        self.assertIn('xcodebuild test-without-building -xctestrun "$1"', snapshots)
+        self.assertIn('xcodebuild test -project Softmax.xcodeproj -scheme Softmax', snapshots)
+        self.assertEqual(snapshots.count('-only-testing:SoftmaxUITests'), 2)
+        self.assertIn('test-runtime-termination.py', snapshots)
+        self.assertIn('--design-snapshots', snapshots)
+
     def test_workflows_use_blacksmith_12vcpu_macos_27_and_ui_app_gates(self):
         workflow = (ROOT / '.github/workflows/softmax-mac.yml').read_text()
         release_wf = (ROOT / '.github/workflows/softmax-mac-release.yml').read_text()

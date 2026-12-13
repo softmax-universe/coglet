@@ -273,13 +273,15 @@ class SuiteReuseVerificationTests(unittest.TestCase):
                 self.assertEqual(srv.blob_requests[0]["auth"], "")
 
     def test_rejects_forks_reusable_caller_workflows_skipped_legs_and_cross_suite_spoofs(self):
-        # 1. Rust rejects fork, dependency-mirror workflow_call path, skipped leg, wrong suite.
+        # 1. Rust rejects fork, unrelated workflow path, skipped leg, wrong suite.
         for label, kwargs in [
             ("fork_id", {"head_repo_id": 777}),
             ("fork_name", {"head_repo_full_name": "fork/coglet"}),
-            ("dependency_mirror_caller", {"workflow_path": ".github/workflows/dependency-mirror.yml"}),
+            ("stability_caller", {"workflow_path": ".github/workflows/stability.yml"}),
             ("skipped_memory_leg", {"jobs": _rust_jobs(skipped_leg="memory")}),
             ("skipped_rust_e2e_leg", {"jobs": _rust_jobs(skipped_leg="rust-e2e")}),
+            ("skipped_rust_visualizer_leg", {"jobs": _rust_jobs(skipped_leg="rust-visualizer")}),
+            ("skipped_r3_x86_leg", {"jobs": _rust_jobs(skipped_leg="transform-runtime-x86")}),
             ("cross_suite_payload", {"payload_suite": "conformance"}),
         ]:
             with self.subTest(suite="rust", case=label), _MockGitHubServer() as srv:
@@ -298,7 +300,6 @@ class SuiteReuseVerificationTests(unittest.TestCase):
         # 2. Conformance rejects stability.yml caller, skipped steps, failed swift-codegen.
         for label, kwargs in [
             ("stability_caller", {"workflow_path": ".github/workflows/stability.yml"}),
-            ("dependency_mirror_caller", {"workflow_path": ".github/workflows/dependency-mirror.yml"}),
             ("skipped_conformance_steps", {"jobs": _conformance_jobs(executed=False)}),
             ("failed_swift_codegen", {"jobs": _conformance_jobs(swift_conclusion="failure")}),
             ("cross_suite_payload", {"payload_suite": "rust"}),
@@ -401,7 +402,7 @@ class SuiteReuseVerificationTests(unittest.TestCase):
             )
             self.assertEqual(inline_file.read_text(), cli_file.read_text())
 
-    def test_conformance_gate_shell_enforces_bundle_mode_and_merge_group_invariants(self):
+    def test_conformance_gate_shell_enforces_merge_group_invariants(self):
         conf_wf = (ROOT / ".github/workflows/conformance.yml").read_text()
         block = conf_wf.split("- name: Require path classification and verify reuse invariants\n", 1)[1]
         shell = block.split("        run: |\n", 1)[1].split("\n      - ", 1)[0]
@@ -412,7 +413,6 @@ class SuiteReuseVerificationTests(unittest.TestCase):
             run_conf="true",
             reuse="false",
             event="pull_request",
-            bundle_mode="normal",
             workflow="conformance",
         ) -> tuple[int, str]:
             with tempfile.TemporaryDirectory() as tmp:
@@ -422,7 +422,6 @@ class SuiteReuseVerificationTests(unittest.TestCase):
                     .replace("${{ needs.changes.outputs.conformance }}", run_conf)
                     .replace("${{ needs.changes.outputs.reuse-verified }}", reuse)
                     .replace("${{ github.event_name }}", event)
-                    .replace("${{ inputs.bundle-mode || 'normal' }}", bundle_mode)
                     .replace("${{ github.workflow }}", workflow)
                 )
                 res = subprocess.run(
@@ -436,14 +435,12 @@ class SuiteReuseVerificationTests(unittest.TestCase):
         self.assertEqual(run_gate(), (0, "run=true\n"))
         self.assertEqual(run_gate(run_conf="false", reuse="false"), (0, "run=false\n"))
         self.assertEqual(
-            run_gate(run_conf="true", reuse="true", event="merge_group", bundle_mode="normal", workflow="conformance"),
+            run_gate(run_conf="true", reuse="true", event="merge_group", workflow="conformance"),
             (0, "run=false\n"),
         )
         # Disallowed states fail closed.
         self.assertNotEqual(run_gate(changes_result="failure")[0], 0)
         self.assertNotEqual(run_gate(run_conf="true", reuse="true", event="pull_request")[0], 0)
-        self.assertNotEqual(run_gate(run_conf="true", reuse="true", event="merge_group", bundle_mode="prepare")[0], 0)
-        self.assertNotEqual(run_gate(run_conf="true", reuse="true", event="merge_group", bundle_mode="proof")[0], 0)
         self.assertNotEqual(run_gate(run_conf="true", reuse="true", event="merge_group", workflow="stability")[0], 0)
         self.assertNotEqual(run_gate(run_conf="false", reuse="true", event="merge_group")[0], 0)
 

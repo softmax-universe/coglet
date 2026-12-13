@@ -6,12 +6,6 @@ on:
   merge_group:
   workflow_call:
     inputs:
-      bundle-mode:
-        type: string
-        default: normal
-      bundle-release:
-        type: string
-        default: auto
       stability-repeats:
         # Set only by stability.yml. Required runs execute the registry once; the
         # repeated stress runs live in the non-required stability workflow.
@@ -21,7 +15,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: conformance-${{ github.workflow }}-${{ inputs.bundle-mode || 'normal' }}-${{ github.event.pull_request.number || github.sha }}
+  group: conformance-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   changes:
@@ -48,7 +42,6 @@ jobs:
           WORKFLOW_NAME: ${{ github.workflow }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
-          BUNDLE_MODE: ${{ inputs.bundle-mode || 'normal' }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CURRENT_RUN_ID: ${{ github.run_id }}
           REPO_SLUG: ${{ github.repository }}
@@ -60,7 +53,7 @@ jobs:
           reuse_verified=false
           if [[ "$run_conf" == true ]]; then
             tree_hash="$(python3 scripts/ci/ci_tree_hash.py hash --suite conformance --rev HEAD)"
-            if [[ "$EVENT_NAME" == merge_group && "$BUNDLE_MODE" == normal && "$WORKFLOW_NAME" == conformance ]]; then
+            if [[ "$EVENT_NAME" == merge_group && "$WORKFLOW_NAME" == conformance ]]; then
               reuse_verified="$(python3 scripts/ci/ci_tree_hash.py check-reuse --suite conformance --repo "$REPO_SLUG" --tree-hash "$tree_hash" --current-run-id "$CURRENT_RUN_ID")"
             fi
           fi
@@ -127,7 +120,6 @@ jobs:
               ;;
             true:true)
               test '${{ github.event_name }}' = 'merge_group'
-              test '${{ inputs.bundle-mode || 'normal' }}' = 'normal'
               test '${{ github.workflow }}' = 'conformance'
               execute=false
               ;;
@@ -145,12 +137,6 @@ jobs:
         if: steps.paths.outputs.run == 'true'
         with:
           fetch-depth: 0 # Include spec-v0 so the ABI checker verifies the freeze ref offline.
-      - uses: ./.github/actions/dependency-restore
-        if: steps.paths.outputs.run == 'true'
-        with:
-          job: conformance
-          mode: ${{ inputs.bundle-mode || 'normal' }}
-          release: ${{ inputs.bundle-release || 'auto' }}
       - uses: actions/setup-python@v5
         if: steps.paths.outputs.run == 'true'
         with:
@@ -166,19 +152,15 @@ jobs:
         if: steps.paths.outputs.run == 'true'
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
-        if: steps.paths.outputs.run == 'true' && (inputs.bundle-mode || 'normal') == 'normal'
+        if: steps.paths.outputs.run == 'true'
         with:
           key: conformance-rust
       - uses: ruby/setup-ruby@v1
         if: steps.paths.outputs.run == 'true'
         with:
           ruby-version: '3.2'
-          bundler-cache: ${{ inputs.bundle-mode != 'proof' }}
+          bundler-cache: true
           working-directory: spec/tests
-      - name: Install restored gems without Actions cache
-        if: steps.paths.outputs.run == 'true' && inputs.bundle-mode == 'proof'
-        working-directory: spec/tests
-        run: bundle install --local
       - if: steps.paths.outputs.run == 'true'
         run: python3 -m pip install -r spec/tests/requirements.txt
       - name: Generated types are current
@@ -282,23 +264,18 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always() && steps.paths.outputs.run == 'true'
         with:
-          name: conformance-junit-${{ inputs.bundle-mode || 'normal' }}
+          name: conformance-junit
           path: |
             target/conformance-*.xml
             target/hub-kernel-conformance.xml
             target/hub-startup-controls/
             target/runtime-all-abi/*.xml
           if-no-files-found: warn
-      - uses: ./.github/actions/dependency-capture
-        if: steps.paths.outputs.run == 'true' && inputs.bundle-mode == 'prepare'
-        with:
-          job: conformance
       - name: Record verified Conformance CI input tree
         if: >-
           success()
           && steps.paths.outputs.run == 'true'
           && github.workflow == 'conformance'
-          && (inputs.bundle-mode || 'normal') == 'normal'
         env:
           EXPECTED_TREE_HASH: ${{ needs.changes.outputs.tree-hash }}
         run: |
@@ -318,7 +295,6 @@ jobs:
           success()
           && steps.paths.outputs.run == 'true'
           && github.workflow == 'conformance'
-          && (inputs.bundle-mode || 'normal') == 'normal'
         uses: actions/upload-artifact@v4
         with:
           name: Verified-ci-conformance-${{ needs.changes.outputs.tree-hash }}

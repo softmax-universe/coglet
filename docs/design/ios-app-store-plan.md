@@ -56,11 +56,11 @@ The following low-risk, non-breaking hardening changes land with this plan:
 ### Phase 1: Packaging, symbol hygiene, and XCFramework distribution
 
 - **Static `.framework` XCFramework layout + embedded privacy manifest:**
-  Update [build-ios-runtime-xcframework.sh](../../scripts/build-ios-runtime-xcframework.sh), [ios_framework.py](../../release/ios_framework.py), and [.github/workflows/ios-runtime-release.yml](../../.github/workflows/ios-runtime-release.yml) to package each slice as a static `CogletRuntime.framework` (Mach-O static archive, `Headers/`, `Modules/module.modulemap`, `Info.plist`, and `PrivacyInfo.xcprivacy`) instead of bare `-library libCogletRuntime.a -headers`. This lets Xcode and SwiftPM automatically merge the privacy manifest and prevents `ITMS-91053` without requiring host apps to copy the plist manually. Coordinated as a new `ios-runtime-v*` release so Baby Bear can bump its pin cleanly.
+  Update [build-ios-runtime-xcframework.sh](../../scripts/build-ios-runtime-xcframework.sh), [ios_framework.py](../../release/ios_framework.py), and [.github/workflows/apple-runtime-release.yml](../../.github/workflows/apple-runtime-release.yml) to package each slice as a static `CogletRuntime.framework` (Mach-O static archive, `Headers/`, `Modules/module.modulemap`, `Info.plist`, and `PrivacyInfo.xcprivacy`) instead of bare `-library libCogletRuntime.a -headers`. This lets Xcode and SwiftPM automatically merge the privacy manifest and prevents `ITMS-91053` without requiring host apps to copy the plist manually. Coordinated as a new `ios-runtime-v*` release so Baby Bear can bump its pin cleanly.
 - **Prevent bundled SQLite symbol collisions:**
   `native-engine` currently pulls in `coglet-db` → `rusqlite` with `bundled` ([crates/coglet-db/Cargo.toml](../../crates/coglet-db/Cargo.toml)), exporting unprefixed `sqlite3_*` symbols into `libCogletRuntime.a`. Split `coglet-db` behind a separate optional feature (off when an iOS app does not use ABI 0.2 DB imports) and/or localize/hide `sqlite3_*` symbols in the static archive so host apps linking `libsqlite3.tbd`, GRDB, or SQLite.swift cannot hit duplicate-symbol linker errors.
 - **Sign distributed XCFrameworks:**
-  Add optional codesigning in [.github/workflows/ios-runtime-release.yml](../../.github/workflows/ios-runtime-release.yml) (`codesign --timestamp -v --sign`) when publishing `CogletRuntime.xcframework` for external consumption.
+  Add optional codesigning in [.github/workflows/apple-runtime-release.yml](../../.github/workflows/apple-runtime-release.yml) (`codesign --timestamp -v --sign`) when publishing `CogletRuntime.xcframework` for external consumption.
 
 ### Phase 2: App Store immutable-code policy and data-only patches
 
