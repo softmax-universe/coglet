@@ -13,17 +13,26 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     var route: String {
         switch self {
         case .general: "general"
-        case .voice: "voice"
-        case .permissions: "permissions"
-        case .connections: "connections"
+        case .voice: "hotkey"
+        case .permissions: "privacy"
+        case .connections: "connectedapps"
         }
     }
+    var controlID: String {
+        switch self {
+        case .general: "settings.tab.general"
+        case .voice: "settings.tab.voice"
+        case .permissions: "settings.tab.permissions"
+        case .connections: "settings.tab.connections"
+        }
+    }
+
     init?(route: String) {
         switch route {
         case "general", "updates": self = .general
-        case "voice", "hotkey", "audio": self = .voice
-        case "permissions", "privacy": self = .permissions
-        case "connections", "hub", "coglets", "connectedapps": self = .connections
+        case "hotkey", "audio": self = .voice
+        case "privacy": self = .permissions
+        case "hub", "coglets", "connectedapps": self = .connections
         default: return nil
         }
     }
@@ -111,7 +120,7 @@ struct SettingsView: View {
                         .fontWeight(model.selectedTab == tab ? .semibold : .regular)
                         .accessibilityAddTraits(model.selectedTab == tab ? .isSelected : [])
                         // The sidebar is visible on every route, so it registers under the actual open route.
-                        .coglet(id: "settings.tab.\(tab.route)", registry: model.appControls,
+                        .coglet(id: tab.controlID, registry: model.appControls,
                             window: "settings", route: model.selectedTab.route, role: "tab",
                             label: tab.rawValue, verbs: ["press"], value: { .map([.init("kind", .text("none"))]) },
                             failure: model.appControlFailure, invoke: { _ in select() })
@@ -233,13 +242,13 @@ struct SettingsView: View {
         Section("Shortcuts") {
             Text("Push-to-talk: \(model.hotkeyName)")
             CogletButton(model.recordingKey ? "Cancel Recording" : "Record Hotkey…",
-                id: "settings.hotkey.record", registry: model.appControls, window: "settings", route: "voice",
+                id: "settings.hotkey.record", registry: model.appControls, window: "settings", route: "hotkey",
                 failure: model.appControlFailure, action: model.recordHotkey)
             CogletButton("Reset to Right Option", id: "settings.hotkey.reset", registry: model.appControls,
-                window: "settings", route: "voice", failure: model.appControlFailure, action: model.resetHotkey)
+                window: "settings", route: "hotkey", failure: model.appControlFailure, action: model.resetHotkey)
             if model.recordingKey { Text("Press a key or chord. Modifier-only keys are supported.") }
             CogletToggle("Toggle mode (press to start, press again to stop)", id: "settings.hotkey.toggle_mode",
-                registry: model.appControls, window: "settings", route: "voice", isOn: $model.toggleMode,
+                registry: model.appControls, window: "settings", route: "hotkey", isOn: $model.toggleMode,
                 failure: model.appControlFailure)
         }
         Section("Audio") {
@@ -248,26 +257,26 @@ struct SettingsView: View {
                 Text("Voice route").softmaxFont(SoftmaxDesignTokens.fontBody).accessibilityHidden(true)
                 Picker("Voice route", selection: $model.preferredVoiceRoute) {
                     Text("On-device Mac speech").cogletPickerChoice(id: "settings.audio.voice_route.local_mac",
-                        registry: model.appControls, window: "settings", route: "voice", label: "On-device Mac speech",
+                        registry: model.appControls, window: "settings", route: "hotkey", label: "On-device Mac speech",
                         selection: $model.preferredVoiceRoute, choice: VoiceRoute.localMac, sensitive: true,
                         failure: model.appControlFailure).tag(VoiceRoute.localMac)
                     Text("OpenAI Realtime · sends PTT audio").cogletPickerChoice(id: "settings.audio.voice_route.openai_realtime",
-                        registry: model.appControls, window: "settings", route: "voice", label: "OpenAI Realtime · sends PTT audio",
+                        registry: model.appControls, window: "settings", route: "hotkey", label: "OpenAI Realtime · sends PTT audio",
                         selection: $model.preferredVoiceRoute, choice: VoiceRoute.openaiRealtime, sensitive: true,
                         failure: model.appControlFailure).tag(VoiceRoute.openaiRealtime)
                     Text("Gemini Live · sends PTT audio").cogletPickerChoice(id: "settings.audio.voice_route.gemini_live",
-                        registry: model.appControls, window: "settings", route: "voice", label: "Gemini Live · sends PTT audio",
+                        registry: model.appControls, window: "settings", route: "hotkey", label: "Gemini Live · sends PTT audio",
                         selection: $model.preferredVoiceRoute, choice: VoiceRoute.geminiLive, sensitive: true,
                         failure: model.appControlFailure).tag(VoiceRoute.geminiLive)
                     Text("Text only").cogletPickerChoice(id: "settings.audio.voice_route.text",
-                        registry: model.appControls, window: "settings", route: "voice", label: "Text only",
+                        registry: model.appControls, window: "settings", route: "hotkey", label: "Text only",
                         selection: $model.preferredVoiceRoute, choice: VoiceRoute.text, sensitive: true,
                         failure: model.appControlFailure).tag(VoiceRoute.text)
                 }.pickerStyle(.radioGroup).labelsHidden()
                     // Changing providers is a privacy-sensitive setting on BOTH
                     // parent select and child press paths, never ordinary app.invoke.
                     .cogletPickerSelection(id: "settings.audio.voice_route", registry: model.appControls,
-                        window: "settings", route: "voice", label: "Voice route", selection: $model.preferredVoiceRoute,
+                        window: "settings", route: "hotkey", label: "Voice route", selection: $model.preferredVoiceRoute,
                         choices: [(VoiceRoute.localMac, "local_mac"), (VoiceRoute.openaiRealtime, "openai_realtime"),
                                   (VoiceRoute.geminiLive, "gemini_live"), (VoiceRoute.text, "text")],
                         sensitive: true, failure: model.appControlFailure)
@@ -282,7 +291,7 @@ struct SettingsView: View {
                 .foregroundStyle(contrast == .increased || forceContrast ? Color.primary : (scheme == .dark ? SoftmaxDesignTokens.Dark.ink : SoftmaxDesignTokens.Light.ink))
                 .fixedSize(horizontal: false, vertical: true)
             CogletToggle("Play sound cues", id: "settings.audio.sound_cues", registry: model.appControls,
-                window: "settings", route: "voice", isOn: $model.startSound, failure: model.appControlFailure)
+                window: "settings", route: "hotkey", isOn: $model.startSound, failure: model.appControlFailure)
         }
     }
 

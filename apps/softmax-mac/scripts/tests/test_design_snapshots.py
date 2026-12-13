@@ -15,7 +15,7 @@ class SnapshotGateTests(unittest.TestCase):
         keys = gate.expected_keys()
         for theme in ['light', 'dark', 'light-contrast', 'dark-contrast']:
             for surface in ['onboarding-0', 'onboarding-1', 'onboarding-2',
-                            'settings-general', 'settings-voice', 'settings-permissions', 'settings-connections',
+                            'settings-general', 'settings-hotkey', 'settings-privacy', 'settings-connectedapps',
                             'hud-idle', 'hud-listening', 'hud-thinking', 'hud-speaking',
                             'hud-cancelled', 'hud-microphone-denied', 'hud-offline', 'hud-error',
                             'menu-idle', 'menu-listening', 'menu-thinking', 'menu-speaking',

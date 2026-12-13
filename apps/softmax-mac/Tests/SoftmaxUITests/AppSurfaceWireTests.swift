@@ -440,18 +440,18 @@ final class AppSurfaceWireTests: XCTestCase {
         // Visit another real route so the following navigation MUST emit
         // view_changed, not merely an initial window_changed.
         _ = try observe(route: "general")
-        try act("softmax.app.navigate", ["window": "settings", "route": "voice"])
+        try act("softmax.app.navigate", ["window": "settings", "route": "hotkey"])
         XCTAssertTrue(settings.checkBoxes["settings.audio.sound_cues"].waitForExistence(timeout: 5))
-        _ = try observe(route: "voice")
+        _ = try observe(route: "hotkey")
         let navigateMark = try peer.snapshot().count
         try act("softmax.app.navigate", ["window": "settings", "route": "general"])
         let navigation = try event("softmax.app.view_changed", after: navigateMark) {
             $0["window"] as? String == "settings" && $0["route"] as? String == "general"
         }
         _ = try observe(route: "general")
-        for (alias, route) in [("hotkey", "voice"), ("hub", "connections"), ("audio", "voice"),
-                               ("coglets", "connections"), ("privacy", "permissions"),
-                               ("connectedapps", "connections"), ("updates", "general")] {
+        for (alias, route) in [("hotkey", "hotkey"), ("hub", "connectedapps"), ("audio", "hotkey"),
+                               ("coglets", "connectedapps"), ("privacy", "privacy"),
+                               ("connectedapps", "connectedapps"), ("updates", "general")] {
             try act("softmax.app.navigate", ["window": "settings", "route": alias])
             _ = try observe(route: route)
         }
@@ -519,8 +519,8 @@ final class AppSurfaceWireTests: XCTestCase {
             try wait { search.value as? String == "control proof" }
             try invoke("settings.search", verb: "type_text", value: "")
             try wait { search.value as? String == "" }
-            try act("softmax.app.navigate", ["window": "settings", "route": "voice"])
-            _ = try observe(route: "voice")
+            try act("softmax.app.navigate", ["window": "settings", "route": "hotkey"])
+            _ = try observe(route: "hotkey")
             let checkbox = settings.checkBoxes["settings.audio.sound_cues"]
             XCTAssertTrue(checkbox.waitForExistence(timeout: 5))
             let before = try XCTUnwrap(value("settings.audio.sound_cues")["value"] as? Bool)

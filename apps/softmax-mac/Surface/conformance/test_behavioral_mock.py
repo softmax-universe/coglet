@@ -84,14 +84,14 @@ class BehavioralTests(unittest.TestCase):
         self.assertEqual(event['source'], mock.IDENTITY)
         self.assertEqual(event['payload'], dict(revision=2, window='settings', open=True, route='general'))
         self.assertEqual(self.act('open_window', dict(window='settings')), [])
-        event, = self.act('navigate', dict(window='settings', route='voice'))
+        event, = self.act('navigate', dict(window='settings', route='hotkey'))
         self.assertEqual(event['kind'], 'softmax.app.view_changed')
-        self.assertEqual(event['payload']['route'], 'voice')
+        self.assertEqual(event['payload']['route'], 'hotkey')
         event, = self.act('set_focus', dict(window='settings', control='settings.search'))
         self.assertEqual(event['kind'], 'softmax.app.focus_changed')
         state = self.read('state', {})
         self.assertEqual(state['focus'], dict(window='settings', control='settings.search'))
-        self.assertEqual(next(w for w in state['windows'] if w['window'] == 'settings')['route'], 'voice')
+        self.assertEqual(next(w for w in state['windows'] if w['window'] == 'settings')['route'], 'hotkey')
         events = self.act('close_window', dict(window='settings'))
         self.assertEqual([e['kind'] for e in events], ['softmax.app.window_changed', 'softmax.app.focus_changed'])
         self.assertEqual(events[0]['payload'], dict(revision=5, window='settings', open=False, route=None))
@@ -111,7 +111,7 @@ class BehavioralTests(unittest.TestCase):
         self.assertEqual([c['id'] for c in first['controls'] + second['controls']],
                          ['settings.search', 'settings.mock.action', 'settings.mock.third'])
         self.assertIsNone(second['next'])
-        self.act('navigate', dict(window='settings', route='voice'))
+        self.act('navigate', dict(window='settings', route='hotkey'))
         reply, = self.request('controls', continuation)
         self.assertFalse(reply['body']['ok'])
         self.assertEqual(reply['body']['error']['code'], 'conflict')
@@ -125,7 +125,7 @@ class BehavioralTests(unittest.TestCase):
         self.assertEqual(before, self.model.state())
         for op, args in [('open_window', {'window': 'main'}),
                          ('navigate', {'window': 'main', 'route': 'main'}),
-                         ('navigate', {'window': 'settings', 'route': 'voice'}),
+                         ('navigate', {'window': 'settings', 'route': 'hotkey'}),
                          ('close_window', {'window': 'main'})]:
             frames = self.request(op, args, action=True)
             self.assertEqual(len(frames), 1)

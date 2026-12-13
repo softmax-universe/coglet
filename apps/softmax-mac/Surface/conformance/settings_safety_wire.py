@@ -108,8 +108,8 @@ class SettingsSafety:
         values = [('appearance', 'general', 'settings.general.appearance', 'Dark', 'selection'),
                   ('text_size', 'general', 'settings.general.text_size', 'large', 'selection'),
                   ('floating_orb', 'general', 'floatingOrbToggle', False, 'boolean'),
-                  ('talk_mode', 'voice', 'settings.hotkey.toggle_mode', 'toggle', 'boolean'),
-                  ('sound_cues', 'voice', 'settings.audio.sound_cues', False, 'boolean')]
+                  ('talk_mode', 'hotkey', 'settings.hotkey.toggle_mode', 'toggle', 'boolean'),
+                  ('sound_cues', 'hotkey', 'settings.audio.sound_cues', False, 'boolean')]
         for key, route, control, value, kind in values:
             self.navigate(route, control)
             current = self.state()['settings'][key]
@@ -140,7 +140,7 @@ class SettingsSafety:
         require(('softmax.app_sensitive_control' in resources) is sensitive_resource, 'sensitive authority inferred')
         protected = {
             'general': ['settings.general.login_enable', 'settings.general.login_disable', 'settings.general.login_settings'],
-            'permissions': ['settings.privacy.microphone_settings', 'settings.permissions.grant_all',
+            'privacy': ['settings.privacy.microphone_settings', 'settings.permissions.grant_all',
                             'settings.connectedapps.macos.input_monitoring_settings',
                             'settings.connectedapps.macos.accessibility_settings'],
         }
@@ -152,7 +152,7 @@ class SettingsSafety:
                 self.action('invoke', args, 'permission_denied')
                 self.action('invoke_sensitive', args, 'unavailable' if sensitive_resource else 'permission_denied')
         disclosure = 'settings.connections.runtime_diagnostics'
-        self.navigate('connections', disclosure)
+        self.navigate('connectedapps', disclosure)
         require(not any(row['id'] == 'restartRuntime' for row in self.controls('settings')),
                 'collapsed diagnostics exposed restart')
         self.action('invoke', dict(window='settings', control=disclosure, verb='toggle', value=True))
@@ -164,7 +164,7 @@ class SettingsSafety:
         self.action('invoke_sensitive', dict(window='settings', control='floatingOrbToggle', verb='toggle', value=True), 'permission_denied')
 
     def secrets(self):
-        self.navigate('connections', 'settings.hub.pair')
+        self.navigate('connectedapps', 'settings.hub.pair')
         self.action('invoke', dict(window='settings', control='settings.hub.pair', verb='press'), 'permission_denied')
         self.action('invoke_sensitive', dict(window='settings', control='settings.hub.pair', verb='press'))
         row = self.mounted('hub_pairing', 'settings.hub.pairing.code')
@@ -224,7 +224,7 @@ def main():
             credentials = json.loads((args.evidence.parent / 'credentials.json').read_text())
             suite.canaries = list(credentials.values())
             suite.state(); suite.controls('settings')
-            suite.navigate('connections', 'settings.hub.device_identity')
+            suite.navigate('connectedapps', 'settings.hub.device_identity')
             suite.state(); suite.controls('settings')
         peer.close()
         suite.verify_observations()

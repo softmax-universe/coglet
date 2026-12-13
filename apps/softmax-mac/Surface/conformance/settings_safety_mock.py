@@ -17,15 +17,15 @@ SETTINGS = {
     'appearance': ('general', 'settings.general.appearance', 'selection'),
     'text_size': ('general', 'settings.general.text_size', 'selection'),
     'floating_orb': ('general', 'floatingOrbToggle', 'boolean'),
-    'talk_mode': ('voice', 'settings.hotkey.toggle_mode', 'boolean'),
-    'sound_cues': ('voice', 'settings.audio.sound_cues', 'boolean'),
+    'talk_mode': ('hotkey', 'settings.hotkey.toggle_mode', 'boolean'),
+    'sound_cues': ('hotkey', 'settings.audio.sound_cues', 'boolean'),
 }
 PROTECTED = {
     'general': ['settings.general.login_enable', 'settings.general.login_disable', 'settings.general.login_settings'],
-    'permissions': ['settings.privacy.microphone_settings', 'settings.permissions.grant_all',
+    'privacy': ['settings.privacy.microphone_settings', 'settings.permissions.grant_all',
                     'settings.connectedapps.macos.input_monitoring_settings',
                     'settings.connectedapps.macos.accessibility_settings'],
-    'connections': ['settings.hub.pair'],
+    'connectedapps': ['settings.hub.pair'],
 }
 
 
@@ -69,7 +69,7 @@ class SettingsSafetyMock(BehavioralMock):
                 value = self.settings[key] == 'toggle' if key == 'talk_mode' else self.settings[key]
                 rows.append(self.row(identity, role='toggle' if kind == 'boolean' else 'picker', value=dict(kind=kind, value=value)))
         rows.extend(self.row(identity, sensitive=True) for identity in PROTECTED.get(self.route, []))
-        if self.route == 'connections':
+        if self.route == 'connectedapps':
             rows.append(self.row('settings.connections.runtime_diagnostics', role='disclosure',
                                  value=dict(kind='boolean', value=self.diagnostics)))
             if self.diagnostics:
@@ -111,7 +111,7 @@ class SettingsSafetyMock(BehavioralMock):
             if args.get('verb') != verbs.get(args['control']):
                 raise Rejection('unavailable', 'unavailable')
             return
-        if op == 'navigate' and args.get('route') in (*PROTECTED, 'voice'):
+        if op == 'navigate' and args.get('route') in (*PROTECTED, 'hotkey'):
             if not self.opened or self.pairing:
                 raise Rejection('unavailable', 'unavailable')
             return

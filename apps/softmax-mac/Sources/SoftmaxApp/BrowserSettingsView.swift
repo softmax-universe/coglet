@@ -11,7 +11,7 @@ import SoftmaxBrowserKit
 @MainActor extension View {
     func nativeBrowserSetting(id: String, registry: ControlRegistry, role: String, label: String,
                               verbs: Set<String>, failure: @escaping (ControlRegistryFailure) -> Void) -> some View {
-        coglet(id: id, registry: registry, window: "settings", route: "connections", role: role,
+        coglet(id: id, registry: registry, window: "settings", route: "connectedapps", role: role,
             label: label, sensitive: true, verbs: verbs,
             value: { .map([.init("kind", .text("redacted"))]) }, failure: failure,
             invoke: { _ in throw ControlRegistryFailure.unsupported })

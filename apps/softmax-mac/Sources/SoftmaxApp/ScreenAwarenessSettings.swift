@@ -53,7 +53,7 @@ struct ScreenAwarenessSettings: View {
 @MainActor private extension View {
     func nativeScreenSetting(id: String, registry: ControlRegistry, label: String,
                              failure: @escaping (ControlRegistryFailure) -> Void) -> some View {
-        coglet(id: id, registry: registry, window: "settings", route: "permissions", role: "button", label: label,
+        coglet(id: id, registry: registry, window: "settings", route: "privacy", role: "button", label: label,
             sensitive: true, verbs: ["press"], value: { .map([.init("kind", .text("redacted"))]) }, failure: failure,
             invoke: { _ in throw ControlRegistryFailure.unsupported })
     }

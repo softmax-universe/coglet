@@ -1708,18 +1708,6 @@
         },
         {
           "op": "literal",
-          "value": "voice"
-        },
-        {
-          "op": "literal",
-          "value": "permissions"
-        },
-        {
-          "op": "literal",
-          "value": "connections"
-        },
-        {
-          "op": "literal",
           "value": "hotkey"
         },
         {

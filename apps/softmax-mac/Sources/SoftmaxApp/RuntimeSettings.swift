@@ -9,7 +9,7 @@ struct RuntimeSettings: View {
     let registry: ControlRegistry
     let failure: (ControlRegistryFailure) -> Void
     var window = "settings"
-    var route = "connections"
+    var route = "connectedapps"
     @State private var expanded = false
     var body: some View {
         DisclosureGroup(isExpanded: $expanded) {

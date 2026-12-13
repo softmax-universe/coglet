@@ -18,7 +18,7 @@ from coglet_surface.catalog import TrustedExtensionCatalog
 from coglet_surface.surface import Operation, Rejection, Surface
 from coglet_surface.transport import UnixListener, serve
 
-CATALOG_PIN = 'e4d36e25abc15a350695a01fe989b89798a080c2436a9fbeabc14ef553014e43'
+CATALOG_PIN = 'c8f4f18356dabc47996b520fff2d8a3190de2fb61fd02fea227b1f31cfdd4e5f'
 IDENTITY = 'surface:' + 'a' * 64
 OWNER = 'coglet:' + 'b' * 64
 OPERATIONS = tuple('softmax.app.' + n for n in (
@@ -91,7 +91,7 @@ class BehavioralMock:
             return
         if not self.opened:
             raise Rejection('unavailable', 'Settings is closed')
-        if op == 'navigate' and args['route'] not in ('general', 'voice'):
+        if op == 'navigate' and args['route'] not in ('general', 'hotkey'):
             raise Rejection('unavailable', 'mock route not implemented')
         if op == 'set_focus' and args['control'] != 'settings.search':
             raise Rejection('unavailable', 'control is unavailable or not focusable')

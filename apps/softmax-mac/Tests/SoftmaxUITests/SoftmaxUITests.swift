@@ -39,7 +39,7 @@ final class SoftmaxUITests: XCTestCase {
     /// not an exclusion list: every actual node still reaches the old comparator.
     func testMCPNativeOnlyCensusRejectsBoundaryAndMembershipMutations() {
         typealias Node = MCPNativeControlCensus.Node
-        let native = MCPNativeControlCensus.expectedDefault(owner: "settings", route: "connections")
+        let native = MCPNativeControlCensus.expectedDefault(owner: "settings", route: "connectedapps")
         let check = "settings.coglets.mcp.check_installed"
         let disable = "settings.coglets.mcp.disable"
         let ordinary = Node(id: "settings.coglets.restart_runtime", role: "button", enabled: true)
@@ -82,7 +82,7 @@ final class SoftmaxUITests: XCTestCase {
         XCTAssertEqual(failures(good + [reviewed], registered: [ordinary.id, reviewed.id], expected: checked),
             ["native-only-registered:" + reviewed.id])
         XCTAssertEqual(MCPNativeControlCensus.expectedDefault(owner: "settings", route: "general"), [])
-        XCTAssertEqual(MCPNativeControlCensus.expectedDefault(owner: "onboarding", route: "connections"), [])
+        XCTAssertEqual(MCPNativeControlCensus.expectedDefault(owner: "onboarding", route: "connectedapps"), [])
     }
 
     /// macOS proof for an administrator-installed signed app with a fresh pinned
@@ -473,17 +473,17 @@ final class SoftmaxUITests: XCTestCase {
         onboarding.buttons["onboarding.open_settings"].click()
         let settings = app.windows["Softmax Settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
-        let routes: [(String, XCUIElement)] = [
-            ("general", settings.buttons["settings.general.login_settings"]),
-            ("voice", settings.buttons["settings.hotkey.record"]),
-            ("permissions", settings.buttons["settings.permissions.grant_all"]),
-            ("connections", settings.staticTexts["hub.status"])]
-        for (route, sentinel) in routes {
-            settings.buttons["settings.tab." + route].click()
+        let routes: [(String, String, XCUIElement)] = [
+            ("general", "settings.tab.general", settings.buttons["settings.general.login_settings"]),
+            ("hotkey", "settings.tab.voice", settings.buttons["settings.hotkey.record"]),
+            ("privacy", "settings.tab.permissions", settings.buttons["settings.permissions.grant_all"]),
+            ("connectedapps", "settings.tab.connections", settings.staticTexts["hub.status"])]
+        for (route, tabID, sentinel) in routes {
+            settings.buttons[tabID].click()
             try capture(window: settings, owner: "settings", route: route, sentinel: sentinel)
         }
         XCTAssertEqual(checkpoints, ["onboarding.welcome", "onboarding.permissions", "onboarding.hub",
-            "settings.general", "settings.voice", "settings.permissions", "settings.connections"])
+            "settings.general", "settings.hotkey", "settings.privacy", "settings.connectedapps"])
         // Exercise actual SwiftUI row identity / registry remounts, not just a
         // single-row fixture: removing first must preserve the second control id.
         let origin = settings.textFields["settings.connectedapps.origin"]
@@ -494,14 +494,14 @@ final class SoftmaxUITests: XCTestCase {
         }
         addOrigin("https://first.example")
         addOrigin("https://second.example")
-        try capture(window: settings, owner: "settings", route: "connections",
+        try capture(window: settings, owner: "settings", route: "connectedapps",
             sentinel: settings.buttons[browserOriginRemovalID("https://second.example")])
         reveal(settings.buttons[browserOriginRemovalID("https://first.example")], in: settings.scrollViews.firstMatch)
         settings.buttons[browserOriginRemovalID("https://first.example")].click()
-        try capture(window: settings, owner: "settings", route: "connections",
+        try capture(window: settings, owner: "settings", route: "connectedapps",
             sentinel: settings.buttons[browserOriginRemovalID("https://second.example")])
         addOrigin("https://third.example")
-        try capture(window: settings, owner: "settings", route: "connections",
+        try capture(window: settings, owner: "settings", route: "connectedapps",
             sentinel: settings.buttons[browserOriginRemovalID("https://third.example")])
     }
 

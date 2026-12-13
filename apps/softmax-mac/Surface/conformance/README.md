@@ -6,7 +6,7 @@ mock. The existing Rust `app_surface_peer` is the schema-validating runtime-side
 **driver**, not the surface under test. Neither scenario nor runner imports XCUI,
 Swift state, Python model state, or a fixture clock.
 
-The common scenario checks closed/open/read/window events, Settings general/voice
+The common scenario checks closed/open/read/window events, Settings general/hotkey
 navigation and view events, actual two-row pagination (stable revisions, distinct
 IDs/cursors, termination), focus/read/event, exact-envelope replayed receipts,
 fixed invalid-schema and wrong-epoch refusals, fresh post-refusal reads, idle

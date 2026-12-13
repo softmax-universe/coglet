@@ -1,6 +1,6 @@
 {
   "name": "views-focus-navigate-accepted",
-  "description": "navigate settings/permissions accepted and succeeds",
+  "description": "navigate settings/privacy accepted and succeeds",
   "contract_profile": "surface-0.2",
   "peer_role": "runtime",
   "fixtures": [
@@ -62,7 +62,7 @@
             "capability": "softmax.app.navigate",
             "args": {
               "window": "settings",
-              "route": "permissions"
+              "route": "privacy"
             },
             "deadline": 1000000,
             "correlation_id": "00000000000000000000000000000001"

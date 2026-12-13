@@ -12,11 +12,21 @@ class SettingsConsolidationTests(unittest.TestCase):
         source = (APP / "Windows.swift").read_text()
         tabs, settings = source.split("struct SettingsView: View", 1)
         routes = re.findall(r'case \.(\w+): "(\w+)"', tabs.split("var keywords", 1)[0])
-        self.assertEqual(routes, [(token, token) for token in ("general", "voice", "permissions", "connections")])
+        self.assertEqual(routes, [("general", "general"), ("voice", "hotkey"),
+                                  ("permissions", "privacy"), ("connections", "connectedapps")])
         cddl = (ROOT / "Surface/softmax-app.cddl").read_text()
         definition = re.search(r"^app-settings-route = (.+)$", cddl, re.M)[1]
-        legacy = ["hotkey", "audio", "hub", "coglets", "updates", "privacy", "connectedapps"]
-        self.assertEqual(re.findall(r'"(\w+)"', definition), [route for _, route in routes] + legacy)
+        aliases = re.findall(r'case ([^:\n]+): self = \.(\w+)', tabs)
+        self.assertEqual({case: re.findall(r'"(\w+)"', values) for values, case in aliases}, {
+            "general": ["general", "updates"],
+            "voice": ["hotkey", "audio"],
+            "permissions": ["privacy"],
+            "connections": ["hub", "coglets", "connectedapps"],
+        })
+        self.assertCountEqual(
+            re.findall(r'"(\w+)"', definition),
+            [route for values, _ in aliases for route in re.findall(r'"(\w+)"', values)],
+        )
         self.assertIn("Form {", settings)
         self.assertIn(".formStyle(.grouped)", settings)
         self.assertIn(".id(model.selectedTab)", settings)
@@ -38,7 +48,7 @@ class SettingsConsolidationTests(unittest.TestCase):
             self.assertIn(f'.nativePermissionButton("{identity}"', permissions)
             self.assertNotIn(identity, automation)
         helper = permissions.split("func nativePermissionButton", 1)[1].split("extension ShellModel", 1)[0]
-        self.assertIn('route: "permissions"', helper)
+        self.assertIn('route: "privacy"', helper)
         self.assertIn('sensitive: true', helper)
         self.assertIn('throw ControlRegistryFailure.unsupported', helper)
 
@@ -57,10 +67,10 @@ class SettingsConsolidationTests(unittest.TestCase):
     def test_moved_settings_and_collapsible_diagnostics_keep_control_ids(self):
         adapter = (ROOT / "Surface/Sources/SoftmaxAppSurface/AppSurfaceAdapter.swift").read_text()
         for identity in ("settings.hotkey.toggle_mode", "settings.audio.sound_cues"):
-            self.assertIn(f'id: "{identity}", route: "voice"', adapter)
-        for file, route in (("Updates.swift", "general"), ("HubSettings.swift", "connections"),
-                            ("BrowserSettingsView.swift", "connections"), ("RuntimeSettings.swift", "connections"),
-                            ("ScreenAwarenessSettings.swift", "permissions")):
+            self.assertIn(f'id: "{identity}", route: "hotkey"', adapter)
+        for file, route in (("Updates.swift", "general"), ("HubSettings.swift", "connectedapps"),
+                            ("BrowserSettingsView.swift", "connectedapps"), ("RuntimeSettings.swift", "connectedapps"),
+                            ("ScreenAwarenessSettings.swift", "privacy")):
             self.assertRegex((APP / file).read_text(), rf'route\s*[:=]\s*"{route}"')
         runtime = (APP / "RuntimeSettings.swift").read_text()
         self.assertIn("@State private var expanded = false", runtime)

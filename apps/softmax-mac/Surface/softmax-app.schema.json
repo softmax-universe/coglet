@@ -1153,15 +1153,6 @@
           "const": "general"
         },
         {
-          "const": "voice"
-        },
-        {
-          "const": "permissions"
-        },
-        {
-          "const": "connections"
-        },
-        {
           "const": "hotkey"
         },
         {

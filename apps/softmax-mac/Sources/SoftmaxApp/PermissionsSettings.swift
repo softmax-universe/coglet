@@ -19,7 +19,7 @@ struct PermissionsSettings: View {
             LabeledContent("Microphone") {
                 Text(model.permissions.microphone.rawValue)
                 CogletButton("Microphone Settings", id: "settings.privacy.microphone_settings",
-                    registry: model.appControls, window: "settings", route: "permissions", sensitive: true,
+                    registry: model.appControls, window: "settings", route: "privacy", sensitive: true,
                     adapterSynchronous: false,
                     failure: model.appControlFailure) { model.openPrivacy("Privacy_Microphone") }
             }
@@ -28,7 +28,7 @@ struct PermissionsSettings: View {
             }
             if model.permissions.microphone == .notDetermined {
                 CogletAsyncButton("Allow Microphone", id: "settings.audio.allow_microphone",
-                    registry: model.appControls, window: "settings", route: "permissions", sensitive: true,
+                    registry: model.appControls, window: "settings", route: "privacy", sensitive: true,
                     failure: model.appControlFailure) { context in try await model.requestMicrophone(context: context) }
                     .disabled(model.requestingSettingsPermissions)
             }
@@ -52,7 +52,7 @@ struct PermissionsSettings: View {
             }
 
             CogletButton("Refresh Permissions", id: "settings.privacy.refresh_permissions",
-                registry: model.appControls, window: "settings", route: "permissions",
+                registry: model.appControls, window: "settings", route: "privacy",
                 failure: model.appControlFailure) { model.refreshPermissions() }
         }
         Section("Screen awareness") {
@@ -67,7 +67,7 @@ struct PermissionsSettings: View {
 
 @MainActor private extension View {
     func nativePermissionButton(_ id: String, label: String, model: ShellModel) -> some View {
-        coglet(id: id, registry: model.appControls, window: "settings", route: "permissions",
+        coglet(id: id, registry: model.appControls, window: "settings", route: "privacy",
             role: "button", label: label, sensitive: true, verbs: ["press"],
             value: { .map([.init("kind", .text("redacted"))]) }, failure: model.appControlFailure,
             invoke: { _ in throw ControlRegistryFailure.unsupported })
