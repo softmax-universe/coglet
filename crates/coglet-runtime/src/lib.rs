@@ -69,8 +69,9 @@ mod policy_local;
 pub mod presence;
 #[cfg(feature = "device")]
 mod receiver_action_driver;
-#[cfg(feature = "device")]
-use coglet_proto::retired_method;
+// Embedded builds omit Proto's transport dependencies but share its closed vocabulary.
+#[path = "../../coglet-proto/src/retired_method.rs"]
+mod retired_method;
 mod router;
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "ios"))]
 pub mod socket;
