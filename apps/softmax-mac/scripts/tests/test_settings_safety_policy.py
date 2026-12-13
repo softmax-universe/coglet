@@ -63,8 +63,24 @@ class SettingsSafetyPolicy(unittest.TestCase):
         for suffix in ['supervised_drive', 'finder_window_counts', 'accessibility_settings', 'input_monitoring_settings']:
             self.assertEqual(source.count('id: "settings.connectedapps.macos.' + suffix + '"'), 1)
         self.assertNotIn('CogletToggle(', source)
-        self.assertIn('MacOSAutomationSettings(registry: model.appControls, failure: model.appControlFailure)',
+        self.assertIn('MacOSAutomationSettings(registry: model.appControls, failure: model.appControlFailure,\n'
+                      '                                openPrivacy: model.openPrivacy)',
                       (APP / 'Windows.swift').read_text())
+
+    def test_input_monitoring_settings_register_before_opening_and_keep_test_guard(self):
+        source = (APP / 'SoftmaxApp.swift').read_text()
+        command = source.split('func openPrivacy(_ pane: String)', 1)[1].split('\n    }', 1)[0]
+        self.assertLess(command.index('guard !testing'), command.index('InputMonitoringSettings.open'))
+        self.assertIn('if pane == "Privacy_ListenEvent"', command)
+        self.assertIn('status: permissions.inputMonitoring', command)
+        self.assertIn('requestAccess: { self.requestInputMonitoring() }', command)
+        self.assertIn('openSettings: { NSWorkspace.shared.open(url) }', command)
+        request = source.split('func requestInputMonitoring()', 1)[1].split('\n    }', 1)[0]
+        self.assertIn('CGRequestListenEventAccess()', request)
+        automation = (APP / 'Automation/MacOSAutomationSettings.swift').read_text()
+        self.assertIn('let openPrivacy: (String) -> Void', automation)
+        self.assertNotIn('NSWorkspace.shared.open', automation)
+        self.assertIn('Button("Input Monitoring Settings") { openPrivacy("Privacy_ListenEvent") }', automation)
 
     def test_automation_copy_uses_opaque_surface_ink(self):
         source = (APP / 'Automation/MacOSAutomationSettings.swift').read_text()
