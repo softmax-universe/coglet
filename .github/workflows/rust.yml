@@ -54,6 +54,7 @@ jobs:
           BUNDLE_MODE: ${{ inputs.bundle-mode || 'normal' }}
         run: |
           set -euo pipefail
+          PYTHONPATH=scripts/ci python3 -c 'import os; from pathlib import Path; from ci_inputs import validate_rust_inputs; validate_rust_inputs(Path.cwd(), os.environ["SELECTED_SHA"])'
           run_rust="$(python3 scripts/ci/ci_paths.py rust)"
           if [[ "$EVENT_NAME" == pull_request && "$PR_DRAFT" == true ]]; then
             run_rust=false

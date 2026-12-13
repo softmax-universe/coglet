@@ -27,6 +27,46 @@ class SharedInputsTests(unittest.TestCase):
             self.assertTrue(inputs.needs_ui_app([path]))
             self.assertTrue(inputs.is_mac_tree_input(path))
 
+    def test_qualification_inputs_reject_missing_and_nonregular_entries(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            def git(*args):
+                return subprocess.check_output(['git', '-C', str(repo), *args])
+            git('init', '-q')
+            git('config', 'user.email', 'ci@example.invalid')
+            git('config', 'user.name', 'CI Fixture')
+            for path in inputs.RUST_QUALIFICATION_INPUTS:
+                p = repo / path
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text('fixture')
+            git('add', '.')
+            git('commit', '-qm', 'regular inputs')
+            sha = git('rev-parse', 'HEAD').decode().strip()
+            inputs.validate_rust_inputs(repo, sha)
+            for path in inputs.RUST_QUALIFICATION_INPUTS:
+                p = repo / path
+                p.unlink()
+                for kind in ('missing', 'symlink', 'directory'):
+                    if kind == 'symlink':
+                        p.symlink_to('other')
+                    elif kind == 'directory':
+                        p.mkdir()
+                        (p / 'child').write_text('fixture')
+                    git('add', '-A')
+                    tree = git('write-tree').decode().strip()
+                    with self.subTest(path=path, kind=kind), self.assertRaisesRegex(ValueError, 'regular Git blob'):
+                        inputs.validate_rust_inputs(repo, tree)
+                    if kind == 'symlink':
+                        p.unlink()
+                    elif kind == 'directory':
+                        (p / 'child').unlink()
+                        p.rmdir()
+                p.write_text('fixture')
+                git('add', '-A')
+            for invalid in ('', 'main', '--all'):
+                with self.assertRaises(ValueError):
+                    inputs.validate_rust_inputs(repo, invalid)
+
     def test_digest_preserves_raw_paths_modes_objects_and_domain(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)

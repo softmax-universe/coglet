@@ -438,6 +438,65 @@ def is_mac_tree_input(path: str) -> bool:
 
 
 
+
+# Required qualification files stay regular Git blobs; execution alone may follow
+# symlinks. This check is independent of the retired historical ancestry gates.
+RUST_QUALIFICATION_INPUTS = (
+    'coglets/memory/Cargo.lock',
+    'coglets/memory/Cargo.toml',
+    'coglets/memory/check.py',
+    'coglets/memory/host/Cargo.lock',
+    'coglets/memory/host/Cargo.toml',
+    'coglets/memory/host/tests/native.rs',
+    'coglets/memory/host/tests/native_review.rs',
+    'coglets/memory/runner/Cargo.lock',
+    'coglets/memory/runner/Cargo.toml',
+    'coglets/memory/runner/tests/brain_sync.rs',
+    'coglets/memory/runner/tests/compiled.rs',
+    'coglets/memory/test_check.py',
+    'conformance/impls-surface02-runtime.toml',
+    'conformance/tests/test_expect_close.py',
+    'crates/coglet-hub/Cargo.toml',
+    'crates/coglet-hub/check_r3.py',
+    'crates/coglet-hub/test_check_r3.py',
+    'crates/coglet-hub/tests/build/qualified-ci.json',
+    'crates/coglet-hub/tests/build/r3.rs',
+    'crates/coglet-hub/tests/build/r3_guest.rs',
+    'crates/coglet-hub/tests/build/r3_live.rs',
+    'crates/coglet-hub/tests/build/r3_runtime.rs',
+    'crates/coglet-hub/tests/operator_saga.rs',
+    'crates/coglet-hub/tests/promotion/managed_restart.rs',
+    'crates/coglet-hub/tests/promotion/retained_restore_crash.rs',
+    'crates/coglet-hub/tests/promotion/retained_restore_native.rs',
+    'crates/coglet-hub/tests/promotion/retained_restore_signer.rs',
+    'crates/coglet-runtime/Cargo.toml',
+    'crates/coglet-runtime/src/private_publication.rs',
+    'crates/coglet-runtime/src/private_publication_tests.rs',
+    'crates/coglet-runtime/src/private_read.rs',
+    'crates/coglet-runtime/src/private_read_component_tests.rs',
+    'crates/coglet-runtime/tools/profile_fixture_bridge.py',
+    'crates/coglet-runtime/tools/test_profile_fixture_bridge.py',
+    'hosted-memory/Cargo.lock',
+    'hosted-memory/Cargo.toml',
+    'hosted-memory/src/main.rs',
+    'hosted-memory/src/service_state.rs',
+    'scripts/ci/check_private_foundation.py',
+    'scripts/ci/test_private_foundation.py',
+)
+
+
+def validate_rust_inputs(repo: Path, rev: str) -> None:
+    if not HEX_OID_RE.fullmatch(rev):
+        raise ValueError("qualification source must be an immutable commit SHA")
+    for path in RUST_QUALIFICATION_INPUTS:
+        entry = subprocess.check_output(
+            ["git", "-C", str(repo), "ls-tree", "-z", rev, "--", path]
+        ).split(b"\t", 1)
+        if (len(entry) != 2 or entry[1] != path.encode() + b"\0"
+                or entry[0].split()[:2] not in ([b"100644", b"blob"], [b"100755", b"blob"])):
+            raise ValueError(f"required qualification input is not a regular Git blob: {path}")
+
+
 def compute_tree_hash(repo: Path, rev: str = "HEAD", *, predicate, domain: bytes) -> str:
     """Compute deterministic SHA-256 over all suite-relevant git tree entries at `rev`."""
     if not rev or rev.startswith("-"):
