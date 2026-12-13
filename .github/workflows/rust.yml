@@ -26,28 +26,14 @@ jobs:
       sha: ${{ steps.select.outputs.sha }}
       scope: ${{ steps.select.outputs.scope }}
       run-rust: ${{ steps.select.outputs.run-rust }}
-      profile-required: ${{ steps.select.outputs.profile-required }}
-      profile-boundary: ${{ steps.select.outputs.profile-boundary }}
-      r3-required: ${{ steps.select.outputs.r3-required }}
-      r3-boundary: ${{ steps.select.outputs.r3-boundary }}
-      memory-required: ${{ steps.select.outputs.memory-required }}
-      memory-boundary: ${{ steps.select.outputs.memory-boundary }}
-      hosted-memory-required: ${{ steps.select.outputs.hosted-memory-required }}
-      hosted-memory-boundary: ${{ steps.select.outputs.hosted-memory-boundary }}
-      private-foundation-required: ${{ steps.select.outputs.private-foundation-required }}
-      private-foundation-boundary: ${{ steps.select.outputs.private-foundation-boundary }}
-      retained-restore-required: ${{ steps.select.outputs.retained-restore-required }}
-      retained-restore-boundary: ${{ steps.select.outputs.retained-restore-boundary }}
       tree-hash: ${{ steps.reuse.outputs.tree-hash }}
       reuse-verified: ${{ steps.reuse.outputs.reuse-verified }}
     steps:
       - uses: actions/checkout@v4
         with:
-          # Immutable event merge supplies workflow tooling even for legacy PRs.
+          # Path comparisons need the event base/head history.
           ref: ${{ github.sha }}
           fetch-depth: 0
-      - name: Workflow/source compatibility regression
-        run: python3 scripts/ci/test_rust_source.py -v
       - name: Attempt-scoped artifact custody regression
         run: python3 scripts/ci/test_rust_artifacts.py -v
       - name: Parallel qualification and path classifier regression
@@ -56,17 +42,29 @@ jobs:
           python3 scripts/ci/test_cargo_test_parallel.py -v
           python3 scripts/ci/test_ci_paths.py -v
           python3 scripts/ci/test_ci_tree_hash.py -v
-      - name: Select and report immutable qualification source
+          python3 scripts/ci/test_ci_inputs.py -v
+      - name: Select immutable qualification source
         id: select
         env:
-          SOURCE_EVENT: ${{ github.event_name }}
-          SOURCE_PR_DRAFT: ${{ github.event.pull_request.draft == true }}
-          SOURCE_RUN_SHA: ${{ github.sha }}
-          SOURCE_PR_HEAD: ${{ github.event.pull_request.head.sha }}
-          SOURCE_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
-          SOURCE_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
-          SOURCE_BUNDLE_MODE: ${{ inputs.bundle-mode || 'normal' }}
-        run: python3 scripts/ci/rust_source.py
+          EVENT_NAME: ${{ github.event_name }}
+          PR_DRAFT: ${{ github.event.pull_request.draft == true }}
+          SELECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+          BUNDLE_MODE: ${{ inputs.bundle-mode || 'normal' }}
+        run: |
+          set -euo pipefail
+          PYTHONPATH=scripts/ci python3 -c 'import os; from pathlib import Path; from ci_inputs import validate_rust_inputs; validate_rust_inputs(Path.cwd(), os.environ["SELECTED_SHA"])'
+          run_rust="$(python3 scripts/ci/ci_paths.py rust)"
+          if [[ "$EVENT_NAME" == pull_request && "$PR_DRAFT" == true ]]; then
+            run_rust=false
+          fi
+          {
+            echo "sha=$SELECTED_SHA"
+            echo "scope=exact-head"
+            echo "run-rust=$run_rust"
+          } >> "$GITHUB_OUTPUT"
+          echo "Rust qualification source: $SELECTED_SHA (exact-head)" >> "$GITHUB_STEP_SUMMARY"
       - name: Compute Rust tree hash and check merge_group reuse
         id: reuse
         env:
@@ -150,19 +148,6 @@ jobs:
       contents: read
       actions: read
     steps:
-      - name: Report R3 generation qualification
-        env:
-          R3_REQUIRED: ${{ needs.source.outputs.r3-required }}
-          R3_SHA: ${{ needs.source.outputs.sha }}
-          R3_BOUNDARY: ${{ needs.source.outputs.r3-boundary }}
-        run: |
-          case "$R3_REQUIRED" in
-            true) status="required" ;;
-            false) status="NOT EXECUTED/QUALIFIED (selected source $R3_SHA predates $R3_BOUNDARY)" ;;
-            *) echo "Invalid or missing R3 applicability output" >&2; exit 1 ;;
-          esac
-          echo "R3 publication/runtime qualification: $status"
-          printf '## R3 publication/runtime\n\n- Actual selected checkout: `%s`\n- R3 generation boundary: `%s`\n- Qualification: **%s**\n' "$R3_SHA" "$R3_BOUNDARY" "$status" >>"$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.source.outputs.sha }}
@@ -179,7 +164,6 @@ jobs:
           key: rust-r3-pub
       - uses: astral-sh/setup-uv@v6
       - name: Live protected R3 provisioning and signed publication (zero skips)
-        if: needs.source.outputs.r3-required == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           COGLET_R3_PUBLICATION_DIR: ${{ runner.temp }}/r3-publication
@@ -187,26 +171,23 @@ jobs:
           python3 crates/coglet-hub/test_check_r3.py -v
           python3 crates/coglet-hub/check_r3.py --publication
       - name: Execute that admitted archive on native x86_64
-        if: needs.source.outputs.r3-required == 'true'
         env:
           COGLET_R3_PUBLICATION_DIR: ${{ runner.temp }}/r3-publication
           COGLET_R3_RUNTIME_DIR: ${{ runner.temp }}/r3-runtime-x86_64
         run: python3 crates/coglet-hub/check_r3.py --runtime
       - uses: actions/upload-artifact@v4
-        if: needs.source.outputs.r3-required == 'true'
         with:
           name: r3-publication-${{ inputs.bundle-mode || 'normal' }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/r3-publication
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
-        if: needs.source.outputs.r3-required == 'true'
         with:
           name: r3-runtime-x86_64-${{ inputs.bundle-mode || 'normal' }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/r3-runtime-x86_64
           if-no-files-found: error
       # Only the existing bounded/sanitized test log; diagnostics never qualify an archive.
       - uses: actions/upload-artifact@v4
-        if: always() && needs.source.outputs.r3-required == 'true'
+        if: always()
         with:
           name: r3-publication-diagnostics-${{ inputs.bundle-mode || 'normal' }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/r3-publication/build.log
@@ -214,7 +195,7 @@ jobs:
       # Failure evidence only: name deliberately avoids the r3-runtime-* aggregation
       # wildcard; missing diagnostics warn and are never success proof.
       - uses: actions/upload-artifact@v4
-        if: always() && needs.source.outputs.r3-required == 'true'
+        if: always()
         with:
           name: r3-diagnostics-x86_64-${{ inputs.bundle-mode || 'normal' }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/r3-runtime-x86_64-diagnostics
@@ -225,19 +206,6 @@ jobs:
     if: needs.source.outputs.run-rust == 'true' && needs.source.outputs.reuse-verified != 'true'
     runs-on: blacksmith-4vcpu-ubuntu-2404-arm
     steps:
-      - name: Report R3 generation qualification
-        env:
-          R3_REQUIRED: ${{ needs.source.outputs.r3-required }}
-          R3_SHA: ${{ needs.source.outputs.sha }}
-          R3_BOUNDARY: ${{ needs.source.outputs.r3-boundary }}
-        run: |
-          case "$R3_REQUIRED" in
-            true) status="required" ;;
-            false) status="NOT EXECUTED/QUALIFIED (selected source $R3_SHA predates $R3_BOUNDARY)" ;;
-            *) echo "Invalid or missing R3 applicability output" >&2; exit 1 ;;
-          esac
-          echo "R3 publication/runtime qualification: $status"
-          printf '## R3 publication/runtime\n\n- Actual selected checkout: `%s`\n- R3 generation boundary: `%s`\n- Qualification: **%s**\n' "$R3_SHA" "$R3_BOUNDARY" "$status" >>"$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.source.outputs.sha }}
@@ -247,12 +215,10 @@ jobs:
         with:
           key: rust-r3-arm
       - uses: actions/download-artifact@v4
-        if: needs.source.outputs.r3-required == 'true'
         with:
           name: r3-publication-${{ inputs.bundle-mode || 'normal' }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/r3-publication
       - name: Execute identical admitted archive on native aarch64 (zero skips)
-        if: needs.source.outputs.r3-required == 'true'
         env:
           CARGO_BUILD_JOBS: 4
           COGLET_R3_PUBLICATION_DIR: ${{ runner.temp }}/r3-publication
@@ -261,13 +227,12 @@ jobs:
           test "$(uname -m)" = aarch64
           python3 crates/coglet-hub/check_r3.py --runtime
       - uses: actions/upload-artifact@v4
-        if: needs.source.outputs.r3-required == 'true'
         with:
           name: r3-runtime-aarch64-${{ inputs.bundle-mode || 'normal' }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/r3-runtime-aarch64
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
-        if: always() && needs.source.outputs.r3-required == 'true'
+        if: always()
         with:
           name: r3-diagnostics-aarch64-${{ inputs.bundle-mode || 'normal' }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/r3-runtime-aarch64-diagnostics
@@ -343,31 +308,16 @@ jobs:
         with:
           key: rust-memory
       - name: Standalone compiled memory and sole-Store authority (synthetic, required)
-        if: needs.source.outputs.memory-required == 'true'
         run: |
           python3 coglets/memory/test_check.py
           python3 coglets/memory/check.py --out "$RUNNER_TEMP/memory-native"
-      - name: Report hosted memory generation
-        env:
-          HOSTED_MEMORY_REQUIRED: ${{ needs.source.outputs.hosted-memory-required }}
-          HOSTED_MEMORY_SHA: ${{ needs.source.outputs.sha }}
-          HOSTED_MEMORY_BOUNDARY: ${{ needs.source.outputs.hosted-memory-boundary }}
-        run: |
-          case "$HOSTED_MEMORY_REQUIRED" in
-            true) status="required" ;;
-            false) status="NOT EXECUTED/QUALIFIED (selected source $HOSTED_MEMORY_SHA predates $HOSTED_MEMORY_BOUNDARY)" ;;
-            *) echo "Invalid or missing hosted memory applicability" >&2; exit 1 ;;
-          esac
-          echo "Hosted memory qualification: $status"
-          printf 'Hosted memory: %s\n' "$status" >>"$GITHUB_STEP_SUMMARY"
       - name: Hosted memory service tests, clippy and format (required)
-        if: needs.source.outputs.hosted-memory-required == 'true'
         run: |
           cargo test --locked --manifest-path hosted-memory/Cargo.toml
           cargo clippy --locked --manifest-path hosted-memory/Cargo.toml --all-targets -- -D warnings
           cargo fmt --manifest-path hosted-memory/Cargo.toml -- --check
       - name: Retain standalone memory native evidence
-        if: always() && needs.source.outputs.memory-required == 'true'
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: memory-native-${{ inputs.bundle-mode || 'normal' }}-attempt-${{ github.run_attempt }}
@@ -429,12 +379,10 @@ jobs:
           COGLET_TRANSFORM_NATIVE_PAIR="$RUNNER_TEMP/transform-native-pair" python3 crates/coglet-transform/check.py --aggregate-test
           COGLET_TRANSFORM_NATIVE_PAIR="$RUNNER_TEMP/transform-native-pair" scripts/ci/cargo-test --locked -p coglet-transform
       - uses: actions/download-artifact@v4
-        if: needs.source.outputs.r3-required == 'true'
         with:
           pattern: r3-runtime-*-${{ inputs.bundle-mode || 'normal' }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/r3-runtime-pair
       - name: R3 publication runtime raw-state cross-architecture aggregation (required)
-        if: needs.source.outputs.r3-required == 'true'
         run: python3 crates/coglet-hub/check_r3.py --aggregate "$RUNNER_TEMP/r3-runtime-pair"
 
   rust-core:
@@ -545,28 +493,14 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: ${{ inputs.bundle-mode != 'proof' }}
-      - name: Report private foundation generation
-        env:
-          PRIVATE_REQUIRED: ${{ needs.source.outputs.private-foundation-required }}
-          PRIVATE_SHA: ${{ needs.source.outputs.sha }}
-          PRIVATE_BOUNDARY: ${{ needs.source.outputs.private-foundation-boundary }}
-        run: |
-          case "$PRIVATE_REQUIRED" in
-            true) status="required (foundation only; H-private withheld)" ;;
-            false) status="NOT EXECUTED/QUALIFIED (selected source $PRIVATE_SHA predates $PRIVATE_BOUNDARY)" ;;
-            *) echo "Invalid or missing private foundation applicability" >&2; exit 1 ;;
-          esac
-          echo "$status"
-          printf 'Private foundation: %s\n' "$status" >>"$GITHUB_STEP_SUMMARY"
       - name: ADR-0038 default-off foundation regressions (not H-private qualification)
-        if: needs.source.outputs.private-foundation-required == 'true'
         env:
           COGLET_PRIVATE_FOUNDATION_EVIDENCE: ${{ runner.temp }}/private-foundation
         run: |
           python3 scripts/ci/test_private_foundation.py -v
           python3 scripts/ci/check_private_foundation.py
       - name: Retain private foundation raw inventory and execution
-        if: always() && needs.source.outputs.private-foundation-required == 'true'
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: private-foundation-${{ inputs.bundle-mode || 'normal' }}-attempt-${{ github.run_attempt }}
@@ -596,21 +530,7 @@ jobs:
           else
             echo 'M3 handoff NOT EXECUTED/QUALIFIED: selected legacy source predates proof'
           fi
-      - name: Report native M3 retained-restore generation
-        env:
-          RESTORE_REQUIRED: ${{ needs.source.outputs.retained-restore-required }}
-          RESTORE_SHA: ${{ needs.source.outputs.sha }}
-          RESTORE_BOUNDARY: ${{ needs.source.outputs.retained-restore-boundary }}
-        run: |
-          case "$RESTORE_REQUIRED" in
-            true) status="required" ;;
-            false) status="NOT EXECUTED/QUALIFIED (selected source $RESTORE_SHA predates $RESTORE_BOUNDARY)" ;;
-            *) echo "Invalid or missing retained-restore applicability" >&2; exit 1 ;;
-          esac
-          echo "Native M3 retained-LKG restore: $status"
-          printf 'Native M3 retained-LKG restore: %s\n' "$status" >>"$GITHUB_STEP_SUMMARY"
       - name: Native M3 retained-LKG automatic restore and crash cuts
-        if: needs.source.outputs.retained-restore-required == 'true'
         run: |
           cargo build --locked -p coglet-runtime --features native-engine --bin cogletd
           COGLET_TEST_COGLETD="$PWD/target/debug/cogletd" cargo test --locked -p coglet-hub --test operator_saga managed_restart::retained_restore_native:: -- --ignored --nocapture --test-threads=1 2>&1 | tee "$RUNNER_TEMP/m3-handoff-restore.log"
@@ -708,7 +628,6 @@ jobs:
           path: tools/visualizer/proof/native/
           if-no-files-found: error
       - name: Production runtime selected-profile peer qualification
-        if: needs.source.outputs.profile-required == 'true'
         env:
           TMPDIR: ${{ runner.temp }}
         run: |
@@ -718,7 +637,7 @@ jobs:
           uv run --no-project --python 3.12 python -m unittest discover -s conformance/tests -p test_expect_close.py -v
           uv run --no-project --python 3.12 python conformance/run --registry conformance/impls-surface02-runtime.toml --contract-profile surface-0.2 --junit target/runtime-surface02.xml
       - uses: actions/upload-artifact@v4
-        if: needs.source.outputs.profile-required == 'true' && always()
+        if: always()
         with:
           name: runtime-surface02-${{ inputs.bundle-mode || 'normal' }}-attempt-${{ github.run_attempt }}
           path: target/runtime-surface02.xml

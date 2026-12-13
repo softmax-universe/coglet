@@ -404,7 +404,7 @@ toolchain (Apple checks require macOS/Swift). Specs remain normative.</p>
 <tr>
 <td>spec_docs</td>
 <td><a href="../plan.md">Plan</a> · <a href="../../spec/">normative specs</a> · <a href="../../.repopt/repo-loop.yaml">loop manifest</a></td>
-<td><code>python3 scripts/check_structure.py &amp;&amp; bash scripts/check-assets.sh &amp;&amp; (! command -v repopt &gt;/dev/null 2&gt;&amp;1 \|\| repopt doctor . --quiz)</code></td>
+<td><code>python3 scripts/check_structure.py &amp;&amp; python3 scripts/check-assets.py &amp;&amp; (! command -v repopt &gt;/dev/null 2&gt;&amp;1 \|\| repopt doctor . --quiz)</code></td>
 </tr>
 <tr>
 <td>skills</td>

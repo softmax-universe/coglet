@@ -146,7 +146,7 @@ Run these **existing documentation gates** from the repository root:
 ```sh
 repopt doctor . --run-probes --quiz --notes-warn-only
 python3 scripts/check_structure.py
-bash scripts/check-assets.sh
+python3 scripts/check-assets.py
 lychee --offline --include-fragments --no-progress docs/specs/active/2026-12-09-fast-slow-factory-and-memory-coglets.md
 ```
 

@@ -48,7 +48,7 @@ toolchain (Apple checks require macOS/Swift). Specs remain normative.
 | python_sdk_sim | [App integration](app-integration.md) · [Python SDK](../../sdk/surface-python/) · [simulator](../../sim/) · [console](../../tools/console/) | `(cd sdk/surface-python && uv run --locked pytest -q) && (cd sim && uv run --locked pytest -q)` |
 | go_sdk | [App integration](app-integration.md) · [Go SDK](../../sdk/surface-go/) | `(cd sdk/surface-go && go test ./...)` |
 | apple_swift | [Softmax app design](softmax-app.md) · [Swift SDK](../../sdk/surface-swift/) · [Face](../../surfaces/face-mac/) · [Softmax app](../../apps/softmax-mac/) | `python3 -m unittest discover -s codegen -p test_swift.py -v && swift test --package-path sdk/surface-swift` |
-| spec_docs | [Plan](../plan.md) · [normative specs](../../spec/) · [loop manifest](../../.repopt/repo-loop.yaml) | `python3 scripts/check_structure.py && bash scripts/check-assets.sh && (! command -v repopt >/dev/null 2>&1 \|\| repopt doctor . --quiz)` |
+| spec_docs | [Plan](../plan.md) · [normative specs](../../spec/) · [loop manifest](../../.repopt/repo-loop.yaml) | `python3 scripts/check_structure.py && python3 scripts/check-assets.py && (! command -v repopt >/dev/null 2>&1 \|\| repopt doctor . --quiz)` |
 | skills | [Coglet design](coglets-and-runtime.md) · [skill packs](../../skills/) | `python3 -c 'import pathlib,subprocess,sys; files=sorted(str(p) for p in pathlib.Path("skills").rglob("*.test.*") if p.is_file()); sys.exit(subprocess.call(["node","--test",*files]) if files else 0)'` |
 
 Run `python3 scripts/check_architecture_spine.py` to enforce the 2,000-line

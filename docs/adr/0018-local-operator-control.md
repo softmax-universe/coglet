@@ -165,7 +165,7 @@ validates every request operation and response alternative, imported references,
 and negative controls for unknown fields/ops, actor spoofing, malformed IDs,
 wrong params, receipt shape and result shape. It is not socket conformance.
 
-Docs CI runs `bash scripts/check-assets.sh` and offline Markdown link/fragment
+Docs CI runs `python3 scripts/check-assets.py` and offline Markdown link/fragment
 validation. No frozen hub schema or generated registry changes are made here.
 
 Future implementation acceptance MUST name and execute shared real/mock tests:

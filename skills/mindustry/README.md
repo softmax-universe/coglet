@@ -11,7 +11,7 @@ by mindister/coworld, not this pack.
 ```sh
 node --test skills/mindustry/tests/*.test.mjs
 python3 scripts/check_structure.py
-bash scripts/check-assets.sh
+python3 scripts/check-assets.py
 ```
 
 ```js
