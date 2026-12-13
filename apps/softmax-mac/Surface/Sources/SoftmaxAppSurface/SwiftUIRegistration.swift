@@ -1,4 +1,5 @@
 #if canImport(SwiftUI)
+import CogletTypes
 import SwiftUI
 
 /// Stable registration attached to the actual mounted SwiftUI control. Failure

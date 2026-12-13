@@ -1,7 +1,9 @@
+import CogletSurface
+import CogletTypes
 import Foundation
 
 /// Native callbacks contain only the product's generated, already-redacted
-/// payload type. This alias lets hosts avoid importing two CBOR enums unqualified.
+/// payload type, shared with the SDK.
 public typealias AppSurfaceEventHandler = (String, CBORValue) -> Void
 
 /// Adapter refusals carry no user values or provider diagnostics.
@@ -61,7 +63,7 @@ public final class AppSurfaceAdapter {
             case "softmax.app.set_focus":
                 payload = .focus(try controls.prepareFocus(args))
             case "softmax.app.set_setting":
-                try CBORCodec.validate("app-setting-args", args)
+                try AppCBORCodec.validate("app-setting-args", args)
                 guard case .text(let key)? = args["key"], let value = args["value"] else { throw AppSurfaceFailure.invalidArguments }
                 if key == "hotkey" { throw AppSurfaceFailure.unsupported }
                 if key == "launch_at_login" { throw AppSurfaceFailure.permissionDenied }
@@ -77,11 +79,11 @@ public final class AppSurfaceAdapter {
                     .init("control", .text(control.id)), .init("value", nativeValue)])
                 payload = .setting(try controls.prepare(invoke, sensitive: false), key: key, expected: value)
             case "softmax.app.navigate":
-                try CBORCodec.validate("app-location", args)
+                try AppCBORCodec.validate("app-location", args)
                 guard case .text(let window)? = args["window"], case .text(let route)? = args["route"] else { throw AppSurfaceFailure.invalidArguments }
                 payload = .navigate(window: window, route: route); revision = controls.revision
             case "softmax.app.open_window", "softmax.app.close_window":
-                try CBORCodec.validate("app-window-args", args)
+                try AppCBORCodec.validate("app-window-args", args)
                 guard case .text(let window)? = args["window"] else { throw AppSurfaceFailure.invalidArguments }
                 payload = operation == "softmax.app.open_window" ? .open(window: window) : .close(window: window)
                 revision = controls.revision
@@ -155,7 +157,7 @@ public final class AppSurfaceAdapter {
 
     private func state() throws -> CBORValue {
         let snapshot = try captureState()
-        try CBORCodec.validate("app-state-result", snapshot)
+        try AppCBORCodec.validate("app-state-result", snapshot)
         let fields = try map(snapshot)
         guard case .unsigned(let revision)? = field(fields, "revision"), revision == registry.revision else {
             throw AppSurfaceFailure.conflict
@@ -266,7 +268,7 @@ public final class AppSurfaceAdapter {
 
     private func actualSetting(_ key: String) throws -> CBORValue? {
         let snapshot = try wrap { try self.captureState() }
-        try wrap { try CBORCodec.validate("app-state-result", snapshot) }
+        try wrap { try AppCBORCodec.validate("app-state-result", snapshot) }
         guard let settings = field(try map(snapshot), "settings") else { return nil }
         return field(try map(settings), key)
     }
@@ -274,7 +276,7 @@ public final class AppSurfaceAdapter {
     // MARK: Helpers
 
     private func validateInput(_ rule: String, _ value: CBORValue) throws {
-        do { try CBORCodec.validate(rule, value) } catch { throw AppSurfaceFailure.invalidArguments }
+        do { try AppCBORCodec.validate(rule, value) } catch { throw AppSurfaceFailure.invalidArguments }
     }
     private func wrap<T>(_ body: () throws -> T) throws -> T {
         do { return try body() }

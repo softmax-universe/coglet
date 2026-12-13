@@ -1,4 +1,5 @@
 #if canImport(AppKit) && canImport(SwiftUI)
+import CogletTypes
 import AppKit
 import SwiftUI
 
@@ -101,7 +102,7 @@ public struct CogletRadioGroup: NSViewRepresentable {
                         throw ControlRegistryFailure.invalidRegistration
                     }
                     for choice in choices {
-                        try CBORCodec.validate("app-selection", .text(choice.value))
+                        try AppCBORCodec.validate("app-selection", .text(choice.value))
                     }
                     for choice in choices {
                         let button = RadioButton(title: choice.label, target: self, action: #selector(choose(_:)))

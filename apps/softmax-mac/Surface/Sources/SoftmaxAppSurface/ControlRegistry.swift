@@ -1,3 +1,5 @@
+import CogletSurface
+import CogletTypes
 import Foundation
 
 /// Native registration failures contain no user values or provider diagnostics.
@@ -46,7 +48,7 @@ public final class ControlRegistry {
         public let revision: UInt64
 
         public func prepare(_ args: CBORValue, sensitive: Bool) throws -> Request {
-            try CBORCodec.validate("app-invoke-args", args)
+            try AppCBORCodec.validate("app-invoke-args", args)
             let fields = try args.requireMap()
             guard let control = fields.first(where: { $0.key == "control" }), case .text(let id) = control.value,
                   let window = fields.first(where: { $0.key == "window" }), case .text(let name) = window.value,
@@ -55,7 +57,7 @@ public final class ControlRegistry {
             return Request(mount: target.mount, args: args, sensitive: sensitive)
         }
         public func prepareFocus(_ args: CBORValue) throws -> Mount {
-            try CBORCodec.validate("app-focus-args", args)
+            try AppCBORCodec.validate("app-focus-args", args)
             let fields = try args.requireMap()
             guard let control = fields.first(where: { $0.key == "control" }), case .text(let id) = control.value,
                   let window = fields.first(where: { $0.key == "window" }), case .text(let name) = window.value,
@@ -175,7 +177,7 @@ public final class ControlRegistry {
               verbs.isSubset(of: ["press", "toggle", "select", "set_value", "type_text"]),
               !verbs.isEmpty, entries.count < 4096 else { throw ControlRegistryFailure.invalidRegistration }
         guard entries[id] == nil else { throw ControlRegistryFailure.duplicate }
-        try CBORCodec.validate("app-location", object(["window": .text(window), "route": .text(route)]))
+        try AppCBORCodec.validate("app-location", object(["window": .text(window), "route": .text(route)]))
         var depth = 1
         var ancestor = parent
         while let next = ancestor {
@@ -189,7 +191,7 @@ public final class ControlRegistry {
         // Validate metadata without ever invoking a secure-value getter. The safe
         // label is a product constant; callers must not interpolate secret material.
         let safeValue = secure || sensitive ? object(["kind": .text("redacted")]) : try value()
-        try CBORCodec.validate("app-control", object([
+        try AppCBORCodec.validate("app-control", object([
             "id": .text(id), "parent": parent.map(CBORValue.text) ?? .null, "window": .text(window),
             "role": .text(role), "label": .text(label), "value": safeValue,
             "enabled": .boolean(enabled()), "visible": .boolean(visible()), "sensitive": .boolean(sensitive)
@@ -223,7 +225,7 @@ public final class ControlRegistry {
     }
 
     public func prepare(_ args: CBORValue, sensitive: Bool) throws -> Request {
-        try CBORCodec.validate("app-invoke-args", args)
+        try AppCBORCodec.validate("app-invoke-args", args)
         let fields = try args.requireMap()
         let id = try text(fields, "control"), window = try text(fields, "window")
         guard let entry = entries[id], entry.window == window else { throw ControlRegistryFailure.unavailable }
@@ -287,7 +289,7 @@ public final class ControlRegistry {
 
     /// Capture the exact mounted focus target before queuing a UI request.
     public func prepareFocus(_ args: CBORValue) throws -> Mount {
-        try CBORCodec.validate("app-focus-args", args)
+        try AppCBORCodec.validate("app-focus-args", args)
         let fields = try args.requireMap()
         let id = try text(fields, "control"), window = try text(fields, "window")
         guard let entry = entries[id], entry.window == window else { throw ControlRegistryFailure.unavailable }
@@ -394,7 +396,7 @@ public final class ControlRegistry {
     public func page(window: String, after: String? = nil, revision expected: UInt64? = nil,
                      limit: Int) throws -> CBORValue {
         guard (1...128).contains(limit) else { throw ControlRegistryFailure.invalidRegistration }
-        try CBORCodec.validate("app-window", .text(window))
+        try AppCBORCodec.validate("app-window", .text(window))
         let start: Int
         if let after {
             guard let cursor = cursors[after], cursor.revision == revision, expected == revision,
@@ -424,7 +426,7 @@ public final class ControlRegistry {
             next = .text(token)
         }
         let result = object(["revision": .unsigned(revision), "window": .text(window), "controls": .array(controls), "next": next])
-        try CBORCodec.validate("app-controls-result", result)
+        try AppCBORCodec.validate("app-controls-result", result)
         guard try CBORCodec.encodeProfile(result).count <= 250_000 else { throw ControlRegistryFailure.exhausted }
         return result
     }
@@ -439,9 +441,9 @@ public final class ControlRegistry {
         }
         var current: [String: String] = [:]
         for window in windows {
-            try CBORCodec.validate("app-window", .text(window))
+            try AppCBORCodec.validate("app-window", .text(window))
             if let route = currentRoute(window) {
-                try CBORCodec.validate("app-location", object(["window": .text(window), "route": .text(route)]))
+                try AppCBORCodec.validate("app-location", object(["window": .text(window), "route": .text(route)]))
                 current[window] = route
             }
         }
@@ -455,11 +457,11 @@ public final class ControlRegistry {
                 kind = "softmax.app.window_changed"
                 payload = object(["revision": .unsigned(revision), "window": .text(window),
                     "open": .boolean(new != nil), "route": new.map(CBORValue.text) ?? .null])
-                try CBORCodec.validate("app-window-changed", payload)
+                try AppCBORCodec.validate("app-window-changed", payload)
             } else {
                 kind = "softmax.app.view_changed"
                 payload = object(["revision": .unsigned(revision), "window": .text(window), "route": .text(new!)])
-                try CBORCodec.validate("app-view-changed", payload)
+                try AppCBORCodec.validate("app-view-changed", payload)
             }
             onChange?(kind, payload)
         }
@@ -491,7 +493,7 @@ public final class ControlRegistry {
             if let window = next?.window ?? previous?.window {
                 let payload = object(["revision": .unsigned(revision), "window": .text(window),
                     "control": next.map { .text($0.control) } ?? .null])
-                try CBORCodec.validate("app-focus-changed", payload)
+                try AppCBORCodec.validate("app-focus-changed", payload)
                 onChange?("softmax.app.focus_changed", payload)
             }
         }
@@ -499,7 +501,7 @@ public final class ControlRegistry {
 
     private func projectedValue(_ entry: Entry) throws -> CBORValue {
         let value = entry.secure || entry.sensitive ? object(["kind": .text("redacted")]) : try entry.value()
-        try CBORCodec.validate("app-value", value)
+        try AppCBORCodec.validate("app-value", value)
         return value
     }
     /// Polling is not itself a native mutation. Compare only validated, safe
@@ -508,7 +510,7 @@ public final class ControlRegistry {
     /// change a value or emit a control_changed event. This is observation memory,
     /// never a source for reads, action authority or navigation.
     public func refreshNativeState(windows: [String], snapshot: CBORValue) throws {
-        try CBORCodec.validate("app-state-result", snapshot)
+        try AppCBORCodec.validate("app-state-result", snapshot)
         let safeState = CBORValue.map(try snapshot.requireMap().filter { $0.key != "revision" }
             .sorted { $0.key < $1.key })
         let presentation = entries.values.sorted { $0.mount.id < $1.mount.id }.map { entry in

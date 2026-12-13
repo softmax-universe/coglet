@@ -4,7 +4,6 @@ from pathlib import Path
 import json
 import math
 import cairosvg
-from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parent
 STATES = ['idle', 'listening', 'thinking', 'speaking', 'offline', 'update', 'error']
@@ -36,22 +35,6 @@ for size in [16, 32, 128, 256, 512]:
         png(master, f'AppIcon.appiconset/{filename}', size * scale)
         entries.append({'idiom':'mac', 'size':f'{size}x{size}', 'scale':f'{scale}x', 'filename':filename})
 save('AppIcon.appiconset/Contents.json', json.dumps({'images':entries,'info':{'author':'xcode','version':1}}, indent=2))
-
-# Eight flat glyph explorations, not eight shipped brands.
-concepts = [face(), '<path d="M280 650V370h120v170h224V370h120v280Z" fill="#87EFBC"/>', '<path d="M290 340h444v100H400v90h280v100H400v100H290Z" fill="#87EFBC"/>', '<circle cx="512" cy="512" r="230" fill="none" stroke="#87EFBC" stroke-width="85"/><circle cx="512" cy="512" r="65" fill="#87EFBC"/>', '<path d="M310 660V370l202 170 202-170v290" fill="none" stroke="#87EFBC" stroke-width="95" stroke-linejoin="round"/>', '<path d="M320 660V450q192-240 384 0v210H580V480q-68-80-136 0v180Z" fill="#87EFBC"/>', '<path d="M300 470h424v170H470l-130 90v-90h-40Z" fill="#87EFBC"/>', '<path d="M300 360h150v300H300Zm274 0h150v300H574Z" fill="#87EFBC"/>']
-names = ['Companion', 'Dock', 'Fold', 'Orbit', 'Duet', 'Arch', 'Reply', 'Pause']
-sheet = Image.new('RGB', (1280, 720), '#f4f6f5')
-draw = ImageDraw.Draw(sheet)
-for i, body in enumerate(concepts):
-    source = svg('<rect x="56" y="56" width="912" height="912" rx="206" fill="#101917"/>' + body)
-    save(f'concepts/{i+1}-{names[i].lower()}.svg', source)
-    x, y = (i % 4)*320, (i // 4)*360
-    for size, dx in [(180, 0), (60, 194), (29, 264)]:
-        import io
-        im = Image.open(io.BytesIO(cairosvg.svg2png(bytestring=source.encode(), output_width=size, output_height=size)))
-        sheet.paste(im, (x+dx, y+32), im)
-    draw.text((x+12,y+245),f'{i+1}. {names[i]}' + (' / recommended' if i == 0 else ''),fill='#101917',font_size=18)
-sheet.save(ROOT/'concepts/contact-sheet.png')
 
 # NSImage.isTemplate = true; black fill only, transparent background.
 def menu(state, frame=0):
@@ -129,4 +112,4 @@ def swift_tokens(t):
         lines.append('    }')
     return '\n'.join(lines+['}'])+'\n'
 save('DesignTokens.swift',swift_tokens(tokens).rstrip())
-print('Generated iconset, 60 menu vectors, Face layers, onboarding, DMG, tokens and concept sheet.')
+print('Generated iconset, 60 menu vectors, Face layers, onboarding, DMG, tokens.')

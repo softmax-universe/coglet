@@ -1,4 +1,6 @@
 #if canImport(AppKit) && canImport(SwiftUI)
+import CogletSurface
+import CogletTypes
 import AppKit
 import SwiftUI
 import XCTest
