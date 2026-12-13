@@ -29,6 +29,7 @@ class SettingsConsolidationTests(unittest.TestCase):
         )
         self.assertIn("Form {", settings)
         self.assertIn(".formStyle(.grouped)", settings)
+        self.assertIn(".listRowBackground(scheme == .dark ? SoftmaxDesignTokens.Dark.surface : SoftmaxDesignTokens.Light.surface)", settings)
         self.assertIn(".id(model.selectedTab)", settings)
         for section in ("Startup", "Appearance", "Updates", "Shortcuts", "Audio", "Hub pairing", "Connected Apps", "MCP", "Advanced"):
             self.assertIn(f'Section("{section}")', settings)
