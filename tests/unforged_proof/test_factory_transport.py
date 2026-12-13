@@ -1,6 +1,6 @@
 """Operator transport refusal tests; no remote execution is fabricated."""
 from dataclasses import replace
-import gzip
+import lzma
 import json
 from pathlib import Path
 import tempfile
@@ -19,7 +19,7 @@ class FactoryTransportTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
         self.root=Path(self.tmp.name)
-        self.trace=json.loads(gzip.decompress((ROOT/'tools/visualizer/native/fixtures/m2-gridbot-trace.json.gz').read_bytes()))
+        self.trace=json.loads(lzma.decompress((ROOT/'tools/visualizer/native/fixtures/m2-gridbot-trace.json.xz').read_bytes()))
         self.request={'binding':{'coglet':self.trace['coglet']},'nonce':'1'*64}
         self.driver=self.root/'driver';self.driver.write_bytes(b'\x7fELFunit-fake')
         self.bridge=self.root/'bridge';self.bridge.write_bytes(b'never run')

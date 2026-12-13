@@ -5,7 +5,7 @@ No private-export or factory qualification. No remote resolver is consumed by th
 route. Output is the whole ABI filesystem, diagnostics remain separate.
 """
 import argparse
-import gzip
+import lzma
 import hashlib
 import json
 import os
@@ -42,8 +42,8 @@ def main():
             raise RuntimeError('local native oracle refused')
         return json.loads(p.stdout)
     trace = json.loads(trace_path.read_bytes())
-    fixture = native('record-model', ROOT) if args.oracle == 'model' else json.loads(gzip.decompress(
-        (ROOT/'tools/visualizer/native/fixtures/m2-gridbot-trace.json.gz').read_bytes()))
+    fixture = native('record-model', ROOT) if args.oracle == 'model' else json.loads(lzma.decompress(
+        (ROOT/'tools/visualizer/native/fixtures/m2-gridbot-trace.json.xz').read_bytes()))
     for key in ('coglet','code_hash','manifest_hash','initial_files','initial_hash'):
         if trace[key] != fixture[key]:
             raise RuntimeError('not the selected synthetic fixture: '+key)

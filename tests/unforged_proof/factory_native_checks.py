@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Explicit real native factory archive compatibility check; never a hosted PASS."""
 import argparse
-import gzip
+import lzma
 import json
 import os
 from pathlib import Path
@@ -20,7 +20,7 @@ def main():
     for name in ('daemon','proof','driver','output'):p.add_argument('--'+name,type=Path,required=True)
     args=p.parse_args()
     out=args.output.resolve();out.mkdir(parents=True,exist_ok=False)
-    fixture=json.loads(gzip.decompress((ROOT/'tools/visualizer/native/fixtures/m2-gridbot-trace.json.gz').read_bytes()))
+    fixture=json.loads(lzma.decompress((ROOT/'tools/visualizer/native/fixtures/m2-gridbot-trace.json.xz').read_bytes()))
     wasm=bytes.fromhex(fixture['initial_files']['/code/bin/step.wasm'])
     archive=out/'archive.json'
     report=evaluate(out,NativeTools(args.daemon.resolve(),args.proof.resolve()),wasm,

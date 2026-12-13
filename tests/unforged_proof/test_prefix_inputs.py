@@ -1,6 +1,6 @@
 """Fast input-boundary guards; not hosted qualification."""
 import copy
-import gzip
+import lzma
 import json
 from pathlib import Path
 import unittest
@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 class PrefixInputs(unittest.TestCase):
     def setUp(self):
-        self.trace = json.loads(gzip.decompress((ROOT/'tools/visualizer/native/fixtures/m2-gridbot-trace.json.gz').read_bytes()))
+        self.trace = json.loads(lzma.decompress((ROOT/'tools/visualizer/native/fixtures/m2-gridbot-trace.json.xz').read_bytes()))
 
     def test_inputs_exclude_current_future_outputs_and_extra_blobs(self):
         original = copy.deepcopy(self.trace)

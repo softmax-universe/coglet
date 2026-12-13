@@ -7,7 +7,7 @@ bytes and metadata before starting the pinned bridge. Still NOT stage2 PASS.
 """
 import argparse
 from collections import Counter
-import gzip
+import lzma
 import hashlib
 import json
 import os
@@ -70,7 +70,7 @@ def main():
         result = subprocess.run([str(driver),*map(str,argv)],capture_output=True,env=clean,timeout=120)
         if result.returncode: raise Refused('native oracle refused')
         return strict_json(result.stdout)
-    fixture = native('record-model',ROOT) if args.oracle == 'model' else strict_json(gzip.decompress((ROOT/'tools/visualizer/native/fixtures/m2-gridbot-trace.json.gz').read_bytes()))
+    fixture = native('record-model',ROOT) if args.oracle == 'model' else strict_json(lzma.decompress((ROOT/'tools/visualizer/native/fixtures/m2-gridbot-trace.json.xz').read_bytes()))
     for key in ('coglet','code_hash','manifest_hash','initial_files','initial_hash'):
         if trace[key] != fixture[key]: raise Refused('not selected synthetic fixture')
     verified = native('record',args.trace.resolve())

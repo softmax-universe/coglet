@@ -1,5 +1,5 @@
 """Real native replay through the private loopback facade."""
-import gzip
+import lzma
 import hashlib
 import importlib.util
 import json
@@ -23,10 +23,10 @@ def load_server():
 
 @pytest.fixture
 def native_source(tmp_path):
-    compressed = (ROOT / 'fixtures/m2-gridbot-trace.json.gz').read_bytes()
+    compressed = (ROOT / 'fixtures/m2-gridbot-trace.json.xz').read_bytes()
     provenance = json.loads((ROOT / 'fixtures/provenance.json').read_text())
     assert hashlib.sha256(compressed).hexdigest() == provenance['fixture_sha256']
-    raw = gzip.decompress(compressed)
+    raw = lzma.decompress(compressed)
     assert hashlib.sha256(raw).hexdigest() == provenance['canonical_trace_sha256']
     archive = tmp_path / 'trace.json'
     archive.write_bytes(raw)

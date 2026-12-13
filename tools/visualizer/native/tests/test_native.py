@@ -1,5 +1,5 @@
 """Explicit native acceptance: build the helper first; missing tools fail closed."""
-import gzip
+import lzma
 import hashlib
 import json
 import os
@@ -12,10 +12,10 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_real_m2_export_and_independent_native_replay(tmp_path):
     helper = Path(os.environ.get('COGLET_VISUALIZER_NATIVE', ROOT / 'target/debug/coglet-visualizer-native'))
     assert helper.is_file(), 'Build the native visualizer helper before native acceptance'
-    compressed = (ROOT / 'fixtures/m2-gridbot-trace.json.gz').read_bytes()
+    compressed = (ROOT / 'fixtures/m2-gridbot-trace.json.xz').read_bytes()
     provenance = json.loads((ROOT / 'fixtures/provenance.json').read_text())
     assert hashlib.sha256(compressed).hexdigest() == provenance['fixture_sha256']
-    raw = gzip.decompress(compressed)
+    raw = lzma.decompress(compressed)
     assert hashlib.sha256(raw).hexdigest() == provenance['canonical_trace_sha256']
     archive = tmp_path / 'trace.json'
     archive.write_bytes(raw)

@@ -6,7 +6,7 @@ are ephemeral operator-testbed keys, not production/device authorization. Native
 validation stays local and strips CAOS credentials. NOT stage2 qualification.
 """
 import argparse
-import gzip
+import lzma
 import json
 import os
 from pathlib import Path
@@ -67,8 +67,8 @@ def main():
             result = subprocess.run([str(driver),*map(str,argv)],capture_output=True,env=clean,timeout=120)
             if result.returncode: raise Refused('local native oracle refused')
             return strict_json(result.stdout)
-        fixture = native('record-model',ROOT) if args.oracle == 'model' else strict_json(gzip.decompress(
-            (ROOT/'tools/visualizer/native/fixtures/m2-gridbot-trace.json.gz').read_bytes()))
+        fixture = native('record-model',ROOT) if args.oracle == 'model' else strict_json(lzma.decompress(
+            (ROOT/'tools/visualizer/native/fixtures/m2-gridbot-trace.json.xz').read_bytes()))
         for key in ('coglet','code_hash','manifest_hash','initial_files','initial_hash'):
             if trace[key] != fixture[key]: raise Refused('not selected public synthetic fixture')
         # Validate the exact held trace, not a candidate-mutable path reread.

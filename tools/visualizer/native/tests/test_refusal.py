@@ -1,4 +1,4 @@
-import gzip
+import lzma
 import json
 import os
 from pathlib import Path
@@ -17,7 +17,7 @@ def helper():
 
 def test_native_archive_symlink_is_refused(tmp_path):
     source = tmp_path / 'trace.json'
-    source.write_bytes(gzip.decompress((ROOT / 'fixtures/m2-gridbot-trace.json.gz').read_bytes()))
+    source.write_bytes(lzma.decompress((ROOT / 'fixtures/m2-gridbot-trace.json.xz').read_bytes()))
     link = tmp_path / 'link.json'
     link.symlink_to(source)
     result = subprocess.run([helper(), 'replay', str(link)], input='{}', text=True, capture_output=True)
@@ -27,7 +27,7 @@ def test_native_archive_symlink_is_refused(tmp_path):
 
 @pytest.mark.parametrize('field', ['initial_actions', 'initial_effect_ids', 'initial_inbox_wakes', 'initial_llm_requests', 'initial_timers', 'blobs'])
 def test_incomplete_archive_never_qualifies_native_replay(tmp_path, field):
-    trace = json.loads(gzip.decompress((ROOT / 'fixtures/m2-gridbot-trace.json.gz').read_bytes()))
+    trace = json.loads(lzma.decompress((ROOT / 'fixtures/m2-gridbot-trace.json.xz').read_bytes()))
     del trace[field]
     source = tmp_path / 'incomplete.json'
     source.write_text(json.dumps(trace))
@@ -38,7 +38,7 @@ def test_incomplete_archive_never_qualifies_native_replay(tmp_path, field):
 
 def test_edited_input_out_of_range_does_not_return_previous_result(tmp_path):
     source = tmp_path / 'trace.json'
-    source.write_bytes(gzip.decompress((ROOT / 'fixtures/m2-gridbot-trace.json.gz').read_bytes()))
+    source.write_bytes(lzma.decompress((ROOT / 'fixtures/m2-gridbot-trace.json.xz').read_bytes()))
     result = subprocess.run([helper(), 'replay', str(source)],
                             input='{"receipt_index":999,"result":{"what_if":true}}', text=True, capture_output=True)
     assert result.returncode != 0
