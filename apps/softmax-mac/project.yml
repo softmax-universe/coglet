@@ -205,6 +205,8 @@ targets:
     dependencies:
       - target: SoftmaxApp
       - package: SoftmaxAppSurface
+      - package: CogletSurfaceSDK
+        product: CogletTypes
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.softmax.app.status-menu-tests

@@ -1,4 +1,5 @@
 import AppKit
+import CogletTypes
 import SoftmaxAppSurface
 import XCTest
 @testable import Softmax
@@ -94,11 +95,11 @@ final class SoftmaxStatusMenuTests: XCTestCase {
         }
     }
 
-    private func press(_ id: String) -> SoftmaxAppSurface.CBORValue {
+    private func press(_ id: String) -> CBORValue {
         .map([.init("control", .text(id)), .init("verb", .text("press")), .init("window", .text("menu_bar"))])
     }
 
-    private func field(_ name: String, in value: SoftmaxAppSurface.CBORValue) -> SoftmaxAppSurface.CBORValue? {
+    private func field(_ name: String, in value: CBORValue) -> CBORValue? {
         guard case .map(let fields) = value else { return nil }
         return fields.first { $0.key == name }?.value
     }

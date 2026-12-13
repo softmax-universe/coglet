@@ -1,4 +1,5 @@
 import AppKit
+import CogletTypes
 import Combine
 import SoftmaxCore
 import SoftmaxAppSurface
@@ -38,7 +39,7 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
         let registryLabel: String
         let sensitive: Bool
         let perform: () -> Void
-        let invoke: (SoftmaxAppSurface.CBORValue) throws -> Void
+        let invoke: (CBORValue) throws -> Void
         let invokeAsync: ControlRegistry.AsyncInvocation?
     }
 
