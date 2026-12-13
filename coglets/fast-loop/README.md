@@ -14,14 +14,7 @@ Acceptance: `cargo test --locked -p coglet-fast-loop-reference` exercises public
 
 ## Fast concierge
 
-Authenticated `user.request` and `user.steer` carry `intent` and optional
-`mood`, `owner_state`, `user_state` and `factory_summary`. Reflexes and status
-stay local. Novel requests use the `concierge` gateway route with a static
-system policy and skill catalog, and bounded user context (10,000 bytes total).
-A first-round `{"load_context":true}` allows one local factory-summary read.
-
-Fast stages `face.say` for the pinned Face router. A canonical acknowledgement
-can also stage a [Slow handoff](../fast-loop-work/README.md).
+Novel authenticated requests use the bounded `concierge` gateway route. Status and reflexes stay local. A first-round context request can read one local factory summary. Fast stages `face.say` and may stage a [Slow handoff](../fast-loop-work/README.md).
 
 A runnable ABI 1.0 Rust → `wasm32-wasip1` counter coglet using the additive
 `coglet_fast_loop::policy` SDK. The existing `FastLoop`, `Controller`, `Config`,

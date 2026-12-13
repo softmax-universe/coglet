@@ -118,17 +118,13 @@ pub(super) fn status(p: &Value) -> bool {
 }
 
 impl Router {
-    fn concierge_system(&self) -> String {
-        let skills: Vec<_> = self.0.skills.iter().map(|s| clip(&s.trigger, 32)).collect();
-        format!("{POLICY}{}", json!(skills))
-    }
-
     fn concierge_call<H: Host>(
         &self,
         ctx: &mut Context<'_, H>,
         mut pending: Pending,
     ) -> Result<Option<Pending>> {
-        let system = self.concierge_system();
+        let skills: Vec<_> = self.0.skills.iter().map(|s| clip(&s.trigger, 32)).collect();
+        let system = format!("{POLICY}{}", json!(skills));
         if system.len() + pending.data.len() > MAX_PROMPT_BYTES {
             return Ok(None);
         }
@@ -159,15 +155,17 @@ impl Router {
                 "active"
             };
             let goal = coglet_fast_loop::face_prose(&s.concierge.goal, 128);
-            let reply = match (s.cursor.as_ref(), goal) {
-                (Some(cursor), Some(goal)) => format!(
-                    "Last routed goal: {goal}. Verified body steps: {}.",
-                    cursor.verified_step
-                ),
-                (Some(cursor), None) => format!("Verified steps: {}.", cursor.verified_step),
-                (None, Some(goal)) => format!("Last routed goal: {goal}. Body is {phase}."),
-                (None, None) => format!("Body is {phase}. No work progress is available."),
-            };
+            let mut reply = goal.map_or_else(String::new, |goal| {
+                format!("The last goal I routed was {goal}. ")
+            });
+            if let Some(cursor) = &s.cursor {
+                reply.push_str(&format!("Verified body steps {}.", cursor.verified_step));
+            } else {
+                reply.push_str(&format!("Body is {phase}."));
+                if reply.starts_with("Body") {
+                    reply.push_str(" No work progress is available.");
+                }
+            }
             return self.concierge_face(ctx, s, e, &user, &reply);
         }
         if user.trim().is_empty() {

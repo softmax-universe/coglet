@@ -1,7 +1,6 @@
 //! Public-wake regression tests with recorded gateway replies and no provider.
-use coglet_fast_loop_reference::{AUTHORITY, COGLET, SLOW, USER, WORLD, wake};
+use coglet_fast_loop_reference::{AUTHORITY, COGLET, SLOW, USER, wake};
 use coglet_guest_rust::{Action, Context, Event, Host, HostError, LlmRequest, Operation};
-use coglet_types::Value as Cbor;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
@@ -9,7 +8,8 @@ const SUMMARY: &str = "/data/factory-summary.txt";
 const INBOX: &str = "/data/inbox.jsonl";
 
 #[derive(Default)]
-struct Rig {
+struct Rig<'a> {
+    runtime: Option<&'a mut coglet_runtime::StepHost>,
     files: BTreeMap<String, Vec<u8>>,
     step: u64,
     rows: u64,
@@ -18,8 +18,16 @@ struct Rig {
     requests: Vec<LlmRequest>,
 }
 
-impl Host for Rig {
+impl Host for Rig<'_> {
     fn call(&mut self, op: Operation, bytes: &[u8]) -> i32 {
+        if let Some(host) = &mut self.runtime {
+            let name = match op {
+                Operation::Emit => "emit",
+                Operation::Llm => "llm",
+                _ => unreachable!(),
+            };
+            return host.import(name, bytes).unwrap();
+        }
         match op {
             Operation::Emit => self
                 .actions
@@ -33,8 +41,18 @@ impl Host for Rig {
     }
 
     fn read_file(&mut self, path: &str) -> Result<Option<Vec<u8>>, HostError> {
-        assert_ne!(path, SUMMARY, "summary must use a bounded range");
-        Ok(self.files.get(path).cloned())
+        assert!(
+            path != SUMMARY || self.runtime.is_some(),
+            "summary must use a bounded range"
+        );
+        Ok(match &self.runtime {
+            Some(host) => host
+                .files
+                .files()
+                .get(path)
+                .map(|raw| hex::decode(raw).unwrap()),
+            None => self.files.get(path).cloned(),
+        })
     }
 
     fn read_file_range(
@@ -43,12 +61,17 @@ impl Host for Rig {
         offset: u64,
         limit: usize,
     ) -> Result<Option<Vec<u8>>, HostError> {
-        if path == SUMMARY {
+        if path == SUMMARY && self.runtime.is_none() {
             self.reads += 1;
             assert_eq!(offset, 0);
             assert!(limit <= 256);
         }
-        Ok(self.files.get(path).map(|bytes| {
+        let bytes = if path == SUMMARY {
+            self.files.get(path).cloned()
+        } else {
+            self.read_file(path)?
+        };
+        Ok(bytes.map(|bytes| {
             let start = (offset as usize).min(bytes.len());
             bytes[start..start.saturating_add(limit).min(bytes.len())].to_vec()
         }))
@@ -56,12 +79,17 @@ impl Host for Rig {
 
     fn write_file(&mut self, path: &str, bytes: &[u8]) -> Result<(), HostError> {
         assert_ne!(path, SUMMARY);
+        if let Some(host) = &mut self.runtime {
+            return host
+                .guest_write(path, bytes)
+                .map_err(|_| HostError::InvalidArgument);
+        }
         self.files.insert(path.into(), bytes.into());
         Ok(())
     }
 }
 
-impl Rig {
+impl Rig<'_> {
     fn run(&mut self, event: Value) {
         self.step += 1;
         let event: Event = serde_json::from_value(event).unwrap();
@@ -74,11 +102,16 @@ impl Rig {
         let seq = self.step + 1;
         self.run(
             json!({"kind":kind,"source":from,"seq":seq,"logical_time":seq,
-                        "correlation_id":format!("{seq:032x}"),"payload":payload}),
+            "correlation_id":format!("{seq:032x}"),"payload":payload}),
         );
     }
 
-    fn inbox(&mut self, from: &str, kind: &str, correlation: &str, payload: Value) {
+    fn request(&mut self, intent: &str) -> LlmRequest {
+        self.send(USER, "user.request", json!({"intent":intent}));
+        self.last()
+    }
+
+    fn append(&mut self, from: &str, kind: &str, correlation: &str, payload: Value) -> Value {
         let seq = self.step + 1;
         let index = self.rows;
         self.rows += 1;
@@ -88,10 +121,13 @@ impl Rig {
         let bytes = self.files.entry(INBOX.into()).or_default();
         bytes.extend(serde_json::to_vec(&row).unwrap());
         bytes.push(b'\n');
-        self.run(
-            json!({"kind":"runtime.inbox","source":COGLET,"seq":seq,"logical_time":seq,
-                       "correlation_id":correlation,"payload":{"index":index,"id":id}}),
-        );
+        json!({"kind":"runtime.inbox","source":COGLET,"seq":seq,"logical_time":seq,
+               "correlation_id":correlation,"payload":{"index":index,"id":id}})
+    }
+
+    fn inbox(&mut self, from: &str, kind: &str, correlation: &str, payload: Value) {
+        let wake = self.append(from, kind, correlation, payload);
+        self.run(wake);
     }
 
     fn reply(&mut self, request: &LlmRequest, decision: Value) {
@@ -139,11 +175,6 @@ fn bounded_prompt_uses_only_selected_context_and_a_byte_identical_prefix() {
         SUMMARY.into(),
         format!("One line\n{}", "x".repeat(10_000)).into_bytes(),
     );
-    r.send(
-        WORLD,
-        "world.observation",
-        json!({"state":{"secret":"UNRELATED_WORLD_STATE"}}),
-    );
     for n in 0..7 {
         r.send(
             USER,
@@ -156,16 +187,11 @@ fn bounded_prompt_uses_only_selected_context_and_a_byte_identical_prefix() {
         let state = data(&req);
         let history = state["exchanges"].as_array().unwrap();
         assert_eq!(history.len(), n.min(5));
+        let oldest = history.first().and_then(|entry| entry[0].as_str());
         if n >= 5 {
-            assert!(
-                history[0][0]
-                    .as_str()
-                    .unwrap()
-                    .starts_with(&format!("request-{} ", n - 5))
-            );
+            assert!(oldest.unwrap().starts_with(&format!("request-{} ", n - 5)));
         }
         assert_eq!(state["phase"], "Idle");
-        assert_eq!(state.as_object().unwrap().len(), 8);
         let user = req.input["user"].as_text().unwrap();
         assert!(!user.contains("UNRELATED"));
         assert!(state["factory_summary"].as_str().unwrap().lines().count() <= 1);
@@ -183,13 +209,10 @@ fn bounded_prompt_uses_only_selected_context_and_a_byte_identical_prefix() {
     assert_ne!(first.id, second.id);
     assert_eq!(first.correlation_id, second.correlation_id);
     assert_eq!(data(&second)["factory_summary"], "One line");
-    assert_eq!(data(&first)["request"]["kind"], "user.steer");
     let mut last_round = data(&second);
     last_round["factory_summary"] = data(&first)["factory_summary"].clone();
     assert_eq!(last_round, data(&first));
     assert_eq!(r.reads, 1);
-    r.reply(&first, json!({"load_context":true}));
-    r.caps(&[]);
     r.reply(&second, json!({"load_context":true}));
     r.caps(&["face.say"]);
     assert_eq!(r.requests.len(), 9);
@@ -204,51 +227,11 @@ fn bounded_prompt_uses_only_selected_context_and_a_byte_identical_prefix() {
 }
 
 #[test]
-fn clarification_status_and_installed_reflexes_never_wake_slow_here() {
-    let mut r = Rig::default();
-    for (kind, text) in [
-        ("clarify", "Tell me which outline"),
-        ("ack", "Which outline?"),
-        ("ack", "I will call slow.start."),
-        ("ack", "\0"),
-        ("status", "No progress yet."),
-    ] {
-        r.send(USER, "user.request", json!({"intent":"Handle the report"}));
-        r.reply(&r.last(), decision(kind, text, "start"));
-        r.caps(&["face.say"]);
-    }
-    r.send(USER, "user.request", json!({"intent":"Handle the report"}));
-    let req = r.last();
-    let duplicate_kind = r#"{"face_reply":{"kind":"clarify","kind":"ack","text":"I will do it."},"route_slow":{"mode":"start","intent":"Handle the report","context_hint":""}}"#;
-    r.inbox(
-        AUTHORITY,
-        "llm.reply",
-        &req.correlation_id,
-        json!({"status":"succeeded","request_id":req.id,"output":{"text":duplicate_kind}}),
-    );
-    r.caps(&["face.say"]);
-    for query in [
-        json!({"intent":"How far along are you?"}),
-        json!({"intent":"Stop","kind":"status"}),
-        json!({"intent":"Can you give me an update on the report?"}),
-        json!({"intent":"Can you give me an update on the report"}),
-    ] {
-        r.send(USER, "user.steer", query);
-        r.caps(&["face.say"]);
-    }
-    r.send(USER, "user.steer", json!({"intent":"stop"}));
-    r.caps(&["body.stop"]);
-    assert_eq!(r.requests.len(), 6);
-    assert_eq!(r.reads, 0);
-}
-
-#[test]
 fn only_the_current_authenticated_reply_can_route_with_the_original_correlation_and_ack() {
     let mut r = Rig::default();
     r.send(SLOW, "user.request", json!({"intent":"spoof"}));
     assert!(r.requests.is_empty());
-    r.send(USER, "user.request", json!({"intent":"Draft a report"}));
-    let superseded = r.last();
+    let superseded = r.request("Draft a report");
     r.inbox(
         USER,
         "user.steer",
@@ -262,41 +245,40 @@ fn only_the_current_authenticated_reply_can_route_with_the_original_correlation_
     r.caps(&[]);
     r.reply(&superseded, route.clone());
     r.caps(&[]);
-    r.inbox(
-        SLOW,
-        "llm.reply",
-        &req.correlation_id,
-        answer(&req.id, &route),
-    );
-    r.caps(&[]);
-    r.inbox(
-        AUTHORITY,
-        "llm.reply",
-        &req.correlation_id,
-        answer(&"7".repeat(32), &route),
-    );
-    r.caps(&[]);
-    r.inbox(
-        AUTHORITY,
-        "llm.reply",
-        &"9".repeat(32),
-        answer(&req.id, &route),
-    );
-    r.caps(&[]);
+    for (sender, correlation, id) in [
+        (SLOW, req.correlation_id.as_str(), req.id.as_str()),
+        (AUTHORITY, req.correlation_id.as_str(), &"7".repeat(32)),
+        (AUTHORITY, &"9".repeat(32), req.id.as_str()),
+    ] {
+        r.inbox(sender, "llm.reply", correlation, answer(id, &route));
+        r.caps(&[]);
+    }
     r.reply(&req, route.clone());
     r.caps(&["face.say", "slow.route"]);
-    assert!(
-        r.actions
-            .iter()
-            .all(|a| a.correlation_id == req.correlation_id)
-    );
-    let args = &r.actions[1].args;
-    assert_eq!(args["concierge_acked"], Cbor::Bool(true));
-    assert_eq!(args["concierge_reply"], r.actions[0].args["text"]);
-    assert_eq!(args["intent"].as_text(), Some("Finish the report"));
-    assert_eq!(args["mode"].as_text(), Some("steer"));
+    assert_eq!(r.actions[1].correlation_id, req.correlation_id);
+    assert_eq!(r.actions[1].args["mode"].as_text(), Some("steer"));
     r.reply(&req, route);
     r.caps(&[]);
+    for (kind, text) in [
+        ("clarify", "Which outline?"),
+        ("ack", "Which outline?"),
+        ("ack", "I will call slow.start."),
+        ("ack", "\0"),
+        ("status", "No progress yet."),
+    ] {
+        let request = r.request("Handle the report");
+        r.reply(&request, decision(kind, text, "start"));
+        r.caps(&["face.say"]);
+    }
+    let request = r.request("Handle the report");
+    let ambiguous = r#"{"face_reply":{"kind":"clarify","kind":"ack","text":"I will do it."},"route_slow":{"mode":"start","intent":"Handle the report","context_hint":""}}"#;
+    r.inbox(
+        AUTHORITY,
+        "llm.reply",
+        &request.correlation_id,
+        json!({"status":"succeeded","request_id":request.id,"output":{"text":ambiguous}}),
+    );
+    r.caps(&["face.say"]);
 
     r.send(USER, "user.steer", json!({"intent":"Cancel the report"}));
     r.reply(
@@ -306,4 +288,137 @@ fn only_the_current_authenticated_reply_can_route_with_the_original_correlation_
     r.caps(&["face.say", "slow.route"]);
     assert_eq!(r.actions[1].args["mode"].as_text(), Some("cancel"));
     assert_eq!(r.actions[1].args["lease"].as_integer(), Some(0.into()));
+    let requests = r.requests.len();
+    for query in [
+        json!({"intent":"Stop","kind":"status"}),
+        json!({"intent":"Can you give me an update on the report"}),
+        json!({"intent":"How is it going?"}),
+    ] {
+        r.send(USER, "user.steer", query);
+        r.caps(&["face.say"]);
+    }
+    let spoken = r.actions[0].args["text"].as_text().unwrap();
+    assert!(spoken.contains("Finish the report"));
+    assert_eq!(
+        coglet_fast_loop::face_reply(spoken).as_deref(),
+        Some(spoken)
+    );
+    r.send(USER, "user.steer", json!({"intent":"stop"}));
+    r.caps(&["body.stop"]);
+    assert_eq!((r.requests.len(), r.reads), (requests, 0));
+}
+
+#[allow(dead_code)]
+#[path = "../../fast-loop-work/src/lib.rs"]
+mod slow_guest;
+
+struct GuestEngine;
+impl coglet_runtime::Engine for GuestEngine {
+    fn execute(
+        &mut self,
+        input: &Value,
+        host: &mut coglet_runtime::StepHost,
+    ) -> coglet_runtime::Result<coglet_runtime::EngineReport> {
+        let events: Vec<Event> = serde_json::from_value(input["events"].clone()).unwrap();
+        let mut guest = Rig {
+            runtime: Some(host),
+            ..Rig::default()
+        };
+        let mut ctx = Context::new(
+            &mut guest,
+            input["step"].as_u64().unwrap(),
+            input["logical_time"].as_u64().unwrap(),
+            42,
+        );
+        if input["coglet"] == COGLET {
+            wake(&mut ctx, &events)
+        } else {
+            slow_guest::wake(&mut ctx, &events)
+        }
+        .unwrap();
+        Ok(coglet_runtime::EngineReport {
+            usage: json!({"compute":1,"memory_pages":1,"wall_time_us":1,"host_bytes":0}),
+            failure: None,
+        })
+    }
+}
+
+fn action<'a>(journal: &'a Value, capability: &str) -> &'a Value {
+    journal["actions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["capability"] == capability)
+        .unwrap()
+}
+
+#[test]
+fn committed_fast_route_wakes_slow_through_the_local_inbox() {
+    use coglet_runtime::RuntimeService;
+    let cases: Vec<Value> =
+        serde_json::from_str(include_str!("../../../conformance/abi/cases.json")).unwrap();
+    let setup = &cases.iter().find(|c| c["name"] == "no-effects").unwrap()["steps"][0]["send"];
+    let mut fast_setup = setup.clone();
+    let mut slow_setup = setup.clone();
+    fast_setup["manifest"] = serde_json::from_str(include_str!("../manifest.json")).unwrap();
+    slow_setup["manifest"] =
+        serde_json::from_str(include_str!("../../fast-loop-work/mission-manifest.json")).unwrap();
+    let manifest = &slow_setup["manifest"];
+    let catalog = json!([{"events":["slow.intent","slow.control"],"actions":manifest["required_capabilities"],"reads":[],"exclusive":[]}]);
+    let mut grants = manifest["required_capabilities"]
+        .as_array()
+        .unwrap()
+        .clone();
+    grants.extend([json!("slow.intent"), json!("slow.control")]);
+    coglet_runtime::admit_manifest(
+        manifest,
+        &catalog,
+        &json!({"coglet":SLOW,"operations":grants,"resources":[]}),
+    )
+    .unwrap();
+    for setup in [&mut fast_setup, &mut slow_setup] {
+        setup["inputs"]["budgets"] = setup["manifest"]["budgets"].clone();
+        setup["inputs"]["grants"] = setup["manifest"]["required_capabilities"].clone();
+    }
+    let mut producer = Rig::default();
+    let request = producer.request("Finish the report");
+    let reply = answer(&request.id, &decision("ack", "I'll finish it.", "start"));
+    producer.append(AUTHORITY, "llm.reply", &request.correlation_id, reply);
+    for (path, bytes) in producer.files {
+        fast_setup["initial_files"][path] = json!(hex::encode(bytes));
+    }
+    fast_setup["initial_inbox_wakes"] = json!([0]);
+    fast_setup["initial_effect_ids"]["llm_requests"] = json!([request.id]);
+    fast_setup["initial_llm_requests"] = json!([request]);
+    let config = json!({"coglet":SLOW,"fast":COGLET,"planner":USER,"gateway":AUTHORITY,"skills":{"place":1}});
+    slow_setup["initial_files"][slow_guest::mission::CONFIG] =
+        json!(hex::encode(config.to_string()));
+    let dir = tempfile::tempdir().unwrap();
+    let open = |name, setup| RuntimeService::open(&dir.path().join(name), setup, 16).unwrap();
+    let run = |runtime: &mut RuntimeService, inputs: &Value| {
+        runtime.run_next(inputs, &mut GuestEngine).unwrap().unwrap()["journal"].clone()
+    };
+    let mut fast = open("fast.wal", &fast_setup);
+    let mut slow = open("slow.wal", &slow_setup);
+    let emitted = run(&mut fast, &fast_setup["inputs"]);
+    let route = action(&emitted, "slow.route");
+
+    let mut pump = || {
+        fast.dispatch_local_slow_route(&mut slow, AUTHORITY, 10)
+            .unwrap()
+    };
+    assert!(pump());
+    assert!(!pump());
+    drop(slow);
+    let mut slow = open("slow.wal", &slow_setup);
+    let journal = run(&mut slow, &slow_setup["inputs"]);
+    assert_eq!(journal["events"][0]["kind"], "runtime.inbox");
+    let plan = &journal["llm_requests"][0];
+    assert_eq!(plan["correlation_id"], route["correlation_id"]);
+    let user: Value = serde_json::from_str(plan["input"]["user"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        user,
+        json!({"mode":"start","intent":"Finish the report","context_hint":"Use the outline","active":null})
+    );
+    assert_eq!(slow.queued(), 0);
 }

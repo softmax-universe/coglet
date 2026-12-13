@@ -144,7 +144,6 @@ struct Planning {
     id: String,
     correlation: String,
     intent: String,
-    reply: String,
     extend: Option<String>,
 }
 
@@ -152,7 +151,7 @@ fn route<H: Host>(
     ctx: &mut Context<'_, H>,
     c: &Config,
     s: &mut State,
-    e: &Event,
+    correlation: &str,
     p: &Value,
 ) -> Result<()> {
     let [mode, intent, hint, reply] = ["mode", "intent", "context_hint", "concierge_reply"]
@@ -162,7 +161,7 @@ fn route<H: Host>(
         || !bounded(intent)
         || hint.len() > 512
         || !ack_text(reply)
-        || s.requests.contains(&e.correlation_id)
+        || s.requests.iter().any(|request| request == correlation)
     {
         return Ok(());
     }
@@ -173,7 +172,7 @@ fn route<H: Host>(
         "cancel" => {
             s.planning = None;
             if let Some(m) = s.active.as_mut().filter(|m| m.status == "working") {
-                m.correlation.clone_from(&e.correlation_id);
+                m.correlation = correlation.into();
                 preempt(ctx, c, m, &mut s.cancelling, true)?;
             }
             return Ok(());
@@ -189,7 +188,7 @@ fn route<H: Host>(
         "active":active.map(|m| json!({"intent":m.intent,"progress":m.progress,"evidence":m.evidence}))});
     let request = LlmRequest {
         id: id.clone(),
-        correlation_id: e.correlation_id.clone(),
+        correlation_id: correlation.into(),
         capability: "llm.complete".into(),
         model: "reasoning".into(),
         input: BTreeMap::from([
@@ -199,9 +198,8 @@ fn route<H: Host>(
     };
     s.planning = ctx.llm(&request).is_ok().then(|| Planning {
         id,
-        correlation: e.correlation_id.clone(),
+        correlation: correlation.into(),
         intent: intent.into(),
-        reply: reply.into(),
         extend,
     });
     Ok(())
@@ -238,7 +236,7 @@ fn planned<H: Host>(
         (Reconcile::Replace, r.id, r.intent)
     };
     let mut binding = json!({"request":r.correlation,"reconciliation":mode,"mission":mission,
-        "intent":intent,"concierge_acked":true,"concierge_reply":r.reply});
+        "intent":intent});
     plan.append(binding.as_object_mut().unwrap());
     let Ok(u) = serde_json::from_value::<UserIntent>(Value::Object(plan)) else {
         return Ok(());
@@ -421,7 +419,8 @@ fn reconcile<H: Host>(
     {
         return if modeled { Ok(()) } else { Err(bad()) };
     }
-    let acked = u.concierge_acked && u.concierge_reply.as_deref().is_some_and(ack_text);
+    let acked =
+        modeled || (u.concierge_acked && u.concierge_reply.as_deref().is_some_and(ack_text));
     if s.requests.contains(&u.request) {
         return Ok(());
     }
@@ -738,7 +737,6 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<()> {
             "slow.serving" => &c.planner,
             "slow.intent" => &c.planner,
             "slow.control" => &c.fast,
-            "slow.route" if c.gateway.is_some() => &c.fast,
             "runtime.inbox" if e.source == c.coglet && c.gateway.is_some() => {
                 let upto = e
                     .payload
@@ -757,10 +755,14 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<()> {
                     {
                         return Err(bad());
                     }
-                    if event["kind"] == "llm.reply"
-                        && event["source"].as_str() == c.gateway.as_deref()
-                    {
-                        planned(ctx, &c, &mut s, correlation, &event["payload"])?;
+                    match event["kind"].as_str() {
+                        Some("slow.route") if event["source"] == c.fast => {
+                            route(ctx, &c, &mut s, correlation, &event["payload"])?;
+                        }
+                        Some("llm.reply") if event["source"].as_str() == c.gateway.as_deref() => {
+                            planned(ctx, &c, &mut s, correlation, &event["payload"])?;
+                        }
+                        _ => {}
                     }
                     s.inbox = (s.inbox.0.checked_add(1).ok_or_else(bad)?, offset);
                 }
@@ -820,8 +822,6 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<()> {
                     )?;
                 }
             }
-        } else if e.kind == "slow.route" {
-            route(ctx, &c, &mut s, e, &p)?;
         } else if e.kind == "slow.intent" {
             let u: UserIntent = serde_json::from_value(p).map_err(|_| bad())?;
             if u.reconciliation != Reconcile::Query && !s.requests.contains(&u.request) {

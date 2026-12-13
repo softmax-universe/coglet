@@ -574,11 +574,15 @@ dependencies = [
  "coglet-engine-wasmtime",
  "coglet-fast-loop",
  "coglet-guest-rust",
+ "coglet-memory",
+ "coglet-runtime",
  "coglet-transform",
  "coglet-types",
+ "hex",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tempfile",
 ]
 
 [[package]]

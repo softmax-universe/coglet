@@ -11,13 +11,11 @@ mod routing;
 const SLOW: &str = "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const FAST: &str = "coglet:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 const PLAN: &str = "coglet:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
-const GATEWAY: &str = "hub:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd";
 const CORR: &str = "11111111111111111111111111111111";
 #[derive(Clone, Default)]
 struct Sim {
     files: BTreeMap<String, Vec<u8>>,
     actions: Vec<Value>,
-    llm: Option<Vec<Value>>,
     deny: bool,
 }
 impl Host for Sim {
@@ -34,13 +32,6 @@ impl Host for Sim {
     }
     fn call(&mut self, op: Operation, b: &[u8]) -> i32 {
         if op == Operation::Timer {
-            return 0;
-        }
-        if op == Operation::Llm {
-            self.llm
-                .as_mut()
-                .expect("LLM in a deterministic fixture")
-                .push(coglet_types::decode_typed("abi::llm-request", b).unwrap());
             return 0;
         }
         assert_eq!(op, Operation::Emit, "no model/body host calls");
@@ -62,7 +53,6 @@ impl Host for Sim {
 struct Rig {
     sim: Sim,
     seq: u64,
-    correlation: &'static str,
 }
 impl Rig {
     fn new() -> Self {
@@ -70,15 +60,11 @@ impl Rig {
         let config = json!({"coglet":SLOW,"fast":FAST,"planner":PLAN});
         sim.files
             .insert(mission::CONFIG.into(), serde_json::to_vec(&config).unwrap());
-        Self {
-            sim,
-            seq: 0,
-            correlation: CORR,
-        }
+        Self { sim, seq: 0 }
     }
     fn send(&mut self, source: &str, kind: &str, p: Value) -> Result<Vec<Value>, HostError> {
         self.seq += 1;
-        let e:Event=serde_json::from_value(json!({"source":source,"kind":kind,"seq":self.seq,"logical_time":1,"correlation_id":self.correlation,"payload":p})).unwrap();
+        let e:Event=serde_json::from_value(json!({"source":source,"kind":kind,"seq":self.seq,"logical_time":1,"correlation_id":CORR,"payload":p})).unwrap();
         let mut staged = self.sim.clone();
         let at = staged.actions.len();
         wake(&mut Context::new(&mut staged, self.seq, 1, 42), &[e])?;
@@ -193,7 +179,7 @@ fn missing_receipts_and_failed_effects_cannot_publish_progress_or_replace_state(
 }
 fn fast(r: &mut Rig, router: &routing::Router, source: &str, kind: &str, p: Value) -> Vec<Value> {
     r.seq += 1;
-    let e:Event=serde_json::from_value(json!({"source":source,"kind":kind,"seq":r.seq,"logical_time":1,"correlation_id":r.correlation,"payload":p})).unwrap();
+    let e:Event=serde_json::from_value(json!({"source":source,"kind":kind,"seq":r.seq,"logical_time":1,"correlation_id":CORR,"payload":p})).unwrap();
     let at = r.sim.actions.len();
     router
         .wake(&mut Context::new(&mut r.sim, r.seq, 1, 42), &[e])
@@ -209,25 +195,13 @@ fn action(a: &[Value], name: &str) -> Value {
 fn receipt(r: &mut Rig, router: &routing::Router, a: &Value, mut p: Value) -> Vec<Value> {
     p["id"] = a["id"].clone();
     p["correlation_id"] = json!(CORR);
-    fast_inbox(r, router, PLAN, "action.outcome", p)
-}
-fn inbox(r: &mut Rig, source: &str, kind: &str, p: Value) -> Value {
     let bytes = r.sim.files.entry("/data/inbox.jsonl".into()).or_default();
     let index = bytes.iter().filter(|b| **b == b'\n').count();
     let id = format!("{:032x}", index + 100);
-    let row = json!({"index":index,"id":id,"sender":source,"event":{"source":source,"seq":r.seq+1,"kind":kind,"logical_time":1,"correlation_id":r.correlation,"payload":p}});
+    let row = json!({"index":index,"id":id,"sender":PLAN,"event":{"source":PLAN,"seq":r.seq+1,"kind":"action.outcome","logical_time":1,"correlation_id":CORR,"payload":p}});
     bytes.extend(serde_json::to_vec(&row).unwrap());
     bytes.push(b'\n');
-    json!({"index":index,"id":id})
-}
-fn fast_inbox(
-    r: &mut Rig,
-    router: &routing::Router,
-    source: &str,
-    kind: &str,
-    p: Value,
-) -> Vec<Value> {
-    let wake = inbox(r, source, kind, p);
+    let wake = json!({"index":index,"id":id});
     fast(r, router, FAST, "runtime.inbox", wake)
 }
 fn start(r: &mut Rig, router: &routing::Router) -> Value {
@@ -251,7 +225,7 @@ fn router() -> routing::Router {
     routing::Router(routing::Config {
         coglet: FAST.into(),
         user: PLAN.into(),
-        llm_sender: GATEWAY.into(),
+        llm_sender: "hub:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd".into(),
         world: PLAN.into(),
         slow: SLOW.into(),
         body: PLAN.into(),
@@ -466,86 +440,4 @@ fn refused_reflex_fence_reports_help_without_losing_mission_identity() {
             .is_empty()
     );
     assert_eq!(r.state().seen[FAST], r.seq);
-}
-
-#[test]
-fn concierge_handoff_marks_only_the_duplicate_working_preamble() {
-    let mut r = Rig::new();
-    let router = router();
-    r.sim.llm = Some(vec![]);
-    let config =
-        json!({"coglet":SLOW,"fast":FAST,"planner":PLAN,"gateway":GATEWAY,"skills":{"place":1}});
-    r.sim
-        .files
-        .insert(mission::CONFIG.into(), serde_json::to_vec(&config).unwrap());
-    const EARLIER: &str = "22222222222222222222222222222222";
-    for (goal, correlation) in [("Draft", EARLIER), ("Build", CORR)] {
-        r.correlation = correlation;
-        fast(
-            &mut r,
-            &router,
-            PLAN,
-            "user.request",
-            json!({"intent":goal}),
-        );
-        let request = r.sim.llm.as_ref().unwrap().last().unwrap()["id"].clone();
-        let decision = json!({"face_reply":{"kind":"ack","text":"[concierge] I'll   do it. [concierge_acked]"},
-            "route_slow":{"mode":"start","intent":goal,"context_hint":"Use the outline"}});
-        let actions = fast_inbox(
-            &mut r,
-            &router,
-            GATEWAY,
-            "llm.reply",
-            json!({"request_id":request,"status":"succeeded","output":{"text":decision.to_string()}}),
-        );
-        assert_eq!(action(&actions, "face.say")["args"]["text"], "I'll do it.");
-        let route = action(&actions, "slow.route");
-        assert_eq!(route["correlation_id"], correlation);
-        let args = route["args"].clone();
-        let count = r.sim.llm.as_ref().unwrap().len();
-        r.send(PLAN, "slow.route", args.clone()).unwrap();
-        assert_eq!(r.sim.llm.as_ref().unwrap().len(), count);
-        assert!(r.send(FAST, "slow.route", args).unwrap().is_empty());
-        assert_eq!(r.sim.llm.as_ref().unwrap().len(), count + 1);
-    }
-    let calls = r.sim.llm.as_ref().unwrap();
-    let (first, second) = (&calls[1], &calls[3]);
-    assert_eq!(first["input"]["system"], second["input"]["system"]);
-    assert!(
-        second["input"]["system"]
-            .as_str()
-            .unwrap()
-            .contains(r#""place":1"#)
-    );
-    assert_ne!(first["input"]["user"], second["input"]["user"]);
-    let user: Value = serde_json::from_str(second["input"]["user"].as_str().unwrap()).unwrap();
-    assert_eq!(
-        user,
-        json!({"mode":"start","intent":"Build","context_hint":"Use the outline","active":null})
-    );
-    assert_eq!(second["correlation_id"], CORR);
-    let plan =
-        json!({"total":10,"unit":"blocks","phase":"placing","evidence":"placed","tasks":tasks()});
-    let id = second["id"].as_str().unwrap().to_owned();
-    let reply = json!({"request_id":id,"status":"succeeded","output":{"text":plan.to_string()}});
-    assert!(
-        r.send(GATEWAY, "llm.reply", reply.clone())
-            .unwrap()
-            .is_empty()
-    );
-    let wake = inbox(&mut r, GATEWAY, "llm.reply", reply);
-    let out = r.send(SLOW, "runtime.inbox", wake.clone()).unwrap();
-    assert!(cap(&out, "slow.start"));
-    let report = action(&out, "intent.report");
-    assert_eq!(report["correlation_id"], CORR);
-    assert_eq!(report["args"]["concierge_acked"], true);
-    assert_eq!(report["args"]["intent"], "Build");
-    assert!(r.send(SLOW, "runtime.inbox", wake).unwrap().is_empty());
-    assert!(cap(&r.control(control("acquired", &id, 1, 0)), "slow.step"));
-    let mut verified = control("verified", &id, 1, 1);
-    verified["evidence"] = json!({"placed":3});
-    let out = r.control(verified);
-    let report = action(&out, "intent.report");
-    assert!(report["args"].get("concierge_acked").is_none());
-    assert_eq!(report["args"]["progress"]["done"], 3);
 }

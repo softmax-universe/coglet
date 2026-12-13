@@ -5,7 +5,6 @@ use coglet_face::{
 };
 use coglet_fast_loop_work::mission;
 use coglet_guest_rust::{Action, Context, Event, Host, HostError, Operation};
-use coglet_types::Value as Cbor;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 const SLOW: &str = "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -879,12 +878,10 @@ fn acknowledged_slow_preamble_updates_progress_without_duplicate_chat_or_speech(
     let mut tagged = focus(1, "castle");
     tagged.payload.insert(
         "intent".into(),
-        Cbor::Text("[concierge_acked] Build a castle [concierge]".into()),
+        "[concierge_acked] Build a castle [concierge]".into(),
     );
     let mut prep = report(1, "castle", "working", 0, 10);
-    prep.payload.remove("question");
-    prep.payload
-        .insert("concierge_acked".into(), Cbor::Bool(true));
+    prep.payload.insert("concierge_acked".into(), true.into());
     let first = inbox(&mut m, &[tagged, prep]);
     let actions = run(&mut m, 1, &[first]).unwrap();
     assert_eq!(
@@ -917,13 +914,8 @@ fn concierge_face_reply_uses_the_pinned_router_inbox_and_face_speech_ownership()
             .unwrap()
             .is_empty()
     );
-    let w = inbox(
-        &mut m,
-        &[
-            event(&format!("hub:{}", "f".repeat(64)), "face.say", 2, untrusted),
-            say,
-        ],
-    );
+    let foreign = event(&format!("hub:{}", "f".repeat(64)), "face.say", 2, untrusted);
+    let w = inbox(&mut m, &[foreign, say]);
     let actions = run(&mut m, 2, &[w]).unwrap();
     for cap in ["face.chat", "speech.speak_chunk"] {
         assert_eq!(args(last(&actions, cap))["text"], "I'll use the outline.");
