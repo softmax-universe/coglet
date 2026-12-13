@@ -1,3 +1,4 @@
+import CogletTypes
 import XCTest
 @testable import SoftmaxAppSurface
 

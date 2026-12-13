@@ -668,8 +668,7 @@ fn durable_terminal(path: &Path) -> bool {
         .staged_boundary
         .as_ref()
         .map_or(&state.runtime, |s| &s.runtime);
-    let messages =
-        crate::boundary::inbox_with_profile(&runtime.files, runtime.contract_profile).unwrap();
+    let messages = crate::boundary::inbox_shared(&runtime.files, runtime.contract_profile).unwrap();
     state.guest_read_attempts.is_empty()
         && state.guest_read_preparations.is_empty()
         && messages.len() == 1

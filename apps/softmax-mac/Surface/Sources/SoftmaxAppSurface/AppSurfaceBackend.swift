@@ -21,12 +21,12 @@ public struct AppSurfaceCapture: Sendable {
     /// hopping synchronously back to a SwiftUI/native getter.
     func read(_ operation: String, args: CBORValue) throws -> CBORValue {
         if operation == "softmax.app.state" {
-            try CBORCodec.validate("app-empty", args)
-            try CBORCodec.validate("app-state-result", state)
+            try AppCBORCodec.validate("app-empty", args)
+            try AppCBORCodec.validate("app-state-result", state)
             return state
         }
         guard operation == "softmax.app.controls" else { throw AppSurfaceFailure.unsupported }
-        try CBORCodec.validate("app-controls-args", args)
+        try AppCBORCodec.validate("app-controls-args", args)
         guard case .text(let window)? = args["window"], case .unsigned(let limit)? = args["limit"],
               let rows = controls[window] else { throw AppSurfaceFailure.unavailable }
         let start: Int
@@ -41,7 +41,7 @@ public struct AppSurfaceCapture: Sendable {
         let next: CBORValue = end < rows.count ? .text(cursorIdentity + ":" + window + ":" + String(end)) : .null
         let value = CBORValue.map([.init("revision", .unsigned(revision)), .init("window", .text(window)),
             .init("controls", .array(Array(rows[start..<end]))), .init("next", next)])
-        try CBORCodec.validate("app-controls-result", value)
+        try AppCBORCodec.validate("app-controls-result", value)
         guard try CBORCodec.encodeProfile(value).count <= 250_000 else { throw AppSurfaceFailure.exhausted }
         return value
     }
@@ -191,10 +191,9 @@ public final class AppSurfaceMailbox: @unchecked Sendable {
         case "softmax.app.window_changed": rule = "app-window-changed"
         default: throw NativeSurfaceError("invalid_argument")
         }
-        try CBORCodec.validate(rule, payload)
+        try AppCBORCodec.validate(rule, payload)
         let bytes = try CBORCodec.encodeProfile(payload)
         guard bytes.count <= 262_144 else { retire(); throw NativeSurfaceError("resource_exhausted") }
-        let copied = try CogletTypes.CBORCodec.decodeProfile(bytes)
         guard case .unsigned(let revision)? = payload["revision"] else { throw NativeSurfaceError("invalid_argument") }
         lock.lock(); defer { lock.unlock() }
         let now = try sampleLocked()
@@ -205,7 +204,7 @@ public final class AppSurfaceMailbox: @unchecked Sendable {
             active = false; retired = true; capture = nil; self.grant = nil; nativeEvents = []; eventBytes = 0
             throw NativeSurfaceError("resource_exhausted")
         }
-        eventRevision = revision; nativeEvents.append((operation, copied)); eventBytes += bytes.count
+        eventRevision = revision; nativeEvents.append((operation, payload)); eventBytes += bytes.count
     }
     public func drainEvents() -> [(operation: String, payload: CogletTypes.CBORValue)] {
         lock.lock(); defer { lock.unlock() }
@@ -250,7 +249,7 @@ public final class AppSurfaceMailbox: @unchecked Sendable {
                     let result: NativeSurfaceResult
                     do {
                         let value = try await adapter.performAsync(prepared, authorized: { self.authorizeAsync(ticket) })
-                        result = .succeeded(try CogletTypes.CBORCodec.decodeProfile(CBORCodec.encodeProfile(value)))
+                        result = .succeeded(value)
                     } catch { result = .failed(Self.failure(error)) }
                     self.finishAsync(ticket, result: result)
                 }
@@ -267,7 +266,7 @@ public final class AppSurfaceMailbox: @unchecked Sendable {
                 self.pending[ticket.identity]?.stage = .entered
                 return true
             })
-            result = .succeeded(try CogletTypes.CBORCodec.decodeProfile(CBORCodec.encodeProfile(value)))
+            result = .succeeded(value)
         } catch { result = .failed(Self.failure(error)) }
         lock.lock(); defer { lock.unlock() }
         // Preserve a queued cancellation. Entered effects retain their actual
@@ -380,8 +379,7 @@ public final class AppSurfaceBackend: SurfaceNativeBackend {
         prepared = nil
         do {
             guard case .text(let operation)? = action["capability"], let args = action["args"] else { throw AppSurfaceFailure.invalidArguments }
-            let nativeArgs = try CBORCodec.decodeProfile(CogletTypes.CBORCodec.encodeProfile(args))
-            prepared = (action, try mailbox.snapshot(requireCapacity: true).directory.prepare(operation, args: nativeArgs))
+            prepared = (action, try mailbox.snapshot(requireCapacity: true).directory.prepare(operation, args: args))
         } catch { throw AppSurfaceMailbox.failure(error) }
     }
     public func begin(action: CogletTypes.CBORValue, epoch: UInt64, now: UInt64) throws -> NativeSurfaceResult? {
@@ -393,9 +391,7 @@ public final class AppSurfaceBackend: SurfaceNativeBackend {
     public func read(operation: String, args: CogletTypes.CBORValue, owner: String, now: UInt64) throws -> CogletTypes.CBORValue {
         do {
             let capture = try mailbox.snapshot()
-            let input = try CBORCodec.decodeProfile(CogletTypes.CBORCodec.encodeProfile(args))
-            let result = try capture.read(operation, args: input)
-            let value = try CogletTypes.CBORCodec.decodeProfile(CBORCodec.encodeProfile(result))
+            let value = try capture.read(operation, args: args)
             guard mailbox.isCurrent(capture) else { throw NativeSurfaceError("unavailable") }
             return value
         } catch { throw AppSurfaceMailbox.failure(error) }

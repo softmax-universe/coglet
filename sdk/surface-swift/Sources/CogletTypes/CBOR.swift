@@ -154,17 +154,27 @@ extension Swift.Array: CBORConvertible where Element: CBORConvertible {
     }
 }
 
-internal struct SchemaField: Sendable {
-    let name: Swift.String
-    let optional: Swift.Bool
-    let node: SchemaNode
+public struct SchemaField: Sendable {
+    public let name: Swift.String
+    public let optional: Swift.Bool
+    public let node: SchemaNode
+    public init(name: Swift.String, optional: Swift.Bool, node: SchemaNode) {
+        self.name = name
+        self.optional = optional
+        self.node = node
+    }
 }
-internal struct SchemaTupleItem: Sendable {
-    let min: Swift.UInt64
-    let max: Swift.UInt64?
-    let node: SchemaNode
+public struct SchemaTupleItem: Sendable {
+    public let min: Swift.UInt64
+    public let max: Swift.UInt64?
+    public let node: SchemaNode
+    public init(min: Swift.UInt64, max: Swift.UInt64?, node: SchemaNode) {
+        self.min = min
+        self.max = max
+        self.node = node
+    }
 }
-internal indirect enum SchemaNode: Sendable {
+public indirect enum SchemaNode: Sendable {
     case reference(Swift.String), union([SchemaNode]), literal(CBORValue)
     case intersection([SchemaNode]), defaultValue(SchemaNode), tuple([SchemaTupleItem])
     case text, boolean
@@ -188,29 +198,46 @@ public enum CBORCodec {
         return value
     }
     public static func encode(rule: Swift.String, value: CBORValue) throws -> [Swift.UInt8] {
+        try encode(rule: rule, value: value, registry: GeneratedSchema.rules)
+    }
+    public static func encode(rule: Swift.String, value: CBORValue, registry: [Swift.String: SchemaNode]) throws -> [Swift.UInt8] {
         let raw = try encodeProfile(value)
-        try validate(rule, value)
+        try validate(rule, value, registry: registry)
         return raw
     }
     public static func decode(rule: Swift.String, bytes: [Swift.UInt8]) throws -> CBORValue {
+        try decode(rule: rule, bytes: bytes, registry: GeneratedSchema.rules)
+    }
+    public static func decode(rule: Swift.String, bytes: [Swift.UInt8], registry: [Swift.String: SchemaNode]) throws -> CBORValue {
         let value = try decodeProfile(bytes)
-        try validate(rule, value)
+        try validate(rule, value, registry: registry)
         return value
     }
     public static func validate(_ rule: Swift.String, _ value: CBORValue) throws {
-        guard let node = GeneratedSchema.rules[rule] else { throw CBORFailure.invalid("unknown rule: " + rule) }
+        try validate(rule, value, registry: GeneratedSchema.rules)
+    }
+    /// References resolve exclusively in this registry, including nested references.
+    public static func validate(_ rule: Swift.String, _ value: CBORValue, registry: [Swift.String: SchemaNode]) throws {
+        guard let node = registry[rule] else { throw CBORFailure.invalid("unknown rule: " + rule) }
         // Bounds wire trees independently of potentially recursive schema traversal.
         _ = try encodeProfile(value)
-        try validateNode(node, value)
+        try validateNode(node, value, registry: registry, depth: 0)
     }
     internal static func validateNode(_ node: SchemaNode, _ value: CBORValue, depth: Swift.Int = 0) throws {
+        try validateNode(node, value, registry: GeneratedSchema.rules, depth: depth)
+    }
+    public static func validateNode(_ node: SchemaNode, _ value: CBORValue, registry: [Swift.String: SchemaNode]) throws {
+        _ = try encodeProfile(value)
+        try validateNode(node, value, registry: registry, depth: 0)
+    }
+    private static func validateNode(_ node: SchemaNode, _ value: CBORValue, registry: [Swift.String: SchemaNode], depth: Swift.Int) throws {
         // Bound transparent schema hops per value, independently of wire depth.
         // A real container edge resets this budget; encodeProfile bounds the
         // whole value tree before validation. Deep legal trees must not spend
         // their budget on repeated references/intersections at earlier levels.
         guard depth <= 512 else { throw CBORFailure.invalid("schema recursion limit") }
         func check(_ child: SchemaNode, _ v: CBORValue, containerEdge: Swift.Bool = false) throws {
-            try validateNode(child, v, depth: containerEdge ? 0 : depth + 1)
+            try validateNode(child, v, registry: registry, depth: containerEdge ? 0 : depth + 1)
         }
         func countValid(_ count: Swift.Int, _ min: Swift.UInt64, _ max: Swift.UInt64?) -> Swift.Bool {
             Swift.UInt64(count) >= min && (max == nil || Swift.UInt64(count) <= max!)
@@ -246,7 +273,7 @@ public enum CBORCodec {
             }
             guard positions.contains(items.count) else { throw CBORFailure.invalid("tuple shape") }
         case .reference(let rule):
-            guard let child = GeneratedSchema.rules[rule] else { throw CBORFailure.invalid("unknown reference") }
+            guard let child = registry[rule] else { throw CBORFailure.invalid("unknown reference") }
             try check(child, value)
         case .union(let items):
             for child in items { if (try? check(child, value)) != nil { return } }

@@ -27,11 +27,13 @@ SKIP_DIRS = {".git", "target", "node_modules", "__pycache__"}
 DEPENDENCY_KINDS = {"dependencies", "build-dependencies", "dev-dependencies"}
 # (authority package, canonical directory, token). Opening is read-only and not
 # exclusive: patch/rollback/set-aside -> fast-loop/installer; attestation -> router.
+# Retired optimizer envelopes have no live sealing owner. Keep their tokens
+# reserved to Types contract tests rather than granting a replacement authority.
 MESSAGE_RIGHTS = {
     "AcceptedPolicyPatch": ("coglet-gate", "crates/coglet-gate", "GateSealer"),
     "GateAttestation": ("coglet-gate", "crates/coglet-gate", "GateSealer"),
-    "RollbackRequest": ("coglet-optimizer", "crates/coglet-optimizer", "OptimizerSealer"),
-    "SetAsideStatements": ("coglet-optimizer", "crates/coglet-optimizer", "OptimizerSealer"),
+    "RollbackRequest": ("coglet-types", "crates/coglet-types", "OptimizerSealer"),
+    "SetAsideStatements": ("coglet-types", "crates/coglet-types", "OptimizerSealer"),
 }
 
 
@@ -55,10 +57,6 @@ def dependency_tables(table):
 def forbidden(source, destination, directory):
     if source == "coglet-types":
         return True
-    if source == "coglet-brane":
-        return destination != "coglet-types"
-    if source == "coglet-optimizer":
-        return destination == "coglet-hub" or destination.startswith("coglet-engine")
     guest = directory in {"sdk/guest-rust", "sdk/fast-loop", "sdk/memory"}
     # Match identities too, so a rename/move cannot silently drop the boundary.
     guest |= source in {"coglet-guest-rust", "coglet-fast-loop", "coglet-memory"}

@@ -382,6 +382,37 @@ fn original_work_startup_relay_descriptors_do_not_survive_exec() {
     }
 }
 #[test]
+fn original_work_relay_nonblocking_endpoint_waits_for_fragmented_reply() {
+    let (a, mut b) = UnixStream::pair().unwrap();
+    a.set_nonblocking(true).unwrap();
+    let source = Source {
+        coglet: "coglet:test".into(),
+        socket: Mutex::new(Some(a)),
+    };
+    let request = "1".repeat(32);
+    let pin = "2".repeat(64);
+    let handler = std::thread::spawn(move || {
+        let mut frame = [0; 101];
+        b.read_exact(&mut frame).unwrap();
+        let mut reply = vec![84];
+        reply.extend_from_slice(&frame[5..]);
+        reply.extend([0xaa; 32]);
+        reply.extend([0xbb; 32]);
+        reply.extend(123u64.to_be_bytes());
+        reply.extend(456u64.to_be_bytes());
+        for chunk in reply.chunks(11) {
+            std::thread::sleep(Duration::from_millis(1));
+            if b.write_all(chunk).is_err() {
+                break;
+            }
+        }
+    });
+    let result = source.sample(&request, &pin);
+    handler.join().unwrap();
+    assert_eq!(result.unwrap().logical_us, 123);
+}
+
+#[test]
 fn original_work_relay_pin_echo_refusal_and_poison_are_not_cached_evidence() {
     for mode in ["valid", "refused", "wrong", "closed"] {
         let (a, mut b) = UnixStream::pair().unwrap();

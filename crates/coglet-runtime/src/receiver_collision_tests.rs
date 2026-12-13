@@ -54,7 +54,7 @@ fn incoming_action_guest_collision_is_a_durable_rejection_not_unknown_attempt() 
             );
         } else {
             let staged = service.state.staged_boundary.as_ref().unwrap();
-            let inbox = crate::boundary::inbox_with_profile(
+            let inbox = crate::boundary::inbox_shared(
                 &staged.runtime.files,
                 staged.runtime.contract_profile,
             )

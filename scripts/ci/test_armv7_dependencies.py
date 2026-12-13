@@ -87,7 +87,7 @@ class ProvisionTests(unittest.TestCase):
         arm = workflow.split('  armv7-qemu:\n')[1]
         self.assertIn('    timeout-minutes: 15\n', arm)
         self.assertIn('sudo python3 scripts/ci/install_armv7_dependencies.py', arm)
-        self.assertIn('run: bash spikes/wamr-platforms/test-armv7.sh', arm)
+        self.assertIn('run: bash tests/wamr-platforms/test-armv7.sh', arm)
         self.assertIn('cargo test --locked -p coglet-engine-wamr --target armv7-unknown-linux-gnueabihf -- --test-threads=1', arm)
         self.assertEqual(workflow.count("'scripts/ci/*armv7_dependencies.py'"), 2)
 

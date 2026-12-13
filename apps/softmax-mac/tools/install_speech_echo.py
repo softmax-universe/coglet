@@ -206,7 +206,7 @@ def install(output, wal, trap=False, realtime_route=None, *, work_config=None, w
         "original_sha256": digest(raw), "rewritten_sha256": digest(wasm),
         "recipe_sha256": digest(recipe),
         "policy_sha256": digest((ROOT / "docs/adr/0003-determinism-rules.md").read_bytes()),
-        "transform_sha256": digest((ROOT / "spikes/cross-engine-hash/host-wasmtime/src/nancanon.rs").read_bytes()),
+        "transform_sha256": digest((ROOT / "crates/coglet-engine/src/nancanon.rs").read_bytes()),
     }
     budgets = {"compute": 100_000_000, "compute_mode": COMPUTE_MODE, "memory_pages": 256,
                "wall_time_us": 5_000_000, "max_events": 16, "host_bytes": 1_000_000}

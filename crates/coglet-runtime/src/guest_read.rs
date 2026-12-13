@@ -178,7 +178,7 @@ fn validate_negative_wake(profile: ContractProfile, record: &Value) -> Result<()
     let path = "/data/inbox.jsonl";
     let bytes = record["input_files"][path].as_str().ok_or(invalid)?;
     let snapshot = crate::Snapshot::new(BTreeMap::from([(path.into(), bytes.into())]))?;
-    let inbox = crate::boundary::inbox_with_profile(&snapshot, profile)?;
+    let inbox = crate::boundary::inbox_shared(&snapshot, profile)?;
     let index = wake["payload"]["index"]
         .as_u64()
         .and_then(|index| usize::try_from(index).ok())

@@ -2,8 +2,7 @@
 
 This is a trusted-local, in-process host adapter. It is not a new Router wire
 service, socket method, capability grant, second registry or remote basis
-transport. The pure `coglet-optimizer` scheduler remains independent of Router and
-engine crates. The Optimizer owns Factory tickets and `manage.patch` decisions;
+transport. The experimental `coglet-optimizer` scheduler is retired. The Optimizer role owns Factory tickets and `manage.patch` decisions;
 the host adapter composes the existing Router kernel/Store and runtime producer.
 Policy stays DRAFT; this is not full M3 qualification.
 

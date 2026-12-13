@@ -11,6 +11,7 @@ pub struct Snapshot(
     std::sync::OnceLock<String>,
     // Private in-memory historical hash mode; never persisted or caller-set.
     bool,
+    pub(crate) std::sync::Arc<crate::boundary::InboxCaches>,
     #[cfg(feature = "native-engine")] std::sync::OnceLock<coglet_fs::Snapshot>,
 );
 
@@ -165,6 +166,7 @@ impl Snapshot {
             std::sync::Arc::new(files),
             std::sync::OnceLock::new(),
             crate::hash_upgrade::historical(),
+            Default::default(),
             #[cfg(feature = "native-engine")]
             std::sync::OnceLock::new(),
         ))
@@ -173,7 +175,7 @@ impl Snapshot {
     #[cfg(all(test, feature = "native-engine"))]
     pub(crate) fn from_fs(decoded: coglet_fs::Snapshot) -> Result<Self> {
         let snapshot = Self::new(decoded.export())?;
-        let _ = snapshot.3.set(decoded);
+        let _ = snapshot.4.set(decoded);
         Ok(snapshot)
     }
 
@@ -194,14 +196,17 @@ impl Snapshot {
             };
             files.insert(path.to_owned(), encoded);
         }
-        let snapshot = Self::new(files)?;
-        let _ = snapshot.3.set(decoded);
+        let mut snapshot = Self::new(files)?;
+        if prior.read("/data/inbox.jsonl").ok() == decoded.read("/data/inbox.jsonl").ok() {
+            snapshot.3 = self.3.clone();
+        }
+        let _ = snapshot.4.set(decoded);
         Ok(snapshot)
     }
 
     #[cfg(feature = "native-engine")]
     pub(crate) fn decoded_fs(&self) -> Result<&coglet_fs::Snapshot> {
-        if let Some(decoded) = self.3.get() {
+        if let Some(decoded) = self.4.get() {
             return Ok(decoded);
         }
         let map = self
@@ -210,8 +215,8 @@ impl Snapshot {
             .map(|(path, encoded)| Ok((path.clone(), decode_hex(encoded)?)))
             .collect::<Result<BTreeMap<_, _>>>()?;
         let decoded = coglet_fs::Snapshot::from_files(map).map_err(|e| e.to_string())?;
-        let _ = self.3.set(decoded);
-        Ok(self.3.get().expect("immutable decoded cache initialized"))
+        let _ = self.4.set(decoded);
+        Ok(self.4.get().expect("immutable decoded cache initialized"))
     }
 
     pub(crate) fn validate_work_executor(&self, executor: &serde_json::Value) -> Result<()> {
@@ -239,7 +244,7 @@ impl Snapshot {
     pub(crate) fn append_host_log(&mut self, line: &[u8]) {
         self.1.take();
         #[cfg(feature = "native-engine")]
-        self.3.take();
+        self.4.take();
         std::sync::Arc::make_mut(&mut self.0)
             .entry("/logs/events.jsonl".into())
             .or_default()
@@ -284,7 +289,9 @@ impl Snapshot {
         }
         let mut next = self.0.as_ref().clone();
         next.insert(path.into(), encoded);
+        let cache = self.3.clone();
         *self = Self::new(next)?;
+        self.3 = cache;
         Ok(())
     }
 }
