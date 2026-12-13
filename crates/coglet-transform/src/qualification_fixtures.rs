@@ -605,7 +605,11 @@ cat "$file"
     #[test]
     fn darwin_pin_admits_only_thin_arm64_macho_executable() {
         let real = std::fs::read(std::env::current_exe().unwrap()).unwrap();
-        assert_eq!(&real[..4], b"\xcf\xfa\xed\xfe", "test host binary is thin Mach-O");
+        assert_eq!(
+            &real[..4],
+            b"\xcf\xfa\xed\xfe",
+            "test host binary is thin Mach-O"
+        );
         let (raw, trust) = fixture_with_executable(Some(real.clone()), None);
         assert!(verify_ci_qualification(&raw, &trust).is_ok());
         let mutate = |f: &dyn Fn(&mut Vec<u8>)| {
@@ -619,9 +623,18 @@ cat "$file"
         elf[18..20].copy_from_slice(&[183, 0]);
         for (label, result) in [
             ("elf", mutate(&|b| *b = elf.clone())),
-            ("fat", mutate(&|b| b[..4].copy_from_slice(b"\xca\xfe\xba\xbe"))),
-            ("x86_64", mutate(&|b| b[4..8].copy_from_slice(&[7, 0, 0, 1]))),
-            ("dylib", mutate(&|b| b[12..16].copy_from_slice(&[6, 0, 0, 0]))),
+            (
+                "fat",
+                mutate(&|b| b[..4].copy_from_slice(b"\xca\xfe\xba\xbe")),
+            ),
+            (
+                "x86_64",
+                mutate(&|b| b[4..8].copy_from_slice(&[7, 0, 0, 1])),
+            ),
+            (
+                "dylib",
+                mutate(&|b| b[12..16].copy_from_slice(&[6, 0, 0, 0])),
+            ),
             ("short", mutate(&|b| b.truncate(16))),
         ] {
             assert_eq!(result.err(), Some(QualificationError::Artifact), "{label}");
