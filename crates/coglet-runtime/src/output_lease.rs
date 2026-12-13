@@ -266,7 +266,7 @@ impl OutputGate {
     }
     /// Only bounded nonblocking sends belong here: do not place blocking callbacks,
     /// allocations, retries, service locks or guest calls in this critical section.
-    fn publish<R>(&self, expose: impl FnOnce() -> R) -> Result<R> {
+    pub(crate) fn publish<R>(&self, expose: impl FnOnce() -> R) -> Result<R> {
         let _held = self
             .publication
             .lock()

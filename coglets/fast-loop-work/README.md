@@ -130,3 +130,97 @@ Optimizer `feature.request` with episode trace, a `slow.set_aside`, and mission
 reconciliation (`needs_help`). Three distinct authenticated `slow.serving`
 `does_not_serve` signals for that mission also audit. In-flight work is cancelled
 through Fast Loop's existing physical fence; a watchdog never invents a pause ack.
+
+## Opt-in one brain, many bodies
+
+The same guest binary also exports the `many::wake` path through its normal
+`wake`. Existing configurations and single-body private protocols are unchanged.
+Install **one** of these roles per instance, with the matching example manifest:
+
+- Dispatcher: `/code/many-bodies.json`, shaped as `many::Config`. `brain` pins
+  one `fast` (this instance), `slow`, `face`, `factory`, and `memory` coglet.
+  `workers` lists 1–16 independent `{coglet, body, skills}` bindings. Worker IDs
+  and body adapter sources must be unique. Use `many-bodies-manifest.json`.
+- Worker: `/code/body-worker.json`, shaped as `many::WorkerConfig`, with
+  `{coglet, dispatcher, memory, body, skills}`. Install the same binary in each
+  independent worker runtime, changing its identity/body binding and manifest
+  ID. Use `body-worker-manifest.json`. Do not install the existing ask or slow
+  mission configs in these worker instances.
+
+Principal values are full `coglet:` / `surface:` IDs with 64 lowercase hex digits.
+Installed configurations are immutable once checkpointed. Provisioning supplies
+existing host grants and authenticated event delivery; none of these payloads
+creates authority. The deployment must bind the dispatcher config's `fast` and
+worker config's `coglet` to their actual running identities (the host also checks
+all emitted identities). Keep the existing shared slow/face/factory/memory
+instances; workers carry a memory principal reference, never a local memory
+snapshot, index, LLM, or cloned brain.
+
+The installed slow source sends `many.submit` with `{parcels: [...]}`. Each parcel
+has `{id, skill, region: {space, min: [x,y,z], max: [x,y,z]}, resources: [...]}`.
+Boxes are half-open, nonempty integer regions. Any intersecting region in the
+same space or shared exclusive resource rejects the entire submission. These
+reservations include queued and cancelling work. Unsupported skills are refused.
+Admission is bounded to 128 lifetime parcel IDs; IDs are never evicted or reused.
+
+The dispatcher emits `worker.assign` with an `Assignment` (worker, installed body, monotonic
+lease, shared memory principal, full parcel), filling idle capable workers in
+installed order. Route it to that exact worker as an authenticated event from
+`brain.fast`. The worker emits `body.work` with `{body, assignment}`. The body
+adapter must enforce the declared parcel boundary and installed skill, and sends
+`body.receipt` from its authenticated installed source with
+`{action: <body.work action ID>, receipt: {assignment, outcome: "completed" | "failed"}}`.
+Both outcomes certify the operation has terminated and its resources are drained.
+Workers forward validated `worker.receipt` events; route these to the dispatcher,
+which emits `many.report` with `{memory, completed, receipt}`. Only completed
+parcels count; no dispatch or cancellation increments progress.
+
+For independent cancellation the installed slow source sends `many.cancel` with
+the exact assignment. Route the emitted `worker.cancel` to that worker. Its
+`body.cancel` uses `{body, assignment}`. The body must fence/drain that lease
+before returning `body.receipt` with the **cancel action ID** and outcome `drained`.
+Completion of the old work action cannot acknowledge cancellation. Worker and
+spatial/resource reservations remain held across restart, missing receipts, or
+transport loss until the matching authenticated drain arrives. Duplicate and
+stale receipts cannot free a replacement lease. State and staged effects require
+the runtime's ordinary atomic step commit; adapters must preserve delivery IDs.
+There is deliberately no timeout-based release, retry, lease stealing, or new
+security subsystem. This primitive requires parcel-aware body adapters and
+parcel-aware adapter integration; it does not retrofit existing adapters.
+
+Production composition is available as `coglet_runtime::many_bodies::Composition`.
+Open it with one private WAL path, the shared `Config`, and ordinary runtime
+setup documents for fast and each worker. It checks the installed role files
+against that config and pins each body to its canonical WAL for the process
+lifetime. Dropping an owner allows that same WAL to recover; a different WAL
+cannot take over, including while an operation is unresolved.
+The WAL lock prevents a second owner of the same composition across processes;
+separate processes still require the adapter supervisor's existing custody.
+`submit`/`cancel` are trusted-local slow-loop ingress. While `next_target` is set,
+select that installed runtime's engine and call `step`; committed actions route
+worker assignments, cancellations and receipts without manual forwarding.
+Slow, face and factory remain existing external services, not cloned worker
+engines. All five brain identities read the same WAL-backed report collection
+through `memory`, including full parcel assignments and terminal outcomes.
+
+Bind each adapter's existing `OutputGate` with `bind_output`. The composition
+never enables it. `commands` exposes committed work/cancel commands; `publish`
+calls one nonblocking adapter send under that gate, after durably marking the
+attempt. Supply a trusted runtime logical clock callback: deadlines are checked
+under publication custody. The send callback retains the adapter's existing
+grant/catalog/epoch checks. Cancel publication follows the original work attempt;
+terminal or replaced flights cannot publish. Supply terminal responses through `receipt` from the authenticated
+adapter connection. This trusted-local API does not authenticate string IDs;
+do not expose its methods directly to untrusted network callers. A failed or
+interrupted publication is unknown and is never automatically retried. Reopen
+with the exact original config/setups; pending routing, flights, commands and
+shared reports survive, while gates must be explicitly rebound. Each runtime's
+journal is retained in the composition WAL and available through `journals`.
+This opt-in library composition does not start a daemon or provision grants.
+
+Permanent runtime acceptance tests are in `crates/coglet-runtime/tests/many_bodies.rs`:
+`cargo test --locked -p coglet-runtime --no-default-features --test many_bodies`.
+They execute the guest Context against the real transactional StepHost and WAL,
+including connected concurrent outstanding work, shared memory results, cancellation/drain,
+nonoverlap, authenticated-source refusal, restart and deterministic replay.
+They do not qualify physical adapters or Wasm engine execution.

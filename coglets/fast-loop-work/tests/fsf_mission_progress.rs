@@ -440,3 +440,50 @@ fn refused_reflex_fence_reports_help_without_losing_mission_identity() {
     );
     assert_eq!(r.state().seen[FAST], r.seq);
 }
+
+#[test]
+fn public_guest_wake_dispatches_many_bodies_and_runs_the_worker_role() {
+    use coglet_fast_loop_work::many;
+    let (worker, memory, factory) = (
+        format!("coglet:{}", "d".repeat(64)),
+        format!("coglet:{}", "e".repeat(64)),
+        format!("coglet:{}", "f".repeat(64)),
+    );
+    let body = format!("surface:{}", "d".repeat(64));
+    let mut r = Rig::new();
+    r.sim.files.remove(mission::CONFIG);
+    let config = json!({"brain":{"fast":FAST,"slow":PLAN,"face":SLOW,
+        "factory":factory,"memory":memory},"workers":[{"coglet":worker,"body":body,"skills":["build"]}]});
+    r.sim
+        .files
+        .insert(many::CONFIG.into(), serde_json::to_vec(&config).unwrap());
+    let a = r
+        .send(
+            PLAN,
+            "many.submit",
+            json!({"parcels":[{"id":"p","skill":"build",
+        "region":{"space":"world","min":[0,0,0],"max":[1,1,1]},"resources":[]}]}),
+        )
+        .unwrap();
+    assert_eq!(a.len(), 1);
+    assert_eq!(a[0]["capability"], "worker.assign");
+    let assignment = a[0]["args"].clone();
+    let mut limb = Rig::new();
+    limb.sim.files.remove(mission::CONFIG);
+    let config =
+        json!({"coglet":worker,"dispatcher":FAST,"memory":memory,"body":body,"skills":["build"]});
+    limb.sim.files.insert(
+        many::WORKER_CONFIG.into(),
+        serde_json::to_vec(&config).unwrap(),
+    );
+    let a = limb.send(FAST, "worker.assign", assignment).unwrap();
+    assert_eq!(a.len(), 1);
+    assert_eq!(a[0]["capability"], "body.work");
+    assert!(!limb.sim.files.contains_key(many::STATE));
+    assert!(
+        !limb
+            .sim
+            .files
+            .contains_key(coglet_fast_loop_work::MEMORY_STATE_PATH)
+    );
+}
