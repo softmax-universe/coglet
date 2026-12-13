@@ -43,6 +43,7 @@ export function evaluateEpisode(episode) {
   const counts = {
     totalErrors: events.filter(e => e.type === 'error').length,
     failedBusHops: hops.filter(h => h.ok === false).length,
+    failedModelRounds: rounds.filter(r => r.ok === false).length,
     failedActions: events.filter(e => (e.type === 'trace.action' && e.data?.phase === 'result'
       || e.type === 'action.result') && (e.data?.ok === false || e.data?.receipt?.ok === false)).length,
     uncertainReceipts: events.filter(e => e.type === 'intent.report' && e.data?.status === 'uncertain').length,

@@ -16,6 +16,18 @@ test('offline pass, fail, and missing evidence stay distinct', async () => {
   assert.equal(empty.status, 'incomplete');
   assert.equal(empty.passed, false);
 });
+test('failed model completions fail in direct and bus forms and reach Coach', async () => {
+  const { analyze } = await import('../coach.mjs');
+  for (const direct of [true, false]) {
+    const episode = await fixture();
+    episode.events[1] = direct ? {type:'llm.complete',data:{ok:false,ms:80}}
+      : {type:'bus',data:{event:{type:'llm.complete',ok:false,ms:80}}};
+    const card = evaluateEpisode(episode);
+    assert.equal(card.status,'fail');
+    assert.equal(card.reliability.failedModelRounds,1);
+    assert.ok(analyze([card]).proposals.some(p => p.card.metadata.observer_coach.codes.includes('failedModelRounds')));
+  }
+});
 test('rolling four-turn milestone p50/p95 and prompt growth', async () => {
   const episode = await fixture();
   episode.events = episode.events.filter(e => e.type !== 'turn.latency');
