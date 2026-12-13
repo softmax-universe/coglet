@@ -579,13 +579,15 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(try freshProbe("menu-down-to-chat")).probe.statusMenuHighlight, "menu.open_chat")
         app.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(app.dialogs["Softmax Conversation"].waitForExistence(timeout: 5))
-        XCTAssertTrue(menu.waitForNonExistence(timeout: 5))
+        // NSStatusItem retains its AX menu even after tracking ends.
+        XCTAssertTrue(waitUntil(5, { !menu.menuItems["menu.open_chat"].isHittable }))
         try assertStatusMenuRoute(XCTUnwrap(try freshProbe("menu-return-dismissed")).probe, open: false)
 
         status.click()
         try census("status-item-reopened")
         app.typeKey(.escape, modifierFlags: [])
-        XCTAssertTrue(menu.waitForNonExistence(timeout: 5))
+        // NSStatusItem retains its AX menu even after tracking ends.
+        XCTAssertTrue(waitUntil(5, { !menu.menuItems["menu.open_chat"].isHittable }))
         try assertStatusMenuRoute(XCTUnwrap(try freshProbe("menu-escape-dismissed")).probe, open: false)
     }
 
@@ -1026,7 +1028,8 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         XCTAssertTrue(waitUntil(5, { candidates.count == 1 }))
         for tag in ["open", "reopen"] {
             let quit = app.menuItems["menu.quit"]
-            if !quit.exists { candidates.firstMatch.click() }
+            // Native status menus remain in AX while closed; existence is not visibility.
+            candidates.firstMatch.click()
             XCTAssertTrue(quit.waitForExistence(timeout: 5))
             XCTAssertTrue(quit.isEnabled)
             quit.click() // Real shared user handler; never invoke via adapter.

@@ -200,9 +200,12 @@ import SoftmaxCore
                 $0.isVisible && !existingWindows.contains($0.windowNumber)
                     && NSStringFromClass(type(of: $0)).contains("Menu")
             }
-            guard windows.count == 1, let content = windows.first?.contentView,
-                  let bitmap = content.bitmapImageRepForCachingDisplay(in: content.bounds) else { return false }
-            content.cacheDisplay(in: content.bounds, to: bitmap)
+            // Native menu rows are composited by AppKit outside contentView's
+            // cacheDisplay tree. Capture only our menu window, never the desktop.
+            guard windows.count == 1, let window = windows.first,
+                  let image = CGWindowListCreateImage(.null, .optionIncludingWindow,
+                    CGWindowID(window.windowNumber), [.boundsIgnoreFraming, .nominalResolution]) else { return false }
+            let bitmap = NSBitmapImageRep(cgImage: image)
             guard let frame = bitmap.representation(using: .png, properties: [:]) else { return false }
             identicalFrames = frame == previous ? identicalFrames + 1 : 1
             previous = frame
