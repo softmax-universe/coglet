@@ -143,6 +143,11 @@ fn read_until(
                 bytes = &mut bytes[n..];
             }
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                // Inherited nonblocking endpoints ignore SO_RCVTIMEO. Keep the
+                // original absolute deadline across fragmented replies.
+                std::thread::sleep(remaining.min(Duration::from_millis(1)));
+            }
             Err(_) => return Err(failure()),
         }
     }
