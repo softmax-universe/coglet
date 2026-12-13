@@ -369,7 +369,22 @@ final class RuntimeHostTests: XCTestCase {
                 offset += 4
                 guard length > 0, length <= bytes.count - offset else { throw NativeRuntimeBoundaryFailure() }
                 let frame = try CBORCodec.decodeProfile(Array(bytes[offset..<(offset + length)]))
-                if let record = frame["journal"], record != .null { records.append(record) }
+                if let record = frame["journal"], record != .null {
+                    records.append(record)
+                } else if case .map(let edits) = frame["journal_delta_v2"] {
+                    // This test inspects trap metadata, not filesystem snapshots.
+                    // Large ABI records physically factor input/output files;
+                    // metadata absent from that basis is a singleton replacement.
+                    let keys: Set<String> = ["status", "failure", "actions", "events", "record_hash"]
+                    var metadata: [CBORMapEntry] = []
+                    for entry in edits {
+                        guard keys.contains(entry.key),
+                              case .array(let replacement) = entry.value, replacement.count == 1
+                        else { continue }
+                        metadata.append(CBORMapEntry(entry.key, replacement[0]))
+                    }
+                    records.append(.map(metadata))
+                }
                 offset += length
             }
             return records

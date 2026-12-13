@@ -12,6 +12,11 @@ pub(super) fn record_basis(state: &Value) -> Value {
 }
 
 pub(super) fn record_delta(state: &Value, record: &Value) -> Result<V> {
+    // Recovery materializes the ABI record before validation. Reject over-budget
+    // records before append, even when snapshot factoring makes the frame tiny.
+    if crate::cbor_size(record)? > MAX_TRANSACTION {
+        return Err("resource_exhausted: materialized WAL record too large".into());
+    }
     let mut record = record.clone();
     if let Some(changes) = record.get_mut("boundary") {
         state_delta::boundary_fields(changes, &state["runtime"]["files"], false)?;
