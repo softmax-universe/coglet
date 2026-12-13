@@ -412,7 +412,7 @@ while native macOS adapter execution and real-Mac behavior remain separately
 gated per vertical slice in
 [Softmax Mac companion architecture](../design/softmax-mac-companion-architecture.md#4-vertical-slice-roadmap-and-acceptance-gates):
 
-- **Docs & link integrity (this PR):** `bash scripts/check-assets.sh`, offline
+- **Docs & link integrity (this PR):** `python3 scripts/check-assets.py`, offline
   `lychee --offline --include-fragments './**/*.md'` (and relative-link check)
   pass with zero broken links/anchors; `python3 docs/cogent-design/render.py`
   outputs match committed HTML with zero diff.

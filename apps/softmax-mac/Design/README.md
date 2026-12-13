@@ -22,7 +22,7 @@ From repository root, with Python 3, [uv](https://docs.astral.sh/uv/) and Cairo 
 
 ```sh
 uv run --with cairosvg==2.9.1 --with pillow==13.0.0 python apps/softmax-mac/Design/generate-assets.py
-bash scripts/check-assets.sh
+python3 scripts/check-assets.py
 uv run --with playwright==1.65.2 --with pillow==13.0.0 python -m playwright install chromium
 uv run --with playwright==1.65.2 --with pillow==13.0.0 python apps/softmax-mac/Design/verify-mockups.py
 uv run --with pillow==13.0.0 python apps/softmax-mac/Design/build-gallery.py
