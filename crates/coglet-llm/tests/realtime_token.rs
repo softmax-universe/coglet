@@ -92,6 +92,82 @@ fn openai_mint_uses_secret_store_and_never_leaks_key() {
 }
 
 #[test]
+fn transcription_mint_keeps_key_in_host_and_uses_transcription_intent() {
+    use coglet_llm::transcript_cleaner::VoiceContext;
+    let (url, rx) = fake(200, json!({"value": "ek_asr", "expires_at": NOW + 60}));
+    let mut cfg = config(RealtimeProvider::OpenAiRealtime, url);
+    cfg.model = "gpt-4o-mini-transcribe".into();
+    let context = VoiceContext {
+        active_goal: "must not leak goal".into(),
+        recent_turns: vec!["must not leak turns".into()],
+        entities: vec!["Pip".into(), "Dot".into()],
+        ..Default::default()
+    };
+    let mut minter = RealtimeTokenMinter::new_transcription(
+        cfg,
+        |_: &str| Ok("fixture-secret".into()),
+        &context,
+        Some("en"),
+        true,
+    )
+    .unwrap();
+    let token = minter
+        .mint_with_secret(|_, name| {
+            assert_eq!(name, "openai");
+            Ok(("fixture-secret".into(), NOW))
+        })
+        .unwrap();
+    let (headers, body) = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(headers.contains("authorization: Bearer ***"));
+    assert_eq!(body["session"]["type"], "transcription");
+    assert!(body["session"].get("model").is_none());
+    assert!(body["session"]["audio"].get("output").is_none());
+    let input = &body["session"]["audio"]["input"];
+    assert_eq!(
+        input["transcription"],
+        json!({"model":"gpt-4o-mini-transcribe", "language":"en", "prompt":"Pip, Dot."})
+    );
+    assert!(input["turn_detection"].is_null());
+    assert_eq!(body["expires_after"]["seconds"], 300);
+    assert!(!body.to_string().contains("must not leak"));
+    assert_eq!(
+        token.connect_url,
+        "wss://api.openai.com/v1/realtime?intent=transcription"
+    );
+    assert_eq!(token.model, "gpt-4o-mini-transcribe");
+    assert_eq!(token.expires_at_unix, NOW + 60);
+    assert!(!token.to_json().to_string().contains("fixture-secret"));
+
+    let cfg = config(RealtimeProvider::GeminiLive, "https://example.com".into());
+    assert!(
+        RealtimeTokenMinter::new_transcription(
+            cfg,
+            |_: &str| Ok("k".into()),
+            &context,
+            None,
+            false
+        )
+        .is_err()
+    );
+    let cfg = config(
+        RealtimeProvider::OpenAiRealtime,
+        "https://example.com".into(),
+    );
+    let minter = RealtimeTokenMinter::new_transcription(
+        cfg,
+        |_: &str| Ok("k".into()),
+        &context,
+        None,
+        false,
+    )
+    .unwrap();
+    assert_eq!(
+        minter.request_body(NOW)["session"]["audio"]["input"]["turn_detection"]["type"],
+        "server_vad"
+    );
+}
+
+#[test]
 fn gemini_mint_requests_single_use_constrained_token() {
     let (url, rx) = fake(200, json!({"name": "auth_tokens/xyz"}));
     let secrets = |_: &str| -> coglet_llm::Result<String> { Ok("AIza-real".into()) };
