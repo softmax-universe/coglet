@@ -19,7 +19,7 @@ mod phase_tests;
 #[path = "journal_staged_tests.rs"]
 mod staged_tests;
 #[path = "journal_delta.rs"]
-mod state_delta;
+pub(crate) mod state_delta;
 
 /// Internal WAL, NOT the exported ABI journal. One fsynced frame atomically
 /// holds all runtime host state and an optional ABI record. The ABI stream is
@@ -366,13 +366,10 @@ impl DurableStore {
             if log_delta.as_deref() == Some("") {
                 return Err("WAL log stream delta is empty".into());
             }
-            let record_delta = match entries
+            let record_delta = entries
                 .iter()
-                .position(|(k, _)| is_text(k, "journal_delta_v1"))
-            {
-                Some(i) => Some(entries.remove(i).1),
-                None => None,
-            };
+                .position(|(k, _)| is_text(k, "journal_delta_v2"))
+                .map(|i| entries.remove(i).1);
             let mut transaction: Value = V::Map(entries.clone())
                 .deserialized()
                 .map_err(|e| e.to_string())?;
@@ -390,7 +387,7 @@ impl DurableStore {
                 let mut unhashed = entries;
                 unhashed.retain(|(k, _)| !is_text(k, "hash"));
                 if let Some(delta) = &record_delta {
-                    unhashed.push((V::Text("journal_delta_v1".into()), delta.clone()));
+                    unhashed.push((V::Text("journal_delta_v2".into()), delta.clone()));
                 }
                 if let Some(hex_text) = &db_record {
                     unhashed.push((V::Text("db_record".into()), V::Text(hex_text.clone())));
@@ -444,8 +441,15 @@ impl DurableStore {
                     return Err("WAL journal delta alongside record".into());
                 }
                 let delta = project(&delta, 0)?;
-                let record =
+                let mut record =
                     state_delta::apply_compact(&Self::record_basis(&transaction["state"]), &delta)?;
+                if let Some(changes) = record.get_mut("boundary") {
+                    state_delta::boundary_fields(
+                        changes,
+                        &transaction["state"]["runtime"]["files"],
+                        true,
+                    )?;
+                }
                 transaction["journal"] = record;
             }
             let record = transaction.get("journal").ok_or("missing WAL journal")?;
@@ -636,8 +640,12 @@ impl DurableStore {
     }
 
     fn record_delta(state: &Value, record: &Value) -> Result<V> {
+        let mut record = record.clone();
+        if let Some(changes) = record.get_mut("boundary") {
+            state_delta::boundary_fields(changes, &state["runtime"]["files"], false)?;
+        }
         profile_value(
-            &state_delta::compact_difference(&Self::record_basis(state), record),
+            &state_delta::compact_difference(&Self::record_basis(state), &record),
             1,
         )
     }
@@ -665,7 +673,7 @@ impl DurableStore {
             if let Some(record) = record {
                 map[1].1 = V::Null;
                 map.push((
-                    V::Text("journal_delta_v1".into()),
+                    V::Text("journal_delta_v2".into()),
                     Self::record_delta(state, record)?,
                 ));
             }
