@@ -714,11 +714,11 @@ async fn remote_browser_store_chain_fences_each_poll_and_rejects_wrong_owner_tup
         "expired envelope retains no evidence"
     );
     assert_eq!(count("work_browser_operations"), 0);
-    // Changed correlation, changed action deadline, or private success text is
+    // Changed correlation, changed immutable Work deadline, or private success text is
     // refused before evidence or the rejected envelope is written.
     for (pointer, wrong) in [
         ("/action/correlation_id", json!("7".repeat(32))),
-        ("/action/deadline", json!(19_000_000u64)),
+        ("/action/args/deadline", json!(19_000_000u64)),
         (
             "/action/args/summary",
             json!("opened https://example.com/private"),
