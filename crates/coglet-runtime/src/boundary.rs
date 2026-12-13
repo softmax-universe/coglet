@@ -12,16 +12,17 @@ mod work_clock_tests;
 /// prefix is retained and only newly appended rows are parsed and validated.
 /// Validation is per-row plus index/duplicate-id invariants carried in the
 /// cache, so incremental validation accepts exactly what a full pass accepts.
-struct InboxCache {
+#[derive(Clone, Debug)]
+pub(crate) struct InboxCache {
     profile: crate::ContractProfile,
-    hex: String,
     rows: std::sync::Arc<Vec<Value>>,
     ids: BTreeSet<String>,
 }
 #[cfg(test)]
 thread_local!(static PARSED_ROWS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
-const INBOX_CACHE_ENTRIES: usize = 4;
-static INBOX_CACHE: std::sync::Mutex<Vec<InboxCache>> = std::sync::Mutex::new(Vec::new());
+/// Owned by immutable snapshots, never shared across unrelated guests.
+#[derive(Debug, Default)]
+pub(crate) struct InboxCaches(pub(crate) std::sync::Mutex<Vec<InboxCache>>);
 
 fn inbox_rows_from(
     raw: &[u8],
@@ -82,44 +83,20 @@ pub(crate) fn inbox_shared(
         .get("/data/inbox.jsonl")
         .map(String::as_str)
         .unwrap_or("");
-    let taken = {
-        let mut cache = INBOX_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-        cache
-            .iter()
-            .position(|c| c.profile == profile && encoded.starts_with(c.hex.as_str()))
-            .map(|i| cache.remove(i))
-    };
-    let mut entry = match taken {
-        Some(entry) if entry.hex.len() == encoded.len() => {
-            let rows = entry.rows.clone();
-            INBOX_CACHE
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .push(entry);
-            return Ok(rows);
-        }
-        Some(entry) => entry,
-        None => InboxCache {
-            profile,
-            hex: String::new(),
-            rows: std::sync::Arc::new(Vec::new()),
-            ids: BTreeSet::new(),
-        },
-    };
-    // The cached prefix is whole-line and even-length, so the suffix decodes
-    // independently and the whole-file LF requirement applies to the suffix.
-    let raw = hex::decode(&encoded[entry.hex.len()..]).map_err(|e| e.to_string())?;
-    let mut rows = std::sync::Arc::try_unwrap(std::mem::take(&mut entry.rows))
-        .unwrap_or_else(|shared| shared.as_ref().clone());
-    inbox_rows_from(&raw, &mut rows, &mut entry.ids, profile)?;
-    entry.hex.push_str(&encoded[entry.hex.len()..]);
-    entry.rows = std::sync::Arc::new(rows);
-    let result = entry.rows.clone();
-    let mut cache = INBOX_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    cache.push(entry);
-    if cache.len() > INBOX_CACHE_ENTRIES {
-        cache.remove(0);
+    let mut cache = files.3.0.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(entry) = cache.iter().find(|entry| entry.profile == profile) {
+        return Ok(entry.rows.clone());
     }
+    let raw = hex::decode(encoded).map_err(|e| e.to_string())?;
+    let mut rows = Vec::new();
+    let mut ids = BTreeSet::new();
+    inbox_rows_from(&raw, &mut rows, &mut ids, profile)?;
+    let result = std::sync::Arc::new(rows);
+    cache.push(InboxCache {
+        profile,
+        rows: result.clone(),
+        ids,
+    });
     Ok(result)
 }
 
@@ -228,13 +205,41 @@ pub(crate) fn apply_with_profile(
     } else {
         next.remove(path);
     }
-    let next = Snapshot::new(next)?;
+    let mut next = Snapshot::new(next)?;
+    if path != "/data/inbox.jsonl" {
+        next.3 = files.3.clone();
+    }
     if matches!(
         method,
         "hub.inbox" | "runtime.receipt" | crate::guest_read::REPLY
     ) {
-        let old_count = inbox_shared(files, profile)?.len();
-        let messages = inbox_shared(&next, profile)?;
+        let previous = inbox_shared(files, profile)?;
+        let old_count = previous.len();
+        // Prefix equality was checked above at the mutation boundary. No global
+        // lookup or repeated prefix scan is needed by subsequent readers.
+        let mut entry = files
+            .3
+            .0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .find(|entry| entry.profile == profile)
+            .unwrap()
+            .clone();
+        let suffix = &change["after"].as_str().unwrap()[before.as_str().unwrap_or("").len()..];
+        let raw = hex::decode(suffix).map_err(|e| e.to_string())?;
+        inbox_rows_from(
+            &raw,
+            std::sync::Arc::make_mut(&mut entry.rows),
+            &mut entry.ids,
+            profile,
+        )?;
+        let messages = entry.rows.clone();
+        next.3
+            .0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(entry);
         if messages.len() != old_count + 1 {
             return Err("one inbox append required per boundary".into());
         }

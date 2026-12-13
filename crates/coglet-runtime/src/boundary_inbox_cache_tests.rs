@@ -78,15 +78,32 @@ fn inbox_step_work_is_independent_of_history_size() {
     let start = parsed();
     inbox_shared(&snapshot(&raw), PROFILE).unwrap();
     assert_eq!(parsed() - start, 2_000);
-    for i in 2_000..2_050 {
-        raw.extend(line(i, base + i));
-        let snap = snapshot(&raw);
+    let snap = snapshot(&raw);
+    inbox_shared(&snap, PROFILE).unwrap();
+    for _ in 0..50 {
         let before = parsed();
-        let rows = inbox_shared(&snap, PROFILE).unwrap();
-        assert_eq!(rows.len(), i + 1);
-        // Only the appended row is parsed; a repeat read parses nothing.
+        inbox_shared(&snap.clone(), PROFILE).unwrap();
+        assert_eq!(parsed(), before);
+    }
+    // Independently constructed snapshots cannot evict a warm snapshot.
+    for i in 0..10 {
+        inbox_shared(&snapshot(&line(0, base + 9000 + i)), PROFILE).unwrap();
+    }
+    let before = parsed();
+    inbox_shared(&snap, PROFILE).unwrap();
+    assert_eq!(parsed(), before);
+    let coglet = json!(format!("coglet:{}", "2".repeat(64)));
+    let mut snap = snap;
+    for i in 2_000..2_010 {
+        let before_hex = snap.files()["/data/inbox.jsonl"].clone();
+        raw.extend(line(i, base + i));
+        let before = parsed();
+        let change = json!({"method":"hub.inbox", "target":coglet,
+            "actor":format!("hub:{}", "1".repeat(64)), "ticket":null, "audit_id":format!("{i:032x}"),
+            "path":"/data/inbox.jsonl", "before":before_hex, "after":hex::encode(&raw)});
+        snap = apply_with_profile(&snap, &change, &coglet, PROFILE).unwrap();
         assert_eq!(parsed() - before, 1);
-        inbox_shared(&snap, PROFILE).unwrap();
+        assert_eq!(inbox_shared(&snap, PROFILE).unwrap().len(), i + 1);
         assert_eq!(parsed() - before, 1);
     }
 }

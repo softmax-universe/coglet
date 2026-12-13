@@ -28,21 +28,6 @@ fn fixture() -> (tempfile::TempDir, Value, RuntimeService, NativeSchedule) {
     provenance["rewritten_sha256"] = json!(digest(&engine.code));
     setup["initial_files"]["/code/build/provenance.cbor"] =
         json!(hex::encode(cbor(&provenance).unwrap()));
-    // Optional profiling aid: preload a large committed inbox history.
-    if let Some(rows) = std::env::var("COGLET_PROFILE_INBOX_ROWS")
-        .ok()
-        .and_then(|n| n.parse::<usize>().ok())
-    {
-        let mut raw = Vec::new();
-        for index in 0..rows {
-            let source = format!("hub:{}", "1".repeat(64));
-            let id = format!("{:032x}", index + 1_000_000);
-            let line = json!({"id":id,"index":index,"sender":source,"event":{"source":source,"kind":"test.message","seq":index,"logical_time":10,"payload":{"pad":"x".repeat(100)},"correlation_id":id}});
-            raw.extend(serde_json::to_vec(&line).unwrap());
-            raw.push(b'\n');
-        }
-        setup["initial_files"]["/data/inbox.jsonl"] = json!(hex::encode(raw));
-    }
     setup["manifest"]["budgets"] = inputs["budgets"].clone();
     setup["inputs"]["budgets"] = inputs["budgets"].clone();
     let root = tempfile::tempdir().unwrap();
@@ -79,7 +64,28 @@ fn marked(service: &RuntimeService) -> bool {
 
 #[test]
 fn hundred_managed_steps_reuse_module_and_recover_wal() {
-    let (root, setup, service, config) = fixture();
+    let (root, setup, mut service, config) = fixture();
+    if let Some(rows) = std::env::var("COGLET_PROFILE_INBOX_ROWS")
+        .ok()
+        .and_then(|n| n.parse::<usize>().ok())
+    {
+        // Profiling-only seed after managed installation (which requires empty data).
+        let mut raw = Vec::new();
+        for index in 0..rows {
+            let source = format!("hub:{}", "1".repeat(64));
+            let id = format!("{:032x}", index + 1_000_000);
+            let line = json!({"id":id,"index":index,"sender":source,"event":{"source":source,"kind":"test.message","seq":index,"logical_time":10,"payload":{"pad":"x".repeat(100)},"correlation_id":id}});
+            raw.extend(serde_json::to_vec(&line).unwrap());
+            raw.push(b'\n');
+        }
+        let mut files = service.state.runtime.files.files().clone();
+        files.insert("/data/inbox.jsonl".into(), hex::encode(raw));
+        service.state.runtime.files = crate::Snapshot::new(files).unwrap();
+        service
+            .store
+            .commit(&serde_json::to_value(&service.state).unwrap(), None)
+            .unwrap();
+    }
     let shared = std::sync::Arc::new(std::sync::Mutex::new(service));
     for step in 1..=100 {
         let started = std::time::Instant::now();
