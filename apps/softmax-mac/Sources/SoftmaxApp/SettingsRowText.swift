@@ -14,6 +14,7 @@ extension EnvironmentValues {
 /// row label hierarchy can override an inherited foreground and font. Apply at
 /// the Text, rather than to the Section, so rasterized copy uses opaque ink.
 struct SettingsRowText: ViewModifier {
+    var isError = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.softmaxTextScale) private var scale
     @Environment(\.groupedSettingsText) private var grouped
@@ -21,7 +22,9 @@ struct SettingsRowText: ViewModifier {
         if grouped {
             content
                 .font(.system(size: 15 * scale, weight: .medium))
-                .foregroundColor(scheme == .dark ? .white : .black)
+                .foregroundColor(isError
+                    ? (scheme == .dark ? SoftmaxDesignTokens.Dark.danger : SoftmaxDesignTokens.Light.danger)
+                    : (scheme == .dark ? .white : .black))
         } else {
             content
         }

@@ -10,12 +10,13 @@ class SettingsRowTextTests(unittest.TestCase):
         self.assertIn("static let defaultValue = false", style)
         self.assertIn("if grouped {", style)
         self.assertIn("15 * scale", style)
-        self.assertIn(".foregroundColor(scheme == .dark ? .white : .black)", style)
+        self.assertIn(": (scheme == .dark ? .white : .black)", style)
+        self.assertIn("SoftmaxDesignTokens.Light.danger", style)
         self.assertIn(".environment(\\.groupedSettingsText, true)", (APP / "Windows.swift").read_text())
 
     def test_native_calibration_includes_grouped_production_leaf_style(self):
         source = (APP / "ContrastCalibration.swift").read_text()
         self.assertIn("Form {", source)
         self.assertIn(".formStyle(.grouped)", source)
-        self.assertEqual(source.count(".modifier(SettingsRowText())"), 2)
+        self.assertEqual(source.count(".modifier(SettingsRowText("), 2)
         self.assertIn(".modifier(SoftmaxErrorText())", source)

@@ -16,7 +16,7 @@ struct ContrastCalibrationView: View {
                 Section("Grouped row text") {
                     Text("Version 0.1.0").modifier(SettingsRowText())
                     Text("Microphone authorization is unavailable. Check System Settings → Privacy & Security → Microphone and restart Softmax.")
-                        .modifier(SettingsRowText()).modifier(SoftmaxErrorText())
+                        .modifier(SettingsRowText(isError: true)).modifier(SoftmaxErrorText())
                 }
             }
             .formStyle(.grouped)

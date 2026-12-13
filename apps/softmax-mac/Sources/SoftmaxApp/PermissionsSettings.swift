@@ -24,7 +24,7 @@ struct PermissionsSettings: View {
                     failure: model.appControlFailure) { model.openPrivacy("Privacy_Microphone") }
             }
             if let guidance = model.permissions.microphone.microphoneGuidance {
-                Text(guidance).modifier(SettingsRowText()).modifier(SoftmaxErrorText()).fixedSize(horizontal: false, vertical: true)
+                Text(guidance).modifier(SettingsRowText(isError: true)).modifier(SoftmaxErrorText()).fixedSize(horizontal: false, vertical: true)
             }
             if model.permissions.microphone == .notDetermined {
                 CogletAsyncButton("Allow Microphone", id: "settings.audio.allow_microphone",
