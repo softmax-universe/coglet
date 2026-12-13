@@ -32,6 +32,8 @@ wasm-encoder = { version = "0.245", features = ["wasmparser"] }
 wasmparser = "=0.245.1"
 
 [dev-dependencies]
-coglet-hub = { path = "../coglet-hub", features = ["compiled-test-fixtures"] }
+coglet-hub = { path = "../coglet-hub" }
+coglet-transform = { path = "../coglet-transform", features = ["test-fixtures"] }
+ed25519-dalek = "2"
 rusqlite = { version = "0.38", features = ["bundled"] }
 wat = "1.245.1"

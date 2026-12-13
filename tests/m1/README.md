@@ -1,7 +1,8 @@
 # M1 Linux integration (ADR-0014)
 
 Run `rustup target add wasm32-unknown-unknown && bash tests/m1/run.sh`.
-The explicit `m1-tests` test target is release-only: echo's unchanged source
+The ignored `m1` tests are selected by the runner with `native-engine` and
+`COGLET_ECHO_SMOKE_WASM`; qualification is release-only: echo's unchanged source
 sets a one-second action deadline. Debug host/WAL overhead does not qualify that
 latency. The test uses real clocks and never extends the guest deadline.
 

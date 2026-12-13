@@ -12,18 +12,13 @@ crate-type = ["rlib", "cdylib", "staticlib"]
 default = ["device"]
 device = ["dep:coglet-proto", "dep:iroh", "dep:coglet-engine", "dep:tokio"]
 # Partial ADR-0038 foundation only. No manage/private-read qualification.
-private-ownership-foundation = ["device", "coglet-hub/private-ownership-foundation"]
+private-ownership-foundation = ["device"]
 # Opt-in original provider connection; never enabled by app/runtime defaults.
 browser-provider-native = ["private-ownership-foundation", "dep:rustls", "dep:rustls-platform-verifier", "dep:sha1", "dep:base64"]
-# Explicit release-only M1 qualification target; does not enable fixture
-# constructors in production binaries (they are never called there).
-m1-tests = ["native-engine"]
 # Explicit fixture-only joined owner target; never enabled by app defaults.
 browser-installed-router-tests = ["native-engine", "browser-provider-native", "coglet-hub/browser-installed-host"]
 # Explicit opt-in for fault-injection C symbols; never enable in product builds.
 ffi-test-hooks = []
-# Explicit build-dependent smoke: requires COGLET_ECHO_SMOKE_WASM.
-echo-smoke = ["native-engine"]
 native-engine = ["dep:coglet-engine", "dep:coglet-engine-wamr", "dep:wasmparser", "dep:coglet-db"]
 
 [dependencies]
@@ -149,7 +144,7 @@ required-features = ["device"]
 [[test]]
 name = "m1"
 path = "../../tests/m1/hello_coglet.rs"
-required-features = ["m1-tests"]
+required-features = ["native-engine"]
 
 [[bin]]
 name = "softmax-runtime"

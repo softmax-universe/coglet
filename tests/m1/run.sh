@@ -12,7 +12,8 @@ cargo run --quiet --locked -p coglet-runtime --features native-engine \
   "$ROOT/target/m1-guests/wasm32-unknown-unknown/release/coglet_echo.wasm"
 # The echo guest expires actions after one real second. Debug host/WAL work
 # does not qualify that latency; never relax/rescale its deadline for a pass.
-cargo test --release --locked -p coglet-runtime --features m1-tests --test m1 -- --test-threads=1 --nocapture
+export COGLET_ECHO_SMOKE_WASM="$ROOT/target/m1-guests/wasm32-unknown-unknown/release/coglet_echo.wasm"
+cargo test --release --locked -p coglet-runtime --features native-engine --test m1 -- --ignored --test-threads=1 --nocapture
 COGLET_ECHO_SMOKE_WASM="$ROOT/target/m1-guests/wasm32-unknown-unknown/release/coglet_echo.wasm" \
-  cargo test --release --locked -p coglet-runtime --features echo-smoke \
-  --test native_operational socket_compiled_echo_timer_wake_starts_executes_and_stops -- --nocapture --test-threads=1
+  cargo test --release --locked -p coglet-runtime --features native-engine \
+  --test native_operational socket_compiled_echo_timer_wake_starts_executes_and_stops -- --ignored --nocapture --test-threads=1
