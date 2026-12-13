@@ -19,7 +19,10 @@ impl ManagedState {
         &self.identity
     }
 
-    pub(in crate::execution) fn validate_code_history(&self, segments: &[trace::CompletedSegment]) -> Result<()> {
+    pub(in crate::execution) fn validate_code_history(
+        &self,
+        segments: &[trace::CompletedSegment],
+    ) -> Result<()> {
         let mut commit = self
             .identity
             .get("live_commit")

@@ -89,8 +89,7 @@ fn decision_fixture(
     (dir, service.store, id, raw, artifacts)
 }
 
-const HELLO_LINE: &[u8] =
-    b"{\"file_offset\":0,\"hex\":\"68656c6c6f\",\"path\":\"/logs/stdout\"}\n";
+const HELLO_LINE: &[u8] = b"{\"file_offset\":0,\"hex\":\"68656c6c6f\",\"path\":\"/logs/stdout\"}\n";
 
 #[test]
 fn crash_publish_takes_ordered_logs_from_exact_artifacts_not_ambient_staging() {

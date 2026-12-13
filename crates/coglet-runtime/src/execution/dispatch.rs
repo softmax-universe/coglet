@@ -32,9 +32,9 @@ pub(super) struct Dispatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) retention_retired_at: Option<u64>,
 }
-mod validate;
 #[path = "../retention_restart.rs"]
 mod retention_restart;
+mod validate;
 
 impl RuntimeService {
     /// A retained product dispatch is unavailable on a downgraded link; its
