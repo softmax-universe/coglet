@@ -27,6 +27,8 @@ members = [
 
 # Wasmtime is a dev cross-engine oracle; select it with -p or --workspace.
 default-members = [
+    "coglets/factory/host",
+    "sdk/guest-rust/macros",
     "crates/coglet-types",
     "crates/coglet-db",
     "crates/coglet-engine",

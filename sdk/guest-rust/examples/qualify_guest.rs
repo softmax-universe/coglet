@@ -1,5 +1,4 @@
 //! Apply the existing R3 transform; engine admission independently checks output.
-#[rustfmt::skip]
 use coglet_engine::nancanon;
 fn main() -> anyhow::Result<()> {
     for path in std::env::args().skip(1) {

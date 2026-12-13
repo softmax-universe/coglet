@@ -1,5 +1,4 @@
 //! R3 publication transform shared with the SDK's qualify_guest example.
-#[rustfmt::skip]
 use coglet_engine::nancanon;
 fn main() -> anyhow::Result<()> {
     for path in std::env::args().skip(1) {
