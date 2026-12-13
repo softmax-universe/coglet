@@ -5,9 +5,10 @@
 //! denied reply is exposed to the language-neutral harness. A separate pending
 //! original-acceptance case withdraws only the required operation grant, retaining
 //! the full catalog; its capable native control executes before the denial.
+use crate::backend;
+use crate::handler_trace;
 use coglet_proto::{
     authority::{Authority, Grant, Scope},
-    manage_patch::{Patch, code_tree_hash},
     signing,
     transport::{ALPN, Role, Session},
     wire,
@@ -18,13 +19,10 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 use tokio::io::AsyncWriteExt;
-#[path = "../../coglet-mock/examples/support/router2_backend.rs"]
-pub mod backend;
-#[path = "support/router2_handler_trace.rs"]
-mod handler_trace;
 #[allow(dead_code)]
-#[path = "support/router2_caps_oracle.rs"]
+#[path = "router2_caps_oracle.rs"]
 mod oracle;
+use crate::router2_common::{transfer, unary};
 use backend::Backend;
 type Error = Box<dyn std::error::Error + Send + Sync>;
 const NOW: u64 = 1_800_000_000;
@@ -93,8 +91,7 @@ fn withdraw_required_grant(grants: &mut Value, required: &Value) -> Result<(), E
     Ok(())
 }
 
-#[tokio::main]
-async fn main() -> Result<(), Error> {
+pub async fn run() -> Result<(), Error> {
     let case = std::env::var("COGLET_CONFORMANCE_CASE")?;
     let grant_denial = case == "native-start-missing-required-grant";
     let directory = match case.as_str() {
@@ -492,77 +489,12 @@ async fn run_phase(
 }
 
 fn signed_patch(hub: &str, target: &str, expected: &Value) -> Result<(Vec<u8>, String), Error> {
-    // Code bytes (incl. the qualified counter) were assembled by the Python generator.
-    let mut files = BTreeMap::new();
-    for (path, bytes) in expected["code_files"].as_object().ok_or("code_files")? {
-        files.insert(path.clone(), bytes.as_str().ok_or("hex")?.to_owned());
-    }
-    let revision = code_tree_hash(&files)?;
-    if revision != expected["code_revision"] {
-        return Err("Rust and Python code tree hashes differ".into());
-    }
-    let changes: Vec<_> = files
-        .iter()
-        .map(|(path, bytes)| json!({"path":path,"bytes":bytes}))
-        .collect();
-    let generation = expected["generation"].as_u64().ok_or("generation")?;
-    let mut value = json!({"revision":revision,"generation":generation,"files":changes,"signature":"00".repeat(64)});
-    let parsed = Patch::from_value(value.clone())?;
-    let hub_key = SecretKey::from_bytes(&[2; 32]);
-    value["signature"] = json!(hex::encode(
-        hub_key.sign(&parsed.preimage(hub, target)?).to_bytes()
-    ));
-    Ok((wire::encode(&value)?, revision))
-}
-
-async fn transfer(
-    connection: &iroh::endpoint::Connection,
-    request: Value,
-    data: &[u8],
-) -> Result<Value, Error> {
-    let (mut send, mut recv) = connection.open_bi().await?;
-    wire::write_frame(&mut send, &request).await?;
-    let mut sent = 0usize;
-    let id = request["correlation_id"].clone();
-    loop {
-        let frame =
-            tokio::time::timeout(Duration::from_secs(10), wire::read_frame(&mut recv)).await??;
-        if frame["type"] == "credit" {
-            let allow = frame["bytes"].as_u64().ok_or("credit")? as usize;
-            while sent < allow.min(data.len()) {
-                let end = (sent + 32768).min(allow).min(data.len());
-                wire::write_frame(
-                    &mut send,
-                    &json!({"type":"chunk","correlation_id":id,"offset":sent,"hex":hex::encode(&data[sent..end])}),
-                )
-                .await?;
-                sent = end;
-            }
-            if sent == data.len() {
-                wire::write_frame(&mut send, &json!({"type":"end","correlation_id":id})).await?;
-                send.finish()?;
-            }
-            continue;
-        }
-        let eof = tokio::time::timeout(Duration::from_secs(5), recv.read(&mut [0])).await??;
-        if eof.is_some() {
-            return Err("trailing patch bytes".into());
-        }
-        return Ok(frame);
-    }
-}
-
-async fn unary(connection: &iroh::endpoint::Connection, request: Value) -> Result<Value, Error> {
-    let (mut send, mut recv) = connection.open_bi().await?;
-    wire::write_frame(&mut send, &request).await?;
-    send.finish()?;
-    let reply =
-        tokio::time::timeout(Duration::from_secs(10), wire::read_frame(&mut recv)).await??;
-    let eof = tokio::time::timeout(Duration::from_secs(5), recv.read(&mut [0])).await??;
-    if eof.is_some() {
-        return Err("trailing unary bytes".into());
-    }
-    Ok(reply)
+    crate::router2_common::signed_patch(
+        hub,
+        target,
+        expected,
+        expected["generation"].as_u64().ok_or("generation")?,
+    )
 }
 
 #[cfg(test)]

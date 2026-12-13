@@ -1,5 +1,6 @@
 //! Language-neutral raw patch frames, through either real router listener into
 //! DeviceHandler. No mock success replies, client validation or guest execution.
+use crate::backend;
 use coglet_proto::{
     authority::{Authority, Grant, Scope},
     signing,
@@ -11,18 +12,14 @@ use iroh::{Endpoint, SecretKey, endpoint::presets};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 use tokio::io::AsyncWriteExt;
-#[path = "../../coglet-mock/examples/support/router2_backend.rs"]
-pub mod backend;
-#[path = "support/router2_patch_oracle.rs"]
+#[path = "router2_patch_oracle.rs"]
 mod oracle;
-#[path = "../../coglet-mock/examples/support/router2_sql_snapshot.rs"]
-mod sql_snapshot;
+use crate::sql_snapshot;
 use backend::Backend;
 type Error = Box<dyn std::error::Error + Send + Sync>;
 const NOW: u64 = 1_800_000_000;
 
-#[tokio::main]
-async fn main() -> Result<(), Error> {
+pub async fn run() -> Result<(), Error> {
     let case = std::env::var("COGLET_CONFORMANCE_CASE")?;
     if !matches!(
         case.as_str(),

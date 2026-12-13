@@ -27,7 +27,9 @@ jobs:
         with:
           fetch-depth: 0
       - name: Test Mac path selection and tree-hash reuse
-        run: python3 -m unittest discover -s scripts/ci -p 'test_softmax_mac*.py' -v
+        run: |
+          python3 -m unittest discover -s scripts/ci -p 'test_softmax_mac*.py' -v
+          python3 scripts/ci/test_ci_inputs.py -v
       - name: Select native build (always on main pushes and dispatches; path-filtered on PRs and merge groups)
         id: paths
         env:

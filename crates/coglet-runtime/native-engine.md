@@ -110,7 +110,7 @@ proof is not physical sandbox/suspend qualification. Named regressions:
   dispatch bytes, reopens the WAL, rejects a simulated new boot and a persisted
   legacy missing anchor, and verifies same-boot byte-identical reconciliation.
 
-The CI `echo-smoke` feature additionally requires `COGLET_ECHO_SMOKE_WASM` and
+The ignored compiled echo smoke tests require `COGLET_ECHO_SMOKE_WASM` and
 fails if missing. It compiles production `coglets/echo` for
 `wasm32-unknown-unknown` (no ambient WASI imports), applies the existing R3
 publication transform, starts the runtime through `coglet_runtime_start`, runs

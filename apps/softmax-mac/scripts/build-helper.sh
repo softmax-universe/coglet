@@ -32,8 +32,8 @@ case "$helper" in
     ;;
   router-receiver)
     # Managed Role::Device receiver, distinct from the app-supervised runtime.
-    package="coglet-hub"; binary="browser-installed-host"
-    extra="--no-default-features,--features,browser-router-receiver"; check=router-receiver
+    package="coglet-hub"; binary="coglet-router-receiver"
+    extra="--no-default-features,--features,browser-installed-host"; check=router-receiver
     ;;
   work-hub) package="coglet-hub"; binary="coglet-hub" ;;
   *) usage ;;

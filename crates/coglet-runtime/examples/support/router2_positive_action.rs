@@ -12,8 +12,7 @@ use std::sync::atomic::AtomicBool;
 mod custody_oracle;
 #[path = "router2_semantic_socket.rs"]
 mod semantic_socket;
-#[path = "../../../coglet-mock/examples/support/router2_sql_snapshot.rs"]
-mod sql_snapshot;
+use crate::sql_snapshot;
 
 const CAP: &str = "expression.set_expression";
 const RESOURCE: &str = "display.face";

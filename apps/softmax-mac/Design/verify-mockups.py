@@ -226,10 +226,10 @@ with tempfile.TemporaryDirectory(prefix='softmax-assets-',dir=ROOT) as tmp:
     clone=Path(tmp)/'Design';shutil.copytree(ROOT,clone,ignore=shutil.ignore_patterns('screenshots','softmax-assets-*'))
     icon=clone/'AppIcon.appiconset/icon-16@1x.png'
     original=icon.read_bytes();icon.unlink()
-    run=subprocess.run(['bash',str(REPO/'scripts/check-assets.sh'),str(clone)],capture_output=True,text=True)
+    run=subprocess.run(['python3',str(REPO/'scripts/check-assets.py'),str(clone)],capture_output=True,text=True)
     assert run.returncode!=0;report['negativeChecks'].append('missing icon rejected')
     icon.write_bytes((clone/'AppIcon.appiconset/icon-32@1x.png').read_bytes())
-    run=subprocess.run(['bash',str(REPO/'scripts/check-assets.sh'),str(clone)],capture_output=True,text=True)
+    run=subprocess.run(['python3',str(REPO/'scripts/check-assets.py'),str(clone)],capture_output=True,text=True)
     assert run.returncode!=0;report['negativeChecks'].append('wrong-dimension icon rejected')
 report['stateCount']=len(report['states'])
 report['scenarioCount']=len(report['scenarios'])

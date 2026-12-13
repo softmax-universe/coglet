@@ -21,7 +21,7 @@ def main():
         env = {**os.environ, "RUST_TEST_THREADS": "1",
                "COGLET_WORK_JOIN_WASM": str(Path(target) / "wasm32-wasip1/release/coglet_fast_loop_work.wasm")}
         for package, test in TESTS.items():
-            features = ["--features", "native-engine" if package == "coglet-runtime" else "work-execution-qualification"]
+            features = ["--features", "native-engine"] if package == "coglet-runtime" else []
             result = subprocess.run(
                 ["cargo", "test", "--locked", "-p", package, *features, "--lib", test,
                  "--", "--ignored", "--exact"],
