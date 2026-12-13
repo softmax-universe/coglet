@@ -215,7 +215,6 @@ fn multiple_target_executors_select_their_own_native_clock_and_once_only_claim()
 async fn installed_service_real_native_work_admission_both_clock_signs_and_refuses_reopen() {
     qualify_service(false, false).await;
 }
-#[cfg(feature = "work-execution-qualification")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires compiled fast-loop-work at COGLET_WORK_JOIN_WASM"]
 async fn installed_service_real_store_compiled_work_both_clock_signs() {
@@ -232,7 +231,6 @@ async fn installed_executor_worker_compiled_work_both_clock_signs() {
 async fn installed_executor_ask_refuses_before_attempt() {
     qualify_service(false, true).await;
 }
-#[cfg(feature = "work-execution-qualification")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires compiled Work guest at COGLET_WORK_JOIN_WASM"]
 async fn calibrated_ask_loopback_all_provider_phases_and_uncertain_no_resend() {

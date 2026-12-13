@@ -1,6 +1,7 @@
 use super::*;
 
 #[test]
+#[ignore = "requires compiled guest; use the qualification runner"]
 fn memory_grants_are_exact_for_source_actor_purpose_and_expiry() {
     for sql in [
         "UPDATE memory_grants SET source='other-source'",
@@ -21,6 +22,7 @@ fn memory_grants_are_exact_for_source_actor_purpose_and_expiry() {
 }
 
 #[test]
+#[ignore = "requires compiled guest; use the qualification runner"]
 fn memory_current_authority_remains_necessary_in_store_transaction() {
     for loss in ["peer", "scope", "delegation", "signature", "generation"] {
         let mut f = Fixture::new();
@@ -44,6 +46,7 @@ fn memory_current_authority_remains_necessary_in_store_transaction() {
 }
 
 #[test]
+#[ignore = "requires compiled guest; use the qualification runner"]
 fn memory_stale_source_generation_and_intent_results_cannot_alias() {
     let mut f = Fixture::new();
     let mut r = f
@@ -72,6 +75,7 @@ fn memory_stale_source_generation_and_intent_results_cannot_alias() {
 }
 
 #[test]
+#[ignore = "requires compiled guest; use the qualification runner"]
 fn memory_local_write_classification_is_bound_before_guest_execution() {
     let mut f = Fixture::new();
     let mut r = f
@@ -85,6 +89,7 @@ fn memory_local_write_classification_is_bound_before_guest_execution() {
 }
 
 #[test]
+#[ignore = "requires compiled guest; use the qualification runner"]
 fn memory_query_and_local_write_compile_replay_and_publish() {
     let mut f = Fixture::new();
     let mut runner = f
@@ -106,6 +111,7 @@ fn memory_query_and_local_write_compile_replay_and_publish() {
 }
 
 #[test]
+#[ignore = "requires compiled guest; use the qualification runner"]
 fn memory_query_refuses_foreign_owner() {
     let mut f = Fixture::new();
     let error = f
@@ -117,6 +123,7 @@ fn memory_query_refuses_foreign_owner() {
 }
 
 #[test]
+#[ignore = "requires compiled guest; use the qualification runner"]
 fn memory_query_refuses_missing_scope() {
     let mut f = Fixture::new();
     assert_eq!(
@@ -129,6 +136,7 @@ fn memory_query_refuses_missing_scope() {
 }
 
 #[test]
+#[ignore = "requires compiled guest; use the qualification runner"]
 fn memory_query_rejects_stale_generation_and_derived_export() {
     let mut f = Fixture::new();
     let mut r = f
@@ -148,6 +156,7 @@ fn memory_query_rejects_stale_generation_and_derived_export() {
 }
 
 #[tokio::test]
+#[ignore = "requires compiled guest; use the qualification runner"]
 async fn memory_query_rechecks_after_wait_and_restart() {
     let mut f = Fixture::new();
     let mut r = f
@@ -178,6 +187,7 @@ async fn memory_query_rechecks_after_wait_and_restart() {
 }
 
 #[test]
+#[ignore = "requires compiled guest; use the qualification runner"]
 fn memory_query_refuses_consistent_rollback_and_missing_custody() {
     let mut f = Fixture::new();
     let mut r = f
@@ -226,6 +236,7 @@ fn memory_query_refuses_consistent_rollback_and_missing_custody() {
 }
 
 #[test]
+#[ignore = "requires compiled guest; use the qualification runner"]
 fn memory_revoked_union_blocks_local_summary_after_reopen() {
     let mut f = Fixture::new();
     // Both sources initially authorized: install really reads both before revoke.
@@ -257,6 +268,7 @@ fn memory_revoked_union_blocks_local_summary_after_reopen() {
 }
 
 #[test]
+#[ignore = "requires compiled guest; use the qualification runner"]
 fn memory_intent_conflict_expiry_and_clock_rollback_fail_closed() {
     let mut f = Fixture::new();
     let mut r = f
@@ -276,6 +288,7 @@ fn memory_intent_conflict_expiry_and_clock_rollback_fail_closed() {
 }
 
 #[test]
+#[ignore = "requires compiled guest; use the qualification runner"]
 fn memory_source_binding_and_record_custody_are_immutable() {
     let mut f = Fixture::new();
     let _r = f
