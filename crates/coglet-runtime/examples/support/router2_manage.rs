@@ -4,6 +4,7 @@
 //! only: not git-push-activate, native guest execution or daemon restart. No reply
 //! is synthesized; independently reopened WAL state is checked after every case.
 use crate::backend;
+use crate::handler_trace;
 use coglet_proto::{
     authority::{Authority, Grant, Scope},
     signing,
@@ -25,18 +26,12 @@ use std::{
     time::Duration,
 };
 use tokio::io::AsyncWriteExt;
-#[allow(dead_code)]
-#[path = "router2_handler_trace.rs"]
-mod handler_trace;
 #[path = "router2_manage_oracle.rs"]
 mod oracle;
-#[path = "router2_sender.rs"]
-mod sender;
-#[path = "router2_sender_oracle.rs"]
-mod sender_oracle;
-#[path = "../../../coglet-mock/examples/support/router2_sql_snapshot.rs"]
-mod sql_snapshot;
 use crate::router2_common::{transfer, unary};
+use crate::sender;
+use crate::sender_oracle;
+use crate::sql_snapshot;
 use backend::Backend;
 type Error = Box<dyn std::error::Error + Send + Sync>;
 const NOW: u64 = 1_800_000_000;

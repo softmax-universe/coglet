@@ -9,6 +9,7 @@
 //! Python generator over the same counter bytes; the retired ORIGINAL WAL is parsed
 //! by an independent strict reader after the last reply.
 use crate::backend;
+use crate::handler_trace;
 use coglet_proto::{
     authority::{Authority, Grant, Scope},
     signing,
@@ -28,23 +29,15 @@ use std::{
     time::Duration,
 };
 use tokio::io::AsyncWriteExt;
-#[path = "router2_handler_trace.rs"]
-mod handler_trace;
 #[path = "router2_observation_isolation.rs"]
 mod observation_isolation;
 #[path = "router2_observation_oracle.rs"]
 mod observation_oracle;
-#[allow(dead_code)]
-#[path = "router2_native_oracle.rs"]
-mod oracle;
-#[allow(dead_code)]
-#[path = "router2_sender.rs"]
-mod sender;
-#[path = "router2_sender_oracle.rs"]
-mod sender_oracle;
-#[path = "../../../coglet-mock/examples/support/router2_sql_snapshot.rs"]
-mod sql_snapshot;
+use crate::native_oracle as oracle;
 use crate::router2_common::{transfer, unary};
+use crate::sender;
+use crate::sender_oracle;
+use crate::sql_snapshot;
 use backend::Backend;
 type Error = Box<dyn std::error::Error + Send + Sync>;
 const NOW: u64 = 1_800_000_000;

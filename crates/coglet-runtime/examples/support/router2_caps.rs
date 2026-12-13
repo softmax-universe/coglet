@@ -6,6 +6,7 @@
 //! original-acceptance case withdraws only the required operation grant, retaining
 //! the full catalog; its capable native control executes before the denial.
 use crate::backend;
+use crate::handler_trace;
 use coglet_proto::{
     authority::{Authority, Grant, Scope},
     signing,
@@ -18,8 +19,6 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 use tokio::io::AsyncWriteExt;
-#[path = "router2_handler_trace.rs"]
-mod handler_trace;
 #[allow(dead_code)]
 #[path = "router2_caps_oracle.rs"]
 mod oracle;

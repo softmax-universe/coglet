@@ -10,6 +10,8 @@
 //! Frames reach the device through the raw router bridge: this is NOT Kernel sender policy, no
 //! adapter admission is fabricated, and no synthetic Engine runs the guest.
 use crate::backend;
+use crate::handler_trace;
+use crate::native_oracle;
 use coglet_proto::{
     authority::{Authority, Grant, Scope},
     signing,
@@ -29,11 +31,6 @@ use std::{
     time::Duration,
 };
 use tokio::io::AsyncWriteExt;
-#[path = "router2_handler_trace.rs"]
-mod handler_trace;
-#[allow(dead_code)]
-#[path = "router2_native_oracle.rs"]
-mod native_oracle;
 #[allow(dead_code)]
 #[path = "router2_action_oracle.rs"]
 mod oracle;

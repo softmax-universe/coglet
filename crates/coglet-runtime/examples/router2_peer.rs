@@ -80,3 +80,21 @@ async fn dispatch(mode: &str) -> Result<(), Error> {
         .into()),
     }
 }
+const NOW: u64 = 1_800_000_000;
+use backend::Backend;
+#[cfg(feature = "native-engine")]
+#[allow(dead_code)]
+#[path = "support/router2_boundary_oracle.rs"]
+pub(crate) mod boundary_oracle;
+#[path = "support/router2_handler_trace.rs"]
+mod handler_trace;
+#[cfg(feature = "native-engine")]
+#[allow(dead_code)]
+#[path = "support/router2_native_oracle.rs"]
+pub(crate) mod native_oracle;
+#[path = "support/router2_sender.rs"]
+mod sender;
+#[path = "support/router2_sender_oracle.rs"]
+mod sender_oracle;
+#[path = "../../coglet-mock/examples/support/router2_sql_snapshot.rs"]
+mod sql_snapshot;

@@ -1,6 +1,8 @@
 //! Current-router2 dual-backend native active-boundary inbox/cancel peer.
 //! Raw trusted-local transport: does not qualify Kernel sender relay policy.
 use crate::backend;
+use crate::boundary_oracle as oracle;
+use crate::handler_trace;
 use coglet_proto::{
     authority::{Authority, Grant, Scope},
     signing,
@@ -13,22 +15,12 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 use tokio::io::AsyncWriteExt;
-#[allow(dead_code)]
-#[path = "router2_handler_trace.rs"]
-mod handler_trace;
-#[allow(dead_code)]
-#[path = "router2_boundary_oracle.rs"]
-mod oracle;
 #[path = "router2_pressure.rs"]
 mod pressure;
-#[allow(dead_code)]
-#[path = "router2_sender.rs"]
-mod sender;
-#[path = "router2_sender_oracle.rs"]
-mod sender_oracle;
-#[path = "../../../coglet-mock/examples/support/router2_sql_snapshot.rs"]
-mod sql_snapshot;
 use crate::router2_common::{transfer, unary};
+use crate::sender;
+use crate::sender_oracle;
+use crate::sql_snapshot;
 use backend::Backend;
 type Error = Box<dyn std::error::Error + Send + Sync>;
 const NOW: u64 = 1_800_000_000;

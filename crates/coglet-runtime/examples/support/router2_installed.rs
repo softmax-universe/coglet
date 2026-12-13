@@ -10,6 +10,7 @@
 //! same files on the same encrypted link: not daemon death or process restart.
 //! No reply is synthesized and no expected value is derived from a wire reply.
 use crate::backend;
+use crate::handler_trace;
 use coglet_proto::{
     authority::{Authority, Grant, Scope},
     transport::{ALPN, Role, Session},
@@ -27,8 +28,6 @@ use std::{
     time::Duration,
 };
 use tokio::io::AsyncWriteExt;
-#[path = "router2_handler_trace.rs"]
-mod handler_trace;
 #[path = "router2_installed_oracle.rs"]
 mod oracle;
 use backend::Backend;
