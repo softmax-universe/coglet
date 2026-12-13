@@ -315,7 +315,7 @@ public struct CogletRadioGroup: NSViewRepresentable {
             _ = window?.makeFirstResponder(next)
             next.performClick(nil)
         }
-        private func report(_ error: Error) { failure(error as? ControlRegistryFailure ?? .invalidRegistration) }
+        private func report(_ error: Swift.Error) { failure(error as? ControlRegistryFailure ?? .invalidRegistration) }
     }
 }
 

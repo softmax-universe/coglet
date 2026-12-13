@@ -9,7 +9,6 @@ import FaceMac
 import Combine
 import SoftmaxRuntime
 import SoftmaxAppSurface
-
 // Diagnostic only: no I/O during navigation, no text or arbitrary model content.
 @MainActor
 enum SettingsArrowCapture {
