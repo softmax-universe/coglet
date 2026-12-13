@@ -40,6 +40,8 @@ BUILD_TESTS = {
     "r3::operator::native_operator_factory_signature_and_exact_done_result_are_required",
     "r3::operator::native_operator_pending_factory_preserves_exact_reports_clocks_and_burn",
     "r3::operator::local_factory::driver::factory_ticket_runs_compiled_guest_and_survives_reopen",
+    "r3::operator::local_factory::factory::capability::tests::capability_bounds_recipe_input_steps_and_materialized_arguments",
+    "r3::operator::local_factory::factory::capability::tests::capability_catalog_refuses_recursive_primitives_and_unbounded_arguments",
     "r3::operator::committed_factory_issuer_refuses_foreign_unfinished_and_expired_work_before_key_use",
     "r3::operator::rejected_native_evaluation_is_terminal_and_wrong_environment_refuses",
     "r3::live::protected_r3_configuration_publishes_from_real_ci",

@@ -166,10 +166,10 @@ pub(super) fn new_object(id: &str, kind: &str, status: &str, data: String, at: u
 }
 fn record(o: Object) -> Result<Record> {
     Ok(Record {
+        data: super::capability::executive_data(&o)?,
         id: o.id,
         object_type: o.object_type,
         status: o.status,
-        data: parse(&o.data_json)?,
         version: o.version,
     })
 }
@@ -298,7 +298,7 @@ fn ingest_goal<H: Host + DbHost>(
 }
 
 /// Domain input fields are Factory-owned JSON inside the ordinary event payload.
-/// LLM replies retain the frozen ABI envelope and carry output.decisions_json.
+/// Executive deliberation uses the frozen LLM reply envelope with output.decisions_json.
 pub fn handle<H: Host + DbHost>(
     context: &mut Context<'_, H>,
     event: &coglet_guest_rust::Event,
@@ -344,12 +344,12 @@ pub fn handle<H: Host + DbHost>(
             return ingest_goal(context, &enclosed);
         }
         if enclosed.kind == "factory.ticket" {
-            return super::tickets::handle(context, &enclosed);
+            return super::capability::ticket(context, &enclosed);
         }
         if enclosed.kind == "llm.reply" {
             let payload = coglet_types::Value::serialized(&enclosed.payload).map_err(|_| bad())?;
             coglet_types::validate("abi::llm-reply", &payload).map_err(|_| bad())?;
-            return handle(context, &enclosed);
+            return super::capability::reply(context, &enclosed);
         }
         if matches!(
             enclosed.kind.as_str(),

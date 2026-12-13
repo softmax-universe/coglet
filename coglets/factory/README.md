@@ -23,6 +23,69 @@ production operator-approval adapter or external dispatcher is certified here.
   update, semantic event append and outbox enqueue in one host step. Its payload
   reports bounded first-page peer/relation counts, not exhaustive scan totals.
 
+## Private capability synthesis
+
+An embedding can opt in by provisioning the protected
+`factory-capability-policy` object (type `policy`, status `active`).
+Its JSON pins one authenticated `owner`, a `reply_sender`, the LLM
+`model` route, and a map of advertised `primitives`. Each primitive
+has a `description` and named `observed_bindings`. A binding is a
+complete argument tuple derived by the embedding from observed data,
+for example:
+
+```json
+{
+  "navigate": {
+    "description": "Move to an observed waypoint",
+    "observed_bindings": {
+      "entry": {"point": "loading area"},
+      "exit": {"point": "inspection station"}
+    }
+  }
+}
+```
+
+Submit through the authenticated `runtime.inbox` route with enclosed
+kind `factory.ticket` and payload `{"capability":"<request JSON>"}`.
+The request JSON contains `ticket` (32 lowercase hex), `goal`,
+`skill_name` (up to 64 lowercase ASCII letters, digits, dots, underscores,
+or hyphens), and `expires_at` (absolute runtime logical time). The sender must match the
+configured owner. Submit with increasing source sequences. Factory stores
+one request and its latest outcome in `factory-capability-slot`. The current
+admission replays idempotently, older sequences fail, and a new request can
+replace a terminal result. Every terminal ticket retains an immutable row keyed
+by owner and ticket, preventing identity reuse after the slot is replaced.
+Non-proposed rows store only the terminal status and an empty payload.
+For recipes, the completion log exposes the protected row key as `proposal_id`.
+An embedding with repository read access can list rows by type
+`factory_capability_proposal` and status `proposed`, then call
+`Repository::retained_skill_recipe` with the row key to read the typed recipe
+and its ordered, fully bound invocations.
+
+Factory stages an asynchronous `llm.complete` request and a deadline
+timer in the admission step. A reply must arrive through the immutable
+inbox and match the pinned sender, request ID, and correlation ID. Acceptance
+also requires the original policy version and bytes to remain current.
+An initial JSON `null` or `impossible` response triggers one composition
+reconsideration with a distinct request ID under the original deadline.
+The provider returns JSON in `output.text`. A composition selects 2–8
+ordered `{primitive,binding}` pairs. Factory resolves each selection to
+the complete observed tuple, preserving argument combinations grounded by
+the embedding. Factory bounds both the reply and expanded patch to
+2 KiB. The catalog is bounded to 4 KiB and 16 primitives, with up to
+16 bindings per primitive and eight scalar arguments per binding.
+Recursive capability requests are forbidden.
+
+The proposed `memory.skills.recipe.v1` patch targets `memory/skills` and
+contains the skill name, a stable skill ID derived from the owner and name,
+the catalog fingerprint, and ordered invocations with validated arguments.
+It is an inert data proposal for a memory/skills consumer. Execution and installation
+require the existing host authority. Capability results use their own slot
+and cannot satisfy code-build completion or its issuer. Impossible and
+out-of-boundary results are healthy semantic outcomes. Provider failure,
+timeout, and malformed responses report degraded health. Owner summaries
+use fixed prose with ticket and request IDs in structured fields.
+
 ## Bounded trusted-local tickets
 
 `src/tickets.rs` adds a private work record, not the DRAFT ticket wire protocol.

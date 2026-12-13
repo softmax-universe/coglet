@@ -1,5 +1,6 @@
 //! Factory repository; every method's result is provisional until host step commit.
 //! There is deliberately no guest commit, DDL, SQL-text or migration capability.
+pub mod capability;
 pub mod catalog;
 pub mod executive;
 pub mod goals;
@@ -18,6 +19,9 @@ pub fn wake<H: coglet_guest_rust::Host + DbHost>(
     events: &[coglet_guest_rust::Event],
 ) -> std::result::Result<(), coglet_guest_rust::HostError> {
     for event in events {
+        if capability::timer(context, event)? {
+            continue;
+        }
         executive::handle(context, event)?;
         if event.kind == "factory.transact" {
             transact(context, &event.payload)?;
@@ -106,7 +110,10 @@ pub fn transact_repository<H: DbHost>(
         .map_err(host_error)?
         .ok_or(coglet_guest_rust::HostError::InvalidArgument)?;
     // Qualification probes must not mutate protected ticket custody or source policy.
-    if object.object_type.starts_with("factory_ticket") || id == "factory-ticket-authority" {
+    if object.object_type.starts_with("factory_ticket")
+        || id == "factory-ticket-authority"
+        || capability::protected(id, &object.object_type)
+    {
         return Err(coglet_guest_rust::HostError::InvalidArgument);
     }
     let peers = repo
