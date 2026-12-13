@@ -53,7 +53,16 @@ jobs:
           if files:
               sys.exit(subprocess.call(["node", "--test", *files]))
           PY
+      # Scan repository docs before npm installs dependency READMEs with
+      # package-internal links to files omitted from the published packages.
       - uses: lycheeverse/lychee-action@v2
         with:
           args: --offline --include-fragments --no-progress './**/*.md'
           fail: true
+      - name: Test reusable Flightdeck inspector
+        working-directory: surfaces/flightdeck-ui
+        run: |
+          npm ci --ignore-scripts
+          npm test
+          npx playwright install --with-deps chromium
+          npm run test:browser
