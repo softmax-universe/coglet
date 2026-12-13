@@ -9,7 +9,7 @@ class SettingsRowTextTests(unittest.TestCase):
         style = (APP / "SettingsRowText.swift").read_text()
         self.assertIn("static let defaultValue = false", style)
         self.assertIn("if grouped {", style)
-        self.assertIn("15 * scale", style)
+        self.assertIn("18 * scale", style)
         self.assertIn(": (scheme == .dark ? .white : .black)", style)
         self.assertIn("SoftmaxDesignTokens.Light.danger", style)
         self.assertIn(".environment(\\.groupedSettingsText, true)", (APP / "Windows.swift").read_text())
