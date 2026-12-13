@@ -72,6 +72,58 @@ async fn calibrated_native_memory_post_guest_expiry_preserves_original() {
 struct AskGate;
 #[tokio::test]
 #[ignore = "requires compiled Work guest at COGLET_WORK_JOIN_WASM"]
+async fn calibrated_native_memory_needs_no_llm_lease() {
+    for kind in ["remember", "recall"] {
+        let mut p = Pair::with_native_code(
+            378_159_776_647,
+            105_118_250_710,
+            None,
+            Some(work_fixture::guest()),
+        )
+        .await;
+        p.f.action["args"]["kind"] = json!(kind);
+        p.f.setup["guest_script"]["calls"][0]["argument"] = p.f.action.clone();
+        p.enroll().await;
+        p.f.emit();
+        drop(router(&p));
+        let target = p.f.action["args"]["executor"].as_str().unwrap();
+        let session = crate::surface::work_native_test_session(&source(), target, 105_118_250_710);
+        let evidence = p.calibrate("a").await.unwrap();
+        let assignment = event(&p, 1);
+        {
+            let mut rt = p.runtime.lock().unwrap();
+            rt.bind_entry_authority(Arc::new(AskGate)).unwrap();
+            assert!(
+                rt.native_execution_grants(105_118_250_710)
+                    .unwrap()
+                    .is_none()
+            );
+            rt.admit_calibrated_work(&session, &p.session, &assignment, evidence.clone(), &|| {
+                Ok(())
+            })
+            .unwrap();
+            rt.enable_native(work_fixture::schedule(&p.setup)).unwrap();
+        }
+        RuntimeService::run_native(&p.runtime, &session, 105_118_250_710).unwrap();
+        {
+            let rt = p.runtime.lock().unwrap();
+            let grants = rt
+                .native_execution_grants(105_118_250_710)
+                .unwrap()
+                .unwrap()
+                .0;
+            assert!(!grants.iter().any(|g| g == "llm.complete"));
+            assert!(rt.state.runtime.pending_llm.is_empty());
+            assert!(
+                rt.calibrated_work_completion(evidence.request()).is_ok(),
+                "{kind}"
+            );
+        }
+        p.close().await;
+    }
+}
+#[tokio::test]
+#[ignore = "requires compiled Work guest at COGLET_WORK_JOIN_WASM"]
 async fn calibrated_native_pending_ask_due_timer_cleanup_has_no_effects() {
     let mut p = Pair::with_native_code(
         378_159_776_647,
