@@ -15,6 +15,8 @@ const MAX_TRANSACTION: usize = 64 * 1024 * 1024;
 #[cfg(test)]
 #[path = "phase_wal_tests.rs"]
 mod phase_tests;
+#[path = "journal_snapshot.rs"]
+mod snapshot;
 #[cfg(test)]
 #[path = "journal_staged_tests.rs"]
 mod staged_tests;
@@ -441,8 +443,10 @@ impl DurableStore {
                     return Err("WAL journal delta alongside record".into());
                 }
                 let delta = project(&delta, 0)?;
-                let mut record =
-                    state_delta::apply_compact(&Self::record_basis(&transaction["state"]), &delta)?;
+                let mut record = state_delta::apply_compact(
+                    &snapshot::record_basis(&transaction["state"]),
+                    &delta,
+                )?;
                 if let Some(changes) = record.get_mut("boundary") {
                     state_delta::boundary_fields(
                         changes,
@@ -629,27 +633,6 @@ impl DurableStore {
         Ok(())
     }
 
-    // Physical-only snapshot factoring. The ABI record is reconstructed before
-    // validation/export; neither its hash nor any exported byte is changed.
-    fn record_basis(state: &Value) -> Value {
-        let files = state
-            .get("runtime")
-            .and_then(|r| r.get("files"))
-            .unwrap_or(&Value::Null);
-        json!({"input_files":files,"output_files":files})
-    }
-
-    fn record_delta(state: &Value, record: &Value) -> Result<V> {
-        let mut record = record.clone();
-        if let Some(changes) = record.get_mut("boundary") {
-            state_delta::boundary_fields(changes, &state["runtime"]["files"], false)?;
-        }
-        profile_value(
-            &state_delta::compact_difference(&Self::record_basis(state), &record),
-            1,
-        )
-    }
-
     fn encode_commit(
         &self,
         state: &Value,
@@ -674,7 +657,7 @@ impl DurableStore {
                 map[1].1 = V::Null;
                 map.push((
                     V::Text("journal_delta_v2".into()),
-                    Self::record_delta(state, record)?,
+                    snapshot::record_delta(state, record)?,
                 ));
             }
             Self::push_log_fields(&mut map, delta)?;
