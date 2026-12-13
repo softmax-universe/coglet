@@ -101,6 +101,17 @@ fn run(
     body: Vec<u8>,
     reject_retention: bool,
 ) -> (Result<()>, bool, Vec<u8>) {
+    run_input(api, status, body, reject_retention, &call(), None)
+}
+
+fn run_input(
+    api: Api,
+    status: u16,
+    body: Vec<u8>,
+    reject_retention: bool,
+    call: &Call,
+    cached: Option<u64>,
+) -> (Result<()>, bool, Vec<u8>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
     let server = thread::spawn(move || {
@@ -116,7 +127,7 @@ fn run(
         stream.write_all(&body).unwrap();
         raw
     });
-    let prepared = Prepared::new(config(address, api), &call(), &mut |_: &str| {
+    let prepared = Prepared::new(config(address, api), call, &mut |_: &str| {
         Ok(SECRET.to_owned())
     })
     .unwrap();
@@ -135,6 +146,7 @@ fn run(
             assert_eq!(completion.reply["request_id"], "1".repeat(32));
             assert_eq!(completion.reply["output"]["text"], "answer");
             assert_eq!(completion.cost, 13);
+            assert_eq!(completion.reply["output"]["cached_tokens"].as_u64(), cached);
             retained = true;
             Ok(())
         },
@@ -144,32 +156,64 @@ fn run(
 }
 #[test]
 fn both_provider_codecs_use_real_tcp_and_borrowed_validated_receipt() {
-    for api in [Api::OpenAi, Api::Anthropic] {
-        let (result, retained, raw) =
-            run(api, 200, serde_json::to_vec(&success(api)).unwrap(), false);
-        assert_eq!(result, Ok(()));
-        assert!(retained);
+    let system = "é".repeat(31);
+    let mut split = call();
+    split.request["input"] = json!({"system":system,"user":"hi"});
+    for (api, call) in [
+        (Api::OpenAi, call()),
+        (Api::Anthropic, call()),
+        (Api::OpenAi, split.clone()),
+        (Api::Anthropic, split),
+    ] {
+        let use_system = call.request["input"].get("system").is_some();
+        let mut response = success(api);
+        let cached = (use_system && matches!(api, Api::OpenAi)).then_some(2);
+        if let Some(tokens) = cached {
+            response["usage"]["prompt_tokens_details"] = json!({"cached_tokens":tokens});
+        }
+        let (result, retained, raw) = run_input(
+            api,
+            200,
+            serde_json::to_vec(&response).unwrap(),
+            false,
+            &call,
+            cached,
+        );
+        assert_eq!((result, retained), (Ok(()), true));
         let i = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
         let body: Value = serde_json::from_slice(&raw[i + 4..]).unwrap();
         assert_eq!(body["model"], "pinned-model");
         assert_eq!(body["stream"], false);
-        assert_eq!(body["messages"][0]["content"], "hi");
+        let mut messages = vec![json!({"role":"user","content":"hi"})];
         let head = std::str::from_utf8(&raw[..i]).unwrap();
         match api {
             Api::OpenAi => {
                 assert_eq!(body["max_completion_tokens"], 16);
                 assert!(body.get("max_tokens").is_none());
                 assert!(head.contains(&format!("Authorization: Bearer {SECRET}")));
+                if use_system {
+                    messages.insert(0, json!({"role":"system","content":system}));
+                }
             }
             Api::Anthropic => {
                 assert_eq!(body["max_tokens"], 16);
                 assert!(body.get("max_completion_tokens").is_none());
                 assert!(head.contains(&format!("x-api-key: {SECRET}")));
                 assert!(head.contains("anthropic-version: 2023-06-01"));
+                assert_eq!(
+                    body["system"],
+                    if use_system {
+                        json!(system)
+                    } else {
+                        Value::Null
+                    }
+                );
             }
         }
+        assert_eq!(body["messages"], json!(messages));
     }
 }
+
 #[test]
 fn invalid_or_credential_reflecting_receipts_never_reach_retention() {
     for api in [Api::OpenAi, Api::Anthropic] {
@@ -191,7 +235,15 @@ fn invalid_or_credential_reflecting_receipts_never_reach_retention() {
             Api::OpenAi => unsupported["choices"][0]["message"]["tool_calls"] = json!([]),
             Api::Anthropic => unsupported["usage"]["cache_read_input_tokens"] = json!(1),
         };
-        for bad in [absent, excessive, reflected, unsupported] {
+        let mut invalid = vec![absent, excessive, reflected, unsupported];
+        if matches!(api, Api::OpenAi) {
+            invalid.extend([json!(-1), json!(3), json!("1"), json!(0.5)].map(|cached| {
+                let mut bad = valid.clone();
+                bad["usage"]["prompt_tokens_details"] = json!({"cached_tokens":cached});
+                bad
+            }));
+        }
+        for bad in invalid {
             let (result, retained, _) = run(api, 200, serde_json::to_vec(&bad).unwrap(), false);
             assert_eq!(result, Err(Error::Unsupported));
             assert!(!retained);
@@ -274,7 +326,7 @@ fn configured_deadline_includes_blocking_secret_preparation() {
 #[test]
 fn invalid_input_and_endpoint_refuse_before_secret_lookup() {
     let address = "127.0.0.1:1234".parse().unwrap();
-    for mode in 0..7 {
+    for mode in 0..11 {
         let mut cfg = config(address, Api::OpenAi);
         let mut call = call();
         match mode {
@@ -284,7 +336,13 @@ fn invalid_input_and_endpoint_refuse_before_secret_lookup() {
             3 => call.request["id"] = json!("bad"),
             4 => call.request["input"]["prompt"] = json!("x".repeat(65)),
             5 => call.request["extra"] = json!(true),
-            _ => cfg.endpoint = "http://127.0.0.1:1234/messages?query".into(),
+            6 => cfg.endpoint = "http://127.0.0.1:1234/messages?query".into(),
+            7 => call.request["input"] = json!({"system":"é".repeat(32),"user":"x"}),
+            8 => call.request["input"] = json!({"system":"policy","prompt":"legacy"}),
+            _ => {
+                call.request["input"] =
+                    json!({"system":"policy","user":"request","prompt":"legacy"})
+            }
         };
         assert!(matches!(
             Prepared::new(cfg, &call, &mut |_: &str| {

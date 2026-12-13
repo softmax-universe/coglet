@@ -364,12 +364,8 @@ impl RuntimeService {
         let runtime = &mut staged.runtime;
         let index =
             crate::boundary::inbox_with_profile(&runtime.files, runtime.contract_profile)?.len();
-        let identity = digest(&cbor(&json!([
-            method,
-            runtime.manifest["id"],
-            original_id
-        ]))?)[..32]
-            .to_owned();
+        let identity =
+            local_slow_route::inbox_identity(method, &runtime.manifest["id"], original_id)?;
         let message = json!({"id":identity,"index":index,"sender":event["source"],"event":event});
         let before = runtime.files.files().get("/data/inbox.jsonl").cloned();
         let mut bytes = hex::decode(before.as_deref().unwrap_or("")).map_err(|e| e.to_string())?;

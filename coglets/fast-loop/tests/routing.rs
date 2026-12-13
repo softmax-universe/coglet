@@ -204,13 +204,12 @@ macro_rules! routes {
     };
 }
 #[test]
-fn installed_and_novel_public_inputs_route_without_llm_or_factory() {
+fn installed_public_inputs_route_without_llm_or_factory() {
     for (src, kind, p, expected) in routes! {
         USER, "user.request", {"intent":"stop"} => "body.stop";
         USER, "user.request", {"intent":"come here"} => "body.come";
         USER, "user.request", {"intent":"advance"} => "body.advance";
         WORLD, "world.observation", {"reflex":"hazard"} => "body.avoid";
-        USER, "user.request", {"intent":"build castle"} => "slow.route";
         WORLD, "world.observation", {"occupied":true} => "slow.route";
     } {
         let mut r = Rig::default();

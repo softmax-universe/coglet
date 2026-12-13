@@ -132,10 +132,20 @@ impl Controller for Ask {
         let m = v.as_object()?;
         let s = m.get("text")?.as_str()?;
         // HTTP adapters add measured token usage; recorded replies may omit it.
-        let shape = m.len() == 1
-            || (m.len() == 3
-                && m.get("input_tokens").and_then(Value::as_u64).is_some()
-                && m.get("output_tokens").and_then(Value::as_u64).is_some());
+        let usage = m
+            .get("input_tokens")
+            .and_then(Value::as_u64)
+            .zip(m.get("output_tokens").and_then(Value::as_u64));
+        let shape = match m.len() {
+            1 => true,
+            3 => usage.is_some(),
+            4 => usage.is_some_and(|(input, _)| {
+                m.get("cached_tokens")
+                    .and_then(Value::as_u64)
+                    .is_some_and(|cached| cached <= input)
+            }),
+            _ => false,
+        };
         (shape && !s.is_empty() && s.len() <= 4096).then(|| s.into())
     }
     fn plan_finished(&self, _: &String, _: &String) -> bool {

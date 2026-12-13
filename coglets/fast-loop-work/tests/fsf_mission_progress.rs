@@ -225,6 +225,7 @@ fn router() -> routing::Router {
     routing::Router(routing::Config {
         coglet: FAST.into(),
         user: PLAN.into(),
+        llm_sender: "hub:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd".into(),
         world: PLAN.into(),
         slow: SLOW.into(),
         body: PLAN.into(),

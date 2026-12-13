@@ -2,8 +2,10 @@
 
 ## Opt-in Slow Loop mission protocol (FSF-3)
 
-Required invariant: one active mission, atomic unfinished-task replacement, receipt-only progress, Fast Loop-only body custody. Install `mission-manifest.json` instead of the default ask manifest (same guest, no LLM/body operations), protected `/code/slow-loop.json` with exact `coglet`, `fast`, `planner` identities, and independent host grants.
-The exported wake accepts authenticated planner `slow.intent` and Fast Loop `slow.control`; the embedding translates `slow.route` into closed `UserIntent` (`src/mission.rs`): explicit `extend | preempt_pause | replace | query`, unique request/mission IDs, target/unit/phase/evidence counter and bounded installed-skill tasks. Natural language classification and product planning stay in the embedding, not a new WorkRouter catalog.
+Install `mission-manifest.json` with protected `/code/slow-loop.json` and independent host grants. The trusted local router calls `RuntimeService::dispatch_local_slow_route` with the paired Fast and Slow coordinators, its actor and Fast's current clock to drain committed routes in order. Slow consumes the authenticated Fast route through the runtime-owned inbox wake. Pin Fast in `fast` for routes and existing `slow.control` events. The existing `planner` pin remains the source of direct `slow.intent`.
+
+Configure `gateway` with the exact hub identity and `skills` with installed versions, such as `{"place":1}`. Slow separates its standing policy and skill catalog from the routed request and active progress.
+
 Suggested mechanism: route `slow.start/step/cancel/resume/release` to Fast Loop with authenticated sources. Replacement cancels unfinished tasks locally and waits for physical pause acknowledgement. Refusal yields `needs_help`; fresh reconciliation can retry, never replay uncertain effects. Only verified receipt counters `evidence.changed/cleared/placed/collected` advance progress; plan exhaustion below target yields `needs_help`. `intent.report` carries `mission`, `intent`, `status`, `progress`, `question`; FSF-4 projects this stream, not Factory/background work.
 State is capped at 64 KiB, tasks at 64, lifetime requests/missions at 128; IDs never recycle. Authentication, grant revocation, durable delivery/reconciliation and lifecycle remain host responsibilities. Run `cargo test --locked --test fsf_mission_progress` for public wake and real Fast Loop reducer tests; no live world, LLM or deployment is claimed.
 

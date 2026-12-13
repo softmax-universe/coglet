@@ -141,15 +141,12 @@ impl<S: SecretStore> HttpProvider<S> {
         let input = call.request["input"]
             .as_object()
             .ok_or("invalid provider input")?;
-        let Some(prompt) = input.get("prompt").and_then(Value::as_str) else {
-            return rejected("invalid_argument", "text prompt required");
-        };
-        if input.len() != 1 || prompt.len() > self.config.max_prompt_bytes as usize {
+        let Some(body) = request_body(&self.config, input) else {
             return rejected(
                 "invalid_argument",
                 "unsupported or oversized provider input",
             );
-        }
+        };
         if call.ceiling < self.ceiling {
             return rejected(
                 "resource_exhausted",
@@ -165,7 +162,6 @@ impl<S: SecretStore> HttpProvider<S> {
             _ => return rejected("unavailable", "provider secret invalid"),
         };
         secret.set_sensitive(true);
-        let body = request_body(&self.config, prompt);
         let mut builder = self.client.post(self.endpoint.clone());
         match self.config.api {
             Api::OpenAi => {
@@ -289,18 +285,48 @@ fn decode_receipt(
                 .and_then(|y| x.checked_add(y))
         })
         .ok_or("provider cost overflow")?;
+    let mut telemetry = json!({"text":text,"input_tokens":input,"output_tokens":output});
+    if matches!(config.api, Api::OpenAi)
+        && let Some(cached) = value["usage"]["prompt_tokens_details"].get("cached_tokens")
+    {
+        let cached = cached
+            .as_u64()
+            .filter(|n| *n <= input)
+            .ok_or("invalid cache usage")?;
+        telemetry["cached_tokens"] = json!(cached);
+    }
     Ok(Completion {
-        reply: json!({"request_id":id,"status":"succeeded","output":{"text":text,"input_tokens":input,"output_tokens":output}}),
+        reply: json!({"request_id":id,"status":"succeeded","output":telemetry}),
         cost,
     })
 }
-fn request_body(config: &HttpConfig, prompt: &str) -> Value {
-    let mut body =
-        json!({"model":config.model,"messages":[{"role":"user","content":prompt}],"stream":false});
-    let key = match config.api {
-        Api::OpenAi => "max_completion_tokens",
-        Api::Anthropic => "max_tokens",
+
+fn request_body(config: &HttpConfig, input: &serde_json::Map<String, Value>) -> Option<Value> {
+    let (system, user) = match input.len() {
+        1 => (None, input.get("prompt")?.as_str()?),
+        2 => (
+            Some(input.get("system")?.as_str()?),
+            input.get("user")?.as_str()?,
+        ),
+        _ => return None,
     };
-    body[key] = json!(config.max_output_tokens);
-    body
+    if system.map_or(0, str::len).saturating_add(user.len()) > config.max_prompt_bytes as usize {
+        return None;
+    }
+    let mut messages = vec![];
+    if let Some(system) = system.filter(|_| matches!(config.api, Api::OpenAi)) {
+        messages.push(json!({"role":"system","content":system}));
+    }
+    messages.push(json!({"role":"user","content":user}));
+    let mut body = json!({"model":config.model,"messages":messages,"stream":false});
+    match config.api {
+        Api::OpenAi => body["max_completion_tokens"] = json!(config.max_output_tokens),
+        Api::Anthropic => {
+            body["max_tokens"] = json!(config.max_output_tokens);
+            if let Some(system) = system {
+                body["system"] = json!(system);
+            }
+        }
+    }
+    Some(body)
 }

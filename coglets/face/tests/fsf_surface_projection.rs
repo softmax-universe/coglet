@@ -871,3 +871,54 @@ fn configuration_is_opt_in_pinned_and_bounded() {
         Err(HostError::InvalidArgument)
     ));
 }
+
+#[test]
+fn acknowledged_slow_preamble_updates_progress_without_duplicate_chat_or_speech() {
+    let mut m = setup("ptt");
+    let mut tagged = focus(1, "castle");
+    tagged.payload.insert(
+        "intent".into(),
+        ciborium::Value::Text("[concierge_acked] Build a castle [concierge]".into()),
+    );
+    let mut prep = report(1, "castle", "working", 0, 10);
+    prep.payload
+        .insert("concierge_acked".into(), ciborium::Value::Bool(true));
+    let first = inbox(&mut m, &[tagged, prep]);
+    let actions = run(&mut m, 1, &[first]).unwrap();
+    assert_eq!(
+        args(last(&actions, "face.hud"))["text"],
+        "Build a castle (0% · 0/10)"
+    );
+    assert!(
+        actions
+            .iter()
+            .all(|a| !matches!(a.capability.as_str(), "face.chat" | "speech.speak_chunk"))
+    );
+}
+
+#[test]
+fn concierge_face_reply_uses_the_pinned_router_inbox_and_face_speech_ownership() {
+    let mut m = setup("ptt");
+    let untrusted = json!({"text":"Untrusted."});
+    let mut wrong_role: Value = serde_json::from_slice(&m.files[CONFIG]).unwrap();
+    wrong_role["router_source"] = json!(SPEECH);
+    m.files
+        .insert(CONFIG.into(), serde_json::to_vec(&wrong_role).unwrap());
+    let w = inbox(&mut m, &[event(SPEECH, "face.say", 1, untrusted.clone())]);
+    assert!(run(&mut m, 1, &[w]).unwrap().is_empty());
+
+    let mut m = setup("ptt");
+    let tagged = json!({"text":"[concierge] I'll   use the outline. [concierge_acked]"});
+    let say = event(ROUTER, "face.say", 1, tagged);
+    assert!(
+        run(&mut m, 1, std::slice::from_ref(&say))
+            .unwrap()
+            .is_empty()
+    );
+    let foreign = event(&format!("hub:{}", "f".repeat(64)), "face.say", 2, untrusted);
+    let w = inbox(&mut m, &[foreign, say]);
+    let actions = run(&mut m, 2, &[w]).unwrap();
+    for cap in ["face.chat", "speech.speak_chunk"] {
+        assert_eq!(args(last(&actions, cap))["text"], "I'll use the outline.");
+    }
+}

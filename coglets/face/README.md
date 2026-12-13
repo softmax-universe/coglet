@@ -153,9 +153,10 @@ fences persist. The router must select user focus before forwarding its first re
 - Router `face.focus`: `{mission, intent, audience: "user", feature_request?}`.
   Only explicit user focus may project; background/unmatched reports are ignored.
   Replacement clears old counters; the plain user label replaces internal intent.
-- Slow Loop `intent.report`: `{mission, intent, status, progress: {done,total,unit,phase}, question?}`.
-  Status: `working | done | failed | needs_help`. Receipt counters are copied;
+- Slow Loop `intent.report`: `{mission, intent, status, progress: {done,total,unit,phase}, question?, concierge_acked?}`.
+  Status: `working | done | failed | needs_help`. A working report already acknowledged by Fast updates progress silently. Receipt counters are copied;
   `done > total` is ignored, unknown totals show `— · 0/0` without guessed completion.
+- Router `face.say {text}` from the authenticated inbox uses the same pinned router and safe prose checks. Projection queues it through the normal chat and speech path.
 - Router `feature.update`: `{to,request,state,summary}` addressed to this Face;
   state: `received | building | shipped | failed`. Only the focused feature request
   chats/speaks; background engineering affects Factory status only.

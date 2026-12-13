@@ -195,16 +195,16 @@ fn say_from_router<H: Host>(
                     row["event"]["kind"].as_str(),
                     Some(
                         "face.focus"
+                            | SAY_KIND
                             | "intent.report"
                             | "feature.update"
                             | "action.outcome"
                             | "runtime.action_rejected"
                     )
                 )
+                && let Ok(event) = serde_json::from_value::<Event>(row["event"].clone())
             {
-                if let Ok(event) = serde_json::from_value::<Event>(row["event"].clone()) {
-                    projection_events.push(event);
-                }
+                projection_events.push(event);
             }
             if let Some(receipt) = state.work.browser_receipt(own, &row["event"]) {
                 work_events.push(receipt);
@@ -218,16 +218,16 @@ fn say_from_router<H: Host>(
     state.inbox_cursor = state.inbox_cursor.max(end);
     Ok(())
 }
+fn router_source(source: &str) -> bool {
+    source.strip_prefix("hub:").is_some_and(|id| hex_id(id, 64))
+}
 fn say_row<H: Host>(
     ctx: &mut Context<'_, H>,
     own: &str,
     row: &serde_json::Value,
 ) -> Result<(), HostError> {
     let event = &row["event"];
-    let router = event["source"]
-        .as_str()
-        .and_then(|s| s.strip_prefix("hub:"))
-        .is_some_and(|id| hex_id(id, 64));
+    let router = event["source"].as_str().is_some_and(router_source);
     let well_formed = event["kind"] == SAY_KIND
         && event["payload"]
             .as_object()
@@ -422,7 +422,11 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
     let mut work_events = events.to_vec();
     let projecting = ctx.read_file(projection::CONFIG)?.is_some();
     let mut projection_events = if projecting {
-        events.to_vec()
+        events
+            .iter()
+            .filter(|e| e.kind != SAY_KIND)
+            .cloned()
+            .collect()
     } else {
         Vec::new()
     };

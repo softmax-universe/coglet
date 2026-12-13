@@ -656,3 +656,40 @@ fn cbor_map_to_json(map: &BTreeMap<String, Cbor>) -> Result<Value, HostError> {
             .collect::<Result<_, HostError>>()?,
     ))
 }
+
+/// Remove private concierge markers from an application goal title.
+pub fn goal_title(text: &str) -> String {
+    text.replace("[concierge]", "")
+        .replace("[concierge_acked]", "")
+        .trim()
+        .into()
+}
+
+/// No raw operation tokens, paths, markup or multi-line control text. Unsafe
+/// producer prose gets a natural fallback, never a partially leaked tool name.
+pub fn face_prose(s: &str, max: usize) -> Option<String> {
+    if s.len() > 4096 || s.chars().any(|c| c.is_control() && !c.is_whitespace()) {
+        return None;
+    }
+    let line = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    if line.is_empty()
+        || line.contains(['_', '`', '/', '\\', '{', '}', '<', '>', '[', ']'])
+        || line.split_whitespace().any(|word| {
+            let word = word.trim_matches(|c: char| !c.is_alphanumeric());
+            word.contains(':')
+                || word.as_bytes().windows(3).any(|w| {
+                    w[0].is_ascii_alphabetic() && w[1] == b'.' && w[2].is_ascii_alphabetic()
+                })
+        })
+    {
+        return None;
+    }
+    Some(line.chars().take(max).collect())
+}
+/// Canonical text for a staged Face reply and its acknowledgement.
+pub fn face_reply(text: &str) -> Option<String> {
+    if text.len() > 4096 {
+        return None;
+    }
+    face_prose(&goal_title(text), usize::MAX).filter(|text| text.len() <= 512)
+}

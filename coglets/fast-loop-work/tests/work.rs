@@ -168,7 +168,7 @@ fn actual_sdk_gateway_request_and_single_correlated_completion() {
         GATEWAY,
         &id,
         "succeeded",
-        json!({"text":"The answer.","input_tokens":5,"output_tokens":3}),
+        json!({"text":"The answer.","input_tokens":5,"output_tokens":3,"cached_tokens":4}),
     );
     run(&mut s, 2, 2, &[e]).unwrap();
     assert_eq!(s.actions.len(), 1);
@@ -780,5 +780,19 @@ fn unmapped_batch_refusal_survives_capacity_pressure_and_restoration() {
         assert!(!s.files.contains_key(MEMORY));
         let state: Value = serde_json::from_slice(&s.files[STATE_PATH]).unwrap();
         assert_eq!(state["ledger"].as_array().unwrap().len(), 128);
+    }
+}
+
+#[test]
+fn invalid_cache_telemetry_fails_completion() {
+    for output in [
+        json!({"text":"The answer.","input_tokens":5,"output_tokens":3,"cached_tokens":6}),
+        json!({"text":"The answer.","cached_tokens":4}),
+    ] {
+        let mut s = sim();
+        let id = accepted(&mut s);
+        let e = inbox(&mut s, GATEWAY, &id, "succeeded", output);
+        run(&mut s, 2, 2, &[e]).unwrap();
+        assert_eq!(s.actions[0]["args"]["status"], "failed");
     }
 }

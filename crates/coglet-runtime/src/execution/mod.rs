@@ -156,6 +156,7 @@ mod dispatch;
 mod heard_deadline_tests;
 #[path = "../live_heard.rs"]
 mod live_heard;
+mod local_slow_route;
 #[path = "../managed.rs"]
 mod managed;
 #[cfg(all(test, feature = "private-ownership-foundation"))]

@@ -1,4 +1,5 @@
 //! Application-local, read-only mission projection. This is not ADR-0051 Work admission.
+use coglet_fast_loop::{face_prose as prose, face_reply, goal_title};
 use coglet_guest_rust::{Context, Event, Host, HostError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -50,6 +51,8 @@ pub struct IntentReport {
     pub status: String,
     pub progress: Progress,
     pub question: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub concierge_acked: bool,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -103,27 +106,6 @@ fn source(s: &str) -> bool {
     ["coglet:", "hub:", "surface:"]
         .iter()
         .any(|p| s.strip_prefix(p).is_some_and(|v| super::hex_id(v, 64)))
-}
-/// No raw operation tokens, paths, markup or multi-line control text. Unsafe
-/// producer prose gets a natural fallback, never a partially leaked tool name.
-fn prose(s: &str, max: usize) -> Option<String> {
-    if s.len() > 4096 || s.chars().any(|c| c.is_control() && !c.is_whitespace()) {
-        return None;
-    }
-    let line = s.split_whitespace().collect::<Vec<_>>().join(" ");
-    if line.is_empty()
-        || line.contains(['_', '`', '/', '\\', '{', '}', '<', '>'])
-        || line.split_whitespace().any(|word| {
-            let word = word.trim_matches(|c: char| !c.is_alphanumeric());
-            word.contains(':')
-                || word.as_bytes().windows(3).any(|w| {
-                    w[0].is_ascii_alphabetic() && w[1] == b'.' && w[2].is_ascii_alphabetic()
-                })
-        })
-    {
-        return None;
-    }
-    Some(line.chars().take(max).collect())
 }
 fn payload<T: serde::de::DeserializeOwned>(e: &Event) -> Option<T> {
     // serde's Event payload map preserves CBOR values as application JSON.
@@ -290,7 +272,11 @@ pub(crate) fn route<H: Host>(
     let mut spoken = None;
     for e in events {
         let router = e.source == c.router_source
-            && matches!(e.kind.as_str(), "face.focus" | "feature.update");
+            && (e.kind != super::SAY_KIND || super::router_source(&e.source))
+            && matches!(
+                e.kind.as_str(),
+                "face.focus" | "feature.update" | super::SAY_KIND
+            );
         let mission = e.source == c.mission_source && e.kind == "intent.report";
         if !router && !mission {
             continue;
@@ -306,6 +292,20 @@ pub(crate) fn route<H: Host>(
         *seq = Some(e.seq);
         let mut chat = None;
         match e.kind.as_str() {
+            super::SAY_KIND => {
+                if e.payload.len() != 1 {
+                    continue;
+                }
+                let Some(text) = e
+                    .payload
+                    .get("text")
+                    .and_then(|v| v.as_text())
+                    .and_then(face_reply)
+                else {
+                    continue;
+                };
+                chat = Some(text);
+            }
             "face.focus" => {
                 let Some(mut f) = payload::<Focus>(e) else {
                     continue;
@@ -316,7 +316,9 @@ pub(crate) fn route<H: Host>(
                 {
                     continue;
                 }
-                let Some(intent) = prose(&f.intent, 96) else {
+                // The application handoff may carry private concierge markers.
+                let title = goal_title(&f.intent);
+                let Some(intent) = prose(&title, 96) else {
                     continue;
                 };
                 f.intent = intent;
@@ -350,6 +352,8 @@ pub(crate) fn route<H: Host>(
                 // Only the pinned user-facing focus label may reach surfaces.
                 r.intent = f.intent.clone();
                 r.question = r.question.as_deref().and_then(|q| prose(q, 240));
+                // Acknowledgement is a delivery hint, not mission state.
+                let acked = std::mem::take(&mut r.concierge_acked);
                 if s.report.as_ref() == Some(&r) {
                     continue;
                 }
@@ -357,7 +361,7 @@ pub(crate) fn route<H: Host>(
                     .report
                     .as_ref()
                     .is_none_or(|old| old.status != r.status || old.question != r.question);
-                if changed {
+                if changed && !(acked && r.status == "working") {
                     chat = Some(reply(f, &r));
                 }
                 s.report = Some(r);
