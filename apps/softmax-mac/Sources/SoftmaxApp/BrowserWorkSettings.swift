@@ -208,12 +208,16 @@ struct BrowserWorkControls: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Finite Face browser work").fontWeight(.semibold)
             Text(owner.status).softmaxFont(SoftmaxDesignTokens.fontBody, weight: .medium)
-            Button("Select installed browser pair…") { owner.select() }
-                .disabled(owner.selected || owner.busy)
-                .nativeBrowserSetting(id: "settings.connectedapps.work.select", registry: registry,
-                    role: "button", label: "Select installed browser pair", verbs: ["press"], failure: failure)
-            Button("Select existing remote receiver…") { owner.select(remoteReceiver: true) }
-                .disabled(owner.selected || owner.busy)
+            HStack {
+                Button("Select installed browser pair…") { owner.select() }
+                    .disabled(owner.selected || owner.busy)
+                    .nativeBrowserSetting(id: "settings.connectedapps.work.select", registry: registry,
+                        role: "button", label: "Select installed browser pair", verbs: ["press"], failure: failure)
+                Button("Select existing remote receiver…") { owner.select(remoteReceiver: true) }
+                    .disabled(owner.selected || owner.busy)
+                    .nativeBrowserSetting(id: "settings.connectedapps.work.select_remote", registry: registry,
+                        role: "button", label: "Select existing remote receiver", verbs: ["press"], failure: failure)
+            }
             Button("Retire browser voice session") { owner.disable() }
                 .nativeBrowserSetting(id: "settings.connectedapps.work.retire", registry: registry,
                     role: "button", label: "Retire browser voice session", verbs: ["press"], failure: failure)
