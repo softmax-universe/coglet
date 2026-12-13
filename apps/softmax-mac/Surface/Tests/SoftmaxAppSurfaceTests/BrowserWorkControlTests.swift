@@ -4,7 +4,7 @@ import XCTest
 
 final class BrowserWorkControlTests: XCTestCase, @unchecked Sendable {
     @MainActor func testBothDecisionKindsRegisterRedactedAndRemainNativeOnly() async throws {
-        let registry = ControlRegistry(revision: 0, currentRoute: { _ in "connectedapps" })
+        let registry = ControlRegistry(revision: 0, currentRoute: { _ in "connections" })
         let request = String(repeating: "a", count: 64)
         var ids = Set<String>()
         for disclosure in [false, true] {
@@ -12,7 +12,7 @@ final class BrowserWorkControlTests: XCTestCase, @unchecked Sendable {
                 let id = BrowserWorkControlIDs.decision(disclosure: disclosure, request: request, allow: allow)
                 XCTAssertTrue(ids.insert(id).inserted)
                 let label = (allow ? "Allow " : "Deny ") + (disclosure ? "provider disclosure" : "execution")
-                _ = try registry.mount(id: id, window: "settings", route: "connectedapps", role: "button",
+                _ = try registry.mount(id: id, window: "settings", route: "connections", role: "button",
                     label: label, sensitive: true, verbs: ["press"],
                     value: { .map([.init("kind", .text("redacted"))]) },
                     invoke: { _ in throw ControlRegistryFailure.unsupported })
@@ -29,7 +29,7 @@ final class BrowserWorkControlTests: XCTestCase, @unchecked Sendable {
         XCTAssertTrue(page.contains("redacted"))
         // Original regression: a display label must never become a machine ID.
         XCTAssertThrowsError(try registry.mount(id: "settings.connectedapps.work.provider disclosure.\(request).allow",
-            window: "settings", route: "connectedapps", role: "button", label: "Allow provider disclosure",
+            window: "settings", route: "connections", role: "button", label: "Allow provider disclosure",
             verbs: ["press"], value: { .null }, invoke: { _ in })) {
                 XCTAssertEqual($0 as? ControlRegistryFailure, .invalidRegistration)
         }

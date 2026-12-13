@@ -1,4 +1,5 @@
 import CogletTypes
+import ApplicationServices
 import SwiftUI
 import AppKit
 import AVFoundation
@@ -274,6 +275,8 @@ final class ShellModel: ObservableObject {
         }
     }
     @Published var permissions = PermissionSnapshot(microphone: .unknown, inputMonitoring: .unknown)
+    @Published private(set) var settingsConsent = (accessibility: "unknown", screenRecording: "unknown")
+    @Published var requestingSettingsPermissions = false
     @Published var loginItem: LoginItemStatus = .unknown
     /// Sticky shell failure from an explicit user command (login item, link, copy).
     @Published var message: String?
@@ -463,6 +466,8 @@ final class ShellModel: ObservableObject {
         permissions = PermissionSnapshot(
             microphone: .microphone(rawValue: AVCaptureDevice.authorizationStatus(for: .audio).rawValue),
             inputMonitoring: .inputMonitoring(granted: CGPreflightListenEventAccess()))
+        settingsConsent = (accessibility: AXIsProcessTrusted() ? "granted" : "notGranted",
+                           screenRecording: LiveScreenRecordingPermissionProvider().hasPermission() ? "granted" : "notGranted")
         loginItem = LoginItemStatus(serviceRawValue: SMAppService.mainApp.status.rawValue)
         ptt.permissions = permissions
     }
@@ -610,7 +615,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             invalidateAppControlSnapshots()
         }
         model.configureHub()
-        model.routePermissions = { [weak self] in self?.showSettings(tab: .privacy) }
+        model.routePermissions = { [weak self] in self?.showSettings(tab: .permissions) }
         if model.state == .onboarding { showOnboarding() }
         else { model.configureTalk() }
         if ProcessInfo.processInfo.arguments.contains("--show-face") { showFace() }

@@ -8,12 +8,12 @@ struct ScreenAwarenessSettings: View {
     let permitsPermissionRequests: Bool
     let registry: ControlRegistry
     let failure: (ControlRegistryFailure) -> Void
+    let refreshPermissions: () -> Void
     @State private var busy = false
     @State private var denied = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Screen awareness").softmaxFont(SoftmaxDesignTokens.fontBody, weight: .semibold)
             Text("Allow on-demand screen capture until the runtime session ends. Softmax and its overlays are excluded. Disabling purges cached frames; after a runtime restart or relaunch, enable again here.")
             HStack {
                 Button("Enable Screen Awareness…") {
@@ -21,6 +21,7 @@ struct ScreenAwarenessSettings: View {
                     busy = true
                     Task { @MainActor in
                         denied = !(await adapter.requestUserOptInPermission())
+                        refreshPermissions()
                         busy = false
                     }
                 }
@@ -52,7 +53,7 @@ struct ScreenAwarenessSettings: View {
 @MainActor private extension View {
     func nativeScreenSetting(id: String, registry: ControlRegistry, label: String,
                              failure: @escaping (ControlRegistryFailure) -> Void) -> some View {
-        coglet(id: id, registry: registry, window: "settings", route: "privacy", role: "button", label: label,
+        coglet(id: id, registry: registry, window: "settings", route: "permissions", role: "button", label: label,
             sensitive: true, verbs: ["press"], value: { .map([.init("kind", .text("redacted"))]) }, failure: failure,
             invoke: { _ in throw ControlRegistryFailure.unsupported })
     }

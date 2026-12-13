@@ -10,7 +10,7 @@ struct HubSettings: View {
     @ObservedObject var model: ShellModel
     /// Host window/route and id namespace; Settings defaults, onboarding overrides.
     var window = "settings"
-    var route = "hub"
+    var route = "connections"
     var idPrefix = "settings.hub"
     /// Debug-only identity warning. Onboarding omits it: the extra lines overflow
     /// the onboarding ScrollView and mount unregistered native scroller controls.

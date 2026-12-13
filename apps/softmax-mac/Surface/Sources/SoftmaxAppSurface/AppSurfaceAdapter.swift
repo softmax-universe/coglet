@@ -108,8 +108,8 @@ public final class AppSurfaceAdapter {
         "appearance": .init(id: "settings.general.appearance", route: "general"),
         "text_size": .init(id: "settings.general.text_size", route: "general"),
         "floating_orb": .init(id: "floatingOrbToggle", route: "general"),
-        "talk_mode": .init(id: "settings.hotkey.toggle_mode", route: "hotkey"),
-        "sound_cues": .init(id: "settings.audio.sound_cues", route: "audio")
+        "talk_mode": .init(id: "settings.hotkey.toggle_mode", route: "voice"),
+        "sound_cues": .init(id: "settings.audio.sound_cues", route: "voice")
     ]
     private static let maxEncodedRead = 250_000
 

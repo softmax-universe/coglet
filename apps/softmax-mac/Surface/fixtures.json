@@ -212,53 +212,25 @@
     "value": "general"
   },
   {
-    "cbor_hex": "66686f746b6579",
+    "cbor_hex": "65766f696365",
     "name": "app-settings-route-branch-1",
     "rule": "app-settings-route",
     "valid": true,
-    "value": "hotkey"
+    "value": "voice"
   },
   {
-    "cbor_hex": "65617564696f",
+    "cbor_hex": "6b7065726d697373696f6e73",
     "name": "app-settings-route-branch-2",
     "rule": "app-settings-route",
     "valid": true,
-    "value": "audio"
+    "value": "permissions"
   },
   {
-    "cbor_hex": "63687562",
+    "cbor_hex": "6b636f6e6e656374696f6e73",
     "name": "app-settings-route-branch-3",
     "rule": "app-settings-route",
     "valid": true,
-    "value": "hub"
-  },
-  {
-    "cbor_hex": "67636f676c657473",
-    "name": "app-settings-route-branch-4",
-    "rule": "app-settings-route",
-    "valid": true,
-    "value": "coglets"
-  },
-  {
-    "cbor_hex": "6775706461746573",
-    "name": "app-settings-route-branch-5",
-    "rule": "app-settings-route",
-    "valid": true,
-    "value": "updates"
-  },
-  {
-    "cbor_hex": "6770726976616379",
-    "name": "app-settings-route-branch-6",
-    "rule": "app-settings-route",
-    "valid": true,
-    "value": "privacy"
-  },
-  {
-    "cbor_hex": "6d636f6e6e656374656461707073",
-    "name": "app-settings-route-branch-7",
-    "rule": "app-settings-route",
-    "valid": true,
-    "value": "connectedapps"
+    "value": "connections"
   },
   {
     "cbor_hex": "6777656c636f6d65",
@@ -6694,23 +6666,113 @@
     }
   },
   {
-    "cbor_hex": "a265726f7574656d636f6e6e6563746564617070736677696e646f776873657474696e6773",
-    "name": "connected-apps-location",
+    "cbor_hex": "a265726f7574656b636f6e6e656374696f6e736677696e646f776873657474696e6773",
+    "name": "connections-location",
     "rule": "app-location",
     "valid": true,
     "value": {
-      "route": "connectedapps",
+      "route": "connections",
       "window": "settings"
     }
   },
   {
-    "cbor_hex": "a265726f7574656d636f6e6e6563746564617070736677696e646f776561626f7574",
-    "name": "connected-apps-wrong-window",
+    "cbor_hex": "a265726f7574656b636f6e6e656374696f6e736677696e646f776561626f7574",
+    "name": "connections-wrong-window",
+    "rule": "app-location",
+    "valid": false,
+    "value": {
+      "route": "connections",
+      "window": "about"
+    }
+  },
+  {
+    "cbor_hex": "a265726f75746565766f6963656677696e646f776873657474696e6773",
+    "name": "voice-location",
+    "rule": "app-location",
+    "valid": true,
+    "value": {
+      "route": "voice",
+      "window": "settings"
+    }
+  },
+  {
+    "cbor_hex": "a265726f7574656b7065726d697373696f6e736677696e646f776873657474696e6773",
+    "name": "permissions-location",
+    "rule": "app-location",
+    "valid": true,
+    "value": {
+      "route": "permissions",
+      "window": "settings"
+    }
+  },
+  {
+    "cbor_hex": "a265726f75746566686f746b65796677696e646f776873657474696e6773",
+    "name": "retired-settings-route-hotkey",
+    "rule": "app-location",
+    "valid": false,
+    "value": {
+      "route": "hotkey",
+      "window": "settings"
+    }
+  },
+  {
+    "cbor_hex": "a265726f75746565617564696f6677696e646f776873657474696e6773",
+    "name": "retired-settings-route-audio",
+    "rule": "app-location",
+    "valid": false,
+    "value": {
+      "route": "audio",
+      "window": "settings"
+    }
+  },
+  {
+    "cbor_hex": "a265726f757465636875626677696e646f776873657474696e6773",
+    "name": "retired-settings-route-hub",
+    "rule": "app-location",
+    "valid": false,
+    "value": {
+      "route": "hub",
+      "window": "settings"
+    }
+  },
+  {
+    "cbor_hex": "a265726f75746567636f676c6574736677696e646f776873657474696e6773",
+    "name": "retired-settings-route-coglets",
+    "rule": "app-location",
+    "valid": false,
+    "value": {
+      "route": "coglets",
+      "window": "settings"
+    }
+  },
+  {
+    "cbor_hex": "a265726f75746567757064617465736677696e646f776873657474696e6773",
+    "name": "retired-settings-route-updates",
+    "rule": "app-location",
+    "valid": false,
+    "value": {
+      "route": "updates",
+      "window": "settings"
+    }
+  },
+  {
+    "cbor_hex": "a265726f75746567707269766163796677696e646f776873657474696e6773",
+    "name": "retired-settings-route-privacy",
+    "rule": "app-location",
+    "valid": false,
+    "value": {
+      "route": "privacy",
+      "window": "settings"
+    }
+  },
+  {
+    "cbor_hex": "a265726f7574656d636f6e6e6563746564617070736677696e646f776873657474696e6773",
+    "name": "retired-settings-route-connectedapps",
     "rule": "app-location",
     "valid": false,
     "value": {
       "route": "connectedapps",
-      "window": "about"
+      "window": "settings"
     }
   },
   {
@@ -6724,12 +6786,12 @@
     }
   },
   {
-    "cbor_hex": "a265726f75746567707269766163796677696e646f776561626f7574",
+    "cbor_hex": "a265726f7574656b7065726d697373696f6e736677696e646f776561626f7574",
     "name": "bad-window-route",
     "rule": "app-location",
     "valid": false,
     "value": {
-      "route": "privacy",
+      "route": "permissions",
       "window": "about"
     }
   },

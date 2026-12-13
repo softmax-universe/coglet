@@ -62,7 +62,7 @@
             "capability": "softmax.app.navigate",
             "args": {
               "window": "main",
-              "route": "privacy"
+              "route": "permissions"
             },
             "deadline": 1000000,
             "correlation_id": "00000000000000000000000000000001"
@@ -91,7 +91,7 @@
             "capability": "softmax.app.navigate",
             "args": {
               "window": "settings",
-              "route": "privacy",
+              "route": "permissions",
               "extra": true
             },
             "deadline": 1000000,

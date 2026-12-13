@@ -37,7 +37,7 @@ is described below; hub enrollment and speech-provider delivery remain separate 
 `RuntimeHost` runs the real WAMR runtime through the Swift surface SDK's C ABI
 transport on a background actor. UI updates stay on MainActor. State, pinned
 configuration, surface ledger, WAL and diagnostics are under
-`~/Library/Application Support/Softmax/runtime/`. Settings › Coglets lists the
+`~/Library/Application Support/Softmax/runtime/`. Settings › Connections & Advanced › Runtime & logs lists the
 loaded ID, manifest version and state, and provides Restart runtime and Open logs.
 The current runtime coordinator supports **one pinned coglet**, not a multi-coglet
 registry; startup rejects unsupported operations rather than reporting them loaded.
@@ -135,7 +135,7 @@ paths on `macos-latest`. It does not prove x86_64 execution or physical speech.
   (currently offline) hub status, and quits the app. Face does not activate the app
   when shown; it can accept keyboard focus for accessible controls when clicked.
   Settings and onboarding do activate normally.
-- Settings has General, Hotkey, Audio, Hub, Coglets, Updates and Privacy tabs.
+- Settings has four pages: General, Voice & Shortcuts, Permissions, and Connections & Advanced.
   General → **Show floating orb** enables an optional always-on-top 68-point orb,
   in addition to the menu bar. It defaults off and persists under `floatingOrbEnabled`.
   Click opens/closes a 408×548 chat panel; right-click opens its Voice tab.
@@ -216,7 +216,7 @@ After onboarding, hold **Right Option** in any app. The listen-only CGEventTap d
 not swallow shortcuts. A non-activating HUD near the top-right menu bar displays
 RMS input level and elapsed time; the status icon becomes a microphone. Release
 moves to thinking and emits PCM. Under 250 ms is discarded; 120 s ends the session
-without rearming until release. Settings › Hotkey records a key/chord (or standalone
+without rearming until release. Settings › Voice & Shortcuts records a key/chord (or standalone
 modifier), persists the binding, and offers toggle mode, reset and optional start sound.
 A denied/missing Input Monitoring grant opens Privacy; grant there and relaunch if
 macOS requires it. Microphone and Input Monitoring settings links remain available.
@@ -319,7 +319,7 @@ The automated fake-keychain tests prove selection/pinning and nested-signing ord
 1. `security find-identity -v -p codesigning`; choose your certificate fingerprint,
    then `export SOFTMAX_DEV_SIGNING_IDENTITY=<fingerprint>`.
 2. `bash scripts/build-dev.sh`; open the resulting app at the **same path** for every run.
-   In onboarding allow Microphone. In Audio confirm `granted`. Quit Softmax completely.
+   In onboarding allow Microphone. In Permissions confirm `granted`. Quit Softmax completely.
 3. Save `codesign -d -r- build/Build/Products/Debug/Softmax.app 2> requirement-1.txt`.
 4. Make a harmless source change, `bash scripts/build-dev.sh`, save the requirement
    as `requirement-2.txt`, reopen at the same path. Confirm `granted` with no prompt; quit.
@@ -329,7 +329,7 @@ The automated fake-keychain tests prove selection/pinning and nested-signing ord
    in the PR. This signing check alone does not prove actual audio capture; use the
    separate push-to-talk real-Mac acceptance checklist above.
 6. Denial path: turn Softmax off in System Settings → Privacy & Security → Microphone,
-   return to Audio/Voice and refresh. Expect actionable denial copy, a Settings button,
+   return to Permissions and refresh. Expect actionable denial copy, a Settings button,
    and no repeated request button. Restricted policy directs the user to their admin.
    Turn the grant back on and refresh (or relaunch as macOS requires).
 
@@ -352,7 +352,7 @@ The automated fake-keychain tests prove selection/pinning and nested-signing ord
 `BrowserHost/Sources/SoftmaxBrowserKit` (framing, trust, private socket, host relay) is compiled into the
 app and into `Contents/Helpers/SoftmaxBrowserHost`, the native messaging helper Chromium spawns.
 `Sources/SoftmaxApp/Browser` holds the adapter (`BrowserBridgeAdapter`), unconditional native consent
-(`NativeBrowserConsentPresenter`), the opt-in manifest installer and the Settings > Connected Apps tab.
+(`NativeBrowserConsentPresenter`), the opt-in manifest installer and the Connected Apps section in Settings › Connections & Advanced.
 The normative contract is `spec/capabilities/browser-mcp-macos.md` section 1.
 
 - Transport: 0600 Unix socket plus 0600 per-session token in the 0700

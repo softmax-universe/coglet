@@ -162,7 +162,7 @@ struct UpdatesView: View {
     let registry: ControlRegistry
     let failure: (ControlRegistryFailure) -> Void
     var window = "settings"
-    var route = "updates"
+    var route = "general"
     var idPrefix = "settings.updates"
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {

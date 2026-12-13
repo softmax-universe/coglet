@@ -1,0 +1,73 @@
+"""Portable regression checks for native Settings wiring."""
+import re
+from pathlib import Path
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+APP = ROOT / "Sources/SoftmaxApp"
+
+
+class SettingsConsolidationTests(unittest.TestCase):
+    def test_grouped_form_and_closed_route_catalog_agree(self):
+        source = (APP / "Windows.swift").read_text()
+        tabs, settings = source.split("struct SettingsView: View", 1)
+        routes = re.findall(r'case \.(\w+): "(\w+)"', tabs.split("var keywords", 1)[0])
+        self.assertEqual(routes, [(token, token) for token in ("general", "voice", "permissions", "connections")])
+        cddl = (ROOT / "Surface/softmax-app.cddl").read_text()
+        definition = re.search(r"^app-settings-route = (.+)$", cddl, re.M)[1]
+        self.assertEqual(re.findall(r'"(\w+)"', definition), [route for _, route in routes])
+        self.assertIn("Form {", settings)
+        self.assertIn(".formStyle(.grouped)", settings)
+        self.assertIn(".id(model.selectedTab)", settings)
+        for section in ("Startup", "Appearance", "Updates", "Shortcuts", "Audio", "Hub pairing", "Connected Apps", "MCP", "Advanced"):
+            self.assertIn(f'Section("{section}")', settings)
+
+    def test_permission_actions_have_one_owner_and_keep_moved_ids(self):
+        settings = (APP / "Windows.swift").read_text().split("struct LoginItemControls", 1)[0]
+        permissions = (APP / "PermissionsSettings.swift").read_text()
+        automation = (APP / "Automation/MacOSAutomationSettings.swift").read_text()
+        self.assertNotIn("MicrophoneControls(", settings)
+        self.assertNotIn("openPrivacy(", settings + automation)
+        for label, identity in (
+            ("Input Monitoring Settings", "settings.connectedapps.macos.input_monitoring_settings"),
+            ("Accessibility Settings", "settings.connectedapps.macos.accessibility_settings"),
+            ("Grant All Permissions", "settings.permissions.grant_all"),
+        ):
+            self.assertEqual(permissions.count(f'Button("{label}")'), 1)
+            self.assertIn(f'.nativePermissionButton("{identity}"', permissions)
+            self.assertNotIn(identity, automation)
+        helper = permissions.split("func nativePermissionButton", 1)[1].split("extension ShellModel", 1)[0]
+        self.assertIn('route: "permissions"', helper)
+        self.assertIn('sensitive: true', helper)
+        self.assertIn('throw ControlRegistryFailure.unsupported', helper)
+
+    def test_grant_all_only_requests_os_consent_after_testing_guard(self):
+        source = (APP / "PermissionsSettings.swift").read_text()
+        self.assertEqual(source.count("await model.requestSettingsPermissions()"), 1)
+        command = source.split("func requestSettingsPermissions() async {", 1)[1]
+        guard = command.index("guard !testing, !requestingSettingsPermissions else { return }")
+        for effect in ("await requestMicrophone()", "requestInputMonitoring()",
+                       "AXIsProcessTrustedWithOptions(options)", "screenPermission.requestPermission()"):
+            self.assertLess(guard, command.index(effect))
+        for mutation in ("requestUserOptInPermission", "setCaptureEnabled", "screenAdapter",
+                         "MacOSAutomationAllowlist", "stepEnabled", "templateEnabled", "UserDefaults"):
+            self.assertNotIn(mutation, command)
+
+    def test_moved_settings_and_collapsible_diagnostics_keep_control_ids(self):
+        adapter = (ROOT / "Surface/Sources/SoftmaxAppSurface/AppSurfaceAdapter.swift").read_text()
+        for identity in ("settings.hotkey.toggle_mode", "settings.audio.sound_cues"):
+            self.assertIn(f'id: "{identity}", route: "voice"', adapter)
+        for file, route in (("Updates.swift", "general"), ("HubSettings.swift", "connections"),
+                            ("BrowserSettingsView.swift", "connections"), ("RuntimeSettings.swift", "connections"),
+                            ("ScreenAwarenessSettings.swift", "permissions")):
+            self.assertRegex((APP / file).read_text(), rf'route\s*[:=]\s*"{route}"')
+        runtime = (APP / "RuntimeSettings.swift").read_text()
+        self.assertIn("@State private var expanded = false", runtime)
+        self.assertIn("DisclosureGroup(isExpanded: $expanded)", runtime)
+        self.assertIn("if expanded { diagnostics }", runtime)
+        self.assertIn('id: "restartRuntime"', runtime)
+        self.assertIn('id: "settings.coglets.open_logs"', runtime)
+
+
+if __name__ == "__main__":
+    unittest.main()

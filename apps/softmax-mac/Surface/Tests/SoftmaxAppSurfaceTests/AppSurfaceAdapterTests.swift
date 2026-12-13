@@ -50,10 +50,10 @@ final class Host {
         _ = try m("floatingOrbToggle", "general", "toggle", ["toggle"], value: { self.bool(self.orb) }) { a in
             if !self.ignoreSettingWrites, case .boolean(let b) = arg(a) { self.orb = b }
         }
-        _ = try m("settings.hotkey.toggle_mode", "hotkey", "toggle", ["toggle"], value: { self.bool(self.toggleMode) }) { a in
+        _ = try m("settings.hotkey.toggle_mode", "voice", "toggle", ["toggle"], value: { self.bool(self.toggleMode) }) { a in
             if !self.ignoreSettingWrites, case .boolean(let b) = arg(a) { self.toggleMode = b }
         }
-        _ = try m("settings.audio.sound_cues", "audio", "toggle", ["toggle"], value: { self.bool(self.sound) }) { a in
+        _ = try m("settings.audio.sound_cues", "voice", "toggle", ["toggle"], value: { self.bool(self.sound) }) { a in
             if !self.ignoreSettingWrites, case .boolean(let b) = arg(a) { self.sound = b }
         }
         _ = try m("settings.general.login_enable", "general", "button", ["press"], sensitive: true,
@@ -159,7 +159,7 @@ final class AppSurfaceAdapterTests: XCTestCase, @unchecked Sendable {
             fail(.conflict) { _ = try a2.perform(queued, authorized: { true }) }
             XCTAssertEqual(calls, 0)
             // Route moved away after prepare.
-            h.windows["settings"] = "audio"
+            h.windows["settings"] = "voice"
             fail(.unavailable) { _ = try a.perform(old, authorized: { true }) }
             XCTAssertEqual(h.pressCalls, 0)
         }
@@ -171,7 +171,7 @@ final class AppSurfaceAdapterTests: XCTestCase, @unchecked Sendable {
             let other = Host.makeAdapter(host: h, registry: h.registry) // same registry, different identity
             let p = try h.adapter.prepare("softmax.app.invoke", args: self.invoke("settings.general.button"))
             fail(.conflict) { _ = try other.perform(p, authorized: { true }) }
-            let nav = try h.adapter.prepare("softmax.app.navigate", args: self.obj(["window": .text("settings"), "route": .text("audio")]))
+            let nav = try h.adapter.prepare("softmax.app.navigate", args: self.obj(["window": .text("settings"), "route": .text("voice")]))
             fail(.conflict) { _ = try other.perform(nav, authorized: { true }) }
             XCTAssertEqual(h.pressCalls, 0); XCTAssertEqual(h.navigateCalls, 0)
             // A foreign registry's request is also refused by the registry.
@@ -189,15 +189,15 @@ final class AppSurfaceAdapterTests: XCTestCase, @unchecked Sendable {
         try await MainActor.run {
             let h = try Host(); let a = h.adapter!
             let before = h.registry.revision
-            let nav = try a.prepare("softmax.app.navigate", args: self.obj(["window": .text("settings"), "route": .text("audio")]))
+            let nav = try a.prepare("softmax.app.navigate", args: self.obj(["window": .text("settings"), "route": .text("voice")]))
             fail(.permissionDenied) { _ = try a.perform(nav, authorized: { false }) }
             XCTAssertEqual(h.navigateCalls, 0)
             XCTAssertEqual(try a.perform(nav, authorized: { true }), self.empty)
-            XCTAssertEqual(h.windows["settings"], "audio")
+            XCTAssertEqual(h.windows["settings"], "voice")
             XCTAssertGreaterThan(h.registry.revision, before)
             // Host that does not actually move is reported, not claimed applied.
             h.ignoreNavigate = true
-            let bad = try a.prepare("softmax.app.navigate", args: self.obj(["window": .text("settings"), "route": .text("hub")]))
+            let bad = try a.prepare("softmax.app.navigate", args: self.obj(["window": .text("settings"), "route": .text("connections")]))
             fail(.unavailable) { _ = try a.perform(bad, authorized: { true }) }
             // Closed window cannot be navigated.
             let closedNav = try a.prepare("softmax.app.navigate", args: self.obj(["window": .text("about"), "route": .text("about")]))
@@ -243,13 +243,11 @@ final class AppSurfaceAdapterTests: XCTestCase, @unchecked Sendable {
             try apply("appearance", .text("Dark")); XCTAssertEqual(h.appearance, "Dark")
             try apply("text_size", .text("largest")); XCTAssertEqual(h.textSize, "largest")
             try apply("floating_orb", .boolean(false)); XCTAssertFalse(h.orb)
-            h.windows["settings"] = "audio"
+            h.windows["settings"] = "voice"
             try apply("sound_cues", .boolean(false)); XCTAssertFalse(h.sound)
-            h.windows["settings"] = "hotkey"
             try apply("talk_mode", .text("toggle")); XCTAssertTrue(h.toggleMode)
             try apply("talk_mode", .text("hold")); XCTAssertFalse(h.toggleMode)
             // Wrong tab: native route check refuses; nothing changes.
-            h.windows["settings"] = "hotkey"
             let p = try a.prepare("softmax.app.set_setting", args: self.setting("appearance", .text("Light")))
             fail(.unavailable) { _ = try a.perform(p, authorized: { true }) }
             XCTAssertEqual(h.appearance, "Dark")
@@ -268,7 +266,7 @@ final class AppSurfaceAdapterTests: XCTestCase, @unchecked Sendable {
     func testSetSettingReportsPostcommandStateMismatch() async throws {
         try await MainActor.run {
             let h = try Host(); let a = h.adapter!
-            h.ignoreSettingWrites = true; h.windows["settings"] = "audio"
+            h.ignoreSettingWrites = true; h.windows["settings"] = "voice"
             let p = try a.prepare("softmax.app.set_setting", args: self.setting("sound_cues", .boolean(false)))
             fail(.conflict) { _ = try a.perform(p, authorized: { true }) }
             XCTAssertTrue(h.sound)
@@ -307,7 +305,7 @@ final class AppSurfaceAdapterTests: XCTestCase, @unchecked Sendable {
             fail(.conflict) { _ = try stale.read("softmax.app.state", args: self.empty) }
             // Snapshot disagreeing with actual host routes is refused.
             let lying = AppSurfaceAdapter(registry: h.registry, captureState: { try h.snapshot() },
-                currentRoute: { _ in "audio" }, navigate: { _, _ in }, open: { _ in }, close: { _ in })
+                currentRoute: { _ in "voice" }, navigate: { _, _ in }, open: { _ in }, close: { _ in })
             fail(.conflict) { _ = try lying.read("softmax.app.state", args: self.empty) }
             // A host snapshot violating the closed schema never leaves the adapter.
             let bad = AppSurfaceAdapter(registry: h.registry, captureState: { self.obj(["revision": .unsigned(h.registry.revision)]) },

@@ -385,7 +385,7 @@ final class CogletRadioGroupTests: XCTestCase {
         XCTAssertThrowsError(try registry.perform(request, authorized: { true }))
         XCTAssertFalse(group.buttons[1].accessibilityPerformPress())
         group.isHidden = false
-        route = "audio"
+        route = "voice"
         XCTAssertThrowsError(try registry.perform(request, authorized: { true }))
         route = "general"
         window.orderOut(nil)
@@ -468,9 +468,9 @@ final class CogletRadioGroupTests: XCTestCase {
         configure(group, registry: registry, selection: binding)
         first.contentView?.addSubview(group)
         let original = try registry.prepare(args(appearance[1].id), sensitive: false)
-        route = "audio"
+        route = "voice"
         group.configure(title: "Appearance", id: "settings.general.appearance", registry: registry,
-            window: "settings", route: "audio", choices: appearance, selection: binding, enabled: true,
+            window: "settings", route: "voice", choices: appearance, selection: binding, enabled: true,
             failure: { XCTFail("Registration failed: \($0)") })
         XCTAssertThrowsError(try registry.perform(original, authorized: { true }))
         let beforeMove = try registry.prepare(args(appearance[1].id), sensitive: false)

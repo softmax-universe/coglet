@@ -9,8 +9,28 @@ struct RuntimeSettings: View {
     let registry: ControlRegistry
     let failure: (ControlRegistryFailure) -> Void
     var window = "settings"
-    var route = "coglets"
+    var route = "connections"
+    @State private var expanded = false
     var body: some View {
+        DisclosureGroup(isExpanded: $expanded) {
+            if expanded { diagnostics }
+        } label: {
+            Text("Runtime & logs")
+                .coglet(id: "settings.connections.runtime_diagnostics", registry: registry, window: window, route: route,
+                    role: "disclosure", label: "Runtime & logs", verbs: ["toggle"], value: {
+                        .map([.init("kind", .text("boolean")), .init("value", .boolean(expanded))])
+                    }, failure: failure, invoke: { args in
+                        guard case .map(let fields) = args,
+                              let field = fields.first(where: { $0.key == "value" }),
+                              case .boolean(let value) = field.value else {
+                            throw ControlRegistryFailure.unsupported
+                        }
+                        expanded = value
+                    })
+        }
+    }
+
+    private var diagnostics: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Runtime: \(host.state.rawValue)").fontWeight(.semibold).accessibilityIdentifier("runtimeStatus")
             if let error = host.errorMessage { Text(error).foregroundStyle(.red).textSelection(.enabled) }

@@ -38,11 +38,11 @@ final class ControlRegistryTests: XCTestCase, @unchecked Sendable {
     }
     func testSecureGetterNeverRunsAndEventsAlwaysRedact() async throws {
         try await MainActor.run {
-            let r = ControlRegistry(revision: 0, currentRoute: { _ in "hub" })
+            let r = ControlRegistry(revision: 0, currentRoute: { _ in "connections" })
             var getterCalls = 0
             var event: CBORValue?
             r.onChange = { _, value in event = value }
-            let mount = try r.mount(id: "settings.secret", window: "settings", route: "hub", role: "secure_field", label: "Pairing code", secure: true, verbs: ["type_text"], value: { getterCalls += 1; return self.obj(["kind": .text("text"), "value": .text("TOKEN_CANARY")]) }, invoke: { _ in })
+            let mount = try r.mount(id: "settings.secret", window: "settings", route: "connections", role: "secure_field", label: "Pairing code", secure: true, verbs: ["type_text"], value: { getterCalls += 1; return self.obj(["kind": .text("text"), "value": .text("TOKEN_CANARY")]) }, invoke: { _ in })
             let page = try r.page(window: "settings", limit: 128)
             try r.controlChanged(mount, force: true)
             XCTAssertEqual(getterCalls, 0)
@@ -57,7 +57,7 @@ final class ControlRegistryTests: XCTestCase, @unchecked Sendable {
             let r = ControlRegistry(revision: 0, currentRoute: { _ in route })
             _ = try r.mount(id: "settings.button", window: "settings", route: "general", role: "button", label: "Button", verbs: ["press"], value: { self.obj(["kind": .text("none")]) }, enabled: { enabled }, visible: { visible }, invoke: { _ in calls += 1 })
             let request = try r.prepare(invoke("settings.button"), sensitive: false)
-            route = "audio"; XCTAssertThrowsError(try r.perform(request, authorized: { true }))
+            route = "voice"; XCTAssertThrowsError(try r.perform(request, authorized: { true }))
             route = "general"; enabled = false; XCTAssertThrowsError(try r.perform(request, authorized: { true }))
             enabled = true; visible = false; XCTAssertThrowsError(try r.perform(request, authorized: { true }))
             visible = true
@@ -337,7 +337,7 @@ final class ControlRegistryTests: XCTestCase, @unchecked Sendable {
                 p.onSleep = {
                     guard p.sleeps == 1 else { return }
                     switch reason {
-                    case .route: p.route = "audio"
+                    case .route: p.route = "voice"
                     case .disabled: p.enabled = false
                     case .hidden: p.visible = false
                     case .window: p.interaction = false

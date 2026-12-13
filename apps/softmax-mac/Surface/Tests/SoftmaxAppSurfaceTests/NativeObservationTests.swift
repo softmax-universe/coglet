@@ -76,7 +76,7 @@ final class NativeObservationTests: XCTestCase {
             try registry.synchronizeNativeState(windows: ["settings"])
             XCTAssertTrue(events.isEmpty)
             XCTAssertEqual(registry.revision, revision)
-            route = "audio"
+            route = "voice"
             try registry.synchronizeNativeState(windows: ["settings"])
             XCTAssertEqual(events.map(\.0), ["softmax.app.view_changed", "softmax.app.focus_changed"])
             events.removeAll()
@@ -122,7 +122,7 @@ final class NativeObservationTests: XCTestCase {
             XCTAssertThrowsError(try continuation(enabledPage))
             let visiblePage = try first()
             var fields = try host.snapshot().requireMap()
-            fields = fields.map { $0.key == "hub" ? .init("hub", .text("connecting")) : $0 }
+            fields = fields.map { $0.key == "connections" ? .init("connections", .text("connecting")) : $0 }
             try refresh(.map(fields))
             XCTAssertThrowsError(try continuation(visiblePage))
             let changedRevision = host.registry.revision
@@ -133,11 +133,11 @@ final class NativeObservationTests: XCTestCase {
 
     func testProtectedValueGetterNeverRunsDuringNativeObservation() async throws {
         try await MainActor.run {
-            let registry = ControlRegistry(revision: 1) { _ in "hub" }
+            let registry = ControlRegistry(revision: 1) { _ in "connections" }
             var reads = 0
             var events: [CBORValue] = []
             registry.onChange = { _, value in events.append(value) }
-            _ = try registry.mount(id: "token", window: "settings", route: "hub", role: "secure_field",
+            _ = try registry.mount(id: "token", window: "settings", route: "connections", role: "secure_field",
                 label: "Invitation", sensitive: true, secure: true, verbs: ["type_text"], value: {
                     reads += 1
                     return .map([.init("kind", .text("text")), .init("value", .text("CANARY"))])

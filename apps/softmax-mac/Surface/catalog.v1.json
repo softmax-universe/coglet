@@ -1708,31 +1708,15 @@
         },
         {
           "op": "literal",
-          "value": "hotkey"
+          "value": "voice"
         },
         {
           "op": "literal",
-          "value": "audio"
+          "value": "permissions"
         },
         {
           "op": "literal",
-          "value": "hub"
-        },
-        {
-          "op": "literal",
-          "value": "coglets"
-        },
-        {
-          "op": "literal",
-          "value": "updates"
-        },
-        {
-          "op": "literal",
-          "value": "privacy"
-        },
-        {
-          "op": "literal",
-          "value": "connectedapps"
+          "value": "connections"
         }
       ],
       "op": "union"

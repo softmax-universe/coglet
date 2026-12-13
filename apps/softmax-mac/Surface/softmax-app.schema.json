@@ -1153,25 +1153,13 @@
           "const": "general"
         },
         {
-          "const": "hotkey"
+          "const": "voice"
         },
         {
-          "const": "audio"
+          "const": "permissions"
         },
         {
-          "const": "hub"
-        },
-        {
-          "const": "coglets"
-        },
-        {
-          "const": "updates"
-        },
-        {
-          "const": "privacy"
-        },
-        {
-          "const": "connectedapps"
+          "const": "connections"
         }
       ]
     },

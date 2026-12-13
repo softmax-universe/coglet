@@ -39,7 +39,7 @@ final class SoftmaxUITests: XCTestCase {
     /// not an exclusion list: every actual node still reaches the old comparator.
     func testMCPNativeOnlyCensusRejectsBoundaryAndMembershipMutations() {
         typealias Node = MCPNativeControlCensus.Node
-        let native = MCPNativeControlCensus.expectedDefault(owner: "settings", route: "coglets")
+        let native = MCPNativeControlCensus.expectedDefault(owner: "settings", route: "connections")
         let check = "settings.coglets.mcp.check_installed"
         let disable = "settings.coglets.mcp.disable"
         let ordinary = Node(id: "settings.coglets.restart_runtime", role: "button", enabled: true)
@@ -82,7 +82,7 @@ final class SoftmaxUITests: XCTestCase {
         XCTAssertEqual(failures(good + [reviewed], registered: [ordinary.id, reviewed.id], expected: checked),
             ["native-only-registered:" + reviewed.id])
         XCTAssertEqual(MCPNativeControlCensus.expectedDefault(owner: "settings", route: "general"), [])
-        XCTAssertEqual(MCPNativeControlCensus.expectedDefault(owner: "onboarding", route: "coglets"), [])
+        XCTAssertEqual(MCPNativeControlCensus.expectedDefault(owner: "onboarding", route: "connections"), [])
     }
 
     /// macOS proof for an administrator-installed signed app with a fresh pinned
@@ -94,16 +94,18 @@ final class SoftmaxUITests: XCTestCase {
         app.activate()
         let settings = app.windows["Softmax Settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 20), "Open Settings in the installed app")
-        settings.buttons["settings.tab.coglets"].click()
+        settings.buttons["settings.tab.connections"].click()
         let check = settings.buttons["settings.coglets.mcp.check_installed"]
         let review = settings.buttons["settings.coglets.mcp.review_enable"]
         let disable = settings.buttons["settings.coglets.mcp.disable"]
         XCTAssertFalse(review.exists)
         XCTAssertFalse(disable.isEnabled)
+        reveal(check, in: settings.scrollViews.firstMatch)
         check.click()
         XCTAssertTrue(review.waitForExistence(timeout: 5))
         XCTAssertTrue(review.isEnabled, "the pinned runtime must be running")
         XCTAssertFalse(settings.buttons["settings.coglets.mcp.request_writes"].exists)
+        reveal(review, in: settings.scrollViews.firstMatch)
         review.click()
         let sheet = settings.sheets.firstMatch
         XCTAssertTrue(sheet.buttons["Continue to authentication"].waitForExistence(timeout: 5))
@@ -111,6 +113,7 @@ final class SoftmaxUITests: XCTestCase {
         XCTAssertFalse(settings.staticTexts["Attached — no MCP servers or accounts configured"].exists)
         sheet.buttons["Cancel"].click()
         XCTAssertFalse(disable.isEnabled)
+        reveal(review, in: settings.scrollViews.firstMatch)
         review.click()
         sheet.buttons["Continue to authentication"].click()
         let status = settings.staticTexts["Attached — no MCP servers or accounts configured"]
@@ -259,9 +262,9 @@ final class SoftmaxUITests: XCTestCase {
         welcome.buttons["onboarding.open_settings"].click()
         let settings = app.windows["Softmax Settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
-        settings.buttons["settings.tab.privacy"].click()
+        settings.buttons["settings.tab.permissions"].click()
         XCTAssertFalse(settings.staticTexts["Browsers"].exists)
-        settings.buttons["settings.tab.connectedapps"].click()
+        settings.buttons["settings.tab.connections"].click()
         XCTAssertTrue(settings.staticTexts["Browsers"].waitForExistence(timeout: 5))
         for kind in ["chrome", "arc", "brave", "edge", "vivaldi"] {
             let toggle = settings.checkBoxes["settings.connectedapps.browser." + kind]
@@ -273,12 +276,15 @@ final class SoftmaxUITests: XCTestCase {
             XCTAssertEqual((toggle.value as? NSNumber)?.intValue, 0, kind)
         }
         let origin = settings.textFields["settings.connectedapps.origin"]
+        reveal(origin, in: settings.scrollViews.firstMatch)
         origin.click(); origin.typeText("https://example.com")
         settings.buttons["settings.connectedapps.origin.add"].click()
         XCTAssertTrue(settings.staticTexts["https://example.com"].waitForExistence(timeout: 3))
+        reveal(settings.buttons[browserOriginRemovalID("https://example.com")], in: settings.scrollViews.firstMatch)
         settings.buttons[browserOriginRemovalID("https://example.com")].click()
         XCTAssertFalse(settings.staticTexts["https://example.com"].exists)
         // A fresh app instance gets a fresh policy fixture, not the person's defaults.
+        reveal(origin, in: settings.scrollViews.firstMatch)
         origin.click(); origin.typeText("https://example.org")
         settings.buttons["settings.connectedapps.origin.add"].click()
         XCTAssertTrue(settings.staticTexts["https://example.org"].exists)
@@ -288,7 +294,7 @@ final class SoftmaxUITests: XCTestCase {
         nextWelcome.buttons["onboarding.continue"].click()
         nextWelcome.buttons["onboarding.continue"].click()
         nextWelcome.buttons["onboarding.open_settings"].click()
-        settings.buttons["settings.tab.connectedapps"].click()
+        settings.buttons["settings.tab.connections"].click()
         XCTAssertTrue(settings.staticTexts["Browsers"].waitForExistence(timeout: 5))
         XCTAssertFalse(settings.staticTexts["https://example.org"].exists)
     }
@@ -303,7 +309,7 @@ final class SoftmaxUITests: XCTestCase {
         XCTAssertTrue(welcome.waitForExistence(timeout: 10))
         welcome.buttons["onboarding.open_settings"].click()
         let settings = app.windows["Softmax Settings"]
-        let connected = settings.buttons["settings.tab.connectedapps"]
+        let connected = settings.buttons["settings.tab.connections"]
         XCTAssertTrue(connected.waitForExistence(timeout: 5))
         XCTAssertTrue(connected.isHittable)
         XCTAssertGreaterThan(connected.frame.height, 40, "Largest-text label must wrap rather than truncate")
@@ -314,6 +320,49 @@ final class SoftmaxUITests: XCTestCase {
         XCTAssertTrue(settings.staticTexts["Browsers"].waitForExistence(timeout: 5))
         let image = XCTAttachment(screenshot: settings.screenshot())
         image.name = "connected-apps-largest-sidebar"; image.lifetime = .keepAlways; add(image)
+    }
+
+    @MainActor
+    func testGroupedPermissionsAndRuntimeDisclosure() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing"]
+        app.launch()
+        defer { app.terminate() }
+        let onboarding = app.windows["Welcome to Softmax"]
+        XCTAssertTrue(onboarding.waitForExistence(timeout: 10))
+        onboarding.buttons["onboarding.open_settings"].click()
+        let settings = app.windows["Softmax Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        settings.buttons["settings.tab.voice"].click()
+        XCTAssertFalse(settings.buttons["Input Monitoring Settings"].exists)
+        XCTAssertFalse(settings.buttons["Microphone Settings"].exists)
+
+        settings.buttons["settings.tab.permissions"].click()
+        let grant = settings.buttons["settings.permissions.grant_all"]
+        XCTAssertTrue(grant.waitForExistence(timeout: 5))
+        grant.click() // The UI test guard keeps this on the app surface.
+        XCTAssertTrue(settings.buttons["settings.connectedapps.macos.accessibility_settings"].exists)
+        XCTAssertTrue(settings.buttons["settings.connectedapps.macos.input_monitoring_settings"].exists)
+        XCTAssertEqual(settings.buttons.matching(NSPredicate(format: "label == %@", "Input Monitoring Settings")).count, 1)
+
+        settings.buttons["settings.tab.connections"].click()
+        XCTAssertFalse(grant.exists)
+        XCTAssertFalse(settings.buttons["settings.connectedapps.macos.accessibility_settings"].exists)
+        let disclosure = settings.disclosureTriangles["Runtime & logs"]
+        let restart = settings.buttons["restartRuntime"]
+        let scroll = settings.scrollViews.firstMatch
+        XCTAssertFalse(restart.exists)
+        reveal(disclosure, in: scroll)
+        disclosure.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+            .withOffset(CGVector(dx: 26, dy: 0)).click()
+        XCTAssertTrue(restart.waitForExistence(timeout: 5))
+        reveal(restart, in: scroll)
+        XCTAssertTrue(settings.buttons["settings.coglets.open_logs"].exists)
+        reveal(disclosure, in: scroll)
+        disclosure.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+            .withOffset(CGVector(dx: 26, dy: 0)).click()
+        let collapsed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: restart)
+        XCTAssertEqual(XCTWaiter.wait(for: [collapsed], timeout: 5), .completed)
     }
 
     /// Bounded default-state census, not all presentation/state coverage. Keep
@@ -425,37 +474,34 @@ final class SoftmaxUITests: XCTestCase {
         let settings = app.windows["Softmax Settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
         let routes: [(String, XCUIElement)] = [
-            ("general", settings.staticTexts["Softmax lives in your menu bar. Close windows without quitting."]),
-            ("hotkey", settings.buttons["settings.hotkey.record"]),
-            ("audio", settings.staticTexts["Default system input · voice processing and echo cancellation enabled."]),
-            ("hub", settings.buttons["settings.hub.pair"]),
-            ("coglets", settings.staticTexts["runtimeStatus"]),
-            ("updates", settings.buttons["settings.updates.check"]),
-            ("privacy", settings.buttons["settings.privacy.refresh_permissions"]),
-            ("connectedapps", settings.staticTexts["Browsers"])]
+            ("general", settings.buttons["settings.general.login_settings"]),
+            ("voice", settings.buttons["settings.hotkey.record"]),
+            ("permissions", settings.buttons["settings.permissions.grant_all"]),
+            ("connections", settings.staticTexts["hub.status"])]
         for (route, sentinel) in routes {
             settings.buttons["settings.tab." + route].click()
             try capture(window: settings, owner: "settings", route: route, sentinel: sentinel)
         }
         XCTAssertEqual(checkpoints, ["onboarding.welcome", "onboarding.permissions", "onboarding.hub",
-            "settings.general", "settings.hotkey", "settings.audio", "settings.hub", "settings.coglets",
-            "settings.updates", "settings.privacy", "settings.connectedapps"], "all eleven route captures must execute")
+            "settings.general", "settings.voice", "settings.permissions", "settings.connections"])
         // Exercise actual SwiftUI row identity / registry remounts, not just a
         // single-row fixture: removing first must preserve the second control id.
         let origin = settings.textFields["settings.connectedapps.origin"]
         func addOrigin(_ value: String) {
+            reveal(origin, in: settings.scrollViews.firstMatch)
             origin.click(); origin.typeText(value)
             settings.buttons["settings.connectedapps.origin.add"].click()
         }
         addOrigin("https://first.example")
         addOrigin("https://second.example")
-        try capture(window: settings, owner: "settings", route: "connectedapps",
+        try capture(window: settings, owner: "settings", route: "connections",
             sentinel: settings.buttons[browserOriginRemovalID("https://second.example")])
+        reveal(settings.buttons[browserOriginRemovalID("https://first.example")], in: settings.scrollViews.firstMatch)
         settings.buttons[browserOriginRemovalID("https://first.example")].click()
-        try capture(window: settings, owner: "settings", route: "connectedapps",
+        try capture(window: settings, owner: "settings", route: "connections",
             sentinel: settings.buttons[browserOriginRemovalID("https://second.example")])
         addOrigin("https://third.example")
-        try capture(window: settings, owner: "settings", route: "connectedapps",
+        try capture(window: settings, owner: "settings", route: "connections",
             sentinel: settings.buttons[browserOriginRemovalID("https://third.example")])
     }
 
@@ -490,13 +536,14 @@ final class SoftmaxUITests: XCTestCase {
             for choice in choices {
                 let button = settings.radioButtons[parent + "." + choice]
                 XCTAssertTrue(button.waitForExistence(timeout: 5))
+                reveal(button, in: settings.scrollViews.firstMatch)
                 button.click()
                 assertSelection(parent, choices, selected: choice)
             }
         }
         // Route teardown and reconstruction must preserve the real model value
         // while returning exactly one native child per semantic identity.
-        settings.buttons["settings.tab.audio"].click()
+        settings.buttons["settings.tab.voice"].click()
         let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"),
             object: settings.radioGroups["settings.general.appearance"])
         XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 5), .completed)
@@ -505,7 +552,9 @@ final class SoftmaxUITests: XCTestCase {
         assertSelection(groups[0].0, groups[0].1, selected: "dark")
         assertSelection(groups[1].0, groups[1].1, selected: "largest")
         settings.radioButtons["settings.general.appearance.light"].click()
-        settings.radioButtons["settings.general.text_size.standard"].click()
+        let standard = settings.radioButtons["settings.general.text_size.standard"]
+        reveal(standard, in: settings.scrollViews.firstMatch)
+        standard.click()
     }
 
     /// Native CI on macOS 26 reports two OS-owned chrome defects:
@@ -592,26 +641,14 @@ final class SoftmaxUITests: XCTestCase {
         onboarding.buttons["Open Settings…"].click()
         let settings = app.windows["Softmax Settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
-        // AX includes eager ScrollView children below the viewport. Contrast
-        // sampling of those unrendered/clipped pixels is not meaningful. Audit
-        // the complete standard-size page, without exempting any product issue;
-        // separately prove policy copy reachable in the original-size window.
+        // Grouped forms have longer scrollable documents. Fit as much of each
+        // page as the audit display allows, then audit the lower viewport too.
         let originalHeight = settings.frame.height
         let originalWidth = settings.frame.width
-        for section in ["General", "Hotkey", "Audio", "Hub", "Coglets", "Updates", "Privacy", "Connected Apps"] {
+        resizeSettings(settings, height: originalHeight + 180, width: 1024)
+        for section in ["General", "Voice & Shortcuts", "Permissions", "Connections & Advanced"] {
             XCTAssertFalse(onboarding.exists, "Settings must not occlude unfinished onboarding")
             settings.buttons[section].click()
-            if section == "Connected Apps" {
-                // Only this page needs the enlarged viewport. Audit every other
-                // section at its shipping size, not a different text raster.
-                // Keep wrapping stable across displays. The audit's real native
-                // display mode has enough height for the entire policy group.
-                resizeSettings(settings, height: originalHeight + 180, width: 1024)
-                let viewport = settings.scrollViews.firstMatch.frame
-                XCTAssertTrue(viewport.contains(settings.staticTexts["Connected Apps"].firstMatch.frame))
-                XCTAssertTrue(viewport.contains(settings.groups["Connected Apps settings"].frame),
-                    "Audit requires the entire policy group rendered, not clipped/offscreen AX text")
-            }
             let beforeAudit = XCTAttachment(screenshot: settings.screenshot())
             beforeAudit.name = "\(appearance)-before-audit-settings-\(section)"; beforeAudit.lifetime = .keepAlways; add(beforeAudit)
             print("AX settings \(section):\n\(app.debugDescription)")
@@ -621,6 +658,9 @@ final class SoftmaxUITests: XCTestCase {
             }
             let image = XCTAttachment(screenshot: settings.screenshot())
             image.name = "\(appearance)-settings-\(section)"; image.lifetime = .keepAlways; add(image)
+            let scroll = settings.scrollViews.firstMatch
+            for _ in 0..<8 { scroll.scroll(byDeltaX: 0, deltaY: -180) }
+            try app.performAccessibilityAudit { self.isSystemChrome($0) }
         }
         resizeSettings(settings, height: originalHeight, width: originalWidth)
         // Accessibility auditing can leave AX ancestors disabled. Standard-size
@@ -634,7 +674,7 @@ final class SoftmaxUITests: XCTestCase {
         revealAutomationPolicy(in: settings, attachmentName: "\(appearance)-standard-automation-scrolled")
         settings.typeText("/")
         settings.typeText("microphone")
-        XCTAssertTrue(settings.buttons["Audio"].exists)
+        XCTAssertTrue(settings.buttons["Permissions"].exists)
         XCTAssertFalse(settings.buttons["General"].exists)
         settings.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(settings.buttons["Microphone Settings"].exists)
@@ -678,14 +718,14 @@ final class SoftmaxUITests: XCTestCase {
 
     @MainActor
     private func revealAutomationPolicy(in settings: XCUIElement, attachmentName: String) {
-        settings.buttons["settings.tab.connectedapps"].click()
+        settings.buttons["settings.tab.connections"].click()
         let scroll = settings.scrollViews.firstMatch
         let title = settings.staticTexts.matching(identifier: "settings.detail.title").firstMatch
         let freshRoute = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            title.exists && scroll.frame.contains(title.frame) && title.isHittable
+            title.exists && settings.frame.contains(title.frame) && title.frame.maxY <= scroll.frame.minY
         }, object: title)
         XCTAssertEqual(XCTWaiter.wait(for: [freshRoute], timeout: 5), .completed,
-            "A new settings route must start at its own natively hittable title, not inherit another document's scroll state")
+            "The settings title must remain above the grouped form")
         for id in ["supervised_drive", "finder_window_counts"] {
             let toggle = settings.checkBoxes["settings.connectedapps.macos." + id]
             XCTAssertTrue(toggle.waitForExistence(timeout: 5))
@@ -770,7 +810,7 @@ final class SoftmaxUITests: XCTestCase {
             reveal(settings.buttons["Login Item Settings"], in: settings.scrollViews.firstMatch)
             let general = XCTAttachment(screenshot: settings.screenshot())
             general.name = "\(appearance)-largest-general-scrolled"; general.lifetime = .keepAlways; add(general)
-            settings.buttons["settings.tab.coglets"].click()
+            settings.buttons["settings.tab.connections"].click()
             let check = settings.buttons["settings.coglets.mcp.check_installed"]
             XCTAssertTrue(check.waitForExistence(timeout: 5))
             reveal(check, in: settings.scrollViews.firstMatch)
@@ -799,7 +839,7 @@ final class SoftmaxUITests: XCTestCase {
         let palette = app.descendants(matching: .any).matching(identifier: "Softmax Commands").firstMatch
         XCTAssertTrue(palette.waitForExistence(timeout: 5))
         palette.typeText("privacy")
-        XCTAssertTrue(palette.buttons["Settings → Privacy"].exists)
+        XCTAssertTrue(palette.buttons["Settings → Permissions"].exists)
         XCTAssertFalse(palette.buttons["Settings → General"].exists)
         palette.typeKey(.escape, modifierFlags: [])
         XCTAssertFalse(palette.exists)
@@ -812,7 +852,7 @@ final class SoftmaxUITests: XCTestCase {
         XCTAssertTrue(settings.buttons["Record Hotkey…"].exists)
         settings.typeKey("k", modifierFlags: .command)
         palette.typeText("version")
-        XCTAssertTrue(palette.buttons["Settings → Updates"].exists)
+        XCTAssertTrue(palette.buttons["Settings → General"].exists)
         XCTAssertTrue(palette.buttons["About Softmax"].exists)
         palette.typeKey(.downArrow, modifierFlags: [])
         palette.typeKey(.return, modifierFlags: [])
@@ -846,7 +886,7 @@ final class SoftmaxUITests: XCTestCase {
             // route must not silently leave this test one command short of About.
             let commandRows = palette.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "command_palette.command."))
             let commandCount = commandRows.count
-            XCTAssertEqual(commandCount, 12)
+            XCTAssertEqual(commandCount, 8)
             // Keyboard input only: clicking a row would auto-scroll and hide the regression.
             for _ in 1..<max(1, commandCount) { palette.typeKey(.downArrow, modifierFlags: []) }
             let last = palette.buttons["About Softmax"]
@@ -864,7 +904,7 @@ final class SoftmaxUITests: XCTestCase {
             XCTAssertTrue(palette.waitForExistence(timeout: 5))
             for _ in 1..<max(1, commandCount) { palette.typeKey(.downArrow, modifierFlags: []) }
             palette.typeText("privacy")
-            let filtered = palette.buttons["Settings → Privacy"]
+            let filtered = palette.buttons["Settings → Permissions"]
             XCTAssertTrue(filtered.exists)
             XCTAssertTrue(scroll.frame.contains(filtered.frame), "Filtering from the bottom must reveal the first match")
             palette.typeKey(.return, modifierFlags: [])
@@ -939,19 +979,19 @@ final class SoftmaxUITests: XCTestCase {
             XCTFail("Slash did not focus Settings search before keyboard navigation: \(settings.debugDescription)")
             return
         }
-        input("filter") { settings.typeText("o") } // Multiple matches including General, Hotkey and Audio.
+        input("filter") { settings.typeText("o") } // Matches all four grouped pages.
         XCTAssertTrue(settings.buttons["General"].exists)
-        XCTAssertTrue(settings.buttons["Hotkey"].exists)
-        XCTAssertTrue(settings.buttons["Audio"].exists)
+        XCTAssertTrue(settings.buttons["Voice & Shortcuts"].exists)
+        XCTAssertTrue(settings.buttons["Permissions"].exists)
         input("firstDown") { settings.typeKey(.downArrow, modifierFlags: []) }
         input("firstReturn") { settings.typeKey(.return, modifierFlags: []) }
-        XCTAssertTrue(settings.buttons["Record Hotkey…"].exists, "Focused search Down must select Hotkey")
+        XCTAssertTrue(settings.buttons["Record Hotkey…"].exists, "Focused search Down must select Voice & Shortcuts")
         input("secondDown") { settings.typeKey(.downArrow, modifierFlags: []) }
         input("secondReturn") { settings.typeKey(.return, modifierFlags: []) }
-        XCTAssertTrue(settings.checkBoxes["Play sound cues"].exists, "Second Down must select Audio")
+        XCTAssertTrue(settings.buttons["settings.permissions.grant_all"].exists, "Second Down must select Permissions")
         input("up") { settings.typeKey(.upArrow, modifierFlags: []) }
         input("upReturn") { settings.typeKey(.return, modifierFlags: []) }
-        XCTAssertTrue(settings.buttons["Record Hotkey…"].exists, "Up must return to Hotkey")
+        XCTAssertTrue(settings.buttons["Record Hotkey…"].exists, "Up must return to Voice & Shortcuts")
         input("selectAll") { settings.typeKey("a", modifierFlags: .command) }
         input("noMatches") { settings.typeText("zz-no-matches") }
         XCTAssertTrue(settings.staticTexts["No matching settings"].exists)
@@ -1155,7 +1195,7 @@ final class SoftmaxUITests: XCTestCase {
         onboarding.buttons["Open Settings…"].click()
         let settings = app.windows["Softmax Settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
-        settings.buttons["Hub"].click()
+        settings.buttons["Connections & Advanced"].click()
         XCTAssertTrue(settings.textFields["Search settings"].exists)
         XCTAssertTrue(settings.buttons["Keyboard shortcuts  ?"].exists)
         XCTAssertTrue(settings.buttons["Pair router…"].exists)
@@ -1179,10 +1219,12 @@ final class SoftmaxUITests: XCTestCase {
         onboarding.buttons["Open Settings…"].click()
         let settings = app.windows["Softmax Settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
-        for tab in ["General", "Hotkey", "Audio", "Hub", "Coglets", "Updates", "Privacy", "Connected Apps"] {
+        for tab in ["General", "Voice & Shortcuts", "Permissions", "Connections & Advanced"] {
             XCTAssertTrue(settings.buttons[tab].exists, "Missing settings tab: \(tab)")
         }
-        settings.buttons["Updates"].click()
+        settings.buttons["General"].click()
+        let scroll = settings.scrollViews.firstMatch
+        for _ in 0..<8 { scroll.scroll(byDeltaX: 0, deltaY: -180) }
         let check = settings.buttons["Check for Updates…"]
         XCTAssertTrue(check.exists)
         XCTAssertFalse(check.isEnabled, "UI-test/development builds must not start updater requests")

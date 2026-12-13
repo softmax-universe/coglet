@@ -142,7 +142,7 @@ final class NativeButtonRegistrationTests: XCTestCase {
         let revision = registry.revision
         try owner.synchronize(window: window, id: "settings", route: route)
         XCTAssertEqual(registry.revision, revision, "A passive refresh must not replace live mounts")
-        route = "audio"
+        route = "voice"
         try owner.synchronize(window: window, id: "settings", route: route)
         XCTAssertThrowsError(try registry.perform(old, authorized: { true }))
         let audio = try registry.prepare(args("settings.titlebar.close"), sensitive: false)

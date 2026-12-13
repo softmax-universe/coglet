@@ -440,9 +440,9 @@ final class AppSurfaceWireTests: XCTestCase {
         // Visit another real route so the following navigation MUST emit
         // view_changed, not merely an initial window_changed.
         _ = try observe(route: "general")
-        try act("softmax.app.navigate", ["window": "settings", "route": "audio"])
+        try act("softmax.app.navigate", ["window": "settings", "route": "voice"])
         XCTAssertTrue(settings.checkBoxes["settings.audio.sound_cues"].waitForExistence(timeout: 5))
-        _ = try observe(route: "audio")
+        _ = try observe(route: "voice")
         let navigateMark = try peer.snapshot().count
         try act("softmax.app.navigate", ["window": "settings", "route": "general"])
         let navigation = try event("softmax.app.view_changed", after: navigateMark) {
@@ -513,8 +513,8 @@ final class AppSurfaceWireTests: XCTestCase {
             try wait { search.value as? String == "control proof" }
             try invoke("settings.search", verb: "type_text", value: "")
             try wait { search.value as? String == "" }
-            try act("softmax.app.navigate", ["window": "settings", "route": "audio"])
-            _ = try observe(route: "audio")
+            try act("softmax.app.navigate", ["window": "settings", "route": "voice"])
+            _ = try observe(route: "voice")
             let checkbox = settings.checkBoxes["settings.audio.sound_cues"]
             XCTAssertTrue(checkbox.waitForExistence(timeout: 5))
             let before = try XCTUnwrap(value("settings.audio.sound_cues")["value"] as? Bool)

@@ -35,7 +35,7 @@ use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, TrySendError, sync_cha
 use std::time::{Duration, Instant};
 
 const CATALOG: &[u8] = include_bytes!("../../../apps/softmax-mac/Surface/catalog.v1.json");
-const PIN: &str = "c8f4f18356dabc47996b520fff2d8a3190de2fb61fd02fea227b1f31cfdd4e5f";
+const PIN: &str = "2447411437b09454bae904b42aa72b6a42a98529609637d67ae93a5919aefb60";
 const ENTRY: &str = "softmax.app";
 const RESOURCE: &str = "softmax.app_control";
 const SENSITIVE: &str = "softmax.app.invoke_sensitive";
