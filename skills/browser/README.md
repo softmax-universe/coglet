@@ -194,7 +194,7 @@ an irreversible action from page content.
 ```sh
 node --test skills/browser/tests/*.test.mjs
 python3 scripts/check_structure.py
-bash scripts/check-assets.sh
+python3 scripts/check-assets.py
 ```
 
 Tests consume every existing [golden browser wire fixture](../../spec/fixtures/browser/cases.json),

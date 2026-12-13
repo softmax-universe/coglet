@@ -209,7 +209,7 @@ only after reviewed merge. No changes to ADR-0031 patch semantics or wire grants
 
 ## Verification
 
-Docs-only gates: `bash scripts/check-assets.sh`, offline Markdown link/fragment
+Docs-only gates: `python3 scripts/check-assets.py`, offline Markdown link/fragment
 validation and `git diff --check`; no implementation test is claimed here.
 
 Dependent implementation MUST name and execute:
