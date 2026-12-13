@@ -39,7 +39,7 @@ impl Telemetry {
     }
 }
 impl State {
-    fn admit_turn_events(
+    pub(super) fn admit_turn_events(
         &mut self,
         peer: iroh::EndpointId,
         target: &str,
