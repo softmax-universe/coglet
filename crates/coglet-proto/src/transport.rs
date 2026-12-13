@@ -174,7 +174,6 @@ pub trait OperationHandler: Send + Sync + 'static {
 }
 
 #[cfg(test)]
-#[path = "tail_publication_transport_tests.rs"]
 mod tail_publication_tests;
 
 struct ResetOnDrop {
@@ -648,7 +647,6 @@ fn failure(request: &Value, code: &str) -> Value {
 }
 
 #[cfg(test)]
-#[path = "transport/scheduler_fixture_tests.rs"]
 mod scheduler_fixture_tests;
 
 impl Session {

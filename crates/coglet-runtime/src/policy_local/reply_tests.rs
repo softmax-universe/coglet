@@ -6,13 +6,13 @@
 //! black-box harness and the production consumer.
 use super::*;
 
-#[path = "../tests/support/policy_attestation.rs"]
+#[path = "../../tests/support/policy_attestation.rs"]
 mod attestation;
 
 const SCHEMA: &str =
-    include_str!("../../../archive/hub0/local-producer/policy_local_replies.schema.json");
+    include_str!("../../../../archive/hub0/local-producer/policy_local_replies.schema.json");
 const REPLIES: &str =
-    include_str!("../../../archive/hub0/local-producer/policy_local_replies.json");
+    include_str!("../../../../archive/hub0/local-producer/policy_local_replies.json");
 
 // ---- minimal JSON Schema (draft 2020-12 subset used by the file) --------------
 
@@ -321,7 +321,7 @@ pub(crate) fn assert_result_conforms(method: &str, target: &str, result: &Value)
     );
 }
 
-include!("../tests/support/policy_reply_schema.rs");
+include!("../../tests/support/policy_reply_schema.rs");
 
 fn current_patch_attestation(code_boundary: bool) -> (Value, Request, Value) {
     let (schema, vectors) = files();
