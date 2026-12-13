@@ -266,6 +266,7 @@ class PathClassificationTests(unittest.TestCase):
                 "scripts/build-runtime-xcframework.sh",
                 "scripts/ci/*armv7_dependencies.py",
                 "crates/coglet-engine-wamr/**",
+                "crates/coglet-worker-control/**",
                 "coglets/factory/**",
                 "conformance/abi-1.2/**",
                 "rust-toolchain.toml",

@@ -2,6 +2,9 @@
 # XCUITest products carry SDK/toolchain assumptions in addition to Mach-O architecture.
 set -euo pipefail
 {
+  # Swift #filePath source-bound guards retain absolute checkout paths. Reuse
+  # only at the same root; a different workspace must take the local-build path.
+  git rev-parse --show-toplevel
   uname -m
   sw_vers -productVersion
   sw_vers -buildVersion

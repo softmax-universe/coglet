@@ -36,6 +36,8 @@ jobs:
           python3 scripts/ci/test_ci_paths.py -v
           python3 scripts/ci/test_ci_tree_hash.py -v
           python3 scripts/ci/test_ci_inputs.py -v
+          python3 scripts/ci/test_quarantine.py -v
+          python3 scripts/ci/test_python_quarantine.py -v
       - name: Select immutable qualification source
         id: select
         env:
