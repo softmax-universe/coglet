@@ -58,6 +58,7 @@ name = "coglet-face"
 version = "0.1.0"
 dependencies = [
  "ciborium",
+ "coglet-fast-loop",
  "coglet-fast-loop-work",
  "coglet-guest-rust",
  "coglet-surface-rust",

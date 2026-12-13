@@ -901,26 +901,31 @@ fn acknowledged_slow_preamble_updates_progress_without_duplicate_chat_or_speech(
 #[test]
 fn concierge_face_reply_uses_the_pinned_router_inbox_and_face_speech_ownership() {
     let mut m = setup("ptt");
-    let say = event(
-        ROUTER,
-        "face.say",
-        1,
-        json!({"text":"I'll use the outline."}),
-    );
+    let untrusted = json!({"text":"Untrusted."});
+    let mut wrong_role: Value = serde_json::from_slice(&m.files[CONFIG]).unwrap();
+    wrong_role["router_source"] = json!(SPEECH);
+    m.files
+        .insert(CONFIG.into(), serde_json::to_vec(&wrong_role).unwrap());
+    let w = inbox(&mut m, &[event(SPEECH, "face.say", 1, untrusted.clone())]);
+    assert!(run(&mut m, 1, &[w]).unwrap().is_empty());
+
+    let mut m = setup("ptt");
+    let tagged = json!({"text":"[concierge] I'll   use the outline. [concierge_acked]"});
+    let say = event(ROUTER, "face.say", 1, tagged);
     assert!(
         run(&mut m, 1, std::slice::from_ref(&say))
             .unwrap()
             .is_empty()
     );
-    let forged = event(SLOW, "face.say", 1, json!({"text":"Untrusted."}));
-    let w = inbox(&mut m, &[forged, say]);
+    let w = inbox(
+        &mut m,
+        &[
+            event(&format!("hub:{}", "f".repeat(64)), "face.say", 2, untrusted),
+            say,
+        ],
+    );
     let actions = run(&mut m, 2, &[w]).unwrap();
-    assert_eq!(
-        args(last(&actions, "face.chat"))["text"],
-        "I'll use the outline."
-    );
-    assert_eq!(
-        args(last(&actions, "speech.speak_chunk"))["text"],
-        "I'll use the outline."
-    );
+    for cap in ["face.chat", "speech.speak_chunk"] {
+        assert_eq!(args(last(&actions, cap))["text"], "I'll use the outline.");
+    }
 }

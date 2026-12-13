@@ -218,16 +218,16 @@ fn say_from_router<H: Host>(
     state.inbox_cursor = state.inbox_cursor.max(end);
     Ok(())
 }
+fn router_source(source: &str) -> bool {
+    source.strip_prefix("hub:").is_some_and(|id| hex_id(id, 64))
+}
 fn say_row<H: Host>(
     ctx: &mut Context<'_, H>,
     own: &str,
     row: &serde_json::Value,
 ) -> Result<(), HostError> {
     let event = &row["event"];
-    let router = event["source"]
-        .as_str()
-        .and_then(|s| s.strip_prefix("hub:"))
-        .is_some_and(|id| hex_id(id, 64));
+    let router = event["source"].as_str().is_some_and(router_source);
     let well_formed = event["kind"] == SAY_KIND
         && event["payload"]
             .as_object()

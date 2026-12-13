@@ -80,44 +80,41 @@ fn factory_summary(text: &str) -> String {
 }
 
 pub(super) fn status(p: &Value) -> bool {
-    if p["kind"] == "status" {
-        return true;
-    }
     let intent = p["intent"].as_str().unwrap_or_default().trim();
-    if intent.len() > 128 {
-        return false;
-    }
     let words = intent
-        .trim_end_matches(['?', '.', '!'])
-        .trim_end()
-        .to_ascii_lowercase();
-    matches!(
-        words.as_str(),
-        "status"
-            | "current status"
-            | "progress"
-            | "any progress"
-            | "update"
-            | "any update"
-            | "how is it going"
-            | "how's it going"
-            | "is it done"
-            | "are we done"
-            | "what's happening"
-            | "are you done"
-            | "what are you doing"
-            | "what are you working on"
-    ) || [
-        "what is the status",
-        "what is the progress",
-        "what's the progress",
-        "what's the status",
-        "status of ",
-        "how far along",
-        "how much progress",
-    ]
-    .iter()
-    .any(|prefix| words.starts_with(prefix))
+        .trim_end_matches(['?', '？', '.', '!'])
+        .to_ascii_lowercase()
+        .replace('’', "'")
+        .replace("'s ", " is ");
+    p["kind"] == "status"
+        || matches!(
+            words.as_str(),
+            "status"
+                | "progress"
+                | "update"
+                | "current status"
+                | "is it done"
+                | "are we done"
+                | "are you done"
+                | "what is happening"
+                | "what are you doing"
+                | "what are you working on"
+        )
+        || [
+            "how far along",
+            "how much progress",
+            "how is it going",
+            "what is the status",
+            "what is the progress",
+            "any progress",
+            "any update",
+            "status of ",
+        ]
+        .iter()
+        .any(|prefix| words.starts_with(prefix))
+        || ["give me an update", "tell me the status"]
+            .iter()
+            .any(|phrase| words.contains(phrase))
 }
 
 impl Router {
@@ -161,16 +158,15 @@ impl Router {
             } else {
                 "active"
             };
-            let reply = match (s.cursor.as_ref(), s.concierge.goal.is_empty()) {
-                (Some(cursor), false) => format!(
-                    "Last routed goal: {}. Verified body steps: {}.",
-                    s.concierge.goal, cursor.verified_step
+            let goal = coglet_fast_loop::face_prose(&s.concierge.goal, 128);
+            let reply = match (s.cursor.as_ref(), goal) {
+                (Some(cursor), Some(goal)) => format!(
+                    "Last routed goal: {goal}. Verified body steps: {}.",
+                    cursor.verified_step
                 ),
-                (Some(cursor), true) => format!("Verified steps: {}.", cursor.verified_step),
-                (None, false) => {
-                    format!("Last routed goal: {}. Body is {phase}.", s.concierge.goal)
-                }
-                (None, true) => format!("Body is {phase}. No work progress is available."),
+                (Some(cursor), None) => format!("Verified steps: {}.", cursor.verified_step),
+                (None, Some(goal)) => format!("Last routed goal: {goal}. Body is {phase}."),
+                (None, None) => format!("Body is {phase}. No work progress is available."),
             };
             return self.concierge_face(ctx, s, e, &user, &reply);
         }
@@ -265,22 +261,15 @@ impl Router {
             return self.concierge_face(ctx, s, e, &user, FALLBACK);
         }
 
-        let Some(face) = decision.face_reply.filter(|face| {
-            face.text.len() <= 512
-                && face
-                    .text
-                    .chars()
-                    .any(|c| !c.is_control() && !c.is_whitespace())
+        let Some((kind, reply)) = decision.face_reply.and_then(|face| {
+            coglet_fast_loop::face_reply(&face.text).map(|reply| (face.kind, reply))
         }) else {
             return self.concierge_face(ctx, s, e, &pending.user, FALLBACK);
         };
-        let reply = clip(face.text.trim(), 512);
         self.concierge_face(ctx, s, e, &pending.user, &reply)?;
         // A clarification wins even if the model also emitted a route or
         // mislabeled a question as an acknowledgement.
-        if face.kind != ReplyKind::Ack
-            || reply.contains(['?', '？'])
-            || decision.load_context.is_some()
+        if kind != ReplyKind::Ack || reply.contains(['?', '？']) || decision.load_context.is_some()
         {
             return Ok(());
         }

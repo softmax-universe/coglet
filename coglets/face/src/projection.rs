@@ -1,4 +1,5 @@
 //! Application-local, read-only mission projection. This is not ADR-0051 Work admission.
+use coglet_fast_loop::{face_prose as prose, face_reply, goal_title};
 use coglet_guest_rust::{Context, Event, Host, HostError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -105,27 +106,6 @@ fn source(s: &str) -> bool {
     ["coglet:", "hub:", "surface:"]
         .iter()
         .any(|p| s.strip_prefix(p).is_some_and(|v| super::hex_id(v, 64)))
-}
-/// No raw operation tokens, paths, markup or multi-line control text. Unsafe
-/// producer prose gets a natural fallback, never a partially leaked tool name.
-fn prose(s: &str, max: usize) -> Option<String> {
-    if s.len() > 4096 || s.chars().any(|c| c.is_control() && !c.is_whitespace()) {
-        return None;
-    }
-    let line = s.split_whitespace().collect::<Vec<_>>().join(" ");
-    if line.is_empty()
-        || line.contains(['_', '`', '/', '\\', '{', '}', '<', '>'])
-        || line.split_whitespace().any(|word| {
-            let word = word.trim_matches(|c: char| !c.is_alphanumeric());
-            word.contains(':')
-                || word.as_bytes().windows(3).any(|w| {
-                    w[0].is_ascii_alphabetic() && w[1] == b'.' && w[2].is_ascii_alphabetic()
-                })
-        })
-    {
-        return None;
-    }
-    Some(line.chars().take(max).collect())
 }
 fn payload<T: serde::de::DeserializeOwned>(e: &Event) -> Option<T> {
     // serde's Event payload map preserves CBOR values as application JSON.
@@ -292,6 +272,7 @@ pub(crate) fn route<H: Host>(
     let mut spoken = None;
     for e in events {
         let router = e.source == c.router_source
+            && (e.kind != super::SAY_KIND || super::router_source(&e.source))
             && matches!(
                 e.kind.as_str(),
                 "face.focus" | "feature.update" | super::SAY_KIND
@@ -319,7 +300,7 @@ pub(crate) fn route<H: Host>(
                     .payload
                     .get("text")
                     .and_then(|v| v.as_text())
-                    .and_then(|text| prose(text, 512))
+                    .and_then(face_reply)
                 else {
                     continue;
                 };
@@ -336,10 +317,7 @@ pub(crate) fn route<H: Host>(
                     continue;
                 }
                 // The application handoff may carry private concierge markers.
-                let title = f
-                    .intent
-                    .replace("[concierge]", "")
-                    .replace("[concierge_acked]", "");
+                let title = goal_title(&f.intent);
                 let Some(intent) = prose(&title, 96) else {
                     continue;
                 };

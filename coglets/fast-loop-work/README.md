@@ -2,17 +2,9 @@
 
 ## Opt-in Slow Loop mission protocol (FSF-3)
 
-Required invariant: one active mission, atomic unfinished-task replacement, receipt-only progress, Fast Loop-only body custody. Install `mission-manifest.json` instead of the default ask manifest (same guest, no LLM/body operations), protected `/code/slow-loop.json` with exact `coglet`, `fast`, `planner` identities, and independent host grants.
-The exported wake accepts authenticated planner `slow.intent` and Fast Loop `slow.control`; the embedding translates `slow.route` into closed `UserIntent` (`src/mission.rs`): explicit `extend | preempt_pause | replace | query`, unique request/mission IDs, target/unit/phase/evidence counter and bounded installed-skill tasks. Natural language classification and product planning stay in the embedding, not a new WorkRouter catalog.
+Install `mission-manifest.json` with protected `/code/slow-loop.json` and independent host grants. The embedding delivers Fast's `slow.route` and `slow.control` as events with the authenticated Fast identity, unchanged action arguments and original correlation. Pin that identity in `fast`. The existing `planner` pin remains the source of direct `slow.intent`.
 
-The [Fast concierge](../fast-loop/README.md#fast-concierge) provides the mode,
-intent and context hint in the `slow.route` handoff. The authenticated embedding
-maps these into the existing reconciliation choices and carries
-`concierge_acked` and `concierge_reply` into `slow.intent`. A confirmed
-non-question acknowledgement marks the initial working report so Face keeps
-the progress projection without repeating the preamble. Later receipts,
-terminal reports and requests for help retain their normal delivery. Displayed
-goal titles omit the private `[concierge]` and `[concierge_acked]` markers.
+To enable concierge routing, configure `gateway` with the exact hub identity and `skills` with the installed skill names and versions (for example, `{"place":1}`). Slow sends the `reasoning` route a standing system policy with that catalog and a separate user message with the mode, intent, context hint and active progress. Start creates a mission, steer extends it, and cancel uses the existing pause fence. The acknowledgement stays local and suppresses only the corresponding working preamble.
 
 Suggested mechanism: route `slow.start/step/cancel/resume/release` to Fast Loop with authenticated sources. Replacement cancels unfinished tasks locally and waits for physical pause acknowledgement. Refusal yields `needs_help`; fresh reconciliation can retry, never replay uncertain effects. Only verified receipt counters `evidence.changed/cleared/placed/collected` advance progress; plan exhaustion below target yields `needs_help`. `intent.report` carries `mission`, `intent`, `status`, `progress`, `question`; FSF-4 projects this stream, not Factory/background work.
 State is capped at 64 KiB, tasks at 64, lifetime requests/missions at 128; IDs never recycle. Authentication, grant revocation, durable delivery/reconciliation and lifecycle remain host responsibilities. Run `cargo test --locked --test fsf_mission_progress` for public wake and real Fast Loop reducer tests; no live world, LLM or deployment is claimed.

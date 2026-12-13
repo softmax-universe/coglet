@@ -209,6 +209,7 @@ fn clarification_status_and_installed_reflexes_never_wake_slow_here() {
     for (kind, text) in [
         ("clarify", "Tell me which outline"),
         ("ack", "Which outline?"),
+        ("ack", "I will call slow.start."),
         ("ack", "\0"),
         ("status", "No progress yet."),
     ] {
@@ -229,13 +230,15 @@ fn clarification_status_and_installed_reflexes_never_wake_slow_here() {
     for query in [
         json!({"intent":"How far along are you?"}),
         json!({"intent":"Stop","kind":"status"}),
+        json!({"intent":"Can you give me an update on the report?"}),
+        json!({"intent":"Can you give me an update on the report"}),
     ] {
         r.send(USER, "user.steer", query);
         r.caps(&["face.say"]);
     }
     r.send(USER, "user.steer", json!({"intent":"stop"}));
     r.caps(&["body.stop"]);
-    assert_eq!(r.requests.len(), 5);
+    assert_eq!(r.requests.len(), 6);
     assert_eq!(r.reads, 0);
 }
 
@@ -250,7 +253,7 @@ fn only_the_current_authenticated_reply_can_route_with_the_original_correlation_
         USER,
         "user.steer",
         &"8".repeat(32),
-        json!({"intent":"Use the outline"}),
+        json!({"intent":"Can you use the outline?"}),
     );
     let req = r.last();
     assert_ne!(req.id, superseded.id);
