@@ -2,6 +2,9 @@ use crate::{Result, Snapshot, validate};
 use serde_json::Value;
 use std::collections::BTreeSet;
 #[cfg(test)]
+#[path = "boundary_inbox_cache_tests.rs"]
+mod inbox_cache_tests;
+#[cfg(test)]
 #[path = "boundary_work_clock_tests.rs"]
 mod work_clock_tests;
 
@@ -15,6 +18,8 @@ struct InboxCache {
     rows: std::sync::Arc<Vec<Value>>,
     ids: BTreeSet<String>,
 }
+#[cfg(test)]
+thread_local!(static PARSED_ROWS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
 const INBOX_CACHE_ENTRIES: usize = 4;
 static INBOX_CACHE: std::sync::Mutex<Vec<InboxCache>> = std::sync::Mutex::new(Vec::new());
 
@@ -28,6 +33,8 @@ fn inbox_rows_from(
         return Err("inbox missing LF".into());
     }
     for terminated in raw.split_inclusive(|b| *b == b'\n') {
+        #[cfg(test)]
+        PARSED_ROWS.with(|n| n.set(n.get() + 1));
         let line = &terminated[..terminated.len() - 1];
         let message: Value = serde_json::from_slice(line).map_err(|e| e.to_string())?;
         profile.validate("inbox-message", &message)?;
