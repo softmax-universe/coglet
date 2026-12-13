@@ -154,7 +154,9 @@ import SoftmaxCore
         let frame = screen.visibleFrame
         let pointer = NSEvent.mouseLocation
         // Place the menu away from the stationary cursor so it opens unhighlighted.
-        let origin = NSPoint(x: pointer.x < frame.midX ? frame.midX + 16 : frame.minX + 16, y: frame.midY)
+        // Start near the top, as a status item does. Mid-screen placement
+        // makes AppKit scroll the menu and clips the final Quit row in captures.
+        let origin = NSPoint(x: pointer.x < frame.midX ? frame.midX + 16 : frame.minX + 16, y: frame.maxY - 16)
         let bytes = try owner.withSnapshotMenu(state: state, appearance: appearance) { menu in
             let existing = Set(NSApp.windows.filter(\.isVisible).map(\.windowNumber))
             let capture = MenuCapture(menu: menu, existingWindows: existing)
