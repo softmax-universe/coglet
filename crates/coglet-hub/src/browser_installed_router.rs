@@ -238,12 +238,12 @@ impl BrowserInstalledRouter {
         }
         result
     }
-
     /// Fixed local diagnostic only. Contains no request, origin, payload or
     /// private error; never a provider result or authority/recovery token.
     pub fn last_boundary(&self) -> &'static str {
         self.boundary
     }
+    #[cfg(feature = "browser-provider-native")]
     pub(crate) fn publication_idle(&self) -> bool {
         self.origin.guest_idle() && self.executor.guest_idle()
     }
