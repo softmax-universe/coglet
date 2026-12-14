@@ -13,7 +13,7 @@ use coglet_proto::{
 };
 use iroh::{Endpoint, SecretKey, endpoint::presets};
 use std::time::Duration;
-include!("private_heard_archive_test_support.rs");
+include!("../private_heard_archive_test_support.rs");
 
 // Cold receiver recovery authenticates the original install, independently of
 // the delegated manage methods exercised by these synthetic fixtures.

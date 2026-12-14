@@ -426,7 +426,7 @@ mod tests {
     use serde_json::{Value, json};
     #[cfg(feature = "device")]
     mod browser_epoch {
-        include!("browser_clock_tests.rs");
+        include!("../browser_clock_tests.rs");
     }
     fn fixture(name: &str) -> (std::path::PathBuf, Value) {
         let cases: Value =
@@ -445,11 +445,11 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         (dir, setup)
     }
-    include!("clock_process_tests.rs");
-    include!("clock_watch_tests.rs");
+    include!("../clock_process_tests.rs");
+    include!("../clock_watch_tests.rs");
     #[cfg(feature = "device")]
     mod peer_tests {
-        include!("clock_peer_tests.rs");
+        include!("../clock_peer_tests.rs");
     }
     #[test]
     fn same_boot_wal_recovery_preserves_epoch_and_elapsed_time() {
