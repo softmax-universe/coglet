@@ -16,6 +16,8 @@ pub mod realtime;
 pub mod retired_method;
 pub mod scheduler;
 pub mod signing;
+#[path = "../../common/sqlite.rs"]
+pub mod sqlite;
 pub mod transfer;
 pub mod transport;
 pub mod validator;

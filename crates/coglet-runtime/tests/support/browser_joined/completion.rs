@@ -399,7 +399,7 @@ pub(super) fn finish(
         return Completion::Finished;
     }
     let competing = rusqlite::Connection::open(&path_a).unwrap();
-    competing.busy_timeout(Duration::ZERO).unwrap();
+    coglet_hub::sqlite::busy_timeout(&competing, Duration::ZERO).unwrap();
     let published = a
         .work_browser_poll_report(
             &wa,

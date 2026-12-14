@@ -49,7 +49,7 @@ fn source_clock_fence_exchange_serializes_revocation_and_rechecks_under_writer()
     // A separately reopened writer cannot commit revocation across the live
     // transport scope; BEGIN IMMEDIATE is the actual revoke_in writer path.
     let mut revoker = rusqlite::Connection::open(&path).unwrap();
-    revoker.busy_timeout(std::time::Duration::ZERO).unwrap();
+    crate::sqlite::busy_timeout(&revoker, std::time::Duration::ZERO).unwrap();
     assert!(
         revoker
             .transaction_with_behavior(TransactionBehavior::Immediate)

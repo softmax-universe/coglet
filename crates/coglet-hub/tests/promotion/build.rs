@@ -424,7 +424,7 @@ fn final_publication_authority_is_checked_inside_retention_transaction() {
         calls.set(call);
         if call >= 3 {
             let probe = rusqlite::Connection::open(&database).unwrap();
-            probe.busy_timeout(std::time::Duration::ZERO).unwrap();
+            coglet_hub::sqlite::busy_timeout(&probe, std::time::Duration::ZERO).unwrap();
             let blocked = probe.execute_batch("BEGIN IMMEDIATE").is_err();
             if !blocked {
                 probe.execute_batch("ROLLBACK").unwrap();

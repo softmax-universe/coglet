@@ -223,7 +223,7 @@ async fn completed_inbox_store_positive_pending_release_and_sticky_revocation() 
             request = json!({"method":"hub.receipt","target":fence.pin.receiver[0].target,"correlation_id":"df".repeat(16),"timeout_ms":5000,"context":{"actor":fence.pin.receiver[0].scope.actor},"params":{"operation_id":message["id"]}});
         }
         let db = rusqlite::Connection::open(&env.b.path).unwrap();
-        db.busy_timeout(Duration::ZERO).unwrap();
+        crate::sqlite::busy_timeout(&db, Duration::ZERO).unwrap();
         db.execute_batch("BEGIN IMMEDIATE; COMMIT;")
             .expect("Pending released writer");
         match mode {

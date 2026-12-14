@@ -7,7 +7,6 @@
 //! Any persistence failure is fatal (fail closed). Diagnostics are evidence for
 //! humans only; they never count toward qualification.
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use std::{
     fmt::Debug,
     fs::{self, File, OpenOptions},
@@ -15,9 +14,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub fn sha256_hex(bytes: &[u8]) -> String {
-    hex::encode(Sha256::digest(bytes))
-}
+pub use coglet_hub::hash::sha256_hex;
 
 /// `<dir>-diagnostics`, a sibling of the runtime evidence directory.
 pub fn sibling_dir(runtime_dir: &Path) -> PathBuf {
