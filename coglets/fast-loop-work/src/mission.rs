@@ -836,6 +836,8 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<()> {
     }
     s.config = Some(c.clone());
     for e in events {
+        // actor.progress is telemetry only. Never turn per-body milestones into
+        // Slow planning wakes; terminal actor.escalate reconciliation is host-routed.
         let authority = match e.kind.as_str() {
             "memory.snapshot" => match &c.memory {
                 Some(m) => m,

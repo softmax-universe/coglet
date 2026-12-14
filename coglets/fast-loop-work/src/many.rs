@@ -15,20 +15,20 @@ type Result<T> = std::result::Result<T, HostError>;
 fn invalid() -> HostError {
     HostError::InvalidArgument
 }
-fn principal(s: &str, prefix: &str) -> bool {
+pub(super) fn principal(s: &str, prefix: &str) -> bool {
     s.strip_prefix(prefix).is_some_and(|v| {
         v.len() == 64
             && v.bytes()
                 .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
     })
 }
-fn parse<T: DeserializeOwned>(bytes: &[u8]) -> Result<T> {
+pub(super) fn parse<T: DeserializeOwned>(bytes: &[u8]) -> Result<T> {
     if bytes.len() > MAX_BYTES {
         return Err(HostError::ResourceExhausted);
     }
     serde_json::from_slice(bytes).map_err(|_| invalid())
 }
-fn payload<T: DeserializeOwned>(e: &Event) -> Result<T> {
+pub(super) fn payload<T: DeserializeOwned>(e: &Event) -> Result<T> {
     Cbor::Map(
         e.payload
             .iter()
@@ -38,14 +38,18 @@ fn payload<T: DeserializeOwned>(e: &Event) -> Result<T> {
     .deserialized()
     .map_err(|_| invalid())
 }
-fn save<H: Host, T: Serialize>(ctx: &mut Context<'_, H>, path: &str, s: &T) -> Result<()> {
+pub(super) fn save<H: Host, T: Serialize>(
+    ctx: &mut Context<'_, H>,
+    path: &str,
+    s: &T,
+) -> Result<()> {
     let bytes = serde_json::to_vec(s).map_err(|_| invalid())?;
     if bytes.len() > MAX_BYTES {
         return Err(HostError::ResourceExhausted);
     }
     ctx.write_file(path, &bytes)
 }
-fn emit<H: Host, T: Serialize>(
+pub(super) fn emit<H: Host, T: Serialize>(
     ctx: &mut Context<'_, H>,
     coglet: &str,
     cap: &str,
@@ -204,6 +208,20 @@ fn dispatcher<H: Host>(ctx: &mut Context<'_, H>, events: &[Event], raw: &[u8]) -
     }
     for e in events {
         match e.kind.as_str() {
+            "actor.assign_program"
+            | "actor.replace_program"
+            | "actor.interrupt"
+            | "actor.stop"
+            | "actor.steer"
+                if e.source == c.brain.fast || e.source == c.brain.slow =>
+            {
+                let p: serde_json::Value = payload(e)?;
+                if c.workers.iter().any(|w| p["body_id"] == w.body) {
+                    // Host routes the body_id to its installed Actor Coglet;
+                    // the Fast Brain remains the authenticated action issuer.
+                    emit(ctx, &c.brain.fast, &e.kind, &p)?;
+                }
+            }
             "many.submit" if e.source == c.brain.slow => {
                 let p: Submit = payload(e)?;
                 if p.parcels
@@ -392,6 +410,12 @@ fn worker<H: Host>(ctx: &mut Context<'_, H>, events: &[Event], raw: &[u8]) -> Re
 }
 /// Install exactly one role. With neither config this path has no effects.
 pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<()> {
+    if super::actor::wake(ctx, events)? {
+        if ctx.read_file(CONFIG)?.is_some() || ctx.read_file(WORKER_CONFIG)?.is_some() {
+            return Err(HostError::Conflict);
+        }
+        return Ok(());
+    }
     let brain = ctx.read_file(CONFIG)?;
     let limb = ctx.read_file(WORKER_CONFIG)?;
     if brain.is_none() && limb.is_none() {
