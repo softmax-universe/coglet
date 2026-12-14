@@ -62,10 +62,25 @@ private func isVectorFile(_ file: URL) throws -> Swift.Bool {
 // Consume the sole registry; do not infer generation support from fixture shape.
 private func fixtureContracts(_ root: URL) throws -> [String: String] {
     let fm = FileManager.default
-    let contracts = try JSONDecoder().decode([String: String].self,
-        from: Data(contentsOf: root.appendingPathComponent("codegen/contracts.json")))
-    guard !contracts.isEmpty, contracts.values.allSatisfy({ ["generated", "draft-validated"].contains($0) }) else {
-        throw CBORFailure.invalid("unknown contract classification")
+    let data = try Data(contentsOf: root.appendingPathComponent("codegen/contracts.json"))
+    guard let entries = try JSONSerialization.jsonObject(with: data) as? [String: Any], !entries.isEmpty else {
+        throw CBORFailure.invalid("empty contract registry")
+    }
+    var contracts: [String: String] = [:]
+    for (family, entry) in entries {
+        let mode: String
+        var targets = ["rust", "swift", "go", "python"]
+        if let text = entry as? String { mode = text }
+        else if let object = entry as? [String: Any], Set(object.keys) == ["mode", "targets"],
+                let text = object["mode"] as? String, let list = object["targets"] as? [String],
+                !list.isEmpty, Set(list).count == list.count, list.allSatisfy({ targets.contains($0) }) {
+            mode = text
+            targets = list
+        } else { throw CBORFailure.invalid("invalid contract targets") }
+        guard ["generated", "draft-validated"].contains(mode) else {
+            throw CBORFailure.invalid("unknown contract classification")
+        }
+        contracts[family] = mode == "generated" && !targets.contains("swift") ? "target-excluded" : mode
     }
     let fixtureRoot = root.appendingPathComponent("spec/fixtures")
     let children = try fm.contentsOfDirectory(at: fixtureRoot, includingPropertiesForKeys: [.isDirectoryKey])
@@ -138,7 +153,7 @@ final class CodecTests: XCTestCase {
             // Even skipped protocol vectors/drafts must contain valid JSON and known metadata.
             _ = try JSONSerialization.jsonObject(with: Data(contentsOf: file), options: [.fragmentsAllowed])
             let vector = try isVectorFile(file)
-            if mode == "draft-validated" { draftFiles += 1; continue }
+            if mode == "draft-validated" || mode == "target-excluded" { draftFiles += 1; continue }
             if vector {
                 vectorFiles += 1
                 continue
@@ -149,6 +164,12 @@ final class CodecTests: XCTestCase {
                 let label = file.lastPathComponent + ":" + f.name
                 if let valid = f.valid {
                     let rule = try XCTUnwrap(f.type, label)
+                    // Frozen adapter refusal of a guest-only selector is not a shape pass.
+                    if rule == "db-manifest" && !valid && f.semantic != true {
+                        XCTAssertNil(GeneratedSchema.rules[rule])
+                        XCTAssertThrowsError(try CBORCodec.encode(rule: rule, value: try XCTUnwrap(f.value).wireValue()))
+                        continue
+                    }
                     XCTAssertNotNil(GeneratedSchema.rules[rule], "unknown fixture rule: " + rule)
                     let json = try XCTUnwrap(f.value, label)
                     if valid || f.semantic == true {

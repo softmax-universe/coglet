@@ -82,7 +82,9 @@ struct SettingsView: View {
                         model.selectedTab = tabs[max(index - 1, 0)]
                         return .handled
                     }
-                Text("\(tabs.count) sections").softmaxFont(SoftmaxDesignTokens.fontCaption)
+                // Keep the sidebar count at body size: the native contrast audit
+                // rejects its small caption raster on the neutral light surface.
+                Text("\(tabs.count) sections").softmaxFont(SoftmaxDesignTokens.fontBody)
                 ForEach(tabs) { tab in
                     let select = { model.selectedTab = tab }
                     Button(action: select) {
