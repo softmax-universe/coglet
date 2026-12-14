@@ -87,6 +87,61 @@ guest code usable natively without touching an ambient host `/data`. Ordinary
 provider replies and commit/outbox durability remain runtime/application duties.
 No synchronous surface-read or network API is exposed by this SDK.
 
+## Local legal-menu decisions (no host dependency)
+
+`decision` is an optional-to-use, always available local utility, including with
+`--no-default-features` and on Wasm. It does not add a capability, provider binding,
+wire type, host import or provider/guest qualification. The caller supplies a
+recorded answer (and parses/binds it to the original question); these helpers do
+not call a model, access credentials/network/files, retry, or execute anything.
+
+`LegalMenu` borrows complete caller-owned candidates and returns the exact selected
+reference. Menus follow existing host Choice conventions: 2..=255 labels, distinct
+and nonempty, each at most 1024 UTF-8 bytes. A single candidate is rejected rather
+than silently bypassing a decision. Labels compare exactly without normalization.
+The caller owns candidate legality and current grants, and must recheck them at
+effect execution. Menu construction is not a security validation.
+
+`ChoiceAnswer` is only a local view, not a serialized SDK protocol. It checks that
+the chosen label was offered, that the distribution covers every label exactly
+once and sums to 1_000_000, and that all raw values are integer millionths in
+0..=1_000_000. Thresholds use checked `Probability`; equality passes. Confidence
+is backend-reported, not measured calibration. Map decoding/wrong-kind failures
+to `AnswerError::Malformed`, and backend errors to `AnswerError::Backend`.
+Failures and low confidence return only `Selection::Fallback(reason)`: baseline,
+escalation and effect execution are explicit caller decisions, not callbacks.
+
+This working local example uses only caller-supplied recorded data; no host or
+provider is involved (also exercised as a Rust doctest):
+
+```rust
+use coglet_guest_rust::decision::{ChoiceAnswer, LegalMenu, Probability, Selection};
+
+// Complete legal candidates prepared by the caller, not model-authored actions.
+let candidates = [("hold", [0, 0]), ("move", [1, 0])];
+let menu = LegalMenu::new(&candidates).unwrap();
+let recorded_distribution = [("hold", 100_000), ("move", 900_000)];
+let recorded_answer = ChoiceAnswer {
+    choice: "move",
+    probabilities: &recorded_distribution,
+    confidence: 900_000,
+};
+let selected = match menu.select(Ok(recorded_answer), Probability::new(800_000).unwrap()) {
+    Selection::Selected(candidate) => candidate,
+    Selection::Fallback(_reason) => &candidates[0].1, // explicit scripted baseline
+};
+assert!(std::ptr::eq(selected, &candidates[1].1));
+// No action has run. Recheck legality/grants before any caller-owned execution.
+```
+
+`route_noul` uses certainty `max(P(true), P(false))` like the host but preserves
+truth as `NoulSelection::Confident(bool)`. A confident false is not approval;
+neither result grants authority. The exactly ambiguous 500_000 always falls back,
+even at a low threshold. Malformed/backend failures and insufficient certainty
+also return explicit fallback. All helper outcomes replay deterministically from
+the same inputs. The complete idea in #349 includes capabilities/providers and
+other primitives which this local helper does not implement.
+
 ## Build and test
 
 From the repository root:
