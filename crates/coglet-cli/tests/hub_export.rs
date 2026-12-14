@@ -806,10 +806,35 @@ fn compressed_and_plain_exports_have_identical_logical_contents() {
         assert_eq!(summary["archive_bytes"], bytes.len());
         let root = h._root.path().join(name);
         ok(&["hub", "replica", s(archive), "--root", s(&root)]);
-        for file in a["files"].as_array().unwrap() {
-            let bytes = fs::read(root.join(file["file"].as_str().unwrap())).unwrap();
-            assert_eq!(file["sha256"], hex::encode(Sha256::digest(&bytes)));
+        // Replica recheck opens SQLite in WAL mode, which can change physical
+        // header bytes. Compare the inner payloads before that reopen instead.
+        let bytes = archive_bytes(archive);
+        let mut at = b"COGLET-HUB-EXPORT/1\n".len();
+        loop {
+            let len = u16::from_be_bytes(bytes[at..at + 2].try_into().unwrap()) as usize;
+            at += 2;
+            if len == 0 {
+                break;
+            }
+            let name = std::str::from_utf8(&bytes[at..at + len]).unwrap();
+            at += len;
+            let len = u64::from_be_bytes(bytes[at..at + 8].try_into().unwrap()) as usize;
+            at += 8;
+            if name != "MANIFEST.json" {
+                let file = a["files"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|file| file["file"] == name)
+                    .unwrap();
+                assert_eq!(
+                    file["sha256"],
+                    hex::encode(Sha256::digest(&bytes[at..at + len]))
+                );
+            }
+            at += len;
         }
+        assert_eq!(at, bytes.len());
     }
     let before = fs::read(&compressed).unwrap();
     fails(
