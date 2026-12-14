@@ -73,7 +73,7 @@ function evaluate(expr, params, state) {
   if (own(expr, 'param')) return copy(params[expr.param]);
   if (own(expr, 'state')) return copy(read(state, expr.state));
   if (own(expr, 'literal')) return copy(expr.literal);
-  return Object.fromEntries(Object.entries(expr.record).map(([k, v]) => [k, evaluate(v, params, state)]));
+  return copy(Object.fromEntries(Object.entries(expr.record).map(([k, v]) => [k, evaluate(v, params, state)])));
 }
 function guards(list, schema, used) {
   if (!Array.isArray(list) || !list.length || list.length > 32) fail('guards required');
