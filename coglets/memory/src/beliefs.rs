@@ -351,8 +351,7 @@ impl Ledger {
                 return Err(bad(name));
             }
         }
-        if c.supersedes.len() > MAX_EDGES_PER_CLAIM || c.conflicts_with.len() > MAX_EDGES_PER_CLAIM
-        {
+        if c.supersedes.len() + c.conflicts_with.len() > MAX_EDGES_PER_CLAIM {
             return Err(Reject::TooManyEdges);
         }
         for (field, ids) in [
@@ -510,7 +509,11 @@ impl Ledger {
             return Err(Corrupt);
         }
         let claims: Vec<Claim> = serde_json::from_slice(bytes).map_err(|_| Corrupt)?;
-        Self::from_claims(claims)
+        let ledger = Self::from_claims(claims)?;
+        if ledger.encode() != bytes {
+            return Err(Corrupt);
+        }
+        Ok(ledger)
     }
     /// Replay `claims` through `append`; the claim list must itself be canonical.
     pub fn from_claims(claims: Vec<Claim>) -> Result<Self, Corrupt> {

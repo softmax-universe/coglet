@@ -515,6 +515,13 @@ fn invalid_edges_and_fields_are_refused_without_change() {
         check: Check::OneOf { values: vec![] },
     });
     assert_eq!(rejected_direct(&mut l, s), bad_field("cash_out.check"));
+    let mut mixed = claim("mixed", "ns", "e", "", "k", "1", 6);
+    mixed.supersedes = (0..MAX_EDGES_PER_CLAIM).map(|i| format!("x{i}")).collect();
+    mixed.conflicts_with = vec!["a".into()];
+    assert_eq!(rejected_direct(&mut l, mixed), Reject::TooManyEdges);
+    let mut noncanonical = l.encode();
+    noncanonical.push(b' ');
+    assert!(Ledger::decode(&noncanonical).is_err());
     // Crafted stored bytes with a forward edge or non-canonical order refuse to load.
     let mut early = claim("e1", "ns", "e", "", "k", "1", 1);
     early.supersedes = vec!["late".into()];
