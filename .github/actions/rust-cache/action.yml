@@ -1,13 +1,27 @@
-name: Rust Linux cache
-description: Pin the repo toolchain, enable mold when available and restore the job-specific Rust cache on Linux x86_64
+name: Rust cache
+description: Restore the job-specific Rust cache on Linux or macOS; optionally pin the Linux toolchain and enable mold
 inputs:
   key:
     description: Job-specific Rust cache key
-    required: true
+    required: false
+    default: ""
+  shared-key:
+    description: Cache key shared across jobs (overrides the job-derived key)
+    required: false
+    default: ""
+  workspaces:
+    description: Newline-separated "<workspace> -> <target>" list passed to Swatinem/rust-cache
+    required: false
+    default: "."
+  use-mold:
+    description: 'On Linux x86_64, pin RUSTUP_TOOLCHAIN to the repo channel and link with mold when available'
+    required: false
+    default: "false"
 runs:
   using: composite
   steps:
     - name: Pin the repository toolchain for nested cargo invocations
+      if: inputs.use-mold == 'true'
       shell: bash
       # Tests spawn cargo outside the checkout, where rust-toolchain.toml is not
       # discovered; without this they fall back to the runner default rustc and
@@ -16,6 +30,7 @@ runs:
         channel=$(python3 -c 'import tomllib; print(tomllib.load(open("rust-toolchain.toml", "rb"))["toolchain"]["channel"])')
         echo "RUSTUP_TOOLCHAIN=${channel}-x86_64-unknown-linux-gnu" >>"$GITHUB_ENV"
     - name: Enable fast Linux linker (mold)
+      if: inputs.use-mold == 'true'
       shell: bash
       run: |
         if ! command -v mold >/dev/null 2>&1; then
@@ -27,3 +42,5 @@ runs:
     - uses: Swatinem/rust-cache@v2
       with:
         key: ${{ inputs.key }}
+        shared-key: ${{ inputs.shared-key }}
+        workspaces: ${{ inputs.workspaces }}

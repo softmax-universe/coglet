@@ -150,7 +150,7 @@ jobs:
       - name: Install pinned Rust toolchain
         if: steps.paths.outputs.run == 'true'
         run: rustup show active-toolchain || rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
+      - uses: ./.github/actions/rust-cache
         if: steps.paths.outputs.run == 'true'
         with:
           key: conformance-rust
