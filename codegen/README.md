@@ -11,6 +11,17 @@ from the policy owner rather than introducing a second registry. Keys are CDDL
 file stems and matching top-level fixture directories. `contracts.py` rejects
 unclassified files/families, duplicate or stale entries, unknown modes, empty
 families and root-level JSON fixtures. Nested fixture files are discovered.
+Generated entries may instead be objects such as
+`{"mode": "generated", "targets": ["rust"]}`. String entries default to all four
+targets (`rust`, `swift`, `go`, `python`). Unknown/duplicate/empty targets fail.
+The compiler resolves the full graph before selecting target domain roots and
+retains their transitive references, preserving qualified names and aliases.
+Hub, guest-read and database roots are Rust-only (Surface 0.2 still retains
+its 13 qualified database dependencies). Sandbox targets Rust and Python because
+the Python simulator and native factory consume it; Swift/Go omit it. Adapter SDK
+fixtures select their own target. The independent cross-check still checks every generated
+family with an explicit full IR, so adapter pruning does not remove contract coverage.
+
 Only `generated` contracts enter codecs; `draft-validated` contracts retain their
 protocol-owned actual-CDDL/JSON-Schema/semantic tests. Draft exclusion is not a
 claim of compiler or protocol conformance. Frozen v0 contracts must be generated.

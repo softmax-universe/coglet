@@ -70,7 +70,52 @@ SWIFT_GENERATED_DIR = 'sdk/surface-swift/Sources/CogletTypes/Generated'
 RUST_GENERATED_DIR = 'crates/coglet-types/src/generated'
 
 
-def generate(rules):
+def target_rules(rules, target, contracts):
+    """Select domain roots from the complete graph, retaining reference closure.
+
+    Filtering after parse_files preserves ambiguous aliases and import resolution.
+    """
+    from domains import domain_rules
+    from contracts import selected
+    keep = set()
+    for domain, keys in domain_rules(rules).items():
+        if domain not in contracts or selected(contracts[domain], target):
+            keep.update(keys)
+
+    def references(node):
+        if isinstance(node, dict):
+            if node.get('op') == 'ref':
+                yield node['name']
+            for value in node.values():
+                yield from references(value)
+        elif isinstance(node, list):
+            for value in node:
+                yield from references(value)
+    pending = list(keep)
+    while pending:
+        for ref in references(rules[pending.pop()]):
+            if ref not in keep:
+                keep.add(ref)
+                pending.append(ref)
+    return {key: node for key, node in rules.items() if key in keep}
+
+
+def generate(rules, contracts=None):
+    if contracts is None:
+        return _generate(rules)
+    outputs = {}
+    cache = {}
+    for target, prefix in [('rust', 'crates/'), ('python', 'sdk/surface-python/'),
+                           ('go', 'sdk/surface-go/'), ('swift', 'sdk/surface-swift/')]:
+        selected_rules = target_rules(rules, target, contracts)
+        key = tuple(selected_rules)
+        if key not in cache:
+            cache[key] = _generate(selected_rules)
+        outputs.update({path: text for path, text in cache[key].items() if path.startswith(prefix)})
+    return outputs
+
+
+def _generate(rules):
     from swift import generate_swift_files
     swift_files = generate_swift_files(rules)
     # Reserve every generated type, including synthetic union variants, up front.
@@ -166,7 +211,8 @@ def main():
     args = parser.parse_args()
     files = {p.stem: p.read_text() for p in schema_paths(ROOT)}
     rules = parse_files(files)
-    generated = generate(rules)
+    from contracts import entries
+    generated = generate(rules, entries(ROOT))
     stale = []
     # Only generator-owned paths are eligible for migration/stale cleanup.
     existing_outputs = [ROOT / 'crates/coglet-types/src/generated.rs',

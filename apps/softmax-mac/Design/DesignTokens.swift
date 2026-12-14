@@ -14,23 +14,23 @@ enum SoftmaxDesignTokens {
     static let motionMenuFrameMs: CGFloat = 160
     static let spacing: [CGFloat] = [4, 8, 12, 16, 24, 32]
     enum Light {
-        static let background = Color(.sRGB, red: 0.956862745, green: 0.968627451, blue: 0.960784314, opacity: 1)
+        static let background = Color(.sRGB, red: 0.968627451, green: 0.972549020, blue: 0.988235294, opacity: 1)
         static let surface = Color(.sRGB, red: 1.000000000, green: 1.000000000, blue: 1.000000000, opacity: 1)
-        static let ink = Color(.sRGB, red: 0.090196078, green: 0.137254902, blue: 0.113725490, opacity: 1)
-        static let muted = Color(.sRGB, red: 0.290196078, green: 0.376470588, blue: 0.325490196, opacity: 1)
-        static let border = Color(.sRGB, red: 0.815686275, green: 0.858823529, blue: 0.831372549, opacity: 1)
-        static let accent = Color(.sRGB, red: 0.090196078, green: 0.407843137, blue: 0.258823529, opacity: 1)
+        static let ink = Color(.sRGB, red: 0.098039216, green: 0.109803922, blue: 0.168627451, opacity: 1)
+        static let muted = Color(.sRGB, red: 0.325490196, green: 0.356862745, blue: 0.450980392, opacity: 1)
+        static let border = Color(.sRGB, red: 0.827450980, green: 0.843137255, blue: 0.898039216, opacity: 1)
+        static let accent = Color(.sRGB, red: 0.309803922, green: 0.274509804, blue: 0.898039216, opacity: 1)
         static let accentInk = Color(.sRGB, red: 1.000000000, green: 1.000000000, blue: 1.000000000, opacity: 1)
         static let danger = Color(.sRGB, red: 0.631372549, green: 0.172549020, blue: 0.207843137, opacity: 1)
     }
     enum Dark {
-        static let background = Color(.sRGB, red: 0.066666667, green: 0.090196078, blue: 0.078431373, opacity: 1)
-        static let surface = Color(.sRGB, red: 0.109803922, green: 0.149019608, blue: 0.125490196, opacity: 1)
-        static let ink = Color(.sRGB, red: 0.925490196, green: 0.960784314, blue: 0.937254902, opacity: 1)
-        static let muted = Color(.sRGB, red: 0.686274510, green: 0.749019608, blue: 0.701960784, opacity: 1)
-        static let border = Color(.sRGB, red: 0.239215686, green: 0.305882353, blue: 0.258823529, opacity: 1)
-        static let accent = Color(.sRGB, red: 0.529411765, green: 0.937254902, blue: 0.737254902, opacity: 1)
-        static let accentInk = Color(.sRGB, red: 0.062745098, green: 0.098039216, blue: 0.090196078, opacity: 1)
+        static let background = Color(.sRGB, red: 0.066666667, green: 0.074509804, blue: 0.109803922, opacity: 1)
+        static let surface = Color(.sRGB, red: 0.101960784, green: 0.113725490, blue: 0.168627451, opacity: 1)
+        static let ink = Color(.sRGB, red: 0.941176471, green: 0.945098039, blue: 0.980392157, opacity: 1)
+        static let muted = Color(.sRGB, red: 0.713725490, green: 0.741176471, blue: 0.835294118, opacity: 1)
+        static let border = Color(.sRGB, red: 0.258823529, green: 0.282352941, blue: 0.384313725, opacity: 1)
+        static let accent = Color(.sRGB, red: 0.709803922, green: 0.643137255, blue: 1.000000000, opacity: 1)
+        static let accentInk = Color(.sRGB, red: 0.090196078, green: 0.074509804, blue: 0.160784314, opacity: 1)
         static let danger = Color(.sRGB, red: 1.000000000, green: 0.643137255, blue: 0.674509804, opacity: 1)
     }
 }

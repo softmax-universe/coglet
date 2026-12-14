@@ -15,7 +15,18 @@ from build_surface02 import manifest_versions
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'sdk/surface-python'))
-from coglet_surface.codec import validate
+from coglet_surface.codec import validate as validate_ir
+sys.path.insert(0, str(ROOT / 'codegen'))
+from cddl import parse_files
+from contracts import schema_paths
+
+# This spec proof covers the complete contract, including Rust-only DB roots.
+# Adapter validation is covered separately by each target's fixture suite.
+FULL_RULES = parse_files({p.stem: p.read_text() for p in schema_paths(ROOT)})
+
+
+def validate(rule, value):
+    return validate_ir(rule, value, schema=FULL_RULES)
 
 
 class Surface02Contracts(unittest.TestCase):

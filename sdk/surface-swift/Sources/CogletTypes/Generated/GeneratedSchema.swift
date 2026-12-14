@@ -4,22 +4,15 @@ import Foundation
 internal enum GeneratedSchema {
     static let rules: [Swift.String: SchemaNode] = {
         var rules: [Swift.String: SchemaNode] = [:]
-        rules.reserveCapacity(1158)
+        rules.reserveCapacity(699)
         registerRules_Types_abi(into: &rules)
         registerRules_Types_browser(into: &rules)
         registerRules_Types_common(into: &rules)
         registerRules_Types_database(into: &rules)
         registerRules_Types_expression(into: &rules)
-        registerRules_Types_guest_read12(into: &rules)
-        registerRules_Types_hub_1(into: &rules)
-        registerRules_Types_hub_2(into: &rules)
-        registerRules_Types_hub_3(into: &rules)
-        registerRules_Types_hub_4(into: &rules)
-        registerRules_Types_hub_5(into: &rules)
         registerRules_Types_macos(into: &rules)
         registerRules_Types_mcp(into: &rules)
         registerRules_Types_overlay(into: &rules)
-        registerRules_Types_sandbox(into: &rules)
         registerRules_Types_screen(into: &rules)
         registerRules_Types_speech(into: &rules)
         registerRules_Types_surface(into: &rules)
@@ -40,25 +33,11 @@ internal enum GeneratedSchema {
             typed = result
         } else if let result = try typedRoundTrip_Types_expression(rule: rule, value: value) {
             typed = result
-        } else if let result = try typedRoundTrip_Types_guest_read12(rule: rule, value: value) {
-            typed = result
-        } else if let result = try typedRoundTrip_Types_hub_1(rule: rule, value: value) {
-            typed = result
-        } else if let result = try typedRoundTrip_Types_hub_2(rule: rule, value: value) {
-            typed = result
-        } else if let result = try typedRoundTrip_Types_hub_3(rule: rule, value: value) {
-            typed = result
-        } else if let result = try typedRoundTrip_Types_hub_4(rule: rule, value: value) {
-            typed = result
-        } else if let result = try typedRoundTrip_Types_hub_5(rule: rule, value: value) {
-            typed = result
         } else if let result = try typedRoundTrip_Types_macos(rule: rule, value: value) {
             typed = result
         } else if let result = try typedRoundTrip_Types_mcp(rule: rule, value: value) {
             typed = result
         } else if let result = try typedRoundTrip_Types_overlay(rule: rule, value: value) {
-            typed = result
-        } else if let result = try typedRoundTrip_Types_sandbox(rule: rule, value: value) {
             typed = result
         } else if let result = try typedRoundTrip_Types_screen(rule: rule, value: value) {
             typed = result

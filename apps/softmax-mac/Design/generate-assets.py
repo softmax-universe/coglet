@@ -6,6 +6,7 @@ import math
 import cairosvg
 
 ROOT = Path(__file__).resolve().parent
+APP_ICON = ROOT.parent / 'Sources/SoftmaxApp/Resources/Assets.xcassets/AppIcon.appiconset'
 STATES = ['idle', 'listening', 'thinking', 'speaking', 'offline', 'update', 'error']
 
 def save(name, value):
@@ -32,9 +33,9 @@ entries = []
 for size in [16, 32, 128, 256, 512]:
     for scale in [1, 2]:
         filename = f'icon-{size}@{scale}x.png'
-        png(master, f'AppIcon.appiconset/{filename}', size * scale)
+        png(master, APP_ICON / filename, size * scale)
         entries.append({'idiom':'mac', 'size':f'{size}x{size}', 'scale':f'{scale}x', 'filename':filename})
-save('AppIcon.appiconset/Contents.json', json.dumps({'images':entries,'info':{'author':'xcode','version':1}}, indent=2))
+save(APP_ICON / 'Contents.json', json.dumps({'images':entries,'info':{'author':'xcode','version':1}}, indent=2))
 
 # NSImage.isTemplate = true; black fill only, transparent background.
 def menu(state, frame=0):
