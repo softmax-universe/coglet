@@ -69,3 +69,4 @@ Product-specific skills and ideas moved to [CraftMax](https://github.com/softmax
 ArcDirector's System One `choose` is folded into
 [typed decisions](typed-decisions-system-one.md) (#349).
 | [Bound Vetter schema-rejection retries without changing hold authority](bounded-vetter-schema-rejection.md) | `idea` | high | [#781](https://github.com/softmax-universe/coglet/issues/781) | `Aurora t_19359f9b659b4cec; 2026-12-14 bounded coglet run audit` |
+| [Clean up Python UnixListener socket after failed setup](python-unixlistener-failed-setup-cleanup.md) | `idea` | medium | [#844](https://github.com/softmax-universe/coglet/issues/844) | `Aurora t_5c707dbcb2164d37; disposable Linux fault injection` |
