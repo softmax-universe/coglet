@@ -10,8 +10,16 @@ import (
 	"unicode/utf8"
 )
 
-// MaxSchemaDepth bounds schema expression traversal during validation.
+// MaxSchemaDepth bounds consecutive non-consuming schema hops (refs, defaults,
+// intersections, unions, record rest) applied to one value. It is independent
+// of CBOR container depth, which MaxDepth bounds on the wire: descending into
+// an array element, map entry or record field resets the hop budget, so every
+// wire-legal tree (at most MaxDepth containers) stays checkable while
+// non-consuming reference cycles still fail closed.
 const MaxSchemaDepth = 128
+
+// containerEdge is the hop count handed to the children of a consumed container.
+const containerEdge = 0
 
 // ErrShape is wrapped by every schema (CDDL shape) violation.
 var ErrShape = errors.New("coglet: value does not match schema")
@@ -328,18 +336,20 @@ func intOf(v any) (*big.Int, bool) {
 	return nil, false
 }
 
-func (s *Schema) check(n *node, v any, depth int) error {
-	if depth > MaxSchemaDepth {
+// check validates v against n. hops counts the transparent schema steps taken
+// since v was reached; children of a container start again at containerEdge.
+func (s *Schema) check(n *node, v any, hops int) error {
+	if hops > MaxSchemaDepth {
 		return shapeErr("schema recursion limit")
 	}
 	switch n.op {
 	case "ref":
-		return s.check(s.rules[n.name], v, depth+1)
+		return s.check(s.rules[n.name], v, hops+1)
 	case "default":
-		return s.check(n.item, v, depth+1)
+		return s.check(n.item, v, hops+1)
 	case "intersection":
 		for _, b := range n.items {
-			if err := s.check(b, v, depth+1); err != nil {
+			if err := s.check(b, v, hops+1); err != nil {
 				return err
 			}
 		}
@@ -369,7 +379,7 @@ func (s *Schema) check(n *node, v any, depth int) error {
 				if within(count, e.min, e.max) && match(entry+1, offset+count) {
 					return true
 				}
-				if offset+count == len(list) || s.check(e.typ, list[offset+count], depth+1) != nil {
+				if offset+count == len(list) || s.check(e.typ, list[offset+count], containerEdge) != nil {
 					break
 				}
 			}
@@ -382,7 +392,7 @@ func (s *Schema) check(n *node, v any, depth int) error {
 		return shapeErr("tuple occurrence mismatch")
 	case "union":
 		for _, b := range n.items {
-			if s.check(b, v, depth+1) == nil {
+			if s.check(b, v, hops+1) == nil {
 				return nil
 			}
 		}
@@ -432,7 +442,7 @@ func (s *Schema) check(n *node, v any, depth int) error {
 			return shapeErr("array mismatch")
 		}
 		for _, e := range list {
-			if err := s.check(n.item, e, depth+1); err != nil {
+			if err := s.check(n.item, e, containerEdge); err != nil {
 				return err
 			}
 		}
@@ -447,11 +457,11 @@ func (s *Schema) check(n *node, v any, depth int) error {
 		}
 		for k, e := range m {
 			if n.key != nil {
-				if err := s.check(n.key, k, depth+1); err != nil {
+				if err := s.check(n.key, k, containerEdge); err != nil {
 					return err
 				}
 			}
-			if err := s.check(n.item, e, depth+1); err != nil {
+			if err := s.check(n.item, e, containerEdge); err != nil {
 				return err
 			}
 		}
@@ -471,7 +481,7 @@ func (s *Schema) check(n *node, v any, depth int) error {
 			}
 		}
 		if n.rest != nil {
-			if err := s.check(n.rest, rest, depth+1); err != nil {
+			if err := s.check(n.rest, rest, hops+1); err != nil {
 				return err
 			}
 		}
@@ -484,7 +494,7 @@ func (s *Schema) check(n *node, v any, depth int) error {
 				}
 				continue
 			}
-			if err := s.check(f.typ, e, depth+1); err != nil {
+			if err := s.check(f.typ, e, containerEdge); err != nil {
 				return err
 			}
 		}
@@ -507,7 +517,12 @@ func (s *Schema) ValidateVariant(rule string, idx int, v any) error {
 	if !ok {
 		return fmt.Errorf("%w: unknown rule %s", ErrShape, rule)
 	}
-	// Same traversal depth as validating the union as a whole.
+	// Container depth is no longer bounded by schema hops, so bound the value
+	// tree first (also rejects cyclic Go values) as Encode and Decode do.
+	if _, err := EncodeProfile(v); err != nil {
+		return err
+	}
+	// Same hop count as validating the union as a whole.
 	if n.op == "union" {
 		if idx < 0 || idx >= len(n.items) {
 			return fmt.Errorf("%w: variant %d out of range", ErrShape, idx)
