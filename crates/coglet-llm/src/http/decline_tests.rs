@@ -77,7 +77,7 @@ fn no_connection(listener: &TcpListener) {
 }
 fn unavailable(result: Completion, id: &str) {
     assert_eq!(result.cost, 0);
-    assert_eq!(result.reply["id"], id);
+    assert_eq!(result.reply["request_id"], id);
     assert_eq!(result.reply["error"]["code"], "unavailable");
     let text = result.reply.to_string();
     for private in [

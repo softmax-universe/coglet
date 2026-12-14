@@ -120,7 +120,7 @@ fn billing_decline_retains_original_reservation_but_suppressed_new_call_is_free(
     let mut g = Gateway::open(&path, routes()).unwrap();
     let c = call().coglet;
     g.set_budget(&c, 2288).unwrap();
-    let req = |n: u8| json!({"id":format!("{n:032x}"),"capability":"llm.complete","model":"small","input":{"prompt":"hi"}});
+    let req = |n: u8| json!({"id":format!("{n:032x}"),"correlation_id":"c".repeat(32),"capability":"llm.complete","model":"small","input":{"prompt":"hi"}});
     let (url, join) = fake(402, "PRIVATE https://provider.invalid/billing/key-settings");
     let lookups = Cell::new(0);
     let mut p = HttpProvider::new(config(Api::OpenAi, url), |_: &str| {
