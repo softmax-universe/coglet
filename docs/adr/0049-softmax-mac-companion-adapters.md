@@ -28,7 +28,7 @@ core guarantees:
    [Secrets and adapters](../cogent-design/secrets.md)).
 4. Honest UI and explicit user consent: no continuous unrequested recording, no
    silent fallback to cloud processing, and no unwired controls
-   ([Softmax for Mac design](../design/softmax-app.md)).
+   ([Softmax for Mac design](../../apps/softmax-mac/Design/README.md)).
 
 In addition, `apps/softmax-mac/README.md` currently documents a known fault
 boundary: embedding WAMR in-process inside `Softmax.app` means a process-fatal
@@ -443,8 +443,8 @@ gated per vertical slice in
       `overlay.surface` and `macos.gui`, cross-agreement across CDDL oracle,
       JSON Schema 2020-12, and generated codecs, plus wire-level float,
       generic-envelope bypass, and major-type-2 byte-string rejection).
-    - `cargo test -p coglet-runtime --test companion_catalogs`
-      (`crates/coglet-runtime/tests/companion_catalogs.rs`: loads all five
+    - `cargo test --test integration -p coglet-runtime ` -- companion_catalogs::
+      (`crates/coglet-runtime/tests/integration/companion_catalogs.rs`: loads all five
       catalogs through `TrustedExtensionCatalog::from_pinned_bytes` with their
       reviewed pins, rejects wrong pins, 1-byte mutations, and out-of-namespace
       entries/operations/resources, and fails closed in the embedded IR on

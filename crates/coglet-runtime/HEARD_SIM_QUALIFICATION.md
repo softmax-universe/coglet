@@ -42,7 +42,7 @@ Test source commit: `b434e88fcc18fda0c8bd4b91fa9907aead0b7114`.
 Command per iteration:
 
 ```sh
-cargo test --locked -p coglet-runtime --test sim_duplex_heard -- \
+cargo test --test native --locked -p coglet-runtime  -- sim_duplex_heard:: \
   --ignored --exact sim_heard_history_journals_heard_prefix_and_replays_offline \
   --nocapture
 ```

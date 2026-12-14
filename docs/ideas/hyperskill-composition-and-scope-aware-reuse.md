@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: in-progress
 priority: high
 issue: null
 source: neurips-2026-cl-workshops-batch2
@@ -7,7 +7,7 @@ created: 2026-12-12
 proposal_id: hyperskill-composition-and-scope-aware-reuse
 origin: neurips-2026-cl-workshops-batch2
 subsystem: [skills, memory, router]
-touched_paths: []
+touched_paths: [sdk/fast-loop/src/hyperskill.rs, sdk/fast-loop/tests/hyperskill.rs]
 critic_verdict: pending
 requires_human_choice: false
 estimate:
@@ -49,12 +49,22 @@ Isolated skill records miss higher-order relationships—many real tasks require
 - External graph database servers (represent hyperedges as normalized SQLite tables).
 - Unbounded automatic hypergraph expansion without execution-grounded verification.
 
+## Implementation Notes (store and retrieval slice)
+
+`coglet-fast-loop::hyperskill` is the relational store and retrieval half; it composes with, and does not duplicate, the guest-side scope gate in #768 and the capsule compiler in #764.
+
+- Normalized SQLite layout (`SCHEMA_SQL`): capsule, capsule scope (one row per adapter kind, capability, domain tag or negative exclusion), edge, edge atoms (pre/postconditions), edge requirements (coglet/tool) and ordered edge members that pin a capsule revision. `Store::to_tables`/`from_tables` map onto the rows and re-validate every row on load.
+- `Store::retrieve` returns coordinated bundles for wanted postconditions. Each edge is admitted atomically, so one out-of-scope member refuses the whole bundle with a typed reason. `Store::inject` applies the same scope gate to a single capsule.
+- Edges must carry the digest of the verifying execution trace, so nothing grows automatically. A revised capsule makes edges that pin the old revision stale until they are re-verified.
+- Not in this slice: wiring the store into the router's skill lookup (#768 owns that hook), the capsule compiler (#764), and inferring edges from traces.
+
 ## Acceptance Criteria
 
-- [ ] Unit tests verify multi-skill hyperedge retrieval returns coordinated skill bundles for composite tasks and blocks out-of-scope skills cleanly.
+- [x] Unit tests (`cargo test -p coglet-fast-loop --test hyperskill`) verify multi-skill hyperedge retrieval returns coordinated skill bundles for composite tasks and blocks out-of-scope skills cleanly.
 
 ## Closeout (empirical)
 
 Delivered, bounded: `coglets/fast-loop/src/skill_scope.rs` plus a minimal lookup/API hook in `routing.rs`. Scope profiles (`adapter_kinds`, `domain_tags`, `required_capabilities`, `negative_exclusions`, `preconditions`) gate the existing guest-local skill lookup (`Router::run`) and `Router::bundle` returns coordinated composite bundles (members before composites, deduplicated, DAG). Refusals are typed and atomic: missing capability/precondition, negative match, domain/adapter mismatch, stale/unverified revision, unknown/uninstalled member, cycle, node/edge/depth/work/output bounds. `Snapshot::replay` reproduces outcomes from input digests. Tests: `cargo test --locked -p coglet-fast-loop-reference --test skill_scope` (pure selector cases plus the exported `wake` path).
 
 Not delivered: SQLite hyperedge tables (a bounded JSON catalog in the guest's `/code` is used instead), precondition/postcondition *inference* or verification (atoms are declared facts), automatic hypergraph growth or execution of composites, Factory capsule schema changes (catalog is a separate installed file), any authority grant.
+

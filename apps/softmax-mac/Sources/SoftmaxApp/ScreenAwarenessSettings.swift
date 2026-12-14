@@ -8,19 +8,20 @@ struct ScreenAwarenessSettings: View {
     let permitsPermissionRequests: Bool
     let registry: ControlRegistry
     let failure: (ControlRegistryFailure) -> Void
+    let refreshPermissions: () -> Void
     @State private var busy = false
     @State private var denied = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Screen awareness").softmaxFont(SoftmaxDesignTokens.fontBody, weight: .semibold)
-            Text("Allow on-demand screen capture until the runtime session ends. Softmax and its overlays are excluded. Disabling purges cached frames; after a runtime restart or relaunch, enable again here.")
+            Text("Allow on-demand screen capture until the runtime session ends. Softmax and its overlays are excluded. Disabling purges cached frames; after a runtime restart or relaunch, enable again here.").modifier(SettingsRowText())
             HStack {
                 Button("Enable Screen Awareness…") {
                     guard permitsPermissionRequests else { return }
                     busy = true
                     Task { @MainActor in
                         denied = !(await adapter.requestUserOptInPermission())
+                        refreshPermissions()
                         busy = false
                     }
                 }

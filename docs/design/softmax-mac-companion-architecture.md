@@ -4,9 +4,8 @@ Companion implementation architecture for
 [ADR-0049](../adr/0049-softmax-mac-companion-adapters.md),
 [screen and overlay capabilities](../../spec/capabilities/screen-overlay.md), and
 [browser, MCP, and macOS capabilities](../../spec/capabilities/browser-mcp-macos.md).
-Read alongside [Softmax for Mac visual design](softmax-app.md),
-[Softmax Mac implementation plan](softmax-app-implementation.md), and
-[The Softmax app](../cogent-design/softmax-app.md).
+Read alongside [The Softmax app](../cogent-design/softmax-app.md) and the
+[Softmax Mac design package](../../apps/softmax-mac/Design/README.md).
 
 This document defines the concrete macOS process topology, module layout,
 entitlements, budgets, and five vertical slices (`S1`–`S5`) to take
@@ -329,7 +328,7 @@ ADR-0022 catalogs (`spec/messages/{screen,overlay,browser,mcp,macos}.{cddl,schem
 `apps/softmax-mac/Resources/Catalogs/*.catalog.v1.{json,sha256}`) MUST pass
 `python3 spec/tests/build_companion.py --check`, `codegen/run --check`,
 `python3 -m unittest spec/tests/test_companion.py`, and
-`cargo test -p coglet-runtime --test companion_catalogs` (including the security
+`cargo test --test integration -p coglet-runtime ` (including the security -- companion_catalogs::
 schema tightenings noted in [ADR-0049](../adr/0049-softmax-mac-companion-adapters.md#verification)).
 Each slice then adds its native implementation, unit/conformance suite, and
 real-Mac acceptance gate:

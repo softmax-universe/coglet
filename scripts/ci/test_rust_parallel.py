@@ -48,7 +48,11 @@ class ParallelQualification(unittest.TestCase):
         aggregate = workflow['rust']
         self.assertIn('    needs: [source, transform-native, transform-publication, transform-runtime-x86, transform-runtime-arm, r3-aggregate, rust-core, rust-runtime, rust-e2e, rust-visualizer, factory, memory]\n', aggregate)
         self.assertIn('    if: always()\n', aggregate)
-        self.assertNotIn('actions/checkout', aggregate)
+        # Gate job stays cheap: only a scripts/ci sparse checkout to invoke the
+        # shared attestation writer (no full tree, no cargo).
+        self.assertEqual(aggregate.count('uses: actions/checkout@v4'), 1)
+        self.assertIn('sparse-checkout: scripts/ci', aggregate)
+        self.assertIn('python3 scripts/ci/ci_tree_hash.py write-attestation', aggregate)
 
     def test_required_aggregate_executes_and_rejects_every_non_success(self):
         aggregate = jobs()['rust']
@@ -159,9 +163,9 @@ class ParallelQualification(unittest.TestCase):
                 self.assertIn(command, core)
         for command in (
             'python3 scripts/ci/check_private_foundation.py',
-            'scripts/ci/cargo-test --locked -p coglet-runtime --features native-engine --test device_lifecycle',
+            'scripts/ci/cargo-test --test device --locked -p coglet-runtime --features native-engine',
             'scripts/ci/cargo-test --locked -p coglet-engine-wamr --no-default-features --features aot',
-            'cargo test --locked -p coglet-runtime --test sim_duplex_heard -- --ignored',
+            'cargo test --test native --locked -p coglet-runtime  -- sim_duplex_heard:: --ignored',
         ):
             with self.subTest(job='rust-runtime', command=command):
                 self.assertIn(command, runtime)
@@ -193,8 +197,8 @@ class ParallelQualification(unittest.TestCase):
         keys = set()
         for name in ('rust-core', 'rust-runtime', 'rust-e2e', 'rust-visualizer', 'factory', 'memory', 'r3-aggregate'):
             job = workflow[name]
-            self.assertEqual(job.count('uses: ./.github/actions/rust-linux-cache'), 1)
-            key = job.split('uses: ./.github/actions/rust-linux-cache', 1)[1].split('key: ', 1)[1].splitlines()[0]
+            self.assertEqual(job.count('uses: ./.github/actions/rust-cache'), 1)
+            key = job.split('uses: ./.github/actions/rust-cache', 1)[1].split('key: ', 1)[1].splitlines()[0]
             self.assertNotIn(key, keys)
             keys.add(key)
 

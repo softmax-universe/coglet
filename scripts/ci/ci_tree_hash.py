@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
-"""Deterministic tree digest and fail-closed merge_group reuse check for Rust & Conformance CI.
+"""Deterministic tree digest and fail-closed merge_group reuse check for Rust, Conformance & Softmax Mac CI.
 
-For `suite` in `("rust", "conformance")`, `compute_suite_tree_hash(repo, suite, rev)`
+For `suite` in `("rust", "conformance", "softmax-mac")`, `compute_suite_tree_hash(repo, suite, rev)`
 computes a domain-separated SHA-256 digest over all tracked Git tree entries at
-`rev` (`mode`, `type`, `oid`, NUL-delimited path) where `not ci_paths.is_skip_safe(suite, path)`.
+`rev` (`mode`, `type`, `oid`, NUL-delimited path) where `not ci_paths.is_skip_safe(suite, path)`
+(`softmax-mac` selects inputs with `ci_inputs.is_mac_tree_input`).
 
 When a direct run of `.github/workflows/<suite>.yml` passes all
 mandatory suite jobs/steps, it uploads a tiny attestation artifact
 `Verified-ci-<suite>-<tree_hash>` containing `attestation.json`.
 
-When a PR enters `merge_group`, `source` (`rust.yml`)
-and `changes` (`conformance.yml`) check whether an earlier completed `success`
+When a PR enters `merge_group`, `source` (`rust.yml`),
+`changes` (`conformance.yml`) and `changes` (`softmax-mac.yml`) check whether an earlier completed `success`
 run of `.github/workflows/<suite>.yml` in the same repository already verified
 that exact input tree digest.
 
@@ -21,7 +22,8 @@ Security & fail-closed guarantees:
 - `workflow_call` runs (`stability.yml`) are rejected via
   strict `run.path == ".github/workflows/<suite>.yml"` matching.
 - Skipped or previously-reused runs are rejected by verifying every mandatory
-  qualification job (`rust`) or execution step (`conformance`) succeeded.
+  qualification job (`rust`), execution step (`conformance`) or `macos` /
+  `macos-snapshots` step (`softmax-mac`) succeeded.
 - Commit-SHA fallback (`Strategy 2`) never trusts `pull_request` `head_sha`
   (only `push`, `merge_group`, and `workflow_dispatch` runs whose exact commit
   exists locally with identical suite tree digest).
@@ -56,18 +58,21 @@ from ci_inputs import (  # noqa: E402
     _step_succeeded,
     commit_exists,
     compute_tree_hash as _compute_tree_hash,
+    is_mac_tree_input,
 )
 
-SUITES = ("rust", "conformance")
+SUITES = ("rust", "conformance", "softmax-mac")
 
 WORKFLOW_PATHS = {
     "rust": ".github/workflows/rust.yml",
     "conformance": ".github/workflows/conformance.yml",
+    "softmax-mac": ".github/workflows/softmax-mac.yml",
 }
 
 ATTESTATION_STEP_NAMES = {
     "rust": "Record verified Rust CI input tree",
     "conformance": "Record verified Conformance CI input tree",
+    "softmax-mac": "Record verified Softmax Mac input tree",
 }
 
 REQUIRED_RUST_JOBS = (
@@ -100,6 +105,25 @@ REQUIRED_CONFORMANCE_STEPS = (
     "Every registered implementation and claimed suite",
 )
 
+REQUIRED_MACOS_STEPS = (
+    "Build and test app (unit bundles)",
+    "Release excludes private app wire proof",
+)
+LEGACY_COMBINED_MACOS_STEPS = (
+    "Build and test app (unit + UI smoke)",
+    "Release excludes private app wire proof",
+    "Compare reviewed native snapshots and build HTML side-by-sides",
+)
+REQUIRED_SNAPSHOT_STEPS = (
+    "Build and test app (UI smoke)",
+    "Compare reviewed native snapshots and build HTML side-by-sides",
+)
+RUNTIME_HOST_STEP_NAME = (
+    "RuntimeHostTests + HelperCrashRecoveryTests (cogletd helper socket, speech echo, guest trap, SIGKILL)"
+)
+ATTESTATION_STEP_NAME = ATTESTATION_STEP_NAMES["softmax-mac"]
+XCFRAMEWORK_STEP_NAME = "Rebuild distributable runtime without fault-injection hooks"
+
 
 def _validate_suite(suite: str) -> str:
     if suite not in SUITES:
@@ -124,6 +148,8 @@ def is_suite_tree_input(suite: str, path: str) -> bool:
     _validate_suite(suite)
     if not path:
         return False
+    if suite == "softmax-mac":
+        return is_mac_tree_input(path)
     return not ci_paths.is_skip_safe(suite, path)
 
 
@@ -145,6 +171,9 @@ def write_attestation(
     event_name: str,
     run_id: str,
     run_attempt: str,
+    ui_app: bool = True,
+    xcframework: bool = False,
+    universal: bool = False,
 ) -> dict:
     _validate_suite(suite)
     if not HEX64_RE.fullmatch(tree_hash):
@@ -162,9 +191,71 @@ def write_attestation(
         "run_id": str(run_id),
         "run_attempt": str(run_attempt),
     }
+    if suite == "softmax-mac":
+        payload.update(ui_app=bool(ui_app), xcframework=bool(xcframework), universal=bool(universal))
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     return payload
+
+
+def _verify_mac_jobs(
+    jobs_by_name: dict[str, list[dict]],
+    *,
+    run_id: int | str,
+    require_xcframework: bool,
+    require_attestation_step: bool,
+    require_ui_app: bool,
+) -> tuple[bool, str]:
+    macos_jobs = jobs_by_name.get("macos", [])
+    if len(macos_jobs) != 1:
+        return False, f"run {run_id} expected 1 macos job, found {len(macos_jobs)}"
+    macos_job = macos_jobs[0]
+    if macos_job.get("status") != "completed" or macos_job.get("conclusion") != "success":
+        return (
+            False,
+            f"run {run_id} macos job status={macos_job.get('status')} conclusion={macos_job.get('conclusion')}",
+        )
+
+    steps = macos_job.get("steps")
+    if not isinstance(steps, list):
+        return False, f"run {run_id} macos job missing steps"
+    if require_ui_app:
+        snapshot_jobs = jobs_by_name.get("macos-snapshots", [])
+        if len(snapshot_jobs) == 1:
+            for required_step in REQUIRED_MACOS_STEPS:
+                if not _step_succeeded(steps, required_step):
+                    return False, f"run {run_id} macos missing successful step {required_step!r}"
+            snap_job = snapshot_jobs[0]
+            if snap_job.get("status") != "completed" or snap_job.get("conclusion") != "success":
+                return (
+                    False,
+                    f"run {run_id} macos-snapshots job status={snap_job.get('status')} conclusion={snap_job.get('conclusion')}",
+                )
+            snap_steps = snap_job.get("steps")
+            if not isinstance(snap_steps, list):
+                return False, f"run {run_id} macos-snapshots job missing steps"
+            for required_snap_step in REQUIRED_SNAPSHOT_STEPS:
+                if not _step_succeeded(snap_steps, required_snap_step):
+                    return (
+                        False,
+                        f"run {run_id} macos-snapshots missing successful step {required_snap_step!r}",
+                    )
+        elif len(snapshot_jobs) == 0:
+            # Backwards-compatible with pre-split runs where UI smoke & snapshots ran inside `macos`.
+            for required_step in LEGACY_COMBINED_MACOS_STEPS:
+                if not _step_succeeded(steps, required_step):
+                    return False, f"run {run_id} macos missing successful step {required_step!r}"
+        else:
+            return False, f"run {run_id} expected at most 1 macos-snapshots job, found {len(snapshot_jobs)}"
+    else:
+        if not _step_succeeded(steps, RUNTIME_HOST_STEP_NAME):
+            return False, f"run {run_id} macos missing successful step {RUNTIME_HOST_STEP_NAME!r}"
+    if require_attestation_step and not _step_succeeded(steps, ATTESTATION_STEP_NAME):
+        return False, f"run {run_id} macos missing successful step {ATTESTATION_STEP_NAME!r}"
+    if require_xcframework and not _step_succeeded(steps, XCFRAMEWORK_STEP_NAME):
+        return False, f"run {run_id} macos skipped required xcframework step"
+
+    return True, f"verified softmax-mac via run {run_id}"
 
 
 def verify_suite_run(
@@ -175,6 +266,8 @@ def verify_suite_run(
     run_id: int | str,
     current_run_id: str,
     require_attestation_step: bool,
+    require_xcframework: bool = False,
+    require_ui_app: bool = True,
 ) -> tuple[bool, str]:
     _validate_suite(suite)
     if current_run_id and str(run_id) == str(current_run_id):
@@ -200,6 +293,14 @@ def verify_suite_run(
     for job in jobs:
         if isinstance(job, dict) and isinstance(job.get("name"), str):
             jobs_by_name.setdefault(job["name"], []).append(job)
+
+    if suite == "softmax-mac":
+        return _verify_mac_jobs(
+            jobs_by_name, run_id=run_id,
+            require_xcframework=require_xcframework,
+            require_attestation_step=require_attestation_step,
+            require_ui_app=require_ui_app,
+        )
 
     required_jobs = REQUIRED_RUST_JOBS if suite == "rust" else REQUIRED_CONFORMANCE_JOBS
     for job_name in required_jobs:
@@ -238,6 +339,8 @@ def _verify_attestation_zip(
     expected_suite: str,
     expected_tree_hash: str,
     expected_run_id: int | str,
+    require_xcframework: bool = False,
+    require_ui_app: bool = True,
 ) -> tuple[bool, str]:
     _validate_suite(expected_suite)
     try:
@@ -268,6 +371,14 @@ def _verify_attestation_zip(
     checked_out_sha = payload.get("checked_out_sha", "")
     if not isinstance(checked_out_sha, str) or not HEX_OID_RE.fullmatch(checked_out_sha):
         return False, f"invalid attestation checked_out_sha: {checked_out_sha!r}"
+    if expected_suite == "softmax-mac":
+        ui_app_val = payload.get("ui_app", True)
+        if not isinstance(ui_app_val, bool):
+            return False, f"invalid attestation ui_app value: {ui_app_val!r}"
+        if require_ui_app and ui_app_val is not True:
+            return False, "attestation ui_app=false when ui_app is required"
+        if require_xcframework and payload.get("xcframework") is not True:
+            return False, "attestation xcframework=false when xcframework is required"
     return True, "attestation payload verified"
 
 
@@ -280,6 +391,8 @@ def check_reuse(
     repo_dir: Path,
     current_run_id: str = "",
     api_base: str = "https://api.github.com",
+    require_xcframework: bool = False,
+    require_ui_app: bool = True,
 ) -> tuple[bool, str]:
     """Check whether `tree_hash` was already verified by a successful `suite` CI run."""
     try:
@@ -296,6 +409,7 @@ def check_reuse(
     client = GitHubActionsClient(api_base=api_base, token=token)
     artifact_name = artifact_name_for_suite_hash(suite, tree_hash)
     workflow_file = f"{suite}.yml"
+    mac_opts = {"require_xcframework": require_xcframework, "require_ui_app": require_ui_app}
 
     try:
         # Strategy 1: Exact checked-out tree attestation artifact (covers pull_request,
@@ -333,6 +447,7 @@ def check_reuse(
                     run_id=run_id,
                     current_run_id=current_run_id,
                     require_attestation_step=True,
+                    **mac_opts,
                 )
                 if not ok_run:
                     sys.stderr.write(f"[ci-reuse:{suite}] skipping artifact from run {run_id}: {reason}\n")
@@ -344,6 +459,7 @@ def check_reuse(
                     expected_suite=suite,
                     expected_tree_hash=tree_hash,
                     expected_run_id=run_id,
+                    **mac_opts,
                 )
                 if not ok_zip:
                     sys.stderr.write(
@@ -386,6 +502,7 @@ def check_reuse(
                     run_id=run_id,
                     current_run_id=current_run_id,
                     require_attestation_step=False,
+                    **mac_opts,
                 )
                 if ok_run:
                     return True, f"reusing verified {suite} commit {head_sha[:12]} from run {run_id}"
@@ -414,6 +531,9 @@ def main(argv: list[str] | None = None) -> int:
     p_att.add_argument("--event", required=True)
     p_att.add_argument("--run-id", required=True)
     p_att.add_argument("--run-attempt", default="1")
+    p_att.add_argument("--ui-app", type=_parse_bool, default=True)
+    p_att.add_argument("--xcframework", type=_parse_bool, default=False)
+    p_att.add_argument("--universal", type=_parse_bool, default=False)
 
     p_reuse = sub.add_parser("check-reuse", help="Print 'true' iff a verified suite run matches")
     p_reuse.add_argument("--suite", choices=SUITES, required=True)
@@ -421,6 +541,8 @@ def main(argv: list[str] | None = None) -> int:
     p_reuse.add_argument("--tree-hash", required=True)
     p_reuse.add_argument("--repo-dir", type=Path, default=Path.cwd())
     p_reuse.add_argument("--current-run-id", default="")
+    p_reuse.add_argument("--require-xcframework", action="store_true")
+    p_reuse.add_argument("--require-ui-app", type=_parse_bool, default=True)
     p_reuse.add_argument("--api-base", default=os.environ.get("GITHUB_API_URL", "https://api.github.com"))
 
     args = parser.parse_args(argv)
@@ -436,6 +558,9 @@ def main(argv: list[str] | None = None) -> int:
             event_name=args.event,
             run_id=args.run_id,
             run_attempt=args.run_attempt,
+            ui_app=args.ui_app,
+            xcframework=args.xcframework,
+            universal=args.universal,
         )
         return 0
     if args.command == "check-reuse":
@@ -448,6 +573,8 @@ def main(argv: list[str] | None = None) -> int:
             repo_dir=args.repo_dir,
             current_run_id=args.current_run_id,
             api_base=args.api_base,
+            require_xcframework=args.require_xcframework,
+            require_ui_app=args.require_ui_app,
         )
         sys.stderr.write(f"[ci-reuse:{args.suite}] {message}\n")
         print("true" if ok else "false")

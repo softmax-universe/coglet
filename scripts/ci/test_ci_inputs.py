@@ -10,16 +10,20 @@ import ci_inputs as inputs
 import ci_paths
 import ci_tree_hash
 import softmax_mac_paths
-import softmax_mac_tree_hash
 
 
 class SharedInputsTests(unittest.TestCase):
+    def test_relocated_app_peer_tests_retain_mac_selection_and_tree_hashing(self):
+        path = "crates/coglet-mock/tests/support/app_surface_peer.rs"
+        self.assertTrue(inputs.needs_mac([path]))
+        self.assertTrue(inputs.needs_ui_app([path]))
+        self.assertTrue(inputs.is_mac_tree_input(path))
+
     def test_adapters_share_policy_functions(self):
         self.assertIs(ci_paths.is_skip_safe, inputs.is_skip_safe)
         self.assertIs(softmax_mac_paths.is_mac_path, inputs.is_mac_path)
-        self.assertIs(softmax_mac_tree_hash.is_tree_input, inputs.is_mac_tree_input)
+        self.assertIs(ci_tree_hash.is_mac_tree_input, inputs.is_mac_tree_input)
         self.assertIs(ci_tree_hash.GitHubActionsClient, inputs.GitHubActionsClient)
-        self.assertIs(softmax_mac_tree_hash.GitHubActionsClient, inputs.GitHubActionsClient)
         for path in ('scripts/ci/ci_inputs.py', 'scripts/ci/test_ci_inputs.py'):
             for suite in inputs.SUITES:
                 self.assertTrue(inputs.needs_suite(suite, [path]), (suite, path))

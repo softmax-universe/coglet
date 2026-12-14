@@ -27,12 +27,11 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
         run: |
-          python3 scripts/ci/test_ci_paths.py -v
           echo "run=$(python3 scripts/ci/ci_paths.py apple-check)" >> "$GITHUB_OUTPUT"
       - name: Install pinned toolchain
         if: steps.paths.outputs.run == 'true'
         run: rustup show active-toolchain
-      - uses: Swatinem/rust-cache@v2
+      - uses: ./.github/actions/rust-cache
         if: steps.paths.outputs.run == 'true'
         with:
           key: apple-check

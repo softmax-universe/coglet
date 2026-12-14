@@ -29,14 +29,14 @@ def validate_workflow(workflow):
     assert set(jobs["apple"]["needs"]) == gate.REQUIRED
     assert jobs["apple"]["if"] == "always()"
     assert set(jobs) == gate.REQUIRED | {"apple"}
-    for name in ("apple-runtime", "apple-build", "apple-factory", "apple-release-smoke"):
+    for name in ("apple-build", "apple-factory"):
         assert jobs[name]["timeout-minutes"] == 25
+    assert jobs["apple-runtime"]["timeout-minutes"] == 40
     assert jobs["ios-runtime"]["timeout-minutes"] == 40
     assert jobs["armv7-qemu"]["timeout-minutes"] == 15
     assert jobs["apple-factory"]["strategy"]["matrix"]["shard"] == list(range(native.SHARDS))
     assert jobs["apple-factory"]["strategy"]["fail-fast"] is False
-    for name in ("apple-factory", "apple-release-smoke"):
-        assert jobs[name]["needs"] == "apple-runtime"
+    assert jobs["apple-factory"]["needs"] == "apple-runtime"
     assert "needs" not in jobs["apple-runtime"]
     assert "needs" not in jobs["apple-build"]
     for job in jobs.values():
@@ -45,7 +45,8 @@ def validate_workflow(workflow):
             assert not step.get("continue-on-error", False)
     commands = "\n".join(step.get("run", "") for step in jobs["apple-runtime"]["steps"])
     for expected in ("apple-native-tests.py runtime", "--features aot",
-                     "qualify_apple_guest", "cargo test --locked -p coglet-engine-wamr -p coglet-runtime -- --test-threads=1"):
+                     "qualify_apple_guest", "native_operational::compiled_echo_timer_wake_starts_executes_and_stops",
+                     "cargo test --locked -p coglet-engine-wamr -p coglet-runtime -- --test-threads=1"):
         assert expected in commands
     cross = "\n".join(step.get("run", "") for step in jobs["apple-build"]["steps"])
     assert "cargo build --locked -p coglet-engine-wamr -p coglet-runtime --features coglet-runtime/native-engine --target x86_64-apple-darwin" in cross
@@ -63,7 +64,7 @@ def validate_workflow(workflow):
 class Partitions(unittest.TestCase):
     def test_runtime_command_preserves_examples_and_doctests(self):
         metadata = {"packages": [{"name": "coglet-runtime", "features": {}, "targets": [
-            {"name": "factory_database", "kind": ["test"], "test": True},
+            {"name": "native", "kind": ["test"], "test": True},
             {"name": "runtime", "kind": ["rlib"], "test": True},
             {"name": "compile_only_example", "kind": ["example"], "test": False}]}]}
         with patch.object(native, "run", side_effect=[native.json.dumps(metadata), None, None, None]) as run, \
@@ -82,7 +83,7 @@ class Partitions(unittest.TestCase):
                 patch("sys.argv", ["apple-native-tests.py", "factory", "--shard", "0"]):
             native.main()
         self.assertEqual(run.call_args_list[1].args[0], native.BASE +
-                         ["--test", "factory_database", "--", "--exact", "--test-threads=1"] +
+                         ["--test", "native", "--", "--exact", "--test-threads=1"] +
                          native.partition(names, 0))
 
     def test_new_split_shard_command_and_empty_selection(self):
@@ -92,7 +93,7 @@ class Partitions(unittest.TestCase):
                 patch("sys.argv", ["apple-native-tests.py", "factory", "--shard", "4"]):
             native.main()
         self.assertEqual(run.call_args_list[1].args[0], native.BASE +
-                         ["--test", "factory_database", "--", "--exact", "--test-threads=1", "d"])
+                         ["--test", "native", "--", "--exact", "--test-threads=1", "d"])
         with self.assertRaises(ValueError):
             native.partition(["a", "b", "c", native.ISOLATED, "x"], 4)
 
@@ -105,7 +106,7 @@ class Partitions(unittest.TestCase):
             with self.assertRaises(native.subprocess.CalledProcessError):
                 native.main()
         self.assertEqual(run.call_args_list[1].args[0], native.BASE +
-                         ["--test", "factory_database", "--", "--exact", "--test-threads=1", native.ISOLATED])
+                         ["--test", "native", "--", "--exact", "--test-threads=1", native.ISOLATED])
 
     def test_subprocess_nonzero_is_not_swallowed(self):
         with self.assertRaises(native.subprocess.CalledProcessError):
@@ -150,7 +151,7 @@ class Partitions(unittest.TestCase):
 
     def test_target_partition_includes_future_tests_and_preserves_cargo(self):
         targets = [{"name": name, "kind": [kind], "test": True} for name, kind in
-                   (("coglet_runtime", "rlib"), ("cogletd", "bin"), ("factory_database", "test"),
+                   (("coglet_runtime", "rlib"), ("cogletd", "bin"), ("native", "test"),
                     ("new_future_test", "test"), ("test_example", "example"))]
         metadata = {"packages": [{"name": "coglet-runtime", "features": {}, "targets": targets}]}
         self.assertEqual(native.runtime_targets(metadata), ["--lib", "--bin", "cogletd", "--test", "new_future_test", "--example", "test_example"])
@@ -159,7 +160,7 @@ class Partitions(unittest.TestCase):
             native.runtime_targets(metadata)
 
     def test_required_features_match_cargo_default_native_selection(self):
-        targets = [{"name": "factory_database", "kind": ["test"], "test": True},
+        targets = [{"name": "native", "kind": ["test"], "test": True},
                    {"name": "enabled", "kind": ["test"], "test": True, "required-features": ["transitive"]},
                    {"name": "opt_in", "kind": ["test"], "test": True, "required-features": ["opt-in-fixture"]}]
         metadata = {"packages": [{"name": "coglet-runtime", "targets": targets,
@@ -198,7 +199,7 @@ class Partitions(unittest.TestCase):
                      lambda w: w["jobs"]["apple-factory"]["strategy"]["matrix"].update({"shard": [0, 1]}),
                      lambda w: w["jobs"]["apple-factory"].update({"continue-on-error": True}),
                      lambda w: w["jobs"]["apple-runtime"].update({"timeout-minutes": 30}),
-                     lambda w: w["jobs"]["apple-release-smoke"].update({"needs": "apple"})]
+                     lambda w: w["jobs"]["apple-runtime"]["steps"].pop()]
         for mutation in mutations:
             bad = copy.deepcopy(workflow)
             mutation(bad)

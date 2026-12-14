@@ -31,8 +31,8 @@ https://github.com/softmax-universe/coglet/actions/runs/46141056977:
 views/focus test, including absent-main assertions, passed (20.749s), and native
 omitted-registration negative passed (24.038s). These results were independently
 read from the full native log, not inferred from test source. App/UI passed;
-Release exclusion failed separately. See root `FOUNDATION-STATE.md` for the
-portable acceptance ledger and the precise artifact limitation.
+Release exclusion failed separately in the native run linked above; the passing
+app/UI checks do not establish release-artifact exclusion.
 
 Do not redo menu discovery or recreate the passing omission negative. At this
 historical checkpoint remaining AX work was orb, passive HUD and Quit Cancel;
@@ -75,7 +75,7 @@ passing checkpoints.
   before MainActor yields. The validated private catalog launch additionally
   requires `--catalog-sign-out-startup-error`; runtime must be stopped and no
   connection may exist. No credentials, Keychain, network or storage mutation.
-  `testCatalogCoverageSignOutConfirmationCancelAndReopen` uses actual Settings/Hub
+  `testCatalogCoverageSignOutConfirmationCancelAndReopen` uses actual Settings router pairing
   navigation and Sign out, strict two-button AX/registry census, **Cancel only**,
   full mount retirement, reopen/cancel and unchanged closed fixture counters.
   `testCatalogSignOutFixtureIsNotSelectedByDefault` retains the ordinary launch

@@ -32,7 +32,6 @@ jobs:
           fetch-depth: 0
       - name: Test CI path classifier and tree-hash reuse
         run: |
-          python3 scripts/ci/test_ci_paths.py -v
           python3 scripts/ci/test_ci_tree_hash.py -v
           python3 scripts/ci/test_ci_inputs.py -v
       - name: Classify changed paths and check merge_group reuse
@@ -151,7 +150,7 @@ jobs:
       - name: Install pinned Rust toolchain
         if: steps.paths.outputs.run == 'true'
         run: rustup show active-toolchain || rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
+      - uses: ./.github/actions/rust-cache
         if: steps.paths.outputs.run == 'true'
         with:
           key: conformance-rust

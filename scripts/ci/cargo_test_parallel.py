@@ -4,7 +4,7 @@
 Runs compiled Rust test binaries across a bounded pool of separate OS processes
 with ``--test-threads=1`` inside each process so WAMR's process-global RUNTIME
 mutex never contends across threads. Heavy integration binaries
-(``device_lifecycle``, ``factory_database``) are partitioned into deterministic
+(per-crate domain harnesses such as ``native``, ``device``, ``promotion``) are partitioned into deterministic
 round-robin ``--exact`` shards; all other binaries run intact as one isolated
 process each so ``OnceLock`` fixtures are not duplicated unnecessarily.
 
@@ -24,8 +24,11 @@ RESULT_RE = re.compile(r"test result: ok\. (\d+) passed; 0 failed; (\d+) ignored
 
 # Heavy integration binaries worth sharding across processes, with priority order.
 SHARD_CONFIG = {
-    "factory_database": (0, 6),
-    "device_lifecycle": (1, 8),
+    "native": (0, 8),
+    "device": (1, 8),
+    "promotion": (1, 8),
+    "work": (1, 8),
+    "integration": (2, 8),
 }
 PRIORITY_BINARIES = {
     "native_operational": 2,

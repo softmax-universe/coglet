@@ -2,7 +2,7 @@ name: Home production runtime
 on:
   workflow_dispatch:
   pull_request:
-    paths: ['.github/workflows/home-runtime.yml', 'crates/coglet-runtime/tests/home_peering_daemon.rs']
+    paths: ['.github/workflows/home-runtime.yml', 'crates/coglet-runtime/tests/device/home_peering_daemon.rs']
 permissions:
   contents: read
 concurrency:
@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: Swatinem/rust-cache@v2
+      - uses: ./.github/actions/rust-cache
         with:
           key: home-production
       - name: Build and retain production-only native bytes before test graph
@@ -37,7 +37,7 @@ jobs:
           COGLET_HOME_PRODUCTION_DAEMON: ${{ runner.temp }}/home-production/cogletd
           COGLET_HOME_PRODUCTION_VALIDATOR: ${{ runner.temp }}/home-production/coglet-runtime-git-validator
         run: |
-          cargo test --locked -p coglet-runtime --test home_peering_daemon
+          cargo test --test device --locked -p coglet-runtime  -- home_peering_daemon::
           cd "$RUNNER_TEMP/home-production"
           shasum -a 256 -c SHA256SUMS
       - uses: actions/upload-artifact@v4

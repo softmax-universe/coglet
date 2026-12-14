@@ -7,14 +7,17 @@ use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, 
 use serde_json::{Value, json};
 use std::{path::Path, time::Duration};
 
-#[cfg(all(unix, feature = "private-ownership-foundation"))]
-pub mod browser_installed_owner;
-#[cfg(all(unix, feature = "private-ownership-foundation"))]
-pub mod browser_installed_router;
+pub use work_router::browser_impl as browser;
+pub mod browser_health;
+// Keep existing embedding clients source-compatible; implementations live in browser/.
 #[cfg(all(unix, feature = "browser-installed-host"))]
-pub mod browser_process;
+pub use browser::process as browser_process;
 #[cfg(all(unix, feature = "browser-provider-native"))]
-pub mod browser_supervisor;
+pub use browser::supervisor as browser_supervisor;
+#[cfg(all(unix, feature = "private-ownership-foundation"))]
+pub use browser::{
+    installed_owner as browser_installed_owner, installed_router as browser_installed_router,
+};
 pub mod build;
 pub mod gateway_worker;
 #[cfg(all(unix, feature = "installed-work-host"))]
