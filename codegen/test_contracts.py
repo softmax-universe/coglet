@@ -30,6 +30,18 @@ class ContractRegistryTests(unittest.TestCase):
         self.assertEqual(len(fixture_paths(self.root)), 2)
         self.assertEqual(load(self.root), self.registry)
 
+    def test_targets(self):
+        self.registry['common'] = {'mode': 'generated', 'targets': ['rust']}
+        self.save()
+        self.assertEqual(schema_paths(self.root, target='swift'), [])
+        self.assertEqual(fixture_paths(self.root, target='python'), [])
+        self.assertEqual(len(schema_paths(self.root, target='rust')), 1)
+        for targets in ([], ['swift', 'swift'], ['typo'], 'rust', [None], [[]]):
+            self.registry['common']['targets'] = targets
+            self.save()
+            with self.assertRaises(ValueError):
+                load(self.root)
+
     def test_unclassified_schema(self):
         (self.root / 'spec/messages/new.cddl').write_text('new = tstr')
         with self.assertRaisesRegex(ValueError, 'unclassified.*schemas'):

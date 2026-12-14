@@ -82,7 +82,8 @@ fn generated_family(path: &Path) -> bool {
         .components()
         .next()
         .unwrap();
-    match registry[family.as_os_str().to_str().unwrap()].as_str() {
+    let entry = &registry[family.as_os_str().to_str().unwrap()];
+    match entry.as_str().or_else(|| entry["mode"].as_str()) {
         Some("generated") => true,
         Some("draft-validated") => false,
         _ => panic!("unclassified fixture family"),
