@@ -10,7 +10,7 @@ import pytest
 def short_path():
     # Relative bind paths stay below AF_UNIX limits in long worker workspaces.
     with tempfile.TemporaryDirectory(prefix='cg-', dir='.') as directory:
-        yield Path(directory)
+        yield Path(os.path.relpath(directory))
 
 from coglet_surface.codec import encode
 from coglet_surface.surface import ProtocolError
