@@ -10,9 +10,8 @@ APP = ROOT / 'Sources/SoftmaxApp'
 class SettingsSafetyPolicy(unittest.TestCase):
     def test_unqualified_os_commands_remain_refused_not_synthetic_success(self):
         cases = {
-            'Windows.swift': ['settings.hotkey.input_monitoring',
-                'settings.privacy.microphone_settings', 'settings.privacy.input_monitoring_settings',
-                r'\(idPrefix).login_enable', r'\(idPrefix).login_disable', r'\(idPrefix).login_settings',
+            'PermissionsSettings.swift': ['settings.privacy.microphone_settings'],
+            'Windows.swift': [r'\(idPrefix).login_enable', r'\(idPrefix).login_disable', r'\(idPrefix).login_settings',
                 'onboarding.permissions.request_input_monitoring', 'onboarding.permissions.input_monitoring_settings'],
             'OrbOverlay.swift': [r'\(idPrefix).microphone_settings'],
             'Menu.swift': ['menu.quit'],
@@ -30,17 +29,17 @@ class SettingsSafetyPolicy(unittest.TestCase):
 
     def test_voice_provider_picker_and_every_alias_are_registered_sensitive(self):
         source = (APP / 'Windows.swift').read_text()
-        ids = ['settings.audio.voice_route' + suffix for suffix in
-               ['', '.local_mac', '.openai_realtime', '.gemini_live', '.text']]
-        for identity in ids:
-            with self.subTest(identity=identity):
-                tail = source.split('id: "' + identity + '"', 1)[1]
-                declaration = tail.split('failure: model.appControlFailure', 1)[0]
-                self.assertIn('sensitive: true', declaration)
-        self.assertIn('}.pickerStyle(.radioGroup).labelsHidden()', source)
-        picker = (ROOT / 'Surface/Sources/SoftmaxAppSurface/SwiftUIRegisteredPicker.swift').read_text()
-        self.assertEqual(picker.count('sensitive: Bool = false'), 2)
-        self.assertEqual(picker.count('label: label, sensitive: sensitive, verbs:'), 2)
+        voice_group = source.split('CogletRadioGroup("Voice route"', 1)[1].split(
+            'failure: model.appControlFailure', 1)[0]
+        self.assertEqual(re.findall(r'id: "(settings\.audio\.voice_route[^"]*)"', voice_group), [
+            'settings.audio.voice_route', 'settings.audio.voice_route.local_mac',
+            'settings.audio.voice_route.openai_realtime', 'settings.audio.voice_route.gemini_live',
+            'settings.audio.voice_route.text',
+        ])
+        self.assertIn('sensitive: true', voice_group)
+        radio = (ROOT / 'Surface/Sources/SoftmaxAppSurface/CogletRadioGroup.swift').read_text()
+        self.assertIn('label: identity.title, sensitive: identity.sensitive, verbs: ["select"]', radio)
+        self.assertIn('label: choice.label, sensitive: identity.sensitive, verbs: ["press"]', radio)
         self.assertNotIn('receives that audio after release', source)
 
     def test_sensitive_async_commands_refuse_before_external_effect(self):
@@ -59,12 +58,11 @@ class SettingsSafetyPolicy(unittest.TestCase):
         self.assertIn('throw ControlRegistryFailure.unsupported', helper)
         self.assertIn('"redacted"', helper)
         self.assertNotIn('policy.', helper)
-        self.assertEqual(source.count('.nativeAutomationSetting(id:'), 4)
-        for suffix in ['supervised_drive', 'finder_window_counts', 'accessibility_settings', 'input_monitoring_settings']:
+        self.assertEqual(source.count('.nativeAutomationSetting(id:'), 2)
+        for suffix in ['supervised_drive', 'finder_window_counts']:
             self.assertEqual(source.count('id: "settings.connectedapps.macos.' + suffix + '"'), 1)
         self.assertNotIn('CogletToggle(', source)
-        self.assertIn('MacOSAutomationSettings(registry: model.appControls, failure: model.appControlFailure,\n'
-                      '                                openPrivacy: model.openPrivacy)',
+        self.assertIn('MacOSAutomationSettings(registry: model.appControls, failure: model.appControlFailure)',
                       (APP / 'Windows.swift').read_text())
 
     def test_input_monitoring_settings_register_before_opening_and_keep_test_guard(self):
@@ -80,9 +78,9 @@ class SettingsSafetyPolicy(unittest.TestCase):
         request = source.split('func requestInputMonitoring()', 1)[1].split('\n    }', 1)[0]
         self.assertIn('CGRequestListenEventAccess()', request)
         automation = (APP / 'Automation/MacOSAutomationSettings.swift').read_text()
-        self.assertIn('let openPrivacy: (String) -> Void', automation)
         self.assertNotIn('NSWorkspace.shared.open', automation)
-        self.assertIn('Button("Input Monitoring Settings") { openPrivacy("Privacy_ListenEvent") }', automation)
+        permissions = (APP / 'PermissionsSettings.swift').read_text()
+        self.assertIn('Button("Input Monitoring Settings") { model.openPrivacy("Privacy_ListenEvent") }', permissions)
 
     def test_automation_copy_uses_opaque_surface_ink(self):
         source = (APP / 'Automation/MacOSAutomationSettings.swift').read_text()
@@ -94,10 +92,9 @@ class SettingsSafetyPolicy(unittest.TestCase):
         source = (ROOT / 'Tests/SoftmaxUITests/SoftmaxUITests.swift').read_text()
         audit = source.split('private func auditOnboardingAndSettings(', 1)[1].split('private func resizeSettings(', 1)[0]
         self.assertLess(audit.index('resizeSettings(settings, height: originalHeight + 180, width: 1024)'),
-                        audit.index('viewport.contains(settings.groups["Connected Apps settings"].frame)'))
-        settings_audit = audit.split('for section in [', 1)[1]
-        self.assertLess(settings_audit.index('viewport.contains(settings.groups["Connected Apps settings"].frame)'),
-                        settings_audit.index('try app.performAccessibilityAudit'))
+                        audit.index('for section in ['))
+        self.assertIn('scroll.scroll(byDeltaX: 0, deltaY: -180)', audit)
+        self.assertEqual(audit.split('for section in [', 1)[1].count('try app.performAccessibilityAudit'), 2)
         self.assertIn('return self.isSystemChrome(issue)', audit)
         self.assertIn('resizeSettings(settings, height: originalHeight, width: originalWidth)', audit)
         resize = source.split('private func resizeSettings(', 1)[1].split('private func revealAutomationPolicy(', 1)[0]
@@ -109,9 +106,6 @@ class SettingsSafetyPolicy(unittest.TestCase):
         self.assertIn('CGVector(dx: 1, dy: 0.5)', resize)
         self.assertIn('CGVector(dx: 0.5, dy: 1)', resize)
         self.assertNotIn('CGVector(dx: 1, dy: 1)', resize)
-        # Every other section retains the shipping-size native contrast audit.
-        self.assertLess(audit.index('if section == "Connected Apps"'),
-                        audit.index('resizeSettings(settings, height: originalHeight + 180'))
         self.assertIn('standard-automation-scrolled', audit)
         self.assertIn('largest-automation-scrolled', source)
         chrome = source.split('private func isSystemChrome(', 1)[1].split('func testOnboardingAndEverySettingsSectionAccessibilityAudit', 1)[0]
@@ -135,11 +129,11 @@ class SettingsSafetyPolicy(unittest.TestCase):
     def test_scroll_reveal_requires_native_hittability_before_stopping(self):
         source = (ROOT / 'Tests/SoftmaxUITests/SoftmaxUITests.swift').read_text()
         reveal = source.split('private func reveal(_ element:', 1)[1].split('func testLargestTextScrolling()', 1)[0]
-        loop = reveal.split('for _ in 0..<8 {', 1)[1].split('XCTAssertTrue(scroll.frame.contains', 1)[0]
-        self.assertIn('if scroll.frame.contains(element.frame) && element.isHittable { break }', loop)
+        loop = re.split(r'for _ in 0\.\.<\d+ \{', reveal, maxsplit=1)[1].split('XCTAssertTrue(scroll.frame.contains', 1)[0]
+        self.assertIn('if element.exists && scroll.frame.contains(element.frame) && element.isHittable { break }', loop)
         self.assertIn('element.frame.midY < scroll.frame.midY', loop)
-        self.assertIn('scroll.scroll(byDeltaX: 0, deltaY: aboveCenter ? 200 : -200)', loop)
-        self.assertIn('if element.frame == old { break }', loop)
+        self.assertIn('scroll.scroll(byDeltaX: 0, deltaY: aboveCenter ? 240 : -240)', loop)
+        self.assertEqual(loop.count('break'), 1, 'A stationary clipped frame must not end the search')
         self.assertIn('scroll.frame.contains(element.frame) && element.isHittable', reveal)
         self.assertIn('XCTAssertEqual(result, .completed', reveal)
         self.assertNotIn('.click()', reveal)
@@ -148,7 +142,8 @@ class SettingsSafetyPolicy(unittest.TestCase):
         source = (ROOT / 'Tests/SoftmaxUITests/SoftmaxUITests.swift').read_text()
         reveal = source.split('private func revealAutomationPolicy(', 1)[1].split('private func reveal(', 1)[0]
         self.assertIn('settings.staticTexts.matching(NSPredicate(format: "value == %@ OR label == %@",', reveal)
-        self.assertIn('guard warning.waitForExistence(timeout: 5) else {', reveal)
+        self.assertIn('reveal(warning, in: scroll)', reveal)
+        self.assertIn('XCTAssertTrue(warning.exists,', reveal)
         self.assertNotIn('settings.staticTexts[', reveal)
         self.assertIn('Existing name allowlists do not authorize execution.', reveal)
 

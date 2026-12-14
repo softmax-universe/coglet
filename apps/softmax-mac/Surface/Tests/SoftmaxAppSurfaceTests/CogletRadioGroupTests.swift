@@ -344,6 +344,62 @@ final class CogletRadioGroupTests: XCTestCase {
         XCTAssertNoThrow(try registry.synchronizeNativeState(windows: ["settings"]))
     }
 
+    func testSensitiveNativeRadioGroupRedactsAndGatesParentAndChoices() throws {
+        let registry = ControlRegistry(revision: 0, currentRoute: { _ in "general" })
+        let window = window(); defer { window.close() }
+        let group = CogletRadioGroup.NativeView(frame: .zero)
+        group.configure(title: "Appearance", id: "settings.general.appearance", registry: registry,
+            window: "settings", route: "general", choices: appearance, selection: .constant("System"),
+            enabled: true, sensitive: true, failure: { XCTFail("Registration failed: \($0)") })
+        window.contentView?.addSubview(group)
+
+        let page = try controls(registry)
+        let parent = "settings.general.appearance"
+        let ids = [parent] + appearance.map(\.id)
+        XCTAssertEqual(Set(page.keys), Set(ids))
+        for id in ids {
+            let control = try XCTUnwrap(page[id])
+            XCTAssertEqual(field(control, "sensitive"), .boolean(true), id)
+            XCTAssertEqual(field(control, "value"), .map([.init("kind", .text("redacted"))]), id)
+            let request = args(id, value: id == parent ? "Light" : nil)
+            XCTAssertThrowsError(try registry.prepare(request, sensitive: false)) { error in
+                XCTAssertEqual(error as? ControlRegistryFailure, .permissionDenied, id)
+            }
+            XCTAssertNoThrow(try registry.prepare(request, sensitive: true), id)
+        }
+    }
+
+    func testSensitiveVoiceChoicesCanMountOutsideWireSelectionCatalog() throws {
+        let registry = ControlRegistry(revision: 0, currentRoute: { _ in "hotkey" })
+        let window = window(); defer { window.close() }
+        let parent = "settings.audio.voice_route"
+        let choices = ["local_mac", "openai_realtime", "gemini_live", "text"].map {
+            CogletRadioGroup.Choice(value: $0, label: $0, id: parent + "." + $0)
+        }
+        let group = CogletRadioGroup.NativeView(frame: .zero)
+        var selected = "local_mac"
+        group.configure(title: "Voice route", id: parent, registry: registry, window: "settings",
+            route: "hotkey", choices: choices, selection: Binding(get: { selected }, set: { selected = $0 }),
+            enabled: true, sensitive: true, failure: { XCTFail("Registration failed: \($0)") })
+        window.contentView?.addSubview(group)
+
+        let page = try controls(registry)
+        XCTAssertEqual(Set(page.keys), Set([parent] + choices.map(\.id)))
+        for control in page.values {
+            XCTAssertEqual(field(control, "sensitive"), .boolean(true))
+            XCTAssertEqual(field(control, "value"), .map([.init("kind", .text("redacted"))]))
+        }
+        let child = args(choices[1].id)
+        XCTAssertThrowsError(try registry.prepare(child, sensitive: false))
+        let request = try registry.prepare(child, sensitive: true)
+        XCTAssertThrowsError(try registry.perform(request, authorized: { false }))
+        XCTAssertEqual(selected, "local_mac")
+        try registry.perform(request, authorized: { true })
+        XCTAssertEqual(selected, "openai_realtime")
+        XCTAssertEqual(group.buttons[1].state, .on)
+        XCTAssertThrowsError(try registry.prepare(args(parent, value: "openai_realtime"), sensitive: true))
+    }
+
     func testInvalidChoiceStillRefusedBeforeRegistration() throws {
         let registry = ControlRegistry(revision: 0, currentRoute: { _ in "general" })
         let window = window(); defer { window.close() }
@@ -385,7 +441,7 @@ final class CogletRadioGroupTests: XCTestCase {
         XCTAssertThrowsError(try registry.perform(request, authorized: { true }))
         XCTAssertFalse(group.buttons[1].accessibilityPerformPress())
         group.isHidden = false
-        route = "audio"
+        route = "hotkey"
         XCTAssertThrowsError(try registry.perform(request, authorized: { true }))
         route = "general"
         window.orderOut(nil)
@@ -468,9 +524,9 @@ final class CogletRadioGroupTests: XCTestCase {
         configure(group, registry: registry, selection: binding)
         first.contentView?.addSubview(group)
         let original = try registry.prepare(args(appearance[1].id), sensitive: false)
-        route = "audio"
+        route = "hotkey"
         group.configure(title: "Appearance", id: "settings.general.appearance", registry: registry,
-            window: "settings", route: "audio", choices: appearance, selection: binding, enabled: true,
+            window: "settings", route: "hotkey", choices: appearance, selection: binding, enabled: true,
             failure: { XCTFail("Registration failed: \($0)") })
         XCTAssertThrowsError(try registry.perform(original, authorized: { true }))
         let beforeMove = try registry.prepare(args(appearance[1].id), sensitive: false)

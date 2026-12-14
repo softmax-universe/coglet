@@ -48,8 +48,8 @@ class AutoFillPolicyTests(unittest.TestCase):
 
     def test_original_arrow_test_unchanged_assertions(self):
         method = UI.split('func testSettingsFocusedSearchArrowNavigation() {', 1)[1].split('\n    }\n', 1)[0]
-        for message in ('Focused search Down must select Hotkey', 'Second Down must select Audio',
-                        'Up must return to Hotkey', 'Empty search must retain the current section'):
+        for message in ('Focused search Down must select Voice & Shortcuts', 'Second Down must select Permissions',
+                        'Up must return to Voice & Shortcuts', 'Empty search must retain the current section'):
             self.assertIn(message, method)
         self.assertNotIn('AutoFill', method)
 
