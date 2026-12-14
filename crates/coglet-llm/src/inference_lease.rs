@@ -240,6 +240,13 @@ impl<C: LeaseController, S: SecretStore + Send, K: Clock> LeaseManager<C, S, K> 
             }
             Ok(())
         } else {
+            if !force
+                && state
+                    .last_decline
+                    .is_some_and(|last| now.saturating_sub(last) < self.debounce)
+            {
+                return Err(LeaseError::Unavailable);
+            }
             self.acquire(state)
         }
     }

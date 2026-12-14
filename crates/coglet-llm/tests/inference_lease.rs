@@ -399,6 +399,45 @@ fn surfaced_errors_redact_billing_and_key_settings_links() {
 }
 
 #[test]
+fn failed_decline_reacquisition_does_not_bypass_debounce_on_next_dispatch() {
+    let clock = TestClock::default();
+    let reads = Arc::new(AtomicUsize::new(0));
+    let count = reads.clone();
+    let manager = LeaseManager::with_clock(
+        SecretLeaseController::new("broker-fixture", Duration::from_secs(60), clock.clone()),
+        move |_: &str| {
+            if count.fetch_add(1, Ordering::SeqCst) == 0 {
+                Ok(KEY.into())
+            } else {
+                Err("broker unavailable".into())
+            }
+        },
+        clock.clone(),
+        DEFAULT_DECLINE_DEBOUNCE,
+    );
+    HostProvider::new(&manager, attribution(), Recorder(Default::default()))
+        .complete(&call("primary"))
+        .unwrap();
+    assert_eq!(manager.decline(402), Err(LeaseError::Unavailable));
+    for time in [0, 60, 179] {
+        clock.0.store(time, Ordering::SeqCst);
+        assert!(
+            HostProvider::new(&manager, attribution(), Recorder(Default::default()))
+                .complete(&call("narrator"))
+                .is_err()
+        );
+    }
+    assert_eq!(reads.load(Ordering::SeqCst), 2);
+    clock.0.store(180, Ordering::SeqCst);
+    assert!(
+        HostProvider::new(&manager, attribution(), Recorder(Default::default()))
+            .complete(&call("narrator"))
+            .is_err()
+    );
+    assert_eq!(reads.load(Ordering::SeqCst), 3);
+}
+
+#[test]
 fn secret_lease_reacquire_is_single_flight_after_ttl() {
     let clock = TestClock::default();
     let reads = Arc::new(AtomicUsize::new(0));
