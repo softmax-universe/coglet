@@ -412,7 +412,7 @@ fn audit<H: Host>(
     }
     m.watchdog.audited = true;
     m.paused = true;
-    let episode = json!({"mission":m.id,"reason":"not_serving_goal","progress":m.progress,"episode_trace":m.watchdog.samples});
+    let episode = json!({"mission":m.id,"reason":"not_serving_goal","progress":m.progress,"episode_trace":m.watchdog.samples,"undone":m.watchdog.undone,"tautologies":m.watchdog.tautologies});
     emit(ctx, c, &m.correlation, "goal.audit", episode.clone())?;
     // Optimizer owns Factory ticket submission; this request grants no live mutation.
     emit(
@@ -732,6 +732,21 @@ fn control<H: Host>(ctx: &mut Context<'_, H>, c: &Config, s: &mut State, p: &Val
             } else {
                 m.status = "needs_help".into();
             }
+            let mut thrashing = false;
+            if let Some(transition) = p.get("transition") {
+                let expected =
+                    serde_json::from_value(transition["expected"].clone()).map_err(|_| bad())?;
+                let command = transition["command"]
+                    .as_str()
+                    .filter(|s| !s.is_empty() && s.len() <= 128)
+                    .ok_or_else(bad)?;
+                thrashing = m.watchdog.transition(
+                    command,
+                    &expected,
+                    &transition["before"],
+                    &transition["after"],
+                );
+            }
             report(ctx, c, m)?;
             if m.watchdog.observe(
                 watchdog::Sample {
@@ -742,7 +757,8 @@ fn control<H: Host>(ctx: &mut Context<'_, H>, c: &Config, s: &mut State, p: &Val
                 },
                 c.window_steps,
                 c.window_us,
-            ) {
+            ) || thrashing
+            {
                 audit(ctx, c, m, &mut s.cancelling)?;
             }
         }

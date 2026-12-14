@@ -24,6 +24,7 @@ pub mod hyperskill;
 pub mod inbox;
 pub mod policy;
 pub mod prompt;
+pub mod tried;
 pub mod watches;
 
 pub use policy::{ExpectedResult, GuardedLoop, PolicyState, SurfaceState};

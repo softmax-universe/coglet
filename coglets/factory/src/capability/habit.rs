@@ -468,7 +468,8 @@ impl HabitRun {
             self.stopped = true;
             return HabitDecision::SlowPlanner {
                 surprise: Some(Surprise {
-                    action,
+                    action: Some(action),
+                    not_expected: None,
                     observed: observed.clone(),
                     tick,
                 }),
