@@ -36,7 +36,7 @@ if __name__ == "__main__":
         suite.mkdir()
         for case in CASES:
             # Symlink the exact original bytes. No fixture rewriting or alternative cases.
-            (suite / f"{case}.json").symlink_to(ROOT / f"conformance/hub/{case}.json")
+            (suite / f"{case}.json").symlink_to(ROOT / f"conformance/hub2/{case}.json")
         subprocess.run([str(ROOT / "conformance/run"), "--registry", str(HERE / "conformance.toml"), "--cases", state, "--junit", str(report)], cwd=ROOT, check=True)
     count = validate_report(report)
     print(f"Kernel subset: {count} unchanged hub cases passed; zero skipped. Full hub conformance is not claimed.")

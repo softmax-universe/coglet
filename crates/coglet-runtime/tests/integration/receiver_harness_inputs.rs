@@ -121,7 +121,7 @@ fn every_frozen_receiver_case_input_exists_and_parses() {
     assert_eq!(cases, fixture_cases, "runner and fixture case lists differ");
     let registry = read(&crate_dir().join("hub-receiver-conformance.toml"));
     for case in &cases {
-        let path = repo_root().join(format!("conformance/hub/{case}.json"));
+        let path = repo_root().join(format!("conformance/hub2/{case}.json"));
         let frozen: Value = serde_json::from_str(&read(&path)).unwrap();
         assert!(
             frozen["steps"].as_array().is_some_and(|s| !s.is_empty()),

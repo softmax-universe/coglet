@@ -14,9 +14,9 @@ def dump(path, value):
 
 
 def relay_case():
-    case = json.loads((SPEC.parent / 'conformance/hub/event-batch-dedup.json').read_text())
+    case = json.loads((SPEC.parent / 'conformance/hub2/event-batch-dedup.json').read_text())
     case['name'] = 'event-retry-a-after-b'
-    case['fixtures'] = ['hub.event-retry-a-after-b']
+    case['fixtures'] = ['hub2.event-retry-a-after-b']
     a = copy.deepcopy(case['steps'][0]['send'])
     b = copy.deepcopy(a)
     b['correlation_id'] = '2'*32
@@ -147,7 +147,7 @@ def outputs():
         timelines.append(dict(name=v['name'],peer_role='runtime',fixtures=['abi.'+v['name']],steps=[
             dict(send=dict(operation='abi.validate_trace',trace=v['value'])),
             dict(match=dict(valid=v['valid'],dispatched=False,engine_invocations=0),within_ms=1000)]))
-    return {'conformance/hub/event-retry-a-after-b.json':relay_case(),
+    return {'conformance/hub2/event-retry-a-after-b.json':relay_case(),
             'spec/fixtures/abi/clock-domains.fixture':clock_vectors(),
             'spec/fixtures/abi/heard-archive.fixture':vectors,
             'spec/fixtures/abi/heard-archive-timeline.fixture':timelines}
