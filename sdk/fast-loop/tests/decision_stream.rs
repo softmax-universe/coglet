@@ -526,3 +526,131 @@ fn exact_deadline_expires_and_stop_refusal_retains_held_for_retry() {
     wake(&c, &mut h, 205, &[event("decision.stop", json!({}))]).unwrap();
     assert!(state(&h).held.is_empty());
 }
+
+// Drive real request/result wakes, retaining serialized events for replay.
+fn thoughts(c: &DecisionModelCoglet, count: u64) -> (TestHost, Vec<Vec<Event>>) {
+    let mut h = TestHost::default();
+    let mut journal = vec![vec![goal(), frame(1)]];
+    wake(c, &mut h, 1, &journal[0]).unwrap();
+    for n in 1..=count {
+        let request = requests(&h).last().unwrap().clone();
+        let reply = thought_result(&request, n, json!([]), Value::Null);
+        wake(c, &mut h, 2 * n, std::slice::from_ref(&reply)).unwrap();
+        journal.push(vec![reply]);
+        assert!(state(&h).notes.len() <= 15);
+        if n < count {
+            let events = vec![frame(n + 1)];
+            wake(c, &mut h, 2 * n + 1, &events).unwrap();
+            journal.push(events);
+        }
+    }
+    (h, journal)
+}
+fn thought_result(request: &Value, n: u64, actions: Value, report: Value) -> Event {
+    event(
+        "decide.result",
+        json!({"request_id":request["id"],
+            "frame_ref":request["args"]["frames"][0]["frame_ref"],
+            "actions":actions,"thought":format!("thought{n}"),"report":report}),
+    )
+}
+fn memory_notes(h: &TestHost) -> Vec<String> {
+    h.actions
+        .iter()
+        .filter(|a| a["capability"] == "memory.write")
+        .flat_map(|a| {
+            assert_eq!(a["args"].as_object().unwrap().len(), 1);
+            let notes = a["args"]["notes"].as_array().unwrap();
+            assert!(notes.len() <= 15);
+            notes.iter().map(|n| n.as_str().unwrap().to_owned())
+        })
+        .collect()
+}
+
+#[test]
+fn memory_every_above_window_persists_every_thought() {
+    for every in [16, 20, u32::MAX] {
+        let mut c = coglet();
+        c.config.memory_every = every;
+        let (h, _) = thoughts(&c, 61);
+        let persisted = memory_notes(&h);
+        // Only the newest tail may still be outstanding. No evicted note may
+        // rely on the in-memory window as its sole copy.
+        for n in 1..=46 {
+            assert!(
+                persisted.contains(&format!("thought{n}")),
+                "K={every}, n={n}"
+            );
+        }
+        let s = state(&h);
+        assert_eq!(
+            s.notes,
+            (47..=61).map(|n| format!("thought{n}")).collect::<Vec<_>>()
+        );
+        for n in 1..=61 {
+            let note = format!("thought{n}");
+            assert!(persisted.contains(&note) || s.notes.contains(&note));
+        }
+    }
+}
+
+#[test]
+fn zero_disabled() {
+    let mut c = coglet();
+    c.config.memory_every = 0;
+    let (h, _) = thoughts(&c, 61);
+    assert!(memory_notes(&h).is_empty());
+    assert_eq!(state(&h).notes.len(), 15);
+    assert_eq!(state(&h).thoughts_since_write, 61);
+}
+
+#[test]
+fn refusal_rolls_back_wake() {
+    for every in [16, 20, u32::MAX] {
+        let mut c = coglet();
+        c.config.memory_every = every;
+        let (mut h, _) = thoughts(&c, 15);
+        wake(&c, &mut h, 31, &[frame(16)]).unwrap();
+        let request = requests(&h).last().unwrap().clone();
+        let reply = thought_result(
+            &request,
+            16,
+            press_all(),
+            json!({"progress":"moving","stuck":false,"help":null}),
+        );
+        for refused in ["memory.write", "decision.report"] {
+            h.refused = Some(refused.into());
+            let before = h.clone();
+            assert_eq!(
+                wake(&c, &mut h, 32, std::slice::from_ref(&reply)),
+                Err(HostError::PermissionDenied)
+            );
+            assert_eq!(h, before, "K={every}, refused={refused}");
+        }
+        h.refused = None;
+        wake(&c, &mut h, 32, std::slice::from_ref(&reply)).unwrap();
+        assert!(memory_notes(&h).contains(&"thought1".to_owned()));
+        assert_eq!(state(&h).thoughts_since_write, 1);
+        assert_eq!(state(&h).held.len(), 3);
+        let before = h.clone();
+        wake(&c, &mut h, 32, &[reply]).unwrap();
+        assert_eq!(h, before); // Duplicate result cannot write again.
+    }
+}
+
+#[test]
+fn replay_matches() {
+    for every in [16, 20, u32::MAX] {
+        let mut c = coglet();
+        c.config.memory_every = every;
+        let (live, journal) = thoughts(&c, 61);
+        let bytes = serde_json::to_vec(&journal).unwrap();
+        let recorded: Vec<Vec<Event>> = serde_json::from_slice(&bytes).unwrap();
+        let mut replay = TestHost::default();
+        for (i, events) in recorded.iter().enumerate() {
+            wake(&c, &mut replay, i as u64 + 1, events).unwrap();
+        }
+        assert!(!memory_notes(&live).is_empty());
+        assert_eq!(live, replay);
+    }
+}
