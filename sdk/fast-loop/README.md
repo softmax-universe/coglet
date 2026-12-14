@@ -84,6 +84,25 @@ bytes with volatile tails, ordered kit changes, one digest-only warning, refused
 attempts, reconstruction/replay, legacy/default bytes and log-refusal custody.
 The harness records SDK calls; it is not a native runtime or a paid model test.
 
+## Standing-rule prompts
+
+`WatchesLoop` preserves exactly `{system, user}` string inputs (including every
+system byte) or a single `{prompt}` string. Other controller maps are serialized
+deterministically into a single prompt. Wake reason and law descriptions are
+appended only to user/prompt text, never as extra outer keys. Appended context is
+at most 8 KiB (16 laws, 8 action names each; condition traversal 32 nodes/8 depth,
+1 KiB per condition and 128 bytes per label). Programs and action/kernel arguments
+are omitted. These descriptions grant no authority; journal reasons, pinned-rule
+restrictions, retries and installed action validation remain unchanged.
+
+`cargo test --locked -p coglet-fast-loop --test watches_laws`
+
+- `watch_split_prompt_preserves_system_and_exact_two_key_shape`
+- `watch_legacy_input_becomes_single_prompt_string`
+- `law_summaries_describe_condition_and_action_without_program_or_args`
+- `watch_reason_remains_journaled_after_prompt_normalization`
+- `normalized_watch_prompt_replays_to_same_files_effects_and_digest`
+
 ## Named tests
 
 `cargo test --locked -p coglet-fast-loop --test fast_loop`
