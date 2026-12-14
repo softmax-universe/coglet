@@ -130,3 +130,21 @@ fn bounded_frames_and_mcp_discovery_have_no_private_output() {
     assert!(serve(Cursor::new(vec![b'x'; 65537]), &mut out, &mut session).is_err());
     assert!(out.is_empty());
 }
+#[test]
+fn distinct_llm_requests_in_one_plan_get_distinct_ids() {
+    let mut setup = fixture();
+    let mut second = setup["guest_script"]["calls"][0].clone();
+    second["argument"]["input"] = json!({"prompt":"PRIVATE second request"});
+    setup["guest_script"]["calls"]
+        .as_array_mut()
+        .unwrap()
+        .push(second);
+    let mut session = Session::new(setup, true).unwrap();
+    session.call("load", json!({})).unwrap();
+    session.call("force_think", json!({})).unwrap();
+    session.call("force_think", json!({})).unwrap();
+    let live = session.call("read_ai_log", json!({})).unwrap();
+    assert_eq!(live["rows"].as_array().unwrap().len(), 4);
+    session.call("load", json!({"replay":true})).unwrap();
+    assert_eq!(session.call("read_ai_log", json!({})).unwrap(), live);
+}

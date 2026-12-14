@@ -21,10 +21,15 @@ impl Engine for ThinkEngine {
         host: &mut StepHost,
     ) -> coglet_runtime::Result<EngineReport> {
         let mut script = self.0.clone();
-        for call in script["calls"].as_array_mut().ok_or("missing mock calls")? {
+        let step = inputs["step"].as_u64().ok_or("step")?;
+        let calls = script["calls"].as_array_mut().ok_or("missing mock calls")?;
+        if calls.len() > 256 {
+            return Err("too many mock calls".into());
+        }
+        // Distinct per (step, call) so multi-request plans never collide.
+        for (index, call) in calls.iter_mut().enumerate() {
             if call["op"] == "llm" {
-                call["argument"]["id"] =
-                    json!(format!("{:032x}", inputs["step"].as_u64().ok_or("step")?));
+                call["argument"]["id"] = json!(format!("{:032x}", (step << 8) | index as u64));
             }
         }
         MockEngine::new(script).execute(inputs, host)
@@ -75,6 +80,7 @@ impl Session {
             fixture["guest_script"]["calls"]
                 .as_array()
                 .is_some_and(|calls| !calls.is_empty()
+                    && calls.len() <= 256
                     && calls
                         .iter()
                         .all(|c| c["op"] == "llm" && c.get("argument_hex").is_none())),
