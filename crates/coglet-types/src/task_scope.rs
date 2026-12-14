@@ -120,14 +120,15 @@ impl TaskScope {
         for scope in all {
             let mut tree = scope.tree.lock().map_err(|_| TaskScopeError::Poisoned)?;
             let active = runnable.iter().any(|s| scope.shares_root(s));
-            if active && !tree.active {
-                if let Some((service, weight)) = floor {
-                    let service = (u128::from(service) * u128::from(tree.weight))
-                        .div_ceil(u128::from(weight));
-                    tree.service = tree
-                        .service
-                        .max(u64::try_from(service).map_err(|_| TaskScopeError::Calls)?);
-                }
+            if active
+                && !tree.active
+                && let Some((service, weight)) = floor
+            {
+                let service =
+                    (u128::from(service) * u128::from(tree.weight)).div_ceil(u128::from(weight));
+                tree.service = tree
+                    .service
+                    .max(u64::try_from(service).map_err(|_| TaskScopeError::Calls)?);
             }
             tree.active = active;
         }
