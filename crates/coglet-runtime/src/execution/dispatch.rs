@@ -2,12 +2,12 @@
 //!
 //! This is dispatch metadata, not a replacement for the immutable ABI intent.
 use super::*;
-mod recovery;
 #[cfg(feature = "device")]
 #[path = "../browser_evidence.rs"]
 mod browser_evidence;
 #[path = "../browser_origin.rs"]
 mod browser_origin;
+mod recovery;
 use crate::{SurfaceSession, TrustedExtensionCatalog};
 #[cfg(test)]
 #[path = "../dispatch_tests.rs"]
