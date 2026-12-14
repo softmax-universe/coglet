@@ -108,7 +108,7 @@ impl Engine for Reference {
             }
         }
         if step < ROUNDS * 2 {
-            let (op, arg) = if step % 2 == 0 {
+            let (op, arg) = if step.is_multiple_of(2) {
                 ("llm", llm(step / 2))
             } else {
                 ("emit", action(step / 2))
@@ -214,10 +214,10 @@ fn drive(root: &Path) {
         }
         let result = runtime.run_next(&context, &mut Reference).unwrap().unwrap();
         assert_eq!(result["journal"]["status"], "committed");
-        if step % 2 == 0 && step < ROUNDS * 2 {
+        if step.is_multiple_of(2) && step < ROUNDS * 2 {
             checkpoint(&format!("llm.complete:{}", step / 2));
         }
-        if step > 0 && step % 2 == 0 {
+        if step > 0 && step.is_multiple_of(2) {
             checkpoint(&format!("outcome-consumed:{}", step / 2 - 1));
         }
     }
