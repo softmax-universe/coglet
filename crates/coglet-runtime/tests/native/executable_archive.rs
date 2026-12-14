@@ -259,20 +259,21 @@ mod native {
     fn frozen_archive_corpus_and_spec_v0_remain_unchanged() {
         // ADR-0035 regenerates state/record identities; ADR-0031 emits current
         // manage boundaries in NEW source/companion traces and inventory together.
+        // Wave 10B compacts JSON whitespace only (fixture values are unchanged).
         // These pins bind the current corpus; predecessor bytes remain in Git and
         // the original spec-v0 tag stays unchanged. Never rewrite imported history.
         for (name, expected) in [
             (
                 "boundary-receipts",
-                "4facdeaa2296dcba735403aa89d6c4270c8d8b0935f3108df12a9982bca774af",
+                "8397ae250b9a8f335b0f223ff965d386d279dcf1368c68f36093e80dc033194b",
             ),
             (
                 "provenance",
-                "2cfd07fd8ca9ba64b88996102c155a3a4eb065980d101116f6f649a5c45b52ba",
+                "2559b38ac81696a5909cb0bef6dbf88ebdbdd85ad737ad9dab83326a3c0af8cf",
             ),
             (
                 "heard-archive",
-                "efa862a38b6b8012b194b61bf6866e9dbd017ebf39f33370fe191b2230a3721f",
+                "0e094dd866ba5a61a62b40d04d15add28995e1b01578dd6f600ef1e746eac80d",
             ),
         ] {
             assert_eq!(
