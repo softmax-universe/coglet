@@ -228,6 +228,20 @@ fn score_boundaries_and_invalid_inputs_refuse_atomically() {
 }
 
 #[test]
+fn snapshot_extreme_signed_sums_refuse_without_panicking() {
+    let mut ledger = Ledger::new();
+    ledger.serve(1, &[cand("a", 1)]).unwrap();
+    let bytes = ledger.encode().unwrap();
+    for sum in [i64::MIN, i64::MAX, -1001, 1001] {
+        let mut value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        value["records"]["a"]["sum_permille"] = sum.into();
+        let invalid = serde_json::to_vec(&value).unwrap();
+        assert!(Ledger::decode(&invalid).is_err());
+        assert_eq!(ledger.encode().unwrap(), bytes);
+    }
+}
+
+#[test]
 fn record_exhaustion_rolls_back_including_eviction_and_prunes_only_unscored() {
     let fill = |score: bool| {
         let mut ledger = Ledger::new();

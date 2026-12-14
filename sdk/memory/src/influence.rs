@@ -107,13 +107,28 @@ struct Episode {
     outcomes: BTreeMap<String, i32>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+/// Restore only through [`Ledger::decode`], which validates the full snapshot.
+/// ```compile_fail
+/// let _: coglet_memory::influence::Ledger = serde_json::from_str("{}").unwrap();
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Ledger {
     version: u32,
     /// Highest episode number ever served; `0` before the first.
     last_episode: u64,
     /// Every episode `<= evicted_through` has left the window and can never return.
+    evicted_through: u64,
+    records: BTreeMap<String, Tally>,
+    episodes: BTreeMap<u64, Episode>,
+}
+
+// Only decode can restore a Ledger: generic serde deserialization must not bypass
+// invariant validation or the canonical byte ceiling.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Snapshot {
+    version: u32,
+    last_episode: u64,
     evicted_through: u64,
     records: BTreeMap<String, Tally>,
     episodes: BTreeMap<u64, Episode>,
@@ -415,8 +430,15 @@ impl Ledger {
         if bytes.len() > MAX_LEDGER_BYTES {
             return Err(InfluenceError::Limit("bytes"));
         }
-        let ledger: Self =
+        let snapshot: Snapshot =
             serde_json::from_slice(bytes).map_err(|_| InfluenceError::Invalid("snapshot"))?;
+        let ledger = Self {
+            version: snapshot.version,
+            last_episode: snapshot.last_episode,
+            evicted_through: snapshot.evicted_through,
+            records: snapshot.records,
+            episodes: snapshot.episodes,
+        };
         ledger.validate()?;
         if ledger.encode()? != bytes {
             return Err(InfluenceError::Invalid("noncanonical"));
@@ -440,7 +462,7 @@ impl Ledger {
             let bound = i64::from(tally.count) * 1000;
             if tally.revision == 0
                 || tally.count > MAX_OUTCOMES_PER_RECORD
-                || tally.sum_permille.abs() > bound
+                || !(-bound..=bound).contains(&tally.sum_permille)
             {
                 return Err(bad);
             }
