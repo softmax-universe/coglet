@@ -12,6 +12,7 @@ use std::{
 };
 
 pub mod backup;
+pub mod dev_surface;
 pub mod enrollment;
 pub mod hub_export;
 pub mod journal_query;
