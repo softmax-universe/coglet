@@ -28,3 +28,7 @@ coglet-engine-wamr = { path = "../coglet-engine-wamr" }
 coglet-transform = { path = ".", features = ["test-fixtures"] }
 coglet-engine-wasmtime = { path = "../coglet-engine-wasmtime" }
 wat = "1.245.1"
+
+# sha2 is consumed by crates/common/hash.rs, which machete does not scan.
+[package.metadata.cargo-machete]
+ignored = ["sha2"]

@@ -3,6 +3,8 @@
 //! No signing keys, network, mutable registry or clock are used by the rewrite.
 //! Digest records are not credentials.
 pub mod admit;
+#[path = "../../common/hash.rs"]
+pub mod hash;
 pub mod qualification;
 pub use qualification::{
     CiQualification, QualificationError, RawCiEvidence, TrustRoot, verify_ci_qualification,
@@ -44,10 +46,7 @@ impl std::fmt::Display for Refuse {
 }
 impl std::error::Error for Refuse {}
 
-pub fn sha256_hex(bytes: &[u8]) -> String {
-    use sha2::{Digest, Sha256};
-    hex::encode(Sha256::digest(bytes))
-}
+pub use hash::sha256_hex;
 
 pub fn profile_bytes() -> &'static [u8] {
     include_bytes!("../PROFILE.md")
@@ -59,6 +58,8 @@ pub fn transform_source_bytes() -> &'static [u8] {
     concat!(
         "lib.rs\0",
         include_str!("lib.rs"),
+        "\0../common/hash.rs\0",
+        include_str!("../../common/hash.rs"),
         "\0rewrite.rs\0",
         include_str!("rewrite.rs"),
         "\0qualification.rs\0",

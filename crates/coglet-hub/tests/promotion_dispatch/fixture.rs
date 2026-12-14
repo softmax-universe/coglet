@@ -396,13 +396,13 @@ impl Rig {
 
     pub fn db(&self) -> Connection {
         let db = Connection::open(self.root.path().join("kernel.db")).unwrap();
-        db.busy_timeout(Duration::from_secs(2)).unwrap();
+        coglet_hub::sqlite::busy_timeout(&db, Duration::from_secs(2)).unwrap();
         db
     }
 
     pub fn device_db(&self) -> Connection {
         let db = Connection::open(self.root.path().join("device.db")).unwrap();
-        db.busy_timeout(Duration::from_secs(2)).unwrap();
+        coglet_hub::sqlite::busy_timeout(&db, Duration::from_secs(2)).unwrap();
         db
     }
 

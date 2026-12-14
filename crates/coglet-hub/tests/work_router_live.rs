@@ -1012,7 +1012,7 @@ async fn atomic_poll_serializes_independent_writer_and_releases_on_pending() {
     let p = plan.clone();
     tokio::task::spawn_blocking(move || {
         let mut independent = rusqlite::Connection::open(&path).unwrap();
-        independent.busy_timeout(Duration::ZERO).unwrap();
+        coglet_hub::sqlite::busy_timeout(&independent, Duration::ZERO).unwrap();
         let result = store
             .lock()
             .unwrap()
