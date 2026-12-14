@@ -432,7 +432,7 @@ fn supervisor_sigkill_starting_and_running_recover_unknown_without_replay() {
             Command::new(std::env::current_exe().unwrap())
                 .args([
                     "--exact",
-                    "browser_supervisor::tests::supervisor_process_loss_child",
+                    "work_router::browser_impl::supervisor::tests::supervisor_process_loss_child",
                     "--nocapture",
                 ])
                 .env("COGLET_SUPERVISOR_CHILD_ROOT", r.path())
