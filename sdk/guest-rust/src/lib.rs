@@ -5,6 +5,7 @@ pub mod database;
 pub mod explicit_state;
 
 pub mod decision;
+pub mod score;
 
 #[cfg(feature = "async-read")]
 pub use coglet_types::staged_read::Request as ReadRequest;
