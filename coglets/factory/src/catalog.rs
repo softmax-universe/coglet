@@ -1,5 +1,15 @@
 //! Deployment catalog data, never SQL accepted from a guest call.
 //! Host approval pins these exact types, names, SQL and unique ordering.
+
+/// Bounded installed habit catalog. The embedding admits retained proposals using
+/// its existing installation authority, and supplies current SetAside rule IDs.
+/// No SQL statement or host effect is synthesized by habit compilation.
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(dead_code)] // SQL-only coglet-db tests include this shared source.
+pub struct HabitCatalog<H> {
+    pub habits: Vec<H>,
+}
 #[derive(Clone, Copy)]
 pub struct Statement {
     pub id: &'static str,

@@ -157,7 +157,7 @@ def main():
         validate_report(report, expected)
         totals[stem] = len(expected)
     for workspace in ("runner", "host"):
-        run(cargo + ["clippy", "--locked", "-j2", "--manifest-path",
+        run(cargo + ["clippy", "--locked", "--no-deps", "-j2", "--manifest-path",
                      f"coglets/memory/{workspace}/Cargo.toml", "--all-targets", "--", "-D", "warnings"],
             out / f"{workspace}-clippy.log", env)
         run(cargo + ["fmt", "--manifest-path", f"coglets/memory/{workspace}/Cargo.toml",
@@ -165,8 +165,6 @@ def main():
     for name, source in {
         "root.Cargo.lock": ROOT / "Cargo.lock",
         "guest.Cargo.lock": ROOT / "coglets/memory/Cargo.lock",
-        "host.Cargo.lock": ROOT / "coglets/memory/host/Cargo.lock",
-        "runner.Cargo.lock": ROOT / "coglets/memory/runner/Cargo.lock",
     }.items():
         shutil.copyfile(source, out / name)
     run(["rustc", "-Vv"], out / "rustc.txt", env)

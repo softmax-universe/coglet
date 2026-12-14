@@ -253,6 +253,70 @@ independent duration/deadline stops; do not rely on Python polling for safety.
 Transport revocation discards unsent private frames, disconnects if one was
 partially sent, and retains historical action outcomes for reconciliation.
 
+## Local decision utilities
+
+`coglet_surface.decision` is an optional, pure local utility, not a guest SDK,
+provider integration, public wire type, or new capability. Callers supply an
+already-recorded `ChoiceAnswer` / `NoulAnswer`, or an `Exception` instance for a
+backend error. The helpers never call providers, fetch credentials, retry, invoke
+callbacks or execute actions. They do not serialize or authenticate recordings.
+Legality, grant checks, recording provenance, fallback policy and eventual effects
+remain entirely with the caller; recheck current legality/grants before effects.
+
+`LegalMenu` snapshots 2..255 `(label, candidate)` pairs from a plain list/tuple.
+Distributions must be plain dicts; custom containers/subclasses are refused
+without invoking their methods. This is input hygiene, not a Python sandbox. As in
+host `crates/coglet-llm/src/decide.rs`, one option is invalid (handle that case
+explicitly in caller policy), labels are unique nonempty strings of at most 1024
+UTF-8 bytes, and a Choice distribution must cover exactly the menu and sum to
+1,000,000. `Selected.candidate` is the exact original object, never a copy.
+Mutating a candidate after menu creation remains the caller's responsibility.
+
+All probabilities and thresholds use integer millionths, 0..1,000,000 inclusive;
+bools, floats (even `1.0`), and out-of-range values refuse. Threshold equality
+selects/classifies. Invalid configuration raises `ValueError`; malformed or
+unoffered answers, backend errors and insufficient confidence return `Escalation`
+with a reason. No automatic fallback value or callback runs. Confidence is
+backend-reported, not a claim of calibrated or qualified provider behavior.
+
+Run this self-contained example locally with `uv run python` from this directory.
+The recorded answer is caller-supplied and performs no I/O:
+
+```python
+from coglet_surface import (
+    ChoiceAnswer, Escalation, LegalMenu, NoulAnswer, Selected, route_noul,
+)
+
+hold = {"intent": "hold"}
+inspect = {"intent": "inspect"}
+menu = LegalMenu([("hold", hold), ("inspect", inspect)])
+recorded_answer = ChoiceAnswer(
+    choice="inspect", probabilities={"hold": 100_000, "inspect": 900_000},
+    confidence=900_000,
+)
+selection = menu.select(recorded_answer, threshold=800_000)
+if isinstance(selection, Selected):
+    assert selection.candidate is inspect
+    # Caller would now revalidate legality/grants before any separate execution.
+else:
+    assert isinstance(selection, Escalation)
+    # Caller explicitly chooses a safe baseline or requests escalation.
+
+low = menu.select(recorded_answer, threshold=950_000)
+assert isinstance(low, Escalation)
+false_screen = route_noul(NoulAnswer(noul=10_000), threshold=900_000)
+assert not isinstance(false_screen, Escalation)
+assert false_screen.value is False  # Confident false is NOT approval.
+```
+
+`route_noul` uses `max(P(true), P(false))` for confidence and returns a
+`NoulDecision(value, confidence)` only when confident, preserving truth separately
+from certainty. An exact 50/50 tie always escalates. A `NoulDecision` object (true
+or false) is not an authorization token; inspect `.value` explicitly. Selection
+and classification return data only. `tests/test_decision.py` exercises the real
+README example, menu bounds, exact candidate identity, strict probability and
+distribution validation, threshold boundaries, Noul polarity and no callbacks.
+
 ## Reference-device scope
 
 `ReferenceDevice` is an explicit no-visual semantic expression renderer plus

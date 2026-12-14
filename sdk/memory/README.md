@@ -194,16 +194,130 @@ prompt or policy-installation limits.
 `tests/context.rs` covers exact TTL boundaries, byte/char/count refusal, atomic
 admission, monotonic-time refusal and overflow-safe time comparisons.
 
+## Outcome-weighted influence (`influence`)
+
+Opt-in MemCryst component (docs/ideas/minimal-invoke-harness-and-memcryst-skill-coevolution.md).
+`influence::Ledger` is a separate bounded state next to an `index::Index`; record text,
+provenance and revisions are never read for mutation, and nothing in the guest wire,
+`recall.rs` or the DISCERN belief ledger changes. It is a library API only: no runtime
+default, no new authority.
+
+- `Ledger::recall(index, episode, query, limit)` runs `Index::query`, orders the candidates
+  by weight (descending, then opaque ID ascending) and binds the exact served
+  `(id, revision)` pairs to the caller-numbered episode. `serve` does the same for
+  candidates the caller already filtered for authorization; `rank` ranks without binding.
+- `record_outcome(episode, id, revision, score_permille)` folds a score in `-1000..=1000`.
+  Unknown, evicted, unserved, wrong-revision and stale-revision feedback refuse; the same
+  score again is `Feedback::Duplicate` (no change); a different score refuses.
+- Weight is `1_000_000 * sum / (1000 * (count + 4))`: fixed-point, damped by 4 prior
+  zero-score outcomes, strictly inside `(-1e6, 1e6)`. A new record revision restarts at 0.
+- `rerank_hits` composes weights with real `recall::Hit`s (`boosted_score` scales the score
+  to 50%..150%); text and `chance_ppm` are copied unchanged, no hit is added or dropped.
+- Bounds: 2048 records, 256 retained episodes (FIFO eviction), 8 records per episode,
+  1 MiB canonical JSON. Only at the record bound, never-scored records no retained episode
+  references are pruned; scored records are kept (a full ledger of scored records refuses). Episode numbers strictly increase, so an evicted episode can never
+  be served again or take feedback: eviction cannot allow a replayed double count. Every
+  mutation builds a replacement and swaps only after bounds pass.
+- `encode`/`decode` are canonical (decode refuses anything that does not re-encode
+  identically); `digest` is FNV-1a over those bytes for replay equality.
+
+Not included: Router `invoke`, policy compilation, automatic scoring of outcomes, hub
+persistence or any runtime wiring.
+
+Test: `cargo test --locked -p coglet-memory --test influence`.
+
+## Logarithmic temporal compression (`TemporalTimeline`)
+
+Generic, domain-agnostic episodic memory that stays `O(log T)` instead of a flat ring
+buffer. Events are opaque text; time is injected logical milliseconds. Additive: no ABI,
+fast-loop or guest change. Types live in `temporal` (re-exported from `diary`), consolidation policy in `sleep`, the
+renderer in `context`; `temporal-compression.mjs` is the JS/Node mirror.
+
+| Tier | Holds | Default cap | Created when |
+| --- | --- | --- | --- |
+| L0 | verbatim events | `hot_limit` 20 | every append |
+| L1 | immutable episode summary -> L0 child IDs | `l1_limit` 8 | L0 > `hot_limit`: oldest `rollup_chunk` (10) events, or up to a `boundary` (completed goal) |
+| L2 | immutable chapter digest -> L1 child IDs | `l2_limit` 8 | L1 > `l1_limit`: oldest `l2_fanin` (4) episodes |
+| L2 depth>=2 | digest of digests (the "L3" chapters) | counted in `l2_limit` | L2 > `l2_limit`: oldest `l2_fanin` digests fold and the result becomes the oldest chapter |
+| Facts (L3) | durable fact / preference / landmark, exact text | `max_facts` 64 | fact hook, on every L0 -> L1 promotion |
+
+- Live prompt-visible items are bounded by the config, so rendered size grows with the
+  number of fold *levels* (`log T`), not with events seen. Folded and evicted items move to
+  archives and are never deleted.
+- `Hooks { summarizer, facts }` are injected. A summarizer that errors, times out (the host
+  maps that to `Err`) or returns blank falls back to `fallback_summary`, so consolidation
+  cannot fail and the no-summarizer path is fully deterministic. Replies are capped at
+  `max_summary_chars`. The fact hook sees the exact events being archived; a fact too long
+  to store whole is dropped rather than truncated.
+- `events_for(id)` drills any L1/L2 summary (live or folded) down to its exact original L0
+  events; `query_events(range, keyword)` searches live + archived events.
+- `render_timeline` renders `[L2 chapters] -> [L1 episodes] -> [facts] -> [L0 hot window]`
+  as `{prefix, facts, hot}`. Headers carry no counters. An append that triggers no rollup
+  leaves `prefix` and `facts` byte-identical (prompt-cache hit); an L0 -> L1 rollup only
+  *extends* `prefix`; only an L1 -> L2 (or deeper) fold rewrites it, once per `l2_fanin`
+  episodes.
+- `to_json` / `from_json` persist every tier, link and archive canonically and reject
+  dangling links, bad accounting or tier overflow. The JS `serialize()` output is
+  byte-identical to Rust for the same feed (`tests/fixtures/temporal-700.json`).
+
+Tests: `tests/temporal.rs` (Rust, 13 cases), `temporal-compression.test.mjs` (`node --test`,
+13 cases), and `tests/temporal_js.rs`, which runs the JS suite under `cargo test`.
+
 ## Inbox remains append-only
 
-No runtime, guest inbox, ABI or spec changes are included. ABI 1.0 explicitly
+No runtime inbox, ABI or spec changes are included. ABI 1.0 explicitly
 forbids truncation/rotation; current consumers pin `index` to line position and
 persist their own cursors. Removing a prefix either leaves invalid indices or
 rebases lines/wakes behind the guest's cursor. A host-only opt-in cannot repair
 arbitrary guest-owned cursor bytes or alter these semantics transparently.
-The existing fast-loop and memory guest 1 MiB inbox-read ceiling therefore remains;
-no >1 MiB cumulative-throughput/compaction proof is claimed. The runtime receiver
+The fast-loop uses bounded range reads and an atomic byte/index checkpoint,
+removing its lifetime 1 MiB read ceiling. The memory guest scans bounded rows and
+retains only the wake batch, preserving its existing cursor-plausibility checks.
+Both have >1 MiB cumulative-throughput tests; neither physically compacts bytes. The runtime receiver
 itself appends without a dedicated 1 MiB inbox-size check (ordinary snapshot,
 transport and host budgets still apply); the documented 1 MiB cliff is in these
 consumers. A future reviewed ABI migration must address acknowledgment, base
 cursor, durable wake/ID custody, archives and replay before enabling compaction.
+
+## Native background Sleep runner
+
+`background::BackgroundSleep` executes `Sleep::run` on one named native worker
+(not in Wasm). Submit an owned immutable `Cut`; admission is single-flight with
+no growing queue. `finish` polls without waiting and commits the baseline only
+when the embedding's publication callback succeeds. Refusal retains the exact
+result for retry. `Sleep::restore` requires the full trusted historical dependency
+union, never just the currently kept records. Worker shutdown closes and joins.
+The existing byte/character/ask/step budgets apply unchanged.
+
+`coglets/memory/src/sleep.rs::SleepRunner` is the native step-loop integration:
+it polls completed consolidation, prunes ephemeral context, widens the Cut with
+all historical context sources, and schedules a due snapshot. Call it after
+committed trace/memory steps, including idle steps. No thread reads live mutable
+trace/corpus state. The embedding supplies the already pinned Cut and retains
+sole-Store custody; the publication callback must reauthorize the complete union
+and atomically persist output/checkpoint. This local runner does not install
+policy, dispatch asks, export to providers, or introduce an authority bypass.
+
+Tests: `tests/background.rs` exercises actual worker execution, bounded single
+flight, all output budgets, publication refusal, restart taint and shutdown;
+`coglets/memory/tests/sleep.rs` drives the step-loop and expired context pruning.
+
+## Authority descriptors, write-before-read barrier, attribution gate
+
+`coglet_memory::authority` and `coglet_memory::barrier` are in-process component
+proof (no wire/ABI, no host I/O); the embedding owner serializes access.
+
+- `authority::derive` gives a summary the MINIMUM authority of its sources (an
+  `Evidence` + `Policy` summary is `Evidence`; a higher request is refused) and the
+  INTERSECTION of the sources' audiences. A deriver outside any source's audience is
+  refused, never silently dropping that source.
+- `barrier::Store` assigns each write a global sequence at `stage` and makes it
+  visible at `publish`; `head` advances only over a contiguous published prefix. A
+  read pinned to `S` returns `Behind` until every write `<= S` is visible, so a
+  reader never sees pre-barrier state. `abandon` releases a stalled sequence.
+- A read by a non-owner without a `sharing` entry returns `Denied`, identical to an
+  absent entity, and never falls back to an older readable version.
+- `barrier::attribute` promotes a learning change only if it beats baseline by a
+  margin and the sham, blocked-persistence, restart and rollback controls do not.
+
+

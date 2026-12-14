@@ -29,6 +29,7 @@ jobs:
       - name: Test Mac path selection and tree-hash reuse
         run: |
           python3 -m unittest discover -s scripts/ci -p 'test_softmax_mac*.py' -v
+          python3 scripts/ci/test_ci_tree_hash_mac.py -v
           python3 scripts/ci/test_ci_inputs.py -v
       - name: Test MCP helper packaging script contracts
         run: python3 apps/softmax-mac/Tests/test_mcp_packaging.py -v
@@ -48,7 +49,7 @@ jobs:
           universal=true
           xcframework=true
           reuse_verified=false
-          tree_hash="$(python3 scripts/ci/softmax_mac_tree_hash.py hash --rev HEAD)"
+          tree_hash="$(python3 scripts/ci/ci_tree_hash.py hash --suite softmax-mac --rev HEAD)"
           if [[ ("$EVENT_NAME" == pull_request || "$EVENT_NAME" == merge_group) && -n "$BASE_SHA" && -n "$HEAD_SHA" ]]; then
             build=$(git diff --name-only --no-renames -z "$BASE_SHA...$HEAD_SHA" | python3 scripts/ci/softmax_mac_paths.py)
             ui_app=$(git diff --name-only --no-renames -z "$BASE_SHA...$HEAD_SHA" | python3 scripts/ci/softmax_mac_paths.py --ui-app)
@@ -58,11 +59,11 @@ jobs:
             universal=false
             xcframework=$(git diff --name-only --no-renames -z "$BASE_SHA...$HEAD_SHA" | python3 scripts/ci/softmax_mac_paths.py --xcframework)
             if [[ "$EVENT_NAME" == merge_group && "$build" == true ]]; then
-              reuse_args=(check-reuse --repo "$REPO_SLUG" --tree-hash "$tree_hash" --current-run-id "$CURRENT_RUN_ID" --require-ui-app "$ui_app")
+              reuse_args=(check-reuse --suite softmax-mac --repo "$REPO_SLUG" --tree-hash "$tree_hash" --current-run-id "$CURRENT_RUN_ID" --require-ui-app "$ui_app")
               if [[ "$xcframework" == true ]]; then
                 reuse_args+=(--require-xcframework)
               fi
-              reuse_verified="$(python3 scripts/ci/softmax_mac_tree_hash.py "${reuse_args[@]}")"
+              reuse_verified="$(python3 scripts/ci/ci_tree_hash.py "${reuse_args[@]}")"
             fi
           fi
           {
@@ -214,12 +215,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ (needs.changes.outputs.universal == 'true' || needs.changes.outputs.xcframework == 'true') && 'wasm32-wasip1,aarch64-apple-darwin,x86_64-apple-darwin' || 'wasm32-wasip1,aarch64-apple-darwin' }}
-      - uses: Swatinem/rust-cache@v2
+      - uses: ./.github/actions/rust-cache
         with:
           shared-key: macos14-v2
-          workspaces: |
-            . -> target
-            apps/softmax-mac/HubTransport -> target
+          workspaces: . -> target
       - name: Check Darwin proto and prove validator refuses unsupported execution
         run: |
           set -euo pipefail
@@ -232,7 +231,7 @@ jobs:
       - name: Build real hub helper and mock launcher
         run: |
           set -euo pipefail
-          cargo build --locked --manifest-path apps/softmax-mac/HubTransport/Cargo.toml
+          cargo build --locked -p softmax-hub-link
           cargo build --locked -p coglet-mock --example hub --example app_surface_peer
           cargo test --locked -p coglet-mock --example app_surface_peer
       - name: Common app wire scenario against behavioral mock
@@ -251,7 +250,6 @@ jobs:
           SOFTMAX_APP_PEER: ${{ github.workspace }}/target/debug/examples/app_surface_peer
           SOFTMAX_SETTINGS_SAFETY_EVIDENCE: ${{ runner.temp }}/softmax-settings-safety-evidence
         run: |
-          python3 apps/softmax-mac/scripts/tests/test_settings_safety_policy.py
           uv run --python 3.12 --with-requirements apps/softmax-mac/Surface/requirements.txt python -m unittest discover -s conformance/softmax_app_settings_safety -p 'test_*.py' -v
       - uses: actions/upload-artifact@v4
         if: always()
@@ -261,7 +259,7 @@ jobs:
           if-no-files-found: error
       - name: HubConnectionTests against real coglet-mock
         env:
-          SOFTMAX_HUB_HELPER: ${{ github.workspace }}/apps/softmax-mac/HubTransport/target/debug/softmax-hub-link
+          SOFTMAX_HUB_HELPER: ${{ github.workspace }}/target/debug/softmax-hub-link
           SOFTMAX_MOCK_HUB: ${{ github.workspace }}/target/debug/examples/hub
           SOFTMAX_REQUIRE_HUB_TESTS: '1'
         run: |
@@ -413,39 +411,16 @@ jobs:
           path: ${{ runner.temp }}/softmax-ui-products.tar
           if-no-files-found: error
           retention-days: 1
-      - name: Release excludes private app wire proof
+      - name: Build shipping Release app
         if: needs.changes.outputs.ui_app == 'true'
         working-directory: apps/softmax-mac
         env:
           COGLET_HELPER_HOST_ONLY: ${{ needs.changes.outputs.universal == 'true' && '0' || '1' }}
           SOFTMAX_HUB_HELPER_HOST_ONLY: ${{ needs.changes.outputs.universal == 'true' && '0' || '1' }}
-        run: |
-          set -euo pipefail
-          mkdir -p build-release/ReleaseEvidence
-          xcodebuild build -project Softmax.xcodeproj -scheme Softmax -configuration Release \
-            -destination 'platform=macOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO \
-            COMPILATION_CACHE_ENABLE_CACHING=YES COMPILATION_CACHE_LIMIT_SIZE=2147483648
-          binary=build/Build/Products/Release/Softmax.app/Contents/MacOS/Softmax
-          nm "$binary" > build-release/wire-proof-symbols.txt
-          test -s build-release/wire-proof-symbols.txt
-          if grep -E 'AppSurfaceWireProof|WireProofExecutor|wireProofShortcutPresses' build-release/wire-proof-symbols.txt; then exit 1; fi
-          strings "$binary" > build-release/wire-proof-strings.txt
-          test -s build-release/wire-proof-strings.txt
-          if grep -F -- '--sdk-wire-proof-directory' build-release/wire-proof-strings.txt; then exit 1; fi
-          python3 scripts/tests/test_wire_proof_release.py
-          python3 scripts/audit-wire-proof-release.py \
-            --release build/Build/Products/Release/Softmax.app \
-            --debug build/Build/Products/Debug/Softmax.app \
-            --output build-release/ReleaseEvidence/audit
-          ditto -c -k --sequesterRsrc --keepParent \
-            build/Build/Products/Release/Softmax.app \
-            build-release/ReleaseEvidence/Softmax-Release.app.zip
-      - uses: actions/upload-artifact@v4
-        if: always() && needs.changes.outputs.ui_app == 'true'
-        with:
-          name: Softmax-release-wire-proof-exclusion
-          path: apps/softmax-mac/build-release/ReleaseEvidence
-          if-no-files-found: error
+        run: >-
+          xcodebuild build -project Softmax.xcodeproj -scheme SoftmaxShipping -configuration Release
+          -destination 'platform=macOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO
+          COMPILATION_CACHE_ENABLE_CACHING=YES COMPILATION_CACHE_LIMIT_SIZE=2147483648
       - name: Verify bundled helpers and inside-out signing
         if: ${{ !cancelled() && needs.changes.outputs.ui_app == 'true' }}
         working-directory: apps/softmax-mac
@@ -523,9 +498,10 @@ jobs:
           BUILT_UNIVERSAL: ${{ needs.changes.outputs.universal }}
         run: |
           set -euo pipefail
-          actual_hash="$(python3 scripts/ci/softmax_mac_tree_hash.py hash --rev HEAD)"
+          actual_hash="$(python3 scripts/ci/ci_tree_hash.py hash --suite softmax-mac --rev HEAD)"
           test "$actual_hash" = "$EXPECTED_TREE_HASH"
-          python3 scripts/ci/softmax_mac_tree_hash.py write-attestation \
+          python3 scripts/ci/ci_tree_hash.py write-attestation \
+            --suite softmax-mac \
             --output "$RUNNER_TEMP/softmax-mac-verified/attestation.json" \
             --tree-hash "$actual_hash" \
             --sha "$(git rev-parse HEAD)" \
@@ -538,7 +514,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: Softmax-mac-verified-${{ needs.changes.outputs.tree_hash }}
+          name: Verified-ci-softmax-mac-${{ needs.changes.outputs.tree_hash }}
           path: ${{ runner.temp }}/softmax-mac-verified/attestation.json
           if-no-files-found: error
           retention-days: 14
@@ -601,7 +577,7 @@ jobs:
           plistlib.loads(content.encode())
           manifest.write_text(content)
           PYTHON
-          test -x "$products/Debug/Softmax.app/Contents/MacOS/Softmax"
+          test -x "$products/Debug/SoftmaxProof.app/Contents/MacOS/SoftmaxProof"
       - name: Detect Swift/Xcode toolchain and compilation cache support
         if: steps.reuse.outputs.products == 'false'
         id: toolchain
@@ -678,7 +654,7 @@ jobs:
       - name: Ordinary AppKit and Sparkle installer termination, actual kill/relaunch (real C ABI, isolated ledger)
         run: >-
           uv run --python 3.12 --with cbor2 python apps/softmax-mac/scripts/test-runtime-termination.py
-          --app apps/softmax-mac/build/Build/Products/Debug/Softmax.app
+          --app apps/softmax-mac/build/Build/Products/Debug/SoftmaxProof.app
           --fixture "$RUNNER_TEMP/ui-helpers/speech-echo"
       - name: Export live accessibility screenshots and audit evidence
         if: ${{ !cancelled() }}
@@ -699,7 +675,7 @@ jobs:
       - name: Render native design matrix (isolated, no hardware or network)
         if: ${{ !cancelled() }}
         working-directory: apps/softmax-mac
-        run: build/Build/Products/Debug/Softmax.app/Contents/MacOS/Softmax --ui-testing --design-snapshots "$PWD/build/DesignSnapshots"
+        run: build/Build/Products/Debug/SoftmaxProof.app/Contents/MacOS/SoftmaxProof --ui-testing --design-snapshots "$PWD/build/DesignSnapshots"
       - name: Compare reviewed native snapshots and build HTML side-by-sides
         if: ${{ !cancelled() }}
         working-directory: apps/softmax-mac

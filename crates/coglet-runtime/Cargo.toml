@@ -44,6 +44,7 @@ tokio = { version = "1", features = ["io-util", "io-std", "macros", "rt-multi-th
 cc = "1"
 
 [dev-dependencies]
+coglet-fast-loop = { path = "../../sdk/fast-loop" }
 wasmparser = "=0.245.1"
 coglet-transform = { path = "../coglet-transform" }
 coglet-factory-host = { path = "../../coglets/factory/host" }

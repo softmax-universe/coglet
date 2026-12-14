@@ -1095,7 +1095,7 @@ cargo clippy --locked -j 2 -p coglet-hub --all-targets -- -D warnings
 python3 crates/coglet-hub/run_conformance.py
 ```
 
-The last command drives **10 unchanged `conformance/hub/event-*.json` cases**
+The last command drives **10 unchanged `conformance/hub2/event-*.json` cases**
 through the shared language-neutral harness and a test-only stdio/iroh adapter.
 Every request crosses an actual encrypted Session into this Kernel. The adapter
 also reopens the durable store and checks admitted event/audit counts before the

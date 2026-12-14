@@ -529,6 +529,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "coglet-factory"
+version = "0.1.0"
+dependencies = [
+ "coglet-db",
+ "coglet-factory-host",
+ "coglet-fast-loop",
+ "coglet-guest-rust",
+ "coglet-llm",
+ "coglet-mock",
+ "coglet-proto",
+ "coglet-runtime",
+ "coglet-types",
+ "hex",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "wat",
+]
+
+[[package]]
 name = "coglet-factory-host"
 version = "0.1.0"
 dependencies = [
@@ -553,6 +575,7 @@ version = "0.1.0"
 dependencies = [
  "coglet-guest-rust",
  "coglet-types",
+ "rusqlite",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -630,12 +653,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "coglet-hosted-memory"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "coglet-hub",
+ "coglet-memory",
+ "coglet-memory-runner",
+ "coglet-proto",
+ "coglet-runtime",
+ "hex",
+ "iroh",
+ "libc",
+ "serde_json",
+]
+
+[[package]]
 name = "coglet-hub"
 version = "0.1.0"
 dependencies = [
  "coglet-db",
  "coglet-engine",
  "coglet-engine-wamr",
+ "coglet-fast-loop",
  "coglet-gate",
  "coglet-guest-rust",
  "coglet-llm",
@@ -692,6 +732,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "coglet-memory-guest-host-proof"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "coglet-engine",
+ "coglet-memory",
+ "coglet-runtime",
+ "coglet-types",
+ "hex",
+ "serde_json",
+ "wasmparser 0.245.1",
+]
+
+[[package]]
+name = "coglet-memory-runner"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "coglet-hub",
+ "coglet-memory",
+ "coglet-proto",
+ "coglet-runtime",
+ "coglet-types",
+ "hex",
+ "iroh",
+ "libc",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "coglet-mock"
 version = "0.1.0"
 dependencies = [
@@ -711,6 +784,22 @@ dependencies = [
  "tempfile",
  "tokio",
  "wat",
+]
+
+[[package]]
+name = "coglet-narrator"
+version = "0.1.0"
+dependencies = [
+ "coglet-engine",
+ "coglet-engine-wamr",
+ "coglet-engine-wasmtime",
+ "coglet-fast-loop",
+ "coglet-guest-rust",
+ "coglet-memory",
+ "coglet-transform",
+ "coglet-types",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -746,6 +835,7 @@ dependencies = [
  "coglet-engine",
  "coglet-engine-wamr",
  "coglet-factory-host",
+ "coglet-fast-loop",
  "coglet-fs",
  "coglet-guest-rust",
  "coglet-hub",
@@ -770,6 +860,16 @@ dependencies = [
  "tokio",
  "wasmparser 0.245.1",
  "wat",
+]
+
+[[package]]
+name = "coglet-sandbox-proof"
+version = "0.1.0"
+dependencies = [
+ "coglet-engine-wamr",
+ "coglet-runtime",
+ "hex",
+ "serde_json",
 ]
 
 [[package]]
@@ -820,6 +920,18 @@ version = "0.1.0"
 dependencies = [
  "ciborium",
  "regex",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "coglet-visualizer-native"
+version = "0.1.0"
+dependencies = [
+ "coglet-runtime",
+ "coglet-types",
+ "hex",
+ "libc",
  "serde",
  "serde_json",
 ]
@@ -2124,6 +2236,16 @@ dependencies = [
  "tokio",
  "tracing",
  "url",
+]
+
+[[package]]
+name = "iroh-driver"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "iroh",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -3640,6 +3762,21 @@ checksum = "c3d1e2c7f27f8d4cb10542a02c49005dbd6e93095799d6f3be745fae9f8fedd4"
 dependencies = [
  "libc",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "softmax-hub-link"
+version = "0.1.0"
+dependencies = [
+ "coglet-hub",
+ "coglet-mock",
+ "coglet-proto",
+ "hex",
+ "iroh",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]

@@ -1,0 +1,15 @@
+{
+  "version": "1.0",
+  "id": "coglet:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "subscriptions": [],
+  "required_capabilities": [],
+  "exclusive_outputs": [],
+  "budgets": {
+    "compute": 100000000,
+    "compute_mode": "wamr-2.4.3-fast-cumulative-v1",
+    "memory_pages": 256,
+    "wall_time_us": 5000000,
+    "max_events": 16,
+    "host_bytes": 16000000
+  }
+}

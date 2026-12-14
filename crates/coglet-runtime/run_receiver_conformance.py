@@ -125,7 +125,7 @@ if __name__ == "__main__":
         suite = Path(state) / "hub"
         suite.mkdir()
         for case in selected:
-            (suite / f"{case}.json").symlink_to(ROOT / f"conformance/hub/{case}.json")
+            (suite / f"{case}.json").symlink_to(ROOT / f"conformance/hub2/{case}.json")
         run(
             [
                 str(ROOT / "conformance/run"),

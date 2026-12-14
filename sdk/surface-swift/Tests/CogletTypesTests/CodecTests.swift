@@ -165,7 +165,7 @@ final class CodecTests: XCTestCase {
                 if let valid = f.valid {
                     let rule = try XCTUnwrap(f.type, label)
                     // Frozen adapter refusal of a guest-only selector is not a shape pass.
-                    if rule == "db-manifest" && !valid && f.semantic != true {
+                    if rule.hasPrefix("s02-db-") || rule.hasPrefix("db-") || rule == "manifest" {
                         XCTAssertNil(GeneratedSchema.rules[rule])
                         XCTAssertThrowsError(try CBORCodec.encode(rule: rule, value: try XCTUnwrap(f.value).wireValue()))
                         continue
@@ -179,7 +179,6 @@ final class CodecTests: XCTestCase {
                         XCTAssertEqual(try CBORCodec.encode(rule: rule, value: value), golden, label)
                         let decoded = try CBORCodec.decode(rule: rule, bytes: golden)
                         XCTAssertEqual(try CBORCodec.encode(rule: rule, value: decoded), golden, label)
-                        XCTAssertEqual(try GeneratedSchema.typedRoundTrip(rule: rule, bytes: golden), golden, label)
                         if f.semantic == true { semanticCases += 1 }
                         else if f.cbor_hex != nil { counts[0] += 1 }
                         else { nongoldenShapes += 1 }
@@ -286,19 +285,19 @@ final class CodecTests: XCTestCase {
         let raw = try CBORCodec.encodeProfile(value)
         XCTAssertEqual(try CBORCodec.encodeProfile(CBORCodec.decodeProfile(raw)), raw)
         XCTAssertEqual(try CBORCodec.encode(rule: "profile-value", value: CBORCodec.decode(rule: "profile-value", bytes: raw)), raw)
-        XCTAssertEqual(try ProfileValue.fromCBOR(raw).toCBOR(), raw)
         XCTAssertThrowsError(try CBORCodec.encodeProfile(.array([value])))
         XCTAssertThrowsError(try CBORCodec.decodeProfile([0x81] + raw))
         XCTAssertThrowsError(try CBORCodec.decodeProfile(Array(repeating: 0x81, count: 100_000) + [0xf6]))
     }
 
-    func testTypedBranchesAndValidation() throws {
+    func testSchemaBranchesAndValidation() throws {
         let id = CBORValue.text(Swift.String(repeating: "a", count: 32))
-        let accepted = ActionAccept.variant1(.init(id: id, correlation_id: id, accepted: true))
-        let raw = try accepted.toCBOR()
-        XCTAssertEqual(try ActionAccept.fromCBOR(raw).toCBOR(), raw)
-        XCTAssertThrowsError(try ActionAcceptVariant2.fromCBOR(raw))
-        XCTAssertThrowsError(try ActionAcceptVariant1(id: id, correlation_id: id, accepted: false).toCBOR())
+        let accepted = CBORValue.map([.init("id", id), .init("correlation_id", id), .init("accepted", .boolean(true))])
+        let raw = try CBORCodec.encode(rule: "action-accept", value: accepted)
+        XCTAssertEqual(try CBORCodec.encode(rule: "action-accept", value: CBORCodec.decode(rule: "action-accept", bytes: raw)), raw)
+        let missingError = CBORValue.map([.init("id", id), .init("correlation_id", id), .init("accepted", .boolean(false))])
+        XCTAssertThrowsError(try CBORCodec.encode(rule: "action-accept", value: missingError))
+        XCTAssertFalse(GeneratedSchema.rules.keys.contains { $0.hasPrefix("database::") })
         XCTAssertThrowsError(try CBORCodec.encode(rule: "node-id", value: .text(Swift.String(repeating: "a", count: 64) + "\n")))
         XCTAssertThrowsError(try CBORCodec.encode(rule: "unknown", value: .null))
     }

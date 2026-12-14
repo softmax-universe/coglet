@@ -206,7 +206,7 @@ public final class SurfaceSession {
     public func retainedAdmittedActions() throws -> [CBORValue] {
         try ledger.records.sorted { $0.key < $1.key }.compactMap { _, record in
             guard record.accept["accepted"] == .boolean(true) else { return nil }
-            return try SurfaceWire.decode(record.envelope, from: .runtime)["body"]!["action"]!
+            return try SurfaceWire.decode(record.envelope, from: .runtime, contractProfile: contractProfile)["body"]!["action"]!
         }
     }
     public var isKilled: Bool { ledger.killed }

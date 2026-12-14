@@ -79,13 +79,14 @@ replace durable runner correlation/content-digest receipt handling.
 
 ## Bounds / lookup semantics
 
-Guest v1: batch 16 wakes, inbox 1,048,576 bytes, one canonical inbox row 16,384
+Guest v1: batch 16 wakes, lifetime inbox read with bounded 64 KiB ranges,
+one canonical inbox row 16,384
 bytes, seed 1,048,576 bytes, candidates 65,536 bytes, state at most
 `2 * MAX_INDEX_BYTES + 2 * MAX_CANDIDATE_BYTES + 1024` bytes (including the
 JSON-escaped exact candidate binding). Full reads allocate through
 the host before the component checks length; the runtime's host-byte and memory
-budgets must bound admission. The ordinary inbox cannot rotate: at the ceiling,
-new work refuses; runner retention/migration is not implemented here.
+budgets must bound admission. The inbox scan retains only this batch’s named rows,
+not lifetime history. The ordinary inbox cannot rotate; storage remains append-only.
 
 The unmodified index v1 bounds apply: 2,048 records; ID/provenance fields 128 bytes;
 text 2,048 bytes/record and 262,144 total; query 4,096 bytes/16 unique terms;

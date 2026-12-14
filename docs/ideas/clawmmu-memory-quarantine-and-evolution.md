@@ -1,5 +1,5 @@
 ---
-status: idea
+status: in-progress
 priority: high
 issue: 655
 source: ClawMMU (arXiv:2610.28093), Keep the Receipts, Kernel-Managed Shared Memory (arXiv:2609.10144), Exact Invalidation, STRATA, Attributing Agent Learning (NeurIPS 2026 AgenticOS)
@@ -49,7 +49,7 @@ Today `MemoryCoglet`'s `MemoryWrite` supports `supersedes: Id?`, and `MemoryResu
 
 ## Acceptance Criteria
 
-- [ ] **IFC & out-of-band revocation test:** Deriving a summary from `Evidence`-tagged and `Policy`-tagged notes produces `authority = Evidence` ($\min$-authority), and restoring an older CAOS checkpoint after bumping the out-of-band revocation counter still blocks access to the revoked scope fail-closed.
-- [ ] **Quarantine & `supersedes` chain test:** Writing a superseding `MemoryWrite` preserves the prior dated receipt below the quarantine divider (zero hard-deletes) and preserves valid evolutionary traversal in `Journalist` while holding exact invalidation edges for still-valid targets.
-- [ ] **Write-before-read barrier & privacy test:** Concurrent `Journalist` write + reader `memory.query` never observes stale pre-barrier state once sequence-pinned, and cross-owner queries without a matching `sharing_policy` fail closed (0 leaks).
-- [ ] **Sham/restart/rollback attribution benchmark:** Evaluating a `MemoryCoglet` learning change against sham history, restart, and rollback controls confirms gains disappear under sham/blocked-persistence baselines before promotion.
+- [x] **IFC & out-of-band revocation test** (`sdk/memory/tests/quarantine.rs`, `sdk/memory/tests/barrier.rs`): Deriving a summary from `Evidence`-tagged and `Policy`-tagged notes produces `authority = Evidence` ($\min$-authority), and restoring an older CAOS checkpoint after bumping the out-of-band revocation counter still blocks access to the revoked scope fail-closed.
+- [ ] **Quarantine & `supersedes` chain test** (receipts and zero hard-deletes shipped in `coglet_memory::quarantine`; `Journalist` traversal and exact-invalidation edge compaction still open): Writing a superseding `MemoryWrite` preserves the prior dated receipt below the quarantine divider (zero hard-deletes) and preserves valid evolutionary traversal in `Journalist` while holding exact invalidation edges for still-valid targets.
+- [x] **Write-before-read barrier & privacy test** (`coglet_memory::barrier`, `sdk/memory/tests/barrier.rs`; the in-process store is the component, wiring into `Journalist`/`memory.query` is separate): Concurrent `Journalist` write + reader `memory.query` never observes stale pre-barrier state once sequence-pinned, and cross-owner queries without a matching `sharing_policy` fail closed (0 leaks).
+- [x] **Sham/restart/rollback attribution benchmark** (`coglet_memory::barrier::attribute`, offline component gate): Evaluating a `MemoryCoglet` learning change against sham history, restart, and rollback controls confirms gains disappear under sham/blocked-persistence baselines before promotion.

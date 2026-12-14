@@ -6,7 +6,7 @@ mock. The existing Rust `app_surface_peer` is the schema-validating runtime-side
 **driver**, not the surface under test. Neither scenario nor runner imports XCUI,
 Swift state, Python model state, or a fixture clock.
 
-The common scenario checks closed/open/read/window events, Settings general/audio
+The common scenario checks closed/open/read/window events, Settings general/hotkey
 navigation and view events, actual two-row pagination (stable revisions, distinct
 IDs/cursors, termination), focus/read/event, exact-envelope replayed receipts,
 fixed invalid-schema and wrong-epoch refusals, fresh post-refusal reads, idle
@@ -57,7 +57,7 @@ Settings controls through the real Python SDK. Each `change_control` step reads
 the original value, chooses a genuinely different toggle/selection/text value,
 invokes it once, checks a fresh committed event and exact readback, restores via
 the ordinary action, then exercises retained retry receipts. Pressing the actual
-Settings Audio tab is checked through a resulting route/event/read. No test
+Settings Voice & Shortcuts tab is checked through a resulting route/event/read. No test
 imports the native or mock model into the oracle.
 
 `test_softmax_app_controls_common_wire_conformance` runs that identical scenario
