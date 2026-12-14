@@ -209,6 +209,78 @@ impl Expr {
         })
     }
 }
+// Walk declarations before cloning: charge strings/containers and bound recursive
+// rule/program depth even though serde can construct deeper trusted Rust values.
+fn meter_expr(e: &Expr, b: &mut Budget, depth: u8) -> Result<(), EvalError> {
+    if depth > 64 {
+        return Err(EvalError::Invalid);
+    }
+    b.charge(1)?;
+    match e {
+        Expr::Literal { value } => {
+            copy(value, b, 0)?;
+        }
+        Expr::Read { pointer } | Expr::Item { pointer } => b.charge(pointer.len() as u64)?,
+        Expr::Not { expr } | Expr::Count { list: expr } | Expr::Changed { expr } => {
+            meter_expr(expr, b, depth + 1)?
+        }
+        Expr::All { exprs } | Expr::Any { exprs } => {
+            for e in exprs {
+                meter_expr(e, b, depth + 1)?;
+            }
+        }
+        Expr::Eq { left, right } | Expr::Lt { left, right } => {
+            meter_expr(left, b, depth + 1)?;
+            meter_expr(right, b, depth + 1)?;
+        }
+        Expr::Some { list, predicate }
+        | Expr::MinBy {
+            list,
+            key: predicate,
+        } => {
+            meter_expr(list, b, depth + 1)?;
+            meter_expr(predicate, b, depth + 1)?;
+        }
+        Expr::Call { name, args } => {
+            b.charge(name.len() as u64)?;
+            for e in args {
+                meter_expr(e, b, depth + 1)?;
+            }
+        }
+    }
+    Ok(())
+}
+fn meter_step(step: &Step, b: &mut Budget, depth: u8) -> Result<(), EvalError> {
+    if depth > 64 {
+        return Err(EvalError::Invalid);
+    }
+    b.charge(1)?;
+    match step {
+        Step::Act { capability, args } => {
+            b.charge(capability.len() as u64)?;
+            for (k, v) in args {
+                b.charge(k.len() as u64)?;
+                copy(v, b, 0)?;
+            }
+        }
+        Step::Watch { watch } => {
+            b.charge(watch.name.len() as u64)?;
+            meter_expr(&watch.expr, b, 0)?;
+        }
+        Step::Unwatch { name } | Step::Unlaw { name } => b.charge(name.len() as u64)?,
+        Step::Law { law } => {
+            b.charge(law.name.len() as u64)?;
+            meter_expr(&law.watch, b, 0)?;
+            if let Some(e) = &law.until {
+                meter_expr(e, b, 0)?;
+            }
+            for step in &law.program {
+                meter_step(step, b, depth + 1)?;
+            }
+        }
+    }
+    Ok(())
+}
 fn boolean(v: &Value) -> Result<bool, EvalError> {
     v.as_bool().ok_or(EvalError::Invalid)
 }
@@ -382,100 +454,24 @@ impl<C: Controller<Obs = Value>, K: Kernels> Adapter<'_, C, K> {
         s.tick = s.tick.saturating_add(1);
         *self.reason.borrow_mut() = None;
         *self.law_active.borrow_mut() = false;
-        // Config order gives pinned laws priority over writable laws (sorted by name).
-        let laws = self
-            .rules
-            .pinned_laws
-            .iter()
-            .chain(s.laws.values())
-            .cloned()
-            .collect::<Vec<_>>();
-        for law in laws {
+        // Prepare before committing a firing/cursor: exhaustion must not consume
+        // an allowance for an action that will never be emitted.
+        let previous = copy(obs, b, 0)?;
+        let tick = s.tick;
+        let RuleState {
+            watches,
+            watch_memory,
+            previous: old,
+            ..
+        } = &mut *s;
+        // Edges during a local reflex stay queued until a request is accepted.
+        for watch in self.rules.pinned_watches.iter().chain(watches.values()) {
             b.charge(1)?;
-            let mut m = s.law_memory.get(&law.name).cloned().unwrap_or(LawMemory {
-                armed: true,
-                ..LawMemory::default()
-            });
-            if m.retired {
+            if !tick.is_multiple_of(watch.every.max(1)) {
                 continue;
             }
-            if law
-                .until
-                .as_ref()
-                .map(|e| {
-                    e.evaluate(obs, s.previous.as_ref(), self.kernels, b)
-                        .and_then(|v| boolean(&v))
-                })
-                .transpose()?
-                .unwrap_or(false)
-            {
-                m.retired = true;
-                m.cursor = None;
-            } else {
-                let yes = score(
-                    &law.watch
-                        .evaluate(obs, s.previous.as_ref(), self.kernels, b)?,
-                )? > 0;
-                if !yes {
-                    m.false_ticks = m.false_ticks.saturating_add(1);
-                    if m.false_ticks >= law.rearm.unwrap_or(1) {
-                        m.armed = true;
-                    }
-                } else {
-                    m.false_ticks = 0;
-                }
-                if m.cursor.is_none() && yes && m.armed && law.times.is_none_or(|n| m.fired < n) {
-                    m.fired = m.fired.saturating_add(1);
-                    m.armed = law.rearm == Some(0);
-                    m.cursor = Some(0);
-                    self.journal.borrow_mut().push(
-                        json!({"reason":format!("law:{}",law.name),"tick":s.tick,"firing":m.fired}),
-                    );
-                }
-                if let Some(cursor) = m.cursor {
-                    *self.law_active.borrow_mut() = true;
-                    b.charge(1)?;
-                    let command = match law.program.get(cursor) {
-                        Some(Step::Act { capability, args }) => Some(Command {
-                            capability: capability.clone(),
-                            args: copy(&Value::Object(args.clone()), b, 0)?
-                                .as_object()
-                                .unwrap()
-                                .clone(),
-                        }),
-                        Some(step) => {
-                            let result = s.apply(step, self.rules);
-                            self.journal.borrow_mut().push(json!({"reason":format!("law:{}",law.name),"change":result.err(),"tick":s.tick}));
-                            None
-                        }
-                        None => None,
-                    };
-                    m.cursor = (cursor + 1 < law.program.len()).then_some(cursor + 1);
-                    s.law_memory.insert(law.name, m);
-                    s.previous = Some(copy(obs, b, 0)?);
-                    return Ok(command);
-                }
-            }
-            s.law_memory.insert(law.name, m);
-        }
-        let watches = self
-            .rules
-            .pinned_watches
-            .iter()
-            .chain(s.watches.values())
-            .cloned()
-            .collect::<Vec<_>>();
-        for watch in watches {
-            b.charge(1)?;
-            if !s.tick.is_multiple_of(watch.every.max(1)) {
-                continue;
-            }
-            let n = score(
-                &watch
-                    .expr
-                    .evaluate(obs, s.previous.as_ref(), self.kernels, b)?,
-            )?;
-            let m = s.watch_memory.entry(watch.name.clone()).or_default();
+            let n = score(&watch.expr.evaluate(obs, old.as_ref(), self.kernels, b)?)?;
+            let m = watch_memory.entry(watch.name.clone()).or_default();
             let above = n > watch.epsilon;
             if above && !m.above {
                 m.queued = true;
@@ -487,7 +483,92 @@ impl<C: Controller<Obs = Value>, K: Kernels> Adapter<'_, C, K> {
             .iter()
             .find(|(_, m)| m.queued)
             .map(|(n, _)| format!("watch:{n}"));
-        s.previous = Some(copy(obs, b, 0)?);
+        // Borrow programs in place; no corpus/program cloning before the meter.
+        let RuleState {
+            laws,
+            law_memory,
+            previous: old,
+            ..
+        } = &mut *s;
+        let mut chosen = None;
+        for law in self.rules.pinned_laws.iter().chain(laws.values()) {
+            b.charge(1)?;
+            let mut m = law_memory.get(&law.name).cloned().unwrap_or(LawMemory {
+                armed: true,
+                ..LawMemory::default()
+            });
+            if m.retired {
+                continue;
+            }
+            if law
+                .until
+                .as_ref()
+                .map(|e| {
+                    e.evaluate(obs, old.as_ref(), self.kernels, b)
+                        .and_then(|v| boolean(&v))
+                })
+                .transpose()?
+                .unwrap_or(false)
+            {
+                m.retired = true;
+                m.cursor = None;
+            } else {
+                let yes = score(&law.watch.evaluate(obs, old.as_ref(), self.kernels, b)?)? > 0;
+                if !yes {
+                    m.false_ticks = m.false_ticks.saturating_add(1);
+                    if m.false_ticks >= law.rearm.unwrap_or(1) {
+                        m.armed = true;
+                    }
+                } else {
+                    m.false_ticks = 0;
+                }
+                let firing =
+                    m.cursor.is_none() && yes && m.armed && law.times.is_none_or(|n| m.fired < n);
+                if firing {
+                    m.fired = m.fired.saturating_add(1);
+                    m.armed = law.rearm == Some(0);
+                    m.cursor = Some(0);
+                }
+                if let Some(cursor) = m.cursor {
+                    b.charge(1)?;
+                    // Only the selected step is copied; charge every program byte
+                    // before cloning it, including nested rule declarations.
+                    let step = law.program.get(cursor);
+                    if let Some(step) = step {
+                        meter_step(step, b, 0)?;
+                    }
+                    let command = match step {
+                        Some(Step::Act { capability, args }) => Some(Command {
+                            capability: capability.clone(),
+                            args: args.clone(),
+                        }),
+                        _ => None,
+                    };
+                    let mutation = step.filter(|s| !matches!(s, Step::Act { .. })).cloned();
+                    m.cursor = (cursor + 1 < law.program.len()).then_some(cursor + 1);
+                    chosen = Some((law.name.clone(), m, command, mutation, firing));
+                    break;
+                }
+            }
+            law_memory.insert(law.name.clone(), m);
+        }
+        s.previous = Some(previous);
+        if let Some((name, m, command, mutation, firing)) = chosen {
+            *self.law_active.borrow_mut() = true;
+            if firing {
+                self.journal
+                    .borrow_mut()
+                    .push(json!({"reason":format!("law:{name}"),"tick":tick,"firing":m.fired}));
+            }
+            s.law_memory.insert(name.clone(), m);
+            if let Some(step) = mutation {
+                let result = s.apply(&step, self.rules);
+                self.journal.borrow_mut().push(
+                    json!({"reason":format!("law:{name}"),"change":result.err(),"tick":tick}),
+                );
+            }
+            return Ok(command);
+        }
         Ok(None)
     }
 }
@@ -556,7 +637,7 @@ impl<C: Controller<Obs = Value>, K: Kernels> Controller for Adapter<'_, C, K> {
                 .state
                 .borrow_mut()
                 .watch_memory
-                .get_mut(reason.trim_start_matches("watch:"))
+                .get_mut(reason.strip_prefix("watch:").unwrap_or(reason))
             {
                 m.queued = false;
             }

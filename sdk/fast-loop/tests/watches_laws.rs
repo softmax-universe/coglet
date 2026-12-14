@@ -403,3 +403,53 @@ fn exhausted_pinned_rule_does_not_run_plan_or_llm() {
     assert_eq!(actions(&s, "fixture.plan"), 0);
     assert_eq!(requests(&s), 0);
 }
+#[test]
+fn exhaustion_does_not_consume_unemitted_firing() {
+    let mut l = law();
+    l.times = Some(1);
+    let mut d = driver(Rules {
+        pinned_laws: vec![l],
+        ..Rules::default()
+    });
+    let mut s = Sim::default();
+    d.config.tick_budget = 40;
+    tick(&d, &mut s, 1, true, false);
+    assert_eq!(actions(&s, "fixture.stop"), 0);
+    assert_eq!(reasons(&s, "law:stop"), 0);
+    d.config.tick_budget = 1000;
+    tick(&d, &mut s, 2, true, false);
+    assert_eq!(actions(&s, "fixture.stop"), 1);
+    assert_eq!(reasons(&s, "law:stop"), 1);
+}
+#[test]
+fn watch_edge_during_law_is_queued_and_replayed() {
+    let d = driver(Rules {
+        pinned_laws: vec![law()],
+        pinned_watches: vec![watch()],
+        ..Rules::default()
+    });
+    let mut s = Sim::default();
+    tick(&d, &mut s, 1, true, false);
+    assert_eq!(requests(&s), 0);
+    tick(&d, &mut s, 2, false, false);
+    tick(&d, &mut s, 3, false, false);
+    assert_eq!(requests(&s), 1);
+    assert_eq!(reasons(&s, "watch:near"), 1);
+}
+#[test]
+fn unselected_large_program_is_not_charged_or_cloned() {
+    let mut l = law();
+    l.watch = literal(json!(false));
+    l.program = vec![Step::Act {
+        capability: "fixture.stop".into(),
+        args: Map::from_iter([("large".into(), json!("x".repeat(1_000_000)))]),
+    }];
+    let mut d = driver(Rules {
+        pinned_laws: vec![l],
+        ..Rules::default()
+    });
+    d.config.tick_budget = 100;
+    let mut s = Sim::default();
+    tick(&d, &mut s, 1, false, false);
+    assert_eq!(actions(&s, "fixture.plan"), 1);
+}
