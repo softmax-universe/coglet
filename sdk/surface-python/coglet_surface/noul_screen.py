@@ -24,6 +24,9 @@ class ScreenProceed:
 
     p_true: int
 
+    def __bool__(self) -> bool:
+        return True
+
 
 @dataclass(frozen=True)
 class ScreenSkip:
@@ -31,10 +34,16 @@ class ScreenSkip:
 
     p_true: int
 
+    def __bool__(self) -> bool:
+        return False
+
 
 @dataclass(frozen=True)
 class ScreenFallback:
     """Missing or malformed recorded P(true); never treat as proceed."""
+
+    def __bool__(self) -> bool:
+        return False
 
 
 def screen_noul(p_true: object, *, threshold: int) -> ScreenProceed | ScreenSkip | ScreenFallback:

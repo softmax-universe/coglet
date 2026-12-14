@@ -159,3 +159,19 @@ def test_results_are_distinct_frozen_and_not_noul_decision():
         proceed.p_true = 0  # type: ignore[misc]
     with pytest.raises(FrozenInstanceError):
         skip.p_true = 1  # type: ignore[misc]
+
+
+def test_only_proceed_is_truthy():
+    """Naïve `if screen_noul(...)` must not treat skip/fallback as permission."""
+    assert bool(screen_noul(800_000, threshold=800_000)) is True
+    assert bool(screen_noul(799_999, threshold=800_000)) is False
+    assert bool(screen_noul(None, threshold=0)) is False
+    assert bool(screen_noul(True, threshold=0)) is False
+    calls = []
+    if screen_noul(None, threshold=0):
+        calls.append('fallback proceeded')
+    if screen_noul(0, threshold=1):
+        calls.append('skip proceeded')
+    if screen_noul(1, threshold=1):
+        calls.append('proceed')
+    assert calls == ['proceed']
