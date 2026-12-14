@@ -1,5 +1,5 @@
 use coglet_proto::speech_act::{self as act, Envelope, Error, Performative, *};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 fn envelope() -> Envelope {
     Envelope {
