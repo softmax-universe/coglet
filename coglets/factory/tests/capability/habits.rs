@@ -131,7 +131,12 @@ fn catalog_routes_only_abstention_and_surprise_to_slow_planner() {
     assert_eq!(calls.get(), 2);
     assert!(
         catalog
-            .decide(&request, &state, &[habit.skill_id.clone()], plan)
+            .decide(
+                &request,
+                &state,
+                std::slice::from_ref(&habit.skill_id),
+                plan
+            )
             .is_err()
     );
     assert_eq!(calls.get(), 3);
