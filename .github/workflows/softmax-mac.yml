@@ -339,7 +339,8 @@ jobs:
           if [[ "$SWIFT_CAS_ENABLED" == "1" ]]; then
             swift_args+=(-Xswiftc -explicit-module-build -Xswiftc -cache-compile-job -Xswiftc -cas-path -Xswiftc "$SWIFT_CAS_PATH")
           fi
-          swift test --package-path apps/softmax-mac "${swift_args[@]}" --skip RuntimeHostTests
+          # These modules ran above with their required helper/interpreter fixtures.
+          swift test --package-path apps/softmax-mac "${swift_args[@]}" --skip 'RuntimeHostTests|MCPAdapterTests|SoftmaxAppSurfaceTests'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
