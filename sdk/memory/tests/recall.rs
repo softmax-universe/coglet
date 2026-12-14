@@ -27,6 +27,67 @@ fn store() -> Store {
     Store::new(Config::default()).unwrap()
 }
 
+fn names() -> std::collections::BTreeMap<String, String> {
+    [("ann".to_string(), "Annie".to_string())].into()
+}
+
+#[test]
+fn perspective_render_preserves_references_inside_escaped_quotes() {
+    let n = names();
+    // Escaped inner quotes do not close the outer quotation: {ann} stays literal.
+    let text = r#"bob said "she told me \"{ann}\" and left" then {ann} left"#;
+    assert_eq!(
+        render(text, "bob", Some(&n)),
+        r#"bob said "she told me \"{ann}\" and left" then Annie left"#
+    );
+    // Odd runs of backslashes (3) still escape; the quote and backslash bytes are untouched.
+    let text = r#""a \\\"{ann}\\\" b" {ann}"#;
+    assert_eq!(render(text, "ann", Some(&n)), r#""a \\\"{ann}\\\" b" you"#);
+    // A lone escaped quote outside any quotation never opens one.
+    assert_eq!(
+        render(r#"x \" {ann} y"#, "bob", Some(&n)),
+        r#"x \" Annie y"#
+    );
+}
+
+#[test]
+fn perspective_render_even_backslashes_allow_quote_delimiter() {
+    let n = names();
+    // Two backslashes are an escaped backslash, so the quote after them is a real delimiter.
+    assert_eq!(
+        render(r#"path \\"{ann}\\" {ann}"#, "bob", Some(&n)),
+        r#"path \\"{ann}\\" Annie"#
+    );
+    assert_eq!(
+        render(r#"\\\\"{ann}" {ann}"#, "bob", Some(&n)),
+        r#"\\\\"{ann}" Annie"#
+    );
+    // Backslashes before a reference do not leak into the next quote's parity.
+    assert_eq!(
+        render(r#"\{ann}\"{ann}\" {ann}"#, "bob", Some(&n)),
+        r#"\Annie\"Annie\" Annie"#
+    );
+}
+
+#[test]
+fn perspective_render_resumes_substitution_after_closing_quote() {
+    let n = names();
+    assert_eq!(
+        render(
+            r#"{ann} said "x \"{ann}\" y {ann}" then {ann}."#,
+            "ann",
+            Some(&n)
+        ),
+        r#"You said "x \"{ann}\" y {ann}" then you."#
+    );
+    // Unterminated quotation stays literal to the end; no-quote text is unchanged.
+    assert_eq!(
+        render(r#"{ann} "open \"{ann}\" {ann}"#, "bob", Some(&n)),
+        r#"Annie "open \"{ann}\" {ann}"#
+    );
+    assert_eq!(render("no refs \\ here", "bob", None), "no refs \\ here");
+}
+
 #[test]
 fn unused_episode_recall_chance_is_half_after_ten_memory_days() {
     // (1 + 19/81 * 10)^-0.5 = 0.5467: the FSRS curve's "about half" at ten days.
