@@ -4,6 +4,7 @@
 pub mod database;
 pub mod explicit_state;
 
+pub mod composite_score;
 pub mod decision;
 
 #[cfg(feature = "async-read")]
