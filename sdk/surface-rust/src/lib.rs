@@ -12,6 +12,7 @@ pub mod error;
 pub mod fixture_clock;
 pub mod ids;
 pub mod reference;
+pub mod score;
 pub mod speech;
 pub mod store;
 pub mod surface;
