@@ -351,3 +351,252 @@ fn serialized_bytes(value: &impl Serialize, max: usize) -> Result<usize, Error> 
     serde_json::to_writer(&mut counter, value).map_err(|_| Error::Limit("snapshot bytes"))?;
     Ok(counter.used)
 }
+
+// ---------------------------------------------------------------------------------------
+// Logarithmic temporal consolidation (L0 -> L1 -> L2, durable L3 facts).
+//
+// Policy half of the pyramid; the data model and archive live in `diary`, the immutable-
+// prefix renderer in `context`. Summarization is *injected*: a host passes an LLM-backed
+// callback, and any error, timeout, panic-free `Err`, or empty/blank result transparently
+// falls back to a deterministic extractive summary, so consolidation never fails and is
+// replayable when no callback is supplied.
+// ---------------------------------------------------------------------------------------
+use crate::temporal::{
+    Fact, FactKind, MAX_FACT_KEY_CHARS, MAX_FACT_VALUE_CHARS, SummaryMethod, TemporalEvent,
+    TemporalSummary, TemporalTimeline,
+};
+
+/// What a summarizer callback is asked to condense.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SummaryRequest {
+    /// 1 = condense raw L0 events into an episode; 2 = fold summaries into a digest.
+    pub level: u8,
+    /// `(id, text)` of each child, oldest first.
+    pub items: Vec<(String, String)>,
+    /// Hard cap on the reply, in chars (longer replies are truncated deterministically).
+    pub max_chars: usize,
+}
+
+/// A durable fact proposed by the fact hook during L0 -> L1 promotion.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FactCandidate {
+    pub kind: FactKind,
+    pub key: String,
+    pub value: String,
+}
+
+pub type SummarizerFn<'a> = &'a dyn Fn(&SummaryRequest) -> Result<String, String>;
+pub type FactHookFn<'a> = &'a dyn Fn(&[TemporalEvent]) -> Vec<FactCandidate>;
+
+/// Injected consolidation callbacks. Both optional.
+#[derive(Default, Clone, Copy)]
+pub struct Hooks<'a> {
+    /// LLM or custom summarizer. `Err` (incl. a timeout the host maps to `Err`) falls back.
+    pub summarizer: Option<SummarizerFn<'a>>,
+    /// Fires on every L0 -> L1 promotion with the exact events being archived.
+    pub facts: Option<FactHookFn<'a>>,
+}
+
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn clip(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        return text.to_string();
+    }
+    let keep = max.saturating_sub(1);
+    let mut out: String = text.chars().take(keep).collect();
+    out.push('…');
+    out
+}
+
+/// Deterministic extractive summary: id span, then up to four evenly spaced items
+/// (always first and last), each clipped to an equal share of the budget.
+pub fn fallback_summary(req: &SummaryRequest) -> String {
+    let n = req.items.len();
+    if n == 0 {
+        return String::new();
+    }
+    let head = format!(
+        "{}-{} ({} {}): ",
+        req.items[0].0,
+        req.items[n - 1].0,
+        n,
+        if req.level == 1 {
+            "events"
+        } else {
+            "summaries"
+        }
+    );
+    let picks: Vec<usize> = if n <= 4 {
+        (0..n).collect()
+    } else {
+        let mut v: Vec<usize> = (0..4).map(|k| k * (n - 1) / 3).collect();
+        v.dedup();
+        v
+    };
+    let room = req.max_chars.saturating_sub(head.chars().count());
+    let per = (room / picks.len()).saturating_sub(3).max(8);
+    let body = picks
+        .iter()
+        .map(|&i| clip(&one_line(&req.items[i].1), per))
+        .collect::<Vec<_>>()
+        .join(" | ");
+    clip(&format!("{head}{body}"), req.max_chars)
+}
+
+fn summarize(req: &SummaryRequest, hooks: &Hooks<'_>) -> (String, SummaryMethod) {
+    if let Some(f) = hooks.summarizer
+        && let Ok(text) = f(req)
+    {
+        let text = one_line(&text);
+        if !text.is_empty() {
+            return (clip(&text, req.max_chars), SummaryMethod::Injected);
+        }
+    }
+    (fallback_summary(req), SummaryMethod::Fallback)
+}
+
+fn upsert_fact(t: &mut TemporalTimeline, cand: FactCandidate, source: &str) -> Option<String> {
+    let key = one_line(&cand.key);
+    let value = one_line(&cand.value);
+    if key.is_empty()
+        || value.is_empty()
+        || key.chars().count() > MAX_FACT_KEY_CHARS
+        || value.chars().count() > MAX_FACT_VALUE_CHARS
+    {
+        // Never truncate a durable fact: an unrepresentable one is dropped whole.
+        return None;
+    }
+    let fact = Fact {
+        kind: cand.kind,
+        key: key.clone(),
+        value,
+        source: source.to_string(),
+    };
+    if let Some(slot) = t.facts.iter_mut().find(|f| f.key == key) {
+        *slot = fact;
+    } else {
+        t.facts.push(fact);
+        while t.facts.len() > t.config.max_facts {
+            let old = t.facts.remove(0);
+            t.archived_facts.push(old);
+        }
+    }
+    Some(key)
+}
+
+/// Run all due rollups after an append. Infallible and bounded.
+pub(crate) fn consolidate(
+    t: &mut TemporalTimeline,
+    hooks: &Hooks<'_>,
+    report: &mut crate::temporal::AppendReport,
+) {
+    let max_chars = t.config.max_summary_chars;
+    // L0 -> L1.
+    while t.l0.len() > t.config.hot_limit {
+        let window = t.config.rollup_chunk.min(t.l0.len());
+        let take = t.l0[..window]
+            .iter()
+            .position(|e| e.boundary)
+            .map_or(window, |i| i + 1);
+        let chunk: Vec<TemporalEvent> = t.l0.drain(..take).collect();
+        let id = format!("s1-{}", t.next_l1);
+        t.next_l1 += 1;
+        let req = SummaryRequest {
+            level: 1,
+            items: chunk
+                .iter()
+                .map(|e| (e.id.clone(), e.text.clone()))
+                .collect(),
+            max_chars,
+        };
+        let (text, method) = summarize(&req, hooks);
+        if let Some(f) = hooks.facts {
+            for cand in f(&chunk) {
+                if let Some(key) = upsert_fact(t, cand, &id) {
+                    report.facts_upserted.push(key);
+                }
+            }
+        }
+        let (first, last) = (&chunk[0], &chunk[chunk.len() - 1]);
+        let summary = TemporalSummary {
+            id: id.clone(),
+            level: 1,
+            depth: 0,
+            first_seq: first.seq,
+            last_seq: last.seq,
+            first_at_ms: first.at_ms,
+            last_at_ms: last.at_ms,
+            event_count: chunk.len() as u64,
+            text,
+            children: chunk.iter().map(|e| e.id.clone()).collect(),
+            method,
+        };
+        for e in chunk {
+            t.event_archive.insert(e.id.clone(), e);
+        }
+        t.l1.push(summary);
+        report.created.push(id);
+    }
+    // L1 -> L2.
+    while t.l1.len() > t.config.l1_limit {
+        let kids: Vec<TemporalSummary> = t.l1.drain(..t.config.l2_fanin).collect();
+        let id = format!("s2-{}", t.next_l2);
+        t.next_l2 += 1;
+        let folded = fold(&id, kids, hooks, max_chars, t);
+        t.l2.push(folded);
+        report.created.push(id);
+    }
+    // L2 -> deeper L2 (recursive "L3" chapters): bounded live count, unbounded span.
+    while t.l2.len() > t.config.l2_limit {
+        let kids: Vec<TemporalSummary> = t.l2.drain(..t.config.l2_fanin).collect();
+        let id = format!("s2-{}", t.next_l2);
+        t.next_l2 += 1;
+        let folded = fold(&id, kids, hooks, max_chars, t);
+        t.l2.insert(0, folded);
+        report.created.push(id);
+    }
+}
+
+fn fold(
+    id: &str,
+    kids: Vec<TemporalSummary>,
+    hooks: &Hooks<'_>,
+    max_chars: usize,
+    t: &mut TemporalTimeline,
+) -> TemporalSummary {
+    let req = SummaryRequest {
+        level: 2,
+        items: kids
+            .iter()
+            .map(|k| (k.id.clone(), k.text.clone()))
+            .collect(),
+        max_chars,
+    };
+    let (text, method) = summarize(&req, hooks);
+    let (first, last) = (&kids[0], &kids[kids.len() - 1]);
+    let out = TemporalSummary {
+        id: id.to_string(),
+        level: 2,
+        depth: kids
+            .iter()
+            .map(|k| if k.level == 2 { k.depth } else { 0 })
+            .max()
+            .unwrap_or(0)
+            + 1,
+        first_seq: first.first_seq,
+        last_seq: last.last_seq,
+        first_at_ms: first.first_at_ms,
+        last_at_ms: last.last_at_ms,
+        event_count: kids.iter().map(|k| k.event_count).sum(),
+        text,
+        children: kids.iter().map(|k| k.id.clone()).collect(),
+        method,
+    };
+    for k in kids {
+        t.summary_archive.insert(k.id.clone(), k);
+    }
+    out
+}
