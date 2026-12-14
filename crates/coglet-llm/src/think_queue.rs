@@ -23,7 +23,7 @@
 //! * Every failure leaves the scheduler state unchanged (fail closed).
 //!   A coglet holds at most one queue entry or slot; completion and cancellation
 //!   release it exactly once.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::fmt;
 
 /// Hard ceilings so a bad config cannot build an unbounded scheduler.
@@ -145,6 +145,93 @@ pub struct Stats {
     pub running: usize,
 }
 
+/// Telemetry retains the first 128 distinct `(route, why)` pairs seen after
+/// opt-in. New pairs at capacity are ignored (counted in `dropped_keys`), never
+/// evicting an existing pair or merging unrelated reasons into a quantile.
+pub const MAX_WAIT_KEYS: usize = 128;
+/// Each retained pair keeps only its most recent 256 starts, in poll order.
+pub const MAX_WAIT_SAMPLES: usize = 256;
+
+/// Queue-wait snapshot for one route and guest-supplied `why` (not StartReason).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WaitQuantiles {
+    pub route: String,
+    pub why: String,
+    /// Number of retained samples, not the lifetime count of starts.
+    pub samples: usize,
+    pub p50_ms: u64,
+    pub p99_ms: u64,
+}
+
+/// Bounded, observational telemetry fed exclusively by emitted [`Start`] records.
+/// No samples/keys are allocated until enabled via [`ThinkQueue::with_wait_telemetry`].
+/// Route and why bytes are bounded by queue admission's MAX_ID_BYTES/MAX_WHY_BYTES.
+/// Counters saturate; `dropped_keys` counts starts for unretained pairs (including
+/// repeated pairs), and `evicted_samples` counts oldest samples replaced.
+#[derive(Debug, Default)]
+pub struct WaitTelemetry {
+    samples: BTreeMap<(String, String), VecDeque<u64>>,
+    dropped_keys: u64,
+    evicted_samples: u64,
+}
+
+impl WaitTelemetry {
+    fn observe(&mut self, start: &Start) {
+        // Look up by borrowed strings before cloning, including on overflow.
+        let existing = self
+            .samples
+            .iter_mut()
+            .find(|((route, why), _)| route == &start.route && why == &start.why);
+        let samples = if let Some((_, samples)) = existing {
+            samples
+        } else {
+            if self.samples.len() == MAX_WAIT_KEYS {
+                self.dropped_keys = self.dropped_keys.saturating_add(1);
+                return;
+            }
+            self.samples
+                .entry((start.route.clone(), start.why.clone()))
+                .or_default()
+        };
+        if samples.len() == MAX_WAIT_SAMPLES {
+            samples.pop_front();
+            self.evicted_samples = self.evicted_samples.saturating_add(1);
+        }
+        samples.push_back(start.waited_ms);
+    }
+
+    pub fn dropped_keys(&self) -> u64 {
+        self.dropped_keys
+    }
+
+    pub fn evicted_samples(&self) -> u64 {
+        self.evicted_samples
+    }
+
+    /// Lexicographic `(route, why)` order, with exact deterministic nearest-rank
+    /// quantiles of each retained window: sort ascending and select the 1-based
+    /// rank `ceil(percent * n / 100)`. No interpolation; for n=1 both equal the
+    /// sole sample. Empty pairs are never stored. At most MAX_WAIT_KEYS entries
+    /// and MAX_WAIT_SAMPLES scratch values per entry; no lifetime sample history.
+    pub fn quantiles(&self) -> Vec<WaitQuantiles> {
+        self.samples
+            .iter()
+            .map(|((route, why), samples)| {
+                let mut sorted: Vec<u64> = samples.iter().copied().collect();
+                sorted.sort_unstable();
+                let rank = |percent: usize| (percent * sorted.len()).div_ceil(100) - 1;
+                WaitQuantiles {
+                    route: route.clone(),
+                    why: why.clone(),
+                    samples: sorted.len(),
+                    p50_ms: sorted[rank(50)],
+                    p99_ms: sorted[rank(99)],
+                }
+            })
+            .collect()
+    }
+}
+
 struct Queued {
     seq: u64,
     req: Request,
@@ -175,6 +262,7 @@ pub struct ThinkQueue {
     next_ticket: u64,
     clock: u64,
     stats: Stats,
+    wait_telemetry: Option<WaitTelemetry>,
 }
 
 fn unit(v: f64) -> bool {
@@ -235,7 +323,20 @@ impl ThinkQueue {
             next_ticket: 0,
             clock: 0,
             stats: Stats::default(),
+            wait_telemetry: None,
         })
+    }
+
+    /// Enable bounded wait telemetry, starting with an empty observation window.
+    /// Calling this again resets telemetry only; scheduler state is unchanged.
+    pub fn with_wait_telemetry(mut self) -> Self {
+        self.wait_telemetry = Some(WaitTelemetry::default());
+        self
+    }
+
+    /// Optional wait distributions alongside aggregate [`Self::stats`] counters.
+    pub fn wait_telemetry(&self) -> Option<&WaitTelemetry> {
+        self.wait_telemetry.as_ref()
     }
 
     pub fn stats(&self) -> Stats {
@@ -407,6 +508,11 @@ impl ThinkQueue {
                 });
             }
             self.refresh(&name, now_ms);
+        }
+        if let Some(telemetry) = &mut self.wait_telemetry {
+            for start in &started {
+                telemetry.observe(start);
+            }
         }
         Ok(started)
     }
