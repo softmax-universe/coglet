@@ -282,8 +282,7 @@ class PathClassificationTests(unittest.TestCase):
             ".github/workflows/softmax-mac-release.yml",
             "scripts/ci/softmax_mac_paths.py",
             "scripts/ci/test_softmax_mac_paths.py",
-            "scripts/ci/softmax_mac_tree_hash.py",
-            "scripts/ci/test_softmax_mac_tree_hash.py",
+            "scripts/ci/test_ci_tree_hash_mac.py",
         ]
         for suite in ci_paths.SUITES:
             with self.subTest(suite=suite):

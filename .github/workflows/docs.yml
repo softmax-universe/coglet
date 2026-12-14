@@ -41,6 +41,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Run generic Factory sandbox runtime tests
+        run: node --test sdk/factory-runtime/test/*.test.mjs
       - name: Run generic Observer and Coach offline tests
         run: node --test tools/observer/test/*.test.mjs
       - name: Run Cogent strategy skill tests

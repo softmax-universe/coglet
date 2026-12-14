@@ -40,25 +40,7 @@ class IdentifierTests(unittest.TestCase):
             root = Path(tmp)
             shutil.copytree(ROOT / 'sdk/surface-python/coglet_surface', root / 'coglet_surface')
             (root / 'coglet_surface/generated.py').write_text(out['sdk/surface-python/coglet_surface/generated.py'])
-            (root / 'check.py').write_text('''import dataclasses
-from coglet_surface import generated as g
-from coglet_surface.codec import decode_profile, encode_profile
-names = ''' + repr(names) + '''
-for i, name in enumerate(names):
-    cls = getattr(g, 'Sample' + str(i))
-    member = next(f.name for f in dataclasses.fields(cls) if f.metadata['wire'] == name)
-    value = cls(**{member: 'value', 'next': 'tail'})
-    expected = {name: 'value', 'next': 'tail'}
-    raw = value.to_cbor()
-    assert raw == encode_profile(expected)
-    assert decode_profile(raw) == expected
-    assert cls.from_cbor(raw) == value
-    assert cls.from_cbor(raw).to_cbor() == raw
-for value in (g.Optional(), g.Optional(field='value'), g.Optional(field='value', next='tail')):
-    raw = value.to_cbor()
-    assert g.Optional.from_cbor(raw) == value
-    assert g.Optional.from_cbor(raw).to_cbor() == raw
-''')
+            (root / 'check.py').write_text('from coglet_surface import generated as g\nfrom coglet_surface.codec import decode, encode, encode_profile\nnames = ' + repr(names) + "\nassert not hasattr(g, 'RECORDS')\nfor i, name in enumerate(names):\n    expected = {name: 'value', 'next': 'tail'}\n    raw = encode('sample' + str(i), expected)\n    assert raw == encode_profile(expected)\n    assert decode('sample' + str(i), raw) == expected\nfor value in ({}, {'field': 'value'}, {'field': 'value', 'next': 'tail'}):\n    assert decode('optional', encode('optional', value)) == value\n")
             run(self, [sys.executable, 'check.py'], root)
 
     def test_rust_runtime_type_names_fail_closed(self):

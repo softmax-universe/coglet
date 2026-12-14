@@ -1,6 +1,6 @@
 # ADR-0029: Read expiry completion boundary
 
-- Status: Accepted scope decision; implementation gated on independent review and docs-only merge
+- Status: Accepted scope decision; shipped (PR #153 merged); implementation qualification separate
 - Date: 2026-11-24
 - Authors: Coglet runtime queued-read investigation
 - Related PR: https://github.com/softmax-universe/coglet/pull/153

@@ -108,6 +108,23 @@ impl Host for TestHost {
             0
         }
     }
+    fn read_file_range(
+        &mut self,
+        path: &str,
+        offset: u64,
+        limit: usize,
+    ) -> Result<Option<Vec<u8>>, HostError> {
+        let offset = usize::try_from(offset).map_err(|_| HostError::InvalidArgument)?;
+        Ok(self.files.get(path).map(|bytes| {
+            bytes
+                .get(offset..)
+                .unwrap_or_default()
+                .iter()
+                .take(limit)
+                .copied()
+                .collect()
+        }))
+    }
     fn read_file(&mut self, path: &str) -> Result<Option<Vec<u8>>, HostError> {
         Ok(self.files.get(path).cloned())
     }

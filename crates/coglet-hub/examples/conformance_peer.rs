@@ -30,7 +30,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         _ => return Err("unsupported isolated fixture".into()),
     };
     let scripted: Value =
-        serde_json::from_slice(&std::fs::read(format!("conformance/hub/{case}.json"))?)?;
+        serde_json::from_slice(&std::fs::read(format!("conformance/hub2/{case}.json"))?)?;
     let requests = scripted["steps"]
         .as_array()
         .ok_or("invalid case")?

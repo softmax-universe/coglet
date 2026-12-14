@@ -63,8 +63,8 @@ final class UpdateCheckCommandTests: XCTestCase {
     @MainActor func testSensitiveAdapterChecksOriginalAuthorityAtInitiation() async throws {
         let command = UpdateCheckCommand()
         var allowed = true, calls = 0, entered = false
-        let registry = ControlRegistry(revision: 0, currentRoute: { _ in "updates" })
-        try registry.mount(id: "settings.updates.check", window: "settings", route: "updates",
+        let registry = ControlRegistry(revision: 0, currentRoute: { _ in "general" })
+        try registry.mount(id: "settings.updates.check", window: "settings", route: "general",
             role: "button", label: "Check for Updates", sensitive: true, verbs: ["press"],
             value: { .map([.init("kind", .text("none"))]) }, invokeAsync: { _, context in
                 entered = true

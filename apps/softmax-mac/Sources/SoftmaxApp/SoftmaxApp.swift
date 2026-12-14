@@ -1,4 +1,5 @@
 import CogletTypes
+import ApplicationServices
 import SwiftUI
 import AppKit
 import AVFoundation
@@ -9,98 +10,6 @@ import FaceMac
 import Combine
 import SoftmaxRuntime
 import SoftmaxAppSurface
-// Diagnostic only: no I/O during navigation, no text or arbitrary model content.
-@MainActor
-enum SettingsArrowCapture {
-    enum Phase: String, Codable {
-        case arrival, downEnter, downExit, upEnter, upExit, submitEnter, submitExit
-        case selectionSet, viewAppear, viewDisappear, viewSelection, viewQuery, viewFocus
-    }
-    struct Metadata {
-        var selected: SettingsTab?
-        var previous: SettingsTab?
-        var keyCode: UInt16?
-        var eventTime: Double?
-        var queryEmpty: Bool?
-        var matchCount: Int?
-        var searchFocused: Bool?
-    }
-    struct Record: Codable {
-        let sequence: Int
-        let uptime: Double
-        let phase: Phase
-        let active: Bool
-        let hasKeyWindow: Bool
-        let responder: String?
-        let selected: String?
-        let previous: String?
-        let keyCode: UInt16?
-        let eventTime: Double?
-        let queryEmpty: Bool?
-        let matchCount: Int?
-        let searchFocused: Bool?
-    }
-    struct Document: Encodable {
-        let schema = 1
-        let boundary = "finalEscapeBeforeDispatch"
-        let complete = true
-        let dropped: Int
-        let records: [Record]
-    }
-#if DEBUG
-    static let outputURL: URL? = {
-        guard ProcessInfo.processInfo.arguments.contains("--ui-testing"),
-              let path = ProcessInfo.processInfo.environment["SOFTMAX_SETTINGS_ARROW_PROBE"] else { return nil }
-        return URL(fileURLWithPath: path)
-    }()
-    static var records: [Record] = {
-        var result: [Record] = []
-        result.reserveCapacity(1024)
-        return result
-    }()
-    static var dropped = 0
-    static var exported = false
-#endif
-    static func record(_ phase: Phase, metadata: () -> Metadata) {
-#if DEBUG
-        guard outputURL != nil, !exported else { return }
-        guard records.count < 1024 else { dropped += 1; return }
-        let value = metadata()
-        let responder = (NSApp.keyWindow?.firstResponder).map { String(String(describing: type(of: $0)).prefix(128)) }
-        records.append(Record(sequence: records.count, uptime: ProcessInfo.processInfo.systemUptime,
-            phase: phase, active: NSApp.isActive, hasKeyWindow: NSApp.keyWindow != nil,
-            responder: responder, selected: value.selected?.rawValue, previous: value.previous?.rawValue,
-            keyCode: value.keyCode, eventTime: value.eventTime, queryEmpty: value.queryEmpty,
-            matchCount: value.matchCount, searchFocused: value.searchFocused))
-#endif
-    }
-    // Only the final original Escape calls this, after earlier assertions/input.
-    // Its timing is not usable as navigation-latency evidence.
-    static func exportBeforeEscape() {
-#if DEBUG
-        guard let outputURL, !exported else { return }
-        exported = true
-        do {
-            let data = try JSONEncoder().encode(Document(dropped: dropped, records: records))
-            try data.write(to: outputURL, options: .atomic)
-        } catch {
-            // Missing export is an explicit diagnostic failure in the driver.
-        }
-#endif
-    }
-}
-
-@MainActor
-func settingsArrowCapture(_ phase: SettingsArrowCapture.Phase,
-                          selected: @autoclosure () -> SettingsTab,
-                          queryEmpty: @autoclosure () -> Bool,
-                          matchCount: @autoclosure () -> Int,
-                          searchFocused: @autoclosure () -> Bool) {
-    SettingsArrowCapture.record(phase) {
-        .init(selected: selected(), queryEmpty: queryEmpty(), matchCount: matchCount(), searchFocused: searchFocused())
-    }
-}
-
 /// Process entry. Registers app defaults before SwiftUI creates NSApplication
 /// or the delegate, then hands control to the SwiftUI app.
 @main
@@ -185,7 +94,9 @@ final class ShellModel: ObservableObject {
             if menuBarOpen { realtimeVoice?.activity() }
         }
     }
-    @Published private(set) var appControlRegistrationFailed = false
+    // Read by the adapter and proof probes. A mount can fail during a SwiftUI
+    // update, so latching failure must not invalidate the view being mounted.
+    private(set) var appControlRegistrationFailed = false
     func appControlFailure(_ failure: ControlRegistryFailure) {
         // Never log native values, errors, tokens or text-field input.
         appControlRegistrationFailed = true
@@ -274,6 +185,8 @@ final class ShellModel: ObservableObject {
         }
     }
     @Published var permissions = PermissionSnapshot(microphone: .unknown, inputMonitoring: .unknown)
+    @Published private(set) var settingsConsent = (accessibility: "unknown", screenRecording: "unknown")
+    @Published var requestingSettingsPermissions = false
     @Published var loginItem: LoginItemStatus = .unknown
     /// Sticky shell failure from an explicit user command (login item, link, copy).
     @Published var message: String?
@@ -463,6 +376,8 @@ final class ShellModel: ObservableObject {
         permissions = PermissionSnapshot(
             microphone: .microphone(rawValue: AVCaptureDevice.authorizationStatus(for: .audio).rawValue),
             inputMonitoring: .inputMonitoring(granted: CGPreflightListenEventAccess()))
+        settingsConsent = (accessibility: AXIsProcessTrusted() ? "granted" : "notGranted",
+                           screenRecording: LiveScreenRecordingPermissionProvider().hasPermission() ? "granted" : "notGranted")
         loginItem = LoginItemStatus(serviceRawValue: SMAppService.mainApp.status.rawValue)
         ptt.permissions = permissions
     }
@@ -610,7 +525,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             invalidateAppControlSnapshots()
         }
         model.configureHub()
-        model.routePermissions = { [weak self] in self?.showSettings(tab: .privacy) }
+        model.routePermissions = { [weak self] in self?.showSettings(tab: .permissions) }
         if model.state == .onboarding { showOnboarding() }
         else { model.configureTalk() }
         if ProcessInfo.processInfo.arguments.contains("--show-face") { showFace() }
@@ -859,15 +774,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 guard let self else { throw AppSurfaceFailure.unavailable }
                 return try self.appSnapshot()
             }, currentRoute: { [weak self] in self?.appRoute($0) },
-            navigate: { [weak self] window, route in
+            canonicalRoute: { window, route in
+                window == "settings" ? (SettingsTab(route: route)?.route ?? route) : route
+            }, navigate: { [weak self] window, route in
                 guard let self else { throw AppSurfaceFailure.unavailable }
                 guard !self.hasUnqualifiedAppModal, self.model.hubPairingRoute == nil,
                       !self.model.signOutConfirmationOpen, !self.model.keyboardShortcutsOpen else { throw AppSurfaceFailure.unavailable }
                 switch window {
                 case "settings":
-                    guard let tab = SettingsTab.allCases.first(where: { $0.route == route }) else {
-                        throw AppSurfaceFailure.unsupported
-                    }
+                    guard let tab = SettingsTab(route: route) else { throw AppSurfaceFailure.unsupported }
                     self.showSettings(tab: tab)
                 case "onboarding":
                     guard let index = ["welcome", "permissions", "hub"].firstIndex(of: route) else {

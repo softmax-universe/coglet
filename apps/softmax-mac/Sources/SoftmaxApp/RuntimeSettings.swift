@@ -9,8 +9,33 @@ struct RuntimeSettings: View {
     let registry: ControlRegistry
     let failure: (ControlRegistryFailure) -> Void
     var window = "settings"
-    var route = "coglets"
+    var route = "connectedapps"
+    @State private var expanded = false
     var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button {
+                expanded.toggle()
+            } label: {
+                Label("Runtime & logs", systemImage: expanded ? "chevron.down" : "chevron.right")
+            }
+            .buttonStyle(.borderless)
+            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+            .coglet(id: "settings.connections.runtime_diagnostics", registry: registry, window: window, route: route,
+                role: "disclosure", label: "Runtime & logs", verbs: ["toggle"], value: {
+                    .map([.init("kind", .text("boolean")), .init("value", .boolean(expanded))])
+                }, failure: failure, invoke: { args in
+                    guard case .map(let fields) = args,
+                          let field = fields.first(where: { $0.key == "value" }),
+                          case .boolean(let value) = field.value else {
+                        throw ControlRegistryFailure.unsupported
+                    }
+                    expanded = value
+                })
+            if expanded { diagnostics }
+        }
+    }
+
+    private var diagnostics: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Runtime: \(host.state.rawValue)").fontWeight(.semibold).accessibilityIdentifier("runtimeStatus")
             if let error = host.errorMessage { Text(error).foregroundStyle(.red).textSelection(.enabled) }

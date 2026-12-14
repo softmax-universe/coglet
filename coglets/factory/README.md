@@ -86,6 +86,161 @@ out-of-boundary results are healthy semantic outcomes. Provider failure,
 timeout, and malformed responses report degraded health. Owner summaries
 use fixed prose with ticket and request IDs in structured fields.
 
+## Target-configured script synthesis
+
+The same Factory coglet serves any embedding (Minecraft, browser work,
+robotics). The embedding adds a `target` object to the capability policy and
+Factory carries no domain prompt of its own:
+
+```json
+"target": {
+  "runtime_target": "js-sandbox-v1",
+  "target_docs": "API, conventions, examples (<= 12 KiB)",
+  "state_schema": {"battery_pct": "number"},
+  "primitives": {"drone.goto": {"description": "Fly", "args_schema": {"x": "number"}, "constraints": ["z <= 120"]}},
+  "limits": {"max_code_bytes": 4096, "max_trial_steps": 256,
+             "allowed_syntax": ["es2020"], "forbidden_tokens": ["eval("]}
+}
+```
+
+`runtime_target` is an extensible name; `recipe-v1` admits only static recipes.
+Any other target admits executable scripts. `forbidden_tokens` are enforced
+and `allowed_syntax` is advertised. The policy stays bounded (32 KiB with a
+target, 4 KiB without). All profile text is treated as data in the prompt.
+
+The model may reply `{"outcome":"script","description","params_schema","code"}`.
+Factory validates it and proposes a `memory.skills.script.v1` patch:
+`kind:"script"`, `id:"learned_<name>"`, `description`, `params_schema`
+(`type:"object"`), `target`, `code`, `digest` (`sha256:` plus hex of the UTF-8
+code bytes), `max_trial_steps` and the catalog fingerprint. Read it with
+`Repository::retained_skill_patch`; `retained_skill_recipe` still returns
+recipes only. Loops, persistence, state reads, receipt branching and
+parameters are code, so a `requires_new_primitive_or_world_capability` reply
+is accepted only for a primitive that is neither advertised nor a control-flow
+concept. Otherwise it gets the repair pass below.
+
+Repair is bounded to one pass. A script failing validation, or a bogus
+missing-primitive claim, is re-asked once with structured `diagnostics`; a
+second failure ends as `rejected`. After a host trial of a retained script, the
+embedding can submit the same `skill_name` with
+`trial_feedback: {proposal_id, digest, diagnostics}` (<= 4 KiB). Factory checks
+the digest against the retained script and runs one repair prompt containing
+`previous_script` and `diagnostics`. The result carries `repaired_from`, and a
+repaired script cannot be repaired again. Factory never executes code.
+Trials and installation belong to the host runtime.
+
+## JavaScript host integration (`sdk/factory-runtime`)
+
+The reusable [Node SDK](../../sdk/factory-runtime/index.mjs) exports `runSkill`,
+`trialSkill`, `synthesizeTargetSkill` and `CancelledError`. Node 22 or later is
+required; no npm dependencies or provider credentials are needed. Run
+`npm test --prefix sdk/factory-runtime` (also required by the docs CI gate).
+
+Required invariant: a Target Profile describes capabilities; it never grants
+hardware, browser, filesystem, network or installation authority. The embedding
+must provision the authenticated Factory policy, validate arguments/constraints
+and current grants in its adapter, and explicitly authorize installation.
+`args_schema`, `state_schema` and textual `constraints` are synthesis guidance,
+not an SDK schema validator. Never route `ctx.act` directly to an unrestricted
+method dispatcher. `factory.request` is denied even if advertised.
+
+Suggested integration:
+
+```js
+import {runSkill, trialSkill, synthesizeTargetSkill}
+  from '../../sdk/factory-runtime/index.mjs';
+
+const targetProfile = {
+  runtime_target: 'js-sandbox-v1',
+  target_docs: 'Define async function run(ctx, params). Await ctx.act and ctx.sleep. '
+    + 'Use ctx.state() for a frozen snapshot, and stop on cancellation.',
+  state_schema: {battery_pct: 'number'},
+  primitives: {'drone.goto': {description: 'Fly to an authorized waypoint',
+    args_schema: {x: 'number'}, constraints: ['z <= 120']}},
+  limits: {max_code_bytes: 4096, max_trial_steps: 256,
+    allowed_syntax: ['es2020'], forbidden_tokens: ['eval(']},
+};
+const result = await synthesizeTargetSkill({
+  port, // embedding-owned authenticated Factory port, described below
+  ticket: '0123456789abcdef0123456789abcdef',
+  request: {goal: 'Visit the waypoint', skill_name: 'visit', expires_at: 100000},
+  targetProfile,
+  trial: artifact => trialSkill(artifact, {primitives: targetProfile.primitives,
+    initialState: {battery_pct: 80}, maxActs: 256, timeoutMs: 1000,
+    params: {x: 12}}),
+});
+// After separate host installation/authorization:
+await runSkill(result.patch, {targetProfile, params: {x: 12},
+  state: () => embedding.snapshot(),
+  act: (op, args, {signal}) => embedding.actAuthorized(op, args, {signal}),
+  signal: ownerAbortController.signal,
+});
+```
+
+The same runtime accepts a browser profile (`browser.click`, etc.) without
+changing SDK code. Parameters, snapshots, receipts and results must be JSON data;
+functions, class instances, buffers and host errors never cross the realm.
+Snapshots are deep-frozen guest copies, refreshed after each awaited capability
+reply; retain no reference to embedding state. `ctx.state()` is synchronous and
+returns the latest delivered snapshot, not a shared live object. An action's
+returned value is the adapter's actual JSON receipt, not a synthesized success.
+The host must honor its supplied AbortSignal for effects already in flight:
+worker termination cannot undo an external effect or stop arbitrary host code.
+
+`ctx.sleep(ms)` clamps to 0–10000ms. `ctx.signal.aborted`,
+`ctx.signal.throwIfAborted()`, `ctx.cancelled` and `ctx.onCancel(fn)` support
+cooperative exit; `onCancel` returns an unsubscribe function. `ctx.log(msg)` is
+limited to 100 notes of 1024 characters. Capabilities, pending calls, code,
+receipts, snapshots, CPU ticks, action rate and invocation lifetime are bounded.
+Defaults are 100 actions/second, 10000 total actions, 100ms CPU ticks and a
+30-second invocation deadline; the host can lower them through
+`maxActionsPerSecond`, `maxActs`, `tickMs`, `timeoutMs`. Persistent skills need
+an explicit longer host deadline (at most one hour). Abort permits 75ms for
+cooperative cleanup, then terminates the worker and rejects with
+`CancelledError`; no further capabilities are admitted. `cancelledCleanly` on
+that error distinguishes cooperative exit from forced preemption.
+
+Isolation mechanism: disposable worker, restricted V8 heap, disabled vm string
+and Wasm code generation, frozen intrinsic graphs, null-prototype capability
+objects, and JSON-only messages. No host function/object is injected into vm;
+only realm-local `globalThis` exists. Dynamic import has no loader. `process`,
+`require`, `fetch`, `fs`, timers and console are unavailable. This is defense in
+depth for synthesized code in a trusted embedding, NOT a proof of "zero escape":
+Node explicitly does not define `vm` as a security boundary, and workers share
+the Node process. Do not use it to run hostile multi-tenant code or claim OS
+isolation. Hard memory/CPU guarantees against engine faults require a separate
+embedding execution boundary, not additional vm flags.
+
+`trialSkill` returns `{ok, error, actsObserved, cancelledCleanly}`. It checks
+syntax/signature, capability admission, at least one mock action, and either a
+finite exit or cooperative cancellation within 100ms after its trial timer.
+Forced termination is not a clean cancellation pass. The trial clock starts
+when the realm is ready, separately from worker startup. Mock receipts are
+`{ok:true, op, args}`; initial state is static. This is a bounded smoke test,
+not a proof of semantic task success or physical-output safety. Hosts needing
+state transitions or domain assertions supply their own `trial` callback.
+
+The port contract is deliberately private and transport-neutral:
+
+- `await port.submitCapability({ticket, request, targetProfile})` provisions or
+  verifies the exact protected target policy, submits `factory.ticket` with
+  `payload: {capability: JSON.stringify(request)}` through the authenticated
+  immutable inbox, waits under the original deadline, then reads the committed
+  retained proposal with `Repository::retained_skill_patch`.
+- Resolve only with `{proposal_id, patch}` for that exact owner/ticket/catalog;
+  transport failures or impossible/rejected/expired results must reject. The SDK
+  checks the script target and SHA-256 digest, not authenticity or grants.
+- `request` contains the existing `ticket`, `goal`, `skill_name`, `expires_at`
+  fields. `targetProfile` belongs in policy, never the request JSON. Preserve
+  source sequence and retry identity in durable host state; this helper is not
+  a recovery journal.
+- A failed trial produces one new request with `trial_feedback` containing the
+  retained proposal ID, exact digest and bounded diagnostics. Its fresh ticket
+  is deterministically derived from the initial ticket, so transport retries
+  reuse identity. The original deadline and skill name remain unchanged. A
+  second failed trial throws; an already repaired script is never re-repaired.
+  Factory's own bounded validation-repair pass remains guest-owned.
+
 ## Bounded trusted-local tickets
 
 `src/tickets.rs` adds a private work record, not the DRAFT ticket wire protocol.

@@ -53,8 +53,9 @@ FILES = {
     "scripts/ci/test_ci_inputs.py",
     "scripts/ci/softmax_mac_paths.py",
     "scripts/ci/test_softmax_mac_paths.py",
-    "scripts/ci/softmax_mac_tree_hash.py",
-    "scripts/ci/test_softmax_mac_tree_hash.py",
+    "scripts/ci/ci_tree_hash.py",
+    "scripts/ci/test_ci_tree_hash.py",
+    "scripts/ci/test_ci_tree_hash_mac.py",
     ".github/workflows/softmax-mac.yml",
     "Cargo.toml",
     "Cargo.lock",
@@ -185,8 +186,7 @@ def is_skip_safe(suite: str, path: str) -> bool:
             ".github/workflows/softmax-mac-release.yml",
             "scripts/ci/softmax_mac_paths.py",
             "scripts/ci/test_softmax_mac_paths.py",
-            "scripts/ci/softmax_mac_tree_hash.py",
-            "scripts/ci/test_softmax_mac_tree_hash.py",
+            "scripts/ci/test_ci_tree_hash_mac.py",
         )
         if path in softmax_mac_ci_files:
             return True

@@ -16,6 +16,22 @@ impl Host for Overlay {
     fn call(&mut self, _: Operation, _: &[u8]) -> i32 {
         panic!("no host effects/logs")
     }
+    fn read_file_range(
+        &mut self,
+        p: &str,
+        offset: u64,
+        limit: usize,
+    ) -> Result<Option<Vec<u8>>, HostError> {
+        Ok(self.files.get(p).map(|bytes| {
+            bytes
+                .get(offset as usize..)
+                .unwrap_or_default()
+                .iter()
+                .take(limit)
+                .copied()
+                .collect()
+        }))
+    }
     fn read_file(&mut self, p: &str) -> Result<Option<Vec<u8>>, HostError> {
         Ok(self.files.get(p).cloned())
     }

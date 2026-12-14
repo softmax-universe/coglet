@@ -600,8 +600,8 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         guard let palette = openPalette(app) else { return }
         let search = palette.textFields["Search commands and settings"]
         let command = { (id: String) in "command_palette.command." + id }
-        let rows = ["settings-General", "settings-Hotkey", "settings-Audio", "settings-Hub", "settings-Coglets",
-                    "settings-Updates", "settings-Privacy", "settings-ConnectedApps", "face", "chat", "voice", "about"]
+        let rows = ["settings-General", "settings-Hotkey", "settings-Privacy", "settings-Connectedapps",
+                    "face", "chat", "voice", "about"]
         try captureCoverage(scope: palette, owner: "command_palette", route: "commands", tag: "default",
             sentinel: search, anchors: ["command_palette.search"] + rows.map(command),
             expecting: ["command_palette.search": (role: "text_field", verbs: ["type_text"], sensitive: false),
@@ -611,7 +611,7 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         palette.typeText("privacy")
         XCTAssertTrue(palette.buttons["About Softmax"].waitForNonExistence(timeout: 5))
         try captureCoverage(scope: palette, owner: "command_palette", route: "commands", tag: "filtered-privacy",
-            sentinel: palette.buttons["Settings → Privacy"], anchors: ["command_palette.search", command("settings-Privacy")],
+            sentinel: palette.buttons["Settings → Permissions"], anchors: ["command_palette.search", command("settings-Privacy")],
             absent: [command("about"), command("face"), command("settings-General")])
         palette.typeKey("a", modifierFlags: .command)
         palette.typeText("zz-no-matches")
@@ -1091,7 +1091,7 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         let app = try launchProbed(["--catalog-sign-out-startup-error"])
         defer { finish(app) }
         guard let settings = openSettings(app) else { return }
-        settings.buttons["settings.tab.hub"].click()
+        settings.buttons["settings.tab.connections"].click()
         let signOut = settings.buttons["settings.hub.sign_out"]
         guard signOut.waitForExistence(timeout: 5), signOut.isEnabled else {
             let evidence = XCTAttachment(string: settings.debugDescription)
@@ -1145,7 +1145,7 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         let app = try launchProbed()
         defer { finish(app) }
         guard let settings = openSettings(app) else { return }
-        settings.buttons["settings.tab.hub"].click()
+        settings.buttons["settings.tab.connections"].click()
         XCTAssertTrue(settings.buttons["settings.hub.pair"].waitForExistence(timeout: 5))
         let fresh = try XCTUnwrap(try freshProbe("sign-out-default-no-fixture"))
         XCTAssertNil(fresh.probe.signOutFixture)
@@ -1211,7 +1211,7 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         onboarding.buttons["onboarding.open_settings"].click()
         let settings = app.windows["Softmax Settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
-        settings.buttons["settings.tab.hub"].click()
+        settings.buttons["settings.tab.connections"].click()
         let settingsPair = settings.buttons["settings.hub.pair"]
         guard settingsPair.waitForExistence(timeout: 5) else { XCTFail("settings pairing entry missing"); return }
         settingsPair.click()

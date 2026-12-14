@@ -9,6 +9,8 @@
 
 ## Verification and CI
 
+- ABI spec timelines are generated in memory (`spec/tests/abi_timelines.py`, adjacent `build_*` modules), not committed. Runtime timelines remain under `conformance/abi`; `generate_runtime_abi.py --check` verifies their compact JSON. Router2 padding uses local repeat segments, expanded identically by Python/Rust; canonical-value SHA regressions pin original bytes. Catalog generation (`build_contract_bindings.py`) owns Python/Go package assets; Rust includes the canonical spec catalog directly.
+
 - Cargo: `rust-toolchain.toml`, `--locked`, private writable/disposable targets; clean afterward. Preserve `.cargo/config.toml` profiles; symbols only for debugging. Avoid lockfile/`apps/softmax-mac/` churn on Linux-only work (long Mac CI).
 - Dependency audit: `cargo install cargo-machete --version 0.9.1 --locked && cargo machete` (recursive, including standalone projects). Required rust-core: selected source, normal mode, pinned binary cache. Standalone manifests/locks/`.rs` trigger Rust CI even in skipped trees. Mirror prepare/proof never install auditor; clippy denies dead-code/unused-import warnings. NaN qualification uses `coglet_engine::nancanon`; installer provenance hashes `crates/coglet-engine/src/nancanon.rs`. Check shared `#[path]` consumers before pruning dependencies: CLI/memory host retain `wasm-encoder` for this canonicalizer. Wasmtime is explicit-only (`-p coglet-engine-wasmtime` or `--workspace`); the live ARMv7 probe lives in `tests/wamr-platforms`.
 - CI input refactors: `scripts/ci/ci_inputs.py` owns path policy, Git-tree hashing and Actions transport; adapters retain suite qualification schemas/CLIs. Rust qualification always uses immutable PR head/event SHA, with no dated ancestry waivers. Full source history remains necessary for three-dot path comparisons/reuse. Test with `python3 -m unittest discover -s scripts/ci -v`.
@@ -18,6 +20,7 @@
 - Transcript export: `cargo test --locked -p coglet-runtime --features native-engine --lib transcript_export`; without feature only projection unit test runs. Use ordinary DeviceHandler opening/binding and compiled Wasm WASI inbox reads, not host-snapshot observers.
 - Retire deferred exports at source-purge, including grant epoch replacement; transport liveness != current Surface authority. Hold real cursor reply across retirement; held submission ACK != undoing committed remote storage.
 
+- Generic Factory JS host: `npm test --prefix sdk/factory-runtime` (required docs CI). Use JSON-only capability adapters and propagate their AbortSignal; vm/worker isolation is defense in depth, not hostile-code OS isolation. `coglets/factory/README.md` defines the private synthesis port and bounded one-repair identity.
 - Generic observation: `node --test tools/observer/test/*.test.mjs` (also docs CI). `tools/observer/README.md` defines normalized SSE/JSONL episode inputs, four-turn milestone quantiles, explicit S8 audit hooks and append-only proposal ledger. Fixture pass is not live/native acceptance; Coach emits idempotent card payloads without CP mutation.
 - Flightdeck inspector: `cd surfaces/flightdeck-ui && npm ci && npm test && npx playwright install chromium && npm run test:browser`. Pass an explicit owner/helper/session `scope`; data is read-only and only layout is persisted. Keep product adapters out of the renderer.
 

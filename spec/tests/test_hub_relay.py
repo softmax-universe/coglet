@@ -58,7 +58,7 @@ class RelayOracle:
 
 class RelayContracts(unittest.IsolatedAsyncioTestCase):
     async def test_event_case_timelines_and_negative_controls(self):
-        for path in sorted((SPEC.parent / 'conformance/hub').glob('event-*.json')):
+        for path in sorted((SPEC.parent / 'conformance/hub2').glob('event-*.json')):
             case = json.loads(path.read_text())
             oracle = RelayOracle()
             frames = [oracle.admit(s['send']) for s in case['steps'] if 'send' in s]
@@ -85,7 +85,7 @@ class RelayContracts(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(oracle.forwarded, case['steps'][0]['send']['params']['events'])
 
     def test_payload_bytes_preserved(self):
-        case = json.loads((SPEC.parent / 'conformance/hub/event-batch-dedup.json').read_text())
+        case = json.loads((SPEC.parent / 'conformance/hub2/event-batch-dedup.json').read_text())
         request = case['steps'][0]['send']
         event = request['params']['events'][0]
         speech = json.loads((SPEC / 'fixtures/speech/cases.json').read_text())

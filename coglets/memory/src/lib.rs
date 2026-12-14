@@ -110,6 +110,10 @@ fn command(payload: &Value) -> Result<Command, HostError> {
 
 pub mod beliefs;
 pub mod coworld;
+mod inbox;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod sleep;
+
 fn belief_entry(
     row: &Value,
     ledger: &mut Ledger,
@@ -194,18 +198,8 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
     let mut replies = Vec::new();
     let mut belief_replies = Vec::new();
     // The inbox cannot rotate. Validate restore cursor even on manage/duplicate wakes.
-    let inbox = {
-        let bytes = ctx.read_file("/data/inbox.jsonl")?.unwrap_or_default();
-        if bytes.len() > MAX_INBOX_BYTES {
-            return Err(HostError::ResourceExhausted);
-        }
-        if !bytes.is_empty() && !bytes.ends_with(b"\n") {
-            return Err(HostError::InvalidArgument);
-        }
-        bytes
-    };
-    let lines: Vec<&[u8]> = inbox.split(|b| *b == b'\n').collect();
-    if state.next_index > (lines.len() - 1) as u64 {
+    let (line_count, lines) = inbox::announced_rows(ctx, events)?;
+    if state.next_index > line_count {
         return Err(HostError::InvalidArgument);
     }
     for event in events {
@@ -221,11 +215,9 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
             .and_then(coglet_types::Value::as_integer)
             .and_then(|i| u64::try_from(i).ok())
             .ok_or(HostError::InvalidArgument)?;
-        let line = lines
-            .get(usize::try_from(position).map_err(invalid)?)
-            .ok_or(HostError::InvalidArgument)?;
+        let line = lines.get(&position).ok_or(HostError::InvalidArgument)?;
         let row = object(line, MAX_COMMAND_BYTES)?;
-        if serde_json::to_vec(&row).map_err(invalid)? != *line {
+        if serde_json::to_vec(&row).map_err(invalid)? != **line {
             return Err(HostError::InvalidArgument);
         }
         let wire = coglet_types::Value::serialized(&row).map_err(invalid)?;

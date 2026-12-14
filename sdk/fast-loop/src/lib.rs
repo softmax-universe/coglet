@@ -19,6 +19,7 @@
 //! All loop state lives in one file under `/data`, so replaying the recorded events
 //! and inbox bytes reproduces every effect and every state byte.
 pub mod decision_stream;
+pub mod hyperskill;
 pub mod inbox;
 pub mod policy;
 pub mod prompt;
@@ -205,6 +206,9 @@ pub struct State<P> {
     pub tick: u64,
     /// Next inbox index to read.
     pub inbox_cursor: u64,
+    /// Byte checkpoint in the immutable inbox; absent on legacy state.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inbox_offset: Option<u64>,
     pub plan: Option<P>,
     pub plan_tick: u64,
     pub pending: Option<Pending>,
@@ -222,6 +226,7 @@ impl<P> Default for State<P> {
         Self {
             tick: 0,
             inbox_cursor: 0,
+            inbox_offset: None,
             plan: None,
             plan_tick: 0,
             pending: None,
@@ -322,11 +327,10 @@ impl<C: Controller> FastLoop<C> {
                 .is_err()
         {
             observed.clear();
-            // The slow path must never stop the fast path. An unreadable, oversized
-            // or damaged inbox is counted, its lines up to the wake are skipped, and
-            // any pending request simply times out. The runtime keeps the file.
+            // The slow path never stops routed observations. Read failures count
+            // as faults but do not acknowledge or discard unread inbox messages.
             state.stats.inbox_faults += 1;
-            state.inbox_cursor = upto.saturating_add(1);
+            // Retain unread custody. A transient read refusal retries on the next wake.
         }
         for event in events
             .iter()
@@ -352,42 +356,19 @@ impl<C: Controller> FastLoop<C> {
         upto: u64,
         observed: &mut Vec<InboxObservation>,
     ) -> Result<(), HostError> {
-        let bytes = ctx
-            .read_file("/data/inbox.jsonl")?
-            .ok_or(HostError::InvalidArgument)?;
-        if bytes.len() > MAX_INBOX_BYTES {
-            return Err(HostError::ResourceExhausted);
-        }
-        // Canonical JSONL: LF-terminated lines, no CR, no blank lines.
-        if !bytes.is_empty() && bytes.last() != Some(&b'\n') || bytes.contains(&b'\r') {
-            return Err(HostError::InvalidArgument);
-        }
-        let text = std::str::from_utf8(&bytes).map_err(|_| HostError::InvalidArgument)?;
-        // Every append produced a wake, so lines up to the highest wake index are all
-        // wake-announced; earlier lines were validated when first consumed and are skipped.
-        let mut staged = Vec::new();
-        let mut next = 0u64;
-        for line in text.split_terminator('\n') {
-            let index = next;
-            next += 1; // bounded by the 1 MiB file cap
-            if index < state.inbox_cursor {
-                continue;
-            }
-            if index > upto {
-                break;
-            }
-            let row: Value = serde_json::from_str(line).map_err(|_| HostError::InvalidArgument)?;
-            validate_row(&row, line, index)?;
-            staged.push(row);
-        }
-        if next <= upto {
-            return Err(HostError::InvalidArgument); // wake names a line that is not there
-        }
-        // Validated whole range first: a bad line leaves no partial application.
-        for row in &staged {
+        // Legacy states migrate once by scanning bounded rows, never whole history.
+        let offset = match state.inbox_offset {
+            Some(offset) => offset,
+            None if state.inbox_cursor == 0 => 0,
+            None => inbox::checkpoint(ctx, state.inbox_cursor)?,
+        };
+        let staged = inbox::read_rows(ctx, offset, state.inbox_cursor, upto)?;
+        // Validate the announced range before applying any observation or plan.
+        for (row, _) in &staged {
             self.apply_row(state, row, observed);
         }
-        state.inbox_cursor = upto.saturating_add(1);
+        state.inbox_offset = staged.last().map(|(_, offset)| *offset);
+        state.inbox_cursor = upto.checked_add(1).ok_or(HostError::ResourceExhausted)?;
         Ok(())
     }
 

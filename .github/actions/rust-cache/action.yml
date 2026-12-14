@@ -1,0 +1,46 @@
+name: Rust cache
+description: Restore the job-specific Rust cache on Linux or macOS; optionally pin the Linux toolchain and enable mold
+inputs:
+  key:
+    description: Job-specific Rust cache key
+    required: false
+    default: ""
+  shared-key:
+    description: Cache key shared across jobs (overrides the job-derived key)
+    required: false
+    default: ""
+  workspaces:
+    description: Newline-separated "<workspace> -> <target>" list passed to Swatinem/rust-cache
+    required: false
+    default: "."
+  use-mold:
+    description: 'On Linux x86_64, pin RUSTUP_TOOLCHAIN to the repo channel and link with mold when available'
+    required: false
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - name: Pin the repository toolchain for nested cargo invocations
+      if: inputs.use-mold == 'true'
+      shell: bash
+      # Tests spawn cargo outside the checkout, where rust-toolchain.toml is not
+      # discovered; without this they fall back to the runner default rustc and
+      # mix compiler versions in the shared target directory (E0514).
+      run: |
+        channel=$(python3 -c 'import tomllib; print(tomllib.load(open("rust-toolchain.toml", "rb"))["toolchain"]["channel"])')
+        echo "RUSTUP_TOOLCHAIN=${channel}-x86_64-unknown-linux-gnu" >>"$GITHUB_ENV"
+    - name: Enable fast Linux linker (mold)
+      if: inputs.use-mold == 'true'
+      shell: bash
+      run: |
+        if ! command -v mold >/dev/null 2>&1; then
+          sudo apt-get update -qq && sudo apt-get install -y -qq mold || true
+        fi
+        if command -v mold >/dev/null 2>&1; then
+          echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS=-C link-arg=-fuse-ld=mold" >>"$GITHUB_ENV"
+        fi
+    - uses: Swatinem/rust-cache@v2
+      with:
+        key: ${{ inputs.key }}
+        shared-key: ${{ inputs.shared-key }}
+        workspaces: ${{ inputs.workspaces }}

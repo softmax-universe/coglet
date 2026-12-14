@@ -10,8 +10,9 @@ bounded-compute and async-plan mechanics.
   verify the controller charges honestly). If a charge
   is refused the loop emits the controller's O(1) `fallback` instead and counts
   the tick as degraded. The tick itself makes no LLM call and never waits. A step
-  that carries a new `runtime.inbox` wake first reads and validates the inbox (capped
-  at 1 MiB, not charged to `Budget`), then ticks; steps without a new wake never open it.
+  that carries a new `runtime.inbox` wake reads and validates announced rows with
+  bounded 64 KiB range reads (1 MiB per row, not lifetime history, and not charged
+  to `Budget`), then ticks; steps without a new wake never open it.
 - **Slow path, asynchronous.** With nothing pending, `wants_plan` stages one
   `llm.complete` request. The reply arrives in a later step as a `runtime.inbox`
   wake over `/data/inbox.jsonl`; only the awaited request id from the configured
@@ -37,10 +38,11 @@ bounded-compute and async-plan mechanics.
   runtime's and is not compared with the event correlation_id. Numbers go through
   explicit JSON/profile-value conversion, so a build that enables serde_json
   `arbitrary_precision` behaves the same. A damaged, oversized or unreadable inbox is
-  counted (`inbox_faults`), its lines up to the wake are skipped and the fast path
-  carries on; the pending request times out. The ABI has no inbox rotation, so a
-  coglet whose inbox passes 1 MiB loses its slow path (and runs on reflexes) until
-  the runtime offers a way to trim or seek; that is a known limit.
+  counted (`inbox_faults`); unread rows and the byte/index checkpoint are retained
+  for retry while routed observations continue. The state stores `inbox_offset`
+  after successful validation/application. Legacy index-only states migrate once
+  with a streaming scan that does not retain acknowledged bodies. ABI 1.0 inbox
+  bytes remain append-only; lifetime disk/trace retention is unchanged.
 
 The budget is a work count, not wall time. It sits inside the runtime's manifest
 `compute` / `wall_time_us` limits, which stay the hard bound on any step.
