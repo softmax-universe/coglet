@@ -174,7 +174,8 @@ targets:
       base:
         PRODUCT_NAME: SoftmaxProof
         PRODUCT_MODULE_NAME: SoftmaxProofApp
-        PRODUCT_BUNDLE_IDENTIFIER: com.softmax.app
+        # XCTest/LaunchServices must not resolve this host to the shipping app.
+        PRODUCT_BUNDLE_IDENTIFIER: com.softmax.app.proof
         INFOPLIST_FILE: Info.plist
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ENABLE_APP_SANDBOX: NO
