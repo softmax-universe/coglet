@@ -69,6 +69,7 @@ pub fn corpus(files: &std::collections::BTreeMap<String, String>) -> Episode {
         archive: runtime.export_trace(&archive["trace_id"]).unwrap(),
         readings: vec![],
         expected: vec![],
+        world: None,
     }
 }
 pub fn suite(episode: &Episode) -> NativeReplaySuite {

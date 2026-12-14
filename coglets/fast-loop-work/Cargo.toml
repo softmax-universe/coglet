@@ -7,6 +7,17 @@ publish = false
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[features]
+# Exactly one guest entrypoint is exported per .wasm (the `#[coglet]` macro emits
+# the unmangled `abi_alloc`/`handle` pair). `guest-ask` is the historical default;
+# build the others with `--no-default-features --features <guest>`.
+# See build-guests.sh.
+default = ["guest-ask"]
+guest-ask = []
+guest-mission = []
+guest-many-bodies = []
+guest-body-worker = []
+
 [dependencies]
 coglet-fast-loop = { path = "../../sdk/fast-loop" }
 coglet-guest-rust = { path = "../../sdk/guest-rust" }

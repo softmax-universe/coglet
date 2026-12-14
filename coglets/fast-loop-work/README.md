@@ -4,6 +4,29 @@ The opt-in [asynchronous Body Actor protocol](actor-protocol.md) runs installed
 programs continuously without inner-loop LLM calls, with per-body preemption
 and exact physical cancellation drain.
 
+## Standalone Wasm guests
+
+Run `rustup target add wasm32-wasip1`, then
+`bash coglets/fast-loop-work/build-guests.sh /absolute/output/directory` from the
+repository root. The script builds and R3-qualifies four independent ABI guests:
+
+| Artifact | Manifest | Protected configuration |
+|---|---|---|
+| `fast-loop-ask.wasm` | `manifest.json` | `/code/fast-loop/work.json` |
+| `mission.wasm` | `mission-manifest.json` | `/code/slow-loop.json` |
+| `many-bodies.wasm` | `many-bodies-manifest.json` | `/code/many-bodies.json` |
+| `body-worker.wasm` | `body-worker-manifest.json` | `/code/body-worker.json` |
+
+Each binary exports its own `abi_alloc` and `handle`; it is not a native library
+wrapper. The dispatcher and worker never fall through to the other role or the
+Body Actor. Their opposite-role configuration is a conflict. As before, missing
+configuration is inert. These artifacts do not install host grants or dispatch
+live effects. The default Cargo feature remains `guest-ask`; manual role builds
+must select exactly one `guest-*` feature with `--no-default-features`.
+
+`python3 scripts/ci/work_execution.py` builds all four and executes native WAMR
+entrypoint checks in addition to the existing Work joins.
+
 ## Opt-in Slow Loop mission protocol (FSF-3)
 
 Install `mission-manifest.json` with protected `/code/slow-loop.json` and independent host grants. The trusted local router calls `RuntimeService::dispatch_local_slow_route` with the paired Fast and Slow coordinators, its actor and Fast's current clock to drain committed routes in order. Slow consumes the authenticated Fast route through the runtime-owned inbox wake. Pin Fast in `fast` for routes and existing `slow.control` events. The existing `planner` pin remains the source of direct `slow.intent`.

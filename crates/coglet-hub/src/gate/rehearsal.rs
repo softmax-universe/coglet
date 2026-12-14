@@ -7,6 +7,7 @@ use crate::gate::{GateFailure, hash_value, wasm_hash};
 use coglet_runtime::{NativeEngine, Runtime, cbor};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -17,6 +18,71 @@ pub struct Episode {
     /// Pointer root is {events,actions,timers,llm_requests,files}, not a world API.
     pub readings: Vec<Reading>,
     pub expected: Vec<Rule>,
+    /// Optional behavior rehearsal over the actual world: undeclared-read
+    /// trapping and counterfactual worlds. `None` keeps replay-only semantics
+    /// (and the pre-existing corpus hash).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub world: Option<World>,
+}
+/// Declared world dependencies of a candidate, mirroring the loopy arc
+/// rehearsal Proxy: native WASI file/existence/metadata/directory observations
+/// outside this declaration trap, even if their return value is ignored. Paths are absolute snapshot paths; one ending in `/` is a prefix.
+/// `/code/` is always readable (the candidate's own binary and config).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct World {
+    pub declared_reads: Vec<String>,
+    #[serde(default)]
+    pub counterfactuals: Vec<Counterfactual>,
+}
+/// A different world: declared files replaced by `overrides` (path -> lowercase
+/// hex bytes), the recorded inputs re-driven through the candidate, and the
+/// resulting observations judged by `expect` instead of the recorded effects.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Counterfactual {
+    pub id: String,
+    pub overrides: BTreeMap<String, String>,
+    pub expect: Vec<Rule>,
+}
+fn path_ok(path: &str) -> bool {
+    let file = path.strip_suffix('/').unwrap_or(path);
+    !path.starts_with("/code")
+        && (coglet_runtime::valid_path(file) || matches!(path, "/data/" | "/logs/"))
+}
+impl World {
+    pub fn validate(&self) -> Result<(), String> {
+        if self.declared_reads.iter().any(|p| !path_ok(p)) {
+            return Err("declared read must be an absolute non-/code path".into());
+        }
+        let mut ids = BTreeSet::new();
+        for cf in &self.counterfactuals {
+            if cf.id.trim().is_empty() || !ids.insert(&cf.id) || cf.expect.is_empty() {
+                return Err("counterfactual needs a unique id and expectations".into());
+            }
+            for (path, hex_bytes) in &cf.overrides {
+                if !self.declares(path)
+                    || !path_ok(path)
+                    || path.ends_with('/')
+                    || hex::decode(hex_bytes).is_err()
+                    || hex_bytes != &hex_bytes.to_lowercase()
+                {
+                    return Err(format!(
+                        "counterfactual override {path} is not a declared read"
+                    ));
+                }
+            }
+            for rule in &cf.expect {
+                rule.validate()?;
+            }
+        }
+        Ok(())
+    }
+    fn declares(&self, path: &str) -> bool {
+        self.declared_reads
+            .iter()
+            .any(|d| d == path || (d.ends_with('/') && path.starts_with(d.as_str())))
+    }
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct EpisodeScore {
@@ -98,6 +164,77 @@ fn data_files(journal: &Value) -> Value {
             .collect(),
     )
 }
+/// Inputs for one recorded step against `runtime`'s own hash chain.
+fn step_inputs(record: &Value, runtime: &Runtime) -> Value {
+    let mut inputs = json!({});
+    for k in [
+        "trace_id",
+        "coglet",
+        "step",
+        "logical_time",
+        "seed",
+        "engine",
+        "budgets",
+        "grants",
+        "events",
+        "boundary",
+    ] {
+        inputs[k] = record[k].clone();
+    }
+    inputs["previous"] = runtime
+        .records()
+        .last()
+        .map(|r| r["record_hash"].clone())
+        .unwrap_or(Value::Null);
+    inputs
+}
+/// Re-drive the recorded inputs in an altered world; judge only by rules.
+fn counterfactual(
+    base: &Value,
+    wasm: &[u8],
+    cf: &Counterfactual,
+    episode: &str,
+    policy_version: &str,
+    records: &[Value],
+    world: &World,
+) -> Result<Vec<GateFailure>, String> {
+    let mut s = base.clone();
+    for (path, bytes) in &cf.overrides {
+        s["initial_files"][path] = json!(bytes);
+    }
+    let mut runtime = Runtime::from_fixture(&s)?;
+    let mut candidate =
+        engine(wasm.to_vec(), &s)?.with_rehearsal_reads(world.declared_reads.clone());
+    let mut failures = vec![];
+    let mut trace = vec![];
+    for record in records {
+        let step = record["step"].as_u64().ok_or("missing step")?;
+        let inputs = step_inputs(record, &runtime);
+        let actual = runtime.step(&inputs, &mut candidate)?;
+        let journal = &actual["journal"];
+        if journal["status"] != "committed" {
+            failures.push(guest_failure(step, journal));
+        }
+        trace.push(TraceStep {
+            episode: format!("{episode}/cf/{}", cf.id),
+            step,
+            policy_version: policy_version.into(),
+            observation: observation(journal),
+        });
+    }
+    if !score_statements(&cf.expect, &trace).passed() {
+        failures.push(GateFailure::CounterfactualMismatch { id: cf.id.clone() });
+    }
+    Ok(failures)
+}
+fn guest_failure(step: u64, journal: &Value) -> GateFailure {
+    let detail = journal["failure"].to_string();
+    if detail.contains("undeclared rehearsal read:") {
+        GateFailure::UndeclaredRead { step, detail }
+    } else {
+        GateFailure::GuestFailure { step, detail }
+    }
+}
 fn run_episode(
     wasm: &[u8],
     prediction: &TryPrediction,
@@ -109,6 +246,9 @@ fn run_episode(
     }
     for rule in &episode.expected {
         rule.validate()?;
+    }
+    if let Some(world) = &episode.world {
+        world.validate()?;
     }
     let mut s = setup(&episode.archive)?;
     let original = hex::decode(
@@ -144,38 +284,21 @@ fn run_episode(
     s["initial_files"]["/code/build/provenance.cbor"] = json!(hex::encode(cbor(&provenance)?));
     let mut runtime = Runtime::from_fixture(&s)?;
     let mut candidate = engine(wasm.to_vec(), &s)?;
+    if let Some(world) = &episode.world {
+        candidate = candidate.with_rehearsal_reads(world.declared_reads.clone());
+    }
     let mut failures = vec![];
     let mut trace = vec![];
     let mut compute = vec![];
+
     for record in records {
-        let mut inputs = json!({});
-        for k in [
-            "trace_id",
-            "coglet",
-            "step",
-            "logical_time",
-            "seed",
-            "engine",
-            "budgets",
-            "grants",
-            "events",
-            "boundary",
-        ] {
-            inputs[k] = record[k].clone();
-        }
-        inputs["previous"] = runtime
-            .records()
-            .last()
-            .map(|r| r["record_hash"].clone())
-            .unwrap_or(Value::Null);
+        let inputs = step_inputs(record, &runtime);
         let actual = runtime.step(&inputs, &mut candidate)?;
         let journal = &actual["journal"];
+
         let step = record["step"].as_u64().ok_or("missing step")?;
         if journal["status"] != "committed" {
-            failures.push(GateFailure::GuestFailure {
-                step,
-                detail: journal["failure"].to_string(),
-            });
+            failures.push(guest_failure(step, journal));
         }
         let used = journal["usage"]["compute"]
             .as_u64()
@@ -230,6 +353,23 @@ fn run_episode(
             policy_version: prediction.policy_version.clone(),
             observation: observed,
         });
+    }
+    if let Some(world) = &episode.world {
+        let trace_id = episode.archive["trace_id"]
+            .as_str()
+            .ok_or("missing trace id")?;
+
+        for cf in &world.counterfactuals {
+            failures.extend(counterfactual(
+                &s,
+                wasm,
+                cf,
+                trace_id,
+                &prediction.policy_version,
+                records,
+                world,
+            )?);
+        }
     }
     let statements = score_statements(&episode.expected, &trace);
     if !episode.expected.is_empty() && !statements.passed() {
