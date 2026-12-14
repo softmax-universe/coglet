@@ -1,0 +1,175 @@
+{
+  "version": 1,
+  "coglets": {
+    "speaker": {
+      "guest": "coglets/speech-echo",
+      "manifest": {
+        "version": "1.0",
+        "id": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "subscriptions": [
+          "speech.end"
+        ],
+        "required_capabilities": [
+          "speech.speak_chunk"
+        ],
+        "exclusive_outputs": [],
+        "budgets": {
+          "compute": 10000000,
+          "compute_mode": "wamr-2.4.3-fast-cumulative-v1",
+          "memory_pages": 256,
+          "wall_time_us": 1000000,
+          "max_events": 64,
+          "host_bytes": 1048576
+        }
+      },
+      "grants": [
+        "speech.end",
+        "speech.speak_chunk"
+      ]
+    },
+    "builder": {
+      "guest": "coglets/fast-loop-work",
+      "manifest": {
+        "version": "1.0",
+        "id": "coglet:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "subscriptions": [
+          "intent.assign"
+        ],
+        "required_capabilities": [
+          "intent.complete",
+          "llm.complete"
+        ],
+        "exclusive_outputs": [],
+        "budgets": {
+          "compute": 10000000,
+          "compute_mode": "wamr-2.4.3-fast-cumulative-v1",
+          "memory_pages": 256,
+          "wall_time_us": 1000000,
+          "max_events": 64,
+          "host_bytes": 1048576
+        }
+      },
+      "grants": [
+        "intent.assign",
+        "intent.complete",
+        "llm.complete"
+      ]
+    },
+    "narrator": {
+      "guest": "coglets/counter",
+      "manifest": {
+        "version": "1.0",
+        "id": "coglet:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "subscriptions": [
+          "test.echo"
+        ],
+        "required_capabilities": [],
+        "exclusive_outputs": [],
+        "budgets": {
+          "compute": 10000000,
+          "compute_mode": "wamr-2.4.3-fast-cumulative-v1",
+          "memory_pages": 256,
+          "wall_time_us": 1000000,
+          "max_events": 64,
+          "host_bytes": 1048576
+        }
+      },
+      "grants": [
+        "test.echo"
+      ]
+    },
+    "policy": {
+      "guest": "coglets/fast-loop",
+      "manifest": {
+        "version": "1.0",
+        "id": "coglet:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "subscriptions": [
+          "counter.state",
+          "user.request",
+          "user.steer",
+          "world.observation",
+          "world.surprise",
+          "slow.start",
+          "slow.step",
+          "slow.resume",
+          "slow.release",
+          "slow.cancel",
+          "body.paused",
+          "action.outcome"
+        ],
+        "required_capabilities": [
+          "counter.add",
+          "llm.complete",
+          "face.say",
+          "body.stop",
+          "body.avoid",
+          "body.come",
+          "body.wait",
+          "body.advance",
+          "body.pause",
+          "slow.route",
+          "slow.control",
+          "feature.request"
+        ],
+        "exclusive_outputs": [],
+        "budgets": {
+          "compute": 100000000,
+          "compute_mode": "wamr-2.4.3-fast-cumulative-v1",
+          "memory_pages": 256,
+          "wall_time_us": 50000,
+          "max_events": 64,
+          "host_bytes": 4194304
+        }
+      },
+      "grants": [
+        "action.outcome",
+        "body.advance",
+        "body.avoid",
+        "body.come",
+        "body.pause",
+        "body.paused",
+        "body.stop",
+        "body.wait",
+        "counter.add",
+        "counter.state",
+        "face.say",
+        "feature.request",
+        "llm.complete",
+        "slow.cancel",
+        "slow.control",
+        "slow.release",
+        "slow.resume",
+        "slow.route",
+        "slow.start",
+        "slow.step",
+        "user.request",
+        "user.steer",
+        "world.observation",
+        "world.surprise"
+      ]
+    }
+  },
+  "wakes": [
+    {
+      "target": "speaker",
+      "event": "speech.end",
+      "source": "surface:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+    },
+    {
+      "target": "builder",
+      "event": "intent.assign",
+      "source": "surface:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+    },
+    {
+      "target": "policy",
+      "event": "counter.state",
+      "source": "surface:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    },
+    {
+      "target": "narrator",
+      "cron": "0 * * * *",
+      "event": "test.echo",
+      "source": "surface:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+    }
+  ]
+}
