@@ -38,7 +38,7 @@ enum SettingsArrowCapture {
         let dropped: Int
         let records: [Record]
     }
-#if DEBUG
+#if SOFTMAX_TEST_HOST
     static let outputURL: URL? = {
         guard ProcessInfo.processInfo.arguments.contains("--ui-testing"),
               let path = ProcessInfo.processInfo.environment["SOFTMAX_SETTINGS_ARROW_PROBE"] else { return nil }
@@ -53,7 +53,7 @@ enum SettingsArrowCapture {
     static var exported = false
 #endif
     static func record(_ phase: Phase, metadata: () -> Metadata) {
-#if DEBUG
+#if SOFTMAX_TEST_HOST
         guard outputURL != nil, !exported else { return }
         guard records.count < 1024 else { dropped += 1; return }
         let value = metadata()
@@ -68,7 +68,7 @@ enum SettingsArrowCapture {
     // Only the final original Escape calls this, after earlier assertions/input.
     // Its timing is not usable as navigation-latency evidence.
     static func exportBeforeEscape() {
-#if DEBUG
+#if SOFTMAX_TEST_HOST
         guard let outputURL, !exported else { return }
         exported = true
         do {

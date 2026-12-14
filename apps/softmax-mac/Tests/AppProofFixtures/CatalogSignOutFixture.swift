@@ -1,4 +1,4 @@
-#if DEBUG
+#if SOFTMAX_TEST_HOST
 import Foundation
 import SoftmaxCore
 

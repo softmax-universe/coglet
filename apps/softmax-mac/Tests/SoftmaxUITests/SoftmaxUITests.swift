@@ -804,7 +804,7 @@ final class SoftmaxUITests: XCTestCase {
         }, object: element)
         let result = XCTWaiter.wait(for: [reachable], timeout: 5)
         if result != .completed {
-            let nativeApps = NSRunningApplication.runningApplications(withBundleIdentifier: "com.softmax.app")
+            let nativeApps = NSRunningApplication.runningApplications(withBundleIdentifier: "com.softmax.app.proof")
                 .map { "pid=\($0.processIdentifier) active=\($0.isActive) policy=\($0.activationPolicy.rawValue)" }
             print("Scrolling activation: state=\(app.state.rawValue) native=\(nativeApps) frontmost=\(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none")")
             print("Unreachable scrolling target: \(element.debugDescription)\n\(app.debugDescription)")

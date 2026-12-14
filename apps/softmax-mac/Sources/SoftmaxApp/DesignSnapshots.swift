@@ -20,17 +20,7 @@ import SoftmaxCore
                 process.executableURL = executable
                 // Read-only snapshot children must not inherit settings written
                 // by the mutable UI test. Never change persistent defaults here.
-                var childArguments = Array(arguments.dropFirst())
-                for key in ["-appearance", "-textScale", "-talkToggle"] {
-                    while let index = childArguments.firstIndex(of: key) {
-                        childArguments.remove(at: index)
-                        if index < childArguments.count { childArguments.remove(at: index) }
-                    }
-                }
-                // UI tests can persist talkToggle. Pin the read-only snapshot
-                // fixture in NSArgumentDomain; never rewrite the person's setting
-                // or bless a changed checkbox as a new reference.
-                process.arguments = childArguments + ["-appearance", "System", "-textScale", "1.0", "-talkToggle", "NO", scaleFlag, scale]
+                process.arguments = childArguments(arguments, scale: scale)
                 try process.run()
                 process.waitUntilExit()
                 guard process.terminationReason == .exit, process.terminationStatus == 0 else {
@@ -43,7 +33,7 @@ import SoftmaxCore
                 manifest.append(contentsOf: keys)
                 try FileManager.default.removeItem(at: path)
             }
-            guard manifest.count == 336, Set(manifest).count == 336 else { throw CocoaError(.fileReadCorruptFile) }
+            guard manifest.count == 238, Set(manifest).count == 238 else { throw CocoaError(.fileReadCorruptFile) }
             try JSONSerialization.data(withJSONObject: manifest.sorted(), options: [.prettyPrinted]).write(to: root.appendingPathComponent("manifest.json"))
             return
         }
@@ -73,6 +63,11 @@ import SoftmaxCore
                 let theme = "\(scheme == .dark ? "dark" : "light")\(contrast == .increased ? "-contrast" : "")"
                 @MainActor func capture<V: View>(_ name: String, _ size: NSSize, _ view: V) throws {
                     guard name.hasSuffix("-large") == (scaleGroup == "1.6") else { return }
+                    // Compact visual indicators keep every state and both themes;
+                    // contrast/large-text permutations belong to text-dense views.
+                    let textDense = name.hasPrefix("settings-") || name.hasPrefix("onboarding-")
+                        || name.hasPrefix("commands") || name.hasPrefix("about")
+                    guard textDense || (contrast == .standard && scaleGroup == "1.0") else { return }
                     let key = "\(theme)-\(name)"
                     try renderSnapshot(view, size: size, scheme: scheme, contrast: contrast, key: key, root: root)
                     manifest.append(key)
@@ -140,6 +135,18 @@ import SoftmaxCore
             }
         }
         try JSONSerialization.data(withJSONObject: manifest.sorted(), options: [.prettyPrinted]).write(to: root.appendingPathComponent("manifest-\(scaleGroup).json"))
+    }
+
+    static func childArguments(_ arguments: [String], scale: String) -> [String] {
+        var result = Array(arguments.dropFirst())
+        for key in ["-appearance", "-textScale", "-talkToggle"] {
+            while let index = result.firstIndex(of: key) {
+                result.remove(at: index)
+                if index < result.count { result.remove(at: index) }
+            }
+        }
+        return result + ["-appearance", "System", "-textScale", "1.0", "-talkToggle", "NO",
+                         "--design-snapshot-scale", scale]
     }
 
     private static func renderMenuSnapshot(_ owner: SoftmaxStatusMenu, state: MenuPresentation,

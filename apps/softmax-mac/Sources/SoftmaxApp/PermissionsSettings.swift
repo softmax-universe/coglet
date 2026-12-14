@@ -71,10 +71,8 @@ struct PermissionsSettings: View {
 
 @MainActor private extension View {
     func nativePermissionButton(_ id: String, label: String, model: ShellModel) -> some View {
-        coglet(id: id, registry: model.appControls, window: "settings", route: "privacy",
-            role: "button", label: label, sensitive: true, verbs: ["press"],
-            value: { .map([.init("kind", .text("redacted"))]) }, failure: model.appControlFailure,
-            invoke: { _ in throw ControlRegistryFailure.unsupported })
+        localOnlySetting(id: id, registry: model.appControls, route: "privacy", label: label,
+            failure: model.appControlFailure)
     }
 }
 
