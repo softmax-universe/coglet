@@ -114,6 +114,13 @@ final class ToolCatalogProjectionTests: XCTestCase {
         XCTAssertEqual(expanded.map(\.id), ["read:v1", "write:v1"])
         XCTAssertEqual(expanded[0].schemaBytes, read)
         XCTAssertEqual(expanded[1].schemaBytes, write)
+        // The caller, not the projector, assembles the second prompt catalog.
+        let expansions = Dictionary(uniqueKeysWithValues: expanded.map { ($0.id, $0.schemaBytes) })
+        let secondPrompt = prompt.map { (id, bytes) in (id, expansions[id] ?? bytes) }
+        XCTAssertEqual(secondPrompt.map(\.0), ["search:v1", "read:v1", "write:v1"])
+        XCTAssertEqual(secondPrompt[0].1, prompt[0].1)
+        XCTAssertEqual(secondPrompt[1].1, read)
+        XCTAssertEqual(secondPrompt[2].1, prompt[2].1)
         XCTAssertEqual(try catalog.expand(revision: 7, requestedIDs: []).map(\.id), [])
         var mutated = write
         mutated[0] = 0x20
@@ -157,7 +164,7 @@ final class ToolCatalogProjectionTests: XCTestCase {
         }
         XCTAssertThrowsError(try ToolCatalogProjector(revision: 1, tools: [
             tool("same", search), tool("same", read),
-        ])) {
+        ], tokenCountBasis: "t")) {
             XCTAssertEqual($0 as? ToolCatalogProjectionError, .duplicateID("same"))
         }
         XCTAssertThrowsError(try catalog.expand(revision: 7, requestedIDs: ["read:v1", "read:v1"])) {
@@ -181,7 +188,7 @@ final class ToolCatalogProjectionTests: XCTestCase {
         })) { XCTAssertEqual($0 as? ToolCatalogProjectionError, .resourceExhausted) }
         XCTAssertEqual(try ToolCatalogProjector(revision: 1, tools: (0..<128).map {
             tool("t\($0)", [0x61])
-        }).tools.count, 128)
+        }, tokenCountBasis: "t").tools.count, 128)
         XCTAssertThrowsError(try ToolCatalogProjector(revision: 1, tools: [
             tool("x", Array(repeating: 1, count: 65_537)),
         ])) { XCTAssertEqual($0 as? ToolCatalogProjectionError, .resourceExhausted) }
