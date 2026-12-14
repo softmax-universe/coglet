@@ -352,6 +352,13 @@ callbacks, retries or execution occur. This local helper changes no wire/spec.
 `tests/test_decision.py` covers independent permutations, half-up boundaries,
 exact rational references, maximum resources, malformed data and failed terms.
 
+## Local Box geometry
+
+See [Box validation and confidence routing](BOX.md) for the optional direct-import
+`coglet_surface.box` helper, explicit half-open integer pixel semantics, recorded
+answer bindings, and a runnable value-only example. This adds no provider or wire
+support and does not change the top-level SDK exports.
+
 ## Reference-device scope
 
 `ReferenceDevice` is an explicit no-visual semantic expression renderer plus
