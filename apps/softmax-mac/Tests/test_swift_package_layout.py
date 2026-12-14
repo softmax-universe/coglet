@@ -8,10 +8,23 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import tempfile
 import unittest
 
 APP = Path(__file__).resolve().parents[1]
 REPO = APP.parents[1]
+# Xcode/SwiftPM caches restore vendor manifests under these trees.
+GENERATED_MANIFEST_ROOTS = frozenset({".build", "build", ".swiftpm"})
+
+
+def source_package_manifests(root: Path) -> list[Path]:
+    return sorted(
+        path
+        for path in root.glob("**/Package.swift")
+        if not any(part in GENERATED_MANIFEST_ROOTS for part in path.relative_to(root).parts)
+    )
+
+
 TARGETS = {
     "SoftmaxCore": "Sources/SoftmaxCore",
     "SoftmaxCoreTests": "Tests/SoftmaxCoreTests",
@@ -42,8 +55,26 @@ MAC_TARGETS = {
 
 
 class SwiftPackageLayoutTests(unittest.TestCase):
+    def test_generated_checkout_manifests_are_ignored(self):
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            (root / "Package.swift").write_text("// app")
+            sparkle = root / "build" / "SourcePackages" / "checkouts" / "Sparkle"
+            sparkle.mkdir(parents=True)
+            (sparkle / "Package.swift").write_text("// sparkle")
+            nested = root / "Runtime"
+            nested.mkdir()
+            (nested / "Package.swift").write_text("// nested source package")
+            swiftpm = root / ".build" / "checkouts" / "foo"
+            swiftpm.mkdir(parents=True)
+            (swiftpm / "Package.swift").write_text("// swiftpm")
+            self.assertEqual(
+                source_package_manifests(root),
+                [root / "Package.swift", root / "Runtime" / "Package.swift"],
+            )
+
     def test_only_one_manifest_and_existing_source_boundaries(self):
-        self.assertEqual(sorted(APP.glob("**/Package.swift")), [APP / "Package.swift"])
+        self.assertEqual(source_package_manifests(APP), [APP / "Package.swift"])
         source = (APP / "Package.swift").read_text()
         for name, path in (TARGETS | MAC_TARGETS).items():
             self.assertTrue((APP / path).is_dir(), path)
