@@ -14,7 +14,11 @@ for(const kind of ['click_at','drag_at'])test(`BrowserBridgeProtocolTests: origi
     for(const id of removeRuleIds)rules.delete(id);for(const r of addRules)rules.set(r.id,r);
     events.push(addRules.length?'block':'release');
   }},tabs:{
-    update:async(_id,a)=>{Object.assign(tab,a,{status:'loading'});return {...tab};},
+    update:async(_id,a)=>{
+      const previous={...tab};Object.assign(tab,a,{status:'loading'});
+      // Chromium may return the previous URL with the request in pendingUrl.
+      return {...previous,pendingUrl:a.url,status:'loading'};
+    },
     get:async()=>{
       if(tab.status==='loading'){waiting();await new Promise(r=>{release=r;});}
       return {...tab};
