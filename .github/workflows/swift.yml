@@ -94,7 +94,8 @@ jobs:
         timeout-minutes: 5
         env:
           FACE_MAC_EXECUTABLE: ${{ github.workspace }}/surfaces/face-mac/.build/debug/face-mac
-        run: cargo test --test native --locked -p coglet-runtime  -- face_mac_adapter:: --ignored
+        run: |
+          cargo test --test native --locked -p coglet-runtime -- face_mac_adapter:: --ignored
       - name: Face guest controller tests and bounded Wasm compilation
         working-directory: coglets/face
         run: |

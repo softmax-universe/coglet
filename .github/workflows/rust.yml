@@ -419,7 +419,8 @@ jobs:
         env:
           COGLET_PARALLEL_PROCESSES: "1"
           RUST_TEST_THREADS: "1"
-        run: scripts/ci/cargo-test --test device --locked -p coglet-runtime --features native-engine    -- device_lifecycle:: manage_install_iroh:: gateway_origin_daemon::
+        run: |
+          scripts/ci/cargo-test --test device --locked -p coglet-runtime --features native-engine -- device_lifecycle:: manage_install_iroh:: gateway_origin_daemon::
       - name: Original Work native execution and guarded writer joins
         run: |
           if [ -f scripts/ci/work_execution.py ]; then

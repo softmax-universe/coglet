@@ -31,7 +31,7 @@ class ParallelRunnerTests(unittest.TestCase):
         self.assertEqual(runner.partition_round_robin(["only"], 8), [["only"]])
 
     def test_has_target_filter_detects_target_flags(self):
-        self.assertTrue(runner.has_target_filter(["--locked", "-p", "coglet-runtime", "--test", "device_lifecycle"]))
+        self.assertTrue(runner.has_target_filter(["--locked", "-p", "coglet-runtime", "--test", "device"]))
         self.assertTrue(runner.has_target_filter(["--lib"]))
         self.assertFalse(runner.has_target_filter(["--locked", "-p", "coglet-runtime", "--features", "native-engine"]))
 
