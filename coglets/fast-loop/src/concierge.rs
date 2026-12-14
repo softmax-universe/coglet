@@ -152,6 +152,7 @@ impl Router {
         p: &Value,
         status: bool,
     ) -> Result<()> {
+        self.notify(ctx, e, "face.human_turn", json!({}))?;
         let user = field(p, "intent", 768);
         if status {
             let phase = if s.mode == Mode::Idle {

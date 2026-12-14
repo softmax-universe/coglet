@@ -291,9 +291,9 @@ fn only_the_current_authenticated_reply_can_route_with_the_original_correlation_
         json!({"intent":"How is it going?"}),
     ] {
         r.send(USER, "user.steer", query);
-        r.caps(&["face.say"]);
+        r.caps(&["face.human_turn", "face.say"]);
     }
-    let spoken = r.actions[0].args["text"].as_text().unwrap();
+    let spoken = r.actions[1].args["text"].as_text().unwrap();
     assert!(spoken.contains("Finish the report"));
     assert_eq!(
         coglet_fast_loop::face_reply(spoken).as_deref(),

@@ -78,7 +78,7 @@ mod tests {
         assert!(report.shown[1].contains("newer tie"));
         assert!(report.shown[2].contains("version 1): old"));
         a.update(&[], 10);
-        a.update(&[old.clone()], 12);
+        a.update(std::slice::from_ref(&old), 12);
         assert!(a.report(&[old], &[]).shown[0].contains("version 12"));
     }
     #[test]
@@ -94,7 +94,7 @@ mod tests {
             "unrelated".into(),
         ];
         a.update(&all, 2);
-        let r = a.report(&all, &[aside.clone()]);
+        let r = a.report(&all, std::slice::from_ref(&aside));
         assert_eq!(r.shown.len(), 1);
         assert_eq!(r.dropped, [old]);
         assert_eq!(r.set_aside, [aside]);

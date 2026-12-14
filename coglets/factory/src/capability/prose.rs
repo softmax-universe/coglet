@@ -107,7 +107,7 @@ mod tests {
     #[test]
     fn windows_are_verified_and_overlap_is_not_double_counted() {
         let text = "a".repeat(100);
-        assert_eq!(written_bytes(&text, &[text.clone()]), 100);
+        assert_eq!(written_bytes(&text, std::slice::from_ref(&text)), 100);
         assert_eq!(written_bytes(&text, &["b".repeat(100)]), 0);
         assert_eq!(written_bytes(&text, &["a".repeat(59)]), 0);
     }
@@ -118,5 +118,6 @@ mod tests {
         assert!(check(&format!("return {:?};", "a".repeat(3001))).is_err());
         assert!(check(&format!("// {}\nreturn state.text;", "a".repeat(4000))).is_ok());
         assert!(check(&format!("return '{}';", "a\\'".repeat(1600))).is_err());
+        assert!(check(&format!("return '{}';", "a\\'".repeat(1200))).is_ok());
     }
 }

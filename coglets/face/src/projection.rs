@@ -290,7 +290,7 @@ pub(crate) fn route<H: Host>(
             && (e.kind != super::SAY_KIND || super::router_source(&e.source))
             && matches!(
                 e.kind.as_str(),
-                "face.focus" | "feature.update" | super::SAY_KIND
+                "face.focus" | "feature.update" | super::SAY_KIND | "face.human_turn"
             );
         let mission = e.source == c.mission_source && e.kind == "intent.report";
         if !router && !mission {
@@ -307,6 +307,9 @@ pub(crate) fn route<H: Host>(
         *seq = Some(e.seq);
         let mut chat = None;
         match e.kind.as_str() {
+            "face.human_turn" => {
+                words.human_replied();
+            }
             super::SAY_KIND => {
                 let payload = serde_json::to_value(&e.payload).map_err(|_| bad())?;
                 let Some((text, keep)) = super::words::reply(&payload) else {

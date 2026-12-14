@@ -185,19 +185,23 @@ fn missing_sensing_is_recorded_without_an_extra_model_request() {
             pointer: "/count".into(),
         },
     };
-    let mut surface = SurfaceState::default();
-    surface.last_sensed = Some(json!({"count":0}));
-    surface.last_action = Some(a.clone());
-    surface.last_expected = Some(a.expected.clone());
+    let surface = SurfaceState {
+        last_sensed: Some(json!({"count": 0})),
+        last_action: Some(a.clone()),
+        last_expected: Some(a.expected.clone()),
+        ..Default::default()
+    };
     h.files.insert(
         SURFACE_STATE_PATH.into(),
         serde_json::to_vec(&surface).unwrap(),
     );
     tick(&d, &mut h, 1, 1);
-    let mut surface: SurfaceState = serde_json::from_slice(&h.files[SURFACE_STATE_PATH]).unwrap();
-    surface.last_sensed = Some(json!({"count":0}));
-    surface.last_action = Some(a.clone());
-    surface.last_expected = Some(a.expected.clone());
+    let surface = SurfaceState {
+        last_sensed: Some(json!({"count": 0})),
+        last_action: Some(a.clone()),
+        last_expected: Some(a.expected.clone()),
+        ..serde_json::from_slice(&h.files[SURFACE_STATE_PATH]).unwrap()
+    };
     h.files.insert(
         SURFACE_STATE_PATH.into(),
         serde_json::to_vec(&surface).unwrap(),

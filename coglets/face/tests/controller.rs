@@ -312,6 +312,31 @@ fn router_monologue_is_capped_until_a_fresh_human_final() {
     );
     assert!(!String::from_utf8_lossy(&h.files[STATE_PATH]).contains("hello"));
 }
+#[test]
+fn typed_turn_reset_is_inbox_only_and_not_replayed() {
+    let mut h = Memory::default();
+    let mut inbox = String::new();
+    for turn in 0..3u64 {
+        inbox.push_str(&inbox_row(
+            turn * 2,
+            &router(),
+            "face.human_turn",
+            serde_json::json!({}),
+        ));
+        inbox.push_str(&inbox_row(
+            turn * 2 + 1,
+            &router(),
+            "face.say",
+            serde_json::json!({"text":"reply"}),
+        ));
+        h.files
+            .insert(coglet_face::INBOX_PATH.into(), inbox.clone().into_bytes());
+        run(&mut h, turn + 1, &[wake_inbox(turn * 2 + 1)]).unwrap();
+        assert_eq!(h.actions.len(), turn as usize + 1);
+    }
+    run(&mut h, 4, &[wake_inbox(5)]).unwrap();
+    assert_eq!(h.actions.len(), 3);
+}
 fn router() -> String {
     format!("hub:{}", "c".repeat(64))
 }

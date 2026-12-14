@@ -898,6 +898,28 @@ fn acknowledged_slow_preamble_updates_progress_without_duplicate_chat_or_speech(
 }
 
 #[test]
+fn typed_conversation_keeps_replying_after_three_human_turns() {
+    let mut m = setup("off");
+    let mut events = Vec::new();
+    for turn in 0..3u64 {
+        events.extend([
+            event(ROUTER, "face.human_turn", turn * 2 + 1, json!({})),
+            event(
+                ROUTER,
+                "face.say",
+                turn * 2 + 2,
+                json!({"text":"Here is the answer."}),
+            ),
+        ]);
+        let w = inbox(&mut m, &events);
+        let actions = run(&mut m, turn + 1, &[w]).unwrap();
+        assert_eq!(
+            args(last(&actions, "face.chat"))["text"],
+            "Here is the answer."
+        );
+    }
+}
+#[test]
 fn concierge_face_reply_uses_the_pinned_router_inbox_and_face_speech_ownership() {
     let mut m = setup("ptt");
     let untrusted = json!({"text":"Untrusted."});
