@@ -1,6 +1,7 @@
 //! Factory repository; every method's result is provisional until host step commit.
 //! There is deliberately no guest commit, DDL, SQL-text or migration capability.
 pub mod capability;
+pub mod capsule;
 pub mod catalog;
 pub mod executive;
 pub mod goals;
@@ -23,6 +24,10 @@ pub fn wake<H: coglet_guest_rust::Host + DbHost>(
             continue;
         }
         executive::handle(context, event)?;
+        if event.kind == "factory.capsule_compile" {
+            capsule::compile_event(context, &event.payload)?;
+            continue;
+        }
         if event.kind == "factory.transact" {
             transact(context, &event.payload)?;
             continue;
