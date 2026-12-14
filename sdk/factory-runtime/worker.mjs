@@ -103,6 +103,15 @@ const ${controlName} = (() => {
   for (const name of ['process','require','module','fetch','fs','WebAssembly','SharedArrayBuffer',
     'Atomics','console','setTimeout','setInterval'])
     Object.defineProperty(globalThis, name, {value: undefined, writable:false, configurable:false});
+  // Freeze the global bindings too: freezing Object itself does not prevent
+  // guest reassignment of globalThis.Object, which our closures also resolve.
+  for (const key of Reflect.ownKeys(globalThis)) {
+    const d = Object.getOwnPropertyDescriptor(globalThis, key);
+    if ('value' in d) {
+      if (d.value !== globalThis) harden(d.value);
+      Object.defineProperty(globalThis, key, {...d, writable:false, configurable:false});
+    } else Object.defineProperty(globalThis, key, {...d, configurable:false});
+  }
   return control;
 })();`;
 

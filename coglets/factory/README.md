@@ -195,7 +195,7 @@ receipts, snapshots, CPU ticks, action rate and invocation lifetime are bounded.
 Defaults are 100 actions/second, 10000 total actions, 100ms CPU ticks and a
 30-second invocation deadline; the host can lower them through
 `maxActionsPerSecond`, `maxActs`, `tickMs`, `timeoutMs`. Persistent skills need
-an explicit longer host deadline (at most one hour). Abort permits 20ms for
+an explicit longer host deadline (at most one hour). Abort permits 75ms for
 cooperative cleanup, then terminates the worker and rejects with
 `CancelledError`; no further capabilities are admitted. `cancelledCleanly` on
 that error distinguishes cooperative exit from forced preemption.

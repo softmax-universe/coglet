@@ -6,6 +6,11 @@ export class CancelledError extends Error {
 }
 const bounded = (n, fallback, min, max) => Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback;
 const json = value => JSON.parse(JSON.stringify(value));
+const diagnostic = value => {
+  let text = String(value || 'Trial rejected');
+  while (Buffer.byteLength(JSON.stringify(text)) > 4000) text = text.slice(0, -1);
+  return text;
+};
 const digest = code => `sha256:${createHash('sha256').update(code).digest('hex')}`;
 function source(artifact) {
   const code = typeof artifact === 'string' ? artifact : artifact?.code;
@@ -63,7 +68,7 @@ export async function runSkill(artifact, options = {}) {
       controller.abort();
       worker?.postMessage({kind:'cancel'});
       // Let cooperative handlers run, then preempt even infinite JS/microtasks.
-      cancelTimer ??= setTimeout(() => finish(new CancelledError()), 20);
+      cancelTimer ??= setTimeout(() => finish(new CancelledError()), 75);
     };
     worker = new Worker(new URL('./worker.mjs', import.meta.url), {
       workerData: {code, params:json(params), initialState, tickMs, maxBytes},
@@ -175,6 +180,6 @@ export async function synthesizeTargetSkill({port, ticket, request, targetProfil
     if (report.ok) return {...result, trial:report};
     if (attempt || artifact.repaired_from) throw new Error(`Skill trial failed: ${report.error}`);
     feedback = {proposal_id:result.proposal_id, digest:artifact.digest,
-      diagnostics:String(report.error || 'Trial rejected').slice(0,2048)};
+      diagnostics:diagnostic(report.error)};
   }
 }

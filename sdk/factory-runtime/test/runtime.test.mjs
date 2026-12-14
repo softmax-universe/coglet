@@ -102,9 +102,10 @@ test('synthesis helper trials and repairs once through the host port', async () 
   const port={submitCapability:async req=>{requests.push(req);return {proposal_id:'row',patch:artifact};}};
   let calls=0;
   const result=await synthesizeTargetSkill({port,ticket:'a'.repeat(32),request:{skill_name:'test'},
-    targetProfile:{runtime_target:'js-sandbox-v1',primitives},trial:async()=>({ok:++calls===2,error:'no calls'})});
+    targetProfile:{runtime_target:'js-sandbox-v1',primitives},trial:async()=>({ok:++calls===2,error:'😀\u0000'.repeat(2048)})});
   assert.equal(result.trial.ok,true); assert.equal(requests.length,2);
   assert.equal(requests[1].request.trial_feedback.proposal_id,'row');
+  assert.ok(Buffer.byteLength(JSON.stringify(requests[1].request.trial_feedback.diagnostics)) <= 4096);
   assert.match(requests[1].ticket,/^[a-f0-9]{32}$/);
   assert.notEqual(requests[1].ticket,requests[0].ticket);
   assert.equal(requests[1].request.ticket,requests[1].ticket);

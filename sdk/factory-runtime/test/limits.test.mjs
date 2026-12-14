@@ -4,6 +4,15 @@ import {runSkill, trialSkill} from '../index.mjs';
 const primitives = {move:{}};
 const options = extra => ({primitives, act:async()=>({ok:true}), ...extra});
 
+test('global intrinsic bindings cannot replace snapshot freezing', async () => {
+  assert.equal(await runSkill(`async function run(ctx, params) {
+    const original=Object;
+    try { globalThis.Object={isFrozen:()=>true}; } catch {}
+    await ctx.act('move');
+    return globalThis.Object === original && original.isFrozen(ctx.state().nested);
+  }`,options({state:()=>({nested:{x:1}})})),true);
+});
+
 test('pre-aborted invocation never dispatches', async () => {
   let calls=0; const abort=new AbortController(); abort.abort();
   await assert.rejects(runSkill('async function run(ctx, params) { await ctx.act("move"); }',
