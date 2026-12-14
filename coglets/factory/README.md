@@ -241,6 +241,50 @@ The port contract is deliberately private and transport-neutral:
   second failed trial throws; an already repaired script is never re-repaired.
   Factory's own bounded validation-repair pass remains guest-owned.
 
+## Fulfilled-episode habit crystallization
+
+The authenticated capability request also accepts `fulfilled_cluster` (mutually
+exclusive with `trial_feedback`). It contains `request_kind`, 1–8
+`state_predicates` and 3–16 distinct `episodes`. Each episode supplies an `id`,
+`fast_abstained:true`, `request:{kind,params}`, `initial_state` and 1–8
+`actions:{invocation:{primitive,args},expected,after}`. `expected` uses the SDK
+`ExpectedResult` schema. Factory verifies every prediction against consecutive
+observations, requires the same primitive/argument shape, and anti-unifies
+varying scalar arguments and Equals predictions against request parameters.
+Constants remain constants; ambiguous or unexplained variation, duplicate
+requests, unadvertised primitives and non-parameterized scene replays refuse.
+Full observation hashes cannot generalize and are refused. Input is bounded to
+6 KiB (the entire enclosing request also obeys the existing 8 KiB admission
+ceiling). The authenticated embedding confirms episode fulfillment; Factory does
+not independently attest external world observations.
+
+State predicates are JSON pointers with an `equals` binding, either
+`{source:"literal",value:true}` or `{source:"request",parameter:"site"}`.
+These are explicit host-supplied applicability conditions, not inferred universal
+claims. For example, three confirmed `navigate(point=site)` episodes with
+`site=north,south,east` produce a request binding usable for `site=west`.
+The result is retained as `memory.skills.habit.v1`, `kind:"habit"`, readable via
+`retained_skill_patch`. Compilation stages no LLM request or timer. Existing
+host installation/actuation authority remains mandatory; no new SQL catalog,
+wire protocol or auto-install path is introduced.
+
+An embedding installs approved `SkillHabit` data into `catalog::HabitCatalog`.
+`decide(request,state,set_aside,slow_planner)` selects a unique matching rule
+without a model, or calls the supplied planner once on mismatch/ambiguity.
+`SkillHabit::decide` is the lower-level pure rule, returning `None` on abstention.
+Its `HabitRun` cursor emits SDK `PredictedAction`s with mandatory expectations;
+`advance` verifies each fresh observation before the next action or final
+`Fulfilled`. `advance_or_plan` passes `Surprise` to the supplied slow planner
+and latches the failed run into abstention. The embedding must acquire fresh
+post-action observations, persist the cursor transactionally, and retain normal
+SDK action/surprise bans when starting later runs. Current SetAside rule IDs are
+checked both at selection and before every action; changing applicability also
+abstains. SetAside input comes from the embedding's existing trusted policy
+path, not a new unauthenticated command. Native tests assert a new parameterized
+instance selects in <10ms, stages zero LLM calls, and exercises refusal, SetAside,
+intermediate/final Surprise and explicit slow-planner callbacks. This is not a
+physical adapter latency claim.
+
 ## Bounded trusted-local tickets
 
 `src/tickets.rs` adds a private work record, not the DRAFT ticket wire protocol.

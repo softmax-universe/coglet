@@ -73,6 +73,7 @@ tokio = { version = "1", features = ["net", "io-util", "io-std", "macros", "rt-m
 
 [dev-dependencies]
 # R3 build tests include factory guest source through runtime test support.
+coglet-fast-loop = { path = "../../sdk/fast-loop" }
 coglet-guest-rust = { path = "../../sdk/guest-rust", features = ["database"] }
 coglet-db = { path = "../coglet-db" }
 coglet-engine-wamr = { path = "../coglet-engine-wamr" }

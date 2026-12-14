@@ -534,6 +534,7 @@ version = "0.1.0"
 dependencies = [
  "coglet-db",
  "coglet-factory-host",
+ "coglet-fast-loop",
  "coglet-guest-rust",
  "coglet-llm",
  "coglet-mock",
@@ -674,6 +675,7 @@ dependencies = [
  "coglet-db",
  "coglet-engine",
  "coglet-engine-wamr",
+ "coglet-fast-loop",
  "coglet-gate",
  "coglet-guest-rust",
  "coglet-llm",
@@ -833,6 +835,7 @@ dependencies = [
  "coglet-engine",
  "coglet-engine-wamr",
  "coglet-factory-host",
+ "coglet-fast-loop",
  "coglet-fs",
  "coglet-guest-rust",
  "coglet-hub",

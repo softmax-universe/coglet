@@ -2,6 +2,7 @@
 use super::*;
 use coglet_factory::capability::SkillArgument;
 
+mod habits;
 mod targets;
 
 const POLICY: &str = "factory-capability-policy";
