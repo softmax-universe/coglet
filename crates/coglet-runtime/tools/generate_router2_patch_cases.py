@@ -6,6 +6,7 @@ The valid ABI/provenance fixture is synthetic; no native Wasm execution is claim
 """
 from pathlib import Path
 import copy
+import hashlib
 import importlib.util
 import json
 import subprocess
@@ -26,6 +27,23 @@ def dump(path, value):
 
 
 def generate():
+    # Intern only large fixture strings. Requests, signatures, hashes, credit and
+    # chunk boundaries remain literal; expansion reproduces the exact wire bytes.
+    shared = {}
+
+    def intern(value):
+        if isinstance(value, str) and len(value) >= 1024:
+            key = hashlib.sha256(value.encode()).hexdigest()
+            shared[key] = value
+            return {'$router2_patch': key}
+        if isinstance(value, list):
+            return [intern(v) for v in value]
+        if isinstance(value, dict):
+            return {k: intern(v) for k, v in value.items()}
+        return value
+
+    def compact_dump(path, value):
+        dump(path, intern(value))
     with tempfile.TemporaryDirectory(prefix='router2-inputs-') as directory:
         inputs = module.Inputs(directory)
         inputs.files['payload'] = (b'X' * 40000).hex()
@@ -107,14 +125,15 @@ def generate():
                                 timeout_ms=2000, params=dict(operation_id=original['correlation_id']),
                                 context=dict(actor='hub:'+inputs.hub))
                     steps += [dict(send=poll), match(dict(type='reply', correlation_id=poll['correlation_id'], result=receipt))]
-            dump(ROOT / f'conformance/hub2/{name}.json', dict(name=name, peer_role='hub', fixtures=['hub2.'+name],
+            compact_dump(ROOT / f'conformance/hub2/{name}.json', dict(name=name, peer_role='hub', fixtures=['hub2.'+name],
                  description='Real runtime preinstall verified staging plus raw transfer/retry; independent original SQL oracle; not activation.', steps=steps))
             expected_case = copy.deepcopy(expected)
             actors = ['hub:'+inputs.hub] + ([inputs.target] if name == 'receipt-cross-actor' else [])
             expected_case['scopes'] = [dict(peer=inputs.hub, actor=actor, ticket='', method=method,
                                           target=inputs.target, expires='1800001000', generation='7')
                                        for actor in sorted(actors) for method in sorted(['manage.patch', 'hub.receipt', 'hub.status'])]
-            dump(ROOT / f'crates/coglet-runtime/examples/support/router2-patch-inputs/{name}.json', expected_case)
+            compact_dump(ROOT / f'crates/coglet-runtime/examples/support/router2-patch-inputs/{name}.json', expected_case)
+        dump(ROOT / 'conformance/fixtures/router2-patch.fixture', shared)
 
 
 if __name__ == '__main__':

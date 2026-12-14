@@ -7,6 +7,7 @@ fn fixture() -> (tempfile::TempDir, Value) {
         "router2-patch-inputs/patch-staging-retry.json"
     ))
     .unwrap();
+    let expected = super::super::fixture::expand(expected).unwrap();
     let db = Connection::open(root.path().join("state.db")).unwrap();
     // Observation controls do not call Authority/PatchStore or reuse its schema.
     db.execute_batch("CREATE TABLE proto_patch_operations(peer,operation_id,target,digest,request,patch,grant_generation,delegation_generation,device,receipt);
