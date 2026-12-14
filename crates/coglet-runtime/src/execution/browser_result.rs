@@ -2,23 +2,248 @@
 //! original Store report writer during BOTH preparation and every write poll.
 //! Queue admission is not provider acknowledgement; a lost cursor is not retried.
 use super::*;
+#[cfg(feature = "device")]
 use crate::{
     SurfaceSession,
     browser_work::{BrowserDispatchAttempt, BrowserResultAttempt},
 };
+/// Runtime-local terminal vocabulary; not an intent or speech wire extension.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BrowserTerminalReason {
+    Completed,
+    StoppedByUser,
+    Refused,
+    InferenceUnavailable,
+    CredentialRejected,
+    BudgetExhausted,
+    NoProgress,
+}
+
+/// Public route names only. Never copy endpoints, credentials or provider errors.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BrowserProviderRoute {
+    Openai,
+    Gemini,
+    Unconfigured,
+}
+
+/// Diagnostic metadata only: does not authorize execution or result disclosure.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BrowserTerminal {
+    pub reason: BrowserTerminalReason,
+    pub provider_route: Option<BrowserProviderRoute>,
+}
+impl BrowserTerminal {
+    /// Project an existing terminal status/error without retaining raw error data.
+    /// Unknown failures are explicitly no_progress; working is not terminal.
+    /// Pass Some(route) only at a trusted provider-failure boundary. A task or
+    /// adapter error code alone does not establish inference failure provenance.
+    pub fn from_status(
+        status: &str,
+        error: &Value,
+        route: Option<BrowserProviderRoute>,
+    ) -> Option<Self> {
+        use BrowserTerminalReason::*;
+        let reason = match status {
+            "succeeded" => Completed,
+            "cancelled" => StoppedByUser,
+            "failed" | "needs_help" => match error["code"].as_str() {
+                Some("cancelled") => StoppedByUser,
+                Some("permission_denied") => Refused,
+                Some("unauthenticated") if route.is_some() => CredentialRejected,
+                Some("unavailable") if route.is_some() => InferenceUnavailable,
+                Some("resource_exhausted" | "deadline_exceeded") => BudgetExhausted,
+                _ => NoProgress,
+            },
+            _ => return None,
+        };
+        Some(Self {
+            reason,
+            provider_route: matches!(reason, CredentialRejected | InferenceUnavailable)
+                .then_some(route)
+                .flatten(),
+        })
+    }
+}
+
+#[cfg(feature = "device")]
 fn permission_failure() -> Value {
     json!({"code":"permission_denied","message":"work failed","retryable":false})
 }
+#[cfg(feature = "device")]
 fn timeout_failure() -> Value {
     json!({"code":"deadline_exceeded","message":"work deadline elapsed; effect unknown","retryable":false,"details":{"effect":"unknown"}})
 }
+#[cfg(feature = "device")]
 fn declined_effect(args: &Value) -> bool {
     args["status"] == "failed"
         && args["value"]
             == json!({"code":"permission_denied",
         "message":"Browser work did not complete.","retryable":false})
 }
+#[cfg(feature = "device")]
 impl RuntimeService {
+    pub(super) fn browser_terminal_route(&self, request: &str, call: &str) -> BrowserProviderRoute {
+        let provider = self
+            .state
+            .browser_custody
+            .native_provider_calls
+            .get(call)
+            .map(|b| b.destination.provider.as_str())
+            .or_else(|| {
+                self.state
+                    .browser_custody
+                    .provider_disclosure
+                    .get(request)
+                    .map(|d| d.destination.provider.as_str())
+            });
+        match provider {
+            Some("openai") => BrowserProviderRoute::Openai,
+            Some("gemini") => BrowserProviderRoute::Gemini,
+            _ => BrowserProviderRoute::Unconfigured,
+        }
+    }
+
+    /// Retain explicit owner Stop separately from generic authority retirement.
+    pub(super) fn retain_browser_user_stop(&self, next: &mut ServiceState, now: u64) {
+        for (id, dispatch) in &self.state.dispatches {
+            if dispatch.intent["capability"] == "intent.request"
+                && dispatch.intent["args"]["app"] == "browser"
+                && matches!(self.browser_terminal(id, now), Ok(None))
+                && next.browser_custody.terminal_failures.len() < 128
+            {
+                next.browser_custody.terminal_failures.insert(
+                    id.clone(),
+                    BrowserTerminal {
+                        reason: BrowserTerminalReason::StoppedByUser,
+                        provider_route: None,
+                    },
+                );
+            }
+        }
+    }
+
+    /// Trusted-local inference boundary: retain a sanitized failure even when no
+    /// browser operation/report exists. Never pass adapter errors here. This is
+    /// diagnostic metadata only and does not grant execution or disclosure.
+    pub fn record_browser_provider_failure(
+        &mut self,
+        request: &str,
+        reason: BrowserTerminalReason,
+        now: u64,
+    ) -> Result<BrowserTerminal> {
+        if !matches!(
+            reason,
+            BrowserTerminalReason::CredentialRejected | BrowserTerminalReason::InferenceUnavailable
+        ) {
+            return Err("invalid_argument: not a provider failure".into());
+        }
+        if let Some(old) = self.browser_terminal(request, now)? {
+            return Ok(old);
+        }
+        let original = self
+            .state
+            .dispatches
+            .get(request)
+            .ok_or("not_found: browser dispatch")?;
+        let terminal = BrowserTerminal {
+            reason,
+            provider_route: Some(self.browser_terminal_route(
+                request,
+                original.intent["args"]["call"].as_str().unwrap_or(""),
+            )),
+        };
+        let mut next = self.state.clone();
+        if next.browser_custody.terminal_failures.len() >= 128 {
+            return Err("resource_exhausted: browser terminal ledger full".into());
+        }
+        next.browser_custody
+            .terminal_failures
+            .insert(request.into(), terminal.clone());
+        self.commit_dispatch(next)?;
+        Ok(terminal)
+    }
+
+    /// Historical, local diagnostic. Never a result/disclosure permit. Also covers
+    /// zero-operation failed admission, Stop, and the original deadline without a
+    /// report. An active request returns None; an unknown request is an error.
+    pub fn browser_terminal(&self, request: &str, now: u64) -> Result<Option<BrowserTerminal>> {
+        let original = self.state.dispatches.get(request);
+        let intent = original
+            .map(|d| &d.intent)
+            .or_else(|| self.state.runtime.pending_actions.get(request))
+            .ok_or("not_found: browser task")?;
+        if intent["capability"] != "intent.request" || intent["args"]["app"] != "browser" {
+            return Err("invalid_argument: not a browser task".into());
+        }
+
+        if let Some(terminal) = self.state.browser_custody.terminal_failures.get(request) {
+            return Ok(Some(terminal.clone()));
+        }
+        if self
+            .state
+            .browser_custody
+            .denied_results
+            .contains_key(request)
+        {
+            return Ok(BrowserTerminal::from_status(
+                "failed",
+                &permission_failure(),
+                None,
+            ));
+        }
+        if let Some(receipt) = self.state.browser_custody.reports.get(request) {
+            // Old WALs retain only a report digest. Never infer success from it.
+            return Ok(Some(receipt.terminal.clone().unwrap_or(BrowserTerminal {
+                reason: BrowserTerminalReason::NoProgress,
+                provider_route: None,
+            })));
+        }
+
+        if let Some(accept) = original
+            .and_then(|d| d.accept.as_ref())
+            .filter(|a| a["accepted"] == false)
+        {
+            return Ok(BrowserTerminal::from_status(
+                "failed",
+                &accept["error"],
+                None,
+            ));
+        }
+        if let Some(outcome) = original.and_then(|d| d.outcome.as_ref()) {
+            // intent.request success is admission, NOT task completion.
+            if outcome["status"] != "succeeded" {
+                return Ok(BrowserTerminal::from_status(
+                    outcome["status"].as_str().unwrap_or("failed"),
+                    &outcome["error"],
+                    None,
+                ));
+            }
+        }
+        if intent["args"]["deadline"]
+            .as_u64()
+            .is_some_and(|d| now >= d)
+        {
+            return Ok(BrowserTerminal::from_status(
+                "failed",
+                &timeout_failure(),
+                None,
+            ));
+        }
+        if original.is_some_and(|d| d.stopped)
+            || self.state.browser_custody.retired_reports.contains(request)
+        {
+            return Ok(Some(BrowserTerminal {
+                reason: BrowserTerminalReason::NoProgress,
+                provider_route: None,
+            }));
+        }
+        Ok(None)
+    }
+
     /// Trusted-local final writer may refuse an unprepared success. This grants
     /// no effect/disclosure: it permanently burns that success and journals only
     /// the existing runtime.action_rejected receipt for compiled Face to handle.

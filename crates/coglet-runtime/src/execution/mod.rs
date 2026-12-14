@@ -104,8 +104,8 @@ pub mod browser_provider_native;
 mod browser_provider_signed_fixture;
 #[cfg(feature = "device")]
 mod browser_report;
-#[cfg(feature = "device")]
 mod browser_result;
+pub use browser_result::{BrowserProviderRoute, BrowserTerminal, BrowserTerminalReason};
 #[cfg(feature = "device")]
 pub(crate) mod browser_router_session;
 #[cfg(feature = "device")]
