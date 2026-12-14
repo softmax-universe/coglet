@@ -621,7 +621,7 @@ fn capsule_fresh_subprocess_reads_exact_committed_blobs() {
     let output = std::process::Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
-            "replay_capsules::capsule_fresh_subprocess_reads_exact_committed_blobs",
+            "memory_boundary::replay_capsules::capsule_fresh_subprocess_reads_exact_committed_blobs",
             "--nocapture",
         ])
         .env("COGLET_CAPSULE_TEST_DB", f.root.path().join("kernel.db"))

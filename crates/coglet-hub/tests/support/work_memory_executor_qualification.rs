@@ -423,7 +423,7 @@ async fn memory_process_death_never_reconstructs_pending_at_each_boundary() {
             std::process::Command::new(std::env::current_exe().unwrap())
                 .args([
                     "--exact",
-                    "memory_executor::qualification::memory_store_death_child",
+                    "work_router::memory_executor::qualification::memory_store_death_child",
                     "--nocapture",
                 ])
                 .env(CHILD_INPUT, &input)

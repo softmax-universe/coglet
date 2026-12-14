@@ -4,18 +4,18 @@ import argparse
 import subprocess
 
 CARGO = ["cargo", "test", "--locked", "-p", "coglet-runtime", "--features",
-         "native-engine", "--test", "factory_database", "--"]
+         "native-engine", "--test", "native", "--", "factory_database::"]
 COUNTS = {"runtime": 8, "goals": 6, "research": 4, "backlog": 1}
 
 
 def partition(names):
     groups = {key: [] for key in COUNTS}
     for name in names:
-        if name.startswith("factory_goals::"):
+        if name.removeprefix("factory_database::").startswith("factory_goals::"):
             key = "goals"
-        elif name.startswith("factory_research::backlog::"):
+        elif name.removeprefix("factory_database::").startswith("factory_research::backlog::"):
             key = "backlog"
-        elif name.startswith("factory_research::"):
+        elif name.removeprefix("factory_database::").startswith("factory_research::"):
             key = "research"
         else:
             key = "runtime"

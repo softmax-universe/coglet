@@ -65,7 +65,7 @@ def main():
              "--nocapture", "--test-threads=1"], env=env)
         run(["cargo", "test", "--locked", "-p", "coglet-runtime", "--features",
              "native-engine,private-ownership-foundation,coglet-hub/private-ownership-foundation", "--test",
-             "browser_native_custody" if sys.platform == "darwin" else "device_lifecycle",
+             "browser_native_custody" if sys.platform == "darwin" else "device",
              "browser_", "--", "--ignored",
              "--nocapture", "--test-threads=1"], env=env)
     else:

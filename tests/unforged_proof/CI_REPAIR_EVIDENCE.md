@@ -78,11 +78,11 @@ CI-race reproduction. Complete CI arrays provide the original observed failure.
 
 ## Real local results
 
-- `cargo test --locked -p coglet-runtime --test wal_snapshot`:2PASS after helper.
+- `cargo test --test integration --locked -p coglet-runtime `:2PASS after helper. -- wal_snapshot::
   Tests cover pending/missing/null/nonboolean refusal, exact settled capture,
   partial headers and bodies after a settled frame, bad checksum, permanent-fence
   timeout and successful exact capture while the original WAL remains locked.
-- `cargo test --locked -p coglet-runtime --features native-engine --test device_lifecycle installed_push_crash_reconciles_exactly_once -- --exact --test-threads=1`:1PASS,68.06s.
+- `cargo test --test device --locked -p coglet-runtime --features native-engine  device_lifecycle::installed_push_crash_reconciles_exactly_once -- --exact --test-threads=1`:1PASS,68.06s.
 - Same command selecting
   `hub_receipt_cogletd_sigkill_recovers_original_scope_and_no_duplicate_install`:
   1PASS (the shared-helper sibling remains unchanged).

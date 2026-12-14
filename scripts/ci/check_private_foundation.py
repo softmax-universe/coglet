@@ -252,7 +252,7 @@ def main():
         "database_receiver::trusted_local_database_marker_recovery_rejects_conflicts_before_wal_mutation",
     }
     receiver = run("database-receiver", ["cargo", "test", "--locked", "-p", "coglet-runtime",
-        "--features", "private-ownership-foundation,native-engine,coglet-hub/private-ownership-foundation", "--test", "device_lifecycle", "database_receiver",
+        "--features", "private-ownership-foundation,native-engine,coglet-hub/private-ownership-foundation", "--test", "device", "device_lifecycle::database_receiver",
         "--", "--test-threads=1"])
     outcomes = re.findall(r"^test (\S+) \.\.\. (\S+)$", receiver, re.MULTILINE)
     if (len(outcomes) != len(receiver_names) or {name for name, _ in outcomes} != receiver_names

@@ -87,10 +87,6 @@ required-features = ["private-ownership-foundation"]
 name = "runtime_receiver_peer"
 required-features = ["native-engine"]
 
-[[test]]
-name = "executable_archive"
-required-features = ["native-engine"]
-
 [[bin]]
 name = "cogletd"
 path = "src/main.rs"
@@ -99,10 +95,6 @@ required-features = ["device"]
 [[bin]]
 name = "coglet-runtime-git-validator"
 path = "src/git_validator.rs"
-required-features = ["device"]
-
-[[test]]
-name = "device_lifecycle"
 required-features = ["device"]
 
 [[test]]

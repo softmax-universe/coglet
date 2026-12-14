@@ -10,7 +10,7 @@ cd sim
 uv run --locked pytest
 uv run --locked python -m coglet_sim.host   # stdio surface; set COGLET_DUPLEX_CASE
 # simulator -> runtime heard history + offline replay (needs uv):
-cargo test --locked -p coglet-runtime --test sim_duplex_heard -- --ignored
+cargo test --test native --locked -p coglet-runtime  -- sim_duplex_heard:: --ignored
 ```
 
 Named tests:
@@ -30,7 +30,7 @@ Named tests:
 - `tests/test_duplex_wire.py`: real `Surface.receive` regressions for every
   advertised operation (accept, reject, terminal result, and cancellation or
   fencing where the spec defines them). See the contract table below.
-- `crates/coglet-runtime/tests/sim_duplex_heard.rs`: the simulator drives a
+- `crates/coglet-runtime/tests/native/sim_duplex_heard.rs`: the simulator drives a
   durable RuntimeService; the runtime journals `runtime.heard` from its own owner
   reads (finished aligned item, unaligned item -> empty text, interrupted item
   -> "Hello" at 1200 of 3000 ms, queued item never heard), offline replay

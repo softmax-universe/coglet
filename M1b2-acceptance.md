@@ -47,7 +47,7 @@ merge queue with expectedHeadOid, jump:false.
    upstream with positive control, fresh-process reads; push mutation fails it.
    No real brain/household import authorized.
 5. Committed llm.complete -> gateway -> allocated inbox -> reply: `coglet_llm::driver`
-   (268) + receiver coordinator; `crates/coglet-llm/tests/driver.rs`; shadow turns
+   (268) + receiver coordinator; `crates/coglet-llm/tests/integration/driver.rs`; shadow turns
    drive the production outbox driver.
 6. `ten_shadow_turns_replay_identical_fs_hashes`,
    `shadow_duplicate_turn_after_restart_does_not_redispatch`

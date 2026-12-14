@@ -57,7 +57,7 @@ def main():
             raise RuntimeError(f"{name}: mutation seam not unique")
         path.write_text(path.read_text().replace(old, new))
         command = ["cargo", "test", "--locked", "-p", "coglet-runtime", "--features", "native-engine",
-                   "--test", "multi_adapter_daemon"]
+                   "--test", "device", "multi_adapter_daemon::"]
         log = scratch / f"{name}.log"
         with log.open("w") as output:
             output.write(f"head={head}\nmutant={name}\nreplace={old!r}\nwith={new!r}\n")

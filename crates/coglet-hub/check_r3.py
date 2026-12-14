@@ -420,6 +420,11 @@ def verify_runtime_pair(root, head, run_id, attempt):
 
 
 def run_inventory(target, log, expected, *, exact=False, ignored=False, env=None):
+    original_target = target
+    if target in {"build", "operator_saga"}:
+        expected = {target + "::" + name for name in expected}
+        target = "promotion"
+        exact = True
     built = subprocess.run(["cargo", "test", "--locked", "-p", "coglet-hub", "--features", "r3-qualification", "--test", target, "--no-run", "--message-format=json"], cwd=ROOT, capture_output=True, text=True)
     print(built.stderr, flush=True)
     built.check_returncode()
@@ -427,8 +432,8 @@ def run_inventory(target, log, expected, *, exact=False, ignored=False, env=None
             if (m := json.loads(line)).get("reason") == "compiler-artifact"
             and m.get("target", {}).get("name") == target and m.get("executable")]
     assert len(bins) == 1, bins
-    shutil.copy2(bins[0], log.parent / target)
-    (log.parent / f"{target}.build.jsonl").write_text(built.stdout)
+    shutil.copy2(bins[0], log.parent / original_target)
+    (log.parent / f"{original_target}.build.jsonl").write_text(built.stdout)
     args = [bins[0], "--test-threads=1"]
     if ignored:
         assert exact

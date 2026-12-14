@@ -1,7 +1,7 @@
 //! Actual compiled Face behind the real detached WAL fence. This unit-level
 //! trusted-install fixture is not signed-install, provider, or native-Mac proof.
+use super::super::SurfaceBinding;
 use super::*;
-use crate::SurfaceBinding;
 use std::sync::{Arc, Mutex, mpsc};
 
 const FACE_GRANTS: &[&str] = &[
@@ -19,7 +19,7 @@ const SPEECH_EVENTS: &[&str] = &[
 ];
 
 struct HeldFace {
-    engine: crate::NativeEngine,
+    engine: super::super::NativeEngine,
     entered: mpsc::Sender<()>,
     resume: mpsc::Receiver<()>,
 }
@@ -172,12 +172,12 @@ fn run_case(kind: &str) {
         "rewritten_sha256":digest(&code)}))
     .unwrap();
     setup["initial_files"]["/code/build/provenance.cbor"] = json!(hex::encode(provenance));
-    let catalog = crate::TrustedExtensionCatalog::from_pinned_bytes(
+    let catalog = super::super::TrustedExtensionCatalog::from_pinned_bytes(
         include_bytes!("../../../../spec/catalogs/intent.catalog.v2.json"),
         INTENT_PIN,
     )
     .unwrap();
-    let scope = crate::execution::ReceiptScope {
+    let scope = super::super::execution::ReceiptScope {
         actor: "local".into(),
         ticket: None,
         method: "hub.install".into(),
@@ -213,7 +213,7 @@ fn run_case(kind: &str) {
     context["grants"] = json!(FACE_GRANTS);
     context["logical_time"] = json!(110);
     let mut engine =
-        crate::NativeEngine::new(code, &manifest["budgets"], 128 * 1024 * 1024, 256 * 1024)
+        super::super::NativeEngine::new(code, &manifest["budgets"], 128 * 1024 * 1024, 256 * 1024)
             .unwrap();
     let mut seq = 1;
     let mut playback = None;

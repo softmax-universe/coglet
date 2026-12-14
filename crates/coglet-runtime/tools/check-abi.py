@@ -107,7 +107,7 @@ def main():
         "frozen_archive_corpus_and_spec_v0_remain_unchanged",
     }
     native = subprocess.run(["cargo", "test", "--locked", "-p", "coglet-runtime", "--features", "native-engine",
-        "--test", "executable_archive", "--", "--test-threads=1"], cwd=ROOT, text=True, capture_output=True)
+        "--test", "native", "executable_archive::", "--", "--test-threads=1"], cwd=ROOT, text=True, capture_output=True)
     print(native.stdout, end="", flush=True)
     print(native.stderr, end="", file=sys.stderr, flush=True)
     passed = re.findall(r"^test native::([a-z_0-9]+) \.\.\. ok$", native.stdout, re.MULTILINE)

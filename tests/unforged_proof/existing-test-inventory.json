@@ -53,7 +53,7 @@
       ]
     },
     {
-      "file": "repo/crates/coglet-hub/tests/promotion_admission.rs",
+      "file": "repo/crates/coglet-hub/tests/promotion/promotion_admission.rs",
       "sha256": "1cae67f0f25a2fa3818468c93614b13d2043fe5399386aebddd6c00dbe067eb5",
       "count": 19,
       "tests": [
@@ -79,7 +79,7 @@
       ]
     },
     {
-      "file": "repo/crates/coglet-hub/tests/promotion_gates.rs",
+      "file": "repo/crates/coglet-hub/tests/promotion/promotion_gates.rs",
       "sha256": "8ea26ff32e566977b33fb0ea43b996e4f1024457bb3b824ca1a6c0eff30df037",
       "count": 1,
       "tests": [
@@ -87,7 +87,7 @@
       ]
     },
     {
-      "file": "repo/crates/coglet-hub/tests/promotion_installation.rs",
+      "file": "repo/crates/coglet-hub/tests/promotion/promotion_installation.rs",
       "sha256": "5257727eae28d3a0bbe91526424c9bfcb488d4ee3b61be942d71573b9ae736a5",
       "count": 4,
       "tests": [
@@ -98,7 +98,7 @@
       ]
     },
     {
-      "file": "repo/crates/coglet-hub/tests/promotion_policy.rs",
+      "file": "repo/crates/coglet-hub/tests/promotion/promotion_policy.rs",
       "sha256": "376fe4b81a574ca002a1908407c6679a7e0c3bcb239d68fddffdaad8391cf3ad",
       "count": 2,
       "tests": [
@@ -107,7 +107,7 @@
       ]
     },
     {
-      "file": "repo/crates/coglet-hub/tests/promotion_probation.rs",
+      "file": "repo/crates/coglet-hub/tests/promotion/promotion_probation.rs",
       "sha256": "38c775d69fb392ac37968b0a88f258d5a328b126fb4f16d7322736764f1ea54a",
       "count": 3,
       "tests": [
@@ -117,7 +117,7 @@
       ]
     },
     {
-      "file": "repo/crates/coglet-runtime/tests/abi_wire.rs",
+      "file": "repo/crates/coglet-runtime/tests/integration/abi_wire.rs",
       "sha256": "79f43a8466cdbda6ba61fd73ab1c06be2a729bb4d113c968d0ed88632330ef64",
       "count": 5,
       "tests": [
@@ -129,7 +129,7 @@
       ]
     },
     {
-      "file": "repo/crates/coglet-runtime/tests/cbor_borrowed.rs",
+      "file": "repo/crates/coglet-runtime/tests/integration/cbor_borrowed.rs",
       "sha256": "91f3644136527ecf2df4800e39609435d024f0a885a75c6737c4dcd74f9c4302",
       "count": 1,
       "tests": [
@@ -137,7 +137,7 @@
       ]
     },
     {
-      "file": "repo/crates/coglet-runtime/tests/contract_profile.rs",
+      "file": "repo/crates/coglet-runtime/tests/integration/contract_profile.rs",
       "sha256": "287df7f7cc5395c1a3de62020bce5ba0c95970daad23813d452c188ff13dda84",
       "count": 5,
       "tests": [
@@ -149,7 +149,7 @@
       ]
     },
     {
-      "file": "repo/crates/coglet-runtime/tests/database_archive.rs",
+      "file": "repo/crates/coglet-runtime/tests/integration/database_archive.rs",
       "sha256": "6e6aa7b18d8ad79d62b0d255dcbc31d1aa3cf8f5e2d145c152c4074b53eff8de",
       "count": 8,
       "tests": [
@@ -164,7 +164,7 @@
       ]
     },
     {
-      "file": "repo/crates/coglet-runtime/tests/database_service.rs",
+      "file": "repo/crates/coglet-runtime/tests/integration/database_service.rs",
       "sha256": "94766890ee33c776f496bdef8344d112f93a2029f04ae41a28133dc31fb232f6",
       "count": 24,
       "tests": [
@@ -195,7 +195,7 @@
       ]
     },
     {
-      "file": "repo/crates/coglet-runtime/tests/device_lifecycle.rs",
+      "file": "repo/crates/coglet-runtime/tests/device/device_lifecycle.rs",
       "sha256": "818fe4a20f3e81e5d0961c7544b475dabc7de667cfe96155caf29a94b8f272a0",
       "count": 39,
       "tests": [
@@ -241,7 +241,7 @@
       ]
     },
     {
-      "file": "repo/crates/coglet-runtime/tests/durability.rs",
+      "file": "repo/crates/coglet-runtime/tests/integration/durability.rs",
       "sha256": "ccaf879928ca4ece3ea91310a2983daeeb93c89a801bdb9890ea68e6a97aa274",
       "count": 1,
       "tests": [
@@ -249,7 +249,7 @@
       ]
     },
     {
-      "file": "repo/crates/coglet-runtime/tests/embedded_trusted_catalog.rs",
+      "file": "repo/crates/coglet-runtime/tests/native/embedded_trusted_catalog.rs",
       "sha256": "37ed980e0d882e3371de3f51933f9530a7e5d9bf303b73694afc503bb5ea15ad",
       "count": 5,
       "tests": [
@@ -261,7 +261,7 @@
       ]
     },
     {
-      "file": "repo/crates/coglet-runtime/tests/executable_archive.rs",
+      "file": "repo/crates/coglet-runtime/tests/native/executable_archive.rs",
       "sha256": "96a1db3b2a24fe3a9453de2158b71d22aef982cae321d72ac6d48ae95979ddda",
       "count": 5,
       "tests": [
@@ -273,7 +273,7 @@
       ]
     },
     {
-      "file": "repo/crates/coglet-runtime/tests/execution.rs",
+      "file": "repo/crates/coglet-runtime/tests/integration/execution.rs",
       "sha256": "21fb38594d85b79769608726630434b48e03a7a277df4741c3dc7555ad6c2d02",
       "count": 11,
       "tests": [
@@ -291,7 +291,7 @@
       ]
     },
     {
-      "file": "repo/crates/coglet-runtime/tests/face_mac_adapter.rs",
+      "file": "repo/crates/coglet-runtime/tests/native/face_mac_adapter.rs",
       "sha256": "b1052be9344e5129415dfb5ec5bd714f3d10ca7a0ca7516771713fe8e96555e1",
       "count": 1,
       "tests": [
@@ -299,7 +299,7 @@
       ]
     },
     {
-      "file": "repo/crates/coglet-runtime/tests/factory_database.rs",
+      "file": "repo/crates/coglet-runtime/tests/native/factory_database.rs",
       "sha256": "186624f0226095288946d5bad35aa5aa30a20249c653d3c009334d25ce8986ec",
       "count": 8,
       "tests": [
@@ -373,7 +373,7 @@
       ]
     },
     {
-      "file": "repo/crates/coglet-runtime/tests/fault_scenarios.rs",
+      "file": "repo/crates/coglet-runtime/tests/integration/fault_scenarios.rs",
       "sha256": "663681cadb9ffaf2e639cc6bdf7e6a5a693cc289cd78ab4b14b9fc06b68676fa",
       "count": 7,
       "tests": [
@@ -387,7 +387,7 @@
       ]
     },
     {
-      "file": "repo/crates/coglet-runtime/tests/filesystem.rs",
+      "file": "repo/crates/coglet-runtime/tests/integration/filesystem.rs",
       "sha256": "0be60555fd6ced432ed3a4755ffb57459f12e3aab06b377a708489695498d756",
       "count": 2,
       "tests": [
@@ -396,7 +396,7 @@
       ]
     },
     {
-      "file": "repo/crates/coglet-runtime/tests/heard.rs",
+      "file": "repo/crates/coglet-runtime/tests/integration/heard.rs",
       "sha256": "e5047487205ca9562d003af01dabaf60b803237c4752a7cd4841033da06800dc",
       "count": 6,
       "tests": [
@@ -409,7 +409,7 @@
       ]
     },
     {
-      "file": "repo/crates/coglet-runtime/tests/lifecycle.rs",
+      "file": "repo/crates/coglet-runtime/tests/integration/lifecycle.rs",
       "sha256": "05bed8d3a849221c24a688fea0ae0d9482992c5e37ca38a3477588f8a360eb0f",
       "count": 6,
       "tests": [
@@ -422,7 +422,7 @@
       ]
     },
     {
-      "file": "repo/crates/coglet-runtime/tests/m1_retry_crash.rs",
+      "file": "repo/crates/coglet-runtime/tests/integration/m1_retry_crash.rs",
       "sha256": "096550e0524b5c9dcf0a626b89a1e50e96b5fef34245e5033f00caf08158b412",
       "count": 7,
       "tests": [
@@ -436,7 +436,7 @@
       ]
     },
     {
-      "file": "repo/crates/coglet-runtime/tests/managed_lifecycle.rs",
+      "file": "repo/crates/coglet-runtime/tests/integration/managed_lifecycle.rs",
       "sha256": "3909355b3cb88905ad8ca29a01ce5b169a02eabbb0ad9c79751b9b10c2330edb",
       "count": 9,
       "tests": [
@@ -452,7 +452,7 @@
       ]
     },
     {
-      "file": "repo/crates/coglet-runtime/tests/native_operational.rs",
+      "file": "repo/crates/coglet-runtime/tests/native/native_operational.rs",
       "sha256": "e6c8f8ff1da14c90a8aed7aef4f8f45f6e5b861ce68f2daf8edfc8b147e02ad2",
       "count": 11,
       "tests": [
@@ -470,7 +470,7 @@
       ]
     },
     {
-      "file": "repo/crates/coglet-runtime/tests/operational_surface.rs",
+      "file": "repo/crates/coglet-runtime/tests/integration/operational_surface.rs",
       "sha256": "c7d2137765be46f98545e37e3b064482f4f9615a870090c20e001d5231df7484",
       "count": 25,
       "tests": [
@@ -502,7 +502,7 @@
       ]
     },
     {
-      "file": "repo/crates/coglet-runtime/tests/profile.rs",
+      "file": "repo/crates/coglet-runtime/tests/integration/profile.rs",
       "sha256": "8fb9cab3a45a71e3872c548bc3e37c55eeffc868b3413b727699cc0c3e4a73b2",
       "count": 1,
       "tests": [
@@ -510,7 +510,7 @@
       ]
     },
     {
-      "file": "repo/crates/coglet-runtime/tests/profile_execution.rs",
+      "file": "repo/crates/coglet-runtime/tests/integration/profile_execution.rs",
       "sha256": "10a1207ef5e6c489286ca021efa3dac6353578e0e0967e4e218567bb6e09f6f9",
       "count": 4,
       "tests": [
@@ -521,7 +521,7 @@
       ]
     },
     {
-      "file": "repo/crates/coglet-runtime/tests/receipt_wal_custody.rs",
+      "file": "repo/crates/coglet-runtime/tests/integration/receipt_wal_custody.rs",
       "sha256": "a6825bfe421110869c1829ed7083b7dcbeb6e21f7ddacfb887216e07ecf39c59",
       "count": 1,
       "tests": [
@@ -529,7 +529,7 @@
       ]
     },
     {
-      "file": "repo/crates/coglet-runtime/tests/receiver_harness_inputs.rs",
+      "file": "repo/crates/coglet-runtime/tests/integration/receiver_harness_inputs.rs",
       "sha256": "8138a98069de492c163fc429b0e69b2bb4874b4d9e04a6b06b2ebff0d147aa6e",
       "count": 3,
       "tests": [
@@ -539,7 +539,7 @@
       ]
     },
     {
-      "file": "repo/crates/coglet-runtime/tests/recovery.rs",
+      "file": "repo/crates/coglet-runtime/tests/integration/recovery.rs",
       "sha256": "51af0dd168de901016a9afa40204f166236f4c023d9560a64b358c779fc01c60",
       "count": 15,
       "tests": [
@@ -561,7 +561,7 @@
       ]
     },
     {
-      "file": "repo/crates/coglet-runtime/tests/router.rs",
+      "file": "repo/crates/coglet-runtime/tests/device/router.rs",
       "sha256": "384f474774242d7903c8d8afc37a03225e387eeb200254ba3f84271d372b16a9",
       "count": 1,
       "tests": [
@@ -569,7 +569,7 @@
       ]
     },
     {
-      "file": "repo/crates/coglet-runtime/tests/sandbox_binding.rs",
+      "file": "repo/crates/coglet-runtime/tests/integration/sandbox_binding.rs",
       "sha256": "f6fe4bc9f21371e631cc1e4fae8e75d4a38ce6a39a3aab10f20377bbc3e65612",
       "count": 1,
       "tests": [
@@ -577,7 +577,7 @@
       ]
     },
     {
-      "file": "repo/crates/coglet-runtime/tests/service.rs",
+      "file": "repo/crates/coglet-runtime/tests/integration/service.rs",
       "sha256": "0ca092f515422695f19acbd7f4a8c47c8150c94406ecef8a3d946d120d2eaa09",
       "count": 1,
       "tests": [
@@ -585,7 +585,7 @@
       ]
     },
     {
-      "file": "repo/crates/coglet-runtime/tests/sim_duplex_heard.rs",
+      "file": "repo/crates/coglet-runtime/tests/native/sim_duplex_heard.rs",
       "sha256": "e0fa5c5ce804eb5bbab0a62bca72e6d530b735c1be11676178e756b8cbf94b4c",
       "count": 1,
       "tests": [
@@ -593,7 +593,7 @@
       ]
     },
     {
-      "file": "repo/crates/coglet-runtime/tests/socket_transport.rs",
+      "file": "repo/crates/coglet-runtime/tests/device/socket_transport.rs",
       "sha256": "4bf268c9204f0c25a7ed43dfad1a18fb46c7249a0bdba763f14a9e899774d2a2",
       "count": 4,
       "tests": [
@@ -604,7 +604,7 @@
       ]
     },
     {
-      "file": "repo/crates/coglet-runtime/tests/state_hash.rs",
+      "file": "repo/crates/coglet-runtime/tests/integration/state_hash.rs",
       "sha256": "f103470d311ae42c09360ad94f4b8ddc9b9069aa70e5b10787324f9249982218",
       "count": 1,
       "tests": [
@@ -612,7 +612,7 @@
       ]
     },
     {
-      "file": "repo/crates/coglet-runtime/tests/stdio.rs",
+      "file": "repo/crates/coglet-runtime/tests/integration/stdio.rs",
       "sha256": "c8d5df8259a9ce24a648ad83e429ada8777496eba07efdf322361a38917dda4d",
       "count": 2,
       "tests": [
@@ -874,7 +874,7 @@
       "tests": []
     },
     {
-      "file": "repo/crates/coglet-runtime/tests/surface_health.rs",
+      "file": "repo/crates/coglet-runtime/tests/integration/surface_health.rs",
       "sha256": "0e8d78ab84fd04fb8c5cf55300cfd29522c28d595f4f9fc143e300ac05bd51e9",
       "count": 2,
       "tests": [
@@ -883,7 +883,7 @@
       ]
     },
     {
-      "file": "repo/crates/coglet-runtime/tests/surface_transport.rs",
+      "file": "repo/crates/coglet-runtime/tests/integration/surface_transport.rs",
       "sha256": "c042430a4769df2177b52a77803b1d66cfcae8e16d86046cee2c9b4a528d5a36",
       "count": 5,
       "tests": [
@@ -895,7 +895,7 @@
       ]
     },
     {
-      "file": "repo/crates/coglet-runtime/tests/surface_wire_profile.rs",
+      "file": "repo/crates/coglet-runtime/tests/integration/surface_wire_profile.rs",
       "sha256": "dec6b89c464cc0d1a2c956972052e9d598a35e7606f223291047d1cbee687786",
       "count": 10,
       "tests": [
@@ -912,7 +912,7 @@
       ]
     },
     {
-      "file": "repo/crates/coglet-runtime/tests/trace.rs",
+      "file": "repo/crates/coglet-runtime/tests/integration/trace.rs",
       "sha256": "65e8729f60295ab9001e598e330fc15609499e0440b5fff58a797614313bb5b5",
       "count": 9,
       "tests": [
@@ -928,7 +928,7 @@
       ]
     },
     {
-      "file": "repo/crates/coglet-runtime/tests/trusted_extension_catalog.rs",
+      "file": "repo/crates/coglet-runtime/tests/integration/trusted_extension_catalog.rs",
       "sha256": "e8fee6cee7de906604541075186b1c95dcd669d5bfd25b193f78da1b76f9810b",
       "count": 4,
       "tests": [

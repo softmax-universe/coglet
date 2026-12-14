@@ -218,7 +218,7 @@ class TreeHashDeterminismTests(unittest.TestCase):
 
     def test_hub_non_build_edits_preserve_hash_but_helper_edits_invalidate(self):
         excluded = [
-            "crates/coglet-hub/tests/build_compiled.rs",
+            "crates/coglet-hub/tests/promotion/build_compiled.rs",
             "crates/coglet-hub/tests/build/compiled_qualification.rs",
             "crates/coglet-hub/README.md",
             "crates/coglet-hub/docs/nested/notes.md",
