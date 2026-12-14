@@ -105,7 +105,7 @@ fn digest(secret: &str) -> String {
     hex::encode(Sha256::digest(secret.as_bytes()))
 }
 fn valid(rule: &str, value: &serde_json::Value) -> bool {
-    crate::wire::profile(value).is_ok_and(|v| coglet_router_types::validate(rule, &v).is_ok())
+    crate::wire::profile(value).is_ok_and(|v| coglet_types::validate(rule, &v).is_ok())
 }
 #[cfg(test)]
 #[test]
@@ -129,8 +129,7 @@ fn grant_method(method: &str, trusted_unix: Option<u64>) -> Result<&str> {
         .map_err(|_| AuthorityError::PermissionDenied)?;
     let value = crate::wire::profile(&serde_json::json!(method))
         .map_err(|_| AuthorityError::InvalidArgument)?;
-    coglet_router_types::validate("hub-method", &value)
-        .map_err(|_| AuthorityError::InvalidArgument)?;
+    coglet_types::validate("hub-method", &value).map_err(|_| AuthorityError::InvalidArgument)?;
     Ok(method)
 }
 

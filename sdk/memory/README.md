@@ -194,6 +194,38 @@ prompt or policy-installation limits.
 `tests/context.rs` covers exact TTL boundaries, byte/char/count refusal, atomic
 admission, monotonic-time refusal and overflow-safe time comparisons.
 
+## Outcome-weighted influence (`influence`)
+
+Opt-in MemCryst component (docs/ideas/minimal-invoke-harness-and-memcryst-skill-coevolution.md).
+`influence::Ledger` is a separate bounded state next to an `index::Index`; record text,
+provenance and revisions are never read for mutation, and nothing in the guest wire,
+`recall.rs` or the DISCERN belief ledger changes. It is a library API only: no runtime
+default, no new authority.
+
+- `Ledger::recall(index, episode, query, limit)` runs `Index::query`, orders the candidates
+  by weight (descending, then opaque ID ascending) and binds the exact served
+  `(id, revision)` pairs to the caller-numbered episode. `serve` does the same for
+  candidates the caller already filtered for authorization; `rank` ranks without binding.
+- `record_outcome(episode, id, revision, score_permille)` folds a score in `-1000..=1000`.
+  Unknown, evicted, unserved, wrong-revision and stale-revision feedback refuse; the same
+  score again is `Feedback::Duplicate` (no change); a different score refuses.
+- Weight is `1_000_000 * sum / (1000 * (count + 4))`: fixed-point, damped by 4 prior
+  zero-score outcomes, strictly inside `(-1e6, 1e6)`. A new record revision restarts at 0.
+- `rerank_hits` composes weights with real `recall::Hit`s (`boosted_score` scales the score
+  to 50%..150%); text and `chance_ppm` are copied unchanged, no hit is added or dropped.
+- Bounds: 2048 records, 256 retained episodes (FIFO eviction), 8 records per episode,
+  1 MiB canonical JSON. Only at the record bound, never-scored records no retained episode
+  references are pruned; scored records are kept (a full ledger of scored records refuses). Episode numbers strictly increase, so an evicted episode can never
+  be served again or take feedback: eviction cannot allow a replayed double count. Every
+  mutation builds a replacement and swaps only after bounds pass.
+- `encode`/`decode` are canonical (decode refuses anything that does not re-encode
+  identically); `digest` is FNV-1a over those bytes for replay equality.
+
+Not included: Router `invoke`, policy compilation, automatic scoring of outcomes, hub
+persistence or any runtime wiring.
+
+Test: `cargo test --locked -p coglet-memory --test influence`.
+
 ## Logarithmic temporal compression (`TemporalTimeline`)
 
 Generic, domain-agnostic episodic memory that stays `O(log T)` instead of a flat ring

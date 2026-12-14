@@ -56,10 +56,10 @@ COMPILED = {
 TARGETS = (
     ("runner", "compiled", COMPILED),
     ("runner", "brain_sync", {"brain_sync_never_pushes"}),
-    ("host", "native", {
+    ("runner", "native", {
         "compiled_memory_guest_journals_local_write_abort_and_independent_replay",
         "compiled_coworld_write_query_abort_and_replay"}),
-    ("host", "native_review", {
+    ("runner", "native_review", {
         "compiled_memory_guest_refuses_incomplete_pairs_and_impossible_cursor_with_independent_replay"}),
 )
 
@@ -156,7 +156,7 @@ def main():
         report = run(command + ["--", "--test-threads=1"], out / f"{stem}.log", env)
         validate_report(report, expected)
         totals[stem] = len(expected)
-    for workspace in ("runner", "host"):
+    for workspace in ("runner",):
         run(cargo + ["clippy", "--locked", "--no-deps", "-j2", "--manifest-path",
                      f"coglets/memory/{workspace}/Cargo.toml", "--all-targets", "--", "-D", "warnings"],
             out / f"{workspace}-clippy.log", env)

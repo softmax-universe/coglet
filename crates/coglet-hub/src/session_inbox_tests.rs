@@ -113,7 +113,7 @@ fn exact_indexed_line_controls() {
 
 #[test]
 fn json_integer_profile_is_feature_independent_and_bounded() {
-    use coglet_types_current::Value as Cbor;
+    use coglet_types::Value as Cbor;
     for (raw, expected) in [
         ("0", Cbor::Integer(0.into())),
         ("18446744073709551615", Cbor::Integer(u64::MAX.into())),
@@ -132,7 +132,7 @@ fn json_integer_profile_is_feature_independent_and_bounded() {
         assert!(profile(&value, 0).is_err(), "accepted {raw}");
     }
     let mut value = json!(0);
-    for _ in 0..=coglet_types_current::MAX_DEPTH {
+    for _ in 0..=coglet_types::MAX_DEPTH {
         value = json!([value]);
     }
     assert!(profile(&value, 0).is_err());

@@ -7,7 +7,7 @@ use coglet_proto::peering::PeeringSession;
 use coglet_runtime::{RuntimeService, SurfaceSession, WorkExecutionEvidence};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
-pub(super) fn initialize(db: &Connection) -> Result<()> {
+pub(crate) fn initialize(db: &Connection) -> Result<()> {
     db.execute_batch("CREATE TABLE IF NOT EXISTS work_report_fences(request TEXT PRIMARY KEY NOT NULL) WITHOUT ROWID;
         CREATE TRIGGER IF NOT EXISTS work_report_fences_noinsert BEFORE INSERT ON work_report_fences WHEN EXISTS(SELECT 1 FROM work_report_fences WHERE request=NEW.request) BEGIN SELECT RAISE(ABORT,'Work report fence is permanent'); END;
         CREATE TRIGGER IF NOT EXISTS work_report_fences_noupdate BEFORE UPDATE ON work_report_fences BEGIN SELECT RAISE(ABORT,'Work report fence is permanent'); END;
@@ -37,7 +37,7 @@ pub(crate) fn refuse_generic_report(tx: &Transaction<'_>, id: &str) -> Result<()
     }
     Ok(())
 }
-pub(super) type Receiver<'a> = (&'a Arc<Mutex<RuntimeService>>, &'a PeeringSession);
+pub(crate) type Receiver<'a> = (&'a Arc<Mutex<RuntimeService>>, &'a PeeringSession);
 fn receiver_lock<T>(service: &Mutex<T>) -> Result<std::sync::MutexGuard<'_, T>> {
     service.try_lock().map_err(|error| match error {
         std::sync::TryLockError::WouldBlock => Error::WorkReceiverBusy,

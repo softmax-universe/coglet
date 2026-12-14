@@ -7,7 +7,13 @@ use super::{
 use coglet_guest_rust::{Context, Event, Host, HostError, LogEntry, database::DbHost};
 use coglet_types::{LlmRequest, Value};
 
+mod habit;
 mod script;
+#[allow(unused_imports)]
+pub use habit::{
+    ConfirmedAction, FulfilledCluster, FulfilledEpisode, HabitBinding, HabitDecision, HabitRequest,
+    HabitRun, SkillHabit, StatePredicate, crystallize_habit,
+};
 use script::{
     FORMAT, LEGACY_CATALOG, MAX_CATALOG, MAX_DIAGNOSTICS, MAX_REPLY, Outcome, POLICY, PREFIX,
     PROPOSAL_PREFIX, PROPOSAL_TYPE, Policy, Request, SCRIPT_FORMAT, SLOT, Slot, TARGET, bounded,
@@ -63,6 +69,9 @@ impl<H: DbHost> Repository<'_, H> {
         }
         let patch: SkillPatch = parse_row(&row.data_json)?;
         let valid = match &patch {
+            SkillPatch::Habit(habit) => {
+                habit.format == habit::HABIT_FORMAT && habit.kind == "habit"
+            }
             SkillPatch::Recipe(recipe) => {
                 row.data_json.len() <= MAX_REPLY
                     && recipe.format == FORMAT
@@ -285,6 +294,26 @@ pub(super) fn ticket<H: Host + DbHost>(context: &mut Context<'_, H>, event: &Eve
         .trial_feedback
         .as_ref()
         .map(|feedback| feedback.proposal_id.clone());
+    let habit = if let Some(cluster) = &request.fulfilled_cluster {
+        if request.trial_feedback.is_some() {
+            return Err(bad());
+        }
+        let allowed = policy
+            .primitives
+            .keys()
+            .chain(policy.target.iter().flat_map(|t| t.primitives.keys()))
+            .cloned()
+            .collect();
+        Some(crystallize_habit(
+            &policy.owner,
+            &request.skill_name,
+            &catalog,
+            cluster,
+            &allowed,
+        )?)
+    } else {
+        None
+    };
     let slot = Slot {
         seq: event.seq,
         admission,
@@ -294,13 +323,20 @@ pub(super) fn ticket<H: Host + DbHost>(context: &mut Context<'_, H>, event: &Eve
         request_id,
         reconsidered: false,
         catalog,
-        outcome: Outcome::Pending,
+        outcome: habit.map_or(Outcome::Pending, |habit| Outcome::Proposed {
+            patch: SkillPatch::Habit(habit),
+        }),
         repaired: prior.is_some(),
         diagnostics,
         prior,
         repair_of,
     };
     let data = json_row(&slot)?;
+    let status = if matches!(slot.outcome, Outcome::Proposed { .. }) {
+        "proposed"
+    } else {
+        "pending"
+    };
     if let Some((mut row, previous)) = old {
         // Preserve a terminal slot written before failures had retained rows.
         if !matches!(previous.outcome, Outcome::Proposed { .. }) {
@@ -315,19 +351,26 @@ pub(super) fn ticket<H: Host + DbHost>(context: &mut Context<'_, H>, event: &Eve
                 )?;
             }
         }
-        row.status = "pending".into();
+        row.status = status.into();
         row.data_json = data;
         row.updated_at = now;
         repo.update_object(&row).map_err(db)?;
     } else {
-        repo.create_object(&new_object(
-            SLOT,
-            "factory_capability",
-            "pending",
-            data,
-            now,
-        ))
-        .map_err(db)?;
+        repo.create_object(&new_object(SLOT, "factory_capability", status, data, now))
+            .map_err(db)?;
+    }
+    if status == "proposed" {
+        let key = proposal_id(&slot.owner, &slot.request.ticket);
+        retain(&mut repo, &key, &slot.outcome, status, now)?;
+        return context.log(&LogEntry {
+            level: "info".into(),
+            message: "A verified habit is ready for review.".into(),
+            fields: [
+                ("proposal_id".into(), Value::Text(key)),
+                ("status".into(), Value::Text(status.into())),
+            ]
+            .into(),
+        });
     }
     stage(context, &slot, policy)?;
     context.timer(&effect_id("timer", &event.source, event.seq), deadline)

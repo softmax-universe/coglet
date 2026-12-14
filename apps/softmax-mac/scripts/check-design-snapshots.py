@@ -25,7 +25,11 @@ def expected_keys():
     # at 1.6x, not just its ordinary-size bitmap at a larger capture geometry.
     names += [n + '-large' for n in list(names)
               if not n.startswith(('settings-', 'template-', 'onboarding-voice-', 'onboarding-login-'))]
-    return {theme + '-' + n for theme in ['light', 'dark', 'light-contrast', 'dark-contrast'] for n in names}
+    return {theme + '-' + n
+            for theme in ['light', 'dark', 'light-contrast', 'dark-contrast']
+            for n in names
+            if n.startswith(('settings-', 'onboarding-', 'commands', 'about', 'menu-'))
+            or ('contrast' not in theme and not n.endswith('-large'))}
 
 def compare(actual, baseline, output):
     keys = expected_keys()

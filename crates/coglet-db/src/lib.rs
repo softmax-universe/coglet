@@ -4,8 +4,7 @@
 //! path is the milestone B coordinator (`Unit::complete`), which prepares a
 //! decision, commits the host marker and publishes the exact journal; recovery is
 //! `Database::recover`. Runtime/engine admission remains closed.
-#[path = "../../common/sqlite.rs"]
-pub mod sqlite;
+pub use coglet_common::sqlite;
 use fs2::FileExt;
 use rusqlite::{Connection, OpenFlags, params_from_iter, types::ValueRef};
 use sha2::{Digest, Sha256};

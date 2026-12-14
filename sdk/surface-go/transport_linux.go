@@ -234,6 +234,13 @@ func ServeFD(ctx context.Context, s *Surface, in, out int, opts ServeOptions) (e
 	}
 	defer func() { err = errors.Join(err, s.Disconnect()) }()
 	old := map[int]uintptr{}
+	// Register rollback before the first mutation: setting up out may fail
+	// after in has already been made nonblocking.
+	defer func() {
+		for fd, flags := range old {
+			_, _, _ = syscall.Syscall(syscall.SYS_FCNTL, uintptr(fd), syscall.F_SETFL, flags)
+		}
+	}()
 	for _, fd := range []int{in, out} {
 		if _, ok := old[fd]; ok {
 			continue
@@ -247,11 +254,6 @@ func ServeFD(ctx context.Context, s *Surface, in, out int, opts ServeOptions) (e
 			return e
 		}
 	}
-	defer func() {
-		for fd, flags := range old {
-			_, _, _ = syscall.Syscall(syscall.SYS_FCNTL, uintptr(fd), syscall.F_SETFL, flags)
-		}
-	}()
 	hello, err := s.Open(opts.HelloID)
 	if err != nil {
 		return err

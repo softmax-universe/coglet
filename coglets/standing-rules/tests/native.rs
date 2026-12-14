@@ -102,6 +102,64 @@ impl Sim {
             .unwrap();
     }
 }
+fn reply(sim: &mut Sim, output: Value) {
+    let request = sim
+        .calls
+        .iter()
+        .find(|(op, _)| *op == Operation::Llm)
+        .unwrap()
+        .1
+        .clone();
+    let id = "0000000000000000000000000000000a";
+    let row = json!({"index":0,"id":id,"sender":HUB,"event":{"source":HUB,"kind":"llm.reply","seq":1,"logical_time":1,"correlation_id":request["correlation_id"],"payload":{"request_id":request["id"],"status":"succeeded","output":output}}});
+    let mut bytes = serde_json::to_vec(&row).unwrap();
+    bytes.push(b'\n');
+    sim.files.insert(INBOX.into(), bytes);
+    sim.wake(&[event("runtime.inbox", ID, json!({"index":0,"id":id}))])
+        .unwrap();
+    sim.tick(false, true);
+}
+#[test]
+fn watch_text_reply_executes_only_installed_action() {
+    for wrapped in [false, true] {
+        let mut sim = Sim::new(installed());
+        sim.tick(false, true);
+        let step = json!({"verb":"Act","capability":"fixture.plan","args":{"part":3}});
+        let output = if wrapped {
+            json!({"text":step.to_string(),"input_tokens":1,"output_tokens":1})
+        } else {
+            step
+        };
+        reply(&mut sim, output);
+        assert_eq!(sim.count(Operation::Emit), 1);
+        assert!(sim.calls.iter().any(|(op, v)| *op == Operation::Emit
+            && v["capability"] == "fixture.plan"
+            && v["args"]["part"] == 3));
+        sim.tick(false, true);
+        assert_eq!(sim.count(Operation::Emit), 1);
+    }
+}
+#[test]
+fn malformed_or_uninstalled_text_plan_emits_no_action() {
+    for text in [
+        "not JSON".to_string(),
+        "{}".into(),
+        "[]".into(),
+        "```json\n{}\n```".into(),
+        " ".repeat(8193),
+        json!({"verb":"Act","capability":"invented.grant","args":{}}).to_string(),
+        json!({"verb":"Unlaw","name":"stop"}).to_string(),
+        json!({"verb":"Act","capability":"fixture.plan","args":{"x":"x".repeat(4097)}}).to_string(),
+        json!({"verb":"Act","capability":"fixture.plan","args":{},"extra":true}).to_string(),
+    ] {
+        let mut sim = Sim::new(installed());
+        sim.tick(false, true);
+        reply(&mut sim, json!({"text":text}));
+        assert_eq!(sim.count(Operation::Emit), 0);
+        let state: Value = serde_json::from_slice(&sim.files[STATE]).unwrap();
+        assert_eq!(state["stats"]["plans_rejected"], 1);
+    }
+}
 #[test]
 fn pinned_law_emits_without_llm_and_blocks_plan_action() {
     let mut sim = Sim::new(installed());
@@ -144,7 +202,12 @@ fn watch_edge_stages_once_with_recorded_reason() {
         .unwrap()
         .1;
     assert_eq!(request["capability"], "llm.complete");
-    assert_eq!(request["input"]["reason"], "watch:edge");
+    assert!(
+        request["input"]["prompt"]
+            .as_str()
+            .unwrap()
+            .contains("watch:edge")
+    );
     assert!(sim.calls.iter().any(|(op, value)| *op == Operation::Log
         && value["fields"]["reason"] == "watch:edge"
         && value["fields"]["request_id"] == request["id"]));

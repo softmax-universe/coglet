@@ -106,10 +106,10 @@ export CARGO_TARGET_DIR=/absolute/private/memory-guest-component-target
 cargo +1.100.0 test --offline --locked --manifest-path coglets/memory/Cargo.toml --test guest
 cargo +1.100.0 rustc --offline --locked --manifest-path coglets/memory/Cargo.toml \
   --target wasm32-wasip1 --release --lib -- -C link-arg=--max-memory=16777216
-cargo +1.100.0 run --offline --locked --manifest-path coglets/memory/host/Cargo.toml \
+cargo +1.100.0 run --offline --locked --manifest-path coglets/memory/runner/Cargo.toml \
   --example qualify_guest -- "$CARGO_TARGET_DIR/wasm32-wasip1/release/coglet_memory_guest.wasm"
 export COGLET_MEMORY_WASM="$CARGO_TARGET_DIR/wasm32-wasip1/release/coglet_memory_guest.wasm"
-cargo +1.100.0 test --offline --locked --manifest-path coglets/memory/host/Cargo.toml --test native -- --nocapture
+cargo +1.100.0 test --offline --locked --manifest-path coglets/memory/runner/Cargo.toml --test native -- --nocapture
 ```
 
 The local `qualify_guest` wrapper invokes the **existing** SDK R3 transform source;

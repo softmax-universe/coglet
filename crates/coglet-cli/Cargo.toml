@@ -9,13 +9,13 @@ name = "coglet"
 path = "src/main.rs"
 
 [dependencies]
+coglet-common = { path = "../coglet-common", features = ["sqlite"] }
 coglet-engine = { path = "../coglet-engine" }
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 coglet-runtime = { path = "../coglet-runtime", features = ["native-engine"] }
 coglet-proto = { path = "../coglet-proto" }
 coglet-types = { path = "../coglet-types" }
-coglet-trace = { path = "../coglet-trace" }
 rusqlite = { version = "0.38", features = ["bundled", "backup"] }
 sha2 = "0.10"
 libc = "0.2"

@@ -639,7 +639,7 @@ impl Drop for StreamGuard {
 
 pub(super) fn validate(rule: &str, value: &Value) -> Result<(), TransportError> {
     let value = crate::wire::profile(value).map_err(error)?;
-    coglet_router_types::validate(rule, &value).map_err(error)
+    coglet_types::validate(rule, &value).map_err(error)
 }
 
 fn failure(request: &Value, code: &str) -> Value {

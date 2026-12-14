@@ -11,7 +11,7 @@ test-controls = ["coglet-proto/test-controls"]
 # Required CI explicitly selects live GitHub provisioning and native replay proofs.
 r3-qualification = ["optimizer-operator"]
 # Trusted-local native Optimizer authority; keep SDK-less hub builds native-free.
-optimizer-operator = ["dep:coglet-gate", "dep:coglet-db"]
+optimizer-operator = ["coglet-runtime/native-engine", "dep:coglet-db"]
 # Authenticated original-ticket disclosure/dispatch; never enabled by default.
 factory-source = ["optimizer-operator", "dep:coglet-worker-control"]
 # ADR-0038 default-OFF router/runtime foundation. Joined local saga tests do not
@@ -39,13 +39,12 @@ path = "src/bin/router_receiver.rs"
 required-features = ["browser-installed-host"]
 
 [dependencies]
-coglet-trace = { path = "../coglet-trace" }
+coglet-common = { path = "../coglet-common", features = ["sqlite"] }
 coglet-proto = { path = "../coglet-proto" }
 # All live router validation uses the current generated contract.
-coglet-types-current = { package = "coglet-types", path = "../coglet-types" }
+coglet-types = { path = "../coglet-types" }
 coglet-engine = { path = "../coglet-engine" }
 # Trusted-local Optimizer host: native replay evidence, never caller pass flags.
-coglet-gate = { path = "../coglet-gate", optional = true }
 coglet-db = { path = "../coglet-db", optional = true }
 coglet-worker-control = { path = "../coglet-worker-control", optional = true }
 # Host-only realtime token minting (ADR-0050); BrokerSecretStore + RealtimeTokenMinter.
@@ -73,6 +72,7 @@ tokio = { version = "1", features = ["net", "io-util", "io-std", "macros", "rt-m
 
 [dev-dependencies]
 # R3 build tests include factory guest source through runtime test support.
+coglet-fast-loop = { path = "../../sdk/fast-loop" }
 coglet-guest-rust = { path = "../../sdk/guest-rust", features = ["database"] }
 coglet-db = { path = "../coglet-db" }
 coglet-engine-wamr = { path = "../coglet-engine-wamr" }

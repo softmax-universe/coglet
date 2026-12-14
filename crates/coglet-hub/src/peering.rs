@@ -289,8 +289,7 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
 
 fn valid_common(rule: &str, value: &Value) -> bool {
     encode(value).is_ok_and(|bytes| {
-        coglet_types_current::decode_profile(&bytes)
-            .is_ok_and(|v| coglet_types_current::validate(rule, &v).is_ok())
+        coglet_types::decode_profile(&bytes).is_ok_and(|v| coglet_types::validate(rule, &v).is_ok())
     })
 }
 
