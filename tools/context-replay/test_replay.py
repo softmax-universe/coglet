@@ -124,6 +124,12 @@ class CLITests(unittest.TestCase):
             with self.subTest(raw=raw[:80]):
                 self.invalid(raw=raw)
 
+    def test_only_utf8_input_supported(self):
+        text = json.dumps(request())
+        for encoding in ("utf-16le", "utf-16be", "utf-32le", "utf-32be"):
+            with self.subTest(encoding=encoding):
+                self.invalid(raw=text.encode(encoding))
+
     def test_field_types_ranges_and_unknown_fields(self):
         changes = [dict(prefix_id="x" * 129), dict(prefix_id="secret\n"), dict(prefix_tokens=-1),
                    dict(prefix_tokens=True), dict(context_tokens=101), dict(window_tokens=0),

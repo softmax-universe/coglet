@@ -84,7 +84,7 @@ def decode(raw):
         elif byte in (93, 125):
             depth -= 1
     try:
-        return json.loads(raw, parse_int=bounded_int, parse_float=reject_number,
+        return json.loads(raw.decode("utf-8"), parse_int=bounded_int, parse_float=reject_number,
                           parse_constant=reject_number, object_pairs_hook=no_duplicates)
     except (ValueError, UnicodeError, RecursionError) as exc:
         raise InvalidTrace("invalid JSON or bounded JSON value") from exc
