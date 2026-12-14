@@ -69,3 +69,4 @@ Product-specific skills and ideas moved to [CraftMax](https://github.com/softmax
 ArcDirector's System One `choose` is folded into
 [typed decisions](typed-decisions-system-one.md) (#349).
 | [Bound Vetter schema-rejection retries without changing hold authority](bounded-vetter-schema-rejection.md) | `idea` | high | [#781](https://github.com/softmax-universe/coglet/issues/781) | `Aurora t_19359f9b659b4cec; 2026-12-14 bounded coglet run audit` |
+| [Validate each unique CAS blob once per checkpoint flush](fs-unique-blob-flush.md) | `idea` | medium | [#843](https://github.com/softmax-universe/coglet/issues/843) | `scout:t_1db7bd7fe8bf47f9 at 37d41176182b3c9f262d07644afb9c46926542ac` |
