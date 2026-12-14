@@ -163,8 +163,9 @@ pub enum NoulSelection {
 }
 
 /// Route a recorded P(true) using certainty max(P(true), P(false)), preserving
-/// the truth value. Exactly 500_000 is ambiguous and always escalates, even with
-/// a low threshold. A confident false never becomes true/approval.
+/// the truth value. Unlike the host's generic confidence-only route, this helper
+/// applies a stricter tie policy: exactly 500_000 always escalates, even at a
+/// threshold of 500_000 or below. A confident false never becomes true/approval.
 pub fn route_noul(answer: Result<u32, AnswerError>, threshold: Probability) -> NoulSelection {
     let probability = match answer {
         Ok(raw) => match Probability::new(raw) {

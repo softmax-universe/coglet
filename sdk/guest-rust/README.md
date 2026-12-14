@@ -136,8 +136,11 @@ assert!(std::ptr::eq(selected, &candidates[1].1));
 
 `route_noul` uses certainty `max(P(true), P(false))` like the host but preserves
 truth as `NoulSelection::Confident(bool)`. A confident false is not approval;
-neither result grants authority. The exactly ambiguous 500_000 always falls back,
-even at a low threshold. Malformed/backend failures and insufficient certainty
+neither result grants authority. Unlike the host's generic confidence-only `route`,
+this guest helper deliberately uses a stricter tie policy: the exactly ambiguous
+500_000 always falls back, including at thresholds 0 and 500_000. The host can
+route that same tie as `Act`; this helper never invents a truth value for it.
+Malformed/backend failures and insufficient certainty
 also return explicit fallback. All helper outcomes replay deterministically from
 the same inputs. The complete idea in #349 includes capabilities/providers and
 other primitives which this local helper does not implement.

@@ -200,10 +200,13 @@ fn confident_false_noul_is_not_approval() {
             }
         );
     }
-    assert_eq!(
-        route_noul(Ok(500_000), p(0)),
-        NoulSelection::Fallback(Fallback::LowConfidence)
-    );
+    // Intentional stricter guest tie policy, not parity with host Routing::Act.
+    for threshold in [0, 499_999, 500_000, 500_001, SCALE] {
+        assert_eq!(
+            route_noul(Ok(500_000), p(threshold)),
+            NoulSelection::Fallback(Fallback::LowConfidence)
+        );
+    }
     assert_eq!(
         route_noul(Ok(SCALE + 1), p(0)),
         NoulSelection::Fallback(Fallback::Malformed)
