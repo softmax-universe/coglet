@@ -47,7 +47,7 @@ Whole-file reads allocate under host admission budgets before length checks.
 ## Reproduce from repository root
 
 ```sh
-export CARGO_TARGET_DIR="$PWD/recall-private-target"
+export CARGO_TARGET_DIR="${TMPDIR:-/tmp}/recall-private-target"
 python3 scripts/check_structure.py
 cargo test --locked --manifest-path coglets/recall/Cargo.toml --test guest
 cargo test --locked --manifest-path coglets/recall/Cargo.toml --test compiled -- --nocapture

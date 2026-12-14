@@ -89,10 +89,7 @@ pub fn operation(event: &Event, install: &Install) -> Result<Op, HostError> {
     if event.kind != "recall.command" {
         return Err(HostError::InvalidArgument);
     }
-    let payload: serde_json::Value = event
-        .payload
-        .deserialized()
-        .map_err(|_| HostError::InvalidArgument)?;
+    let payload = serde_json::to_value(&event.payload).map_err(|_| HostError::InvalidArgument)?;
     let env: Envelope = serde_json::from_value(payload).map_err(|_| HostError::InvalidArgument)?;
     if env.version != 1 {
         return Err(HostError::InvalidArgument);
