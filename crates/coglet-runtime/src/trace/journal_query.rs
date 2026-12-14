@@ -28,6 +28,10 @@ pub struct Query<'a> {
     pub step_range: Option<(u64, u64)>,
     /// Exact, case-sensitive kind of any input event in a record's `events` array.
     pub event_kind: Option<&'a str>,
+    /// Exact, case-sensitive source identity in an input event's envelope.
+    /// If kind is also specified, the same event must satisfy both predicates.
+    /// This is a filter over already authorized bytes, not an authorization check.
+    pub event_source: Option<&'a str>,
     /// Literal UTF-8 substring of the original JSON record token, including keys.
     /// Escapes are not decoded; an empty string matches every record. No regex.
     pub literal: Option<&'a str>,
@@ -132,13 +136,18 @@ fn visit<'a>(
         }) {
             continue;
         }
-        if query.event_kind.is_some_and(|kind| {
-            !record["events"].as_array().is_some_and(|events| {
-                events
-                    .iter()
-                    .any(|event| event["kind"].as_str() == Some(kind))
+        if (query.event_kind.is_some() || query.event_source.is_some())
+            && !record["events"].as_array().is_some_and(|events| {
+                events.iter().any(|event| {
+                    query
+                        .event_kind
+                        .is_none_or(|kind| event["kind"].as_str() == Some(kind))
+                        && query
+                            .event_source
+                            .is_none_or(|source| event["source"].as_str() == Some(source))
+                })
             })
-        }) {
+        {
             continue;
         }
         if query.literal.is_some_and(|literal| {
