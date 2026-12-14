@@ -1,12 +1,45 @@
 //! Trace-to-capsule compiler and pure executor (#649), through the public library and
-//! the guest `wake` entry. Nothing here uses a model, shell, database or live world.
+//! its trusted-local evidence boundary. No model, shell, database or live world.
 use coglet_factory::capability::SkillArgument as A;
 use coglet_factory::capsule::*;
-use coglet_guest_rust::{Context, Event, Host, HostError, Operation, database::DbHost};
-use coglet_types::Value;
+use coglet_guest_rust::HostError;
 use std::collections::BTreeMap;
 
-const SKILL: &str = "5555555555555555555555555555555555555555555555555555555555555555";
+fn source() -> SourceSkill {
+    SourceSkill {
+        constants: map(vec![("store.fetch", map(vec![("bucket", t("tickets"))]))]),
+    }
+}
+fn skill_digest() -> String {
+    source().compute_digest().unwrap()
+}
+struct Archive {
+    trace: Trace,
+    source: SourceSkill,
+}
+impl Evidence for Archive {
+    fn recorded_trace(&self, digest: &str) -> Result<Trace, HostError> {
+        if digest != self.trace.digest {
+            return Err(HostError::InvalidArgument);
+        }
+        Ok(self.trace.clone())
+    }
+    fn source_skill(&self, digest: &str) -> Result<SourceSkill, HostError> {
+        if digest != self.source.compute_digest()? {
+            return Err(HostError::InvalidArgument);
+        }
+        Ok(self.source.clone())
+    }
+}
+fn compile_trace(trace: &Trace) -> Result<Capsule, HostError> {
+    compile(
+        &Archive {
+            trace: trace.clone(),
+            source: source(),
+        },
+        &trace.digest,
+    )
+}
 
 fn t(s: &str) -> A {
     A::Text(s.into())
@@ -38,7 +71,7 @@ fn trace() -> Trace {
     );
     judge.instruction = Some("Summarize the document for the owner".into());
     Trace {
-        skill_digest: SKILL.into(),
+        skill_digest: skill_digest(),
         params: map(vec![("owner", t("alice")), ("ticket", t("ticket-77"))]),
         constants: vec![ConstantDecl {
             action: "store.fetch".into(),
@@ -68,7 +101,7 @@ fn trace() -> Trace {
     .unwrap()
 }
 fn capsule() -> Capsule {
-    compile(&trace()).unwrap()
+    compile_trace(&trace()).unwrap()
 }
 fn params(owner: &str, ticket: &str) -> BTreeMap<String, A> {
     map(vec![("owner", t(owner)), ("ticket", t(ticket))])
@@ -93,7 +126,7 @@ fn warm_inputs() -> Vec<Input> {
 #[test]
 fn compiles_recorded_multistep_trace_into_parameterized_capsule() {
     let c = capsule();
-    assert_eq!(c.skill_digest, SKILL);
+    assert_eq!(c.skill_digest, skill_digest());
     assert_eq!(c.trace_digest, trace().digest);
     assert_eq!(
         c.slots,
@@ -113,7 +146,7 @@ fn compiles_recorded_multistep_trace_into_parameterized_capsule() {
     let text = c.to_json().unwrap();
     assert!(!text.contains("alice") && !text.contains("ticket-77") && !text.contains("h-9001"));
     assert_eq!(Capsule::from_json(&text).unwrap(), c);
-    assert_eq!(compile(&trace()).unwrap().digest, c.digest);
+    assert_eq!(compile_trace(&trace()).unwrap().digest, c.digest);
 }
 
 #[test]
@@ -140,9 +173,22 @@ fn warm_path_runs_new_parameters_with_zero_model_requests() {
     assert!(matches!(run.requests[2], Request::Residual { .. }));
     // Only the explicit judgment step is residual; deterministic spans need no model.
     assert_eq!(run.residual_requests, 1);
+    // A completely deterministic capsule reaches Done with zero residual/model requests.
+    let mut deterministic = trace();
+    deterministic.spans.pop();
+    let deterministic = compile_trace(&deterministic.seal().unwrap()).unwrap();
+    let warm = replay(
+        &deterministic,
+        params("bob", "ticket-5"),
+        10,
+        &warm_inputs()[..2],
+    )
+    .unwrap();
+    assert_eq!(warm.state.phase(), Phase::Done);
+    assert_eq!(warm.residual_requests, 0);
     let full = replay(&c, params("bob", "ticket-5"), 10, &warm_inputs()).unwrap();
     assert_eq!(full.requests.last(), Some(&Request::Done));
-    assert_eq!(full.state.phase, Phase::Done);
+    assert_eq!(full.state.phase(), Phase::Done);
     assert_eq!(full.residual_requests, 1);
 }
 
@@ -167,7 +213,7 @@ fn deterministic_serialized_replay_and_state_digest() {
         step(&c, &s0, &inputs[0]).unwrap()
     };
     let saved = serde_json::to_string(&mid).unwrap();
-    let restored: State = serde_json::from_str(&saved).unwrap();
+    let restored = State::restore(&c, params("bob", "ticket-5"), 10, &inputs[..1], &saved).unwrap();
     assert_eq!(
         restored.state_digest().unwrap(),
         mid.state_digest().unwrap()
@@ -199,11 +245,14 @@ fn guard_trip_hands_to_fallback_without_corrupting_state() {
     ] {
         let (tripped, request) = step(&c, &s1, &bad_input).unwrap();
         assert!(
-            matches!(&request, Request::Fallback { skill_digest, .. } if skill_digest == SKILL)
+            matches!(&request, Request::Fallback { skill_digest: pinned, .. } if *pinned == skill_digest())
         );
-        assert_eq!(tripped.phase, Phase::Tripped);
+        assert_eq!(tripped.phase(), Phase::Tripped);
         // Progress and recorded outputs are exactly the last good state's.
-        assert_eq!((tripped.next, &tripped.outputs), (s1.next, &s1.outputs));
+        assert_eq!(
+            (tripped.next(), &tripped.outputs()),
+            (s1.next(), &s1.outputs())
+        );
         assert_eq!(
             s1.state_digest().unwrap(),
             before,
@@ -274,13 +323,20 @@ fn invalid_ids_args_and_size_refuse_atomically() {
         )
         .is_err()
     );
-    // State from another capsule or a tampered state is refused.
-    let mut forged = s0.clone();
-    forged.next = 2;
-    assert!(step(&c, &forged, &warm_inputs()[2]).is_err());
-    forged = s0.clone();
-    forged.capsule = "0".repeat(64);
-    assert!(step(&c, &forged, &Input::Tick { at: 11 }).is_err());
+    // Serialized progress cannot skip actions: restore replays the supplied records.
+    let saved = serde_json::to_string(&s0).unwrap();
+    let forged = saved.replace("\"next\":0", "\"next\":2");
+    assert!(State::restore(&c, params("bob", "ticket-5"), 10, &[], &forged).is_err());
+    assert!(
+        State::restore(
+            &c,
+            params("bob", "ticket-5"),
+            10,
+            &warm_inputs()[..1],
+            &saved
+        )
+        .is_err()
+    );
     // Tampered/oversized capsules fail validation.
     let mut tampered = c.clone();
     tampered.steps[0].action = "store.delete".into();
@@ -315,35 +371,35 @@ fn compiler_rejects_guessed_hardcoded_unverified_or_incomplete_evidence() {
         tr.seal().unwrap()
     };
     // Literal with no slot, prior output or declared constant: hardcoded binding.
-    assert!(compile(&reseal(&|tr| tr.constants.clear())).is_err());
+    assert!(compile_trace(&reseal(&|tr| tr.constants.clear())).is_err());
     assert!(
-        compile(&reseal(&|tr| {
+        compile_trace(&reseal(&|tr| {
             tr.spans[1].args.insert("note".into(), t("literal"));
         }))
         .is_err()
     );
     // Same literal could belong to two slots: guessed binding.
     assert!(
-        compile(&reseal(&|tr| {
+        compile_trace(&reseal(&|tr| {
             tr.params.insert("alias".into(), t("alice"));
         }))
         .is_err()
     );
     // Forward references are not bindings.
-    assert!(compile(&reseal(&|tr| tr.spans.swap(0, 1))).is_err());
+    assert!(compile_trace(&reseal(&|tr| tr.spans.swap(0, 1))).is_err());
     // Unverified: digest not matching content, or non-hex digests.
     let mut bad = trace();
     bad.spans[0].args.insert("key".into(), t("ticket-78"));
-    assert!(compile(&bad).is_err());
-    assert!(compile(&reseal(&|tr| tr.skill_digest = "abc".into())).is_err());
+    assert!(compile_trace(&bad).is_err());
+    assert!(compile_trace(&reseal(&|tr| tr.skill_digest = "abc".into())).is_err());
     // Failed spans are not verified evidence; incomplete and oversized traces refuse.
-    assert!(compile(&reseal(&|tr| tr.spans[1].outcome.status = "failed".into())).is_err());
-    assert!(compile(&reseal(&|tr| tr.spans.truncate(1))).is_err());
-    assert!(compile(&reseal(&|tr| tr.timeout_ticks = 0)).is_err());
-    assert!(compile(&reseal(&|tr| tr.spans[2].id = "fetch".into())).is_err());
-    assert!(compile(&reseal(&|tr| tr.spans[0].id = "Bad Id".into())).is_err());
+    assert!(compile_trace(&reseal(&|tr| tr.spans[1].outcome.status = "failed".into())).is_err());
+    assert!(compile_trace(&reseal(&|tr| tr.spans.truncate(1))).is_err());
+    assert!(compile_trace(&reseal(&|tr| tr.timeout_ticks = 0)).is_err());
+    assert!(compile_trace(&reseal(&|tr| tr.spans[2].id = "fetch".into())).is_err());
+    assert!(compile_trace(&reseal(&|tr| tr.spans[0].id = "Bad Id".into())).is_err());
     assert!(
-        compile(&reseal(&|tr| {
+        compile_trace(&reseal(&|tr| {
             for i in 0..=MAX_STEPS {
                 let mut s = tr.spans[0].clone();
                 s.id = format!("s{i}");
@@ -353,7 +409,7 @@ fn compiler_rejects_guessed_hardcoded_unverified_or_incomplete_evidence() {
         .is_err()
     );
     assert!(
-        compile(&reseal(&|tr| {
+        compile_trace(&reseal(&|tr| {
             tr.params
                 .insert("big".into(), A::Text("x".repeat(MAX_TEXT + 1)));
         }))
@@ -361,67 +417,33 @@ fn compiler_rejects_guessed_hardcoded_unverified_or_incomplete_evidence() {
     );
 }
 
-// Guest entry boundary: wake compiles a trace into a logged digest with no other effect.
-#[derive(Default)]
-struct Probe {
-    logs: Vec<coglet_guest_rust::LogEntry>,
-    effects: usize,
-}
-impl Host for Probe {
-    fn call(&mut self, op: Operation, bytes: &[u8]) -> i32 {
-        if op == Operation::Log {
-            self.logs
-                .push(coglet_types::decode_typed("abi::log-entry", bytes).unwrap());
-            0
-        } else {
-            self.effects += 1;
-            3
-        }
-    }
-}
-impl DbHost for Probe {
-    fn db(&mut self, _: &[u8], _: &mut [u8]) -> i32 {
-        self.effects += 1;
-        3
-    }
-}
-fn compile_event(seq: u64, raw: &str) -> Event {
-    Event {
-        source: "coglet:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb".into(),
-        kind: "factory.capsule_compile".into(),
-        seq,
-        logical_time: seq,
-        payload: [("trace".to_string(), Value::Text(raw.into()))].into(),
-        correlation_id: "0".repeat(32),
-    }
-}
-
 #[test]
-fn guest_entry_compiles_without_effects_and_refuses_bad_input() {
-    let mut host = Probe::default();
-    let raw = serde_json::to_string(&trace()).unwrap();
-    coglet_factory::wake(
-        &mut Context::new(&mut host, 1, 1, 3),
-        &[compile_event(1, &raw)],
-    )
-    .unwrap();
-    assert_eq!(host.effects, 0, "no db, model, timer, file or patch effect");
-    assert_eq!(host.logs.len(), 1);
-    assert_eq!(host.logs[0].message, "factory.capsule_compile");
-    assert_eq!(
-        host.logs[0].fields["capsule_digest"],
-        Value::Text(capsule().digest)
-    );
-    let mut unsealed = trace();
-    unsealed.spans[0].args.insert("key".into(), t("other"));
-    let refused = |h: &mut Probe, raw: &str| {
-        coglet_factory::wake(&mut Context::new(h, 2, 2, 3), &[compile_event(2, raw)])
+fn library_boundary_resolves_only_retained_evidence_without_world_effects() {
+    let archive = Archive {
+        trace: trace(),
+        source: source(),
     };
-    assert!(refused(&mut host, &serde_json::to_string(&unsealed).unwrap()).is_err());
-    assert_eq!(
-        refused(&mut host, &"x".repeat(MAX_TRACE_BYTES + 1)).unwrap_err(),
-        HostError::ResourceExhausted
-    );
-    assert!(refused(&mut host, "{}").is_err());
-    assert_eq!((host.logs.len(), host.effects), (1, 0));
+    let c = compile(&archive, &archive.trace.digest).unwrap();
+    assert_eq!(c, capsule());
+    let mut invented = trace();
+    invented.spans[0].args.insert("key".into(), t("other"));
+    invented = invented.seal().unwrap();
+    assert!(compile(&archive, &invented.digest).is_err());
+    // A declaration cannot turn an invocation parameter into a source constant.
+    invented.constants.push(ConstantDecl {
+        action: "store.fetch".into(),
+        arg: "key".into(),
+    });
+    assert!(compile_trace(&invented.seal().unwrap()).is_err());
+    let wrong_source = Archive {
+        trace: trace(),
+        source: SourceSkill {
+            constants: BTreeMap::new(),
+        },
+    };
+    assert!(compile(&wrong_source, &wrong_source.trace.digest).is_err());
+    // The entire usable boundary needs only borrowed archive data, not a Host,
+    // model, shell, file handle, database, patcher or live adapter.
+    let run = replay(&c, params("bob", "ticket-5"), 10, &warm_inputs()).unwrap();
+    assert_eq!(run.state.phase(), Phase::Done);
 }

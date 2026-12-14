@@ -7,8 +7,7 @@
 //! no patch. A guard trip yields a `Fallback` request naming the pinned source skill
 //! digest. Promotion stays with the existing Factory Candidate/build/signature gates.
 use super::{capability::SkillArgument, executive::bad};
-use coglet_guest_rust::{Context, Host, HostError, LogEntry};
-use coglet_types::Value;
+use coglet_guest_rust::HostError;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -229,7 +228,49 @@ impl Capsule {
 /// Compile one verified trace. Every literal must be traceable to exactly one slot,
 /// one earlier observed output, or an explicitly declared source-skill constant;
 /// anything else is a guessed/hardcoded binding and refuses the whole compile.
-pub fn compile(trace: &Trace) -> Result<Capsule> {
+/// Trusted-local archive boundary. Implementations must resolve only supervisor-verified
+/// completed recordings, never echo a trace supplied by the compile request. Content
+/// hashes identify bytes, not authority. This mirrors the existing trace Store's caller
+/// authentication contract; capsules still acquire no promotion/adapter authority.
+pub trait Evidence {
+    fn recorded_trace(&self, digest: &str) -> Result<Trace>;
+    fn source_skill(&self, digest: &str) -> Result<SourceSkill>;
+}
+
+/// Bounded source-skill constant manifest, retained with the archived invocation.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct SourceSkill {
+    pub constants: BTreeMap<String, BTreeMap<String, SkillArgument>>,
+}
+impl SourceSkill {
+    pub fn compute_digest(&self) -> Result<String> {
+        digest("capsule-source-v1", self)
+    }
+}
+
+pub fn compile(evidence: &impl Evidence, trace_digest: &str) -> Result<Capsule> {
+    if !hex64(trace_digest) {
+        return Err(bad());
+    }
+    let trace = evidence.recorded_trace(trace_digest)?;
+    if trace.digest != trace_digest {
+        return Err(bad());
+    }
+    if serde_json::to_vec(&trace).map_err(|_| bad())?.len() > MAX_TRACE_BYTES {
+        return Err(HostError::ResourceExhausted);
+    }
+    let source = evidence.source_skill(&trace.skill_digest)?;
+    if source.compute_digest()? != trace.skill_digest
+        || source.constants.len() > MAX_STEPS
+        || source.constants.iter().any(|(action, args)| {
+            !name(action)
+                || args.len() > MAX_ARGS
+                || args.iter().any(|(arg, v)| !name(arg) || !arg_ok(v))
+        })
+    {
+        return Err(bad());
+    }
     let shape = hex64(&trace.skill_digest)
         && hex64(&trace.digest)
         && (1..=MAX_TIMEOUT_TICKS).contains(&trace.timeout_ticks)
@@ -242,6 +283,19 @@ pub fn compile(trace: &Trace) -> Result<Capsule> {
     }
     if trace.digest != trace.compute_digest()? {
         return Err(bad()); // unverified evidence
+    }
+    let mut declarations = std::collections::BTreeSet::new();
+    for c in &trace.constants {
+        if !name(&c.action)
+            || !name(&c.arg)
+            || !declarations.insert((&c.action, &c.arg))
+            || !trace
+                .spans
+                .iter()
+                .any(|s| s.action == c.action && s.args.contains_key(&c.arg))
+        {
+            return Err(bad());
+        }
     }
     let mut slots = BTreeMap::new();
     let mut steps: Vec<Step> = Vec::new();
@@ -273,6 +327,9 @@ pub fn compile(trace: &Trace) -> Result<Capsule> {
                 .any(|c| c.action == span.action && &c.arg == arg);
             let mut found: Vec<Binding> = Vec::new();
             if declared {
+                if source.constants.get(&span.action).and_then(|a| a.get(arg)) != Some(value) {
+                    return Err(bad());
+                }
                 found.push(Binding::Const(value.clone()));
             } else {
                 for (slot, v) in &trace.params {
@@ -343,23 +400,51 @@ pub enum Phase {
     Tripped,
 }
 /// Serializable executor state; `state_digest` is the replay identity.
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 pub struct State {
-    pub capsule: String,
-    pub params: BTreeMap<String, SkillArgument>,
-    pub phase: Phase,
-    pub next: usize,
-    pub issued_at: u64,
-    pub outputs: BTreeMap<String, BTreeMap<String, SkillArgument>>,
+    capsule: String,
+    params: BTreeMap<String, SkillArgument>,
+    phase: Phase,
+    next: usize,
+    issued_at: u64,
+    observed_at: u64,
+    outputs: BTreeMap<String, BTreeMap<String, SkillArgument>>,
 }
 impl State {
+    pub fn phase(&self) -> Phase {
+        self.phase
+    }
+    pub fn next(&self) -> usize {
+        self.next
+    }
+    pub fn outputs(&self) -> &BTreeMap<String, BTreeMap<String, SkillArgument>> {
+        &self.outputs
+    }
+    /// Restore only by replaying the supplied bounded recording, never by trusting
+    /// serialized progress. The saved bytes must exactly match the replay result.
+    pub fn restore(
+        c: &Capsule,
+        params: BTreeMap<String, SkillArgument>,
+        now: u64,
+        inputs: &[Input],
+        saved: &str,
+    ) -> Result<Self> {
+        if saved.len() > MAX_TRACE_BYTES {
+            return Err(HostError::ResourceExhausted);
+        }
+        let state = replay(c, params, now, inputs)?.state;
+        if serde_json::to_string(&state).map_err(|_| bad())? != saved {
+            return Err(bad());
+        }
+        Ok(state)
+    }
     pub fn state_digest(&self) -> Result<String> {
         digest("capsule-state-v1", self)
     }
     fn check(&self, c: &Capsule) -> Result<()> {
         let ok = self.capsule == c.digest
             && check_params(c, &self.params).is_ok()
+            && self.observed_at >= self.issued_at
             && self.next <= c.steps.len()
             && (self.phase == Phase::Done) == (self.next == c.steps.len())
             && self.outputs.len() <= self.next
@@ -444,6 +529,7 @@ pub fn start(
         phase: Phase::Running,
         next: 0,
         issued_at: now,
+        observed_at: now,
         outputs: BTreeMap::new(),
     };
     let request = issue(c, &state)?;
@@ -475,13 +561,15 @@ pub fn step(c: &Capsule, s: &State, input: &Input) -> Result<(State, Request)> {
     }
     match input {
         Input::Tick { at } => {
-            if *at < s.issued_at {
+            if *at < s.observed_at {
                 return Err(bad());
             }
             if at - s.issued_at > c.timeout_ticks {
                 return Ok(trip(c, s, "timeout"));
             }
-            Ok((s.clone(), Request::Wait))
+            let mut next = s.clone();
+            next.observed_at = *at;
+            Ok((next, Request::Wait))
         }
         Input::Outcome { step: id, observed } => {
             let expected = &c.steps[s.next];
@@ -500,6 +588,7 @@ pub fn step(c: &Capsule, s: &State, input: &Input) -> Result<(State, Request)> {
             let mut next = s.clone();
             next.outputs.insert(id.clone(), observed.fields.clone());
             next.next += 1;
+            next.issued_at = next.observed_at;
             if next.next == c.steps.len() {
                 next.phase = Phase::Done;
             }
@@ -545,34 +634,5 @@ pub fn replay(
         requests,
         state_digest,
         residual_requests,
-    })
-}
-
-/// Guest entry: `factory.capsule_compile` with a `trace` JSON text compiles it and logs
-/// the capsule digest. Pure: no DB/file/timer/model effect; a refusal is atomic.
-pub fn compile_event<H: Host>(
-    context: &mut Context<'_, H>,
-    payload: &BTreeMap<String, Value>,
-) -> Result<()> {
-    let raw = payload
-        .get("trace")
-        .and_then(Value::as_text)
-        .ok_or_else(bad)?;
-    if raw.len() > MAX_TRACE_BYTES {
-        return Err(HostError::ResourceExhausted);
-    }
-    let trace: Trace = serde_json::from_str(raw).map_err(|_| bad())?;
-    let capsule = compile(&trace)?;
-    capsule.to_json()?;
-    let text = |s: &str| Value::Text(s.into());
-    context.log(&LogEntry {
-        level: "info".into(),
-        message: "factory.capsule_compile".into(),
-        fields: [
-            ("capsule_digest".to_string(), text(&capsule.digest)),
-            ("trace_digest".to_string(), text(&capsule.trace_digest)),
-            ("skill_digest".to_string(), text(&capsule.skill_digest)),
-        ]
-        .into(),
     })
 }

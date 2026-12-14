@@ -24,10 +24,6 @@ pub fn wake<H: coglet_guest_rust::Host + DbHost>(
             continue;
         }
         executive::handle(context, event)?;
-        if event.kind == "factory.capsule_compile" {
-            capsule::compile_event(context, &event.payload)?;
-            continue;
-        }
         if event.kind == "factory.transact" {
             transact(context, &event.payload)?;
             continue;
