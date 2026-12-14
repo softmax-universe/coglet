@@ -7,7 +7,9 @@ use coglet_surface_rust::testing::ScriptedBackend;
 use coglet_surface_rust::{Config, Limits, Surface};
 use common::{SURFACE, speech_config, tmpdir};
 
-const TIMINGS: [(&str, fn(&mut Limits) -> &mut u64, u64); 4] = [
+type TimingField = fn(&mut Limits) -> &mut u64;
+
+const TIMINGS: [(&str, TimingField, u64); 4] = [
     (
         "max_deadline_ahead_us",
         |l| &mut l.max_deadline_ahead_us,
