@@ -108,8 +108,8 @@ oracles. A success reply or skipped oracle is not evidence of those effects.
 
 The real receiver runner is `crates/coglet-runtime/run_receiver_conformance.py`;
 its subset and full-oracle requirements are explicit there. Retired export
-cases are excluded, not credited as passing. Current router/mock event subsets
-are run by their respective `run_conformance.py` / `run_hub_conformance.py`.
+cases are excluded, not credited as passing. Current router event subsets run through `crates/coglet-hub/run_conformance.py`;
+the mock/reference 2.0 suite uses `crates/coglet-mock/run_router2_conformance.py`.
 
 ## Regeneration and tests
 

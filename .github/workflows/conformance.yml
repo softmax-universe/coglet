@@ -229,7 +229,7 @@ jobs:
       - name: Quarantine list is valid
         if: steps.paths.outputs.run == 'true'
         run: python3 scripts/ci/quarantine.py check
-      - name: Hub kernel startup controls and exact-inventory gate (zero skips)
+      - name: Hub2 kernel startup controls and exact-inventory gate (zero skips)
         # Separate registry: the default registered suite does not exercise the
         # real encrypted hub event kernel. No quarantine or stability retry here.
         if: ${{ steps.paths.outputs.run == 'true' && !cancelled() }}

@@ -23,9 +23,9 @@ def main():
         fixtures.mkdir(parents=True)
         shutil.copyfile(ROOT / 'spec/fixtures/abi/manifest-admission.fixture',
                         fixtures / 'manifest-admission.fixture')
-        (stage / 'conformance/hub').mkdir(parents=True)
-        shutil.copyfile(ROOT / 'conformance/hub/event-batch-dedup.json',
-                        stage / 'conformance/hub/event-batch-dedup.json')
+        (stage / 'conformance/hub2').mkdir(parents=True)
+        shutil.copyfile(ROOT / 'conformance/hub2/event-batch-dedup.json',
+                        stage / 'conformance/hub2/event-batch-dedup.json')
         env = dict(os.environ, COGLET_ABI_GENERATOR_ROOT=str(stage),
                    COGLET_ABI_RUNTIME_CORPUS='1')
         subprocess.run([sys.executable, str(ROOT / 'spec/tests/generate_abi.py')],

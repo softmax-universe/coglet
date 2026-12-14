@@ -88,7 +88,7 @@ class MCContracts(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(await peer.reader.read(),b'')
 
     async def test_relay_retry_a_after_b_original_success_no_redelivery(self):
-        case=json.loads((SPEC.parent/'conformance/hub/event-retry-a-after-b.json').read_text())
+        case=json.loads((SPEC.parent/'conformance/hub2/event-retry-a-after-b.json').read_text())
         oracle=RelayOracle()
         requests=[s['send'] for s in case['steps'] if 'send' in s]
         frames=[oracle.admit(r) for r in requests]
