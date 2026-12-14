@@ -69,3 +69,4 @@ Product-specific skills and ideas moved to [CraftMax](https://github.com/softmax
 ArcDirector's System One `choose` is folded into
 [typed decisions](typed-decisions-system-one.md) (#349).
 | [Bound Vetter schema-rejection retries without changing hold authority](bounded-vetter-schema-rejection.md) | `idea` | high | [#781](https://github.com/softmax-universe/coglet/issues/781) | `Aurora t_19359f9b659b4cec; 2026-12-14 bounded coglet run audit` |
+| [Fence Go Surface ledger writes after Close](go-surface-post-close-ledger-writes.md) | `idea` | high | [#845](https://github.com/softmax-universe/coglet/issues/845) | `Aurora t_4de987e62f334375; sdk/surface-go lifecycle audit` |
