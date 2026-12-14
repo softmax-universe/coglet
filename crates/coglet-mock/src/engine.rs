@@ -90,6 +90,129 @@ impl MockEngine {
         self
     }
 }
+/// Recorded simulation timing, not a measurement of model/GPU latency.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InstantTiming {
+    pub elapsed_us: u64,
+    pub budget_us: u64,
+}
+
+/// One mock-only action tick. This is not the runtime journal or a frozen ABI.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InstantStep {
+    pub observation_digest: String,
+    pub action: serde_json::Value,
+    pub timing: InstantTiming,
+}
+impl InstantStep {
+    /// A complete compact JSONL line, including its terminating LF.
+    pub fn jsonl(&self) -> Result<String> {
+        let mut line = serde_json::to_string(self).map_err(|_| Error::InvalidArgument)?;
+        line.push('\n');
+        Ok(line)
+    }
+}
+
+// The mock tick format uses opaque observation bytes, not common event CBOR.
+// Finite caps keep hashing, parsing and log serialization bounded independently
+// of a caller granting very large Engine limits.
+const INSTANT_BYTES: usize = 16 * 1024;
+struct InstantHost {
+    action: Option<serde_json::Value>,
+}
+impl Host for InstantHost {
+    fn call(
+        &mut self,
+        module: &str,
+        name: &str,
+        args: &[u64],
+        memory: &mut dyn GuestMemory,
+        _budget: &mut StepBudget,
+    ) -> Result<u32> {
+        // No llm, timer, read, WASI or arbitrary Host passthrough. A second
+        // action is an error, not a replacement for the first staged action.
+        if module != "coglet_v0" || name != "emit" || args.len() != 2 || self.action.is_some() {
+            return Err(Error::UnqualifiedModule);
+        }
+        let ptr = u32::try_from(args[0]).map_err(|_| Error::InvalidPointer)?;
+        let len = u32::try_from(args[1]).map_err(|_| Error::InvalidPointer)?;
+        if len == 0 || len as usize > INSTANT_BYTES {
+            return Err(Error::InvalidArgument);
+        }
+        let bytes = memory.read(ptr, len)?;
+        let action: serde_json::Value =
+            serde_json::from_slice(&bytes).map_err(|_| Error::InvalidArgument)?;
+        if !action.is_object() {
+            return Err(Error::InvalidArgument);
+        }
+        self.action = Some(action);
+        Ok(0)
+    }
+}
+impl MockEngine {
+    /// Execute one action-only tick through a registered native module. Missing
+    /// observations fail before guest entry. Only a successful, exactly-one-emit
+    /// step returns a log record; the staged action is never dispatched here.
+    pub fn instant_tick(
+        &self,
+        identity: &[u8],
+        observation: Option<&[u8]>,
+        timing: InstantTiming,
+        limits: Limits,
+    ) -> Result<InstantStep> {
+        use sha2::{Digest, Sha256};
+        let observation = observation
+            .filter(|bytes| !bytes.is_empty() && bytes.len() <= INSTANT_BYTES)
+            .ok_or(Error::InvalidArgument)?;
+        if timing.budget_us == 0 || timing.elapsed_us > timing.budget_us {
+            return Err(Error::InvalidArgument);
+        }
+        let module = self.load(identity, &limits)?;
+        let instance = self.instantiate(&module, limits)?;
+        let mut host = InstantHost { action: None };
+        let outcome = instance.handle(
+            StepInput {
+                events: observation.to_vec(),
+                step: 0,
+                logical_time: 0,
+                seed: 0,
+            },
+            &mut host,
+        );
+        outcome.result?;
+        let action = host.action.ok_or(Error::InvalidArgument)?;
+        Ok(InstantStep {
+            observation_digest: hex::encode(Sha256::digest(observation)),
+            action,
+            timing,
+        })
+    }
+
+    /// Re-execute a tick from retained observation bytes and compare the entire
+    /// JSONL record. The expected action never feeds the guest or Host. Timing is
+    /// recorded simulation input; wall deadlines remain real safe-point checks.
+    pub fn replay_instant_tick(
+        &self,
+        identity: &[u8],
+        observation: Option<&[u8]>,
+        line: &str,
+        limits: Limits,
+    ) -> Result<InstantStep> {
+        if line.len() > INSTANT_BYTES * 8 || !line.ends_with('\n') {
+            return Err(Error::ReplayDiverged);
+        }
+        let expected: InstantStep =
+            serde_json::from_str(line).map_err(|_| Error::ReplayDiverged)?;
+        let actual = self.instant_tick(identity, observation, expected.timing.clone(), limits)?;
+        if actual != expected || actual.jsonl()? != line {
+            return Err(Error::ReplayDiverged);
+        }
+        Ok(actual)
+    }
+}
+
 fn validate(l: &Limits) -> Result<()> {
     if l.compute_mode != COMPUTE_MODE {
         return Err(Error::UnsupportedMode);
@@ -425,6 +548,205 @@ impl Instance for NativeInstance {
             result,
             compute_used: budget.compute_used(),
             host_bytes_used: budget.host_bytes_used(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod instant_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::{Duration, Instant};
+
+    fn limits() -> Limits {
+        Limits {
+            compute_mode: COMPUTE_MODE.into(),
+            compute: 100,
+            memory_pages: 1,
+            host_bytes: 65536,
+            runtime_bytes: 1024,
+            stack_bytes: 1024,
+            deadline: Instant::now() + Duration::from_secs(5),
+        }
+    }
+    fn timing() -> InstantTiming {
+        InstantTiming {
+            elapsed_us: 30,
+            budget_us: 200,
+        }
+    }
+    fn engine(operation: &'static str) -> MockEngine {
+        let mut engine = MockEngine::default();
+        engine
+            .register(
+                b"instant-test".to_vec(),
+                NativeModule::new(1, 1, move || {
+                    Box::new(ClosureGuest(
+                        move |ptr, input: &StepInput, cx: &mut Context<'_>| {
+                            cx.charge(1)?;
+                            let observation = cx.memory.read(ptr, input.events.len() as u32)?;
+                            let action = serde_json::to_vec(&serde_json::json!({
+                                "move": if observation[0] == b'L' { "left" } else { "right" }
+                            }))
+                            .unwrap();
+                            cx.memory.write(32768, &action)?;
+                            cx.call("coglet_v0", operation, &[32768, action.len() as u64])?;
+                            Ok(0)
+                        },
+                    ))
+                })
+                .unwrap(),
+            )
+            .unwrap();
+        engine
+    }
+
+    #[test]
+    fn instant_mode_tick_emits_action_without_llm() {
+        let engine = engine("emit");
+        let llm = crate::llm::MockLlm::default();
+        let step = engine
+            .instant_tick(b"instant-test", Some(b"Left frame"), timing(), limits())
+            .unwrap();
+        assert_eq!(step.action, serde_json::json!({"move": "left"}));
+        assert_eq!(step.timing, timing());
+        assert!(llm.calls.is_empty());
+        // The restricted Host also refuses a guest trying the LLM import.
+        assert_eq!(
+            self::engine("llm").instant_tick(b"instant-test", Some(b"L"), timing(), limits()),
+            Err(Error::UnqualifiedModule)
+        );
+    }
+
+    #[test]
+    fn jsonl_step_log_replays_to_same_digests() {
+        let engine = engine("emit");
+        let observations: [&[u8]; 3] = [b"Left frame", b"Right frame", b"Left again"];
+        let log: String = observations
+            .iter()
+            .map(|observation| {
+                engine
+                    .instant_tick(b"instant-test", Some(observation), timing(), limits())
+                    .unwrap()
+                    .jsonl()
+                    .unwrap()
+            })
+            .collect();
+        let replay: String = log
+            .split_inclusive('\n')
+            .zip(observations)
+            .map(|(line, observation)| {
+                engine
+                    .replay_instant_tick(b"instant-test", Some(observation), line, limits())
+                    .unwrap()
+                    .jsonl()
+                    .unwrap()
+            })
+            .collect();
+        assert_eq!(log, replay);
+        assert_eq!(log.lines().count(), 3);
+        let first = log.split_inclusive('\n').next().unwrap();
+        assert_eq!(
+            engine.replay_instant_tick(b"instant-test", Some(b"changed"), first, limits()),
+            Err(Error::ReplayDiverged)
+        );
+        let tampered = first.replace("left", "right");
+        assert_eq!(
+            engine.replay_instant_tick(b"instant-test", Some(observations[0]), &tampered, limits()),
+            Err(Error::ReplayDiverged)
+        );
+        assert_eq!(
+            engine.replay_instant_tick(
+                b"instant-test",
+                Some(observations[0]),
+                first.trim_end(),
+                limits()
+            ),
+            Err(Error::ReplayDiverged)
+        );
+    }
+
+    #[test]
+    fn missing_observation_refuses_closed() {
+        let entered = Arc::new(AtomicUsize::new(0));
+        let count = entered.clone();
+        let mut engine = MockEngine::default();
+        engine
+            .register(
+                b"missing".to_vec(),
+                NativeModule::new(1, 1, move || {
+                    count.fetch_add(1, Ordering::SeqCst);
+                    Box::new(ClosureGuest(|_, _: &StepInput, _: &mut Context<'_>| Ok(0)))
+                })
+                .unwrap(),
+            )
+            .unwrap();
+        for observation in [None, Some(&b""[..]), Some(&vec![0; INSTANT_BYTES + 1][..])] {
+            assert_eq!(
+                engine.instant_tick(b"missing", observation, timing(), limits()),
+                Err(Error::InvalidArgument)
+            );
+        }
+        assert_eq!(entered.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn instant_tick_enforces_limits_and_atomic_staging() {
+        let engine = engine("emit");
+        let mut cap = limits();
+        cap.compute = 1;
+        assert_eq!(
+            engine.instant_tick(b"instant-test", Some(b"L"), timing(), cap),
+            Err(Error::ComputeExhausted)
+        );
+        let mut cap = limits();
+        cap.host_bytes = 1;
+        assert_eq!(
+            engine.instant_tick(b"instant-test", Some(b"L"), timing(), cap),
+            Err(Error::HostBytesExhausted)
+        );
+        let mut cap = limits();
+        cap.deadline = Instant::now();
+        assert_eq!(
+            engine.instant_tick(b"instant-test", Some(b"L"), timing(), cap),
+            Err(Error::DeadlineExceeded)
+        );
+        assert_eq!(
+            engine.instant_tick(
+                b"instant-test",
+                Some(b"L"),
+                InstantTiming {
+                    elapsed_us: 201,
+                    budget_us: 200
+                },
+                limits()
+            ),
+            Err(Error::InvalidArgument)
+        );
+        for emits in [0, 2] {
+            let mut engine = MockEngine::default();
+            engine
+                .register(
+                    b"bad".to_vec(),
+                    NativeModule::new(1, 1, move || {
+                        Box::new(ClosureGuest(
+                            move |_, _: &StepInput, cx: &mut Context<'_>| {
+                                cx.memory.write(0, b"{}")?;
+                                for _ in 0..emits {
+                                    let _ = cx.call("coglet_v0", "emit", &[0, 2]);
+                                }
+                                Ok(0)
+                            },
+                        ))
+                    })
+                    .unwrap(),
+                )
+                .unwrap();
+            assert!(
+                engine
+                    .instant_tick(b"bad", Some(b"L"), timing(), limits())
+                    .is_err()
+            );
         }
     }
 }
