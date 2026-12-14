@@ -1,5 +1,5 @@
 ---
-status: idea
+status: shipped
 priority: medium
 issue: 653
 source: Moca / rossoctl/moca (Gosia Steinder, NeurIPS 2026 AgenticOS Workshop) & arXiv:2612.00477
@@ -25,6 +25,21 @@ However, Moca and Steinder et al.'s crash-recovery study highlight three concret
 2. **Verified crash-boundary durability without VM snapshots:** `arXiv:2612.00477` proves empirically that persisting every tool result before advancing the next LLM call boundary yields **100% lossless recovery at every crash depth** (whereas losing dialogue/tool results drops pass rates and adds 22–25% re-work tokens), and that VM memory snapshots only add value when work state lives unrecorded outside tool results. `coglet`'s journal + `/data` Git tree design aims for this exact guarantee, but should prove it with automated crash-injection conformance tests.
 3. **Zero-NIC + host-side egress proxy for hosted/non-Wasm execution (and MCP sandbox wedge):** For hosted cold-path execution on CAOS (replays, forks, `FactoryCoglet` builds) or any non-Wasm shell/build adapter, untrusted code should run with **no guest NIC and no in-sandbox credentials**, routing allowed outbound traffic through a host-side allowlist proxy (`moca-egress` pattern). Exposing a thin `mcp` sandbox bridge (`mocactl sbx mcp` pattern) also lets external workstation coding agents target CAOS/coglet-backed sandboxes and pull back reviewable patches without adopting a new local harness.
 
+## Shipped scope
+
+Part 2 is covered by `cargo test --locked -p coglet-runtime --test crash_boundary_injection`:
+a stateless reference Engine runs three LLM/action rounds, with real child-process
+kills at each committed request, persisted reply, outcome receipt and consumed
+outcome. Recovery uses the existing WAL's journal and `/data` tree; the complete
+journal, final state hash and independent adapter dispatch log match the control.
+This is an offline coordinator/fixture-Engine proof, not native Wasm execution or
+physical-effect exactly-once proof in an ambiguous dispatch window.
+
+Part 1 ships the standalone ordered, fail-closed intercept module and reference
+budget/allowlist interceptors, qualified by `cargo test --locked -p coglet-runtime --test intercept_pipeline`.
+It does not yet attach the module to production dispatch. Part 3 remains unshipped;
+the status above refers to the shipped part-1 module and part-2 fixture slices.
+
 ## Proposed Design
 
 1. **Composable Router / Adapter intercept layer:**
@@ -46,6 +61,6 @@ However, Moca and Steinder et al.'s crash-recovery study highlight three concret
 
 ## Acceptance Criteria
 
-- [ ] **Router intercept test:** A task-specific policy/budget interceptor attached at the Router/Adapter boundary denies a disallowed `adapter.act` or over-budget `llm.complete` fail-closed without modifying guest Wasm, and records an auditable rejection in the trace.
-- [ ] **Crash-injection conformance test:** Killing and restarting the runtime at arbitrary `llm.complete` and `action.outcome` boundaries on a multi-step reference coglet reproduces the uninterrupted run's exact final `/data` state hash, call sequence, and zero duplicate adapter side effects using only the journal and `/data` tree.
+- [x] **Router intercept test** (shipped module: `crates/coglet-runtime/src/intercept.rs`, `cargo test --locked -p coglet-runtime --test intercept_pipeline`): The standalone Router/Adapter-boundary pipeline denies a disallowed `adapter.act` or over-budget `llm.complete` fail-closed without modifying guest Wasm, and records an auditable rejection in the trace. Production dispatch integration remains outside this slice.
+- [x] **Crash-injection conformance test:** Killing and restarting the runtime at arbitrary `llm.complete` and `action.outcome` boundaries on a multi-step reference coglet reproduces the uninterrupted run's exact final `/data` state hash, call sequence, and zero duplicate adapter side effects using only the journal and `/data` tree.
 - [ ] **Zero-NIC hosted egress check:** A hosted CAOS cold-path build/tool worker runs with no guest NIC and zero raw credentials in env/filesystem, reaching only operator-allowlisted hosts through the host-side egress proxy and failing closed on any other destination.

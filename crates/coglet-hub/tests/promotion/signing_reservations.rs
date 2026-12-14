@@ -289,7 +289,7 @@ async fn process_death_after_signing_never_reuses_escaped_generation() {
     let child = std::process::Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
-            "signing_reservations::signing_crash_child",
+            "promotion_admission::signing_reservations::signing_crash_child",
             "--nocapture",
         ])
         .env("COGLET_TEST_SIGNING_CRASH_ROOT", dir.path())

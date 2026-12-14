@@ -149,17 +149,38 @@ async fn fence_loss(process: bool, cancel: bool) {
     let (entered, waiting) = sync_channel(0);
     let (release, released) = sync_channel(0);
     let worker = std::thread::spawn(move || {
+        // Production wiring: shared memory-only lease + attributed transport.
+        let clock = Arc::new(coglet_llm::inference_lease::MonotonicClock::default());
+        let leases = coglet_llm::inference_lease::LeaseManager::with_clock(
+            coglet_llm::inference_lease::SecretLeaseController::new(
+                s.secret_name.clone(),
+                Duration::from_secs(300),
+                clock.clone(),
+            ),
+            move |_: &str| {
+                entered.send(()).unwrap();
+                released.recv_timeout(Duration::from_secs(10)).unwrap();
+                Ok(format!(
+                    "synthetic-{}",
+                    iroh::SecretKey::generate().public()
+                ))
+            },
+            clock,
+            Duration::from_secs(180),
+        );
+        let attribution = coglet_llm::inference_lease::Attribution::new(
+            &s.actor,
+            &s.origin.coglet,
+            &s.origin.trace_id,
+            &hub.to_string(),
+        )
+        .unwrap();
         let inner = authority
-            .pool(
-                s.http(),
-                move |_: &str| {
-                    entered.send(()).unwrap();
-                    released.recv_timeout(Duration::from_secs(10)).unwrap();
-                    Ok(format!(
-                        "synthetic-{}",
-                        iroh::SecretKey::generate().public()
-                    ))
-                },
+            .leased_pool(
+                &s.http(),
+                &leases,
+                attribution,
+                coglet_llm::inference_lease::HttpInferenceTransport::new(s.http()).unwrap(),
                 s.provider.clone(),
             )
             .unwrap();

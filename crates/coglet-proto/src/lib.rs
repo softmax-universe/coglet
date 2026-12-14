@@ -4,6 +4,8 @@ pub mod authority;
 mod browser_poll_wire;
 pub mod git_metadata;
 mod historical_artifact;
+pub mod manage_admit;
+pub mod manage_canary;
 pub mod manage_code;
 pub mod manage_names;
 pub mod manage_patch;
@@ -16,6 +18,9 @@ pub mod realtime;
 pub mod retired_method;
 pub mod scheduler;
 pub mod signing;
+pub mod speech_act;
+#[path = "../../common/sqlite.rs"]
+pub mod sqlite;
 pub mod transfer;
 pub mod transport;
 pub mod validator;

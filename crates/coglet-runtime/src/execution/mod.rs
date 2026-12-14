@@ -11,42 +11,30 @@ mod service_delivery;
 mod service_open;
 mod service_restore;
 #[cfg(all(test, feature = "device"))]
-#[path = "../transcript_export_chain_tests.rs"]
 mod transcript_export_chain_tests;
 
 use crate::guest_read;
 use crate::{DurableStore, Router, TrustedExtensionCatalog};
 #[cfg(all(test, feature = "device", feature = "native-engine"))]
-#[path = "../device_start_tests.rs"]
 mod device_start_tests;
 #[cfg(all(test, feature = "device", feature = "native-engine"))]
-#[path = "../device_stop_retry_tests.rs"]
 mod device_stop_retry_tests;
-#[path = "../gateway_origin.rs"]
 mod gateway_origin;
 #[cfg(test)]
-#[path = "../gateway_origin_tests.rs"]
 mod gateway_origin_tests;
-#[path = "../hash_upgrade.rs"]
 pub(crate) mod hash_upgrade;
 #[cfg(test)]
-#[path = "../hash_upgrade_tests.rs"]
 mod hash_upgrade_tests;
 #[cfg(test)]
-#[path = "../wal_admission_tests.rs"]
 mod wal_admission_tests;
 pub use gateway_origin::GatewayOriginPin;
 use hash_upgrade::{database_version, historical_scope, legacy_version};
 #[cfg(feature = "native-engine")]
-#[path = "../guest_read_return.rs"]
 pub(crate) mod guest_read_return;
 #[cfg(feature = "native-engine")]
-#[path = "../guest_read_service.rs"]
 mod guest_read_service;
 #[cfg(all(test, feature = "native-engine"))]
-#[path = "../guest_read_tests.rs"]
 mod guest_read_tests;
-#[path = "../supervisor_reads.rs"]
 mod supervisor_reads;
 use crate::{EffectLedger, Result, Snapshot, StepHost, cbor, digest, profile_value, validate};
 use serde::{Deserialize, Serialize};
@@ -54,13 +42,10 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
 
-#[path = "../work_retirement.rs"]
 mod work_retirement;
 pub use work_retirement::{WorkRetirementBinding, WorkRetirementReceipt};
-#[path = "../work_origin.rs"]
 mod work_origin;
 use work_origin::WorkOrigin;
-#[path = "../work_execution_admission.rs"]
 mod work_execution_admission;
 #[cfg(feature = "device")]
 use work_execution_admission::LiveWorkAdmission;
@@ -77,10 +62,8 @@ type StagedBoundaryInputs = (
     guest_read::Ledger,
 );
 
-#[path = "../clock.rs"]
 mod clock;
 #[cfg(all(test, feature = "native-engine"))]
-#[path = "../work_guest_wasi_tests.rs"]
 mod work_guest_wasi_tests;
 #[cfg(feature = "device")]
 pub(crate) use clock::BrowserClockEpoch;
@@ -89,39 +72,28 @@ pub(crate) use clock::continuous_micros;
 pub use clock::{RuntimeClockObservation, supervisor_clock_sample};
 
 #[cfg(test)]
-#[path = "../log_stream_tests.rs"]
 mod log_stream_tests;
 
 #[cfg(test)]
-#[path = "../log_stream_forgery_tests.rs"]
 mod log_stream_forgery_tests;
 
 #[cfg(test)]
-#[path = "../boundary_stage_tests.rs"]
 mod boundary_stage_tests;
 #[cfg(all(unix, feature = "browser-provider-native"))]
-#[path = "../browser_child_control.rs"]
 mod browser_child_control;
 #[cfg(all(unix, feature = "browser-provider-native"))]
-#[path = "../browser_original_control.rs"]
 pub mod browser_original_control;
 #[cfg(feature = "device")]
-#[path = "../browser_private.rs"]
 mod browser_private;
 #[cfg(feature = "device")]
-#[path = "../browser_provider.rs"]
 mod browser_provider;
 #[cfg(all(unix, feature = "browser-provider-native"))]
-#[path = "../browser_provider_host.rs"]
 pub mod browser_provider_host;
 #[cfg(all(unix, feature = "browser-provider-native"))]
-#[path = "../browser_provider_ingress.rs"]
 pub mod browser_provider_ingress;
 #[cfg(all(unix, feature = "browser-provider-native"))]
-#[path = "../browser_provider_media.rs"]
 pub mod browser_provider_media;
 #[cfg(all(unix, feature = "browser-provider-native"))]
-#[path = "../browser_provider_native.rs"]
 pub mod browser_provider_native;
 #[cfg(all(
     test,
@@ -129,43 +101,29 @@ pub mod browser_provider_native;
     feature = "native-engine",
     feature = "browser-provider-native"
 ))]
-#[path = "../browser_provider_signed_fixture.rs"]
 mod browser_provider_signed_fixture;
 #[cfg(feature = "device")]
-#[path = "../browser_report.rs"]
 mod browser_report;
-#[cfg(feature = "device")]
-#[path = "../browser_result.rs"]
 mod browser_result;
+pub use browser_result::{BrowserProviderRoute, BrowserTerminal, BrowserTerminalReason};
 #[cfg(feature = "device")]
-#[path = "../browser_router_session.rs"]
 pub(crate) mod browser_router_session;
 #[cfg(feature = "device")]
-#[path = "../browser_runtime.rs"]
 mod browser_runtime;
 #[cfg(feature = "native-engine")]
-#[path = "../database_replay.rs"]
 mod database_replay;
 #[cfg(feature = "native-engine")]
-#[path = "../database_service.rs"]
 pub mod database_service;
-#[path = "../dispatch.rs"]
 mod dispatch;
 #[cfg(test)]
-#[path = "../heard_deadline_tests.rs"]
 mod heard_deadline_tests;
-#[path = "../live_heard.rs"]
 mod live_heard;
 mod local_slow_route;
-#[path = "../managed.rs"]
 mod managed;
 #[cfg(all(test, feature = "private-ownership-foundation"))]
-#[path = "../private_admission_tests.rs"]
 mod private_admission_tests;
-#[path = "../private_read.rs"]
 mod private_read;
 #[cfg(all(test, feature = "device"))]
-#[path = "../private_store_tests.rs"]
 mod private_store_tests;
 pub(crate) use managed::CodeRevision;
 pub(crate) use managed::ReceiptScope;
@@ -180,30 +138,20 @@ pub(crate) use private_read::PrivateStamp;
 #[cfg(all(test, feature = "private-ownership-foundation"))]
 pub(crate) use private_store_tests::publication_seed::{seed_store_history, store_catalog_pin};
 #[cfg(feature = "native-engine")]
-#[path = "../detached.rs"]
 mod detached;
 
 #[cfg(feature = "native-engine")]
-#[path = "../native_authority.rs"]
 mod native_authority;
 #[cfg(feature = "native-engine")]
-#[path = "../native_engine.rs"]
 pub mod native_engine;
-#[path = "../playback.rs"]
 mod playback;
 #[cfg(feature = "private-ownership-foundation")]
-#[path = "../private_ingress.rs"]
 pub(crate) mod private_ingress;
 #[cfg(feature = "device")]
-#[path = "../receiver.rs"]
 pub(crate) mod receiver;
-#[path = "../recovery.rs"]
 mod recovery;
-#[path = "../speech_temporal.rs"]
 mod speech_temporal;
-#[path = "../surface_events.rs"]
 mod surface_events;
-#[path = "../trace.rs"]
 mod trace;
 
 /// Engine implementations must start a fresh instance for every attempt. This
@@ -432,7 +380,6 @@ struct StagedBoundary {
 }
 
 #[cfg(test)]
-#[path = "../wal_runtime_growth_tests.rs"]
 mod wal_runtime_growth_tests;
 
 /// Serial durable coordinator. Admission and consumption commit host metadata

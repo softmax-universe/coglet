@@ -1,5 +1,5 @@
 ---
-status: idea
+status: shipped
 priority: medium
 issue: 331
 source: softmax-universe/coglet/issues/331
@@ -33,6 +33,14 @@ A single monolithic agent struggles to stay responsive in user conversation whil
 
 - Do **not** run policies or registered agents outside the sandbox with host privileges (an open TODO in `aide-harness`); Wasm/WAMR capability isolation is Coglet's core advantage here.
 - Do **not** force policies into blocking `aide prompt` / `aide ask` subprocess calls; keep policies as first-class event-batch participants on the Coglet router.
+
+## Shipped reference scope
+
+The [reference example](../../examples/cogent-speaker-builder/README.md) ships
+the offline manifest validation and deterministic frozen wake-plan replay slice
+(#331). It reuses existing guests without runtime changes. The broader live
+router concurrency and browser/editor checks below remain unclaimed; see the
+example's proof boundary.
 
 ## Acceptance Criteria
 

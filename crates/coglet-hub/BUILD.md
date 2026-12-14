@@ -83,8 +83,8 @@ custody, authority and storage negatives; they are not full router conformance.
 
 ```sh
 cargo build --locked -j2 -p coglet-transform --bins
-cargo test --locked -j2 -p coglet-hub --test build
-cargo test --locked -j2 -p coglet-hub --test operator_saga
+cargo test --test promotion --locked -j2 -p coglet-hub  -- build::
+cargo test --test promotion --locked -j2 -p coglet-hub  -- operator_saga::
 cargo clippy --locked -j2 -p coglet-hub --all-targets -- -D warnings
 ```
 

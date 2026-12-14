@@ -5,6 +5,7 @@ mod admission;
 pub use admission::{admit_manifest, admit_manifest_with_profile, admit_module};
 mod boundary;
 pub mod browser_work;
+pub mod intercept;
 
 mod catalog;
 mod contract_profile;
@@ -54,6 +55,7 @@ mod filesystem;
 mod guest_read;
 mod heard;
 mod host;
+pub mod invoke_budget;
 mod journal;
 mod log_stream;
 pub use log_stream::{LogAppend, MAX_ENTRY_BYTES};
@@ -73,6 +75,7 @@ mod receiver_action_driver;
 #[path = "../../coglet-proto/src/retired_method.rs"]
 mod retired_method;
 mod router;
+pub mod session_taint;
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "ios"))]
 pub mod socket;
 mod surface;
@@ -111,6 +114,7 @@ pub use execution::guest_read_return::{
 #[cfg(feature = "native-engine")]
 pub use execution::native_engine::{NativeEngine, NativeSchedule};
 
+pub use execution::{BrowserProviderRoute, BrowserTerminal, BrowserTerminalReason};
 pub use execution::{Engine, EngineReport, GatewayOriginPin, MockEngine, Runtime, RuntimeService};
 pub use execution::{RuntimeClockObservation, supervisor_clock_sample};
 pub use execution::{WorkRetirementBinding, WorkRetirementReceipt};

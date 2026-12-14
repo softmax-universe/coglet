@@ -1,7 +1,7 @@
 name: Softmax Mac
 on:
   push:
-    branches: [main, feat/softmax-mac-shell, feat/softmax-embedded-runtime]
+    branches: [main]
   pull_request:
   merge_group:
   workflow_dispatch:
@@ -30,6 +30,8 @@ jobs:
         run: |
           python3 -m unittest discover -s scripts/ci -p 'test_softmax_mac*.py' -v
           python3 scripts/ci/test_ci_inputs.py -v
+      - name: Test MCP helper packaging script contracts
+        run: python3 apps/softmax-mac/Tests/test_mcp_packaging.py -v
       - name: Select native build (always on main pushes and dispatches; path-filtered on PRs and merge groups)
         id: paths
         env:
@@ -222,7 +224,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(rustc -vV | sed -n 's/^host: //p')" = "aarch64-apple-darwin"
-          cargo test --locked -p coglet-proto --test bundle_envelope unsupported_platform_refuses_validator_execution -- --exact
+          cargo test --test integration --locked -p coglet-proto  bundle_envelope::unsupported_platform_refuses_validator_execution -- --exact
       - name: Darwin ADAPTER SDK randomness
         run: |
           set -euo pipefail

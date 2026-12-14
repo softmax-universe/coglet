@@ -21,9 +21,7 @@ Pages: [Coglets and runtime](coglets-and-runtime.md) ·
 [The Softmax app](softmax-app.md) ·
 [Cognitive architecture](cognitive-architecture.md) ·
 [Secrets and adapters](secrets.md) ·
-[LLMs on coglets](llms.md) ·
-[Coglets on unforged (dropped)](unforged.md) ·
-[Unforged staging (superseded)](unforged-staging.md)
+[LLMs on coglets](llms.md)
 
 ![A cogent has no centre: every runtime it uses, on a laptop, a robot, a phone, in the Softmax Universe and on a Softmax-hosted runtime, runs a hub (a router and an optimizer), and the hubs' routers peer. Devices run Face and the coglets for their apps; the hosted runtime runs the factory, memory and a database. The cogent is present on Face and Blender on the laptop; the rest run on their own.](diagrams/cogent.svg)
 
@@ -148,8 +146,7 @@ and updated between steps via signed `manage.patch` files
 of other coglets' files unless explicitly granted. **Skills arrive by patch**: a
 new skill is a signed patch applied to `/code/skills/` between steps. (The
 earlier proposal to store coglets as Unforged Git refs was dropped on
-2026-12-01; see [docs/plan.md](../plan.md) and historical
-[Coglets on unforged](unforged.md).)
+2026-12-01; see [docs/plan.md](../plan.md).)
 
 ![A coglet in the middle, with the apps it uses through adapters on the left, the capabilities its runtime provides below, and its manager on the right, sending patches and receiving logs.](diagrams/coglet.svg)
 

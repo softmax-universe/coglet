@@ -177,7 +177,7 @@ async fn proof(miss_health: bool) {
             .args([
                 "--ignored",
                 "--exact",
-                "managed_restart::embedded_child",
+                "operator_saga::managed_restart::embedded_child",
                 "--nocapture",
             ])
             .env(CHILD_ENV, &ready)

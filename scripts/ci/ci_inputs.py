@@ -37,6 +37,7 @@ PREFIXES = (
 )
 FILES = {
     "crates/coglet-mock/examples/app_surface_peer.rs",
+    "crates/coglet-mock/tests/support/app_surface_peer.rs",
     "crates/coglet-runtime/examples/qualify_apple_guest.rs",
     "crates/coglet-runtime/src/ffi.rs",
     "crates/coglet-runtime/src/surface.rs",
@@ -141,8 +142,6 @@ def needs_xcframework(paths):
 ROOT_DOCS = frozenset({
     "README.md",
     "AGENTS.md",
-    "FOUNDATION-STATE.md",
-    "M1b2-acceptance.md",
     ".gitignore",
     ".gitattributes",
 })
@@ -473,15 +472,15 @@ RUST_QUALIFICATION_INPUTS = (
     'crates/coglet-hub/tests/build/r3_guest.rs',
     'crates/coglet-hub/tests/build/r3_live.rs',
     'crates/coglet-hub/tests/build/r3_runtime.rs',
-    'crates/coglet-hub/tests/operator_saga.rs',
+    'crates/coglet-hub/tests/promotion/operator_saga.rs',
     'crates/coglet-hub/tests/promotion/managed_restart.rs',
     'crates/coglet-hub/tests/promotion/retained_restore_crash.rs',
     'crates/coglet-hub/tests/promotion/retained_restore_native.rs',
     'crates/coglet-hub/tests/promotion/retained_restore_signer.rs',
     'crates/coglet-runtime/Cargo.toml',
-    'crates/coglet-runtime/src/private_publication.rs',
-    'crates/coglet-runtime/src/private_publication_tests.rs',
-    'crates/coglet-runtime/src/private_read.rs',
+    'crates/coglet-runtime/src/device/private_publication.rs',
+    'crates/coglet-runtime/src/device/private_publication_tests.rs',
+    'crates/coglet-runtime/src/execution/private_read.rs',
     'crates/coglet-runtime/src/private_read_component_tests.rs',
     'crates/coglet-runtime/tools/profile_fixture_bridge.py',
     'crates/coglet-runtime/tools/test_profile_fixture_bridge.py',

@@ -4,6 +4,9 @@ use crate::{
     Call, Completion, Provider, Result,
     driver::Receiver,
     http::{HttpConfig, HttpProvider, SecretStore},
+    inference_lease::{
+        Attribution, Clock, HostProvider, InferenceTransport, LeaseController, LeaseManager,
+    },
 };
 use coglet_proto::authority::{Authority, Grant, Scope};
 use serde_json::Value;
@@ -126,6 +129,73 @@ impl RuntimeAuthority {
             inner: HttpProvider::new(config, secrets)?,
             provider,
         })
+    }
+    /// Same literal-loopback pool, but dispatched through the shared memory-only
+    /// lease and a mandatory four-label attribution envelope. Every SQL/embedder
+    /// authority check of [`AuthorizedPool`] is preserved before and after the
+    /// blocking lease/secret lookup.
+    pub fn leased_pool<'a, C, S, K, T>(
+        &self,
+        config: &HttpConfig,
+        leases: &'a LeaseManager<C, S, K>,
+        attribution: Attribution,
+        transport: T,
+        provider: String,
+    ) -> Result<AuthorizedLeasedPool<'a, C, S, K, T>> {
+        let ceiling = config.validate_loopback()?;
+        if provider.is_empty() {
+            return Err("subscription pool must be literal loopback".into());
+        }
+        Ok(AuthorizedLeasedPool {
+            authority: self.clone(),
+            inner: HostProvider::new(leases, attribution, transport),
+            provider,
+            ceiling,
+        })
+    }
+}
+
+pub struct AuthorizedLeasedPool<'a, C, S, K, T> {
+    authority: RuntimeAuthority,
+    inner: HostProvider<'a, C, S, K, T>,
+    provider: String,
+    ceiling: i64,
+}
+impl<C, S, K, T: InferenceTransport> AuthorizedLeasedPool<'_, C, S, K, T> {
+    pub fn take_timings(&mut self) -> Option<crate::http::Timings> {
+        self.inner.take_timings()
+    }
+    pub fn required_ceiling(&self) -> i64 {
+        self.ceiling
+    }
+}
+impl<C: LeaseController, S: SecretStore + Send, K: Clock, T: InferenceTransport>
+    AuthorizedLeasedPool<'_, C, S, K, T>
+{
+    /// See [`AuthorizedPool::complete_checked`]; the lease lookup is inside the
+    /// second fence, which runs immediately before the attributed send.
+    pub fn complete_checked(
+        &mut self,
+        call: &Call,
+        mut guard: impl FnMut() -> Result<()>,
+    ) -> Result<Completion> {
+        if call.provider != self.provider {
+            return Err("unsupported pool route".into());
+        }
+        let authority = &self.authority;
+        let mut fence = || {
+            guard()?;
+            authority.authorize(&call.coglet)
+        };
+        fence().map_err(|_| "permission_denied".to_owned())?;
+        self.inner.complete_checked(call, fence)
+    }
+}
+impl<C: LeaseController, S: SecretStore + Send, K: Clock, T: InferenceTransport> Provider
+    for AuthorizedLeasedPool<'_, C, S, K, T>
+{
+    fn complete(&mut self, call: &Call) -> Result<Completion> {
+        self.complete_checked(call, || Ok(()))
     }
 }
 

@@ -466,7 +466,6 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tokio",
- "wasmparser 0.245.1",
 ]
 
 [[package]]

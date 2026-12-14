@@ -1,6 +1,6 @@
 # Deterministic recovery fault scenarios
 
-Run `cargo test --locked -p coglet-runtime --test fault_scenarios`.
+Run `cargo test --test integration --locked -p coglet-runtime `. -- fault_scenarios::
 The existing workspace Rust CI discovers this integration test automatically;
 no production feature, workflow modification or frozen fixture edit is required.
 The scheduler uses fixed seed `0x00C0_61E7`, explicit logical microsecond delivery

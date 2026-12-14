@@ -12,6 +12,8 @@ use iroh::{Endpoint, SecretKey, endpoint::presets};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 use tokio::io::AsyncWriteExt;
+#[path = "router2_patch_fixture.rs"]
+mod fixture;
 #[path = "router2_patch_oracle.rs"]
 mod oracle;
 use crate::sql_snapshot;
@@ -37,6 +39,7 @@ pub async fn run() -> Result<(), Error> {
     }
     let fixture: Value =
         serde_json::from_slice(&std::fs::read(format!("conformance/hub2/{case}.json"))?)?;
+    let fixture = fixture::expand(fixture)?;
     let steps = fixture["steps"].as_array().ok_or("missing steps")?;
     let root = tempfile::tempdir()?;
     let router = Backend::start().await?;
@@ -263,6 +266,7 @@ async fn observe(
     let expected: Value = serde_json::from_slice(&std::fs::read(format!(
         "crates/coglet-runtime/examples/support/router2-patch-inputs/{case}.json"
     ))?)?;
+    let expected = fixture::expand(expected)?;
     tokio::task::spawn_blocking(move || oracle::verify(&path, &expected)).await??;
     if handler.share_service(target).is_some()
         || (root.join("wal").is_dir() && root.join("wal").read_dir()?.next().is_some())

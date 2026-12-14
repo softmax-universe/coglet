@@ -131,9 +131,31 @@ enum Commands {
         #[arg(long)]
         restore_root: PathBuf,
     },
+    /// Live-hub state export and offline replica (never blocks writers, never exports secrets)
+    #[command(subcommand)]
+    Hub(HubCommand),
     /// Read-only manage observations through the router (ADR-0047 local-2); no write or control
     #[command(subcommand)]
     Attach(Attach),
+}
+
+#[derive(Subcommand)]
+enum HubCommand {
+    /// WAL-safe snapshot of a running hub into a NEW archive; secrets are denied and listed
+    Export {
+        #[arg(long)]
+        config: PathBuf,
+        /// New archive file; never overwritten
+        #[arg(long)]
+        output: PathBuf,
+    },
+    /// Unpack an export into a NEW isolated offline root, then re-check and replay it
+    Replica {
+        archive: PathBuf,
+        /// New private replica directory
+        #[arg(long)]
+        root: PathBuf,
+    },
 }
 
 #[derive(Subcommand)]
@@ -401,6 +423,12 @@ async fn execute(cli: Cli) -> Result<Value> {
             let digest = coglet_cli::backup::backup(&config, &output)?;
             private_file(&digest_out, format!("{digest}\n").as_bytes())?;
             Ok(json!({"archive": output, "manifest_sha256": digest}))
+        }
+        Commands::Hub(HubCommand::Export { config, output }) => {
+            coglet_cli::hub_export::export(&coglet_cli::hub_export::load_config(&config)?, &output)
+        }
+        Commands::Hub(HubCommand::Replica { archive, root }) => {
+            coglet_cli::hub_export::replica(&archive, &root)
         }
         Commands::VerifyBackup {
             archive,

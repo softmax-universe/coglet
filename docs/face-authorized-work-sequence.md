@@ -126,8 +126,8 @@ component suite establishes native/provider qualification.
 Focused portable commands for the unchanged contract and custody boundary:
 
 ```
-cargo test --locked -p coglet-hub --test peering_intent_contract --test work_router
-cargo test --locked -p coglet-hub --test work_adapter_custody --test work_adapter --test work_router_live --test work_service
+cargo test --test integration --test work --locked -p coglet-hub   -- peering_intent_contract:: work_router::
+cargo test --test work --locked -p coglet-hub     -- work_adapter_custody:: work_adapter:: work_router_live:: work_service::
 ```
 
 Run logs and exact-head review/CI evidence belong in PR comments or card

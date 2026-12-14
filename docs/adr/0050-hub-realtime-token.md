@@ -63,7 +63,7 @@ Add router method `hub.realtime_token` (Router 2.2):
 
 Golden fixtures `hub-realtime_token-request`, `hub-realtime-token-result` and
 negatives in `spec/fixtures/hub/cases.json`; `codegen/run --check`; hub tests
-`crates/coglet-hub/tests/realtime_token.rs` (grant required before any provider
+`crates/coglet-hub/tests/integration/realtime_token.rs` (grant required before any provider
 traffic, secret never in reply/audit, rate limit, expiry clamp) over a real iroh
 session with a loopback fake provider.
 
