@@ -18,6 +18,8 @@ pub const MAX_MEMORIES: usize = 2048;
 pub const MAX_TEXT_BYTES: usize = 2048;
 pub const MAX_ID_BYTES: usize = 128;
 pub const MAX_TAGS: usize = 8;
+pub const MAX_TAG_BYTES: usize = 128;
+pub const MAX_STATE_BYTES: usize = 2048;
 pub const MAX_READERS: usize = 64;
 pub const MAX_GROUPS: usize = 64;
 pub const MAX_NAMES: usize = 4096;
@@ -236,12 +238,24 @@ fn cosine_ppm(a: &[i16], b: &[i16]) -> i128 {
             .map(|x| (i128::from(*x) * i128::from(*x)) as u128)
             .sum::<u128>()
     };
-    let denom = (norm(a) * norm(b)).isqrt() as i128;
+    let scale = u128::from(PPM) * u128::from(PPM);
+    let denom = (norm(a) * norm(b) * scale).isqrt() as i128;
     if denom == 0 {
         0
     } else {
-        dot * i128::from(PPM) / denom
+        dot * i128::from(PPM) * i128::from(PPM) / denom
     }
+}
+
+fn tag_terms(tags: &[String]) -> Result<BTreeSet<String>, Error> {
+    if tags.len() > MAX_TAGS || tags.iter().any(|t| t.len() > MAX_TAG_BYTES) {
+        return Err(Error::Limit("tags"));
+    }
+    let terms: BTreeSet<_> = tags.iter().flat_map(|t| terms(t)).collect();
+    if terms.len() > MAX_TAGS {
+        return Err(Error::Limit("tag terms"));
+    }
+    Ok(terms)
 }
 
 fn fnv1a(parts: &[&[u8]]) -> u64 {
@@ -389,10 +403,7 @@ impl Store {
         for who in &known_by {
             check_id(who, "witness")?;
         }
-        let mut tags = BTreeSet::new();
-        for tag in &new.tags {
-            tags.extend(terms(tag));
-        }
+        let tags = tag_terms(&new.tags)?;
         self.advance(new.now_ms)?;
         let base_days = match new.kind {
             Kind::Episode => 1u64,
@@ -437,8 +448,8 @@ impl Store {
 
     /// Mark a record used: stability grows by `1 + 15 * (how far it had faded)`.
     pub fn touch(&mut self, id: &str, now_ms: u64) -> Result<(), Error> {
-        self.advance(now_ms)?;
         let chance = self.chance_ppm(id, now_ms).ok_or(Error::Unknown)?;
+        self.advance(now_ms)?;
         let m = self.memories.get_mut(id).ok_or(Error::Unknown)?;
         let faded = u128::from(PPM - chance);
         let grown = u128::from(m.stability_ms) * (u128::from(PPM) + 15 * faded) / u128::from(PPM);
@@ -551,7 +562,7 @@ impl Store {
             return Err(Error::NoEmbedding);
         }
         let words = terms(&q.text);
-        let tags: BTreeSet<String> = q.tags.iter().flat_map(|t| terms(t)).collect();
+        let tags = tag_terms(&q.tags)?;
         let mut out: Vec<Scored> = self
             .memories
             .values()
@@ -573,11 +584,7 @@ impl Store {
                 })
             })
             .collect();
-        out.sort_by(|a, b| {
-            (b.score * b.chance)
-                .cmp(&(a.score * a.chance))
-                .then_with(|| a.id.cmp(&b.id))
-        });
+        out.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| a.id.cmp(&b.id)));
         Ok(out)
     }
 
@@ -591,11 +598,11 @@ impl Store {
         }
     }
 
-    /// Top `limit` (at most [`MAX_HITS`]) readable records by score times recall chance;
+    /// Top `limit` (at most [`MAX_HITS`]) readable records by weighted relevance score;
     /// each hit counts as a use.
     pub fn recall(&mut self, q: &Query, now_ms: u64) -> Result<Vec<Hit>, Error> {
-        self.advance(now_ms)?;
         let mut ranked = self.rank(q, now_ms, 0, false)?;
+        self.advance(now_ms)?;
         ranked.truncate(q.limit.min(MAX_HITS));
         let hits: Vec<Hit> = ranked.iter().map(|s| self.hit(s, &q.reader)).collect();
         for s in &ranked {
@@ -607,12 +614,9 @@ impl Store {
     /// At most one record volunteered for what is perceived (`q.text`): it must match
     /// well, pass the draw, and not have been volunteered within the cooldown.
     pub fn unbidden(&mut self, q: &Query, now_ms: u64) -> Result<Option<Hit>, Error> {
+        let ranked = self.rank(q, now_ms, UNBIDDEN_MIN_SCORE, true)?;
         self.advance(now_ms)?;
-        let Some(best) = self
-            .rank(q, now_ms, UNBIDDEN_MIN_SCORE, true)?
-            .into_iter()
-            .next()
-        else {
+        let Some(best) = ranked.into_iter().next() else {
             return Ok(None);
         };
         let hit = self.hit(&best, &q.reader);
@@ -624,14 +628,26 @@ impl Store {
         Ok(Some(hit))
     }
 
-    /// Sleep sweep: fold repeats (same text) into the newest, then drop unpinned
+    /// Sleep sweep: fold equivalent text/provenance into the newest, then drop unpinned
     /// records that have faded below 25%.
     pub fn forget_faded(&mut self, now_ms: u64) -> Result<Sweep, Error> {
         self.advance(now_ms)?;
         let mut sweep = Sweep::default();
-        let mut newest: BTreeMap<String, String> = BTreeMap::new();
+        // Only fold equivalent provenance and metadata: identical text alone
+        // must not give leavers another witness's tags or writer attribution.
+        let key = |m: &Memory| {
+            (
+                m.text.clone(),
+                m.known_by.clone(),
+                m.writer.clone(),
+                m.tags.clone(),
+                matches!(m.kind, Kind::Fact),
+                m.weight_permille,
+            )
+        };
+        let mut newest = BTreeMap::new();
         for m in self.memories.values() {
-            let slot = newest.entry(m.text.clone()).or_insert_with(|| m.id.clone());
+            let slot = newest.entry(key(m)).or_insert_with(|| m.id.clone());
             if (m.created_ms, &m.id) > (self.memories[slot.as_str()].created_ms, &*slot) {
                 *slot = m.id.clone();
             }
@@ -639,15 +655,14 @@ impl Store {
         let repeats: Vec<(String, String)> = self
             .memories
             .values()
-            .filter(|m| newest[&m.text] != m.id)
-            .map(|m| (m.id.clone(), newest[&m.text].clone()))
+            .filter(|m| newest[&key(m)] != m.id)
+            .map(|m| (m.id.clone(), newest[&key(m)].clone()))
             .collect();
         for (old, keep) in repeats {
             let old = self.memories.remove(&old).ok_or(Error::Unknown)?;
             self.embeddings.remove(&old.id);
             let k = self.memories.get_mut(&keep).ok_or(Error::Unknown)?;
-            k.known_by.extend(old.known_by);
-            k.tags.extend(old.tags);
+            k.last_unbidden_ms = k.last_unbidden_ms.max(old.last_unbidden_ms);
             k.pinned |= old.pinned;
             k.stability_ms = k.stability_ms.max(old.stability_ms);
             k.last_used_ms = k.last_used_ms.max(old.last_used_ms);
@@ -682,15 +697,25 @@ impl Store {
     ) -> Result<Option<Diff>, Error> {
         check_id(reader, "reader")?;
         check_id(thing, "thing")?;
-        self.advance(now_ms)?;
+        if now.is_some_and(|state| state.len() > MAX_STATE_BYTES) {
+            return Err(Error::Limit("last seen state"));
+        }
         let total: usize = self.last_seen.values().map(BTreeMap::len).sum();
+        let prior = self
+            .last_seen
+            .get(reader)
+            .and_then(|rows| rows.get(thing))
+            .map(|row| row.state.clone());
+        if prior.is_none() && now.is_some() && total >= MAX_LAST_SEEN {
+            return Err(Error::Limit("last seen"));
+        }
+        self.advance(now_ms)?;
+        if prior.is_none() && now.is_none() {
+            return Ok(None);
+        }
         let rows = self.last_seen.entry(reader.into()).or_default();
-        let prior = rows.get(thing).map(|row| row.state.clone());
         match (prior, now) {
             (None, Some(state)) => {
-                if total >= MAX_LAST_SEEN {
-                    return Err(Error::Limit("last seen"));
-                }
                 rows.insert(
                     thing.into(),
                     LastSeen {
@@ -723,6 +748,9 @@ impl Store {
             }
             (Some(was), None) => {
                 rows.remove(thing);
+                if rows.is_empty() {
+                    self.last_seen.remove(reader);
+                }
                 Ok(Some(Diff {
                     thing: thing.into(),
                     was,

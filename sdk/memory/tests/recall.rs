@@ -362,15 +362,15 @@ fn sweep_folds_repeats_and_bounds_are_enforced() {
     let mut s = store();
     s.remember(&memory("old", "same note", Kind::Episode, &["ann"], 0))
         .unwrap();
-    s.remember(&memory("new", "same note", Kind::Episode, &["bob"], DAY_MS))
+    s.remember(&memory("new", "same note", Kind::Episode, &["ann"], DAY_MS))
         .unwrap();
     let sweep = s.forget_faded(DAY_MS).unwrap();
     assert_eq!((sweep.folded, sweep.dropped), (1, 0));
     assert_eq!(s.len(), 1);
     assert_eq!(
         s.get("new").unwrap().known_by.len(),
-        2,
-        "folding keeps every witness"
+        1,
+        "folding preserves the equivalent witness set"
     );
     assert_eq!(
         s.remember(&memory("new", "dup", Kind::Fact, &["ann"], DAY_MS)),
@@ -391,4 +391,275 @@ fn sweep_folds_repeats_and_bounds_are_enforced() {
         })
         .is_err()
     );
+}
+
+#[test]
+fn refused_last_seen_and_tag_inputs_do_not_mutate_state() {
+    let mut s = store();
+    let before = s.digest();
+    assert!(
+        s.look("ann", "box", Some(&"x".repeat(MAX_STATE_BYTES + 1)), 99)
+            .is_err()
+    );
+    assert_eq!(s.digest(), before);
+    assert_eq!(s.touch("missing", 99), Err(Error::Unknown));
+    assert_eq!(s.digest(), before);
+    let mut q = query("ann", "box", 1);
+    q.tags = vec!["x".repeat(MAX_TAG_BYTES + 1)];
+    assert!(s.recall(&q, 99).is_err());
+    assert!(s.unbidden(&q, 99).is_err());
+    assert_eq!(s.digest(), before);
+    for n in 0..MAX_LAST_SEEN {
+        s.look("ann", &format!("box{n}"), Some("full"), 0).unwrap();
+    }
+    let before = s.digest();
+    assert_eq!(
+        s.look("bob", "extra", Some("full"), 99),
+        Err(Error::Limit("last seen"))
+    );
+    assert_eq!(s.digest(), before);
+    s.look("ann", "box0", None, 0).unwrap();
+    s.look("bob", "extra", Some("full"), 0).unwrap();
+}
+
+// Regression probes from the independent cold review.
+#[cfg(test)]
+mod probes {
+    use coglet_memory::recall::*;
+    fn memory(id: &str, text: &str, witness: &str, now_ms: u64) -> NewMemory {
+        NewMemory {
+            id: id.into(),
+            text: text.into(),
+            tags: vec![],
+            kind: Kind::Episode,
+            weight_permille: 1000,
+            writer: witness.into(),
+            witnesses: vec![witness.into()],
+            pinned: false,
+            now_ms,
+        }
+    }
+    fn query(reader: &str, text: &str) -> Query {
+        Query {
+            reader: reader.into(),
+            text: text.into(),
+            tags: vec![],
+            embedding: None,
+            seed: 42,
+            limit: 8,
+        }
+    }
+    fn store() -> Store {
+        Store::new(Config::default()).unwrap()
+    }
+    #[test]
+    fn curve_and_last_seen() {
+        assert!((500_000..600_000).contains(&chance_ppm(10 * DAY_MS, DAY_MS)));
+        let mut s = store();
+        s.remember(&memory("weekly", "apple", "ada", 0)).unwrap();
+        for week in 1..=8 {
+            s.touch("weekly", week * 7 * DAY_MS).unwrap();
+        }
+        assert!(s.chance_ppm("weekly", (56 + 90) * DAY_MS).unwrap() > 750_000);
+        assert!(
+            s.look("ada", "chest", Some("full"), 56 * DAY_MS)
+                .unwrap()
+                .is_none()
+        );
+        assert!(s.look("ada", "chest", None, 56 * DAY_MS).unwrap().is_some());
+        assert!(s.look("ada", "chest", None, 56 * DAY_MS).unwrap().is_none());
+    }
+    #[test]
+    fn sharing_departure_and_perspective() {
+        let mut s = store();
+        s.declare_group("team", Sharing::Shared).unwrap();
+        s.join("team", "ada").unwrap();
+        s.join("team", "bea").unwrap();
+        s.set_name("bea", "ada", "A").unwrap();
+        s.remember(&memory(
+            "m",
+            "{ada} found fruit and said \"{ada}\"",
+            "ada",
+            0,
+        ))
+        .unwrap();
+        let a = s.recall(&query("ada", "fruit"), 0).unwrap();
+        let b = s.recall(&query("bea", "fruit"), 0).unwrap();
+        assert_eq!(a[0].text, "You found fruit and said \"{ada}\"");
+        assert_eq!(b[0].text, "A found fruit and said \"{ada}\"");
+        s.leave("team", "bea").unwrap();
+        assert!(s.recall(&query("bea", "fruit"), 0).unwrap().is_empty());
+    }
+    #[test]
+    fn refused_call_is_atomic() {
+        let mut s = store();
+        s.remember(&memory("m", "fruit", "ada", 0)).unwrap();
+        let digest = s.digest();
+        let mut q = query("ada", "fruit");
+        q.embedding = Some("missing".into());
+        assert_eq!(s.recall(&q, DAY_MS), Err(Error::NoEmbedding));
+        assert_eq!(s.digest(), digest);
+        s.touch("m", 0).unwrap();
+    }
+    #[test]
+    fn boundaries_and_cooldown() {
+        let mut s = store();
+        s.remember(&memory(
+            "m",
+            &format!("ripe fruit{}", " ".repeat(MAX_TEXT_BYTES - 10)),
+            "ada",
+            0,
+        ))
+        .unwrap();
+        let exact = "x".repeat(MAX_QUERY_BYTES);
+        assert!(s.recall(&query("ada", &exact), 0).is_ok());
+        assert!(s.recall(&query("ada", &(exact + "x")), 0).is_err());
+        assert!(
+            s.unbidden(&query("ada", "ripe fruit"), 0)
+                .unwrap()
+                .is_some()
+        );
+        assert!(
+            s.unbidden(&query("ada", "ripe fruit"), DAY_MS - 1)
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            s.unbidden(&query("ada", "ripe fruit"), DAY_MS)
+                .unwrap()
+                .is_some()
+        );
+    }
+    #[test]
+    fn historic_private_repeats_do_not_expand_shared_audience() {
+        let mut s = store();
+        s.declare_group("team", Sharing::Shared).unwrap();
+        s.join("team", "ada").unwrap();
+        s.join("team", "bea").unwrap();
+        s.remember(&memory("m1", "fruit", "ada", 0)).unwrap();
+        let mut other = memory("m2", "fruit", "bea", 1);
+        other.tags = vec!["beaprivate".into()];
+        s.remember(&other).unwrap();
+        let mut q = query("ada", "");
+        q.tags = vec!["beaprivate".into()];
+        assert_eq!(s.recall(&q, 1).unwrap()[0].id, "m2");
+        s.forget_faded(1).unwrap();
+        s.leave("team", "ada").unwrap();
+        assert!(
+            s.recall(&q, 1).unwrap().is_empty(),
+            "leaver can still recall Bea's unwitnessed tag"
+        );
+    }
+    #[test]
+    fn replay_from_embedding_operations() {
+        let mut q = query("ada", "");
+        q.embedding = Some("ranking".into());
+        let ops = [
+            Op::Remember(memory("match", "fruit", "ada", 0)),
+            Op::Remember(memory("other", "vegetable", "ada", 0)),
+            Op::Embed {
+                key: "match".into(),
+                vector: vec![16384, 0],
+            },
+            Op::Embed {
+                key: "other".into(),
+                vector: vec![0, 16384],
+            },
+            Op::Embed {
+                key: "ranking".into(),
+                vector: vec![16384, 0],
+            },
+            Op::Recall {
+                query: q,
+                now_ms: 0,
+            },
+        ];
+        let mut live = store();
+        let mut offline = store();
+        for op in ops {
+            let result = live.apply(&op).unwrap();
+            assert_eq!(result, offline.apply(&op).unwrap());
+            if let Outcome::Hits(hits) = result {
+                assert_eq!(
+                    hits.iter().map(|h| h.id.as_str()).collect::<Vec<_>>(),
+                    ["match"]
+                );
+            }
+        }
+        assert_eq!(live.digest(), offline.digest());
+    }
+
+    #[test]
+    fn cooldown_survives_folding() {
+        let mut s = store();
+        let mut m = memory("m1", "ripe fruit", "ada", 0);
+        m.pinned = true;
+        s.remember(&m).unwrap();
+        let q = query("ada", "ripe fruit");
+        assert!(s.unbidden(&q, 0).unwrap().is_some());
+        m.id = "m2".into();
+        m.now_ms = 1;
+        s.remember(&m).unwrap();
+        assert_eq!(s.forget_faded(1).unwrap().folded, 1);
+        assert!(s.unbidden(&q, 1).unwrap().is_none());
+    }
+    #[test]
+    fn score_order_among_successful_draws() {
+        let mut s = store();
+        s.remember(&memory("old", "ripe fruit", "ada", 0)).unwrap();
+        s.remember(&memory("new", "fruit", "ada", 30 * DAY_MS))
+            .unwrap();
+        let hits = (0..100)
+            .find_map(|seed| {
+                let mut fresh = s.clone();
+                let mut q = query("ada", "ripe fruit");
+                q.seed = seed;
+                let hits = fresh.recall(&q, 30 * DAY_MS).unwrap();
+                (hits.len() == 2).then_some(hits)
+            })
+            .expect("both candidates survive some deterministic draws");
+        assert!(hits[0].score >= hits[1].score, "{hits:?}");
+    }
+    #[test]
+    fn absent_things_do_not_create_unbounded_reader_rows() {
+        let mut s = store();
+        for n in 0..MAX_LAST_SEEN + 1 {
+            assert!(
+                s.look(&format!("reader{n}"), "chest", None, 0)
+                    .unwrap()
+                    .is_none()
+            );
+        }
+        assert_eq!(s.digest(), store().digest());
+    }
+    #[test]
+    fn tag_bounds_apply_to_actual_terms() {
+        let mut s = store();
+        let mut m = memory("m", "ripe fruit", "ada", 0);
+        m.tags = vec![
+            (0..MAX_TAGS + 1)
+                .map(|n| format!("tag{n}"))
+                .collect::<Vec<_>>()
+                .join(" "),
+        ];
+        assert!(s.remember(&m).is_err());
+    }
+
+    #[test]
+    fn cosine_below_baseline_is_excluded_even_for_small_vectors() {
+        let mut s = Store::new(Config {
+            baseline_ppm: 950_000,
+            ..Config::default()
+        })
+        .unwrap();
+        s.remember(&memory("m", "fruit", "ada", 0)).unwrap();
+        s.record_embedding("m", &[1, 1]).unwrap();
+        s.record_embedding("q", &[1, 2]).unwrap();
+        let mut q = query("ada", "");
+        q.embedding = Some("q".into());
+        assert!(
+            s.recall(&q, 0).unwrap().is_empty(),
+            "3/sqrt(10) is below 0.95"
+        );
+    }
 }
