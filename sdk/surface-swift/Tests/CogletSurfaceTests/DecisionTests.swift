@@ -111,6 +111,95 @@ final class DecisionTests: XCTestCase {
         XCTAssertEqual(route, .escalate(.lowConfidence))
     }
 
+    // MARK: full distribution routing
+
+    private func fullAnswer(_ probabilities: [(String, Int)], label: String = "move-0",
+                            confidence: Int = 800_000) -> Result<DecisionChoiceAnswer, any Error> {
+        .success(DecisionChoiceAnswer(label: label, confidenceMillionths: confidence,
+                                     probabilities: probabilities.map { DecisionLabelProbability(label: $0.0, millionths: $0.1) }))
+    }
+
+    func testFullChoiceThresholdsAndExactCandidate() throws {
+        let m = try menu(2)
+        let distribution = [("move-1", 200_000), ("move-0", 800_000)] // Order is immaterial.
+        for threshold in [0, 799_999, 800_000] {
+            XCTAssertEqual(try router(threshold).routeChoice(fullAnswer(distribution), menu: m), .act(m.candidates[0]))
+        }
+        XCTAssertEqual(try router(800_001).routeChoice(fullAnswer(distribution), menu: m), .escalate(.lowConfidence))
+        XCTAssertEqual(try router(1_000_000).routeChoice(fullAnswer(distribution), menu: m), .escalate(.lowConfidence))
+        // Confidence is an independent reported field, not derived from the distribution.
+        XCTAssertEqual(try router(1_000_000).routeChoice(fullAnswer(distribution, confidence: 1_000_000), menu: m), .act(m.candidates[0]))
+        XCTAssertEqual(try router(0).routeChoice(fullAnswer(distribution, confidence: 0), menu: m), .act(m.candidates[0]))
+        XCTAssertEqual(try router(0).routeChoice(.failure(Boom()), menu: m), .fallback(.backendError))
+        XCTAssertEqual(try router(0).routeChoice(fullAnswer(distribution, label: "missing"), menu: m), .fallback(.unofferedChoice))
+    }
+
+    func testFullChoiceMalformedDistributionsNeverSelect() throws {
+        let m = try menu(2)
+        let r = try router(0)
+        let malformed: [[(String, Int)]] = [
+            [], [("move-0", 1_000_000)],
+            [("move-0", 1_000_000), ("move-1", 0), ("extra", 0)],
+            [("move-0", 500_000), ("extra", 500_000)],
+            [("move-0", 500_000), ("move-0", 500_000)],
+            [("", 0), ("move-1", 1_000_000)],
+            [("move-0 ", 0), ("move-1", 1_000_000)],
+            [("move-0", 400_000), ("move-1", 599_999)],
+            [("move-0", 400_000), ("move-1", 600_001)],
+            [("move-0", -1), ("move-1", 1_000_000)],
+            [("move-0", 1_000_001), ("move-1", 0)],
+            [("move-0", Int.max), ("move-1", Int.max)],
+            [("move-0", Int.min), ("move-1", 0)],
+        ]
+        for distribution in malformed {
+            XCTAssertEqual(r.routeChoice(fullAnswer(distribution), menu: m), .fallback(.malformedResult), "\(distribution)")
+            // Shape validation precedes selected-label lookup and low-confidence routing.
+            XCTAssertEqual(r.routeChoice(fullAnswer(distribution, label: "missing", confidence: 0), menu: m), .fallback(.malformedResult))
+        }
+        for confidence in [-1, 1_000_001, Int.min, Int.max] {
+            XCTAssertEqual(r.routeChoice(fullAnswer([("move-0", 0), ("move-1", 1_000_000)], confidence: confidence), menu: m), .fallback(.malformedResult))
+        }
+    }
+
+    func testFullChoiceUnicodeLabelsAreByteExact() throws {
+        let composed = "\u{e9}"
+        let decomposed = "e\u{301}"
+        let m = try LegalMenu([DecisionCandidate(label: composed, value: 0), DecisionCandidate(label: decomposed, value: 1)])
+        let r = try router(0)
+        let distribution = [(decomposed, 600_000), (composed, 400_000)]
+        for (label, value) in [(composed, 0), (decomposed, 1)] {
+            XCTAssertEqual(r.routeChoice(fullAnswer(distribution, label: label), menu: m), .act(m.candidates[value]))
+        }
+        XCTAssertEqual(r.routeChoice(fullAnswer([(composed, 500_000), (composed, 500_000)], label: composed), menu: m), .fallback(.malformedResult))
+        // A canonically equivalent spelling cannot stand in for an absent byte label.
+        let other = try LegalMenu([DecisionCandidate(label: composed, value: 0), DecisionCandidate(label: "other", value: 1)])
+        XCTAssertEqual(r.routeChoice(fullAnswer([(decomposed, 600_000), ("other", 400_000)], label: composed), menu: other), .fallback(.malformedResult))
+        XCTAssertEqual(r.routeChoice(fullAnswer([(composed, 600_000), ("other", 400_000)], label: decomposed), menu: other), .fallback(.unofferedChoice))
+    }
+
+    func testFullChoiceMaximumMenuAndZeroProbabilities() throws {
+        let m = try menu(255)
+        let distribution = m.labels.enumerated().map { ($0.element, $0.offset == 254 ? 1_000_000 : 0) }
+        XCTAssertEqual(try router(1_000_000).routeChoice(fullAnswer(distribution, label: "move-254", confidence: 1_000_000), menu: m), .act(m.candidates[254]))
+        XCTAssertEqual(try router(0).routeChoice(fullAnswer(m.labels.map { ($0, 1_000_000) }), menu: m), .fallback(.malformedResult))
+    }
+
+    func testFullChoiceNeverExecutesCallbacksOnAnyRoute() throws {
+        let effects = Effects()
+        let m = try LegalMenu([
+            DecisionCandidate<() -> Void>(label: "move-0", value: { effects.calls += 1 }),
+            DecisionCandidate<() -> Void>(label: "move-1", value: { effects.calls += 1 }),
+        ])
+        let r = try router(800_000)
+        let distribution = [("move-0", 800_000), ("move-1", 200_000)]
+        guard case .act = r.routeChoice(fullAnswer(distribution), menu: m) else { return XCTFail("expected selection") }
+        guard case .escalate = r.routeChoice(fullAnswer(distribution, confidence: 0), menu: m) else { return XCTFail("expected escalation") }
+        guard case .fallback = r.routeChoice(fullAnswer([]), menu: m) else { return XCTFail("expected malformed fallback") }
+        _ = r.routeChoice(fullAnswer(distribution, label: "missing"), menu: m)
+        _ = r.routeChoice(.failure(Boom()), menu: m)
+        XCTAssertEqual(effects.calls, 0)
+    }
+
     // MARK: thresholds
 
     func testThresholdBoundaryMinusOneEqualPlusOne() throws {
@@ -159,10 +248,14 @@ final class DecisionTests: XCTestCase {
         XCTAssertEqual(r.routeNoul(.success(.noul(trueMillionths: 100_001))), .escalate(.lowConfidence))
         XCTAssertEqual(r.routeNoul(.success(.noul(trueMillionths: 100_000))), .confident(verdict: false))
         XCTAssertEqual(r.routeNoul(.success(.noul(trueMillionths: 99_999))), .confident(verdict: false))
-        // Exact tie has no verdict: even a permissive threshold reports false, never approval.
-        let tie = try router(500_000).routeNoul(.success(.noul(trueMillionths: 500_000)))
-        XCTAssertEqual(tie, .confident(verdict: false))
-        XCTAssertFalse(tie.isApproval)
+        // A tie is ambiguous at EVERY threshold, not a confident rejection.
+        for threshold in [0, 499_999, 500_000, 500_001, 1_000_000] {
+            let tie = try router(threshold).routeNoul(.success(.noul(trueMillionths: 500_000)))
+            XCTAssertEqual(tie, .escalate(.lowConfidence))
+            XCTAssertFalse(tie.isApproval)
+        }
+        XCTAssertEqual(try router(0).routeNoul(.success(.noul(trueMillionths: 499_999))), .confident(verdict: false))
+        XCTAssertEqual(try router(0).routeNoul(.success(.noul(trueMillionths: 500_001))), .confident(verdict: true))
     }
 
     // MARK: example
