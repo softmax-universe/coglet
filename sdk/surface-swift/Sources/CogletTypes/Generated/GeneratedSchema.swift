@@ -4,11 +4,10 @@ import Foundation
 internal enum GeneratedSchema {
     static let rules: [Swift.String: SchemaNode] = {
         var rules: [Swift.String: SchemaNode] = [:]
-        rules.reserveCapacity(699)
+        rules.reserveCapacity(385)
         registerRules_Types_abi(into: &rules)
         registerRules_Types_browser(into: &rules)
         registerRules_Types_common(into: &rules)
-        registerRules_Types_database(into: &rules)
         registerRules_Types_expression(into: &rules)
         registerRules_Types_macos(into: &rules)
         registerRules_Types_mcp(into: &rules)
@@ -19,37 +18,4 @@ internal enum GeneratedSchema {
         registerRules_Types_surface02(into: &rules)
         return rules
     }()
-
-    static func typedRoundTrip(rule: Swift.String, bytes: [Swift.UInt8]) throws -> [Swift.UInt8] {
-        let value = try CBORCodec.decode(rule: rule, bytes: bytes)
-        let typed: CBORValue
-        if let result = try typedRoundTrip_Types_abi(rule: rule, value: value) {
-            typed = result
-        } else if let result = try typedRoundTrip_Types_browser(rule: rule, value: value) {
-            typed = result
-        } else if let result = try typedRoundTrip_Types_common(rule: rule, value: value) {
-            typed = result
-        } else if let result = try typedRoundTrip_Types_database(rule: rule, value: value) {
-            typed = result
-        } else if let result = try typedRoundTrip_Types_expression(rule: rule, value: value) {
-            typed = result
-        } else if let result = try typedRoundTrip_Types_macos(rule: rule, value: value) {
-            typed = result
-        } else if let result = try typedRoundTrip_Types_mcp(rule: rule, value: value) {
-            typed = result
-        } else if let result = try typedRoundTrip_Types_overlay(rule: rule, value: value) {
-            typed = result
-        } else if let result = try typedRoundTrip_Types_screen(rule: rule, value: value) {
-            typed = result
-        } else if let result = try typedRoundTrip_Types_speech(rule: rule, value: value) {
-            typed = result
-        } else if let result = try typedRoundTrip_Types_surface(rule: rule, value: value) {
-            typed = result
-        } else if let result = try typedRoundTrip_Types_surface02(rule: rule, value: value) {
-            typed = result
-        } else {
-            throw CBORFailure.invalid("unknown typed rule")
-        }
-        return try CBORCodec.encode(rule: rule, value: typed)
-    }
 }
