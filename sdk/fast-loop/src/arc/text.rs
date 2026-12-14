@@ -46,15 +46,22 @@ impl<'a> Parser<'a> {
     }
     fn ident(&mut self) -> Result<&'a str, Error> {
         self.space();
-        let end = self
-            .rest
-            .bytes()
-            .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
-            .count();
-        if end == 0 {
+        // Kit names are not restricted to Rust identifiers. Preserve the old
+        // complete verb-before-`(` vocabulary, including dots and hyphens.
+        let call = self.rest.find('(');
+        let end = if let Some(open) =
+            call.filter(|open| self.kit.contains_key(self.rest[..*open].trim()))
+        {
+            open
+        } else {
+            self.rest
+                .find(['(', ':', '{', '}'])
+                .unwrap_or(self.rest.len())
+        };
+        let name = self.rest[..end].trim();
+        if name.is_empty() {
             return Err(invalid("text identifier"));
         }
-        let name = &self.rest[..end];
         self.rest = &self.rest[end..];
         Ok(name)
     }
@@ -105,7 +112,7 @@ impl<'a> Parser<'a> {
                         body: self.body(depth + 1, true)?,
                     }
                 }
-                ("if", None) => {
+                ("if", None) if self.block_follows_call() => {
                     let raw = self.parens(false)?;
                     let value: Value =
                         serde_json::from_str(raw).map_err(|_| invalid("condition"))?;
@@ -133,7 +140,7 @@ impl<'a> Parser<'a> {
                         otherwise,
                     }
                 }
-                ("loop", None) => {
+                ("loop", None) if self.block_follows_call() => {
                     let raw = self.parens(false)?;
                     let times = raw.parse::<u32>().map_err(|_| invalid("repeat count"))?;
                     self.expect("{")?;
@@ -169,6 +176,16 @@ impl<'a> Parser<'a> {
             };
             body.push(node);
         }
+    }
+    // Control keywords are special only when followed by a block. Otherwise
+    // they remain callable kit verbs, as in the legacy text grammar.
+    fn block_follows_call(&self) -> bool {
+        let mut look = Self {
+            rest: self.rest,
+            kit: self.kit,
+            nodes: self.nodes,
+        };
+        look.parens(false).is_ok() && look.rest.trim_start().starts_with('{')
     }
     // JSON strings hide all delimiters. A small explicit stack also rejects
     // mismatched containers before serde or any recursive block descent.

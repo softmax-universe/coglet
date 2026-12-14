@@ -168,6 +168,55 @@ fn byte_depth_node_and_emitted_instruction_bounds() {
 }
 
 #[test]
+fn legacy_kit_names_and_control_keywords_remain_callable() {
+    let mut kit = kit();
+    for verb in [
+        "speech.speak",
+        "move-to",
+        "if",
+        "loop",
+        "group",
+        "else",
+        "été",
+        "two words",
+    ] {
+        kit.insert(
+            verb.into(),
+            Verb {
+                impact: 0,
+                args: BTreeMap::new(),
+            },
+        );
+        for text in [
+            format!("{verb}()"),
+            format!("{verb}("),
+            format!("always: {verb}()"),
+            format!("group {{ {verb}() }}"),
+        ] {
+            let parsed = Program::parse(&text, &kit).unwrap_or_else(|e| panic!("{text}: {e:?}"));
+            let expected =
+                Program::parse(&json!({"body":[act(verb,"Always")]}).to_string(), &kit).unwrap();
+            // Group lowers transparently; default IfOk differs from Always only in code.
+            let mut machine = Machine::new(parsed);
+            let mut expected = Machine::new(expected);
+            let tick = |m: &mut Machine| {
+                m.apply(
+                    Input::Tick,
+                    &Value::Null,
+                    &kit,
+                    500,
+                    &(),
+                    &mut Budget::new(100_000),
+                )
+                .unwrap()
+            };
+            assert_eq!(tick(&mut machine), tick(&mut expected), "{text}");
+        }
+    }
+    assert!(Program::parse("if(true) { loop(2) { group { a() } } }", &kit).is_ok());
+}
+
+#[test]
 fn forgiving_calls_and_quoted_delimiters_are_preserved() {
     for text in [
         "a(",
