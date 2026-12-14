@@ -173,6 +173,117 @@ def test_expression_expires_on_virtual_clock():
     assert engine.expression_state(50) == {'expression': 'neutral', 'intensity': 0, 'remaining_ms': 0}
 
 
+def _assert_report_rejected_without_mutation(engine, kind, **report):
+    before = engine.snapshot()
+    heard = {item: engine.heard(item) for item in engine.items}
+    for candidate in (engine, DuplexEngine()):
+        candidate.restore(json.loads(json.dumps(before)))
+        with pytest.raises(ValueError):
+            candidate.feed(9000, kind, **report)
+        assert candidate.snapshot() == before
+        assert {item: candidate.heard(item) for item in candidate.items} == heard
+
+
+@pytest.mark.parametrize('terminal', ['stopped', 'finished', 'cancelled', 'forgotten'])
+def test_late_play_cannot_resurrect_stopped_or_finished_item(terminal):
+    engine, items, _ = _history_engine()
+    item = items[0] if terminal == 'finished' else items[3] if terminal == 'cancelled' else items[2]
+    if terminal == 'forgotten':
+        engine.forget_heard([item])
+    # A due tick would append to the journal if validation came too late.
+    engine.pending_play_at = 6000
+    _assert_report_rejected_without_mutation(
+        engine, 'play', item=item, stream=STREAM, played_ms=engine.items[item]['played_ms'])
+    _assert_report_rejected_without_mutation(
+        engine, 'play', item=item, stream=STREAM, played_ms=3000)
+
+
+@pytest.mark.parametrize('played', [-1, 1199, 3001])
+def test_play_report_rejects_regression_and_past_known_duration(played):
+    engine = DuplexEngine()
+    engine.feed(0, 'play', item=ITEM, stream=STREAM, played_ms=1200,
+                duration_ms=3000, spans=HELLO_WORLD)
+    engine.pending_play_at = 20
+    _assert_report_rejected_without_mutation(engine, 'play', item=ITEM, stream=STREAM, played_ms=played)
+    fresh = DuplexEngine()
+    _assert_report_rejected_without_mutation(
+        fresh, 'play', item=ITEM, stream=STREAM, played_ms=3001, duration_ms=3000)
+
+
+@pytest.mark.parametrize('played', [-1, 1199, 3001])
+def test_finish_report_rejects_regression_and_past_known_duration_without_mutation(played):
+    engine = DuplexEngine()
+    engine.feed(0, 'play', item=ITEM, stream=STREAM, played_ms=1200,
+                duration_ms=3000, spans=HELLO_WORLD)
+    engine.pending_play_at = 20
+    _assert_report_rejected_without_mutation(engine, 'finish', item=ITEM, played_ms=played)
+
+
+@pytest.mark.parametrize('conflict', [
+    {'stream': 'f' * 32}, {'chunk': 1}, {'duration_ms': 4000},
+    {'spans': []}, {'position_ms': 1201},
+])
+@pytest.mark.parametrize('kind', ['play', 'finish'])
+def test_playback_reports_preserve_identity_and_media_extent(kind, conflict):
+    engine = DuplexEngine()
+    engine.feed(0, 'play', item=ITEM, stream=STREAM, played_ms=1200,
+                duration_ms=3000, spans=HELLO_WORLD)
+    _assert_report_rejected_without_mutation(engine, kind, item=ITEM, played_ms=1200, **conflict)
+
+
+@pytest.mark.parametrize('spans', [HELLO_WORLD, tuple(HELLO_WORLD)])
+def test_duplicate_playback_reports_are_idempotent(spans):
+    engine = DuplexEngine()
+    report = dict(item=ITEM, stream=STREAM, played_ms=1200, duration_ms=3000, spans=spans)
+    engine.feed(0, 'play', **report)
+    for kind, payload in [('play', report), ('finish', dict(item=ITEM, played_ms=2000))]:
+        if kind == 'finish':
+            engine.feed(2000, kind, **payload)
+            assert engine.items[ITEM]['duration_ms'] == 3000  # media extent is not a cutoff
+        before = engine.snapshot()
+        for candidate in (engine, DuplexEngine()):
+            candidate.restore(json.loads(json.dumps(before)))
+            assert candidate.feed(9000, kind, **payload) == []
+            assert candidate.snapshot() == before
+    _assert_report_rejected_without_mutation(engine, 'finish', item=ITEM, played_ms=2001)
+
+
+def test_finish_requires_played_position_before_tick_mutation():
+    engine = DuplexEngine()
+    engine.feed(0, 'play', item=ITEM, stream=STREAM, duration_ms=3000)
+    engine.pending_play_at = 1
+    before = engine.snapshot()
+    for candidate in (engine, DuplexEngine()):
+        candidate.restore(json.loads(json.dumps(before)))
+        with pytest.raises(KeyError):
+            candidate.feed(9000, 'finish', item=ITEM)
+        assert candidate.snapshot() == before
+
+
+def test_valid_duck_then_finish_preserves_heard_and_snapshot_replay():
+    steps = [
+        (0, 'play', dict(item=ITEM, stream=STREAM, played_ms=0,
+                         duration_ms=3000, spans=HELLO_WORLD)),
+        (1200, 'barge_in', dict(item=ITEM, stream=STREAM, utterance=UTTERANCE, played_ms=1200)),
+        (2000, 'play', dict(item=ITEM, stream=STREAM, played_ms=2000)),
+        (3000, 'finish', dict(item=ITEM, played_ms=3000, position_ms=3000)),
+    ]
+    engine = DuplexEngine(barge='duck')
+    snapshots = [engine.snapshot()]
+    for at_ms, kind, report in steps:
+        engine.feed(at_ms, kind, **report)
+        snapshots.append(engine.snapshot())
+    assert snapshots[3]['output'] == 'ducked'
+    assert engine.heard(ITEM) == {'item': ITEM, 'played_ms': 3000, 'text': 'Hello world'}
+    assert [e['payload']['status'] for e in engine.events if e['name'] == 'action.outcome'] == ['succeeded']
+    for cut, snapshot in enumerate(snapshots):
+        replay = DuplexEngine()
+        replay.restore(json.loads(json.dumps(snapshot)))
+        for at_ms, kind, report in steps[cut:]:
+            replay.feed(at_ms, kind, **report)
+        assert replay.snapshot() == engine.snapshot()
+
+
 def test_every_conformance_speech_case_is_named():
     assert CASES == [
         'barge-in-stop', 'duplicate-call', 'heard-truncation',

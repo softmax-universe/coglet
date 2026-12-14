@@ -58,6 +58,12 @@ jobs:
         with:
           args: --offline --include-fragments --no-progress './**/*.md'
           fail: true
+      - name: Smoke test GitHub Pages links, assets and browser render
+        run: |
+          npm ci --ignore-scripts --prefix scripts/ci/docs-site
+          npx --prefix scripts/ci/docs-site playwright install --with-deps chromium
+          npm test --prefix scripts/ci/docs-site
+          node scripts/ci/docs-site/regression.mjs
       - name: Classify Flightdeck test inputs
         id: flightdeck
         env:

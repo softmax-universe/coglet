@@ -289,6 +289,16 @@ and remaining acceptance gaps are in `docs/m1b2-slice-c-retention.md`.
   uncertain with the full reservation held, because rejecting a credential-bearing
   reply does not establish an unbilled provider call. This exact-value safeguard is
   not a general secret detector, encoded-secret filter or memory-zeroization claim.
+- Each `HttpProvider` instance debounces HTTP 401/402 declines for three minutes
+  from receipt of the status, using memory-only monotonic time. New calls still
+  authorize and validate input/ceiling, then return sanitized zero-cost
+  `unavailable` before secret lookup or network I/O. Suppression does not extend
+  expiry; at expiry a new call can fetch a fresh key and send normally. No key,
+  credential lease, body or billing URL is retained by this debounce. Recreating
+  the provider clears it. The original 401 remains a definitive zero-cost
+  rejection; the original 402 remains uncertain with its full reservation and
+  must never be resent merely because the cooldown expired. This behavior is
+  local to `HttpProvider`, not the writer-gated `http::pool` transport.
 - Claim is committed **before** I/O. A crash in that gap can leave an unsent call
   uncertain. There is no automatic retry. `reconcile` requires an actual definitive
   receipt, validates reply identity/schema and cost bounds, then atomically stores

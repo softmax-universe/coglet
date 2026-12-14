@@ -15,7 +15,6 @@
 <header class="top">
   <a class="brand" href="#top">COGLET<i>/</i>architecture</a>
   <nav aria-label="Links">
-    <a href="../slides/">Slides</a>
     <a data-spec="design" data-nobadge>Design doc</a>
     <a data-spec="plan" data-nobadge class="opt">Plan</a>
     <a href="https://github.com/softmax-universe/coglet" class="opt">GitHub</a>
@@ -348,7 +347,7 @@ refs/heads/logs         <span class="c"># batch-committed logs</span></pre>
 </div>
 
 <footer>
-  Coglet architecture · generated from <a data-spec="design" data-nobadge></a> and <a data-spec="plan" data-nobadge></a> on 2026-11-23 · source <a data-repo="docs/site/">docs/site/</a> · <a href="../slides/">slides</a><br>
+  Coglet architecture · generated from <a data-spec="design" data-nobadge></a> and <a data-spec="plan" data-nobadge></a> on 2026-11-23 · source <a data-repo="docs/site/">docs/site/</a><br>
   Diagrams are hand-drawn SVG from the specs. Illustrations were generated with Gemini and are decorative only.
 </footer>
 
@@ -359,7 +358,6 @@ refs/heads/logs         <span class="c"># batch-committed logs</span></pre>
   tab ··········· focus a diagram<br>
   ← / → ········· step the focused diagram<br>
   space ········· play / pause it<br>
-  s ············· open the slides<br>
   ? / esc ······· this sheet
 </div></div>
 
@@ -395,7 +393,6 @@ refs/heads/logs         <span class="c"># batch-committed logs</span></pre>
     else if (e.key === 'k') secs[Math.max(0, i - (window.scrollY + 120 > secs[i].offsetTop + 40 ? 0 : 1))].scrollIntoView();
     else if (e.key === 'g') window.scrollTo(0, 0);
     else if (e.key === 'G') window.scrollTo(0, document.body.scrollHeight);
-    else if (e.key === 's') location.href = '../slides/';
   });
 })();
 </script>
