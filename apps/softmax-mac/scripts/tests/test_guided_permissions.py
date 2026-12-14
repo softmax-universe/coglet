@@ -39,7 +39,7 @@ class GuidedPermissionsTests(unittest.TestCase):
         self.assertIn("CGRequestScreenCaptureAccess()", source)
         self.assertLess(source.index("CGRequestScreenCaptureAccess()"), source.rindex("openSettings(url)"))
         self.assertIn("InputMonitoringSettings.open", source)
-        self.assertIn("_ = CGRequestListenEventAccess()", (APP / "SoftmaxApp.swift").read_text())
+        self.assertIn("_ = CGRequestListenEventAccess()", (APP / "PermissionsSettings.swift").read_text())
 
     def test_primary_white_ink_has_aa_contrast(self):
         # Explicit sRGB fill used by the primary permission button.

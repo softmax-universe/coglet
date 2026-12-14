@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import AVFoundation
+import CoreGraphics
 import ServiceManagement
 import SwiftUI
 import SoftmaxAppSurface
@@ -95,6 +96,12 @@ struct PermissionsSettings: View {
 }
 
 @MainActor extension ShellModel {
+    func requestInputMonitoring() {
+        guard !testing else { return }
+        _ = CGRequestListenEventAccess()
+        refreshPermissions()
+    }
+
     /// Request OS consent without changing capture or automation policy.
     func requestSettingsPermissions() async {
         guard !testing, !requestingSettingsPermissions else { return }

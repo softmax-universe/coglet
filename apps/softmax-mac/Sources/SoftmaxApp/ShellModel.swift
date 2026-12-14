@@ -380,12 +380,6 @@ final class ShellModel: ObservableObject {
         }
     }
 
-    func requestInputMonitoring() {
-        guard !testing else { return }
-        _ = CGRequestListenEventAccess()
-        refreshPermissions()
-    }
-
     func setLoginItem(enabled: Bool) {
         guard !testing else { return }
         do {
