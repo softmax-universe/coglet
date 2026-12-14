@@ -186,5 +186,6 @@ func ExampleDecisionMenu_Select() {
 		fmt.Println("scripted fallback:", selection.Reason())
 	}
 	// Caller still checks current legality/grants before executing anything.
+
 	// Output: true left
 }
