@@ -461,3 +461,188 @@ fn heavy_churn_never_leaks_slots() {
     }
     assert_drained(&t);
 }
+
+// Use real admissions/starts so metrics cannot count rejected or cancelled work.
+fn wait_sample(t: &mut ThinkQueue, now: &mut u64, route: &str, why: &str, wait: u64) {
+    let mut r = req("sample", route, 0.9, 0);
+    r.why = why.into();
+    t.submit(*now, r).unwrap();
+    *now += wait;
+    let starts = t.poll(*now).unwrap();
+    assert_eq!(starts.len(), 1);
+    assert_eq!(starts[0].waited_ms, wait);
+    t.complete(*now, starts[0].ticket).unwrap();
+}
+
+#[test]
+fn wait_quantiles_are_isolated_by_route_and_reason() {
+    let mut t = q(1).with_wait_telemetry();
+    assert!(t.wait_telemetry().unwrap().quantiles().is_empty());
+    let mut now = 0;
+    for (route, why, wait) in [
+        ("small", "watch", 10),
+        ("big", "watch", 200),
+        ("small", "event", 50),
+        ("small", "watch", 30),
+    ] {
+        wait_sample(&mut t, &mut now, route, why, wait);
+    }
+    let metrics = t.wait_telemetry().unwrap().quantiles();
+    assert_eq!(
+        metrics,
+        vec![
+            WaitQuantiles {
+                route: "big".into(),
+                why: "watch".into(),
+                samples: 1,
+                p50_ms: 200,
+                p99_ms: 200
+            },
+            WaitQuantiles {
+                route: "small".into(),
+                why: "event".into(),
+                samples: 1,
+                p50_ms: 50,
+                p99_ms: 50
+            },
+            WaitQuantiles {
+                route: "small".into(),
+                why: "watch".into(),
+                samples: 2,
+                p50_ms: 10,
+                p99_ms: 30
+            },
+        ]
+    );
+    // Observing a snapshot is repeatable and non-destructive.
+    assert_eq!(metrics, t.wait_telemetry().unwrap().quantiles());
+    assert_drained(&t);
+}
+
+#[test]
+fn wait_quantiles_use_documented_deterministic_rank() {
+    for (waits, median, tail) in [
+        (vec![0], 0, 0),
+        (vec![10, 0], 0, 10),
+        (vec![9, 1, 5], 5, 9),
+        // n=100 selects rank 50 and 99, not interpolation or the max.
+        ((0..100).rev().collect(), 49, 98),
+        ((0..101).rev().collect(), 50, 99),
+        (vec![7; MAX_WAIT_SAMPLES], 7, 7),
+        (vec![u64::MAX], u64::MAX, u64::MAX),
+    ] {
+        let mut t = q(1).with_wait_telemetry();
+        let mut now = 0;
+        for wait in &waits {
+            wait_sample(&mut t, &mut now, "small", "watch", *wait);
+        }
+        let metric = &t.wait_telemetry().unwrap().quantiles()[0];
+        assert_eq!(
+            (metric.samples, metric.p50_ms, metric.p99_ms),
+            (waits.len(), median, tail)
+        );
+    }
+}
+
+#[test]
+fn wait_telemetry_bounds_samples_and_reason_cardinality() {
+    let mut t = q(1).with_wait_telemetry();
+    let mut now = 0;
+    // The large old samples must disappear from the recent window.
+    for _ in 0..MAX_WAIT_SAMPLES {
+        wait_sample(&mut t, &mut now, "small", "retained", 10_000);
+    }
+    for _ in 0..MAX_WAIT_SAMPLES {
+        wait_sample(&mut t, &mut now, "small", "retained", 1);
+    }
+    for i in 1..MAX_WAIT_KEYS {
+        wait_sample(&mut t, &mut now, "small", &format!("why-{i}"), 3);
+    }
+    // Overflow covers both a new reason and a new route/reason combination.
+    for _ in 0..500 {
+        wait_sample(&mut t, &mut now, "small", "overflow", 999);
+        wait_sample(&mut t, &mut now, "big", "retained", 999);
+    }
+    // An existing pair continues collecting even when the key budget is full.
+    wait_sample(&mut t, &mut now, "small", "retained", 2);
+    let telemetry = t.wait_telemetry().unwrap();
+    assert_eq!(telemetry.dropped_keys(), 1000);
+    assert_eq!(telemetry.evicted_samples(), (MAX_WAIT_SAMPLES + 1) as u64);
+    let metrics = telemetry.quantiles();
+    assert_eq!(metrics.len(), MAX_WAIT_KEYS);
+    assert!(metrics.iter().all(|m| m.samples <= MAX_WAIT_SAMPLES));
+    assert_eq!(
+        metrics.iter().map(|m| m.samples).sum::<usize>(),
+        MAX_WAIT_SAMPLES + MAX_WAIT_KEYS - 1
+    );
+    let kept = metrics.iter().find(|m| m.why == "retained").unwrap();
+    assert_eq!(
+        (kept.samples, kept.p50_ms, kept.p99_ms),
+        (MAX_WAIT_SAMPLES, 1, 1)
+    );
+    assert!(
+        !metrics
+            .iter()
+            .any(|m| m.why == "overflow" || m.route == "big")
+    );
+    assert_drained(&t);
+}
+
+#[test]
+fn wait_telemetry_does_not_change_wave_order() {
+    let mut off = q(3);
+    let mut on = q(3).with_wait_telemetry();
+    assert!(off.wait_telemetry().is_none());
+    let mut emitted = 0;
+    for now in 0..400u64 {
+        let mut r = req(
+            &format!("c{}", now % 23),
+            if now % 7 == 0 { "big" } else { "small" },
+            if now % 11 == 0 {
+                0.01
+            } else {
+                0.5 + (now % 4) as f64 / 10.0
+            },
+            now % 3,
+        );
+        r.why = format!("reason-{now}");
+        assert_eq!(off.submit(now, r.clone()), on.submit(now, r));
+        if now % 5 == 0 {
+            let c = format!("c{}", (now + 3) % 23);
+            assert_eq!(off.cancel(now, &c), on.cancel(now, &c));
+        }
+        assert_eq!(off.next_wake(), on.next_wake());
+        let a = off.poll(now).unwrap();
+        let b = on.poll(now).unwrap();
+        assert_eq!(a, b); // Includes scores, waits, reasons, tickets and order.
+        emitted += a.len();
+        for s in a {
+            if now % 2 == 0 {
+                assert_eq!(off.complete(now, s.ticket), on.complete(now, s.ticket));
+                assert_eq!(off.complete(now, s.ticket), on.complete(now, s.ticket));
+            }
+        }
+        assert_eq!(off.stats(), on.stats());
+        assert_eq!(
+            off.poll(now.saturating_sub(1)),
+            on.poll(now.saturating_sub(1))
+        );
+    }
+    assert!(emitted > 3);
+    for i in 0..23 {
+        let c = format!("c{i}");
+        assert_eq!(off.cancel(400, &c), on.cancel(400, &c));
+    }
+    assert_drained(&on);
+    assert_eq!(off.stats(), on.stats());
+    let telemetry = on.wait_telemetry().unwrap();
+    let retained: usize = telemetry.quantiles().iter().map(|m| m.samples).sum();
+    assert_eq!(
+        retained as u64 + telemetry.dropped_keys() + telemetry.evicted_samples(),
+        emitted as u64
+    );
+    // Enabling on an already-used queue starts a new window without replay.
+    let reset = on.with_wait_telemetry();
+    assert!(reset.wait_telemetry().unwrap().quantiles().is_empty());
+    assert_eq!(reset.stats(), off.stats());
+}
