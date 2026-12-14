@@ -10,6 +10,8 @@ pub mod context;
 pub mod diary;
 /// Versioned bounded inverted index; independent of the legacy overlap scorer.
 pub mod index;
+/// Opt-in outcome-weighted retrieval influence; never mutates record text.
+pub mod influence;
 /// Deterministic recall ranking, power-law forgetting and per-reader views above the index.
 pub mod recall;
 /// Bounded immutable-snapshot consolidation; no policy or authority mutation.
