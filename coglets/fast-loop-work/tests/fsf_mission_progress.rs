@@ -277,6 +277,7 @@ fn router() -> routing::Router {
             },
         }],
         action_deadline_us: 1000,
+        fast_hedge_ms: 1500,
     })
 }
 fn reflex_router(preserves: bool) -> routing::Router {

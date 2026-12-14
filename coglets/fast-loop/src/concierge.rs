@@ -20,6 +20,10 @@ pub(super) struct Concierge {
     pending: Option<Pending>,
     exchanges: Vec<(String, String)>,
     goal: String,
+    #[serde(default)]
+    epoch: u64,
+    #[serde(default)]
+    stop_gen: u64,
     #[serde(skip)]
     changed: bool,
 }
@@ -31,6 +35,14 @@ struct Pending {
     user: String,
     data: String,
     loaded: bool,
+    #[serde(default)]
+    hedge_id: Option<String>,
+    #[serde(default)]
+    hedge_at: Option<u64>,
+    #[serde(default)]
+    epoch: u64,
+    #[serde(default)]
+    stop_gen: u64,
 }
 
 #[derive(Default, Deserialize)]
@@ -141,7 +153,58 @@ impl Router {
             model: "concierge".into(),
             input: map(json!({"system":system,"user":pending.data,"asked_again":s.asked_again}))?,
         };
-        Ok(ctx.llm(&request).is_ok().then_some(pending))
+        if ctx.llm(&request).is_err() {
+            return Ok(None);
+        }
+        pending.hedge_id = None;
+        pending.hedge_at = None;
+        if self.0.fast_hedge_ms > 0 {
+            let delay = self
+                .0
+                .fast_hedge_ms
+                .checked_mul(1000)
+                .ok_or(HostError::ResourceExhausted)?;
+            let at = ctx
+                .logical_time
+                .checked_add(delay)
+                .ok_or(HostError::ResourceExhausted)?;
+            ctx.timer(&pending.id, at)?;
+            pending.hedge_at = Some(at);
+        }
+        Ok(Some(pending))
+    }
+
+    // Runtime timers use the original request ID. Removing the deadline before
+    // dispatch makes duplicate timer delivery a no-op, including after reopen.
+    pub(super) fn concierge_hedge<H: Host>(
+        &self,
+        ctx: &mut Context<'_, H>,
+        s: &mut State,
+        e: &Event,
+    ) -> Result<()> {
+        let Some(pending) = s.concierge.pending.as_mut() else {
+            return Ok(());
+        };
+        if e.payload.get("id").and_then(|v| v.as_text()) != Some(&pending.id)
+            || !pending.hedge_at.is_some_and(|at| ctx.logical_time >= at)
+        {
+            return Ok(());
+        }
+        pending.hedge_at = None;
+        s.concierge.changed = true;
+        let skills: Vec<_> = self.0.skills.iter().map(|s| clip(&s.trigger, 32)).collect();
+        let id = ctx.next_id()?;
+        let request = LlmRequest {
+            id: id.clone(),
+            correlation_id: pending.correlation.clone(),
+            capability: "llm.complete".into(),
+            model: "concierge".into(),
+            input: map(json!({"system":format!("{POLICY}{}",json!(skills)),"user":pending.data}))?,
+        };
+        if ctx.llm(&request).is_ok() {
+            pending.hedge_id = Some(id);
+        }
+        Ok(())
     }
 
     pub(super) fn concierge_input<H: Host>(
@@ -196,6 +259,10 @@ impl Router {
             user: user.clone(),
             data: data.to_string(),
             loaded: false,
+            hedge_id: None,
+            hedge_at: None,
+            epoch: s.concierge.epoch,
+            stop_gen: s.concierge.stop_gen,
         };
         s.concierge.pending = self.concierge_call(ctx, s, pending)?;
         s.concierge.changed = true;
@@ -232,8 +299,12 @@ impl Router {
         let Some(pending) = s.concierge.pending.as_ref() else {
             return Ok(());
         };
+        let id = e.payload.get("request_id").and_then(|v| v.as_text());
         if e.correlation_id != pending.correlation
-            || e.payload.get("request_id").and_then(|v| v.as_text()) != Some(&pending.id)
+            || (id != Some(&pending.id)
+                && !id.is_some_and(|id| pending.hedge_id.as_deref() == Some(id)))
+            || pending.epoch != s.concierge.epoch
+            || pending.stop_gen != s.concierge.stop_gen
         {
             return Ok(());
         }
@@ -331,7 +402,19 @@ impl Concierge {
         ctx.write_file(STATE_PATH, &bytes)
     }
 
-    pub(super) fn supersede(&mut self) {
-        self.changed |= self.pending.take().is_some();
+    pub(super) fn supersede(&mut self, full_stop: bool) -> Result<()> {
+        self.epoch = self
+            .epoch
+            .checked_add(1)
+            .ok_or(HostError::ResourceExhausted)?;
+        if full_stop {
+            self.stop_gen = self
+                .stop_gen
+                .checked_add(1)
+                .ok_or(HostError::ResourceExhausted)?;
+        }
+        self.pending = None;
+        self.changed = true;
+        Ok(())
     }
 }

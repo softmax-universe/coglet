@@ -16,6 +16,9 @@ struct Rig<'a> {
     reads: usize,
     actions: Vec<Action>,
     requests: Vec<LlmRequest>,
+    timers: Vec<Value>,
+    now: Option<u64>,
+    hedge_ms: Option<u64>,
 }
 
 impl Host for Rig<'_> {
@@ -36,6 +39,9 @@ impl Host for Rig<'_> {
             Operation::Llm => self
                 .requests
                 .push(coglet_types::decode_typed("abi::llm-request", bytes).unwrap()),
+            Operation::Timer => self
+                .timers
+                .push(coglet_types::decode_typed("abi::timer-request", bytes).unwrap()),
             _ => panic!("unexpected host operation {op:?}"),
         }
         0
@@ -96,7 +102,14 @@ impl Rig<'_> {
         let event: Event = serde_json::from_value(event).unwrap();
         self.actions.clear();
         let step = self.step;
-        wake(&mut Context::new(self, step, step, 42), &[event]).unwrap();
+        let now = self.now.unwrap_or(step);
+        let mut driver = coglet_fast_loop_reference::live_driver();
+        if let Some(ms) = self.hedge_ms {
+            driver.0.fast_hedge_ms = ms;
+        }
+        driver
+            .wake(&mut Context::new(self, step, now, 42), &[event])
+            .unwrap();
     }
 
     fn send(&mut self, from: &str, kind: &str, payload: Value) {
@@ -303,6 +316,124 @@ fn only_the_current_authenticated_reply_can_route_with_the_original_correlation_
     r.send(USER, "user.steer", json!({"intent":"stop"}));
     r.caps(&["body.stop"]);
     assert_eq!((r.requests.len(), r.reads), (requests, 0));
+}
+
+#[test]
+fn hedge_races_once_and_loser_cannot_speak_or_route() {
+    for hedge_wins in [false, true] {
+        let mut r = Rig::default();
+        let first = r.request("Draft a report");
+        let timer = r.timers[0].clone();
+        assert_eq!(timer["at"], 1_500_001);
+        r.now = Some(1_500_000);
+        r.send(COGLET, "runtime.timer", json!({"id":first.id}));
+        assert_eq!(r.requests.len(), 1);
+        r.now = Some(1_500_001);
+        r.send(USER, "runtime.timer", json!({"id":first.id}));
+        assert_eq!(r.requests.len(), 1);
+        r.send(COGLET, "runtime.timer", json!({"id":first.id}));
+        let hedge = r.last();
+        assert_ne!(hedge.id, first.id);
+        assert_eq!(hedge.input, first.input);
+        assert_eq!(hedge.correlation_id, first.correlation_id);
+        r.send(COGLET, "runtime.timer", json!({"id":first.id}));
+        assert_eq!(r.requests.len(), 2);
+        let (winner, loser) = if hedge_wins {
+            (&hedge, &first)
+        } else {
+            (&first, &hedge)
+        };
+        r.reply(winner, decision("ack", "I'll draft it.", "start"));
+        r.caps(&["face.say", "slow.route"]);
+        r.reply(loser, decision("ack", "I'll draft it again.", "start"));
+        r.caps(&[]);
+        r.send(COGLET, "runtime.timer", json!({"id":first.id}));
+        assert_eq!(r.requests.len(), 2);
+    }
+}
+
+#[test]
+fn hedge_configuration_fast_completion_and_context_round_are_fenced() {
+    for ms in [0, 27] {
+        let mut r = Rig {
+            hedge_ms: Some(ms),
+            ..Rig::default()
+        };
+        let first = r.request("Explain this");
+        if ms == 0 {
+            assert!(r.timers.is_empty());
+        } else {
+            assert_eq!(r.timers[0]["at"], 27_001);
+        }
+        r.reply(
+            &first,
+            json!({"face_reply":{"kind":"answer","text":"An explanation."}}),
+        );
+        r.now = Some(2_000_000);
+        r.send(COGLET, "runtime.timer", json!({"id":first.id}));
+        assert_eq!(r.requests.len(), 1);
+    }
+    let mut r = Rig::default();
+    let first = r.request("Explain the report");
+    r.now = Some(1_500_001);
+    r.send(COGLET, "runtime.timer", json!({"id":first.id}));
+    let old_hedge = r.last();
+    r.reply(&old_hedge, json!({"load_context":true}));
+    let second = r.last();
+    assert_ne!(second.id, old_hedge.id);
+    r.reply(&first, decision("ack", "I'll do it.", "start"));
+    r.caps(&[]);
+    r.now = Some(3_000_001);
+    r.send(COGLET, "runtime.timer", json!({"id":second.id}));
+    let second_hedge = r.last();
+    assert_eq!(second_hedge.input, second.input);
+    r.reply(
+        &second_hedge,
+        json!({"face_reply":{"kind":"answer","text":"Here is the summary."}}),
+    );
+    r.caps(&["face.say"]);
+    r.reply(&second, decision("ack", "I'll do it.", "start"));
+    r.caps(&[]);
+    assert_eq!(r.reads, 1);
+}
+
+#[test]
+fn epoch_barge_in_preserves_body_custody_but_stop_gen_runs_stop_reflex() {
+    let mut r = Rig::default();
+    r.send(SLOW, "slow.start", json!({"mission":"report"}));
+    let body_before = r.files["/data/live-routing.json"].clone();
+    let first = r.request("Explain the report");
+    r.now = Some(1_500_002);
+    r.send(COGLET, "runtime.timer", json!({"id":first.id}));
+    let hedge = r.last();
+    r.send(SLOW, "user.barge_in", json!({})); // foreign cancellation has no authority
+    r.reply(
+        &hedge,
+        json!({"face_reply":{"kind":"answer","text":"A report."}}),
+    );
+    r.caps(&["face.say"]);
+    let first = r.request("Explain again");
+    r.send(USER, "user.barge_in", json!({}));
+    r.caps(&[]);
+    let after: Value = serde_json::from_slice(&r.files["/data/live-routing.json"]).unwrap();
+    let before: Value = serde_json::from_slice(&body_before).unwrap();
+    for field in ["mode", "lease", "cursor", "flight"] {
+        assert_eq!(after[field], before[field]);
+    }
+    r.reply(&first, decision("ack", "I'll replace it.", "start"));
+    r.caps(&[]);
+    r.now = Some(9_000_000);
+    let count = r.requests.len();
+    r.send(COGLET, "runtime.timer", json!({"id":first.id}));
+    assert_eq!(r.requests.len(), count);
+    let next = r.request("One more question");
+    r.send(USER, "user.stop_gen", json!({}));
+    r.caps(&["slow.control", "body.pause"]);
+    r.reply(&next, decision("ack", "I'll restart it.", "start"));
+    r.caps(&[]);
+    let concierge: Value = serde_json::from_slice(&r.files["/data/concierge.json"]).unwrap();
+    assert_eq!(concierge["stop_gen"], 1);
+    assert!(concierge["pending"].is_null());
 }
 
 #[allow(dead_code)]
