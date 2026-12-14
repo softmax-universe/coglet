@@ -467,8 +467,8 @@ impl Ledger {
                 return Err(bad);
             }
         }
-        // Tally counts must be explained by retained plus evicted outcomes, so the
-        // retained episodes can never account for more than the folded count.
+        // Only retained outcomes for the current revision contribute to its tally.
+        // Older revisions were reset when the newer revision was served.
         let mut retained: BTreeMap<&str, (u32, i64)> = BTreeMap::new();
         for (&number, episode) in &self.episodes {
             if number == 0
@@ -497,8 +497,19 @@ impl Ledger {
                 }
             }
         }
-        for (id, (count, _)) in retained {
-            if self.records.get(id).is_none_or(|t| t.count < count) {
+        for (id, tally) in &self.records {
+            let (count, sum) = retained.get(id.as_str()).copied().unwrap_or_default();
+            let residual_count = tally.count.checked_sub(count).ok_or(bad.clone())?;
+            // At most one outcome per record can come from each evicted episode.
+            // Episode numbers may have gaps, so this is an upper bound, not a
+            // claim that every number through the watermark was actually served.
+            // Before any eviction it requires exact retained count and sum.
+            if u64::from(residual_count) > self.evicted_through {
+                return Err(bad);
+            }
+            let residual_sum = tally.sum_permille - sum;
+            let bound = i64::from(residual_count) * i64::from(MAX_SCORE_PERMILLE);
+            if !(-bound..=bound).contains(&residual_sum) {
                 return Err(bad);
             }
         }
