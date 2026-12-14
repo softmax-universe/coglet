@@ -1,4 +1,8 @@
 //! Fixed hand-edited hub kernel. No product code or guest-controlled policy.
+#[path = "../../common/hash.rs"]
+pub mod hash;
+#[path = "../../common/sqlite.rs"]
+pub mod sqlite;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde_json::{Value, json};
 use std::{path::Path, time::Duration};
@@ -91,7 +95,7 @@ fn audit(tx: &Transaction<'_>, record: Value) -> Result<()> {
 impl Store {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let mut db = Connection::open(path.as_ref())?;
-        db.busy_timeout(Duration::from_secs(5))?;
+        crate::sqlite::busy_timeout(&db, Duration::from_secs(5))?;
         // Do not let a feature-disabled build interpret ownership-era rows as
         // legacy public deliveries. Downgrade is not an ownership reset.
         #[cfg(not(feature = "private-ownership-foundation"))]
@@ -104,7 +108,7 @@ impl Store {
                 return Err(Error::UnsupportedVersion);
             }
         }
-        db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;")?;
+        crate::sqlite::wal_full(&db)?;
         let mode: String = db.query_row("PRAGMA journal_mode", [], |r| r.get(0))?;
         // SQLite may return the old mode without an error (e.g. a failed
         // journal-mode transition). A file-backed Store must never escape with

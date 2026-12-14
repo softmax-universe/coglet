@@ -129,10 +129,11 @@ pub struct LiveTryStore {
 impl LiveTryStore {
     pub fn open(path: impl AsRef<Path>) -> Result<Self, String> {
         let db = Connection::open(path).map_err(|e| e.to_string())?;
-        db.busy_timeout(std::time::Duration::from_secs(5))
+        crate::sqlite::busy_timeout(&db, std::time::Duration::from_secs(5))
             .map_err(|e| e.to_string())?;
+        crate::sqlite::wal_full(&db).map_err(|e| e.to_string())?;
         db.execute_batch(
-            "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
+            "
             CREATE TABLE IF NOT EXISTS live_tries(id TEXT PRIMARY KEY, body TEXT NOT NULL);",
         )
         .map_err(|e| e.to_string())?;

@@ -185,7 +185,7 @@ pub(crate) fn online_copy(
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
     )
     .with_context(|| format!("open {name} read-only"))?;
-    live.busy_timeout(std::time::Duration::from_secs(10))?;
+    crate::sqlite::busy_timeout(&live, std::time::Duration::from_secs(10))?;
     let mut copy = Connection::open_with_flags(
         target,
         OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,

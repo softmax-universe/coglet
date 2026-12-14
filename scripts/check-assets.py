@@ -8,6 +8,7 @@ import zlib
 from pathlib import Path
 
 ROOT = Path(sys.argv[1]) if len(sys.argv)>1 else Path(__file__).resolve().parents[1]/'apps/softmax-mac/Design'
+APP_ICON = ROOT.parent / 'Sources/SoftmaxApp/Resources/Assets.xcassets/AppIcon.appiconset'
 checks=0
 
 def require(ok, message):
@@ -32,7 +33,7 @@ def png_size(path):
     return struct.unpack('>II',data[16:24])
 
 try:
-    manifest=json.loads((ROOT/'AppIcon.appiconset/Contents.json').read_text())
+    manifest=json.loads((APP_ICON/'Contents.json').read_text())
     expected={(f'{s}x{s}',f'{scale}x') for s in [16,32,128,256,512] for scale in [1,2]}
     images=manifest['images']
     require(len(images)==10,'Exactly ten macOS icon slots')
@@ -41,7 +42,7 @@ try:
     for image in images:
         require(image['idiom']=='mac','mac idiom')
         pixels=int(image['size'].split('x')[0])*int(image['scale'][0])
-        require(png_size(ROOT/'AppIcon.appiconset'/image['filename'])==(pixels,pixels),f'{image}: pixel size')
+        require(png_size(APP_ICON/image['filename'])==(pixels,pixels),f'{image}: pixel size')
     master=ET.parse(ROOT/'AppIcon.svg').getroot()
     require(master.attrib['viewBox']=='0 0 1024 1024','1024 master SVG')
     for state in ['idle','listening','thinking','speaking','offline','update','error']:
@@ -89,7 +90,9 @@ try:
         values=[int(c[i:i+2],16)/255 for i in [1,3,5]]
         return sum(w*(v/12.92 if v<=.04045 else ((v+.055)/1.055)**2.4) for w,v in zip([.2126,.7152,.0722],values))
     for theme,c in tokens['color'].items():
-        for fg,bg in [('ink','surface'),('muted','surface'),('muted','background'),('accentInk','accent'),('danger','surface')]:
+        # The same brand tint is used in both standard and increased-contrast
+        # modes (including links and the explicit selection/focus outline).
+        for fg,bg in [('ink','surface'),('ink','background'),('muted','surface'),('muted','background'),('accentInk','accent'),('accent','surface'),('accent','background'),('danger','surface'),('danger','background')]:
             a,b=sorted([lum(c[fg]),lum(c[bg])]);ratio=(b+.05)/(a+.05)
             require(ratio>=4.5,f'{theme} {fg}/{bg} contrast {ratio:.2f}')
             print(f'contrast {theme} {fg}/{bg}: {ratio:.2f}:1')

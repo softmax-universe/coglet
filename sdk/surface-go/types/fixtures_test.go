@@ -70,15 +70,43 @@ func fixtureFiles(root, registry string) ([]string, int, error) {
 	if err != nil {
 		return nil, 0, err
 	}
-	var contracts map[string]string
-	if err = json.Unmarshal(data, &contracts); err != nil {
+	var raw map[string]json.RawMessage
+	contracts := map[string]string{}
+	if err = json.Unmarshal(data, &raw); err != nil {
 		return nil, 0, err
+	}
+	for family, entry := range raw {
+		var mode string
+		if json.Unmarshal(entry, &mode) != nil {
+			var config struct {
+				Mode    string   `json:"mode"`
+				Targets []string `json:"targets"`
+			}
+			if err := json.Unmarshal(entry, &config); err != nil {
+				return nil, 0, err
+			}
+			if len(config.Targets) == 0 {
+				return nil, 0, fmt.Errorf("empty targets")
+			}
+			seen := map[string]bool{}
+			for _, target := range config.Targets {
+				if seen[target] || (target != "rust" && target != "swift" && target != "go" && target != "python") {
+					return nil, 0, fmt.Errorf("invalid target %q", target)
+				}
+				seen[target] = true
+			}
+			mode = config.Mode
+			if mode == "generated" && !seen["go"] {
+				mode = "target-excluded"
+			}
+		}
+		contracts[family] = mode
 	}
 	if len(contracts) == 0 {
 		return nil, 0, fmt.Errorf("empty contract registry")
 	}
 	for family, mode := range contracts {
-		if mode != "generated" && mode != "draft-validated" {
+		if mode != "generated" && mode != "draft-validated" && mode != "target-excluded" {
 			return nil, 0, fmt.Errorf("unknown contract mode %q", mode)
 		}
 		info, err := os.Stat(filepath.Join(root, family))
@@ -110,7 +138,7 @@ func fixtureFiles(root, registry string) ([]string, int, error) {
 		if !ok {
 			return fmt.Errorf("unclassified fixture family %s", parts[0])
 		}
-		if mode == "draft-validated" {
+		if mode == "draft-validated" || mode == "target-excluded" {
 			draft++
 			return nil
 		}
@@ -185,6 +213,14 @@ func TestFixtures(t *testing.T) {
 						t.Fatalf("expected profile rejection, got %v", err)
 					}
 					wire++
+					return
+				}
+				// The frozen adapter refuses guest DB manifests; this selector is
+				// intentionally absent from the adapter target, not a codec shape pass.
+				if c.Type == "db-manifest" && !*c.Valid && !c.Semantic {
+					if _, err := types.Encode(c.Type, jsonValue(t, c.Value)); err == nil {
+						t.Fatal("adapter accepted guest DB manifest")
+					}
 					return
 				}
 				// Unknown rules must not masquerade as successful shape negatives.

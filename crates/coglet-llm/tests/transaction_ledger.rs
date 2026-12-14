@@ -40,7 +40,7 @@ impl Drop for Db {
 }
 fn open(path: PathBuf) -> Connection {
     let c = Connection::open(path).unwrap();
-    c.busy_timeout(std::time::Duration::from_secs(5)).unwrap();
+    coglet_llm::sqlite::busy_timeout(&c, std::time::Duration::from_secs(5)).unwrap();
     c.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;")
         .unwrap();
     c

@@ -83,7 +83,7 @@ impl InboxFence for SqlFence {
         assert_eq!(ticket.and_then(Value::as_str), self.scope.ticket.as_deref());
         // Independently opened writer cannot fit between our read and I/O.
         let other = Connection::open(&self.path).unwrap();
-        other.busy_timeout(Duration::ZERO).unwrap();
+        coglet_hub::sqlite::busy_timeout(&other, Duration::ZERO).unwrap();
         assert!(
             matches!(other.execute("UPDATE enabled SET value=0", []), Err(rusqlite::Error::SqliteFailure(ref e, _)) if e.code == rusqlite::ErrorCode::DatabaseBusy)
         );

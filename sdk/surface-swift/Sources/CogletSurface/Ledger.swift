@@ -15,6 +15,14 @@ public protocol SurfaceLedgerStore: AnyObject {
     func save(_ bytes: [UInt8]) throws
 }
 
+// Storage policy, not a wire limit. Keep readers and writers in agreement.
+enum LedgerSizePolicy {
+    static let maximumBytes: Int64 = 268_435_456
+    static func accepts(_ count: Int64, maximum: Int64 = maximumBytes) -> Bool {
+        count > 0 && count <= maximum && maximum <= maximumBytes
+    }
+}
+
 /// The supervisor provisions a new private directory once per NEW identity.
 /// Reopening an identity requires the existing file. Lost files are fatal.
 public final class FileSurfaceLedger: SurfaceLedgerStore {
@@ -38,10 +46,17 @@ public final class FileSurfaceLedger: SurfaceLedgerStore {
         var info = stat()
         guard lstat(url.path, &info) == 0, info.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG),
               info.st_uid == getuid(), info.st_mode & 0o777 == 0o600,
-              info.st_size > 0, info.st_size <= 268_435_456 else { throw SurfaceFailure.unauthenticated }
+              LedgerSizePolicy.accepts(Int64(info.st_size)) else { throw SurfaceFailure.unauthenticated }
         return Array(try Data(contentsOf: url))
     }
     public func save(_ bytes: [UInt8]) throws {
+        try save(bytes, maximumBytes: LedgerSizePolicy.maximumBytes)
+    }
+    // Internal limit seam exercises the real writer without huge test buffers.
+    func save(_ bytes: [UInt8], maximumBytes: Int64) throws {
+        guard LedgerSizePolicy.accepts(Int64(bytes.count), maximum: maximumBytes) else {
+            throw SurfaceFailure.exhausted
+        }
         // Data.atomic alone does not promise crash durability. fsync the temporary
         // file BEFORE rename and the directory AFTER rename.
         let temporary = url.deletingLastPathComponent().appendingPathComponent(".ledger-" + UUID().uuidString)
@@ -154,7 +169,7 @@ final class SurfaceLedger {
             ("catalog_pin", catalogPin.map(CBORValue.text) ?? .null),
             ("epoch", .unsigned(epoch)), ("work_epoch", .unsigned(workEpoch)), ("sequence", .unsigned(sequence)),
             ("killed", .boolean(killed)), ("running", .boolean(running)), ("records", .map(rows))]))
-        guard bytes.count <= 268_435_456 else { throw SurfaceFailure.exhausted }
+        guard LedgerSizePolicy.accepts(Int64(bytes.count)) else { throw SurfaceFailure.exhausted }
         try store.save(bytes)
     }
 }

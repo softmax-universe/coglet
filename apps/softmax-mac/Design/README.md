@@ -6,12 +6,28 @@ The browser-era prototypes, icon explorations and November 24 audit captures hav
 
 ## Files
 
-- `AppIcon.svg`: editable 1024 master; `AppIcon.appiconset/`: all ten macOS slots.
+- `AppIcon.svg`: editable 1024 master; `../Sources/SoftmaxApp/Resources/Assets.xcassets/AppIcon.appiconset/`: all ten macOS slots, generated directly by `generate-assets.py` and `../scripts/compile-design.py`.
 - `MenuBar/`: 28 static templates (seven states × two point sizes × two scales) and 32 animation frame SVGs. Black alpha-only artwork; `animations.json` gives timing.
 - `Face/`: seven layered poses and a presentation-only channel/motion specification. Expression protocol remains unspecified; do not treat these JSON keys as capability payloads.
 - `DMG/`: 660×440 SVG and 1×/2× PNGs; app/Applications positions are specified in the design record.
 - `Onboarding/`: three editable source illustrations.
 - `DesignTokens.json`: color, type, space, radius and timing source. `DesignTokens.swift`: generated SwiftUI values.
+
+## Native palette
+
+The native app uses neutral macOS surfaces (`#F7F8FC` / white in light mode,
+`#11131C` / `#1A1D2B` in dark mode), with an indigo light tint (`#4F46E5`)
+and a purple dark tint (`#B5A4FF`). These implement the requested Softmax
+blue/indigo-to-purple direction, rather than copying marketing-page CSS into
+native controls. The live softmax.com marketing page can change independently;
+these are explicit app tokens, not a claim of exact current CSS values.
+
+Text, muted copy, links/tints, danger copy and filled-accent text are checked at
+WCAG AA 4.5:1 on both app surfaces by `scripts/check-assets.py`. Increased
+contrast retains the same tint, with native semantic foregrounds and explicit
+selection/group outlines. Native accessibility audits and the four-theme
+snapshot matrix remain independent gates. Historical icon/onboarding study
+artwork is not recolored by this token change.
 
 ## Reproduce
 

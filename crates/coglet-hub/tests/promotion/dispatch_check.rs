@@ -117,7 +117,7 @@ impl PromotionAuthority for DispatchFixtureAuthority {
         FixtureAuthority.executable_policy(binding, built, files)?;
         if let Some(path) = &self.writer_probe {
             let mut db = Connection::open(path).unwrap();
-            db.busy_timeout(Duration::ZERO).unwrap();
+            coglet_hub::sqlite::busy_timeout(&db, Duration::ZERO).unwrap();
             assert!(matches!(
                 db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate),
                 Err(rusqlite::Error::SqliteFailure(error, _))

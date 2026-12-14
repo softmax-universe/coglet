@@ -2,14 +2,18 @@
 """Compile design SVGs into native PDF template image sets (uv --with cairosvg)."""
 from pathlib import Path
 import json
-import shutil
 import cairosvg
 
 root = Path(__file__).resolve().parents[1]
 assets = root / 'Sources/SoftmaxApp/Resources/Assets.xcassets'
 assets.mkdir(parents=True, exist_ok=True)
 (assets / 'Contents.json').write_text(json.dumps({'info': {'author': 'xcode', 'version': 1}}))
-shutil.copytree(root / 'Design/AppIcon.appiconset', assets / 'AppIcon.appiconset', dirs_exist_ok=True)
+iconset = assets / 'AppIcon.appiconset'
+for image in json.loads((iconset / 'Contents.json').read_text())['images']:
+    pixels = int(image['size'].split('x')[0]) * int(image['scale'][:-1])
+    cairosvg.svg2png(url=str(root / 'Design/AppIcon.svg'),
+                    write_to=str(iconset / image['filename']),
+                    output_width=pixels, output_height=pixels)
 for source in sorted((root / 'Design/MenuBar').rglob('*18@1x.svg')):
     name = source.stem.replace('-18@1x', '')
     target = assets / f'menu-{name}.imageset'

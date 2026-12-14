@@ -15,7 +15,7 @@ pub(super) fn exercise(env: &Env, case: &Case, fence: CompletedWorkInboxFence, m
     line.push(b'\n');
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     let db = rusqlite::Connection::open(&env.b.path).unwrap();
-    db.busy_timeout(Duration::ZERO).unwrap();
+    crate::sqlite::busy_timeout(&db, Duration::ZERO).unwrap();
     match mode {
         "retain_revoke" | "retain_absent_revoke" => {
             // A transport's decoded Ready result exists, but a different Store
@@ -104,7 +104,7 @@ pub(super) fn exercise(env: &Env, case: &Case, fence: CompletedWorkInboxFence, m
             let seen = observed.clone();
             fence.clock = Box::new(move || {
                 let other = rusqlite::Connection::open(&path).unwrap();
-                other.busy_timeout(Duration::ZERO).unwrap();
+                crate::sqlite::busy_timeout(&other, Duration::ZERO).unwrap();
                 assert!(other.execute_batch("BEGIN IMMEDIATE;").is_err());
                 seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 adapter::AdapterNow {

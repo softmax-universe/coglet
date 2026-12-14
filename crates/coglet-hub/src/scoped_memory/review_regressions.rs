@@ -26,7 +26,7 @@ fn publication_and_restore_advance_clock_floor_across_reopen() {
 fn transaction_seam_acquires_writer_before_authority_reads() {
     let mut f = Fixture::new();
     let other = Store::open(f.path()).unwrap();
-    other.db.busy_timeout(Duration::ZERO).unwrap();
+    crate::sqlite::busy_timeout(&other.db, Duration::ZERO).unwrap();
     let tx = f
         .store
         .db

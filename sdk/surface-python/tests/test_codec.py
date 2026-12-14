@@ -14,7 +14,7 @@ class CodecTests(unittest.TestCase):
         self.assertIsNotNone(importlib.util.find_spec('coglet_surface.codec'), 'missing codec')
         from coglet_surface.codec import decode, encode, decode_profile
         valid = invalid = wire = skipped = semantic = 0
-        for path in fixture_paths(ROOT):
+        for path in fixture_paths(ROOT, target='python'):
             cases = load_cases(path)
             if cases is None:
                 skipped += 1
@@ -47,7 +47,7 @@ class CodecTests(unittest.TestCase):
 
     def test_generated_dataclasses(self):
         from coglet_surface import generated as g
-        for family in ('common', 'guest_read12'):
+        for family in ('common', 'surface'):
             cases = load_cases(ROOT / 'spec/fixtures' / family / 'cases.json')
             typed = [case for case in cases if case['valid'] and case['type'] in g.RECORDS]
             self.assertTrue(typed, family)
