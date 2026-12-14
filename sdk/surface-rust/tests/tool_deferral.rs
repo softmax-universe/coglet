@@ -132,26 +132,30 @@ fn expansion_preserves_exact_catalog_revision_and_schema_bytes() {
         2
     );
     assert_eq!(p.omitted_encoded_bytes(), 0);
-    assert!(expand(
-        catalog(),
-        Pin {
-            revision: "r8",
-            ..PIN
-        },
-        &["z"],
-        Limits::default()
-    )
-    .is_err());
-    assert!(expand(
-        catalog(),
-        Pin {
-            catalog_id: "other",
-            ..PIN
-        },
-        &["z"],
-        Limits::default()
-    )
-    .is_err());
+    assert!(
+        expand(
+            catalog(),
+            Pin {
+                revision: "r8",
+                ..PIN
+            },
+            &["z"],
+            Limits::default()
+        )
+        .is_err()
+    );
+    assert!(
+        expand(
+            catalog(),
+            Pin {
+                catalog_id: "other",
+                ..PIN
+            },
+            &["z"],
+            Limits::default()
+        )
+        .is_err()
+    );
 }
 
 #[test]
@@ -194,15 +198,17 @@ fn unknown_duplicate_and_revision_mismatch_refuse_atomically() {
             ..CALLS[0]
         },
     ];
-    assert!(run(
-        History {
-            invocations: &repeated_tool,
-            ..history(true)
-        },
-        &[],
-        Limits::default()
-    )
-    .is_ok());
+    assert!(
+        run(
+            History {
+                invocations: &repeated_tool,
+                ..history(true)
+            },
+            &[],
+            Limits::default()
+        )
+        .is_ok()
+    );
     for pin in [
         Pin {
             catalog_id: "other",
@@ -313,27 +319,31 @@ fn logical_window_and_cardinality_byte_bounds_are_enforced() {
         ),
         Err(Error::InvalidLogicalTime)
     );
-    assert!(run(
-        history(true),
-        &[],
-        Limits {
-            window_ticks: 10,
-            ..l
-        }
-    )
-    .is_ok());
-    assert!(run(
-        history(true),
-        &["a", "b"],
-        Limits {
-            catalog_entries: 4,
-            invocations: 1,
-            requested_ids: 2,
-            schema_bytes: SCHEMA.len(),
-            ..l
-        }
-    )
-    .is_ok());
+    assert!(
+        run(
+            history(true),
+            &[],
+            Limits {
+                window_ticks: 10,
+                ..l
+            }
+        )
+        .is_ok()
+    );
+    assert!(
+        run(
+            history(true),
+            &["a", "b"],
+            Limits {
+                catalog_entries: 4,
+                invocations: 1,
+                requested_ids: 2,
+                schema_bytes: SCHEMA.len(),
+                ..l
+            }
+        )
+        .is_ok()
+    );
     for limits in [
         Limits {
             catalog_entries: 3,
@@ -399,15 +409,17 @@ fn logical_window_and_cardinality_byte_bounds_are_enforced() {
         assert_eq!(run(history(true), &[], limits), Err(Error::InvalidLimits));
     }
     let full = run(history(false), &[], l).unwrap();
-    assert!(run(
-        history(false),
-        &[],
-        Limits {
-            output_bytes: full.encoded.len(),
-            ..l
-        }
-    )
-    .is_ok());
+    assert!(
+        run(
+            history(false),
+            &[],
+            Limits {
+                output_bytes: full.encoded.len(),
+                ..l
+            }
+        )
+        .is_ok()
+    );
     assert_eq!(
         run(
             history(false),
@@ -428,15 +440,17 @@ fn logical_window_and_cardinality_byte_bounds_are_enforced() {
             .sum::<usize>()
         + CALLS[0].invocation_id.len()
         + CALLS[0].tool_id.len();
-    assert!(run(
-        history(true),
-        &[],
-        Limits {
-            input_bytes: input_size,
-            ..l
-        }
-    )
-    .is_ok());
+    assert!(
+        run(
+            history(true),
+            &[],
+            Limits {
+                input_bytes: input_size,
+                ..l
+            }
+        )
+        .is_ok()
+    );
     assert_eq!(
         run(
             history(true),
@@ -454,9 +468,11 @@ fn logical_window_and_cardinality_byte_bounds_are_enforced() {
 fn two_step_prompt_assembly_defers_then_expands() {
     let first = run(history(true), &[], Limits::default()).unwrap();
     let prompt1 = [b"Tools: ".as_slice(), &first.encoded].concat();
-    assert!(String::from_utf8(prompt1)
-        .unwrap()
-        .contains("\"name\":\"unused\"}"));
+    assert!(
+        String::from_utf8(prompt1)
+            .unwrap()
+            .contains("\"name\":\"unused\"}")
+    );
     // A model/tool-search request is data only, and cannot execute anything.
     let expanded = expand(catalog(), first.pin, &["z"], Limits::default()).unwrap();
     let prompt2 = [b"Requested tool schemas: ".as_slice(), &expanded.encoded].concat();
