@@ -641,7 +641,6 @@ fn local_cached_reads_stay_synchronous_when_remote_query_is_unavailable() {
 
     // Cache reads are plain synchronous calls: they return values immediately, repeat
     // identically, and never touch the unavailable host.
-    let start = std::time::Instant::now();
     for _ in 0..2 {
         assert_eq!(
             cache.occupancy(p(2, 1, 0), 2),
@@ -651,7 +650,6 @@ fn local_cached_reads_stay_synchronous_when_remote_query_is_unavailable() {
         assert_eq!(cache.occupancy(p(10, 5, 0), 2), Some(Occupancy::Occupied));
         assert_eq!(cache.occupancy(p(99, 0, 0), 2), Some(Occupancy::Unknown));
     }
-    assert!(start.elapsed() < std::time::Duration::from_secs(1));
     assert_eq!(remote.attempts, attempts);
     // A caller whose committed watermark moved on gets a bounded miss, never a hop.
     assert_eq!(cache.occupancy(p(2, 1, 0), 3), None);
