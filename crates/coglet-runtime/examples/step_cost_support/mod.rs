@@ -273,7 +273,7 @@ pub fn run() -> Result<()> {
     let wal = scratch.path().join("state.wal");
     let mut service = RuntimeService::open(&wal, &setup, 8).map_err(anyhow::Error::msg)?;
     let mut engine = native(&wasm, &setup)?;
-    let adapter = adapter()?;
+    let mut adapter = adapter()?;
     // Exclusive creation: never truncate user data, and flush each complete sample.
     let mut out = OpenOptions::new()
         .write(true)
@@ -285,6 +285,19 @@ pub fn run() -> Result<()> {
         let planned = origin + PERIOD * index as u32;
         std::thread::sleep(planned.saturating_duration_since(Instant::now()));
         let logical_time = index as u64 * 100_000;
+        // Keep the fixture-local link live through the 12-second schedule.
+        // This uses the ordinary protocol heartbeat, not a timeout bypass.
+        ensure!(
+            adapter.send(
+                &cbor(
+                    &json!({"type":"health","body":{"state":"ready","clock":logical_time,
+                    "pending":0,"correlation_id":"6".repeat(32)}})
+                )
+                .map_err(anyhow::Error::msg)?,
+                logical_time,
+            ) == 0,
+            "fixture adapter heartbeat refused"
+        );
         let context = json!({"trace_id":"55555555555555555555555555555555","seed":7,
             "logical_time":logical_time,"budgets":setup["manifest"]["budgets"],
             "grants":["expression.set_expression"],"boundary":[]});
