@@ -31,6 +31,7 @@ pub mod peering;
 pub mod peering_service;
 pub mod presence;
 pub mod realtime;
+pub mod aide_relay;
 pub mod runtime_entry;
 #[cfg(all(test, unix))]
 mod scoped_memory;

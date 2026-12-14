@@ -1,0 +1,123 @@
+[
+  {
+    "step": "binding",
+    "value": {
+      "binding": {
+        "backend_id": "22222222-2222-4222-8222-222222222222",
+        "version": "1.0.0",
+        "max_message_bytes": 1048576
+      }
+    }
+  },
+  {
+    "step": "inbound",
+    "value": {
+      "frontend_id": "11111111-1111-4111-8111-111111111111",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "chat.send",
+        "params": {
+          "session_id": "chat-1",
+          "messages": [
+            {
+              "role": "user",
+              "content": "hello"
+            }
+          ]
+        },
+        "id": "33333333-3333-4333-8333-333333333333"
+      }
+    }
+  },
+  {
+    "step": "outbound",
+    "value": {
+      "action": "send_message",
+      "record": {
+        "id": "message-1",
+        "session_id": "chat-1",
+        "sequence": 1,
+        "message": {
+          "role": "assistant",
+          "content": "hello back"
+        }
+      }
+    }
+  },
+  {
+    "step": "inbound",
+    "value": {
+      "frontend_id": "11111111-1111-4111-8111-111111111111",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "state.get",
+        "params": {
+          "resource": "tasks",
+          "id": "task-1"
+        },
+        "id": "33333333-3333-4333-8333-333333333333"
+      }
+    }
+  },
+  {
+    "step": "outbound",
+    "value": {
+      "action": "work_record",
+      "change": {
+        "resource": "tasks",
+        "epoch": "epoch-1",
+        "revision": 1,
+        "previous_revision": 0,
+        "change": "upsert",
+        "item": {
+          "id": "task-1",
+          "scope_id": "workspace",
+          "goal_id": null,
+          "session_ids": [
+            "chat-1"
+          ],
+          "title": "Example",
+          "description": "",
+          "summary": "",
+          "status": "pending",
+          "outcome": null,
+          "waiting_on": null
+        },
+        "scope": {
+          "scope": "workspace",
+          "coworld": null,
+          "league": null
+        }
+      }
+    }
+  },
+  {
+    "step": "outbound",
+    "value": {
+      "action": "ask_user",
+      "id": "33333333-3333-4333-8333-333333333333",
+      "prompt": "Continue?"
+    }
+  },
+  {
+    "step": "outbound",
+    "value": {
+      "action": "display_view",
+      "id": "33333333-3333-4333-8333-333333333333",
+      "data": {
+        "view": "task-1"
+      }
+    }
+  },
+  {
+    "step": "inbound",
+    "value": {
+      "frontend_id": "11111111-1111-4111-8111-111111111111",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "frontend.closed",
+        "params": {}
+      }
+    }
+  }
+]
