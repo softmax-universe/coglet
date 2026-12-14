@@ -195,8 +195,8 @@ class Replay:
                 "replay_sha256": self.digest.hexdigest()}
 
 
-def replay(path, ceiling_percent, output):
-    policy = Replay(ceiling_percent)
+def records(path):
+    """Yield bounded decoded records and original bytes; validate framing through EOF."""
     # Reject devices/FIFOs before open (nonblocking also closes the replacement race).
     require(stat.S_ISREG(os.stat(path).st_mode), "trace must be a regular file")
     fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
@@ -215,20 +215,30 @@ def replay(path, ceiling_percent, output):
             require(total <= MAX_FILE_BYTES, "file byte bound exceeded")
             require(count <= MAX_RECORDS, "record count bound exceeded")
             try:
-                decision = policy.step(decode(raw))
+                record = decode(raw)
             except InvalidTrace as exc:
                 raise InvalidTrace("line %d: %s" % (count, exc)) from exc
-            decision["line"] = count
-            decision["label"] = LABEL
-            encoded = canonical(decision)
-            # Length framing binds raw audit bytes and decisions, including whitespace.
-            for value in (raw, encoded.encode()):
-                policy.digest.update(len(value).to_bytes(8, "big"))
-                policy.digest.update(value)
-            output.write(encoded + "\n")
+            yield count, raw, record
         require(count > 0, "empty trace")
-        require(policy.active is None, "unterminated run")
-        output.write(canonical(policy.totals()) + "\n")
+
+
+def replay(path, ceiling_percent, output):
+    policy = Replay(ceiling_percent)
+    for count, raw, record in records(path):
+        try:
+            decision = policy.step(record)
+        except InvalidTrace as exc:
+            raise InvalidTrace("line %d: %s" % (count, exc)) from exc
+        decision["line"] = count
+        decision["label"] = LABEL
+        encoded = canonical(decision)
+        # Length framing binds raw audit bytes and decisions, including whitespace.
+        for value in (raw, encoded.encode()):
+            policy.digest.update(len(value).to_bytes(8, "big"))
+            policy.digest.update(value)
+        output.write(encoded + "\n")
+    require(policy.active is None, "unterminated run")
+    output.write(canonical(policy.totals()) + "\n")
 
 
 def main():
