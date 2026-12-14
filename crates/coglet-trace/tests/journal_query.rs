@@ -249,12 +249,11 @@ fn exact_limits_and_exhaustion_never_silently_truncate() {
         .unwrap(),
         2
     );
-    for q in [Query {
+    let reversed = Query {
         step_range: Some((2, 1)),
         ..Query::default()
-    }] {
-        assert_eq!(jq::count(&bytes, q, lim), Err(Error::InvalidBounds));
-    }
+    };
+    assert_eq!(jq::count(&bytes, reversed, lim), Err(Error::InvalidBounds));
     for invalid in [
         Limits {
             scan_bytes: 0,
