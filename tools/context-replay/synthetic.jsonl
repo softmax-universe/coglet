@@ -1,0 +1,6 @@
+{"event":"request","time":10,"run":null,"prefix_id":"p1","prefix_tokens":60,"context_tokens":80,"window_tokens":100,"cache_expires_at":20,"summary":{"id":"s1","source_prefix_id":"p1","tokens":10,"ready_at":5}}
+{"event":"request","time":20,"run":null,"prefix_id":"p1","prefix_tokens":60,"context_tokens":80,"window_tokens":100,"cache_expires_at":20,"summary":{"id":"s1","source_prefix_id":"p1","tokens":10,"ready_at":5}}
+{"event":"request","time":21,"run":null,"prefix_id":"p1","prefix_tokens":60,"context_tokens":90,"window_tokens":100,"cache_expires_at":20,"summary":{"id":"s1","source_prefix_id":"p1","tokens":10,"ready_at":5}}
+{"event":"run_start","time":22,"run":1}
+{"event":"request","time":23,"run":1,"prefix_id":"p1","prefix_tokens":60,"context_tokens":80,"window_tokens":100,"cache_expires_at":20,"summary":{"id":"s1","source_prefix_id":"p1","tokens":10,"ready_at":5}}
+{"event":"run_end","time":24,"run":1}
