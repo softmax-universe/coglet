@@ -61,7 +61,9 @@ row exists, otherwise null. Keep archive ID and filters fixed between pages.
 Whole-archive fetch/integrity validation precedes filtering, bounded by the existing
 Store archive-byte policy; no second index/database or provider call is introduced.
 
-`cargo test --locked -p coglet-trace --test ai_log` covers live recording/imported
+The archive implementation now lives in `coglet_runtime::trace` (the former
+`coglet-trace` crate was folded into the runtime).
+`cargo test --locked -p coglet-runtime --test ai_log` covers live recording/imported
 replay equality, stable pagination, truthful missing fields, private payload
 non-disclosure, literal matching, explicit archive selection and fail-closed bounds.
 The broader live-control and dev-grant criteria in issue #383 remain deferred.
