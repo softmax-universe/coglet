@@ -353,6 +353,9 @@ impl<'a> Walk<'a> {
         Ok(())
     }
     fn push(&mut self, composite: Option<&str>, id: &str) -> std::result::Result<(), Refusal> {
+        if self.done.contains(id) {
+            return Ok(());
+        }
         if self.out.skills.len() + self.out.composites.len() >= self.limits.max_output {
             return Err(Refusal::Bound {
                 limit: Bound::Output,
@@ -372,9 +375,9 @@ impl<'a> Walk<'a> {
             path.push(id.into());
             return Err(Refusal::Cycle { path });
         }
-        if self.done.contains(id) {
-            return Ok(()); // diamond: already admitted under the same fixed context
-        }
+        // Walk every dependency path, including shared subtrees: deduplication
+        // applies only to output. Skipping a completed node could hide a deeper
+        // path through its descendants. The work ceiling bounds repeated walks.
         if depth > self.limits.max_depth {
             return Err(Refusal::Bound {
                 limit: Bound::Depth,

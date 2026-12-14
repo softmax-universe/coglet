@@ -329,6 +329,72 @@ fn walk_and_output_bounds_are_enforced() {
 }
 
 #[test]
+fn shared_nodes_cannot_hide_dependency_depth() {
+    let mut v = base();
+    v["composites"]["branch"] = composite(&["wait"], json!({}));
+    v["composites"]["root"] = composite(&["wait", "branch"], json!({}));
+    let depth_one = Limits {
+        max_depth: 1,
+        ..Limits::default()
+    };
+    assert_eq!(
+        catalog(v.clone()).select("root", &installed(), depth_one),
+        Err(Refusal::Bound {
+            limit: Bound::Depth
+        })
+    );
+
+    // Shared composites must expose the depth of their descendants as well.
+    v["composites"]["shared"] = composite(&["wait"], json!({}));
+    v["composites"]["branch"] = composite(&["shared"], json!({}));
+    v["composites"]["root"] = composite(&["shared", "branch"], json!({}));
+    let depth_two = Limits {
+        max_depth: 2,
+        ..Limits::default()
+    };
+    assert_eq!(
+        catalog(v).select("root", &installed(), depth_two),
+        Err(Refusal::Bound {
+            limit: Bound::Depth
+        })
+    );
+
+    // Prime each suffix shallow-first: memoizing admission must not hide the
+    // final 18-edge dependency path, even with caller limits set to infinity.
+    let mut v = base();
+    for n in 0..18 {
+        let previous = if n == 0 {
+            "wait".to_string()
+        } else {
+            format!("chain{}", n - 1)
+        };
+        v["composites"][format!("chain{n}")] = composite(&[&previous], json!({}));
+    }
+    for n in 1..18 {
+        let shorter = if n == 1 {
+            "wait".to_string()
+        } else {
+            format!("chain{}", n - 2)
+        };
+        let longer = format!("chain{}", n - 1);
+        v["composites"][format!("chain{n}")] = composite(&[&shorter, &longer], json!({}));
+    }
+    let unlimited = Limits {
+        max_depth: usize::MAX,
+        max_work: usize::MAX,
+        max_output: usize::MAX,
+    };
+    // Exponential path expansion may hit the work ceiling before depth; either
+    // refuses atomically instead of returning an over-depth bundle.
+    assert!(matches!(
+        catalog(v).select("chain17", &installed(), unlimited),
+        Err(Refusal::Bound {
+            limit: Bound::Depth | Bound::Work
+        })
+    ));
+}
+
+#[test]
 fn catalog_structure_is_bounded_and_data_only() {
     let reject = |v: Value| {
         let c: Result<Catalog, _> = serde_json::from_value(v);
