@@ -224,6 +224,53 @@ case .escalate: askSlowPath()
 
 `DecisionTests.testRecordedAnswerExample` runs this flow end to end locally.
 
+## Optional local planning prompts
+
+`PlanningPrompt` is an opt-in local helper that builds the gateway's existing
+two-string `{system, user}` input (`coglet-llm` `request_body`: exactly those
+keys, both strings). It ports the stable-prefix layout from
+[think scheduling and prefix cache](../../docs/ideas/think-scheduling-and-prefix-cache.md)
+(#381) already implemented for Rust in `sdk/fast-loop`. It does no I/O, does
+not talk to a provider, does not grant verbs, adds no wire fields, and makes
+no cache-hit or authority claims. Callers still bound inputs and validate
+parsed replies against the current kit.
+
+System JSON uses fixed field order: standing identity, instructions, ordered
+kit, fixed reply schema. Kit order is preserved, never sorted. Nested object
+keys are UTF-8 pairs sorted by UTF-8 bytes (Swift `Dictionary` is not used,
+because it would collapse canonically equivalent Unicode keys). Quotes,
+backslashes and ASCII controls use JSON escapes; other UTF-8, including `é`,
+is emitted raw. User JSON is observations, events, goals and the running
+program — the volatile tail. Changing only the tail leaves the system bytes
+identical.
+
+```swift
+let prompt = PlanningPrompt(
+    identity: "planner é",
+    instructions: "Use the kit. Return only the fixed reply schema.",
+    kit: ["walk", "look"],
+    replySchema: .object([
+        ("type", .string("object")),
+        ("required", .array([.string("steps")])),
+    ]),
+    observations: .object([("tick", .integer(1))]),
+    events: .array([.integer(1)]),
+    goals: .array([.string("goal 1")]),
+    program: .object([("cursor", .integer(1))])
+)
+let input = prompt.gatewayInput() // keys: "system", "user"
+```
+
+`PlanningPromptTests` (`testVolatileTailPreservesExactSystemBytes`,
+`testKitOrderAndSchemaChangesAlterSystem`,
+`testUTF8EscapingAndNestedSchemaHaveDeterministicBytes`,
+`testBuilderReturnsExactlySystemAndUserStrings`) shares the same literal
+expected strings as the Go tests.
+
+```sh
+swift test --package-path sdk/surface-swift --filter PlanningPromptTests
+```
+
 ## Reference and verification
 
 ```sh
