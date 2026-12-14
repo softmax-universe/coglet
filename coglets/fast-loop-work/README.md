@@ -134,7 +134,8 @@ Run from this directory so the leaf Wasm memory limit is applied:
 ```sh
 cargo test --locked
 cargo clippy --locked --all-targets -- -D warnings
-cargo build --locked --release --target wasm32-wasip1
+bash build-guests.sh
+
 ```
 
 `tests/work.rs` exercises the real guest/SDK imports with a synthetic host,

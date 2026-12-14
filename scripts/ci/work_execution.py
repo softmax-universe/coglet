@@ -14,10 +14,6 @@ TESTS = {
 
 def main():
     with tempfile.TemporaryDirectory(prefix="work-execution-") as target:
-        subprocess.run(
-            ["cargo", "build", "--locked", "--release", "--target", "wasm32-wasip1"],
-            cwd=ROOT / "coglets/fast-loop-work", env={**os.environ, "CARGO_TARGET_DIR": target}, check=True,
-        )
         guests = Path(target) / "roles"
         subprocess.run(["bash", str(ROOT / "coglets/fast-loop-work/build-guests.sh"), str(guests)],
                        cwd=ROOT, env={**os.environ, "CARGO_TARGET_DIR": target}, check=True)
