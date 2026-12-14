@@ -61,10 +61,12 @@ struct SettingsView: View {
     private var tabs: [SettingsTab] {
         SettingsTab.allCases.filter { query.isEmpty || ($0.rawValue + " " + $0.keywords).localizedCaseInsensitiveContains(query) }
     }
+    #if SOFTMAX_TEST_HOST
     private func capture(_ phase: SettingsArrowCapture.Phase) {
         settingsArrowCapture(phase, selected: model.selectedTab, queryEmpty: query.isEmpty,
                              matchCount: tabs.count, searchFocused: searchFocused)
     }
+    #endif
     var body: some View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: SoftmaxDesignTokens.spacing[layoutTextScale > 1 ? 1 : 2]) {
@@ -84,21 +86,33 @@ struct SettingsView: View {
                             query = text
                         })
                     .accessibilityLabel("Search settings").onSubmit {
+                        #if SOFTMAX_TEST_HOST
                         capture(.submitEnter)
+                        #endif
+                        #if SOFTMAX_TEST_HOST
                         defer { capture(.submitExit) }
+                        #endif
                         if !tabs.contains(model.selectedTab), let tab = tabs.first { model.selectedTab = tab }
                     }
                     .onKeyPress(.downArrow) {
+                        #if SOFTMAX_TEST_HOST
                         capture(.downEnter)
+                        #endif
+                        #if SOFTMAX_TEST_HOST
                         defer { capture(.downExit) }
+                        #endif
                         guard !tabs.isEmpty else { return .handled }
                         let index = tabs.firstIndex(of: model.selectedTab) ?? 0
                         model.selectedTab = tabs[min(index + 1, tabs.count - 1)]
                         return .handled
                     }
                     .onKeyPress(.upArrow) {
+                        #if SOFTMAX_TEST_HOST
                         capture(.upEnter)
+                        #endif
+                        #if SOFTMAX_TEST_HOST
                         defer { capture(.upExit) }
+                        #endif
                         guard !tabs.isEmpty else { return .handled }
                         let index = tabs.firstIndex(of: model.selectedTab) ?? 0
                         model.selectedTab = tabs[max(index - 1, 0)]
@@ -130,7 +144,7 @@ struct SettingsView: View {
                 CogletButton("Keyboard shortcuts  ?", id: "settings.shortcuts.open", registry: model.appControls,
                     window: "settings", route: model.selectedTab.route,
                     failure: model.appControlFailure) {
-                        #if DEBUG
+                        #if SOFTMAX_TEST_HOST
                         model.wireProofShortcutPresses += 1
                         #endif
                         model.keyboardShortcutsOpen = true
@@ -173,11 +187,13 @@ struct SettingsView: View {
             .id(model.selectedTab)
         }.frame(minWidth: 760, minHeight: 540).modifier(SoftmaxTheme())
             .environment(\.groupedSettingsText, true)
+            #if SOFTMAX_TEST_HOST
             .onAppear { capture(.viewAppear) }
             .onDisappear { capture(.viewDisappear) }
             .onChange(of: model.selectedTab) { capture(.viewSelection) }
             .onChange(of: query) { capture(.viewQuery) }
             .onChange(of: searchFocused) { capture(.viewFocus) }
+            #endif
             .onReceive(NotificationCenter.default.publisher(for: .softmaxFilterInput)) { notification in
                 guard let characters = notification.object as? String else { return }
                 query += characters; searchFocused = true
@@ -305,7 +321,7 @@ struct SettingsView: View {
         }
         Section("Advanced") {
             RuntimeSettings(host: model.runtime, openLogs: model.openRuntimeLogs, restart: {
-                #if DEBUG
+                #if SOFTMAX_TEST_HOST
                 // Isolated UI proofs never start the installed runtime.
                 guard !model.testing else { return }
                 #endif
@@ -366,7 +382,7 @@ struct OnboardingView: View {
         if step < 2 { step += 1 } else { finish() }
     }
     @ViewBuilder private var advanceButton: some View {
-        #if DEBUG
+        #if SOFTMAX_TEST_HOST
         if model.testing && step == 0 && ProcessInfo.processInfo.arguments.contains("--catalog-omit-welcome-continue-registration") {
             // App-local negative control: preserve native semantics, omit only the mount.
             Button("Continue", action: advance)

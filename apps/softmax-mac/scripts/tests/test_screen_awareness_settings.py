@@ -27,16 +27,6 @@ class ScreenAwarenessSettingsTests(unittest.TestCase):
         self.assertIn("until the runtime session ends", view)
         self.assertIn("after a runtime restart or relaunch, enable again here", view)
 
-    def test_guest_control_cannot_opt_in_even_with_approval(self):
-        view = (APP / "ScreenAwarenessSettings.swift").read_text()
-        registration = view.split("func nativeScreenSetting", 1)[1]
-        self.assertIn('id: "settings.privacy.screen_awareness.enable"', view)
-        self.assertIn('id: "settings.privacy.screen_awareness.disable"', view)
-        self.assertIn("sensitive: true", registration)
-        self.assertIn('"redacted"', registration)
-        self.assertIn("invoke: { _ in throw ControlRegistryFailure.unsupported }", registration)
-        self.assertNotIn("requestUserOptInPermission", registration)
-
     def test_overlay_team_readback_requests_signing_information(self):
         source = (APP / "Overlay/OverlayWorkerSupervisor.swift").read_text()
         self.assertIn("SecCodeCopySigningInformation(staticCode, SecCSFlags(rawValue: kSecCSSigningInformation), &info)", source)

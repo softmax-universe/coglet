@@ -21,7 +21,7 @@ struct HubSettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: SoftmaxDesignTokens.spacing[2]) {
             Text(model.hubStatus).fontWeight(.semibold).accessibilityIdentifier("hub.status").modifier(SettingsRowText())
-            #if DEBUG
+            #if SOFTMAX_TEST_HOST
             if showsDevelopmentWarning {
                 Text("Development identity — local unencrypted file, separate from production Keychain. Use only test routers.").modifier(SettingsRowText())
                     .accessibilityIdentifier("hub.development-warning")
@@ -214,7 +214,7 @@ private struct HubPairingSheet: View {
             .modifier(SoftmaxTheme())
             .onAppear {
                 model.hubPairingRoute = route
-                #if DEBUG
+                #if SOFTMAX_TEST_HOST
                 if model.testing && ProcessInfo.processInfo.arguments.contains("--sdk-wire-proof-directory") {
                     model.wireProofSecureCode = { code }
                 }
@@ -223,7 +223,7 @@ private struct HubPairingSheet: View {
             .onChange(of: manual) { _, _ in model.hubPairingRoute = route }
             .onDisappear {
                 enrollmentLifetime.cancel(); clearSecrets(); model.hubPairingRoute = nil
-                #if DEBUG
+                #if SOFTMAX_TEST_HOST
                 model.wireProofSecureCode = nil
                 #endif
             }

@@ -40,7 +40,6 @@ struct SoftmaxApp: App {
 
 @MainActor
 final class ShellModel: ObservableObject {
-    /// Actual window visibility and existing Settings selection, not shadow state.
     lazy var appControls = ControlRegistry(revision: 0, interactionAllowed: { [weak self] window in
         self?.appInteractionAllowed?(window) ?? false
     }, focusObservationEligible: { [weak self] window in
@@ -54,7 +53,7 @@ final class ShellModel: ObservableObject {
     // Unknown focus ownership remains eligible: only positive supersession excludes it.
     var appFocusObservationEligible: ((String) -> Bool)?
     var appSurface: AppSurfaceAdapter?
-    #if DEBUG
+    #if SOFTMAX_TEST_HOST
     var wireProofShortcutPresses = 0
     // Isolated DEBUG proof only: reads the actual SwiftUI State binding, never
     // used in adapter snapshots/events or installed in a production launch.
@@ -105,7 +104,7 @@ final class ShellModel: ObservableObject {
     let updates = UpdateController()
     let runtime: RuntimeHost = {
         let args = ProcessInfo.processInfo.arguments
-        #if DEBUG
+        #if SOFTMAX_TEST_HOST
         if args.contains("--ui-testing"), let i = args.firstIndex(of: "--runtime-lifecycle-proof-directory"), args.indices.contains(i + 1) {
             return RuntimeHost(directory: URL(fileURLWithPath: args[i + 1]))
         }
@@ -164,7 +163,7 @@ final class ShellModel: ObservableObject {
         }
         hubConnection?.start()
     }
-    #if DEBUG
+    #if SOFTMAX_TEST_HOST
     /// Isolated wire-proof seam only: the sole non-production writer of
     /// `hubConnection`. It never replaces an existing connection and requires
     /// the UI-testing launch with a stopped runtime (no production override).
@@ -177,7 +176,7 @@ final class ShellModel: ObservableObject {
     var runtimeSubscription: AnyCancellable?
     var speechDelivery: Task<Void, Never>?
     func openRuntimeLogs() { NSWorkspace.shared.open(runtime.directory.appendingPathComponent("logs")) }
-    let testing = ProcessInfo.processInfo.arguments.contains("--ui-testing")
+    let testing: Bool
     @Published var machine: AppStateMachine {
         didSet {
             // Runtime owns external speech/hub transitions; keep barge-in in sync.
@@ -193,11 +192,12 @@ final class ShellModel: ObservableObject {
     /// Failure of the most recent voice turn; cleared when the next turn starts.
     @Published private(set) var voiceTurn = VoiceTurnAttention()
     var attentionMessage: String? { message ?? voiceTurn.failure }
-    func recordVoiceTurnDelivered() { voiceTurn.turnDelivered() }
-    func recordVoiceTurnFailed(_ failure: String) { voiceTurn.turnFailed(failure) }
+    func recordVoiceTurnDelivered() { voiceTurn.turnDelivered() }; func recordVoiceTurnFailed(_ failure: String) { voiceTurn.turnFailed(failure) }
     @Published var selectedTab: SettingsTab = .general {
         didSet {
+            #if SOFTMAX_TEST_HOST
             SettingsArrowCapture.record(.selectionSet) { .init(selected: selectedTab, previous: oldValue) }
+            #endif
             guard selectedTab != oldValue else { return }
             do { try appControls.nativeStateChanged() }
             catch { appControlFailure(.exhausted) }
@@ -362,8 +362,8 @@ final class ShellModel: ObservableObject {
     private let orbPreferences = OrbPreferences()
     private var updateSubscription: AnyCancellable?
 
-    init() {
-        let testing = ProcessInfo.processInfo.arguments.contains("--ui-testing")
+    init(testing: Bool = ProcessInfo.processInfo.arguments.contains("--ui-testing")) {
+        self.testing = testing
         machine = AppStateMachine(onboardingComplete: !testing && UserDefaults.standard.bool(forKey: "onboardingComplete"))
         refreshPermissions()
         orbEnabled = !testing && orbPreferences.isEnabled
@@ -385,8 +385,7 @@ final class ShellModel: ObservableObject {
     func requestMicrophone() async {
         try? await requestMicrophone(context: nil)
     }
-    /// Native user command only until the real OS consent path is qualified.
-    /// Adapter grants never imply macOS consent or permission to synthesize it.
+    /// Native user command only; adapter grants never imply macOS consent.
     func requestMicrophone(context: ControlRegistry.EffectContext?) async throws {
         guard context == nil else { throw ControlRegistryFailure.unsupported }
         guard !testing else { throw ControlRegistryFailure.unavailable }
@@ -432,8 +431,7 @@ final class ShellModel: ObservableObject {
     }
 
     func openPrivacy(_ pane: String) {
-        guard !testing else { return }
-        NativePrivacySettings.open(pane, requestAccess: { self.requestInputMonitoring() })
+        NativePrivacySettings.open(pane, testing: testing, requestAccess: { self.requestInputMonitoring() })
     }
 }
 
@@ -452,7 +450,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var commandMonitor: Any?
     private var statusMenu: SoftmaxStatusMenu?
     private let browserSurfaceOwner = BrowserSurfaceOwner()
-    #if DEBUG
+    #if SOFTMAX_TEST_HOST
     private var catalogProbeTask: Task<Void, Never>?
     private var catalogProbeTimer: Timer?
     private var lastCatalogProbeRequest: String?
@@ -464,7 +462,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         installAppSurface()
         installBrowserSurface()
         model.startBrowserBridgeIfEnabled()
-        #if DEBUG
+        #if SOFTMAX_TEST_HOST
         startCatalogProbe()
         #endif
         let arguments = ProcessInfo.processInfo.arguments
@@ -482,7 +480,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             probe.makeKeyAndOrderFront(nil)
             return
         }
-        #if DEBUG
+        #if SOFTMAX_TEST_HOST
         if model.testing && arguments.contains("--runtime-lifecycle-proof-directory") {
             startRuntimeLifecycleProof()
             return
@@ -496,10 +494,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             dismissOverlay: { [weak self] in self?.dismissOverlay() })
         commandMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, !self.model.menuBarOpen else { return event }
+            #if SOFTMAX_TEST_HOST
             SettingsArrowCapture.record(.arrival) {
                 .init(selected: self.model.selectedTab, keyCode: event.keyCode, eventTime: event.timestamp)
             }
             if event.keyCode == 53 { SettingsArrowCapture.exportBeforeEscape() }
+            #endif
             let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
             if modifiers == .command && event.charactersIgnoringModifiers == "k" {
                 self.showCommands(); return nil
@@ -529,12 +529,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if model.state == .onboarding { showOnboarding() }
         else { model.configureTalk() }
         if ProcessInfo.processInfo.arguments.contains("--show-face") { showFace() }
-        #if DEBUG
+        #if SOFTMAX_TEST_HOST
         startWireProof()
         #endif
     }
 
-    #if DEBUG
+    #if SOFTMAX_TEST_HOST
     /// Disposable process regression only. Uses the real RuntimeHost and actual
     /// AppDelegate termination callbacks, without microphone, Hub or TCC work.
     private func startRuntimeLifecycleProof() {
@@ -605,7 +605,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.runtime.beginTermination()
         browserSurfaceOwner.detach()
         model.runtime.finishTermination()
-        #if DEBUG
+        #if SOFTMAX_TEST_HOST
         wireProof?.stop()
         catalogProbeTimer?.invalidate()
         #endif
@@ -824,7 +824,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 default: throw AppSurfaceFailure.unsupported
                 }
             })
-        #if DEBUG
+        #if SOFTMAX_TEST_HOST
         // This isolated seam is the only event/mailbox owner for this launch.
         // It never configures or opens the production runtime's directory.
         if model.testing && ProcessInfo.processInfo.arguments.contains("--sdk-wire-proof-directory") { return }
@@ -849,7 +849,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// drains `nextRunnable` into the adapter and honours stop/end-task fences.
     /// Skipped for the isolated SDK wire-proof process, which must not own this runtime.
     private func installBrowserSurface() {
-        #if DEBUG
+        #if SOFTMAX_TEST_HOST
         if model.testing && ProcessInfo.processInfo.arguments.contains("--sdk-wire-proof-directory") { return }
         #endif
         model.runtime.installBrowserSurface { [weak self] mailbox in
@@ -858,7 +858,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    #if DEBUG
+    #if SOFTMAX_TEST_HOST
     private func startWireProof() {
         let args = ProcessInfo.processInfo.arguments
         guard model.testing, let i = args.firstIndex(of: "--sdk-wire-proof-directory"),
