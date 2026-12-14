@@ -45,6 +45,43 @@ bounded-compute and async-plan mechanics.
 The budget is a work count, not wall time. It sits inside the runtime's manifest
 `compute` / `wall_time_us` limits, which stay the hard bound on any step.
 
+## Stable planning prompts and optional prefix lint
+
+`prompt::StablePrompt::build(&PromptTail)` produces the gateway's existing
+`system` / `user` string input shape. Return that map from `plan_request`:
+
+- System JSON, in fixed field order: standing identity, instructions, ordered kit,
+  fixed reply schema. Kit order is preserved; do not derive it from an unordered
+  collection or flip it per tick. Use the same reply schema for a controller kind.
+- User JSON: observations, events, goals, running program. All volatile context
+  belongs here. The helper consults no clocks, random IDs or ambient state.
+
+Callers must bound their inputs and still validate parsed replies against the
+current kit. The helper does not grant verbs or enforce a schema on model output.
+Existing controllers remain unchanged; adoption of the builder is explicit.
+
+`FastLoop::new(controller, config).with_prompt_prefix_lint()` separately opts into
+a diagnostic (off by default). It hashes the exact UTF-8 bytes of a string
+`input.system`, not the request envelope or the user tail. Only host-accepted
+requests advance the persisted `prompt_prefix_sha256` baseline. The first sets
+it silently; a changed accepted prefix attempts one fixed warning containing only
+the old and new SHA-256 digests. No prompt content, tool names or request IDs are
+logged. Missing/non-string system values are ignored. Log refusal is ignored after
+pending custody is established and is never retried; neither it nor an LLM refusal
+stops fast actions. Disablement leaves an existing baseline untouched; re-enabling
+compares to that last fingerprinted accepted request.
+
+The optional state field has a serde default and is omitted when absent, so legacy
+state and fresh default-disabled serialization retain their bytes. Replay must
+use the same controller configuration and host acceptance/refusal outcomes.
+This implements only the prompt-layout slice of idea #381: no scheduling,
+compaction, measured cache-hit or provider-latency claims.
+
+`cargo test --locked -p coglet-fast-loop --test prompt_prefix` covers stable system
+bytes with volatile tails, ordered kit changes, one digest-only warning, refused
+attempts, reconstruction/replay, legacy/default bytes and log-refusal custody.
+The harness records SDK calls; it is not a native runtime or a paid model test.
+
 ## Named tests
 
 `cargo test --locked -p coglet-fast-loop --test fast_loop`

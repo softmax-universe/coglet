@@ -89,7 +89,9 @@ try:
         values=[int(c[i:i+2],16)/255 for i in [1,3,5]]
         return sum(w*(v/12.92 if v<=.04045 else ((v+.055)/1.055)**2.4) for w,v in zip([.2126,.7152,.0722],values))
     for theme,c in tokens['color'].items():
-        for fg,bg in [('ink','surface'),('muted','surface'),('muted','background'),('accentInk','accent'),('danger','surface')]:
+        # The same brand tint is used in both standard and increased-contrast
+        # modes (including links and the explicit selection/focus outline).
+        for fg,bg in [('ink','surface'),('ink','background'),('muted','surface'),('muted','background'),('accentInk','accent'),('accent','surface'),('accent','background'),('danger','surface'),('danger','background')]:
             a,b=sorted([lum(c[fg]),lum(c[bg])]);ratio=(b+.05)/(a+.05)
             require(ratio>=4.5,f'{theme} {fg}/{bg} contrast {ratio:.2f}')
             print(f'contrast {theme} {fg}/{bg}: {ratio:.2f}:1')

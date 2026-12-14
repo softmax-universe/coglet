@@ -47,7 +47,6 @@ mod adapter;
 pub mod browser_impl;
 pub use browser_impl::remote::BrowserRemoteSettings;
 use browser_impl::{binding as browser, delivery as browser_delivery, local as browser_local};
-#[allow(dead_code)]
 pub(crate) use browser_impl::{poll as browser_poll, remote as browser_remote};
 pub mod catalog;
 pub use browser::BrowserRequestPin;
@@ -345,7 +344,6 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
     Ok(())
 }
 
-#[allow(dead_code)] // wired by the stacked hub PR
 use browser_impl::recovery as browser_recovery;
 #[allow(unused_imports)]
 pub(crate) use browser_recovery::retire_browser_local_in;

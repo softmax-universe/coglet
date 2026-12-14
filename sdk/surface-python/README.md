@@ -182,6 +182,18 @@ failed/unavailable during recovery. Receipts are conservatively retained
 **indefinitely** (satisfying the minimum 24-hour window); production operators
 must budget storage. There is no unsafe automatic ledger eviction.
 
+Retained receipts are bounded: `Surface(..., max_receipts=4096)` (positive
+integer; default matches the Go SDK) caps the durable action rows, counting
+accepted and rejected receipts alike. Exact-ID retries and conflicting-reuse
+checks run first and still answer from retained history at capacity. A *new*
+action ID at capacity raises `ProtocolError('resource_exhausted: receipt
+retention')` before any row insert, acknowledgement or effect, so `receive()`
+aborts the connection (native stop, pending work cancelled) rather than emit an
+unretained receipt that could later execute. Nothing is evicted or pruned; an
+existing ledger already at or above the bound keeps all rows, serves retries,
+and refuses new IDs. Provision a new identity and fresh ledger (after
+reconciling effects) to raise capacity, never reset history in place.
+
 The default clock is monotonic microseconds. Inject `clock=` for a simulator;
 it must preserve the surface epoch across restarts. Rollback fails closed.
 After a host reboot invalidating that epoch, reconcile and rotate identity.

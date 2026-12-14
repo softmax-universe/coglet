@@ -70,17 +70,19 @@ func nameOK(profile, name string) bool {
 }
 
 // TrustedCatalog is a verified immutable local extension catalog (closed
-// artifact v1, no contract_profile member). Only NewTrustedCatalog creates a
-// usable value; the digest covers the exact distribution bytes.
+// artifact v1, no contract_profile member), or a verified composition created by
+// ComposeTrustedCatalogs. A singular digest covers exact distribution bytes;
+// a composite digest covers its canonical constituent bytes and pins.
 type TrustedCatalog struct {
 	raw     []byte // immutable copy of verified distribution bytes
 	digest  string
 	art     *artifact
 	rules   map[string]any // rewritten into the ext:: rule namespace
 	in, out map[string]string
+	members []catalogMember // non-nil only for compositions
 }
 
-// Digest returns the verified lowercase SHA-256 of the exact catalog bytes.
+// Digest returns the lowercase SHA-256 identity of the artifact or composition.
 func (c *TrustedCatalog) Digest() string {
 	if c == nil {
 		return ""
@@ -143,12 +145,12 @@ func NewTrustedCatalog(raw []byte, sha256Hex string) (*TrustedCatalog, error) {
 	c := &TrustedCatalog{raw: append([]byte(nil), raw...), digest: got, art: &a, in: map[string]string{}, out: map[string]string{}}
 	c.rules = map[string]any{}
 	for name, r := range a.Rules {
-		c.rules[extPrefix+name] = rewriteRefs(r)
+		c.rules[extPrefix+got+"::"+name] = rewriteRefsWithPrefix(r, extPrefix+got+"::")
 	}
 	for name, op := range a.Operations {
-		c.in[name] = extPrefix + a.Schemas[op.Input]
+		c.in[name] = extPrefix + got + "::" + a.Schemas[op.Input]
 		if op.Output != nil {
-			c.out[name] = extPrefix + a.Schemas[*op.Output]
+			c.out[name] = extPrefix + got + "::" + a.Schemas[*op.Output]
 		}
 	}
 	// Whole-IR compile check with the shared validator semantics.
@@ -488,7 +490,9 @@ func walkJSON(dec *json.Decoder, depth int) error {
 
 // rewriteRefs deep-copies IR, moving local refs into the ext:: namespace so
 // they can never alias or override a built-in rule.
-func rewriteRefs(v any) any {
+func rewriteRefs(v any) any { return rewriteRefsWithPrefix(v, extPrefix) }
+
+func rewriteRefsWithPrefix(v any, prefix string) any {
 	switch x := v.(type) {
 	case map[string]any:
 		out := make(map[string]any, len(x))
@@ -500,20 +504,20 @@ func rewriteRefs(v any) any {
 		}
 		if x["op"] == "ref" {
 			if n, ok := x["name"].(string); ok {
-				out["name"] = extPrefix + n
+				out["name"] = prefix + n
 			}
 			return out
 		}
 		for k, val := range x {
 			if k != "op" && k != "name" && k != "pattern" && k != "value" {
-				out[k] = rewriteRefs(val)
+				out[k] = rewriteRefsWithPrefix(val, prefix)
 			}
 		}
 		return out
 	case []any:
 		out := make([]any, len(x))
 		for i, val := range x {
-			out[i] = rewriteRefs(val)
+			out[i] = rewriteRefsWithPrefix(val, prefix)
 		}
 		return out
 	}

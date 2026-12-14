@@ -102,6 +102,69 @@ fn provider_uncertainty_keeps_reservation_across_restart_without_resend() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 #[test]
+fn billing_decline_retains_original_reservation_but_suppressed_new_call_is_free() {
+    use coglet_llm::{Admission, Gateway, Route};
+    use std::{cell::Cell, collections::BTreeMap};
+    let dir = std::env::temp_dir().join(format!("coglet-llm-decline-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("gateway.db");
+    let routes = || {
+        BTreeMap::from([(
+            "small".into(),
+            Route {
+                provider: "configured".into(),
+                ceiling: 1144,
+            },
+        )])
+    };
+    let mut g = Gateway::open(&path, routes()).unwrap();
+    let c = call().coglet;
+    g.set_budget(&c, 2288).unwrap();
+    let req = |n: u8| json!({"id":format!("{n:032x}"),"correlation_id":"c".repeat(32),"capability":"llm.complete","model":"small","input":{"prompt":"hi"}});
+    let (url, join) = fake(402, "PRIVATE https://provider.invalid/billing/key-settings");
+    let lookups = Cell::new(0);
+    let mut p = HttpProvider::new(config(Api::OpenAi, url), |_: &str| {
+        lookups.set(lookups.get() + 1);
+        Ok("fixture-key".into())
+    })
+    .unwrap();
+    g.enqueue(
+        Admission {
+            coglet: &c,
+            llm_complete_granted: true,
+        },
+        &req(1),
+    )
+    .unwrap();
+    assert_eq!(
+        g.dispatch_next(|c| p.complete(c)).err().unwrap(),
+        "uncertain provider response"
+    );
+    join.join().unwrap();
+    assert_eq!(g.ledger(&c).unwrap().reserved, 1144);
+    g.enqueue(
+        Admission {
+            coglet: &c,
+            llm_complete_granted: true,
+        },
+        &req(2),
+    )
+    .unwrap();
+    assert!(g.dispatch_next(|c| p.complete(c)).unwrap());
+    assert_eq!(lookups.get(), 1);
+    assert_eq!(g.ledger(&c).unwrap().reserved, 1144);
+    assert_eq!(g.ledger(&c).unwrap().spent, 0);
+    drop(g);
+    let mut g = Gateway::open(&path, routes()).unwrap();
+    assert_eq!(g.ledger(&c).unwrap().reserved, 1144);
+    assert!(
+        !g.dispatch_next(|_| panic!("original unknown resent"))
+            .unwrap()
+    );
+    drop(g);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+#[test]
 fn unsafe_endpoints_and_pricing_are_rejected_before_secret_lookup() {
     for url in [
         "http://example.com/v1/messages",
