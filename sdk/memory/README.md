@@ -194,6 +194,43 @@ prompt or policy-installation limits.
 `tests/context.rs` covers exact TTL boundaries, byte/char/count refusal, atomic
 admission, monotonic-time refusal and overflow-safe time comparisons.
 
+## Logarithmic temporal compression (`TemporalTimeline`)
+
+Generic, domain-agnostic episodic memory that stays `O(log T)` instead of a flat ring
+buffer. Events are opaque text; time is injected logical milliseconds. Additive: no ABI,
+fast-loop or guest change. Types live in `diary`, consolidation policy in `sleep`, the
+renderer in `context`; `temporal-compression.mjs` is the JS/Node mirror.
+
+| Tier | Holds | Default cap | Created when |
+| --- | --- | --- | --- |
+| L0 | verbatim events | `hot_limit` 20 | every append |
+| L1 | immutable episode summary -> L0 child IDs | `l1_limit` 8 | L0 > `hot_limit`: oldest `rollup_chunk` (10) events, or up to a `boundary` (completed goal) |
+| L2 | immutable chapter digest -> L1 child IDs | `l2_limit` 8 | L1 > `l1_limit`: oldest `l2_fanin` (4) episodes |
+| L2 depth>=2 | digest of digests (the "L3" chapters) | counted in `l2_limit` | L2 > `l2_limit`: oldest `l2_fanin` digests fold and the result becomes the oldest chapter |
+| Facts (L3) | durable fact / preference / landmark, exact text | `max_facts` 64 | fact hook, on every L0 -> L1 promotion |
+
+- Live prompt-visible items are bounded by the config, so rendered size grows with the
+  number of fold *levels* (`log T`), not with events seen. Folded and evicted items move to
+  archives and are never deleted.
+- `Hooks { summarizer, facts }` are injected. A summarizer that errors, times out (the host
+  maps that to `Err`) or returns blank falls back to `fallback_summary`, so consolidation
+  cannot fail and the no-summarizer path is fully deterministic. Replies are capped at
+  `max_summary_chars`. The fact hook sees the exact events being archived; a fact too long
+  to store whole is dropped rather than truncated.
+- `events_for(id)` drills any L1/L2 summary (live or folded) down to its exact original L0
+  events; `query_events(range, keyword)` searches live + archived events.
+- `render_timeline` renders `[L2 chapters] -> [L1 episodes] -> [facts] -> [L0 hot window]`
+  as `{prefix, facts, hot}`. Headers carry no counters. An append that triggers no rollup
+  leaves `prefix` and `facts` byte-identical (prompt-cache hit); an L0 -> L1 rollup only
+  *extends* `prefix`; only an L1 -> L2 (or deeper) fold rewrites it, once per `l2_fanin`
+  episodes.
+- `to_json` / `from_json` persist every tier, link and archive canonically and reject
+  dangling links, bad accounting or tier overflow. The JS `serialize()` output is
+  byte-identical to Rust for the same feed (`tests/fixtures/temporal-700.json`).
+
+Tests: `tests/temporal.rs` (Rust, 13 cases), `temporal-compression.test.mjs` (`node --test`,
+13 cases), and `tests/temporal_js.rs`, which runs the JS suite under `cargo test`.
+
 ## Inbox remains append-only
 
 No runtime, guest inbox, ABI or spec changes are included. ABI 1.0 explicitly
