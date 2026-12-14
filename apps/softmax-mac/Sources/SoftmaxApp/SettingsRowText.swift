@@ -32,3 +32,21 @@ struct SettingsRowText: ViewModifier {
         }
     }
 }
+
+/// Standard-size policy copy uses the same medium body strokes as Audio and
+/// Browser settings. Keep separate policy statements in native Form rows rather
+/// than a dense paragraph, without oversized type or an extra backing surface.
+struct SettingsBodyText: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.softmaxTextScale) private var scale
+    @Environment(\.groupedSettingsText) private var grouped
+    func body(content: Content) -> some View {
+        if grouped {
+            content
+                .font(.system(size: SoftmaxDesignTokens.fontBody * scale, weight: .medium))
+                .foregroundColor(scheme == .dark ? .white : .black)
+        } else {
+            content
+        }
+    }
+}
