@@ -207,6 +207,33 @@ class SpeechActTests(unittest.TestCase):
         with self.assertRaises(InvalidEnvelope):
             encode(env)
 
+    def test_invalid_unicode_is_invalid_envelope(self):
+        env = envelope()
+        for payload in (
+            {'x': '\ud800'},
+            {'\udfff': None},
+            {'x': {'\ud800': None}},
+        ):
+            with self.subTest(payload=repr(payload)):
+                env.payload = payload
+                with self.assertRaises(InvalidEnvelope) as caught:
+                    encode(env)
+                self.assertIsInstance(caught.exception, Error)
+
+    def test_oversized_identity_and_text_reject_before_utf8_copy(self):
+        huge = 50_000
+        env = envelope()
+        env.sender = 'coglet:' + 'a' * huge
+        with self.assertRaises(InvalidEnvelope):
+            encode(env)
+        env = envelope()
+        env.payload = {'x': 'é' * huge}
+        with self.assertRaises(Bounds):
+            encode(env)
+        env.payload = {'é' * huge: None}
+        with self.assertRaises(Bounds):
+            encode(env)
+
     def test_malformed_cbor_cannot_be_normalized_into_an_envelope(self):
         raw = encode(envelope())
         for length in range(len(raw)):

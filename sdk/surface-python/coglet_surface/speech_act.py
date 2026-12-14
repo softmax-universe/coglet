@@ -79,11 +79,19 @@ def _hex_id(value, length):
 
 
 def _coglet_id(value):
-    return type(value) is str and value.startswith('coglet:') and _hex_id(value[7:], 64)
+    return type(value) is str and len(value) == 71 and value.startswith('coglet:') and _hex_id(value[7:], 64)
 
 
-def _utf8_len(text):
-    return len(text.encode('utf-8'))
+def _utf8_len(text, limit):
+    if len(text) > limit:
+        raise Bounds
+    try:
+        size = len(text.encode('utf-8'))
+    except UnicodeEncodeError as exc:
+        raise InvalidEnvelope from exc
+    if size > limit:
+        raise Bounds
+    return size
 
 
 def _payload_value(value, depth, values, budget):
@@ -99,10 +107,7 @@ def _payload_value(value, depth, values, budget):
     charge(1)
     kind = type(value)
     if kind is str:
-        size = _utf8_len(value)
-        if size > MAX_TEXT_BYTES:
-            raise Bounds
-        charge(size)
+        charge(_utf8_len(value, MAX_TEXT_BYTES))
     elif kind is list:
         for item in value:
             _payload_value(item, depth + 1, values, budget)
@@ -110,10 +115,7 @@ def _payload_value(value, depth, values, budget):
         for key, item in value.items():
             if type(key) is not str:
                 raise InvalidEnvelope
-            size = _utf8_len(key)
-            if size > MAX_KEY_BYTES:
-                raise Bounds
-            charge(size + 1)
+            charge(_utf8_len(key, MAX_KEY_BYTES) + 1)
             _payload_value(item, depth + 1, values, budget)
     elif kind is int:
         if not -(2**63) <= value < 2**64:
@@ -139,9 +141,7 @@ def _validate(envelope):
     for key, item in envelope.payload.items():
         if type(key) is not str:
             raise InvalidEnvelope
-        size = _utf8_len(key)
-        if size > MAX_KEY_BYTES:
-            raise Bounds
+        size = _utf8_len(key, MAX_KEY_BYTES)
         if size + 1 > budget[0]:
             raise Bounds
         budget[0] -= size + 1
