@@ -7,7 +7,7 @@ async fn retained_lkg_restore_sigkill_after_reservation() {
     let log = temp.path().join("child.log");
     let stdout = std::fs::File::create(&log).unwrap();
     let mut child = Daemon(Command::new(std::env::current_exe().unwrap())
-        .args(["--ignored", "--exact", "managed_restart::retained_restore_native::retained_lkg_restore_signer_failure_fences_after_reopen", "--nocapture"])
+        .args(["--ignored", "--exact", "operator_saga::managed_restart::retained_restore_native::retained_lkg_restore_signer_failure_fences_after_reopen", "--nocapture"])
         .env("COGLET_TEST_RESTORE_KILL_READY", &ready)
         .stdout(stdout.try_clone().unwrap()).stderr(stdout).spawn().unwrap());
     tokio::time::timeout(Duration::from_secs(100), async {

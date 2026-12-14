@@ -78,7 +78,7 @@ export CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
 export COGLET_MEMORY_WASM=/home/ubuntu/.hermes/kanban/workspaces/t_01a2227414d94696/memory-guest-repair-target/wasm32-wasip1/release/coglet_memory_guest.wasm
 cargo test --offline --locked -j2 -p coglet-hub --lib scoped_memory -- --ignored --nocapture
 cargo test --offline --locked -j2 -p coglet-proto --lib
-cargo test --offline --locked -j2 -p coglet-proto --test authority --test scoped_authority --test delegation
+cargo test --test integration --offline --locked -j2 -p coglet-proto    -- authority:: scoped_authority:: delegation::
 cargo clippy --offline --locked -j2 -p coglet-hub -p coglet-proto --all-targets -- -D warnings
 cargo fmt -p coglet-hub -p coglet-proto --check
 ```

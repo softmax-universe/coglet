@@ -44,8 +44,30 @@ def load_json(path):
                 raise ValueError(f'duplicate JSON key {key}')
             result[key] = value
         return result
-    return json.loads(path.read_text(), object_pairs_hook=pairs,
-                      parse_constant=lambda s: (_ for _ in ()).throw(ValueError(s)))
+    value = json.loads(path.read_text(), object_pairs_hook=pairs,
+                       parse_constant=lambda s: (_ for _ in ()).throw(ValueError(s)))
+    return expand_router2_patch(value)
+
+
+def expand_router2_patch(value):
+    """Expand fixed local fixture references, never protocol/wire references."""
+    shared = None
+
+    def expand(item):
+        nonlocal shared
+        if isinstance(item, dict):
+            if '$router2_patch' in item:
+                if set(item) != {'$router2_patch'}:
+                    raise ValueError('invalid router2 patch reference')
+                if shared is None:
+                    shared = json.loads((SUITES / 'fixtures/router2-patch.fixture').read_text())
+                return shared[item['$router2_patch']]
+            return {k: expand(v) for k, v in item.items()}
+        if isinstance(item, list):
+            return [expand(v) for v in item]
+        return item
+
+    return expand(value)
 
 
 def millis(value):

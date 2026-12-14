@@ -70,7 +70,7 @@ provider reservation. Other provider paths remain unsupported.
 
 Qualification commands (positive test execution required):
 
-    cargo test --locked -p coglet-hub --features factory-source --test factory_source -- --test-threads=1
+    cargo test --test promotion --locked -p coglet-hub --features factory-source  -- factory_source:: --test-threads=1
     cargo test --locked -p coglet-hub --features factory-source --lib source_clock_fence
     bash coglets/factory/check.sh
 

@@ -16,4 +16,4 @@ export COGLET_ECHO_SMOKE_WASM="$ROOT/target/m1-guests/wasm32-unknown-unknown/rel
 cargo test --release --locked -p coglet-runtime --features native-engine --test m1 -- --ignored --test-threads=1 --nocapture
 COGLET_ECHO_SMOKE_WASM="$ROOT/target/m1-guests/wasm32-unknown-unknown/release/coglet_echo.wasm" \
   cargo test --release --locked -p coglet-runtime --features native-engine \
-  --test native_operational socket_compiled_echo_timer_wake_starts_executes_and_stops -- --ignored --nocapture --test-threads=1
+  --test native native_operational::socket_compiled_echo_timer_wake_starts_executes_and_stops -- --ignored --nocapture --test-threads=1

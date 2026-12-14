@@ -1,5 +1,5 @@
 ---
-status: idea
+status: shipped
 priority: medium
 issue: 662
 source: "A Layered Protocol Architecture for the Internet of Agents (Fleming et al., Cisco Research, NeurIPS 2026 AgenticOS, arXiv:2511.19699)"
@@ -40,6 +40,16 @@ Cross-coglet routing and external MCP/A2A bridges risk proliferating ad-hoc stat
 - **No open-internet RDF/ontology negotiation:** Do not adopt heavyweight semantic-web ontology alignment or dynamic schema negotiation protocols.
 - **No `N:N` population consensus:** Coordination stays pairwise/scoped across addressed coglets and `Router` boundaries, not global multi-agent quorum voting.
 - **No new transport daemon or Wasm ABI break:** L8 envelopes and L9 `IntentReport` grounding fields layer cleanly onto existing `iroh` ALPN / MCP / A2A transports and host/SDK boundaries without breaking the frozen `spec-v0` Wasm ABI.
+
+## Shipped scope
+
+The L8 slice ships an additive typed `coglet_proto::speech_act` envelope codec,
+with strict core deterministic CBOR, bounded payloads and offline acceptance test
+`cargo test --locked -p coglet-proto --test speech_act_envelope`. It does not
+register new frozen router messages, route envelopes, authorize effects or add a
+broker. Router/Presence transport and MCP/A2A bridge integration below remain
+future work; L9 grounding is tracked independently in PR #758. `shipped` here
+records this bounded L8 library slice, not completion of all proposed integration.
 
 ## Acceptance Criteria
 

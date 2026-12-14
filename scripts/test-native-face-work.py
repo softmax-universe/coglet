@@ -10,7 +10,7 @@ from pathlib import Path
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
-TEST = "installed_slice::compiled_face::compiled_face_work_intent_crosses_distinct_sources_and_native_peered_executor"
+TEST = "work_router::installed_slice::compiled_face::compiled_face_work_intent_crosses_distinct_sources_and_native_peered_executor"
 
 
 def main():
@@ -35,11 +35,11 @@ def main():
     # Explicit ignored selector: ordinary Cargo discovery does not run native
     # subprocess prerequisites. Exact + nonzero inventory prevent an empty pass.
     listing = subprocess.check_output(
-        ["cargo", "test", "--locked", "-p", "coglet-hub", "--test", "work_router",
+        ["cargo", "test", "--locked", "-p", "coglet-hub", "--test", "work",
          TEST, "--", "--ignored", "--exact", "--list"], cwd=ROOT, env=env, text=True)
     if f"{TEST}: test" not in listing.splitlines():
         raise RuntimeError("compiled Face native regression missing from test inventory")
-    run("cargo", "test", "--locked", "-p", "coglet-hub", "--test", "work_router",
+    run("cargo", "test", "--locked", "-p", "coglet-hub", "--test", "work",
         TEST, "--", "--ignored", "--exact", "--nocapture")
 
 

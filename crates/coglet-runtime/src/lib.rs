@@ -54,6 +54,7 @@ mod filesystem;
 mod guest_read;
 mod heard;
 mod host;
+pub mod invoke_budget;
 mod journal;
 mod log_stream;
 pub use log_stream::{LogAppend, MAX_ENTRY_BYTES};
@@ -73,6 +74,7 @@ mod receiver_action_driver;
 #[path = "../../coglet-proto/src/retired_method.rs"]
 mod retired_method;
 mod router;
+pub mod session_taint;
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "ios"))]
 pub mod socket;
 mod surface;

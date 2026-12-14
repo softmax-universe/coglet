@@ -14,6 +14,12 @@ import softmax_mac_tree_hash
 
 
 class SharedInputsTests(unittest.TestCase):
+    def test_relocated_app_peer_tests_retain_mac_selection_and_tree_hashing(self):
+        path = "crates/coglet-mock/tests/support/app_surface_peer.rs"
+        self.assertTrue(inputs.needs_mac([path]))
+        self.assertTrue(inputs.needs_ui_app([path]))
+        self.assertTrue(inputs.is_mac_tree_input(path))
+
     def test_adapters_share_policy_functions(self):
         self.assertIs(ci_paths.is_skip_safe, inputs.is_skip_safe)
         self.assertIs(softmax_mac_paths.is_mac_path, inputs.is_mac_path)

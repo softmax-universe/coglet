@@ -14,6 +14,7 @@ use std::{
 
 pub mod backup;
 pub mod enrollment;
+pub mod hub_export;
 pub mod journal_query;
 pub mod operator;
 pub mod process;

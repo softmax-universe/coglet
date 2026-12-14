@@ -99,10 +99,10 @@ feature; the default Router build does not link the native evaluator. The requir
 `r3-qualification` feature enables it and `check_r3.py --publication` requires both
 the complete build suite and the named installed publication proof before sealing.
 `cargo build --locked -p coglet-transform --bins` prepares the real transform and
-native smoke evaluator. `cargo test --locked -p coglet-hub --features optimizer-operator --test build` exercises
+native smoke evaluator. `cargo test --test promotion --locked -p coglet-hub --features optimizer-operator ` exercises -- build::
 operator UID, exact bindings, Factory signature/done status, revoked epochs,
 clock regression, terminal evaluations and wrong-environment refusal.
-`cargo test --locked -p coglet-hub --features optimizer-operator --test operator_saga
+`cargo test --test promotion --locked -p coglet-hub --features optimizer-operator  -- operator_saga::
 installed_r3_uses_authenticated_operator_and_exact_native_evaluation` composes a
 real signed receiver basis and one-shot reserved installed-R3 publication. It
 observes actual encrypted receiver application and matching producer/receipt custody,
