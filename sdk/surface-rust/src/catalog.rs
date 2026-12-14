@@ -4,6 +4,8 @@
 //! every operation are validated against the generated `coglet-types` schemas, because
 //! a valid generic envelope is not a valid operation (bindings.md).
 
+pub mod tool_deferral;
+
 use serde_json::Value as Json;
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
