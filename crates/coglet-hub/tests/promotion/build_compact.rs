@@ -2,6 +2,7 @@
 use coglet_hub::Store;
 use coglet_proto::manage_patch::Patch;
 use serde_json::json;
+#[allow(dead_code)]
 #[path = "../build/fixture.rs"]
 mod build_fixture;
 #[path = "../build/signing_fixture.rs"]

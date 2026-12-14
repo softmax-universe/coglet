@@ -1,3 +1,4 @@
+#![allow(clippy::module_inception)]
 //! Test-only synchronization before observing an unchanged lifecycle WAL.
 #[path = "../support/wal_snapshot.rs"]
 mod wal_snapshot;

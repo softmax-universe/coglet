@@ -1,3 +1,5 @@
+// Former binaries intentionally keep independent fixture modules and state.
+#![allow(clippy::duplicate_mod)]
 // Domain harness: keep each former integration binary in its own namespace.
 #[path = "work/installed_work_host.rs"]
 mod installed_work_host;
