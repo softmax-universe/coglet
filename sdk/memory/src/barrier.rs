@@ -8,18 +8,24 @@
 //! [`Error::Behind`]. It is never handed pre-barrier (stale or torn) state. A
 //! stalled writer is released with `abandon`, which skips its sequence number.
 //!
-//! Reads are checked against the latest version's [`Descriptor`]: a reader that is
-//! neither the owner nor in its `sharing` policy gets [`Error::Denied`], the same
-//! error as for an absent entity, so a refusal does not reveal existence. A denied
-//! latest version never falls back to an older readable one.
+//! Entities are namespaced by owner (`(owner, entity)`), so one owner can neither
+//! overwrite nor probe another's entity names. Reads are checked against the latest
+//! version's [`Descriptor`]: a reader that is neither the owner nor in its `sharing`
+//! policy gets [`Error::Denied`], the same error as for an absent entity, so a
+//! refusal does not reveal existence. A denied latest version never falls back to an
+//! older readable one.
 //!
-//! The owner serializes access (e.g. `Arc<Mutex<Store>>`). A `Store` clone is a
-//! point-in-time snapshot used for rollback controls; sequence numbers are not
-//! reused because a restored store simply continues from the snapshot's own counter.
+//! The owner serializes access (e.g. `Arc<Mutex<Store>>`). Cloning a `Store` makes a
+//! point-in-time snapshot for rollback controls with a NEW identity: tickets issued
+//! by the original are refused by the clone, so a reused sequence number cannot be
+//! confused. A ticket that is neither published nor abandoned stalls the barrier,
+//! bounded by [`MAX_PENDING`]; the owner must abandon it.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use crate::authority::{self, Authority, Descriptor};
+use crate::quarantine::MAX_PROVENANCE;
 use crate::{MAX_ID_BYTES, MAX_RECORDS, MAX_TEXT_BYTES};
 
 pub type Seq = u64;
@@ -38,6 +44,8 @@ pub enum Error {
     Behind,
     /// Ticket already published/abandoned, or from another store.
     UnknownTicket,
+    /// A derivation source changed after the pin it was read at.
+    Stale,
     Authority(authority::Error),
 }
 
@@ -74,6 +82,7 @@ impl Version {
 #[derive(Debug)]
 pub struct Ticket {
     seq: Seq,
+    domain: Arc<()>,
 }
 
 impl Ticket {
@@ -91,13 +100,29 @@ struct Pending {
     skip: bool,
 }
 
-#[derive(Debug, Clone, Default)]
+type Key = (String, String);
+
+#[derive(Debug, Default)]
 pub struct Store {
     last: Seq,
     head: Seq,
-    versions: BTreeMap<String, Vec<Version>>,
+    versions: BTreeMap<Key, Vec<Version>>,
     pending: BTreeMap<Seq, Pending>,
     count: usize,
+    domain: Arc<()>,
+}
+
+impl Clone for Store {
+    fn clone(&self) -> Self {
+        Self {
+            last: self.last,
+            head: self.head,
+            versions: self.versions.clone(),
+            pending: self.pending.clone(),
+            count: self.count,
+            domain: Arc::new(()),
+        }
+    }
 }
 
 impl Store {
@@ -106,8 +131,8 @@ impl Store {
         self.head
     }
 
-    /// Reserve the next sequence number. The entity's owner is fixed by its first
-    /// stage/publish; a different owner can neither append to it nor race to claim it.
+    /// Reserve the next sequence number. The write lands in the descriptor owner's
+    /// own namespace.
     pub fn stage(
         &mut self,
         entity: &str,
@@ -123,22 +148,6 @@ impl Store {
         {
             return Err(Error::Limit);
         }
-        let published = self
-            .versions
-            .get(entity)
-            .and_then(|v| v.first())
-            .map(|v| v.descriptor.owner());
-        let staged = self
-            .pending
-            .values()
-            .find(|p| p.entity == entity)
-            .map(|p| p.descriptor.owner());
-        if published
-            .or(staged)
-            .is_some_and(|o| o != descriptor.owner())
-        {
-            return Err(Error::Denied);
-        }
         let seq = self.last.checked_add(1).ok_or(Error::Exhausted)?;
         self.last = seq;
         self.pending.insert(
@@ -151,7 +160,10 @@ impl Store {
                 skip: false,
             },
         );
-        Ok(Ticket { seq })
+        Ok(Ticket {
+            seq,
+            domain: self.domain.clone(),
+        })
     }
 
     /// Mark the write ready, then advance `head` over the contiguous ready prefix.
@@ -165,6 +177,9 @@ impl Store {
     }
 
     fn finish(&mut self, ticket: Ticket, skip: bool) -> Result<Seq, Error> {
+        if !Arc::ptr_eq(&ticket.domain, &self.domain) {
+            return Err(Error::UnknownTicket);
+        }
         let slot = self
             .pending
             .get_mut(&ticket.seq)
@@ -180,11 +195,14 @@ impl Store {
             }
             let (seq, p) = entry.remove_entry();
             if !p.skip {
-                self.versions.entry(p.entity).or_default().push(Version {
-                    seq,
-                    text: p.text,
-                    descriptor: p.descriptor,
-                });
+                self.versions
+                    .entry((p.descriptor.owner().to_owned(), p.entity))
+                    .or_default()
+                    .push(Version {
+                        seq,
+                        text: p.text,
+                        descriptor: p.descriptor,
+                    });
                 self.count += 1;
             }
             self.head = seq;
@@ -203,14 +221,21 @@ impl Store {
         self.publish(ticket)
     }
 
-    /// Latest version as of `pin`. Refuses with `Behind` until `head >= pin`.
-    pub fn read(&self, reader: &str, entity: &str, pin: Seq) -> Result<&Version, Error> {
+    /// Latest version of `owner`'s `entity` as of `pin`. Refuses with `Behind` until
+    /// `head >= pin`.
+    pub fn read(
+        &self,
+        reader: &str,
+        owner: &str,
+        entity: &str,
+        pin: Seq,
+    ) -> Result<&Version, Error> {
         if pin > self.head {
             return Err(Error::Behind);
         }
         let latest = self
             .versions
-            .get(entity)
+            .get(&(owner.to_owned(), entity.to_owned()))
             .and_then(|v| v.last())
             .ok_or(Error::Denied)?;
         if !latest.descriptor.readable_by(reader) {
@@ -222,7 +247,8 @@ impl Store {
     /// Derive a summary owned by `deriver` from sources read at `pin`. The new
     /// descriptor takes the minimum authority and the intersected audience of the
     /// sources (see [`authority::derive`]); an unreadable source refuses the whole
-    /// derivation.
+    /// derivation. Sources are `(owner, entity)` pairs. The caller computed `text`
+    /// from the state at `pin`, so a source that changed after `pin` is `Stale`.
     #[allow(clippy::too_many_arguments)]
     pub fn derive(
         &mut self,
@@ -230,13 +256,20 @@ impl Store {
         entity: &str,
         text: &str,
         scope: &str,
-        sources: &[&str],
+        sources: &[(&str, &str)],
         requested: Authority,
         pin: Seq,
     ) -> Result<Seq, Error> {
+        if sources.len() > MAX_PROVENANCE {
+            return Err(Error::Limit);
+        }
         let mut found = Vec::with_capacity(sources.len());
-        for id in sources {
-            found.push(self.read(deriver, id, pin)?.descriptor.clone());
+        for (owner, id) in sources {
+            let v = self.read(deriver, owner, id, pin)?;
+            if v.seq > pin {
+                return Err(Error::Stale);
+            }
+            found.push(v.descriptor.clone());
         }
         let refs: Vec<&Descriptor> = found.iter().collect();
         let descriptor = authority::derive(deriver, scope, &refs, requested)?;
@@ -280,11 +313,14 @@ pub enum Verdict {
 }
 
 /// Promote only if the treatment gains at least `margin` (min 1) over baseline AND every
-/// control stays within `tolerance` of baseline.
+/// control stays within `tolerance` (capped below `margin`) of baseline.
 pub fn attribute(arms: &Arms, margin: u32, tolerance: u32) -> Verdict {
     // Gains are differences, never `baseline + margin`, so nothing can saturate into
-    // a false promote. A zero margin still demands a strictly positive gain.
-    if arms.treatment.saturating_sub(arms.baseline) < margin.max(1) {
+    // a false promote. A zero margin still demands a strictly positive gain, and a
+    // control that reproduces the whole required gain is never within tolerance.
+    let margin = margin.max(1);
+    let tolerance = tolerance.min(margin - 1);
+    if arms.treatment.saturating_sub(arms.baseline) < margin {
         return Verdict::NoGain;
     }
     let leaked: Vec<Control> = [

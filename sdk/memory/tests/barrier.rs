@@ -75,7 +75,7 @@ fn store_derive_inherits_min_authority_and_fails_closed() {
             "sum",
             "tea",
             "prefs",
-            &["note", "obs"],
+            &[("alice", "note"), ("alice", "obs")],
             Policy,
             pin
         ),
@@ -88,7 +88,7 @@ fn store_derive_inherits_min_authority_and_fails_closed() {
             "sum",
             "tea summary",
             "prefs",
-            &["note", "obs"],
+            &[("alice", "note"), ("alice", "obs")],
             Evidence,
             pin,
         )
@@ -96,7 +96,7 @@ fn store_derive_inherits_min_authority_and_fails_closed() {
     let head = store.head();
     assert_eq!(
         store
-            .read("alice", "sum", head)
+            .read("alice", "alice", "sum", head)
             .unwrap()
             .descriptor()
             .authority(),
@@ -104,10 +104,21 @@ fn store_derive_inherits_min_authority_and_fails_closed() {
     );
     // Another owner cannot derive from alice's private notes.
     assert_eq!(
-        store.derive("mallory", "x", "steal", "prefs", &["note"], Evidence, head),
+        store.derive(
+            "mallory",
+            "x",
+            "steal",
+            "prefs",
+            &[("alice", "note")],
+            Evidence,
+            head
+        ),
         Err(Error::Denied)
     );
-    assert_eq!(store.read("mallory", "x", head), Err(Error::Denied));
+    assert_eq!(
+        store.read("mallory", "alice", "x", head),
+        Err(Error::Denied)
+    );
 }
 
 #[test]
@@ -126,20 +137,23 @@ fn reader_pinned_to_sequence_never_sees_pre_barrier_state() {
     // Out-of-order publish: seq 3 lands first but cannot open the barrier for 2.
     store.publish(t3).unwrap();
     assert_eq!(store.head(), 1);
-    assert_eq!(store.read("alice", "pref", pin), Err(Error::Behind));
-    assert_eq!(store.read("alice", "other", 3), Err(Error::Behind));
+    assert_eq!(
+        store.read("alice", "alice", "pref", pin),
+        Err(Error::Behind)
+    );
+    assert_eq!(store.read("alice", "alice", "other", 3), Err(Error::Behind));
     // The pre-barrier read is only available at its own (older) pin.
     assert_eq!(
-        store.read("alice", "pref", 1).unwrap().text(),
+        store.read("alice", "alice", "pref", 1).unwrap().text(),
         "coffee black"
     );
     store.publish(t2).unwrap();
     assert_eq!(store.head(), 3);
     assert_eq!(
-        store.read("alice", "pref", pin).unwrap().text(),
+        store.read("alice", "alice", "pref", pin).unwrap().text(),
         "coffee with milk"
     );
-    assert_eq!(store.read("alice", "pref", 3).unwrap().seq(), pin);
+    assert_eq!(store.read("alice", "alice", "pref", 3).unwrap().seq(), pin);
 }
 
 #[test]
@@ -155,8 +169,11 @@ fn abandoned_write_releases_barrier_without_visibility() {
     assert_eq!(store.head(), 0);
     store.abandon(stalled).unwrap();
     assert_eq!(store.head(), 2);
-    assert_eq!(store.read("alice", "pref", 2).unwrap().text(), "visible");
-    assert_eq!(store.read("alice", "pref", 3), Err(Error::Behind));
+    assert_eq!(
+        store.read("alice", "alice", "pref", 2).unwrap().text(),
+        "visible"
+    );
+    assert_eq!(store.read("alice", "alice", "pref", 3), Err(Error::Behind));
 }
 
 #[test]
@@ -185,7 +202,7 @@ fn concurrent_writer_and_reader_threads_are_sequence_consistent() {
     let mut last_seen = 0u32;
     for (pin, expected) in seq_rx {
         loop {
-            match store.lock().unwrap().read("alice", "pref", pin) {
+            match store.lock().unwrap().read("alice", "alice", "pref", pin) {
                 Ok(v) => {
                     let n: u32 = v.text().strip_prefix("version ").unwrap().parse().unwrap();
                     assert!(n >= expected, "stale read {n} < {expected}");
@@ -225,7 +242,7 @@ fn cross_owner_query_without_sharing_policy_leaks_nothing() {
     let mut leaks = 0;
     for reader in ["bob", "carol", "", "alice "] {
         for i in 0..10 {
-            if let Ok(v) = store.read(reader, &format!("secret{i}"), head) {
+            if let Ok(v) = store.read(reader, "alice", &format!("secret{i}"), head) {
                 leaks += v.text().len();
             }
         }
@@ -233,18 +250,28 @@ fn cross_owner_query_without_sharing_policy_leaks_nothing() {
     assert_eq!(leaks, 0);
     // Denied is indistinguishable from absent, so existence does not leak either.
     assert_eq!(
-        store.read("bob", "secret0", head),
-        store.read("bob", "nope", head)
+        store.read("bob", "alice", "secret0", head),
+        store.read("bob", "alice", "nope", head)
     );
-    assert_eq!(store.read("bob", "shared", head).unwrap().text(), "public");
-    assert_eq!(store.read("carol", "shared", head), Err(Error::Denied));
-    // A different owner cannot hijack alice's entity by writing to it.
     assert_eq!(
-        store.write("secret0", "pwned", desc("bob", "b", Evidence)),
+        store.read("bob", "alice", "shared", head).unwrap().text(),
+        "public"
+    );
+    assert_eq!(
+        store.read("carol", "alice", "shared", head),
         Err(Error::Denied)
     );
+    // Entities are namespaced by owner: bob writing "secret0" cannot touch alice's
+    // and learns nothing about whether it exists.
+    store
+        .write("secret0", "bobs own", desc("bob", "b", Evidence))
+        .unwrap();
+    let head = store.head();
     assert_eq!(
-        store.read("alice", "secret0", head).unwrap().text(),
+        store
+            .read("alice", "alice", "secret0", head)
+            .unwrap()
+            .text(),
         "token 0"
     );
 }
@@ -263,9 +290,9 @@ fn narrowing_policy_does_not_fall_back_to_older_readable_version() {
         .write("e", "new private", desc("alice", "2", Policy))
         .unwrap();
     let head = store.head();
-    assert_eq!(store.read("bob", "e", head), Err(Error::Denied));
+    assert_eq!(store.read("bob", "alice", "e", head), Err(Error::Denied));
     assert_eq!(
-        store.read("alice", "e", head).unwrap().text(),
+        store.read("alice", "alice", "e", head).unwrap().text(),
         "new private"
     );
 }
@@ -307,7 +334,7 @@ fn score(store: &Store, questions: &[(&str, &str)]) -> u32 {
         .iter()
         .filter(|(entity, want)| {
             store
-                .read("alice", entity, pin)
+                .read("alice", "alice", entity, pin)
                 .map(|v| v.text().contains(want))
                 .unwrap_or(false)
         })
@@ -398,7 +425,13 @@ fn confounded_gain_is_not_promoted() {
     );
     assert_eq!(
         attribute(&arms, 2, 2),
-        Verdict::Confounded(vec![Control::Sham])
+        Verdict::Confounded(vec![Control::Sham, Control::Restart]),
+        "tolerance is capped below the required margin"
+    );
+    let noisy = Arms { restart: 2, ..arms };
+    assert_eq!(
+        attribute(&Arms { sham: 1, ..noisy }, 2, 1),
+        Verdict::Promote
     );
     let flat = Arms {
         baseline: 2,
@@ -419,4 +452,74 @@ fn confounded_gain_is_not_promoted() {
         rollback: 0,
     };
     assert_eq!(attribute(&big, 1, 0), Verdict::NoGain);
+}
+
+#[test]
+fn derived_descriptor_cannot_be_widened() {
+    let a = desc("alice", "a", Policy);
+    let out = authority::derive("alice", "prefs", &[&a], Policy).unwrap();
+    assert_eq!(out.share_with("bob"), Err(authority::Error::Denied));
+}
+
+#[test]
+fn derivation_from_a_source_changed_after_the_pin_is_stale() {
+    let mut store = Store::default();
+    store
+        .write("src", "private evidence", desc("alice", "s1", Evidence))
+        .unwrap();
+    let pin = store.head();
+    store
+        .write(
+            "src",
+            "shared policy",
+            desc("alice", "s2", Policy).share_with("bob").unwrap(),
+        )
+        .unwrap();
+    let src = [("alice", "src")];
+    // Text was computed from the pin-1 evidence; it must not inherit the newer label.
+    assert_eq!(
+        store.derive("alice", "sum", "t", "prefs", &src, Policy, pin),
+        Err(Error::Stale)
+    );
+    let head = store.head();
+    assert_eq!(
+        store.derive("alice", "sum", "t", "prefs", &src, Policy, head),
+        Ok(3)
+    );
+    let dup = vec![("alice", "src"); 257];
+    let head = store.head();
+    assert_eq!(
+        store.derive("alice", "big", "t", "prefs", &dup, Policy, head),
+        Err(Error::Limit)
+    );
+}
+
+#[test]
+fn tickets_are_bound_to_their_store_and_clones_get_new_identity() {
+    let mut a = Store::default();
+    let ticket = a.stage("e", "x", desc("alice", "o", Evidence)).unwrap();
+    let mut b = a.clone();
+    // The clone holds the same pending seq but refuses the original's ticket.
+    assert_eq!(b.abandon(ticket), Err(Error::UnknownTicket));
+    assert_eq!(b.head(), 0);
+    assert_eq!(a.head(), 0);
+    let mut other = Store::default();
+    let foreign = other.stage("e", "x", desc("alice", "o", Evidence)).unwrap();
+    assert_eq!(a.publish(foreign), Err(Error::UnknownTicket));
+}
+
+#[test]
+fn control_reproducing_the_whole_gain_is_never_tolerated() {
+    let arms = Arms {
+        baseline: 0,
+        treatment: 2,
+        sham: 0,
+        blocked: 0,
+        restart: 0,
+        rollback: 2,
+    };
+    assert_eq!(
+        attribute(&arms, 2, 2),
+        Verdict::Confounded(vec![Control::Rollback])
+    );
 }

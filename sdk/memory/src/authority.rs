@@ -33,6 +33,7 @@ pub struct Descriptor {
     origins: BTreeSet<String>,
     authority: Authority,
     sharing: BTreeSet<String>,
+    derived: bool,
 }
 
 fn valid_id(id: &str) -> bool {
@@ -56,11 +57,16 @@ impl Descriptor {
             origins: BTreeSet::from([origin.to_owned()]),
             authority,
             sharing: BTreeSet::new(),
+            derived: false,
         })
     }
 
     /// Add `reader` to the sharing policy. The owner is always implicitly allowed.
+    /// A derived descriptor's audience is fixed by its sources and cannot be widened.
     pub fn share_with(mut self, reader: &str) -> Result<Self, Error> {
+        if self.derived {
+            return Err(Error::Denied);
+        }
         if !valid_id(reader) {
             return Err(Error::Invalid);
         }
@@ -144,5 +150,6 @@ pub fn derive(
         origins,
         authority: requested,
         sharing,
+        derived: true,
     })
 }
