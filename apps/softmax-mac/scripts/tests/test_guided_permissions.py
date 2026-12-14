@@ -65,6 +65,10 @@ class GuidedPermissionsTests(unittest.TestCase):
         self.assertIn(".modifier(SettingsBodyText())", source)
         self.assertIn(".softmaxFont(SoftmaxDesignTokens.fontBody)", source)
         self.assertNotIn(".foregroundStyle(.primary)", source)
+        body = (APP / "SettingsRowText.swift").read_text().split("struct SettingsBodyText", 1)[1]
+        self.assertIn(".font(.system(size: SoftmaxDesignTokens.fontBody * scale))", body)
+        self.assertNotIn("weight:", body)
+        self.assertIn(".listRowBackground(scheme == .dark ? Color.black : Color.white)", body)
         permissions = (APP / "PermissionsSettings.swift").read_text()
         self.assertIn("Text(guidance).modifier(SettingsRowText())", permissions)
 
