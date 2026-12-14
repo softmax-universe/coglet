@@ -454,7 +454,15 @@ impl Router {
             )
             .map(drop);
         }
-        if !s.safety.allowed(&skill.trigger) {
+        // Reviewed local emergency reflexes need no remote-memory installation.
+        // An explicit memory binding still owns its version/set-aside checks;
+        // ordinary skills remain fail-closed when memory is unavailable.
+        let local_reflex = skill.priority > 0
+            && s.safety
+                .config
+                .as_ref()
+                .is_some_and(|c| !c.skills.contains_key(&skill.trigger));
+        if !local_reflex && !s.safety.allowed(&skill.trigger) {
             if let Some(entry) = s.safety.banned(&skill.trigger).cloned()
                 && entry.rollback_version.is_some()
             {
