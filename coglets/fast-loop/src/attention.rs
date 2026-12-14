@@ -490,26 +490,25 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<()> {
                 Err(_) => Output::Refused,
             };
             outputs.push(output);
-        } else if event["kind"] == "action.outcome" || event["kind"] == "runtime.action_rejected" {
-            if let Some(t) = &cp.transfer
-                && event["payload"]["id"] == t.id
-                && correlation == t.correlation
-                && (source == crate::COGLET
-                    || config.memory.as_ref().is_some_and(|m| m.source == source))
+        } else if (event["kind"] == "action.outcome" || event["kind"] == "runtime.action_rejected")
+            && let Some(t) = &cp.transfer
+            && event["payload"]["id"] == t.id
+            && correlation == t.correlation
+            && (source == crate::COGLET
+                || config.memory.as_ref().is_some_and(|m| m.source == source))
+        {
+            // Runtime rejections never commit memory, even if malformed code
+            // somewhere supplied a success-shaped payload.
+            if event["kind"] == "action.outcome"
+                && event["payload"]["status"] == "succeeded"
+                && config.memory.as_ref().is_some_and(|m| m.source == source)
             {
-                // Runtime rejections never commit memory, even if malformed code
-                // somewhere supplied a success-shaped payload.
-                if event["kind"] == "action.outcome"
-                    && event["payload"]["status"] == "succeeded"
-                    && config.memory.as_ref().is_some_and(|m| m.source == source)
-                {
-                    cp.attention.acknowledge()?;
-                    outputs.push(Output::Noted {
-                        generation: cp.attention.generation,
-                    });
-                }
-                cp.transfer = None;
+                cp.attention.acknowledge()?;
+                outputs.push(Output::Noted {
+                    generation: cp.attention.generation,
+                });
             }
+            cp.transfer = None;
         }
         cp.cursor = cp.cursor.checked_add(1).ok_or(ResourceExhausted)?;
         cp.offset = offset;
