@@ -53,7 +53,7 @@ impl Config {
 
 fn action(index: usize) -> Value {
     json!({"coglet":OWNER,"id":format!("{:032x}", index + 1),"capability":"expression.set_expression",
-        "args":{"expression":"happy","intensity":500,"duration_ms":10},"deadline":120_000_000,
+        "args":{"expression":"happy","intensity":500,"duration_ms":10},"deadline":30_000_000,
         "correlation_id":"44444444444444444444444444444444"})
 }
 
