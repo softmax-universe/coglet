@@ -39,6 +39,10 @@ pub enum Command {
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Query {
+    Bundle {
+        id: String,
+        context: super::composition::BundleContext,
+    },
     Safety,
     AgentBlocks,
     Voxel {
@@ -194,6 +198,12 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         return Err(HostError::InvalidArgument);
                     }
                     match query {
+                        Query::Bundle { id, context } => json!(
+                            state
+                                .memory
+                                .bundle(&coworld, &id, &context)
+                                .map_err(invalid)?
+                        ),
                         Query::Safety => state.memory.safety_snapshot(),
                         Query::AgentBlocks => state.memory.agent_blocks(),
                         Query::Voxel { at } => json!(state.memory.world().occupancy(at)),
