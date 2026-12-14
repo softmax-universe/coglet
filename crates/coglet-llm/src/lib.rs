@@ -19,6 +19,7 @@ mod policies;
 pub mod pool_http;
 pub mod realtime_token;
 pub mod recovery;
+pub mod sfmd_view;
 #[cfg(feature = "runtime-authority")]
 pub mod runtime_authority;
 pub mod transaction;
