@@ -324,12 +324,30 @@ impl Gateway {
         self.dispatch_queued(Some((coglet, id)), authorize, select)
     }
 
+    fn refresh_task_service(&self) -> Result<()> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT DISTINCT coglet FROM requests WHERE state='queued'")
+            .map_err(db)?;
+        let owners = stmt.query_map([], |r| r.get::<_, String>(0)).map_err(db)?;
+        let mut runnable = Vec::new();
+        for owner in owners {
+            if let Some((scope, _)) = self.task_scopes.get(&owner.map_err(db)?) {
+                runnable.push(scope.clone());
+            }
+        }
+        let all: Vec<_> = self.task_scopes.values().map(|(s, _)| s.clone()).collect();
+        task_scope::TaskScope::refresh_service(&all, &runnable)
+            .map_err(|e| format!("task scope: {e:?}"))
+    }
+
     fn dispatch_queued(
         &mut self,
         only: Option<(&str, &str)>,
         mut authorize: impl FnMut(&Call) -> Result<()>,
         mut select: impl FnMut(&Call) -> Result<Completion>,
     ) -> Result<bool> {
+        self.refresh_task_service()?;
         // Choose by shared root service; preserve ordinal order for ties and
         // legacy unscoped callers. The transaction still claims exactly one row.
         let chosen = if only.is_none() && !self.task_scopes.is_empty() {

@@ -51,6 +51,8 @@ struct Node {
 struct Tree {
     nodes: Vec<Node>,
     weight: u32,
+    service: u64,
+    active: bool,
 }
 
 /// Clones retain the same node and root counters; cloning is not delegation.
@@ -87,7 +89,49 @@ impl TaskScope {
     /// Root-program virtual service, shared by every descendant and transport.
     pub fn virtual_service(&self) -> Result<(u64, u32), TaskScopeError> {
         let tree = self.tree.lock().map_err(|_| TaskScopeError::Poisoned)?;
-        Ok((tree.nodes[0].usage.calls, tree.weight))
+        Ok((tree.service, tree.weight))
+    }
+
+    /// Refresh the scheduling domain's runnable roots before choosing a call.
+    /// Idle roots retain service but cannot accumulate catch-up entitlement.
+    pub fn refresh_service(all: &[Self], runnable: &[Self]) -> Result<(), TaskScopeError> {
+        let mut floor: Option<(u64, u32)> = None;
+        for scope in all {
+            let tree = scope.tree.lock().map_err(|_| TaskScopeError::Poisoned)?;
+            if tree.active
+                && floor.is_none_or(|(s, w)| {
+                    u128::from(tree.service) * u128::from(w)
+                        < u128::from(s) * u128::from(tree.weight)
+                })
+            {
+                floor = Some((tree.service, tree.weight));
+            }
+        }
+        if floor.is_none() {
+            for scope in all {
+                let (s, w) = scope.virtual_service()?;
+                if floor.is_none_or(|(v, weight)| {
+                    u128::from(s) * u128::from(weight) > u128::from(v) * u128::from(w)
+                }) {
+                    floor = Some((s, w));
+                }
+            }
+        }
+        for scope in all {
+            let mut tree = scope.tree.lock().map_err(|_| TaskScopeError::Poisoned)?;
+            let active = runnable.iter().any(|s| scope.shares_root(s));
+            if active && !tree.active {
+                if let Some((service, weight)) = floor {
+                    let service = (u128::from(service) * u128::from(tree.weight))
+                        .div_ceil(u128::from(weight));
+                    tree.service = tree
+                        .service
+                        .max(u64::try_from(service).map_err(|_| TaskScopeError::Calls)?);
+                }
+            }
+            tree.active = active;
+        }
+        Ok(())
     }
 
     pub fn envelope(&self) -> &TaskEnvelope {
@@ -199,6 +243,7 @@ impl TaskScope {
             }
             cursor = node.parent;
         }
+        tree.service = tree.service.checked_add(1).ok_or(TaskScopeError::Calls)?;
         cursor = Some(self.node);
         while let Some(id) = cursor {
             let node = &mut tree.nodes[id];
@@ -279,6 +324,8 @@ impl<T> TaskScopeRouter<T> {
         let root = TaskScope {
             tree: Arc::new(Mutex::new(Tree {
                 weight,
+                service: 0,
+                active: false,
                 nodes: vec![Node {
                     envelope: envelope.clone(),
                     parent: None,

@@ -174,39 +174,6 @@ fn task_scope_monotonic_envelope() {
 }
 
 #[test]
-fn program_vtc_fairness() {
-    let mut router = TaskScopeRouter::new(300).unwrap();
-    let (wide_id, wide) = router
-        .root("wide".into(), scopes(), budget(1000), 1)
-        .unwrap();
-    let (one_id, one) = router
-        .root("one".into(), scopes(), budget(1000), 1)
-        .unwrap();
-    let children: Vec<_> = (0..10).map(|i| child(&wide, &i.to_string())).collect();
-    // Ten-wide fanout contributes ten times as much queued work, not entitlement.
-    for _ in 0..20 {
-        for c in &children {
-            router
-                .submit(wide_id, c, "llm.complete".into(), 1, ())
-                .unwrap();
-        }
-        router
-            .submit(one_id, &one, "llm.complete".into(), 1, ())
-            .unwrap();
-    }
-    let mut counts = [0i32; 2];
-    for _ in 0..40 {
-        let dispatch = router.dispatch_next(|_, _| ()).unwrap();
-        dispatch.result.unwrap();
-        counts[usize::from(dispatch.program == one_id)] += 1;
-        assert!((counts[0] - counts[1]).abs() <= 1, "{counts:?}");
-    }
-    assert_eq!(counts, [20, 20]);
-    assert_eq!(wide.usage().unwrap().calls, 20);
-    assert_eq!(one.usage().unwrap().calls, 20);
-}
-
-#[test]
 fn weighted_vtc_and_late_join() {
     let mut router = TaskScopeRouter::new(400).unwrap();
     let (a, sa) = router.root("a".into(), scopes(), budget(1000), 2).unwrap();

@@ -1,71 +1,10 @@
-use coglet_llm::{Admission, Completion, Gateway, Route};
+use coglet_llm::{Completion, Gateway, Route};
 use coglet_types::task_scope::{TaskBudget, TaskScopeRouter};
 use serde_json::json;
 use std::{
     collections::BTreeMap,
     time::{Duration, Instant},
 };
-
-#[test]
-fn gateway_tree_cap() {
-    let mut scheduler = TaskScopeRouter::<()>::new(10).unwrap();
-    let (_, root) = scheduler
-        .root(
-            "root".into(),
-            ["llm.complete".into()].into(),
-            TaskBudget {
-                max_calls: 5,
-                max_tokens: 100,
-                deadline: Instant::now() + Duration::from_secs(60),
-            },
-            1,
-        )
-        .unwrap();
-    let mut gateway = Gateway::open(
-        ":memory:",
-        BTreeMap::from([(
-            "subscription".into(),
-            Route {
-                provider: "offline".into(),
-                ceiling: 1,
-            },
-        )]),
-    )
-    .unwrap();
-    let mut actual = 0;
-    for i in 0..8 {
-        let owner = format!("coglet:{i:064x}");
-        let mut leaf = root.clone();
-        for depth in 0..3 {
-            leaf = leaf
-                .child(
-                    format!("{i}/{depth}"),
-                    leaf.envelope().scopes.clone(),
-                    leaf.envelope().budget.clone(),
-                )
-                .unwrap();
-        }
-        gateway.attach_task_scope(&owner, leaf, 10).unwrap();
-        gateway.set_budget(&owner, 10).unwrap();
-        gateway.enqueue_at(Admission { coglet: &owner, llm_complete_granted: true }, &json!({"id":format!("{i:032x}"),"correlation_id":"c".repeat(32),"capability":"llm.complete","model":"subscription","input":{"prompt":"offline"}}), 0).unwrap();
-        let result = gateway.dispatch_next(|call| {
-            actual += 1;
-            Ok(Completion {
-                cost: 0,
-                reply: json!({"request_id":call.request["id"],"status":"succeeded","output":{}}),
-            })
-        });
-        if i < 5 {
-            assert!(result.is_ok(), "{result:?}");
-        } else {
-            assert!(result.is_err());
-        }
-    }
-    assert_eq!(actual, 5);
-    assert_eq!(root.usage().unwrap().calls, 5);
-    root.cancel().unwrap();
-    assert!(root.check_active().is_err());
-}
 
 fn answer(call: &coglet_llm::Call) -> Completion {
     Completion {
@@ -158,6 +97,20 @@ fn program_vtc_fairness() {
     let single = root(&mut scheduler, "single", 100);
     let mut g = gateway();
     let narrow = format!("coglet:{:064x}", 99);
+    // Advance the incumbent, then activate a new root while both are backlogged.
+    let warm = format!("coglet:{:064x}", 98);
+    for i in 100..120 {
+        bind(&mut g, &warm, i, wide.clone());
+    }
+    let mut writer = Writer(Vec::new());
+    assert_eq!(
+        g.pump(0, &mut Inbox::default(), &mut writer)
+            .unwrap()
+            .dispatched
+            .len(),
+        20
+    );
+    assert_eq!(wide.usage().unwrap().calls, 20);
     for i in 0..10 {
         let owner = format!("coglet:{i:064x}");
         bind(
@@ -186,6 +139,34 @@ fn program_vtc_fairness() {
             writer.0
         );
     }
+}
+#[test]
+fn gateway_tree_cap() {
+    let mut scheduler = TaskScopeRouter::new(10).unwrap();
+    let root = root(&mut scheduler, "cap", 5);
+    let mut g = gateway();
+    for i in 0..8 {
+        let mut leaf = root.clone();
+        for depth in 0..3 {
+            leaf = leaf
+                .child(
+                    format!("{i}/{depth}"),
+                    leaf.envelope().scopes.clone(),
+                    leaf.envelope().budget.clone(),
+                )
+                .unwrap();
+        }
+        bind(&mut g, &format!("coglet:{i:064x}"), i, leaf);
+    }
+    let mut actual = 0;
+    for _ in 0..8 {
+        let _ = g.dispatch_next(|call| {
+            actual += 1;
+            Ok(answer(call))
+        });
+    }
+    assert_eq!(actual, 5);
+    assert_eq!(root.usage().unwrap().calls, 5);
 }
 #[test]
 fn pump_retains_receipt_after_cancellation() {

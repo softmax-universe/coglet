@@ -373,6 +373,7 @@ impl Gateway {
         // and again inside it. Rows that are not bound are never claimed here.
         let mut waiting: Vec<_> = bindings.iter().collect();
         while !waiting.is_empty() {
+            self.refresh_task_service()?;
             // Descendants share the root's counter: ten children do not earn
             // ten scheduling shares. Re-evaluate after every real dispatch.
             let service = |b: &&Binding| {
