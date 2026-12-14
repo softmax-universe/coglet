@@ -100,7 +100,8 @@ fn command(payload: &Value) -> Result<Command, HostError> {
     {
         return Err(HostError::InvalidArgument);
     }
-    let envelope: Envelope = serde_json::from_value(payload.clone()).map_err(invalid)?;
+    let envelope: Envelope =
+        serde_json::from_slice(&serde_json::to_vec(payload).map_err(invalid)?).map_err(invalid)?;
     if envelope.version != CONTRACT_VERSION {
         return Err(HostError::InvalidArgument);
     }
@@ -127,8 +128,8 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
     let mut ledger = Ledger::new();
     let (mut state, mut index) = match (ctx.read_file(STATE)?, ctx.read_file(CANDIDATES)?) {
         (Some(bytes), Some(candidates)) => {
-            let value = object(&bytes, MAX_STATE_BYTES)?;
-            let state: State = serde_json::from_value(value).map_err(invalid)?;
+            object(&bytes, MAX_STATE_BYTES)?;
+            let state: State = serde_json::from_slice(&bytes).map_err(invalid)?;
             if state.version != CONTRACT_VERSION
                 || serde_json::to_vec(&state).map_err(invalid)? != bytes
             {
@@ -136,8 +137,8 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
             }
             let index = Index::decode(state.index.as_bytes()).map_err(invalid)?;
             ledger = Ledger::from_claims(state.beliefs.clone()).map_err(invalid)?;
-            let output: Output = serde_json::from_value(object(&candidates, MAX_CANDIDATE_BYTES)?)
-                .map_err(invalid)?;
+            object(&candidates, MAX_CANDIDATE_BYTES)?;
+            let output: Output = serde_json::from_slice(&candidates).map_err(invalid)?;
             if output.version != CONTRACT_VERSION
                 || output.next_index != state.next_index
                 || state.candidates.as_bytes() != candidates
