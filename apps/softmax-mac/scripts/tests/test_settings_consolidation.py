@@ -61,6 +61,10 @@ class SettingsConsolidationTests(unittest.TestCase):
         self.assertIn('sensitive: true', helper)
         self.assertIn('throw ControlRegistryFailure.unsupported', helper)
 
+    def test_accessibility_permission_label_uses_stronger_native_strokes(self):
+        source = (APP / "PermissionsSettings.swift").read_text()
+        self.assertIn('Text("Accessibility").fontWeight(.semibold)', source)
+
     def test_grant_all_only_requests_os_consent_after_testing_guard(self):
         source = (APP / "PermissionsSettings.swift").read_text()
         self.assertEqual(source.count("await model.requestSettingsPermissions()"), 1)

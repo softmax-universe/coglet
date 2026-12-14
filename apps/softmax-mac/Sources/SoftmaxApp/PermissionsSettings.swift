@@ -38,11 +38,14 @@ struct PermissionsSettings: View {
                     .nativePermissionButton("settings.connectedapps.macos.input_monitoring_settings",
                         label: "Input Monitoring Settings", model: model)
             }
-            LabeledContent("Accessibility") {
+            LabeledContent {
                 Text(model.settingsConsent.accessibility)
                 Button("Accessibility Settings") { model.openPrivacy("Privacy_Accessibility") }
                     .nativePermissionButton("settings.connectedapps.macos.accessibility_settings",
                         label: "Accessibility Settings", model: model)
+            } label: {
+                // Native grouped labels need stronger strokes at 1× rasterization.
+                Text("Accessibility").fontWeight(.semibold)
             }
             LabeledContent("Screen Recording") {
                 Text(model.settingsConsent.screenRecording)
