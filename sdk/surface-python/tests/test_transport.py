@@ -8,10 +8,9 @@ import pytest
 
 @pytest.fixture
 def short_path():
-    with tempfile.TemporaryDirectory(prefix='cg-') as directory:
+    # Relative bind paths stay below AF_UNIX limits in long worker workspaces.
+    with tempfile.TemporaryDirectory(prefix='cg-', dir='.') as directory:
         yield Path(directory)
-
-import pytest
 
 from coglet_surface.codec import encode
 from coglet_surface.surface import ProtocolError
@@ -85,6 +84,132 @@ def test_private_socket_permissions_and_peer_credentials(short_path):
     with pytest.raises(PermissionError):
         with UnixListener(path, runtime_uid=os.getuid()):
             pass
+
+
+@pytest.mark.parametrize('stage', ['chmod', 'listen'])
+def test_failed_listener_setup_removes_own_path_and_can_retry(short_path, monkeypatch, stage):
+    from coglet_surface import transport
+    path = short_path / 's'
+    listener = transport.UnixListener(path, runtime_uid=os.getuid())
+    error = OSError('injected setup failure')
+    sockets = []
+
+    class TrackedSocket(socket.socket):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            sockets.append(self)
+
+        def listen(self, backlog=1):
+            if stage == 'listen':
+                raise error
+            return super().listen(backlog)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(transport.socket, 'socket', TrackedSocket)
+        if stage == 'chmod':
+            def fail_chmod(*args):
+                raise error
+            patch.setattr(transport.os, 'chmod', fail_chmod)
+        with pytest.raises(OSError) as raised:
+            listener.__enter__()
+    assert raised.value is error
+    assert sockets[0].fileno() == -1
+    assert listener.socket is None
+    assert not path.exists()
+    with listener:
+        assert path.is_socket()
+    assert not path.exists()
+
+
+@pytest.mark.parametrize('kind', ['file', 'socket'])
+def test_listener_refuses_preexisting_entry(short_path, monkeypatch, kind):
+    from coglet_surface import transport
+    path = short_path / 's'
+    with socket.socket(socket.AF_UNIX) as existing:
+        if kind == 'socket':
+            existing.bind(str(path))
+        else:
+            path.write_text('keep me')
+        before = path.lstat()
+        created = []
+        real_socket = socket.socket
+
+        def track_socket(*args):
+            sock = real_socket(*args)
+            created.append(sock)
+            return sock
+
+        monkeypatch.setattr(transport.socket, 'socket', track_socket)
+        with pytest.raises(OSError):
+            transport.UnixListener(path, runtime_uid=os.getuid()).__enter__()
+        assert created[0].fileno() == -1
+        assert path.lstat() == before
+        if kind == 'file':
+            assert path.read_text() == 'keep me'
+
+
+@pytest.mark.parametrize('kind', ['file', 'socket', 'symlink'])
+def test_failed_listener_setup_preserves_replacement(short_path, monkeypatch, kind):
+    from coglet_surface import transport
+    path = short_path / 's'
+    saved = short_path / 'original'
+    error = OSError('setup failed after replacement')
+    with socket.socket(socket.AF_UNIX) as replacement:
+        def replace_and_fail(*args):
+            path.rename(saved)  # Keep the original inode live (no inode reuse).
+            if kind == 'socket':
+                replacement.bind(str(path))
+            elif kind == 'symlink':
+                path.symlink_to(saved)
+            else:
+                path.write_text('replacement')
+            raise error
+
+        monkeypatch.setattr(transport.os, 'chmod', replace_and_fail)
+        with pytest.raises(OSError) as raised:
+            transport.UnixListener(path, runtime_uid=os.getuid()).__enter__()
+        assert raised.value is error
+        assert path.lstat().st_ino != saved.lstat().st_ino
+        if kind == 'socket':
+            assert path.is_socket()
+        elif kind == 'symlink':
+            assert path.is_symlink()
+        else:
+            assert path.read_text() == 'replacement'
+
+
+@pytest.mark.parametrize('cleanup', ['lstat', 'unlink', 'close'])
+def test_listener_cleanup_error_preserves_setup_error(short_path, monkeypatch, cleanup):
+    from coglet_surface import transport
+    path = short_path / 's'
+    setup_error = RuntimeError('original setup error')
+    cleanup_error = OSError('cleanup failed')
+    sockets = []
+
+    class FailingSocket(socket.socket):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            sockets.append(self)
+
+        def close(self):
+            super().close()
+            if cleanup == 'close':
+                raise cleanup_error
+
+    def fail_cleanup(*args):
+        raise cleanup_error
+
+    def fail_chmod(*args):
+        if cleanup in ('lstat', 'unlink'):
+            monkeypatch.setattr(Path, cleanup, fail_cleanup)
+        raise setup_error
+
+    monkeypatch.setattr(transport.socket, 'socket', FailingSocket)
+    monkeypatch.setattr(transport.os, 'chmod', fail_chmod)
+    with pytest.raises(RuntimeError) as raised:
+        transport.UnixListener(path, runtime_uid=os.getuid()).__enter__()
+    assert raised.value is setup_error
+    assert sockets[0].fileno() == -1
 
 
 def test_wrong_socket_peer_uid_is_not_trusted(short_path):
