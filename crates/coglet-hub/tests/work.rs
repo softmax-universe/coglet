@@ -11,6 +11,8 @@ mod memory_boundary;
 mod memory_operator;
 #[path = "work/session_inbox.rs"]
 mod session_inbox;
+#[path = "work/shared_helpers.rs"]
+mod shared_helpers;
 #[path = "work/work_adapter.rs"]
 mod work_adapter;
 #[path = "work/work_adapter_custody.rs"]
