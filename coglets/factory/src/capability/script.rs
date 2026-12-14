@@ -72,6 +72,9 @@ pub(super) struct Request {
     /// Structured result of trialing a previously proposed script in the target runtime.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) trial_feedback: Option<TrialFeedback>,
+    /// Host-confirmed fast-abstained episodes; compiled without a model call.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) fulfilled_cluster: Option<super::FulfilledCluster>,
 }
 
 /// Trial diagnostics for one retained script proposal. Admits exactly one repair.
@@ -258,6 +261,7 @@ pub struct SkillScript {
 pub enum SkillPatch {
     Recipe(SkillRecipe),
     Script(SkillScript),
+    Habit(super::SkillHabit),
 }
 
 /// Digest convention for script code: `sha256:` plus lowercase hex of the UTF-8 bytes.

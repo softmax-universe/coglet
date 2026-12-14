@@ -833,6 +833,7 @@ dependencies = [
  "coglet-engine",
  "coglet-engine-wamr",
  "coglet-factory-host",
+ "coglet-fast-loop",
  "coglet-fs",
  "coglet-guest-rust",
  "coglet-hub",
