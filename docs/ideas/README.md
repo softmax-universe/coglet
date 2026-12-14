@@ -27,6 +27,7 @@ created: 2026-12-02
 
 | Idea | Status | Priority | Issue | Source Inspiration |
 | --- | --- | --- | --- | --- |
+| [Split growing test harnesses](split-growing-test-harnesses.md) | `in-progress` | medium | Aurora t_4df9795577f34487 | Coglet test-file growth audit |
 | [Adopt `aide-sdk/rust` as a Coglet AIDE 1.0.0 relay adapter](aide-rust-relay-adapter.md) | `idea` | high | [#327](https://github.com/softmax-universe/coglet/issues/327) | `softmax-universe/aide-sdk` (`rust/`) |
 | [First-person narrator diary & run-aligned context compaction](narrator-diary-and-run-aligned-compaction.md) | `idea` | high | [#328](https://github.com/softmax-universe/coglet/issues/328) | `softmax-universe/aide-harness` (`narrator.js`, `compaction.js`) |
 | [In-memory inference lease & universal per-call spend attribution](in-memory-inference-lease-and-call-attribution.md) | `idea` | high | [#329](https://github.com/softmax-universe/coglet/issues/329) | `softmax-universe/aide-harness` (`inference-lease.js`, `trace.js`) |
