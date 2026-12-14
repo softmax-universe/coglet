@@ -1,5 +1,5 @@
 ---
-status: shipped
+status: in-progress
 priority: high
 issue: 346
 source: softmax-universe/loopy
@@ -132,9 +132,26 @@ relax them for setup convenience.
 - [ ] Companion browser health reports native host, extension, origin grant,
       and inference-route status; a test shows a revoked credential reported as
       degraded before any task starts.
-- [ ] If adopted: the side panel's corrections arrive as typed events, and a
+- [x] If adopted: the side panel's corrections arrive as typed events, and a
       test shows the panel cannot approve a `browser.commit` or begin a task.
+      (`coglet-hub` `browser::correction`; tests in
+      `crates/coglet-hub/tests/browser_correction.rs`. Item 3, #346.)
 - [ ] If adopted: an ADR or spec amendment defines the hosted placement with
       the extension never opening a runtime socket.
-- [ ] Browser episode traces reference frames by handle; a test shows no raw
-      pixels in a persisted episode.
+- [x] Browser episode traces reference frames by handle; a test shows no raw
+      pixels in a persisted episode. (`coglet-hub` `browser::episode`, same test
+      file. Item 5, #346.)
+
+## Implementation Status
+
+- Items 1 and 2 landed in PRs #784 and #783 (runtime-local terminal reasons
+  and dependency health). Extension/card rendering remains separate.
+- Item 3: `browser::correction` parses a closed `browser.correction` /
+  `browser.panel_stop` wire. A correction yields steering text only, requires a
+  host-begun task (`CorrectionGate::begin_task`, never reachable from the panel),
+  and cannot resume a stopped task. Panel Stop is the same `Kill` as the toolbar.
+  The extension side panel UI itself is not built yet.
+- Item 5: `browser::episode` stores `FrameRef {frame_id, sha256, mime, size}` and
+  refuses any inline pixel payload (closed schema plus a size bound). Pixel
+  retention stays a separate owner policy; this adds no retention.
+- Item 4 (hosted placement) remains open, so the status stays `in-progress`.

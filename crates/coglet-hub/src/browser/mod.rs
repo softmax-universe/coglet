@@ -5,7 +5,9 @@
 //! embedding paths remain aliases, not parallel implementations.
 use super::*;
 pub(in crate::work_router) mod binding;
+pub mod correction;
 pub(in crate::work_router) mod delivery;
+pub mod episode;
 #[cfg(all(unix, feature = "private-ownership-foundation"))]
 pub mod installed_owner;
 #[cfg(all(unix, feature = "private-ownership-foundation"))]
