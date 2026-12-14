@@ -47,7 +47,7 @@ mod tests {
         )
         .unwrap();
         let other = Connection::open(&path).unwrap();
-        other.busy_timeout(Duration::ZERO).unwrap();
+        crate::sqlite::busy_timeout(&other, Duration::ZERO).unwrap();
         let mut polls = 0;
         let mut sending = std::pin::pin!(poll_fn(|_| {
             polls += 1;

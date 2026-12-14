@@ -222,7 +222,7 @@ built-in historical receipt reconciliation is unchanged.
 
 ## Requirement-to-named-test matrix
 
-Target: `cargo test -p coglet-runtime --locked --test trusted_extension_catalog`.
+Target: `cargo test --test integration -p coglet-runtime --locked `. -- trusted_extension_catalog::
 
 | Requirement | Named executable proof |
 |---|---|

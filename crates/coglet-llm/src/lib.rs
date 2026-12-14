@@ -3,6 +3,8 @@
 //! The authenticated adapter supplies identity/grants and only committed requests.
 //! SQLite FULL transactions journal request, reservation, terminal reply and spend.
 //! A claimed request is never automatically resent, including after process death.
+#[path = "../../common/sqlite.rs"]
+pub mod sqlite;
 use coglet_types::{Value as Cbor, encode_typed};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::{Value, json};
@@ -10,15 +12,18 @@ use std::{collections::BTreeMap, path::Path};
 
 #[cfg(unix)]
 pub mod broker_secrets;
+pub mod decide;
 pub mod delivery;
 pub mod driver;
 pub mod http;
+pub mod inference_lease;
 mod policies;
 pub mod pool_http;
 pub mod realtime_token;
 pub mod recovery;
 #[cfg(feature = "runtime-authority")]
 pub mod runtime_authority;
+pub mod sfmd_view;
 pub mod think_queue;
 pub mod transaction;
 pub mod transcript_cleaner;
@@ -149,10 +154,8 @@ impl Gateway {
             return Err("invalid route/ceiling".into());
         }
         let conn = Connection::open(path).map_err(db)?;
-        conn.busy_timeout(std::time::Duration::from_secs(5))
-            .map_err(db)?;
-        conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;")
-            .map_err(db)?;
+        crate::sqlite::busy_timeout(&conn, std::time::Duration::from_secs(5)).map_err(db)?;
+        crate::sqlite::wal_full(&conn).map_err(db)?;
         transaction::initialize_schema(&conn)?;
         Ok(Self { conn, routes })
     }

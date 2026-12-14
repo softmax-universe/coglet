@@ -12,9 +12,9 @@ import subprocess
 
 ROUND_ROBIN_SHARDS = 3
 SHARDS = ROUND_ROBIN_SHARDS + 2
-ISOLATED = "factory_research::candidate_baseline_comparison_is_reproducible"
+ISOLATED = "factory_database::factory_research::candidate_baseline_comparison_is_reproducible"
 PACKAGE = "coglet-runtime"
-FACTORY = "factory_database"
+FACTORY = "native"
 BASE = ["cargo", "test", "--locked", "-p", PACKAGE, "--features", "native-engine"]
 
 

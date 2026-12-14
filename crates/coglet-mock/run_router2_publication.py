@@ -42,12 +42,12 @@ def run(evidence_dir):
     messages = out / "build-messages.jsonl"
     with messages.open("wb") as log, (out / "build.log").open("wb") as errors:
         subprocess.run(["cargo", "test", "--locked", "-p", "coglet-hub", "--features",
-                        "r3-qualification", "--test", "router2_installed", "--no-run",
+                        "r3-qualification", "--test", "promotion", "--no-run",
                         "--message-format=json"], cwd=ROOT, env=env, stdout=log,
                        stderr=errors, check=True)
     selected = [m["executable"] for line in messages.read_text().splitlines()
                 if (m := json.loads(line)).get("reason") == "compiler-artifact"
-                and m["target"]["name"] == "router2_installed" and m.get("executable")]
+                and m["target"]["name"] == "promotion" and m.get("executable")]
     if len(selected) != 1:
         raise ValueError(f"missing/ambiguous actual fixture executable: {selected}")
     env["COGLET_ROUTER2_INSTALLED_EXE"] = str(Path(selected[0]).resolve())

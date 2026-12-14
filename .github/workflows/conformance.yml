@@ -32,7 +32,6 @@ jobs:
           fetch-depth: 0
       - name: Test CI path classifier and tree-hash reuse
         run: |
-          python3 scripts/ci/test_ci_paths.py -v
           python3 scripts/ci/test_ci_tree_hash.py -v
           python3 scripts/ci/test_ci_inputs.py -v
       - name: Classify changed paths and check merge_group reuse

@@ -6,7 +6,11 @@ use coglet_llm::{
     broker_secrets::{BrokerSecret, TokenBrokerStore},
     driver::{Receiver, StepTarget},
     http::{Api, HttpConfig, SecretStore},
-    runtime_authority::{AuthorizedPool, RuntimeAuthority, RuntimePins},
+    inference_lease::{
+        Attribution, DEFAULT_DECLINE_DEBOUNCE, HttpInferenceTransport, LeaseManager,
+        MonotonicClock, SecretLeaseController,
+    },
+    runtime_authority::{AuthorizedLeasedPool, RuntimeAuthority, RuntimePins},
 };
 use coglet_proto::{
     authority::{Authority, Scope},
@@ -213,13 +217,21 @@ struct Transport {
     inbox: SessionInbox,
     handle: tokio::runtime::Handle,
 }
+/// Bounded in-memory life of a broker-vended key before it is re-read.
+const LEASE_TTL: Duration = Duration::from_secs(300);
 /// Run the live Session/process fence inside the post-secret callback too.
-struct Pool<S> {
-    inner: AuthorizedPool<S>,
+struct Pool<'a, S> {
+    inner: AuthorizedLeasedPool<
+        'a,
+        SecretLeaseController<Arc<MonotonicClock>>,
+        S,
+        Arc<MonotonicClock>,
+        HttpInferenceTransport,
+    >,
     kernel: crate::kernel::Kernel,
     boundary: Arc<std::sync::Mutex<Boundary>>,
 }
-impl<S: SecretStore> Provider for Pool<S> {
+impl<S: SecretStore + Send> Provider for Pool<'_, S> {
     fn complete(&mut self, call: &Call) -> Result<Completion> {
         let result = self.inner.complete_checked(call, || {
             self.boundary.lock().map_err(|_| "gateway lock")?.check()
@@ -433,8 +445,31 @@ pub fn run(
         Arc::new(now),
     )?
     .requiring_confirmation();
-    let secrets = s.secrets()?;
-    let pool = authority.pool(s.http(), secrets, s.provider.clone())?;
+    // One memory-only lease for this worker: the broker key is held in memory only,
+    // re-read on expiry or a debounced 401/402, and every dispatch carries the
+    // four-label attribution derived from authenticated host context (never guest
+    // input): cogent = dedicated sender actor, coglet/session = pinned origin,
+    // world = this hub.
+    let clock = Arc::new(MonotonicClock::default());
+    let leases = LeaseManager::with_clock(
+        SecretLeaseController::new(s.secret_name.clone(), LEASE_TTL, clock.clone()),
+        s.secrets()?,
+        clock,
+        DEFAULT_DECLINE_DEBOUNCE,
+    );
+    let attribution = Attribution::new(
+        &s.actor,
+        &s.origin.coglet,
+        &s.origin.trace_id,
+        &hub.to_string(),
+    )?;
+    let pool = authority.leased_pool(
+        &s.http(),
+        &leases,
+        attribution,
+        HttpInferenceTransport::new(s.http())?,
+        s.provider.clone(),
+    )?;
     if s.ceiling < pool.required_ceiling() {
         return Err("gateway ceiling below configured pricing".into());
     }

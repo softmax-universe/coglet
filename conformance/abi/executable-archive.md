@@ -15,7 +15,7 @@ From the repository root (Cargo.lock pins the `wat` compiler):
 
 ```
 cargo run --locked -p coglet-runtime --features native-engine --example generate_archive_companions
-cargo test --locked -p coglet-runtime --features native-engine --test executable_archive -- --test-threads=1
+cargo test --test native --locked -p coglet-runtime --features native-engine  -- executable_archive:: --test-threads=1
 python3 crates/coglet-runtime/tools/check-abi.py
 ```
 

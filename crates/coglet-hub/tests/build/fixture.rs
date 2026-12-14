@@ -23,6 +23,8 @@ pub fn source_tree(dir: &Path) -> String {
 }
 pub const WAT: &str = "(module (memory (export \"memory\") 1 2) (func (export \"abi_alloc\") (param i32) (result i32) i32.const 0) (func (export \"handle\") (param i32 i32 i64 i64 i64) (result i32) i32.const 0))";
 pub struct Fixture {
+    // Owns the temporary tree even in tests which only use its builder.
+    #[allow(dead_code)]
     pub dir: TempDir,
     pub builder: Builder,
     pub request: BuildRequest,

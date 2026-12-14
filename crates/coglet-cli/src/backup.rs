@@ -25,8 +25,8 @@ use std::{
 };
 
 const FORMAT: u64 = 1;
-const MAX_STATE_FILE: u64 = 8 * 1024 * 1024 * 1024;
-const MAX_MANIFEST: usize = 16 * 1024 * 1024;
+pub(crate) const MAX_STATE_FILE: u64 = 8 * 1024 * 1024 * 1024;
+pub(crate) const MAX_MANIFEST: usize = 16 * 1024 * 1024;
 const MARKER: &str = "ISOLATED-RESTORE";
 
 /// Trusted operator configuration (a file owned by the service account).
@@ -73,38 +73,38 @@ struct Manifest {
 }
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Entry {
-    name: String,
-    kind: String,
-    file: String,
-    sha256: String,
-    bytes: u64,
+pub(crate) struct Entry {
+    pub(crate) name: String,
+    pub(crate) kind: String,
+    pub(crate) file: String,
+    pub(crate) sha256: String,
+    pub(crate) bytes: u64,
     /// Last WAL journal record hash (null for an empty journal) and record count.
-    journal_head: Option<String>,
-    records: Option<u64>,
+    pub(crate) journal_head: Option<String>,
+    pub(crate) records: Option<u64>,
     /// Receipt file modification time (Unix ms) at backup, for newest-first replay.
-    observed_ms: Option<u64>,
+    pub(crate) observed_ms: Option<u64>,
 }
 
-fn sha(bytes: &[u8]) -> String {
+pub(crate) fn sha(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))
 }
-fn valid_name(name: &str) -> bool {
+pub(crate) fn valid_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 64
         && name
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
 }
-fn lower_hex64(s: &str) -> bool {
+pub(crate) fn lower_hex64(s: &str) -> bool {
     s.len() == 64
         && s.bytes()
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
-fn valid_receipt_name(name: &str) -> bool {
+pub(crate) fn valid_receipt_name(name: &str) -> bool {
     name.strip_suffix(".trace.json").is_some_and(lower_hex64)
 }
-fn private_dir(path: &Path) -> Result<()> {
+pub(crate) fn private_dir(path: &Path) -> Result<()> {
     let mut builder = fs::DirBuilder::new();
     #[cfg(unix)]
     {
@@ -115,7 +115,7 @@ fn private_dir(path: &Path) -> Result<()> {
         .create(path)
         .with_context(|| format!("create private directory {}", path.display()))
 }
-fn open_regular(path: &Path) -> Result<fs::File> {
+pub(crate) fn open_regular(path: &Path) -> Result<fs::File> {
     let mut options = fs::OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
@@ -133,7 +133,7 @@ fn open_regular(path: &Path) -> Result<fs::File> {
     );
     Ok(file)
 }
-fn checks(db: &Connection) -> Result<()> {
+pub(crate) fn checks(db: &Connection) -> Result<()> {
     let rows = db
         .prepare("PRAGMA integrity_check")?
         .query_map([], |r| r.get::<_, String>(0))?
@@ -148,7 +148,7 @@ fn checks(db: &Connection) -> Result<()> {
     );
     Ok(())
 }
-fn wal_summary(path: &Path) -> Result<(Option<String>, u64)> {
+pub(crate) fn wal_summary(path: &Path) -> Result<(Option<String>, u64)> {
     let before = fs::metadata(path)?.len();
     let store = DurableStore::open(path).map_err(|e| anyhow!("WAL does not validate: {e}"))?;
     // Opening recovers by truncating a torn tail; a backup must never silently
@@ -168,6 +168,37 @@ fn wal_summary(path: &Path) -> Result<(Option<String>, u64)> {
         })
         .transpose()?;
     Ok((head, store.records().len() as u64))
+}
+
+/// SQLite online-backup API copy of a live (possibly WAL-mode) database into the
+/// existing empty `target`; the live file is never copied raw. `pages_per_step`
+/// of `i32::MAX` copies in one step under a single read snapshot, which cannot be
+/// restarted by concurrent writers (WAL readers never block them).
+pub(crate) fn online_copy(
+    source: &Path,
+    target: &Path,
+    name: &str,
+    pages_per_step: i32,
+) -> Result<()> {
+    let live = Connection::open_with_flags(
+        source,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+    )
+    .with_context(|| format!("open {name} read-only"))?;
+    crate::sqlite::busy_timeout(&live, std::time::Duration::from_secs(10))?;
+    let mut copy = Connection::open_with_flags(
+        target,
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+    )?;
+    rusqlite::backup::Backup::new(&live, &mut copy)?.run_to_completion(
+        pages_per_step,
+        std::time::Duration::from_millis(1),
+        None,
+    )?;
+    checks(&copy).with_context(|| format!("backup of {name}"))?;
+    // One self-contained file: no sidecar WAL/SHM belongs to the archive.
+    copy.pragma_update(None, "journal_mode", "DELETE")?;
+    Ok(())
 }
 
 /// Create a new archive directory. Returns the manifest bytes' SHA-256, which the
@@ -308,27 +339,7 @@ pub fn backup(config: &Config, out: &Path) -> Result<String> {
         let relative = format!("sqlite/{name}.sqlite3");
         let target = out.join(&relative);
         private_file(&target, &[])?;
-        {
-            // Online backup API (WAL-safe). The live file is never copied.
-            let live = Connection::open_with_flags(
-                source,
-                OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
-            )
-            .with_context(|| format!("open {name} read-only"))?;
-            live.busy_timeout(std::time::Duration::from_secs(10))?;
-            let mut copy = Connection::open_with_flags(
-                &target,
-                OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
-            )?;
-            rusqlite::backup::Backup::new(&live, &mut copy)?.run_to_completion(
-                64,
-                std::time::Duration::from_millis(1),
-                None,
-            )?;
-            checks(&copy).with_context(|| format!("backup of {name}"))?;
-            // One self-contained file: no sidecar WAL/SHM belongs to the archive.
-            copy.pragma_update(None, "journal_mode", "DELETE")?;
-        }
+        online_copy(source, &target, name, 64)?;
         for sidecar in ["-wal", "-shm", "-journal"] {
             ensure!(
                 !out.join(format!("{relative}{sidecar}")).exists(),
@@ -384,7 +395,7 @@ fn walk(root: &Path, dir: &Path, found: &mut BTreeSet<String>) -> Result<()> {
 
 /// Replay one archived trace with its own pinned code. Nothing here can reach a
 /// provider, vault, router or device: the engine only receives recorded inputs.
-fn replay_trace(trace: &Value, replay: &Replay) -> Result<usize> {
+pub(crate) fn replay_trace(trace: &Value, replay: &Replay) -> Result<usize> {
     Runtime::import_trace(trace).map_err(|e| anyhow!("trace archive closure: {e}"))?;
     let raw = hex::decode(
         trace["blobs"][trace["manifest_hash"].as_str().context("manifest pin")?]
@@ -489,20 +500,11 @@ pub fn verify(archive: &Path, expected_digest: &str, restore_root: &Path) -> Res
         &restore_root.join(MARKER),
         b"Verification copy. Never start a daemon on it or overwrite live state; external effects are not reversible.\n",
     )?;
-    let mut paths = BTreeMap::new();
+    let mut names = BTreeSet::new();
     for entry in &manifest.files {
         ensure!(valid_name(&entry.name), "invalid name in manifest");
         ensure!(
-            entry.file
-                == match entry.kind.as_str() {
-                    "wal" => format!("wal/{}.wal", entry.name),
-                    "sqlite" => format!("sqlite/{}.sqlite3", entry.name),
-                    "trace" => {
-                        ensure!(lower_hex64(&entry.sha256), "invalid file digest");
-                        format!("traces/{}/{}.trace.json", entry.name, entry.sha256)
-                    }
-                    _ => bail!("unknown state kind"),
-                },
+            entry.file == canonical_file(entry)?,
             "manifest file path is not canonical"
         );
         ensure!(lower_hex64(&entry.sha256), "invalid file digest");
@@ -522,16 +524,61 @@ pub fn verify(archive: &Path, expected_digest: &str, restore_root: &Path) -> Res
         private_file(&target, &bytes)?;
         if entry.kind != "trace" {
             ensure!(
-                paths
-                    .insert(entry.name.clone(), (entry.kind.clone(), target))
-                    .is_none(),
+                names.insert(entry.name.clone()),
                 "duplicate state name in manifest"
             );
         }
     }
+    let (replayed, steps) = recheck(
+        &manifest.files,
+        &manifest.trace_store,
+        &manifest.replay,
+        restore_root,
+    )?;
+    Ok(json!({
+        "restored_root": restore_root,
+        "isolated_marker": MARKER,
+        "files": manifest.files.len(),
+        "wal_heads": manifest.files.iter().filter(|f| f.kind == "wal")
+            .map(|f| (f.name.clone(), f.journal_head.clone())).collect::<BTreeMap<_, _>>(),
+        "traces_replayed": replayed,
+        "replayed_records": steps,
+        "activated": false
+    }))
+}
+
+/// Canonical archive-relative path of a manifest entry; rejects unknown kinds.
+pub(crate) fn canonical_file(entry: &Entry) -> Result<String> {
+    Ok(match entry.kind.as_str() {
+        "wal" => format!("wal/{}.wal", entry.name),
+        "sqlite" => format!("sqlite/{}.sqlite3", entry.name),
+        "trace" => {
+            ensure!(lower_hex64(&entry.sha256), "invalid file digest");
+            format!("traces/{}/{}.trace.json", entry.name, entry.sha256)
+        }
+        _ => bail!("unknown state kind"),
+    })
+}
+
+/// Reopen every restored database/WAL twice from disk and natively replay the
+/// newest traces. Shared by backup verification and the hub replica. Returns
+/// (traces replayed, records replayed).
+pub(crate) fn recheck(
+    files: &[Entry],
+    trace_store: &Option<String>,
+    replay: &Replay,
+    root: &Path,
+) -> Result<(usize, usize)> {
+    let mut paths = BTreeMap::new();
+    for entry in files.iter().filter(|f| f.kind != "trace") {
+        paths.insert(
+            entry.name.clone(),
+            (entry.kind.clone(), root.join(&entry.file)),
+        );
+    }
     // Close and reopen: every restored state must open twice from disk.
     for round in 0..2 {
-        for entry in manifest.files.iter().filter(|f| f.kind != "trace") {
+        for entry in files.iter().filter(|f| f.kind != "trace") {
             let (kind, path) = &paths[&entry.name];
             if kind == "sqlite" {
                 let db = Connection::open_with_flags(
@@ -551,7 +598,7 @@ pub fn verify(archive: &Path, expected_digest: &str, restore_root: &Path) -> Res
     }
     let mut replayed = 0usize;
     let mut steps = 0usize;
-    if let Some(store_name) = &manifest.trace_store {
+    if let Some(store_name) = trace_store {
         let (_, path) = paths
             .get(store_name)
             .filter(|(kind, _)| kind == "sqlite")
@@ -559,7 +606,7 @@ pub fn verify(archive: &Path, expected_digest: &str, restore_root: &Path) -> Res
         let store = coglet_trace::Store::open(
             path,
             coglet_trace::Limits {
-                archive_bytes: manifest.replay.archive_bytes,
+                archive_bytes: replay.archive_bytes,
                 ..coglet_trace::Limits::default()
             },
         )
@@ -573,9 +620,7 @@ pub fn verify(archive: &Path, expected_digest: &str, restore_root: &Path) -> Res
                 "SELECT id FROM entries GROUP BY id ORDER BY max(observed_at) DESC, id LIMIT ?1",
             )?;
             statement
-                .query_map([manifest.replay.max_traces as i64], |r| {
-                    r.get::<_, String>(0)
-                })?
+                .query_map([replay.max_traces as i64], |r| r.get::<_, String>(0))?
                 .collect::<std::result::Result<Vec<_>, _>>()?
         };
         for id in ids {
@@ -583,14 +628,14 @@ pub fn verify(archive: &Path, expected_digest: &str, restore_root: &Path) -> Res
             let bytes = store
                 .fetch(&id)
                 .map_err(|e| anyhow!("archived trace {id}: {e}"))?;
-            steps += replay_trace(&serde_json::from_slice(&bytes)?, &manifest.replay)?;
+            steps += replay_trace(&serde_json::from_slice(&bytes)?, replay)?;
             replayed += 1;
         }
     }
     // Receipt directories published by cogletd: each file is content-addressed,
     // so the digest check above already proved the bytes; replay the newest.
     let mut by_dir: BTreeMap<&str, Vec<&Entry>> = BTreeMap::new();
-    for entry in manifest.files.iter().filter(|f| f.kind == "trace") {
+    for entry in files.iter().filter(|f| f.kind == "trace") {
         by_dir.entry(&entry.name).or_default().push(entry);
     }
     for (_, mut entries) in by_dir {
@@ -599,28 +644,19 @@ pub fn verify(archive: &Path, expected_digest: &str, restore_root: &Path) -> Res
                 .cmp(&a.observed_ms)
                 .then_with(|| a.sha256.cmp(&b.sha256))
         });
-        for entry in entries.into_iter().take(manifest.replay.max_traces) {
-            let bytes = read(&restore_root.join(&entry.file), MAX_STATE_FILE)?;
-            steps += replay_trace(&serde_json::from_slice(&bytes)?, &manifest.replay)
+        for entry in entries.into_iter().take(replay.max_traces) {
+            let bytes = read(&root.join(&entry.file), MAX_STATE_FILE)?;
+            steps += replay_trace(&serde_json::from_slice(&bytes)?, replay)
                 .with_context(|| format!("receipt {}", entry.sha256))?;
             replayed += 1;
         }
     }
     ensure!(
-        replayed >= manifest.replay.min_traces,
+        replayed >= replay.min_traces,
         "replayed {replayed} traces, fewer than the required {}",
-        manifest.replay.min_traces
+        replay.min_traces
     );
-    Ok(json!({
-        "restored_root": restore_root,
-        "isolated_marker": MARKER,
-        "files": manifest.files.len(),
-        "wal_heads": manifest.files.iter().filter(|f| f.kind == "wal")
-            .map(|f| (f.name.clone(), f.journal_head.clone())).collect::<BTreeMap<_, _>>(),
-        "traces_replayed": replayed,
-        "replayed_records": steps,
-        "activated": false
-    }))
+    Ok((replayed, steps))
 }
 
 /// Parse a trusted backup configuration file.

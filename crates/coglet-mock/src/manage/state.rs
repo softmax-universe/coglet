@@ -53,9 +53,10 @@ impl State {
     pub fn open(config: &MockPatchConfig) -> Result<Self> {
         let db = Connection::open(config.quarantine.join("mock-installed.sqlite"))
             .map_err(|_| "unavailable")?;
-        db.busy_timeout(std::time::Duration::from_secs(5))
+        crate::sqlite::busy_timeout(&db, std::time::Duration::from_secs(5))
             .map_err(|_| "unavailable")?;
-        db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
+        crate::sqlite::wal_full(&db).map_err(|_| "unavailable")?;
+        db.execute_batch("
             CREATE TABLE IF NOT EXISTS binding(id INTEGER PRIMARY KEY CHECK(id=1),hub TEXT NOT NULL,device TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS installed(target TEXT PRIMARY KEY,tree TEXT NOT NULL,generation TEXT NOT NULL,files TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS receipts(target TEXT NOT NULL,id TEXT NOT NULL,intent TEXT NOT NULL,request TEXT NOT NULL,receipt TEXT NOT NULL,PRIMARY KEY(target,id));

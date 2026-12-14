@@ -165,7 +165,7 @@ fn native_sdk_guest_writes_data_commits_and_reopens() {
         let status = Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
-                "native_wasi::native_sdk_guest_writes_data_commits_and_reopens",
+                "native_operational::native_wasi::native_sdk_guest_writes_data_commits_and_reopens",
                 "--nocapture",
             ])
             .env("COGLET_WASI_REOPEN_CHILD", &directory)

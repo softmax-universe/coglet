@@ -55,7 +55,7 @@ async fn proof_control(fail_signer: bool, late_receipt: bool, replace_policy: bo
             .args([
                 "--ignored",
                 "--exact",
-                "managed_restart::embedded_child",
+                "operator_saga::managed_restart::embedded_child",
                 "--nocapture",
             ])
             .env(CHILD_ENV, &ready)

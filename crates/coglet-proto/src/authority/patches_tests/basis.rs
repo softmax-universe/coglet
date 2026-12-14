@@ -235,7 +235,7 @@ fn installed_basis_holds_sql_writer_across_observation() {
     let path = dir.join("authority.sqlite");
     let f = Fixture::new(&path);
     let mut other = rusqlite::Connection::open(&path).unwrap();
-    other.busy_timeout(Duration::ZERO).unwrap();
+    crate::sqlite::busy_timeout(&other, Duration::ZERO).unwrap();
     let scope = reader(&f);
     let result = f.store.with_installed_basis(
         BasisReader { peer: f.pins().hub, target: &f.coglet, scope: &scope },

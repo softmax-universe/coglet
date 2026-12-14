@@ -60,7 +60,7 @@ The existing enrollment, protected operator policy, device-side exact scopes,
 local capability grants and target pins must still be provisioned independently.
 It grants neither browser execution/disclosure consent nor browser-process,
 adapter, WorkRouter or provider authority. Named CLI checks:
-`cargo test --locked -p coglet-hub --test registration_cli --test registration_cli_negative`.
+`cargo test --test integration --locked -p coglet-hub  `. -- registration_cli:: registration_cli_negative::
 
 ## Finite installed browser process (default OFF)
 
@@ -902,7 +902,7 @@ restart/expiry/close, configuration+receipt+audit rollback and grant tombstones.
 code-1 stream reset after a socket revoke. The privileged Linux negative is explicit:
 
 ```sh
-cargo test --locked -p coglet-hub --test operator_peer_process -- --ignored --exact operator_peer_uid_nonowner_subprocess
+cargo test --test promotion --locked -p coglet-hub  -- operator_peer_process:: --ignored --exact operator_peer_uid_nonowner_subprocess
 ```
 
 It requires passwordless sudo to launch a genuine root client against an ordinary
@@ -930,7 +930,7 @@ fixtures provision against another actual peer key. Use a fresh isolated state
 directory per case. Never translate incoming tokens or provision via SQLite.
 
 ```sh
-cargo test --locked -p coglet-hub --features test-controls --test test_controls
+cargo test --test integration --locked -p coglet-hub --features test-controls  -- test_controls::
 ```
 
 ## Opt-in receiver poll plumbing (not private qualification)
