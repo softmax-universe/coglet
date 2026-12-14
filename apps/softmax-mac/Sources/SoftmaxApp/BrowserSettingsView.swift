@@ -35,15 +35,15 @@ struct BrowserSettingsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Browsers").fontWeight(.semibold)
-            Text("Softmax can drive tabs in your signed-in Chromium browser through its extension. Native Messaging host manifests are installed only when you enable a browser here. Every submit, purchase, upload or similar action asks you first, every time.")
+            Text("Browsers").modifier(SettingsRowText()).fontWeight(.semibold)
+            Text("Softmax can drive tabs in your signed-in Chromium browser through its extension. Native Messaging host manifests are installed only when you enable a browser here. Every submit, purchase, upload or similar action asks you first, every time.").modifier(SettingsRowText())
                 // Match Audio's medium body copy: regular strokes at 1× can
                 // fail the native contrast audit even with opaque token ink.
                 .softmaxFont(SoftmaxDesignTokens.fontBody, weight: .medium)
             ForEach(BrowserKind.allCases, id: \.self) { kind in
                 let entry = service.trust.entry(for: kind)
                 let reason = service.unavailableReason(kind)
-                HStack {
+                VStack(alignment: .leading, spacing: 4) {
                     Toggle(entry?.displayName ?? kind.rawValue, isOn: Binding(
                         get: { service.enabled.contains(kind) },
                         set: { $0 ? service.enable(kind) : service.disable(kind) }))
@@ -52,23 +52,23 @@ struct BrowserSettingsView: View {
                             registry: registry, role: "toggle", label: entry?.displayName ?? kind.rawValue,
                             verbs: ["toggle"], failure: failure)
                     if let reason, !service.enabled.contains(kind) {
-                        Text(reason).softmaxFont(SoftmaxDesignTokens.fontBody, weight: .medium)
-                            .foregroundStyle(.primary)
+                        Text(reason).modifier(SettingsRowText())
                     }
                     if service.connectedBrowser == kind { Text("Connected").foregroundStyle(.secondary) }
                 }
             }
-            Text("Allowed sites (default: none)").fontWeight(.semibold)
+            Text("Allowed sites (default: none)").modifier(SettingsRowText()).fontWeight(.semibold)
             ForEach(allowed, id: \.self) { item in
                 HStack {
-                    Text(item)
+                    Text(verbatim: item)
                     Button("Remove") { service.store.removeAllowedOrigin(item); allowed = service.store.allowedOrigins }
                         .nativeBrowserSetting(id: browserOriginRemovalID(item), registry: registry,
                             role: "button", label: "Remove allowed site", verbs: ["press"], failure: failure)
                 }
             }
             HStack {
-                TextField("https://example.com", text: $origin).textFieldStyle(.roundedBorder)
+                TextField("Allowed site origin", text: $origin, prompt: Text(verbatim: "https://example.com"))
+                    .textFieldStyle(.roundedBorder)
                     .accessibilityLabel("Allowed site origin")
                     .nativeBrowserSetting(id: "settings.connectedapps.origin", registry: registry,
                         role: "text_field", label: "Allowed site origin", verbs: ["type_text"], failure: failure)

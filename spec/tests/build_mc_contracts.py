@@ -7,7 +7,10 @@ from heard_archive import HEARD_PATH
 
 
 def dump(path, value):
-    path.write_text(json.dumps(value, indent=2, ensure_ascii=False) + '\n')
+    compact = path.parent.name == 'abi'
+    path.write_text(json.dumps(value, indent=None if compact else 2,
+                               separators=(',', ':') if compact else None,
+                               ensure_ascii=False) + '\n')
 
 
 def relay_case():
@@ -151,4 +154,6 @@ def outputs():
 
 
 if __name__=='__main__':
-    for path,value in outputs().items(): dump(SPEC.parent/path,value)
+    for path,value in outputs().items():
+        if not path.endswith('-timeline.fixture'):
+            dump(SPEC.parent/path,value)

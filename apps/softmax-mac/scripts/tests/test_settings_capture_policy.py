@@ -8,7 +8,8 @@ APP = (ROOT / 'Sources/SoftmaxApp/SoftmaxApp.swift').read_text()
 VIEW = (ROOT / 'Sources/SoftmaxApp/Windows.swift').read_text()
 UI = (ROOT / 'Tests/SoftmaxUITests/SoftmaxUITests.swift').read_text()
 METHOD = UI.split('func testSettingsFocusedSearchArrowNavigation() {', 1)[1].split('\n    @MainActor', 1)[0]
-COLLECTOR = APP.split('enum SettingsArrowCapture {', 1)[1].split('\n@MainActor\nfunc settingsArrowCapture', 1)[0]
+CAPTURE = (ROOT / 'Sources/SoftmaxApp/SettingsArrowCapture.swift').read_text()
+COLLECTOR = CAPTURE.split('enum SettingsArrowCapture {', 1)[1].split('\n@MainActor\nfunc settingsArrowCapture', 1)[0]
 
 
 class SettingsCapturePolicyTests(unittest.TestCase):
@@ -73,11 +74,11 @@ class SettingsCapturePolicyTests(unittest.TestCase):
             'XCTAssertTrue(onboarding.waitForExistence(timeout: 10))',
             'XCTAssertTrue(settings.waitForExistence(timeout: 5))',
             'XCTAssertTrue(settings.buttons["General"].exists)',
-            'XCTAssertTrue(settings.buttons["Hotkey"].exists)',
-            'XCTAssertTrue(settings.buttons["Audio"].exists)',
-            'XCTAssertTrue(settings.buttons["Record Hotkey…"].exists, "Focused search Down must select Hotkey")',
-            'XCTAssertTrue(settings.checkBoxes["Play sound cues"].exists, "Second Down must select Audio")',
-            'XCTAssertTrue(settings.buttons["Record Hotkey…"].exists, "Up must return to Hotkey")',
+            'XCTAssertTrue(settings.buttons["Voice & Shortcuts"].exists)',
+            'XCTAssertTrue(settings.buttons["Permissions"].exists)',
+            'XCTAssertTrue(settings.buttons["Record Hotkey…"].exists, "Focused search Down must select Voice & Shortcuts")',
+            'XCTAssertTrue(settings.buttons["settings.permissions.grant_all"].exists, "Second Down must select Permissions")',
+            'XCTAssertTrue(settings.buttons["Record Hotkey…"].exists, "Up must return to Voice & Shortcuts")',
             'XCTAssertTrue(settings.staticTexts["No matching settings"].exists)',
             'XCTAssertTrue(settings.buttons["Record Hotkey…"].exists, "Empty search must retain the current section")',
             'XCTAssertTrue(settings.buttons["General"].exists)'])

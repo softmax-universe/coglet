@@ -22,7 +22,7 @@ authentication. Operator grants are intersected with what the backend implements
 - Every inbound and outbound message is deterministic CBOR validated against the
   generated `surface:` schema; frames over 1 MiB, wrong-direction and out-of-state
   messages are fatal before any effect.
-- Operation input/output is validated against the pinned catalog (`src/bindings.json`);
+- Operation input/output is validated against the pinned catalog (`spec/capabilities/bindings.json`);
   no URL is fetched.
 - Admission order: kill latch, epoch, grant+expiry, direction, resources, args, deadline
   (exclusive, max 60 s ahead), queue/ledger bounds, speech state, backend preflight.

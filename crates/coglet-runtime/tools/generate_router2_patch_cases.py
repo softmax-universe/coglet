@@ -11,6 +11,9 @@ import importlib.util
 import json
 import subprocess
 import tempfile
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'conformance'))
+from router2_fixture import compact
 
 ROOT = Path(__file__).resolve().parents[3]
 TOOLS = ROOT / 'crates/coglet-runtime/tools/manage-preinstall-conformance.py'
@@ -34,7 +37,7 @@ def generate():
     def intern(value):
         if isinstance(value, str) and len(value) >= 1024:
             key = hashlib.sha256(value.encode()).hexdigest()
-            shared[key] = value
+            shared[key] = compact(value)
             return {'$router2_patch': key}
         if isinstance(value, list):
             return [intern(v) for v in value]

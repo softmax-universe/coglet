@@ -158,3 +158,79 @@ impl EphemeralLines {
         })
     }
 }
+
+// ---------------------------------------------------------------------------------------
+// Immutable-prefix prompt formatter for the logarithmic temporal pyramid.
+// ---------------------------------------------------------------------------------------
+use crate::temporal::{TemporalSummary, TemporalTimeline};
+
+/// Header lines carry no counts or timestamps-of-now, so they never change between turns.
+pub const L2_HEADER: &str = "## Earlier chapters (oldest->newest)";
+pub const L1_HEADER: &str = "## Recent episodes (oldest->newest)";
+pub const FACTS_HEADER: &str = "## Durable facts";
+pub const L0_HEADER: &str = "## Hot window (verbatim)";
+
+/// A rendered pyramid, split at the cache boundaries.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RenderedTimeline {
+    /// `[L2 chapters] -> [L1 episodes]`. Appending an L1 episode only *extends* this string;
+    /// it changes in place only when an L1 -> L2 (or deeper) fold happens.
+    pub prefix: String,
+    /// Durable facts; change only on an L0 -> L1 promotion.
+    pub facts: String,
+    /// Verbatim hot window; changes every turn.
+    pub hot: String,
+}
+
+impl RenderedTimeline {
+    /// `prefix + facts + hot`, the full prompt block.
+    pub fn full(&self) -> String {
+        format!("{}{}{}", self.prefix, self.facts, self.hot)
+    }
+}
+
+fn summary_line(s: &TemporalSummary) -> String {
+    format!(
+        "- [{} e{}-e{} t{}-t{}] {}\n",
+        s.id, s.first_seq, s.last_seq, s.first_at_ms, s.last_at_ms, s.text
+    )
+}
+
+/// Render `[L2 chapters oldest->newest] -> [L1 episodes] -> [durable facts] -> [L0 hot window]`.
+/// Byte-stable: every committed summary renders identically each turn, so an LLM prompt
+/// cache hits on everything up to the hot window. Size is bounded by the config limits, not
+/// by total events seen (`O(log T)` live summaries; the archive is never rendered).
+pub fn render_timeline(t: &TemporalTimeline) -> RenderedTimeline {
+    let mut prefix = String::new();
+    if !t.l2().is_empty() {
+        prefix.push_str(L2_HEADER);
+        prefix.push('\n');
+        t.l2()
+            .iter()
+            .for_each(|s| prefix.push_str(&summary_line(s)));
+    }
+    if !t.l1().is_empty() {
+        prefix.push_str(L1_HEADER);
+        prefix.push('\n');
+        t.l1()
+            .iter()
+            .for_each(|s| prefix.push_str(&summary_line(s)));
+    }
+    let mut facts = String::new();
+    if !t.facts().is_empty() {
+        facts.push_str(FACTS_HEADER);
+        facts.push('\n');
+        for f in t.facts() {
+            facts.push_str(&format!("- {} {}: {}\n", f.kind.as_str(), f.key, f.value));
+        }
+    }
+    let mut hot = String::new();
+    if !t.l0().is_empty() {
+        hot.push_str(L0_HEADER);
+        hot.push('\n');
+        for e in t.l0() {
+            hot.push_str(&format!("- [{} t{}] {}\n", e.id, e.at_ms, e.text));
+        }
+    }
+    RenderedTimeline { prefix, facts, hot }
+}

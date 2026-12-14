@@ -29,7 +29,7 @@ final class HubDevelopmentUITests: XCTestCase {
                 app.typeKey(.return, modifierFlags: [])
             }
             XCTAssertTrue(settings.waitForExistence(timeout: 10))
-            let hub = settings.buttons["Hub"]
+            let hub = settings.buttons["Connections & Advanced"]
             if hub.waitForExistence(timeout: 5) { hub.click() }
             else { XCTAssertTrue(settings.descendants(matching: .any)["hub.status"].waitForExistence(timeout: 5)) }
         }

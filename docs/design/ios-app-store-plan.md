@@ -10,7 +10,7 @@
   - [ADR-0037: Baby Bear iOS command disposition](../adr/0037-babybear-ios-command-disposition.md)
   - [ADR-0039: Fail-closed iOS process-scoped runtime clock](../adr/0039-ios-process-runtime-clock.md)
   - [Baby Bear iOS embedded-runtime rollout](../integrations/babybear-ios.md)
-  - [Coglet runtime design](coglet-runtime.md)
+  - [Coglets and runtime](../cogent-design/coglets-and-runtime.md)
 
 ## Executive summary
 

@@ -14,8 +14,14 @@ for image in json.loads((iconset / 'Contents.json').read_text())['images']:
     cairosvg.svg2png(url=str(root / 'Design/AppIcon.svg'),
                     write_to=str(iconset / image['filename']),
                     output_width=pixels, output_height=pixels)
-for source in sorted((root / 'Design/MenuBar').rglob('*18@1x.svg')):
-    name = source.stem.replace('-18@1x', '')
+design = root / 'Design'
+menu_sources = {p.stem.replace('-18@1x', ''): p for p in sorted((design / 'MenuBar').glob('*-18@1x.svg'))}
+# animations.json maps every frame index to its (deduplicated) canonical SVG; the app
+# still addresses menu-<state>-<frame> images, so each index gets its own imageset.
+for state, frames in json.loads((design / 'MenuBar/animations.json').read_text())['states'].items():
+    for index, relative in enumerate(frames):
+        menu_sources[f'{state}-{index}'] = design / relative
+for name, source in menu_sources.items():
     target = assets / f'menu-{name}.imageset'
     target.mkdir(exist_ok=True)
     # PDF pages use points: compile at 72 dpi so 18 CSS px stays 18 AppKit pt.

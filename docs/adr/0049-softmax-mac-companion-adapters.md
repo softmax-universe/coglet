@@ -28,7 +28,7 @@ core guarantees:
    [Secrets and adapters](../cogent-design/secrets.md)).
 4. Honest UI and explicit user consent: no continuous unrequested recording, no
    silent fallback to cloud processing, and no unwired controls
-   ([Softmax for Mac design](../design/softmax-app.md)).
+   ([Softmax for Mac design](../../apps/softmax-mac/Design/README.md)).
 
 In addition, `apps/softmax-mac/README.md` currently documents a known fault
 boundary: embedding WAMR in-process inside `Softmax.app` means a process-fatal

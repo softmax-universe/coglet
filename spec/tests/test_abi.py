@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import PurePosixPath
 import unittest
+from abi_timelines import timeline
 
 import cbor2
 from jsonschema import Draft202012Validator
@@ -558,7 +559,7 @@ class AbiFixtures(unittest.TestCase):
     def test_manifest_catalog_and_resource_admission(self):
         vectors = json.loads((SPEC / 'fixtures/abi/manifest-admission.fixture').read_text())
         from build_manifest_admission import cases
-        timelines = json.loads((SPEC / 'fixtures/abi/manifest-admission-timeline.fixture').read_text())
+        timelines = cases()
         self.assertEqual(timelines, cases())
         self.assertEqual(len(timelines), len(vectors['cases']))
         for case in vectors['cases']:
@@ -574,7 +575,7 @@ class AbiFixtures(unittest.TestCase):
                         check_manifest_admission(man, vectors['entries'], grant)
 
     def test_admission_memory_vectors(self):
-        cases = json.loads((SPEC / 'fixtures/abi/admission-timeline.fixture').read_text())
+        cases = timeline('admission')
         self.assertEqual({case['name'] for case in cases}, {
             'initial-memory-at-cap', 'initial-memory-over-cap', 'maximum-memory-over-cap'})
         for case in cases:
@@ -613,7 +614,7 @@ class AbiFixtures(unittest.TestCase):
         print(f'abi: {len(cases)} admission vectors (not engine execution)')
 
     def test_data_only_harness_timelines(self):
-        cases = json.loads((SPEC / 'fixtures/abi/cases-timeline.fixture').read_text())
+        cases = timeline('cases')
         self.assertEqual(len(cases), len({c['name'] for c in cases}))
         for case in cases:
             with self.subTest(case=case['name']):

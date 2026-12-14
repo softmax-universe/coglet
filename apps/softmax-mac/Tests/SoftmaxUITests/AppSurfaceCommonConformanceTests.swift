@@ -72,7 +72,8 @@ final class AppSurfaceCommonConformanceTests: XCTestCase {
                 }
             }
             for name in ["runner-stdout", "runner-stderr", "failure.json", "status"] {
-                if let data = try? Data(contentsOf: directory.appendingPathComponent(name)) {
+                let url = directory.appendingPathComponent(name)
+                if FileManager.default.fileExists(atPath: url.path), let data = try? Data(contentsOf: url) {
                     let attachment = XCTAttachment(data: data, uniformTypeIdentifier: "public.data")
                     attachment.name = "native-common-wire-" + name
                     attachment.lifetime = .keepAlways; add(attachment)
@@ -99,7 +100,10 @@ final class AppSurfaceCommonConformanceTests: XCTestCase {
         process.standardOutput = output; process.standardError = errors
         try process.run()
         try wait({ !process.isRunning }, timeout: 90)
-        XCTAssertEqual(process.terminationStatus, 0)
+        guard process.terminationStatus == 0 else {
+            XCTFail("Common wire runner exited with status \(process.terminationStatus)")
+            return
+        }
         let result = try Data(contentsOf: evidence.appendingPathComponent("result.json"))
         let report = try XCTUnwrap(JSONSerialization.jsonObject(with: result) as? [String: Any])
         XCTAssertEqual(report["status"] as? String, "passed")

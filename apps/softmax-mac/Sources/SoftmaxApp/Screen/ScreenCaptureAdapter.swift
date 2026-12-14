@@ -880,7 +880,7 @@ public actor ScreenCaptureAdapter {
     }
 
     /// Explicit user opt-in entry point (e.g. enabling Screen awareness in Settings).
-    /// This is the ONLY path that triggers macOS's Screen Recording TCC prompt.
+    /// This path combines the Screen Recording consent request with session opt-in.
     @discardableResult
     public func requestUserOptInPermission() async -> Bool {
         let granted = permissionProvider.hasPermission() || permissionProvider.requestPermission()
