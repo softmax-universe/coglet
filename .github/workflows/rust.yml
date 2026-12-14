@@ -290,7 +290,7 @@ jobs:
           CARGO_TARGET_DIR: ${{ runner.temp }}/recall-private-target
         run: |
           cargo fmt --manifest-path coglets/recall/Cargo.toml -- --check
-          cargo test --locked --manifest-path coglets/recall/Cargo.toml --test guest
+          cargo test --locked --manifest-path coglets/recall/Cargo.toml --test guest --test sdk_compat
           cargo test --locked --manifest-path coglets/recall/Cargo.toml --test compiled -- --nocapture
           cargo clippy --locked --manifest-path coglets/recall/Cargo.toml --all-targets -- -D warnings
       - name: Hosted memory service tests, clippy and format (required)
