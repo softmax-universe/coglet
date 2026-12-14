@@ -6,7 +6,7 @@ The browser-era prototypes, icon explorations and November 24 audit captures hav
 
 ## Files
 
-- `AppIcon.svg`: editable 1024 master; `AppIcon.appiconset/`: all ten macOS slots.
+- `AppIcon.svg`: editable 1024 master; `../Sources/SoftmaxApp/Resources/Assets.xcassets/AppIcon.appiconset/`: all ten macOS slots, generated directly by `generate-assets.py` and `../scripts/compile-design.py`.
 - `MenuBar/`: 28 static templates (seven states × two point sizes × two scales) and 32 animation frame SVGs. Black alpha-only artwork; `animations.json` gives timing.
 - `Face/`: seven layered poses and a presentation-only channel/motion specification. Expression protocol remains unspecified; do not treat these JSON keys as capability payloads.
 - `DMG/`: 660×440 SVG and 1×/2× PNGs; app/Applications positions are specified in the design record.
