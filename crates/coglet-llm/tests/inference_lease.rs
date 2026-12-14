@@ -438,6 +438,56 @@ fn failed_decline_reacquisition_does_not_bypass_debounce_on_next_dispatch() {
 }
 
 #[test]
+fn secret_lease_expiry_overflow_is_typed_error() {
+    struct EndClock;
+    impl Clock for EndClock {
+        fn now(&self) -> Duration {
+            Duration::MAX
+        }
+    }
+    let mut controller =
+        SecretLeaseController::new("broker-fixture", Duration::from_nanos(1), EndClock);
+    assert!(matches!(
+        controller.acquire(),
+        Err(LeaseError::InvalidLease)
+    ));
+}
+
+#[test]
+fn zero_ttl_refused_without_secret_read() {
+    let clock = TestClock::default();
+    let reads = Arc::new(AtomicUsize::new(0));
+    let manager = LeaseManager::with_clock(
+        SecretLeaseController::new("broker-fixture", Duration::ZERO, clock.clone()),
+        Secrets(reads.clone()),
+        clock,
+        DEFAULT_DECLINE_DEBOUNCE,
+    );
+    // Repeated failures must remain typed errors, not poison the manager mutex.
+    for _ in 0..2 {
+        assert_eq!(manager.renew(), Err(LeaseError::InvalidLease));
+    }
+    assert_eq!(reads.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn failed_allocation_preserves_generation() {
+    let clock = TestClock::default();
+    let mut controller =
+        SecretLeaseController::new("broker-fixture", Duration::from_secs(1), clock.clone());
+    assert_eq!(controller.acquire().unwrap().lease_id, "broker-1");
+    clock.0.store(u64::MAX, Ordering::SeqCst);
+    assert!(matches!(
+        controller.acquire(),
+        Err(LeaseError::InvalidLease)
+    ));
+    clock.0.store(1, Ordering::SeqCst);
+    let next = controller.acquire().unwrap();
+    assert_eq!(next.lease_id, "broker-2");
+    assert_eq!(next.expires_at, Duration::from_secs(2));
+}
+
+#[test]
 fn secret_lease_reacquire_is_single_flight_after_ttl() {
     let clock = TestClock::default();
     let reads = Arc::new(AtomicUsize::new(0));
