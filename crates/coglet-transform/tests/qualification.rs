@@ -300,7 +300,7 @@ fn pinned_transform_fuzz_differential() {
             );
             results.extend(left.to_le_bytes());
             results.extend(right.to_le_bytes());
-            results.extend(sha256_hex(&left.to_le_bytes()).as_bytes());
+            results.extend(sha256_hex(left.to_le_bytes()).as_bytes());
         }
     }
     assert_eq!(results.len(), 960 * 80);
