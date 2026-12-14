@@ -153,6 +153,27 @@ class AnalysisTests(unittest.TestCase):
                     report.analyze(io.BytesIO(too_big), limits)
         self.assertEqual(report.analyze(io.BytesIO(raw[:-1]), report.Limits(line_bytes=len(raw)-1))["records"], 1)
 
+    def test_record_limit_probes_only_one_byte_before_rejecting(self):
+        first = data([row()])
+
+        class Guard(io.BytesIO):
+            def readline(self, size: int | None = -1):
+                if self.tell() >= len(first) and size != 1:
+                    raise AssertionError("record limit must only probe EOF")
+                return super().readline(size)
+
+        for extra in [b"", data([row()]), b"X" * report.Limits().line_bytes]:
+            with self.subTest(extra_bytes=len(extra)):
+                stream = Guard(first + extra)
+                limits = report.Limits(records=1)
+                if extra:
+                    with self.assertRaisesRegex(report.Invalid, "^record_limit$"):
+                        report.analyze(stream, limits)
+                    self.assertEqual(stream.tell(), len(first) + 1)
+                else:
+                    self.assertEqual(report.analyze(stream, limits)["records"], 1)
+                    self.assertEqual(stream.tell(), len(first))
+
     def test_prefix_retention_exact_and_over_limits(self):
         self.assertEqual(analyze([row("é")], prefix_bytes=2)["records"], 1)
         with self.assertRaisesRegex(report.Invalid, "prefix_limit"):
