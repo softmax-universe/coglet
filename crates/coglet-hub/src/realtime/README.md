@@ -79,7 +79,7 @@ app. Passing fixture tests alone does not establish that deployment or S1 audio.
   capture, closed scope bindings, no startup vending/cache, bounded failure and
   descendant-held pipe handling, denied guard/no launch and custody release
   before loopback provider HTTP.
-- `cargo test --locked -p coglet-hub --test realtime_token` includes
+- `cargo test --test integration --locked -p coglet-hub ` includes -- realtime_token::
   `broker_host_backend_preserves_kernel_grants_and_secret_redaction`, joining the
   broker backend to the real kernel grant gate and checking durable storage;
   existing regressions retain deadline, revocation and publication custody.

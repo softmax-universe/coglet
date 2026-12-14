@@ -278,9 +278,10 @@ class WorkflowDiagnosticTests(unittest.TestCase):
         # Synthetic runner control, not native execution or authenticated CI evidence.
         with tempfile.TemporaryDirectory() as d:
             p=Path(d);exe=p/"fixture";exe.write_bytes(b"synthetic executable")
-            build=subprocess.CompletedProcess([],0,json.dumps({"reason":"compiler-artifact","target":{"name":"build"},"executable":str(exe)})+"\n","")
+            build=subprocess.CompletedProcess([],0,json.dumps({"reason":"compiler-artifact","target":{"name":"promotion"},"executable":str(exe)})+"\n","")
             failed=subprocess.CompletedProcess([],101,"synthetic failed test\n","r3-ci archive-failure artifact_id=2 run_id=7 run_attempt=2 request_attempt=1\n")
-            with mock.patch.object(check.subprocess,"run",side_effect=[build,failed]):
+            with mock.patch.object(check.subprocess,"run",side_effect=[build,failed]), \
+                    mock.patch.object(check.subprocess,"check_output",return_value="".join(f"build::{name}: test\n" for name in sorted(check.BUILD_TESTS))):
                 with self.assertRaises(subprocess.CalledProcessError):
                     check.run_inventory("build",p/"build.log",check.BUILD_TESTS)
             self.assertEqual((p/"build.log").read_text(),failed.stdout+failed.stderr)
@@ -313,7 +314,7 @@ class OperatorInventoryTests(unittest.TestCase):
                 (root / name).write_text("synthetic parser control only")
             for control in check.M3_SEAM_TESTS | check.M3_ROLLBACK_TESTS | check.M3_REMAINING_TESTS:
                 log = root / f"{control}.log"
-                log.write_text(f"test {control} ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out\n")
+                log.write_text(f"test operator_saga::{control} ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out\n")
             for world, gate in check.M3_TESTS.items():
                 p = root / world; p.mkdir()
                 blob = b"synthetic raw acquisition control only"
@@ -325,7 +326,7 @@ class OperatorInventoryTests(unittest.TestCase):
                 (p / "evaluated.json").write_text(json.dumps({"evaluation": record}))
                 for name in (("applied.json", "patch.json") if world == "gridbot" else ("rejected.json",)):
                     (p / name).write_text("synthetic parser control only")
-                (root / f"{gate}.log").write_text(f"test {gate} ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out\n")
+                (root / f"{gate}.log").write_text(f"test operator_saga::{gate} ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out\n")
             # Synthetic parser bytes, never native qualification evidence.
             for mode in range(1, 5):
                 p = root / f"rollback-{mode}"; p.mkdir()
@@ -399,7 +400,7 @@ class OperatorInventoryTests(unittest.TestCase):
     def test_exact_inventory_refuses_missing_test(self):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d); exe=p/"fixture"; exe.write_bytes(b"synthetic runner control")
-            build=subprocess.CompletedProcess([], 0, json.dumps({"reason":"compiler-artifact", "target":{"name":"operator_saga"}, "executable":str(exe)})+"\n", "")
+            build=subprocess.CompletedProcess([], 0, json.dumps({"reason":"compiler-artifact", "target":{"name":"promotion"}, "executable":str(exe)})+"\n", "")
             with mock.patch.object(check.subprocess, "run", return_value=build) as run, \
                     mock.patch.object(check.subprocess, "check_output", return_value="other: test\n"):
                 with self.assertRaises(AssertionError):
@@ -410,8 +411,8 @@ class OperatorInventoryTests(unittest.TestCase):
     def test_multiple_exact_selectors_are_all_executed_and_counted(self):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d); exe=p/"fixture"; exe.write_bytes(b"synthetic parser-only runner")
-            names=sorted(check.INSTALLED_TESTS)
-            build=subprocess.CompletedProcess([], 0, json.dumps({"reason":"compiler-artifact", "target":{"name":"operator_saga"}, "executable":str(exe)})+"\n", "")
+            names=sorted("operator_saga::" + n for n in check.INSTALLED_TESTS)
+            build=subprocess.CompletedProcess([], 0, json.dumps({"reason":"compiler-artifact", "target":{"name":"promotion"}, "executable":str(exe)})+"\n", "")
             report="".join(f"test {name} ... ok\n" for name in names)
             report+=f"test result: ok. {len(names)} passed; 0 failed; 0 ignored; 0 measured; 1 filtered out\n"
             result=subprocess.CompletedProcess([], 0, report, "")
@@ -423,8 +424,8 @@ class OperatorInventoryTests(unittest.TestCase):
     def test_installed_inventory_receives_explicit_retained_evidence_directory(self):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d); exe = p / "fixture"; exe.write_bytes(b"synthetic runner control")
-            build = subprocess.CompletedProcess([], 0, json.dumps({"reason": "compiler-artifact", "target": {"name": "operator_saga"}, "executable": str(exe)}) + "\n", "")
-            names = sorted(check.INSTALLED_TESTS)
+            build = subprocess.CompletedProcess([], 0, json.dumps({"reason": "compiler-artifact", "target": {"name": "promotion"}, "executable": str(exe)}) + "\n", "")
+            names = sorted("operator_saga::" + n for n in check.INSTALLED_TESTS)
             report = "".join(f"test {name} ... ok\n" for name in names)
             report += f"test result: ok. {len(names)} passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n"
             result = subprocess.CompletedProcess([], 0, report, "")

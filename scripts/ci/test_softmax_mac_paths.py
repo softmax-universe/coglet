@@ -53,7 +53,7 @@ class MacPathsTests(unittest.TestCase):
 
     def test_hub_non_build_inputs_skip_both_native_jobs(self):
         paths = [
-            'crates/coglet-hub/tests/build_compiled.rs',
+            'crates/coglet-hub/tests/promotion/build_compiled.rs',
             'crates/coglet-hub/tests/build/compiled_qualification.rs',
             'crates/coglet-hub/tests/with space\nand newline.rs',
             'crates/coglet-hub/README.md',

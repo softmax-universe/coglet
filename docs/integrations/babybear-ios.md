@@ -70,7 +70,7 @@ fence. Aborts, signals, OOM and invalid pointers are not contained. Restart neve
 replays historical failed batches; durable unresolved-attempt rules still apply.
 The legacy global API remains available unchanged for single-instance consumers.
 
-Named acceptance mapping (`crates/coglet-runtime/tests/embedded_instances.rs`):
+Named acceptance mapping (`crates/coglet-runtime/tests/native/embedded_instances.rs`):
 
 - `instance_null_errors_and_output_clearing`: actual exported pointer validation
   and negotiation-only link lifetime.

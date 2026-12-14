@@ -40,7 +40,7 @@ failure.
 
 ## Named synthetic controls (not native qualification)
 
-`cargo test --locked -p coglet-hub --test r3_diagnostics_controls` exercises the
+`cargo test --test promotion --locked -p coglet-hub ` exercises the -- r3_diagnostics_controls::
 same persistence helper: `aborted_outcome_persists_then_original_assertion_panics`,
 `err_outcome_persists_debug_string_then_unwrap_panics`,
 `none_outcome_persists_then_second_unwrap_panics`,

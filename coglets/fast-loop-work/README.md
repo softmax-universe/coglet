@@ -220,8 +220,8 @@ shared reports survive, while gates must be explicitly rebound. Each runtime's
 journal is retained in the composition WAL and available through `journals`.
 This opt-in library composition does not start a daemon or provision grants.
 
-Permanent runtime acceptance tests are in `crates/coglet-runtime/tests/many_bodies.rs`:
-`cargo test --locked -p coglet-runtime --no-default-features --test many_bodies`.
+Permanent runtime acceptance tests are in `crates/coglet-runtime/tests/integration/many_bodies.rs`:
+`cargo test --test integration --locked -p coglet-runtime --no-default-features `. -- many_bodies::
 They execute the guest Context against the real transactional StepHost and WAL,
 including connected concurrent outstanding work, shared memory results, cancellation/drain,
 nonoverlap, authenticated-source refusal, restart and deterministic replay.

@@ -107,11 +107,11 @@ def main():
         "frozen_archive_corpus_and_spec_v0_remain_unchanged",
     }
     native = subprocess.run(["cargo", "test", "--locked", "-p", "coglet-runtime", "--features", "native-engine",
-        "--test", "executable_archive", "--", "--test-threads=1"], cwd=ROOT, text=True, capture_output=True)
+        "--test", "native", "executable_archive::", "--", "--test-threads=1"], cwd=ROOT, text=True, capture_output=True)
     print(native.stdout, end="", flush=True)
     print(native.stderr, end="", file=sys.stderr, flush=True)
-    passed = re.findall(r"^test native::([a-z_0-9]+) \.\.\. ok$", native.stdout, re.MULTILINE)
-    if native.returncode or set(passed) != expected_native or len(passed) != 5 or "5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out" not in native.stdout:
+    passed = re.findall(r"^test executable_archive::native::([a-z_0-9]+) \.\.\. ok$", native.stdout, re.MULTILINE)
+    if native.returncode or set(passed) != expected_native or len(passed) != 5 or not re.search(r"^test result: ok\. 5 passed; 0 failed; 0 ignored; 0 measured; \d+ filtered out;", native.stdout, re.MULTILINE):
         raise RuntimeError("native replay qualification missing/failed/skipped")
     report = ET.Element("testsuite", name="executable-archive.native-wamr", tests="5", failures="0", skipped="0")
     for name in passed:

@@ -159,9 +159,9 @@ class ParallelQualification(unittest.TestCase):
                 self.assertIn(command, core)
         for command in (
             'python3 scripts/ci/check_private_foundation.py',
-            'scripts/ci/cargo-test --locked -p coglet-runtime --features native-engine --test device_lifecycle',
+            'scripts/ci/cargo-test --test device --locked -p coglet-runtime --features native-engine',
             'scripts/ci/cargo-test --locked -p coglet-engine-wamr --no-default-features --features aot',
-            'cargo test --locked -p coglet-runtime --test sim_duplex_heard -- --ignored',
+            'cargo test --test native --locked -p coglet-runtime  -- sim_duplex_heard:: --ignored',
         ):
             with self.subTest(job='rust-runtime', command=command):
                 self.assertIn(command, runtime)
