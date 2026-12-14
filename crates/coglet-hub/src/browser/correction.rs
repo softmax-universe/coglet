@@ -277,19 +277,16 @@ impl CorrectionGate {
         }
     }
 
-    /// Handle any parsed panel message. Stop kills exactly like the toolbar;
+    /// Handle any parsed panel message. Stop always kills exactly like the toolbar;
     /// corrections yield steering text only.
     pub fn handle(&mut self, message: PanelMessage) -> Result<PanelOutcome, CorrectionRefusal> {
         match message {
             PanelMessage::Correction(correction) => self.admit(correction).map(PanelOutcome::Steer),
-            PanelMessage::Stop { task_id } => {
-                if !self.tasks.contains_key(&task_id) {
-                    return Err(CorrectionRefusal::NoTask);
-                }
-                Ok(PanelOutcome::Kill(
-                    self.stop(&task_id, StopSource::SidePanel),
-                ))
-            }
+            // Stop is never refused: like the toolbar it is global and needs no
+            // live task, so a lost or stale task id cannot leave work running.
+            PanelMessage::Stop { task_id } => Ok(PanelOutcome::Kill(
+                self.stop(&task_id, StopSource::SidePanel),
+            )),
         }
     }
 

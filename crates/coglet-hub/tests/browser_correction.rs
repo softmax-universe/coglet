@@ -92,14 +92,17 @@ fn stop_equals_toolbar_kill_and_is_not_resumed_by_correction() {
     assert_eq!(gate.handle(c.clone()), Err(CorrectionRefusal::Stopped));
     gate.begin_task("t1").unwrap();
     assert!(gate.handle(c).is_ok());
-    // Stop for an unknown task is a refusal, not a Kill.
+    // Stop needs no live task: it is never refused, exactly like the toolbar.
     let unknown = PanelMessage::parse(
         serde_json::json!({"type": "browser.panel_stop", "task_id": "zz"})
             .to_string()
             .as_bytes(),
     )
     .unwrap();
-    assert_eq!(gate.handle(unknown), Err(CorrectionRefusal::NoTask));
+    assert_eq!(
+        gate.handle(unknown),
+        Ok(PanelOutcome::Kill(kill(StopSource::Toolbar)))
+    );
 }
 
 #[test]
@@ -197,6 +200,14 @@ fn episode_refuses_inline_pixels_and_bad_handles() {
     let mut value: serde_json::Value =
         serde_json::from_slice(&episode().to_json().unwrap()).unwrap();
     value["samples"] = serde_json::json!([[255, 216, 255]]);
+    assert_eq!(
+        EpisodeRecord::from_json(value.to_string().as_bytes()),
+        Err(EpisodeError::Malformed)
+    );
+    // Step-level unknown fields (inline bytes on an operation) are refused too.
+    let mut value: serde_json::Value =
+        serde_json::from_slice(&episode().to_json().unwrap()).unwrap();
+    value["steps"][2]["screenshot"] = serde_json::json!([255, 216]);
     assert_eq!(
         EpisodeRecord::from_json(value.to_string().as_bytes()),
         Err(EpisodeError::Malformed)
