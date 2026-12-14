@@ -15,6 +15,7 @@ pub use browser::supervisor as browser_supervisor;
 pub use browser::{
     installed_owner as browser_installed_owner, installed_router as browser_installed_router,
 };
+pub mod aide_relay;
 pub mod browser;
 pub mod build;
 #[cfg(feature = "optimizer-operator")]

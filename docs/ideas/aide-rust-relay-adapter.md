@@ -1,5 +1,5 @@
 ---
-status: idea
+status: shipped
 priority: high
 issue: 327
 source: softmax-universe/aide-sdk
@@ -19,7 +19,7 @@ Softmax's hosted workspace relay, `@softmax-universe/sdk` frontends, Play/Orbi w
 
 ## Proposed Design
 
-1. **Adapter crate / module:** Add a Coglet host adapter (outbound WebSocket client) that wraps or vendors `aide-sdk/rust` and speaks the AIDE 1.0.0 subprotocol.
+1. **Adapter crate / module:** Add a Coglet host adapter (outbound WebSocket client) that ports the protocol ideas from `aide-sdk/rust` without importing implementation code and speaks the AIDE 1.0.0 subprotocol.
 2. **Event mapping:**
    - Inbound AIDE relay messages (user chat, surface events, lifecycle controls) map to typed Coglet router events with explicit capability grants and deterministic `seq` / `correlation_id`.
    - Outbound Coglet actions (`send_message`, `ask_user`, `display_view`, work/task upserts) serialize to AIDE 1.0.0 frames validated against the pinned AsyncAPI schema.
@@ -32,6 +32,6 @@ Softmax's hosted workspace relay, `@softmax-universe/sdk` frontends, Play/Orbi w
 
 ## Acceptance Criteria
 
-- [ ] A Coglet hub can dial out to a local/mock AIDE 1.0.0 relay using the Rust adapter and round-trip chat + work record events.
-- [ ] All inbound/outbound frames are validated against the pinned AIDE 1.0.0 schema in CI.
-- [ ] Frozen trace replay preserves the adapter boundary deterministically without live network access.
+- [x] A Coglet hub can dial out to a local/mock AIDE 1.0.0 relay using the Rust adapter and round-trip chat + work record events.
+- [x] All inbound/outbound frames are validated against the pinned AIDE 1.0.0 schema in CI.
+- [x] Frozen trace replay preserves the adapter boundary deterministically without live network access.
