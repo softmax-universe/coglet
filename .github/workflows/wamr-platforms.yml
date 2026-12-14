@@ -129,7 +129,7 @@ jobs:
       - name: Check Darwin proto and prove validator refuses unsupported execution
         run: |
           cargo check --locked -p coglet-proto --target aarch64-apple-darwin
-          cargo test --locked -p coglet-proto --test bundle_envelope unsupported_platform_refuses_validator_execution -- --exact
+          cargo test --test integration --locked -p coglet-proto  bundle_envelope::unsupported_platform_refuses_validator_execution -- --exact
       - name: Build and test default engine/runtime (no ignored tests)
         run: |
           cargo build --locked -p coglet-engine-wamr -p coglet-runtime
@@ -213,8 +213,8 @@ jobs:
       - name: Release C ABI and socket production echo timer-wake smoke (no surface echo roundtrip)
         # The socket control barrier qualifies release latency, as in tests/m1/run.sh.
         run: |
-          cargo test --release --locked -p coglet-runtime --features native-engine --test native_operational -- --test-threads=1
-          COGLET_ECHO_SMOKE_WASM="$PWD/coglets/echo/target/wasm32-unknown-unknown/release/coglet_echo.wasm" cargo test --release --locked -p coglet-runtime --features native-engine --test native_operational compiled_echo_timer_wake_starts_executes_and_stops -- --ignored --test-threads=1
+          cargo test --test native --release --locked -p coglet-runtime --features native-engine  -- native_operational:: --test-threads=1
+          COGLET_ECHO_SMOKE_WASM="$PWD/coglets/echo/target/wasm32-unknown-unknown/release/coglet_echo.wasm" cargo test --test native --release --locked -p coglet-runtime --features native-engine  native_operational::compiled_echo_timer_wake_starts_executes_and_stops -- --ignored --test-threads=1
   ios-runtime:
     runs-on: blacksmith-12vcpu-macos-27
     timeout-minutes: 40

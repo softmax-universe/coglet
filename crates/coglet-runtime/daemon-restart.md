@@ -36,7 +36,7 @@ All commands are from the repository root; `--locked` is required.
 Required `rust` CI runs the following command once:
 
 ```sh
-RUST_TEST_THREADS=1 scripts/ci/cargo-test --locked -p coglet-runtime --features native-engine --test device_lifecycle
+RUST_TEST_THREADS=1 scripts/ci/cargo-test --test device --locked -p coglet-runtime --features native-engine
 ```
 
 This includes both task-required names. Default workspace tests cover the managed

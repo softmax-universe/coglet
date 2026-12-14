@@ -449,7 +449,7 @@ after the old connection's actual `serve`/detach/disconnect path; a stale token
 cannot remove the replacement. The watch retains only the last completed local
 teardown, not an unbounded history or a runtime-effect receipt.
 
-    cargo test --locked -p coglet-runtime --test router2_service
+    cargo test --test device --locked -p coglet-runtime  -- router2_service::
 
 This is adapter and observation proof only. It does not qualify a build, signed
 publication, installed activation, native guest execution, blocking-worker

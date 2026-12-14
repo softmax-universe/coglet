@@ -113,7 +113,7 @@ Callers embedding `Gateway` must run `sweep()` independently: issuing requests n
 trigger vendor cleanup, so unauthenticated callers cannot drive external deletion IO.
 Expired but unswept leases conservatively retain their capacity slot.
 
-Tests: `cargo test -p coglet-hub --test mcp_gateway --test mcp_gateway_authority
+Tests: `cargo test --test integration -p coglet-hub   -- mcp_gateway:: mcp_gateway_authority::
 --test mcp_gateway_streaming --test mcp_gateway_process --test mcp_gateway_dispatch
 --test mcp_gateway_issuance --test mcp_gateway_cleanup`; decoded-secret tests are in the library.
 
