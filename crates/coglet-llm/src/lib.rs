@@ -23,6 +23,7 @@ pub mod realtime_token;
 pub mod recovery;
 #[cfg(feature = "runtime-authority")]
 pub mod runtime_authority;
+pub mod sfmd_view;
 pub mod transaction;
 pub mod transcript_cleaner;
 
