@@ -256,6 +256,12 @@ impl Store {
 
     /// Register a verified workflow. Members must exist at their pinned revision.
     pub fn add_edge(&mut self, edge: Edge) -> Result<(), Invalid> {
+        self.insert_edge(edge, false)
+    }
+
+    /// `allow_stale` is for reloading stored rows: an edge that pins a superseded
+    /// revision is valid history and stays refused at retrieval, not unloadable.
+    fn insert_edge(&mut self, edge: Edge, allow_stale: bool) -> Result<(), Invalid> {
         if !name_ok(&edge.id) {
             return Err(Invalid::Name("edge.id"));
         }
@@ -285,7 +291,9 @@ impl Store {
             }
             match self.capsules.get(&m.capsule_id) {
                 None => return Err(Invalid::Unknown(m.capsule_id.clone())),
-                Some(c) if c.revision != m.revision => {
+                Some(c)
+                    if c.revision != m.revision && (!allow_stale || m.revision > c.revision) =>
+                {
                     return Err(Invalid::Stale(m.capsule_id.clone()));
                 }
                 Some(_) => {}
@@ -452,7 +460,8 @@ impl Store {
         t
     }
 
-    /// Rebuild from stored rows, applying every insertion check. Dangling, duplicate,
+    /// Rebuild from stored rows, applying every insertion check (edges pinning an
+    /// older capsule revision load and stay stale; pins newer than the capsule do not). Dangling, duplicate,
     /// unknown-kind or gapped rows are rejected, never skipped.
     pub fn from_tables(tables: &Tables) -> Result<Self, Invalid> {
         let mut capsules: BTreeMap<&str, Capsule> = BTreeMap::new();
@@ -538,7 +547,7 @@ impl Store {
             store.put_capsule(capsule)?;
         }
         for edge in edges.into_values() {
-            store.add_edge(edge)?;
+            store.insert_edge(edge, true)?;
         }
         Ok(store)
     }

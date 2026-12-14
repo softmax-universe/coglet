@@ -462,3 +462,18 @@ fn from_tables_rejects_tampered_rows() {
     t.members[0].3 = 7;
     assert_eq!(Store::from_tables(&t), Err(Invalid::Stale("scrape".into())));
 }
+
+#[test]
+fn stale_edges_survive_a_store_reload_and_stay_refused() {
+    let mut s = store();
+    let mut v2 = capsule("scrape", "browser", "web", &["net.fetch"], &[]);
+    v2.revision = 2;
+    s.put_capsule(v2).unwrap();
+    let reloaded = Store::from_tables(&s.to_tables()).unwrap();
+    assert_eq!(reloaded, s);
+    let got = reloaded
+        .retrieve(&ctx(), &query(&["report_ready"]))
+        .unwrap();
+    assert!(got.bundles.is_empty());
+    assert!(matches!(got.refused[0].reason, Refusal::Stale { .. }));
+}
