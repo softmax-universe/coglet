@@ -146,6 +146,13 @@ impl<S: SecretStore> Provider for HttpProvider<S> {
     fn complete(&mut self, call: &Call) -> Result<Completion> {
         self.complete_checked(call, || Ok(()))
     }
+    fn complete_scoped(
+        &mut self,
+        call: &Call,
+        check: &mut dyn FnMut() -> Result<()>,
+    ) -> Result<Completion> {
+        self.complete_checked(call, check)
+    }
 }
 impl<S: SecretStore> HttpProvider<S> {
     /// Host-authorized dispatch. Recheck after the potentially blocking secret
