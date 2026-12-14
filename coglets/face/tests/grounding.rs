@@ -256,6 +256,8 @@ fn malformed_excessive_and_unknown_slot_inputs_are_rejected_without_projection()
         ("expected_type", json!("object")),
         ("slot_name", json!("x".repeat(33))),
         ("slot_name", json!("bad\nname")),
+        ("slot_name", json!("api_key_abcdef0123456789")),
+        ("slot_name", json!("___")),
         ("required", json!(false)),
         ("candidates", json!(["same", "same"])),
         ("candidates", json!(["one"])),
@@ -288,6 +290,50 @@ fn malformed_excessive_and_unknown_slot_inputs_are_rejected_without_projection()
         assert!(
             run(&mut m, 2, &[report(1, "delivery", g.clone())]).is_empty(),
             "accepted {g}"
+        );
+        assert_eq!(snapshot(&m), before);
+    }
+}
+#[test]
+fn grounded_discards_producer_question_and_cannot_reopen_a_slot() {
+    for pending in [false, true] {
+        let mut m = setup("off");
+        run(&mut m, 1, &[focus(1, "delivery", REQUEST)]);
+        let g = if pending {
+            run(
+                &mut m,
+                2,
+                &[report(1, "delivery", slot("missing", "text", json!([])))],
+            );
+            answer(json!("North"))
+        } else {
+            json!({"state":"grounded","request":REQUEST})
+        };
+        let mut r = report(2, "delivery", g.clone());
+        r.payload.insert(
+            "question".into(),
+            serde_json::from_value(json!("/etc/passwd secret_token")).unwrap(),
+        );
+        assert_eq!(
+            chat(&run(&mut m, 3, &[r])),
+            ["Working on: Deliver the package."]
+        );
+        let stored: Value = serde_json::from_slice(&m.files[STATE_PATH]).unwrap();
+        assert!(stored["projection"]["report"]["question"].is_null());
+        let mut r = report(3, "delivery", g);
+        r.payload.insert(
+            "question".into(),
+            serde_json::from_value(json!("different injected prose")).unwrap(),
+        );
+        assert!(run(&mut m, 4, &[r]).is_empty());
+        let before = snapshot(&m);
+        assert!(
+            run(
+                &mut m,
+                5,
+                &[report(4, "delivery", slot("missing", "text", json!([])))]
+            )
+            .is_empty()
         );
         assert_eq!(snapshot(&m), before);
     }

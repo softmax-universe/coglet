@@ -49,7 +49,11 @@ pub enum Grounding {
     },
 }
 fn name(s: &str) -> bool {
-    !s.is_empty() && s.len() <= 32 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+    // Human slot labels, not opaque IDs or encoded credential suffixes.
+    !s.is_empty()
+        && s.len() <= 32
+        && s.bytes().all(|b| b.is_ascii_alphabetic() || b == b'_')
+        && s.bytes().any(|b| b.is_ascii_alphabetic())
 }
 fn text(s: &str) -> bool {
     !s.trim().is_empty()
@@ -128,7 +132,7 @@ impl Grounding {
             },
             // Repeating a question is harmless; changing it requires a fresh
             // router-selected request rather than guessing through several slots.
-            _ => pending.is_none() || previous == Some(self),
+            _ => previous.is_none() || previous == Some(self),
         }
     }
     pub fn question(&self) -> Option<String> {

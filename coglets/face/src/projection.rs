@@ -374,9 +374,10 @@ pub(crate) fn route<H: Host>(
                     {
                         continue;
                     }
-                    if let Some(question) = g.question() {
+                    // Producer prose is never a question on the grounded path.
+                    r.question = g.question();
+                    if r.question.is_some() {
                         r.status = "needs_help".into();
-                        r.question = Some(question);
                     } else if r.status == "needs_help" {
                         continue;
                     }
