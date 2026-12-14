@@ -158,14 +158,16 @@ fn gateway_tree_cap() {
         }
         bind(&mut g, &format!("coglet:{i:064x}"), i, leaf);
     }
-    let mut actual = 0;
-    for _ in 0..8 {
-        let _ = g.dispatch_next(|call| {
-            actual += 1;
-            Ok(answer(call))
-        });
+    struct Writer(usize);
+    impl coglet_llm::Provider for Writer {
+        fn complete(&mut self, c: &coglet_llm::Call) -> coglet_llm::Result<Completion> {
+            self.0 += 1;
+            Ok(answer(c))
+        }
     }
-    assert_eq!(actual, 5);
+    let mut writer = Writer(0);
+    g.pump(0, &mut Inbox::default(), &mut writer).unwrap();
+    assert_eq!(writer.0, 5);
     assert_eq!(root.usage().unwrap().calls, 5);
 }
 #[test]
