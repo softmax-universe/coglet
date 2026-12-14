@@ -17,7 +17,8 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         assert!(std::fs::read(outside).is_err(), "outside read: {outside}");
     }
     let mut state = ctx.load_explicit_state().expect("load slot");
-    if state.is_empty() {
+    if events[0].seq == 1 {
+        assert!(state.is_empty(), "first wake must start without a slot");
         state.set("owner", Value::Text(owner.clone())).unwrap();
         ctx.save_explicit_state(&state).expect("stage slot");
     } else {

@@ -1,5 +1,5 @@
 ---
-status: in-progress
+status: shipped
 priority: high
 issue: null
 source: neurips-2026-cl-workshops
@@ -58,4 +58,4 @@ estimate:
 ## Status & Outcome
 
 - **Explicit-state half: implemented** in `sdk/guest-rust/src/explicit_state.rs`. Each guest owns a deterministic canonical CBOR slot capped at 4096 bytes at `/data/explicit_state.cbor`. Reads require bounded host support. Over-cap updates preserve the previous state and durable slot. LLM staging appends every canonical byte as delimited lowercase hex to the supported `prompt` or `user` text, where the provider's existing prompt-byte limit applies. The SDK tests cover exact round trips and staging refusals. The host qualification in `sdk/guest-rust/tests/explicit_state/` exercises two separate WAMR filesystem namespaces, WAL reopen, over-cap refusal and offline HTTP request preparation.
-- **Journal-query half:** covered by the bounded journal query CLI (#766); the 1,000-step `< 50 ms` replay criterion above belongs to that work. Status moves to `shipped` once it lands.
+- **Journal-query half:** covered by the bounded journal query CLI (#766); the 1,000-step `< 50 ms` replay criterion above belongs to that work. #766 merged on 2026-12-14; both implementation halves are now shipped.
