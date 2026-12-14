@@ -307,6 +307,17 @@ fn secret_material_is_absent_from_archive_and_listed_in_manifest() {
     let h = hub();
     let _writer = gateway(&h.state); // leaves live -wal/-shm sidecars on disk
     assert!(h.state.join("gateway.sqlite3-wal").exists());
+    // A deleted value is not logical state, but SQLite online backup alone
+    // retains it in freelist pages when secure_delete is off.
+    let db = rusqlite::Connection::open(h.state.join("gateway.sqlite3")).unwrap();
+    db.execute_batch("PRAGMA secure_delete=OFF; CREATE TABLE discarded(value);")
+        .unwrap();
+    db.execute(
+        "INSERT INTO discarded VALUES (?1)",
+        ["SENTINEL-deleted".repeat(1000)],
+    )
+    .unwrap();
+    db.execute_batch("DROP TABLE discarded;").unwrap();
     let (archive, _) = export(&h, "archive");
     let bytes = fs::read(&archive).unwrap();
     for (path, secret) in SECRETS {
@@ -491,6 +502,24 @@ fn export_and_replica_refuse_unsafe_inputs() {
         ],
         "not a coglet hub export",
     );
+    fs::create_dir(h.state.join("nested")).unwrap();
+    fs::copy(
+        h.state.join("traces.sqlite3"),
+        h.state.join("nested/traces.db"),
+    )
+    .unwrap();
+    fails(
+        &[
+            "hub",
+            "export",
+            "--config",
+            s(&h.config),
+            "--output",
+            s(&h._root.path().join("duplicate")),
+        ],
+        "duplicate database name",
+    );
+    fs::remove_file(h.state.join("nested/traces.db")).unwrap();
     // A database that is not in WAL mode would block its writers during a copy.
     let db = rusqlite::Connection::open(h.state.join("legacy.sqlite3")).unwrap();
     db.execute_batch("PRAGMA journal_mode=DELETE; CREATE TABLE t(x);")

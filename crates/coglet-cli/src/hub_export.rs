@@ -205,7 +205,7 @@ fn scan(root: &Path, dir: &Path, depth: usize, plan: &mut Plan) -> Result<()> {
             if !valid_name(stem) {
                 plan.exclude(&rel, "invalid-name");
             } else if plan.sqlite.contains_key(stem) {
-                plan.exclude(&rel, "duplicate-name");
+                anyhow::bail!("duplicate database name: {stem}; use distinct file stems");
             } else {
                 plan.sqlite.insert(stem.to_owned(), path);
             }
@@ -326,6 +326,9 @@ pub fn export(config: &ExportConfig, output: &Path) -> Result<Value> {
         let target = stage.path().join(&relative);
         private_file(&target, &[])?;
         online_copy(source, &target, name, i32::MAX)?;
+        // Compact only the isolated copy: online backup preserves freelist pages,
+        // which may retain deleted credentials. Never VACUUM the live database.
+        Connection::open(&target)?.execute_batch("VACUUM;")?;
         let (sha256, bytes) = hash_file(&target)?;
         files.push(Entry {
             file: relative,
