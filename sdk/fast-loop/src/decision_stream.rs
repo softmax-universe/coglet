@@ -289,6 +289,18 @@ impl DecisionModelCoglet {
         }
         if let Some(thought) = result.thought {
             if state.notes.len() == MAX_NOTES {
+                // The oldest note is unwritten once the entire window was
+                // added since the last write. Flush before eviction even when
+                // K exceeds the window; zero must still disable all writes.
+                if self.config.memory_every > 0 && state.thoughts_since_write >= MAX_NOTES as u32 {
+                    self.emit(
+                        ctx,
+                        "memory.write",
+                        json!({"notes":state.notes}),
+                        self.action_deadline(ctx.logical_time)?,
+                    )?;
+                    state.thoughts_since_write = 0;
+                }
                 state.notes.remove(0);
             }
             state.notes.push(thought);
