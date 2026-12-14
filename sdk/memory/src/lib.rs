@@ -23,6 +23,9 @@ pub mod index;
 pub mod quarantine;
 /// Deterministic recall ranking, power-law forgetting and per-reader views above the index.
 pub mod recall;
+/// Native durable sharing generations stored outside checkpoint/fork state.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod revocation;
 /// Bounded immutable-snapshot consolidation; no policy or authority mutation. Also the
 /// injected-summarizer / fact-hook consolidation policy for the temporal pyramid.
 pub mod sleep;
