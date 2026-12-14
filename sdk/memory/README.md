@@ -214,7 +214,8 @@ default, no new authority.
 - `rerank_hits` composes weights with real `recall::Hit`s (`boosted_score` scales the score
   to 50%..150%); text and `chance_ppm` are copied unchanged, no hit is added or dropped.
 - Bounds: 2048 records, 256 retained episodes (FIFO eviction), 8 records per episode,
-  1 MiB canonical JSON. Episode numbers strictly increase, so an evicted episode can never
+  1 MiB canonical JSON. Only at the record bound, never-scored records no retained episode
+  references are pruned; scored records are kept (a full ledger of scored records refuses). Episode numbers strictly increase, so an evicted episode can never
   be served again or take feedback: eviction cannot allow a replayed double count. Every
   mutation builds a replacement and swaps only after bounds pass.
 - `encode`/`decode` are canonical (decode refuses anything that does not re-encode

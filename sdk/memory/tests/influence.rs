@@ -228,18 +228,27 @@ fn score_boundaries_and_invalid_inputs_refuse_atomically() {
 }
 
 #[test]
-fn record_exhaustion_rolls_back_including_eviction() {
-    let mut ledger = Ledger::new();
-    for episode in 1..=MAX_EPISODES as u64 {
-        let batch: Vec<_> = (0..8)
-            .map(|n| cand(&format!("r{:04}", (episode - 1) * 8 + n), 1))
-            .collect();
-        ledger.serve(episode, &batch).unwrap();
-    }
+fn record_exhaustion_rolls_back_including_eviction_and_prunes_only_unscored() {
+    let fill = |score: bool| {
+        let mut ledger = Ledger::new();
+        for episode in 1..=MAX_EPISODES as u64 {
+            let batch: Vec<_> = (0..8)
+                .map(|n| cand(&format!("r{:04}", (episode - 1) * 8 + n), 1))
+                .collect();
+            ledger.serve(episode, &batch).unwrap();
+            if score {
+                for c in &batch {
+                    ledger.record_outcome(episode, &c.id, 1, 100).unwrap();
+                }
+            }
+        }
+        ledger
+    };
+    // Every record scored: a 2049th record would also evict episode 1; neither may happen.
+    let mut ledger = fill(true);
     assert_eq!(ledger.tracked_records(), MAX_TRACKED_RECORDS);
     assert_eq!(ledger.retained_episodes(), MAX_EPISODES);
     let full = ledger.encode().unwrap();
-    // A 2049th record would also evict episode 1; neither may happen.
     assert_eq!(
         ledger.serve(257, &[cand("one-too-many", 1)]),
         Err(InfluenceError::Limit("records"))
@@ -251,6 +260,15 @@ fn record_exhaustion_rolls_back_including_eviction() {
     ledger.serve(257, &[cand("r0000", 1)]).unwrap();
     assert_eq!(ledger.evicted_through(), 1);
     assert_eq!(ledger.retained_episodes(), MAX_EPISODES);
+    assert_eq!(ledger.tracked_records(), MAX_TRACKED_RECORDS);
+    // Never scored: the evicted episode's records are pruned so the ledger cannot wedge.
+    let mut ledger = fill(false);
+    ledger.serve(257, &[cand("fresh", 1)]).unwrap();
+    assert_eq!(ledger.evicted_through(), 1);
+    assert_eq!(ledger.tracked_records(), MAX_TRACKED_RECORDS - 8 + 1);
+    assert_eq!(ledger.weight_ppm("fresh", 1), 0);
+    let bytes = ledger.encode().unwrap();
+    assert_eq!(Ledger::decode(&bytes).unwrap(), ledger);
 }
 
 #[test]

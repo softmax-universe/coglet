@@ -19,6 +19,9 @@
 //! Revisions: weights belong to one exact revision. Serving a newer revision of a record
 //! restarts its weight at zero; feedback bound to an older served revision then refuses
 //! ([`InfluenceError::Stale`]). Serving an older revision than already tracked refuses.
+//!
+//! Records never scored and no longer referenced by a retained episode are pruned only
+//! when the record bound would otherwise be exceeded; scored records are never dropped.
 use crate::index::{Candidate, Index, IndexError, MAX_ID_BYTES, MAX_RESULTS};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -258,9 +261,6 @@ impl Ledger {
                 }
                 Some(_) => {}
                 None => {
-                    if next.records.len() == MAX_TRACKED_RECORDS {
-                        return Err(InfluenceError::Limit("records"));
-                    }
                     next.records.insert(
                         candidate.id.clone(),
                         Tally {
@@ -286,9 +286,35 @@ impl Ledger {
                 next.evicted_through = oldest;
             }
         }
+        next.prune_unreferenced();
+        if next.records.len() > MAX_TRACKED_RECORDS {
+            return Err(InfluenceError::Limit("records"));
+        }
         next.check_bytes()?;
         *self = next;
         Ok(ranked)
+    }
+
+    /// Drop records with no folded outcome that no retained episode references. They
+    /// carry no weight, and their episodes are gone, so nothing can later be replayed.
+    fn prune_unreferenced(&mut self) {
+        if self.records.len() <= MAX_TRACKED_RECORDS {
+            return;
+        }
+        let referenced: std::collections::BTreeSet<&str> = self
+            .episodes
+            .values()
+            .flat_map(|e| e.served.keys().map(String::as_str))
+            .collect();
+        let doomed: Vec<String> = self
+            .records
+            .iter()
+            .filter(|(id, t)| t.count == 0 && !referenced.contains(id.as_str()))
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in doomed {
+            self.records.remove(&id);
+        }
     }
 
     /// Query the index, rank the candidates by influence and bind them to `episode`.
