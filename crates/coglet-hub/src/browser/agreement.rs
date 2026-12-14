@@ -14,7 +14,7 @@ pub struct BrowserRequestPin {
     binding: BrowserBinding,
     registration: Value,
 }
-pub(super) fn initialize(db: &Connection) -> Result<()> {
+pub(in crate::work_router) fn initialize(db: &Connection) -> Result<()> {
     db.execute_batch("CREATE TABLE IF NOT EXISTS work_browser_origin_pins(
         link TEXT NOT NULL, request TEXT NOT NULL, body TEXT NOT NULL,
         PRIMARY KEY(link,request));
@@ -70,7 +70,7 @@ fn registration(tx: &Connection, link: &str, b: &BrowserBinding) -> Result<Value
     )?;
     Ok(serde_json::from_str(&body)?)
 }
-pub(super) fn check(
+pub(in crate::work_router) fn check(
     tx: &Transaction<'_>,
     link: &str,
     request: &Value,
@@ -78,7 +78,7 @@ pub(super) fn check(
 ) -> Result<()> {
     check_retained(tx, link, request, &digest(request)?, b)
 }
-pub(super) fn check_retained(
+pub(in crate::work_router) fn check_retained(
     tx: &Transaction<'_>,
     link: &str,
     request: &Value,

@@ -5,7 +5,7 @@ use coglet_runtime::browser_work::{
     BrowserRegistration, BrowserReportReceipt,
 };
 use coglet_runtime::{RuntimeService, SurfaceSession};
-pub(super) fn initialize_join(db: &Connection) -> Result<()> {
+pub(in crate::work_router) fn initialize_join(db: &Connection) -> Result<()> {
     db.execute_batch("CREATE TABLE IF NOT EXISTS work_browser_receipts(
         role TEXT NOT NULL,request TEXT NOT NULL,digest TEXT NOT NULL,body TEXT NOT NULL,
         PRIMARY KEY(role,request));
@@ -223,34 +223,8 @@ impl Store {
             tx.commit()?;
             return Err(Error::Denied);
         }
-        let body = serde_json::to_string(data)?;
-        let previous: Option<String> = tx
-            .query_row(
-                "SELECT body FROM work_browser_report_acks WHERE request=?1",
-                [request],
-                |r| r.get(0),
-            )
-            .optional()?;
-        if let Some(old) = previous {
-            return if serde_json::from_str::<Value>(&old)? == *data {
-                Ok(())
-            } else {
-                Err(Error::Conflict(0))
-            };
-        }
-        let count: i64 =
-            tx.query_row("SELECT COUNT(*) FROM work_browser_report_acks", [], |r| {
-                r.get(0)
-            })?;
-        if count >= MAX_ITEMS {
-            return Err(Error::Full);
-        }
-        if tx.execute(
-            "INSERT INTO work_browser_report_acks(request,body) VALUES(?1,?2)",
-            params![request, body],
-        )? != 1
-        {
-            return Err(Error::Unavailable);
+        if !super::super::receipt::retain_ack(&tx, WorkRole::Origin, request, data)? {
+            return Ok(());
         }
         audit(
             &tx,
@@ -332,35 +306,8 @@ impl Store {
             tx.commit()?;
             return Err(Error::DeadlineExceeded);
         }
-        let body = serde_json::to_string(data)?;
-        let previous: Option<String> = tx
-            .query_row(
-                "SELECT body FROM work_browser_assignment_acks WHERE request=?1",
-                [request],
-                |row| row.get(0),
-            )
-            .optional()?;
-        if let Some(previous) = previous {
-            return if serde_json::from_str::<Value>(&previous)? == *data {
-                Ok(())
-            } else {
-                Err(Error::Conflict(0))
-            };
-        }
-        let count: i64 = tx.query_row(
-            "SELECT COUNT(*) FROM work_browser_assignment_acks",
-            [],
-            |row| row.get(0),
-        )?;
-        if count >= MAX_ITEMS {
-            return Err(Error::Full);
-        }
-        if tx.execute(
-            "INSERT INTO work_browser_assignment_acks(request,body) VALUES(?1,?2)",
-            params![request, body],
-        )? != 1
-        {
-            return Err(Error::Unavailable);
+        if !super::super::receipt::retain_ack(&tx, WorkRole::Executor, request, data)? {
+            return Ok(());
         }
         audit(
             &tx,
@@ -969,5 +916,5 @@ fn commit_dispatch_boundary<T>(tx: Transaction<'_>, result: Result<T>) -> Result
 }
 
 #[cfg(test)]
-#[path = "browser_join_clock_tests.rs"]
+#[path = "join_clock_tests.rs"]
 mod dispatch_clock_tests;

@@ -48,7 +48,7 @@ pub(crate) async fn attach_intent_owners(
     // Refuse obvious mismatches before consuming either one-shot intent claim.
     if !binding.valid()
         || lifetime.is_zero()
-        || lifetime > Duration::from_secs(30)
+        || lifetime > Duration::from_micros(crate::browser::LEASE_US)
         || origin_witness.target == executor_witness.target
         || executor_witness.target != binding.browser_executor
         || origin_witness.hub != executor_witness.hub

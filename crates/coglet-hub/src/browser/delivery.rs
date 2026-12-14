@@ -8,7 +8,7 @@ use coglet_runtime::browser_work::{
 };
 use coglet_runtime::{RuntimeService, SurfaceSession};
 
-pub(super) fn initialize(db: &Connection) -> Result<()> {
+pub(in crate::work_router) fn initialize(db: &Connection) -> Result<()> {
     db.execute_batch("CREATE TABLE IF NOT EXISTS work_browser_deliveries(
         role TEXT NOT NULL,request TEXT NOT NULL,source TEXT NOT NULL,
         grant_epoch TEXT NOT NULL,event TEXT NOT NULL,PRIMARY KEY(role,request));
@@ -37,7 +37,7 @@ fn load(tx: &Connection, role: WorkRole, request: &str) -> Result<Option<(String
 }
 /// The receiver's retained admission must identify the original delivery, even
 /// when acknowledgement happens after the original runtime session closes.
-pub(super) fn check_ack_in(
+pub(in crate::work_router) fn check_ack_in(
     tx: &Transaction<'_>,
     role: WorkRole,
     request: &str,
@@ -63,7 +63,7 @@ pub(super) fn check_ack_in(
 /// Recheck the original delivery under the SAME writer as receiver WAL entry.
 /// Epoch advancement and adapter expiry cannot race between retain and admit.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn check_in(
+pub(in crate::work_router) fn check_in(
     tx: &Transaction<'_>,
     role: WorkRole,
     request: &str,
@@ -106,7 +106,7 @@ impl Store {
         )
     }
 
-    pub(super) fn work_browser_retain_delivery_for(
+    pub(in crate::work_router) fn work_browser_retain_delivery_for(
         &mut self,
         role: WorkRole,
         w: &Witness,

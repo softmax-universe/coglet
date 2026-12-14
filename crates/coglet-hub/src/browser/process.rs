@@ -31,9 +31,9 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-#[path = "browser_administrator.rs"]
+#[path = "administrator.rs"]
 mod administrator;
-#[path = "browser_receiver_process.rs"]
+#[path = "receiver_process.rs"]
 mod receiver;
 pub use receiver::run_receiver;
 
@@ -571,5 +571,5 @@ fn drive_supervisor(
 }
 
 #[cfg(test)]
-#[path = "browser_process_tests.rs"]
+#[path = "process_tests.rs"]
 mod tests;

@@ -239,7 +239,7 @@ impl BrowserInstalledSupervisor {
             || origin.hub != executor.hub
             || origin.device != executor.device
             || lifetime.is_zero()
-            || lifetime > Duration::from_secs(30)
+            || lifetime > Duration::from_micros(crate::browser::LEASE_US)
         {
             return Err(Error::Denied);
         }
@@ -602,5 +602,5 @@ fn publish_terminal(
 }
 
 #[cfg(test)]
-#[path = "browser_supervisor_tests.rs"]
+#[path = "supervisor_tests.rs"]
 mod tests;

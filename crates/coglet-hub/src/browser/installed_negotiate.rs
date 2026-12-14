@@ -8,8 +8,8 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const CATALOG: &[u8] = include_bytes!("../../../spec/catalogs/intent.catalog.v2.json");
-pub(super) const LEASE_US: u64 = 30_000_000;
+const CATALOG: &[u8] = include_bytes!("../../../../spec/catalogs/intent.catalog.v2.json");
+pub(super) use crate::browser::LEASE_US;
 
 pub(super) fn sample(runtime: &RuntimeService) -> Result<AdapterNow> {
     let logical = runtime

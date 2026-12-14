@@ -48,17 +48,17 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn require_ack_epoch(
+pub(in crate::work_router) fn require_ack_epoch(
     db: &Connection,
     request: &str,
     provider: bool,
     epoch: u64,
 ) -> Result<()> {
-    let table = if provider {
-        "work_browser_report_acks"
+    let table = super::receipt::ack_table(if provider {
+        WorkRole::Origin
     } else {
-        "work_browser_assignment_acks"
-    };
+        WorkRole::Executor
+    });
     let body: String = db
         .query_row(
             &format!("SELECT body FROM {table} WHERE request=?1"),
@@ -76,7 +76,7 @@ pub(super) fn require_ack_epoch(
 /// `live` is true only inside the current owner lifetime. A late receipt always
 /// releases its hold (the revocation fence must not outlive the poll) but is
 /// audit-only: it is recorded as failed progress, never as completion evidence.
-pub(super) fn resolve(
+pub(in crate::work_router) fn resolve(
     store: &mut Store,
     body: &Value,
     channel: &[u8; 32],
@@ -142,7 +142,7 @@ pub(super) fn resolve(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn begin(
+pub(in crate::work_router) fn begin(
     store: &mut Store,
     body: &Value,
     lease: &Lease,
