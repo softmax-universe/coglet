@@ -87,7 +87,11 @@ class ConstructTests(unittest.TestCase):
         output = generate(parse('a = {type: tstr, from: tstr, fn: tstr, "foo-bar": tstr}'))
         py = output['sdk/surface-python/coglet_surface/generated.py']
         compile(py, '<generated>', 'exec')
-        self.assertIn('metadata={"wire": \'foo-bar\'}', py)
+        namespace = {}
+        exec(py, namespace)
+        self.assertEqual([f['name'] for f in namespace['SCHEMA']['a']['fields']],
+                         ['type', 'from', 'fn', 'foo-bar'])
+        self.assertNotIn('RECORDS', namespace)
         self.assertIn('pub fn_: String', output['crates/coglet-types/src/generated/types_unqualified.rs'])
 
     def test_python_runtime_constructs(self):

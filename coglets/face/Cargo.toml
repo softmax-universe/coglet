@@ -12,7 +12,7 @@ coglet-fast-loop = { path = "../../sdk/fast-loop" }
 coglet-guest-rust = { path = "../../sdk/guest-rust" }
 ciborium = "0.2"
 serde = { version = "1", features = ["derive"] }
-coglet-types = { path = "../../crates/coglet-types" }
+coglet-types = { path = "../../crates/coglet-types", default-features = false }
 serde_json = "1"
 
 [dev-dependencies]

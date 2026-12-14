@@ -919,6 +919,7 @@ mod lazy_schema_tests {
         );
     }
 
+    #[cfg(feature = "schema")]
     #[test]
     fn generated_rule_table_is_exact_sorted_and_unique() {
         let all: BTreeMap<String, Json> = serde_json::from_str(SCHEMA_JSON).unwrap();
