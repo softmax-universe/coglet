@@ -10,7 +10,7 @@ struct HubSettings: View {
     @ObservedObject var model: ShellModel
     /// Host window/route and id namespace; Settings defaults, onboarding overrides.
     var window = "settings"
-    var route = "hub"
+    var route = "connectedapps"
     var idPrefix = "settings.hub"
     /// Debug-only identity warning. Onboarding omits it: the extra lines overflow
     /// the onboarding ScrollView and mount unregistered native scroller controls.
@@ -20,17 +20,17 @@ struct HubSettings: View {
     @State private var identityExpanded = false
     var body: some View {
         VStack(alignment: .leading, spacing: SoftmaxDesignTokens.spacing[2]) {
-            Text(model.hubStatus).fontWeight(.semibold).accessibilityIdentifier("hub.status")
+            Text(model.hubStatus).fontWeight(.semibold).accessibilityIdentifier("hub.status").modifier(SettingsRowText())
             #if DEBUG
             if showsDevelopmentWarning {
-                Text("Development identity — local unencrypted file, separate from production Keychain. Use only test routers.")
+                Text("Development identity — local unencrypted file, separate from production Keychain. Use only test routers.").modifier(SettingsRowText())
                     .accessibilityIdentifier("hub.development-warning")
             }
             #endif
             if let name = model.hubConnection?.pairing?.name { Text(name).textSelection(.enabled) }
             if let device = model.hubConnection?.deviceID {
                 DisclosureGroup(isExpanded: $identityExpanded) {
-                    Text(device).textSelection(.enabled).lineLimit(nil).accessibilityIdentifier("hub.device-id")
+                    Text(device).textSelection(.enabled).lineLimit(nil).accessibilityIdentifier("hub.device-id").modifier(SettingsRowText())
                     CogletButton("Copy device ID", id: "\(idPrefix).copy_device_id", registry: model.appControls,
                         window: window, route: route, failure: model.appControlFailure) {
                         NSPasteboard.general.clearContents()
@@ -38,7 +38,7 @@ struct HubSettings: View {
                     }
                 } label: {
                     // Keep the disclosure identifier off the expanded children.
-                    Text("Device identity")
+                    Text("Device identity").modifier(SettingsRowText())
                         .coglet(id: "\(idPrefix).device_identity", registry: model.appControls, window: window, route: route,
                             role: "disclosure", label: "Device identity", verbs: ["toggle"], value: {
                                 .map([.init("kind", .text("boolean")), .init("value", .boolean(identityExpanded))])
@@ -64,7 +64,7 @@ struct HubSettings: View {
                         }
                 }
             } else {
-                Text("Pair this device using a code or QR image from your router. You can finish setup without pairing.")
+                Text("Pair this device using a code or QR image from your router. You can finish setup without pairing.").modifier(SettingsRowText())
                 CogletButton("Pair router…", id: "\(idPrefix).pair", registry: model.appControls, window: window,
                         route: route, sensitive: true, failure: model.appControlFailure) { model.configureHub(); pairing = true }
                     .disabled(model.hubConnection?.state == .connecting)

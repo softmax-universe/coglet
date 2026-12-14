@@ -21,6 +21,7 @@ members = [
     "sdk/guest-rust",
     "sdk/fast-loop",
     "coglets/fast-loop",
+    "coglets/narrator",
     "sdk/memory",
     "sdk/surface-rust",
 ]
@@ -47,6 +48,7 @@ default-members = [
     "sdk/guest-rust",
     "sdk/fast-loop",
     "coglets/fast-loop",
+    "coglets/narrator",
     "sdk/memory",
     "sdk/surface-rust",
 ]

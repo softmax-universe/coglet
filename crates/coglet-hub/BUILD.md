@@ -90,4 +90,4 @@ cargo clippy --locked -j2 -p coglet-hub --all-targets -- -D warnings
 
 Both transform executables must match the source before interpreting R3 denials.
 The full workspace/native/platform/hosted-CI/independent-review/merge-queue gates
-in [core acceptance](../../docs/adr0031-core-acceptance.md) remain separate.
+for [ADR-0031](../../docs/adr/0031-manage-port-and-filesystem-patches.md) remain separate.

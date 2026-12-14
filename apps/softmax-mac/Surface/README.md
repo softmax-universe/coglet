@@ -56,7 +56,7 @@ also constrain open window state and view/window events.
 | Source (under `apps/softmax-mac/Sources`) | Contract inventory |
 | --- | --- |
 | `SoftmaxApp/SoftmaxApp.swift` | menu bar, settings, onboarding, Face, chat, orb, HUD, palette, About, quit confirmation |
-| `SoftmaxApp/Windows.swift` | all seven Settings tabs; onboarding welcome/permissions/hub; keyboard-shortcuts sheet; appearance System/Light/Dark, text-size standard/large/largest (native 1.0/1.3/1.6), orb, hold/toggle, sound cues, hotkey, login state |
+| `SoftmaxApp/Windows.swift` | all four Settings pages; onboarding welcome/permissions/hub; keyboard-shortcuts sheet; appearance System/Light/Dark, text-size standard/large/largest (native 1.0/1.3/1.6), orb, hold/toggle, sound cues, hotkey, login state |
 | `SoftmaxApp/OrbOverlay.swift` | chat/voice routes, orb and native orb gestures (registry must register actual commands) |
 | `SoftmaxApp/HubSettings.swift` | pairing code/manual sheet and sign-out confirmation; OS-owned QR file chooser is outside app tree |
 | `SoftmaxApp/FacePanel.swift`, `SoftmaxCore/FaceDriver.swift` | full/compact mode and six finite expressions |

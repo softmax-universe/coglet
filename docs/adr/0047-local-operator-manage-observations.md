@@ -1,6 +1,6 @@
 # ADR-0047: Bounded local operator manage observations
 
-- Status: Proposed (accepted only by independently reviewed merge)
+- Status: Accepted and shipped (`coglet-cli` attach observations, PR #235 merged); implementation qualification separate
 - Date: 2026-11-29
 - Authors: Coglet contributors
 - Related PR: PR containing this ADR; PR #235 retains dependent attach acceptance

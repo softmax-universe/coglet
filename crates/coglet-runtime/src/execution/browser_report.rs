@@ -6,6 +6,14 @@ use crate::{
 };
 use coglet_types::browser_work::{BrowserBinding, INTENT_PIN, SUMMARY};
 
+impl BrowserReportReceipt {
+    /// Local diagnostic only, including reports with zero admitted operations.
+    /// None denotes a historical WAL written before terminal metadata existed.
+    pub fn terminal(&self) -> Option<&crate::BrowserTerminal> {
+        self.0.terminal.as_ref()
+    }
+}
+
 impl RuntimeService {
     /// Historical metadata lookup only; never requeues a report after recovery.
     pub fn browser_report_receipt(&self, request: &str) -> Result<BrowserReportReceipt> {
@@ -121,6 +129,19 @@ impl RuntimeService {
             .get("/code/bin/step.wasm")
             .ok_or("missing receiver code")?;
         let receipt = ReportReceiptData {
+            terminal: self
+                .state
+                .browser_custody
+                .terminal_failures
+                .get(id)
+                .cloned()
+                .or_else(|| {
+                    crate::BrowserTerminal::from_status(
+                        report["status"].as_str().unwrap_or("failed"),
+                        &report["error"],
+                        None,
+                    )
+                }),
             tuple: tuple_fields
                 .into_iter()
                 .map(|k| (k.to_owned(), request[k].clone()))

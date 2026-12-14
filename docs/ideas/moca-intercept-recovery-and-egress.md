@@ -1,5 +1,5 @@
 ---
-status: shipped
+status: in-progress
 priority: medium
 issue: 653
 source: Moca / rossoctl/moca (Gosia Steinder, NeurIPS 2026 AgenticOS Workshop) & arXiv:2612.00477
@@ -33,8 +33,28 @@ kills at each committed request, persisted reply, outcome receipt and consumed
 outcome. Recovery uses the existing WAL's journal and `/data` tree; the complete
 journal, final state hash and independent adapter dispatch log match the control.
 This is an offline coordinator/fixture-Engine proof, not native Wasm execution or
-physical-effect exactly-once proof in an ambiguous dispatch window. Parts 1 and 3
-remain unshipped; the status above refers only to this card's part-2 slice.
+physical-effect exactly-once proof in an ambiguous dispatch window.
+
+Part 1 ships the standalone ordered, fail-closed intercept module and reference
+budget/allowlist interceptors, qualified by `cargo test --locked -p coglet-runtime --test intercept_pipeline`.
+It does not yet attach the module to production dispatch.
+
+Part 3 is **partially** shipped: `crates/coglet-worker-control/src/egress.rs` is the
+host-side policy and audit contract, qualified by
+`cargo test --locked -p coglet-worker-control --test egress`. It provides a
+default-deny operator allowlist (exact `host:port` and `*.domain`), an `EgressGuard`
+that durably records every decision before returning or dialing (an unrecordable
+allow is a rejection), a `TcpConnector` that dials only the address it resolved and
+vetted (refusing loopback/private/link-local unless the operator opts in), and a
+spawn check that refuses credential-shaped env names/values and credential mounts
+without logging the value. The check is a best-effort name/prefix lint, not a
+secret scanner.
+
+It does **not** launch workers or prove the absence of a guest NIC: that needs the
+CAOS launcher / protected executor in `daveey-hermes-worker-daemon`, which must
+route the worker's only channel through `EgressGuard` and call `check_spawn`
+before start. Acceptance 3 therefore stays open until that executor hook lands
+(tracked by a linked follow-up card).
 
 ## Proposed Design
 
@@ -57,6 +77,6 @@ remain unshipped; the status above refers only to this card's part-2 slice.
 
 ## Acceptance Criteria
 
-- [ ] **Router intercept test:** A task-specific policy/budget interceptor attached at the Router/Adapter boundary denies a disallowed `adapter.act` or over-budget `llm.complete` fail-closed without modifying guest Wasm, and records an auditable rejection in the trace.
+- [x] **Router intercept test** (shipped module: `crates/coglet-runtime/src/intercept.rs`, `cargo test --locked -p coglet-runtime --test intercept_pipeline`): The standalone Router/Adapter-boundary pipeline denies a disallowed `adapter.act` or over-budget `llm.complete` fail-closed without modifying guest Wasm, and records an auditable rejection in the trace. Production dispatch integration remains outside this slice.
 - [x] **Crash-injection conformance test:** Killing and restarting the runtime at arbitrary `llm.complete` and `action.outcome` boundaries on a multi-step reference coglet reproduces the uninterrupted run's exact final `/data` state hash, call sequence, and zero duplicate adapter side effects using only the journal and `/data` tree.
-- [ ] **Zero-NIC hosted egress check:** A hosted CAOS cold-path build/tool worker runs with no guest NIC and zero raw credentials in env/filesystem, reaching only operator-allowlisted hosts through the host-side egress proxy and failing closed on any other destination.
+- [ ] **Zero-NIC hosted egress check** (open: host-side allowlist/audit/credential-refusal contract shipped in `coglet-worker-control::egress`; the no-NIC launch and proxy wiring in the CAOS executor remain): A hosted CAOS cold-path build/tool worker runs with no guest NIC and zero raw credentials in env/filesystem, reaching only operator-allowlisted hosts through the host-side egress proxy and failing closed on any other destination.

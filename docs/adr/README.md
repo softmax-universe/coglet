@@ -12,7 +12,6 @@ and the other ADR status decisions remain separate.
 | 0003 | [Determinism rules](0003-determinism-rules.md) | Proposed; R4 amended by freeze proposal; transform qualification pending |
 | 0004 | [Hub control and relay protocol](0004-hub-protocol.md) | Proposed |
 | 0005 | [Policy, promotion and tickets](0005-policy-promotion-tickets.md) | Policy/promotion accepted under ADR-0019; tickets proposed |
-| 0019 | [M3 policy freeze](0019-m3-policy-freeze.md) | Qualified trusted-local Linux integration; release requires exact-head review and merged CI |
 | 0006 | [Core Wasm ABI and atomic step journals](0006-coglet-abi.md) | Proposed |
 | 0007 | [Surface transport and portable speech profiles](0007-surface-speech.md) | Proposed |
 | 0008 | [WAMR platform findings](0008-engine-findings-platforms.md) | Proposed; renumbered from duplicate 0002 |
@@ -23,24 +22,42 @@ and the other ADR status decisions remain separate.
 | 0013 | [Factory database capability and recovery boundary](0013-factory-db-capability.md) | Proposed; PR #41 |
 | 0014 | [Isolated M1 echo fixture catalog](0014-m1-echo-fixture-catalog.md) | Accepted; PR #73; implementation qualification separate |
 | 0015 | [Executable companion fixtures for archive-profile replay](0015-archive-executable-guest-fixtures.md) | Proposed |
+| 0016 | [Release-pinned sandbox world bindings](0016-sandbox-world-bindings.md) | Proposed; PR #78 |
 | 0017 | [Recorded game observations and motor-only game extensions](0017-game-observations-and-research.md) | Proposed |
+| 0018 | [Local operator control of the reference hub](0018-local-operator-control.md) | Accepted and shipped; implementation qualification separate |
+| 0019 | [M3 policy freeze](0019-m3-policy-freeze.md) | Qualified trusted-local Linux integration; release requires exact-head review and merged CI |
 | 0020 | [Vocabulary: router, adapter, runtime](0020-vocabulary.md) | Proposed; stage 1 (prose) only |
+| 0021 | [Separate surface fixture time from runner watchdogs](0021-conformance-clock-and-watchdog.md) | Proposed; PR #100 |
 | 0022 | [Embedded product catalogs and recorded pod command admission](0022-embedded-product-catalogs.md) | Proposed |
+| 0023 | [M1 residual qualification disposition](0023-m1-residual-withheld-routes.md) | Proposed; supplements ADR-0009 and ADR-0014 |
+| 0024 | [Scheduled speech fixture time independent of runner load](0024-scheduled-speech-fixture-clock.md) | Proposed; extends ADR-0021 |
+| 0025 | [Protected local R3 transform publication profile](0025-r3-transform-publication-profile.md) | Proposed; supplements ADR-0003 and ADR-0023 |
+| 0026 | [Router push applied boundary](0026-router-push-applied-boundary.md) | Proposed; PR #134; clarifies ADR-0018 |
 | 0027 | [Revalidate and resume running coglets after daemon restart](0027-daemon-restart-resume.md) | Proposed; implementation qualification separate |
-| 0031 | [Manage port, and patches on a plain filesystem](0031-manage-port-and-filesystem-patches.md) | Accepted decision (#157); hub 1.0 wire effective on reviewed merge of #164; implementation qualification separate |
+| 0029 | [Read expiry completion boundary](0029-read-expiry-completion-boundary.md) | Accepted scope decision; shipped (PR #153); implementation qualification separate |
+| 0030 | [Softmax app state and semantic controls adapter](0030-softmax-app-surface.md) | Proposed; design only, no implementation qualification |
+| 0031 | [Manage port, and patches on a plain filesystem](0031-manage-port-and-filesystem-patches.md) | Accepted decision (#157); shipped (#164, #235); implementation qualification separate |
+| 0032 | [Receipt owner nondisclosure](0032-receipt-owner-nondisclosure.md) | Proposed; corrects one frozen fixture expectation |
 | 0033 | [Runtime policy attestations and emergency output custody](0033-runtime-policy-producers.md) | Proposed; docs-first producer contract, implementation qualification separate |
-| 0036 | [A cogent has no centre; it is present on a few coglets](0036-distributed-cogent-and-presence.md) | Proposed; direction decided by David 2026-11-25, presence messages not yet in the spec |
 | 0034 | [Ready-output retrieval before optional embedded runtime pumping](0034-ready-output-service.md) | Proposed; implementation qualification separate |
 | 0035 | [State hash is the git SHA-256 tree id](0035-state-hash-git-tree-id.md) | Accepted & implemented; retained standalone (independent of Unforged) |
+| 0036 | [A cogent has no centre; it is present on a few coglets](0036-distributed-cogent-and-presence.md) | Proposed; direction decided by David 2026-11-25, presence messages not yet in the spec |
 | 0037 | [Baby Bear iOS command disposition for the embedded cutover](0037-babybear-ios-command-disposition.md) | Proposed; status admission only, physical qualification separate |
 | 0038 | [Private observation ownership and transfer fences](0038-private-observation-ownership.md) | Accepted decision (#204); implementation qualification separate |
-| 0039 | [Fail-closed iOS process-scoped runtime clock](0039-ios-process-runtime-clock.md) | Accepted decision (#207); renumbered from duplicate 0038; implementation and physical qualification separate |
+| 0039 | [Fail-closed iOS process-scoped runtime clock](0039-ios-process-runtime-clock.md) | Accepted and shipped (#207); renumbered from duplicate 0038; physical qualification separate |
 | 0040 | [Coglets live in unforged repos; hubs and smart routers](0040-hubs-and-coglets-on-unforged.md) | Amended (2026-12-01): Unforged repo/user storage dropped (`docs/plan.md`); hub (router + optimizer), coglet kinds, and presence retained |
+| 0041 | [Database functional qualification and bounded runner I/O](0041-database-functional-watchdog.md) | Proposed; extends ADR-0021 for the database engine-seam adapter |
 | 0042 | [Router storage on Unforged, without replacing runtime boundaries](0042-router-on-unforged.md) | Withdrawn (2026-12-01): Unforged dropped for Coglet; router stays on `coglet-hub` and hosted cold-path targets CAOS directly (`docs/plan.md`) |
+| 0043 | [Reserved local emergency admission](0043-reserved-emergency-admission.md) | Proposed; implementation qualification separate |
 | 0044 | [M2b real-Mac acoustic proof: measured distributions and thresholds](0044-m2b-acoustic-proof-thresholds.md) | Accepted for the Mac mini tone/scripted-ASR rig; laptop AEC, real voice, hot-unplug untested |
+| 0045 | [Presence and attention router wire](0045-presence-attention-router-wire.md) | Proposed; PR #232; refines ADR-0036 |
+| 0046 | [Router peering and authority intersection](0046-router-peering-and-authority-intersection.md) | Proposed; resolves ADR-0040's peering deferral |
+| 0047 | [Bounded local operator manage observations](0047-local-operator-manage-observations.md) | Accepted and shipped (PR #235); implementation qualification separate |
+| 0048 | [Scoped memory at the trusted local disclosure boundary](0048-scoped-memory-query-boundary.md) | Proposed; supplements ADR-0038 |
 | 0049 | [Softmax Mac companion adapters and helper-process isolation](0049-softmax-mac-companion-adapters.md) | Proposed; design and capability contracts, staged vertical-slice implementation separate |
+| 0050 | [Grant-gated `hub.realtime_token` router method](0050-hub-realtime-token.md) | Accepted (PR #290) |
 | 0051 | [Authorized Face work handoff and honest asynchronous reports](0051-face-authorized-work-handoff.md) | Proposed; ADR only, no installed executor or grants |
-| 0052 | [Opt-in WorkRouter intent catalog registration](0052-extensible-work-intent-catalogs.md) | Proposed; exact per-link configuration, no implicit grants |
+| 0052 | [Opt-in WorkRouter intent catalog registration](0052-extensible-work-intent-catalogs.md) | Accepted and shipped; exact per-link configuration, no implicit grants |
 | 0053 | [Original Work administrative retirement](0053-work-retired-unknown.md) | Proposed; no production recovery until complete reviewed implementation |
 
 0002 belongs to common conventions; the platform findings retain their evidence

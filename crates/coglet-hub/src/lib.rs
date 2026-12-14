@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use std::{path::Path, time::Duration};
 
 pub use work_router::browser_impl as browser;
+pub mod browser_health;
 // Keep existing embedding clients source-compatible; implementations live in browser/.
 #[cfg(all(unix, feature = "browser-installed-host"))]
 pub use browser::process as browser_process;

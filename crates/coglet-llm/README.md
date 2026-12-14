@@ -260,7 +260,7 @@ serialize source sequence ownership, authenticate the transport and run bounded
 blocking workers. It is not a remote file-sharing protocol or an installed daemon.
 The runtime's provider dependency stays dev-only; no HTTP/broker client is added to
 its production library or Apple consumers. Native process qualification selectors
-and remaining acceptance gaps are in `docs/m1b2-slice-c-retention.md`.
+and remaining acceptance gaps are recorded on the owning Kanban card.
 
 ## Provider safety and accounting
 
