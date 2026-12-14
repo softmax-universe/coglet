@@ -223,10 +223,10 @@ impl Program {
                         return Err(invalid("verb arguments/impact"));
                     }
                     for (key, e) in args {
-                        if let Expr::Literal { value } = e {
-                            if !spec.args[key].accepts(value) {
-                                return Err(invalid("argument type"));
-                            }
+                        if let Expr::Literal { value } = e
+                            && !spec.args[key].accepts(value)
+                        {
+                            return Err(invalid("argument type"));
                         }
                     }
                     if let Some(n) = bind {
@@ -439,6 +439,8 @@ pub struct Machine {
     failure: Option<Failure>,
     ok: bool,
     pending: Option<Pending>,
+    /// Previous recorded tick environment for watches::Expr::Changed.
+    previous: Option<Value>,
     queued: Option<Program>,
     next_id: u64,
     pub status: Status,
@@ -479,6 +481,7 @@ impl Machine {
             failure: None,
             ok: true,
             pending: None,
+            previous: None,
             queued: None,
             next_id: 0,
             status: Status::Running,
@@ -502,7 +505,12 @@ impl Machine {
             .copied()
             .unwrap_or(self.pc);
         self.program.code.iter().skip(start).fold(
-            self.pending.as_ref().map_or(0, |p| p.impact),
+            // pc advanced past the pending instruction. A loop scan already
+            // includes that instruction, so include it separately only outside.
+            self.pending
+                .as_ref()
+                .filter(|_| start == self.pc)
+                .map_or(0, |p| p.impact),
             |a, c| match c {
                 Code::Act { impact, .. } => combine(a, *impact),
                 _ => a,
@@ -556,7 +564,11 @@ impl Machine {
             )
             .map_err(|_| Error::Exhausted)?;
         let mut next = self.clone();
+        let tick = matches!(input, Input::Tick);
         let effects = next.advance(input, world, kit, threshold, kernels, budget)?;
+        if tick {
+            next.previous = Some(next.env(world));
+        }
         bounded(&next)?;
         *self = next;
         Ok(effects)
@@ -571,7 +583,7 @@ impl Machine {
         k: &impl Kernels,
         b: &mut Budget,
     ) -> Result<Value, Error> {
-        e.evaluate(&self.env(world), None, k, b)
+        e.evaluate(&self.env(world), self.previous.as_ref(), k, b)
             .map_err(|e| match e {
                 crate::watches::EvalError::Exhausted => Error::Exhausted,
                 _ => invalid("expression"),
@@ -640,17 +652,17 @@ impl Machine {
         if self.status != Status::Running {
             return Ok(vec![]);
         }
-        if let Some(e) = &self.program.until {
-            if self.test(e, world, k, b)? {
-                self.status = Status::Reached;
-                self.queued = None;
-                return Ok(self
-                    .pending
-                    .take()
-                    .map(|p| Effect::Cancel { id: p.id })
-                    .into_iter()
-                    .collect());
-            }
+        if let Some(e) = &self.program.until
+            && self.test(e, world, k, b)?
+        {
+            self.status = Status::Reached;
+            self.queued = None;
+            return Ok(self
+                .pending
+                .take()
+                .map(|p| Effect::Cancel { id: p.id })
+                .into_iter()
+                .collect());
         }
         if self.pending.is_some() {
             return Ok(vec![]);
@@ -739,17 +751,22 @@ impl Machine {
                         .map(|e| self.test(e, world, k, b))
                         .transpose()?
                         .unwrap_or(false);
+                    if done
+                        || self
+                            .counters
+                            .get(&self.pc)
+                            .is_some_and(|c| c.count == times)
+                    {
+                        self.counters.remove(&self.pc);
+                        self.pc = end;
+                        continue;
+                    }
                     let yes = self.test(&cond, world, k, b)?;
                     let c = self.counters.entry(self.pc).or_insert(Counter {
                         count: 0,
                         false_ticks: 0,
                         armed: true,
                     });
-                    if done || c.count == times {
-                        self.counters.remove(&self.pc);
-                        self.pc = end;
-                        continue;
-                    }
                     if !yes {
                         c.false_ticks = c.false_ticks.saturating_add(1);
                         if c.false_ticks >= rearm {

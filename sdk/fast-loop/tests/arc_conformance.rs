@@ -89,8 +89,10 @@ fn program(s: &str) -> Program {
 #[test]
 fn recorded_mid_plan_arrival_survives_state_restart_and_digest() {
     fn run(restart: bool) -> (String, Vec<Effect>) {
-        let mut state: State<Machine> = State::default();
-        state.plan = Some(Machine::new(program("b(); a()")));
+        let mut state: State<Machine> = State {
+            plan: Some(Machine::new(program("b(); a()"))),
+            ..State::default()
+        };
         let mut trace = vec![];
         for input in [
             Input::Tick,
@@ -230,4 +232,75 @@ fn errors_are_transactional_and_resource_bounds_are_enforced() {
         )
         .is_ok()
     );
+}
+mod cold_review_regressions {
+    use coglet_fast_loop::{Budget, arc::*};
+    use serde_json::{Value, json};
+    use std::collections::BTreeMap;
+    fn kit() -> Kit {
+        BTreeMap::from([(
+            "a".into(),
+            Verb {
+                impact: 200,
+                args: BTreeMap::new(),
+            },
+        )])
+    }
+    fn apply(m: &mut Machine, i: Input, w: Value, t: u16) -> Vec<Effect> {
+        m.apply(i, &w, &kit(), t, &(), &mut Budget::new(1_000_000))
+            .unwrap()
+    }
+    #[test]
+    fn changed_until_never_reaches() {
+        let p = Program::parse(
+            &json!({"body":[],"until":{"op":"Changed","expr":{"op":"Read","pointer":"/world/x"}}})
+                .to_string(),
+            &kit(),
+        )
+        .unwrap();
+        let mut m = Machine::new(p);
+        apply(&mut m, Input::Tick, json!({"x":0}), 300);
+        let mut m: Machine = serde_json::from_slice(&serde_json::to_vec(&m).unwrap()).unwrap();
+        apply(&mut m, Input::Tick, json!({"x":1}), 300);
+        assert_eq!(m.status, Status::Reached, "changed world must close goal");
+    }
+    #[test]
+    fn loop_pending_impact_is_counted_twice() {
+        let p = Program::parse(
+            &json!({"body":[{"op":"Loop","times":2,"body":[{"op":"Act","verb":"a"}]}]}).to_string(),
+            &kit(),
+        )
+        .unwrap();
+        let mut m = Machine::new(p);
+        assert_eq!(apply(&mut m, Input::Tick, Value::Null, 300).len(), 1);
+        let score = m.remaining_impact();
+        let effects = apply(
+            &mut m,
+            Input::Arrive(Program::parse("a()", &kit()).unwrap()),
+            Value::Null,
+            300,
+        );
+        assert_eq!(
+            (score, effects),
+            (200, vec![Effect::Cancel { id: 0 }]),
+            "one loop verb counts once"
+        );
+    }
+    #[test]
+    fn false_when_until_should_not_evaluate_missing_condition() {
+        let p=Program::parse(&json!({"body":[{"op":"When","times":1,"cond":{"op":"Read","pointer":"/world/missing"},"until":{"op":"Literal","value":true},"body":[{"op":"Act","verb":"a"}]}]}).to_string(),&kit()).unwrap();
+        let mut m = Machine::new(p);
+        let result = m.apply(
+            Input::Tick,
+            &json!({}),
+            &kit(),
+            300,
+            &(),
+            &mut Budget::new(1_000_000),
+        );
+        assert!(
+            result.is_ok(),
+            "until=true should exit without testing cond: {result:?}"
+        );
+    }
 }
