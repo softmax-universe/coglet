@@ -13,6 +13,7 @@ pub mod broker_secrets;
 pub mod delivery;
 pub mod driver;
 pub mod http;
+pub mod inference_lease;
 mod policies;
 pub mod pool_http;
 pub mod realtime_token;

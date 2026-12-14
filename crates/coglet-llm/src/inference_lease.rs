@@ -1,0 +1,434 @@
+//! Memory-only inference custody for blocking host outbox workers.
+//!
+//! A deployment supplies its spend-cap controller and the existing [`SecretStore`]
+//! (for example `TokenBrokerStore`). The controller returns a broker logical name,
+//! not a key. Renewals extend the SAME lease; they cannot replace its credential.
+//! There is no background timer: `ensure` is the one chain for expiry, explicit
+//! renewal and declines. Share one manager across all workers for a lease.
+//!
+//! `HostProvider` is the dispatch boundary for primary AND auxiliary calls. Bind
+//! attribution from authenticated host context, never from guest input. This module
+//! does not change the frozen guest ABI, gateway ledger, or claim/retry semantics.
+use crate::{Call, Completion, Provider, http::SecretStore};
+use reqwest::header::HeaderValue;
+use serde_json::{Value, json};
+use std::{
+    fmt,
+    sync::Mutex,
+    time::{Duration, Instant},
+};
+
+pub const DEFAULT_DECLINE_DEBOUNCE: Duration = Duration::from_secs(180);
+
+/// Monotonic elapsed time, injectable without sleeping in acceptance tests.
+pub trait Clock: Send + Sync {
+    fn now(&self) -> Duration;
+}
+pub struct MonotonicClock(Instant);
+impl Default for MonotonicClock {
+    fn default() -> Self {
+        Self(Instant::now())
+    }
+}
+impl Clock for MonotonicClock {
+    fn now(&self) -> Duration {
+        self.0.elapsed()
+    }
+}
+
+/// Public controller result. `secret_name` is an existing host SecretStore binding.
+/// Expiry is in the manager clock's domain, not a wall-clock timestamp.
+pub struct LeaseAllocation {
+    pub lease_id: String,
+    pub secret_name: String,
+    pub expires_at: Duration,
+}
+/// Trusted host adapter to the deployment's spend-cap API. Errors are deliberately
+/// opaque: raw provider/controller bodies must never cross this boundary.
+pub trait LeaseController: Send {
+    fn acquire(&mut self) -> Result<LeaseAllocation, LeaseError>;
+    fn renew(&mut self, lease_id: &str) -> Result<Duration, LeaseError>;
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Decline {
+    Authentication,
+    Billing,
+}
+impl Decline {
+    pub fn from_status(status: u16) -> Option<Self> {
+        match status {
+            401 => Some(Self::Authentication),
+            402 => Some(Self::Billing),
+            _ => None,
+        }
+    }
+}
+/// No raw provider text, URLs or credentials are retained in surfaced errors.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LeaseError {
+    Unavailable,
+    InvalidLease,
+    Declined(Decline),
+    Poisoned,
+}
+impl fmt::Display for LeaseError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Unavailable => "inference lease unavailable",
+            Self::InvalidLease => "invalid inference lease",
+            Self::Declined(Decline::Authentication) => "inference authentication declined",
+            Self::Declined(Decline::Billing) => "inference billing declined",
+            Self::Poisoned => "inference lease state unavailable",
+        })
+    }
+}
+impl std::error::Error for LeaseError {}
+
+/// Intentionally neither Clone nor Serialize. Only the trusted host transport can
+/// borrow a sensitive HTTP header; no credential enters a Call or a trace record.
+pub struct LeaseKey(HeaderValue);
+impl fmt::Debug for LeaseKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("LeaseKey([REDACTED])")
+    }
+}
+impl LeaseKey {
+    pub fn authorization(&self) -> &HeaderValue {
+        &self.0
+    }
+    fn new(raw: String) -> Result<Self, LeaseError> {
+        if raw.is_empty() || !raw.bytes().all(|b| b.is_ascii_graphic()) {
+            return Err(LeaseError::InvalidLease);
+        }
+        let mut header = HeaderValue::from_str(&format!("Bearer {raw}"))
+            .map_err(|_| LeaseError::InvalidLease)?;
+        header.set_sensitive(true);
+        Ok(Self(header))
+    }
+}
+struct Lease {
+    id: String,
+    key: LeaseKey,
+    expires_at: Duration,
+}
+struct State<C, S> {
+    controller: C,
+    secrets: S,
+    lease: Option<Lease>,
+    last_decline: Option<Duration>,
+}
+/// One mutex protects the entire controller request, not just publication. It also
+/// keeps the borrowed credential alive through dispatch. No task is spawned, so
+/// cancellation or drop cannot leave an orphan renewal chain.
+pub struct LeaseManager<C, S, K = MonotonicClock> {
+    state: Mutex<State<C, S>>,
+    clock: K,
+    debounce: Duration,
+}
+impl<C, S, K> fmt::Debug for LeaseManager<C, S, K> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("LeaseManager { state: [REDACTED] }")
+    }
+}
+impl<C: LeaseController, S: SecretStore + Send> LeaseManager<C, S> {
+    pub fn new(controller: C, secrets: S) -> Self {
+        Self::with_clock(
+            controller,
+            secrets,
+            MonotonicClock::default(),
+            DEFAULT_DECLINE_DEBOUNCE,
+        )
+    }
+}
+impl<C: LeaseController, S: SecretStore + Send, K: Clock> LeaseManager<C, S, K> {
+    pub fn with_clock(controller: C, secrets: S, clock: K, debounce: Duration) -> Self {
+        Self {
+            state: Mutex::new(State {
+                controller,
+                secrets,
+                lease: None,
+                last_decline: None,
+            }),
+            clock,
+            debounce,
+        }
+    }
+    fn ensure(&self, state: &mut State<C, S>, force: bool) -> Result<(), LeaseError> {
+        let now = self.clock.now();
+        if let Some(lease) = &mut state.lease {
+            if force || now >= lease.expires_at {
+                if !force
+                    && state
+                        .last_decline
+                        .is_some_and(|last| now.saturating_sub(last) < self.debounce)
+                {
+                    return Err(LeaseError::Unavailable);
+                }
+                let expires = state.controller.renew(&lease.id)?;
+                if expires <= self.clock.now() {
+                    return Err(LeaseError::InvalidLease);
+                }
+                lease.expires_at = expires;
+            }
+        } else {
+            let allocation = state.controller.acquire()?;
+            if allocation.lease_id.is_empty()
+                || allocation.secret_name.is_empty()
+                || allocation.expires_at <= self.clock.now()
+            {
+                return Err(LeaseError::InvalidLease);
+            }
+            let raw = state
+                .secrets
+                .get(&allocation.secret_name)
+                .map_err(|_| LeaseError::Unavailable)?;
+            let key = LeaseKey::new(raw)?;
+            state.lease = Some(Lease {
+                id: allocation.lease_id,
+                key,
+                expires_at: allocation.expires_at,
+            });
+        }
+        Ok(())
+    }
+    /// Explicit host renewal (e.g. a spend-cap timer). Serializes with dispatch and
+    /// decline renewal and never swaps the credential or allocates a second lease.
+    pub fn renew(&self) -> Result<(), LeaseError> {
+        let mut state = self.state.lock().map_err(|_| LeaseError::Poisoned)?;
+        self.ensure(&mut state, true)
+    }
+    /// Only 401/402 trigger renewal. The debounce watermark is written BEFORE I/O,
+    /// including failed renewals. No automatic model-call resend is performed.
+    pub fn decline(&self, status: u16) -> Result<bool, LeaseError> {
+        if Decline::from_status(status).is_none() {
+            return Ok(false);
+        }
+        let mut state = self.state.lock().map_err(|_| LeaseError::Poisoned)?;
+        let now = self.clock.now();
+        if state
+            .last_decline
+            .is_some_and(|last| now.saturating_sub(last) < self.debounce)
+        {
+            return Ok(false);
+        }
+        state.last_decline = Some(now);
+        self.ensure(&mut state, true)?;
+        Ok(true)
+    }
+    fn dispatch<T>(&self, send: impl FnOnce(&LeaseKey) -> T) -> Result<T, LeaseError> {
+        let mut state = self.state.lock().map_err(|_| LeaseError::Poisoned)?;
+        self.ensure(&mut state, false)?;
+        Ok(send(
+            &state.lease.as_ref().ok_or(LeaseError::Unavailable)?.key,
+        ))
+    }
+}
+
+/// All four labels are mandatory and immutable after host construction.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Attribution {
+    cogent_id: String,
+    coglet_id: String,
+    session_id: String,
+    world_id: String,
+}
+impl Attribution {
+    pub fn new(
+        cogent_id: &str,
+        coglet_id: &str,
+        session_id: &str,
+        world_id: &str,
+    ) -> crate::Result<Self> {
+        if [cogent_id, coglet_id, session_id, world_id]
+            .iter()
+            .any(|s| {
+                s.is_empty() || s.len() > 256 || s.chars().any(char::is_control) || s.trim() != *s
+            })
+        {
+            return Err("invalid inference attribution".into());
+        }
+        Ok(Self {
+            cogent_id: cogent_id.into(),
+            coglet_id: coglet_id.into(),
+            session_id: session_id.into(),
+            world_id: world_id.into(),
+        })
+    }
+    /// Safe trace/HTTP metadata: never includes a key or a controller response.
+    pub fn metadata(&self) -> Value {
+        json!({"cogent_id": self.cogent_id, "coglet_id": self.coglet_id,
+            "session_id": self.session_id, "world_id": self.world_id})
+    }
+}
+/// Only constructible by HostProvider, so auxiliary calls cannot omit attribution.
+pub struct AttributedCall<'a> {
+    call: &'a Call,
+    attribution: &'a Attribution,
+}
+impl AttributedCall<'_> {
+    pub fn call(&self) -> &Call {
+        self.call
+    }
+    pub fn attribution(&self) -> &Attribution {
+        self.attribution
+    }
+}
+/// Provider failure accepts no free-form text. Dropping the entire untrusted body
+/// redacts billing/key-settings links AND credential echoes, regardless of spelling.
+#[derive(Clone, Copy, Debug)]
+pub struct ProviderFailure {
+    pub status: Option<u16>,
+}
+impl fmt::Display for ProviderFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.status.and_then(Decline::from_status) {
+            Some(d) => LeaseError::Declined(d).fmt(f),
+            None => f.write_str("inference provider unavailable"),
+        }
+    }
+}
+/// Trusted blocking host transport. Implementations must not persist credentials,
+/// include them in responses, or trace header values. The typed envelope covers
+/// primary, compaction, narrator and reflection calls without middleware shortcuts.
+pub trait InferenceTransport {
+    fn send(
+        &mut self,
+        call: AttributedCall<'_>,
+        key: &LeaseKey,
+    ) -> Result<Completion, ProviderFailure>;
+}
+/// Concrete HTTP transport reusing the existing provider policy, request builder
+/// and receipt/billing validation. Attribution is installed at the final send,
+/// not in optional agent middleware. No redirects, proxies or transport retries.
+pub struct HttpInferenceTransport {
+    config: crate::http::HttpConfig,
+    endpoint: reqwest::Url,
+    ceiling: i64,
+    client: reqwest::blocking::Client,
+}
+impl HttpInferenceTransport {
+    pub fn new(config: crate::http::HttpConfig) -> crate::Result<Self> {
+        let (endpoint, ceiling) = config.validated()?;
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let client = reqwest::blocking::Client::builder()
+            .timeout(config.timeout)
+            .connect_timeout(config.timeout)
+            .redirect(reqwest::redirect::Policy::none())
+            .retry(reqwest::retry::never())
+            .no_proxy()
+            .build()
+            .map_err(|_| "inference client setup failed")?;
+        Ok(Self {
+            config,
+            endpoint,
+            ceiling,
+            client,
+        })
+    }
+}
+impl InferenceTransport for HttpInferenceTransport {
+    fn send(
+        &mut self,
+        attributed: AttributedCall<'_>,
+        key: &LeaseKey,
+    ) -> Result<Completion, ProviderFailure> {
+        use crate::http::{Api, decode_receipt, request_body};
+        use std::io::Read;
+        let unknown = ProviderFailure { status: None };
+        let call = attributed.call();
+        let id = call.request["id"].as_str().ok_or(unknown)?;
+        let input = call.request["input"].as_object().ok_or(unknown)?;
+        let body = request_body(&self.config, input).ok_or(unknown)?;
+        if call.ceiling < self.ceiling {
+            return Err(unknown);
+        }
+        let bearer = key.authorization().to_str().map_err(|_| unknown)?;
+        let raw_key = bearer.strip_prefix("Bearer ").ok_or(unknown)?;
+        let mut request = self
+            .client
+            .post(self.endpoint.clone())
+            .header("x-openrouter-metadata", "enabled")
+            .header(
+                "x-coglet-attribution",
+                attributed.attribution().metadata().to_string(),
+            );
+        match self.config.api {
+            Api::OpenAi => {
+                request =
+                    request.header(reqwest::header::AUTHORIZATION, key.authorization().clone());
+            }
+            Api::Anthropic => {
+                let mut header = HeaderValue::from_str(raw_key).map_err(|_| unknown)?;
+                header.set_sensitive(true);
+                request = request
+                    .header("x-api-key", header)
+                    .header("anthropic-version", "2023-06-01");
+            }
+        }
+        let response = request.json(&body).send().map_err(|_| unknown)?;
+        let status = response.status().as_u16();
+        if !(200..300).contains(&status) {
+            return Err(ProviderFailure {
+                status: Some(status),
+            });
+        }
+        let mut raw = Vec::new();
+        response
+            .take(1_048_577)
+            .read_to_end(&mut raw)
+            .map_err(|_| unknown)?;
+        if raw.len() > 1_048_576 {
+            return Err(unknown);
+        }
+        decode_receipt(&self.config, id, &raw, raw_key).map_err(|_| unknown)
+    }
+}
+
+/// Provider adapter usable by the existing gateway/driver without changing their
+/// durable admission and uncertain-delivery rules. One instance binds one host
+/// session; all purposes use the same `Provider::complete` entry point.
+pub struct HostProvider<'a, C, S, K, T> {
+    leases: &'a LeaseManager<C, S, K>,
+    attribution: Attribution,
+    transport: T,
+}
+impl<'a, C, S, K, T> HostProvider<'a, C, S, K, T> {
+    pub fn new(leases: &'a LeaseManager<C, S, K>, attribution: Attribution, transport: T) -> Self {
+        Self {
+            leases,
+            attribution,
+            transport,
+        }
+    }
+}
+impl<C: LeaseController, S: SecretStore + Send, K: Clock, T: InferenceTransport> Provider
+    for HostProvider<'_, C, S, K, T>
+{
+    fn complete(&mut self, call: &Call) -> crate::Result<Completion> {
+        if call.coglet != self.attribution.coglet_id {
+            return Err("inference attribution mismatch".into());
+        }
+        let result = self
+            .leases
+            .dispatch(|key| {
+                self.transport.send(
+                    AttributedCall {
+                        call,
+                        attribution: &self.attribution,
+                    },
+                    key,
+                )
+            })
+            .map_err(|e| e.to_string())?;
+        match result {
+            Ok(completion) => Ok(completion),
+            Err(error) => {
+                if let Some(status) = error.status {
+                    let _ = self.leases.decline(status);
+                }
+                Err(error.to_string())
+            }
+        }
+    }
+}
