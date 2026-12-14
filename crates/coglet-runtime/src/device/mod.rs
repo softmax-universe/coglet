@@ -1,14 +1,10 @@
 //! Authenticated router→device lifecycle. Authority and accepted refs are never
 //! inferred from a remote proof. Boot admission precedes daemon readiness.
-#[path = "../device_adapters.rs"]
 mod device_adapters;
 #[cfg(all(test, feature = "native-engine"))]
-#[path = "../device_entry_authority_tests.rs"]
 mod entry_authority_tests;
 #[cfg(unix)]
-#[path = "../work_barrier_endpoint.rs"]
 mod work_barrier_endpoint;
-#[path = "../work_retirement_device.rs"]
 mod work_retirement_device;
 use crate::output_lease::OutputGate;
 use crate::policy_local::ProducerProfile;
@@ -19,43 +15,30 @@ pub use work_barrier_endpoint::{
 };
 pub use work_retirement_device::WorkRetirementAdmission;
 #[cfg(all(unix, feature = "browser-provider-native"))]
-#[path = "../browser_provider_device.rs"]
 mod browser_provider_device;
-#[path = "../browser_registration.rs"]
 mod browser_registration;
 use device_adapters::validate_adapters;
-#[path = "../code_recovery.rs"]
 mod code_recovery;
 #[cfg(unix)]
-#[path = "../gateway_readiness.rs"]
 mod gateway_readiness;
-#[path = "../installed_patch_basis.rs"]
 mod installed_patch_basis;
-#[path = "../manage_patch_receiver.rs"]
 mod manage_patch_receiver;
 pub use installed_patch_basis::{InstalledManifestAdmission, InstalledPatchBasis};
 #[cfg(feature = "private-ownership-foundation")]
-#[path = "../private_publication.rs"]
 mod private_publication;
 #[cfg(all(test, feature = "private-ownership-foundation"))]
-#[path = "../private_publication_tests.rs"]
 mod private_publication_tests;
 #[cfg(feature = "private-ownership-foundation")]
-#[path = "../private_transfer.rs"]
 mod private_transfer;
-#[path = "../producer_ops.rs"]
 mod producer_ops;
 #[cfg(unix)]
 pub use gateway_readiness::{GatewayReadiness, ReadinessEndpoint, ReadinessProfile, ServingGuard};
 #[cfg(feature = "private-ownership-foundation")]
 pub use private_transfer::{PrivateExportPermit, PrivateState, PrivateStatus};
 #[cfg(all(test, feature = "private-ownership-foundation"))]
-#[path = "../private_transfer_tests.rs"]
 mod private_transfer_tests;
-#[path = "../receipt.rs"]
 mod receipt;
 #[cfg(test)]
-#[path = "../retired_custody_tests.rs"]
 mod retired_custody_tests;
 use coglet_proto::{
     authority::{
@@ -71,33 +54,23 @@ use coglet_proto::{
 };
 use iroh::EndpointId;
 use receipt::receipt_scope;
-#[path = "../manage_control.rs"]
 mod manage_control;
-#[path = "../manage_tail.rs"]
 mod manage_tail;
 #[cfg(test)]
-#[path = "../manage_tail_tests.rs"]
 mod manage_tail_tests;
 pub use manage_control::ManageLimits;
 #[cfg(test)]
-#[path = "../manage_control_tests.rs"]
 mod manage_control_tests;
 #[cfg(all(test, feature = "private-ownership-foundation"))]
-#[path = "../private_read_tests.rs"]
 mod private_read_tests;
 
 #[cfg(test)]
-#[path = "../managed_catalog_tests.rs"]
 mod managed_catalog_tests;
 #[cfg(test)]
-#[path = "../wal_handler_admission_tests.rs"]
 mod wal_handler_admission_tests;
 
-#[path = "../receiver_action_authority.rs"]
 mod receiver_action_authority;
-#[path = "../receiver_action_relay.rs"]
 mod receiver_action_relay;
-#[path = "../receiver_actions.rs"]
 mod receiver_actions;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -123,7 +96,6 @@ const QUEUE: usize = 128;
 type Gate<'a> = &'a dyn Fn() -> Result<u64>;
 
 #[cfg(feature = "native-engine")]
-#[path = "../receiver_database.rs"]
 mod receiver_database;
 #[cfg(feature = "native-engine")]
 pub use receiver_database::ReceiverDatabase;
@@ -203,7 +175,6 @@ pub struct DeviceHandler {
     inner: Arc<Inner>,
 }
 
-#[path = "../transcript_export_device.rs"]
 mod transcript_export_device;
 pub use transcript_export_device::TranscriptExportGuard;
 mod adapters;
