@@ -7,11 +7,32 @@ use serde_json::Value;
 /// or a batch of individually valid rows. Returns each row's ending offset.
 pub fn read_rows<H: Host>(
     ctx: &mut Context<'_, H>,
-    mut offset: u64,
-    mut index: u64,
+    offset: u64,
+    index: u64,
     upto: u64,
 ) -> Result<Vec<(Value, u64)>, HostError> {
     let mut rows = Vec::new();
+    visit_rows(ctx, offset, index, upto, |row, end| rows.push((row, end)))?;
+    Ok(rows)
+}
+
+/// Find a legacy cursor without retaining acknowledged message bodies.
+pub fn checkpoint<H: Host>(ctx: &mut Context<'_, H>, next_index: u64) -> Result<u64, HostError> {
+    if next_index == 0 {
+        return Ok(0);
+    }
+    let mut end = 0;
+    visit_rows(ctx, 0, 0, next_index - 1, |_, offset| end = offset)?;
+    Ok(end)
+}
+
+fn visit_rows<H: Host>(
+    ctx: &mut Context<'_, H>,
+    mut offset: u64,
+    mut index: u64,
+    upto: u64,
+    mut visit: impl FnMut(Value, u64),
+) -> Result<(), HostError> {
     let mut pending = Vec::new();
     while index <= upto {
         let bytes = ctx
@@ -35,13 +56,13 @@ pub fn read_rows<H: Host>(
                 .map_err(|_| HostError::InvalidArgument)?;
             let row = serde_json::from_str(line).map_err(|_| HostError::InvalidArgument)?;
             crate::validate_row(&row, line, index)?;
-            rows.push((row, offset));
+            visit(row, offset);
             if index == upto {
-                return Ok(rows);
+                return Ok(());
             }
             index = index.checked_add(1).ok_or(HostError::ResourceExhausted)?;
             pending.clear();
         }
     }
-    Ok(rows)
+    Ok(())
 }

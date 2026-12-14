@@ -233,14 +233,38 @@ Tests: `tests/temporal.rs` (Rust, 13 cases), `temporal-compression.test.mjs` (`n
 
 ## Inbox remains append-only
 
-No runtime, guest inbox, ABI or spec changes are included. ABI 1.0 explicitly
+No runtime inbox, ABI or spec changes are included. ABI 1.0 explicitly
 forbids truncation/rotation; current consumers pin `index` to line position and
 persist their own cursors. Removing a prefix either leaves invalid indices or
 rebases lines/wakes behind the guest's cursor. A host-only opt-in cannot repair
 arbitrary guest-owned cursor bytes or alter these semantics transparently.
-The existing fast-loop and memory guest 1 MiB inbox-read ceiling therefore remains;
-no >1 MiB cumulative-throughput/compaction proof is claimed. The runtime receiver
+The fast-loop uses bounded range reads and an atomic byte/index checkpoint,
+removing its lifetime 1 MiB read ceiling. The memory guest scans bounded rows and
+retains only the wake batch, preserving its existing cursor-plausibility checks.
+Both have >1 MiB cumulative-throughput tests; neither physically compacts bytes. The runtime receiver
 itself appends without a dedicated 1 MiB inbox-size check (ordinary snapshot,
 transport and host budgets still apply); the documented 1 MiB cliff is in these
 consumers. A future reviewed ABI migration must address acknowledgment, base
 cursor, durable wake/ID custody, archives and replay before enabling compaction.
+## Native background Sleep runner
+
+`background::BackgroundSleep` executes `Sleep::run` on one named native worker
+(not in Wasm). Submit an owned immutable `Cut`; admission is single-flight with
+no growing queue. `finish` polls without waiting and commits the baseline only
+when the embedding's publication callback succeeds. Refusal retains the exact
+result for retry. `Sleep::restore` requires the full trusted historical dependency
+union, never just the currently kept records. Worker shutdown closes and joins.
+The existing byte/character/ask/step budgets apply unchanged.
+
+`coglets/memory/src/sleep.rs::SleepRunner` is the native step-loop integration:
+it polls completed consolidation, prunes ephemeral context, widens the Cut with
+all historical context sources, and schedules a due snapshot. Call it after
+committed trace/memory steps, including idle steps. No thread reads live mutable
+trace/corpus state. The embedding supplies the already pinned Cut and retains
+sole-Store custody; the publication callback must reauthorize the complete union
+and atomically persist output/checkpoint. This local runner does not install
+policy, dispatch asks, export to providers, or introduce an authority bypass.
+
+Tests: `tests/background.rs` exercises actual worker execution, bounded single
+flight, all output budgets, publication refusal, restart taint and shutdown;
+`coglets/memory/tests/sleep.rs` drives the step-loop and expired context pruning.
