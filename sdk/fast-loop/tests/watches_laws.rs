@@ -23,10 +23,13 @@ impl Controller for Idle {
     }
     fn decide(
         &self,
-        _: &Value,
+        o: &Value,
         _: Option<&mut Value>,
         b: &mut Budget,
     ) -> Result<Option<Command>, Exhausted> {
+        if o["exhaust"] == true {
+            return Err(Exhausted);
+        }
         b.charge(1)?;
         Ok(Some(Command {
             capability: "fixture.plan".into(),
@@ -34,7 +37,10 @@ impl Controller for Idle {
         }))
     }
     fn fallback(&self, _: &Value) -> Option<Command> {
-        None
+        Some(Command {
+            capability: "fixture.fallback".into(),
+            args: Map::new(),
+        })
     }
     fn wants_plan(&self, _: &Value, _: Option<&Value>) -> bool {
         false
@@ -125,7 +131,15 @@ fn watch() -> Watch {
     }
 }
 fn tick(d: &WatchesLoop<Idle>, s: &mut Sim, n: u64, stop: bool, done: bool) {
-    let event:Event=serde_json::from_value(json!({"source":ID,"kind":"fixture.state","seq":n,"logical_time":n,"correlation_id":CORR,"payload":{"me":{"stop":stop,"done":done},"others":[],"items":[]}})).unwrap();
+    observe(
+        d,
+        s,
+        n,
+        json!({"me":{"stop":stop,"done":done},"others":[],"items":[]}),
+    );
+}
+fn observe(d: &WatchesLoop<Idle>, s: &mut Sim, n: u64, payload: Value) {
+    let event:Event=serde_json::from_value(json!({"source":ID,"kind":"fixture.state","seq":n,"logical_time":n,"correlation_id":CORR,"payload":payload})).unwrap();
     d.wake(&mut Context::new(s, n, n, 7), &[event]).unwrap();
 }
 fn actions(s: &Sim, cap: &str) -> usize {
@@ -401,6 +415,7 @@ fn exhausted_pinned_rule_does_not_run_plan_or_llm() {
     let mut s = Sim::default();
     tick(&d, &mut s, 1, true, false);
     assert_eq!(actions(&s, "fixture.plan"), 0);
+    assert_eq!(actions(&s, "fixture.fallback"), 0);
     assert_eq!(requests(&s), 0);
 }
 #[test]
@@ -435,6 +450,80 @@ fn watch_edge_during_law_is_queued_and_replayed() {
     tick(&d, &mut s, 3, false, false);
     assert_eq!(requests(&s), 1);
     assert_eq!(reasons(&s, "watch:near"), 1);
+}
+#[test]
+fn controller_exhaustion_preserves_fallback_after_rules_succeed() {
+    let mut s = Sim::default();
+    observe(
+        &driver(Rules::default()),
+        &mut s,
+        1,
+        json!({"exhaust":true}),
+    );
+    assert_eq!(actions(&s, "fixture.fallback"), 1);
+}
+#[test]
+fn earlier_law_does_not_hide_later_retirement_or_rearm() {
+    let mut first = law();
+    first.name = "first".into();
+    first.watch = read("/first");
+    first.until = None;
+    let mut later = law();
+    later.watch = read("/later");
+    later.until = Some(read("/done"));
+    later.rearm = Some(1);
+    let d = driver(Rules {
+        pinned_laws: vec![first, later],
+        ..Rules::default()
+    });
+    // Later law fires, observes false while preempted, then must fire again.
+    let mut s = Sim::default();
+    for (i, o) in [
+        json!({"first":false,"later":true,"done":false}),
+        json!({"first":true,"later":false,"done":false}),
+        json!({"first":false,"later":true,"done":false}),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        observe(&d, &mut s, i as u64 + 1, o);
+    }
+    assert_eq!(reasons(&s, "law:stop"), 2);
+    // A transient until must retire it even while the earlier law is selected.
+    let mut s = Sim::default();
+    observe(
+        &d,
+        &mut s,
+        1,
+        json!({"first":true,"later":true,"done":true}),
+    );
+    observe(
+        &d,
+        &mut s,
+        2,
+        json!({"first":false,"later":true,"done":false}),
+    );
+    assert_eq!(reasons(&s, "law:stop"), 0);
+}
+#[test]
+fn exhausted_later_predicate_does_not_partially_commit_law_memory() {
+    let mut retiring = law();
+    retiring.name = "retiring".into();
+    retiring.until = Some(literal(json!(true)));
+    let mut expensive = law();
+    expensive.name = "expensive".into();
+    expensive.until = Some(literal(json!("x".repeat(10000))));
+    let d = driver(Rules {
+        pinned_laws: vec![law(), retiring, expensive],
+        ..Rules::default()
+    });
+    let mut s = Sim::default();
+    tick(&d, &mut s, 1, true, false);
+    let state = d.load(&mut Context::new(&mut s, 2, 2, 7)).unwrap();
+    let state = serde_json::to_value(state).unwrap();
+    assert_eq!(state["rules"]["law_memory"], json!({}));
+    assert_eq!(actions(&s, "fixture.stop"), 0);
+    assert_eq!(actions(&s, "fixture.fallback"), 0);
 }
 #[test]
 fn unselected_large_program_is_not_charged_or_cloned() {

@@ -181,7 +181,8 @@ class MacPathsTests(unittest.TestCase):
         workflow = (ROOT / '.github/workflows/softmax-mac.yml').read_text()
         triggers = workflow.split('permissions:', 1)[0]
         self.assertIn('  merge_group:', triggers)
-        self.assertIn('branches: [main,', triggers)
+        self.assertIn('branches: [main]', triggers)
+        self.assertNotIn('feat/', triggers)
         self.assertNotIn('paths:', triggers)
         self.assertIn('actions: read', workflow)
         self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' }}", workflow)

@@ -7,15 +7,15 @@
 - Supersedes / superseded by: amends [ADR-0006](0006-coglet-abi.md) and the
   `spec-v0` ABI frozen by [ADR-0009](0009-spec-v0-freeze.md); supersedes the tree
   identity clause of [ADR-0031](0031-manage-port-and-filesystem-patches.md) §2.
-  Originally Stage 0 of [staged unforged integration](../cogent-design/unforged-staging.md);
+  Originally Stage 0 of staged unforged integration (retired design proposal);
   retained standalone after Unforged integration was dropped on 2026-12-01
   ([docs/plan.md](../plan.md)).
 
 ## Context
 
-[Coglets on unforged](../cogent-design/unforged.md) describes running coglets on
-unforged, where a coglet's state is a git tree. [Staged
-integration](../cogent-design/unforged-staging.md) defers almost all of that work,
+Coglets on unforged (retired design proposal) describes running coglets on
+unforged, where a coglet's state is a git tree. Staged
+integration (retired design proposal) defers almost all of that work,
 with one exception: the filesystem state hash.
 
 Today the state hash is defined in `spec/abi.md` (Journal and trace):

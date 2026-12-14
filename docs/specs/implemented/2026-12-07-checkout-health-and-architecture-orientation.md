@@ -1,6 +1,6 @@
 ---
 proposal_id: 2026-12-07-checkout-health-and-architecture-orientation
-status: active
+status: shipped
 origin: "promoter:t_47b8f7f5573c4579:idea335"
 subsystems: [spec_docs]
 touched_paths: [scripts/check_checkout.py, scripts/test_check_checkout.py, docs/cogent-design/README.md, scripts/check_architecture_spine.py, scripts/test_check_architecture_spine.py]

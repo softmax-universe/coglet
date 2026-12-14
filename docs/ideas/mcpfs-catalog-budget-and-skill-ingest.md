@@ -9,7 +9,7 @@ created: 2026-12-06
 # Pre-allocation MCP catalog budgets and digest-verified MCP Skills `manage.patch` ingestion
 
 - **Tracking issue:** [#513](https://github.com/softmax-universe/coglet/issues/513)
-- **Active spec:** [docs/specs/active/2026-12-06-mcpfs-catalog-budget-and-skill-ingest.md](../specs/active/2026-12-06-mcpfs-catalog-budget-and-skill-ingest.md)
+- **Implemented spec:** [docs/specs/implemented/2026-12-06-mcpfs-catalog-budget-and-skill-ingest.md](../specs/implemented/2026-12-06-mcpfs-catalog-budget-and-skill-ingest.md)
 - **Reference:** [`openai/mcpfs`](https://github.com/openai/mcpfs) (`vfs/src/catalog_budget.rs`, `vfs/src/tool/help.rs`, `vfs/src/mcp.rs`, `vfs/src/tree.rs`)
 
 ## Problem / Motivation

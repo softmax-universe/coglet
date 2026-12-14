@@ -1,7 +1,7 @@
 ---
 id: mcpfs-catalog-budget-and-skill-ingest
 kind: spec
-status: active
+status: shipped
 issue: 513
 created: 2026-12-06
 origin: human:david

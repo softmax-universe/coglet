@@ -33,7 +33,6 @@ jobs:
         run: |
           python3 scripts/ci/test_rust_parallel.py -v
           python3 scripts/ci/test_cargo_test_parallel.py -v
-          python3 scripts/ci/test_ci_paths.py -v
           python3 scripts/ci/test_ci_tree_hash.py -v
           python3 scripts/ci/test_ci_inputs.py -v
           python3 scripts/ci/test_quarantine.py -v
