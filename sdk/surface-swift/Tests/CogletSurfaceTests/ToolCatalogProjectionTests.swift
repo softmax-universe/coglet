@@ -32,13 +32,16 @@ final class ToolCatalogProjectionTests: XCTestCase {
         ToolCatalogInvocation(id: id, toolID: tool, time: time)
     }
 
-    private func kinds(_ projection: ToolCatalogProjection) -> [(String, Bool)] {
-        projection.entries.map {
-            switch $0.presentation {
-            case .fullSchema: return ($0.id, false)
-            case .namesOnly: return ($0.id, true)
+    private func assertKinds(_ projection: ToolCatalogProjection, _ expected: [(String, Bool)],
+                             file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(projection.entries.map(\.id), expected.map(\.0), file: file, line: line)
+        let deferred = projection.entries.map { entry in
+            switch entry.presentation {
+            case .fullSchema: return false
+            case .namesOnly: return true
             }
         }
+        XCTAssertEqual(deferred, expected.map(\.1), file: file, line: line)
     }
 
     func testUnusedDefersOnlyWithCompleteEligibleHistory() throws {
@@ -46,27 +49,27 @@ final class ToolCatalogProjectionTests: XCTestCase {
         let covered = try catalog.project(revision: 7, window: window(),
             history: history(events: [call("search:v1", id: "c1", time: 12)]))
         XCTAssertTrue(covered.historyEligible)
-        XCTAssertEqual(kinds(covered), [("search:v1", false), ("read:v1", true), ("write:v1", true)])
+        assertKinds(covered, [("search:v1", false), ("read:v1", true), ("write:v1", true)])
         XCTAssertEqual(covered.entries.map(\.invocationCount), [1, 0, 0] as [Int?])
 
         let incomplete = try catalog.project(revision: 7, window: window(),
             history: history(complete: false, events: [call("search:v1", id: "c1", time: 12)]))
         XCTAssertFalse(incomplete.historyEligible)
-        XCTAssertEqual(kinds(incomplete), [("search:v1", false), ("read:v1", false), ("write:v1", false)])
+        assertKinds(incomplete, [("search:v1", false), ("read:v1", false), ("write:v1", false)])
         XCTAssertEqual(incomplete.entries.map(\.invocationCount), [nil, nil, nil] as [Int?])
 
         let narrowCoverage = try catalog.project(revision: 7, window: window(),
             history: history(start: 10, end: 15, events: [call("search:v1", id: "c1", time: 12)]))
         XCTAssertFalse(narrowCoverage.historyEligible)
-        XCTAssertEqual(kinds(narrowCoverage), [("search:v1", false), ("read:v1", false), ("write:v1", false)])
+        assertKinds(narrowCoverage, [("search:v1", false), ("read:v1", false), ("write:v1", false)])
 
         let missing = try catalog.project(revision: 7, window: window(), history: nil)
         XCTAssertFalse(missing.historyEligible)
-        XCTAssertEqual(kinds(missing), [("search:v1", false), ("read:v1", false), ("write:v1", false)])
+        assertKinds(missing, [("search:v1", false), ("read:v1", false), ("write:v1", false)])
 
         let emptyComplete = try catalog.project(revision: 7, window: window(), history: history(events: []))
         XCTAssertTrue(emptyComplete.historyEligible)
-        XCTAssertEqual(kinds(emptyComplete), [("search:v1", true), ("read:v1", true), ("write:v1", true)])
+        assertKinds(emptyComplete, [("search:v1", true), ("read:v1", true), ("write:v1", true)])
     }
 
     func testInvokedAndRequestedStayFull() throws {
@@ -76,7 +79,7 @@ final class ToolCatalogProjectionTests: XCTestCase {
                 call("search:v1", id: "c1", time: 10),
                 call("search:v1", id: "c2", time: 19),
             ]), requestedIDs: ["write:v1"])
-        XCTAssertEqual(kinds(projection), [("search:v1", false), ("read:v1", true), ("write:v1", false)])
+        assertKinds(projection, [("search:v1", false), ("read:v1", true), ("write:v1", false)])
         XCTAssertEqual(projection.entries.map(\.invocationCount), [2, 0, 0] as [Int?])
         if case .fullSchema(let bytes) = projection.entries[0].presentation {
             XCTAssertEqual(bytes, search)
@@ -87,7 +90,7 @@ final class ToolCatalogProjectionTests: XCTestCase {
         let stale = try catalog.project(revision: 7, window: window(),
             history: history(events: [call("search:v1", id: "old", time: 0),
                                       call("read:v1", id: "in", time: 15)]))
-        XCTAssertEqual(kinds(stale), [("search:v1", true), ("read:v1", false), ("write:v1", true)])
+        assertKinds(stale, [("search:v1", true), ("read:v1", false), ("write:v1", true)])
     }
 
     func testExactExpansionBytesAndTwoStepPromptAssembly() throws {
