@@ -304,6 +304,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "coglet-common"
+version = "0.1.0"
+dependencies = [
+ "rusqlite",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "coglet-engine"
 version = "0.1.0"
 dependencies = [
@@ -327,6 +335,7 @@ name = "coglet-proto"
 version = "0.1.0"
 dependencies = [
  "ciborium",
+ "coglet-common",
  "coglet-fs",
  "coglet-types",
  "ed25519-dalek 2.2.0",
@@ -349,6 +358,7 @@ name = "coglet-runtime"
 version = "0.1.0"
 dependencies = [
  "cc",
+ "coglet-common",
  "coglet-engine",
  "coglet-fs",
  "coglet-proto",
@@ -356,6 +366,7 @@ dependencies = [
  "hex",
  "iroh",
  "libc",
+ "rusqlite",
  "serde",
  "serde_json",
  "sha2 0.10.9",

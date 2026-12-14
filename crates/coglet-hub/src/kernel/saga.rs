@@ -99,7 +99,7 @@ fn decode_progress(v: &str) -> Result<Progress> {
     for child in &progress.children {
         let method = child["method"].as_str().ok_or(Error::Invalid)?;
         let bytes = coglet_proto::wire::encode(&json!(method)).map_err(|_| Error::Invalid)?;
-        coglet_types_current::decode("hub-method", &bytes).map_err(|_| Error::Invalid)?;
+        coglet_types::decode("hub-method", &bytes).map_err(|_| Error::Invalid)?;
         if method == "manage.patch" && (progress.tree.len() != 64 || progress.generation == 0) {
             return Err(Error::Invalid);
         }

@@ -10,7 +10,7 @@ pub use admin::WorkRetirementPolicy;
 #[path = "retirement_tests.rs"]
 mod tests;
 
-pub(super) fn initialize(db: &Connection) -> Result<()> {
+pub(crate) fn initialize(db: &Connection) -> Result<()> {
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS work_retirement_policy(request TEXT PRIMARY KEY, policy TEXT NOT NULL);
          CREATE TABLE IF NOT EXISTS work_router_retirements(
@@ -31,7 +31,7 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn contains(db: &Connection, role: WorkRole, request: &str) -> Result<bool> {
+pub(crate) fn contains(db: &Connection, role: WorkRole, request: &str) -> Result<bool> {
     Ok(db.query_row(
         "SELECT EXISTS(SELECT 1 FROM work_router_retirements WHERE role=?1 AND request=?2)",
         params![role.as_str(), request],
@@ -39,7 +39,7 @@ pub(super) fn contains(db: &Connection, role: WorkRole, request: &str) -> Result
     )?)
 }
 
-pub(super) fn authorize(
+pub(crate) fn authorize(
     tx: &Transaction<'_>,
     link: &WorkLink,
     operator: &Witness,
@@ -97,7 +97,7 @@ fn original_locator_matches(locator: &str, body: &Value, link: &WorkLink) -> Res
     )
 }
 
-pub(super) fn retained_original(
+pub(crate) fn retained_original(
     tx: &Transaction<'_>,
     request: &str,
 ) -> Result<(Value, String, u64, WorkLink)> {

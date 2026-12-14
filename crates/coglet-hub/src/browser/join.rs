@@ -5,7 +5,7 @@ use coglet_runtime::browser_work::{
     BrowserRegistration, BrowserReportReceipt,
 };
 use coglet_runtime::{RuntimeService, SurfaceSession};
-pub(in crate::work_router) fn initialize_join(db: &Connection) -> Result<()> {
+pub(crate) fn initialize_join(db: &Connection) -> Result<()> {
     db.execute_batch("CREATE TABLE IF NOT EXISTS work_browser_receipts(
         role TEXT NOT NULL,request TEXT NOT NULL,digest TEXT NOT NULL,body TEXT NOT NULL,
         PRIMARY KEY(role,request));
@@ -40,7 +40,7 @@ pub(in crate::work_router) fn initialize_join(db: &Connection) -> Result<()> {
         BEGIN SELECT RAISE(ABORT,'browser operation is immutable'); END;")?;
     Ok(())
 }
-pub(in crate::work_router) fn retained_pin(
+pub(crate) fn retained_pin(
     tx: &Connection,
     role: WorkRole,
     request: &str,
@@ -59,7 +59,7 @@ pub(in crate::work_router) fn retained_pin(
         serde_json::from_str(&registration)?,
     ))
 }
-pub(in crate::work_router) trait Readiness {
+pub(crate) trait Readiness {
     fn request(&self) -> Option<&str>;
     fn sampled_at(&self) -> u64;
     fn binding(&self) -> &BrowserBinding;
@@ -81,7 +81,7 @@ impl Readiness for BrowserExecutionReadiness {
             "device":self.device()})
     }
 }
-pub(in crate::work_router) fn check_readiness(
+pub(crate) fn check_readiness(
     tx: &Transaction<'_>,
     role: WorkRole,
     request: &str,
@@ -97,7 +97,7 @@ pub(in crate::work_router) fn check_readiness(
     }
     Ok(())
 }
-pub(in crate::work_router) fn check_work_readiness(
+pub(crate) fn check_work_readiness(
     tx: &Transaction<'_>,
     role: WorkRole,
     request: &str,
@@ -109,7 +109,7 @@ pub(in crate::work_router) fn check_work_readiness(
     }
     check_readiness(tx, role, request, ready, now)
 }
-pub(in crate::work_router) fn check_joined(
+pub(crate) fn check_joined(
     tx: &Transaction<'_>,
     role: WorkRole,
     request: &str,
@@ -132,7 +132,7 @@ pub(in crate::work_router) fn check_joined(
         || evidence["revision"] != reg["revision"]
         || evidence["code_generation"] != reg["code_generation"]
         || evidence["delegation_generation"] != reg["delegation_generation"]
-        || report["summary"] != coglet_types_current::browser_work::SUMMARY
+        || report["summary"] != coglet_types::browser_work::SUMMARY
         || report.get("error").is_some()
     {
         return Err(Error::Denied);
@@ -186,7 +186,7 @@ impl Store {
         self.work_browser_ack_report_data(w, &serde_json::to_value(receipt)?, || Ok(*now), false)
     }
 
-    pub(in crate::work_router) fn work_browser_ack_report_data(
+    pub(crate) fn work_browser_ack_report_data(
         &mut self,
         w: &Witness,
         data: &Value,
@@ -262,7 +262,7 @@ impl Store {
         )
     }
 
-    pub(in crate::work_router) fn work_browser_ack_assignment_data(
+    pub(crate) fn work_browser_ack_assignment_data(
         &mut self,
         w: &Witness,
         data: &Value,
@@ -360,7 +360,7 @@ impl Store {
     ) -> Result<T> {
         self.work_browser_poll_report_inner(w, request, observe, |_, report| poll(report))
     }
-    pub(in crate::work_router) fn work_browser_poll_report_inner<T>(
+    pub(crate) fn work_browser_poll_report_inner<T>(
         &mut self,
         w: &Witness,
         request: &str,
@@ -663,11 +663,7 @@ impl Store {
     }
 }
 
-pub(in crate::work_router) fn dispatch_preflight(
-    item: &Item,
-    link: &WorkLink,
-    original: &Value,
-) -> Result<()> {
+pub(crate) fn dispatch_preflight(item: &Item, link: &WorkLink, original: &Value) -> Result<()> {
     if item.cancel
         || item.terminal.is_some()
         || item.state != "assigned"

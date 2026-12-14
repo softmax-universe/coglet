@@ -11,7 +11,7 @@ APP = Path(__file__).resolve().parents[2] / "Sources/SoftmaxApp"
 class ScreenAwarenessSettingsTests(unittest.TestCase):
     def test_explicit_session_local_opt_in_is_wired_to_shared_adapter(self):
         view = (APP / "ScreenAwarenessSettings.swift").read_text()
-        shell = (APP / "SoftmaxApp.swift").read_text()
+        shell = (APP / "ShellModel.swift").read_text() + (APP / "SoftmaxApp.swift").read_text()
         settings = (APP / "PermissionsSettings.swift").read_text()
         self.assertIn("lazy var screenAdapter = ScreenCaptureAdapter()", shell)
         self.assertIn("ScreenSurfaceOwner(adapter: model.screenAdapter)", shell)

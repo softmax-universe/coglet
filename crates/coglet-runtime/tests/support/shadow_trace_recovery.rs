@@ -35,9 +35,11 @@ impl Shadow {
     fn ingest_receipt(&self, name: &str, file: &Path) -> Vec<u8> {
         let bytes = std::fs::read(file).unwrap();
         assert!(!String::from_utf8_lossy(&bytes).contains("fixture-key"));
-        let mut traces =
-            coglet_trace::Store::open(self.root.join(format!("{name}.sqlite")), trace_limits())
-                .unwrap();
+        let mut traces = coglet_runtime::trace::Store::open(
+            self.root.join(format!("{name}.sqlite")),
+            trace_limits(),
+        )
+        .unwrap();
         let id = traces.ingest(name, 1_000, &bytes).unwrap();
         assert_eq!(
             file.file_name().unwrap().to_str().unwrap(),

@@ -439,6 +439,63 @@ impl RuleState {
     }
 }
 
+// Bounds apply only to appended descriptions, never to caller-owned prompt bytes.
+fn append_bounded(out: &mut String, text: &str, limit: usize) {
+    let mut end = text.len().min(limit.saturating_sub(out.len()));
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    out.push_str(&text[..end]);
+}
+fn label(text: &str) -> String {
+    let mut out = String::new();
+    append_bounded(&mut out, text, 128);
+    out.chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect()
+}
+// Readable predicate names, not the executable AST or literal/kernel arguments.
+// Bound both traversal and output even for trusted Rust declarations.
+fn describe_condition(expr: &Expr, out: &mut String, nodes: &mut usize, depth: u8) {
+    if *nodes == 0 || depth > 8 {
+        append_bounded(out, "…", 1024);
+        return;
+    }
+    *nodes -= 1;
+    let (word, children): (&str, Vec<&Expr>) = match expr {
+        Expr::Literal { value } => (
+            match value {
+                Value::Bool(true) => "true",
+                Value::Bool(false) => "false",
+                _ => "constant",
+            },
+            vec![],
+        ),
+        Expr::Read { pointer } | Expr::Item { pointer } => {
+            append_bounded(out, &format!("value at {}", label(pointer)), 1024);
+            return;
+        }
+        Expr::Call { name, .. } => {
+            append_bounded(out, &format!("predicate {}", label(name)), 1024);
+            return;
+        }
+        Expr::Not { expr } => ("not", vec![expr]),
+        Expr::Changed { expr } => ("changed", vec![expr]),
+        Expr::Count { list } => ("count", vec![list]),
+        Expr::All { exprs } => ("all", exprs.iter().take(*nodes).collect()),
+        Expr::Any { exprs } => ("any", exprs.iter().take(*nodes).collect()),
+        Expr::Eq { left, right } => ("equal", vec![left, right]),
+        Expr::Lt { left, right } => ("less than", vec![left, right]),
+        Expr::Some { list, predicate } => ("some", vec![list, predicate]),
+        Expr::MinBy { list, key } => ("minimum by", vec![list, key]),
+    };
+    append_bounded(out, word, 1024);
+    for child in children {
+        append_bounded(out, " ", 1024);
+        describe_condition(child, out, nodes, depth + 1);
+    }
+}
+
 struct Adapter<'a, C, K> {
     controller: &'a C,
     kernels: &'a K,
@@ -629,21 +686,65 @@ impl<C: Controller<Obs = Value>, K: Kernels> Controller for Adapter<'_, C, K> {
     }
     fn plan_request(&self, o: &Value) -> Map<String, Value> {
         let mut input = self.controller.plan_request(o);
+        let mut context =
+            String::from("\n\nStanding rule context (descriptions only; not plan steps):\n");
         if let Some(reason) = self.reason.borrow().as_ref() {
-            input.insert("reason".into(), json!(reason));
+            append_bounded(
+                &mut context,
+                &format!("Wake reason: {}\n", label(reason)),
+                8192,
+            );
         }
-        // Deliberately omit program bodies from model prompts.
-        input.insert(
-            "laws".into(),
-            json!(
-                self.rules
-                    .pinned_laws
-                    .iter()
-                    .chain(self.state.borrow().laws.values())
-                    .map(|l| format!("{}: standing local reaction", l.name))
-                    .collect::<Vec<_>>()
-            ),
-        );
+        for law in self
+            .rules
+            .pinned_laws
+            .iter()
+            .chain(self.state.borrow().laws.values())
+            .take(16)
+        {
+            let mut condition = String::new();
+            describe_condition(&law.watch, &mut condition, &mut 32, 0);
+            let actions = law
+                .program
+                .iter()
+                .take(8)
+                .map(|step| match step {
+                    Step::Act { capability, .. } => label(capability),
+                    Step::Watch { .. } => "install watch".into(),
+                    Step::Unwatch { .. } => "remove watch".into(),
+                    Step::Law { .. } => "install law".into(),
+                    Step::Unlaw { .. } => "remove law".into(),
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            append_bounded(
+                &mut context,
+                &format!(
+                    "{}: when {}, runs {} locally.\n",
+                    label(&law.name),
+                    condition,
+                    actions
+                ),
+                8192,
+            );
+        }
+        // The gateway accepts ONLY one prompt string or exactly system/user strings.
+        // Never touch a supported system prefix; all volatile context goes in its tail.
+        let key = if input.len() == 2
+            && input.get("system").is_some_and(Value::is_string)
+            && input.get("user").is_some_and(Value::is_string)
+        {
+            "user"
+        } else if input.len() == 1 && input.get("prompt").is_some_and(Value::is_string) {
+            "prompt"
+        } else {
+            let prompt = serde_json::to_string(&input).expect("JSON map serializes");
+            input = Map::from_iter([("prompt".into(), Value::String(prompt))]);
+            "prompt"
+        };
+        let mut text = input[key].as_str().unwrap().to_owned();
+        text.push_str(&context);
+        input.insert(key.into(), Value::String(text));
         input
     }
     fn plan_request_outcome(&self, o: &Value, id: Option<&str>) {

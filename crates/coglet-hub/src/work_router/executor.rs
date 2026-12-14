@@ -44,7 +44,7 @@ impl Store {
         self.work_router_assign_inner(Some(consumer), request, authority_current, |_| Ok(clock()))
     }
 
-    pub(super) fn work_router_assign_inner(
+    pub(crate) fn work_router_assign_inner(
         &mut self,
         consumer: Option<&Witness>,
         request: &str,
@@ -53,7 +53,7 @@ impl Store {
     ) -> Result<Value> {
         self.work_router_assign_inner_browser(consumer, request, authority_current, observe, None)
     }
-    pub(super) fn work_router_assign_inner_browser(
+    pub(crate) fn work_router_assign_inner_browser(
         &mut self,
         consumer: Option<&Witness>,
         request: &str,

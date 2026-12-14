@@ -10,7 +10,7 @@ fn fixture() -> (Connection, Value, Value) {
         wasm_sha256: "c".repeat(64),
         browser_adapter: format!("surface:{}", "d".repeat(64)),
         intent_catalog_sha256: INTENT_PIN.into(),
-        browser_catalog_sha256: coglet_types_current::browser_work::BROWSER_PIN.into(),
+        browser_catalog_sha256: coglet_types::browser_work::BROWSER_PIN.into(),
         generation: 1,
     };
     let p = json!({"request":"1".repeat(32),"owner":format!("coglet:{}","a".repeat(64)),"executor":b.browser_executor,"turn":"2".repeat(32),"call":"3".repeat(32),"epoch":1,"deadline":1000,"kind":"do","app":"browser","text":"open https://example.com/"});
@@ -33,7 +33,7 @@ fn fixture() -> (Connection, Value, Value) {
     db.execute("INSERT INTO work_router_items(role,request,link,digest,body,state,witness_digest,deadline,local_deadline) VALUES('executor',?1,'x',?2,?3,'assigned','fixture','1000','1000')",params![p["request"].as_str().unwrap(),digest(&p).unwrap(),serde_json::to_string(&p).unwrap()]).unwrap();
     let mut report = tuple(&p).unwrap();
     report["status"] = json!("succeeded");
-    report["summary"] = json!(coglet_types_current::browser_work::SUMMARY);
+    report["summary"] = json!(coglet_types::browser_work::SUMMARY);
     let op = |name: &str, id: &str| json!({"action_id":id.repeat(32),"operation":name,"accepted":true,"status":"succeeded","grant_epoch":4,"policy":"AllowedByAuthenticatedAdapter","tab_id":9});
     let evidence = json!({"tuple":tuple(&p).unwrap(),"request_digest":digest(&p).unwrap(),"binding":b,"revision":reg["revision"],"code_generation":1,"delegation_generation":2,"open":op("browser.open","4"),"keep":op("browser.keep","5")});
     (db, report, evidence)

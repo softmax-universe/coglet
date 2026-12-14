@@ -211,7 +211,7 @@ fn habit_surprise_verifies_each_step_and_final_result_before_completion() {
         else {
             panic!("missing Surprise")
         };
-        assert_eq!(surprise.action.rule, habit.skill_id);
+        assert_eq!(surprise.action.unwrap().rule, habit.skill_id);
         assert_eq!(surprise.tick, 3);
         assert!(matches!(
             run.advance(&state, &[], 4),

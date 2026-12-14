@@ -11,6 +11,7 @@ default = []
 patch-only = ["dep:coglet-hub", "dep:serde"]
 
 [dependencies]
+coglet-common = { path = "../../../crates/coglet-common", features = ["http-tls"] }
 coglet-worker-control = { path = "../../../crates/coglet-worker-control" }
 coglet-hub = { path = "../../../crates/coglet-hub", features = ["optimizer-operator"], optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
@@ -19,8 +20,6 @@ coglet-types = { path = "../../../crates/coglet-types" }
 serde_json = "1"
 sha2 = "0.10"
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "rustls-no-provider"] }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-rustls-platform-verifier = "0.7"
 
 [dev-dependencies]
 ed25519-dalek = "2"

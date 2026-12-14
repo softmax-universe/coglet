@@ -123,11 +123,11 @@ fn host(min_traces: usize) -> Host {
     // Real trace store, ingested through the production coglet-trace API.
     let traces = state.join("traces.sqlite3");
     {
-        let mut store = coglet_trace::Store::open(
+        let mut store = coglet_runtime::trace::Store::open(
             &traces,
-            coglet_trace::Limits {
+            coglet_runtime::trace::Limits {
                 archive_bytes: 64 * 1024 * 1024,
-                ..coglet_trace::Limits::default()
+                ..coglet_runtime::trace::Limits::default()
             },
         )
         .unwrap();

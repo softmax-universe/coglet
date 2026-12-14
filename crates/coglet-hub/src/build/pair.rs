@@ -388,8 +388,8 @@ mod tests {
         let browser_id = format!("coglet:{}", "2".repeat(64));
         let binding = json!({"role":"browser-work/v1", "browser_executor":browser_id,
             "browser_adapter":format!("surface:{}", "3".repeat(64)), "wasm_sha256":hash(b"wasm"),
-            "intent_catalog_sha256":coglet_types_current::browser_work::INTENT_PIN,
-            "browser_catalog_sha256":coglet_types_current::browser_work::BROWSER_PIN,"generation":1});
+            "intent_catalog_sha256":coglet_types::browser_work::INTENT_PIN,
+            "browser_catalog_sha256":coglet_types::browser_work::BROWSER_PIN,"generation":1});
         let router = format!("surface:{}", "4".repeat(64));
         let browser = BTreeMap::from([("browser-work/config.json".into(),serde_json::to_vec(&json!({
             "binding":binding,"owner":face_id,"router_source":router,"origins":["https://example.com"]})).unwrap())]);

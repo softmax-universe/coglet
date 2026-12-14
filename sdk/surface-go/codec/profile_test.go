@@ -116,17 +116,12 @@ func TestSchemaDepthAndUnknownOps(t *testing.T) {
 		t.Errorf("undefined ref: %v", err)
 	}
 	s := codec.MustParseSchema(`{"v":{"op":"union","items":[{"op":"primitive","name":"tstr"},{"op":"array","min":0,"item":{"op":"ref","name":"v"}}]}}`)
-	deep := any("x")
-	for i := 0; i < 40; i++ {
-		deep = []any{deep}
+	// Container nesting up to the independent wire bound (MaxDepth) validates
+	// through ref+union+array hops; the hop budget resets at each container edge.
+	if err := s.Validate("v", nestedArrays(codec.MaxDepth, "x")); err != nil {
+		t.Errorf("wire depth %d: %v", codec.MaxDepth, err)
 	}
-	if err := s.Validate("v", deep); err != nil {
-		t.Errorf("40 levels: %v", err)
-	}
-	for i := 0; i < 8; i++ { // ref+union+array = 3 schema levels per data level (48 total > 42)
-		deep = []any{deep}
-	}
-	if err := s.Validate("v", deep); !errors.Is(err, codec.ErrShape) {
-		t.Errorf("schema depth limit: %v", err)
+	if err := s.Validate("v", nestedArrays(codec.MaxDepth+1, "x")); !errors.Is(err, codec.ErrProfile) {
+		t.Errorf("wire depth %d: %v", codec.MaxDepth+1, err)
 	}
 }

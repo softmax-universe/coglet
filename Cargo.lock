@@ -484,11 +484,11 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
+ "coglet-common",
  "coglet-engine",
  "coglet-hub",
  "coglet-proto",
  "coglet-runtime",
- "coglet-trace",
  "coglet-transform",
  "coglet-types",
  "ed25519-dalek 2.2.0",
@@ -506,6 +506,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "coglet-common"
+version = "0.1.0"
+dependencies = [
+ "reqwest",
+ "rusqlite",
+ "rustls",
+ "rustls-platform-verifier",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "coglet-counter"
 version = "0.1.0"
 dependencies = [
@@ -516,6 +527,7 @@ dependencies = [
 name = "coglet-db"
 version = "0.1.0"
 dependencies = [
+ "coglet-common",
  "coglet-engine",
  "coglet-types",
  "fs2",
@@ -595,6 +607,7 @@ dependencies = [
 name = "coglet-factory-host"
 version = "0.1.0"
 dependencies = [
+ "coglet-common",
  "coglet-db",
  "coglet-hub",
  "coglet-types",
@@ -602,8 +615,6 @@ dependencies = [
  "ed25519-dalek 2.2.0",
  "reqwest",
  "rusqlite",
- "rustls",
- "rustls-platform-verifier",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -653,21 +664,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "coglet-gate"
-version = "0.1.0"
-dependencies = [
- "coglet-runtime",
- "coglet-types",
- "hex",
- "rusqlite",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "wat",
-]
-
-[[package]]
 name = "coglet-guest-macros"
 version = "0.1.0"
 dependencies = [
@@ -713,18 +709,17 @@ dependencies = [
 name = "coglet-hub"
 version = "0.1.0"
 dependencies = [
+ "coglet-common",
  "coglet-db",
  "coglet-engine",
  "coglet-engine-wamr",
  "coglet-fast-loop",
- "coglet-gate",
  "coglet-guest-rust",
  "coglet-llm",
  "coglet-memory",
  "coglet-mock",
  "coglet-proto",
  "coglet-runtime",
- "coglet-trace",
  "coglet-transform",
  "coglet-types",
  "coglet-worker-control",
@@ -754,6 +749,7 @@ dependencies = [
 name = "coglet-llm"
 version = "0.1.0"
 dependencies = [
+ "coglet-common",
  "coglet-proto",
  "coglet-runtime",
  "coglet-types",
@@ -777,24 +773,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "coglet-memory-guest-host-proof"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "coglet-engine",
- "coglet-memory",
- "coglet-runtime",
- "coglet-types",
- "hex",
- "serde_json",
- "wasmparser 0.245.1",
-]
-
-[[package]]
 name = "coglet-memory-runner"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "coglet-engine",
  "coglet-hub",
  "coglet-memory",
  "coglet-proto",
@@ -807,12 +790,14 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "wasmparser 0.245.1",
 ]
 
 [[package]]
 name = "coglet-mock"
 version = "0.1.0"
 dependencies = [
+ "coglet-common",
  "coglet-engine",
  "coglet-fs",
  "coglet-hub",
@@ -852,6 +837,7 @@ name = "coglet-proto"
 version = "0.1.0"
 dependencies = [
  "ciborium",
+ "coglet-common",
  "coglet-fs",
  "coglet-types",
  "ed25519-dalek 2.2.0",
@@ -876,6 +862,7 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "cc",
+ "coglet-common",
  "coglet-db",
  "coglet-engine",
  "coglet-engine-wamr",
@@ -888,7 +875,6 @@ dependencies = [
  "coglet-mock",
  "coglet-proto",
  "coglet-surface-rust",
- "coglet-trace",
  "coglet-transform",
  "coglet-types",
  "hex",
@@ -929,21 +915,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "coglet-trace"
-version = "0.1.0"
-dependencies = [
- "coglet-runtime",
- "hex",
- "rusqlite",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
-]
-
-[[package]]
 name = "coglet-transform"
 version = "0.1.0"
 dependencies = [
+ "coglet-common",
  "coglet-engine",
  "coglet-engine-wamr",
  "coglet-engine-wasmtime",
@@ -952,7 +927,6 @@ dependencies = [
  "hex",
  "serde",
  "serde_json",
- "sha2 0.10.9",
  "wasm-encoder 0.245.1",
  "wasmparser 0.245.1",
  "wat",
@@ -985,10 +959,9 @@ dependencies = [
 name = "coglet-worker-control"
 version = "0.1.0"
 dependencies = [
+ "coglet-common",
  "ed25519-dalek 2.2.0",
  "reqwest",
- "rustls",
- "rustls-platform-verifier",
  "serde_json",
  "sha2 0.10.9",
 ]
