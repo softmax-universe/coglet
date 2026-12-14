@@ -299,6 +299,20 @@ impl SurfaceSession {
     }
 
     #[cfg(unix)]
+    pub(crate) fn outbound_task_scope(&self) -> Result<Option<crate::task_scope::TaskScope>> {
+        self.service
+            .as_ref()
+            .map(|service| {
+                service
+                    .lock()
+                    .map(|service| service.task_scope())
+                    .map_err(|_| "runtime service poisoned".to_owned())
+            })
+            .transpose()
+            .map(Option::flatten)
+    }
+
+    #[cfg(unix)]
     pub(crate) fn lock_native_service(
         &self,
     ) -> Result<std::sync::MutexGuard<'_, crate::RuntimeService>> {

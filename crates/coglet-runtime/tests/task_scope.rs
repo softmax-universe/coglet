@@ -279,3 +279,17 @@ fn deadline_cancel_and_queue_lifecycle() {
         Err(E::Deadline)
     ));
 }
+
+#[test]
+fn forwarding_requires_source_ancestry() {
+    let mut router = TaskScopeRouter::<()>::new(10).unwrap();
+    let (_, root) = router.root("root".into(), scopes(), budget(5), 1).unwrap();
+    let source = child(&root, "source");
+    let target = child(&source, "target");
+    let sibling = child(&root, "sibling");
+    assert!(target.is_attenuation_of(&source).unwrap());
+    assert!(!root.is_attenuation_of(&source).unwrap());
+    assert!(!sibling.is_attenuation_of(&source).unwrap());
+    source.cancel().unwrap();
+    assert_eq!(target.is_attenuation_of(&source), Err(E::Cancelled));
+}

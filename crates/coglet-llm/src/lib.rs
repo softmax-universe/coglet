@@ -25,6 +25,7 @@ pub mod recovery;
 pub mod runtime_authority;
 pub mod sfmd_view;
 pub mod think_queue;
+pub use coglet_types::task_scope;
 pub mod transaction;
 pub mod transcript_cleaner;
 
@@ -131,6 +132,16 @@ pub struct Completion {
 pub trait Provider {
     /// Err means uncertain delivery: leave the full reservation held for reconciliation.
     fn complete(&mut self, call: &Call) -> Result<Completion>;
+    /// Blocking adapters must override this to run `check` after secret lookup
+    /// and immediately before I/O. A definitive receipt must still be retained.
+    fn complete_scoped(
+        &mut self,
+        call: &Call,
+        check: &mut dyn FnMut() -> Result<()>,
+    ) -> Result<Completion> {
+        check()?;
+        self.complete(call)
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -143,6 +154,8 @@ pub struct Ledger {
 pub struct Gateway {
     conn: Connection,
     routes: BTreeMap<String, Route>,
+    // Explicit trusted host attachments; never populated from a request or WAL.
+    task_scopes: BTreeMap<String, (task_scope::TaskScope, u64)>,
 }
 
 impl Gateway {
@@ -157,7 +170,36 @@ impl Gateway {
         crate::sqlite::busy_timeout(&conn, std::time::Duration::from_secs(5)).map_err(db)?;
         crate::sqlite::wal_full(&conn).map_err(db)?;
         transaction::initialize_schema(&conn)?;
-        Ok(Self { conn, routes })
+        Ok(Self {
+            conn,
+            routes,
+            task_scopes: BTreeMap::new(),
+        })
+    }
+
+    /// Attach a host-created scope to this live gateway instance. The per-call
+    /// reservation must upper-bound input and output tokens and is charged once
+    /// at the provider boundary. Attachments are process-local and must be
+    /// re-established by the trusted owner after reopening the gateway.
+    pub fn attach_task_scope(
+        &mut self,
+        coglet: impl Into<String>,
+        scope: task_scope::TaskScope,
+        max_call_tokens: u64,
+    ) -> Result<()> {
+        let coglet = coglet.into();
+        encode_typed("coglet-id", &coglet)?;
+        if !scope.envelope().scopes.contains("llm.complete") || max_call_tokens == 0 {
+            return Err("invalid task scope attachment".into());
+        }
+        scope
+            .check_active()
+            .map_err(|e| format!("task scope: {e:?}"))?;
+        if self.task_scopes.contains_key(&coglet) {
+            return Err("task scope already attached".into());
+        }
+        self.task_scopes.insert(coglet, (scope, max_call_tokens));
+        Ok(())
     }
 
     /// Budget changes are operator policy, never derived from an LLM request.
@@ -288,6 +330,40 @@ impl Gateway {
         mut authorize: impl FnMut(&Call) -> Result<()>,
         mut select: impl FnMut(&Call) -> Result<Completion>,
     ) -> Result<bool> {
+        // Choose by shared root service; preserve ordinal order for ties and
+        // legacy unscoped callers. The transaction still claims exactly one row.
+        let chosen = if only.is_none() && !self.task_scopes.is_empty() {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT coglet,id FROM requests WHERE state='queued' ORDER BY ordinal")
+                .map_err(db)?;
+            let rows = stmt
+                .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+                .map_err(db)?;
+            let mut best: Option<(String, String, u64, u32)> = None;
+            for row in rows {
+                let (owner, id) = row.map_err(db)?;
+                let (calls, weight) = match self.task_scopes.get(&owner) {
+                    Some((scope, _)) => scope
+                        .virtual_service()
+                        .map_err(|e| format!("task scope: {e:?}"))?,
+                    None => (0, 1),
+                };
+                if best.as_ref().is_none_or(|(_, _, c, w)| {
+                    u128::from(calls) * u128::from(*w) < u128::from(*c) * u128::from(weight)
+                }) {
+                    best = Some((owner, id, calls, weight));
+                }
+            }
+            best.map(|(owner, id, _, _)| (owner, id))
+        } else {
+            None
+        };
+        let only = only.or_else(|| {
+            chosen
+                .as_ref()
+                .map(|(owner, id)| (owner.as_str(), id.as_str()))
+        });
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -317,6 +393,11 @@ impl Gateway {
         let completion = if let Some(completion) = policies::cached(&self.conn, &coglet, &id)? {
             completion
         } else {
+            if let Some((scope, tokens)) = self.task_scopes.get(&coglet) {
+                scope
+                    .admit_outbound("llm.complete", *tokens)
+                    .map_err(|e| format!("task scope: {e:?}"))?;
+            }
             select(&call)?
         };
         self.reconcile(&coglet, &id, completion)?;

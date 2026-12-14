@@ -71,6 +71,35 @@ impl RuntimeService {
             self.reject_action(&action.clone(), now, "deadline_exceeded")?;
             return Ok(true);
         }
+        let forwarded = if let Some(scope) = &self.task_scope {
+            scope
+                .check_active()
+                .map_err(|e| format!("task scope: {e:?}"))?;
+            if let Some(target_scope) = &slow.task_scope {
+                if !target_scope
+                    .is_attenuation_of(scope)
+                    .map_err(|e| format!("task scope: {e:?}"))?
+                {
+                    return Err("task scope forwarding attenuation conflict".into());
+                }
+                None
+            } else {
+                Some(
+                    scope
+                        .child(
+                            target.manifest["id"]
+                                .as_str()
+                                .ok_or("target identity")?
+                                .into(),
+                            scope.envelope().scopes.clone(),
+                            scope.envelope().budget.clone(),
+                        )
+                        .map_err(|e| format!("task scope: {e:?}"))?,
+                )
+            }
+        } else {
+            None
+        };
         let mut origin = self.state.clone();
         let terminal = json!({"source":action["coglet"],"kind":"action.outcome",
             "seq":source.next_source_seq,"logical_time":now,"correlation_id":action["correlation_id"],
@@ -91,6 +120,10 @@ impl RuntimeService {
                 &original,
             )?;
             slow.commit_dispatch(destination)?;
+        }
+        // Publish the host lineage before any consumer can execute the inbox.
+        if let Some(scope) = forwarded {
+            slow.attach_task_scope(scope)?;
         }
         self.commit_dispatch(origin)?;
         Ok(true)
