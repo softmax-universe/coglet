@@ -8,6 +8,64 @@ use std::{
     },
 };
 
+// Count only the validation thread, excluding fixture setup and parallel tests.
+struct CountingAllocator;
+thread_local! {
+    static VALIDATION_ALLOCS: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+fn count_allocation(size: usize) {
+    if size >= 4096 {
+        let _ = VALIDATION_ALLOCS.try_with(|n| {
+            if let Some(count) = n.get() {
+                n.set(Some(count + 1));
+            }
+        });
+    }
+}
+unsafe impl std::alloc::GlobalAlloc for CountingAllocator {
+    unsafe fn alloc(&self, layout: std::alloc::Layout) -> *mut u8 {
+        count_allocation(layout.size());
+        unsafe { std::alloc::System.alloc(layout) }
+    }
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: std::alloc::Layout) {
+        unsafe { std::alloc::System.dealloc(ptr, layout) }
+    }
+    unsafe fn realloc(&self, ptr: *mut u8, layout: std::alloc::Layout, size: usize) -> *mut u8 {
+        count_allocation(size);
+        unsafe { std::alloc::System.realloc(ptr, layout, size) }
+    }
+}
+#[global_allocator]
+static ALLOCATOR: CountingAllocator = CountingAllocator;
+
+#[test]
+fn numeric_preflight_does_not_materialize_digits() {
+    // The ordinary build exercises primitive formatting. The same test with
+    // --features serde_json/arbitrary_precision exercises string-backed numbers.
+    let mut r = request();
+    for digits in [
+        "1.25".to_owned(),
+        "7".repeat(4096),
+        "7".repeat(RECORD_LIMIT + 1),
+    ] {
+        let Ok(number) = serde_json::from_str::<serde_json::Number>(&digits) else {
+            // Large numbers are unrepresentable without arbitrary_precision.
+            continue;
+        };
+        r.state = vec![StatePart::Json(serde_json::Value::Number(number))];
+        let expected = if canonical_request(&r).len() > RECORD_LIMIT {
+            Err(Error::InvalidRequest)
+        } else {
+            Ok(())
+        };
+        VALIDATION_ALLOCS.with(|n| n.set(Some(0)));
+        let result = r.validate();
+        let allocations = VALIDATION_ALLOCS.with(|n| n.replace(None).unwrap());
+        assert_eq!(result, expected);
+        assert_eq!(allocations, 0, "validation must borrow numeric digits");
+    }
+}
+
 fn p(n: u32) -> Probability {
     Probability::new(n).unwrap()
 }

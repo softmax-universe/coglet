@@ -200,7 +200,12 @@ impl RequestBudget {
         match value {
             Value::Null => self.charge(4),
             Value::Bool(v) => self.charge(if *v { 4 } else { 5 }),
-            Value::Number(n) => self.charge(n.to_string().len()),
+            // Display borrows arbitrary-precision digits too; never materialize
+            // an input-sized String just to discover that it exceeds the budget.
+            Value::Number(n) => {
+                use std::fmt::Write;
+                write!(self, "{n}").map_err(|_| Error::InvalidRequest)
+            }
             Value::String(s) => self.text(s),
             Value::Array(items) => {
                 self.charge(2)?;
@@ -221,6 +226,11 @@ impl RequestBudget {
                 Ok(())
             }
         }
+    }
+}
+impl std::fmt::Write for RequestBudget {
+    fn write_str(&mut self, text: &str) -> std::fmt::Result {
+        self.charge(text.len()).map_err(|_| std::fmt::Error)
     }
 }
 fn request_budget(r: &DecideAsk) -> Result<()> {
