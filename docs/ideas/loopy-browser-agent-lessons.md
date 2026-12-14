@@ -34,6 +34,10 @@ source and probing the provider directly.
 
 ### 1. Typed terminal reason for every browser task, including zero-step ones
 
+Shipped: runtime-local terminal metadata and deterministic zero-step coverage.
+Frozen intent/speech wire schemas do not yet carry this enum; extension/card
+rendering and items 2–5 below remain proposals, not claims of shipped UI.
+
 `browser.batch` already returns `stop: done | error | dialog | navigated`, but
 that only exists once a batch runs. A task that fails before its first
 `browser.*` operation (inference unavailable, credential rejected, budget

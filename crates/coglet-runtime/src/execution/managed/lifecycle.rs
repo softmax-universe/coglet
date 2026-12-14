@@ -63,6 +63,8 @@ impl RuntimeService {
             return Err("managed service is not installed".into());
         }
         let mut next = self.state.clone();
+        #[cfg(feature = "device")]
+        self.retain_browser_user_stop(&mut next, now);
         // Retire even consent whose assignment has not arrived yet. START must
         // never resurrect private authority across a stop/kill boundary.
         for grant in next.browser_custody.private_execution.values_mut() {

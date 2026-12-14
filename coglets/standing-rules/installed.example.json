@@ -1,0 +1,12 @@
+{
+  "coglet": "coglet:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "observer": "hub:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "writer": "hub:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "gateway": "hub:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "route": "fixture",
+  "observation_kind": "fixture.state",
+  "actions": ["fixture.stop", "fixture.plan"],
+  "writable_verbs": ["watch", "unwatch", "law", "unlaw"],
+  "watches": [{"name":"edge","expr":{"op":"Read","pointer":"/edge"},"every":1,"epsilon":0}],
+  "laws": [{"name":"stop","watch":{"op":"Read","pointer":"/danger"},"program":[{"verb":"Act","capability":"fixture.stop","args":{}}],"times":2,"rearm":2,"until":null}]
+}
