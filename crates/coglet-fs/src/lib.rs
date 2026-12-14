@@ -256,6 +256,11 @@ impl Transaction {
     }
     pub fn write_at(&mut self, path: &str, offset: usize, bytes: &[u8]) -> Result<()> {
         guest_writable(path, false)?;
+        if bytes.is_empty() {
+            // Still require an existing writable file, but do not extend or replace it.
+            self.view.read(path)?;
+            return Ok(());
+        }
         let end = offset
             .checked_add(bytes.len())
             .ok_or(Error::InvalidArgument)?;
