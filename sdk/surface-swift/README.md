@@ -186,6 +186,44 @@ not prove real acoustic alignment or provider cancellation. Product adapters own
 VAD, AEC, STT/TTS, stream ordering, provider sessions and independent timers; do not
 advertise optional work/history/session operations without those implementations.
 
+## Legal-menu choice and confidence routing (optional local utility)
+
+`Decision.swift` provides value-only helpers for the typed-decisions SDK pattern
+(`docs/ideas/typed-decisions-system-one.md`). It is **not** a wire capability, provider
+integration, guest SDK or `decide.ask` client and adds no public wire type. It does no I/O,
+retries, credential access or action execution. The caller still owns legality, grants and
+every effect; selecting a candidate only returns the caller-owned value and never calls it.
+
+- `LegalMenu` holds 2...255 `DecisionCandidate(label:value:)` entries built only from actions
+  that are legal now. Labels are non-empty, at most 1024 UTF-8 bytes and unique byte-for-byte,
+  matching the Rust host `decide` conventions. Anything else throws `DecisionError`.
+- `DecisionRouter(thresholdMillionths:)` takes an integer threshold in 0...1_000_000 millionths
+  (no floating point); keep it in caller configuration. Confidence `>=` threshold acts.
+- `route(_:menu:)` returns `.act(candidate)` only for an offered label with valid, sufficient
+  confidence. A backend error, wrong answer kind, out-of-range number or label not on the menu is
+  `.fallback(reason)` (use your scripted baseline); low confidence is `.escalate(.lowConfidence)`
+  (LLM coglet, ticket, attention request, user). Nothing is retried.
+- `routeNoul(_:)` uses certainty `max(P(true), P(false))` but reports the verdict separately: a
+  confident false is `.confident(verdict: false)`, and only `isApproval` (confident true) approves.
+
+```swift
+let menu = try LegalMenu([
+    DecisionCandidate(label: "hold the wall", value: Move.defend),
+    DecisionCandidate(label: "fall back to the keep", value: Move.retreat),
+])
+let router = try DecisionRouter(thresholdMillionths: 750_000)
+// `answer` is a caller-supplied (e.g. journal-recorded) result, never fetched here.
+let answer: Result<DecisionAnswer, any Error> =
+    .success(.choice(label: "fall back to the keep", confidenceMillionths: 820_000))
+switch router.route(answer, menu: menu) {
+case .act(let candidate): perform(candidate.value)   // the caller executes, after its own checks
+case .fallback: perform(scriptedBaseline)
+case .escalate: askSlowPath()
+}
+```
+
+`DecisionTests.testRecordedAnswerExample` runs this flow end to end locally.
+
 ## Reference and verification
 
 ```sh
