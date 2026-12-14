@@ -51,7 +51,7 @@ public struct EffectiveSurfaceGrant: Sendable {
 public struct NativeSurfaceError: Swift.Error, Sendable {
     public let code: String
     public let message: String
-    public init(_ code: String, message: String? = nil) { self.code = code; self.message = message ?? code }
+    public init(_ code: String, message: String? = nil) { self.code = code; self.message = message.flatMap { $0.isEmpty ? nil : $0 } ?? code }
     var value: CBORValue { .record([("code", .text(code)), ("message", .text(String(message.prefix(1024)))), ("retryable", .boolean(false))]) }
 }
 
