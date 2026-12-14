@@ -3,6 +3,7 @@ name = "coglet-memory-guest-host-proof"
 version = "0.1.0"
 edition = "2024"
 publish = false
+workspace = "../../.."
 
 [dependencies]
 coglet-runtime = { path = "../../../crates/coglet-runtime", default-features = false, features = ["native-engine"] }
@@ -15,5 +16,3 @@ wasmparser = "=0.245.1"
 
 [dev-dependencies]
 coglet-engine = { path = "../../../crates/coglet-engine" }
-
-[workspace]

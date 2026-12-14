@@ -25,6 +25,3 @@ hex = "0.4"
 wat = "=1.263.0"
 rusqlite = { version = "0.38", features = ["bundled"] }
 tempfile = "3"
-
-[workspace]
-members = [".", "host"]

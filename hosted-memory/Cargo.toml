@@ -13,4 +13,3 @@ coglet-proto = { path = "../crates/coglet-proto" }
 coglet-runtime = { path = "../crates/coglet-runtime", default-features = false, features = ["native-engine"] }
 coglet-memory = { path = "../sdk/memory" }
 coglet-memory-runner = { path = "../coglets/memory/runner" }
-[workspace]

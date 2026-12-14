@@ -69,9 +69,14 @@ fn main() -> Result<(), String> {
         // trailing boundary. Local fixture acquisition is not an export grant.
         let last = records.last().ok_or("no records")?;
         let archive = service.export_trace(
-            &last["trace_id"], last["logical_time"].as_u64().ok_or("logical time")?)?;
-        fs::write(destination, serde_json::to_vec(&archive).map_err(|e| e.to_string())?)
-            .map_err(|e| e.to_string())?;
+            &last["trace_id"],
+            last["logical_time"].as_u64().ok_or("logical time")?,
+        )?;
+        fs::write(
+            destination,
+            serde_json::to_vec(&archive).map_err(|e| e.to_string())?,
+        )
+        .map_err(|e| e.to_string())?;
     }
     fs::write(
         &args[2],

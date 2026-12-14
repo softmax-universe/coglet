@@ -25,6 +25,11 @@ declare -A EXCLUDE=(
   [coglet-hub]='R3 depends on coglet-transform native publication (WAMR); covered on native macOS'
   [coglet-llm]='reqwest/rustls -> aws-lc-sys needs CoreServices.h'
   [coglet-mock]='depends on coglet-llm'
+  [coglet-visualizer-native]='native-engine pulls coglet-engine-wamr; rust-visualizer + macOS jobs cover it'
+  [coglet-sandbox-proof]='native-engine pulls coglet-engine-wamr; sim-native + macOS jobs cover it'
+  [coglet-hosted-memory]='native-engine and coglet-hub pull WAMR; rust-memory covers it'
+  [coglet-memory-runner]='native-engine and coglet-hub pull WAMR; rust-memory covers it'
+  [coglet-memory-guest-host-proof]='native-engine pulls coglet-engine-wamr; rust-memory covers it'
 )
 
 command -v python3 >/dev/null

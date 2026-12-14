@@ -61,7 +61,7 @@ def main():
         "CARGO_TARGET_DIR": str(ROOT / "target/factory-unknown"),
         "RUSTFLAGS": "-C link-arg=--max-memory=16777216 -C strip=symbols",
     }
-    run("cargo", "build", "--locked", "--release", "--target", "wasm32-wasip1", "--manifest-path", "coglets/factory/Cargo.toml", env=factory_env)
+    run("cargo", "build", "-p", "coglet-factory", "--locked", "--release", "--target", "wasm32-wasip1", "--manifest-path", "coglets/factory/Cargo.toml", env=factory_env)
     run(sys.executable, "scripts/ci/cargo_test_parallel.py", "--", "--locked", "-p", "coglet-runtime", "--features", "native-engine")
     run("cargo", "clippy", "--locked", "-p", "coglet-runtime", "--features", "native-engine", "--all-targets", "--", "-D", "warnings")
     run("cargo", "build", "--locked", "-p", "coglet-runtime", "--features", "native-engine", "--example", "database_adapter")
