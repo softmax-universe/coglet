@@ -86,6 +86,49 @@ out-of-boundary results are healthy semantic outcomes. Provider failure,
 timeout, and malformed responses report degraded health. Owner summaries
 use fixed prose with ticket and request IDs in structured fields.
 
+## Target-configured script synthesis
+
+The same Factory coglet serves any embedding (Minecraft, browser work,
+robotics). The embedding adds a `target` object to the capability policy and
+Factory carries no domain prompt of its own:
+
+```json
+"target": {
+  "runtime_target": "js-sandbox-v1",
+  "target_docs": "API, conventions, examples (<= 12 KiB)",
+  "state_schema": {"battery_pct": "number"},
+  "primitives": {"drone.goto": {"description": "Fly", "args_schema": {"x": "number"}, "constraints": ["z <= 120"]}},
+  "limits": {"max_code_bytes": 4096, "max_trial_steps": 256,
+             "allowed_syntax": ["es2020"], "forbidden_tokens": ["eval("]}
+}
+```
+
+`runtime_target` is an extensible name; `recipe-v1` admits only static recipes.
+Any other target admits executable scripts. `forbidden_tokens` are enforced
+and `allowed_syntax` is advertised. The policy stays bounded (32 KiB with a
+target, 4 KiB without). All profile text is treated as data in the prompt.
+
+The model may reply `{"outcome":"script","description","params_schema","code"}`.
+Factory validates it and proposes a `memory.skills.script.v1` patch:
+`kind:"script"`, `id:"learned_<name>"`, `description`, `params_schema`
+(`type:"object"`), `target`, `code`, `digest` (`sha256:` plus hex of the UTF-8
+code bytes), `max_trial_steps` and the catalog fingerprint. Read it with
+`Repository::retained_skill_patch`; `retained_skill_recipe` still returns
+recipes only. Loops, persistence, state reads, receipt branching and
+parameters are code, so a `requires_new_primitive_or_world_capability` reply
+is accepted only for a primitive that is neither advertised nor a control-flow
+concept. Otherwise it gets the repair pass below.
+
+Repair is bounded to one pass. A script failing validation, or a bogus
+missing-primitive claim, is re-asked once with structured `diagnostics`; a
+second failure ends as `rejected`. After a host trial of a retained script, the
+embedding can submit the same `skill_name` with
+`trial_feedback: {proposal_id, digest, diagnostics}` (<= 4 KiB). Factory checks
+the digest against the retained script and runs one repair prompt containing
+`previous_script` and `diagnostics`. The result carries `repaired_from`, and a
+repaired script cannot be repaired again. Factory never executes code.
+Trials and installation belong to the host runtime.
+
 ## Bounded trusted-local tickets
 
 `src/tickets.rs` adds a private work record, not the DRAFT ticket wire protocol.

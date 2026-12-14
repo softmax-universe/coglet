@@ -2,6 +2,8 @@
 use super::*;
 use coglet_factory::capability::SkillArgument;
 
+mod targets;
+
 const POLICY: &str = "factory-capability-policy";
 const SLOT: &str = "factory-capability-slot";
 const TICKET: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";

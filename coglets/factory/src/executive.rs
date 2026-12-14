@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 type Result<T> = std::result::Result<T, HostError>;
 const ROOT: &str = "factory-executive";
 const MAX_JSON: usize = 8192;
+const MAX_INBOX_REPLY: usize = 64 * 1024;
 const MAX_OPS: usize = 3;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -315,7 +316,8 @@ pub fn handle<H: Host + DbHost>(
             .and_then(|i| usize::try_from(i).ok())
             .ok_or_else(bad)?;
         let line = bytes.split(|b| *b == b'\n').nth(index).ok_or_else(bad)?;
-        if line.len() > MAX_JSON {
+        // Only provider replies (executable skill scripts) may exceed the ordinary bound.
+        if line.len() > MAX_INBOX_REPLY {
             return Err(HostError::ResourceExhausted);
         }
         let message: serde_json::Value = serde_json::from_slice(line).map_err(|_| bad())?;
@@ -336,6 +338,9 @@ pub fn handle<H: Host + DbHost>(
             || enclosed.correlation_id != event.correlation_id
         {
             return Err(bad());
+        }
+        if line.len() > MAX_JSON && enclosed.kind != "llm.reply" {
+            return Err(HostError::ResourceExhausted);
         }
         if matches!(
             enclosed.kind.as_str(),
