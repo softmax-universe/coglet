@@ -100,6 +100,11 @@ impl RuntimeService {
         } else {
             None
         };
+        // Establish custody before publishing executable work. Cancellation may
+        // refuse attachment, but must never leave a committed unscoped inbox.
+        if let Some(scope) = forwarded {
+            slow.attach_task_scope(scope)?;
+        }
         let mut origin = self.state.clone();
         let terminal = json!({"source":action["coglet"],"kind":"action.outcome",
             "seq":source.next_source_seq,"logical_time":now,"correlation_id":action["correlation_id"],
@@ -120,10 +125,6 @@ impl RuntimeService {
                 &original,
             )?;
             slow.commit_dispatch(destination)?;
-        }
-        // Publish the host lineage before any consumer can execute the inbox.
-        if let Some(scope) = forwarded {
-            slow.attach_task_scope(scope)?;
         }
         self.commit_dispatch(origin)?;
         Ok(true)
