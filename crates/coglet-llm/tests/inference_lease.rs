@@ -196,6 +196,31 @@ fn primary_compaction_narrator_and_reflection_share_required_attribution() {
     }
 }
 #[test]
+fn expiry_during_blocking_broker_lookup_refuses_dispatch() {
+    struct SlowSecrets(TestClock);
+    impl SecretStore for SlowSecrets {
+        fn get(&mut self, _: &str) -> coglet_llm::Result<String> {
+            self.0.0.store(61, Ordering::SeqCst);
+            Ok(KEY.into())
+        }
+    }
+    let clock = TestClock::default();
+    let m = LeaseManager::with_clock(
+        Controller(Default::default(), clock.clone()),
+        SlowSecrets(clock.clone()),
+        clock,
+        DEFAULT_DECLINE_DEBOUNCE,
+    );
+    let traces = Arc::new(Mutex::new(Vec::new()));
+    let mut provider = HostProvider::new(&m, attribution(), Recorder(traces.clone()));
+    assert_eq!(
+        provider.complete(&call("primary")).err().unwrap(),
+        "invalid inference lease"
+    );
+    assert!(traces.lock().unwrap().is_empty());
+}
+
+#[test]
 fn key_absent_from_debug_serde_and_trace_output() {
     let m = manager(Default::default(), Default::default(), Default::default());
     let traces = Arc::new(Mutex::new(Vec::new()));

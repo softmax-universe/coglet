@@ -184,6 +184,9 @@ impl<C: LeaseController, S: SecretStore + Send, K: Clock> LeaseManager<C, S, K> 
                 .get(&allocation.secret_name)
                 .map_err(|_| LeaseError::Unavailable)?;
             let key = LeaseKey::new(raw)?;
+            if allocation.expires_at <= self.clock.now() {
+                return Err(LeaseError::InvalidLease);
+            }
             state.lease = Some(Lease {
                 id: allocation.lease_id,
                 key,
