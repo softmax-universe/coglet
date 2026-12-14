@@ -6,6 +6,8 @@
 //! source or product data: embedding products supply the corpus and the query text.
 /// Opt-in prompt/policy text caps and logical-time conversational TTL views.
 pub mod context;
+/// Cogent diary narrator and run-aligned compaction (deterministic, no ABI change).
+pub mod diary;
 /// Versioned bounded inverted index; independent of the legacy overlap scorer.
 pub mod index;
 /// Bounded immutable-snapshot consolidation; no policy or authority mutation.
