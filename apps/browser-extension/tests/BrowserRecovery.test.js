@@ -107,6 +107,29 @@ test('BrowserBridgeProtocolTests: every new task needs its own native begin even
   await f.bridge.dispatch('task.begin',{},fresh,f.bridge.epoch);
   assert.ok((await f.bridge.dispatch('browser.open',{url:'https://example.com'},fresh,f.bridge.epoch)).tab_id);
 });
+for(const failure of ['timeout','tabs.get'])test(`BrowserBridgeProtocolTests: failed open ${failure} releases its rule and recovery requires begin`,async()=>{
+  const f=fake(),settle=f.bridge.settle.bind(f.bridge),calls=[];
+  const fence=f.bridge.fenceMutating.bind(f.bridge);
+  f.bridge.fenceMutating=async(id,allow)=>{calls.push([id,allow]);return fence(id,allow);};
+  f.bridge.settle=async(id,epoch)=>{
+    assert.ok(f.rules.has(id+1),'barrier installed before waiting');
+    if(failure==='timeout'){
+      f.tabs.get(id).status='loading';return settle(id,epoch,0);
+    }
+    const get=f.api.tabs.get;f.api.tabs.get=async()=>{throw new Error('tab lookup failed');};
+    try{return await settle(id,epoch);}finally{f.api.tabs.get=get;}
+  };
+  await assert.rejects(open(f),failure==='timeout'?{code:'deadline_exceeded'}:/tab lookup failed/);
+  assert.deepEqual(calls,[[2,false],[2,true]]);assert.equal(f.rules.size,0);
+  assert.equal(f.bridge.tabs.get(2).suspended,true);
+  await assert.rejects(f.bridge.dispatch('browser.batch',{tab_id:2,nav_seq:0,steps:[{kind:'click_at',x_milli:1,y_milli:1}]},context,0),{code:'cancelled'});
+  f.tabs.get(2).status='complete';await f.restart();
+  assert.equal(f.bridge.tabs.get(2).suspended,true);
+  await assert.rejects(f.bridge.dispatch('browser.snapshot',{tab_id:2,max_nodes:32},context,0),{code:'cancelled'});
+  await f.bridge.dispatch('task.begin',{},context,0);
+  assert.ok(f.rules.has(3),'native begin reinstalls the barrier before resuming');
+  await f.bridge.dispatch('task.end',{},context,0);assert.equal(f.rules.size,0);
+});
 test('BrowserBridgeProtocolTests: open settling deadline never claims a still-loading page completed',async()=>{
   const f=fake();f.tabs.get(1).status='loading';
   await assert.rejects(f.bridge.settle(1,0,0),{code:'deadline_exceeded'});

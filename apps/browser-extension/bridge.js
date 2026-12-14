@@ -504,8 +504,20 @@ export class BrowserBridge {
           throw e;
         }
       }
-      await this.settle(tab.id, epoch);
-      return this.snapshot(tab.id, ctx, {max_nodes: 128});
+      try {
+        const settled = await this.settle(tab.id, epoch);
+        assert(originOf(settled.url) === originOf(a.url), 'conflict', 'origin changed while loading');
+        return await this.snapshot(tab.id, ctx, {max_nodes: 128});
+      } catch (e) {
+        // A failed wait (including a redirect rejected by snapshot) must not
+        // strand a session rule. Revoke execution before releasing the barrier;
+        // only a fresh native begin may reinstall it and resume this tab.
+        const state = this.tabs.get(tab.id);
+        if (state) state.suspended = true;
+        await this.dom(tab.id, {op: 'stop'}).catch(() => {});
+        await this.fenceMutating(tab.id, true);
+        throw e;
+      }
     }
     // Joining a user tab is HOST ONLY, never accepted as a browser.open shortcut.
     if (op === 'task.join_active') {
