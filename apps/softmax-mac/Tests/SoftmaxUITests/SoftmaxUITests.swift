@@ -668,7 +668,22 @@ final class SoftmaxUITests: XCTestCase {
             image.name = "\(appearance)-settings-\(section)"; image.lifetime = .keepAlways; add(image)
             let scroll = settings.scrollViews.firstMatch
             for _ in 0..<8 { scroll.scroll(byDeltaX: 0, deltaY: -180) }
-            try app.performAccessibilityAudit { self.isSystemChrome($0) }
+            // Eager grouped forms keep scrolled-away rows in the AX tree. Their
+            // frames can land on the menu bar, where the audit samples another
+            // process's pixels (native run 49177232950: Vivaldi row over
+            // "Go Window Help"). Skip only contrast issues for elements wholly
+            // outside the Settings window; every on-window element, including
+            // partly clipped ones, and every other audit type still fails.
+            let windowFrame = settings.frame
+            try app.performAccessibilityAudit { issue in
+                if self.isSystemChrome(issue) { return true }
+                if issue.auditType == .contrast, let frame = issue.element?.frame,
+                   !frame.isEmpty, !frame.intersects(windowFrame) {
+                    print("AX audit skipped off-window contrast: \(issue.detailedDescription); frame: \(frame); window: \(windowFrame)")
+                    return true
+                }
+                return false
+            }
         }
         resizeSettings(settings, height: originalHeight, width: originalWidth)
         // Accessibility auditing can leave AX ancestors disabled. Standard-size
