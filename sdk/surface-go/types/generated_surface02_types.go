@@ -581,71 +581,6 @@ func asS02CapabilityName(x any) (S02CapabilityName, error) {
 	return codec.AsString(x)
 }
 
-// S02DbEnqueue is CDDL rule 's02-db-enqueue'. Optional fields are pointers; nil means absent.
-type S02DbEnqueue struct {
-	Operation      string
-	IntentId       CommonActionId
-	IdempotencyKey CommonCorrelationId
-	Kind           Surface02S02CapabilityName
-	Payload        CommonProfileMap
-	CorrelationId  CommonCorrelationId
-}
-
-// ToValue returns the generic CBOR value model of the record.
-func (v S02DbEnqueue) ToValue() map[string]any {
-	m := make(map[string]any, 6)
-	m["operation"] = v.Operation
-	m["intent_id"] = v.IntentId
-	m["idempotency_key"] = v.IdempotencyKey
-	m["kind"] = v.Kind
-	m["payload"] = v.Payload
-	m["correlation_id"] = v.CorrelationId
-	return m
-}
-
-func asS02DbEnqueue(x any) (S02DbEnqueue, error) {
-	var out S02DbEnqueue
-	m, ok := x.(map[string]any)
-	if !ok {
-		return out, codec.ErrShape
-	}
-	var err error
-	if out.Operation, err = codec.AsString(m["operation"]); err != nil {
-		return out, err
-	}
-	if out.IntentId, err = asCommonActionId(m["intent_id"]); err != nil {
-		return out, err
-	}
-	if out.IdempotencyKey, err = asCommonCorrelationId(m["idempotency_key"]); err != nil {
-		return out, err
-	}
-	if out.Kind, err = asSurface02S02CapabilityName(m["kind"]); err != nil {
-		return out, err
-	}
-	if out.Payload, err = asCommonProfileMap(m["payload"]); err != nil {
-		return out, err
-	}
-	if out.CorrelationId, err = asCommonCorrelationId(m["correlation_id"]); err != nil {
-		return out, err
-	}
-	return out, nil
-}
-
-// ToCBOR encodes the record as deterministic CBOR.
-func (v S02DbEnqueue) ToCBOR() ([]byte, error) {
-	return schema.Encode("s02-db-enqueue", v)
-}
-
-// DecodeS02DbEnqueue strictly decodes and validates a s02-db-enqueue item.
-func DecodeS02DbEnqueue(raw []byte) (S02DbEnqueue, error) {
-	var zero S02DbEnqueue
-	v, err := schema.Decode("s02-db-enqueue", raw)
-	if err != nil {
-		return zero, err
-	}
-	return asS02DbEnqueue(v)
-}
-
 // S02Event is CDDL rule 's02-event'. Optional fields are pointers; nil means absent.
 type S02Event struct {
 	Source        CommonSourceId
@@ -2374,13 +2309,6 @@ type Surface02S02CapabilityName = S02CapabilityName
 
 func asSurface02S02CapabilityName(x any) (Surface02S02CapabilityName, error) {
 	return asS02CapabilityName(x)
-}
-
-// Surface02S02DbEnqueue is CDDL rule 'surface02::s02-db-enqueue'; constraints are enforced by Encode/Decode.
-type Surface02S02DbEnqueue = S02DbEnqueue
-
-func asSurface02S02DbEnqueue(x any) (Surface02S02DbEnqueue, error) {
-	return asS02DbEnqueue(x)
 }
 
 // Surface02S02Event is CDDL rule 'surface02::s02-event'; constraints are enforced by Encode/Decode.

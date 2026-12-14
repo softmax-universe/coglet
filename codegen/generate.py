@@ -80,7 +80,8 @@ def target_rules(rules, target, contracts):
     # let its aggregate root re-import the Rust-only database contract. Remove
     # roots that reach that excluded family; keep normal reference closure below.
     if target != 'rust' and 'database' in contracts and not selected(contracts['database'], target):
-        blocked = {key for key in rules if key.startswith('database::')}
+        blocked = {key for key in rules if key.startswith('database::')
+                   or key.split('::')[-1].startswith('s02-db-')}
         while True:
             expanded = blocked | {key for key, node in rules.items()
                                   if any(ref in blocked for ref in references(node))}
