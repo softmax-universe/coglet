@@ -4,6 +4,7 @@ pub mod authority;
 mod browser_poll_wire;
 pub mod git_metadata;
 mod historical_artifact;
+pub mod manage_admit;
 pub mod manage_code;
 pub mod manage_names;
 pub mod manage_patch;
