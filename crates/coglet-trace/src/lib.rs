@@ -1,4 +1,5 @@
 //! Local durable hub trace archive. No remote authorization is implied by this API.
+pub mod ai_log;
 pub mod latency;
 #[path = "../../common/sqlite.rs"]
 pub mod sqlite;
