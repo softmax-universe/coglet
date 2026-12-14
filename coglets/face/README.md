@@ -206,6 +206,33 @@ through Face inbox, checks 3/10 HUD, chat/voice, inspectors, housekeeping, repla
 rollback and actual speech reducer admission; the original mission reaches 10/10
 after barge-in. This proves guest integration, not device acoustics/widget deployment.
 
+## Shared-room policy
+
+Install `/code/face/room.json`, for example
+`{"names":["Orbi"],"owner":"Pat_P","bots":["Watson"],"radius":96}`.
+Without this file, plain Face echo, realtime admission, and projection reply
+filtering retain their existing behavior. Invalid room configuration fails closed.
+
+The router appends canonical JSON lines to `/data/inbox.jsonl`:
+`{"event":{"correlation_id":"<32 hex>","kind":"face.presence","logical_time":1000,"payload":{"online":["Pat_P"],"near":[{"name":"Steve","dist":5}]},"seq":1,"source":"hub:<64 hex>"},"id":"<32 hex>","index":0,"sender":"hub:<64 hex>"}`.
+Keys must be sorted, indices dense, and lines newline-terminated. A host-authored
+`runtime.inbox` event from this Face's identity with `{"index":0}` exposes the
+row. `face.say` uses the same envelope with payload `{"text":"hello"}`.
+All current presence rows are folded before conversational output. An online
+human owner or nearby non-bot wakes Face; snapshots expire after 60 seconds of
+logical time. Sleep or an unaddressed last turn suppresses chat/voice, not status
+HUD/deck updates. Replies allow only explicit `/msg <player> <message>` commands.
+
+Room mode never opens a realtime provider at `speech.start`: the vocative is not
+known yet. The current session API opens live microphone capture and has no
+addressed-final transcript replay input, so opening at final is not useful or
+safe. Addressed final text uses local echo (or configured router projection),
+not provider inference; foreign vocatives and mentions stay silent. Previously
+tracked pending/admitted sessions are closed with canonical `{session}` actions
+when room mode is enabled, and a late successful admission is closed again.
+Old state written before session IDs were retained cannot recover those IDs;
+restart the adapter when upgrading an already-running old provider session.
+
 ## Evidence boundary
 
 The actual Wasm imports restricted WASI file operations. The production runtime
