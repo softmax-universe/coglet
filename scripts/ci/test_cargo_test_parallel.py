@@ -40,6 +40,30 @@ class ParallelRunnerTests(unittest.TestCase):
         self.assertIn("COGLET_PARALLEL_PROCESSES: \"1\"", step)
         self.assertIn("RUST_TEST_THREADS: \"1\"", step)
 
+    def test_database_qualification_honors_required_check_quarantine(self):
+        spec = importlib.util.spec_from_file_location(
+            "check_database", ROOT / "crates/coglet-runtime/tools/check-database.py"
+        )
+        assert spec is not None and spec.loader is not None
+        qualification = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(qualification)
+        from unittest.mock import patch
+
+        def stop_at_runtime_tests(*args, **kwargs):
+            if "scripts/ci/cargo_test_parallel.py" in args:
+                raise RuntimeError("runtime tests reached")
+
+        with patch.object(qualification, "run", side_effect=stop_at_runtime_tests) as run:
+            with self.assertRaisesRegex(RuntimeError, "runtime tests reached"):
+                qualification.main()
+        commands = [call.args for call in run.call_args_list]
+        runtime_tests = [command for command in commands
+                         if "scripts/ci/cargo_test_parallel.py" in command]
+        self.assertEqual(len(runtime_tests), 1)
+        self.assertIn("--quarantine", runtime_tests[0])
+        self.assertLess(runtime_tests[0].index("--quarantine"), runtime_tests[0].index("--"))
+        self.assertIn("native-engine", runtime_tests[0])
+
     def test_has_target_filter_detects_target_flags(self):
         self.assertTrue(runner.has_target_filter(["--locked", "-p", "coglet-runtime", "--test", "device"]))
         self.assertTrue(runner.has_target_filter(["--lib"]))
