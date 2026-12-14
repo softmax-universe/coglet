@@ -156,6 +156,9 @@ enum HubCommand {
         /// New archive file; never overwritten
         #[arg(long)]
         output: PathBuf,
+        /// Wrap the unchanged archive in a streaming zstd frame (plain by default)
+        #[arg(long)]
+        zstd: bool,
     },
     /// Unpack an export into a NEW isolated offline root, then re-check and replay it
     Replica {
@@ -446,9 +449,15 @@ async fn execute(cli: Cli) -> Result<Value> {
             private_file(&digest_out, format!("{digest}\n").as_bytes())?;
             Ok(json!({"archive": output, "manifest_sha256": digest}))
         }
-        Commands::Hub(HubCommand::Export { config, output }) => {
-            coglet_cli::hub_export::export(&coglet_cli::hub_export::load_config(&config)?, &output)
-        }
+        Commands::Hub(HubCommand::Export {
+            config,
+            output,
+            zstd,
+        }) => coglet_cli::hub_export::export_with_compression(
+            &coglet_cli::hub_export::load_config(&config)?,
+            &output,
+            zstd,
+        ),
         Commands::Hub(HubCommand::Replica { archive, root }) => {
             coglet_cli::hub_export::replica(&archive, &root)
         }
