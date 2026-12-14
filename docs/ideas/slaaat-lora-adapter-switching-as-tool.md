@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: shipped
 priority: medium
 issue: null
 source: neurips-2026-cl-workshops-batch2
@@ -51,4 +51,23 @@ estimate:
 
 ## Acceptance Criteria
 
-- [ ] Mock inference-adapter tests verify allowlisted adapter switching logs deterministic journal entries, rejects unapproved adapter IDs, and falls back cleanly when unsupported.
+- [x] Mock inference-adapter tests verify allowlisted adapter switching logs deterministic journal entries, rejects unapproved adapter IDs, and falls back cleanly when unsupported.
+
+## Shipped scope
+
+`coglet_llm::adapter_switch` is an optional host-local mock tool, not a new
+built-in ABI capability or router operation. The embedding host supplies current
+exact `lora.switch:<adapter_id>` grants, a pinned Ed25519 publisher key, signed
+bundle bytes, and trusted route policy. Signatures bind adapter IDs and SHA-256
+hashes; the allowlist verifies actual bytes before admission. No URLs or real
+weight loaders are supported.
+
+Each mock session owns a dedicated SQLite FULL/WAL journal. Committed switch
+receipts retain the adapter ID/hash, step ID, simulated latency and fallback flag.
+Retries are idempotent, conflicting/old steps fail, and offline replay validates
+receipts against the verified allowlist and pinned route. Mock inference derives
+selection only from committed receipts; unsupported routes preserve the base
+model and exact prompt without injecting skills. This does not wire switching
+into guest ABI dispatch or claim real backend latency/weight-loading support.
+
+Acceptance: `cargo test --locked -p coglet-llm --test adapter_switch`.
