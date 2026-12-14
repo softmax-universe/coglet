@@ -158,6 +158,7 @@ final class ShellModel: ObservableObject {
     }
     @Published var permissions = PermissionSnapshot(microphone: .unknown, inputMonitoring: .unknown)
     @Published private(set) var settingsConsent = (accessibility: "unknown", screenRecording: "unknown")
+    let guidedPermissions = GuidedPermissions()
     @Published var requestingSettingsPermissions = false
     @Published var loginItem: LoginItemStatus = .unknown
     /// Sticky shell failure from an explicit user command (login item, link, copy).

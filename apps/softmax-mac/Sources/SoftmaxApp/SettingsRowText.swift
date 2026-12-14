@@ -32,3 +32,21 @@ struct SettingsRowText: ViewModifier {
         }
     }
 }
+
+/// Body-sized grouped copy. SettingsRowText's 18pt semibold is for dense
+/// explanatory rows; Screen awareness should match the standard 14pt body
+/// with medium strokes and opaque ink for the native 1x contrast audit.
+struct SettingsBodyText: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.softmaxTextScale) private var scale
+    @Environment(\.groupedSettingsText) private var grouped
+    func body(content: Content) -> some View {
+        if grouped {
+            content
+                .font(.system(size: SoftmaxDesignTokens.fontBody * scale, weight: .medium))
+                .foregroundColor(scheme == .dark ? .white : .black)
+        } else {
+            content
+        }
+    }
+}

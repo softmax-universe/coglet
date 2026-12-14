@@ -421,7 +421,7 @@ struct OnboardingView: View {
                         MicrophoneControls(model: model, window: "onboarding", route: "permissions", idPrefix: "onboarding.permissions")
                         Divider()
                         Text("Input Monitoring lets Right Option activate push-to-talk outside Softmax. Typed text is not retained.")
-                        Text("Input Monitoring: \(model.permissions.inputMonitoring.rawValue)")
+                        Text("Input Monitoring: \(model.permissions.inputMonitoring.displayLabel)")
                         ViewThatFits(in: .horizontal) {
                             HStack { inputMonitoringButtons }
                             VStack(alignment: .leading) { inputMonitoringButtons }

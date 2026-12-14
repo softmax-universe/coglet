@@ -1,0 +1,143 @@
+import AppKit
+import ApplicationServices
+import AVFoundation
+import Combine
+import CoreGraphics
+import SoftmaxCore
+import SwiftUI
+
+/// User-only OS consent flow. Never enables capture or automation policy.
+@MainActor final class GuidedPermissions: ObservableObject {
+    @Published private(set) var step: GuidedPermission?
+    private var skipped: Set<GuidedPermission> = []
+    private var generation = 0
+    private var active = false
+    @Published private(set) var microphoneStatus: PermissionStatus = .unknown
+    private var polling: Task<Void, Never>?
+    private var panel: NSPanel?
+    private weak var model: ShellModel?
+    private let requestOverride: ((GuidedPermission) -> Void)?
+
+    init(requestOverride: ((GuidedPermission) -> Void)? = nil) {
+        self.requestOverride = requestOverride
+    }
+
+    func start(model: ShellModel) async {
+        guard !model.testing, !active else { return }
+        begin(model: model)
+        model.refreshPermissions()
+        let session = generation
+        await advance()
+        guard active, generation == session, step != nil else { return }
+        polling = Task { [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+                guard let self, let model = self.model else { return }
+                model.refreshPermissions()
+                await self.advance()
+                if self.step == nil { return }
+            }
+        }
+    }
+
+    /// Initialize the session separately from requesting OS access.
+    func begin(model: ShellModel) {
+        generation += 1
+        active = true
+        self.model = model
+        skipped = []
+    }
+
+    private func granted(_ model: ShellModel) -> Set<GuidedPermission> {
+        var result: Set<GuidedPermission> = []
+        if model.permissions.microphone == .granted { result.insert(.microphone) }
+        if model.settingsConsent.accessibility == "granted" { result.insert(.accessibility) }
+        if model.permissions.inputMonitoring == .granted { result.insert(.inputMonitoring) }
+        if model.settingsConsent.screenRecording == "granted" { result.insert(.screenRecording) }
+        return result
+    }
+
+    func advance() async {
+        guard active, let model else { return }
+        let session = generation
+        microphoneStatus = model.permissions.microphone
+        let next = GuidedPermissionPlan.next(granted: granted(model), skipped: skipped)
+        guard let next else {
+            stop()
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
+        guard next != step else { return }
+        step = next
+        showPanel()
+        // Register each remaining pane before revealing it, not all at once:
+        // concurrent native prompts can hide one another and steal focus.
+        if let requestOverride { requestOverride(next); return }
+        switch next {
+        case .microphone:
+            await model.requestMicrophone()
+            guard active, generation == session, step == next else { return }
+            if model.permissions.microphone != .granted { model.openPrivacy(next.privacyPane) }
+        case .accessibility, .inputMonitoring, .screenRecording:
+            model.openPrivacy(next.privacyPane)
+        }
+    }
+
+    func refreshOnActivation() {
+        guard step != nil, let model else { return }
+        model.refreshPermissions()
+        let session = generation
+        Task { guard active, generation == session else { return }; await advance() }
+    }
+
+    func skip() {
+        guard let step else { return }
+        skipped.insert(step)
+        let session = generation
+        Task { guard active, generation == session else { return }; await advance() }
+    }
+
+    func stop() {
+        active = false
+        generation += 1
+        polling?.cancel()
+        polling = nil
+        step = nil
+        panel?.orderOut(nil)
+        panel = nil
+    }
+
+    private func showPanel() {
+        guard panel == nil else { return }
+        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 460, height: 170),
+                            styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.title = "Softmax permissions"
+        panel.level = .floating
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.isReleasedWhenClosed = false
+        panel.contentView = NSHostingView(rootView: GuidedPermissionBanner(flow: self))
+        panel.center()
+        panel.orderFrontRegardless()
+        self.panel = panel
+    }
+}
+
+struct GuidedPermissionBanner: View {
+    @ObservedObject var flow: GuidedPermissions
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let step = flow.step {
+                Text(GuidedPermissionPlan.banner(step: step, microphone: flow.microphoneStatus)).font(.headline)
+                Text(step.explanation).font(.body)
+                if step.mayNeedRelaunch { Text(GuidedPermissionPlan.relaunchNote).font(.caption) }
+                HStack {
+                    Button("Skip") { flow.skip() }
+                    Button("Stop") { flow.stop() }
+                }
+            }
+        }.padding()
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            flow.refreshOnActivation()
+        }
+    }
+}
