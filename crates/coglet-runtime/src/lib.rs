@@ -5,6 +5,7 @@ mod admission;
 pub use admission::{admit_manifest, admit_manifest_with_profile, admit_module};
 mod boundary;
 pub mod browser_work;
+pub mod intercept;
 
 mod catalog;
 mod contract_profile;
