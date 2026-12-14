@@ -17,6 +17,7 @@ pub mod gateway_worker;
 pub mod installed_work;
 mod intent_contract;
 pub mod kernel;
+pub mod mail_routing;
 pub mod mcp_gateway;
 pub mod memory_boundary;
 pub mod operator;
@@ -33,6 +34,7 @@ mod store_startup_tests;
 pub mod work_router;
 pub mod work_service;
 pub use kernel::{ActionGrant, EventGrant, Kernel, Registration};
+pub use mail_routing::HubWorkerCapability;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -146,6 +148,7 @@ impl Store {
         work_router::browser_poll::initialize(&tx)?;
         #[cfg(feature = "private-ownership-foundation")]
         kernel::private_ownership::initialize(&tx)?;
+        mail_routing::initialize(&tx)?;
         tx.commit()?;
         Ok(Self { db })
     }
@@ -158,6 +161,19 @@ impl Store {
         offset: u64,
         events: &[Value],
     ) -> Result<u64> {
+        self.admit_events_with_targets(peer, target, offset, events, None, false)
+            .map(|(next, _)| next)
+    }
+
+    pub(crate) fn admit_events_with_targets(
+        &mut self,
+        peer: &str,
+        target: &str,
+        offset: u64,
+        events: &[Value],
+        trusted_unix: Option<u64>,
+        require_live_authority: bool,
+    ) -> Result<(u64, Vec<String>)> {
         if events.len() > 64 {
             return Err(Error::Invalid);
         }
@@ -190,7 +206,7 @@ impl Store {
                 #[cfg(not(feature = "private-ownership-foundation"))]
                 let same = input == encoded;
                 return if same {
-                    number(next)
+                    Ok((number(next)?, Vec::new()))
                 } else {
                     Err(Error::Conflict(expected))
                 };
@@ -200,7 +216,7 @@ impl Store {
             return Err(Error::Conflict(expected));
         }
         if events.is_empty() {
-            return Ok(expected);
+            return Ok((expected, Vec::new()));
         }
         let next = offset.checked_add(events.len() as u64).ok_or(Error::Full)?;
         let pending: i64 = tx.query_row(
@@ -211,6 +227,8 @@ impl Store {
         if pending + events.len() as i64 > 256 {
             return Err(Error::Full);
         }
+        let compiled_route = mail_routing::load_compiled_table(&tx, target)?;
+        let mut delivered_targets = Vec::with_capacity(events.len());
         for event in events {
             if event["kind"] == "action.outcome" {
                 let action_id = event["payload"]["id"].as_str().ok_or(Error::Invalid)?;
@@ -244,10 +262,27 @@ impl Store {
                 return Err(Error::Conflict(expected));
             }
             tx.execute("INSERT INTO watermarks VALUES(?1,?2,?3) ON CONFLICT(target,source) DO UPDATE SET seq=excluded.seq", params![target,source,seq.to_string()])?;
+            #[cfg(feature = "private-ownership-foundation")]
+            let is_private_overlay = private.is_some();
+            #[cfg(not(feature = "private-ownership-foundation"))]
+            let is_private_overlay = false;
+            let deliver_target = mail_routing::resolve_delivery_target(
+                &tx,
+                &mail_routing::DeliveryContext {
+                    supervisor_target: target,
+                    compiled_table: compiled_route.as_ref(),
+                    trusted_unix,
+                    require_live_authority,
+                    is_private_overlay,
+                },
+                event,
+                seq,
+            )?;
             tx.execute(
                 "INSERT INTO events(target,event) VALUES(?1,?2)",
-                params![target, serde_json::to_string(event)?],
+                params![deliver_target, serde_json::to_string(event)?],
             )?;
+            delivered_targets.push(deliver_target);
             #[cfg(feature = "private-ownership-foundation")]
             if let Some((source, epoch)) = private {
                 tx.execute(
@@ -266,7 +301,7 @@ impl Store {
             json!({"method":"hub.events","peer":peer,"target":target,"offset":offset,"next_offset":next,"outcome":"admitted"}),
         )?;
         tx.commit()?;
-        Ok(next)
+        Ok((next, delivered_targets))
     }
     /// Stable local delivery tokens; never reused after acknowledgement/restart.
     pub fn event_deliveries(&self, target: &str) -> Result<Vec<(i64, Value)>> {
