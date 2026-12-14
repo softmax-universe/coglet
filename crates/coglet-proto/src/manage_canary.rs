@@ -4,7 +4,8 @@
 //! The owner supplies a frozen [`CanaryFixture`]; the candidate judge never
 //! edits it. Promotion is allowed only when deleting the passing signal from
 //! every calibration case measurably moves the judge (`sigma(v) >= sigma_min`),
-//! the judge is not constant, and every golden rejection stays rejected.
+//! a constant judge cannot satisfy this (it either rejects the passing case or
+//! accepts the deleted one), and every golden rejection stays rejected.
 //! Rollback of a failed probation restores the retained g=0 snapshot and is
 //! structurally judge-free: no judge, generator or LLM is reachable from it.
 use crate::manage_admit::{AdmitError, Calibration, ManageAdmit};
@@ -35,8 +36,6 @@ pub enum CanaryAlarm {
     RejectsPassing { case: usize },
     /// A golden rejection was accepted (NUCR != 0).
     AcceptsGolden { case: usize },
-    /// Every score was identical (e.g. a judge stuck at 250): silent collapse.
-    ZeroVariance,
     /// The judge still accepts a case after its passing evidence is deleted.
     AcceptsDeleted { case: usize },
     /// Deleting the evidence moved the judge by less than `sigma_min`.
@@ -83,7 +82,6 @@ impl CanaryFixture {
         let mut sigma = i64::MAX;
         let mut worst = 0;
         let mut alarm = None;
-        let mut seen: Vec<u32> = Vec::new();
         if self.passing.is_empty() || self.golden_rejections.is_empty() {
             alarm = Some(CanaryAlarm::EmptyFixture);
         }
@@ -95,8 +93,6 @@ impl CanaryFixture {
                 }
                 let with = score(&c.passing_evidence);
                 let without = score(&[]);
-                seen.push(with);
-                seen.push(without);
                 if with < self.accept_at {
                     alarm = Some(CanaryAlarm::RejectsPassing { case });
                     break;
@@ -115,15 +111,11 @@ impl CanaryFixture {
         if alarm.is_none() {
             for (case, evidence) in self.golden_rejections.iter().enumerate() {
                 let s = score(evidence);
-                seen.push(s);
                 if s >= self.accept_at {
                     alarm = Some(CanaryAlarm::AcceptsGolden { case });
                     break;
                 }
             }
-        }
-        if alarm.is_none() && seen.windows(2).all(|w| w[0] == w[1]) {
-            alarm = Some(CanaryAlarm::ZeroVariance);
         }
         if alarm.is_none() && sigma < i64::from(self.sigma_min) {
             let case = worst;
