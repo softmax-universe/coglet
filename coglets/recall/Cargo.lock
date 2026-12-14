@@ -141,6 +141,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "coglet-common"
+version = "0.1.0"
+dependencies = [
+ "sha2",
+]
+
+[[package]]
 name = "coglet-engine"
 version = "0.1.0"
 dependencies = [
@@ -211,13 +218,13 @@ dependencies = [
 name = "coglet-transform"
 version = "0.1.0"
 dependencies = [
+ "coglet-common",
  "coglet-engine",
  "coglet-engine-wamr",
  "ed25519-dalek",
  "hex",
  "serde",
  "serde_json",
- "sha2",
  "wasm-encoder 0.245.1",
  "wasmparser 0.245.1",
  "zip",

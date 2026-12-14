@@ -100,6 +100,10 @@ final class SettingsSafetyWireTests: XCTestCase {
             for name in names {
                 let request = evidence.appendingPathComponent("ui-witness-" + name + ".json")
                 try wait({ FileManager.default.fileExists(atPath: request.path) || !process.isRunning }, timeout: 45)
+                guard FileManager.default.fileExists(atPath: request.path) else {
+                    XCTFail("Settings safety runner exited before native witness \(name), status \(process.terminationStatus)")
+                    return
+                }
                 let data = try Data(contentsOf: request)
                 let expected = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
                 XCTAssertEqual(expected["name"] as? String, name)
@@ -129,7 +133,10 @@ final class SettingsSafetyWireTests: XCTestCase {
             }
         }
         try wait({ !process.isRunning }, timeout: 90)
-        XCTAssertEqual(process.terminationStatus, 0)
+        guard process.terminationStatus == 0 else {
+            XCTFail("Settings safety runner exited with status \(process.terminationStatus)")
+            return
+        }
         let report = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: evidence.appendingPathComponent("result.json"))) as? [String: Any])
         XCTAssertEqual(report["name"] as? String, "softmax_app_settings_safety_common_wire")
         XCTAssertEqual(report["case"] as? String, name)

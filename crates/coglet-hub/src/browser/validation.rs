@@ -2,7 +2,7 @@
 use crate::{Error, Result};
 use serde_json::Value;
 
-pub(in crate::work_router) fn exact(value: &Value, keys: &[&str]) -> Result<()> {
+pub(crate) fn exact(value: &Value, keys: &[&str]) -> Result<()> {
     value
         .as_object()
         .filter(|map| map.len() == keys.len() && keys.iter().all(|key| map.contains_key(*key)))

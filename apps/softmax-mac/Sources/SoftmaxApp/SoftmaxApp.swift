@@ -1,4 +1,5 @@
 import CogletTypes
+import ApplicationServices
 import SwiftUI
 import AppKit
 import AVFoundation
@@ -9,98 +10,6 @@ import FaceMac
 import Combine
 import SoftmaxRuntime
 import SoftmaxAppSurface
-// Diagnostic only: no I/O during navigation, no text or arbitrary model content.
-@MainActor
-enum SettingsArrowCapture {
-    enum Phase: String, Codable {
-        case arrival, downEnter, downExit, upEnter, upExit, submitEnter, submitExit
-        case selectionSet, viewAppear, viewDisappear, viewSelection, viewQuery, viewFocus
-    }
-    struct Metadata {
-        var selected: SettingsTab?
-        var previous: SettingsTab?
-        var keyCode: UInt16?
-        var eventTime: Double?
-        var queryEmpty: Bool?
-        var matchCount: Int?
-        var searchFocused: Bool?
-    }
-    struct Record: Codable {
-        let sequence: Int
-        let uptime: Double
-        let phase: Phase
-        let active: Bool
-        let hasKeyWindow: Bool
-        let responder: String?
-        let selected: String?
-        let previous: String?
-        let keyCode: UInt16?
-        let eventTime: Double?
-        let queryEmpty: Bool?
-        let matchCount: Int?
-        let searchFocused: Bool?
-    }
-    struct Document: Encodable {
-        let schema = 1
-        let boundary = "finalEscapeBeforeDispatch"
-        let complete = true
-        let dropped: Int
-        let records: [Record]
-    }
-#if DEBUG
-    static let outputURL: URL? = {
-        guard ProcessInfo.processInfo.arguments.contains("--ui-testing"),
-              let path = ProcessInfo.processInfo.environment["SOFTMAX_SETTINGS_ARROW_PROBE"] else { return nil }
-        return URL(fileURLWithPath: path)
-    }()
-    static var records: [Record] = {
-        var result: [Record] = []
-        result.reserveCapacity(1024)
-        return result
-    }()
-    static var dropped = 0
-    static var exported = false
-#endif
-    static func record(_ phase: Phase, metadata: () -> Metadata) {
-#if DEBUG
-        guard outputURL != nil, !exported else { return }
-        guard records.count < 1024 else { dropped += 1; return }
-        let value = metadata()
-        let responder = (NSApp.keyWindow?.firstResponder).map { String(String(describing: type(of: $0)).prefix(128)) }
-        records.append(Record(sequence: records.count, uptime: ProcessInfo.processInfo.systemUptime,
-            phase: phase, active: NSApp.isActive, hasKeyWindow: NSApp.keyWindow != nil,
-            responder: responder, selected: value.selected?.rawValue, previous: value.previous?.rawValue,
-            keyCode: value.keyCode, eventTime: value.eventTime, queryEmpty: value.queryEmpty,
-            matchCount: value.matchCount, searchFocused: value.searchFocused))
-#endif
-    }
-    // Only the final original Escape calls this, after earlier assertions/input.
-    // Its timing is not usable as navigation-latency evidence.
-    static func exportBeforeEscape() {
-#if DEBUG
-        guard let outputURL, !exported else { return }
-        exported = true
-        do {
-            let data = try JSONEncoder().encode(Document(dropped: dropped, records: records))
-            try data.write(to: outputURL, options: .atomic)
-        } catch {
-            // Missing export is an explicit diagnostic failure in the driver.
-        }
-#endif
-    }
-}
-
-@MainActor
-func settingsArrowCapture(_ phase: SettingsArrowCapture.Phase,
-                          selected: @autoclosure () -> SettingsTab,
-                          queryEmpty: @autoclosure () -> Bool,
-                          matchCount: @autoclosure () -> Int,
-                          searchFocused: @autoclosure () -> Bool) {
-    SettingsArrowCapture.record(phase) {
-        .init(selected: selected(), queryEmpty: queryEmpty(), matchCount: matchCount(), searchFocused: searchFocused())
-    }
-}
-
 /// Process entry. Registers app defaults before SwiftUI creates NSApplication
 /// or the delegate, then hands control to the SwiftUI app.
 @main
@@ -130,399 +39,6 @@ struct SoftmaxApp: App {
 }
 
 @MainActor
-final class ShellModel: ObservableObject {
-    /// Actual window visibility and existing Settings selection, not shadow state.
-    lazy var appControls = ControlRegistry(revision: 0, interactionAllowed: { [weak self] window in
-        self?.appInteractionAllowed?(window) ?? false
-    }, focusObservationEligible: { [weak self] window in
-        self?.appFocusObservationEligible?(window) ?? true
-    }) { [weak self] window in
-        self?.appSurfaceRoute?(window)
-    }
-    // Installed by the actual window owner; absent ownership is unavailable.
-    var appSurfaceRoute: ((String) -> String?)?
-    var appInteractionAllowed: ((String) -> Bool)?
-    // Unknown focus ownership remains eligible: only positive supersession excludes it.
-    var appFocusObservationEligible: ((String) -> Bool)?
-    var appSurface: AppSurfaceAdapter?
-    #if DEBUG
-    var wireProofShortcutPresses = 0
-    // Isolated DEBUG proof only: reads the actual SwiftUI State binding, never
-    // used in adapter snapshots/events or installed in a production launch.
-    var wireProofSecureCode: (() -> String)?
-    #endif
-    var synchronizeAppSurface: (() -> Void)?
-    var hubPairingRoute: String? {
-        didSet { if hubPairingRoute != oldValue { synchronizeAppSurface?() } }
-    }
-    var signOutConfirmationOpen = false {
-        didSet { if signOutConfirmationOpen != oldValue { synchronizeAppSurface?() } }
-    }
-    @Published var keyboardShortcutsOpen = false {
-        didSet {
-            guard keyboardShortcutsOpen != oldValue else { return }
-            // Remember the sheet being dismissed: it stays attached during
-            // AppKit's dismiss animation even if SwiftUI already cleared the owner.
-            keyboardShortcutsDismissingWindow = keyboardShortcutsOpen ? nil : keyboardShortcutsNativeWindow
-            synchronizeAppSurface?()
-        }
-    }
-    weak var keyboardShortcutsNativeWindow: NSWindow?
-    weak var keyboardShortcutsDismissingWindow: NSWindow?
-    weak var hubPairingNativeWindow: NSWindow?
-    weak var signOutNativeWindow: NSWindow?
-    @Published var onboardingStep = 0 {
-        didSet {
-            guard onboardingStep != oldValue else { return }
-            do { try appControls.nativeStateChanged() }
-            catch { appControlFailure(.exhausted) }
-            synchronizeAppSurface?()
-        }
-    }
-    var menuBarOpen = false {
-        didSet {
-            if menuBarOpen != oldValue { synchronizeAppSurface?() }
-            if menuBarOpen { realtimeVoice?.activity() }
-        }
-    }
-    @Published private(set) var appControlRegistrationFailed = false
-    func appControlFailure(_ failure: ControlRegistryFailure) {
-        // Never log native values, errors, tokens or text-field input.
-        appControlRegistrationFailed = true
-    }
-    lazy var mcpSettings = MCPSettingsOwner(runtime: runtime)
-    let updates = UpdateController()
-    let runtime: RuntimeHost = {
-        let args = ProcessInfo.processInfo.arguments
-        #if DEBUG
-        if args.contains("--ui-testing"), let i = args.firstIndex(of: "--runtime-lifecycle-proof-directory"), args.indices.contains(i + 1) {
-            return RuntimeHost(directory: URL(fileURLWithPath: args[i + 1]))
-        }
-        #endif
-        return RuntimeHost()
-    }()
-    lazy var faceHost = FaceHost(shell: self)
-    let recognizer = LocalSpeechInput()
-    var realtimeVoice: AppRealtimeVoice?
-    var realtimeEventDelivery: Task<Void, Never>?
-    @Published var activeVoiceRoute: VoiceRoute = .localMac
-    @Published var voiceRouteReason: String?
-    /// Redacted per-turn latency milestones (names and ms offsets only).
-    @Published var voiceTimingDiagnostics: String?
-    @Published var preferredVoiceRoute = VoiceRoute(rawValue: UserDefaults.standard.string(forKey: "voiceRoute") ?? "local_mac") ?? .localMac {
-        didSet {
-            guard !testing else { return }
-            UserDefaults.standard.set(preferredVoiceRoute.rawValue, forKey: "voiceRoute")
-            realtimeVoice?.routeChanged()
-        }
-    }
-    var voiceRouteLabel: String {
-        switch activeVoiceRoute {
-        case .openaiRealtime: "OpenAI Realtime"
-        case .geminiLive: "Gemini Live"
-        case .localMac: "On-device Mac speech"
-        case .text: "Text only"
-        }
-    }
-    @Published private(set) var hubConnection: HubConnection?
-    var hubStatus: String {
-        switch hubConnection?.state ?? .offline {
-        case .connected: return "Router connected"
-        case .connecting: return "Router connecting…"
-        case .offline: return "Router offline"
-        }
-    }
-    /// Startup is independent of microphone permissions and voice lifecycle.
-    /// Isolated UI/snapshot runs never instantiate a Keychain store or transport.
-    func configureHub() {
-        guard !testing, !runtime.isTerminating else { return }
-        if hubConnection == nil {
-            let helper = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/softmax-hub-link")
-            #if DEBUG
-            let store: any HubStore = DevelopmentHubStore()
-            #else
-            let store: any HubStore = KeychainHubStore()
-            #endif
-            let connection = HubConnection(account: HubAccount(store: store),
-                                           link: ProcessHubLink(executable: helper))
-            connection.changed = { [weak self, weak connection] in
-                self?.objectWillChange.send()
-                if connection?.state != .connected { self?.realtimeVoice?.hubDisconnected() }
-            }
-            hubConnection = connection
-        }
-        hubConnection?.start()
-    }
-    #if DEBUG
-    /// Isolated wire-proof seam only: the sole non-production writer of
-    /// `hubConnection`. It never replaces an existing connection and requires
-    /// the UI-testing launch with a stopped runtime (no production override).
-    func installWireProofHubFixture(_ connection: HubConnection) throws {
-        guard testing, runtime.state == .stopped, hubConnection == nil else { throw HubError.unavailable }
-        connection.changed = { [weak self] in self?.objectWillChange.send() }
-        hubConnection = connection
-    }
-    #endif
-    var runtimeSubscription: AnyCancellable?
-    var speechDelivery: Task<Void, Never>?
-    func openRuntimeLogs() { NSWorkspace.shared.open(runtime.directory.appendingPathComponent("logs")) }
-    let testing = ProcessInfo.processInfo.arguments.contains("--ui-testing")
-    @Published var machine: AppStateMachine {
-        didSet {
-            // Runtime owns external speech/hub transitions; keep barge-in in sync.
-            if machine.state != oldValue.state { ptt.setState(machine.state) }
-        }
-    }
-    @Published var permissions = PermissionSnapshot(microphone: .unknown, inputMonitoring: .unknown)
-    @Published var loginItem: LoginItemStatus = .unknown
-    /// Sticky shell failure from an explicit user command (login item, link, copy).
-    @Published var message: String?
-    /// Failure of the most recent voice turn; cleared when the next turn starts.
-    @Published private(set) var voiceTurn = VoiceTurnAttention()
-    var attentionMessage: String? { message ?? voiceTurn.failure }
-    func recordVoiceTurnDelivered() { voiceTurn.turnDelivered() }
-    func recordVoiceTurnFailed(_ failure: String) { voiceTurn.turnFailed(failure) }
-    @Published var selectedTab: SettingsTab = .general {
-        didSet {
-            SettingsArrowCapture.record(.selectionSet) { .init(selected: selectedTab, previous: oldValue) }
-            guard selectedTab != oldValue else { return }
-            do { try appControls.nativeStateChanged() }
-            catch { appControlFailure(.exhausted) }
-            synchronizeAppSurface?()
-        }
-    }
-    @Published var talkState: AppState = .idle
-    @Published var level: Float = 0
-    @Published var elapsed: TimeInterval = 0
-    @Published var recordingKey = false
-    @Published var hotkeyName = "Right Option"
-    @Published var toggleMode = UserDefaults.standard.bool(forKey: "talkToggle") {
-        didSet { ptt.mode = toggleMode ? .toggle : .hold; UserDefaults.standard.set(toggleMode, forKey: "talkToggle") }
-    }
-    @Published var startSound = UserDefaults.standard.bool(forKey: "talkStartSound") {
-        didSet { UserDefaults.standard.set(startSound, forKey: "talkStartSound") }
-    }
-    let keySource = GlobalTalkKey()
-    private let cues = SoundCues()
-    private let drawingCues = SoundCues()
-    private lazy var microphoneCapture = EngineAudioCapture()
-    lazy var ptt = PushToTalk(keys: keySource, audio: microphoneCapture)
-    var updateAudioIsActive: Bool {
-        (ptt.state == .listening && !microphoneCapture.captureFailed)
-            || faceHost.observedPlayback.hasPendingAudio
-            || cues.isPlaying || drawingCues.isPlaying
-    }
-    var onTalkChange: (() -> Void)?
-    var routePermissions: (() -> Void)?
-    /// Runtime/Face installs the actual synchronous playback stop before speaking.
-    var stopFacePlayback: (() -> Void)?
-    @discardableResult
-    func beginFacePlayback(stop: @escaping () -> Void) -> UInt64 {
-        ptt.setState(.speaking)
-        stopFacePlayback = stop
-        return ptt.operationID
-    }
-    func finishFacePlayback(operation: UInt64) {
-        if ptt.complete(operation: operation, state: .speaking) { stopFacePlayback = nil }
-    }
-    func finishSpeechInput(operation: UInt64) { ptt.complete(operation: operation, state: .thinking) }
-    var state: AppState {
-        talkState == .idle ? machine.state : talkState
-    }
-
-    func configureTalk() {
-        guard !testing, !runtime.isTerminating else { return }
-        if UserDefaults.standard.object(forKey: "talkKeyCode") != nil {
-            keySource.keyCode = UserDefaults.standard.integer(forKey: "talkKeyCode")
-            keySource.modifiers = UInt64(UserDefaults.standard.integer(forKey: "talkModifiers"))
-        }
-        updateHotkeyName()
-        keySource.onRecorded = { [weak self] code, modifiers in
-            guard let self else { return }
-            keySource.keyCode = code; keySource.modifiers = modifiers
-            UserDefaults.standard.set(code, forKey: "talkKeyCode")
-            UserDefaults.standard.set(Int(modifiers), forKey: "talkModifiers")
-            recordingKey = false; updateHotkeyName()
-        }
-        ptt.mode = toggleMode ? .toggle : .hold
-        ptt.routeToPermissions = { [weak self] in self?.routePermissions?() }
-        ptt.permissionProvider = {
-            PermissionSnapshot(
-                microphone: .microphone(rawValue: AVCaptureDevice.authorizationStatus(for: .audio).rawValue),
-                inputMonitoring: .inputMonitoring(granted: CGPreflightListenEventAccess()))
-        }
-        ptt.stopPlayback = { [weak self] in
-            self?.realtimeVoice?.interrupt()
-            self?.runtime.cancelOutput(); self?.stopFacePlayback?(); self?.stopFacePlayback = nil
-        }
-        ptt.playStartSound = { [weak self] in if self?.startSound == true { self?.cues.play(.start) } }
-        ptt.onChange = { [weak self] in
-            guard let self else { return }
-            if startSound && ptt.state != talkState {
-                if ptt.state == .thinking && talkState == .listening { cues.play(.submit) }
-                if ptt.state == .error { cues.play(.error) }
-            }
-            if ptt.state == .listening && talkState != .listening { voiceTurn.turnStarted() }
-            realtimeVoice?.stateChanged()
-            talkState = ptt.state; level = ptt.inputLevel; elapsed = ptt.elapsed
-            onTalkChange?()
-        }
-        ptt.permissions = permissions
-        ptt.start()
-        configureRuntime()
-        if realtimeVoice == nil { realtimeVoice = AppRealtimeVoice(shell: self) }
-    }
-    func recordHotkey() {
-        recordingKey.toggle(); keySource.recording = recordingKey
-    }
-    func resetHotkey() {
-        keySource.recording = false; recordingKey = false
-        ptt.cancel(); keySource.keyCode = 61; keySource.modifiers = 0
-        UserDefaults.standard.removeObject(forKey: "talkKeyCode")
-        UserDefaults.standard.removeObject(forKey: "talkModifiers")
-        updateHotkeyName()
-    }
-    private func updateHotkeyName() {
-        hotkeyName = keySource.keyCode == 61 && keySource.modifiers == 0 ? "Right Option" :
-            "Key \(keySource.keyCode) · modifiers \(keySource.modifiers)"
-    }
-    @Published var voicePanelSelected = false {
-        didSet { if voicePanelSelected != oldValue { synchronizeAppSurface?() } }
-    }
-    @Published var orbEnabled: Bool = false {
-        didSet { if !testing { orbPreferences.isEnabled = orbEnabled } }
-    }
-    @Published var overlayVisible: Bool = false
-    lazy var screenAdapter = ScreenCaptureAdapter()
-    private var overlayAdapterStorage: OverlayAdapter?
-    var overlayAdapter: OverlayAdapter {
-        if let existing = overlayAdapterStorage { return existing }
-        // Register every overlay panel's window number with the screen-capture
-        // exclusion registry so `screen.perception` never sees our own overlay,
-        // matching CommandPalette / FacePanel / OrbOverlay registration.
-        let manager = OverlayWindowManager(onWindowNumberChanged: { windowNumber, registered in
-            if registered {
-                SoftmaxWindowExclusionRegistry.shared.register(windowNumber: windowNumber)
-            } else {
-                SoftmaxWindowExclusionRegistry.shared.unregister(windowNumber: windowNumber)
-            }
-        })
-        let adapter = OverlayAdapter(windowManager: manager)
-        adapter.onDrawingCue = { [weak self] in
-            guard let self, !self.testing, self.talkState != .speaking, self.talkState != .listening else { return }
-            self.drawingCues.play(.drawing)
-        }
-
-        adapter.onVisibilityChanged = { [weak self] visible in
-            if self?.overlayVisible != visible { self?.overlayVisible = visible }
-        }
-        overlayAdapterStorage = adapter
-        return adapter
-    }
-    func shutdownOverlayIfInitialized() {
-        overlayAdapterStorage?.shutdown()
-        overlayVisible = false
-    }
-    // Browser bridge (S4a): constructed lazily; the private socket/token exist only after the
-    // person opts a browser in under Settings > Connected Apps (or already had at launch).
-    private var browserServiceStorage: BrowserBridgeService?
-    var browserService: BrowserBridgeService {
-        if let existing = browserServiceStorage { return existing }
-        // Render the real controls in tests without reading/writing the person's
-        // policy or ever installing a manifest / starting a socket.
-        let service: BrowserBridgeService
-        if testing {
-            let name = "com.softmax.browser.settings-preview.\(UUID().uuidString)"
-            let defaults = UserDefaults(suiteName: name)!
-            defaults.removePersistentDomain(forName: name)
-            service = BrowserBridgeService(store: BrowserPolicyStore(defaults: defaults), permitsConnections: false)
-        } else {
-            service = BrowserBridgeService()
-        }
-        browserServiceStorage = service
-        return service
-    }
-    func startBrowserBridgeIfEnabled() { if !testing { browserService.resumeIfEnabled() } }
-    /// Runtime Kill / app Kill: cancels every in-flight browser action and revokes consent state.
-    func killBrowserIfInitialized() { browserServiceStorage?.kill() }
-    func shutdownBrowserIfInitialized() { browserServiceStorage?.shutdown() }
-    private let orbPreferences = OrbPreferences()
-    private var updateSubscription: AnyCancellable?
-
-    init() {
-        let testing = ProcessInfo.processInfo.arguments.contains("--ui-testing")
-        machine = AppStateMachine(onboardingComplete: !testing && UserDefaults.standard.bool(forKey: "onboardingComplete"))
-        refreshPermissions()
-        orbEnabled = !testing && orbPreferences.isEnabled
-        updateSubscription = updates.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
-        updates.start { [weak self] in self?.updateAudioIsActive == true }
-    }
-
-    func refreshPermissions() {
-        guard !testing else { return }
-        permissions = PermissionSnapshot(
-            microphone: .microphone(rawValue: AVCaptureDevice.authorizationStatus(for: .audio).rawValue),
-            inputMonitoring: .inputMonitoring(granted: CGPreflightListenEventAccess()))
-        loginItem = LoginItemStatus(serviceRawValue: SMAppService.mainApp.status.rawValue)
-        ptt.permissions = permissions
-    }
-
-    func requestMicrophone() async {
-        try? await requestMicrophone(context: nil)
-    }
-    /// Native user command only until the real OS consent path is qualified.
-    /// Adapter grants never imply macOS consent or permission to synthesize it.
-    func requestMicrophone(context: ControlRegistry.EffectContext?) async throws {
-        guard context == nil else { throw ControlRegistryFailure.unsupported }
-        guard !testing else { throw ControlRegistryFailure.unavailable }
-        if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
-            let granted: Bool = try await withCheckedThrowingContinuation { continuation in
-                let request = {
-                    AVCaptureDevice.requestAccess(for: .audio) { allowed in continuation.resume(returning: allowed) }
-                }
-                do {
-                    if let context { try context.perform(request) } else { request() }
-                } catch { continuation.resume(throwing: error) }
-            }
-            if let context { try context.perform { refreshPermissions() } } else { refreshPermissions() }
-            guard granted else { throw ControlRegistryFailure.permissionDenied }
-        } else {
-            if let context { try context.perform { refreshPermissions() } } else { refreshPermissions() }
-            guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { throw ControlRegistryFailure.permissionDenied }
-        }
-    }
-
-    func requestInputMonitoring() {
-        guard !testing else { return }
-        _ = CGRequestListenEventAccess()
-        refreshPermissions()
-    }
-
-    func setLoginItem(enabled: Bool) {
-        guard !testing else { return }
-        do {
-            if enabled { try SMAppService.mainApp.register() }
-            else { try SMAppService.mainApp.unregister() }
-            message = nil
-        } catch {
-            message = "Launch at login: \(error.localizedDescription)"
-        }
-        refreshPermissions()
-    }
-
-    func finishOnboarding() {
-        if !testing { UserDefaults.standard.set(true, forKey: "onboardingComplete") }
-        machine.send(.finishOnboarding)
-        configureTalk()
-    }
-
-    func openPrivacy(_ pane: String) {
-        guard !testing else { return }
-        NativePrivacySettings.open(pane, requestAccess: { self.requestInputMonitoring() })
-    }
-}
-
-@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let model = ShellModel()
     private var settingsWindow: NSWindow?
@@ -537,7 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var commandMonitor: Any?
     private var statusMenu: SoftmaxStatusMenu?
     private let browserSurfaceOwner = BrowserSurfaceOwner()
-    #if DEBUG
+    #if SOFTMAX_TEST_HOST
     private var catalogProbeTask: Task<Void, Never>?
     private var catalogProbeTimer: Timer?
     private var lastCatalogProbeRequest: String?
@@ -549,7 +65,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         installAppSurface()
         installBrowserSurface()
         model.startBrowserBridgeIfEnabled()
-        #if DEBUG
+        #if SOFTMAX_TEST_HOST
         startCatalogProbe()
         #endif
         let arguments = ProcessInfo.processInfo.arguments
@@ -567,7 +83,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             probe.makeKeyAndOrderFront(nil)
             return
         }
-        #if DEBUG
+        #if SOFTMAX_TEST_HOST
         if model.testing && arguments.contains("--runtime-lifecycle-proof-directory") {
             startRuntimeLifecycleProof()
             return
@@ -581,10 +97,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             dismissOverlay: { [weak self] in self?.dismissOverlay() })
         commandMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, !self.model.menuBarOpen else { return event }
+            #if SOFTMAX_TEST_HOST
             SettingsArrowCapture.record(.arrival) {
                 .init(selected: self.model.selectedTab, keyCode: event.keyCode, eventTime: event.timestamp)
             }
             if event.keyCode == 53 { SettingsArrowCapture.exportBeforeEscape() }
+            #endif
             let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
             if modifiers == .command && event.charactersIgnoringModifiers == "k" {
                 self.showCommands(); return nil
@@ -610,16 +128,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             invalidateAppControlSnapshots()
         }
         model.configureHub()
-        model.routePermissions = { [weak self] in self?.showSettings(tab: .privacy) }
+        model.routePermissions = { [weak self] in self?.showSettings(tab: .permissions) }
         if model.state == .onboarding { showOnboarding() }
         else { model.configureTalk() }
         if ProcessInfo.processInfo.arguments.contains("--show-face") { showFace() }
-        #if DEBUG
+        #if SOFTMAX_TEST_HOST
         startWireProof()
         #endif
     }
 
-    #if DEBUG
+    #if SOFTMAX_TEST_HOST
     /// Disposable process regression only. Uses the real RuntimeHost and actual
     /// AppDelegate termination callbacks, without microphone, Hub or TCC work.
     private func startRuntimeLifecycleProof() {
@@ -690,7 +208,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.runtime.beginTermination()
         browserSurfaceOwner.detach()
         model.runtime.finishTermination()
-        #if DEBUG
+        #if SOFTMAX_TEST_HOST
         wireProof?.stop()
         catalogProbeTimer?.invalidate()
         #endif
@@ -859,15 +377,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 guard let self else { throw AppSurfaceFailure.unavailable }
                 return try self.appSnapshot()
             }, currentRoute: { [weak self] in self?.appRoute($0) },
-            navigate: { [weak self] window, route in
+            canonicalRoute: { window, route in
+                window == "settings" ? (SettingsTab(route: route)?.route ?? route) : route
+            }, navigate: { [weak self] window, route in
                 guard let self else { throw AppSurfaceFailure.unavailable }
                 guard !self.hasUnqualifiedAppModal, self.model.hubPairingRoute == nil,
                       !self.model.signOutConfirmationOpen, !self.model.keyboardShortcutsOpen else { throw AppSurfaceFailure.unavailable }
                 switch window {
                 case "settings":
-                    guard let tab = SettingsTab.allCases.first(where: { $0.route == route }) else {
-                        throw AppSurfaceFailure.unsupported
-                    }
+                    guard let tab = SettingsTab(route: route) else { throw AppSurfaceFailure.unsupported }
                     self.showSettings(tab: tab)
                 case "onboarding":
                     guard let index = ["welcome", "permissions", "hub"].firstIndex(of: route) else {
@@ -909,7 +427,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 default: throw AppSurfaceFailure.unsupported
                 }
             })
-        #if DEBUG
+        #if SOFTMAX_TEST_HOST
         // This isolated seam is the only event/mailbox owner for this launch.
         // It never configures or opens the production runtime's directory.
         if model.testing && ProcessInfo.processInfo.arguments.contains("--sdk-wire-proof-directory") { return }
@@ -934,7 +452,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// drains `nextRunnable` into the adapter and honours stop/end-task fences.
     /// Skipped for the isolated SDK wire-proof process, which must not own this runtime.
     private func installBrowserSurface() {
-        #if DEBUG
+        #if SOFTMAX_TEST_HOST
         if model.testing && ProcessInfo.processInfo.arguments.contains("--sdk-wire-proof-directory") { return }
         #endif
         model.runtime.installBrowserSurface { [weak self] mailbox in
@@ -943,7 +461,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    #if DEBUG
+    #if SOFTMAX_TEST_HOST
     private func startWireProof() {
         let args = ProcessInfo.processInfo.arguments
         guard model.testing, let i = args.firstIndex(of: "--sdk-wire-proof-directory"),

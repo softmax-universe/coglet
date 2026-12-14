@@ -33,6 +33,9 @@ struct Focus {
     audience: String,
     #[serde(default)]
     feature_request: Option<String>,
+    /// Application request identity; never an authority or Work envelope.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    request: Option<String>,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -53,6 +56,8 @@ pub struct IntentReport {
     pub question: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub concierge_acked: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grounding: Option<crate::grounding::Grounding>,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -121,6 +126,11 @@ fn progress_text(p: &Progress) -> String {
 }
 fn reply(f: &Focus, r: &IntentReport) -> String {
     match r.status.as_str() {
+        "needs_help" if r.grounding.is_some() => r
+            .grounding
+            .as_ref()
+            .and_then(|g| g.question())
+            .unwrap_or_default(),
         "needs_help" => r
             .question
             .as_deref()
@@ -172,6 +182,10 @@ fn render<H: Host>(
                     "phase":prose(&r.progress.phase,64).unwrap_or_else(|| "working".into())}))},
             {"id":"factory","title":"Factory","status":factory}],
         "chat":chat});
+    let mut deck = deck;
+    if let Some(g) = r.and_then(|r| r.grounding.as_ref()) {
+        deck["grounding"] = serde_json::to_value(g).map_err(|_| bad())?;
+    }
     let snapshot = json!({"hud":hud,"deck":deck});
     ctx.write_file(SNAPSHOT, &serde_json::to_vec(&snapshot).map_err(|_| bad())?)?;
     emit(ctx, own, "face.hud", json!({"text":hud}), corr)?;
@@ -313,6 +327,7 @@ pub(crate) fn route<H: Host>(
                 if f.audience != "user"
                     || !id(&f.mission)
                     || f.feature_request.as_ref().is_some_and(|v| !id(v))
+                    || f.request.as_ref().is_some_and(|v| !super::hex_id(v, 32))
                 {
                     continue;
                 }
@@ -349,9 +364,32 @@ pub(crate) fn route<H: Host>(
                 {
                     continue;
                 }
+                // The optional application gate is read-only and scoped to the
+                // router-pinned mission/request, never free speech or Work IDs.
+                let previous = s.report.as_ref().and_then(|r| r.grounding.as_ref());
+                if let Some(g) = &r.grounding {
+                    if !g.valid()
+                        || f.request.as_deref() != Some(g.request())
+                        || !g.follows(previous)
+                    {
+                        continue;
+                    }
+                    // Producer prose is never a question on the grounded path.
+                    r.question = g.question();
+                    if r.question.is_some() {
+                        r.status = "needs_help".into();
+                    } else if r.status == "needs_help" {
+                        continue;
+                    }
+                } else if f.request.is_some() {
+                    // A legacy/fixed-schema report cannot replace a typed request.
+                    continue;
+                }
                 // Only the pinned user-facing focus label may reach surfaces.
                 r.intent = f.intent.clone();
-                r.question = r.question.as_deref().and_then(|q| prose(q, 240));
+                if r.grounding.is_none() {
+                    r.question = r.question.as_deref().and_then(|q| prose(q, 240));
+                }
                 // Acknowledgement is a delivery hint, not mission state.
                 let acked = std::mem::take(&mut r.concierge_acked);
                 if s.report.as_ref() == Some(&r) {

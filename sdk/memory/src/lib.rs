@@ -4,18 +4,39 @@
 //! sorted keys) that a guest reads from a pinned path, so a query is a pure function of
 //! its bytes and replays exactly. Nothing here touches the network, a clock, a random
 //! source or product data: embedding products supply the corpus and the query text.
-/// Opt-in prompt/policy text caps and logical-time conversational TTL views.
+/// Min-authority / meet-of-audience descriptors for derived memory.
+pub mod authority;
+/// Bounded native worker for immutable Sleep snapshots (not available in Wasm).
+#[cfg(not(target_arch = "wasm32"))]
+pub mod background;
+/// Sequence-pinned write-before-read barrier, fail-closed reads, attribution gate.
+pub mod barrier;
+/// Opt-in prompt/policy text caps, logical-time TTL views and the immutable-prefix
+/// renderer for the logarithmic temporal pyramid.
 pub mod context;
-/// Cogent diary narrator and run-aligned compaction (deterministic, no ABI change).
+/// Cogent diary narrator and run-aligned compaction (deterministic, no ABI change), plus
+/// the `TemporalTimeline` L0/L1/L2 pyramid store, raw archive and drill-down.
 pub mod diary;
 /// Versioned bounded inverted index; independent of the legacy overlap scorer.
 pub mod index;
+/// Opt-in outcome-weighted retrieval influence; never mutates record text.
+pub mod influence;
 /// Below-divider receipts and checkpoint-independent revocation component.
 pub mod quarantine;
 /// Deterministic recall ranking, power-law forgetting and per-reader views above the index.
 pub mod recall;
-/// Bounded immutable-snapshot consolidation; no policy or authority mutation.
+/// Bounded immutable-snapshot consolidation; no policy or authority mutation. Also the
+/// injected-summarizer / fact-hook consolidation policy for the temporal pyramid.
 pub mod sleep;
+/// `TemporalTimeline` store, archive, drill-down and persistence.
+pub mod temporal;
+
+pub use context::{RenderedTimeline, render_timeline};
+pub use diary::{
+    AppendReport, Fact, FactKind, SummaryMethod, TemporalConfig, TemporalError, TemporalEvent,
+    TemporalSummary, TemporalTimeline,
+};
+pub use sleep::{FactCandidate, Hooks, SummaryRequest, fallback_summary};
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;

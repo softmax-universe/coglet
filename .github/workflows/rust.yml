@@ -32,6 +32,7 @@ jobs:
       - name: Parallel qualification and path classifier regression
         run: |
           python3 scripts/ci/test_rust_parallel.py -v
+          python3 scripts/ci/test_native_workspace.py -v
           python3 scripts/ci/test_cargo_test_parallel.py -v
           python3 scripts/ci/test_ci_tree_hash.py -v
           python3 scripts/ci/test_ci_inputs.py -v
@@ -144,7 +145,7 @@ jobs:
         with:
           ref: ${{ needs.source.outputs.sha }}
       # Preserve default-linker binary identities.
-      - uses: Swatinem/rust-cache@v2
+      - uses: ./.github/actions/rust-cache
         with:
           key: rust-r3-pub
       - uses: astral-sh/setup-uv@v6
@@ -177,7 +178,7 @@ jobs:
         with:
           ref: ${{ needs.source.outputs.sha }}
       # Preserve default-linker binary identities.
-      - uses: Swatinem/rust-cache@v2
+      - uses: ./.github/actions/rust-cache
         with:
           key: rust-r3-x86
       - uses: actions/download-artifact@v4
@@ -214,7 +215,7 @@ jobs:
         with:
           ref: ${{ needs.source.outputs.sha }}
       # Keep the provisioned ARM runner and default-linker binary identities.
-      - uses: Swatinem/rust-cache@v2
+      - uses: ./.github/actions/rust-cache
         with:
           key: rust-r3-arm
       - uses: actions/download-artifact@v4
@@ -253,8 +254,9 @@ jobs:
           ref: ${{ needs.source.outputs.sha }}
       - name: Install pinned toolchain
         run: rustup show active-toolchain
-      - uses: ./.github/actions/rust-linux-cache
+      - uses: ./.github/actions/rust-cache
         with:
+          use-mold: true
           key: rust-factory
       - uses: astral-sh/setup-uv@v6
         with:
@@ -275,8 +277,9 @@ jobs:
           ref: ${{ needs.source.outputs.sha }}
       - name: Install pinned toolchain
         run: rustup show active-toolchain
-      - uses: ./.github/actions/rust-linux-cache
+      - uses: ./.github/actions/rust-cache
         with:
+          use-mold: true
           key: rust-memory
       - name: Standalone compiled memory and sole-Store authority (synthetic, required)
         run: |
@@ -293,7 +296,7 @@ jobs:
       - name: Hosted memory service tests, clippy and format (required)
         run: |
           cargo test --locked --manifest-path hosted-memory/Cargo.toml
-          cargo clippy --locked --manifest-path hosted-memory/Cargo.toml --all-targets -- -D warnings
+          cargo clippy --locked --no-deps --manifest-path hosted-memory/Cargo.toml --all-targets -- -D warnings
           cargo fmt --manifest-path hosted-memory/Cargo.toml -- --check
       - name: Retain standalone memory native evidence
         if: always()
@@ -327,8 +330,9 @@ jobs:
           ref: ${{ needs.source.outputs.sha }}
       - name: Install pinned toolchain
         run: rustup show active-toolchain
-      - uses: ./.github/actions/rust-linux-cache
+      - uses: ./.github/actions/rust-cache
         with:
+          use-mold: true
           key: rust-r3-aggregate
       - uses: actions/download-artifact@v4
         with:
@@ -364,8 +368,9 @@ jobs:
         run: |
           rustup show active-toolchain
           rustup target add wasm32-unknown-unknown
-      - uses: ./.github/actions/rust-linux-cache
+      - uses: ./.github/actions/rust-cache
         with:
+          use-mold: true
           key: rust-core
       # Audit the selected immutable source, not the event's synthetic merge.
       - uses: actions/cache@v4
@@ -384,7 +389,7 @@ jobs:
       - name: cargo test --workspace (quarantined tests skipped; see ci/quarantine.toml)
         env:
           COGLET_PARALLEL_PROCESSES: "1"
-        run: scripts/ci/cargo-test --workspace --exclude coglet-transform --locked
+        run: scripts/ci/cargo-test --workspace --exclude coglet-transform --exclude coglet-factory --exclude coglet-memory-runner --locked
 
   rust-runtime:
     needs: [source]
@@ -403,8 +408,9 @@ jobs:
         run: |
           rustup show active-toolchain
           rustup target add wasm32-unknown-unknown
-      - uses: ./.github/actions/rust-linux-cache
+      - uses: ./.github/actions/rust-cache
         with:
+          use-mold: true
           key: rust-runtime
       - uses: astral-sh/setup-uv@v6
         with:
@@ -481,8 +487,9 @@ jobs:
         run: |
           rustup show active-toolchain
           rustup target add wasm32-unknown-unknown
-      - uses: ./.github/actions/rust-linux-cache
+      - uses: ./.github/actions/rust-cache
         with:
+          use-mold: true
           key: rust-e2e
       - run: cargo build -p coglet-guest-rust --target wasm32-wasip1 --locked
       - name: Build reference guest modules
@@ -549,8 +556,9 @@ jobs:
           ref: ${{ needs.source.outputs.sha }}
       - name: Install pinned toolchain
         run: rustup show active-toolchain
-      - uses: ./.github/actions/rust-linux-cache
+      - uses: ./.github/actions/rust-cache
         with:
+          use-mold: true
           key: rust-visualizer
       - uses: astral-sh/setup-uv@v6
         with:
@@ -623,6 +631,17 @@ jobs:
               exit 1
               ;;
           esac
+      - name: Check out attestation writer
+        if: >-
+          success()
+          && github.workflow == 'rust'
+          && needs.source.outputs.run-rust == 'true'
+          && needs.source.outputs.reuse-verified != 'true'
+          && needs.source.outputs.scope == 'exact-head'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.source.outputs.sha }}
+          sparse-checkout: scripts/ci
       - name: Record verified Rust CI input tree
         if: >-
           success()
@@ -638,27 +657,11 @@ jobs:
           RUN_ATTEMPT: ${{ github.run_attempt }}
         run: |
           set -euo pipefail
-          python3 - <<'PY'
-          import json, os, pathlib, re
-          tree_hash = os.environ["TREE_HASH"]
-          sha = os.environ["CHECKED_OUT_SHA"]
-          run_id = os.environ["RUN_ID"]
-          assert re.fullmatch(r"[0-9a-f]{64}", tree_hash), tree_hash
-          assert re.fullmatch(r"[0-9a-f]{40}([0-9a-f]{24})?", sha), sha
-          assert run_id.isdigit(), run_id
-          out = pathlib.Path(os.environ["RUNNER_TEMP"]) / "ci-verified-rust" / "attestation.json"
-          out.parent.mkdir(parents=True, exist_ok=True)
-          payload = {
-              "schema": 1,
-              "suite": "rust",
-              "tree_hash": tree_hash,
-              "checked_out_sha": sha,
-              "event_name": os.environ["EVENT_NAME"],
-              "run_id": run_id,
-              "run_attempt": os.environ.get("RUN_ATTEMPT", "1"),
-          }
-          out.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-          PY
+          python3 scripts/ci/ci_tree_hash.py write-attestation \
+            --suite rust \
+            --output "$RUNNER_TEMP/ci-verified-rust/attestation.json" \
+            --tree-hash "$TREE_HASH" --sha "$CHECKED_OUT_SHA" --event "$EVENT_NAME" \
+            --run-id "$RUN_ID" --run-attempt "$RUN_ATTEMPT"
       - name: Upload verified Rust CI attestation
         if: >-
           success()

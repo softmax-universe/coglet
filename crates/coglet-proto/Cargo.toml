@@ -10,9 +10,10 @@ default = []
 test-controls = []
 
 [dependencies]
+coglet-common = { path = "../coglet-common", features = ["sqlite"] }
 coglet-fs = { path = "../coglet-fs" }
 # New manage consumers validate against the current frozen router schema.
-coglet-router-types = { package = "coglet-types", path = "../coglet-types" }
+coglet-types = { path = "../coglet-types" }
 
 ciborium = "0.2"
 serde_json = "1"

@@ -45,7 +45,7 @@ impl Store {
         )
     }
     #[allow(clippy::too_many_arguments)]
-    pub(in crate::work_router) fn work_browser_receive_assignment_inner(
+    pub(crate) fn work_browser_receive_assignment_inner(
         &mut self,
         witness: &Witness,
         registration: &BrowserRegistration,
@@ -196,7 +196,7 @@ impl Store {
         )
     }
     #[allow(clippy::too_many_arguments)]
-    pub(in crate::work_router) fn work_browser_receive_report_inner(
+    pub(crate) fn work_browser_receive_report_inner(
         &mut self,
         witness: &Witness,
         request: &str,

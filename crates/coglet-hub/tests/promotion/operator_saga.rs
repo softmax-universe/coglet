@@ -1,7 +1,7 @@
 //! Operator socket -> qualified builder -> encrypted manage.patch -> durable runtime.
 //! The mock adapter owns a real iroh peer; DeviceHandler owns all effect receipts.
 #![cfg(target_os = "linux")]
-extern crate coglet_types_current as coglet_types;
+extern crate coglet_types as coglet_types;
 use coglet_hub::{
     Kernel, Registration,
     build::{Delegation, Profile, Target},

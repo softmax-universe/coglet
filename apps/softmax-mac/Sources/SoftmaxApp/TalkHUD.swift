@@ -23,7 +23,7 @@ enum HUDPresentation: String, CaseIterable {
         case .thinking: "Esc to cancel"
         case .speaking: "Esc to stop"
         case .cancelled: "Audio discarded"
-        case .microphoneDenied: "Open Settings → Privacy"
+        case .microphoneDenied: "Open Settings → Permissions"
         case .offline: "Review connection in Settings"
         case .error: "Review audio in Settings"
         }

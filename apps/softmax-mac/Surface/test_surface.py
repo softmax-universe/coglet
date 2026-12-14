@@ -75,7 +75,8 @@ class ProductTests(unittest.TestCase):
         for path in consumers:
             self.assertIn(pin, path.read_text(), str(path))
         native = (HERE.parent / 'Sources/SoftmaxApp/DesignSnapshots.swift').read_text()
-        self.assertIn('manifest.count == 368, Set(manifest).count == 368', native)
+        count = len(list((HERE.parent / 'Tests/DesignSnapshots').glob('*.png')))
+        self.assertIn(f'manifest.count == {count}, Set(manifest).count == {count}', native)
 
     def test_actual_cddl_json_schema_ir_differential(self):
         corpus = json.loads((HERE / 'fixtures.json').read_text())

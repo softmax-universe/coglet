@@ -310,8 +310,8 @@ refs/heads/logs         <span class="c"># batch-committed logs</span></pre>
   <a data-repo="crates/coglet-proto/">coglet-proto</a>         <span class="c">hub protocol over iroh</span>
   <a data-repo="crates/coglet-hub/">coglet-hub</a>           <span class="c">kernel: identity/enroll, registry, routing, promotion, policy, probation, arbitration, audit</span>
   <a data-repo="crates/coglet-llm/">coglet-llm</a>           <span class="c">LLM gateway: routing, spend ledger, recordings</span>
-  <a data-repo="crates/coglet-gate/">coglet-gate</a>          <span class="c">journal replay gates, headless forks</span>
-  <a data-repo="crates/coglet-trace/">coglet-trace</a>         <span class="c">trace store + training export</span>
+  <a data-repo="crates/coglet-hub/src/gate/">coglet-hub::gate</a>      <span class="c">journal replay gates, headless forks</span>
+  <a data-repo="crates/coglet-runtime/src/trace/">coglet-runtime::trace</a> <span class="c">trace store + training export</span>
   <a data-repo="crates/coglet-mock/">coglet-mock</a>          <span class="c">mock engine / surface / hub / LLM</span>
   <a data-repo="crates/coglet-cli/">coglet-cli</a>           <span class="c">coglet new|build|run|replay|attach|push</span>
 <a data-repo="sdk/">sdk/</a>               <span class="c">guest-rust (→ wasm32-wasip1) · surface-rust · -python · -swift · -go</span>
@@ -327,7 +327,7 @@ refs/heads/logs         <span class="c"># batch-committed logs</span></pre>
   <div class="prose">
     <p>The <b>v0 freeze</b> (ADR-0001) is the one serial gate. Everything in P2 runs in parallel because each piece talks to its neighbours through a narrow spec and is tested against that spec's mock. The runtime core is built on the mock engine, so it does not wait for WAMR. Work runs as Kanban cards (<code>coglet:</code> prefix, tenant <code>coglet</code>) across the Coglet sessions (Orchestrator, Core, Hub, Tools, Face, Baby Bear Coglet) plus the existing Mindister sessions.</p>
   </div>
-  <div class="specs"><span>source</span><a data-spec="plan"></a><a data-spec="review"></a></div>
+  <div class="specs"><span>source</span><a data-spec="plan"></a></div>
 </section>
 
 <section class="s" id="open">

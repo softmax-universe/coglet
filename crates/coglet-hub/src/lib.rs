@@ -1,13 +1,11 @@
 //! Fixed hand-edited hub kernel. No product code or guest-controlled policy.
-#[path = "../../common/hash.rs"]
-pub mod hash;
-#[path = "../../common/sqlite.rs"]
-pub mod sqlite;
+pub use coglet_common::hash;
+pub use coglet_common::sqlite;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde_json::{Value, json};
 use std::{path::Path, time::Duration};
 
-pub use work_router::browser_impl as browser;
+pub mod browser_health;
 // Keep existing embedding clients source-compatible; implementations live in browser/.
 #[cfg(all(unix, feature = "browser-installed-host"))]
 pub use browser::process as browser_process;
@@ -17,7 +15,10 @@ pub use browser::supervisor as browser_supervisor;
 pub use browser::{
     installed_owner as browser_installed_owner, installed_router as browser_installed_router,
 };
+pub mod browser;
 pub mod build;
+#[cfg(feature = "optimizer-operator")]
+pub mod gate;
 pub mod gateway_worker;
 #[cfg(all(unix, feature = "installed-work-host"))]
 pub mod installed_work;

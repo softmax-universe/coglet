@@ -3,6 +3,8 @@
 #[cfg(feature = "database")]
 pub mod database;
 
+pub mod decision;
+
 #[cfg(feature = "async-read")]
 pub use coglet_types::staged_read::Request as ReadRequest;
 

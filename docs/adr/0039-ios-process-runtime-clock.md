@@ -1,6 +1,6 @@
 # ADR-0039: Fail-closed iOS process-scoped runtime clock
 
-- Status: Accepted on merge (implementation remains gated until merge)
+- Status: Accepted and shipped (PR #207 merged); physical qualification separate
 - Date: 2026-11-26
 - Authors: Hermes
 - Related PR: pending

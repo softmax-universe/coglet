@@ -61,7 +61,7 @@ class SwiftEmitterTests(unittest.TestCase):
 
     def test_empty_map_struct_avoids_unused_and_mutability_warnings(self):
         rules = parse('empty = {}')
-        for source in (generate_swift(rules), '\n'.join(generate_swift_files(rules).values())):
+        for source in (generate_swift(rules),):
             self.assertIn('_ = try cborValue.requireMap()', source)
             self.assertIn('let entries: [CBORMapEntry] = []', source)
             self.assertNotIn('let entries = try cborValue.requireMap()', source)
@@ -94,6 +94,10 @@ class SwiftEmitterTests(unittest.TestCase):
         self.assertIn('Types_big_1.swift', files)
         self.assertIn('Types_big_2.swift', files)
         self.assertEqual(files, generate_swift_files(rules))
+        source = '\n'.join(files.values())
+        for removed in ('public struct', 'public enum', 'public typealias', 'typedRoundTrip'):
+            self.assertNotIn(removed, source)
+        self.assertIn('registerRules_', source)
 
     @unittest.skipUnless(shutil.which('swiftc'), 'Swift compile regression needs swiftc (CI: swift-codegen)')
     def test_expanded_ir_compiles_and_enforces_constraints(self):
@@ -118,7 +122,7 @@ class SwiftEmitterTests(unittest.TestCase):
         main = '''import Foundation
         func accepted(_ rule: Swift.String, _ value: CBORValue) throws {
             let raw = try CBORCodec.encode(rule: rule, value: value)
-            let rt = try GeneratedSchema.typedRoundTrip(rule: rule, bytes: raw)
+            let rt = try CBORCodec.encode(rule: rule, value: CBORCodec.decode(rule: rule, bytes: raw))
             precondition(raw == rt)
         }
         func rejected(_ rule: Swift.String, _ value: CBORValue) throws {
@@ -237,7 +241,7 @@ class SwiftEmitterTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT) as temp:
             temp = Path(temp)
             generated_paths = []
-            for filename, content in sorted(generate_swift_files(rules).items()):
+            for filename, content in sorted({'Types.swift': generate_swift(rules)}.items()):
                 out_path = temp / filename
                 out_path.write_text(content)
                 generated_paths.append(str(out_path))

@@ -19,13 +19,13 @@ final class FocusObservationTests: XCTestCase, @unchecked Sendable {
             currentRoute: { [unowned self] in route($0) })
         func route(_ window: String) -> String? {
             switch window {
-            case "settings": return "hub"
+            case "settings": return "connectedapps"
             case "hub_pairing": return shown ? "code" : nil
             default: return nil
             }
         }
         func mount(on registry: ControlRegistry) throws {
-            _ = try registry.mount(id: "settings.search", window: "settings", route: "hub",
+            _ = try registry.mount(id: "settings.search", window: "settings", route: "connectedapps",
                 role: "text_field", label: "Search", verbs: ["type_text"],
                 value: { .map([.init("kind", .text("text")), .init("value", .text(""))]) },
                 enabled: { [unowned self] in searchEnabled },
@@ -163,7 +163,7 @@ final class FocusObservationTests: XCTestCase, @unchecked Sendable {
             try fixture.mount(on: fixture.registry)
             try fixture.observe()
             fixture.registry.onChange = { [unowned fixture] in fixture.events.append(($0, $1)) }
-            _ = try fixture.registry.mount(id: "settings.other", window: "settings", route: "hub",
+            _ = try fixture.registry.mount(id: "settings.other", window: "settings", route: "connectedapps",
                 role: "text_field", label: "Other", verbs: ["type_text"],
                 value: { .map([.init("kind", .text("none"))]) }, focused: { true }, invoke: { _ in })
             assertConflict { _ = try fixture.registry.focusedControl() }
@@ -177,9 +177,9 @@ final class FocusObservationTests: XCTestCase, @unchecked Sendable {
             var searchFocused = true, aboutFocused = false
             var events: [(String, CBORValue)] = []
             let registry = ControlRegistry(revision: 0, focusObservationEligible: { _ in true }) {
-                $0 == "settings" ? "hub" : "about"
+                $0 == "settings" ? "connectedapps" : "about"
             }
-            _ = try registry.mount(id: "settings.search", window: "settings", route: "hub",
+            _ = try registry.mount(id: "settings.search", window: "settings", route: "connectedapps",
                 role: "text_field", label: "Search", verbs: ["type_text"],
                 value: { .map([.init("kind", .text("none"))]) }, focused: { searchFocused }, invoke: { _ in })
             _ = try registry.mount(id: "about.button", window: "about", route: "about",
@@ -203,8 +203,8 @@ final class FocusObservationTests: XCTestCase, @unchecked Sendable {
     func testEligibilityDoesNotChangePagesOrActionAuthority() async throws {
         try await MainActor.run {
             var eligible = true, focused = true, calls = 0
-            let registry = ControlRegistry(revision: 0, focusObservationEligible: { _ in eligible }) { _ in "hub" }
-            let mount = try registry.mount(id: "settings.search", window: "settings", route: "hub",
+            let registry = ControlRegistry(revision: 0, focusObservationEligible: { _ in eligible }) { _ in "connectedapps" }
+            let mount = try registry.mount(id: "settings.search", window: "settings", route: "connectedapps",
                 role: "text_field", label: "Search", verbs: ["type_text"],
                 value: { .map([.init("kind", .text("none"))]) },
                 focus: { calls += 1; focused = true; return true }, focused: { focused }, invoke: { _ in calls += 1 })

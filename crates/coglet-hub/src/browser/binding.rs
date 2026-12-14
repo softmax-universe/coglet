@@ -2,23 +2,23 @@
 //! Historical WorkLinks and intent catalogs are never rewritten by this module.
 use super::*;
 #[path = "agreement.rs"]
-pub(in crate::work_router) mod agreement;
+pub(crate) mod agreement;
 #[cfg(test)]
 #[path = "join_tests.rs"]
 mod join_tests;
 #[path = "join.rs"]
 mod joined;
 pub use agreement::BrowserRequestPin;
-pub(in crate::work_router) use agreement::local_retain_origin_pin;
-pub(in crate::work_router) use binding as local_binding;
+pub(crate) use agreement::local_retain_origin_pin;
+pub(crate) use binding as local_binding;
 use coglet_runtime::browser_work::BrowserRegistration;
-use coglet_types_current::browser_work::{BrowserBinding, INTENT_PIN};
-pub(in crate::work_router) use joined::{
+use coglet_types::browser_work::{BrowserBinding, INTENT_PIN};
+pub(crate) use joined::{
     Readiness, check_joined, check_readiness, check_work_readiness, dispatch_preflight,
     retained_pin,
 };
 
-pub(in crate::work_router) fn initialize(db: &Connection) -> Result<()> {
+pub(crate) fn initialize(db: &Connection) -> Result<()> {
     joined::initialize_join(db)?;
     agreement::initialize(db)?;
     db.execute_batch(
@@ -44,12 +44,12 @@ pub(in crate::work_router) fn initialize(db: &Connection) -> Result<()> {
     )?;
     Ok(())
 }
-pub(in crate::work_router) fn registration_value(registration: &BrowserRegistration) -> Value {
+pub(crate) fn registration_value(registration: &BrowserRegistration) -> Value {
     json!({"revision":registration.revision(),"code_generation":registration.code_generation(),
         "delegation_generation":registration.delegation_generation(),
         "router":registration.router(),"device":registration.device()})
 }
-pub(in crate::work_router) fn binding(tx: &Connection, link: &str) -> Result<BrowserBinding> {
+pub(crate) fn binding(tx: &Connection, link: &str) -> Result<BrowserBinding> {
     let body: String = tx
         .query_row(
             "SELECT b.body FROM work_browser_bindings b JOIN work_browser_heads h
@@ -114,7 +114,7 @@ pub(crate) fn validate_peering_intent(
 }
 /// Resolve only an explicitly installed per-link catalog, never the payload.
 /// Reports/cancels retain the historical common shape under either catalog.
-pub(in crate::work_router) fn validate(
+pub(crate) fn validate(
     tx: &Connection,
     link: &str,
     operation: &str,
@@ -147,7 +147,7 @@ pub(in crate::work_router) fn validate(
     };
     intent_contract::validate_payload_at_pin(pin, operation, payload)
 }
-pub(in crate::work_router) fn retain(
+pub(crate) fn retain(
     tx: &Transaction<'_>,
     role: WorkRole,
     link: &str,
@@ -172,11 +172,7 @@ pub(in crate::work_router) fn retain(
     }
     Ok(())
 }
-pub(in crate::work_router) fn contains(
-    tx: &Connection,
-    role: WorkRole,
-    request: &str,
-) -> Result<bool> {
+pub(crate) fn contains(tx: &Connection, role: WorkRole, request: &str) -> Result<bool> {
     Ok(tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM work_browser_items WHERE role=?1 AND request=?2)",
         params![role.as_str(), request],
@@ -184,11 +180,7 @@ pub(in crate::work_router) fn contains(
     )?)
 }
 /// Checks the immutable retained generation. Replacement never retargets work.
-pub(in crate::work_router) fn guard(
-    tx: &Transaction<'_>,
-    role: WorkRole,
-    request: &str,
-) -> Result<bool> {
+pub(crate) fn guard(tx: &Transaction<'_>, role: WorkRole, request: &str) -> Result<bool> {
     let saved: Option<(String,String,String)> = tx.query_row(
         "SELECT link,generation,request_digest FROM work_browser_items WHERE role=?1 AND request=?2",
         params![role.as_str(),request], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?)),
@@ -228,7 +220,7 @@ impl Store {
         tx.commit()?;
         Ok(())
     }
-    pub(in crate::work_router) fn work_browser_pin_registration_in(
+    pub(crate) fn work_browser_pin_registration_in(
         tx: &Transaction<'_>,
         link: &WorkLink,
         w: &Witness,
@@ -245,7 +237,7 @@ impl Store {
         )
     }
 
-    pub(in crate::work_router) fn work_browser_pin_registration_record(
+    pub(crate) fn work_browser_pin_registration_record(
         tx: &Transaction<'_>,
         link: &WorkLink,
         w: &Witness,
@@ -379,7 +371,7 @@ fn fence(tx: &Transaction<'_>, link: &str) -> Result<()> {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(in crate::work_router) fn provider_preflight(
+pub(crate) fn provider_preflight(
     tx: &Transaction<'_>,
     owner: &Witness,
     original: &Value,
@@ -489,7 +481,7 @@ mod tests {
             wasm_sha256: "c".repeat(64),
             browser_adapter: format!("surface:{}", "d".repeat(64)),
             intent_catalog_sha256: INTENT_PIN.into(),
-            browser_catalog_sha256: coglet_types_current::browser_work::BROWSER_PIN.into(),
+            browser_catalog_sha256: coglet_types::browser_work::BROWSER_PIN.into(),
             generation: 1,
         };
         let p = json!({"request":"1".repeat(32),"owner":format!("coglet:{}","a".repeat(64)),

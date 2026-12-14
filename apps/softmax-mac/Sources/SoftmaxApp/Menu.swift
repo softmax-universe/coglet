@@ -205,7 +205,7 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
         model.menuBarOpen = false
     }
 
-    #if DEBUG
+    #if SOFTMAX_TEST_HOST
     var highlightedID: String? { menu.highlightedItem?.identifier?.rawValue }
     #endif
 

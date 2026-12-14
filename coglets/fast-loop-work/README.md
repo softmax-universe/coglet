@@ -1,5 +1,9 @@
 # Fast-loop Face ask consumer
 
+The opt-in [asynchronous Body Actor protocol](actor-protocol.md) runs installed
+programs continuously without inner-loop LLM calls, with per-body preemption
+and exact physical cancellation drain.
+
 ## Opt-in Slow Loop mission protocol (FSF-3)
 
 Install `mission-manifest.json` with protected `/code/slow-loop.json` and independent host grants. The trusted local router calls `RuntimeService::dispatch_local_slow_route` with the paired Fast and Slow coordinators, its actor and Fast's current clock to drain committed routes in order. Slow consumes the authenticated Fast route through the runtime-owned inbox wake. Pin Fast in `fast` for routes and existing `slow.control` events. The existing `planner` pin remains the source of direct `slow.intent`.

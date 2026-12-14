@@ -132,7 +132,10 @@ final class RuntimeBrowserSurfaceTests: XCTestCase {
         repeat {
             await host.poll()
             let ledger = try CogletTypes.CBORCodec.decodeProfile(Array(Data(contentsOf: root.appendingPathComponent("surface/ledger.cbor"))))
-            if case .array(let rows)? = ledger["records"]?[owner + "/" + actionID]?["outcome"], let first = rows.first { outcome = first }
+            if case .text(let encoded)? = ledger["records"]?[owner + "/" + actionID]?["outcome"],
+               let receipt = Data(base64Encoded: encoded) {
+                outcome = try CogletTypes.CBORCodec.decodeProfile(Array(receipt))
+            }
             if outcome != nil || host.state != .running { break }
             try await Task.sleep(for: .milliseconds(20))
         } while Date() < deadline

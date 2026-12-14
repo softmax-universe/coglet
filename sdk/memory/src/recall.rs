@@ -180,16 +180,57 @@ impl Diff {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Op {
     Remember(NewMemory),
-    Embed { key: String, vector: Vec<i16> },
-    Recall { query: Query, now_ms: u64 },
-    Unbidden { query: Query, now_ms: u64 },
-    ForgetFaded { now_ms: u64 },
+    Embed {
+        key: String,
+        vector: Vec<i16>,
+    },
+    Recall {
+        query: Query,
+        now_ms: u64,
+    },
+    Unbidden {
+        query: Query,
+        now_ms: u64,
+    },
+    ForgetFaded {
+        now_ms: u64,
+    },
+    /// Explicit use outside recall, with the same stability growth.
+    Touch {
+        id: String,
+        now_ms: u64,
+    },
+    DeclareGroup {
+        name: String,
+        sharing: Sharing,
+    },
+    Join {
+        group: String,
+        member: String,
+    },
+    Leave {
+        group: String,
+        member: String,
+    },
+    SetName {
+        reader: String,
+        subject: String,
+        name: String,
+    },
+    Look {
+        reader: String,
+        thing: String,
+        now: Option<String>,
+        now_ms: u64,
+    },
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
     Done,
     Hits(Vec<Hit>),
     Swept(Sweep),
+    /// At most one bounded last-seen change, including disappearance.
+    Diff(Option<Diff>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -375,6 +416,25 @@ impl Store {
                 .unbidden(query, *now_ms)
                 .map(|h| Outcome::Hits(h.into_iter().collect())),
             Op::ForgetFaded { now_ms } => next.forget_faded(*now_ms).map(Outcome::Swept),
+            Op::Touch { id, now_ms } => next.touch(id, *now_ms).map(|()| Outcome::Done),
+            Op::DeclareGroup { name, sharing } => {
+                next.declare_group(name, *sharing).map(|()| Outcome::Done)
+            }
+            Op::Join { group, member } => next.join(group, member).map(|()| Outcome::Done),
+            Op::Leave { group, member } => next.leave(group, member).map(|()| Outcome::Done),
+            Op::SetName {
+                reader,
+                subject,
+                name,
+            } => next.set_name(reader, subject, name).map(|()| Outcome::Done),
+            Op::Look {
+                reader,
+                thing,
+                now,
+                now_ms,
+            } => next
+                .look(reader, thing, now.as_deref(), *now_ms)
+                .map(Outcome::Diff),
         }?;
         *self = next;
         Ok(outcome)

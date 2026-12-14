@@ -157,15 +157,19 @@ pub enum Reply {
     Hits { hits: Vec<Hit> },
     Swept { folded: usize, dropped: usize },
 }
-impl From<Outcome> for Reply {
-    fn from(o: Outcome) -> Self {
-        match o {
+impl TryFrom<Outcome> for Reply {
+    type Error = HostError;
+    fn try_from(o: Outcome) -> Result<Self, Self::Error> {
+        Ok(match o {
             Outcome::Done => Self::Done,
             Outcome::Hits(hits) => Self::Hits { hits },
             Outcome::Swept(s) => Self::Swept {
                 folded: s.folded,
                 dropped: s.dropped,
             },
-        }
+            // The installed command set has no Diff operation. Refuse an
+            // unexpected SDK outcome rather than inventing a successful reply.
+            Outcome::Diff(_) => return Err(HostError::InvalidArgument),
+        })
     }
 }

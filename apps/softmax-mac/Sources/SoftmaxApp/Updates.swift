@@ -162,11 +162,11 @@ struct UpdatesView: View {
     let registry: ControlRegistry
     let failure: (ControlRegistryFailure) -> Void
     var window = "settings"
-    var route = "updates"
+    var route = "general"
     var idPrefix = "settings.updates"
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "development")")
+            Text("Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "development")").modifier(SettingsRowText())
             CogletToggle("Automatically check for updates", id: "\(idPrefix).automatic_checks", registry: registry,
                 window: window, route: route, isOn: $updates.automaticallyChecks, failure: failure)
                 .disabled(!updates.enabled)
@@ -175,7 +175,7 @@ struct UpdatesView: View {
                     try await updates.checkForUpdates(context: context)
                 }.disabled(!updates.enabled)
             if !updates.enabled {
-                Text("Updates are disabled in development and ad-hoc builds. Install a notarized Developer ID release to enable them.")
+                Text("Updates are disabled in development and ad-hoc builds. Install a notarized Developer ID release to enable them.").modifier(SettingsRowText())
             }
         }
     }

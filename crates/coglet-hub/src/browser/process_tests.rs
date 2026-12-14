@@ -30,8 +30,8 @@ fn config() -> Value {
         "origin":witness(&origin),"executor":witness(&executor),"household":"ab".repeat(16),
         "lifetime_ms":30000,"binding":{"role":"browser-work/v1","browser_executor":executor,
         "wasm_sha256":"00".repeat(32),"browser_adapter":format!("surface:{}","33".repeat(32)),
-        "intent_catalog_sha256":coglet_types_current::browser_work::INTENT_PIN,
-        "browser_catalog_sha256":coglet_types_current::browser_work::BROWSER_PIN,"generation":1}})
+        "intent_catalog_sha256":coglet_types::browser_work::INTENT_PIN,
+        "browser_catalog_sha256":coglet_types::browser_work::BROWSER_PIN,"generation":1}})
 }
 fn parse(v: &Value) -> Result<Config> {
     Config::parse(&serde_json::to_vec(v).unwrap())

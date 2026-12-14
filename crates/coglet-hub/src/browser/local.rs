@@ -7,7 +7,7 @@ use coglet_runtime::browser_work::{
     BrowserBinding, BrowserExecutionReadiness, BrowserRegistration,
 };
 
-pub(in crate::work_router) fn initialize(db: &Connection) -> Result<()> {
+pub(crate) fn initialize(db: &Connection) -> Result<()> {
     db.execute_batch("CREATE TABLE IF NOT EXISTS work_browser_local_pairs(
         origin TEXT PRIMARY KEY NOT NULL,executor TEXT UNIQUE NOT NULL);
         CREATE TRIGGER IF NOT EXISTS work_browser_local_pairs_i BEFORE INSERT ON work_browser_local_pairs
@@ -22,10 +22,7 @@ pub(in crate::work_router) fn initialize(db: &Connection) -> Result<()> {
 
 /// Equal router IDs alone do not select the local trust model. Only the explicit
 /// permanent pair can do so, and ordinary remote pinning still rejects self links.
-pub(in crate::work_router) fn pair(
-    tx: &Transaction<'_>,
-    link: &WorkLink,
-) -> Result<Option<(WorkLink, WorkLink)>> {
+pub(crate) fn pair(tx: &Transaction<'_>, link: &WorkLink) -> Result<Option<(WorkLink, WorkLink)>> {
     let id = link.id()?;
     let row: Option<(String, String)> = tx
         .query_row(
@@ -68,7 +65,7 @@ pub(in crate::work_router) fn pair(
 
 /// Check only the selected pair inside the existing writer. Never acquire
 /// another Authority connection or treat all links sharing a Witness as one scope.
-pub(in crate::work_router) fn check_link_authority(
+pub(crate) fn check_link_authority(
     tx: &Transaction<'_>,
     link: &WorkLink,
     unix: Option<u64>,
@@ -168,7 +165,7 @@ impl Store {
         )
     }
 
-    pub(in crate::work_router) fn work_browser_pin_device_pair(
+    pub(crate) fn work_browser_pin_device_pair(
         &mut self,
         household: &str,
         origin: &Witness,
@@ -272,7 +269,7 @@ impl Store {
     ) -> Result<WorkReceipt> {
         self.work_browser_local_admit_clock(origin, request, || Ok(*now))
     }
-    pub(in crate::work_router) fn work_browser_local_admit_clock(
+    pub(crate) fn work_browser_local_admit_clock(
         &mut self,
         origin: &Witness,
         request: &str,
@@ -352,7 +349,7 @@ impl Store {
         })
     }
 
-    pub(in crate::work_router) fn work_browser_pair_report(
+    pub(crate) fn work_browser_pair_report(
         &mut self,
         origin: &Witness,
         request: &str,
@@ -408,7 +405,7 @@ impl Store {
 /// durable origin fence. Join the corresponding local executor in the SAME
 /// action transaction; runtime publication must have been fenced before cancel.
 /// True proves this transaction cancelled a reservation before executor entry.
-pub(in crate::work_router) fn cancel_executor_in(
+pub(crate) fn cancel_executor_in(
     tx: &Transaction<'_>,
     origin: &WorkLink,
     request: &str,
@@ -465,8 +462,8 @@ mod tests {
         e.role = WorkRole::Executor;
         e.witness.target = executor.clone();
         let binding = json!({"role":"browser-work/v1","browser_executor":executor,"wasm_sha256":"c".repeat(64),
-            "browser_adapter":format!("surface:{}","d".repeat(64)),"intent_catalog_sha256":coglet_types_current::browser_work::INTENT_PIN,
-            "browser_catalog_sha256":coglet_types_current::browser_work::BROWSER_PIN,"generation":1});
+            "browser_adapter":format!("surface:{}","d".repeat(64)),"intent_catalog_sha256":coglet_types::browser_work::INTENT_PIN,
+            "browser_catalog_sha256":coglet_types::browser_work::BROWSER_PIN,"generation":1});
         let tx = db.transaction().unwrap();
         for link in [&o, &e] {
             insert_link(&tx, link).unwrap();

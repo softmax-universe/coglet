@@ -114,7 +114,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 if operation(&e, &install)? != *op {
                     return Err(HostError::Conflict);
                 }
-                let reply = store.apply(op).map_err(invalid)?.into();
+                let reply = Reply::try_from(store.apply(op).map_err(invalid)?)?;
                 if n >= s.reply_start {
                     replies.push(Response {
                         inbox_id: id,
@@ -168,7 +168,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
             return Err(HostError::ResourceExhausted);
         }
         let op = operation(&enclosed, &install)?;
-        let reply = store.apply(&op).map_err(invalid)?.into();
+        let reply = Reply::try_from(store.apply(&op).map_err(invalid)?)?;
         state.history.push(op);
         state.next_index += 1;
         replies.push(Response {

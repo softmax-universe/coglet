@@ -10,7 +10,7 @@ class DevelopmentIdentityPolicyTests(unittest.TestCase):
         source = (APP / "Sources/SoftmaxCore/DevelopmentHubStore.swift").read_text()
         self.assertTrue(source.startswith("#if DEBUG\n"))
         self.assertTrue(source.rstrip().endswith("#endif"))
-        shell = (APP / "Sources/SoftmaxApp/SoftmaxApp.swift").read_text()
+        shell = (APP / "Sources/SoftmaxApp/ShellModel.swift").read_text()
         self.assertIn("#if DEBUG\n            let store: any HubStore = DevelopmentHubStore()\n            #else\n            let store: any HubStore = KeychainHubStore()\n            #endif", shell)
         self.assertNotIn("SecurityHubKeychain", source)
         self.assertNotIn("UserDefaults", source)
