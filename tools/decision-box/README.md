@@ -68,6 +68,10 @@ sorted keys/record IDs and no timestamp or local path. Raw byte order/whitespace
 changes the input SHA-256, but not metrics. Each IoU/rate is an exact reduced
 `{"numerator":N,"denominator":D}` fraction, avoiding float rounding and integer
 overflow; intermediate arithmetic uses Python arbitrary-precision integers.
+The standalone CLI temporarily lifts Python's decimal integer output digit cap
+only while serializing the fully validated report, then restores it. Aggregate
+fraction denominators can be larger than individual input integers; consumers
+must support arbitrary-precision JSON integers for exact report arithmetic.
 
 - `input` retains SHA-256 of all original bytes, byte count and record count.
 - `summary` partitions the full denominator into `predicted`, `abstained`, and

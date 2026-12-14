@@ -218,7 +218,19 @@ def main(argv=None):
     except (InputError, OSError):
         print("error: invalid, unreadable or over-limit input; no report produced", file=sys.stderr)
         return 2
-    print(json.dumps(result, ensure_ascii=True, sort_keys=True, separators=(",", ":")))
+    # Only this standalone CLI changes the interpreter's decimal-output guard.
+    # Exact aggregate fractions can exceed its default 4300 digits even though
+    # every input integer is bounded by _integer. Do this after full validation,
+    # restore the process setting, and keep all JSON input conversions guarded.
+    old_limit = sys.get_int_max_str_digits() if hasattr(sys, "get_int_max_str_digits") else None
+    try:
+        if old_limit is not None:
+            sys.set_int_max_str_digits(0)
+        output = json.dumps(result, ensure_ascii=True, sort_keys=True, separators=(",", ":"))
+    finally:
+        if old_limit is not None:
+            sys.set_int_max_str_digits(old_limit)
+    print(output)
     return 0
 
 

@@ -235,6 +235,31 @@ class ParserAndCliTests(unittest.TestCase):
             self.assertEqual(subprocess.run([sys.executable, str(SCRIPT), directory, *ARGS],
                                            capture_output=True, timeout=5).returncode, 2)
 
+    def test_large_exact_mean_serializes_with_default_python_digit_guard(self):
+        # Pairwise-coprime union areas make a valid aggregate exceed 4300 digits.
+        from decimal import Decimal
+        import math
+        primes = []
+        candidate = 100003
+        while len(primes) < 1000:
+            if all(candidate % divisor for divisor in range(2, math.isqrt(candidate) + 1)):
+                primes.append(candidate)
+            candidate += 1
+        rows = []
+        for prime in primes:
+            row = record(str(prime), box=[0, 0, 1, 1], confidence=1000000)
+            row.update(width=prime, height=1, ground_truth=[0, 0, prime, 1])
+            rows.append(row)
+        result = self.cli(encoded(rows), ["--confidence-threshold-millionths", "0",
+                                          "--iou-threshold-millionths", "0"])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, b"")
+        parsed = json.loads(result.stdout, parse_int=lambda token: int(Decimal(token)))
+        mean = parsed["routing"][0]["mean_iou_among_selected"]
+        expected = sum((Fraction(1, prime) for prime in primes), Fraction()) / len(primes)
+        self.assertEqual(Fraction(mean["numerator"], mean["denominator"]), expected)
+        self.assertGreater(mean["denominator"].bit_length(), 14300)
+
     def test_no_network_or_process_calls(self):
         with patch("socket.socket", side_effect=AssertionError("network")), \
              patch("subprocess.Popen", side_effect=AssertionError("process")), \
