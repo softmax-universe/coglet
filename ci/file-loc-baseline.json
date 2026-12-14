@@ -13,8 +13,6 @@
   "crates/coglet-hub/src/work_router/adapter.rs": 1003,
   "crates/coglet-mock/examples/app_surface_peer.rs": 1114,
   "crates/coglet-proto/src/transport.rs": 1393,
-  "crates/coglet-runtime/src/database_service.rs": 1076,
-  "crates/coglet-runtime/src/dispatch.rs": 1064,
   "crates/coglet-runtime/src/surface.rs": 1060,
   "sdk/surface-go/surface.go": 1188,
   "sdk/surface-rust/src/store.rs": 1068,
