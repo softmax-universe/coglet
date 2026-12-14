@@ -222,7 +222,9 @@ source, timestamp, supersedes[], conflicts_with[], cash_out?`) are append-only a
 stored in an optional `beliefs` array of `/data/memory-state.json` (omitted until
 first use, so existing snapshots stay byte-identical). Replies go in an optional
 `beliefs` array of the candidates file (`{inbox_id, reply}`); rejections are typed
-replies, not guest errors, and leave the ledger unchanged.
+replies, not guest errors, and leave the ledger unchanged. Output enums use
+Serde external tags (for example `{"resolved":{"resolution":{"abstain":
+{"reason":"no_evidence"}}}}`); predicate inputs retain their `kind` tag.
 
 * Resolution returns the current claim, or a typed `abstain`: `no_evidence`,
   `ambiguous_entity` (several `entity_id`s match) or `unresolved_conflict` (active
