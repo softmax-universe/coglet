@@ -37,6 +37,8 @@ On Linux x86_64 host `hermes-worker-a2`, rustc 1.100.0, cargo 1.100.0:
 - `python3 scripts/check_structure.py`: 0 findings.
 - `python3 -m unittest discover -s tools/step-cost -p test_report.py -v`: 14 tests pass.
 
+- `cargo test --locked -p coglet-runtime --features native-engine --lib`:
+  534 passed, 0 failed, 7 ignored (356.67 s).
 - `cargo test --locked -p coglet-runtime --features native-engine --example step_cost_probe`:
   3 tests pass, including `config_refuses_non_phase_one_and_ambiguous_options`.
 - Native smoke: 20 warmup + 100 measured, 120 effects checked; durable reopen
@@ -72,9 +74,16 @@ snapshot start or identify instantiation as the dominant cost.
 Raw SHA256: `e311f352d38d19260ef3960f772321d0c7e423d1057bbf5bc72a49cd864a8744`.
 Report SHA256: `ade84cec02cd36ab4791b88c01b19e73d9de43158a28c786819462ec5f9aeaa0`.
 
-Required invariant: keep the idea open, do not mark unexecuted acceptance
-criteria complete, and do not fabricate 60/120 Hz results. Suggested next step:
-revise the frozen phase-1 scope to authorize rate support and define actual
-class workloads/budgets before continuing qualification. ADR-needed: if those
-measurements establish a class-budget miss, design snapshot start separately;
-no ABI/package/runtime optimization is part of this evidence.
+## Bounded evidence disposition
+
+The 2026-12-14 bounded-work ruling on evidence card
+`t_911b069d73f14e74` keeps the frozen 10 Hz contract. This evidence PR
+preserves the validated observation only; 60/120 Hz and undefined per-class
+budget qualification are deferred, without changing the original acceptance
+criteria. The idea and #373 remain open.
+
+Required invariant: do not mark unexecuted acceptance criteria complete or
+fabricate 60/120 Hz results. Any future rate or workload qualification needs
+an explicit contract and budget definition before measurement. ADR-needed:
+if those measurements establish a class-budget miss, design snapshot start
+separately; no ABI/package/runtime optimization is part of this evidence.

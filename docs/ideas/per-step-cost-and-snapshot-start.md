@@ -81,6 +81,9 @@ The producer rejects 60/120 Hz (exit 1), and the frozen v1 validator rejects
 relabeling samples would be false evidence. All original acceptance checkboxes
 remain open because the full matrix, breakdown and per-class budget definitions
 are not established. Do not close #373 or mark this idea `weak-evidence`.
+The 2026-12-14 bounded-work ruling on evidence card `t_911b069d73f14e74`
+retains the frozen 10 Hz contract and defers 60/120 Hz and undefined budget
+qualification; the acceptance criteria below are unchanged.
 
 ADR-needed note: the synthetic 10 Hz slot miss warrants further measurement,
 not snapshot implementation. If actual class qualification misses its approved
