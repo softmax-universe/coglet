@@ -90,6 +90,33 @@ public struct LegalMenu<Value> {
 }
 extension LegalMenu: Sendable where Value: Sendable {}
 
+/// One untrusted distribution entry. An array, rather than a String-keyed dictionary,
+/// preserves byte-distinct Unicode labels and allows duplicate entries to be rejected.
+public struct DecisionLabelProbability: Sendable, Equatable {
+    public let label: String
+    public let millionths: Int
+
+    public init(label: String, millionths: Int) {
+        self.label = label
+        self.millionths = millionths
+    }
+}
+
+/// Full local choice answer; not a wire type or provider client. All probabilities
+/// and confidence are untrusted integer millionths. Confidence is backend-reported;
+/// it need not equal the chosen label's probability or imply a calibrated guarantee.
+public struct DecisionChoiceAnswer: Sendable, Equatable {
+    public let label: String
+    public let confidenceMillionths: Int
+    public let probabilities: [DecisionLabelProbability]
+
+    public init(label: String, confidenceMillionths: Int, probabilities: [DecisionLabelProbability]) {
+        self.label = label
+        self.confidenceMillionths = confidenceMillionths
+        self.probabilities = probabilities
+    }
+}
+
 /// A caller-supplied answer as plain values (typically read from a recorded
 /// `decide.ask` result). Numbers are untrusted `Int`s so out-of-range input is
 /// routed as malformed instead of being trapped or silently clamped.
@@ -154,8 +181,11 @@ public struct DecisionRouter: Sendable, Equatable {
         self.threshold = try DecisionProbability(millionths: thresholdMillionths)
     }
 
-    /// Routes one choice answer against the menu that was offered. Pass `.failure` when the
-    /// backend errored; the error is not inspected and nothing is retried.
+    /// Legacy confidence-only choice routing, preserved for source compatibility.
+    /// Validates the selected label and confidence, NOT a full distribution. Prefer
+    /// `routeChoice(_:menu:)` for untrusted full answers; callers of this legacy entry
+    /// point remain responsible for validating any distribution before calling it.
+    /// Pass `.failure` for backend errors; nothing is inspected or retried.
     public func route<Value>(
         _ answer: Result<DecisionAnswer, any Error>,
         menu: LegalMenu<Value>
@@ -176,10 +206,45 @@ public struct DecisionRouter: Sendable, Equatable {
         }
     }
 
+    /// Routes a full choice answer. Distribution labels must cover the menu exactly
+    /// once, compared as UTF-8 bytes (no Unicode normalization), and probabilities
+    /// must be in range and sum to exactly 1_000_000. Malformed distributions fall
+    /// back before selection or threshold routing. No candidate callback is executed.
+    public func routeChoice<Value>(
+        _ answer: Result<DecisionChoiceAnswer, any Error>,
+        menu: LegalMenu<Value>
+    ) -> DecisionRoute<Value> {
+        switch answer {
+        case .failure:
+            return .fallback(.backendError)
+        case .success(let answer):
+            guard let confidence = try? DecisionProbability(millionths: answer.confidenceMillionths),
+                  answer.probabilities.count == menu.candidates.count else {
+                return .fallback(.malformedResult)
+            }
+            var seen: Set<[UInt8]> = []
+            var total = 0
+            for entry in answer.probabilities {
+                guard (0...DecisionProbability.scale).contains(entry.millionths),
+                      menu.candidate(forLabel: entry.label) != nil,
+                      seen.insert(Array(entry.label.utf8)).inserted else {
+                    return .fallback(.malformedResult)
+                }
+                // At most 255 entries, each <= 1_000_000: no Int overflow.
+                total += entry.millionths
+            }
+            guard total == DecisionProbability.scale else { return .fallback(.malformedResult) }
+            guard let candidate = menu.candidate(forLabel: answer.label) else {
+                return .fallback(.unofferedChoice)
+            }
+            return confidence >= threshold ? .act(candidate) : .escalate(.lowConfidence)
+        }
+    }
+
     /// Routes one Noul answer. Certainty is max(P(true), P(false)); the verdict is still
     /// `P(true) > P(false)`, so a confident false is reported as `.confident(verdict: false)`.
-    /// An exact 50/50 answer has no verdict and can only act when the threshold is 500_000 or
-    /// lower; it then reports `false`, never approval.
+    /// An exact 50/50 answer has no verdict and always escalates as low confidence,
+    /// even at a permissive threshold. This classification never grants effect authority.
     public func routeNoul(_ answer: Result<DecisionAnswer, any Error>) -> DecisionNoulRoute {
         switch answer {
         case .failure:
@@ -191,7 +256,8 @@ public struct DecisionRouter: Sendable, Equatable {
                 return .fallback(.malformedResult)
             }
             let certainty = max(probability.millionths, DecisionProbability.scale - probability.millionths)
-            guard certainty >= threshold.millionths else { return .escalate(.lowConfidence) }
+            guard probability.millionths != DecisionProbability.scale / 2,
+                  certainty >= threshold.millionths else { return .escalate(.lowConfidence) }
             return .confident(verdict: probability.millionths > DecisionProbability.scale / 2)
         }
     }
