@@ -12,7 +12,7 @@ fn incoming_action_device_config_adapter_both_listeners() {
         let log = std::fs::File::create(&path).unwrap();
         let child = std::process::Command::new(std::env::current_exe().unwrap())
             .args([
-                &format!("receiver_tests::incoming_adapter::{name}"),
+                &format!("device_lifecycle::receiver_tests::incoming_adapter::{name}"),
                 "--exact",
                 "--nocapture",
             ])

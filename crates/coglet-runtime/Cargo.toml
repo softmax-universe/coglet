@@ -19,7 +19,7 @@ browser-provider-native = ["private-ownership-foundation", "dep:rustls", "dep:ru
 browser-installed-router-tests = ["native-engine", "browser-provider-native", "coglet-hub/browser-installed-host"]
 # Explicit opt-in for fault-injection C symbols; never enable in product builds.
 ffi-test-hooks = []
-native-engine = ["dep:coglet-engine", "dep:coglet-engine-wamr", "dep:wasmparser", "dep:coglet-db"]
+native-engine = ["dep:coglet-engine", "dep:coglet-engine-wamr", "dep:coglet-db"]
 
 [dependencies]
 rustls = { version = "=0.23.46", default-features = false, features = ["std", "ring", "tls12"], optional = true }
@@ -30,7 +30,6 @@ coglet-db = { path = "../coglet-db", optional = true }
 coglet-engine = { path = "../coglet-engine", optional = true }
 coglet-engine-wamr = { path = "../coglet-engine-wamr", optional = true }
 coglet-fs = { path = "../coglet-fs" }
-wasmparser = { version = "=0.245.1", optional = true }
 libc = "0.2"
 coglet-types = { path = "../coglet-types" }
 coglet-proto = { path = "../coglet-proto", optional = true }
@@ -45,6 +44,7 @@ tokio = { version = "1", features = ["io-util", "io-std", "macros", "rt-multi-th
 cc = "1"
 
 [dev-dependencies]
+wasmparser = "=0.245.1"
 coglet-transform = { path = "../coglet-transform" }
 coglet-factory-host = { path = "../../coglets/factory/host" }
 coglet-llm = { path = "../coglet-llm", features = ["runtime-authority"] }
@@ -60,7 +60,6 @@ tempfile = "3"
 
 wat = "1.245.1"
 anyhow = "1"
-wasm-encoder = { version = "0.245", features = ["wasmparser"] }
 coglet-guest-rust = { path = "../../sdk/guest-rust", features = ["database"] }
 
 [[example]]
@@ -87,10 +86,6 @@ required-features = ["private-ownership-foundation"]
 name = "runtime_receiver_peer"
 required-features = ["native-engine"]
 
-[[test]]
-name = "executable_archive"
-required-features = ["native-engine"]
-
 [[bin]]
 name = "cogletd"
 path = "src/main.rs"
@@ -99,10 +94,6 @@ required-features = ["device"]
 [[bin]]
 name = "coglet-runtime-git-validator"
 path = "src/git_validator.rs"
-required-features = ["device"]
-
-[[test]]
-name = "device_lifecycle"
 required-features = ["device"]
 
 [[test]]

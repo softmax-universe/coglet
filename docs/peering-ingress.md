@@ -117,10 +117,10 @@ Build a native daemon explicitly and select the probe explicitly:
 
 ```
 cargo build --locked -p coglet-runtime --features native-engine --bin cogletd
-cargo test --locked -p coglet-hub --test work_router \
+cargo test --test work --locked -p coglet-hub  \ -- work_router::
   adapter_slice::two_native_daemons_guest_request_peer_assign_guest_complete_peer_report \
   -- --ignored --exact
-cargo test --locked -p coglet-hub --test work_adapter -- --ignored
+cargo test --test work --locked -p coglet-hub  -- work_adapter:: --ignored
 ```
 
 Set `COGLETD` to the exact native executable when using a separate target tree.

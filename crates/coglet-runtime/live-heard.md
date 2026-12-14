@@ -61,7 +61,7 @@ snapshot revisions or positions release only their barrier, without rewriting
 history; replies after a stopped archive never fill or extend it. All barriers
 must finish before reasoning. This is not physical audio/provider qualification.
 
-`cargo test -p coglet-runtime --test native_operational native_heard --locked`
+`cargo test --test native -p coglet-runtime  native_operational::native_heard --locked`
 executes socket and actual C pointer reads plus revoked-late-reply checks and an
 explicit-runtime-clock barrier expiry regression. Add `--features native-engine`
 to execute real Wasm on those native routes: three position-consuming records each

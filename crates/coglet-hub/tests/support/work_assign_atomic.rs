@@ -9,7 +9,7 @@ async fn assignment_writer_serializes_independent_revoke_and_rechecks_on_retry()
     let req = to_claimed(&env, "81").await;
     let id = req["request"].as_str().unwrap();
     let writer = Connection::open(&env.b.path).unwrap();
-    writer.busy_timeout(Duration::ZERO).unwrap();
+    coglet_hub::sqlite::busy_timeout(&writer, Duration::ZERO).unwrap();
     let mut samples = 0;
     let value = env
         .b()

@@ -31,22 +31,24 @@ def main():
     if args.copy_target:
         subprocess.run(["cp", "-a", "--reflink=auto", str(source / "target"), str(target)], check=True)
     env = dict(os.environ, CARGO_TARGET_DIR=str(target), TMPDIR=str(args.test_tmp.resolve()), RUST_TEST_THREADS="1")
-    device = checkout / "crates/coglet-runtime/src/device.rs"
-    bindings = checkout / "crates/coglet-runtime/src/device_adapters.rs"
-    originals = {p: p.read_text() for p in [device, bindings]}
+    service = checkout / "crates/coglet-runtime/src/device/service.rs"
+    adapters = checkout / "crates/coglet-runtime/src/device/adapters.rs"
+    construction = checkout / "crates/coglet-runtime/src/device/construction.rs"
+    bindings = checkout / "crates/coglet-runtime/src/device/device_adapters.rs"
+    originals = {p: p.read_text() for p in [service, adapters, construction, bindings]}
     mutants = [
         ("skip-owner-check", bindings,
          'if !grants.is_object() || grants["coglet"] != adapter.coglet {',
          'if !grants.is_object() {'),
-        ("cross-target-grant-inheritance", device,
+        ("cross-target-grant-inheritance", service,
          '.adapters\n            .get(target)', '.adapters\n            .values().next()'),
-        ("singleton-only-resolver", device,
+        ("singleton-only-resolver", service,
          '.and_then(|(adapter, _)| adapter.grants.as_ref())',
          '.and_then(|_| None::<&Value>)'),
-        ("global-started-flag", device,
+        ("global-started-flag", adapters,
          'if !started.insert(coglet.to_owned()) {',
          'if !started.is_empty() || !started.insert(coglet.to_owned()) {'),
-        ("partial-exposure-before-policy-preflight", device,
+        ("partial-exposure-before-policy-preflight", construction,
          'if !handler.inner.adapters.is_empty() {', 'if false {'),
     ]
     outcomes = []
@@ -57,7 +59,7 @@ def main():
             raise RuntimeError(f"{name}: mutation seam not unique")
         path.write_text(path.read_text().replace(old, new))
         command = ["cargo", "test", "--locked", "-p", "coglet-runtime", "--features", "native-engine",
-                   "--test", "multi_adapter_daemon"]
+                   "--test", "device", "multi_adapter_daemon::"]
         log = scratch / f"{name}.log"
         with log.open("w") as output:
             output.write(f"head={head}\nmutant={name}\nreplace={old!r}\nwith={new!r}\n")

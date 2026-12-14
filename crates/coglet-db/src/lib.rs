@@ -4,6 +4,8 @@
 //! path is the milestone B coordinator (`Unit::complete`), which prepares a
 //! decision, commits the host marker and publishes the exact journal; recovery is
 //! `Database::recover`. Runtime/engine admission remains closed.
+#[path = "../../common/sqlite.rs"]
+pub mod sqlite;
 use fs2::FileExt;
 use rusqlite::{Connection, OpenFlags, params_from_iter, types::ValueRef};
 use sha2::{Digest, Sha256};
@@ -358,10 +360,10 @@ impl Database {
             fs::set_permissions(&path, fs::Permissions::from_mode(0o600))
                 .map_err(|e| e.to_string())?;
         }
-        connection
-            .busy_timeout(Duration::ZERO)
-            .map_err(|e| e.to_string())?;
-        connection.execute_batch("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA trusted_schema=OFF;").map_err(|e| e.to_string())?;
+        crate::sqlite::busy_timeout(&connection, Duration::ZERO).map_err(|e| e.to_string())?;
+        sqlite::foreign_keys(&connection).map_err(|e| e.to_string())?;
+        sqlite::wal_full(&connection).map_err(|e| e.to_string())?;
+        sqlite::untrusted_schema(&connection).map_err(|e| e.to_string())?;
         let settings = connection.query_row("SELECT (SELECT journal_mode FROM pragma_journal_mode), (SELECT synchronous FROM pragma_synchronous), (SELECT foreign_keys FROM pragma_foreign_keys), (SELECT trusted_schema FROM pragma_trusted_schema)", [], |r| Ok((r.get::<_, String>(0)?, r.get::<_, u32>(1)?, r.get::<_, u32>(2)?, r.get::<_, u32>(3)?))).map_err(sqlite_failure)?;
         if settings != ("wal".into(), 2, 1, 0) {
             return Err("database durability configuration refused".into());

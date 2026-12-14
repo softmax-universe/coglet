@@ -233,7 +233,7 @@ against the built helper:
 ```sh
 SOFTMAX_MCP_HELPER=/absolute/path/to/SoftmaxMCPHost \
 SOFTMAX_MCP_SIGNING_IDENTITY=<existing-Developer-ID-certificate-SHA1> \
-cargo test --locked -p coglet-runtime --features native-engine --test softmax_runtime_bootstrap \
+cargo test --test device --locked -p coglet-runtime --features native-engine  \ -- softmax_runtime_bootstrap::
   -- --ignored --exact signed::app_runtime_signed_attach_disable_expiry_and_parent_loss
 ```
 
