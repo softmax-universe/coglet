@@ -31,8 +31,10 @@ The runner asserts that every registry version/checksum belongs to the root lock
 Acceptance tests: `pinned_law_emits_without_llm_and_blocks_plan_action`,
 `watch_edge_stages_once_with_recorded_reason`,
 `inbox_cannot_remove_or_shadow_pinned_rule`,
-`times_rearm_and_pending_program_survive_fresh_instances`, and
-`compiled_wamr_wasmtime_replay_matches_files_effects_and_digest`.
+`times_rearm_and_pending_program_survive_fresh_instances`,
+`watch_text_reply_executes_only_installed_action`,
+`malformed_or_uninstalled_text_plan_emits_no_action`, and
+`normalized_watch_prompt_replays_to_same_files_effects_and_digest`.
 
 ## Install explicitly
 
@@ -56,9 +58,13 @@ The runtime delivers `fixture.state` payloads such as
 `{"danger":true,"edge":false}` from the installed observer. A law runs before
 any plan action and needs no LLM. A watch edge stages `llm.complete` with its SDK
 `watch:<name>` reason; repeated levels do not restage. Gateway replies use the
-ordinary authenticated `llm.reply` inbox path. A successful `output` may contain
-one `{"verb":"Act","capability":"fixture.plan","args":{}}`; it is validated
-against installed bindings and consumed on one observation. No fallback action
+ordinary authenticated `llm.reply` inbox path. Requests use one `prompt` string,
+with bounded descriptive rule context appended by the SDK. A successful `output.text`
+contains at most 8 KiB of JSON for one `{"verb":"Act","capability":"fixture.plan","args":{}}`; it is validated
+against installed bindings and consumed on one observation. Direct Step output
+fixtures remain supported. Malformed JSON, fences, unknown fields, rule changes
+and uninstalled actions are rejected; no executable law programs or arguments
+are included in SDK law summaries. No fallback action
 or unsolicited planning runs without a watch. Missing kernel calls fail closed.
 
 Writable rule steps arrive only as canonical runtime-owned inbox rows with

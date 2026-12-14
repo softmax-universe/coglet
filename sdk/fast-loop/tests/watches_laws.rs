@@ -8,7 +8,7 @@ const ID: &str = "coglet:ccccccccccccccccccccccccccccccccccccccccccccccccccccccc
 const ROUTER: &str = "hub:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd";
 const CORR: &str = "0123456789abcdef0123456789abcdef";
 const PATH: &str = "/data/fast-loop.json";
-struct Idle;
+struct Idle(Map<String, Value>);
 impl Controller for Idle {
     type Plan = Value;
     type Obs = Value;
@@ -46,7 +46,7 @@ impl Controller for Idle {
         false
     }
     fn plan_request(&self, _: &Value) -> Map<String, Value> {
-        Map::new()
+        self.0.clone()
     }
     fn parse_plan(&self, p: &Value) -> Option<Value> {
         Some(p.clone())
@@ -104,7 +104,7 @@ impl Host for Sim {
 }
 fn driver(rules: Rules) -> WatchesLoop<Idle> {
     WatchesLoop {
-        controller: Idle,
+        controller: Idle(Map::new()),
         config: Config {
             coglet: ID.into(),
             llm_sender: ROUTER.into(),
@@ -173,6 +173,121 @@ fn reasons(s: &Sim, r: &str) -> usize {
         .iter()
         .filter(|(o, v)| *o == Operation::Log && v["fields"]["reason"] == r)
         .count()
+}
+fn request_input(input: Value, laws: Vec<Law>) -> (WatchesLoop<Idle>, Sim, Value) {
+    let mut d = driver(Rules {
+        pinned_watches: vec![watch()],
+        pinned_laws: laws,
+        ..Rules::default()
+    });
+    d.controller.0 = input.as_object().unwrap().clone();
+    let mut s = Sim::default();
+    // Wake edge independently of the law condition.
+    tick(&d, &mut s, 1, true, true);
+    let input = s
+        .calls
+        .iter()
+        .find(|(op, _)| *op == Operation::Llm)
+        .unwrap()
+        .1["input"]
+        .clone();
+    (d, s, input)
+}
+#[test]
+fn watch_split_prompt_preserves_system_and_exact_two_key_shape() {
+    let system = "stable é\n exact bytes";
+    let (_, _, input) = request_input(json!({"system":system,"user":"observation"}), vec![]);
+    assert_eq!(input.as_object().unwrap().len(), 2);
+    assert_eq!(input["system"], system);
+    assert!(
+        input["user"]
+            .as_str()
+            .unwrap()
+            .starts_with("observation\n\n")
+    );
+    assert!(input["user"].as_str().unwrap().contains("watch:near"));
+    let (_, _, input) = request_input(json!({"prompt":"original"}), vec![]);
+    assert_eq!(input.as_object().unwrap().len(), 1);
+    assert!(
+        input["prompt"]
+            .as_str()
+            .unwrap()
+            .starts_with("original\n\n")
+    );
+}
+#[test]
+fn watch_legacy_input_becomes_single_prompt_string() {
+    let legacy = json!({"observation":{"z":1,"a":2},"goal":"home"});
+    let (_, _, input) = request_input(legacy.clone(), vec![]);
+    assert_eq!(input.as_object().unwrap().len(), 1);
+    let text = input["prompt"].as_str().unwrap();
+    assert!(text.starts_with(&serde_json::to_string(&legacy).unwrap()));
+    assert!(text.contains("watch:near"));
+}
+#[test]
+fn law_summaries_describe_condition_and_action_without_program_or_args() {
+    let mut l = law();
+    l.watch = Expr::Not {
+        expr: Box::new(Expr::Call {
+            name: "isHurt".into(),
+            args: vec![literal(json!("secret predicate argument"))],
+        }),
+    };
+    // Retire before evaluation (the kernel is deliberately absent).
+    l.until = Some(literal(json!(true)));
+    l.program[0] = Step::Act {
+        capability: "fixture.flee".into(),
+        args: Map::from_iter([("secret".into(), json!("private action argument"))]),
+    };
+    let (_, _, input) = request_input(json!({"prompt":"plan"}), vec![l]);
+    let text = input["prompt"].as_str().unwrap();
+    assert!(text.contains("stop: when not predicate isHurt, runs fixture.flee locally."));
+    for hidden in [
+        "secret",
+        "private action argument",
+        "program",
+        "\"op\"",
+        "\"verb\"",
+        "\"args\"",
+    ] {
+        assert!(!text.contains(hidden), "{hidden}");
+    }
+}
+#[test]
+fn watch_reason_remains_journaled_after_prompt_normalization() {
+    let (_, s, input) = request_input(json!({"system":"stable","user":"tail"}), vec![]);
+    assert_eq!(reasons(&s, "watch:near"), 1);
+    assert!(input.get("reason").is_none());
+    let request = &s
+        .calls
+        .iter()
+        .find(|(op, _)| *op == Operation::Llm)
+        .unwrap()
+        .1;
+    assert!(s.calls.iter().any(|(op, v)| *op == Operation::Log
+        && v["fields"]["reason"] == "watch:near"
+        && v["fields"]["request_id"] == request["id"]));
+}
+#[test]
+fn normalized_watch_prompt_replays_to_same_files_effects_and_digest() {
+    let (d, mut a, _) = request_input(json!({"system":"stable","user":"tail"}), vec![]);
+    let (_, mut b, _) = request_input(json!({"system":"stable","user":"tail"}), vec![]);
+    for n in 2..5 {
+        tick(&d, &mut a, n, true, false);
+        tick(&d, &mut b, n, true, false);
+    }
+    assert_eq!(a.files, b.files);
+    assert_eq!(a.calls, b.calls);
+    assert_eq!(
+        d.load(&mut Context::new(&mut a, 5, 5, 7))
+            .unwrap()
+            .digest()
+            .unwrap(),
+        d.load(&mut Context::new(&mut b, 5, 5, 7))
+            .unwrap()
+            .digest()
+            .unwrap()
+    );
 }
 #[test]
 fn pinned_law_fires_without_llm_and_preempts_plan() {
@@ -261,7 +376,12 @@ fn watch_rising_edge_stages_exactly_one_request_with_journal_reason() {
     assert_eq!(requests(&s), 1);
     assert_eq!(reasons(&s, "watch:near"), 1);
     let (_, r) = s.calls.iter().find(|(o, _)| *o == Operation::Llm).unwrap();
-    assert_eq!(r["input"]["reason"], "watch:near");
+    assert!(
+        r["input"]["prompt"]
+            .as_str()
+            .unwrap()
+            .contains("watch:near")
+    );
 }
 #[test]
 fn refused_watch_request_is_retried_without_losing_edge() {
