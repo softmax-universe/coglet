@@ -16,6 +16,23 @@ impl Host for Overlay {
     fn call(&mut self, _: Operation, _: &[u8]) -> i32 {
         panic!("no host effects/logs")
     }
+    fn read_file_range(
+        &mut self,
+        p: &str,
+        offset: u64,
+        limit: usize,
+    ) -> Result<Option<Vec<u8>>, HostError> {
+        self.reads.push(p.into());
+        Ok(self.files.get(p).map(|bytes| {
+            bytes
+                .get(offset as usize..)
+                .unwrap_or_default()
+                .iter()
+                .take(limit)
+                .copied()
+                .collect()
+        }))
+    }
     fn read_file(&mut self, p: &str) -> Result<Option<Vec<u8>>, HostError> {
         self.reads.push(p.into());
         Ok(self.files.get(p).cloned())
@@ -197,4 +214,33 @@ fn memory_guest_refuses_local_seed_and_corrupt_snapshot() {
     h.files.insert(STATE.into(), b"{}".to_vec());
     let e = inbox(&mut h, 0, query());
     assert!(run(&mut h, &[e]).is_err());
+}
+#[test]
+fn memory_guest_lifetime_inbox_exceeds_one_mib_without_losing_unread_commands() {
+    let mut h = host();
+    let mut wakes = Vec::new();
+    // Valid commands pad query whitespace while staying within the query cap.
+    let command = json!({"version":1,"command":{"op":"query","text":format!("blue moon{}", " ".repeat(3500)),"limit":8}});
+    for n in 0..300 {
+        wakes.push(inbox(&mut h, n, command.clone()));
+    }
+    assert!(h.files["/data/inbox.jsonl"].len() > 1024 * 1024);
+    let retained = h.files["/data/inbox.jsonl"].clone();
+    for batch in wakes.chunks(16) {
+        run(&mut h, batch).unwrap();
+    }
+    assert_eq!(
+        serde_json::from_slice::<Value>(&h.files[STATE]).unwrap()["next_index"],
+        300
+    );
+    let before = h.files[STATE].clone();
+    run(&mut h, &wakes[299..]).unwrap();
+    assert_eq!(h.files[STATE], before);
+    assert_eq!(h.files["/data/inbox.jsonl"], retained);
+    let next = inbox(&mut h, 300, query());
+    run(&mut h, &[next]).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&h.files[STATE]).unwrap()["next_index"],
+        301
+    );
 }

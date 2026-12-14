@@ -79,6 +79,23 @@ impl Host for Sim {
         }
         0
     }
+    fn read_file_range(
+        &mut self,
+        path: &str,
+        offset: u64,
+        limit: usize,
+    ) -> Result<Option<Vec<u8>>, HostError> {
+        let offset = usize::try_from(offset).map_err(|_| HostError::InvalidArgument)?;
+        Ok(self.files.get(path).map(|bytes| {
+            bytes
+                .get(offset..)
+                .unwrap_or_default()
+                .iter()
+                .take(limit)
+                .copied()
+                .collect()
+        }))
+    }
     fn read_file(&mut self, path: &str) -> Result<Option<Vec<u8>>, HostError> {
         Ok(self.files.get(path).cloned())
     }
@@ -175,4 +192,78 @@ fn inbox_observations_are_off_unless_enabled() {
     run(&fl, &mut sim, 0);
     assert!(sim.llm.is_empty());
     assert_eq!(state(&sim).stats.ignored, 1);
+}
+#[test]
+fn cumulative_history_over_one_mib_preserves_unannounced_rows_and_restart_cursor() {
+    let fl = FastLoop::new(Echo, config()).with_inbox_observations(ROUTER);
+    let mut sim = Sim::default();
+    let mut expected_offset = 0;
+    for i in 0..300 {
+        let row = line(
+            i,
+            "probe.turn",
+            ROUTER,
+            json!({"text":"x".repeat(4096)}),
+            CORR,
+        );
+        expected_offset += row.len() as u64;
+        sim.files
+            .entry("/data/inbox.jsonl".into())
+            .or_default()
+            .extend(row);
+        run(&fl, &mut sim, i);
+        assert_eq!(state(&sim).inbox_offset, Some(expected_offset));
+    }
+    assert!(expected_offset > 1024 * 1024);
+    let prefix = sim.files["/data/inbox.jsonl"].clone();
+    for i in 300..303 {
+        sim.files.get_mut("/data/inbox.jsonl").unwrap().extend(line(
+            i,
+            "probe.turn",
+            ROUTER,
+            json!({"text":"unread"}),
+            CORR,
+        ));
+    }
+    run(&fl, &mut sim, 300);
+    assert_eq!(state(&sim).inbox_cursor, 301);
+    assert_eq!(state(&sim).stats.ticks, 301);
+    // Recreate the loop: only persisted state, not a process-local cursor.
+    let restarted = FastLoop::new(Echo, config()).with_inbox_observations(ROUTER);
+    run(&restarted, &mut sim, 302);
+    assert_eq!(state(&sim).stats.ticks, 303);
+    assert_eq!(state(&sim).stats.inbox_faults, 0);
+    assert!(sim.files["/data/inbox.jsonl"].starts_with(&prefix));
+    run(&restarted, &mut sim, 302);
+    assert_eq!(state(&sim).stats.ticks, 303, "duplicate wakes do not rerun");
+}
+
+#[test]
+fn legacy_cursor_migrates_and_missing_rows_remain_unread() {
+    let fl = FastLoop::new(Echo, config()).with_inbox_observations(ROUTER);
+    let mut sim = Sim::default();
+    sim.files.insert(
+        "/data/inbox.jsonl".into(),
+        line(0, "probe.turn", ROUTER, json!({"text":"one"}), CORR),
+    );
+    run(&fl, &mut sim, 0);
+    let mut legacy = state(&sim);
+    legacy.inbox_offset = None;
+    sim.files.insert(STATE.into(), legacy.to_bytes().unwrap());
+    run(&fl, &mut sim, 1); // announced row not readable yet
+    assert_eq!(state(&sim).inbox_cursor, 1);
+    sim.files.get_mut("/data/inbox.jsonl").unwrap().extend(line(
+        1,
+        "probe.turn",
+        ROUTER,
+        json!({"text":"two"}),
+        CORR,
+    ));
+    run(&fl, &mut sim, 1);
+    assert_eq!(state(&sim).inbox_cursor, 2);
+    assert_eq!(state(&sim).stats.ticks, 2);
+    assert_eq!(
+        state(&sim).inbox_offset,
+        Some(sim.files["/data/inbox.jsonl"].len() as u64)
+    );
 }

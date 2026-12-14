@@ -149,6 +149,11 @@ impl Cut {
         serialized_bytes(&cut, MAX_CUT_BYTES)?;
         Ok(cut)
     }
+    /// Widen a pinned snapshot with historical context dependencies before work.
+    pub fn with_dependencies(self, dependencies: Vec<Dependency>) -> Result<Self, Error> {
+        let dependencies = union(self.dependencies.into_iter().chain(dependencies))?;
+        Self::new(self.step, dependencies, self.entries)
+    }
     pub fn step(&self) -> u64 {
         self.step
     }
@@ -257,6 +262,14 @@ impl Sleep {
             last_step: baseline_step,
             dependencies: Vec::new(),
         }
+    }
+    /// Restore the full target dependency union from trusted durable custody.
+    /// Kept records alone are never a sufficient restart baseline.
+    pub fn restore(baseline_step: u64, dependencies: Vec<Dependency>) -> Result<Self, Error> {
+        Ok(Self {
+            last_step: baseline_step,
+            dependencies: union(dependencies)?,
+        })
     }
     pub fn last_step(&self) -> u64 {
         self.last_step
