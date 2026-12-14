@@ -6,6 +6,64 @@ use coglet_guest_rust::{Context, Event, Host, HostError, Operation};
 use coglet_types::{Action, Value as Cbor};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
+#[test]
+fn router_kind_refuses_numeric_variants_and_preserves_immediate_surprise_ban() {
+    use coglet_fast_loop::policy::ExpectedResult;
+    use coglet_fast_loop_reference::routing::{Config, Router, Skill};
+    let mut rig = Rig::default();
+    rig.send(
+        WORLD,
+        "world.observation",
+        json!({"state":{"situation":"stuck"}}),
+    );
+    for delta in 0..4 {
+        let router = Router(Config {
+            coglet: COGLET.into(),
+            user: USER.into(),
+            llm_sender: AUTHORITY.into(),
+            world: WORLD.into(),
+            slow: SLOW.into(),
+            body: BODY.into(),
+            action_deadline_us: 100,
+            skills: vec![Skill {
+                trigger: "try".into(),
+                capability: "body.advance".into(),
+                args: BTreeMap::from([("delta".into(), Cbor::Integer(delta))]),
+                priority: 0,
+                preserves_cursor: true,
+                expected: ExpectedResult::Changed {
+                    pointer: "/position".into(),
+                },
+            }],
+        });
+        let e = event(
+            USER,
+            delta as u64 + 100,
+            "user.request",
+            json!({"intent":"try"}),
+        );
+        rig.actions.clear();
+        router
+            .wake(&mut Context::new(&mut rig, 1, 1, 42), &[e])
+            .unwrap();
+        let body = rig
+            .actions
+            .iter()
+            .find(|a| a.capability == "body.advance")
+            .cloned();
+        assert_eq!(body.is_some(), delta < 3);
+        if let Some(a) = body {
+            let receipt = rig.queue_receipt(&a, BODY, "action.outcome", json!({"status":"failed"}));
+            router
+                .wake(&mut Context::new(&mut rig, 2, 2, 42), &[receipt])
+                .unwrap();
+            assert_eq!(
+                rig.field("forbidden").as_array().unwrap().len(),
+                delta as usize + 1
+            );
+        }
+    }
+}
 type Read = Result<Option<Vec<u8>>, HostError>;
 const INBOX: &str = "/data/inbox.jsonl";
 fn event(source: &str, seq: u64, kind: &str, p: Value) -> Event {

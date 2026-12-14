@@ -121,6 +121,7 @@ impl Router {
     fn concierge_call<H: Host>(
         &self,
         ctx: &mut Context<'_, H>,
+        s: &mut State,
         mut pending: Pending,
     ) -> Result<Option<Pending>> {
         let skills: Vec<_> = self.0.skills.iter().map(|s| clip(&s.trigger, 32)).collect();
@@ -128,13 +129,14 @@ impl Router {
         if system.len() + pending.data.len() > MAX_PROMPT_BYTES {
             return Ok(None);
         }
+        s.asked_again = s.tried.ask(&situation(&s.world)?, s.tried_tick);
         pending.id = ctx.next_id()?;
         let request = LlmRequest {
             id: pending.id.clone(),
             correlation_id: pending.correlation.clone(),
             capability: "llm.complete".into(),
             model: "concierge".into(),
-            input: map(json!({"system":system,"user":pending.data}))?,
+            input: map(json!({"system":system,"user":pending.data,"asked_again":s.asked_again}))?,
         };
         Ok(ctx.llm(&request).is_ok().then_some(pending))
     }
@@ -189,7 +191,7 @@ impl Router {
             data,
             loaded: false,
         };
-        s.concierge.pending = self.concierge_call(ctx, pending)?;
+        s.concierge.pending = self.concierge_call(ctx, s, pending)?;
         s.concierge.changed = true;
         if s.concierge.pending.is_none() {
             self.concierge_face(ctx, s, e, &user, FALLBACK)?;
@@ -252,7 +254,7 @@ impl Router {
             let user = pending.user.clone();
             pending.loaded = true;
             pending.data = data.to_string();
-            s.concierge.pending = self.concierge_call(ctx, pending)?;
+            s.concierge.pending = self.concierge_call(ctx, s, pending)?;
             if s.concierge.pending.is_some() {
                 return Ok(());
             }
