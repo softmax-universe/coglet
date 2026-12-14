@@ -42,6 +42,9 @@ fn memory_operation(op: &str) -> bool {
         "memory.source.bind" | "memory.grant.provision" | "memory.grant.revoke"
     )
 }
+fn worker_capability_operation(op: &str) -> bool {
+    matches!(op, "worker.capability.grant" | "worker.capability.revoke")
+}
 
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -70,7 +73,7 @@ impl Provisioning {
         if self.uid != service_uid
             || !super::valid("source-id", &json!(self.actor))
             || self.max_window_ms > 300000
-            || self.operations.len() > 11
+            || self.operations.len() > 13
             || self.grants.len() > 256
             || self.operations.iter().enumerate().any(|(i, op)| {
                 !matches!(
@@ -84,6 +87,7 @@ impl Provisioning {
                         | "stop"
                         | "status"
                 ) && !memory_operation(op)
+                    && !worker_capability_operation(op)
                     || self.operations[..i].contains(op)
             })
             || self.grants.iter().any(|g| {
@@ -150,6 +154,23 @@ impl Provisioning {
                 )
             }),
             Some("grant.provision" | "grant.revoke") => self.permits_grant(p),
+            Some(op) if worker_capability_operation(op) => {
+                let Some(sup) = p["supervisor"].as_str() else {
+                    return false;
+                };
+                let Some(wrk) = p["worker"].as_str() else {
+                    return false;
+                };
+                sup != wrk
+                    && self
+                        .grants
+                        .iter()
+                        .any(|g| g.method == "hub.events" && g.target.as_deref() == Some(sup))
+                    && self
+                        .grants
+                        .iter()
+                        .any(|g| g.method == "hub.events" && g.target.as_deref() == Some(wrk))
+            }
             Some("enrollment.window") => p["duration_ms"]
                 .as_u64()
                 .is_some_and(|n| n <= self.max_window_ms),

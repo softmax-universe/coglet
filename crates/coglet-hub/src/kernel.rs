@@ -622,15 +622,15 @@ impl Kernel {
         let boundary = self.boundary.clone();
         let changed = self.changed.clone();
         self.work(move|s| {
-            // Serialize revocation with each synchronous poll of transport dispatch,
-            // never with an entire network wait. No request can resume writing after
-            // the revocation commit; already sent effects remain explicitly unknown.
+            // Serialize revocation with each synchronous transport poll (never an entire wait);
+            // no request can write post-commit, while already sent effects remain unknown.
             let mut fence = boundary.lock().map_err(|_| Error::Denied)?;
             s.record(json!({"method":"operator.revoke_peer","peer":peer.to_string(),"outcome":"requested"}))?;
             s.authority.configure_local(|_| -> Result<()> {
                 let tx = s.store.db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
                 Authority::revoke_peer_in(&tx, peer)?;
                 tx.execute("DELETE FROM presence_peer_grants WHERE peer=?1", params![peer.to_string()])?;
+                crate::mail_routing::revoke_all_for_peer_in(&tx, &peer.to_string())?;
                 crate::operator::private::attach_purge_authority_in(&tx, &peer.to_string(), None, None)?;
                 audit(&tx, json!({"method":"operator.revoke_peer","peer":peer.to_string(),"outcome":"applied"}))?;
                 tx.commit()?;

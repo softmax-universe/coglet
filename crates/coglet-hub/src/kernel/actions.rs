@@ -55,6 +55,58 @@ impl State {
         }
         Ok(r)
     }
+
+    fn authorize_hub_routing_caller(
+        &self,
+        peer: EndpointId,
+        supervisor: &str,
+        context: &Value,
+    ) -> Result<(String, Option<String>)> {
+        if !valid("hub-context", context) {
+            return Err(Error::Invalid);
+        }
+        let actor = context["actor"].as_str().ok_or(Error::Invalid)?;
+        // Enforce hosted-source self-binding: a device hosting `supervisor` can
+        // never assert another actor's identity when mutating `hub.routing`.
+        if actor != supervisor {
+            return Err(Error::Denied);
+        }
+        let ticket = context["ticket"].as_str().map(str::to_owned);
+        let reg = self
+            .authorize(peer, supervisor, "hub.events")
+            .map_err(|_| Error::Denied)?;
+        if let Some(ref t) = ticket {
+            let ended: bool = self.store.db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM ended_tickets WHERE actor=?1 AND ticket=?2)",
+                params![actor, t],
+                |r| r.get(0),
+            )?;
+            if ended {
+                return Err(Error::Denied);
+            }
+        }
+        if !reg.actions.iter().any(|g| {
+            g.actor == actor
+                && g.ticket == ticket
+                && g.capability == coglet_types_current::mail_routing::HUB_ROUTING_CAPABILITY
+        }) {
+            return Err(Error::Denied);
+        }
+        let scope = coglet_proto::authority::Scope {
+            actor: actor.to_owned(),
+            ticket: ticket.clone(),
+        };
+        let grant = coglet_proto::authority::Grant {
+            method: "hub.events".into(),
+            target: Some(supervisor.to_owned()),
+            expires: 0,
+            generation: reg.grant_generation,
+        };
+        self.authority
+            .authorize_scope(peer, &scope, &grant, (self.clock)())
+            .map_err(|_| Error::Denied)?;
+        Ok((actor.to_owned(), ticket))
+    }
 }
 impl Kernel {
     /// Trusted local operator only. A ticket tombstone is permanent for this identity.
@@ -244,6 +296,89 @@ impl Kernel {
         result["correlation_id"] = json!(id);
         self.work(move |s| s.finish_action(&target, &id, result))
             .await
+    }
+
+    /// Trusted local operator API: grant `cap.supervisor` an external worker
+    /// capability over `cap.worker` after verifying both coglets are registered
+    /// on this Hub and belong to the same cogent whenever presence is active.
+    pub async fn grant_worker_capability(
+        &self,
+        cap: crate::mail_routing::HubWorkerCapability,
+    ) -> Result<()> {
+        let changed = self.changed.clone();
+        self.work(move |s| {
+            s.store.grant_worker_capability(&cap)?;
+            changed.send_modify(|v| *v = v.wrapping_add(1));
+            Ok(())
+        })
+        .await
+    }
+
+    /// Trusted local operator API: revoke `supervisor`'s external worker
+    /// capability over `worker`, atomically scrubbing clauses targeting `worker`
+    /// back to `self`.
+    pub async fn revoke_worker_capability(&self, supervisor: &str, worker: &str) -> Result<bool> {
+        let supervisor = supervisor.to_owned();
+        let worker = worker.to_owned();
+        let changed = self.changed.clone();
+        self.work(move |s| {
+            let removed = s.store.revoke_worker_capability(&supervisor, &worker)?;
+            if removed {
+                changed.send_modify(|v| *v = v.wrapping_add(1));
+            }
+            Ok(removed)
+        })
+        .await
+    }
+
+    /// Trusted local runtime-adapter API: apply a `hub.routing` `replace` or
+    /// git-style `diff` action after intersecting `hub.events` peer & delegation
+    /// authority (against Unix authority time `s.clock`), hosted-source
+    /// `actor == supervisor` scope authority, and `runtime_clock` (in the
+    /// supervisor runtime's logical microsecond epoch, never Unix seconds)
+    /// against `action.deadline`.
+    pub async fn apply_hub_routing(
+        &self,
+        peer: EndpointId,
+        action: Value,
+        context: Value,
+        runtime_clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
+    ) -> Result<Value> {
+        let changed = self.changed.clone();
+        self.work(move |s| {
+            if !valid("action", &action) {
+                return Err(Error::Invalid);
+            }
+            if action["capability"] != coglet_types_current::mail_routing::HUB_ROUTING_CAPABILITY {
+                return Err(Error::Denied);
+            }
+            let supervisor = action["coglet"].as_str().ok_or(Error::Invalid)?.to_owned();
+            let (actor, ticket) = s.authorize_hub_routing_caller(peer, &supervisor, &context)?;
+            let logical_now = runtime_clock();
+            let tx = s
+                .store
+                .db
+                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            let outcome = crate::mail_routing::apply_hub_routing_in(
+                &tx,
+                &supervisor,
+                &action,
+                &crate::mail_routing::RouteApplyOptions {
+                    actor: &actor,
+                    ticket: ticket.as_deref(),
+                    runtime_logical_now: logical_now,
+                    trusted_unix: (s.clock)(),
+                    require_clock: true,
+                    require_live_authority: true,
+                },
+            )?;
+            tx.commit()?;
+            if outcome.is_ok() {
+                changed.send_modify(|v| *v = v.wrapping_add(1));
+            }
+            outcome
+        })
+        .await
     }
 }
 impl State {
