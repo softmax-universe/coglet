@@ -430,3 +430,16 @@ Optional paid live smoke is ignored by default. Start
 supported secret injection, then run
 `cargo test --test integration -p coglet-llm  providers::optional_live_smoke_gated_on_secret -- --ignored`.
 No direct-endpoint fallback and no real credential/call in the default suite.
+
+## Think scheduling (`think_queue`)
+
+`think_queue::ThinkQueue` is an opt-in, host-side scheduling boundary for idea #381
+(`docs/ideas/think-scheduling-and-prefix-cache.md`). It is pure state: the host injects a
+monotonic millisecond clock into every call, polls at `next_wake()`, and reports
+`complete`/`cancel` explicitly. It has no threads, timers or sleeps, no guest ABI and no
+grant/budget logic; admitted thinks still go through the existing gateway limits.
+Ranking is score x recency (floor 0.51, linear to 1 over half the rethink interval), ties
+by `rank`, arrival then coglet id; effective scores below epsilon are dropped. A route with
+a decoding slot starts new thinks together only when idle or `batch_wait_ms` after the
+window opened. Prompt prefix layout stays in `sdk/fast-loop/src/prompt.rs`. Live
+provider prefix-cache hit-rate measurement is not qualified here (no spend).
