@@ -37,8 +37,14 @@ impl Attempts {
 }
 impl Tried {
     fn make_room(&mut self, situation: &str) {
-        if self.situations.len() >= MAX_SITUATIONS && !self.situations.contains_key(situation)
-            && let Some(oldest) = self.situations.iter().min_by_key(|(_, s)| s.last).map(|(k, _)| k.clone()) {
+        if self.situations.len() >= MAX_SITUATIONS
+            && !self.situations.contains_key(situation)
+            && let Some(oldest) = self
+                .situations
+                .iter()
+                .min_by_key(|(_, s)| s.last)
+                .map(|(k, _)| k.clone())
+        {
             self.situations.remove(&oldest);
         }
     }
@@ -92,7 +98,9 @@ mod tests {
         t.note("s", "a", "k", false, 2);
         assert!(t.refused("s", "a", "k", 3001));
         assert!(!t.refused("s", "a", "k", 3002));
-        for n in 0..6 { assert_eq!(t.ask("s", n), n == 5); }
+        for n in 0..6 {
+            assert_eq!(t.ask("s", n), n == 5);
+        }
         assert!(!t.ask("s", 605));
     }
     #[test]

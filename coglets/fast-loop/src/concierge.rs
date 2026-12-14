@@ -129,7 +129,10 @@ impl Router {
         if system.len() + pending.data.len() > MAX_PROMPT_BYTES {
             return Ok(None);
         }
-        s.asked_again = s.tried.ask(&situation(&s.world)?, s.tried_tick);
+        s.asked_again = s.tried.ask(
+            &coglet_fast_loop::policy::situation(&s.world)?,
+            s.tried_tick,
+        );
         pending.id = ctx.next_id()?;
         let request = LlmRequest {
             id: pending.id.clone(),
