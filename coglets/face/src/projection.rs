@@ -201,6 +201,7 @@ pub(crate) fn route<H: Host>(
     own: &str,
     s: &mut Projection,
     events: &[Event],
+    awake: bool,
 ) -> Result<(), HostError> {
     let Some(raw) = ctx.read_file(CONFIG)? else {
         if s.config.is_some() {
@@ -448,7 +449,9 @@ pub(crate) fn route<H: Host>(
     }
     // Coalesce a batch to the latest reply, and never open a second stream until
     // the previous action's terminal outcome (not mere synthesis/admission).
-    if c.voice != Voice::Off && !s.muted && !interrupted {
+    // An asleep room Face speaks to nobody: the reply is dropped, the HUD and
+    // deck above still update. (Projection prose already rejects any `/`.)
+    if c.voice != Voice::Off && !s.muted && !interrupted && awake {
         if spoken.is_some() {
             s.waiting = spoken;
         }

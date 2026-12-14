@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 
 pub mod grounding;
 pub mod projection;
+pub mod room;
 pub mod tools;
 mod work;
 
@@ -33,6 +34,12 @@ struct State {
     work: work::WorkState,
     sources: BTreeMap<String, Capture>,
     last_step: Option<u64>,
+    /// Last router presence verdict (shared-room mode only).
+    #[serde(default, skip_serializing_if = "room::RoomState::is_empty")]
+    room: room::RoomState,
+    /// Installed shared-room config, loaded fresh each wake; never persisted.
+    #[serde(skip)]
+    room_cfg: Option<room::Config>,
     /// Next unconsumed `/data/inbox.jsonl` index. Absent in states written
     /// before router speech existed.
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -119,6 +126,21 @@ fn identity<H: Host>(ctx: &mut Context<'_, H>) -> Result<String, HostError> {
     }
     Ok(identity.coglet)
 }
+/// Optional shared-room config. Absent = plain Face; present but malformed fails closed.
+fn room_config<H: Host>(ctx: &mut Context<'_, H>) -> Result<Option<room::Config>, HostError> {
+    let Some(bytes) = ctx.read_file(room::CONFIG)? else {
+        return Ok(None);
+    };
+    if bytes.len() > 2048 {
+        return Err(HostError::ResourceExhausted);
+    }
+    let cfg: room::Config =
+        serde_json::from_slice(&bytes).map_err(|_| HostError::InvalidArgument)?;
+    if !cfg.valid() {
+        return Err(HostError::InvalidArgument);
+    }
+    Ok(Some(cfg))
+}
 fn load<H: Host>(ctx: &mut Context<'_, H>) -> Result<State, HostError> {
     let Some(bytes) = ctx.read_file(STATE_PATH)? else {
         return Ok(State::default());
@@ -188,8 +210,16 @@ fn say_from_router<H: Host>(
             return Err(HostError::InvalidArgument);
         }
         if index >= state.inbox_cursor && index < end {
+            if row["event"]["kind"] == room::PRESENCE_KIND
+                && row["event"]["source"].as_str().is_some_and(router_source)
+                && let Some(cfg) = &state.room_cfg
+            {
+                state
+                    .room
+                    .observe(cfg, &row["event"]["payload"], ctx.logical_time);
+            }
             if !projecting {
-                say_row(ctx, own, &row)?;
+                say_row(ctx, own, &row, state.room_cfg.is_some())?;
             }
             if projecting
                 && matches!(
@@ -226,6 +256,7 @@ fn say_row<H: Host>(
     ctx: &mut Context<'_, H>,
     own: &str,
     row: &serde_json::Value,
+    room: bool,
 ) -> Result<(), HostError> {
     let event = &row["event"];
     let router = event["source"].as_str().is_some_and(router_source);
@@ -244,6 +275,15 @@ fn say_row<H: Host>(
     if text.trim().is_empty() || text.len() > MAX_TEXT_BYTES {
         return Ok(());
     }
+    // Router prose can carry injected commands; room mode filters egress.
+    let text = if room {
+        let Some(text) = room::egress(text, 0) else {
+            return Ok(());
+        };
+        text
+    } else {
+        text.to_string()
+    };
     let id = ctx.next_id()?;
     let stream = ctx.next_id()?;
     ctx.emit(&Action {
@@ -253,7 +293,7 @@ fn say_row<H: Host>(
         args: BTreeMap::from([
             ("stream".into(), Value::Text(stream)),
             ("chunk".into(), Value::Integer(0.into())),
-            ("text".into(), Value::Text(text.into())),
+            ("text".into(), Value::Text(text)),
             ("final".into(), Value::Bool(true)),
         ]),
         deadline: ctx
@@ -390,6 +430,10 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         return Err(HostError::Conflict);
     }
     state.last_step = Some(ctx.step);
+    state.room_cfg = room_config(ctx)?;
+    if state.room_cfg.is_none() {
+        state.room = room::RoomState::default();
+    }
     let realtime_route = ctx
         .read_file("/code/face/realtime.json")?
         .map(|raw| {
@@ -440,7 +484,10 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         &mut projection_events,
         projecting,
     )?;
-    projection::route(ctx, &own, &mut state.projection, &projection_events)?;
+    // Room mode sleeps (no provider session, no spoken reply) unless a fresh
+    // router presence snapshot saw a human; plain Faces are always awake.
+    let awake = state.room_cfg.is_none() || state.room.awake(ctx.logical_time);
+    projection::route(ctx, &own, &mut state.projection, &projection_events, awake)?;
     route_tools(ctx, &own, &mut state, &work_events)?;
     for event in events {
         if !matches!(
@@ -476,7 +523,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 capture.revision = 0;
                 capture.closed = false;
                 capture.provider = false;
-                if let Some(route) = realtime_route {
+                if let Some(route) = realtime_route.filter(|_| awake) {
                     let id = ctx.next_id()?;
                     let session = ctx.next_id()?;
                     capture.open_action = Some(id.clone());
@@ -523,6 +570,17 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         while !transcript.is_char_boundary(end) {
             end -= 1;
         }
+        let mut spoken = transcript[..end].to_string();
+        if let Some(cfg) = &state.room_cfg {
+            // Vocative-only: stay silent unless this line names us.
+            if !awake || !room::addresses(&spoken, &cfg.names) {
+                continue;
+            }
+            let Some(safe) = room::egress(&spoken, 0) else {
+                continue;
+            };
+            spoken = safe;
+        }
         let id = ctx.next_id()?;
         let stream = ctx.next_id()?;
         ctx.emit(&Action {
@@ -532,7 +590,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
             args: BTreeMap::from([
                 ("stream".into(), Value::Text(stream)),
                 ("chunk".into(), Value::Integer(0.into())),
-                ("text".into(), Value::Text(transcript[..end].into())),
+                ("text".into(), Value::Text(spoken)),
                 ("final".into(), Value::Bool(true)),
             ]),
             deadline: ctx
