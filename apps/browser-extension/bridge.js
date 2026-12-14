@@ -506,7 +506,7 @@ export class BrowserBridge {
       }
       try {
         const settled = await this.settle(tab.id, epoch);
-        assert(originOf(settled.url) === originOf(tab.url), 'conflict', 'origin changed while loading');
+        assert(originOf(settled.url) === originOf(a.url), 'conflict', 'origin changed while loading');
         return await this.snapshot(tab.id, ctx, {max_nodes: 128});
       } catch (e) {
         // A failed wait (including a redirect rejected by snapshot) must not
