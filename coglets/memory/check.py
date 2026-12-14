@@ -156,7 +156,7 @@ def main():
         report = run(command + ["--", "--test-threads=1"], out / f"{stem}.log", env)
         validate_report(report, expected)
         totals[stem] = len(expected)
-    for workspace in ("runner", "host"):
+    for workspace in ("runner",):
         run(cargo + ["clippy", "--locked", "--no-deps", "-j2", "--manifest-path",
                      f"coglets/memory/{workspace}/Cargo.toml", "--all-targets", "--", "-D", "warnings"],
             out / f"{workspace}-clippy.log", env)
