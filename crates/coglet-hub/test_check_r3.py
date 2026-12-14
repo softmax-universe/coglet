@@ -314,7 +314,7 @@ class OperatorInventoryTests(unittest.TestCase):
                 (root / name).write_text("synthetic parser control only")
             for control in check.M3_SEAM_TESTS | check.M3_ROLLBACK_TESTS | check.M3_REMAINING_TESTS:
                 log = root / f"{control}.log"
-                log.write_text(f"test {control} ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out\n")
+                log.write_text(f"test operator_saga::{control} ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out\n")
             for world, gate in check.M3_TESTS.items():
                 p = root / world; p.mkdir()
                 blob = b"synthetic raw acquisition control only"
@@ -326,7 +326,7 @@ class OperatorInventoryTests(unittest.TestCase):
                 (p / "evaluated.json").write_text(json.dumps({"evaluation": record}))
                 for name in (("applied.json", "patch.json") if world == "gridbot" else ("rejected.json",)):
                     (p / name).write_text("synthetic parser control only")
-                (root / f"{gate}.log").write_text(f"test {gate} ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out\n")
+                (root / f"{gate}.log").write_text(f"test operator_saga::{gate} ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out\n")
             # Synthetic parser bytes, never native qualification evidence.
             for mode in range(1, 5):
                 p = root / f"rollback-{mode}"; p.mkdir()

@@ -251,6 +251,7 @@ def main():
         "database_receiver::trusted_local_database_manage_step_absent_ticket",
         "database_receiver::trusted_local_database_marker_recovery_rejects_conflicts_before_wal_mutation",
     }
+    receiver_names = {"device_lifecycle::" + name for name in receiver_names}
     receiver = run("database-receiver", ["cargo", "test", "--locked", "-p", "coglet-runtime",
         "--features", "private-ownership-foundation,native-engine,coglet-hub/private-ownership-foundation", "--test", "device", "device_lifecycle::database_receiver",
         "--", "--test-threads=1"])

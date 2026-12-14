@@ -119,13 +119,13 @@ def m3_files(root):
         text = (root / f"{control}.log").read_text()
         counts = re.findall(r"(\d+) filtered out", text)
         assert len(counts) == 1
-        validate_report(text, {control}, int(counts[0]))
+        validate_report(text, {"operator_saga::" + control}, int(counts[0]))
         expected.add(f"{control}.log")
     for world, gate in M3_TESTS.items():
         text = (root / f"{gate}.log").read_text()
         counts = re.findall(r"(\d+) filtered out", text)
         assert len(counts) == 1
-        validate_report(text, {gate}, int(counts[0]))
+        validate_report(text, {"operator_saga::" + gate}, int(counts[0]))
         names = {"factory.json", "proposal.json", "evaluation.cbor", "evaluated.json"}
         names |= {"applied.json", "patch.json"} if world == "gridbot" else {"rejected.json"}
         record = json.loads((root / world / "evaluated.json").read_text())["evaluation"]
@@ -479,7 +479,10 @@ def runtime():
     source = Path(os.environ["COGLET_R3_PUBLICATION_DIR"])
     head, run_id, attempt = identity()
     verify_manifest(source, publication_files(source), head, run_id, attempt)
-    validate_report((source / "build.log").read_text(), BUILD_TESTS)
+    build_log = (source / "build.log").read_text()
+    build_filtered = re.findall(r"(\d+) filtered out", build_log)
+    assert len(build_filtered) == 1
+    validate_report(build_log, {"build::" + name for name in BUILD_TESTS}, int(build_filtered[0]))
     out = Path(os.environ["COGLET_R3_RUNTIME_DIR"])
     out.mkdir(parents=True, exist_ok=False)
     (out / "rustc.txt").write_text(subprocess.check_output(["rustc", "-vV"], cwd=ROOT, text=True))
