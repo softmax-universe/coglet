@@ -49,6 +49,30 @@ class ReportTests(unittest.TestCase):
                 result = self.parse([sample(i, step_ns=v) for i, v in enumerate(values)])
                 self.assertEqual(result["step_ns"], dict(zip(("p50", "p99", "max"), expected)))
 
+    def test_warmup_after_measurement_rejected(self):
+        for flags, line in [([False, True, False], 2),
+                            ([True, False, True], 3),
+                            ([False, True], 2)]:
+            with self.subTest(flags=flags), self.assertRaisesRegex(
+                    report.InvalidRun,
+                    f"^line {line}: warmup after measurement begins$"):
+                self.parse([sample(i, warmup=flag) for i, flag in enumerate(flags)])
+
+    def test_zero_warmup_valid(self):
+        result = self.parse([sample(0), sample(1)], 2)
+        self.assertEqual(result["warmup_count"], 0)
+        self.assertEqual(result["measured_count"], 2)
+        self.assertEqual(result["step_ns"], dict(p50=1, p99=2, max=2))
+
+    def test_initial_warmup_prefix_valid(self):
+        rows = [sample(i, warmup=i < 2, step_ns=999 if i < 2 else i,
+                       missed_slot=i < 2) for i in range(4)]
+        result = self.parse(rows, 2)
+        self.assertEqual(result["warmup_count"], 2)
+        self.assertEqual(result["measured_count"], 2)
+        self.assertEqual(result["step_ns"], dict(p50=2, p99=3, max=3))
+        self.assertEqual(result["missed_slots"], 0)
+
     def test_required_fields(self):
         for field in report.REQUIRED:
             row = sample()
@@ -146,6 +170,20 @@ class CliTests(unittest.TestCase):
         text = self.invoke(data)
         self.assertEqual(text.returncode, 0, text.stderr)
         self.assertIn("step_ns: p50=1 p99=1 max=1", text.stdout)
+
+    def test_interleaved_warmup_cli_nonzero(self):
+        private = "private-row-value-not-for-diagnostics"
+        data = encode([sample(i, warmup=flag, run_id=private, host=private,
+                              phases_ns={private: 1})
+                       for i, flag in enumerate([False, True, False])]).encode()
+        for args in ((), ("--json",)):
+            with self.subTest(args=args):
+                result = self.invoke(data, *args)
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(result.stdout, "")
+                self.assertEqual(result.stderr,
+                                 "step-cost: line 2: warmup after measurement begins\n")
+                self.assertNotIn(private, result.stderr)
 
     def test_negative_cli_no_partial_output(self):
         for data, args in [(b"{", []), (b"\xff", []),
