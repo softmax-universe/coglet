@@ -621,7 +621,8 @@ fn speech_is_coalesced_and_outcome_fenced_at_the_real_adapter_boundary() {
         1,
         &[
             focus(1, "castle"),
-            report(1, "castle", "working", 3, 10),
+            // One chat message here leaves room for the queued feature reply
+            // under Words' two-message bound.
             report(2, "castle", "needs_help", 3, 10),
         ],
     )
