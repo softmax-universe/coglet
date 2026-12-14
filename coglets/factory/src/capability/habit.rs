@@ -235,7 +235,13 @@ pub fn crystallize_habit(
         }
         let mut before = &episode.initial_state;
         for action in &episode.actions {
-            if !allowed_primitives.contains(&action.invocation.primitive)
+            // Applicability must hold before every emitted action, exactly as
+            // HabitRun enforces it. Do not compile an unreplayable training trace.
+            if !cluster
+                .state_predicates
+                .iter()
+                .all(|p| p.matches(&episode.request, before))
+                || !allowed_primitives.contains(&action.invocation.primitive)
                 || !super::script::name(&action.invocation.primitive)
                 || action
                     .invocation

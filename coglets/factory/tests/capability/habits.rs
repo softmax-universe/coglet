@@ -217,7 +217,7 @@ fn habit_surprise_verifies_each_step_and_final_result_before_completion() {
 
 #[test]
 fn habit_compiler_rejects_unconfirmed_duplicate_ungrounded_and_single_scene_clusters() {
-    for mutation in 0..9 {
+    for mutation in 0..10 {
         let mut h = TestHost::new();
         configure(&mut h);
         let mut data = cluster();
@@ -243,9 +243,16 @@ fn habit_compiler_rejects_unconfirmed_duplicate_ungrounded_and_single_scene_clus
                     }
                 }
             }
-            _ => {
+            8 => {
                 data["episodes"][0]["actions"][0]["invocation"]["args"]["point"] =
                     json!("unexplained")
+            }
+            _ => {
+                // Both ExpectedResults still verify, but the second action
+                // would abstain on the applicability predicate during replay.
+                for episode in data["episodes"].as_array_mut().unwrap() {
+                    episode["actions"][0]["after"]["ready"] = json!(false);
+                }
             }
         }
         let wake = inbox(&mut h, habit_command(data), 1);
