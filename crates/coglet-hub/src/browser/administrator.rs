@@ -176,5 +176,5 @@ impl Channel {
 }
 
 #[cfg(test)]
-#[path = "browser_administrator_tests.rs"]
+#[path = "administrator_tests.rs"]
 mod tests;

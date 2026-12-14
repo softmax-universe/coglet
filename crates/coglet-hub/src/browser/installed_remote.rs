@@ -409,7 +409,9 @@ impl BrowserInstalledRouter {
                 role,
                 epoch,
                 start_now,
-                start.checked_add(30_000_000).ok_or(Error::Full)?,
+                start
+                    .checked_add(crate::browser::LEASE_US)
+                    .ok_or(Error::Full)?,
             )?;
         }
         {

@@ -43,15 +43,12 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 mod adapter;
-mod browser;
-mod browser_delivery;
-mod browser_local;
-#[allow(dead_code)] // wired by the stacked hub PR
-pub(crate) mod browser_poll;
-#[allow(dead_code)] // wired by the stacked hub PR
-pub(crate) mod browser_remote;
-pub use browser_remote::BrowserRemoteSettings;
-mod browser_receiver;
+#[path = "../browser/mod.rs"]
+pub mod browser_impl;
+pub use browser_impl::remote::BrowserRemoteSettings;
+use browser_impl::{binding as browser, delivery as browser_delivery, local as browser_local};
+#[allow(dead_code)]
+pub(crate) use browser_impl::{poll as browser_poll, remote as browser_remote};
 pub mod catalog;
 pub use browser::BrowserRequestPin;
 pub(crate) use browser::validate_peering_intent;
@@ -349,7 +346,7 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
 }
 
 #[allow(dead_code)] // wired by the stacked hub PR
-mod browser_recovery;
+use browser_impl::recovery as browser_recovery;
 #[allow(unused_imports)]
 pub(crate) use browser_recovery::retire_browser_local_in;
 

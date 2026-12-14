@@ -21,12 +21,12 @@ pub(crate) struct BrowserRemote {
     settings: BrowserRemoteSettings,
     lease: Option<Lease>,
 }
-pub(super) struct Lease {
-    pub(super) id: String,
-    pub(super) channel_binding: [u8; 32],
-    pub(super) until: Instant,
-    pub(super) anchor: (Instant, u64),
-    pub(super) epoch: [u64; 2],
+pub(in crate::work_router) struct Lease {
+    pub(in crate::work_router) id: String,
+    pub(in crate::work_router) channel_binding: [u8; 32],
+    pub(in crate::work_router) until: Instant,
+    pub(in crate::work_router) anchor: (Instant, u64),
+    pub(in crate::work_router) epoch: [u64; 2],
     registration: Value,
 }
 
@@ -51,13 +51,7 @@ impl browser::Readiness for DeviceReadiness {
     }
 }
 
-pub(super) fn exact(value: &Value, keys: &[&str]) -> Result<()> {
-    value
-        .as_object()
-        .filter(|map| map.len() == keys.len() && keys.iter().all(|key| map.contains_key(*key)))
-        .map(|_| ())
-        .ok_or(Error::Invalid)
-}
+pub(in crate::work_router) use super::validation::exact;
 
 /// The only failure the compiled browser-work principal may publish: the fixed
 /// redacted message, non-retryable, optional unknown-effect detail, no extras.
@@ -292,7 +286,9 @@ impl BrowserRemote {
                     role,
                     coglet: w.target.clone(),
                     grant_epoch: epoch,
-                    expires_us: clock.checked_add(30_000_000).ok_or(Error::Full)?,
+                    expires_us: clock
+                        .checked_add(crate::browser::LEASE_US)
+                        .ok_or(Error::Full)?,
                     witness: WitnessPin::of(w),
                 })?;
                 epochs[i] = epoch;
@@ -302,7 +298,7 @@ impl BrowserRemote {
             self.lease = Some(Lease {
                 id,
                 channel_binding,
-                until: started + Duration::from_secs(30),
+                until: started + Duration::from_micros(crate::browser::LEASE_US),
                 anchor: (started, clock),
                 epoch: epochs,
                 registration: registration.clone(),
@@ -956,5 +952,5 @@ impl Store {
 }
 
 #[cfg(test)]
-#[path = "browser_remote_tests.rs"]
+#[path = "remote_tests.rs"]
 mod tests;
