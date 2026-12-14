@@ -192,7 +192,8 @@ fn say_from_router<H: Host>(
             return Err(HostError::InvalidArgument);
         }
         if index >= state.inbox_cursor && index < end {
-            if row["event"]["kind"] == "face.human_turn"
+            if !projecting
+                && row["event"]["kind"] == "face.human_turn"
                 && row["sender"].as_str().is_some_and(router_source)
             {
                 state.words.human_replied();

@@ -201,7 +201,7 @@ fn one_real_receipt_stream_projects_hud_deck_inspectors_and_live_chat() {
         "I'm learning to build bridges.",
     ));
     let wake = inbox(&mut m, &stream);
-    let actions = run(&mut m, 1, &[wake.clone()]).unwrap();
+    let actions = run(&mut m, 1, std::slice::from_ref(&wake)).unwrap();
     assert_eq!(
         args(last(&actions, "face.hud"))["text"],
         "Build a castle (30% · 3/10)"
@@ -895,6 +895,44 @@ fn acknowledged_slow_preamble_updates_progress_without_duplicate_chat_or_speech(
             .iter()
             .all(|a| !matches!(a.capability.as_str(), "face.chat" | "speech.speak_chunk"))
     );
+}
+
+#[test]
+fn batched_human_turn_resets_only_after_earlier_capped_messages() {
+    let mut m = setup("off");
+    let say = |seq| {
+        event(
+            ROUTER,
+            "face.say",
+            seq,
+            json!({"text":format!("update {seq}"),"keep":null}),
+        )
+    };
+    let mut rows = vec![say(1), say(2)];
+    let w = inbox(&mut m, &rows);
+    let initial = run(&mut m, 1, &[w]).unwrap();
+    assert_eq!(
+        initial
+            .iter()
+            .filter(|a| a.capability == "face.chat")
+            .count(),
+        2
+    );
+    rows.extend([
+        say(3),
+        say(4),
+        event(ROUTER, "face.human_turn", 5, json!({})),
+        say(6),
+        say(7),
+    ]);
+    let w = inbox(&mut m, &rows);
+    let actions = run(&mut m, 2, &[w]).unwrap();
+    let chats: Vec<_> = actions
+        .iter()
+        .filter(|a| a.capability == "face.chat")
+        .map(|a| args(a)["text"].clone())
+        .collect();
+    assert_eq!(chats, vec![json!("update 6"), json!("update 7")]);
 }
 
 #[test]

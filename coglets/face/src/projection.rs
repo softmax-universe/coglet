@@ -270,14 +270,13 @@ pub(crate) fn route<H: Host>(
         } else if e.kind == "speech.barge_in" {
             s.muted = true;
             interrupted = true;
-        } else if s.utterance.as_deref() == e.payload.get("utterance").and_then(|v| v.as_text()) {
-            if let Ok(rev) = super::revision(&e.payload) {
-                if rev > s.revision {
-                    s.revision = rev;
-                    if e.kind == "speech.end" {
-                        s.muted = false;
-                    }
-                }
+        } else if s.utterance.as_deref() == e.payload.get("utterance").and_then(|v| v.as_text())
+            && let Ok(rev) = super::revision(&e.payload)
+            && rev > s.revision
+        {
+            s.revision = rev;
+            if e.kind == "speech.end" {
+                s.muted = false;
             }
         }
     }
@@ -458,24 +457,24 @@ pub(crate) fn route<H: Host>(
         if spoken.is_some() {
             s.waiting = spoken;
         }
-        if s.active_speech.is_none() {
-            if let Some(reply) = s.waiting.take().filter(|r| ctx.logical_time < r.deadline) {
-                let id = ctx.next_id()?;
-                let stream = ctx.next_id()?;
-                let args = serde_json::from_value(
-                    json!({"stream":stream,"chunk":0,"text":reply.text,"final":true}),
-                )
-                .map_err(|_| bad())?;
-                ctx.emit(&coglet_guest_rust::Action {
-                    id: id.clone(),
-                    coglet: own.into(),
-                    capability: "speech.speak_chunk".into(),
-                    args,
-                    deadline: reply.deadline,
-                    correlation_id: reply.correlation,
-                })?;
-                s.active_speech = Some(id);
-            }
+        if s.active_speech.is_none()
+            && let Some(reply) = s.waiting.take().filter(|r| ctx.logical_time < r.deadline)
+        {
+            let id = ctx.next_id()?;
+            let stream = ctx.next_id()?;
+            let args = serde_json::from_value(
+                json!({"stream":stream,"chunk":0,"text":reply.text,"final":true}),
+            )
+            .map_err(|_| bad())?;
+            ctx.emit(&coglet_guest_rust::Action {
+                id: id.clone(),
+                coglet: own.into(),
+                capability: "speech.speak_chunk".into(),
+                args,
+                deadline: reply.deadline,
+                correlation_id: reply.correlation,
+            })?;
+            s.active_speech = Some(id);
         }
     }
     Ok(())
