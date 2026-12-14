@@ -37,6 +37,7 @@ PREFIXES = (
 )
 FILES = {
     "crates/coglet-mock/examples/app_surface_peer.rs",
+    "crates/coglet-mock/tests/support/app_surface_peer.rs",
     "crates/coglet-runtime/examples/qualify_apple_guest.rs",
     "crates/coglet-runtime/src/ffi.rs",
     "crates/coglet-runtime/src/surface.rs",
