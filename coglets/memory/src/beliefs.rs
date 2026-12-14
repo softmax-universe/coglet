@@ -27,7 +27,7 @@ const MAX_VALUE: usize = 256;
 
 /// Closed, bounded data check over a resolved value. Never executable.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Check {
     Present,
     Equals { value: String },
