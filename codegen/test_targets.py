@@ -12,8 +12,10 @@ class TargetTests(unittest.TestCase):
         self.assertEqual(target_rules(rules, 'rust', registry), rules)
         for target in ('python', 'swift', 'go'):
             selected = target_rules(rules, target, registry)
-            for domain in ('hub', 'sandbox', 'guest_read12'):
+            for domain in ('hub', 'guest_read12'):
                 self.assertFalse(any(k.startswith(domain + '::') for k in selected), domain)
+            # The Python simulator is a real consumer; Swift/Go have no sandbox use.
+            self.assertEqual('sandbox::gridbot-move' in selected, target == 'python')
             # Surface 0.2 retains 13 qualified DB dependencies, not DB roots/aliases.
             self.assertIn('database::db-reply', selected)
             self.assertNotIn('db-reply', selected)

@@ -14,7 +14,8 @@
   "sandbox": {
     "mode": "generated",
     "targets": [
-      "rust"
+      "rust",
+      "python"
     ]
   },
   "database": {
