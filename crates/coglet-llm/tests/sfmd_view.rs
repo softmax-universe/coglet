@@ -407,6 +407,77 @@ fn sfmd_pins_bounds_and_failed_outcomes() {
     assert_eq!(estimated_tokens("abcde"), 2);
 }
 
+// Each prerequisite is a valid 80-byte atom (88 encoded bytes).
+fn large_requirements(count: usize) -> std::collections::BTreeSet<String> {
+    (0..count).map(|n| format!("f{n:079}")).collect()
+}
+
+#[test]
+fn oversized_view_prerequisites_rejected() {
+    let mut views = catalog(0);
+    views[0].requires = large_requirements(2000);
+    // Sorted last: reaching this invalid atom would mean encoding continued
+    // beyond the budget. This distinguishes early refusal from a late check.
+    views[0].requires.insert("~invalid".into());
+    assert_eq!(Bridge::document(&views).unwrap_err(), "catalog byte budget");
+}
+
+#[test]
+fn oversized_operation_prerequisites_rejected() {
+    let mut views = catalog(0);
+    views[0].operations[0].requires = large_requirements(2000);
+    views[0].operations[0].requires.insert("~invalid".into());
+    assert_eq!(Bridge::document(&views).unwrap_err(), "catalog byte budget");
+}
+
+#[test]
+fn exact_catalog_budget_and_pin_stable() {
+    let mut facts = large_requirements(744);
+    facts.insert("z".repeat(14));
+    let mut views = vec![View {
+        name: "v".into(),
+        requires: facts,
+        operations: vec![],
+    }];
+    // Independent canonical fixture: magic, view field, fact count, sorted
+    // length-prefixed facts, operation count. No implementation-derived padding.
+    let mut expected = b"sfmd-prototype-v1".to_vec();
+    expected.extend_from_slice(&1_u64.to_be_bytes());
+    expected.push(b'v');
+    expected.extend_from_slice(&745_u64.to_be_bytes());
+    for fact in &views[0].requires {
+        expected.extend_from_slice(&(fact.len() as u64).to_be_bytes());
+        expected.extend_from_slice(fact.as_bytes());
+    }
+    expected.extend_from_slice(&0_u64.to_be_bytes());
+    assert_eq!(expected.len(), MAX_CATALOG_BYTES);
+    let bytes = Bridge::document(&views).unwrap();
+    assert_eq!(bytes, expected);
+    let pin = "sha256:39218a9a1d30ea8069d1e81513109884ca09b262eaed1bdd5ea14e3454d713dc";
+    assert_eq!(schema_pin(&expected), pin);
+    assert_eq!(Bridge::new(views.clone(), pin).unwrap().document_pin(), pin);
+    // A single extra payload byte is enough to refuse the whole catalog.
+    views[0].requires.remove(&"z".repeat(14));
+    views[0].requires.insert("z".repeat(15));
+    assert_eq!(Bridge::document(&views).unwrap_err(), "catalog byte budget");
+    assert!(Bridge::new(views, &pin).is_err());
+}
+
+#[test]
+fn multi_view_cumulative_budget() {
+    let views: Vec<_> = (0..2)
+        .map(|n| View {
+            name: format!("v{n}"),
+            requires: large_requirements(400),
+            operations: vec![],
+        })
+        .collect();
+    for view in &views {
+        assert!(Bridge::document(std::slice::from_ref(view)).unwrap().len() < MAX_CATALOG_BYTES);
+    }
+    assert_eq!(Bridge::document(&views).unwrap_err(), "catalog byte budget");
+}
+
 struct Script {
     fixture: Value,
     tape: Tape,
