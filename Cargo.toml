@@ -24,7 +24,6 @@ members = [
     "sdk/memory",
     "sdk/surface-rust",
     "hosted-memory",
-    "coglets/memory/host",
     "coglets/memory/runner",
     "coglets/factory",
     "coglets/factory/host",
