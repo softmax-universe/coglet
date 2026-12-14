@@ -60,7 +60,7 @@ tree is rejected before a new deploy patch rather than being replaced.
 Run on Linux (the fixture uses actual Unix peer credentials):
 
 ```
-cargo test --locked -p coglet-hub --test operator_saga
+cargo test --test promotion --locked -p coglet-hub  -- operator_saga::
 ```
 
 | Requirement | Named test / assertion |
@@ -96,8 +96,8 @@ acceptance and the privileged UID test are ignored in ordinary Cargo runs):
 
 ```sh
 cargo build --locked -p coglet-runtime --features native-engine --bin cogletd
-COGLET_TEST_COGLETD="$PWD/target/debug/cogletd" cargo test --locked -p coglet-hub --test operator_saga operator_cogletd_deploy_running_stop_status -- --ignored --exact
-cargo test --locked -p coglet-hub --test operator_peer_process operator_peer_uid_nonowner_subprocess -- --ignored --exact
+COGLET_TEST_COGLETD="$PWD/target/debug/cogletd" cargo test --test promotion --locked -p coglet-hub  operator_saga::operator_cogletd_deploy_running_stop_status -- --ignored --exact
+cargo test --test promotion --locked -p coglet-hub  operator_peer_process::operator_peer_uid_nonowner_subprocess -- --ignored --exact
 ```
 
 The real binary test first failed with a permanently queued deploy before the
@@ -143,8 +143,8 @@ execution is distinct from daemon output-enable/probation qualification.
 ```sh
 cargo build --locked -p coglet-transform --bins
 cargo build --locked -p coglet-runtime --features native-engine --bin cogletd
-COGLET_TEST_COGLETD="$PWD/target/debug/cogletd" cargo test --locked -p coglet-hub --test operator_saga managed_restart::managed_restart_native -- --ignored --exact --nocapture
-COGLET_TEST_COGLETD="$PWD/target/debug/cogletd" cargo test --locked -p coglet-hub --test operator_saga managed_restart::managed_restart_missed_health_native -- --ignored --exact --nocapture
+COGLET_TEST_COGLETD="$PWD/target/debug/cogletd" cargo test --test promotion --locked -p coglet-hub  operator_saga::managed_restart::managed_restart_native -- --ignored --exact --nocapture
+COGLET_TEST_COGLETD="$PWD/target/debug/cogletd" cargo test --test promotion --locked -p coglet-hub  operator_saga::managed_restart::managed_restart_missed_health_native -- --ignored --exact --nocapture
 ```
 
 Required invariant: the pinned 1000ms window, 10ms observation interval and 100ms

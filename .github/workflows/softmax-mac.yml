@@ -224,7 +224,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(rustc -vV | sed -n 's/^host: //p')" = "aarch64-apple-darwin"
-          cargo test --locked -p coglet-proto --test bundle_envelope unsupported_platform_refuses_validator_execution -- --exact
+          cargo test --test integration --locked -p coglet-proto  bundle_envelope::unsupported_platform_refuses_validator_execution -- --exact
       - name: Darwin ADAPTER SDK randomness
         run: |
           set -euo pipefail

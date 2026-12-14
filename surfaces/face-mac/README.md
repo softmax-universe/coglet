@@ -132,7 +132,7 @@ adapter supports stop only; `over-talk-duck` is not qualified. A third test prov
 synthesis is not success, chunks remain ordered and stop cancels queued audio.
 
 With the same executable path, run:
-`cargo test --locked -p coglet-runtime --test face_mac_adapter -- --ignored`.
+`cargo test --test native --locked -p coglet-runtime  -- face_mac_adapter:: --ignored`.
 `compiled_face_barge_in_journals_cancelled_action_and_replays_offline` exercises the
 production runtime wire session, receives the real adapter's 1200 ms barge/cancel,
 asserts that exact cancellation in the archived inbox, reopens its WAL and checks

@@ -12,6 +12,7 @@ use std::{collections::BTreeMap, path::Path};
 
 #[cfg(unix)]
 pub mod broker_secrets;
+pub mod decide;
 pub mod delivery;
 pub mod driver;
 pub mod http;

@@ -196,7 +196,7 @@ wire failures deliberately remain indistinguishable `unauthenticated`.
 No control bypasses authorization and none is a wire method.
 
 ```sh
-cargo test --locked -p coglet-proto --features test-controls --test test_controls
+cargo test --test integration --locked -p coglet-proto --features test-controls  -- test_controls::
 # Default-only doctest proves the control API is not available:
 cargo test --locked -p coglet-proto --doc
 ```

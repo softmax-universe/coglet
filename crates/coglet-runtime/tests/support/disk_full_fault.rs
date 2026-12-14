@@ -80,7 +80,11 @@ fn runtime_disk_full_during_result_commit_never_dispatches_or_reexecutes() {
             .success()
     );
     let output = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "disk_full_fault::disk_full_child", "--nocapture"])
+        .args([
+            "--exact",
+            "fault_scenarios::disk_full_fault::disk_full_child",
+            "--nocapture",
+        ])
         .env("LD_PRELOAD", library)
         .env("COGLET_FAULT_DISK_WAL", dir.path().join("runtime.wal"))
         .env("COGLET_FAULT_DISK_MARKER", dir.path().join("armed"))

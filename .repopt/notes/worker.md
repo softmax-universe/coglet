@@ -23,6 +23,8 @@
 
 ## Recovery and interrupted turns
 
+- Vetter schema rejection is not a product-test failure or hold-clear authority. Preserve limits/holds and same-run identities; repeated cap/rationale/category errors need the Vetter owner's bounded retry repair, not invented fields or cap raises. Distinguish overlapping digest counters and verify pagination before claiming lane coverage; [bounded proposal](../../docs/ideas/bounded-vetter-schema-rejection.md).
+
 - Recovery invariant: an automated WIP checkpoint is not a reviewed clean product head. Suggested check: inspect ancestry and the full path delta; an artifact-only checkpoint may sit over already-pushed clean source. Retain it as evidence and reconcile owner/PR effects before selecting source, never reset another owner's branch or blindly replay. [Checkpoint observation](https://github.com/softmax-universe/coglet/blob/f91bf295ada3e4b2dcb470e4bbfc6e5c36c16ec6/.repopt/notes/session-checkpoint-custody-2026-12-09.md).
 - Conversation-save explainers, lease loss and unknown-outcome gateway disconnects are distinct, not evidence of disk full or product defects. Read canonical session/card tails and exact external effects before retry; retain review findings and route infrastructure to its current owner without cap raises or title-only stale dependencies. [Bounded audit](https://github.com/softmax-universe/coglet/blob/f91bf295ada3e4b2dcb470e4bbfc6e5c36c16ec6/.repopt/notes/session-gotchas-2026-12-08.md).
 - Daily-loop proof requires a fresh Steel-Thread Work fixture, not an attended speech/capture guest. RuntimeHost translates tool calls through SDK staging; preserve that path and the retained-WAL refusal. Missing Work inputs require a distinct installer output, never history reset.

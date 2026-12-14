@@ -72,7 +72,7 @@ already runs `cargo build --workspace --locked` before workspace tests):
 
 ```sh
 cargo build --locked -p coglet-transform --bins
-cargo test --locked -p coglet-hub --test build
+cargo test --test promotion --locked -p coglet-hub  -- build::
 cargo test --locked -p coglet-transform --test admission_regressions
 python3 crates/coglet-transform/check.py --native-leg
 ```

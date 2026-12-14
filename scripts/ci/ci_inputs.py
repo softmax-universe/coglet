@@ -472,7 +472,7 @@ RUST_QUALIFICATION_INPUTS = (
     'crates/coglet-hub/tests/build/r3_guest.rs',
     'crates/coglet-hub/tests/build/r3_live.rs',
     'crates/coglet-hub/tests/build/r3_runtime.rs',
-    'crates/coglet-hub/tests/operator_saga.rs',
+    'crates/coglet-hub/tests/promotion/operator_saga.rs',
     'crates/coglet-hub/tests/promotion/managed_restart.rs',
     'crates/coglet-hub/tests/promotion/retained_restore_crash.rs',
     'crates/coglet-hub/tests/promotion/retained_restore_native.rs',
