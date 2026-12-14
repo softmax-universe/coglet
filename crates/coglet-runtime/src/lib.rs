@@ -54,6 +54,7 @@ mod filesystem;
 mod guest_read;
 mod heard;
 mod host;
+pub mod invoke_budget;
 mod journal;
 mod log_stream;
 pub use log_stream::{LogAppend, MAX_ENTRY_BYTES};
