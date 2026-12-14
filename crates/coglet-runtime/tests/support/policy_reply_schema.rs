@@ -1,7 +1,5 @@
-// Included by policy_producers.rs. Verbatim copy of the minimal strict validator
-// used by src/policy_local_reply_tests.rs (integration tests cannot reach that
-// private module). It validates the SAME shared closed schema file; an
-// unsupported keyword panics instead of being ignored.
+// Shared strict validator included by unit and integration tests.
+// Unsupported keywords panic instead of being silently ignored.
 mod reply_schema {
     use serde_json::{Value, json};
     pub const SCHEMA: &str = include_str!("../../../../archive/hub0/local-producer/policy_local_replies.schema.json");

@@ -22,7 +22,9 @@ emit_go = load('emit_go')
 
 def spec_rules():
     contracts = load('contracts')
-    return generate.parse_files({p.stem: p.read_text() for p in contracts.schema_paths(ROOT)})
+    from generate import target_rules
+    rules = generate.parse_files({p.stem: p.read_text() for p in contracts.schema_paths(ROOT)})
+    return target_rules(rules, 'go', contracts.entries(ROOT))
 
 
 def find_go():

@@ -40,9 +40,7 @@ fn cogletd() -> PathBuf {
     assert!(p.exists(), "build cogletd with native-engine first: {p:?}");
     p
 }
-fn digest_hex(b: &[u8]) -> String {
-    coglet_runtime::digest(b)
-}
+use coglet_hub::hash::sha256_hex as digest_hex;
 
 pub(crate) struct Node {
     _dir: tempfile::TempDir,

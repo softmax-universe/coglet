@@ -999,7 +999,7 @@ async fn publication_authority_serializes_through_the_actual_poll_callback() {
     // Authority's actual mutex is still held inside the callback, not merely
     // the unrelated per-target ownership fence. Revoke cannot pass this poll.
     let independent = rusqlite::Connection::open(f._root.path().join("authority.db")).unwrap();
-    independent.busy_timeout(Duration::ZERO).unwrap();
+    coglet_hub::sqlite::busy_timeout(&independent, Duration::ZERO).unwrap();
     assert!(
         independent.execute_batch("BEGIN IMMEDIATE").is_err(),
         "publication callback must retain cross-connection writer fence"
@@ -1151,7 +1151,7 @@ fn apply(f: &Fixture, change: Change) {
     match change {
         Change::GrantRevoked => {
             let mut db = rusqlite::Connection::open(authority_path(f)).unwrap();
-            db.busy_timeout(Duration::from_secs(5)).unwrap();
+            coglet_hub::sqlite::busy_timeout(&db, Duration::from_secs(5)).unwrap();
             let tx = db.transaction().unwrap();
             Authority::revoke_grant_in(&tx, f.hub.id(), "manage.read", Some(&f.coglet), 8).unwrap();
             tx.commit().unwrap();
@@ -1393,7 +1393,7 @@ async fn terminal_step_fin_method_check(revoke_step: bool) {
     let (_send, mut recv) = hold_request(&f, Hold::Fin, request.clone()).await;
     let polls = f.gate.polled.load(Ordering::SeqCst);
     let mut db = rusqlite::Connection::open(authority_path(&f)).unwrap();
-    db.busy_timeout(Duration::from_secs(5)).unwrap();
+    coglet_hub::sqlite::busy_timeout(&db, Duration::from_secs(5)).unwrap();
     let tx = db.transaction().unwrap();
     Authority::revoke_grant_in(
         &tx,

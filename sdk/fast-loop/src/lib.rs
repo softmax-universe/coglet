@@ -20,10 +20,12 @@
 //! and inbox bytes reproduces every effect and every state byte.
 pub mod inbox;
 pub mod policy;
+pub mod prompt;
+pub mod watches;
 
 pub use policy::{ExpectedResult, GuardedLoop, PolicyState, SurfaceState};
 
-use coglet_guest_rust::{Action, Context, Event, Host, HostError, LlmRequest};
+use coglet_guest_rust::{Action, Context, Event, Host, HostError, LlmRequest, LogEntry};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
@@ -209,6 +211,10 @@ pub struct State<P> {
     pub next_plan_tick: u64,
     pub done: bool,
     pub stats: Stats,
+    /// SHA-256 of the exact system UTF-8 bytes of the last accepted request.
+    /// Absent for legacy/default-disabled loops. Never stores prompt content.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_prefix_sha256: Option<String>,
 }
 impl<P> Default for State<P> {
     fn default() -> Self {
@@ -221,6 +227,7 @@ impl<P> Default for State<P> {
             next_plan_tick: 0,
             done: false,
             stats: Stats::default(),
+            prompt_prefix_sha256: None,
         }
     }
 }
@@ -253,6 +260,8 @@ pub struct FastLoop<C: Controller> {
     /// Any other sender's message of that kind is counted `ignored` and never ticks.
     /// `None` (the default) keeps the routed-events-only behavior.
     pub observation_sender: Option<String>,
+    /// Default-off diagnostic; does not modify request bytes or grant capabilities.
+    pub prompt_prefix_lint: bool,
 }
 
 impl<C: Controller> FastLoop<C> {
@@ -261,7 +270,16 @@ impl<C: Controller> FastLoop<C> {
             controller,
             config,
             observation_sender: None,
+            prompt_prefix_lint: false,
         }
+    }
+
+    /// Compare exact `input.system` string bytes between host-accepted requests.
+    /// Missing/non-string system values are not fingerprinted. A changed prefix
+    /// emits one best-effort digest-only warning, with no retry on log refusal.
+    pub fn with_prompt_prefix_lint(mut self) -> Self {
+        self.prompt_prefix_lint = true;
+        self
     }
 
     /// Also accept observations from the inbox, from this authenticated sender only.
@@ -527,6 +545,15 @@ impl<C: Controller> FastLoop<C> {
                 .plan_correlation_id(&obs, correlation_id)
                 .unwrap_or(generated);
             let input = self.controller.plan_request(&obs);
+            let prefix = self
+                .prompt_prefix_lint
+                .then(|| {
+                    input
+                        .get("system")
+                        .and_then(Value::as_str)
+                        .map(|system| format!("{:x}", Sha256::digest(system.as_bytes())))
+                })
+                .flatten();
             let request = LlmRequest {
                 id: request_id.clone(),
                 correlation_id,
@@ -548,6 +575,29 @@ impl<C: Controller> FastLoop<C> {
                 issued_tick: state.tick,
             });
             state.stats.plan_requests += 1;
+            // Pending custody is established before the diagnostic. A log refusal
+            // cannot unwind the accepted request or turn this into a retry loop.
+            if let Some(prefix) = prefix {
+                let previous = state.prompt_prefix_sha256.replace(prefix.clone());
+                if let Some(previous) = previous.filter(|old| old != &prefix) {
+                    // Only locally computed 64-byte lowercase SHA-256 strings may
+                    // enter this fixed, bounded log, even with externally loaded state.
+                    if previous.len() == 64
+                        && previous
+                            .bytes()
+                            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+                    {
+                        let _ = ctx.log(&LogEntry {
+                            level: "warn".into(),
+                            message: "fast-loop prompt prefix changed".into(),
+                            fields: BTreeMap::from([
+                                ("previous_sha256".into(), previous.into()),
+                                ("system_sha256".into(), prefix.into()),
+                            ]),
+                        });
+                    }
+                }
+            }
         }
         Ok(())
     }

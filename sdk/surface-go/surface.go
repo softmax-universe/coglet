@@ -44,8 +44,7 @@ type Config struct {
 	// "surface-0.2" offers wire 0.2 then 0.1 and admits the narrow
 	// softmax.app.<component> names; "surface-0.1" offers only 0.1.
 	ContractProfile string
-	// TrustedCatalog is the optional verified immutable catalog (see
-	// NewTrustedCatalog). Its digest and the profile are persisted as a pair.
+	// TrustedCatalog (NewTrustedCatalog/ComposeTrustedCatalogs) persists its exact identity with the profile.
 	TrustedCatalog *TrustedCatalog
 }
 
@@ -124,8 +123,9 @@ func New(c Config) (*Surface, error) {
 	}
 	digest := ""
 	if c.TrustedCatalog != nil {
-		if c.TrustedCatalog.art == nil || !hex64.MatchString(c.TrustedCatalog.digest) {
-			return nil, errors.New("unverified trusted catalog")
+		c.TrustedCatalog, err = c.TrustedCatalog.verifiedCopy()
+		if err != nil {
+			return nil, err
 		}
 		if err = c.TrustedCatalog.checkProfile(profile); err != nil {
 			return nil, err

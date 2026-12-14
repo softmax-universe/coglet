@@ -22,6 +22,7 @@ from .catalog import TrustedExtensionCatalog, profile, name as validate_name, wi
 
 WIRE = 'surface::surface-message'
 MAX_FRAME = 1_048_576
+MAX_RECEIPTS = 4096  # Default retained-receipt admission bound (matches the Go SDK).
 CATALOG = json.loads(files(__package__).joinpath('bindings.json').read_text())['operations']
 RESOURCES = {
     'expression.set_expression': ('display.face',),
@@ -82,8 +83,12 @@ class Operation:
 
 class Surface:
     def __init__(self, identity, coglets, ledger, *, create=False, clock=None, stop,
-                 extensions=None, schemas=None, contract_profile='surface-0.1', trusted_catalog=None):
+                 extensions=None, schemas=None, contract_profile='surface-0.1', trusted_catalog=None,
+                 max_receipts=MAX_RECEIPTS):
         stop()  # Uncertain native work must stop even if ledger/config opening fails.
+        if type(max_receipts) is not int or max_receipts < 1:
+            raise ValueError('max_receipts must be a positive integer')
+        self.max_receipts = max_receipts
         self.contract_profile = profile(contract_profile)
         if trusted_catalog is not None and (type(trusted_catalog) is not TrustedExtensionCatalog
                 or trusted_catalog.contract_profile != contract_profile):
@@ -404,6 +409,11 @@ class Surface:
                 if previous[2] is not None:
                     self._event(decode_profile(previous[2]))
             return
+        # Receipts are never evicted. A new action (accepted OR rejected) needs a
+        # durable row, so at capacity fail closed before any insert or effect;
+        # receive() aborts the connection. Exact retries above still succeed.
+        if self.db.execute('SELECT COUNT(*) FROM actions').fetchone()[0] >= self.max_receipts:
+            raise ProtocolError('resource_exhausted: receipt retention')
         try:
             op = self._admit(action, body['grant_epoch'], 'action')
             if len(self.queue) > 124 or len(self._pending()) >= 64:

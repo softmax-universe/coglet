@@ -132,7 +132,7 @@ pub(super) async fn reopen_after_patch_attempt(env: &mut Env) {
     .await
     .expect("queued recovery actually rechecks authority");
     let db = db(env);
-    db.busy_timeout(Duration::from_secs(5)).unwrap();
+    coglet_hub::sqlite::busy_timeout(&db, Duration::from_secs(5)).unwrap();
     db.execute_batch("BEGIN IMMEDIATE; ROLLBACK;").unwrap();
 }
 

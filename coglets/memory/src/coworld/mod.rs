@@ -1,5 +1,6 @@
 //! Bounded, deterministic data only. Scope/capability/evidence labels grant no authority.
 pub mod cache;
+pub mod composition;
 pub mod guest;
 pub mod safety;
 pub mod skill;
@@ -47,6 +48,10 @@ pub struct Memory {
     world: World,
     skills: Vec<Skill>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    bundles: Vec<composition::Bundle>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    skill_profiles: Vec<composition::SkillProfile>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     set_aside: Vec<safety::SetAside>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     agent_blocks: Vec<safety::Attribution>,
@@ -58,6 +63,8 @@ pub struct Memory {
 pub enum Write {
     World { diff: WorldDiff },
     Skill { skill: Skill },
+    Bundle { bundle: composition::Bundle },
+    SkillProfile { profile: composition::SkillProfile },
     VerifiedWorld { diff: WorldDiff, receipt_id: String },
     SetAside { entry: safety::SetAside },
     AgentBlock { entry: safety::AgentBlock },
@@ -71,6 +78,8 @@ impl Memory {
             revision: 0,
             world: World::default(),
             skills: Vec::new(),
+            bundles: Vec::new(),
+            skill_profiles: Vec::new(),
             set_aside: Vec::new(),
             agent_blocks: Vec::new(),
             receipt_id: None,
@@ -157,6 +166,32 @@ impl Memory {
                     entry,
                 });
             }
+            Write::Bundle { bundle } => {
+                bundle.validate()?;
+                require(bundle.members.iter().all(|id| next.skill(id).is_some()))?;
+                if let Some(old) = next.bundles.iter_mut().find(|b| b.id == bundle.id) {
+                    *old = bundle;
+                } else {
+                    next.bundles.push(bundle);
+                }
+                next.bundles.sort_by(|a, b| a.id.cmp(&b.id));
+            }
+            Write::SkillProfile { profile } => {
+                label(&profile.skill_id)?;
+                profile.scope_profile.validate()?;
+                require(next.skill(&profile.skill_id).is_some())?;
+                if let Some(old) = next
+                    .skill_profiles
+                    .iter_mut()
+                    .find(|p| p.skill_id == profile.skill_id)
+                {
+                    *old = profile;
+                } else {
+                    next.skill_profiles.push(profile);
+                }
+                next.skill_profiles
+                    .sort_by(|a, b| a.skill_id.cmp(&b.skill_id));
+            }
             Write::Skill { skill } => {
                 skill.validate(&self.coworld)?;
                 if let Some(old) = next.skills.iter_mut().find(|s| s.id == skill.id) {
@@ -197,6 +232,36 @@ impl Memory {
         for s in &self.skills {
             s.validate(&self.coworld)?;
         }
+        require(
+            self.bundles.len() <= composition::MAX_BUNDLES
+                && self.skill_profiles.len() <= MAX_SKILLS,
+        )?;
+        require(self.bundles.windows(2).all(|b| b[0].id < b[1].id))?;
+        require(
+            self.skill_profiles
+                .windows(2)
+                .all(|p| p[0].skill_id < p[1].skill_id),
+        )?;
+        for bundle in &self.bundles {
+            bundle.validate()?;
+            require(bundle.members.iter().all(|id| self.skill(id).is_some()))?;
+            // Validate the aggregate on every write, including member replacement.
+            // Do not consult eligibility: an ineligible bundle may become eligible later.
+            let resolved = composition::ResolvedBundle {
+                bundle: bundle.clone(),
+                skills: bundle
+                    .members
+                    .iter()
+                    .map(|id| self.skill(id).unwrap().clone())
+                    .collect(),
+            };
+            bounded(&resolved, composition::MAX_RESOLVED_BYTES)?;
+        }
+        for profile in &self.skill_profiles {
+            label(&profile.skill_id)?;
+            profile.scope_profile.validate()?;
+            require(self.skill(&profile.skill_id).is_some())?;
+        }
         bounded(self, MAX_BYTES)
     }
     pub fn encode(&self) -> Result<Vec<u8>> {
@@ -214,6 +279,53 @@ impl Memory {
         memory.validate()?;
         require(memory.encode()? == bytes)?;
         Ok(memory)
+    }
+    /// Resolve one complete ordered bundle or refuse; never return partial members.
+    /// Context labels are supplied by the trusted local caller and grant nothing.
+    pub fn bundle(
+        &self,
+        coworld: &str,
+        id: &str,
+        context: &composition::BundleContext,
+    ) -> Result<composition::ResolvedBundle> {
+        if coworld != self.coworld {
+            return Err(Error::Scope);
+        }
+        label(id)?;
+        context.validate()?;
+        let bundle = self
+            .bundles
+            .iter()
+            .find(|b| b.id == id)
+            .ok_or(Error::Invalid)?;
+        require(
+            bundle.scope_profile.eligible(context)
+                && bundle
+                    .preconditions
+                    .iter()
+                    .all(|v| context.preconditions.contains(v)),
+        )?;
+        let mut skills = Vec::new();
+        for id in &bundle.members {
+            let skill = self.skill(id).ok_or(Error::Invalid)?;
+            require(
+                !self.set_aside.iter().any(|s| s.skill_id == *id)
+                    && skill
+                        .requires
+                        .iter()
+                        .all(|v| context.capabilities.contains(v))
+                    && self
+                        .skill_profiles
+                        .iter()
+                        .find(|p| p.skill_id == *id)
+                        .is_none_or(|p| p.scope_profile.eligible(context)),
+            )?;
+            skills.push(skill.clone());
+        }
+        Ok(composition::ResolvedBundle {
+            bundle: bundle.clone(),
+            skills,
+        })
     }
     /// Caller supplies CURRENT admitted capability set, never a skill's own claims.
     /// Retrieval is not actuation or an authorization decision.
