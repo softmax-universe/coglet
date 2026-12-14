@@ -217,9 +217,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: macos14-v2
-          workspaces: |
-            . -> target
-            apps/softmax-mac/HubTransport -> target
+          workspaces: . -> target
       - name: Check Darwin proto and prove validator refuses unsupported execution
         run: |
           set -euo pipefail
@@ -232,7 +230,7 @@ jobs:
       - name: Build real hub helper and mock launcher
         run: |
           set -euo pipefail
-          cargo build --locked --manifest-path apps/softmax-mac/HubTransport/Cargo.toml
+          cargo build --locked -p softmax-hub-link
           cargo build --locked -p coglet-mock --example hub --example app_surface_peer
           cargo test --locked -p coglet-mock --example app_surface_peer
       - name: Common app wire scenario against behavioral mock
@@ -261,7 +259,7 @@ jobs:
           if-no-files-found: error
       - name: HubConnectionTests against real coglet-mock
         env:
-          SOFTMAX_HUB_HELPER: ${{ github.workspace }}/apps/softmax-mac/HubTransport/target/debug/softmax-hub-link
+          SOFTMAX_HUB_HELPER: ${{ github.workspace }}/target/debug/softmax-hub-link
           SOFTMAX_MOCK_HUB: ${{ github.workspace }}/target/debug/examples/hub
           SOFTMAX_REQUIRE_HUB_TESTS: '1'
         run: |

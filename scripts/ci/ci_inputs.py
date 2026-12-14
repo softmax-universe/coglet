@@ -450,14 +450,13 @@ def is_mac_tree_input(path: str) -> bool:
 # Required qualification files stay regular Git blobs; execution alone may follow
 # symlinks. This check is independent of the retired historical ancestry gates.
 RUST_QUALIFICATION_INPUTS = (
+    'Cargo.lock',
     'coglets/memory/Cargo.lock',
     'coglets/memory/Cargo.toml',
     'coglets/memory/check.py',
-    'coglets/memory/host/Cargo.lock',
     'coglets/memory/host/Cargo.toml',
     'coglets/memory/host/tests/native.rs',
     'coglets/memory/host/tests/native_review.rs',
-    'coglets/memory/runner/Cargo.lock',
     'coglets/memory/runner/Cargo.toml',
     'coglets/memory/runner/tests/brain_sync.rs',
     'coglets/memory/runner/tests/compiled.rs',
@@ -484,7 +483,6 @@ RUST_QUALIFICATION_INPUTS = (
     'crates/coglet-runtime/src/private_read_component_tests.rs',
     'crates/coglet-runtime/tools/profile_fixture_bridge.py',
     'crates/coglet-runtime/tools/test_profile_fixture_bridge.py',
-    'hosted-memory/Cargo.lock',
     'hosted-memory/Cargo.toml',
     'hosted-memory/src/main.rs',
     'hosted-memory/src/service_state.rs',

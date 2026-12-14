@@ -165,8 +165,6 @@ def main():
     for name, source in {
         "root.Cargo.lock": ROOT / "Cargo.lock",
         "guest.Cargo.lock": ROOT / "coglets/memory/Cargo.lock",
-        "host.Cargo.lock": ROOT / "coglets/memory/host/Cargo.lock",
-        "runner.Cargo.lock": ROOT / "coglets/memory/runner/Cargo.lock",
     }.items():
         shutil.copyfile(source, out / name)
     run(["rustc", "-Vv"], out / "rustc.txt", env)

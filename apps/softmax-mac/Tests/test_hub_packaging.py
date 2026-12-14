@@ -106,6 +106,8 @@ fi
             log = (root / 'build.log').read_text().splitlines()
             cargo = [line for line in log if line.startswith('cargo ')]
             self.assertEqual(len(cargo), 2)
+            manifest = Path(__file__).resolve().parents[3] / 'Cargo.toml'
+            self.assertTrue(all(f'--manifest-path {manifest} -p softmax-hub-link' in line for line in cargo))
             for target in ('aarch64-apple-darwin', 'x86_64-apple-darwin'):
                 self.assertTrue(any('--target ' + target in line for line in cargo))
             self.assertTrue(all('--locked' in line and '--release' in line for line in cargo))
