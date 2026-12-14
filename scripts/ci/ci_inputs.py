@@ -141,8 +141,6 @@ def needs_xcframework(paths):
 ROOT_DOCS = frozenset({
     "README.md",
     "AGENTS.md",
-    "FOUNDATION-STATE.md",
-    "M1b2-acceptance.md",
     ".gitignore",
     ".gitattributes",
 })
