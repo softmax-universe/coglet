@@ -16,7 +16,7 @@
 //! older readable one.
 //!
 //! The owner serializes access (e.g. `Arc<Mutex<Store>>`). Cloning a `Store` makes a
-//! point-in-time snapshot for rollback controls with a NEW identity: tickets issued
+//! published-prefix snapshot (discarding pending writes) with a NEW identity: tickets issued
 //! by the original are refused by the clone, so a reused sequence number cannot be
 //! confused. A ticket that is neither published nor abandoned stalls the barrier,
 //! bounded by [`MAX_PENDING`]; the owner must abandon it.
@@ -115,10 +115,10 @@ pub struct Store {
 impl Clone for Store {
     fn clone(&self) -> Self {
         Self {
-            last: self.last,
+            last: self.head,
             head: self.head,
             versions: self.versions.clone(),
-            pending: self.pending.clone(),
+            pending: BTreeMap::new(),
             count: self.count,
             domain: Arc::new(()),
         }
@@ -262,6 +262,10 @@ impl Store {
     ) -> Result<Seq, Error> {
         if sources.len() > MAX_PROVENANCE {
             return Err(Error::Limit);
+        }
+        // A summary must not queue behind unseen writes that can change its sources.
+        if !self.pending.is_empty() {
+            return Err(Error::Behind);
         }
         let mut found = Vec::with_capacity(sources.len());
         for (owner, id) in sources {

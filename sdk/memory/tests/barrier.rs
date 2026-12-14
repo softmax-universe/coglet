@@ -499,13 +499,71 @@ fn tickets_are_bound_to_their_store_and_clones_get_new_identity() {
     let mut a = Store::default();
     let ticket = a.stage("e", "x", desc("alice", "o", Evidence)).unwrap();
     let mut b = a.clone();
-    // The clone holds the same pending seq but refuses the original's ticket.
+    // The clone discards pending writes and refuses the original's ticket.
     assert_eq!(b.abandon(ticket), Err(Error::UnknownTicket));
     assert_eq!(b.head(), 0);
+    assert_eq!(b.write("new", "x", desc("alice", "o", Evidence)), Ok(1));
+    assert_eq!(b.head(), 1);
+    assert_eq!(b.read("alice", "alice", "e", 1), Err(Error::Denied));
     assert_eq!(a.head(), 0);
     let mut other = Store::default();
     let foreign = other.stage("e", "x", desc("alice", "o", Evidence)).unwrap();
     assert_eq!(a.publish(foreign), Err(Error::UnknownTicket));
+}
+
+#[test]
+fn derivation_cannot_queue_behind_unseen_source_restriction() {
+    let mut store = Store::default();
+    let shared = desc("alice", "s", Evidence).share_with("bob").unwrap();
+    let pin = store.write("src", "old", shared).unwrap();
+    let update = store
+        .stage("src", "private", desc("alice", "s", Evidence))
+        .unwrap();
+    assert_eq!(
+        store.derive(
+            "alice",
+            "sum",
+            "old summary",
+            "s",
+            &[("alice", "src")],
+            Evidence,
+            pin
+        ),
+        Err(Error::Behind)
+    );
+    store.publish(update).unwrap();
+    assert_eq!(
+        store.read("bob", "alice", "sum", store.head()),
+        Err(Error::Denied)
+    );
+    assert_eq!(
+        store.derive(
+            "alice",
+            "sum",
+            "old summary",
+            "s",
+            &[("alice", "src")],
+            Evidence,
+            pin
+        ),
+        Err(Error::Stale)
+    );
+    let head = store.head();
+    store
+        .derive(
+            "alice",
+            "sum",
+            "private summary",
+            "s",
+            &[("alice", "src")],
+            Evidence,
+            head,
+        )
+        .unwrap();
+    assert_eq!(
+        store.read("bob", "alice", "sum", store.head()),
+        Err(Error::Denied)
+    );
 }
 
 #[test]
