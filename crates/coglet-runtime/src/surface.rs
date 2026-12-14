@@ -198,7 +198,7 @@ pub struct SurfaceSession {
     heard_reads: BTreeSet<String>,
     read_expiry_diagnostics: VecDeque<Value>,
     read_expiry_stderr: bool,
-    service: Option<std::sync::Arc<std::sync::Mutex<crate::RuntimeService>>>,
+    pub(crate) service: Option<std::sync::Arc<std::sync::Mutex<crate::RuntimeService>>>,
     sent_dispatches: BTreeSet<String>,
     /// ADR-0033 output custody. `None` is the legacy ungated behavior; with a
     /// gate no new dispatch is even prepared while it is not enabled, and the
@@ -296,20 +296,6 @@ impl SurfaceSession {
             return self.native_installed_grants;
         }
         true
-    }
-
-    #[cfg(unix)]
-    pub(crate) fn outbound_task_scope(&self) -> Result<Option<crate::task_scope::TaskScope>> {
-        self.service
-            .as_ref()
-            .map(|service| {
-                service
-                    .lock()
-                    .map(|service| service.task_scope())
-                    .map_err(|_| "runtime service poisoned".to_owned())
-            })
-            .transpose()
-            .map(Option::flatten)
     }
 
     #[cfg(unix)]
