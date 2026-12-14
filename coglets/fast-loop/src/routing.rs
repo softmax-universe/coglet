@@ -6,7 +6,7 @@
 use HostError::{Conflict, InvalidArgument, ResourceExhausted};
 use coglet_fast_loop::{
     cbor_to_json as to_json,
-    policy::{ExpectedResult, hash},
+    policy::{ExpectedResult, hash, situation},
 };
 use coglet_guest_rust::{Action, Context, Event, Host, HostError};
 use coglet_types::Value as Cbor;
@@ -69,6 +69,12 @@ struct Flight {
     before: Value,
     identity: String,
     #[serde(default)]
+    action_identity: String,
+    #[serde(default)]
+    kind: String,
+    #[serde(default)]
+    situation: String,
+    #[serde(default)]
     check: Option<safety::Check>,
 }
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -91,6 +97,12 @@ pub struct State {
     world: Value,
     last_attempt: Option<String>,
     forbidden: Vec<String>,
+    #[serde(default)]
+    tried: coglet_fast_loop::tried::Tried,
+    #[serde(default)]
+    tried_tick: u64,
+    #[serde(default)]
+    asked_again: bool,
     #[serde(default)]
     safety: safety::State,
     #[serde(skip)]
@@ -412,7 +424,17 @@ impl Router {
             |snapshot| json!({"body":s.world,"memory":snapshot.world}),
         );
         let identity = hash(&json!({"op":skill.capability,"args":skill.args,"state":state}))?;
-        if s.forbidden.len() >= 64 || s.forbidden.contains(&identity) {
+        let action_identity = hash(&json!({"op":skill.capability,"args":skill.args}))?;
+        let situation = situation(&state)?;
+        if s.forbidden.len() >= 64
+            || s.forbidden.contains(&identity)
+            || s.tried.refused(
+                &situation,
+                &action_identity,
+                &skill.capability,
+                s.tried_tick,
+            )
+        {
             if s.mode == Mode::Pausing {
                 self.preempt(ctx, s, e)?;
             }
@@ -437,6 +459,9 @@ impl Router {
             expected: skill.expected.clone(),
             before: s.world.clone(),
             identity,
+            action_identity,
+            kind: skill.capability.clone(),
+            situation,
             check: s.safety.check(&skill.trigger),
         });
         if step.is_none() {
@@ -448,15 +473,16 @@ impl Router {
     fn slow<H: Host>(
         &self,
         ctx: &mut Context<'_, H>,
-        s: &State,
+        s: &mut State,
         e: &Event,
         reason: &str,
     ) -> Result<()> {
+        s.asked_again = s.tried.ask(&situation(&s.world)?, s.tried_tick);
         self.notify(
             ctx,
             e,
             "slow.route",
-            json!({"reason":reason,"event":e,"lease":s.lease}),
+            json!({"reason":reason,"event":e,"lease":s.lease,"asked_again":s.asked_again}),
         )?;
         Ok(())
     }
@@ -772,6 +798,16 @@ impl Router {
                     && f.check.as_ref().is_none_or(|check| {
                         s.safety.verify(check, &f.id, &p["result"]["evidence"])
                     });
+                s.tried_tick = s.tried_tick.saturating_add(1);
+                if !f.kind.is_empty() {
+                    s.tried.note(
+                        &f.situation,
+                        &f.action_identity,
+                        &f.kind,
+                        success,
+                        s.tried_tick,
+                    );
+                }
                 s.last_attempt = None;
                 if success {
                     s.world = p["result"]["state"].clone();
@@ -799,7 +835,7 @@ impl Router {
                         if success {
                             cursor.verified_step = step;
                             cursor.uncertain = false;
-                            self.notify(ctx,e,"slow.control",json!({"kind":"verified","lease":s.lease,"cursor":s.cursor,"receipt_id":f.id,"evidence":p["result"]["evidence"]}))?;
+                            self.notify(ctx,e,"slow.control",json!({"kind":"verified","lease":s.lease,"cursor":s.cursor,"receipt_id":f.id,"evidence":p["result"]["evidence"],"transition":{"command":f.kind,"expected":f.expected,"before":f.before,"after":p["result"]["state"]}}))?;
                         } else {
                             cursor.uncertain = true;
                         }

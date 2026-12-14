@@ -11,12 +11,15 @@
 //! its rule in `MANIFEST.json`. The archive is a dependency-free framed stream
 //! (manifest first, then files); `replica` unpacks it into a NEW private root,
 //! re-checks every digest, reopens each database and natively replays the newest
-//! traces. The replica holds no credentials and nothing here activates it.
+//! traces. Recognized raw Hub Store/Authority databases are refused by schema.
+//! Unknown databases are not certified public; operators must assess their content.
+//! Nothing here activates a replica.
 use crate::backup::{
     Entry, MAX_MANIFEST, Replay, canonical_file, lower_hex64, online_copy, open_regular,
     private_dir, recheck, sha, valid_name, valid_receipt_name,
 };
 use crate::private_file;
+mod eligibility;
 use anyhow::{Context, Result, anyhow, ensure};
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
@@ -326,6 +329,7 @@ pub fn export(config: &ExportConfig, output: &Path) -> Result<Value> {
         let target = stage.path().join(&relative);
         private_file(&target, &[])?;
         online_copy(source, &target, name, i32::MAX)?;
+        eligibility::refuse_protected_database(&target)?;
         // Compact only the isolated copy: online backup preserves freelist pages,
         // which may retain deleted credentials. Never VACUUM the live database.
         Connection::open(&target)?.execute_batch("VACUUM;")?;
@@ -362,6 +366,7 @@ pub fn export(config: &ExportConfig, output: &Path) -> Result<Value> {
             private_dir(&stage.path().join("traces").join(dir))?;
         }
         private_file(&stage.path().join(&relative), &bytes)?;
+        eligibility::refuse_disguised_database(&stage.path().join(&relative))?;
         files.push(Entry {
             name: dir.clone(),
             kind: "trace".into(),
@@ -445,7 +450,8 @@ fn next_frame(input: &mut impl Read) -> Result<Option<(String, u64)>> {
 /// Unpack `archive` into the NEW private `root` and prove it: digests, database
 /// integrity (reopened twice) and native replay of the newest traces. The root is
 /// removed again if anything fails. No provider, vault, router or device is
-/// reachable, and no credential exists in it.
+/// reachable. Known raw Hub databases are refused, but unknown database content
+/// is not certified credential-free.
 pub fn replica(archive: &Path, root: &Path) -> Result<Value> {
     ensure!(!root.exists(), "replica root must be new");
     private_dir(root)?;
@@ -532,9 +538,18 @@ fn unpack(archive: &Path, root: &Path) -> Result<Value> {
         input.read(&mut [0u8; 1])? == 0,
         "trailing bytes after archive"
     );
+    // Hashes prove integrity, not permission to disclose the logical rows.
+    // Gate reconstructed databases before recheck can open/replay any store.
+    for entry in &manifest.files {
+        if entry.kind == "sqlite" {
+            eligibility::refuse_protected_database(&root.join(&entry.file))?;
+        } else {
+            eligibility::refuse_disguised_database(&root.join(&entry.file))?;
+        }
+    }
     private_file(
         &root.join(MARKER),
-        b"Offline replica. Holds no credentials; never start a daemon on it, point it at a provider or overwrite live state.\n",
+        b"Offline replica. Content is not certified public or credential-free; never start a daemon on it, point it at a provider or overwrite live state.\n",
     )?;
     private_file(
         &root.join("replica.json"),

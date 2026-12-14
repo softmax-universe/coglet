@@ -2,8 +2,8 @@
 //! The supervisor selects the fixture and grant before starting MCP; tool arguments
 //! cannot select files, replace the guest, change grants or attach to production.
 use anyhow::{Context, Result, ensure};
+use coglet_runtime::trace::{Limits, Store, ai_log::AiLogQuery};
 use coglet_runtime::{Engine, EngineReport, MockEngine, Runtime, StepHost};
-use coglet_trace::{Limits, Store, ai_log::AiLogQuery};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};

@@ -106,10 +106,10 @@ export CARGO_TARGET_DIR=/absolute/private/memory-guest-component-target
 cargo +1.100.0 test --offline --locked --manifest-path coglets/memory/Cargo.toml --test guest
 cargo +1.100.0 rustc --offline --locked --manifest-path coglets/memory/Cargo.toml \
   --target wasm32-wasip1 --release --lib -- -C link-arg=--max-memory=16777216
-cargo +1.100.0 run --offline --locked --manifest-path coglets/memory/host/Cargo.toml \
+cargo +1.100.0 run --offline --locked --manifest-path coglets/memory/runner/Cargo.toml \
   --example qualify_guest -- "$CARGO_TARGET_DIR/wasm32-wasip1/release/coglet_memory_guest.wasm"
 export COGLET_MEMORY_WASM="$CARGO_TARGET_DIR/wasm32-wasip1/release/coglet_memory_guest.wasm"
-cargo +1.100.0 test --offline --locked --manifest-path coglets/memory/host/Cargo.toml --test native -- --nocapture
+cargo +1.100.0 test --offline --locked --manifest-path coglets/memory/runner/Cargo.toml --test native -- --nocapture
 ```
 
 The local `qualify_guest` wrapper invokes the **existing** SDK R3 transform source;
@@ -212,3 +212,33 @@ with a private `CARGO_TARGET_DIR`. These are public host-seam tests, not a claim
 of compiled WAMR bundle execution or deployed runner qualification.
 
 `coworld::cache::LocalCache` embeds in Fast Loop: hydrate authorized committed Memory bytes outside dispatch; 64-cell read-through is in-process only, without I/O/callbacks. Require latest committed revision per read; stale/unhydrated yields None/safe fallback. Refresh clears cells; failed refresh, disconnect/revocation invalidate availability. Hydration is outside sub-50ms reflex budget. Tests print 8192-cell lookup timing, not device SLA. No live installation/authenticated world-memory service is claimed.
+
+## Belief ledger (DISCERN preserve-at-write, resolve-at-read)
+
+Guest-local data semantics in `src/beliefs.rs`; no new file, host call, authority
+or wire change. Three extra closed commands ride the existing `memory.command`
+envelope: `belief_append {claim}`, `belief_resolve {query}`, `belief_density
+{namespace}`. Claims (`id, namespace, entity, entity_id, attribute, value,
+source, timestamp, supersedes[], conflicts_with[], cash_out?`) are append-only and
+stored in an optional `beliefs` array of `/data/memory-state.json` (omitted until
+first use, so existing snapshots stay byte-identical). Replies go in an optional
+`beliefs` array of the candidates file (`{inbox_id, reply}`); rejections are typed
+replies, not guest errors, and leave the ledger unchanged. Output enums use
+Serde external tags (for example `{"resolved":{"resolution":{"abstain":
+{"reason":"no_evidence"}}}}`); predicate inputs use the same external tags
+(for example `{"int_range":{"min":0,"max":100}}` or `"present"`).
+
+* Resolution returns the current claim, or a typed `abstain`: `no_evidence`,
+  `ambiguous_entity` (several `entity_id`s match) or `unresolved_conflict` (active
+  claims disagree on a key, or an explicit `conflicts_with` edge is unsuperseded).
+  Only explicit `supersedes` edges retire a claim; history is never deleted.
+* `cash_out` is a closed data predicate (`present`, `equals`, `not_equals`,
+  `one_of`, `int_range`) over the resolved value of a key. It is never code. An
+  append is refused (`invariant_violated`/`cash_out_failed`) if it would break any
+  verified claim's cash-out unless that claim is explicitly superseded.
+* `belief_density` = unresolved conflicting pairs per 100 active claims, in
+  integer milli-units (`per_100_milli`); deterministic over the stored claims.
+* Bounds: 256 claims, 512 edges (8 per claim), 16 namespaces, 32 cash-out claims,
+  128 KiB of claim bytes. Edges target earlier same-namespace claims only (no
+  self or forward edge), so supersession is acyclic. State decode replays every
+  append, so tampered or non-canonical claim bytes refuse.

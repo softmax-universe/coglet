@@ -48,7 +48,7 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
     Ok(())
 }
 
-pub(in crate::work_router) fn require_ack_epoch(
+pub(crate) fn require_ack_epoch(
     db: &Connection,
     request: &str,
     provider: bool,
@@ -76,7 +76,7 @@ pub(in crate::work_router) fn require_ack_epoch(
 /// `live` is true only inside the current owner lifetime. A late receipt always
 /// releases its hold (the revocation fence must not outlive the poll) but is
 /// audit-only: it is recorded as failed progress, never as completion evidence.
-pub(in crate::work_router) fn resolve(
+pub(crate) fn resolve(
     store: &mut Store,
     body: &Value,
     channel: &[u8; 32],
@@ -142,7 +142,7 @@ pub(in crate::work_router) fn resolve(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(in crate::work_router) fn begin(
+pub(crate) fn begin(
     store: &mut Store,
     body: &Value,
     lease: &Lease,

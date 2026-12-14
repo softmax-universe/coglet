@@ -63,12 +63,10 @@ impl SessionInbox {
         {
             return Err(InboxError::Invalid);
         }
-        coglet_types_current::encode_typed("coglet-id", &target)
-            .map_err(|_| InboxError::Invalid)?;
-        coglet_types_current::encode_typed("source-id", &scope.actor)
-            .map_err(|_| InboxError::Invalid)?;
+        coglet_types::encode_typed("coglet-id", &target).map_err(|_| InboxError::Invalid)?;
+        coglet_types::encode_typed("source-id", &scope.actor).map_err(|_| InboxError::Invalid)?;
         if let Some(ticket) = &scope.ticket {
-            coglet_types_current::encode_typed("correlation-id", ticket)
+            coglet_types::encode_typed("correlation-id", ticket)
                 .map_err(|_| InboxError::Invalid)?;
         }
         Ok(Self {
@@ -243,8 +241,7 @@ impl SessionInbox {
     /// Read the receiver-allocated canonical indexed line. Never predict an index
     /// or reconstruct a line from the sent intent. A torn/over-limit file refuses.
     pub async fn inbox_line(&self, id: &str) -> Result<Option<Vec<u8>>> {
-        coglet_types_current::encode_typed("correlation-id", &id)
-            .map_err(|_| InboxError::Invalid)?;
+        coglet_types::encode_typed("correlation-id", &id).map_err(|_| InboxError::Invalid)?;
         let deadline = Instant::now() + self.timeout;
         let mut bytes = Vec::new();
         let mut offset = 0u64;
@@ -311,12 +308,9 @@ async fn bounded_reply(
 
 // Convert numbers explicitly: workspace feature unification may enable JSON's
 // arbitrary_precision private Serialize representation, which is not profile CBOR.
-fn profile(
-    value: &Value,
-    depth: usize,
-) -> std::result::Result<coglet_types_current::Value, String> {
-    use coglet_types_current::Value as Cbor;
-    if depth > coglet_types_current::MAX_DEPTH {
+fn profile(value: &Value, depth: usize) -> std::result::Result<coglet_types::Value, String> {
+    use coglet_types::Value as Cbor;
+    if depth > coglet_types::MAX_DEPTH {
         return Err("nesting too deep".into());
     }
     Ok(match value {
@@ -341,7 +335,7 @@ fn profile(
     })
 }
 fn encode_json(rule: &str, value: &Value) -> std::result::Result<Vec<u8>, String> {
-    coglet_types_current::encode(rule, &profile(value, 0)?)
+    coglet_types::encode(rule, &profile(value, 0)?)
 }
 fn random_id() -> String {
     hex::encode(&SecretKey::generate().to_bytes()[..16])

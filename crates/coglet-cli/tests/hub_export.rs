@@ -131,11 +131,11 @@ fn hub() -> Hub {
     fs::create_dir(&state).unwrap();
     let trace = real_trace(root.path());
     {
-        let mut store = coglet_trace::Store::open(
+        let mut store = coglet_runtime::trace::Store::open(
             state.join("traces.sqlite3"),
-            coglet_trace::Limits {
+            coglet_runtime::trace::Limits {
                 archive_bytes: 64 * 1024 * 1024,
-                ..coglet_trace::Limits::default()
+                ..coglet_runtime::trace::Limits::default()
             },
         )
         .unwrap();
@@ -223,6 +223,284 @@ fn manifest_of(archive: &Path) -> Value {
 
 fn contains(haystack: &[u8], needle: &[u8]) -> bool {
     haystack.windows(needle.len()).any(|w| w == needle)
+}
+
+// Actual Store/Authority initializers, not a lookalike schema fixture. Private
+// observation capsules exist independently of private-ownership-foundation.
+const CAPSULE: &str = "SENTINEL-retained-private-capsule-83cd";
+
+fn capsule(path: &Path) -> (coglet_hub::Store, coglet_hub::operator::Request) {
+    use coglet_hub::operator::{PeerIdentity, Request, private::ObservationBasis};
+    let mut store = coglet_hub::Store::open(path).unwrap();
+    let request = Request::parse(
+        &serde_json::to_vec(&json!({
+            "version":"local-2", "operation_id":"ab".repeat(16), "timeout_ms":100,
+            "op":"manage.tail_log", "params":{"device":"11".repeat(32),
+            "target":format!("coglet:{}", "22".repeat(32)),"tail":{"from_offset":0}}
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let basis = ObservationBasis {
+        actor: format!("coglet:{}", "33".repeat(32)),
+        grant_generation: 1,
+        delegation_generation: 1,
+        policy_sha256: "44".repeat(32),
+        monotonic_epoch: "55".repeat(16),
+    };
+    store
+        .attach_admit(
+            PeerIdentity {
+                uid: 7,
+                gid: None,
+                pid: None,
+            },
+            &request,
+            &basis,
+            1000,
+            u64::MAX,
+        )
+        .unwrap();
+    store
+        .attach_commit(
+            7,
+            &request,
+            json!({"hex":hex::encode(CAPSULE),"next_offset":CAPSULE.len()}),
+        )
+        .unwrap();
+    (store, request)
+}
+
+fn refusal_config(dir: &Path, state: &Path) -> PathBuf {
+    let config = dir.join("export.json");
+    fs::write(
+        &config,
+        serde_json::to_vec(&json!({
+            "workspace_id":"ws-refusal", "state_root":state,
+            "replay":{"runtime_bytes":16777216,"stack_bytes":65536,
+            "archive_bytes":67108864,"min_traces":0,"max_traces":8}
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    config
+}
+
+fn assert_export_refused(dir: &Path, state: &Path) {
+    let config = refusal_config(dir, state);
+    let output = dir.join("not-published");
+    let out = cli(&[
+        "hub",
+        "export",
+        "--config",
+        s(&config),
+        "--output",
+        s(&output),
+    ]);
+    assert!(!out.status.success());
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("protected Hub Store/Authority"),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    for bytes in [&out.stdout, &out.stderr] {
+        assert!(!contains(bytes, CAPSULE.as_bytes()));
+        assert!(!contains(bytes, hex::encode(CAPSULE).as_bytes()));
+    }
+    assert!(!output.exists());
+    // The private staging snapshot is destroyed even when refusal occurs.
+    assert!(fs::read_dir(dir).unwrap().all(|e| {
+        !e.unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with(".coglet-hub-export-")
+    }));
+}
+
+#[test]
+fn export_refuses_actual_hub_store_with_private_capsules() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    fs::create_dir(&state).unwrap();
+    let path = state.join("kernel.db");
+    let authority = coglet_proto::authority::Authority::open(&path).unwrap();
+    let (mut store, request) = capsule(&path);
+    let before = store.attach_retrieve(7, &request).unwrap();
+    assert_export_refused(dir.path(), &state);
+    assert_eq!(store.attach_retrieve(7, &request).unwrap(), before);
+    // Both the retained capsule and real Store writer remain usable.
+    assert_eq!(
+        store
+            .admit_events(
+                "test-peer",
+                "test-target",
+                0,
+                &[json!({"kind":"test.event","source":"test-source","seq":1,"payload":{}})]
+            )
+            .unwrap(),
+        1
+    );
+    let reopened = coglet_hub::Store::open(&path).unwrap();
+    assert_eq!(reopened.attach_retrieve(7, &request).unwrap(), before);
+    drop(authority);
+}
+
+#[test]
+fn export_refuses_renamed_store_and_authority_databases() {
+    for authority_only in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let state = dir.path().join("state");
+        fs::create_dir(&state).unwrap();
+        let path = state.join("ordinary.sqlite3");
+        if authority_only {
+            let _authority = coglet_proto::authority::Authority::open(&path).unwrap();
+            let db = rusqlite::Connection::open(&path).unwrap();
+            db.execute(
+                "INSERT INTO proto_invites(hash,peer,grants) VALUES(?1,'peer','[]')",
+                [CAPSULE],
+            )
+            .unwrap();
+            assert_export_refused(dir.path(), &state);
+            assert_eq!(
+                db.query_row("SELECT hash FROM proto_invites", [], |r| r
+                    .get::<_, String>(0))
+                    .unwrap(),
+                CAPSULE
+            );
+            db.execute("INSERT INTO proto_peers VALUES('still-writable')", [])
+                .unwrap();
+        } else {
+            let (store, request) = capsule(&path);
+            assert_export_refused(dir.path(), &state);
+            assert_eq!(
+                store.attach_retrieve(7, &request).unwrap()["result"]["hex"],
+                hex::encode(CAPSULE)
+            );
+        }
+    }
+}
+
+#[test]
+fn export_refuses_database_disguised_as_content_addressed_receipt() {
+    for authority_only in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("source.db");
+        if authority_only {
+            let _authority = coglet_proto::authority::Authority::open(&source).unwrap();
+        } else {
+            let _ = capsule(&source);
+        }
+        let db = rusqlite::Connection::open(&source).unwrap();
+        db.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)").unwrap();
+        drop(db);
+        let bytes = fs::read(&source).unwrap();
+        let state = dir.path().join("state");
+        let receipts = state.join("receipts");
+        fs::create_dir_all(&receipts).unwrap();
+        fs::write(
+            receipts.join(format!(
+                "{}.trace.json",
+                hex::encode(Sha256::digest(&bytes))
+            )),
+            &bytes,
+        )
+        .unwrap();
+        assert_export_refused(dir.path(), &state);
+        assert_eq!(fs::read(&source).unwrap(), bytes);
+    }
+}
+
+#[test]
+fn export_refuses_store_without_private_ownership_feature() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    fs::create_dir(&state).unwrap();
+    let path = state.join("ordinary.db");
+    let _store = coglet_hub::Store::open(&path).unwrap();
+    let db = rusqlite::Connection::open(&path).unwrap();
+    // Simulate the pre-ownership Store even in a feature-enabled test build.
+    // The default build naturally has none of these tables.
+    db.execute_batch(
+        "DROP TABLE IF EXISTS private_policy;
+        DROP TABLE IF EXISTS private_transfer; DROP TABLE IF EXISTS private_delivery_identity;",
+    )
+    .unwrap();
+    assert!(
+        !db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='private_policy')",
+            [],
+            |r| r.get::<_, bool>(0)
+        )
+        .unwrap()
+    );
+    assert_export_refused(dir.path(), &state);
+    db.execute(
+        "INSERT INTO events(target,event) VALUES('target',?1)",
+        [CAPSULE],
+    )
+    .unwrap();
+}
+
+#[test]
+fn replica_refuses_protected_store_with_valid_manifest_and_digests() {
+    for (authority_only, disguised) in [(false, false), (true, false), (false, true), (true, true)]
+    {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("source.db");
+        if authority_only {
+            let _authority = coglet_proto::authority::Authority::open(&path).unwrap();
+        } else {
+            let _ = capsule(&path);
+        }
+        let db = rusqlite::Connection::open(&path).unwrap();
+        db.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)").unwrap();
+        drop(db);
+        let bytes = fs::read(&path).unwrap();
+        let digest = hex::encode(Sha256::digest(&bytes));
+        let receipt = format!("traces/receipts/{digest}.trace.json");
+        let file = if disguised {
+            receipt.as_str()
+        } else {
+            "sqlite/ordinary.sqlite3"
+        };
+        let kind = if disguised { "trace" } else { "sqlite" };
+        let name = if disguised { "receipts" } else { "ordinary" };
+        let manifest = serde_json::to_vec(&json!({
+            "format":1,"kind":"coglet-hub-export","workspace_id":"ws-forged",
+            "export_id":"00".repeat(16),"exported_at_ms":0,
+            "files":[{"name":name,"kind":kind,"file":file,
+                "sha256":digest,"bytes":bytes.len(),"journal_head":null,"records":null,"observed_ms":null}],
+            // Recheck would try to interpret this as a trace store. Refusal must win first.
+            "trace_store":"ordinary", "excluded":[],"deny_rules":[],
+            "replay":{"runtime_bytes":16777216,"stack_bytes":65536,
+                "archive_bytes":67108864,"min_traces":0,"max_traces":8}
+        })).unwrap();
+        let mut archive = b"COGLET-HUB-EXPORT/1\n".to_vec();
+        for (name, data) in [
+            ("MANIFEST.json", manifest.as_slice()),
+            (file, bytes.as_slice()),
+        ] {
+            archive.extend_from_slice(&(name.len() as u16).to_be_bytes());
+            archive.extend_from_slice(name.as_bytes());
+            archive.extend_from_slice(&(data.len() as u64).to_be_bytes());
+            archive.extend_from_slice(data);
+        }
+        archive.extend_from_slice(&0u16.to_be_bytes());
+        let input = dir.path().join("valid-archive");
+        fs::write(&input, archive).unwrap();
+        let root = dir.path().join("replica");
+        let out = cli(&["hub", "replica", s(&input), "--root", s(&root)]);
+        assert!(!out.status.success());
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("protected Hub Store/Authority"),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(!contains(&out.stderr, hex::encode(CAPSULE).as_bytes()));
+        assert!(!contains(&out.stdout, CAPSULE.as_bytes()));
+        assert!(!root.exists());
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+    }
 }
 
 #[test]
@@ -391,16 +669,16 @@ fn replica_boots_offline_and_passes_inspect_and_replay_checks() {
         (Some("offline"), Some("none"))
     );
     // `coglet inspect` over a trace read back out of the replica's own store.
-    let store = coglet_trace::Store::open(
+    let store = coglet_runtime::trace::Store::open(
         root.join("sqlite/traces.sqlite3"),
-        coglet_trace::Limits {
+        coglet_runtime::trace::Limits {
             archive_bytes: 64 * 1024 * 1024,
-            ..coglet_trace::Limits::default()
+            ..coglet_runtime::trace::Limits::default()
         },
     )
     .unwrap();
     let entry = store
-        .query(coglet_trace::Query {
+        .query(coglet_runtime::trace::Query {
             coglet: None,
             run: None,
             since: 0,

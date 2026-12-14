@@ -134,7 +134,7 @@ impl Config {
             || !c.binding.valid()
             || c.origin.target == c.executor.target
             || c.executor.target != c.binding.browser_executor
-            || !coglet_types_current::browser_work::hex(&c.household, 32)
+            || !coglet_types::browser_work::hex(&c.household, 32)
             || !(1..=30_000).contains(&c.lifetime_ms)
             || !c.hub_root.is_absolute()
             || !c.authority_path.is_absolute()
@@ -149,7 +149,7 @@ impl Config {
         }
         for w in [&c.origin, &c.executor] {
             let pin = d.targets.get(&w.target).ok_or_else(denied)?;
-            if !coglet_types_current::browser_work::principal(&w.target, "coglet:")
+            if !coglet_types::browser_work::principal(&w.target, "coglet:")
                 || w.generation == 0
                 || w.delegation_generation == 0
                 || w.expires == 0

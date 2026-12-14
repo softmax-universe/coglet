@@ -1,8 +1,7 @@
 //! Local packaging, sandbox execution and independent native journal replay.
 //! These do not sign hub publications or grant remote deployment authority.
-#[path = "../../common/sqlite.rs"]
-pub mod sqlite;
 use anyhow::{Context, Result, ensure};
+pub use coglet_common::sqlite;
 use coglet_runtime::{NativeEngine, Runtime, cbor, digest};
 use serde_json::{Value, json};
 use std::{

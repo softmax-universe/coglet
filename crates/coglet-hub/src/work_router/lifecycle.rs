@@ -204,7 +204,7 @@ impl Store {
             None,
         )
     }
-    pub(super) fn work_router_take_report_browser_guarded<T>(
+    pub(crate) fn work_router_take_report_browser_guarded<T>(
         &mut self,
         w: &Witness,
         request: &str,
