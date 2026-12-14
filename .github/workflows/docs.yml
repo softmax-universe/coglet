@@ -45,6 +45,8 @@ jobs:
         run: node --test sdk/factory-runtime/test/*.test.mjs
       - name: Run generic Observer and Coach offline tests
         run: node --test tools/observer/test/*.test.mjs
+      - name: Run offline decision calibration tests
+        run: python3 -m unittest discover -s tools/decision-calibration -p test_report.py -v
       - name: Run Cogent strategy skill tests
         if: hashFiles('skills/**/*.mjs', 'skills/**/*.js') != ''
         run: |

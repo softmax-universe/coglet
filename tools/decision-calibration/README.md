@@ -1,0 +1,110 @@
+# Offline decision calibration
+
+A stdlib-only Python 3 CLI for the per-question learning loop in
+[typed decisions, section 4](../../docs/ideas/typed-decisions-system-one.md#4-learning-loop).
+It measures confidence against explicitly labeled correctness, not option order
+or worst-pick scoring. It does not import or depend on `tools/decision-eval`.
+This is an offline export format, not a change to any frozen wire/journal schema.
+
+## Run
+
+Supply both input paths explicitly (no journal discovery, stdin, provider or
+network calls). JSON is the default; text uses the same statistics.
+
+```sh
+python3 tools/decision-calibration/report.py --decisions decisions.jsonl --outcomes outcomes.jsonl
+python3 tools/decision-calibration/report.py --decisions decisions.jsonl --outcomes outcomes.jsonl --format text
+python3 -m unittest discover -s tools/decision-calibration -p test_report.py -v
+```
+
+The CLI writes only the report to stdout, never modifies either input, and emits
+no partial report on invalid input (diagnostic on stderr, exit status 2).
+Success exits 0. Redirect stdout yourself if you want to retain a report.
+Inputs must be regular UTF-8 JSONL files, one object per line; a final newline
+is optional. Empty files are valid; blank lines, BOMs and comments are not.
+
+## Explicit records
+
+Each decision has exactly these three fields:
+
+```json
+{"decision_id":"call-1/route","question":"face.route.v1","confidence_millionths":800000}
+```
+
+Each outcome has exactly these three fields:
+
+```json
+{"decision_id":"call-1/route","question":"face.route.v1","correct":true}
+```
+
+`decision_id` uniquely identifies one answered question, not a multi-question
+call. Both identities are case-sensitive strings of 1..256 Unicode scalar
+characters; they are not normalized. A caller exporting a multi-question call
+must assign distinct decision IDs. Use a stable question identity including a
+version when semantics change: the tool isolates exact question strings but
+cannot detect that an exporter reused a name for a different question.
+
+Confidence is an integer in 0..1,000,000 inclusive, never a float or boolean.
+`correct` is exactly `true`, `false`, or `null`; null means unknown. A missing
+outcome is also unknown. Correctness must be assigned externally against the
+recorded answer; the CLI does not infer a label from a game result or answer.
+Outcomes may be in any order, but each must reference an existing decision with
+the identical question. Even unknown outcomes must match. Duplicate decision
+IDs, duplicate outcome IDs, unknown IDs, mismatched questions, extra/missing
+fields, duplicate JSON keys at any depth, nonfinite numbers, floats, and
+out-of-range confidence are errors, not skipped records.
+
+Limits are fixed, not tuning knobs: 8 MiB per input (including whitespace),
+16 KiB per line (including its newline), and 100,000 records per input. File
+size is checked before reading; bounded reads also enforce bytes if a file
+grows. Each line and the record count are bounded before JSON decoding and
+retention, so a giant JSON array or line cannot be materialized. Deeply nested
+or malformed JSON is refused. Inputs should be stable snapshots; concurrent
+writers are not synchronized. No unbounded file reads or automatic discovery.
+
+## Report semantics
+
+Output has `report_version: 1`, `scale: 1000000` and a `questions` list sorted
+by question identity. Each question always has ten bins in ascending order:
+[0,100000), [100000,200000), ..., [900000,1000000]. Only the last upper bound
+is inclusive, so confidence 1,000,000 belongs to the last bin.
+
+For each question and bin:
+
+- `sample_count` counts all decisions, including unknown outcomes.
+- `labeled_count` counts only boolean outcomes.
+- `missing_outcome_count = sample_count - labeled_count` includes null labels
+  and absent outcomes.
+- `coverage_millionths = labeled_count / sample_count`, scaled by 1,000,000.
+- `observed_accuracy_millionths = correct_count / labeled_count`, scaled.
+
+Each bin also reports `mean_confidence_millionths` over labeled decisions only
+and `calibration_error_millionths`, the absolute difference between its exact
+mean confidence and exact observed accuracy. The question's
+`expected_calibration_error_millionths` is the labeled-count-weighted mean of
+bin errors, computed from unrounded integer sums. All division rounds to the
+nearest integer, ties upward, using integer arithmetic only. JSON uses `null`
+for undefined ratios (zero denominator), text uses `unknown`. In particular,
+an unlabeled bin never has zero accuracy/error masquerading as a measurement.
+An empty bin has null coverage; a populated, entirely unlabeled bin has zero
+coverage and null accuracy/confidence/error. An empty dataset has no questions.
+There is no global pooled accuracy or calibration error across questions.
+
+Example: decisions at 800,000 and 850,000 confidence, labeled true and false,
+share a bin with sample/labeled count 2, coverage 1,000,000, mean confidence
+825,000, observed accuracy 500,000, and calibration error 325,000. Adding an
+unlabeled 890,000 decision changes sample count to 3 and coverage to 666,667,
+not accuracy, mean labeled confidence or calibration error.
+
+Reports contain no timestamps, source paths, thresholds or provider metadata;
+input record order does not affect output. The tool performs no threshold
+tuning, distillation, automatic labeling, inference, or input mutation. Coverage
+and calibration describe only the supplied labeled subset, not a claim that
+missing labels are random or that deployment confidence is calibrated.
+
+## Acceptance tests
+
+`test_report.py` exercises known bins, exact question isolation, unknown-label
+coverage, duplicate/mismatch refusals, strict bounded parsing, rounding,
+deterministic JSON/text CLI output and unchanged input hashes/mtimes.
+The tests and CLI require only Python's standard library.
