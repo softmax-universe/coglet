@@ -150,16 +150,37 @@ requires explicit migration/reset. Manifest declarations never replace grants.
 Deliver through authenticated `/data/inbox.jsonl` plus host-owned `runtime.inbox`.
 Direct trusted-host events use identical source pins. Source sequence and inbox
 fences persist. The router must select user focus before forwarding its first report:
-- Router `face.focus`: `{mission, intent, audience: "user", feature_request?}`.
+- Router `face.focus`: `{mission, intent, audience: "user", feature_request?, request?}`.
   Only explicit user focus may project; background/unmatched reports are ignored.
   Replacement clears old counters; the plain user label replaces internal intent.
-- Slow Loop `intent.report`: `{mission, intent, status, progress: {done,total,unit,phase}, question?, concierge_acked?}`.
+- Slow Loop `intent.report`: `{mission, intent, status, progress: {done,total,unit,phase}, question?, concierge_acked?, grounding?}`.
   Status: `working | done | failed | needs_help`. A working report already acknowledged by Fast updates progress silently. Receipt counters are copied;
   `done > total` is ignored, unknown totals show `— · 0/0` without guessed completion.
 - Router `face.say {text}` from the authenticated inbox uses the same pinned router and safe prose checks. Projection queues it through the normal chat and speech path.
 - Router `feature.update`: `{to,request,state,summary}` addressed to this Face;
   state: `received | building | shipped | failed`. Only the focused feature request
   chats/speaks; background engineering affects Factory status only.
+
+Optional application-only L9 grounding (not ADR-0051 Work or a wire extension):
+- Pin `face.focus.request` to a fresh 32-lowercase-hex request ID. Reports for that
+  focus must carry the same `grounding.request`; untyped reports cannot replace it.
+- `grounding` is `{state: "grounded", request, answer?}` or
+  `{state: "missing" | "ambiguous", request, slot}`. A slot is
+  `{slot_name, expected_type, required: true, candidates}`. Names contain only ASCII
+  letters/underscores (at least one letter), at most 32 bytes; underscores display
+  as spaces. Types are `text`, signed 64-bit `integer`, or `boolean`.
+- Missing slots require empty candidates; ambiguous slots require 2–8 distinct
+  typed candidates. Text values are at most 64 bytes and obey Face's safe-prose
+  boundary. Unknown fields, nested values and multiple slots are rejected.
+- One slot question per request: Face projects `needs_help` with a generated
+  targeted question and explicit candidates, never producer question prose. Resolve
+  via the pinned App's grounded report with `answer: {slot_name, value}` matching
+  the pending type and offered candidate. Once grounded, opening another slot
+  requires a fresh router-selected request. Speech text cannot resolve a slot.
+- Grounded reports clear question prose and add no model/clarification calls.
+  Fixed-schema reports omit both focus `request` and report `grounding` to bypass
+  this gate. Neither path executes work or grants authority. Request/mission and
+  source-sequence fences survive restart; barge-in only affects speech.
 
 Product-local granted actions (not new normative capabilities) map to thin clients:
 - `face.hud {text}`: replace HUD with `Build a castle (30% · 3/10)`; empty clears it.

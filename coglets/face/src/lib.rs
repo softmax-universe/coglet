@@ -4,6 +4,7 @@ use coglet_guest_rust::{Action, Context, Event, Host, HostError, coglet};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+pub mod grounding;
 pub mod projection;
 pub mod tools;
 mod work;
