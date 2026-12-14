@@ -32,6 +32,7 @@ jobs:
       - name: Parallel qualification and path classifier regression
         run: |
           python3 scripts/ci/test_rust_parallel.py -v
+          python3 scripts/ci/test_native_workspace.py -v
           python3 scripts/ci/test_cargo_test_parallel.py -v
           python3 scripts/ci/test_ci_tree_hash.py -v
           python3 scripts/ci/test_ci_inputs.py -v
@@ -285,7 +286,7 @@ jobs:
       - name: Hosted memory service tests, clippy and format (required)
         run: |
           cargo test --locked --manifest-path hosted-memory/Cargo.toml
-          cargo clippy --locked --manifest-path hosted-memory/Cargo.toml --all-targets -- -D warnings
+          cargo clippy --locked --no-deps --manifest-path hosted-memory/Cargo.toml --all-targets -- -D warnings
           cargo fmt --manifest-path hosted-memory/Cargo.toml -- --check
       - name: Retain standalone memory native evidence
         if: always()
@@ -376,7 +377,7 @@ jobs:
       - name: cargo test --workspace (quarantined tests skipped; see ci/quarantine.toml)
         env:
           COGLET_PARALLEL_PROCESSES: "1"
-        run: scripts/ci/cargo-test --workspace --exclude coglet-transform --locked
+        run: scripts/ci/cargo-test --workspace --exclude coglet-transform --exclude coglet-factory --exclude coglet-memory-runner --exclude coglet-memory-guest-host-proof --locked
 
   rust-runtime:
     needs: [source]

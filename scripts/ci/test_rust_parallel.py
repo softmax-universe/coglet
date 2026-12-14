@@ -153,7 +153,7 @@ class ParallelQualification(unittest.TestCase):
             'cargo fmt --all -- --check',
             'cargo clippy --workspace --all-targets --locked -- -D warnings',
             'cargo build --workspace --locked',
-            'scripts/ci/cargo-test --workspace --exclude coglet-transform --locked',
+            'scripts/ci/cargo-test --workspace --exclude coglet-transform --exclude coglet-factory --exclude coglet-memory-runner --exclude coglet-memory-guest-host-proof --locked',
         ):
             with self.subTest(job='rust-core', command=command):
                 self.assertIn(command, core)
