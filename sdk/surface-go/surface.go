@@ -44,9 +44,7 @@ type Config struct {
 	// "surface-0.2" offers wire 0.2 then 0.1 and admits the narrow
 	// softmax.app.<component> names; "surface-0.1" offers only 0.1.
 	ContractProfile string
-	// TrustedCatalog is the optional verified immutable catalog (see
-	// NewTrustedCatalog or ComposeTrustedCatalogs). Its exact identity and the
-	// profile are persisted as a pair, including every composed artifact.
+	// TrustedCatalog (NewTrustedCatalog/ComposeTrustedCatalogs) persists its exact identity with the profile.
 	TrustedCatalog *TrustedCatalog
 }
 

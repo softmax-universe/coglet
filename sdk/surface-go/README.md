@@ -84,11 +84,11 @@ if err != nil { return err }
 // Pass combined as Config.TrustedCatalog; registration/read/act use both catalogs.
 ```
 
-`ComposeTrustedCatalogs` accepts 1..16 verified artifacts, not nested compositions.
+`ComposeTrustedCatalogs` accepts 1..16 verified artifacts after flattening composed inputs.
 Local IR rule names are artifact-scoped. Duplicate entries, resource declarations,
 operations or schema URIs are refused; disjoint artifacts may share a namespace.
 A single input keeps its original bytes/pin and can reopen an existing singular
-ledger. Multiple inputs retain a canonical digest-sorted set of exact bytes and
+ledger. Multiple inputs retain a canonical namespace/digest-sorted set of exact bytes and
 pins; reordered inputs reopen the same ledger. Removing or altering any member,
 corrupting retained bytes, or upgrading a singular ledger to a composite identity
 is refused before recovery/save. Provision an explicitly new ledger for a changed

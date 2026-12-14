@@ -115,8 +115,18 @@ func TestCatalogCompositionBoundsVerificationAndCollisions(t *testing.T) {
 		many = append(many, mustCatalog(t, compositionArtifact("alpha", fmt.Sprintf("_%d", i), "a")))
 	}
 	compose(t, many...)
-	if _, e := ComposeTrustedCatalogs(compose(t, many...)); e == nil {
-		t.Fatal("nested composition")
+	if flat := compose(t, compose(t, many...)); flat.Digest() != compose(t, many...).Digest() {
+		t.Fatal("flattened identity changed")
+	}
+	if _, e := ComposeTrustedCatalogs(compose(t, many...), a); e == nil {
+		t.Fatal("flattened overflow")
+	}
+	if _, e := ComposeTrustedCatalogs(compose(t, a, mustCatalog(t, compositionArtifact("beta", "", "b"))), a); e == nil {
+		t.Fatal("flattened duplicate")
+	}
+	b := mustCatalog(t, compositionArtifact("beta", "", "b"))
+	if got, want := compose(t, b, a).Digest(), pin("coglet-catalog-set-v1:"+a.Digest()+","+b.Digest()); got != want {
+		t.Fatalf("canonical digest %s != %s", got, want)
 	}
 	// Same namespace is legal; collisions are not. Mutate independent valid
 	// artifacts so each rejection exercises a different collision category.

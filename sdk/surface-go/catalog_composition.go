@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 )
 
 const MaxTrustedCatalogs = 16
@@ -20,27 +21,49 @@ type catalogMember struct {
 // ComposeTrustedCatalogs combines 1..16 independently verified artifacts. Local
 // rule names are artifact-scoped; entries, resources, operations and schema URIs
 // must be disjoint (namespaces need not be). Order does not affect identity.
-// One artifact preserves its original exact-byte identity. Nested compositions
-// are refused: pass the original independently pinned artifacts instead.
+// One artifact preserves its original exact-byte identity. Composed inputs are
+// flattened, with the bound and collision checks applied to individual artifacts.
 func ComposeTrustedCatalogs(catalogs ...*TrustedCatalog) (*TrustedCatalog, error) {
 	if len(catalogs) < 1 || len(catalogs) > MaxTrustedCatalogs {
 		return nil, errors.New("trusted catalog composition requires 1..16 artifacts")
 	}
 	verified := make([]*TrustedCatalog, 0, len(catalogs))
 	for _, c := range catalogs {
-		if c == nil || c.members != nil {
-			return nil, errors.New("expected independently verified catalog")
+		if c == nil {
+			return nil, errors.New("expected verified catalog")
 		}
-		v, err := NewTrustedCatalog(c.raw, c.digest)
+		units := 1
+		if c.members != nil {
+			units = len(c.members)
+		}
+		if len(verified)+units > MaxTrustedCatalogs {
+			return nil, errors.New("composition exceeds 16 artifacts")
+		}
+		v, err := c.verifiedCopy()
 		if err != nil {
 			return nil, err
 		}
-		verified = append(verified, v)
+		if v.members == nil {
+			verified = append(verified, v)
+		} else {
+			for _, m := range v.members {
+				unit, err := NewTrustedCatalog(m.Raw, m.Digest)
+				if err != nil {
+					return nil, err
+				}
+				verified = append(verified, unit)
+			}
+		}
 	}
 	if len(verified) == 1 {
 		return verified[0], nil
 	}
-	sort.Slice(verified, func(i, j int) bool { return verified[i].digest < verified[j].digest })
+	sort.Slice(verified, func(i, j int) bool {
+		if verified[i].art.Namespace != verified[j].art.Namespace {
+			return verified[i].art.Namespace < verified[j].art.Namespace
+		}
+		return verified[i].digest < verified[j].digest
+	})
 	out := &TrustedCatalog{
 		art:   &artifact{Entries: map[string][]string{}, Operations: map[string]*artifactOp{}, Schemas: map[string]string{}},
 		rules: map[string]any{}, in: map[string]string{}, out: map[string]string{},
@@ -87,7 +110,11 @@ func ComposeTrustedCatalogs(catalogs ...*TrustedCatalog) (*TrustedCatalog, error
 		return nil, err
 	}
 	out.raw = append([]byte("coglet-go-catalog-composition-v1\n"), raw...)
-	sum := sha256.Sum256(out.raw)
+	pins := make([]string, len(out.members))
+	for i, m := range out.members {
+		pins[i] = m.Digest
+	}
+	sum := sha256.Sum256([]byte("coglet-catalog-set-v1:" + strings.Join(pins, ",")))
 	out.digest = hex.EncodeToString(sum[:])
 	if _, err = buildSchema(false, out); err != nil {
 		return nil, err
