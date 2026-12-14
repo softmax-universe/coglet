@@ -534,6 +534,7 @@ version = "0.1.0"
 dependencies = [
  "coglet-db",
  "coglet-factory-host",
+ "coglet-fast-loop",
  "coglet-guest-rust",
  "coglet-llm",
  "coglet-mock",
