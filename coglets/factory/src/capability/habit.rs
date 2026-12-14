@@ -337,6 +337,31 @@ pub fn crystallize_habit(
     })
 }
 
+// Keep the shared SQL catalog source independent of Factory-only modules:
+// coglet-db includes catalog.rs directly to verify its frozen statements.
+impl super::super::catalog::HabitCatalog<SkillHabit> {
+    /// Invoke the slow planner exactly once when no unique habit matches.
+    pub fn decide<T>(
+        &self,
+        request: &HabitRequest,
+        state: &Value,
+        set_aside: &[String],
+        slow_planner: impl FnOnce() -> T,
+    ) -> std::result::Result<HabitRun, T> {
+        if self.habits.len() > 16 {
+            return Err(slow_planner());
+        }
+        let mut matches = self
+            .habits
+            .iter()
+            .filter_map(|h| h.decide(request, state, set_aside));
+        match (matches.next(), matches.next()) {
+            (Some(run), None) => Ok(run),
+            _ => Err(slow_planner()),
+        }
+    }
+}
+
 impl SkillHabit {
     /// No I/O and no model. `None` is an explicit slow-planner abstention.
     pub fn decide(

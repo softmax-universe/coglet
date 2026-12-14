@@ -6,31 +6,9 @@
 /// No SQL statement or host effect is synthesized by habit compilation.
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct HabitCatalog {
-    pub habits: Vec<super::capability::SkillHabit>,
-}
-impl HabitCatalog {
-    /// Invoke the slow planner exactly once if no unique habit matches. Ambiguous
-    /// matches abstain rather than choosing effects by catalog insertion order.
-    pub fn decide<T>(
-        &self,
-        request: &super::capability::HabitRequest,
-        state: &serde_json::Value,
-        set_aside: &[String],
-        slow_planner: impl FnOnce() -> T,
-    ) -> std::result::Result<super::capability::HabitRun, T> {
-        if self.habits.len() > 16 {
-            return Err(slow_planner());
-        }
-        let mut matches = self
-            .habits
-            .iter()
-            .filter_map(|h| h.decide(request, state, set_aside));
-        match (matches.next(), matches.next()) {
-            (Some(run), None) => Ok(run),
-            _ => Err(slow_planner()),
-        }
-    }
+#[allow(dead_code)] // SQL-only coglet-db tests include this shared source.
+pub struct HabitCatalog<H> {
+    pub habits: Vec<H>,
 }
 #[derive(Clone, Copy)]
 pub struct Statement {
