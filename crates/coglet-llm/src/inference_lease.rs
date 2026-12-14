@@ -24,6 +24,11 @@ pub const DEFAULT_DECLINE_DEBOUNCE: Duration = Duration::from_secs(180);
 pub trait Clock: Send + Sync {
     fn now(&self) -> Duration;
 }
+impl<K: Clock + ?Sized> Clock for std::sync::Arc<K> {
+    fn now(&self) -> Duration {
+        (**self).now()
+    }
+}
 pub struct MonotonicClock(Instant);
 impl Default for MonotonicClock {
     fn default() -> Self {
@@ -48,6 +53,41 @@ pub struct LeaseAllocation {
 pub trait LeaseController: Send {
     fn acquire(&mut self) -> Result<LeaseAllocation, LeaseError>;
     fn renew(&mut self, lease_id: &str) -> Result<Duration, LeaseError>;
+}
+
+/// Controller for hosts whose only spend boundary is the broker-vended key (no
+/// spend-cap API). The lease is the broker binding itself with a bounded lifetime;
+/// it cannot be extended in place, so expiry or a debounced 401/402 re-acquires
+/// (re-reads) the credential from the broker. This preserves broker rotation
+/// without restart while still sharing one single-flight, memory-only custody.
+pub struct SecretLeaseController<K> {
+    secret_name: String,
+    ttl: Duration,
+    clock: K,
+    generation: u64,
+}
+impl<K: Clock> SecretLeaseController<K> {
+    pub fn new(secret_name: impl Into<String>, ttl: Duration, clock: K) -> Self {
+        Self {
+            secret_name: secret_name.into(),
+            ttl,
+            clock,
+            generation: 0,
+        }
+    }
+}
+impl<K: Clock> LeaseController for SecretLeaseController<K> {
+    fn acquire(&mut self) -> Result<LeaseAllocation, LeaseError> {
+        self.generation += 1;
+        Ok(LeaseAllocation {
+            lease_id: format!("broker-{}", self.generation),
+            secret_name: self.secret_name.clone(),
+            expires_at: self.clock.now() + self.ttl,
+        })
+    }
+    fn renew(&mut self, _: &str) -> Result<Duration, LeaseError> {
+        Err(LeaseError::InvalidLease)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -154,6 +194,30 @@ impl<C: LeaseController, S: SecretStore + Send, K: Clock> LeaseManager<C, S, K> 
             debounce,
         }
     }
+    fn acquire(&self, state: &mut State<C, S>) -> Result<(), LeaseError> {
+        state.lease = None;
+        let allocation = state.controller.acquire()?;
+        if allocation.lease_id.is_empty()
+            || allocation.secret_name.is_empty()
+            || allocation.expires_at <= self.clock.now()
+        {
+            return Err(LeaseError::InvalidLease);
+        }
+        let raw = state
+            .secrets
+            .get(&allocation.secret_name)
+            .map_err(|_| LeaseError::Unavailable)?;
+        let key = LeaseKey::new(raw)?;
+        if allocation.expires_at <= self.clock.now() {
+            return Err(LeaseError::InvalidLease);
+        }
+        state.lease = Some(Lease {
+            id: allocation.lease_id,
+            key,
+            expires_at: allocation.expires_at,
+        });
+        Ok(())
+    }
     fn ensure(&self, state: &mut State<C, S>, force: bool) -> Result<(), LeaseError> {
         let now = self.clock.now();
         if let Some(lease) = &mut state.lease {
@@ -165,35 +229,19 @@ impl<C: LeaseController, S: SecretStore + Send, K: Clock> LeaseManager<C, S, K> 
                 {
                     return Err(LeaseError::Unavailable);
                 }
-                let expires = state.controller.renew(&lease.id)?;
-                if expires <= self.clock.now() {
-                    return Err(LeaseError::InvalidLease);
+                match state.controller.renew(&lease.id) {
+                    Ok(expires) if expires > self.clock.now() => lease.expires_at = expires,
+                    Ok(_) => return Err(LeaseError::InvalidLease),
+                    // The controller cannot extend this lease in place: take a
+                    // fresh one on this same serialized chain.
+                    Err(LeaseError::InvalidLease) => self.acquire(state)?,
+                    Err(e) => return Err(e),
                 }
-                lease.expires_at = expires;
             }
+            Ok(())
         } else {
-            let allocation = state.controller.acquire()?;
-            if allocation.lease_id.is_empty()
-                || allocation.secret_name.is_empty()
-                || allocation.expires_at <= self.clock.now()
-            {
-                return Err(LeaseError::InvalidLease);
-            }
-            let raw = state
-                .secrets
-                .get(&allocation.secret_name)
-                .map_err(|_| LeaseError::Unavailable)?;
-            let key = LeaseKey::new(raw)?;
-            if allocation.expires_at <= self.clock.now() {
-                return Err(LeaseError::InvalidLease);
-            }
-            state.lease = Some(Lease {
-                id: allocation.lease_id,
-                key,
-                expires_at: allocation.expires_at,
-            });
+            self.acquire(state)
         }
-        Ok(())
     }
     /// Explicit host renewal (e.g. a spend-cap timer). Serializes with dispatch and
     /// decline renewal and never swaps the credential or allocates a second lease.
@@ -300,6 +348,9 @@ pub trait InferenceTransport {
         call: AttributedCall<'_>,
         key: &LeaseKey,
     ) -> Result<Completion, ProviderFailure>;
+    fn take_timings(&mut self) -> Option<crate::http::Timings> {
+        None
+    }
 }
 /// Concrete HTTP transport reusing the existing provider policy, request builder
 /// and receipt/billing validation. Attribution is installed at the final send,
@@ -309,6 +360,7 @@ pub struct HttpInferenceTransport {
     endpoint: reqwest::Url,
     ceiling: i64,
     client: reqwest::blocking::Client,
+    timings: Option<crate::http::Timings>,
 }
 impl HttpInferenceTransport {
     pub fn new(config: crate::http::HttpConfig) -> crate::Result<Self> {
@@ -327,10 +379,17 @@ impl HttpInferenceTransport {
             endpoint,
             ceiling,
             client,
+            timings: None,
         })
+    }
+    pub fn required_ceiling(&self) -> i64 {
+        self.ceiling
     }
 }
 impl InferenceTransport for HttpInferenceTransport {
+    fn take_timings(&mut self) -> Option<crate::http::Timings> {
+        self.timings.take()
+    }
     fn send(
         &mut self,
         attributed: AttributedCall<'_>,
@@ -339,6 +398,8 @@ impl InferenceTransport for HttpInferenceTransport {
         use crate::http::{Api, decode_receipt, request_body};
         use std::io::Read;
         let unknown = ProviderFailure { status: None };
+        self.timings = None;
+        let started = std::time::Instant::now();
         let call = attributed.call();
         let id = call.request["id"].as_str().ok_or(unknown)?;
         let input = call.request["input"].as_object().ok_or(unknown)?;
@@ -384,7 +445,18 @@ impl InferenceTransport for HttpInferenceTransport {
         if raw.len() > 1_048_576 {
             return Err(unknown);
         }
-        decode_receipt(&self.config, id, &raw, raw_key).map_err(|_| unknown)
+        let completion = decode_receipt(&self.config, id, &raw, raw_key).map_err(|_| unknown)?;
+        let value: Value = serde_json::from_slice(&raw).map_err(|_| unknown)?;
+        self.timings = Some(crate::http::Timings {
+            preflight_ms: 0,
+            total_ms: started.elapsed().as_millis() as u64,
+            prompt_tokens: completion.reply["output"]["input_tokens"].as_u64(),
+            cached_tokens: match self.config.api {
+                Api::OpenAi => value["usage"]["prompt_tokens_details"]["cached_tokens"].as_u64(),
+                Api::Anthropic => value["usage"]["cache_read_input_tokens"].as_u64(),
+            },
+        });
+        Ok(completion)
     }
 }
 
@@ -405,33 +477,68 @@ impl<'a, C, S, K, T> HostProvider<'a, C, S, K, T> {
         }
     }
 }
-impl<C: LeaseController, S: SecretStore + Send, K: Clock, T: InferenceTransport> Provider
-    for HostProvider<'_, C, S, K, T>
+impl<C, S, K, T: InferenceTransport> HostProvider<'_, C, S, K, T> {
+    pub fn take_timings(&mut self) -> Option<crate::http::Timings> {
+        self.transport.take_timings()
+    }
+}
+impl<C: LeaseController, S: SecretStore + Send, K: Clock, T: InferenceTransport>
+    HostProvider<'_, C, S, K, T>
 {
-    fn complete(&mut self, call: &Call) -> crate::Result<Completion> {
+    /// `guard` is the embedder's live authority fence. It runs after the lease
+    /// (and any blocking broker lookup) is resolved and immediately before the
+    /// send, so a denial is an uncertain post-claim error, never a receipt.
+    pub fn complete_checked(
+        &mut self,
+        call: &Call,
+        mut guard: impl FnMut() -> crate::Result<()>,
+    ) -> crate::Result<Completion> {
         if call.coglet != self.attribution.coglet_id {
             return Err("inference attribution mismatch".into());
         }
         let result = self
             .leases
-            .dispatch(|key| {
-                self.transport.send(
+            .dispatch(|key| -> crate::Result<_> {
+                guard().map_err(|_| "permission_denied".to_owned())?;
+                Ok(self.transport.send(
                     AttributedCall {
                         call,
                         attribution: &self.attribution,
                     },
                     key,
-                )
+                ))
             })
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| e.to_string())??;
         match result {
             Ok(completion) => Ok(completion),
             Err(error) => {
-                if let Some(status) = error.status {
-                    let _ = self.leases.decline(status);
+                let Some(status) = error.status else {
+                    return Err(error.to_string());
+                };
+                let _ = self.leases.decline(status);
+                // Same definitive rejections as the direct HTTP provider; 402 and
+                // any other status stay uncertain (reservation held, no resend).
+                let code = match status {
+                    400 | 413 | 422 => Some("invalid_argument"),
+                    401 | 403 => Some("permission_denied"),
+                    404 => Some("not_found"),
+                    429 => Some("resource_exhausted"),
+                    _ => None,
+                };
+                match (code, call.request["id"].as_str()) {
+                    (Some(code), Some(id)) => {
+                        Ok(crate::failure(id, code, "provider rejected request", 0))
+                    }
+                    _ => Err(error.to_string()),
                 }
-                Err(error.to_string())
             }
         }
+    }
+}
+impl<C: LeaseController, S: SecretStore + Send, K: Clock, T: InferenceTransport> Provider
+    for HostProvider<'_, C, S, K, T>
+{
+    fn complete(&mut self, call: &Call) -> crate::Result<Completion> {
+        self.complete_checked(call, || Ok(()))
     }
 }

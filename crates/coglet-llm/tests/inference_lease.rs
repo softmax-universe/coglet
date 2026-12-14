@@ -324,24 +324,39 @@ fn http_dispatch_attribution_and_decline_redaction_are_real_boundary_behavior() 
         attribution(),
         HttpInferenceTransport::new(config).unwrap(),
     );
-    for purpose in [
+    for (i, purpose) in [
         "primary",
         "compaction",
         "narrator",
         "reflection",
         "primary",
         "narrator",
-    ] {
+    ]
+    .into_iter()
+    .enumerate()
+    {
         let mut c = call(purpose);
         c.request = json!({"id":"0123456789abcdef0123456789abcdef", "input":{"prompt":purpose}});
-        if purpose == "primary" && seen.lock().unwrap().len() >= 4
-            || purpose == "narrator" && seen.lock().unwrap().len() >= 4
-        {
-            let error = provider.complete(&c).err().unwrap();
-            assert!(!error.contains(KEY));
-            assert!(!error.contains("https://"));
-        } else {
-            provider.complete(&c).unwrap();
+        match i {
+            0..=3 => {
+                provider.complete(&c).unwrap();
+            }
+            4 => {
+                // 401 is a definitive receipt (same as HttpProvider); the raw body
+                // never enters the completion.
+                let completion = provider.complete(&c).unwrap();
+                let text = completion.reply.to_string();
+                assert_eq!(completion.reply["error"]["code"], "permission_denied");
+                assert!(!text.contains(KEY));
+                assert!(!text.contains("https://"));
+            }
+            5 => {
+                // 402 stays uncertain so the reservation is retained.
+                let error = provider.complete(&c).err().unwrap();
+                assert!(!error.contains(KEY));
+                assert!(!error.contains("https://"));
+            }
+            _ => unreachable!(),
         }
     }
     server.join().unwrap();
@@ -381,4 +396,35 @@ fn surfaced_errors_redact_billing_and_key_settings_links() {
         assert!(!error.contains(KEY));
     }
     assert_eq!(counts.renewed.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn secret_lease_reacquire_is_single_flight_after_ttl() {
+    let clock = TestClock::default();
+    let reads = Arc::new(AtomicUsize::new(0));
+    let manager = LeaseManager::with_clock(
+        SecretLeaseController::new("broker-fixture", Duration::from_secs(60), clock.clone()),
+        Secrets(reads.clone()),
+        clock.clone(),
+        DEFAULT_DECLINE_DEBOUNCE,
+    );
+    HostProvider::new(&manager, attribution(), Recorder(Default::default()))
+        .complete(&call("primary"))
+        .unwrap();
+    assert_eq!(reads.load(Ordering::SeqCst), 1);
+    clock.0.store(61, Ordering::SeqCst);
+    std::thread::scope(|s| {
+        for _ in 0..8 {
+            s.spawn(|| {
+                HostProvider::new(&manager, attribution(), Recorder(Default::default()))
+                    .complete(&call("narrator"))
+                    .unwrap();
+            });
+        }
+    });
+    assert_eq!(
+        reads.load(Ordering::SeqCst),
+        2,
+        "TTL expiry re-reads once on the serialized chain"
+    );
 }
