@@ -28,19 +28,42 @@ private func systemError() -> SurfaceFailure { .system(errno) }
 /// Calls are serialized by the application's non-audio control queue.
 public final class SurfaceSocketListener {
     private var descriptor: Int32 = -1
-    private let directory: String
     public let path: String
     private let runtimeUID: uid_t
     private let contractProfile: SurfaceContractProfile
-    private var ownsDirectory = false
+    // Keep directory-relative handles: the public pathname can be renamed or
+    // reused while this listener still owns its original socket descriptor.
+    private var parentDescriptor: Int32 = -1
+    private var directoryDescriptor: Int32 = -1
+    private var directoryName = ""
+    private var directoryIdentity: stat?
+    private var socketIdentity: stat?
+
+    private func matches(_ identity: stat, at name: String, in fd: Int32) -> Bool {
+        var current = stat()
+        return fstatat(fd, name, &current, AT_SYMLINK_NOFOLLOW) == 0
+            && current.st_dev == identity.st_dev && current.st_ino == identity.st_ino
+            && current.st_mode & mode_t(S_IFMT) == identity.st_mode & mode_t(S_IFMT)
+    }
     public init(directory: String, runtimeUID: uid_t, contractProfile: SurfaceContractProfile = .surface01) throws {
-        self.directory = directory
         self.path = directory + "/surface.sock"
         self.runtimeUID = runtimeUID
         self.contractProfile = contractProfile
-        guard mkdir(directory, 0o700) == 0 else { throw systemError() }
-        ownsDirectory = true
         do {
+            let location = directory as NSString
+            directoryName = location.lastPathComponent
+            let parent = location.deletingLastPathComponent
+            parentDescriptor = open(parent.isEmpty ? "." : parent, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+            guard parentDescriptor >= 0 else { throw systemError() }
+            guard mkdirat(parentDescriptor, directoryName, 0o700) == 0 else { throw systemError() }
+            var created = stat()
+            guard fstatat(parentDescriptor, directoryName, &created, AT_SYMLINK_NOFOLLOW) == 0 else { throw systemError() }
+            directoryIdentity = created
+            directoryDescriptor = openat(parentDescriptor, directoryName, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+            guard directoryDescriptor >= 0 else { throw systemError() }
+            var opened = stat()
+            guard fstat(directoryDescriptor, &opened) == 0,
+                  opened.st_dev == created.st_dev, opened.st_ino == created.st_ino else { throw SurfaceFailure.closed }
             var address = sockaddr_un()
             address.sun_family = sa_family_t(AF_UNIX)
             let bytes = Array(path.utf8) + [0]
@@ -57,15 +80,31 @@ public final class SurfaceSocketListener {
                     bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
                 }
             }
-            guard result == 0, chmod(path, 0o600) == 0, listen(fd, 1) == 0 else { throw systemError() }
+            guard result == 0 else { throw systemError() }
+            var bound = stat()
+            guard fstatat(directoryDescriptor, "surface.sock", &bound, AT_SYMLINK_NOFOLLOW) == 0 else { throw systemError() }
+            socketIdentity = bound
+            guard fchmodat(directoryDescriptor, "surface.sock", 0o600, 0) == 0,
+                  listen(fd, 1) == 0 else { throw systemError() }
         } catch { close(); throw error }
     }
     deinit { close() }
     public func close() {
-        if descriptor >= 0 { closeFD(descriptor); descriptor = -1 }
-        if ownsDirectory {
-            _ = unlink(path); _ = rmdir(directory); ownsDirectory = false
+        if let socketIdentity, directoryDescriptor >= 0,
+           matches(socketIdentity, at: "surface.sock", in: directoryDescriptor) {
+            _ = unlinkat(directoryDescriptor, "surface.sock", 0)
         }
+        self.socketIdentity = nil
+        // Only remove the original name if it still denotes our directory.
+        // Never search for (or recursively remove) a renamed directory.
+        if let directoryIdentity, parentDescriptor >= 0,
+           matches(directoryIdentity, at: directoryName, in: parentDescriptor) {
+            _ = unlinkat(parentDescriptor, directoryName, AT_REMOVEDIR)
+        }
+        self.directoryIdentity = nil
+        if descriptor >= 0 { closeFD(descriptor); descriptor = -1 }
+        if directoryDescriptor >= 0 { closeFD(directoryDescriptor); directoryDescriptor = -1 }
+        if parentDescriptor >= 0 { closeFD(parentDescriptor); parentDescriptor = -1 }
     }
     public func acceptConnection() throws -> SurfaceSocketTransport? {
         guard descriptor >= 0 else { throw SurfaceFailure.closed }
