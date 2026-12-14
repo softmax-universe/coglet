@@ -3,14 +3,15 @@
 `Boundary` validates and maps the frozen AIDE 1.0.0 contract; `transport::Relay`
 is a single outbound-only backend WebSocket. The trusted host supplies frontend,
 session, scope, target and allowed method sets. Wire content cannot create grants.
-The host must authenticate/enroll the `aide:<frontend UUID>` source using existing
+The host must authenticate/enroll the host-configured `surface:<node-id>` source using existing
 Router policy before calling `RouterEvent::admit` with its trusted target/offset.
 No Wasm guest, subprocess, inbound listener or new Router wire protocol is added.
 
 Outbound actions are send_message -> chat.message, ask_user ->
 clarification.request, display_view -> surface.act and work_record -> state.changed.
-Unsupported methods/replies fail closed; the host owns application state and
-request-result handling. This is not a complete AIDE workspace server.
+Unsupported methods fail closed; the host owns application state and supplies
+correlated Respond/Reject actions for admitted requests. Responses are validated
+against the originating method, session/resource/object identity and schema. This is not a complete AIDE workspace server.
 Reconnect is explicit, not automatic; restore the host's admitted sequence and
 Router offset, re-fetch state, and never retry an ambiguous action automatically.
 

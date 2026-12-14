@@ -47,6 +47,25 @@ impl Contract {
                 .map_err(|_| Error::Invalid)?;
             validators.insert(name.to_owned(), validator);
         }
+        for method in [
+            "chat_send",
+            "surface_event",
+            "chat_cancel",
+            "task_cancel",
+            "input_respond",
+            "clarification_response",
+            "state_get",
+            "state_list",
+        ] {
+            let schema = json!({"type":"object", "properties":{"frontend_id":{"type":"string","format":"uuid"},"message":{"$ref":format!("#/components/schemas/{method}Reply")}},"required":["frontend_id","message"],"additionalProperties":false,"components":doc["components"]});
+            validators.insert(
+                format!("reply_{method}"),
+                jsonschema::options()
+                    .should_validate_formats(true)
+                    .build(&schema)
+                    .map_err(|_| Error::Invalid)?,
+            );
+        }
         Ok(Self { validators })
     }
     pub fn validate(&self, name: &str, frame: &Value) -> Result<()> {

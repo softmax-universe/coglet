@@ -8,7 +8,8 @@ pub mod transport;
 use contract::Contract;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -27,6 +28,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 #[derive(Clone)]
 pub struct Grants {
     pub target: String,
+    pub source: String,
     pub frontend_id: String,
     pub session_id: String,
     pub scope: Value,
@@ -47,13 +49,26 @@ pub enum Inbound {
 pub struct RouterEvent {
     pub source: String,
     pub seq: u64,
+    pub logical_time: u64,
     pub correlation_id: String,
     pub kind: String,
     pub payload: Inbound,
 }
 impl RouterEvent {
+    pub fn validate(&self) -> Result<()> {
+        let common: Value =
+            serde_json::from_str(include_str!("../../../spec/messages/common.schema.json"))
+                .map_err(|_| Error::Invalid)?;
+        let schema = json!({"$ref":"#/$defs/event", "$defs":common["$defs"]});
+        let value = serde_json::to_value(self).map_err(|_| Error::Invalid)?;
+        if !jsonschema::is_valid(&schema, &value) {
+            return Err(Error::Invalid);
+        }
+        Ok(())
+    }
     /// Admission still uses the router's existing authenticated host policy seam.
     pub fn admit(&self, store: &mut crate::Store, target: &str, offset: u64) -> Result<u64> {
+        self.validate()?;
         store
             .admit_events(
                 &self.source,
@@ -72,6 +87,8 @@ pub enum Action {
     AskUser { id: String, prompt: String },
     DisplayView { id: String, data: Value },
     WorkRecord { change: Value },
+    Respond { id: String, result: Value },
+    Reject { id: String, error: Value },
 }
 
 pub struct Boundary {
@@ -79,6 +96,7 @@ pub struct Boundary {
     grants: Grants,
     seq: u64,
     bound: bool,
+    pending: BTreeMap<String, Value>,
 }
 impl Boundary {
     /// `seq` is the last admitted sequence, restored by the host on reconnect.
@@ -86,11 +104,19 @@ impl Boundary {
         if grants.target.is_empty() || grants.session_id.is_empty() {
             return Err(Error::Invalid);
         }
+        let common: Value =
+            serde_json::from_str(include_str!("../../../spec/messages/common.schema.json"))
+                .map_err(|_| Error::Invalid)?;
+        let source_schema = json!({"$ref":"#/$defs/source-id", "$defs":common["$defs"]});
+        if !jsonschema::is_valid(&source_schema, &json!(grants.source)) {
+            return Err(Error::Invalid);
+        }
         Ok(Self {
             contract: Contract::pinned()?,
             grants,
             seq,
             bound: false,
+            pending: BTreeMap::new(),
         })
     }
     pub fn target(&self) -> &str {
@@ -104,7 +130,7 @@ impl Boundary {
         self.bound = true;
         Ok(())
     }
-    pub fn receive(&mut self, frame: &Value) -> Result<RouterEvent> {
+    pub fn receive(&mut self, frame: &Value, logical_time: u64) -> Result<RouterEvent> {
         if !self.bound {
             return Err(Error::Invalid);
         }
@@ -149,22 +175,69 @@ impl Boundary {
         };
         self.contract.validate(&name, frame)?;
         let seq = self.seq.checked_add(1).ok_or(Error::Invalid)?;
-        let source = format!("aide:{}", self.grants.frontend_id);
+        let source = self.grants.source.clone();
         let id = frame["message"]["id"].as_str().unwrap_or("notice");
         // Structured tuple avoids collisions between frontend/method/request namespaces.
-        let correlation_id = json!([source, kind, id, seq]).to_string();
-        self.seq = seq;
-        Ok(RouterEvent {
+        let correlation_id = hex::encode(
+            &Sha256::digest(json!([source, kind, id, seq]).to_string().as_bytes())[..16],
+        );
+        if frame["message"].get("id").is_some() {
+            if self.pending.len() >= 64 || self.pending.contains_key(id) {
+                return Err(Error::Invalid);
+            }
+        }
+        let event = RouterEvent {
             source,
             seq,
+            logical_time,
             correlation_id,
             kind,
             payload,
-        })
+        };
+        event.validate()?;
+        if frame["message"].get("id").is_some() {
+            self.pending.insert(id.to_owned(), frame["message"].clone());
+        }
+        self.seq = seq;
+        Ok(event)
     }
-    pub fn send(&self, action: &Action) -> Result<Value> {
+    pub fn send(&mut self, action: &Action) -> Result<Value> {
         if !self.bound {
             return Err(Error::Invalid);
+        }
+        if let Action::Respond { id, result: _ } | Action::Reject { id, error: _ } = action {
+            let request = self.pending.get(id).ok_or(Error::Invalid)?;
+            let method = request["method"].as_str().ok_or(Error::Invalid)?;
+            if !self.grants.outbound.contains(method) {
+                return Err(Error::Denied);
+            }
+            let mut message = json!({"jsonrpc":"2.0","id":id});
+            match action {
+                Action::Respond { result, .. } => {
+                    if method == "chat.send"
+                        && (result["session_id"] != request["params"]["session_id"]
+                            || result["request_id"] != *id)
+                    {
+                        return Err(Error::Invalid);
+                    }
+                    if method.starts_with("state.")
+                        && result["resource"] != request["params"]["resource"]
+                    {
+                        return Err(Error::Invalid);
+                    }
+                    if method == "state.get" && result["item"]["id"] != request["params"]["id"] {
+                        return Err(Error::Invalid);
+                    }
+                    message["result"] = result.clone();
+                }
+                Action::Reject { error, .. } => message["error"] = error.clone(),
+                _ => unreachable!(),
+            }
+            let frame = json!({"frontend_id":self.grants.frontend_id,"message":message});
+            self.contract
+                .validate(&format!("reply_{}", method.replace('.', "_")), &frame)?;
+            self.pending.remove(id);
+            return Ok(frame);
         }
         let (method, params, id) = match action {
             Action::SendMessage { record } => {
@@ -188,6 +261,7 @@ impl Boundary {
                 Some(id),
             ),
             Action::WorkRecord { change } => ("state.changed", change.clone(), None),
+            Action::Respond { .. } | Action::Reject { .. } => unreachable!(),
         };
         if !self.grants.outbound.contains(method) {
             return Err(Error::Denied);
@@ -211,7 +285,7 @@ impl Boundary {
 #[serde(tag = "step", content = "value", rename_all = "snake_case")]
 pub enum ReplayStep {
     Binding(Value),
-    Inbound(Value),
+    Inbound { frame: Value, logical_time: u64 },
     Outbound(Action),
 }
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -227,7 +301,10 @@ pub fn replay(boundary: &mut Boundary, steps: &[ReplayStep]) -> Result<Replay> {
     for step in steps {
         match step {
             ReplayStep::Binding(v) => boundary.bind(v)?,
-            ReplayStep::Inbound(v) => result.events.push(boundary.receive(v)?),
+            ReplayStep::Inbound {
+                frame,
+                logical_time,
+            } => result.events.push(boundary.receive(frame, *logical_time)?),
             ReplayStep::Outbound(a) => result.frames.push(boundary.send(a)?),
         }
     }

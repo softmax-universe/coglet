@@ -18,6 +18,7 @@ pub use browser::supervisor as browser_supervisor;
 pub use browser::{
     installed_owner as browser_installed_owner, installed_router as browser_installed_router,
 };
+pub mod aide_relay;
 pub mod build;
 pub mod gateway_worker;
 #[cfg(all(unix, feature = "installed-work-host"))]
@@ -31,7 +32,6 @@ pub mod peering;
 pub mod peering_service;
 pub mod presence;
 pub mod realtime;
-pub mod aide_relay;
 pub mod runtime_entry;
 #[cfg(all(test, unix))]
 mod scoped_memory;

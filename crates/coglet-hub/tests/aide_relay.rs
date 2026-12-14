@@ -16,6 +16,7 @@ use tokio_tungstenite::{
 fn grants() -> Grants {
     Grants {
         target: "worker".into(),
+        source: format!("surface:{}", "a".repeat(64)),
         frontend_id: "11111111-1111-4111-8111-111111111111".into(),
         session_id: "chat-1".into(),
         scope: json!({"scope":"workspace","coworld":null,"league":null}),
@@ -23,6 +24,8 @@ fn grants() -> Grants {
             .map(String::from)
             .into(),
         outbound: [
+            "chat.send",
+            "state.get",
             "chat.message",
             "state.changed",
             "clarification.request",
@@ -63,10 +66,12 @@ fn frozen_trace_replay_network_disabled() {
     assert_eq!(
         a.frames
             .iter()
-            .map(|f| f["message"]["method"].as_str().unwrap())
+            .map(|f| f["message"]["method"].as_str().unwrap_or("result"))
             .collect::<Vec<_>>(),
         vec![
+            "result",
             "chat.message",
+            "result",
             "state.changed",
             "clarification.request",
             "surface.act"
@@ -81,10 +86,10 @@ fn malformed_or_ungranted_frames_do_not_advance_sequence() {
     let ReplayStep::Binding(binding) = &steps[0] else {
         panic!()
     };
-    let ReplayStep::Inbound(chat) = &steps[1] else {
+    let ReplayStep::Inbound { frame: chat, .. } = &steps[1] else {
         panic!()
     };
-    assert!(b.receive(chat).is_err());
+    assert!(b.receive(chat, 100).is_err());
     b.bind(binding).unwrap();
     assert!(b.bind(binding).is_err());
     for field in ["frontend_id", "session_id", "method", "schema"] {
@@ -95,14 +100,14 @@ fn malformed_or_ungranted_frames_do_not_advance_sequence() {
             "method" => bad["message"]["method"] = json!("ungranted"),
             _ => bad["message"]["params"]["messages"] = json!([]),
         }
-        assert!(b.receive(&bad).is_err());
+        assert!(b.receive(&bad, 100).is_err());
     }
-    assert_eq!(b.receive(chat).unwrap().seq, 42);
+    assert_eq!(b.receive(chat, 100).unwrap().seq, 42);
     let mut g = grants();
     g.outbound.clear();
     let mut denied = Boundary::new(g, 0).unwrap();
     denied.bind(binding).unwrap();
-    let ReplayStep::Outbound(action) = &steps[2] else {
+    let ReplayStep::Outbound(action) = &steps[3] else {
         panic!()
     };
     assert!(denied.send(action).is_err());
@@ -112,6 +117,48 @@ fn malformed_or_ungranted_frames_do_not_advance_sequence() {
     let mut bad = record.clone();
     bad["sequence"] = json!(0);
     assert!(b.send(&Action::SendMessage { record: bad }).is_err());
+}
+
+#[test]
+fn router_envelopes_and_correlated_replies_are_validated() {
+    let steps = trace();
+    let result = replay(&mut Boundary::new(grants(), 0).unwrap(), &steps).unwrap();
+    for event in result.events {
+        event.validate().unwrap();
+    }
+    let mut b = Boundary::new(grants(), 0).unwrap();
+    let ReplayStep::Binding(binding) = &steps[0] else {
+        panic!()
+    };
+    let ReplayStep::Inbound {
+        frame,
+        logical_time,
+    } = &steps[1]
+    else {
+        panic!()
+    };
+    b.bind(binding).unwrap();
+    b.receive(frame, *logical_time).unwrap();
+    let id = frame["message"]["id"].as_str().unwrap().to_owned();
+    assert!(
+        b.send(&Action::Respond {
+            id: id.clone(),
+            result: json!({"accepted":true,"session_id":"wrong","request_id":id})
+        })
+        .is_err()
+    );
+    b.send(&Action::Reject {
+        id: id.clone(),
+        error: json!({"code":-32603,"message":"test failure"}),
+    })
+    .unwrap();
+    assert!(
+        b.send(&Action::Reject {
+            id,
+            error: json!({"code":-32603,"message":"duplicate"})
+        })
+        .is_err()
+    );
 }
 
 #[tokio::test]
@@ -135,7 +182,7 @@ async fn mock_relay_chat_and_work_record_round_trip() {
         let mut index = 0;
         for step in trace() {
             match step {
-                ReplayStep::Binding(v) | ReplayStep::Inbound(v) => {
+                ReplayStep::Binding(v) | ReplayStep::Inbound { frame: v, .. } => {
                     ws.send(Message::Text(v.to_string().into())).await.unwrap()
                 }
                 ReplayStep::Outbound(_) => {
@@ -148,7 +195,7 @@ async fn mock_relay_chat_and_work_record_round_trip() {
                 }
             }
         }
-        assert_eq!(index, 4);
+        assert_eq!(index, 6);
     });
     let mut relay = Relay::connect(&format!("ws://{addr}"), "mock", "mock-secret", grants(), 0)
         .await
@@ -156,7 +203,9 @@ async fn mock_relay_chat_and_work_record_round_trip() {
     let mut events = vec![];
     for step in trace().into_iter().skip(1) {
         match step {
-            ReplayStep::Inbound(_) => events.push(relay.receive().await.unwrap()),
+            ReplayStep::Inbound { logical_time, .. } => {
+                events.push(relay.receive(logical_time).await.unwrap())
+            }
             ReplayStep::Outbound(a) => relay.send(&a).await.unwrap(),
             _ => panic!(),
         }

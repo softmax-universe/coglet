@@ -110,9 +110,9 @@ impl Relay {
         .await
         .map_err(|_| Error::Unavailable)?
     }
-    pub async fn receive(&mut self) -> Result<RouterEvent> {
+    pub async fn receive(&mut self, logical_time: u64) -> Result<RouterEvent> {
         let frame = self.read().await?;
-        self.boundary.receive(&frame)
+        self.boundary.receive(&frame, logical_time)
     }
     pub async fn send(&mut self, action: &Action) -> Result<()> {
         let frame = self.boundary.send(action)?;
