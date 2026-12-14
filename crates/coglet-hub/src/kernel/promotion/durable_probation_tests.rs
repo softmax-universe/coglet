@@ -727,7 +727,7 @@ async fn final_writer_clock_unavailable_or_wrong_boot_requires_reserved_fence() 
         let clock: Clock = Arc::new(move || {
             let mut other = Connection::open(&db_path).unwrap();
             assert!(pending(&other).is_some());
-            other.busy_timeout(Duration::ZERO).unwrap();
+            crate::sqlite::busy_timeout(&other, Duration::ZERO).unwrap();
             assert!(matches!(
                 other.transaction_with_behavior(TransactionBehavior::Immediate),
                 Err(rusqlite::Error::SqliteFailure(e, _))
@@ -823,7 +823,7 @@ async fn busy_claim_writer_revokes_before_independent_writer_releases() {
     let token = interrupted_claim(&rig);
     rig.kernel
         .work(|s| {
-            s.store.db.busy_timeout(Duration::ZERO)?;
+            crate::sqlite::busy_timeout(&s.store.db, Duration::ZERO)?;
             Ok(())
         })
         .await

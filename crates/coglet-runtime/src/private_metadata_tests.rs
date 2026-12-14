@@ -156,7 +156,7 @@ async fn private_metadata_publication_requires_exact_current_method_intersection
         let mut recv = raw_request(&f, &request).await;
         f.wait_entered(1).await;
         let mut db = rusqlite::Connection::open(authority_path(&f)).unwrap();
-        db.busy_timeout(Duration::from_secs(5)).unwrap();
+        coglet_hub::sqlite::busy_timeout(&db, Duration::from_secs(5)).unwrap();
         let tx = db.transaction().unwrap();
         Authority::revoke_grant_in(&tx, f.hub.id(), revoked, Some(&f.coglet), 8).unwrap();
         tx.commit().unwrap();

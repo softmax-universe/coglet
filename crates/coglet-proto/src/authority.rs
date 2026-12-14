@@ -154,8 +154,9 @@ fn canonical_grants(mut grants: Vec<Grant>, trusted_unix: Option<u64>) -> Result
 impl Authority {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let mut db = Connection::open(path)?;
-        db.busy_timeout(Duration::from_secs(5))?;
-        db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
+        crate::sqlite::busy_timeout(&db, Duration::from_secs(5))?;
+        crate::sqlite::wal_full(&db)?;
+        db.execute_batch("
           CREATE TABLE IF NOT EXISTS proto_peers(peer TEXT PRIMARY KEY);
           CREATE TABLE IF NOT EXISTS proto_delegations(hub TEXT NOT NULL, coglet TEXT NOT NULL, purpose TEXT NOT NULL CHECK(purpose='delegation'), device TEXT NOT NULL, generation TEXT NOT NULL, signed TEXT NOT NULL, active INTEGER NOT NULL, PRIMARY KEY(hub,coglet,purpose));
           CREATE TABLE IF NOT EXISTS proto_invites(hash TEXT PRIMARY KEY, peer TEXT NOT NULL, grants TEXT NOT NULL, used INTEGER NOT NULL DEFAULT 0);

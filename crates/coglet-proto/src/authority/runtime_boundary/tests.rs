@@ -321,7 +321,7 @@ fn joint_obligation_one_sql_write_guard_covers_both_methods_through_final_gate()
     {
         let f = Fixture::new(&path, [1000; 5]);
         let other = Connection::open(&path).unwrap();
-        other.busy_timeout(Duration::ZERO).unwrap();
+        crate::sqlite::busy_timeout(&other, Duration::ZERO).unwrap();
         let blocked = Cell::new(0);
         let attempt_revocations = || {
             for method in ["hub.start", "hub.stop"] {
