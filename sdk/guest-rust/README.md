@@ -145,6 +145,22 @@ also return explicit fallback. All helper outcomes replay deterministically from
 the same inputs. The complete idea in #349 includes capabilities/providers and
 other primitives which this local helper does not implement.
 
+## Explicit state (<= 4 KiB)
+
+`explicit_state::ExplicitState` is one deterministic slot of round-trip-critical
+invariants (bindings, coordinates, pending obligations): a text-keyed map of
+profile values (no floats/bytes/tags) whose canonical CBOR encoding is capped at
+`MAX_BYTES` (4096). `set` refuses an over-cap result and leaves the state
+unchanged; `Context::save_explicit_state` re-checks before any host write, so a
+refused write never replaces the stored slot. The slot lives at the fixed path
+`/data/explicit_state.cbor` (never caller-supplied), so a guest reaches only its
+own namespace through the host's `/data` mount. `load_explicit_state` fails
+closed on oversized, non-canonical or malformed bytes; an absent slot is empty.
+`Context::llm_with_explicit_state` injects the whole map verbatim as
+`input.explicit_state` (a request that already uses the key is refused) and then
+stages the request: nothing is summarized, truncated or reordered. Success of a
+save means staged, like any `write_file`; durability follows the host overlay.
+
 ## Build and test
 
 From the repository root:

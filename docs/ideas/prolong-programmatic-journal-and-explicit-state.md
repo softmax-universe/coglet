@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: in-progress
 priority: high
 issue: null
 source: neurips-2026-cl-workshops
@@ -7,7 +7,7 @@ created: 2026-12-12
 proposal_id: prolong-programmatic-journal-and-explicit-state
 origin: neurips-2026-cl-workshops
 subsystem: [journal, runtime, db]
-touched_paths: []
+touched_paths: [sdk/guest-rust/src/explicit_state.rs, sdk/guest-rust/tests/explicit_state.rs]
 critic_verdict: pending
 requires_human_choice: false
 estimate:
@@ -52,5 +52,10 @@ estimate:
 
 ## Acceptance Criteria
 
-- [ ] A coglet runtime test replays a 1,000-step journal, verifies programmatic queries return exact historical observations in `< 50 ms`, and confirms round-trip consistency of the `<= 4 KiB` explicit state slice across restarts.
+- [ ] (journal half, tracked by #766) A coglet runtime test replays a 1,000-step journal, verifies programmatic queries return exact historical observations in `< 50 ms`, and confirms round-trip consistency of the `<= 4 KiB` explicit state slice across restarts.
 - [ ] Capability tests verify the journal query interface cannot read outside the coglet's own namespace.
+
+## Status & Outcome
+
+- **Explicit-state half: implemented** in `sdk/guest-rust/src/explicit_state.rs`. One deterministic slot (text-keyed profile map, canonical CBOR) capped at 4096 encoded bytes, stored at the fixed guest path `/data/explicit_state.cbor`. Over-cap writes are refused before any host call and leave the stored slot and in-memory state unchanged; oversized, non-canonical or malformed stored slots fail closed on load. `llm_with_explicit_state` injects the whole map verbatim under `input.explicit_state` (a request already using that key is refused, never overwritten). The restart round-trip and the own-namespace capability test are in `sdk/guest-rust/tests/explicit_state.rs`.
+- **Journal-query half:** covered by the bounded journal query CLI (#766); the 1,000-step `< 50 ms` replay criterion above belongs to that work. Status moves to `shipped` once it lands.

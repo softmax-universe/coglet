@@ -60,7 +60,7 @@ created: 2026-12-02
 | [Cornet-Fenced Capsule Executor & Versioned Obligations for Coglet's Distributed Runtime](cornet-fenced-capsule-and-versioned-obligations.md) | `passed` | high | — | `eshear/development-of-exceptions` (`23ef4156`) |
 | [Git-Tracked Cell Mail for Durable Cross-Repo Handoffs in Coglet](git-tracked-cell-mail-handoffs.md) | `passed` | medium | — | `eshear/development-of-exceptions` (`9865ecb`) |
 | [DISCERN Preserve-at-Write / Resolve-at-Read & Transactional Belief Ledgers for Hub Memory](discern-preserve-at-write-and-belief-ledgers.md) | `proposed` | high | — | `neurips-2026-cl-workshops` |
-| [PRO-LONG Programmatic Lossless Journal Querying & Compact Explicit Owned-DB State](prolong-programmatic-journal-and-explicit-state.md) | `proposed` | high | — | `neurips-2026-cl-workshops` |
+| [PRO-LONG Programmatic Lossless Journal Querying & Compact Explicit Owned-DB State](prolong-programmatic-journal-and-explicit-state.md) | `in-progress` | high | — | `neurips-2026-cl-workshops` |
 | [Minimal Recursive Invoke Primitive & MemCryst Bidirectional Memory-Skill Coevolution](minimal-invoke-harness-and-memcryst-skill-coevolution.md) | `proposed` | medium | — | `neurips-2026-cl-workshops` |
 | [HyperSkill Composable Skill Hypergraphs & Scope-Aware Experience Reuse](hyperskill-composition-and-scope-aware-reuse.md) | `in-progress` | high | — | `neurips-2026-cl-workshops-batch2` |
 | [SLAaaT: Switching Task-Specialized LoRA Adapters as an Explicit Capability Tool](slaaat-lora-adapter-switching-as-tool.md) | `proposed` | medium | — | `neurips-2026-cl-workshops-batch2` |
