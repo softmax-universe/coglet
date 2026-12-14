@@ -195,12 +195,15 @@ class DuplexEngine:
         self._set_current(item)
         return [self._position(at_ms, record['state'])]
 
-    def complete_item(self, at_ms, item):
-        """Item rendered to its known media end: finished position + success."""
+    def complete_item(self, at_ms, item, *, played_ms=None):
+        """Item rendered to its media end: finished position + success.
+
+        Timeline reports supply actual playback separately from known media extent.
+        """
         record = self.items[item]
         if record['state'] not in ('playing', 'ducked'):
             return []
-        record['played_ms'] = record['duration_ms']
+        record['played_ms'] = record['duration_ms'] if played_ms is None else played_ms
         record['state'] = 'finished'
         self.streams[record['stream']]['position_ms'] = record['base_ms'] + record['played_ms']
         self._set_current(item)
@@ -280,7 +283,46 @@ class DuplexEngine:
             emitted.append(self._position(now_ms, 'playing'))
         return emitted
 
+    def _validate_playback_report(self, kind, step):
+        # Validate before tick_media: even a rejected callback must not consume a
+        # pending position or append to the replay journal.
+        item = step['item']
+        record = self.items.get(item)
+        played = step.get('played_ms', 0)
+        if record is None:
+            if kind != 'play':
+                raise ValueError('unknown playback item')
+            duration = step.get('duration_ms')
+            stream = self.streams.get(step['stream'])
+            if stream and stream['stopped']:
+                raise ValueError('play on stopped stream')
+        else:
+            duration = record['duration_ms']
+            for key in ('stream', 'chunk', 'duration_ms', 'spans', 'owner'):
+                if key in step and step[key] != record[key]:
+                    raise ValueError('conflicting playback identity or media')
+            if record['base_ms'] is not None and 'position_ms' in step:
+                if step['position_ms'] != record['base_ms'] + played:
+                    raise ValueError('conflicting playback position')
+        if played < (record['played_ms'] if record else 0) or (
+                duration is not None and played > duration):
+            raise ValueError('playback position regressed or exceeds media')
+        if record is not None:
+            if kind == 'play' and record['state'] not in self.LIVE:
+                raise ValueError('play of terminal item')
+            if kind == 'finish' and record['state'] not in ('playing', 'ducked', 'finished'):
+                raise ValueError('finish of inactive item')
+            if record['state'] == 'finished' and played != record['played_ms']:
+                raise ValueError('finish extends terminal item')
+            if (kind == 'finish' and record['state'] == 'finished') or (
+                    kind == 'play' and record['state'] in ('playing', 'ducked')
+                    and played == record['played_ms']):
+                return True  # identical playback has no state or journal effect
+        return False
+
     def feed(self, at_ms, kind, **step):
+        if kind in ('play', 'finish') and self._validate_playback_report(kind, step):
+            return []
         self.tick_media(at_ms)
         emitted = []
         if kind == 'play':
@@ -289,14 +331,18 @@ class DuplexEngine:
                 self._register(item, step['stream'], step.get('chunk', 0), step.get('spans', ()),
                                step.get('duration_ms'), 'queued', step.get('owner'))
             record = self.items[item]
-            record['state'] = 'playing'
+            if record['state'] != 'ducked':
+                record['state'] = 'playing'
             record['played_ms'] = step.get('played_ms', 0)
-            record['base_ms'] = step.get('position_ms', record['played_ms']) - record['played_ms']
-            self.output = 'playing'
+            if record['base_ms'] is None:
+                record['base_ms'] = step.get(
+                    'position_ms', self.streams[record['stream']]['position_ms'] + record['played_ms']
+                ) - record['played_ms']
+            self.output = record['state']
             self.terminal = None
             self.pending_play_at = None
             self._set_current(item)
-            emitted.append(self._position(at_ms, 'playing'))
+            emitted.append(self._position(at_ms, record['state']))
         elif kind == 'start':
             uid = step['utterance']
             if uid in self.utterances:
@@ -357,12 +403,9 @@ class DuplexEngine:
             emitted.extend(self.cancel_work(at_ms))
         elif kind == 'finish':
             record = self.items[step['item']]
-            if record['state'] not in ('playing', 'ducked'):
-                raise ValueError('finish of inactive item')
-            record['duration_ms'] = step['played_ms']
-            if 'position_ms' in step:
-                record['base_ms'] = step['position_ms'] - step['played_ms']
-            emitted.extend(self.complete_item(at_ms, step['item']))
+            if record['duration_ms'] is None:
+                record['duration_ms'] = step['played_ms']
+            emitted.extend(self.complete_item(at_ms, step['item'], played_ms=step['played_ms']))
         else:
             raise ValueError(kind)
         return emitted
