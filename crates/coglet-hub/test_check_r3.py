@@ -458,7 +458,7 @@ class OperatorInventoryTests(unittest.TestCase):
             with self.assertRaises(AssertionError): check.factory_installed_files(p)
 
     def test_filtered_counts_remain_exact(self):
-        names=sorted("operator_saga::" + n for n in check.INSTALLED_TESTS)
+        names=sorted(check.INSTALLED_TESTS)
         report="".join(f"test {name} ... ok\n" for name in names)
         report+=f"test result: ok. {len(names)} passed; 0 failed; 0 ignored; 0 measured; 4 filtered out\n"
         check.validate_report(report, check.INSTALLED_TESTS, 4)
