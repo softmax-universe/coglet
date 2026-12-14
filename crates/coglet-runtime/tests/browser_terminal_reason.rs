@@ -332,6 +332,12 @@ mod runtime {
         }
     }
     #[test]
+    fn explicit_stop_is_not_generic_authority_retirement() {
+        let f = Fixture::new();
+        f.service.lock().unwrap().managed_stop(13).unwrap();
+        assert_eq!(f.terminal(13).unwrap().reason, Reason::StoppedByUser);
+    }
+    #[test]
     fn zero_step_rejected_accept_is_not_silent() {
         let f = Fixture::new();
         f.service.lock().unwrap().record_surface_accept(&f.router,&json!({"id":f.request["request"],"correlation_id":"d".repeat(32),"accepted":false,"error":{"code":"permission_denied","message":"SECRET_CANARY","retryable":false}}),11).unwrap();

@@ -107,6 +107,25 @@ impl RuntimeService {
         }
     }
 
+    /// Retain explicit owner Stop separately from generic authority retirement.
+    pub(super) fn retain_browser_user_stop(&self, next: &mut ServiceState, now: u64) {
+        for (id, dispatch) in &self.state.dispatches {
+            if dispatch.intent["capability"] == "intent.request"
+                && dispatch.intent["args"]["app"] == "browser"
+                && matches!(self.browser_terminal(id, now), Ok(None))
+                && next.browser_custody.terminal_failures.len() < 128
+            {
+                next.browser_custody.terminal_failures.insert(
+                    id.clone(),
+                    BrowserTerminal {
+                        reason: BrowserTerminalReason::StoppedByUser,
+                        provider_route: None,
+                    },
+                );
+            }
+        }
+    }
+
     /// Trusted-local inference boundary: retain a sanitized failure even when no
     /// browser operation/report exists. Never pass adapter errors here. This is
     /// diagnostic metadata only and does not grant execution or disclosure.
