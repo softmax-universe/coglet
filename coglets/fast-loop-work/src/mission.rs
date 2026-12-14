@@ -413,6 +413,7 @@ fn principal(s: &str, prefix: &str) -> bool {
 fn bounded(s: &str) -> bool {
     !s.is_empty() && s.len() <= 128 && !s.chars().any(char::is_control)
 }
+#[path = "mission/reporting.rs"]
 mod reporting;
 use reporting::{emit, report, report_with_ack};
 
