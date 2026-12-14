@@ -4,155 +4,8 @@ package types
 
 import "github.com/softmax-universe/coglet/sdk/surface-go/codec"
 
-// Database is CDDL rule 'database'; constraints are enforced by Encode/Decode.
-type Database = any
-
-func asDatabase(x any) (Database, error) {
-	return codec.AsAny(x)
-}
-
-// DatabaseDatabase is CDDL rule 'database::database'; constraints are enforced by Encode/Decode.
-type DatabaseDatabase = Database
-
-func asDatabaseDatabase(x any) (DatabaseDatabase, error) {
-	return asDatabase(x)
-}
-
-// DatabaseDbBoundaryRecord is CDDL rule 'database::db-boundary-record'; constraints are enforced by Encode/Decode.
-type DatabaseDbBoundaryRecord = DbBoundaryRecord
-
-func asDatabaseDbBoundaryRecord(x any) (DatabaseDbBoundaryRecord, error) {
-	return asDbBoundaryRecord(x)
-}
-
-// DatabaseDbCell is CDDL rule 'database::db-cell'; constraints are enforced by Encode/Decode.
-type DatabaseDbCell = DbCell
-
-func asDatabaseDbCell(x any) (DatabaseDbCell, error) {
-	return asDbCell(x)
-}
-
-// DatabaseDbConfig is CDDL rule 'database::db-config'; constraints are enforced by Encode/Decode.
-type DatabaseDbConfig = DbConfig
-
-func asDatabaseDbConfig(x any) (DatabaseDbConfig, error) {
-	return asDbConfig(x)
-}
-
-// DatabaseDbCursor is CDDL rule 'database::db-cursor'; constraints are enforced by Encode/Decode.
-type DatabaseDbCursor = DbCursor
-
-func asDatabaseDbCursor(x any) (DatabaseDbCursor, error) {
-	return asDbCursor(x)
-}
-
-// DatabaseDbEnqueue is CDDL rule 'database::db-enqueue'; constraints are enforced by Encode/Decode.
-type DatabaseDbEnqueue = DbEnqueue
-
-func asDatabaseDbEnqueue(x any) (DatabaseDbEnqueue, error) {
-	return asDbEnqueue(x)
-}
-
-// DatabaseDbEnqueued is CDDL rule 'database::db-enqueued'; constraints are enforced by Encode/Decode.
-type DatabaseDbEnqueued = DbEnqueued
-
-func asDatabaseDbEnqueued(x any) (DatabaseDbEnqueued, error) {
-	return asDbEnqueued(x)
-}
-
-// DatabaseDbFailed is CDDL rule 'database::db-failed'; constraints are enforced by Encode/Decode.
-type DatabaseDbFailed = DbFailed
-
-func asDatabaseDbFailed(x any) (DatabaseDbFailed, error) {
-	return asDbFailed(x)
-}
-
-// DatabaseDbFailure is CDDL rule 'database::db-failure'; constraints are enforced by Encode/Decode.
-type DatabaseDbFailure = DbFailure
-
-func asDatabaseDbFailure(x any) (DatabaseDbFailure, error) {
-	return asDbFailure(x)
-}
-
-// DatabaseDbHostCall is CDDL rule 'database::db-host-call'; constraints are enforced by Encode/Decode.
-type DatabaseDbHostCall = DbHostCall
-
-func asDatabaseDbHostCall(x any) (DatabaseDbHostCall, error) {
-	return asDbHostCall(x)
-}
-
-// DatabaseDbManifest is CDDL rule 'database::db-manifest'; constraints are enforced by Encode/Decode.
-type DatabaseDbManifest = DbManifest
-
-func asDatabaseDbManifest(x any) (DatabaseDbManifest, error) {
-	return asDbManifest(x)
-}
-
-// DatabaseDbOutcome is CDDL rule 'database::db-outcome'; constraints are enforced by Encode/Decode.
-type DatabaseDbOutcome = DbOutcome
-
-func asDatabaseDbOutcome(x any) (DatabaseDbOutcome, error) {
-	return asDbOutcome(x)
-}
-
-// DatabaseDbPage is CDDL rule 'database::db-page'; constraints are enforced by Encode/Decode.
-type DatabaseDbPage = DbPage
-
-func asDatabaseDbPage(x any) (DatabaseDbPage, error) {
-	return asDbPage(x)
-}
-
-// DatabaseDbRecoveryAbort is CDDL rule 'database::db-recovery-abort'; constraints are enforced by Encode/Decode.
-type DatabaseDbRecoveryAbort = DbRecoveryAbort
-
-func asDatabaseDbRecoveryAbort(x any) (DatabaseDbRecoveryAbort, error) {
-	return asDbRecoveryAbort(x)
-}
-
-// DatabaseDbReply is CDDL rule 'database::db-reply'; constraints are enforced by Encode/Decode.
-type DatabaseDbReply = DbReply
-
-func asDatabaseDbReply(x any) (DatabaseDbReply, error) {
-	return asDbReply(x)
-}
-
-// DatabaseDbRequest is CDDL rule 'database::db-request'; constraints are enforced by Encode/Decode.
-type DatabaseDbRequest = DbRequest
-
-func asDatabaseDbRequest(x any) (DatabaseDbRequest, error) {
-	return asDbRequest(x)
-}
-
-// DatabaseDbRow is CDDL rule 'database::db-row'; constraints are enforced by Encode/Decode.
-type DatabaseDbRow = DbRow
-
-func asDatabaseDbRow(x any) (DatabaseDbRow, error) {
-	return asDbRow(x)
-}
-
-// DatabaseDbStatement is CDDL rule 'database::db-statement'; constraints are enforced by Encode/Decode.
-type DatabaseDbStatement = DbStatement
-
-func asDatabaseDbStatement(x any) (DatabaseDbStatement, error) {
-	return asDbStatement(x)
-}
-
-// DatabaseDbStepRecord is CDDL rule 'database::db-step-record'; constraints are enforced by Encode/Decode.
-type DatabaseDbStepRecord = DbStepRecord
-
-func asDatabaseDbStepRecord(x any) (DatabaseDbStepRecord, error) {
-	return asDbStepRecord(x)
-}
-
-// DatabaseDbTrace is CDDL rule 'database::db-trace'; constraints are enforced by Encode/Decode.
-type DatabaseDbTrace = DbTrace
-
-func asDatabaseDbTrace(x any) (DatabaseDbTrace, error) {
-	return asDbTrace(x)
-}
-
-// DbBoundaryRecord is CDDL rule 'db-boundary-record'. Optional fields are pointers; nil means absent.
-type DbBoundaryRecord struct {
+// DatabaseDbBoundaryRecord is CDDL rule 'database::db-boundary-record'. Optional fields are pointers; nil means absent.
+type DatabaseDbBoundaryRecord struct {
 	Version     string
 	TraceId     CommonCorrelationId
 	Coglet      CommonCogletId
@@ -166,7 +19,7 @@ type DbBoundaryRecord struct {
 }
 
 // ToValue returns the generic CBOR value model of the record.
-func (v DbBoundaryRecord) ToValue() map[string]any {
+func (v DatabaseDbBoundaryRecord) ToValue() map[string]any {
 	m := make(map[string]any, 10)
 	m["version"] = v.Version
 	m["trace_id"] = v.TraceId
@@ -181,8 +34,8 @@ func (v DbBoundaryRecord) ToValue() map[string]any {
 	return m
 }
 
-func asDbBoundaryRecord(x any) (DbBoundaryRecord, error) {
-	var out DbBoundaryRecord
+func asDatabaseDbBoundaryRecord(x any) (DatabaseDbBoundaryRecord, error) {
+	var out DatabaseDbBoundaryRecord
 	m, ok := x.(map[string]any)
 	if !ok {
 		return out, codec.ErrShape
@@ -224,36 +77,36 @@ func asDbBoundaryRecord(x any) (DbBoundaryRecord, error) {
 }
 
 // ToCBOR encodes the record as deterministic CBOR.
-func (v DbBoundaryRecord) ToCBOR() ([]byte, error) {
-	return schema.Encode("db-boundary-record", v)
+func (v DatabaseDbBoundaryRecord) ToCBOR() ([]byte, error) {
+	return schema.Encode("database::db-boundary-record", v)
 }
 
-// DecodeDbBoundaryRecord strictly decodes and validates a db-boundary-record item.
-func DecodeDbBoundaryRecord(raw []byte) (DbBoundaryRecord, error) {
-	var zero DbBoundaryRecord
-	v, err := schema.Decode("db-boundary-record", raw)
+// DecodeDatabaseDbBoundaryRecord strictly decodes and validates a database::db-boundary-record item.
+func DecodeDatabaseDbBoundaryRecord(raw []byte) (DatabaseDbBoundaryRecord, error) {
+	var zero DatabaseDbBoundaryRecord
+	v, err := schema.Decode("database::db-boundary-record", raw)
 	if err != nil {
 		return zero, err
 	}
-	return asDbBoundaryRecord(v)
+	return asDatabaseDbBoundaryRecord(v)
 }
 
-// DbCell is CDDL rule 'db-cell'; constraints are enforced by Encode/Decode.
-type DbCell = any
+// DatabaseDbCell is CDDL rule 'database::db-cell'; constraints are enforced by Encode/Decode.
+type DatabaseDbCell = any
 
-func asDbCell(x any) (DbCell, error) {
+func asDatabaseDbCell(x any) (DatabaseDbCell, error) {
 	return codec.AsAny(x)
 }
 
-// DbConfig is CDDL rule 'db-config'. Optional fields are pointers; nil means absent.
-type DbConfig struct {
+// DatabaseDbConfig is CDDL rule 'database::db-config'. Optional fields are pointers; nil means absent.
+type DatabaseDbConfig struct {
 	SchemaMin   CommonUint64
 	SchemaMax   CommonUint64
 	CatalogHash AbiHash
 }
 
 // ToValue returns the generic CBOR value model of the record.
-func (v DbConfig) ToValue() map[string]any {
+func (v DatabaseDbConfig) ToValue() map[string]any {
 	m := make(map[string]any, 3)
 	m["schema_min"] = v.SchemaMin
 	m["schema_max"] = v.SchemaMax
@@ -261,8 +114,8 @@ func (v DbConfig) ToValue() map[string]any {
 	return m
 }
 
-func asDbConfig(x any) (DbConfig, error) {
-	var out DbConfig
+func asDatabaseDbConfig(x any) (DatabaseDbConfig, error) {
+	var out DatabaseDbConfig
 	m, ok := x.(map[string]any)
 	if !ok {
 		return out, codec.ErrShape
@@ -281,101 +134,36 @@ func asDbConfig(x any) (DbConfig, error) {
 }
 
 // ToCBOR encodes the record as deterministic CBOR.
-func (v DbConfig) ToCBOR() ([]byte, error) {
-	return schema.Encode("db-config", v)
+func (v DatabaseDbConfig) ToCBOR() ([]byte, error) {
+	return schema.Encode("database::db-config", v)
 }
 
-// DecodeDbConfig strictly decodes and validates a db-config item.
-func DecodeDbConfig(raw []byte) (DbConfig, error) {
-	var zero DbConfig
-	v, err := schema.Decode("db-config", raw)
+// DecodeDatabaseDbConfig strictly decodes and validates a database::db-config item.
+func DecodeDatabaseDbConfig(raw []byte) (DatabaseDbConfig, error) {
+	var zero DatabaseDbConfig
+	v, err := schema.Decode("database::db-config", raw)
 	if err != nil {
 		return zero, err
 	}
-	return asDbConfig(v)
+	return asDatabaseDbConfig(v)
 }
 
-// DbCursor is CDDL rule 'db-cursor'; constraints are enforced by Encode/Decode.
-type DbCursor = string
+// DatabaseDbCursor is CDDL rule 'database::db-cursor'; constraints are enforced by Encode/Decode.
+type DatabaseDbCursor = string
 
-func asDbCursor(x any) (DbCursor, error) {
+func asDatabaseDbCursor(x any) (DatabaseDbCursor, error) {
 	return codec.AsString(x)
 }
 
-// DbEnqueue is CDDL rule 'db-enqueue'. Optional fields are pointers; nil means absent.
-type DbEnqueue struct {
-	Operation      string
-	IntentId       CommonActionId
-	IdempotencyKey CommonCorrelationId
-	Kind           CommonCapabilityName
-	Payload        CommonProfileMap
-	CorrelationId  CommonCorrelationId
-}
-
-// ToValue returns the generic CBOR value model of the record.
-func (v DbEnqueue) ToValue() map[string]any {
-	m := make(map[string]any, 6)
-	m["operation"] = v.Operation
-	m["intent_id"] = v.IntentId
-	m["idempotency_key"] = v.IdempotencyKey
-	m["kind"] = v.Kind
-	m["payload"] = v.Payload
-	m["correlation_id"] = v.CorrelationId
-	return m
-}
-
-func asDbEnqueue(x any) (DbEnqueue, error) {
-	var out DbEnqueue
-	m, ok := x.(map[string]any)
-	if !ok {
-		return out, codec.ErrShape
-	}
-	var err error
-	if out.Operation, err = codec.AsString(m["operation"]); err != nil {
-		return out, err
-	}
-	if out.IntentId, err = asCommonActionId(m["intent_id"]); err != nil {
-		return out, err
-	}
-	if out.IdempotencyKey, err = asCommonCorrelationId(m["idempotency_key"]); err != nil {
-		return out, err
-	}
-	if out.Kind, err = asCommonCapabilityName(m["kind"]); err != nil {
-		return out, err
-	}
-	if out.Payload, err = asCommonProfileMap(m["payload"]); err != nil {
-		return out, err
-	}
-	if out.CorrelationId, err = asCommonCorrelationId(m["correlation_id"]); err != nil {
-		return out, err
-	}
-	return out, nil
-}
-
-// ToCBOR encodes the record as deterministic CBOR.
-func (v DbEnqueue) ToCBOR() ([]byte, error) {
-	return schema.Encode("db-enqueue", v)
-}
-
-// DecodeDbEnqueue strictly decodes and validates a db-enqueue item.
-func DecodeDbEnqueue(raw []byte) (DbEnqueue, error) {
-	var zero DbEnqueue
-	v, err := schema.Decode("db-enqueue", raw)
-	if err != nil {
-		return zero, err
-	}
-	return asDbEnqueue(v)
-}
-
-// DbEnqueued is CDDL rule 'db-enqueued'. Optional fields are pointers; nil means absent.
-type DbEnqueued struct {
+// DatabaseDbEnqueued is CDDL rule 'database::db-enqueued'. Optional fields are pointers; nil means absent.
+type DatabaseDbEnqueued struct {
 	Status    string
 	IntentId  CommonActionId
 	Duplicate bool
 }
 
 // ToValue returns the generic CBOR value model of the record.
-func (v DbEnqueued) ToValue() map[string]any {
+func (v DatabaseDbEnqueued) ToValue() map[string]any {
 	m := make(map[string]any, 3)
 	m["status"] = v.Status
 	m["intent_id"] = v.IntentId
@@ -383,8 +171,8 @@ func (v DbEnqueued) ToValue() map[string]any {
 	return m
 }
 
-func asDbEnqueued(x any) (DbEnqueued, error) {
-	var out DbEnqueued
+func asDatabaseDbEnqueued(x any) (DatabaseDbEnqueued, error) {
+	var out DatabaseDbEnqueued
 	m, ok := x.(map[string]any)
 	if !ok {
 		return out, codec.ErrShape
@@ -403,36 +191,36 @@ func asDbEnqueued(x any) (DbEnqueued, error) {
 }
 
 // ToCBOR encodes the record as deterministic CBOR.
-func (v DbEnqueued) ToCBOR() ([]byte, error) {
-	return schema.Encode("db-enqueued", v)
+func (v DatabaseDbEnqueued) ToCBOR() ([]byte, error) {
+	return schema.Encode("database::db-enqueued", v)
 }
 
-// DecodeDbEnqueued strictly decodes and validates a db-enqueued item.
-func DecodeDbEnqueued(raw []byte) (DbEnqueued, error) {
-	var zero DbEnqueued
-	v, err := schema.Decode("db-enqueued", raw)
+// DecodeDatabaseDbEnqueued strictly decodes and validates a database::db-enqueued item.
+func DecodeDatabaseDbEnqueued(raw []byte) (DatabaseDbEnqueued, error) {
+	var zero DatabaseDbEnqueued
+	v, err := schema.Decode("database::db-enqueued", raw)
 	if err != nil {
 		return zero, err
 	}
-	return asDbEnqueued(v)
+	return asDatabaseDbEnqueued(v)
 }
 
-// DbFailed is CDDL rule 'db-failed'. Optional fields are pointers; nil means absent.
-type DbFailed struct {
+// DatabaseDbFailed is CDDL rule 'database::db-failed'. Optional fields are pointers; nil means absent.
+type DatabaseDbFailed struct {
 	Status string
 	Error  CommonError
 }
 
 // ToValue returns the generic CBOR value model of the record.
-func (v DbFailed) ToValue() map[string]any {
+func (v DatabaseDbFailed) ToValue() map[string]any {
 	m := make(map[string]any, 2)
 	m["status"] = v.Status
 	m["error"] = v.Error
 	return m
 }
 
-func asDbFailed(x any) (DbFailed, error) {
-	var out DbFailed
+func asDatabaseDbFailed(x any) (DatabaseDbFailed, error) {
+	var out DatabaseDbFailed
 	m, ok := x.(map[string]any)
 	if !ok {
 		return out, codec.ErrShape
@@ -448,323 +236,36 @@ func asDbFailed(x any) (DbFailed, error) {
 }
 
 // ToCBOR encodes the record as deterministic CBOR.
-func (v DbFailed) ToCBOR() ([]byte, error) {
-	return schema.Encode("db-failed", v)
+func (v DatabaseDbFailed) ToCBOR() ([]byte, error) {
+	return schema.Encode("database::db-failed", v)
 }
 
-// DecodeDbFailed strictly decodes and validates a db-failed item.
-func DecodeDbFailed(raw []byte) (DbFailed, error) {
-	var zero DbFailed
-	v, err := schema.Decode("db-failed", raw)
+// DecodeDatabaseDbFailed strictly decodes and validates a database::db-failed item.
+func DecodeDatabaseDbFailed(raw []byte) (DatabaseDbFailed, error) {
+	var zero DatabaseDbFailed
+	v, err := schema.Decode("database::db-failed", raw)
 	if err != nil {
 		return zero, err
 	}
-	return asDbFailed(v)
+	return asDatabaseDbFailed(v)
 }
 
-// DbFailure is CDDL rule 'db-failure'; constraints are enforced by Encode/Decode.
-type DbFailure = any
+// DatabaseDbFailure is CDDL rule 'database::db-failure'; constraints are enforced by Encode/Decode.
+type DatabaseDbFailure = any
 
-func asDbFailure(x any) (DbFailure, error) {
+func asDatabaseDbFailure(x any) (DatabaseDbFailure, error) {
 	return codec.AsAny(x)
 }
 
-// DbHostCall is one of the record branches of CDDL rule 'db-host-call'.
-type DbHostCall interface {
+// DatabaseDbOutcome is one of the record branches of CDDL rule 'database::db-outcome'.
+type DatabaseDbOutcome interface {
 	codec.Valuer
 	ToCBOR() ([]byte, error)
-	isDbHostCall()
+	isDatabaseDbOutcome()
 }
 
-// DbHostCall1 is branch 1 of CDDL rule 'db-host-call'. Optional fields are pointers; nil means absent.
-type DbHostCall1 struct {
-	Op       string
-	Argument DatabaseDbRequest
-	Result   uint64
-	Response DatabaseDbReply
-}
-
-// ToValue returns the generic CBOR value model of the record.
-func (v DbHostCall1) ToValue() map[string]any {
-	m := make(map[string]any, 4)
-	m["op"] = v.Op
-	m["argument"] = v.Argument
-	m["result"] = v.Result
-	m["response"] = v.Response
-	return m
-}
-
-func asDbHostCall1(x any) (DbHostCall1, error) {
-	var out DbHostCall1
-	m, ok := x.(map[string]any)
-	if !ok {
-		return out, codec.ErrShape
-	}
-	var err error
-	if out.Op, err = codec.AsString(m["op"]); err != nil {
-		return out, err
-	}
-	if out.Argument, err = asDatabaseDbRequest(m["argument"]); err != nil {
-		return out, err
-	}
-	if out.Result, err = codec.AsUint64(m["result"]); err != nil {
-		return out, err
-	}
-	if out.Response, err = asDatabaseDbReply(m["response"]); err != nil {
-		return out, err
-	}
-	return out, nil
-}
-
-func (DbHostCall1) isDbHostCall() {}
-
-// ToCBOR encodes the record as branch 1 of db-host-call.
-func (v DbHostCall1) ToCBOR() ([]byte, error) {
-	return schema.EncodeVariant("db-host-call", 0, v)
-}
-
-// DecodeDbHostCall1 decodes an item that matches branch 1 of db-host-call.
-func DecodeDbHostCall1(raw []byte) (DbHostCall1, error) {
-	var zero DbHostCall1
-	v, err := codec.DecodeProfile(raw)
-	if err != nil {
-		return zero, err
-	}
-	if err := schema.ValidateVariant("db-host-call", 0, v); err != nil {
-		return zero, err
-	}
-	return asDbHostCall1(v)
-}
-
-// DbHostCall2 is branch 2 of CDDL rule 'db-host-call'. Optional fields are pointers; nil means absent.
-type DbHostCall2 struct {
-	Op       string
-	Argument DatabaseDbRequest
-	Result   uint64
-}
-
-// ToValue returns the generic CBOR value model of the record.
-func (v DbHostCall2) ToValue() map[string]any {
-	m := make(map[string]any, 3)
-	m["op"] = v.Op
-	m["argument"] = v.Argument
-	m["result"] = v.Result
-	return m
-}
-
-func asDbHostCall2(x any) (DbHostCall2, error) {
-	var out DbHostCall2
-	m, ok := x.(map[string]any)
-	if !ok {
-		return out, codec.ErrShape
-	}
-	var err error
-	if out.Op, err = codec.AsString(m["op"]); err != nil {
-		return out, err
-	}
-	if out.Argument, err = asDatabaseDbRequest(m["argument"]); err != nil {
-		return out, err
-	}
-	if out.Result, err = codec.AsUint64(m["result"]); err != nil {
-		return out, err
-	}
-	return out, nil
-}
-
-func (DbHostCall2) isDbHostCall() {}
-
-// ToCBOR encodes the record as branch 2 of db-host-call.
-func (v DbHostCall2) ToCBOR() ([]byte, error) {
-	return schema.EncodeVariant("db-host-call", 1, v)
-}
-
-// DecodeDbHostCall2 decodes an item that matches branch 2 of db-host-call.
-func DecodeDbHostCall2(raw []byte) (DbHostCall2, error) {
-	var zero DbHostCall2
-	v, err := codec.DecodeProfile(raw)
-	if err != nil {
-		return zero, err
-	}
-	if err := schema.ValidateVariant("db-host-call", 1, v); err != nil {
-		return zero, err
-	}
-	return asDbHostCall2(v)
-}
-
-// DbHostCall3 is branch 3 of CDDL rule 'db-host-call'. Optional fields are pointers; nil means absent.
-type DbHostCall3 struct {
-	Op          string
-	ArgumentHex AbiHex
-	Result      uint64
-}
-
-// ToValue returns the generic CBOR value model of the record.
-func (v DbHostCall3) ToValue() map[string]any {
-	m := make(map[string]any, 3)
-	m["op"] = v.Op
-	m["argument_hex"] = v.ArgumentHex
-	m["result"] = v.Result
-	return m
-}
-
-func asDbHostCall3(x any) (DbHostCall3, error) {
-	var out DbHostCall3
-	m, ok := x.(map[string]any)
-	if !ok {
-		return out, codec.ErrShape
-	}
-	var err error
-	if out.Op, err = codec.AsString(m["op"]); err != nil {
-		return out, err
-	}
-	if out.ArgumentHex, err = asAbiHex(m["argument_hex"]); err != nil {
-		return out, err
-	}
-	if out.Result, err = codec.AsUint64(m["result"]); err != nil {
-		return out, err
-	}
-	return out, nil
-}
-
-func (DbHostCall3) isDbHostCall() {}
-
-// ToCBOR encodes the record as branch 3 of db-host-call.
-func (v DbHostCall3) ToCBOR() ([]byte, error) {
-	return schema.EncodeVariant("db-host-call", 2, v)
-}
-
-// DecodeDbHostCall3 decodes an item that matches branch 3 of db-host-call.
-func DecodeDbHostCall3(raw []byte) (DbHostCall3, error) {
-	var zero DbHostCall3
-	v, err := codec.DecodeProfile(raw)
-	if err != nil {
-		return zero, err
-	}
-	if err := schema.ValidateVariant("db-host-call", 2, v); err != nil {
-		return zero, err
-	}
-	return asDbHostCall3(v)
-}
-
-func asDbHostCall(x any) (DbHostCall, error) {
-	if schema.ValidateVariant("db-host-call", 0, x) == nil {
-		v, err := asDbHostCall1(x)
-		if err != nil {
-			return nil, err
-		}
-		return v, nil
-	}
-	if schema.ValidateVariant("db-host-call", 1, x) == nil {
-		v, err := asDbHostCall2(x)
-		if err != nil {
-			return nil, err
-		}
-		return v, nil
-	}
-	if schema.ValidateVariant("db-host-call", 2, x) == nil {
-		v, err := asDbHostCall3(x)
-		if err != nil {
-			return nil, err
-		}
-		return v, nil
-	}
-	return nil, codec.ErrShape
-}
-
-// DecodeDbHostCall strictly decodes and validates a db-host-call item into its branch.
-func DecodeDbHostCall(raw []byte) (DbHostCall, error) {
-	v, err := schema.Decode("db-host-call", raw)
-	if err != nil {
-		return nil, err
-	}
-	return asDbHostCall(v)
-}
-
-// DbManifest is CDDL rule 'db-manifest'. Optional fields are pointers; nil means absent.
-type DbManifest struct {
-	Version              string
-	Id                   CommonCogletId
-	Subscriptions        []CommonCapabilityName
-	RequiredCapabilities []CommonCapabilityName
-	ExclusiveOutputs     []CommonCapabilityName
-	Budgets              AbiBudgets
-	Database             DatabaseDbConfig
-}
-
-// ToValue returns the generic CBOR value model of the record.
-func (v DbManifest) ToValue() map[string]any {
-	m := make(map[string]any, 7)
-	m["version"] = v.Version
-	m["id"] = v.Id
-	m["subscriptions"] = v.Subscriptions
-	m["required_capabilities"] = v.RequiredCapabilities
-	m["exclusive_outputs"] = v.ExclusiveOutputs
-	m["budgets"] = v.Budgets
-	m["database"] = v.Database
-	return m
-}
-
-func asDbManifest(x any) (DbManifest, error) {
-	var out DbManifest
-	m, ok := x.(map[string]any)
-	if !ok {
-		return out, codec.ErrShape
-	}
-	var err error
-	if out.Version, err = codec.AsString(m["version"]); err != nil {
-		return out, err
-	}
-	if out.Id, err = asCommonCogletId(m["id"]); err != nil {
-		return out, err
-	}
-	if out.Subscriptions, err = (func(x any) ([]CommonCapabilityName, error) {
-		return codec.AsList(x, asCommonCapabilityName)
-	})(m["subscriptions"]); err != nil {
-		return out, err
-	}
-	if out.RequiredCapabilities, err = (func(x any) ([]CommonCapabilityName, error) {
-		return codec.AsList(x, asCommonCapabilityName)
-	})(m["required_capabilities"]); err != nil {
-		return out, err
-	}
-	if out.ExclusiveOutputs, err = (func(x any) ([]CommonCapabilityName, error) {
-		return codec.AsList(x, asCommonCapabilityName)
-	})(m["exclusive_outputs"]); err != nil {
-		return out, err
-	}
-	if out.Budgets, err = asAbiBudgets(m["budgets"]); err != nil {
-		return out, err
-	}
-	if out.Database, err = asDatabaseDbConfig(m["database"]); err != nil {
-		return out, err
-	}
-	return out, nil
-}
-
-// ToCBOR encodes the record as deterministic CBOR.
-func (v DbManifest) ToCBOR() ([]byte, error) {
-	return schema.Encode("db-manifest", v)
-}
-
-// DecodeDbManifest strictly decodes and validates a db-manifest item.
-func DecodeDbManifest(raw []byte) (DbManifest, error) {
-	var zero DbManifest
-	v, err := schema.Decode("db-manifest", raw)
-	if err != nil {
-		return zero, err
-	}
-	return asDbManifest(v)
-}
-
-// DbOutcome is one of the record branches of CDDL rule 'db-outcome'.
-type DbOutcome interface {
-	codec.Valuer
-	ToCBOR() ([]byte, error)
-	isDbOutcome()
-}
-
-// DbOutcome1 is branch 1 of CDDL rule 'db-outcome'. Optional fields are pointers; nil means absent.
-type DbOutcome1 struct {
+// DatabaseDbOutcome1 is branch 1 of CDDL rule 'database::db-outcome'. Optional fields are pointers; nil means absent.
+type DatabaseDbOutcome1 struct {
 	IntentId       CommonActionId
 	IdempotencyKey CommonCorrelationId
 	CorrelationId  CommonCorrelationId
@@ -773,7 +274,7 @@ type DbOutcome1 struct {
 }
 
 // ToValue returns the generic CBOR value model of the record.
-func (v DbOutcome1) ToValue() map[string]any {
+func (v DatabaseDbOutcome1) ToValue() map[string]any {
 	m := make(map[string]any, 5)
 	m["intent_id"] = v.IntentId
 	m["idempotency_key"] = v.IdempotencyKey
@@ -783,8 +284,8 @@ func (v DbOutcome1) ToValue() map[string]any {
 	return m
 }
 
-func asDbOutcome1(x any) (DbOutcome1, error) {
-	var out DbOutcome1
+func asDatabaseDbOutcome1(x any) (DatabaseDbOutcome1, error) {
+	var out DatabaseDbOutcome1
 	m, ok := x.(map[string]any)
 	if !ok {
 		return out, codec.ErrShape
@@ -808,28 +309,28 @@ func asDbOutcome1(x any) (DbOutcome1, error) {
 	return out, nil
 }
 
-func (DbOutcome1) isDbOutcome() {}
+func (DatabaseDbOutcome1) isDatabaseDbOutcome() {}
 
-// ToCBOR encodes the record as branch 1 of db-outcome.
-func (v DbOutcome1) ToCBOR() ([]byte, error) {
-	return schema.EncodeVariant("db-outcome", 0, v)
+// ToCBOR encodes the record as branch 1 of database::db-outcome.
+func (v DatabaseDbOutcome1) ToCBOR() ([]byte, error) {
+	return schema.EncodeVariant("database::db-outcome", 0, v)
 }
 
-// DecodeDbOutcome1 decodes an item that matches branch 1 of db-outcome.
-func DecodeDbOutcome1(raw []byte) (DbOutcome1, error) {
-	var zero DbOutcome1
+// DecodeDatabaseDbOutcome1 decodes an item that matches branch 1 of database::db-outcome.
+func DecodeDatabaseDbOutcome1(raw []byte) (DatabaseDbOutcome1, error) {
+	var zero DatabaseDbOutcome1
 	v, err := codec.DecodeProfile(raw)
 	if err != nil {
 		return zero, err
 	}
-	if err := schema.ValidateVariant("db-outcome", 0, v); err != nil {
+	if err := schema.ValidateVariant("database::db-outcome", 0, v); err != nil {
 		return zero, err
 	}
-	return asDbOutcome1(v)
+	return asDatabaseDbOutcome1(v)
 }
 
-// DbOutcome2 is branch 2 of CDDL rule 'db-outcome'. Optional fields are pointers; nil means absent.
-type DbOutcome2 struct {
+// DatabaseDbOutcome2 is branch 2 of CDDL rule 'database::db-outcome'. Optional fields are pointers; nil means absent.
+type DatabaseDbOutcome2 struct {
 	IntentId       CommonActionId
 	IdempotencyKey CommonCorrelationId
 	CorrelationId  CommonCorrelationId
@@ -838,7 +339,7 @@ type DbOutcome2 struct {
 }
 
 // ToValue returns the generic CBOR value model of the record.
-func (v DbOutcome2) ToValue() map[string]any {
+func (v DatabaseDbOutcome2) ToValue() map[string]any {
 	m := make(map[string]any, 5)
 	m["intent_id"] = v.IntentId
 	m["idempotency_key"] = v.IdempotencyKey
@@ -848,8 +349,8 @@ func (v DbOutcome2) ToValue() map[string]any {
 	return m
 }
 
-func asDbOutcome2(x any) (DbOutcome2, error) {
-	var out DbOutcome2
+func asDatabaseDbOutcome2(x any) (DatabaseDbOutcome2, error) {
+	var out DatabaseDbOutcome2
 	m, ok := x.(map[string]any)
 	if !ok {
 		return out, codec.ErrShape
@@ -873,36 +374,36 @@ func asDbOutcome2(x any) (DbOutcome2, error) {
 	return out, nil
 }
 
-func (DbOutcome2) isDbOutcome() {}
+func (DatabaseDbOutcome2) isDatabaseDbOutcome() {}
 
-// ToCBOR encodes the record as branch 2 of db-outcome.
-func (v DbOutcome2) ToCBOR() ([]byte, error) {
-	return schema.EncodeVariant("db-outcome", 1, v)
+// ToCBOR encodes the record as branch 2 of database::db-outcome.
+func (v DatabaseDbOutcome2) ToCBOR() ([]byte, error) {
+	return schema.EncodeVariant("database::db-outcome", 1, v)
 }
 
-// DecodeDbOutcome2 decodes an item that matches branch 2 of db-outcome.
-func DecodeDbOutcome2(raw []byte) (DbOutcome2, error) {
-	var zero DbOutcome2
+// DecodeDatabaseDbOutcome2 decodes an item that matches branch 2 of database::db-outcome.
+func DecodeDatabaseDbOutcome2(raw []byte) (DatabaseDbOutcome2, error) {
+	var zero DatabaseDbOutcome2
 	v, err := codec.DecodeProfile(raw)
 	if err != nil {
 		return zero, err
 	}
-	if err := schema.ValidateVariant("db-outcome", 1, v); err != nil {
+	if err := schema.ValidateVariant("database::db-outcome", 1, v); err != nil {
 		return zero, err
 	}
-	return asDbOutcome2(v)
+	return asDatabaseDbOutcome2(v)
 }
 
-func asDbOutcome(x any) (DbOutcome, error) {
-	if schema.ValidateVariant("db-outcome", 0, x) == nil {
-		v, err := asDbOutcome1(x)
+func asDatabaseDbOutcome(x any) (DatabaseDbOutcome, error) {
+	if schema.ValidateVariant("database::db-outcome", 0, x) == nil {
+		v, err := asDatabaseDbOutcome1(x)
 		if err != nil {
 			return nil, err
 		}
 		return v, nil
 	}
-	if schema.ValidateVariant("db-outcome", 1, x) == nil {
-		v, err := asDbOutcome2(x)
+	if schema.ValidateVariant("database::db-outcome", 1, x) == nil {
+		v, err := asDatabaseDbOutcome2(x)
 		if err != nil {
 			return nil, err
 		}
@@ -911,17 +412,17 @@ func asDbOutcome(x any) (DbOutcome, error) {
 	return nil, codec.ErrShape
 }
 
-// DecodeDbOutcome strictly decodes and validates a db-outcome item into its branch.
-func DecodeDbOutcome(raw []byte) (DbOutcome, error) {
-	v, err := schema.Decode("db-outcome", raw)
+// DecodeDatabaseDbOutcome strictly decodes and validates a database::db-outcome item into its branch.
+func DecodeDatabaseDbOutcome(raw []byte) (DatabaseDbOutcome, error) {
+	v, err := schema.Decode("database::db-outcome", raw)
 	if err != nil {
 		return nil, err
 	}
-	return asDbOutcome(v)
+	return asDatabaseDbOutcome(v)
 }
 
-// DbPage is CDDL rule 'db-page'. Optional fields are pointers; nil means absent.
-type DbPage struct {
+// DatabaseDbPage is CDDL rule 'database::db-page'. Optional fields are pointers; nil means absent.
+type DatabaseDbPage struct {
 	Status     string
 	Columns    []string
 	Rows       []DatabaseDbRow
@@ -931,7 +432,7 @@ type DbPage struct {
 }
 
 // ToValue returns the generic CBOR value model of the record.
-func (v DbPage) ToValue() map[string]any {
+func (v DatabaseDbPage) ToValue() map[string]any {
 	m := make(map[string]any, 6)
 	m["status"] = v.Status
 	m["columns"] = v.Columns
@@ -942,8 +443,8 @@ func (v DbPage) ToValue() map[string]any {
 	return m
 }
 
-func asDbPage(x any) (DbPage, error) {
-	var out DbPage
+func asDatabaseDbPage(x any) (DatabaseDbPage, error) {
+	var out DatabaseDbPage
 	m, ok := x.(map[string]any)
 	if !ok {
 		return out, codec.ErrShape
@@ -975,36 +476,36 @@ func asDbPage(x any) (DbPage, error) {
 }
 
 // ToCBOR encodes the record as deterministic CBOR.
-func (v DbPage) ToCBOR() ([]byte, error) {
-	return schema.Encode("db-page", v)
+func (v DatabaseDbPage) ToCBOR() ([]byte, error) {
+	return schema.Encode("database::db-page", v)
 }
 
-// DecodeDbPage strictly decodes and validates a db-page item.
-func DecodeDbPage(raw []byte) (DbPage, error) {
-	var zero DbPage
-	v, err := schema.Decode("db-page", raw)
+// DecodeDatabaseDbPage strictly decodes and validates a database::db-page item.
+func DecodeDatabaseDbPage(raw []byte) (DatabaseDbPage, error) {
+	var zero DatabaseDbPage
+	v, err := schema.Decode("database::db-page", raw)
 	if err != nil {
 		return zero, err
 	}
-	return asDbPage(v)
+	return asDatabaseDbPage(v)
 }
 
-// DbRecoveryAbort is CDDL rule 'db-recovery-abort'. Optional fields are pointers; nil means absent.
-type DbRecoveryAbort struct {
+// DatabaseDbRecoveryAbort is CDDL rule 'database::db-recovery-abort'. Optional fields are pointers; nil means absent.
+type DatabaseDbRecoveryAbort struct {
 	Kind               string
 	PreparedRecordHash AbiHash
 }
 
 // ToValue returns the generic CBOR value model of the record.
-func (v DbRecoveryAbort) ToValue() map[string]any {
+func (v DatabaseDbRecoveryAbort) ToValue() map[string]any {
 	m := make(map[string]any, 2)
 	m["kind"] = v.Kind
 	m["prepared_record_hash"] = v.PreparedRecordHash
 	return m
 }
 
-func asDbRecoveryAbort(x any) (DbRecoveryAbort, error) {
-	var out DbRecoveryAbort
+func asDatabaseDbRecoveryAbort(x any) (DatabaseDbRecoveryAbort, error) {
+	var out DatabaseDbRecoveryAbort
 	m, ok := x.(map[string]any)
 	if !ok {
 		return out, codec.ErrShape
@@ -1020,45 +521,38 @@ func asDbRecoveryAbort(x any) (DbRecoveryAbort, error) {
 }
 
 // ToCBOR encodes the record as deterministic CBOR.
-func (v DbRecoveryAbort) ToCBOR() ([]byte, error) {
-	return schema.Encode("db-recovery-abort", v)
+func (v DatabaseDbRecoveryAbort) ToCBOR() ([]byte, error) {
+	return schema.Encode("database::db-recovery-abort", v)
 }
 
-// DecodeDbRecoveryAbort strictly decodes and validates a db-recovery-abort item.
-func DecodeDbRecoveryAbort(raw []byte) (DbRecoveryAbort, error) {
-	var zero DbRecoveryAbort
-	v, err := schema.Decode("db-recovery-abort", raw)
+// DecodeDatabaseDbRecoveryAbort strictly decodes and validates a database::db-recovery-abort item.
+func DecodeDatabaseDbRecoveryAbort(raw []byte) (DatabaseDbRecoveryAbort, error) {
+	var zero DatabaseDbRecoveryAbort
+	v, err := schema.Decode("database::db-recovery-abort", raw)
 	if err != nil {
 		return zero, err
 	}
-	return asDbRecoveryAbort(v)
+	return asDatabaseDbRecoveryAbort(v)
 }
 
-// DbReply is CDDL rule 'db-reply'; constraints are enforced by Encode/Decode.
-type DbReply = any
+// DatabaseDbReply is CDDL rule 'database::db-reply'; constraints are enforced by Encode/Decode.
+type DatabaseDbReply = any
 
-func asDbReply(x any) (DbReply, error) {
+func asDatabaseDbReply(x any) (DatabaseDbReply, error) {
 	return codec.AsAny(x)
 }
 
-// DbRequest is CDDL rule 'db-request'; constraints are enforced by Encode/Decode.
-type DbRequest = any
+// DatabaseDbRow is CDDL rule 'database::db-row'; constraints are enforced by Encode/Decode.
+type DatabaseDbRow = []DatabaseDbCell
 
-func asDbRequest(x any) (DbRequest, error) {
-	return codec.AsAny(x)
-}
-
-// DbRow is CDDL rule 'db-row'; constraints are enforced by Encode/Decode.
-type DbRow = []DatabaseDbCell
-
-func asDbRow(x any) (DbRow, error) {
+func asDatabaseDbRow(x any) (DatabaseDbRow, error) {
 	return (func(x any) ([]DatabaseDbCell, error) {
 		return codec.AsList(x, asDatabaseDbCell)
 	})(x)
 }
 
-// DbStatement is CDDL rule 'db-statement'. Optional fields are pointers; nil means absent.
-type DbStatement struct {
+// DatabaseDbStatement is CDDL rule 'database::db-statement'. Optional fields are pointers; nil means absent.
+type DatabaseDbStatement struct {
 	Operation string
 	Statement string
 	Mode      string
@@ -1069,7 +563,7 @@ type DbStatement struct {
 }
 
 // ToValue returns the generic CBOR value model of the record.
-func (v DbStatement) ToValue() map[string]any {
+func (v DatabaseDbStatement) ToValue() map[string]any {
 	m := make(map[string]any, 7)
 	m["operation"] = v.Operation
 	m["statement"] = v.Statement
@@ -1083,8 +577,8 @@ func (v DbStatement) ToValue() map[string]any {
 	return m
 }
 
-func asDbStatement(x any) (DbStatement, error) {
-	var out DbStatement
+func asDatabaseDbStatement(x any) (DatabaseDbStatement, error) {
+	var out DatabaseDbStatement
 	m, ok := x.(map[string]any)
 	if !ok {
 		return out, codec.ErrShape
@@ -1121,614 +615,16 @@ func asDbStatement(x any) (DbStatement, error) {
 }
 
 // ToCBOR encodes the record as deterministic CBOR.
-func (v DbStatement) ToCBOR() ([]byte, error) {
-	return schema.Encode("db-statement", v)
+func (v DatabaseDbStatement) ToCBOR() ([]byte, error) {
+	return schema.Encode("database::db-statement", v)
 }
 
-// DecodeDbStatement strictly decodes and validates a db-statement item.
-func DecodeDbStatement(raw []byte) (DbStatement, error) {
-	var zero DbStatement
-	v, err := schema.Decode("db-statement", raw)
+// DecodeDatabaseDbStatement strictly decodes and validates a database::db-statement item.
+func DecodeDatabaseDbStatement(raw []byte) (DatabaseDbStatement, error) {
+	var zero DatabaseDbStatement
+	v, err := schema.Decode("database::db-statement", raw)
 	if err != nil {
 		return zero, err
 	}
-	return asDbStatement(v)
-}
-
-// DbStepRecord is one of the record branches of CDDL rule 'db-step-record'.
-type DbStepRecord interface {
-	codec.Valuer
-	ToCBOR() ([]byte, error)
-	isDbStepRecord()
-}
-
-// DbStepRecord1 is branch 1 of CDDL rule 'db-step-record'. Optional fields are pointers; nil means absent.
-type DbStepRecord1 struct {
-	Version         string
-	TraceId         CommonCorrelationId
-	Coglet          CommonCogletId
-	Step            CommonUint64
-	LogicalTime     CommonUint64
-	Seed            CommonUint64
-	Previous        any
-	CodeHash        AbiHash
-	ManifestHash    AbiHash
-	BeforeHash      AbiHash
-	InputHash       AbiHash
-	OutputHash      AbiHash
-	RecordHash      AbiHash
-	DbBefore        CommonUint64
-	DbAfter         CommonUint64
-	DbSchemaVersion CommonUint64
-	DbCatalogHash   AbiHash
-	Engine          AbiEngine
-	Budgets         AbiBudgets
-	Grants          []CommonCapabilityName
-	Events          []CommonEvent
-	Boundary        []AbiBoundaryChange
-	Calls           []any
-	Actions         []CommonAction
-	Timers          []AbiTimerRequest
-	LlmRequests     []AbiLlmRequest
-	Logs            []AbiLogEntry
-	InputFiles      AbiSnapshot
-	OutputFiles     AbiSnapshot
-	Usage           AbiUsage
-	Status          string
-}
-
-// ToValue returns the generic CBOR value model of the record.
-func (v DbStepRecord1) ToValue() map[string]any {
-	m := make(map[string]any, 31)
-	m["version"] = v.Version
-	m["trace_id"] = v.TraceId
-	m["coglet"] = v.Coglet
-	m["step"] = v.Step
-	m["logical_time"] = v.LogicalTime
-	m["seed"] = v.Seed
-	m["previous"] = v.Previous
-	m["code_hash"] = v.CodeHash
-	m["manifest_hash"] = v.ManifestHash
-	m["before_hash"] = v.BeforeHash
-	m["input_hash"] = v.InputHash
-	m["output_hash"] = v.OutputHash
-	m["record_hash"] = v.RecordHash
-	m["db_before"] = v.DbBefore
-	m["db_after"] = v.DbAfter
-	m["db_schema_version"] = v.DbSchemaVersion
-	m["db_catalog_hash"] = v.DbCatalogHash
-	m["engine"] = v.Engine
-	m["budgets"] = v.Budgets
-	m["grants"] = v.Grants
-	m["events"] = v.Events
-	m["boundary"] = v.Boundary
-	m["calls"] = v.Calls
-	m["actions"] = v.Actions
-	m["timers"] = v.Timers
-	m["llm_requests"] = v.LlmRequests
-	m["logs"] = v.Logs
-	m["input_files"] = v.InputFiles
-	m["output_files"] = v.OutputFiles
-	m["usage"] = v.Usage
-	m["status"] = v.Status
-	return m
-}
-
-func asDbStepRecord1(x any) (DbStepRecord1, error) {
-	var out DbStepRecord1
-	m, ok := x.(map[string]any)
-	if !ok {
-		return out, codec.ErrShape
-	}
-	var err error
-	if out.Version, err = codec.AsString(m["version"]); err != nil {
-		return out, err
-	}
-	if out.TraceId, err = asCommonCorrelationId(m["trace_id"]); err != nil {
-		return out, err
-	}
-	if out.Coglet, err = asCommonCogletId(m["coglet"]); err != nil {
-		return out, err
-	}
-	if out.Step, err = asCommonUint64(m["step"]); err != nil {
-		return out, err
-	}
-	if out.LogicalTime, err = asCommonUint64(m["logical_time"]); err != nil {
-		return out, err
-	}
-	if out.Seed, err = asCommonUint64(m["seed"]); err != nil {
-		return out, err
-	}
-	if out.Previous, err = codec.AsAny(m["previous"]); err != nil {
-		return out, err
-	}
-	if out.CodeHash, err = asAbiHash(m["code_hash"]); err != nil {
-		return out, err
-	}
-	if out.ManifestHash, err = asAbiHash(m["manifest_hash"]); err != nil {
-		return out, err
-	}
-	if out.BeforeHash, err = asAbiHash(m["before_hash"]); err != nil {
-		return out, err
-	}
-	if out.InputHash, err = asAbiHash(m["input_hash"]); err != nil {
-		return out, err
-	}
-	if out.OutputHash, err = asAbiHash(m["output_hash"]); err != nil {
-		return out, err
-	}
-	if out.RecordHash, err = asAbiHash(m["record_hash"]); err != nil {
-		return out, err
-	}
-	if out.DbBefore, err = asCommonUint64(m["db_before"]); err != nil {
-		return out, err
-	}
-	if out.DbAfter, err = asCommonUint64(m["db_after"]); err != nil {
-		return out, err
-	}
-	if out.DbSchemaVersion, err = asCommonUint64(m["db_schema_version"]); err != nil {
-		return out, err
-	}
-	if out.DbCatalogHash, err = asAbiHash(m["db_catalog_hash"]); err != nil {
-		return out, err
-	}
-	if out.Engine, err = asAbiEngine(m["engine"]); err != nil {
-		return out, err
-	}
-	if out.Budgets, err = asAbiBudgets(m["budgets"]); err != nil {
-		return out, err
-	}
-	if out.Grants, err = (func(x any) ([]CommonCapabilityName, error) {
-		return codec.AsList(x, asCommonCapabilityName)
-	})(m["grants"]); err != nil {
-		return out, err
-	}
-	if out.Events, err = (func(x any) ([]CommonEvent, error) {
-		return codec.AsList(x, asCommonEvent)
-	})(m["events"]); err != nil {
-		return out, err
-	}
-	if out.Boundary, err = (func(x any) ([]AbiBoundaryChange, error) {
-		return codec.AsList(x, asAbiBoundaryChange)
-	})(m["boundary"]); err != nil {
-		return out, err
-	}
-	if out.Calls, err = (func(x any) ([]any, error) {
-		return codec.AsList(x, codec.AsAny)
-	})(m["calls"]); err != nil {
-		return out, err
-	}
-	if out.Actions, err = (func(x any) ([]CommonAction, error) {
-		return codec.AsList(x, asCommonAction)
-	})(m["actions"]); err != nil {
-		return out, err
-	}
-	if out.Timers, err = (func(x any) ([]AbiTimerRequest, error) {
-		return codec.AsList(x, asAbiTimerRequest)
-	})(m["timers"]); err != nil {
-		return out, err
-	}
-	if out.LlmRequests, err = (func(x any) ([]AbiLlmRequest, error) {
-		return codec.AsList(x, asAbiLlmRequest)
-	})(m["llm_requests"]); err != nil {
-		return out, err
-	}
-	if out.Logs, err = (func(x any) ([]AbiLogEntry, error) {
-		return codec.AsList(x, asAbiLogEntry)
-	})(m["logs"]); err != nil {
-		return out, err
-	}
-	if out.InputFiles, err = asAbiSnapshot(m["input_files"]); err != nil {
-		return out, err
-	}
-	if out.OutputFiles, err = asAbiSnapshot(m["output_files"]); err != nil {
-		return out, err
-	}
-	if out.Usage, err = asAbiUsage(m["usage"]); err != nil {
-		return out, err
-	}
-	if out.Status, err = codec.AsString(m["status"]); err != nil {
-		return out, err
-	}
-	return out, nil
-}
-
-func (DbStepRecord1) isDbStepRecord() {}
-
-// ToCBOR encodes the record as branch 1 of db-step-record.
-func (v DbStepRecord1) ToCBOR() ([]byte, error) {
-	return schema.EncodeVariant("db-step-record", 0, v)
-}
-
-// DecodeDbStepRecord1 decodes an item that matches branch 1 of db-step-record.
-func DecodeDbStepRecord1(raw []byte) (DbStepRecord1, error) {
-	var zero DbStepRecord1
-	v, err := codec.DecodeProfile(raw)
-	if err != nil {
-		return zero, err
-	}
-	if err := schema.ValidateVariant("db-step-record", 0, v); err != nil {
-		return zero, err
-	}
-	return asDbStepRecord1(v)
-}
-
-// DbStepRecord2 is branch 2 of CDDL rule 'db-step-record'. Optional fields are pointers; nil means absent.
-type DbStepRecord2 struct {
-	Version         string
-	TraceId         CommonCorrelationId
-	Coglet          CommonCogletId
-	Step            CommonUint64
-	LogicalTime     CommonUint64
-	Seed            CommonUint64
-	Previous        any
-	CodeHash        AbiHash
-	ManifestHash    AbiHash
-	BeforeHash      AbiHash
-	InputHash       AbiHash
-	OutputHash      AbiHash
-	RecordHash      AbiHash
-	DbBefore        CommonUint64
-	DbAfter         CommonUint64
-	DbSchemaVersion CommonUint64
-	DbCatalogHash   AbiHash
-	Engine          AbiEngine
-	Budgets         AbiBudgets
-	Grants          []CommonCapabilityName
-	Events          []CommonEvent
-	Boundary        []AbiBoundaryChange
-	Calls           []any
-	Actions         []CommonAction
-	Timers          []AbiTimerRequest
-	LlmRequests     []AbiLlmRequest
-	Logs            []AbiLogEntry
-	InputFiles      AbiSnapshot
-	OutputFiles     AbiSnapshot
-	Usage           AbiUsage
-	Status          string
-	Failure         DatabaseDbFailure
-}
-
-// ToValue returns the generic CBOR value model of the record.
-func (v DbStepRecord2) ToValue() map[string]any {
-	m := make(map[string]any, 32)
-	m["version"] = v.Version
-	m["trace_id"] = v.TraceId
-	m["coglet"] = v.Coglet
-	m["step"] = v.Step
-	m["logical_time"] = v.LogicalTime
-	m["seed"] = v.Seed
-	m["previous"] = v.Previous
-	m["code_hash"] = v.CodeHash
-	m["manifest_hash"] = v.ManifestHash
-	m["before_hash"] = v.BeforeHash
-	m["input_hash"] = v.InputHash
-	m["output_hash"] = v.OutputHash
-	m["record_hash"] = v.RecordHash
-	m["db_before"] = v.DbBefore
-	m["db_after"] = v.DbAfter
-	m["db_schema_version"] = v.DbSchemaVersion
-	m["db_catalog_hash"] = v.DbCatalogHash
-	m["engine"] = v.Engine
-	m["budgets"] = v.Budgets
-	m["grants"] = v.Grants
-	m["events"] = v.Events
-	m["boundary"] = v.Boundary
-	m["calls"] = v.Calls
-	m["actions"] = v.Actions
-	m["timers"] = v.Timers
-	m["llm_requests"] = v.LlmRequests
-	m["logs"] = v.Logs
-	m["input_files"] = v.InputFiles
-	m["output_files"] = v.OutputFiles
-	m["usage"] = v.Usage
-	m["status"] = v.Status
-	m["failure"] = v.Failure
-	return m
-}
-
-func asDbStepRecord2(x any) (DbStepRecord2, error) {
-	var out DbStepRecord2
-	m, ok := x.(map[string]any)
-	if !ok {
-		return out, codec.ErrShape
-	}
-	var err error
-	if out.Version, err = codec.AsString(m["version"]); err != nil {
-		return out, err
-	}
-	if out.TraceId, err = asCommonCorrelationId(m["trace_id"]); err != nil {
-		return out, err
-	}
-	if out.Coglet, err = asCommonCogletId(m["coglet"]); err != nil {
-		return out, err
-	}
-	if out.Step, err = asCommonUint64(m["step"]); err != nil {
-		return out, err
-	}
-	if out.LogicalTime, err = asCommonUint64(m["logical_time"]); err != nil {
-		return out, err
-	}
-	if out.Seed, err = asCommonUint64(m["seed"]); err != nil {
-		return out, err
-	}
-	if out.Previous, err = codec.AsAny(m["previous"]); err != nil {
-		return out, err
-	}
-	if out.CodeHash, err = asAbiHash(m["code_hash"]); err != nil {
-		return out, err
-	}
-	if out.ManifestHash, err = asAbiHash(m["manifest_hash"]); err != nil {
-		return out, err
-	}
-	if out.BeforeHash, err = asAbiHash(m["before_hash"]); err != nil {
-		return out, err
-	}
-	if out.InputHash, err = asAbiHash(m["input_hash"]); err != nil {
-		return out, err
-	}
-	if out.OutputHash, err = asAbiHash(m["output_hash"]); err != nil {
-		return out, err
-	}
-	if out.RecordHash, err = asAbiHash(m["record_hash"]); err != nil {
-		return out, err
-	}
-	if out.DbBefore, err = asCommonUint64(m["db_before"]); err != nil {
-		return out, err
-	}
-	if out.DbAfter, err = asCommonUint64(m["db_after"]); err != nil {
-		return out, err
-	}
-	if out.DbSchemaVersion, err = asCommonUint64(m["db_schema_version"]); err != nil {
-		return out, err
-	}
-	if out.DbCatalogHash, err = asAbiHash(m["db_catalog_hash"]); err != nil {
-		return out, err
-	}
-	if out.Engine, err = asAbiEngine(m["engine"]); err != nil {
-		return out, err
-	}
-	if out.Budgets, err = asAbiBudgets(m["budgets"]); err != nil {
-		return out, err
-	}
-	if out.Grants, err = (func(x any) ([]CommonCapabilityName, error) {
-		return codec.AsList(x, asCommonCapabilityName)
-	})(m["grants"]); err != nil {
-		return out, err
-	}
-	if out.Events, err = (func(x any) ([]CommonEvent, error) {
-		return codec.AsList(x, asCommonEvent)
-	})(m["events"]); err != nil {
-		return out, err
-	}
-	if out.Boundary, err = (func(x any) ([]AbiBoundaryChange, error) {
-		return codec.AsList(x, asAbiBoundaryChange)
-	})(m["boundary"]); err != nil {
-		return out, err
-	}
-	if out.Calls, err = (func(x any) ([]any, error) {
-		return codec.AsList(x, codec.AsAny)
-	})(m["calls"]); err != nil {
-		return out, err
-	}
-	if out.Actions, err = (func(x any) ([]CommonAction, error) {
-		return codec.AsList(x, asCommonAction)
-	})(m["actions"]); err != nil {
-		return out, err
-	}
-	if out.Timers, err = (func(x any) ([]AbiTimerRequest, error) {
-		return codec.AsList(x, asAbiTimerRequest)
-	})(m["timers"]); err != nil {
-		return out, err
-	}
-	if out.LlmRequests, err = (func(x any) ([]AbiLlmRequest, error) {
-		return codec.AsList(x, asAbiLlmRequest)
-	})(m["llm_requests"]); err != nil {
-		return out, err
-	}
-	if out.Logs, err = (func(x any) ([]AbiLogEntry, error) {
-		return codec.AsList(x, asAbiLogEntry)
-	})(m["logs"]); err != nil {
-		return out, err
-	}
-	if out.InputFiles, err = asAbiSnapshot(m["input_files"]); err != nil {
-		return out, err
-	}
-	if out.OutputFiles, err = asAbiSnapshot(m["output_files"]); err != nil {
-		return out, err
-	}
-	if out.Usage, err = asAbiUsage(m["usage"]); err != nil {
-		return out, err
-	}
-	if out.Status, err = codec.AsString(m["status"]); err != nil {
-		return out, err
-	}
-	if out.Failure, err = asDatabaseDbFailure(m["failure"]); err != nil {
-		return out, err
-	}
-	return out, nil
-}
-
-func (DbStepRecord2) isDbStepRecord() {}
-
-// ToCBOR encodes the record as branch 2 of db-step-record.
-func (v DbStepRecord2) ToCBOR() ([]byte, error) {
-	return schema.EncodeVariant("db-step-record", 1, v)
-}
-
-// DecodeDbStepRecord2 decodes an item that matches branch 2 of db-step-record.
-func DecodeDbStepRecord2(raw []byte) (DbStepRecord2, error) {
-	var zero DbStepRecord2
-	v, err := codec.DecodeProfile(raw)
-	if err != nil {
-		return zero, err
-	}
-	if err := schema.ValidateVariant("db-step-record", 1, v); err != nil {
-		return zero, err
-	}
-	return asDbStepRecord2(v)
-}
-
-func asDbStepRecord(x any) (DbStepRecord, error) {
-	if schema.ValidateVariant("db-step-record", 0, x) == nil {
-		v, err := asDbStepRecord1(x)
-		if err != nil {
-			return nil, err
-		}
-		return v, nil
-	}
-	if schema.ValidateVariant("db-step-record", 1, x) == nil {
-		v, err := asDbStepRecord2(x)
-		if err != nil {
-			return nil, err
-		}
-		return v, nil
-	}
-	return nil, codec.ErrShape
-}
-
-// DecodeDbStepRecord strictly decodes and validates a db-step-record item into its branch.
-func DecodeDbStepRecord(raw []byte) (DbStepRecord, error) {
-	v, err := schema.Decode("db-step-record", raw)
-	if err != nil {
-		return nil, err
-	}
-	return asDbStepRecord(v)
-}
-
-// DbTrace is CDDL rule 'db-trace'. Optional fields are pointers; nil means absent.
-type DbTrace struct {
-	Version            string
-	TraceId            CommonCorrelationId
-	Coglet             CommonCogletId
-	InitialEffectIds   AbiEffectLedger
-	InitialActions     []CommonAction
-	InitialInboxWakes  []CommonUint64
-	InitialHash        AbiHash
-	InitialFiles       AbiSnapshot
-	CodeHash           AbiHash
-	ManifestHash       AbiHash
-	FinalHash          AbiHash
-	TrailingBoundary   any
-	InitialTimers      []AbiTimerRequest
-	InitialLlmRequests []AbiLlmRequest
-	Records            []DatabaseDbStepRecord
-	Blobs              map[string]AbiHex
-	InitialDbRevision  CommonUint64
-	FinalDbRevision    CommonUint64
-}
-
-// ToValue returns the generic CBOR value model of the record.
-func (v DbTrace) ToValue() map[string]any {
-	m := make(map[string]any, 18)
-	m["version"] = v.Version
-	m["trace_id"] = v.TraceId
-	m["coglet"] = v.Coglet
-	m["initial_effect_ids"] = v.InitialEffectIds
-	m["initial_actions"] = v.InitialActions
-	m["initial_inbox_wakes"] = v.InitialInboxWakes
-	m["initial_hash"] = v.InitialHash
-	m["initial_files"] = v.InitialFiles
-	m["code_hash"] = v.CodeHash
-	m["manifest_hash"] = v.ManifestHash
-	m["final_hash"] = v.FinalHash
-	m["trailing_boundary"] = v.TrailingBoundary
-	m["initial_timers"] = v.InitialTimers
-	m["initial_llm_requests"] = v.InitialLlmRequests
-	m["records"] = v.Records
-	m["blobs"] = v.Blobs
-	m["initial_db_revision"] = v.InitialDbRevision
-	m["final_db_revision"] = v.FinalDbRevision
-	return m
-}
-
-func asDbTrace(x any) (DbTrace, error) {
-	var out DbTrace
-	m, ok := x.(map[string]any)
-	if !ok {
-		return out, codec.ErrShape
-	}
-	var err error
-	if out.Version, err = codec.AsString(m["version"]); err != nil {
-		return out, err
-	}
-	if out.TraceId, err = asCommonCorrelationId(m["trace_id"]); err != nil {
-		return out, err
-	}
-	if out.Coglet, err = asCommonCogletId(m["coglet"]); err != nil {
-		return out, err
-	}
-	if out.InitialEffectIds, err = asAbiEffectLedger(m["initial_effect_ids"]); err != nil {
-		return out, err
-	}
-	if out.InitialActions, err = (func(x any) ([]CommonAction, error) {
-		return codec.AsList(x, asCommonAction)
-	})(m["initial_actions"]); err != nil {
-		return out, err
-	}
-	if out.InitialInboxWakes, err = (func(x any) ([]CommonUint64, error) {
-		return codec.AsList(x, asCommonUint64)
-	})(m["initial_inbox_wakes"]); err != nil {
-		return out, err
-	}
-	if out.InitialHash, err = asAbiHash(m["initial_hash"]); err != nil {
-		return out, err
-	}
-	if out.InitialFiles, err = asAbiSnapshot(m["initial_files"]); err != nil {
-		return out, err
-	}
-	if out.CodeHash, err = asAbiHash(m["code_hash"]); err != nil {
-		return out, err
-	}
-	if out.ManifestHash, err = asAbiHash(m["manifest_hash"]); err != nil {
-		return out, err
-	}
-	if out.FinalHash, err = asAbiHash(m["final_hash"]); err != nil {
-		return out, err
-	}
-	if out.TrailingBoundary, err = codec.AsAny(m["trailing_boundary"]); err != nil {
-		return out, err
-	}
-	if out.InitialTimers, err = (func(x any) ([]AbiTimerRequest, error) {
-		return codec.AsList(x, asAbiTimerRequest)
-	})(m["initial_timers"]); err != nil {
-		return out, err
-	}
-	if out.InitialLlmRequests, err = (func(x any) ([]AbiLlmRequest, error) {
-		return codec.AsList(x, asAbiLlmRequest)
-	})(m["initial_llm_requests"]); err != nil {
-		return out, err
-	}
-	if out.Records, err = (func(x any) ([]DatabaseDbStepRecord, error) {
-		return codec.AsList(x, asDatabaseDbStepRecord)
-	})(m["records"]); err != nil {
-		return out, err
-	}
-	if out.Blobs, err = (func(x any) (map[string]AbiHex, error) {
-		return codec.AsMap(x, asAbiHex)
-	})(m["blobs"]); err != nil {
-		return out, err
-	}
-	if out.InitialDbRevision, err = asCommonUint64(m["initial_db_revision"]); err != nil {
-		return out, err
-	}
-	if out.FinalDbRevision, err = asCommonUint64(m["final_db_revision"]); err != nil {
-		return out, err
-	}
-	return out, nil
-}
-
-// ToCBOR encodes the record as deterministic CBOR.
-func (v DbTrace) ToCBOR() ([]byte, error) {
-	return schema.Encode("db-trace", v)
-}
-
-// DecodeDbTrace strictly decodes and validates a db-trace item.
-func DecodeDbTrace(raw []byte) (DbTrace, error) {
-	var zero DbTrace
-	v, err := schema.Decode("db-trace", raw)
-	if err != nil {
-		return zero, err
-	}
-	return asDbTrace(v)
+	return asDatabaseDbStatement(v)
 }

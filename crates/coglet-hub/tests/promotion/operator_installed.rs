@@ -1400,7 +1400,7 @@ impl PromotionBoundary for InstalledBoundary {
             // Callback runs outside the Store writer. Independent revocation
             // commits here; the preissued candidate must refuse at key use.
             let db = rusqlite::Connection::open(self.root.join("kernel.db")).unwrap();
-            db.busy_timeout(std::time::Duration::ZERO).unwrap();
+            coglet_hub::sqlite::busy_timeout(&db, std::time::Duration::ZERO).unwrap();
             assert_eq!(db.execute("UPDATE optimizer_authority_epochs_v1 SET generation='2' WHERE id='optimizer' AND generation='1'", []).unwrap(), 1);
         }
         let ticks = AtomicUsize::new(0);
@@ -1420,14 +1420,14 @@ impl PromotionBoundary for InstalledBoundary {
                     if self.approval_control.mode == 7 && ticks.fetch_add(1, Ordering::SeqCst) == 6
                     {
                         let db = rusqlite::Connection::open(self.root.join("kernel.db")).unwrap();
-                        db.busy_timeout(std::time::Duration::ZERO).unwrap();
+                        coglet_hub::sqlite::busy_timeout(&db, std::time::Duration::ZERO).unwrap();
                         let error = db.execute_batch("BEGIN IMMEDIATE").unwrap_err();
                         assert!(matches!(error, rusqlite::Error::SqliteFailure(ref e, _) if e.code == rusqlite::ErrorCode::DatabaseBusy), "actual-key check must own the sole Store writer: {error}");
                         self.approval_control.clock.store(900, Ordering::SeqCst);
                     }
                     if self.approval_control.mode == 9 && ticks.fetch_add(1, Ordering::SeqCst) == 6 {
                         let db = rusqlite::Connection::open(self.root.join("kernel.db")).unwrap();
-                        db.busy_timeout(std::time::Duration::ZERO).unwrap();
+                        coglet_hub::sqlite::busy_timeout(&db, std::time::Duration::ZERO).unwrap();
                         assert!(db.execute_batch("BEGIN IMMEDIATE").is_err(), "actual-key sole writer");
                         self.approval_control.boot_changed.store(true, Ordering::SeqCst);
                     }

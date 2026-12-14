@@ -142,7 +142,7 @@ fn receipt_joint_grants_hold_independent_writer_through_poll_callback() {
                 |_, recheck| {
                     recheck()?;
                     let independent = rusqlite::Connection::open(&path).unwrap();
-                    independent.busy_timeout(std::time::Duration::ZERO).unwrap();
+                    crate::sqlite::busy_timeout(&independent, std::time::Duration::ZERO).unwrap();
                     assert!(
                         independent.execute_batch("BEGIN IMMEDIATE").is_err(),
                         "neither grant can be revoked during actual poll callback"

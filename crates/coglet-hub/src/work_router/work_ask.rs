@@ -86,7 +86,7 @@ impl Store {
         for (_, policy) in policies {
             policy.validate()?;
         }
-        self.db.busy_timeout(Duration::ZERO)?;
+        crate::sqlite::busy_timeout(&self.db, Duration::ZERO)?;
         let mut tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -205,9 +205,7 @@ impl Gate for ProviderGate {
             }
         });
         let mut store = lock(&self.store, control)?;
-        store
-            .db
-            .busy_timeout(Duration::ZERO)
+        crate::sqlite::busy_timeout(&store.db, Duration::ZERO)
             .map_err(|_| pool_http::Error::Denied)?;
         // SQLite acquisition never inherits Store::open's five-second busy wait.
         let mut tx = loop {
@@ -330,7 +328,7 @@ pub(crate) fn run(
     };
     let (request, configuration, cutoff) = {
         let mut store = lock(store, &initial).map_err(|_| Error::Unavailable)?;
-        store.db.busy_timeout(Duration::ZERO)?;
+        crate::sqlite::busy_timeout(&store.db, Duration::ZERO)?;
         let tx = store
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;

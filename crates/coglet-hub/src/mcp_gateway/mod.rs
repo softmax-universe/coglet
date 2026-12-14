@@ -142,9 +142,7 @@ pub struct GatewayPolicy {
     pub servers: BTreeMap<String, ServerPolicy>,
 }
 
-pub(crate) fn sha256_hex(value: &str) -> String {
-    hex::encode(Sha256::digest(value.as_bytes()))
-}
+use crate::hash::sha256_hex;
 
 pub(crate) fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() {

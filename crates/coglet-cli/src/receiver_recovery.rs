@@ -70,7 +70,7 @@ pub fn recover(plan: &Path, database: &Path) -> Result<Value> {
     };
     let authority = Authority::open(database)?;
     let mut db = rusqlite::Connection::open(database)?;
-    db.busy_timeout(std::time::Duration::from_secs(5))?;
+    crate::sqlite::busy_timeout(&db, std::time::Duration::from_secs(5))?;
     authority.configure_local(|_| -> Result<()> {
         let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let current: Option<(String,bool)> = tx.query_row("SELECT signed,active FROM proto_delegations WHERE hub=?1 AND device=?2 AND coglet=?3 AND purpose='delegation'", params![r.hub,r.device,r.coglet], |row| Ok((row.get(0)?,row.get(1)?))).optional()?;

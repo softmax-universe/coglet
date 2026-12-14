@@ -69,7 +69,7 @@ impl Engine for CheckUnlocked {
         assert!(self.service.try_lock().is_ok(), "WAL held across guest");
         assert!(self.gate.db.try_lock().is_ok(), "SQL held across guest");
         let operator = rusqlite::Connection::open(&self.path).unwrap();
-        operator.busy_timeout(std::time::Duration::ZERO).unwrap();
+        coglet_hub::sqlite::busy_timeout(&operator, std::time::Duration::ZERO).unwrap();
         operator
             .execute("UPDATE authority SET value=value+1", [])
             .unwrap();

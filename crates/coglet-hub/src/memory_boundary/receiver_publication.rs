@@ -627,7 +627,7 @@ mod tests {
     fn physical_poll_is_inside_store_writer_and_precommitted_clock() {
         let f = Fixture::new(true);
         let mut other = f.db();
-        other.busy_timeout(std::time::Duration::ZERO).unwrap();
+        crate::sqlite::busy_timeout(&other, std::time::Duration::ZERO).unwrap();
         f.adapter
             .with_current(&f.request(&f.body("manage.read"), None), &mut |check| {
                 assert_eq!(f.high(), "20", "clock committed before poll");

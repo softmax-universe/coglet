@@ -8,6 +8,7 @@ import zlib
 from pathlib import Path
 
 ROOT = Path(sys.argv[1]) if len(sys.argv)>1 else Path(__file__).resolve().parents[1]/'apps/softmax-mac/Design'
+APP_ICON = ROOT.parent / 'Sources/SoftmaxApp/Resources/Assets.xcassets/AppIcon.appiconset'
 checks=0
 
 def require(ok, message):
@@ -32,7 +33,7 @@ def png_size(path):
     return struct.unpack('>II',data[16:24])
 
 try:
-    manifest=json.loads((ROOT/'AppIcon.appiconset/Contents.json').read_text())
+    manifest=json.loads((APP_ICON/'Contents.json').read_text())
     expected={(f'{s}x{s}',f'{scale}x') for s in [16,32,128,256,512] for scale in [1,2]}
     images=manifest['images']
     require(len(images)==10,'Exactly ten macOS icon slots')
@@ -41,7 +42,7 @@ try:
     for image in images:
         require(image['idiom']=='mac','mac idiom')
         pixels=int(image['size'].split('x')[0])*int(image['scale'][0])
-        require(png_size(ROOT/'AppIcon.appiconset'/image['filename'])==(pixels,pixels),f'{image}: pixel size')
+        require(png_size(APP_ICON/image['filename'])==(pixels,pixels),f'{image}: pixel size')
     master=ET.parse(ROOT/'AppIcon.svg').getroot()
     require(master.attrib['viewBox']=='0 0 1024 1024','1024 master SVG')
     for state in ['idle','listening','thinking','speaking','offline','update','error']:
