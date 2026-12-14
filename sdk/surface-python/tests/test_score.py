@@ -106,6 +106,9 @@ def test_snapshot_owns_levels_without_mutating_inputs_or_callbacks():
     assert exported == ('low', 'high')
     with pytest.raises(TypeError):
         exported[0] = 'also changed'  # type: ignore[index]
+    from dataclasses import FrozenInstanceError
+    with pytest.raises(FrozenInstanceError):
+        scale._levels = ('changed', 'again')  # type: ignore[misc]
     answer_map = {'low': 250_000, 'high': 750_000}
     answer = ScoreAnswer(1, answer_map, 900_000)
     result = scale.select(answer, threshold=900_000)

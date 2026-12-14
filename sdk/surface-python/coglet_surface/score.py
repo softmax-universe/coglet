@@ -54,6 +54,7 @@ class ScoreResult:
     confidence: int
 
 
+@dataclass(frozen=True, slots=True, init=False)
 class ScoreScale:
     """Snapshot 2..255 ordered labels whose meaning the caller has defined.
 
@@ -61,6 +62,8 @@ class ScoreScale:
     strings, <=1024 UTF-8 bytes, exact (no normalization or sorting). Ordinals
     are zero-based. This is configuration, not a grant or provider call.
     """
+
+    _levels: tuple[str, ...]
 
     def __init__(self, levels: Sequence[str]) -> None:
         if type(levels) not in (list, tuple) or not 2 <= len(levels) <= 255:
@@ -74,7 +77,7 @@ class ScoreScale:
                 )
             seen.add(label)
             snapshot.append(label)
-        self._levels = tuple(snapshot)
+        object.__setattr__(self, '_levels', tuple(snapshot))
 
     @property
     def levels(self) -> tuple[str, ...]:
