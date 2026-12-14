@@ -11,7 +11,7 @@ pub struct WorkCatalogBinding {
     pub target: String,
 }
 
-pub(super) fn initialize(db: &Connection) -> Result<()> {
+pub(crate) fn initialize(db: &Connection) -> Result<()> {
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS work_catalog_bindings(
         link TEXT PRIMARY KEY NOT NULL, binding TEXT NOT NULL, raw BLOB NOT NULL,
@@ -156,14 +156,14 @@ fn saved(db: &Connection, link: &str) -> Result<Option<Saved>> {
     })
     .transpose()
 }
-pub(super) fn contains(db: &Connection, link: &str) -> Result<bool> {
+pub(crate) fn contains(db: &Connection, link: &str) -> Result<bool> {
     Ok(db.query_row(
         "SELECT EXISTS(SELECT 1 FROM work_catalog_bindings WHERE link=?1)",
         [link],
         |r| r.get(0),
     )?)
 }
-pub(super) fn validate_opt(
+pub(crate) fn validate_opt(
     db: &Connection,
     link: &str,
     operation: &str,
@@ -195,15 +195,15 @@ pub(super) fn validate_opt(
         if raw.len() > 8192 {
             return Err(Error::Invalid);
         }
-        let value = coglet_types_current::decode_profile(&raw).map_err(|_| Error::Invalid)?;
-        coglet_types_current::validate_with_schema(&rules, "intent-request", &value)
+        let value = coglet_types::decode_profile(&raw).map_err(|_| Error::Invalid)?;
+        coglet_types::validate_with_schema(&rules, "intent-request", &value)
             .map_err(|_| Error::Invalid)?;
     } else {
         intent_contract::validate_payload(operation, payload)?;
     }
     Ok(true)
 }
-pub(super) fn validate_tuple(payload: &Value) -> Result<()> {
+pub(crate) fn validate_tuple(payload: &Value) -> Result<()> {
     intent_contract::validate_payload("intent.cancel", &tuple(payload)?)
 }
 fn authorize(tx: &Transaction<'_>, pin: &WitnessPin, now: Option<u64>) -> Result<u64> {
@@ -220,7 +220,7 @@ fn authorize(tx: &Transaction<'_>, pin: &WitnessPin, now: Option<u64>) -> Result
     )?
     .expires_at())
 }
-pub(super) fn check_authority(
+pub(crate) fn check_authority(
     tx: &Transaction<'_>,
     link: &WorkLink,
     now: Option<u64>,

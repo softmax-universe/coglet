@@ -377,8 +377,8 @@ class OperatorInventoryTests(unittest.TestCase):
         manifest=tomllib.loads(Path(__file__).with_name("Cargo.toml").read_text())
         self.assertEqual(manifest["features"]["default"], [])
         self.assertIn("optimizer-operator", manifest["features"]["r3-qualification"])
-        self.assertIn("dep:coglet-gate", manifest["features"]["optimizer-operator"])
-        self.assertIs(manifest["dependencies"]["coglet-gate"]["optional"], True)
+        self.assertIn("coglet-runtime/native-engine", manifest["features"]["optimizer-operator"])
+        self.assertNotIn("coglet-gate", manifest["dependencies"])
 
     def test_publication_requires_installed_proof_before_sealing(self):
         with tempfile.TemporaryDirectory() as d, \

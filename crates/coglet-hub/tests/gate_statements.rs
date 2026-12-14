@@ -1,5 +1,7 @@
+#![cfg(feature = "optimizer-operator")]
+#[path = "gate_support/mod.rs"]
 mod common;
-use coglet_gate::statements::*;
+use coglet_hub::gate::statements::*;
 use common::*;
 use serde_json::json;
 #[test]

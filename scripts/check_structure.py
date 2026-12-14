@@ -30,8 +30,8 @@ DEPENDENCY_KINDS = {"dependencies", "build-dependencies", "dev-dependencies"}
 # Retired optimizer envelopes have no live sealing owner. Keep their tokens
 # reserved to Types contract tests rather than granting a replacement authority.
 MESSAGE_RIGHTS = {
-    "AcceptedPolicyPatch": ("coglet-gate", "crates/coglet-gate", "GateSealer"),
-    "GateAttestation": ("coglet-gate", "crates/coglet-gate", "GateSealer"),
+    "AcceptedPolicyPatch": ("coglet-hub", "crates/coglet-hub/src/gate", "GateSealer"),
+    "GateAttestation": ("coglet-hub", "crates/coglet-hub/src/gate", "GateSealer"),
     "RollbackRequest": ("coglet-types", "crates/coglet-types", "OptimizerSealer"),
     "SetAsideStatements": ("coglet-types", "crates/coglet-types", "OptimizerSealer"),
 }
@@ -142,7 +142,7 @@ def inspect(root):
             continue  # Definitions and contract tests must construct every type.
         text = path.read_text()
         for message, (authority, canonical, token) in MESSAGE_RIGHTS.items():
-            if package == authority and relative_owner == canonical:
+            if package == authority and path.is_relative_to(root / canonical):
                 continue
             aliases = {message}
             # Track conventional import/type aliases before checking associated

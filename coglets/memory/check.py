@@ -56,10 +56,10 @@ COMPILED = {
 TARGETS = (
     ("runner", "compiled", COMPILED),
     ("runner", "brain_sync", {"brain_sync_never_pushes"}),
-    ("host", "native", {
+    ("runner", "native", {
         "compiled_memory_guest_journals_local_write_abort_and_independent_replay",
         "compiled_coworld_write_query_abort_and_replay"}),
-    ("host", "native_review", {
+    ("runner", "native_review", {
         "compiled_memory_guest_refuses_incomplete_pairs_and_impossible_cursor_with_independent_replay"}),
 )
 

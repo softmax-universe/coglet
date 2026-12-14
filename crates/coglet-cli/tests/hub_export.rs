@@ -131,11 +131,11 @@ fn hub() -> Hub {
     fs::create_dir(&state).unwrap();
     let trace = real_trace(root.path());
     {
-        let mut store = coglet_trace::Store::open(
+        let mut store = coglet_runtime::trace::Store::open(
             state.join("traces.sqlite3"),
-            coglet_trace::Limits {
+            coglet_runtime::trace::Limits {
                 archive_bytes: 64 * 1024 * 1024,
-                ..coglet_trace::Limits::default()
+                ..coglet_runtime::trace::Limits::default()
             },
         )
         .unwrap();
@@ -391,16 +391,16 @@ fn replica_boots_offline_and_passes_inspect_and_replay_checks() {
         (Some("offline"), Some("none"))
     );
     // `coglet inspect` over a trace read back out of the replica's own store.
-    let store = coglet_trace::Store::open(
+    let store = coglet_runtime::trace::Store::open(
         root.join("sqlite/traces.sqlite3"),
-        coglet_trace::Limits {
+        coglet_runtime::trace::Limits {
             archive_bytes: 64 * 1024 * 1024,
-            ..coglet_trace::Limits::default()
+            ..coglet_runtime::trace::Limits::default()
         },
     )
     .unwrap();
     let entry = store
-        .query(coglet_trace::Query {
+        .query(coglet_runtime::trace::Query {
             coglet: None,
             run: None,
             since: 0,

@@ -1,9 +1,9 @@
 //! Offline native execution only: validate and replay the baseline archive, then
 //! re-execute recorded *inputs* with a fresh candidate runtime. Never inject
 //! recorded host returns/output files or dispatch effects to the live world.
-use crate::prediction::{TryPrediction, TryResult, score_live_try};
-use crate::statements::{Reading, Rule, StatementScorecard, TraceStep, score_statements};
-use crate::{GateFailure, hash_value, wasm_hash};
+use crate::gate::prediction::{TryPrediction, TryResult, score_live_try};
+use crate::gate::statements::{Reading, Rule, StatementScorecard, TraceStep, score_statements};
+use crate::gate::{GateFailure, hash_value, wasm_hash};
 use coglet_runtime::{NativeEngine, Runtime, cbor};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};

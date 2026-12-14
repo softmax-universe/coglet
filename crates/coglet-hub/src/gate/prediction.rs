@@ -1,5 +1,5 @@
 //! Precommitted predictions and restart-safe, consecutive live-try progress.
-use crate::statements::{
+use crate::gate::statements::{
     Rule, Start, StatementScorecard, TraceStep, score_statements, validate_trace,
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
@@ -129,9 +129,9 @@ pub struct LiveTryStore {
 impl LiveTryStore {
     pub fn open(path: impl AsRef<Path>) -> Result<Self, String> {
         let db = Connection::open(path).map_err(|e| e.to_string())?;
-        crate::sqlite::busy_timeout(&db, std::time::Duration::from_secs(5))
+        crate::gate::sqlite::busy_timeout(&db, std::time::Duration::from_secs(5))
             .map_err(|e| e.to_string())?;
-        crate::sqlite::wal_full(&db).map_err(|e| e.to_string())?;
+        crate::gate::sqlite::wal_full(&db).map_err(|e| e.to_string())?;
         db.execute_batch(
             "
             CREATE TABLE IF NOT EXISTS live_tries(id TEXT PRIMARY KEY, body TEXT NOT NULL);",

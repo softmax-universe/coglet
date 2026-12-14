@@ -212,10 +212,10 @@ fn turn_message(sender: &str, n: u64, payload: Value) -> Value {
 /// A native-guest archive carries the code, WAMR linear-memory snapshots and every
 /// record, so it is far above the library's default 16 MiB cap; this fixture sets an
 /// explicit bound (the retained size is printed for the PR).
-fn trace_limits() -> coglet_trace::Limits {
-    coglet_trace::Limits {
+fn trace_limits() -> coglet_runtime::trace::Limits {
+    coglet_runtime::trace::Limits {
         archive_bytes: 512 * 1024 * 1024,
-        ..coglet_trace::Limits::default()
+        ..coglet_runtime::trace::Limits::default()
     }
 }
 
@@ -746,7 +746,7 @@ async fn cogletd_shadow_probe_returns_trace_receipt() {
         let bytes = std::fs::read(&files[0]).unwrap();
         eprintln!("shadow-turn trace receipt: {} bytes", bytes.len());
         assert!(!String::from_utf8_lossy(&bytes).contains("fixture-key"));
-        let mut traces = coglet_trace::Store::open(
+        let mut traces = coglet_runtime::trace::Store::open(
             shadow.root.join("traces.sqlite"),
             trace_limits(),
         )
@@ -758,7 +758,7 @@ async fn cogletd_shadow_probe_returns_trace_receipt() {
             "content-addressed receipt"
         );
         let entries = traces
-            .query(coglet_trace::Query {
+            .query(coglet_runtime::trace::Query {
                 coglet: Some(&coglet),
                 run: Some("shadow-probe-1"),
                 since: 0,
@@ -800,7 +800,7 @@ async fn cogletd_shadow_probe_returns_trace_receipt() {
                 .unwrap()
         );
         assert_eq!(fake.hits(), 1, "exactly one provider call across the restart");
-        let traces = coglet_trace::Store::open(
+        let traces = coglet_runtime::trace::Store::open(
             shadow.root.join("traces.sqlite"),
             trace_limits(),
         )

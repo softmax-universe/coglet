@@ -45,7 +45,7 @@ pub fn delegation_methods(
     let mut projected = signed.clone();
     projected["statement"]["methods"] = serde_json::json!(methods);
     let value = crate::wire::profile(&projected).map_err(|_| InvalidSignature)?;
-    coglet_router_types::validate("hub-signed-delegation", &value).map_err(|_| InvalidSignature)?;
+    coglet_types::validate("hub-signed-delegation", &value).map_err(|_| InvalidSignature)?;
     Ok(methods)
 }
 
@@ -69,7 +69,7 @@ pub fn validate_install_request(
     let mut projected = request.clone();
     projected["params"]["delegation"]["statement"]["methods"] = serde_json::json!(methods);
     let value = crate::wire::profile(&projected).map_err(|_| InvalidSignature)?;
-    coglet_router_types::validate("hub-request", &value).map_err(|_| InvalidSignature)
+    coglet_types::validate("hub-request", &value).map_err(|_| InvalidSignature)
 }
 
 /// Checks closed signed shape, selected purpose, pinned signer and strict Ed25519.

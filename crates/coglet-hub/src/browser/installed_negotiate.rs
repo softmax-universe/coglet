@@ -44,7 +44,7 @@ pub(super) fn send(session: &mut BrowserRouterSession, message: Value) -> Result
 }
 
 pub(super) fn capabilities() -> Result<Vec<Value>> {
-    if hex::encode(Sha256::digest(CATALOG)) != coglet_types_current::browser_work::INTENT_PIN {
+    if hex::encode(Sha256::digest(CATALOG)) != coglet_types::browser_work::INTENT_PIN {
         return Err(Error::Unavailable);
     }
     let catalog: Value = serde_json::from_slice(CATALOG)?;

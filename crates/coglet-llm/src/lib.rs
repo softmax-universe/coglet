@@ -3,8 +3,7 @@
 //! The authenticated adapter supplies identity/grants and only committed requests.
 //! SQLite FULL transactions journal request, reservation, terminal reply and spend.
 //! A claimed request is never automatically resent, including after process death.
-#[path = "../../common/sqlite.rs"]
-pub mod sqlite;
+pub use coglet_common::sqlite;
 use coglet_types::{Value as Cbor, encode_typed};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::{Value, json};

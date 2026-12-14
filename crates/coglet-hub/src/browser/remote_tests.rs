@@ -84,8 +84,8 @@ impl Env {
             browser_executor: executor.clone(),
             wasm_sha256: "c".repeat(64),
             browser_adapter: surface('d'),
-            intent_catalog_sha256: coglet_types_current::browser_work::INTENT_PIN.into(),
-            browser_catalog_sha256: coglet_types_current::browser_work::BROWSER_PIN.into(),
+            intent_catalog_sha256: coglet_types::browser_work::INTENT_PIN.into(),
+            browser_catalog_sha256: coglet_types::browser_work::BROWSER_PIN.into(),
             generation: 1,
         };
         let settings = BrowserRemoteSettings {
@@ -349,7 +349,7 @@ async fn remote_browser_store_chain_fences_each_poll_and_rejects_wrong_owner_tup
         "correlation_id":act["action"]["correlation_id"],"binding":binding,"revision":"e".repeat(64),
         "code_generation":1,"delegation_generation":4,
         "open_arguments_sha256":digest(&json!({"url":"https://example.com/",
-            "task_label":coglet_types_current::browser_work::TASK_LABEL})).unwrap(),
+            "task_label":coglet_types::browser_work::TASK_LABEL})).unwrap(),
         "open":{"action_id":"4".repeat(32),"grant_epoch":1},
         "keep":{"action_id":"8".repeat(32),"grant_epoch":1}});
     // No started result: complete before an authenticated assignment ACK is denied.
@@ -641,7 +641,7 @@ async fn remote_browser_store_chain_fences_each_poll_and_rejects_wrong_owner_tup
         assert!(check_evidence(changed).is_err(), "{field}");
     }
     let mut complete = complete;
-    complete["action"]["args"]["summary"] = json!(coglet_types_current::browser_work::SUMMARY);
+    complete["action"]["args"]["summary"] = json!(coglet_types::browser_work::SUMMARY);
     // An expired completion envelope is refused before evidence is retained.
     let mut expired = complete.clone();
     expired["action"]["deadline"] = json!(1u64);

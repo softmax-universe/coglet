@@ -29,24 +29,27 @@
 //! Not here: the async glue to `PeeringSession` lives in [`drive`]; delivery of
 //! `intent.assign` as a hub event and receipt of `intent.complete` actions by the
 //! installed runtime, and Face/Swift provisioning, remain driver work.
-use crate::{
+pub(crate) use crate::{
     Error, Result, Store, audit, intent_contract, memory_boundary::Witness, peering::PeerRoutePin,
 };
-use coglet_proto::{
+pub(crate) use coglet_proto::{
     authority::{Authority, Grant, Scope},
     wire::encode,
 };
-use iroh::EndpointId;
-use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
-use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
+pub(crate) use iroh::EndpointId;
+pub(crate) use rusqlite::{
+    Connection, OptionalExtension, Transaction, TransactionBehavior, params,
+};
+pub(crate) use serde::{Deserialize, Serialize};
+pub(crate) use serde_json::{Value, json};
+pub(crate) use sha2::{Digest, Sha256};
 
-mod adapter;
-#[path = "../browser/mod.rs"]
-pub mod browser_impl;
+pub(crate) mod adapter;
+pub use crate::browser as browser_impl;
 pub use browser_impl::remote::BrowserRemoteSettings;
-use browser_impl::{binding as browser, delivery as browser_delivery, local as browser_local};
+pub(crate) use browser_impl::{
+    binding as browser, delivery as browser_delivery, local as browser_local,
+};
 pub(crate) use browser_impl::{poll as browser_poll, remote as browser_remote};
 pub mod catalog;
 pub use browser::BrowserRequestPin;
@@ -81,7 +84,7 @@ pub enum WorkRole {
     Executor,
 }
 impl WorkRole {
-    fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Origin => "origin",
             Self::Executor => "executor",
@@ -95,7 +98,7 @@ pub enum MsgKind {
     Report,
 }
 impl MsgKind {
-    fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Request => "request",
             Self::Cancel => "cancel",
@@ -145,7 +148,7 @@ impl WitnessPin {
             delegation_generation: w.delegation_generation,
         }
     }
-    fn witness(&self) -> Result<Witness> {
+    pub(crate) fn witness(&self) -> Result<Witness> {
         Ok(Witness {
             hub: self.hub.parse::<EndpointId>().map_err(|_| Error::Invalid)?,
             device: self
@@ -166,7 +169,7 @@ impl WitnessPin {
             delegation_generation: self.delegation_generation,
         })
     }
-    fn digest(&self) -> Result<String> {
+    pub(crate) fn digest(&self) -> Result<String> {
         digest(&serde_json::to_value(self)?)
     }
 }
@@ -206,7 +209,7 @@ impl WorkLink {
     fn role(&self) -> WorkRole {
         self.role
     }
-    fn id(&self) -> Result<String> {
+    pub(crate) fn id(&self) -> Result<String> {
         digest(&json!([
             self.role().as_str(),
             self.household,
@@ -259,35 +262,34 @@ pub enum Ingested {
     Rejected,
 }
 
-fn digest(v: &Value) -> Result<String> {
+pub(crate) fn digest(v: &Value) -> Result<String> {
     Ok(hex::encode(Sha256::digest(
         encode(v).map_err(|_| Error::Invalid)?,
     )))
 }
-fn valid_common(rule: &str, v: &str) -> bool {
+pub(crate) fn valid_common(rule: &str, v: &str) -> bool {
     encode(&json!(v)).is_ok_and(|b| {
-        coglet_types_current::decode_profile(&b)
-            .is_ok_and(|d| coglet_types_current::validate(rule, &d).is_ok())
+        coglet_types::decode_profile(&b).is_ok_and(|d| coglet_types::validate(rule, &d).is_ok())
     })
 }
-fn derived_corr(tag: &str, request: &str) -> String {
+pub(crate) fn derived_corr(tag: &str, request: &str) -> String {
     hex::encode(&Sha256::digest(format!("coglet/work-router/{tag}/{request}").as_bytes())[..16])
 }
-fn u64_of(s: &str) -> Result<u64> {
+pub(crate) fn u64_of(s: &str) -> Result<u64> {
     let n = s.parse::<u64>().map_err(|_| Error::Invalid)?;
     if n.to_string() != s {
         return Err(Error::Invalid);
     }
     Ok(n)
 }
-fn field<'a>(v: &'a Value, k: &str) -> Result<&'a str> {
+pub(crate) fn field<'a>(v: &'a Value, k: &str) -> Result<&'a str> {
     v.get(k).and_then(Value::as_str).ok_or(Error::Invalid)
 }
-fn num(v: &Value, k: &str) -> Result<u64> {
+pub(crate) fn num(v: &Value, k: &str) -> Result<u64> {
     v.get(k).and_then(Value::as_u64).ok_or(Error::Invalid)
 }
 /// The seven identity/deadline fields shared by request, report and cancel.
-fn tuple(v: &Value) -> Result<Value> {
+pub(crate) fn tuple(v: &Value) -> Result<Value> {
     let mut m = serde_json::Map::new();
     for k in [
         "request", "owner", "executor", "turn", "call", "epoch", "deadline",
@@ -296,7 +298,7 @@ fn tuple(v: &Value) -> Result<Value> {
     }
     Ok(Value::Object(m))
 }
-fn is_terminal_status(s: &str) -> bool {
+pub(crate) fn is_terminal_status(s: &str) -> bool {
     matches!(s, "succeeded" | "failed" | "cancelled" | "needs_help")
 }
 
@@ -348,25 +350,29 @@ use browser_impl::recovery as browser_recovery;
 #[allow(unused_imports)]
 pub(crate) use browser_recovery::retire_browser_local_in;
 
-struct Item {
-    link: String,
-    digest: String,
-    body: Option<Value>,
-    state: String,
-    cancel: bool,
-    attempted: bool,
-    witness_digest: String,
-    deadline: u64,
-    local_deadline: u64,
-    terminal: Option<Value>,
-    remote_terminal: bool,
+pub(crate) struct Item {
+    pub(crate) link: String,
+    pub(crate) digest: String,
+    pub(crate) body: Option<Value>,
+    pub(crate) state: String,
+    pub(crate) cancel: bool,
+    pub(crate) attempted: bool,
+    pub(crate) witness_digest: String,
+    pub(crate) deadline: u64,
+    pub(crate) local_deadline: u64,
+    pub(crate) terminal: Option<Value>,
+    pub(crate) remote_terminal: bool,
 }
 impl Item {
-    fn live(&self) -> bool {
+    pub(crate) fn live(&self) -> bool {
         !matches!(self.state.as_str(), "terminal" | "reported" | "returned")
     }
 }
-fn load_item(tx: &Transaction<'_>, role: WorkRole, request: &str) -> Result<Option<Item>> {
+pub(crate) fn load_item(
+    tx: &Transaction<'_>,
+    role: WorkRole,
+    request: &str,
+) -> Result<Option<Item>> {
     tx.query_row(
         "SELECT link,digest,body,state,cancel,attempted,witness_digest,deadline,local_deadline,terminal,remote_terminal
          FROM work_router_items WHERE role=?1 AND request=?2",
@@ -406,7 +412,7 @@ fn load_item(tx: &Transaction<'_>, role: WorkRole, request: &str) -> Result<Opti
     .transpose()
 }
 /// Current ACTIVE link or deny. Revocation and pin rotation fail in-flight work.
-fn load_link(tx: &Transaction<'_>, id: &str) -> Result<WorkLink> {
+pub(crate) fn load_link(tx: &Transaction<'_>, id: &str) -> Result<WorkLink> {
     let (body, active): (String, i64) = tx
         .query_row(
             "SELECT body,active FROM work_router_links WHERE link=?1",
@@ -422,7 +428,7 @@ fn load_link(tx: &Transaction<'_>, id: &str) -> Result<WorkLink> {
 }
 /// Re-intersect a pinned Witness with CURRENT Authority (enrollment, exact
 /// actor/ticket scope, grant+scope generation/expiry, signed delegation).
-fn check_witness(
+pub(crate) fn check_witness(
     tx: &Transaction<'_>,
     pin: &WitnessPin,
     supplied: Option<&Witness>,
@@ -431,7 +437,7 @@ fn check_witness(
     check_witness_window(tx, pin, supplied, now_unix).map(|_| ())
 }
 /// Temporal projection of the SAME verified authority, borrowed from the writer.
-fn check_witness_window<'tx, 'db>(
+pub(crate) fn check_witness_window<'tx, 'db>(
     tx: &'tx Transaction<'db>,
     pin: &WitnessPin,
     supplied: Option<&Witness>,
@@ -456,7 +462,7 @@ fn check_witness_window<'tx, 'db>(
     )?)
 }
 /// Recheck BOTH link-scoped trust models without changing sibling links.
-fn check_link_witness(
+pub(crate) fn check_link_witness(
     tx: &Transaction<'_>,
     link: &WorkLink,
     supplied: Option<&Witness>,
@@ -467,7 +473,11 @@ fn check_link_witness(
     let now_unix = Some(crate::memory_boundary::clock(tx, now_unix)?);
     catalog::check_authority(tx, link, now_unix).map(|_| ())
 }
-fn guard_item(tx: &Transaction<'_>, role: WorkRole, request: &str) -> Result<(Item, WorkLink)> {
+pub(crate) fn guard_item(
+    tx: &Transaction<'_>,
+    role: WorkRole,
+    request: &str,
+) -> Result<(Item, WorkLink)> {
     if retirement::contains(tx, role, request)? {
         return Err(Error::Denied);
     }
@@ -481,14 +491,14 @@ fn guard_item(tx: &Transaction<'_>, role: WorkRole, request: &str) -> Result<(It
     }
     Ok((item, link))
 }
-fn counts(tx: &Transaction<'_>, role: WorkRole) -> Result<(i64, i64)> {
+pub(crate) fn counts(tx: &Transaction<'_>, role: WorkRole) -> Result<(i64, i64)> {
     Ok(tx.query_row(
         "SELECT COUNT(*), COALESCE(SUM(state NOT IN ('terminal','reported','returned') AND NOT EXISTS(SELECT 1 FROM work_router_retirements r WHERE r.role=i.role AND r.request=i.request)),0) FROM work_router_items i WHERE role=?1",
         [role.as_str()],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?)
 }
-fn build_route(
+pub(crate) fn build_route(
     link: &WorkLink,
     kind: MsgKind,
     corr: &str,
@@ -514,7 +524,7 @@ fn build_route(
     }
     route
 }
-fn disclose_request(
+pub(crate) fn disclose_request(
     tx: &Transaction<'_>,
     link: &WorkLink,
     private: Option<&Value>,
@@ -529,12 +539,12 @@ fn disclose_request(
         current,
     )
 }
-fn private_claim(link: &WorkLink) -> Option<Value> {
+pub(crate) fn private_claim(link: &WorkLink) -> Option<Value> {
     link.private
         .as_ref()
         .map(|p| json!({"source": p.source, "owner": link.owner, "epoch": p.epoch}))
 }
-fn inbound_pin(link: &WorkLink, report: bool) -> PeerRoutePin {
+pub(crate) fn inbound_pin(link: &WorkLink, report: bool) -> PeerRoutePin {
     // Pin as the RECEIVER's peering route: sender = remote router, receiver = us.
     PeerRoutePin {
         household: link.household.clone(),
@@ -553,7 +563,12 @@ fn inbound_pin(link: &WorkLink, report: bool) -> PeerRoutePin {
         capability: if report { CAP_REPORT } else { CAP_REQUEST }.into(),
     }
 }
-fn build_report(req: &Value, status: &str, summary: &str, error: Option<Value>) -> Result<Value> {
+pub(crate) fn build_report(
+    req: &Value,
+    status: &str,
+    summary: &str,
+    error: Option<Value>,
+) -> Result<Value> {
     let mut r = tuple(req)?;
     r["status"] = json!(status);
     r["summary"] = json!(summary);
@@ -563,14 +578,19 @@ fn build_report(req: &Value, status: &str, summary: &str, error: Option<Value>) 
     intent_contract::validate_payload("intent.report", &r)?;
     Ok(r)
 }
-fn failed_report(req: &Value, code: &str, message: &str, effect_unknown: bool) -> Result<Value> {
+pub(crate) fn failed_report(
+    req: &Value,
+    code: &str,
+    message: &str,
+    effect_unknown: bool,
+) -> Result<Value> {
     let mut error = json!({"code": code, "message": message, "retryable": false});
     if effect_unknown {
         error["details"] = json!({"effect": "unknown"});
     }
     build_report(req, "failed", "", Some(error))
 }
-fn cancelled_report(req: &Value, message: &str) -> Result<Value> {
+pub(crate) fn cancelled_report(req: &Value, message: &str) -> Result<Value> {
     build_report(
         req,
         "cancelled",
@@ -579,7 +599,7 @@ fn cancelled_report(req: &Value, message: &str) -> Result<Value> {
     )
 }
 /// Identity-only skeleton kept after the text-bearing request body is scrubbed.
-fn skeleton(item: &Item) -> Result<Value> {
+pub(crate) fn skeleton(item: &Item) -> Result<Value> {
     item.terminal
         .clone()
         .or(item.body.clone())
@@ -587,7 +607,7 @@ fn skeleton(item: &Item) -> Result<Value> {
 }
 
 /// Write-once terminal; scrubs request text. Caller already verified the tuple.
-fn set_terminal(
+pub(crate) fn set_terminal(
     tx: &Transaction<'_>,
     role: WorkRole,
     request: &str,
@@ -631,5 +651,5 @@ mod lifecycle;
 mod transactions;
 
 #[cfg(test)]
-use dispatch::msg_state;
-use transactions::*;
+pub(crate) use dispatch::msg_state;
+pub(crate) use transactions::*;

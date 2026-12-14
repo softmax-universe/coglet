@@ -19,8 +19,7 @@ pub mod retired_method;
 pub mod scheduler;
 pub mod signing;
 pub mod speech_act;
-#[path = "../../common/sqlite.rs"]
-pub mod sqlite;
+pub use coglet_common::sqlite;
 pub mod transfer;
 pub mod transport;
 pub mod validator;

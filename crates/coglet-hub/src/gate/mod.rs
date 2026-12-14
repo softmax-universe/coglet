@@ -2,8 +2,7 @@
 //! live state mutation, LLM/provider or network interfaces.
 pub mod prediction;
 pub mod rehearsal;
-#[path = "../../common/sqlite.rs"]
-pub mod sqlite;
+pub use coglet_common::sqlite;
 pub mod statements;
 use prediction::TryPrediction;
 use rehearsal::{Episode, RehearsalEvidence};

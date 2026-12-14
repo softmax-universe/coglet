@@ -1,5 +1,5 @@
 #![allow(dead_code)]
-use coglet_gate::{prediction::TryPrediction, statements::*};
+use coglet_hub::gate::{prediction::TryPrediction, statements::*};
 use serde_json::json;
 pub fn reading() -> Reading {
     Reading {

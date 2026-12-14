@@ -603,11 +603,11 @@ pub(crate) fn recheck(
             .get(store_name)
             .filter(|(kind, _)| kind == "sqlite")
             .ok_or_else(|| anyhow!("manifest trace_store is not an archived database"))?;
-        let store = coglet_trace::Store::open(
+        let store = coglet_runtime::trace::Store::open(
             path,
-            coglet_trace::Limits {
+            coglet_runtime::trace::Limits {
                 archive_bytes: replay.archive_bytes,
-                ..coglet_trace::Limits::default()
+                ..coglet_runtime::trace::Limits::default()
             },
         )
         .map_err(|e| anyhow!("trace store: {e}"))?;

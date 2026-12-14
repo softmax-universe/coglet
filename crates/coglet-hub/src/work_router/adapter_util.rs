@@ -1,23 +1,22 @@
 //! Pure helpers for the adapter custody Store (split out for the LOC ratchet).
 use super::*;
 
-pub(super) fn valid_value(rule: &str, v: &Value) -> bool {
+pub(crate) fn valid_value(rule: &str, v: &Value) -> bool {
     encode(v).is_ok_and(|b| {
-        coglet_types_current::decode_profile(&b)
-            .is_ok_and(|d| coglet_types_current::validate(rule, &d).is_ok())
+        coglet_types::decode_profile(&b).is_ok_and(|d| coglet_types::validate(rule, &d).is_ok())
     })
 }
-pub(super) fn i64_of(n: u64) -> Result<i64> {
+pub(crate) fn i64_of(n: u64) -> Result<i64> {
     i64::try_from(n).map_err(|_| Error::Invalid)
 }
-pub(super) fn role_of(s: &str) -> Result<WorkRole> {
+pub(crate) fn role_of(s: &str) -> Result<WorkRole> {
     match s {
         "origin" => Ok(WorkRole::Origin),
         "executor" => Ok(WorkRole::Executor),
         _ => Err(Error::Encoding(serde::de::Error::custom("role"))),
     }
 }
-pub(super) fn permitted(role: WorkRole, capability: &str) -> bool {
+pub(crate) fn permitted(role: WorkRole, capability: &str) -> bool {
     match role {
         WorkRole::Origin => matches!(capability, CAP_REQUEST | CAP_CANCEL),
         WorkRole::Executor => capability == "intent.complete",
@@ -27,7 +26,7 @@ pub(super) fn permitted(role: WorkRole, capability: &str) -> bool {
 /// Semantic refusals become durable terminal rejections. Everything else
 /// (storage, audit, encoding, capacity, split authority) rolls the transaction
 /// back and records nothing, so the identical retry can repair it.
-pub(super) fn refusal(e: &Error) -> Option<(&'static str, &'static str)> {
+pub(crate) fn refusal(e: &Error) -> Option<(&'static str, &'static str)> {
     use coglet_proto::authority::AuthorityError as A;
     Some(match e {
         Error::Denied | Error::Authority(A::PermissionDenied) => ("permission_denied", "refused"),
@@ -46,7 +45,7 @@ impl Store {
     /// Read-only precheck of the whole `act` envelope and the window the ordinary
     /// adapter will enforce (schema, action-id collision, epoch, deadline), so
     /// callers refuse before retaining any dependent evidence.
-    pub(in crate::work_router) fn work_adapter_precheck(
+    pub(crate) fn work_adapter_precheck(
         &self,
         surface: &str,
         act: &Value,
@@ -65,11 +64,7 @@ impl Store {
     }
 
     /// The outcome sequence already reserved for an accepted action, if any.
-    pub(in crate::work_router) fn work_adapter_outcome_seq(
-        &self,
-        surface: &str,
-        id: &str,
-    ) -> Result<Option<u64>> {
+    pub(crate) fn work_adapter_outcome_seq(&self, surface: &str, id: &str) -> Result<Option<u64>> {
         self.db
             .query_row(
                 "SELECT seq FROM work_adapter_outcomes WHERE id=?2 AND surface=?1",

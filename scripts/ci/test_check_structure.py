@@ -94,7 +94,10 @@ alias = {{ package = "{target}", path = "../../crates/{target}" }}
     def test_future_slices_and_standalone_coglets_pass(self):
         self.package("crates/coglet-types", "coglet-types")
         self.package("crates/coglet-llm", "coglet-llm")
-        self.package("crates/coglet-gate", "coglet-gate", source="use coglet_types::sealed::GateSealer;\n")
+        self.package("crates/coglet-hub", "coglet-hub")
+        gate = self.root / "crates/coglet-hub/src/gate"
+        gate.mkdir()
+        (gate / "mod.rs").write_text("use coglet_types::sealed::GateSealer;\n")
         self.package("coglets/fast-loop", "fast-loop")
         self.run_guard()
 

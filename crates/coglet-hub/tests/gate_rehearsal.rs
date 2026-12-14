@@ -1,7 +1,9 @@
+#![cfg(feature = "optimizer-operator")]
+#[path = "gate_support/mod.rs"]
 mod common;
-use coglet_gate::rehearsal::Episode;
-use coglet_gate::statements::{Operator, Reading, Scalar};
-use coglet_gate::{Candidate, Gate, GateFailure, GateVerdict};
+use coglet_hub::gate::rehearsal::Episode;
+use coglet_hub::gate::statements::{Operator, Reading, Scalar};
+use coglet_hub::gate::{Candidate, Gate, GateFailure, GateVerdict};
 use coglet_runtime::{NativeEngine, Runtime, cbor, digest};
 use serde_json::{Value, json};
 
@@ -97,7 +99,7 @@ fn corpus(code: &[u8]) -> Episode {
         expected: vec![],
     }
 }
-fn prediction() -> coglet_gate::prediction::TryPrediction {
+fn prediction() -> coglet_hub::gate::prediction::TryPrediction {
     let mut p = common::prediction();
     p.expect[0].expect[0].reading = Reading {
         field: "tick".into(),

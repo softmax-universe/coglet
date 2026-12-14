@@ -12,7 +12,7 @@ docs CI runner is Ubuntu 24.04, whose system Python satisfies this requirement.
 |---|---|
 | `sdk/guest-rust`, `sdk/fast-loop`, `sdk/memory` | `coglet-hub`, `coglet-llm` |
 | `coglet-engine*` | `coglet-hub`, `coglet-llm` |
-| `coglet-gate` | `coglet-hub`, `coglet-llm` |
+| `coglet-hub::gate` | `coglet-hub`, `coglet-llm` |
 | `coglet-types` | Every internal crate |
 
 Every direct dependency is checked, including target-specific, optional, build,
@@ -32,8 +32,8 @@ wire schemas. They are not new protocol messages or an ABI extension.
 
 | Envelope | Authority/token | Intended consumer |
 |---|---|---|
-| `AcceptedPolicyPatch` | `coglet-gate` / `GateSealer` | fast-loop / policy installer |
-| `GateAttestation` | `coglet-gate` / `GateSealer` | router promotion path |
+| `AcceptedPolicyPatch` | `coglet-hub::gate` / `GateSealer` | fast-loop / policy installer |
+| `GateAttestation` | `coglet-hub::gate` / `GateSealer` | router promotion path |
 | `RollbackRequest` | Types contract tests only / `OptimizerSealer` | fast-loop / policy installer |
 | `SetAsideStatements` | Types contract tests only / `OptimizerSealer` | fast-loop abstention state |
 

@@ -1,4 +1,5 @@
-use coglet_gate::{Candidate, Gate, GateFailure, GateVerdict};
+#![cfg(feature = "optimizer-operator")]
+use coglet_hub::gate::{Candidate, Gate, GateFailure, GateVerdict};
 
 #[test]
 fn missing_prediction_is_rejected() {
@@ -39,4 +40,5 @@ fn invalid_prediction_is_rejected_before_rehearsal() {
     assert!(gate.rehearse(&[], &prediction).is_err());
 }
 
+#[path = "gate_support/mod.rs"]
 mod common;
