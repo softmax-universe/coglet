@@ -80,6 +80,8 @@ fn qa_bot(n: &str) -> bool {
 #[derive(Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RoomState {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) addressed: Option<bool>,
     #[serde(default)]
     human: bool,
     #[serde(default)]
@@ -87,7 +89,7 @@ pub(crate) struct RoomState {
 }
 impl RoomState {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.human && self.at.is_none()
+        !self.human && self.at.is_none() && self.addressed.is_none()
     }
     /// Fold one router `face.presence` payload:
     /// `{"online":[name..],"near":[{"name":..,"dist":n?}..]}`. A malformed

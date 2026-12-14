@@ -202,6 +202,7 @@ pub(crate) fn route<H: Host>(
     s: &mut Projection,
     events: &[Event],
     awake: bool,
+    room: bool,
 ) -> Result<(), HostError> {
     let Some(raw) = ctx.read_file(CONFIG)? else {
         if s.config.is_some() {
@@ -281,7 +282,7 @@ pub(crate) fn route<H: Host>(
             }
         }
     }
-    if interrupted || s.muted {
+    if interrupted || s.muted || !awake {
         s.waiting = None;
     }
     let mut spoken = None;
@@ -315,7 +316,22 @@ pub(crate) fn route<H: Host>(
                     .payload
                     .get("text")
                     .and_then(|v| v.as_text())
-                    .and_then(face_reply)
+                    .and_then(|text| {
+                        if room {
+                            (text.len() <= super::MAX_TEXT_BYTES && !text.trim().is_empty())
+                                .then(|| super::room::egress(text, 0))
+                                .flatten()
+                                .and_then(|safe| {
+                                    if safe.starts_with('/') {
+                                        (safe.len() <= 512).then_some(safe)
+                                    } else {
+                                        face_reply(&safe)
+                                    }
+                                })
+                        } else {
+                            face_reply(text)
+                        }
+                    })
                 else {
                     continue;
                 };
@@ -438,6 +454,9 @@ pub(crate) fn route<H: Host>(
             }
             _ => unreachable!(),
         }
+        if !awake {
+            chat = None;
+        }
         if let Some(text) = &chat {
             spoken = Some(SpeechReply {
                 text: text.clone(),
@@ -449,8 +468,6 @@ pub(crate) fn route<H: Host>(
     }
     // Coalesce a batch to the latest reply, and never open a second stream until
     // the previous action's terminal outcome (not mere synthesis/admission).
-    // An asleep room Face speaks to nobody: the reply is dropped, the HUD and
-    // deck above still update. (Projection prose already rejects any `/`.)
     if c.voice != Voice::Off && !s.muted && !interrupted && awake {
         if spoken.is_some() {
             s.waiting = spoken;

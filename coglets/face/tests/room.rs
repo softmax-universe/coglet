@@ -234,3 +234,221 @@ fn malformed_room_config_fails_closed() {
         assert!(h.actions.is_empty());
     }
 }
+
+fn projection(h: &mut Memory) {
+    h.files.insert(
+        coglet_face::projection::CONFIG.into(),
+        serde_json::to_vec(&json!({
+            "mission_source": format!("coglet:{}", "a".repeat(64)),
+            "router_source": ROUTER, "speech_source": SURFACE, "voice": "ptt"
+        }))
+        .unwrap(),
+    );
+}
+
+fn conversational(h: &Memory) -> Vec<&Action> {
+    h.actions
+        .iter()
+        .filter(|action| {
+            matches!(
+                action.capability.as_str(),
+                "face.chat" | "speech.speak_chunk" | "speech.session_open"
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn router_reply_uses_complete_presence_batch_and_drops_sleeping_output() {
+    for projecting in [false, true] {
+        let mut h = room();
+        if projecting {
+            projection(&mut h);
+        }
+        deliver(
+            &mut h,
+            1,
+            1000,
+            &[("face.presence", json!({"online":["Pat_P"]}))],
+        );
+        h.actions.clear();
+        deliver(
+            &mut h,
+            2,
+            2000,
+            &[
+                ("face.say", json!({"text":"must not escape"})),
+                ("face.presence", json!({"online":[]})),
+            ],
+        );
+        assert!(conversational(&h).is_empty());
+        if projecting {
+            assert!(
+                h.actions
+                    .iter()
+                    .any(|action| action.capability == "face.hud")
+            );
+            assert!(h.actions.iter().any(
+                |action| action.capability == "face.deck" && action.args["chat"] == Value::Null
+            ));
+        }
+    }
+}
+
+#[test]
+fn room_never_admits_unknown_or_foreign_vocatives_even_with_realtime() {
+    for projecting in [false, true] {
+        let mut h = room();
+        if projecting {
+            projection(&mut h);
+        }
+        h.files.insert(
+            "/code/face/realtime.json".into(),
+            br#"{"route":"openai_realtime"}"#.to_vec(),
+        );
+        deliver(
+            &mut h,
+            1,
+            1000,
+            &[("face.presence", json!({"online":["Pat_P"]}))],
+        );
+        run(
+            &mut h,
+            2,
+            2000,
+            &[speech("speech.start", 1, 1, 0, "", 2000)],
+        )
+        .unwrap();
+        assert!(conversational(&h).is_empty());
+        run(
+            &mut h,
+            3,
+            3000,
+            &[speech("speech.end", 2, 1, 1, "Watson, help", 3000)],
+        )
+        .unwrap();
+        deliver(
+            &mut h,
+            4,
+            4000,
+            &[("face.say", json!({"text":"I can help"}))],
+        );
+        assert!(conversational(&h).is_empty());
+        say(&mut h, 5, 5000, "orbi, hello");
+        assert!(
+            h.actions
+                .iter()
+                .all(|action| action.capability != "speech.session_open")
+        );
+        if !projecting {
+            assert_eq!(spoken(&h), ["orbi, hello"]);
+        }
+    }
+}
+
+#[test]
+fn projection_room_msg_allowlist_and_plain_compatibility() {
+    for room_mode in [false, true] {
+        let mut h = if room_mode { room() } else { Memory::default() };
+        projection(&mut h);
+        deliver(
+            &mut h,
+            1,
+            1000,
+            &[
+                ("face.presence", json!({"online":["Pat_P"]})),
+                ("face.say", json!({"text":"/msg Steve hello"})),
+                ("face.say", json!({"text":"/stop"})),
+            ],
+        );
+        let chats: Vec<_> = h
+            .actions
+            .iter()
+            .filter(|action| action.capability == "face.chat")
+            .map(|action| action.args["text"].as_text().unwrap())
+            .collect();
+        if room_mode {
+            assert_eq!(chats, ["/msg Steve hello"]);
+        } else {
+            assert!(chats.is_empty());
+        }
+    }
+}
+
+#[test]
+fn projection_rejects_mentions_and_other_vocatives_without_replaying_later() {
+    let mut h = room();
+    projection(&mut h);
+    deliver(
+        &mut h,
+        1,
+        1000,
+        &[("face.presence", json!({"online":["Pat_P"]}))],
+    );
+    for (position, text) in ["orbi is slow", "Watson, help", "hello everyone"]
+        .iter()
+        .enumerate()
+    {
+        let step = 2 + position as u64 * 2;
+        say(&mut h, step, step * 1000, text);
+        deliver(
+            &mut h,
+            step + 1,
+            (step + 1) * 1000,
+            &[("face.say", json!({"text":"not for this Face"}))],
+        );
+    }
+    assert!(conversational(&h).is_empty());
+    deliver(
+        &mut h,
+        8,
+        8000,
+        &[("face.presence", json!({"online":["Pat_P"]}))],
+    );
+    assert!(conversational(&h).is_empty());
+}
+
+#[test]
+fn room_closes_existing_pending_and_admitted_sessions_and_late_success() {
+    for admitted in [false, true] {
+        let mut h = Memory::default();
+        h.files.insert(
+            "/code/face/realtime.json".into(),
+            br#"{"route":"openai_realtime"}"#.to_vec(),
+        );
+        run(
+            &mut h,
+            1,
+            1000,
+            &[speech("speech.start", 1, 1, 0, "", 1000)],
+        )
+        .unwrap();
+        let open = h.actions.last().unwrap().clone();
+        assert_eq!(open.capability, "speech.session_open");
+        let mut outcome = speech("action.outcome", 2, 1, 0, "", 2000);
+        outcome.payload = BTreeMap::from([
+            ("id".into(), Value::Text(open.id)),
+            ("status".into(), Value::Text("succeeded".into())),
+        ]);
+        if admitted {
+            run(&mut h, 2, 2000, &[outcome.clone()]).unwrap();
+        }
+        h.files
+            .insert(CONFIG.into(), room().files.remove(CONFIG).unwrap());
+        h.actions.clear();
+        deliver(&mut h, 3, 3000, &[("face.presence", json!({"online":[]}))]);
+        let close = h.actions.last().unwrap();
+        assert_eq!(close.capability, "speech.session_close");
+        assert_eq!(
+            close.args,
+            BTreeMap::from([("session".into(), open.args["session"].clone())])
+        );
+        if !admitted {
+            h.actions.clear();
+            run(&mut h, 4, 4000, &[outcome]).unwrap();
+            assert_eq!(h.actions.len(), 1);
+            assert_eq!(h.actions[0].capability, "speech.session_close");
+            assert_eq!(h.actions[0].args["session"], open.args["session"]);
+        }
+    }
+}
