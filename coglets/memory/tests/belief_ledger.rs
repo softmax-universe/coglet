@@ -129,7 +129,8 @@ fn appended(r: BeliefReply) {
 fn conflicting_writes_both_preserved_with_provenance_then_abstain() {
     let (mut h, mut n) = (host(), 0);
     let a = claim("a", "home", "thermostat", "t1", "mode", "heat", 10);
-    let b = claim("b", "home", "thermostat", "t1", "mode", "cool", 20);
+    let mut b = claim("b", "home", "thermostat", "t1", "mode", "cool", 20);
+    b.conflicts_with = vec!["a".into()];
     appended(append(&mut h, &mut n, &a));
     appended(append(&mut h, &mut n, &b));
     // Nothing overwritten: both claims with source, timestamp and entity survive.
@@ -209,6 +210,116 @@ fn explicit_conflict_edge_abstains_even_with_equal_values_and_supersession_clear
         l.resolve(&q("ns", "e", None, "k")),
         Resolution::Current { .. }
     ));
+}
+
+#[test]
+fn guest_explicit_conflict_abstains_until_cash_out_and_retains_history() {
+    // Equal values isolate the explicit edge from implicit value disagreement.
+    // Resolve either endpoint by supersession to exercise both edge directions.
+    for superseded in ["a", "b"] {
+        let (mut h, mut n) = (host(), 0);
+        let a = claim("a", "home", "lamp", "l1", "state", "on", 10);
+        let mut b = claim("b", "home", "lamp", "l1", "state", "on", 20);
+        b.conflicts_with = vec!["a".into()];
+        appended(append(&mut h, &mut n, &a));
+        appended(append(&mut h, &mut n, &b));
+        let query = q("home", "lamp", Some("l1"), "state");
+        let unresolved = Resolution::Abstain {
+            reason: AbstainReason::UnresolvedConflict {
+                claim_ids: vec!["a".into(), "b".into()],
+                total: 2,
+            },
+        };
+        assert_eq!(resolve(&mut h, &mut n, &query), unresolved);
+        assert_eq!(state_claims(&h), vec![a.clone(), b.clone()]);
+        // Each command reloads serialized state; a fresh overlay must abstain too.
+        let mut restarted = h.clone();
+        assert_eq!(resolve(&mut restarted, &mut n, &query), unresolved);
+
+        let mut cash_out = claim("c", "home", "lamp", "l1", "state", "on", 30);
+        cash_out.supersedes = vec![superseded.into()];
+        cash_out.cash_out = Some(CashOut {
+            entity: None,
+            entity_id: None,
+            attribute: None,
+            check: Check::Equals { value: "on".into() },
+        });
+        appended(append(&mut restarted, &mut n, &cash_out));
+        assert_eq!(
+            resolve(&mut restarted, &mut n, &query),
+            Resolution::Current {
+                claim: View {
+                    id: "c".into(),
+                    entity_id: "l1".into(),
+                    value: "on".into(),
+                    source: "src-c".into(),
+                    timestamp: 30,
+                }
+            }
+        );
+        assert_eq!(state_claims(&restarted), vec![a, b, cash_out]);
+    }
+}
+
+#[test]
+fn guest_cross_key_conflicts_abstain_from_either_endpoint_only() {
+    let (mut h, mut n) = (host(), 0);
+    let a = claim("a", "home", "lamp", "l1", "state", "on", 10);
+    let mut b = claim("b", "home", "switch", "s1", "position", "off", 20);
+    b.conflicts_with = vec!["a".into()];
+    let unrelated = claim("u", "home", "lamp", "l2", "state", "on", 30);
+    for c in [&a, &b, &unrelated] {
+        appended(append(&mut h, &mut n, c));
+    }
+    let queries = [
+        q("home", "lamp", Some("l1"), "state"),
+        q("home", "switch", Some("s1"), "position"),
+    ];
+    for query in &queries {
+        assert_eq!(
+            resolve(&mut h, &mut n, query),
+            Resolution::Abstain {
+                reason: AbstainReason::UnresolvedConflict {
+                    claim_ids: vec!["a".into(), "b".into()],
+                    total: 2,
+                }
+            }
+        );
+    }
+    assert!(matches!(
+        resolve(&mut h, &mut n, &q("home", "lamp", Some("l2"), "state")),
+        Resolution::Current { claim } if claim.id == "u"
+    ));
+    // A separate refutation claim retires only the conflicting switch claim.
+    // The original lamp claim, not a synthesized merge, now survives unchanged.
+    let mut refutation = claim("r", "home", "review", "r1", "result", "refuted b", 40);
+    refutation.supersedes = vec!["b".into()];
+    refutation.cash_out = Some(CashOut {
+        entity: Some("lamp".into()),
+        entity_id: Some("l1".into()),
+        attribute: Some("state".into()),
+        check: Check::Equals { value: "on".into() },
+    });
+    appended(append(&mut h, &mut n, &refutation));
+    assert_eq!(
+        resolve(&mut h, &mut n, &queries[0]),
+        Resolution::Current {
+            claim: View {
+                id: a.id.clone(),
+                entity_id: a.entity_id.clone(),
+                value: a.value.clone(),
+                source: a.source.clone(),
+                timestamp: a.timestamp,
+            }
+        }
+    );
+    assert_eq!(
+        resolve(&mut h, &mut n, &queries[1]),
+        Resolution::Abstain {
+            reason: AbstainReason::NoEvidence
+        }
+    );
+    assert_eq!(state_claims(&h), vec![a, b, unrelated, refutation]);
 }
 
 #[test]
