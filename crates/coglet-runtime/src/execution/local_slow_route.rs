@@ -100,6 +100,7 @@ impl RuntimeService {
         } else {
             None
         };
+        let target_time = target.time;
         // Establish custody before publishing executable work. Cancellation may
         // refuse attachment, but must never leave a committed unscoped inbox.
         if let Some(scope) = forwarded {
@@ -115,11 +116,11 @@ impl RuntimeService {
         if existing.is_none() {
             let mut destination = slow.state.clone();
             let event = json!({"source":action["coglet"],"kind":"slow.route","seq":rows.len(),
-                "logical_time":target.time,"correlation_id":action["correlation_id"],"payload":action["args"]});
+                "logical_time":target_time,"correlation_id":action["correlation_id"],"payload":action["args"]});
             Self::stage_inbox(
                 &mut destination,
                 event,
-                target.time,
+                target_time,
                 "hub.inbox",
                 router,
                 &original,
