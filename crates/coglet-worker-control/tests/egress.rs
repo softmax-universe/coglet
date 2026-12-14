@@ -279,3 +279,20 @@ fn default_connector_refuses_non_public_targets_even_if_allowlisted() {
     l.set_nonblocking(true).unwrap();
     assert!(l.accept().is_err(), "listener was dialed");
 }
+
+#[test]
+fn dial_failure_is_audited_as_dial_failed_not_a_policy_rejection() {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    drop(l); // nothing listens now
+    let allow = EgressPolicy::new().allow("127.0.0.1", port).unwrap();
+    let conn = TcpConnector::new(Duration::from_secs(1)).allow_non_public();
+    let g = EgressGuard::new(allow, MemoryAudit::default(), conn);
+    assert_eq!(
+        g.connect("w", "127.0.0.1", port).err().unwrap().kind,
+        RejectKind::DialFailed
+    );
+    let r = g.sink().records();
+    assert_eq!(r[0].outcome, Outcome::Allow);
+    assert_eq!(r[1].outcome, Outcome::DialFailed);
+}

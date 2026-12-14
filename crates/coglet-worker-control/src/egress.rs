@@ -38,6 +38,7 @@ const MAX_HOST: usize = 253;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RejectKind {
     Malformed,
+    DialFailed,
     NotAllowlisted,
     NonPublicAddress,
     CredentialInEnv,
@@ -49,6 +50,7 @@ impl RejectKind {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Malformed => "malformed",
+            Self::DialFailed => "dial_failed",
             Self::NotAllowlisted => "not_allowlisted",
             Self::NonPublicAddress => "non_public_address",
             Self::CredentialInEnv => "credential_in_env",
@@ -284,7 +286,16 @@ fn public_v6(ip: Ipv6Addr) -> bool {
     } else {
         None
     };
-    if embedded.is_some_and(|v4| !public_v4(v4)) {
+    // Deprecated IPv4-compatible form (::a.b.c.d).
+    let compat = (seg[..6] == [0; 6]).then(|| {
+        Ipv4Addr::new(
+            (seg[6] >> 8) as u8,
+            seg[6] as u8,
+            (seg[7] >> 8) as u8,
+            seg[7] as u8,
+        )
+    });
+    if embedded.or(compat).is_some_and(|v4| !public_v4(v4)) {
         return false;
     }
     !(ip.is_loopback()
@@ -322,10 +333,10 @@ impl Connector for TcpConnector {
     fn dial(&self, host: &str, port: u16) -> Result<TcpStream, Rejection> {
         let addrs: Vec<SocketAddr> = (host, port)
             .to_socket_addrs()
-            .map_err(|e| reject(RejectKind::Malformed, format!("resolve failed: {e}")))?
+            .map_err(|e| reject(RejectKind::DialFailed, format!("resolve failed: {e}")))?
             .collect();
         if addrs.is_empty() {
-            return Err(reject(RejectKind::Malformed, "no addresses"));
+            return Err(reject(RejectKind::DialFailed, "no addresses"));
         }
         if !self.allow_non_public && addrs.iter().any(|a| !is_public(a.ip())) {
             return Err(reject(
@@ -341,7 +352,7 @@ impl Connector for TcpConnector {
             }
         }
         Err(reject(
-            RejectKind::Malformed,
+            RejectKind::DialFailed,
             format!(
                 "connect failed: {}",
                 last.map(|e| e.to_string()).unwrap_or_default()
@@ -632,6 +643,7 @@ mod tests {
             "64:ff9b::a00:1",
             "fec0::1",
             "2001:db8::1",
+            "::a00:1",
             "::ffff:10.0.0.1",
         ] {
             assert!(!is_public(ip.parse().unwrap()), "{ip}");
