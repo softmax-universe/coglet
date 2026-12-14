@@ -288,7 +288,7 @@ class DuplexEngine:
         # pending position or append to the replay journal.
         item = step['item']
         record = self.items.get(item)
-        played = step.get('played_ms', 0)
+        played = step['played_ms'] if kind == 'finish' else step.get('played_ms', 0)
         if record is None:
             if kind != 'play':
                 raise ValueError('unknown playback item')
@@ -299,7 +299,8 @@ class DuplexEngine:
         else:
             duration = record['duration_ms']
             for key in ('stream', 'chunk', 'duration_ms', 'spans', 'owner'):
-                if key in step and step[key] != record[key]:
+                value = list(step[key]) if key == 'spans' and key in step else step.get(key)
+                if key in step and value != record[key]:
                     raise ValueError('conflicting playback identity or media')
             if record['base_ms'] is not None and 'position_ms' in step:
                 if step['position_ms'] != record['base_ms'] + played:

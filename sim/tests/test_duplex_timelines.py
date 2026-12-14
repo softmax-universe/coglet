@@ -231,9 +231,10 @@ def test_playback_reports_preserve_identity_and_media_extent(kind, conflict):
     _assert_report_rejected_without_mutation(engine, kind, item=ITEM, played_ms=1200, **conflict)
 
 
-def test_duplicate_playback_reports_are_idempotent():
+@pytest.mark.parametrize('spans', [HELLO_WORLD, tuple(HELLO_WORLD)])
+def test_duplicate_playback_reports_are_idempotent(spans):
     engine = DuplexEngine()
-    report = dict(item=ITEM, stream=STREAM, played_ms=1200, duration_ms=3000, spans=HELLO_WORLD)
+    report = dict(item=ITEM, stream=STREAM, played_ms=1200, duration_ms=3000, spans=spans)
     engine.feed(0, 'play', **report)
     for kind, payload in [('play', report), ('finish', dict(item=ITEM, played_ms=2000))]:
         if kind == 'finish':
@@ -245,6 +246,18 @@ def test_duplicate_playback_reports_are_idempotent():
             assert candidate.feed(9000, kind, **payload) == []
             assert candidate.snapshot() == before
     _assert_report_rejected_without_mutation(engine, 'finish', item=ITEM, played_ms=2001)
+
+
+def test_finish_requires_played_position_before_tick_mutation():
+    engine = DuplexEngine()
+    engine.feed(0, 'play', item=ITEM, stream=STREAM, duration_ms=3000)
+    engine.pending_play_at = 1
+    before = engine.snapshot()
+    for candidate in (engine, DuplexEngine()):
+        candidate.restore(json.loads(json.dumps(before)))
+        with pytest.raises(KeyError):
+            candidate.feed(9000, 'finish', item=ITEM)
+        assert candidate.snapshot() == before
 
 
 def test_valid_duck_then_finish_preserves_heard_and_snapshot_replay():
