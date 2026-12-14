@@ -3,6 +3,7 @@
 #[cfg(feature = "database")]
 pub mod database;
 
+pub mod composite_score;
 pub mod decision;
 
 #[cfg(feature = "async-read")]
