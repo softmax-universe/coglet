@@ -16,9 +16,10 @@ Generated entries may instead be objects such as
 targets (`rust`, `swift`, `go`, `python`). Unknown/duplicate/empty targets fail.
 The compiler resolves the full graph before selecting target domain roots and
 retains their transitive references, preserving qualified names and aliases.
-Hub, guest-read, database and sandbox roots are Rust-only (Surface 0.2 still
-retains the 13 qualified database rules it references); adapter SDK fixtures
-select their own target. The independent cross-check still checks every generated
+Hub, guest-read and database roots are Rust-only (Surface 0.2 still retains
+its 13 qualified database dependencies). Sandbox targets Rust and Python because
+the Python simulator and native factory consume it; Swift/Go omit it. Adapter SDK
+fixtures select their own target. The independent cross-check still checks every generated
 family with an explicit full IR, so adapter pruning does not remove contract coverage.
 
 Only `generated` contracts enter codecs; `draft-validated` contracts retain their
