@@ -126,21 +126,9 @@ pub struct State {
     #[serde(skip)]
     concierge: concierge::Concierge,
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Failure {
-    OutOfReach,
-    Occupied,
-    MissingMaterials,
-    MissingOp,
-    MissingSkill,
-    PolicySurprise,
-    Other,
-}
-pub fn capability_gap(reason: Failure, count: u64) -> bool {
-    matches!(reason, Failure::MissingOp | Failure::MissingSkill)
-        || reason == Failure::PolicySurprise && count >= SURPRISE_LIMIT
-}
+#[path = "routing_failure.rs"]
+mod routing_failure;
+pub use routing_failure::{Failure, capability_gap};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Queued {
