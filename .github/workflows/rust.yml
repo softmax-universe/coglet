@@ -285,6 +285,14 @@ jobs:
         run: |
           python3 coglets/memory/test_check.py
           python3 coglets/memory/check.py --out "$RUNNER_TEMP/memory-native"
+      - name: Executable recall guest, compiled WAMR replay and Wasmtime parity (synthetic, required)
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/recall-private-target
+        run: |
+          cargo fmt --manifest-path coglets/recall/Cargo.toml -- --check
+          cargo test --locked --manifest-path coglets/recall/Cargo.toml --test guest --test sdk_compat
+          cargo test --locked --manifest-path coglets/recall/Cargo.toml --test compiled -- --nocapture
+          cargo clippy --locked --manifest-path coglets/recall/Cargo.toml --all-targets -- -D warnings
       - name: Hosted memory service tests, clippy and format (required)
         run: |
           cargo test --locked --manifest-path hosted-memory/Cargo.toml
