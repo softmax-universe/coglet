@@ -7,11 +7,21 @@ var nativeMacTargets: [Target] = []
 var browserProducts: [Product] = []
 #if os(macOS)
 browserProducts = [
+    .library(name: "SoftmaxRuntime", targets: ["SoftmaxRuntime"]),
     .library(name: "SoftmaxBrowser", targets: ["SoftmaxBrowser"]),
     .library(name: "SoftmaxBrowserKit", targets: ["SoftmaxBrowserKit"]),
     .library(name: "SoftmaxBrowserRuntime", targets: ["SoftmaxBrowserRuntime"])
 ]
 nativeMacTargets = [
+    // Runtime stays a separate module; WAMR lives only in the bundled cogletd.
+    .target(name: "SoftmaxRuntime", dependencies: [
+        "SoftmaxCore", "SoftmaxAppSurface", "MCPHostCore",
+        .product(name: "CogletSurface", package: "surface-swift"),
+        .product(name: "CogletTypes", package: "surface-swift")
+    ], path: "Runtime/Sources/SoftmaxRuntime"),
+    .testTarget(name: "RuntimeHostTests", dependencies: [
+        "SoftmaxRuntime", "SoftmaxCore", "SoftmaxBrowserRuntime", "SoftmaxBrowser", "SoftmaxBrowserKit"
+    ], path: "Runtime/Tests/RuntimeHostTests"),
     .target(name: "SpeechCallbackFixture", path: "Tests/SpeechCallbackFixture", publicHeadersPath: "include"),
     .testTarget(name: "LocalSpeechInputTests", dependencies: ["SoftmaxCore", "SpeechCallbackFixture"]),
     .target(
@@ -64,14 +74,36 @@ nativeMacTargets = [
 let package = Package(
     name: "SoftmaxCore",
     platforms: [.macOS(.v14)],
-    products: [.library(name: "SoftmaxCore", targets: ["SoftmaxCore"])] + browserProducts,
+    products: [
+        .library(name: "SoftmaxCore", targets: ["SoftmaxCore"]),
+        .library(name: "SoftmaxAppSurface", targets: ["SoftmaxAppSurface"]),
+        .library(name: "MCPHostCore", targets: ["MCPHostCore"]),
+        .executable(name: "SoftmaxMCPHost", targets: ["SoftmaxMCPHost"])
+    ] + browserProducts,
     dependencies: [
         .package(path: "../../surfaces/face-mac"),
-        .package(path: "../../sdk/surface-swift"),
-        .package(path: "MCPHost")
+        .package(path: "../../sdk/surface-swift")
     ],
     targets: [
-        .target(name: "SoftmaxCore", dependencies: [.product(name: "FaceMac", package: "face-mac"), .product(name: "MCPHostCore", package: "MCPHost")]),
-        .testTarget(name: "SoftmaxCoreTests", dependencies: ["SoftmaxCore", .product(name: "FaceMac", package: "face-mac"), .product(name: "MCPHostCore", package: "MCPHost")])
+        .target(name: "MCPHostPlatform", path: "MCPHost/Sources/MCPHostPlatform"),
+        .target(name: "MCPHostCore", dependencies: [
+            "MCPHostPlatform",
+            .product(name: "CogletSurface", package: "surface-swift"),
+            .product(name: "CogletTypes", package: "surface-swift")
+        ], path: "MCPHost/Sources/MCPHostCore"),
+        .executableTarget(name: "SoftmaxMCPHost", dependencies: ["MCPHostCore", "MCPHostPlatform"],
+                          path: "MCPHost/Sources/SoftmaxMCPHost"),
+        .testTarget(name: "MCPAdapterTests", dependencies: ["MCPHostCore", "MCPHostPlatform"],
+                    path: "MCPHost/Tests/MCPAdapterTests"),
+        .target(name: "SoftmaxAppSurface", dependencies: [
+            .product(name: "CogletSurface", package: "surface-swift"),
+            .product(name: "CogletTypes", package: "surface-swift")
+        ], path: "Surface/Sources/SoftmaxAppSurface"),
+        .testTarget(name: "SoftmaxAppSurfaceTests", dependencies: [
+            "SoftmaxAppSurface", .product(name: "CogletSurface", package: "surface-swift"),
+            .product(name: "CogletTypes", package: "surface-swift")
+        ], path: "Surface/Tests/SoftmaxAppSurfaceTests", exclude: ["Fixtures"]),
+        .target(name: "SoftmaxCore", dependencies: [.product(name: "FaceMac", package: "face-mac"), "MCPHostCore"]),
+        .testTarget(name: "SoftmaxCoreTests", dependencies: ["SoftmaxCore", .product(name: "FaceMac", package: "face-mac"), "MCPHostCore"])
     ] + nativeMacTargets
 )

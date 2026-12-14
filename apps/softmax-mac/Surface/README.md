@@ -38,7 +38,7 @@ uv run --python 3.12 --with-requirements apps/softmax-mac/Surface/requirements.t
 # Install the repository's pinned spec/tests/Gemfile.lock Ruby oracle first.
 # Set BUNDLE_PATH to that installation if nondefault.
 uv run --python 3.12 --with-requirements apps/softmax-mac/Surface/requirements.txt python apps/softmax-mac/Surface/test_surface.py
-swift test --package-path apps/softmax-mac/Surface --scratch-path "$TMPDIR/softmax-surface-swift"
+swift test --package-path apps/softmax-mac --filter SoftmaxAppSurfaceTests --scratch-path "$TMPDIR/softmax-surface-swift"
 cargo run --locked --manifest-path apps/softmax-mac/Surface/runtime-probe/Cargo.toml --target-dir "$TMPDIR/softmax-surface-rust"
 ```
 
