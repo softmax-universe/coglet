@@ -13,6 +13,9 @@ use script::{
     PROPOSAL_PREFIX, PROPOSAL_TYPE, Policy, Request, SCRIPT_FORMAT, SLOT, Slot, TARGET, bounded,
     evaluate_for, json_row, name, parse_row, scripting, serialized_within, valid_catalog,
 };
+// Runtime qualification includes Factory as a private module and uses only part
+// of this public library API; keep the re-exports available to standalone users.
+#[allow(unused_imports)]
 pub use script::{
     RECIPE_RUNTIME, SkillArgument, SkillInvocation, SkillPatch, SkillRecipe, SkillScript,
     TargetLimits, TargetPrimitive, TargetProfile, TrialFeedback, script_digest,
