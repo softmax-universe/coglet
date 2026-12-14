@@ -24,6 +24,7 @@ impl Host for Rig<'_> {
             let name = match op {
                 Operation::Emit => "emit",
                 Operation::Llm => "llm",
+                Operation::Timer => "timer",
                 _ => unreachable!(),
             };
             return host.import(name, bytes).unwrap();
@@ -368,7 +369,14 @@ fn committed_fast_route_wakes_slow_through_the_local_inbox() {
         setup["inputs"]["grants"] = setup["manifest"]["required_capabilities"].clone();
     }
     let mut producer = Rig::default();
+    producer.send(
+        coglet_fast_loop_reference::WORLD,
+        "world.observation",
+        json!({"owner":{"modifying_world":true,"needs_assistance":true}}),
+    );
     let request = producer.request("Finish the report");
+    let data: Value = serde_json::from_str(request.input["user"].as_text().unwrap()).unwrap();
+    assert_eq!(data["owner_activity"]["activity"], "modifying_world");
     let reply = answer(&request.id, &decision("ack", "I'll finish it.", "start"));
     producer.append(AUTHORITY, "llm.reply", &request.correlation_id, reply);
     for (path, bytes) in producer.files {
@@ -406,6 +414,7 @@ fn committed_fast_route_wakes_slow_through_the_local_inbox() {
     let user: Value = serde_json::from_str(plan["input"]["user"].as_str().unwrap()).unwrap();
     assert_eq!(
         user,
-        json!({"mode":"start","intent":"Finish the report","context_hint":"Use the outline","active":null})
+        json!({"mode":"start","intent":"Finish the report","context_hint":"Use the outline","active":null,
+             "owner_activity":{"activity":"modifying_world","needs_assistance":true}})
     );
 }

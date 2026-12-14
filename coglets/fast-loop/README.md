@@ -6,7 +6,7 @@ The exported `wake` checks user, world and surprise inputs against installed ski
 
 Fast Loop is the sole body writer. Mission/lease/next-step checks fence Slow Loop work; only matching authoritative receipt-state evidence verifies installed `ExpectedResult` deltas. Surprise/failure durably bans operation/args/pre-state repetition; changed authoritative observations permit tactical replanning. Capacity fails closed.
 
-Suggested private protocol: `user.request {intent}`, `world.observation {reflex?,state?}`, `world.surprise {reflex?,reason,key}`, `slow.start {mission}`, `slow.step {mission,lease,step,skill}`, `slow.release {mission,lease}`, `slow.resume {mission,lease,verified_step}`. `slow.control` reports custody. `body.pause {lease,action_id}` needs pinned physical drain/fence acknowledgement via `result:{paused:true,lease}` or `body.paused {lease,pause_id}`. Failed fencing drops the preempted cursor but retains body custody until a fresh fence; stale receipts cannot resume it.
+Suggested private protocol: `user.request {intent}`, `world.observation {reflex?,state?,owner?}`, `world.surprise {reflex?,reason,key}`, `slow.start {mission,stop_epoch?}`, `slow.step {mission,lease,step,skill,progress?}`, `slow.release {mission,lease}`, `slow.resume {mission,lease,verified_step}`. `slow.control` reports custody. `body.pause {lease,action_id}` needs pinned physical drain/fence acknowledgement via `result:{paused:true,lease}` or `body.paused {lease,pause_id}`. Failed fencing drops the preempted cursor but retains body custody until a fresh fence; stale receipts cannot resume it.
 
 Terminals use schema-validated ABI `runtime.inbox`; bounded reads and independent durable offsets avoid lifetime-history limits. Runtime owns atomic rollback. Source pins/`body.*` are reference adapter hooks, not a deployed physical body or planner; no frozen ABI changes. `/data/live-routing.json` is private.
 
@@ -174,3 +174,24 @@ rollback does not patch twice. Failed rollback leaves dispatch sidelined.
 Offline acceptance: `cargo test --locked -p coglet-fast-loop-reference --test fsf_safety_controls`.
 This exercises public wakes, coworld persistence and the manage-port driver; it
 is not a claim of a product adapter or real-world deployment.
+
+### Local activity and receipt observations
+
+The pinned world source can include `owner` on `world.observation` with normalized
+`motion_cm`, `threatened`, `modifying_world`, `using_station`, and
+`needs_assistance`. Omit the sample when the owner is unobserved or tracking
+restarts. Fast Loop caches the inferred activity briefly and supplies it as
+advisory context on the existing concierge and slow-planning paths.
+
+For mission progress, supply comparable pre-action world state and
+`action.outcome.result.state` for the same body. Counts for `changed`, `cleared`,
+and `placed` are nonnegative cumulative counters in that state. For
+`collected`, provide an `inventory` map keyed by the exact mission unit. A
+matched receipt's progress claim must fit the corresponding positive inventory
+gain or measured world delta. Missing observations cannot prove progress.
+
+Three alive-to-dead transitions in five minutes or four consecutive failures of
+the same installed operation in ten minutes halt automatic body acts. Use
+`state.alive` on observations to report life transitions. Recovery drains any
+in-flight act through the existing pause fence. A new actionable owner request
+can rearm the loop. Owner stop and cancellation retain their existing fences.

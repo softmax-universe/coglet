@@ -10,6 +10,15 @@ Install `mission-manifest.json` with protected `/code/slow-loop.json` and indepe
 
 Configure `gateway` with the exact hub identity and `skills` with installed versions, such as `{"place":1}`. Slow separates its standing policy and skill catalog from the routed request and active progress.
 
+
+Each local planning turn has a 60-second logical deadline. Three consecutive
+matched turn timeouts clear the local planner continuation and increment its
+epoch. A successful reply, a non-timeout failure or an owner cancellation
+breaks the streak. The next owner-directed turn builds from the active mission
+and its verified progress. Rotation preserves outstanding body custody and
+request fences, and late replies from retired turns are ignored. Fast rejects a
+delayed acquisition from a plan routed before an owner stop or healer halt.
+
 Suggested mechanism: route `slow.start/step/cancel/resume/release` to Fast Loop with authenticated sources. Replacement cancels unfinished tasks locally and waits for physical pause acknowledgement. Refusal yields `needs_help`; fresh reconciliation can retry, never replay uncertain effects. Only verified receipt counters `evidence.changed/cleared/placed/collected` advance progress; plan exhaustion below target yields `needs_help`. `intent.report` carries `mission`, `intent`, `status`, `progress`, `question`; FSF-4 projects this stream, not Factory/background work.
 State is capped at 64 KiB, tasks at 64, lifetime requests/missions at 128; IDs never recycle. Authentication, grant revocation, durable delivery/reconciliation and lifecycle remain host responsibilities. Run `cargo test --locked --test fsf_mission_progress` for public wake and real Fast Loop reducer tests; no live world, LLM or deployment is claimed.
 

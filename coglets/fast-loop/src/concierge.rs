@@ -176,7 +176,7 @@ impl Router {
         if user.trim().is_empty() {
             return self.concierge_face(ctx, s, e, &user, "What would you like me to do?");
         }
-        let data = json!({
+        let mut data = json!({
             "request":{"kind":e.kind,"intent":user},
             "phase":s.mode,
             "goal":s.concierge.goal,
@@ -185,13 +185,15 @@ impl Router {
             "user_state":field(p,"user_state",128),
             "exchanges":s.concierge.exchanges,
             "factory_summary":factory_summary(p["factory_summary"].as_str().unwrap_or_default()),
-        })
-        .to_string();
+        });
+        if let Some(activity) = s.owner.context(ctx.logical_time) {
+            data["owner_activity"] = json!(activity);
+        }
         let pending = Pending {
             id: String::new(),
             correlation: e.correlation_id.clone(),
             user: user.clone(),
-            data,
+            data: data.to_string(),
             loaded: false,
         };
         s.concierge.pending = self.concierge_call(ctx, s, pending)?;
@@ -290,13 +292,15 @@ impl Router {
         if intent.trim().is_empty() {
             return Ok(());
         }
-        self.notify(
-            ctx,
-            e,
-            "slow.route",
-            json!({"reason":"concierge","lease":s.lease,"mode":mode,"intent":intent,
-                   "context_hint":hint,"concierge_acked":true,"concierge_reply":reply}),
-        )?;
+        if mode != "cancel" {
+            s.healer.owner_instruction();
+        }
+        let mut route = json!({"reason":"concierge","lease":s.lease,"stop_epoch":s.stop_epoch,"mode":mode,"intent":intent,
+                               "context_hint":hint,"concierge_acked":true,"concierge_reply":reply});
+        if let Some(activity) = s.owner.context(ctx.logical_time) {
+            route["owner_activity"] = json!(activity);
+        }
+        self.notify(ctx, e, "slow.route", route)?;
         if mode != "cancel" {
             s.concierge.goal = intent;
         }
