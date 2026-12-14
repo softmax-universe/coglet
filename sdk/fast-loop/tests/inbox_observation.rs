@@ -267,3 +267,60 @@ fn legacy_cursor_migrates_and_missing_rows_remain_unread() {
         Some(sim.files["/data/inbox.jsonl"].len() as u64)
     );
 }
+
+#[test]
+fn since_seq_cursor_returns_every_event_and_interrupts_running_task_losslessly() {
+    use coglet_fast_loop::inbox::{InterruptCursor, WaitStatus};
+    let mut sim = Sim::default();
+    let mut inbox = line(0, "probe.turn", ROUTER, json!({"text":"ordinary"}), CORR);
+    inbox.extend(line(1, "user.urgent", STRANGER, json!({}), CORR));
+    inbox.extend(line(2, "world.urgent", ROUTER, json!({}), CORR));
+    sim.files.insert("/data/inbox.jsonl".into(), inbox.clone());
+    let mut ctx = Context::new(&mut sim, 0, 1, 7);
+    let cursor = InterruptCursor::since_seq(&mut ctx, Some(0)).unwrap();
+    let batch = cursor
+        .wait_for_task_or_interrupt(&mut ctx, Some(2), false, |e| {
+            e["source"] == ROUTER && e["kind"] == "world.urgent"
+        })
+        .unwrap();
+    assert_eq!(batch.status, WaitStatus::Running);
+    assert_eq!(
+        batch.events.len(),
+        2,
+        "foreign/nonurgent events are not lost"
+    );
+    assert_eq!(batch.interrupting, vec![1]);
+    assert_eq!(cursor.next_index, 1, "reading does not acknowledge effects");
+    let replay = cursor
+        .wait_for_task_or_interrupt(&mut ctx, Some(2), true, |e| e["kind"] == "world.urgent")
+        .unwrap();
+    assert_eq!(replay.events, batch.events);
+    assert_eq!(
+        replay.status,
+        WaitStatus::Running,
+        "interrupt wins over completion"
+    );
+    let saved = serde_json::to_vec(&batch.next).unwrap();
+    let cursor: InterruptCursor = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(
+        cursor
+            .wait_for_task_or_interrupt(&mut ctx, Some(2), false, |_| true)
+            .unwrap()
+            .status,
+        WaitStatus::Waiting
+    );
+    inbox.extend(line(3, "user.urgent", ROUTER, json!({}), CORR));
+    ctx.write_file("/data/inbox.jsonl", &inbox).unwrap();
+    let next = cursor
+        .wait_for_task_or_interrupt(&mut ctx, Some(3), false, |_| true)
+        .unwrap();
+    assert_eq!(next.events.len(), 1);
+    assert_eq!(next.next.next_index, 4);
+    // Truncated/corrupt announced data must not acknowledge any prefix.
+    assert!(
+        cursor
+            .wait_for_task_or_interrupt(&mut ctx, Some(4), false, |_| true)
+            .is_err()
+    );
+    assert_eq!(cursor.next_index, 3);
+}

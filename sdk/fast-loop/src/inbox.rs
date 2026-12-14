@@ -66,3 +66,87 @@ fn visit_rows<H: Host>(
     }
     Ok(())
 }
+
+/// Exclusive, global inbox-index cursor (the ABI event `seq` is per source and
+/// must NOT be used to skip events from another source). Persist only after the
+/// returned events and their effects commit. No ring-buffer eviction or wall clock.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct InterruptCursor {
+    pub next_index: u64,
+    pub offset: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WaitStatus {
+    Running,
+    Completed,
+    Waiting,
+}
+/// A cooperative wait result, not a blocking host call. Runtime inbox delivery
+/// wakes the guest immediately; an interrupt wins even while the task is running.
+/// All rows (not just interrupting rows) are returned so a wake cannot lose events.
+pub struct TaskOrInterrupt {
+    pub status: WaitStatus,
+    pub events: Vec<Value>,
+    pub interrupting: Vec<usize>,
+    pub next: InterruptCursor,
+}
+impl InterruptCursor {
+    /// `since_seq` is the last consumed GLOBAL inbox index, exclusive. None is
+    /// before the first row. Resolve its immutable byte checkpoint once on reconnect.
+    pub fn since_seq<H: Host>(
+        ctx: &mut Context<'_, H>,
+        since_seq: Option<u64>,
+    ) -> Result<Self, HostError> {
+        let next_index = match since_seq {
+            Some(seq) => seq.checked_add(1).ok_or(HostError::ResourceExhausted)?,
+            None => 0,
+        };
+        Ok(Self {
+            next_index,
+            offset: checkpoint(ctx, next_index)?,
+        })
+    }
+    /// Caller supplies the authenticated announced high-water index and an
+    /// authenticated interrupt classifier. Never derives urgency/authority from
+    /// untrusted payload flags. Errors leave the original cursor unchanged.
+    pub fn wait_for_task_or_interrupt<H: Host>(
+        &self,
+        ctx: &mut Context<'_, H>,
+        upto: Option<u64>,
+        task_completed: bool,
+        interrupt: impl Fn(&Value) -> bool,
+    ) -> Result<TaskOrInterrupt, HostError> {
+        let rows = match upto.filter(|upto| *upto >= self.next_index) {
+            Some(upto) => read_rows(ctx, self.offset, self.next_index, upto)?,
+            None => Vec::new(),
+        };
+        let mut next = self.clone();
+        let mut events = Vec::with_capacity(rows.len());
+        let mut interrupting = Vec::new();
+        for (row, offset) in rows {
+            if interrupt(&row["event"]) {
+                interrupting.push(events.len());
+            }
+            events.push(row["event"].clone());
+            next.next_index = next
+                .next_index
+                .checked_add(1)
+                .ok_or(HostError::ResourceExhausted)?;
+            next.offset = offset;
+        }
+        let status = if !interrupting.is_empty() {
+            WaitStatus::Running
+        } else if task_completed {
+            WaitStatus::Completed
+        } else {
+            WaitStatus::Waiting
+        };
+        Ok(TaskOrInterrupt {
+            status,
+            events,
+            interrupting,
+            next,
+        })
+    }
+}

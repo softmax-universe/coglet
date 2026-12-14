@@ -89,6 +89,8 @@ pub struct State {
     surprises: BTreeMap<String, u64>,
     requested: Vec<String>,
     world: Value,
+    #[serde(default)]
+    live_board: bool,
     last_attempt: Option<String>,
     forbidden: Vec<String>,
     #[serde(default)]
@@ -306,12 +308,11 @@ impl Router {
         e: &Event,
         kind: &str,
     ) -> Result<()> {
-        self.notify(
-            ctx,
-            e,
-            "slow.control",
-            json!({"kind":kind,"lease":s.lease,"cursor":s.cursor}),
-        )?;
+        let mut payload = json!({"kind":kind,"lease":s.lease,"cursor":s.cursor});
+        if s.live_board && s.world.is_object() {
+            payload["live_state"] = s.world.clone();
+        }
+        self.notify(ctx, e, "slow.control", payload)?;
         Ok(())
     }
     fn not_entered<H: Host>(
@@ -541,6 +542,9 @@ impl Router {
         }
         if e.kind == "world.observation" && p["state"].is_object() {
             s.world = p["state"].clone();
+            if s.live_board && s.cursor.is_some() {
+                self.control(ctx, s, e, "observed")?;
+            }
         }
         if e.kind == "world.surprise"
             && let Some(identity) = s.last_attempt.clone()
@@ -658,6 +662,7 @@ impl Router {
                     uncertain: false,
                 });
                 s.mode = Mode::Slow;
+                s.live_board = p["live_board"] == true;
                 self.control(ctx, s, e, "acquired")?;
             }
             "slow.step" => {
@@ -799,7 +804,7 @@ impl Router {
                         if success {
                             cursor.verified_step = step;
                             cursor.uncertain = false;
-                            self.notify(ctx,e,"slow.control",json!({"kind":"verified","lease":s.lease,"cursor":s.cursor,"receipt_id":f.id,"evidence":p["result"]["evidence"]}))?;
+                            self.notify(ctx,e,"slow.control",json!({"kind":"verified","lease":s.lease,"cursor":s.cursor,"receipt_id":f.id,"evidence":p["result"]["evidence"],"live_state":s.live_board.then_some(&s.world)}))?;
                         } else {
                             cursor.uncertain = true;
                         }
@@ -843,6 +848,9 @@ impl Router {
                 s.mode = Mode::Slow;
                 s.priority = 0;
                 self.control(ctx, s, e, "resume")?;
+                if s.live_board && s.world.is_object() {
+                    self.control(ctx, s, e, "observed")?;
+                }
             }
             _ => self.slow(ctx, s, e, "body_busy")?,
         }
