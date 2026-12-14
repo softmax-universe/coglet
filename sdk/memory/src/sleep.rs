@@ -361,7 +361,7 @@ fn serialized_bytes(value: &impl Serialize, max: usize) -> Result<usize, Error> 
 // falls back to a deterministic extractive summary, so consolidation never fails and is
 // replayable when no callback is supplied.
 // ---------------------------------------------------------------------------------------
-use crate::diary::{
+use crate::temporal::{
     Fact, FactKind, MAX_FACT_KEY_CHARS, MAX_FACT_VALUE_CHARS, SummaryMethod, TemporalEvent,
     TemporalSummary, TemporalTimeline,
 };
@@ -491,7 +491,7 @@ fn upsert_fact(t: &mut TemporalTimeline, cand: FactCandidate, source: &str) -> O
 pub(crate) fn consolidate(
     t: &mut TemporalTimeline,
     hooks: &Hooks<'_>,
-    report: &mut crate::diary::AppendReport,
+    report: &mut crate::temporal::AppendReport,
 ) {
     let max_chars = t.config.max_summary_chars;
     // L0 -> L1.

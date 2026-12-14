@@ -19,6 +19,8 @@ pub mod recall;
 /// Bounded immutable-snapshot consolidation; no policy or authority mutation. Also the
 /// injected-summarizer / fact-hook consolidation policy for the temporal pyramid.
 pub mod sleep;
+/// `TemporalTimeline` store, archive, drill-down and persistence.
+pub mod temporal;
 
 pub use context::{RenderedTimeline, render_timeline};
 pub use diary::{

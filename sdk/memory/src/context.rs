@@ -162,7 +162,7 @@ impl EphemeralLines {
 // ---------------------------------------------------------------------------------------
 // Immutable-prefix prompt formatter for the logarithmic temporal pyramid.
 // ---------------------------------------------------------------------------------------
-use crate::diary::{TemporalSummary, TemporalTimeline};
+use crate::temporal::{TemporalSummary, TemporalTimeline};
 
 /// Header lines carry no counts or timestamps-of-now, so they never change between turns.
 pub const L2_HEADER: &str = "## Earlier chapters (oldest->newest)";

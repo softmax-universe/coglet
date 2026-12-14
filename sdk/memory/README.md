@@ -198,7 +198,7 @@ admission, monotonic-time refusal and overflow-safe time comparisons.
 
 Generic, domain-agnostic episodic memory that stays `O(log T)` instead of a flat ring
 buffer. Events are opaque text; time is injected logical milliseconds. Additive: no ABI,
-fast-loop or guest change. Types live in `diary`, consolidation policy in `sleep`, the
+fast-loop or guest change. Types live in `temporal` (re-exported from `diary`), consolidation policy in `sleep`, the
 renderer in `context`; `temporal-compression.mjs` is the JS/Node mirror.
 
 | Tier | Holds | Default cap | Created when |
