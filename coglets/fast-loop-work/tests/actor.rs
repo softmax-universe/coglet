@@ -154,6 +154,52 @@ fn interrupt_replace_wins_same_tick_and_requires_exact_drain() {
     }
 }
 #[test]
+fn steer_targets_exact_generation_during_replacement_drain() {
+    for generation in [1, 2] {
+        let mut s = sim('6');
+        let first = assignment(&s, 1, "walk");
+        run(&mut s, &[first]);
+        let replacement = assignment(&s, 2, "build");
+        run(&mut s, &[replacement]);
+        let steer = event(
+            FAST,
+            "actor.steer",
+            json!({
+                "body_id":config(&s).body_id,"generation":generation,"params":{"target":"steered"}
+            }),
+        );
+        run(&mut s, &[steer]);
+        let drained = receipt(&s, &action(&s, "body.cancel"), "drained");
+        run(&mut s, &[drained]);
+        let work = action(&s, "body.work");
+        assert_eq!(work["args"]["generation"], 2);
+        assert_eq!(
+            work["args"]["params"],
+            if generation == 2 {
+                json!({"target":"steered"})
+            } else {
+                json!({})
+            }
+        );
+    }
+}
+#[test]
+fn same_wake_assignment_and_steer_preserves_queued_program() {
+    let mut s = sim('6');
+    let first = assignment(&s, 1, "walk");
+    let steer = event(
+        FAST,
+        "actor.steer",
+        json!({
+            "body_id":config(&s).body_id,"generation":1,"params":{"target":"steered"}
+        }),
+    );
+    run(&mut s, &[first, steer]);
+    let work = action(&s, "body.work");
+    assert_eq!(work["args"]["generation"], 1);
+    assert_eq!(work["args"]["params"], json!({"target":"steered"}));
+}
+#[test]
 fn held_body_does_not_block_second_body_or_brain() {
     let mut a = sim('6');
     let mut b = sim('7');

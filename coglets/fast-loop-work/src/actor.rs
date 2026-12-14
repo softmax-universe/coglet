@@ -166,6 +166,18 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<bool,
                 if p.body_id != c.body_id {
                     continue;
                 }
+                if e.kind == "actor.steer" {
+                    if let Some(a) = s.queued.as_mut().filter(|a| a.generation == p.generation) {
+                        a.params = p.params;
+                    } else if let Some(r) = s
+                        .active
+                        .as_mut()
+                        .filter(|r| r.assignment.generation == p.generation && r.cancel.is_none())
+                    {
+                        r.assignment.params = p.params;
+                    }
+                    continue;
+                }
                 if let Some(r) = &mut s.active {
                     if p.generation != r.assignment.generation
                         && !s
@@ -173,14 +185,6 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<bool,
                             .as_ref()
                             .is_some_and(|a| a.generation == p.generation)
                     {
-                        continue;
-                    }
-                    if e.kind == "actor.steer" {
-                        if let Some(a) = &mut s.queued {
-                            a.params = p.params;
-                        } else {
-                            r.assignment.params = p.params;
-                        }
                         continue;
                     }
                 } else if p.generation != s.high_water {
