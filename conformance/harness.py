@@ -14,6 +14,7 @@ import tomllib
 import xml.etree.ElementTree as ET
 
 from wire import decode, encode, read_frame, write_frame
+from router2_fixture import expand as expand_fixture_string
 
 ROOT = Path(__file__).resolve().parent.parent
 SUITES = ROOT / 'conformance'
@@ -61,7 +62,7 @@ def expand_router2_patch(value):
                     raise ValueError('invalid router2 patch reference')
                 if shared is None:
                     shared = json.loads((SUITES / 'fixtures/router2-patch.fixture').read_text())
-                return shared[item['$router2_patch']]
+                return expand_fixture_string(shared[item['$router2_patch']])
             return {k: expand(v) for k, v in item.items()}
         if isinstance(item, list):
             return [expand(v) for v in item]
@@ -286,6 +287,10 @@ def registry(path):
         raise ValueError('registry requires implementations array')
     names = set()
     for impl in data['implementations']:
+        for fixture in impl.get('fixtures', {}).values():
+            if 'env_file' in fixture:
+                shared = tomllib.loads((path.parent / fixture.pop('env_file')).read_text())
+                fixture['env'] = dict(shared['env'], **fixture.get('env', {}))
         validate_impl(impl)
         if impl['name'] in names:
             raise ValueError('duplicate implementation name')

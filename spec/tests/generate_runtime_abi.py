@@ -41,7 +41,7 @@ def main():
                    'manifest-admission.json': admission.cases()}
         outputs['heard-archive.json'] = mc.outputs()['spec/fixtures/abi/heard-archive-timeline.fixture']
         for name, value in outputs.items():
-            (stage / 'conformance/abi' / name).write_text(json.dumps(value, indent=2) + '\n')
+            (stage / 'conformance/abi' / name).write_text(json.dumps(value, separators=(',', ':'), ensure_ascii=False) + '\n')
         generated = sorted((stage / 'conformance/abi').glob('*.json'))
         for source in generated:
             target = ROOT / 'conformance/abi' / source.name

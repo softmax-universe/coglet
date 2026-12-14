@@ -31,7 +31,7 @@ reconciliation. It never rewrites an old record or re-enters the guest.
 
 The current spec's router hash revision is **2.0**, following ADR-0035's
 next-major fallback after router 1.0 landed with CBOR identity. Frozen 1.0
-contracts are retained under `spec/frozen/hub-1.0`. The serving runtime still
+contracts remain in Git history. The serving runtime still
 uses its separate private hub0 router codec; current ABI manifests/records use
 `coglet-types-current`. Runtime timeline generation deliberately preserves that
 frozen router provenance and debug naming while using current ABI identity.

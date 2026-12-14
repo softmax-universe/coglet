@@ -38,7 +38,8 @@ codegen/run
 
 Run `python3 -m unittest discover -s spec/tests -v` with the pinned Python/Ruby
 requirements. Generated ABI timeline companions for the new method/provenance
-names live in `spec/fixtures/abi/*-timeline.fixture`. The old `conformance/`
+names are generated in memory by `spec/tests/abi_timelines.py` and the
+adjacent `build_*` modules. The old `conformance/`
 implementation corpus is unchanged here; its runtime conversion is separate.
 No runtime, CLI, mock or registered 1.0 implementation is qualified by these
 specification oracles.
