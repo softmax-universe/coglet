@@ -315,7 +315,7 @@ fn decision_stop_releases_held_inputs() {
 }
 
 #[test]
-fn reports_stage_unsolicited_router_actions_and_stuck_requests() {
+fn reports_held_for_check_in_and_stuck_requests_bypass_mock_router() {
     let c = coglet();
     let mut h = TestHost::default();
     let req = start(&c, &mut h);
@@ -359,6 +359,64 @@ fn reports_stage_unsolicited_router_actions_and_stuck_requests() {
         json!({"urgency":"high","reason":"which way?"})
     );
     assert_ne!(attention[0]["id"], reports[1]["id"]);
+    // Exercise the repository's independent presence transition oracle, rather
+    // than reimplementing holds in this test. Only byte encoding is substituted:
+    // these tiny records cannot approach the oracle's encoded-byte limit. This
+    // is mock-router semantic proof, not native serving-router qualification.
+    let mut child = std::process::Command::new("python3")
+        .arg("-c")
+        .arg(
+            r#"
+import sys, json, types
+sys.path.insert(0, sys.argv[1])
+common = types.ModuleType('test_common')
+common.encode = lambda value: json.dumps(value, sort_keys=True).encode()
+sys.modules['test_common'] = common
+from presence_oracle import Presence
+report, request = json.load(sys.stdin)
+sender = report['coglet']
+attention = 'coglet:' + 'e'*64
+cogent = 'hub:' + 'f'*64
+router = Presence(cogent, attention, [sender, attention])
+def delivery(action):
+    return dict(id=action['id'], sender=sender, event=dict(source=sender,
+        kind=action['capability'], seq=1, logical_time=1, payload=action['args'],
+        correlation_id=action['correlation_id']))
+message = delivery(report)
+assert router.message(sender, attention, message, 0) is None
+assert router.delivered == []
+params = dict(request['args'], cogent=cogent, coglet=sender)
+forwarded = router.request(params, {'presence.request'}, sender, 0)
+assert forwarded['target'] == attention
+assert forwarded['params']['reason'] == 'which way?'
+assert len(router.delivered) == 1
+check_in = router.check_in(sender)
+assert check_in['held'] == [message]
+assert router.check_in(sender)['held'] == []
+router.set(dict(cogent=cogent,base=0,add=[sender],remove=[]), {'presence.set'})
+router.message(sender, attention, message, 1)
+assert router.delivered[-1] == message
+assert router.check_in(sender)['held'] == []
+"#,
+        )
+        .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/../../spec/tests"))
+        .stdin(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    use std::io::Write;
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(&serde_json::to_vec(&[reports[1], attention[0]]).unwrap())
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 }
 
 #[test]
