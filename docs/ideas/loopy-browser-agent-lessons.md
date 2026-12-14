@@ -144,7 +144,8 @@ relax them for setup convenience.
 
 ## Implementation Status
 
-- Items 1 and 2 are in flight in PRs #784 and #783.
+- Items 1 and 2 landed in PRs #784 and #783 (runtime-local terminal reasons
+  and dependency health). Extension/card rendering remains separate.
 - Item 3: `browser::correction` parses a closed `browser.correction` /
   `browser.panel_stop` wire. A correction yields steering text only, requires a
   host-begun task (`CorrectionGate::begin_task`, never reachable from the panel),
