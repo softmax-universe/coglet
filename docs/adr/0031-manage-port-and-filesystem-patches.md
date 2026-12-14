@@ -1,6 +1,6 @@
 # ADR-0031: Manage port, and patches on a plain filesystem
 
-- Status: Accepted decision (PR #157); hub 1.0 wire revision effective on reviewed merge of #164
+- Status: Accepted decision (PR #157); shipped (hub 1.0 wire PR #164 and filesystem management PR #235 merged); implementation qualification separate
 - Date: 2026-11-25
 - Authors: Coglet Orchestrator (on David's instruction)
 - Related PR: [#157](https://github.com/softmax-universe/coglet/pull/157) (decision); accepting spec PR linked in Approval

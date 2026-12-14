@@ -345,7 +345,7 @@ The automated fake-keychain tests prove selection/pinning and nested-signing ord
 - The design owner selected native SF Pro, not Rubik/Overpass Mono (system mono for
   future code/shortcut labels). No bundled font files or new font license payload.
   This delta retains native symbol/material placeholders; `Design/` assets and
-  `docs/design/softmax-app.md` are the design of record and win over these placeholders.
+  `docs/cogent-design/softmax-app.md` are the design of record and win over these placeholders.
 
 ## Browser bridge (S4a native half)
 

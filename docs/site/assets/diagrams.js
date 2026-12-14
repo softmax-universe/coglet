@@ -3,7 +3,7 @@
  * Every diagram mounts into <figure class="dg" data-diagram="NAME">. Stepped diagrams get
  * prev / play / next controls, keyboard (← → space) and a caption per step.
  * Static mode (print / PDF export, or ?static) renders each diagram at its final step.
- * Content follows docs/design/coglet-runtime.md and docs/plan.md; spec names come from there.
+ * Content follows docs/cogent-design/ and docs/plan.md; spec names come from there.
  */
 (function () {
   'use strict';
