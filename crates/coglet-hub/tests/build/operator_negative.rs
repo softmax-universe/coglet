@@ -4,7 +4,7 @@ async fn rejected_native_evaluation_is_terminal_and_wrong_environment_refuses() 
     let root=tempfile::tempdir().unwrap();let mut store=Store::open(root.path().join("kernel.db")).unwrap();
     let f=r3_fixture(&float_wat(),false);let (candidate,episode)=setup(&f);
     let build=||candidate.optimizer_build("repo:game",Some("11".repeat(32)),&"aa".repeat(16)).unwrap();
-    let mut prediction=native::prediction();prediction.expect[0].expect[0].value=coglet_gate::statements::Scalar::String("not-a-tick".into());
+    let mut prediction=native::prediction();prediction.expect[0].expect[0].value=coglet_hub::gate::statements::Scalar::String("not-a-tick".into());
     let failing=||NativeReplaySuite::new("rejecting-native".into(),vec![episode.clone()],prediction.clone()).unwrap();
     let key=ed25519_dalek::SigningKey::from_bytes(&[67;32]);
     let epoch=Arc::new(AuthorityEpoch::open(&mut store,"optimizer").unwrap());

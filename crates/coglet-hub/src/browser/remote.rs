@@ -2,7 +2,7 @@
 use super::*;
 use coglet_proto::{authority::AuthorityError, transport::Session};
 use coglet_runtime::browser_work::BrowserCompletionEvidence;
-use coglet_types_current::browser_work::BrowserBinding;
+use coglet_types::browser_work::BrowserBinding;
 use std::time::{Duration, Instant};
 
 #[derive(Deserialize)]
@@ -21,12 +21,12 @@ pub(crate) struct BrowserRemote {
     settings: BrowserRemoteSettings,
     lease: Option<Lease>,
 }
-pub(in crate::work_router) struct Lease {
-    pub(in crate::work_router) id: String,
-    pub(in crate::work_router) channel_binding: [u8; 32],
-    pub(in crate::work_router) until: Instant,
-    pub(in crate::work_router) anchor: (Instant, u64),
-    pub(in crate::work_router) epoch: [u64; 2],
+pub(crate) struct Lease {
+    pub(crate) id: String,
+    pub(crate) channel_binding: [u8; 32],
+    pub(crate) until: Instant,
+    pub(crate) anchor: (Instant, u64),
+    pub(crate) epoch: [u64; 2],
     registration: Value,
 }
 
@@ -51,7 +51,7 @@ impl browser::Readiness for DeviceReadiness {
     }
 }
 
-pub(in crate::work_router) use super::validation::exact;
+pub(crate) use super::validation::exact;
 
 /// The only failure the compiled browser-work principal may publish: the fixed
 /// redacted message, non-retryable, optional unknown-effect detail, no extras.
@@ -92,9 +92,7 @@ pub(crate) fn fixed_failure(report: &Value) -> bool {
 fn closed_completion(args: &Value) -> bool {
     let n = args.as_object().map_or(0, serde_json::Map::len);
     match args["status"].as_str() {
-        Some("succeeded") => {
-            n == 9 && args["summary"] == coglet_types_current::browser_work::SUMMARY
-        }
+        Some("succeeded") => n == 9 && args["summary"] == coglet_types::browser_work::SUMMARY,
         Some("failed") => n == 10 && fixed_failure(args),
         _ => false,
     }
@@ -115,7 +113,7 @@ impl BrowserRemote {
             || !valid_common("surface-id", &settings.origin_surface)
             || !valid_common("surface-id", &settings.executor_surface)
             || settings.origin_surface == settings.executor_surface
-            || !coglet_types_current::browser_work::hex(&settings.origin_wasm_sha256, 64)
+            || !coglet_types::browser_work::hex(&settings.origin_wasm_sha256, 64)
         {
             return Err(Error::Denied);
         }
@@ -251,7 +249,7 @@ impl BrowserRemote {
                     .is_none_or(|n| n == 0)
                 || !registration["revision"]
                     .as_str()
-                    .is_some_and(|r| coglet_types_current::browser_work::hex(r, 64))
+                    .is_some_and(|r| coglet_types::browser_work::hex(r, 64))
                 || registration["delegation_generation"] != s.executor.delegation_generation
                 || body["binding"] != serde_json::to_value(&s.binding)?
                 || body["sources"] != json!([s.origin_surface, s.executor_surface])
@@ -469,7 +467,7 @@ impl BrowserRemote {
                             .is_none_or(|n| n == 0)
                         || !receipt["receiver_revision"]
                             .as_str()
-                            .is_some_and(|r| coglet_types_current::browser_work::hex(r, 64))
+                            .is_some_and(|r| coglet_types::browser_work::hex(r, 64))
                     {
                         return Err(Error::Denied);
                     }
@@ -502,7 +500,7 @@ impl BrowserRemote {
                     )?;
                     if !receipt["registration"]["history_digest"]
                         .as_str()
-                        .is_some_and(|d| coglet_types_current::browser_work::hex(d, 64))
+                        .is_some_and(|d| coglet_types::browser_work::hex(d, 64))
                     {
                         return Err(Error::Denied);
                     }

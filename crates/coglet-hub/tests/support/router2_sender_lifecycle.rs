@@ -118,7 +118,7 @@ async fn sender_grant_isolation<'a>(
 // Read the original frames without production recovery (which may repair tails).
 mod wal {
     use super::*;
-    use coglet_types_current as types;
+    use coglet_types as types;
     pub struct Frame {
         pub state: Value,
         pub journal: Value,

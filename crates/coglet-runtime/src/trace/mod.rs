@@ -1,9 +1,8 @@
 //! Local durable hub trace archive. No remote authorization is implied by this API.
 pub mod journal_query;
 pub mod latency;
-#[path = "../../common/sqlite.rs"]
-pub mod sqlite;
-use coglet_runtime::Runtime;
+use crate::Runtime;
+pub use coglet_common::sqlite;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -56,9 +55,9 @@ impl Store {
     /// The database and its parent must be supervisor-owned private paths.
     pub fn open(path: impl AsRef<Path>, limits: Limits) -> Result<Self> {
         let mut db = Connection::open(path)?;
-        crate::sqlite::busy_timeout(&db, std::time::Duration::from_secs(5))?;
-        crate::sqlite::wal_full(&db)?;
-        crate::sqlite::foreign_keys(&db)?;
+        sqlite::busy_timeout(&db, std::time::Duration::from_secs(5))?;
+        sqlite::wal_full(&db)?;
+        sqlite::foreign_keys(&db)?;
         db.execute_batch(
             "
             CREATE TABLE IF NOT EXISTS archives(id TEXT PRIMARY KEY, body BLOB NOT NULL);

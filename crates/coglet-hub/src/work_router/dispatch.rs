@@ -490,7 +490,7 @@ impl Store {
     }
 }
 
-pub(super) fn msg_state(
+pub(crate) fn msg_state(
     tx: &Transaction<'_>,
     corr: &str,
     role: WorkRole,

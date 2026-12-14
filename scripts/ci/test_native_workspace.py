@@ -8,7 +8,6 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 NATIVE = (
     "hosted-memory",
-    "coglets/memory/host",
     "coglets/memory/runner",
     "coglets/factory/host",
     "apps/softmax-mac/HubTransport",
@@ -64,7 +63,9 @@ class NativeWorkspaceTests(unittest.TestCase):
                 matched.append(package["name"])
                 with self.subTest(crate=package["name"]):
                     self.assertIn(package["name"], excluded)
-        self.assertGreaterEqual(len(matched), 5)
+        # The former memory host proof now lives in the runner package.
+        self.assertGreaterEqual(len(matched), 4)
+        self.assertTrue(excluded <= {p["name"] for p in metadata["packages"]})
 
     def test_visualizer_clippy_lints_only_the_folded_crate(self):
         script = (ROOT / "tools/visualizer/check-native.sh").read_text()

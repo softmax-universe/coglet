@@ -2,7 +2,7 @@
   "coglets/memory/runner/src/lib.rs": 1439,
   "crates/coglet-hub/src/build.rs": 1071,
   "crates/coglet-hub/src/build/operator.rs": 1027,
-  "crates/coglet-hub/src/kernel.rs": 1090,
+  "crates/coglet-hub/src/kernel.rs": 1089,
   "crates/coglet-hub/src/mcp_gateway/service.rs": 1144,
   "crates/coglet-hub/src/work_router/adapter.rs": 1003,
   "crates/coglet-mock/examples/app_surface_peer.rs": 1114,

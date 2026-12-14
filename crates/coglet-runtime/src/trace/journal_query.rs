@@ -6,7 +6,7 @@
 //! reserialized JSON or the ABI 1.1 CBOR blobs). Archive order is retained.
 //! Queries cover the `records` array, not header fields, attachments or the
 //! separate `trailing_boundary` header. Those are still validated on every call.
-use coglet_runtime::Runtime;
+use crate::Runtime;
 use serde_json::Value;
 use std::{error::Error as StdError, fmt};
 

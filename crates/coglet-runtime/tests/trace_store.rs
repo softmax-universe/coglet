@@ -1,5 +1,6 @@
+#![cfg(feature = "trace-store")]
+use coglet_runtime::trace::{Limits, Query, Store};
 use coglet_runtime::{MockEngine, Runtime};
-use coglet_trace::{Limits, Query, Store};
 use serde_json::Value;
 
 #[test]

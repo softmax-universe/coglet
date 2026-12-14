@@ -10,7 +10,8 @@ crate-type = ["rlib", "cdylib", "staticlib"]
 [features]
 # Embedded C ABI consumers disable defaults; iroh DNS is not iOS-qualified.
 default = ["device"]
-device = ["dep:coglet-proto", "dep:iroh", "dep:coglet-engine", "dep:tokio"]
+device = ["trace-store", "dep:coglet-proto", "dep:iroh", "dep:coglet-engine", "dep:tokio"]
+trace-store = ["dep:coglet-common", "dep:rusqlite"]
 # Partial ADR-0038 foundation only. No manage/private-read qualification.
 private-ownership-foundation = ["device"]
 # Opt-in original provider connection; never enabled by app/runtime defaults.
@@ -22,6 +23,8 @@ ffi-test-hooks = []
 native-engine = ["dep:coglet-engine", "dep:coglet-engine-wamr", "dep:coglet-db"]
 
 [dependencies]
+coglet-common = { path = "../coglet-common", features = ["sqlite"], optional = true }
+rusqlite = { version = "0.38", features = ["bundled"], optional = true }
 rustls = { version = "=0.23.46", default-features = false, features = ["std", "ring", "tls12"], optional = true }
 rustls-platform-verifier = { version = "=0.7.1", optional = true }
 sha1 = { version = "0.10", optional = true }
@@ -49,7 +52,6 @@ wasmparser = "=0.245.1"
 coglet-transform = { path = "../coglet-transform" }
 coglet-factory-host = { path = "../../coglets/factory/host" }
 coglet-llm = { path = "../coglet-llm", features = ["runtime-authority"] }
-coglet-trace = { path = "../coglet-trace" }
 rusqlite = { version = "0.38", features = ["bundled"] }
 coglet-hub = { path = "../coglet-hub" }
 coglet-proto = { path = "../coglet-proto" }

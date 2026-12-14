@@ -1,5 +1,5 @@
+use coglet_runtime::trace::journal_query::{self as jq, Error, Limits, Query};
 use coglet_runtime::{MockEngine, Runtime};
-use coglet_trace::journal_query::{self as jq, Error, Limits, Query};
 use serde_json::{Value, json};
 
 #[path = "journal_query/profiles.rs"]
@@ -70,9 +70,9 @@ fn limits(bytes: &[u8], records: usize) -> Limits {
 fn thousand_step_fetched_archive_has_independent_exact_ordered_matches_and_count() {
     let (bytes, originals) = recording(1000);
     let dir = tempfile::tempdir().unwrap();
-    let mut store = coglet_trace::Store::open(
+    let mut store = coglet_runtime::trace::Store::open(
         dir.path().join("archive.sqlite"),
-        coglet_trace::Limits::default(),
+        coglet_runtime::trace::Limits::default(),
     )
     .unwrap();
     let id = store.ingest("authorized-run", 123, &bytes).unwrap();

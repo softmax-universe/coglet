@@ -207,8 +207,8 @@ pub fn completed_memory_inbox(
 }
 fn adapter_message_valid(v: &Value) -> bool {
     encode(v).is_ok_and(|b| {
-        coglet_types_current::decode_profile(&b)
-            .is_ok_and(|v| coglet_types_current::validate("inbox-message", &v).is_ok())
+        coglet_types::decode_profile(&b)
+            .is_ok_and(|v| coglet_types::validate("inbox-message", &v).is_ok())
     })
 }
 impl CompletedWorkInboxFence {

@@ -1,6 +1,6 @@
 //! Test-only real native recording and replay inputs, not production CI evidence.
-use coglet_gate::{prediction::TryPrediction, rehearsal::Episode};
 use coglet_hub::build::operator::NativeReplaySuite;
+use coglet_hub::gate::{prediction::TryPrediction, rehearsal::Episode};
 use coglet_runtime::{NativeEngine, Runtime};
 use serde_json::{Value, json};
 pub fn prediction() -> TryPrediction {

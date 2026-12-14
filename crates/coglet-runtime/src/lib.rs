@@ -58,6 +58,8 @@ mod host;
 pub mod invoke_budget;
 mod journal;
 mod log_stream;
+#[cfg(feature = "trace-store")]
+pub mod trace;
 pub use log_stream::{LogAppend, MAX_ENTRY_BYTES};
 pub mod many_bodies;
 #[cfg(unix)]

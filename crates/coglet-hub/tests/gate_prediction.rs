@@ -1,5 +1,7 @@
+#![cfg(feature = "optimizer-operator")]
+#[path = "gate_support/mod.rs"]
 mod common;
-use coglet_gate::prediction::*;
+use coglet_hub::gate::prediction::*;
 use common::*;
 #[test]
 fn failed_live_prediction_automatically_recommends_rollback() {
@@ -90,7 +92,7 @@ fn validation_and_exact_per_mille_threshold() {
     p = prediction();
     let mut extra = rule();
     extra.id = "steady".into();
-    extra.expect[0].value = coglet_gate::statements::Scalar::Integer(0);
+    extra.expect[0].value = coglet_hub::gate::statements::Scalar::Integer(0);
     p.expect.push(extra);
     p.max_surprise_rate = 500;
     assert!(matches!(
