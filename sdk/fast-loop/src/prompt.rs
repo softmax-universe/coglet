@@ -27,6 +27,24 @@ pub struct PromptTail<'a> {
 }
 
 impl StablePrompt<'_> {
+    /// Inject version-aged policy advice into the volatile tail, keeping the
+    /// cacheable system prefix unchanged. Return exclusions to the caller for
+    /// its Factory request; exclusions must not masquerade as planner advice.
+    pub fn build_with_advice(
+        &self,
+        tail: &PromptTail<'_>,
+        advice: &crate::advice::Advice,
+        statements: &[String],
+        set_aside: &[String],
+    ) -> Result<(Map<String, Value>, crate::advice::AdviceReport), serde_json::Error> {
+        let report = advice.report(statements, set_aside);
+        let mut input = self.build(tail)?;
+        let mut user = serde_json::to_value(tail)?;
+        user["for_logos"] = serde_json::to_value(&report.shown)?;
+        input.insert("user".into(), Value::String(serde_json::to_string(&user)?));
+        Ok((input, report))
+    }
+
     /// Build the gateway's existing `system` / `user` string input shape.
     /// Struct declaration order, JSON escaping and the supplied kit order define
     /// the exact UTF-8 bytes. No clock, random ID, or ambient state is consulted.

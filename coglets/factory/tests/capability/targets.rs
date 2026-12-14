@@ -7,6 +7,29 @@ const T1: &str = "11111111111111111111111111111111";
 const T2: &str = "22222222222222222222222222222222";
 const T3: &str = "33333333333333333333333333333333";
 
+#[test]
+fn hardcoded_prose_enters_the_existing_single_repair_path() {
+    let mut h = TestHost::new();
+    let mut target = drone();
+    target["limits"]["max_code_bytes"] = json!(8192);
+    configure_target(&mut h, target);
+    send(&mut h, 1, T1, "describe", "Describe live state", None);
+    reply(
+        &mut h,
+        3,
+        json!({"outcome":"script","description":"Describe","params_schema":{"type":"object"},"code":format!("function run(ctx) {{ return {:?}; }}", "old advice ".repeat(310))}),
+    );
+    assert_eq!(
+        prompt(&h, 1)["diagnostics"]["errors"][0]["code"],
+        "hardcoded_prose"
+    );
+    reply(
+        &mut h,
+        5,
+        json!({"outcome":"script","description":"Read state","params_schema":{"type":"object"},"code":"function run(ctx) { return ctx.state; }"}),
+    );
+    check_outcome(&h, "proposed", "healthy");
+}
 fn drone() -> serde_json::Value {
     json!({
         "runtime_target": "js-sandbox-v1",

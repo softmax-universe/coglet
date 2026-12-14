@@ -200,6 +200,7 @@ pub(crate) fn route<H: Host>(
     ctx: &mut Context<'_, H>,
     own: &str,
     s: &mut Projection,
+    words: &mut super::words::Words,
     events: &[Event],
 ) -> Result<(), HostError> {
     let Some(raw) = ctx.read_file(CONFIG)? else {
@@ -307,17 +308,14 @@ pub(crate) fn route<H: Host>(
         let mut chat = None;
         match e.kind.as_str() {
             super::SAY_KIND => {
-                if e.payload.len() != 1 {
-                    continue;
-                }
-                let Some(text) = e
-                    .payload
-                    .get("text")
-                    .and_then(|v| v.as_text())
-                    .and_then(face_reply)
-                else {
+                let payload = serde_json::to_value(&e.payload).map_err(|_| bad())?;
+                let Some((text, keep)) = super::words::reply(&payload) else {
                     continue;
                 };
+                let Some(text) = face_reply(text) else {
+                    continue;
+                };
+                super::record_keep(ctx, keep)?;
                 chat = Some(text);
             }
             "face.focus" => {
@@ -436,6 +434,11 @@ pub(crate) fn route<H: Host>(
                 s.feature = Some(f);
             }
             _ => unreachable!(),
+        }
+        // The bound applies to all unsolicited chat, including mission and
+        // feature summaries. Status/HUD rendering continues when chat is capped.
+        if chat.is_some() && !words.say() {
+            chat = None;
         }
         if let Some(text) = &chat {
             spoken = Some(SpeechReply {

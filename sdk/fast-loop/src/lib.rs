@@ -18,12 +18,14 @@
 //! manifest `compute` and `wall_time_us` budgets remain the hard bounds on a step.
 //! All loop state lives in one file under `/data`, so replaying the recorded events
 //! and inbox bytes reproduces every effect and every state byte.
+pub mod advice;
 pub mod arc;
 pub mod decision_stream;
 pub mod hyperskill;
 pub mod inbox;
 pub mod policy;
 pub mod prompt;
+pub mod surveyor;
 pub mod tried;
 pub mod watches;
 

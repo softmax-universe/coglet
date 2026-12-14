@@ -171,6 +171,47 @@ impl Host for MemoryHost {
         Ok(())
     }
 }
+#[test]
+fn missing_sensing_is_recorded_without_an_extra_model_request() {
+    let d = driver();
+    let mut h = MemoryHost::default();
+    // Seed a valid outstanding prediction through persisted state to isolate
+    // sensing evidence from the separate surprise action-ban mechanism.
+    let a = PredictedAction {
+        kind: "counter.add".into(),
+        rule: "increment".into(),
+        args: Default::default(),
+        expected: ExpectedResult::Present {
+            pointer: "/count".into(),
+        },
+    };
+    let mut surface = SurfaceState::default();
+    surface.last_sensed = Some(json!({"count":0}));
+    surface.last_action = Some(a.clone());
+    surface.last_expected = Some(a.expected.clone());
+    h.files.insert(
+        SURFACE_STATE_PATH.into(),
+        serde_json::to_vec(&surface).unwrap(),
+    );
+    tick(&d, &mut h, 1, 1);
+    let mut surface: SurfaceState = serde_json::from_slice(&h.files[SURFACE_STATE_PATH]).unwrap();
+    surface.last_sensed = Some(json!({"count":0}));
+    surface.last_action = Some(a.clone());
+    surface.last_expected = Some(a.expected.clone());
+    h.files.insert(
+        SURFACE_STATE_PATH.into(),
+        serde_json::to_vec(&surface).unwrap(),
+    );
+    tick(&d, &mut h, 2, 2);
+    assert_eq!(
+        h.calls.iter().filter(|op| **op == Operation::Log).count(),
+        1
+    );
+    assert_eq!(
+        h.calls.iter().filter(|op| **op == Operation::Llm).count(),
+        0
+    );
+}
 struct Counter;
 impl GuardedController for Counter {
     type Policy = i64;

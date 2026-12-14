@@ -40,12 +40,18 @@ pub struct AcceptedPolicy<P>(VersionedPolicy<P>);
 pub struct PolicyState<P> {
     current: Option<VersionedPolicy<P>>,
     previous: Option<VersionedPolicy<P>>,
+    #[serde(default)]
+    advice: crate::advice::Advice,
+    #[serde(default)]
+    previous_advice: crate::advice::Advice,
 }
 impl<P> Default for PolicyState<P> {
     fn default() -> Self {
         Self {
             current: None,
             previous: None,
+            advice: crate::advice::Advice::default(),
+            previous_advice: crate::advice::Advice::default(),
         }
     }
 }
@@ -63,6 +69,7 @@ impl<P> PolicyState<P> {
     pub fn rollback(&mut self) -> bool {
         if let Some(previous) = self.previous.take() {
             self.current = Some(previous);
+            self.advice = std::mem::take(&mut self.previous_advice);
             true
         } else {
             false
@@ -123,6 +130,8 @@ pub struct Surprise {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SurfaceState {
+    #[serde(default)]
+    pub surveyor: crate::surveyor::Surveyor,
     pub last_sensed: Option<Value>,
     pub last_action: Option<PredictedAction>,
     /// Origin of the outstanding prediction; absent on older checkpoints.
@@ -157,6 +166,11 @@ pub struct SurfaceState {
 pub trait GuardedController {
     type Policy: Serialize + DeserializeOwned;
     fn observation_kind(&self) -> &str;
+    /// Lasting policy statements. IDs in `set_aside` for advice are the full
+    /// statement text; embeddings with separate IDs resolve them here.
+    fn statements(&self, _policy: &Self::Policy) -> Vec<String> {
+        Vec::new()
+    }
     /// Read-only installed policy; no controller callback can install a policy.
     fn fast_step(
         &self,
@@ -227,6 +241,10 @@ impl<C: GuardedController> GuardedLoop<C> {
                             return Err(HostError::InvalidArgument);
                         }
                         surface.policy_version_high_water = update.version;
+                        policy.previous_advice = policy.advice.clone();
+                        policy
+                            .advice
+                            .update(&self.controller.statements(&update.policy), update.version);
                         policy.install(AcceptedPolicy(update));
                         surface.pending = None;
                         surface.escalation_required = false;
@@ -317,6 +335,23 @@ impl<C: GuardedController> GuardedLoop<C> {
                 surface.last_action.as_ref(),
                 surface.last_sensed.as_ref(),
             ) {
+                if let Some(finding) = surface.surveyor.observe(
+                    &hash(before)?,
+                    &action.identity()?,
+                    &hash(&obs)?,
+                    surface.tick,
+                ) {
+                    ctx.log(&coglet_guest_rust::LogEntry {
+                        level: "warn".into(),
+                        message: "missing sensing: identical sensed state and action yielded different outcomes".into(),
+                        fields: std::collections::BTreeMap::from([
+                            ("sensed_hash".into(), coglet_types::Value::Text(finding.sensed_hash)),
+                            ("action_hash".into(), coglet_types::Value::Text(finding.action_hash)),
+                            ("first_outcome".into(), coglet_types::Value::Text(finding.first_outcome)),
+                            ("other_outcome".into(), coglet_types::Value::Text(finding.other_outcome)),
+                        ]),
+                    })?;
+                }
                 let current_origin = surface
                     .last_action_policy_version
                     .zip(policy.current().map(|p| p.version))
@@ -421,6 +456,38 @@ impl<C: GuardedController> GuardedLoop<C> {
             surface.escalation_required |= must_escalate;
             if surface.escalation_required && surface.pending.is_none() {
                 surface.asked_again = surface.tried.ask(&situation(&obs)?, surface.tick);
+                let report = policy
+                    .current()
+                    .map(|p| {
+                        let mut aside = p.set_aside.clone();
+                        aside.extend(surface.set_aside_ids.iter().cloned());
+                        policy
+                            .advice
+                            .report(&self.controller.statements(&p.policy), &aside)
+                    })
+                    .unwrap_or_default();
+                if !report.dropped.is_empty() || !report.set_aside.is_empty() {
+                    ctx.log(&coglet_guest_rust::LogEntry {
+                        level: "info".into(),
+                        message: "Factory advice visibility".into(),
+                        fields: std::collections::BTreeMap::from([
+                            (
+                                "dropped".into(),
+                                coglet_types::Value::Text(
+                                    serde_json::to_string(&report.dropped)
+                                        .map_err(|_| HostError::InvalidArgument)?,
+                                ),
+                            ),
+                            (
+                                "set_aside".into(),
+                                coglet_types::Value::Text(
+                                    serde_json::to_string(&report.set_aside)
+                                        .map_err(|_| HostError::InvalidArgument)?,
+                                ),
+                            ),
+                        ]),
+                    })?;
+                }
                 let request_id = ctx.next_id()?;
                 let request = LlmRequest {
                     id: request_id.clone(),
@@ -433,6 +500,11 @@ impl<C: GuardedController> GuardedLoop<C> {
                         (
                             "invariant_surprise".into(),
                             json!(surface.invariant_surprise),
+                        ),
+                        (
+                            "for_logos".into(),
+                            serde_json::to_value(&report.shown)
+                                .map_err(|_| HostError::InvalidArgument)?,
                         ),
                         (
                             "surprise".into(),

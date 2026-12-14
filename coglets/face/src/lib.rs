@@ -7,7 +7,9 @@ use std::collections::BTreeMap;
 pub mod grounding;
 pub mod projection;
 pub mod tools;
+mod words;
 mod work;
+pub use words::MOST_IN_A_ROW;
 
 pub const ID: &str = "coglet:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
 pub const STATE_PATH: &str = "/data/face-state.json";
@@ -27,6 +29,8 @@ pub const MAX_IDENTITY_BYTES: usize = 256;
 #[derive(Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct State {
+    #[serde(default)]
+    words: words::Words,
     #[serde(default, skip_serializing_if = "projection::Projection::is_empty")]
     projection: projection::Projection,
     #[serde(default, skip_serializing_if = "work::WorkState::is_empty")]
@@ -189,7 +193,7 @@ fn say_from_router<H: Host>(
         }
         if index >= state.inbox_cursor && index < end {
             if !projecting {
-                say_row(ctx, own, &row)?;
+                say_row(ctx, own, &mut state.words, &row)?;
             }
             if projecting
                 && matches!(
@@ -219,29 +223,37 @@ fn say_from_router<H: Host>(
     state.inbox_cursor = state.inbox_cursor.max(end);
     Ok(())
 }
+fn record_keep<H: Host>(ctx: &mut Context<'_, H>, keep: Option<&str>) -> Result<(), HostError> {
+    if let Some(instruction) = keep {
+        ctx.log(&coglet_guest_rust::LogEntry {
+            level: "info".into(),
+            message: "Face durable instruction candidate for Factory".into(),
+            fields: BTreeMap::from([("keep".into(), Value::Text(instruction.into()))]),
+        })?;
+    }
+    Ok(())
+}
 fn router_source(source: &str) -> bool {
     source.strip_prefix("hub:").is_some_and(|id| hex_id(id, 64))
 }
 fn say_row<H: Host>(
     ctx: &mut Context<'_, H>,
     own: &str,
+    words: &mut words::Words,
     row: &serde_json::Value,
 ) -> Result<(), HostError> {
     let event = &row["event"];
     let router = event["source"].as_str().is_some_and(router_source);
-    let well_formed = event["kind"] == SAY_KIND
-        && event["payload"]
-            .as_object()
-            .is_some_and(|payload| payload.len() == 1);
-    let (true, true, Some(text), Some(correlation)) = (
+    let (true, true, Some((text, keep)), Some(correlation)) = (
         router,
-        well_formed,
-        event["payload"]["text"].as_str(),
+        event["kind"] == SAY_KIND,
+        words::reply(&event["payload"]),
         event["correlation_id"].as_str(),
     ) else {
         return Ok(());
     };
-    if text.trim().is_empty() || text.len() > MAX_TEXT_BYTES {
+    record_keep(ctx, keep)?;
+    if !words.say() {
         return Ok(());
     }
     let id = ctx.next_id()?;
@@ -431,17 +443,6 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
     } else {
         Vec::new()
     };
-    say_from_router(
-        ctx,
-        &own,
-        &mut state,
-        events,
-        &mut work_events,
-        &mut projection_events,
-        projecting,
-    )?;
-    projection::route(ctx, &own, &mut state.projection, &projection_events)?;
-    route_tools(ctx, &own, &mut state, &work_events)?;
     for event in events {
         if !matches!(
             event.kind.as_str(),
@@ -516,6 +517,9 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         if transcript.len() > 16384 {
             return Err(HostError::InvalidArgument);
         }
+        if !transcript.trim().is_empty() {
+            state.words.human_replied();
+        }
         if projecting || capture.provider || transcript.trim().is_empty() {
             continue;
         }
@@ -542,6 +546,23 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
             correlation_id: event.correlation_id.clone(),
         })?;
     }
+    say_from_router(
+        ctx,
+        &own,
+        &mut state,
+        events,
+        &mut work_events,
+        &mut projection_events,
+        projecting,
+    )?;
+    projection::route(
+        ctx,
+        &own,
+        &mut state.projection,
+        &mut state.words,
+        &projection_events,
+    )?;
+    route_tools(ctx, &own, &mut state, &work_events)?;
     let bytes = serde_json::to_vec(&state).map_err(|e| HostError::Encoding(e.to_string()))?;
     if bytes.len() > MAX_STATE_BYTES {
         return Err(HostError::ResourceExhausted);
