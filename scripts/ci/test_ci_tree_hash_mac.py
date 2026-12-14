@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Comprehensive unit tests for Softmax Mac deterministic tree-hash & merge_group reuse."""
+"""Softmax Mac suite coverage for the shared ci_tree_hash engine."""
 from __future__ import annotations
 
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -12,13 +12,21 @@ import sys
 import tempfile
 import threading
 import unittest
+import urllib.request
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import softmax_mac_paths  # noqa: E402
-import softmax_mac_tree_hash as th  # noqa: E402
+import ci_tree_hash as th  # noqa: E402
+from ci_inputs import StripCrossOriginAuthRedirectHandler  # noqa: E402
+from test_ci_tree_hash import _MockGitHubServer  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
+MAC = "softmax-mac"
+
+
+def _is_input(path: str) -> bool:
+    return th.is_suite_tree_input(MAC, path)
 
 
 def _make_attestation_zip(payload: dict) -> bytes:
@@ -52,85 +60,6 @@ def _macos_steps(
     return steps
 
 
-class _MockGitHubServer:
-    """Two local HTTP servers simulating api.github.com and cross-origin blob storage."""
-
-    def __init__(self):
-        self.routes: dict[str, tuple[int, dict | bytes, dict[str, str]]] = {}
-        self.blob_requests: list[dict[str, str]] = []
-        self.api_requests: list[dict[str, str]] = []
-        parent = self
-
-        class ApiHandler(BaseHTTPRequestHandler):
-            def do_GET(self):
-                parent.api_requests.append(
-                    {"path": self.path, "auth": self.headers.get("Authorization", "")}
-                )
-                entry = parent.routes.get(self.path)
-                if entry is None:
-                    self.send_response(404)
-                    self.end_headers()
-                    self.wfile.write(b'{"message":"not found"}')
-                    return
-                status, body, extra_headers = entry
-                self.send_response(status)
-                for k, v in extra_headers.items():
-                    self.send_header(k, v)
-                if isinstance(body, dict):
-                    raw = json.dumps(body).encode("utf-8")
-                    self.send_header("Content-Type", "application/json")
-                else:
-                    raw = body
-                self.end_headers()
-                self.wfile.write(raw)
-
-            def log_message(self, fmt, *args):
-                return
-
-        class BlobHandler(BaseHTTPRequestHandler):
-            def do_GET(self):
-                auth = self.headers.get("Authorization", "")
-                parent.blob_requests.append({"path": self.path, "auth": auth})
-                # Simulate Azure Blob Storage rejecting leaked GitHub Bearer tokens!
-                if auth:
-                    self.send_response(400)
-                    self.end_headers()
-                    self.wfile.write(b"AuthenticationFailed: Authorization header not allowed")
-                    return
-                entry = parent.routes.get(f"blob:{self.path}")
-                if entry is None:
-                    self.send_response(404)
-                    self.end_headers()
-                    return
-                status, body, extra_headers = entry
-                self.send_response(status)
-                for k, v in extra_headers.items():
-                    self.send_header(k, v)
-                self.end_headers()
-                self.wfile.write(body if isinstance(body, bytes) else json.dumps(body).encode())
-
-            def log_message(self, fmt, *args):
-                return
-
-        self.api_httpd = HTTPServer(("127.0.0.1", 0), ApiHandler)
-        self.blob_httpd = HTTPServer(("127.0.0.1", 0), BlobHandler)
-        self.api_base = f"http://127.0.0.1:{self.api_httpd.server_port}"
-        self.blob_base = f"http://127.0.0.1:{self.blob_httpd.server_port}"
-        self._t1 = threading.Thread(target=self.api_httpd.serve_forever, daemon=True)
-        self._t2 = threading.Thread(target=self.blob_httpd.serve_forever, daemon=True)
-
-    def __enter__(self):
-        self._t1.start()
-        self._t2.start()
-        return self
-
-    def __exit__(self, exc_type, exc, tb):
-        self.api_httpd.shutdown()
-        self.blob_httpd.shutdown()
-        self.api_httpd.server_close()
-        self.blob_httpd.server_close()
-
-
 class TreeHashDeterminismTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -162,24 +91,24 @@ class TreeHashDeterminismTests(unittest.TestCase):
 
     def test_every_softmax_mac_path_is_a_tree_input(self):
         for f in softmax_mac_paths.FILES:
-            self.assertTrue(th.is_tree_input(f), f)
+            self.assertTrue(_is_input(f), f)
         for prefix in softmax_mac_paths.PREFIXES:
-            self.assertTrue(th.is_tree_input(prefix + "example.txt"), prefix)
-        self.assertTrue(th.is_tree_input("apps/softmax-mac/Package.resolved"))
-        self.assertTrue(th.is_tree_input("Package.resolved"))
-        self.assertTrue(th.is_tree_input("spec/tests/Gemfile.lock"))
-        self.assertTrue(th.is_tree_input("spec/tests/reference_cddl.py"))
-        self.assertTrue(th.is_tree_input("spec/tests/reference_cddl.rb"))
-        self.assertTrue(th.is_tree_input("docs/adr/0003-determinism-rules.md"))
-        self.assertTrue(th.is_tree_input("crates/coglet-engine/src/nancanon.rs"))
-        self.assertTrue(th.is_tree_input("crates/coglet-runtime/examples/qualify_apple_guest.rs"))
-        self.assertTrue(th.is_tree_input("codegen/swift.py"))
-        self.assertFalse(th.is_tree_input("docs/adr/0031.md"))
-        self.assertTrue(th.is_tree_input("crates/coglet-hub/src/lib.rs"))
-        self.assertFalse(th.is_tree_input(".github/workflows/wamr-platforms.yml"))
+            self.assertTrue(_is_input(prefix + "example.txt"), prefix)
+        self.assertTrue(_is_input("apps/softmax-mac/Package.resolved"))
+        self.assertTrue(_is_input("Package.resolved"))
+        self.assertTrue(_is_input("spec/tests/Gemfile.lock"))
+        self.assertTrue(_is_input("spec/tests/reference_cddl.py"))
+        self.assertTrue(_is_input("spec/tests/reference_cddl.rb"))
+        self.assertTrue(_is_input("docs/adr/0003-determinism-rules.md"))
+        self.assertTrue(_is_input("crates/coglet-engine/src/nancanon.rs"))
+        self.assertTrue(_is_input("crates/coglet-runtime/examples/qualify_apple_guest.rs"))
+        self.assertTrue(_is_input("codegen/swift.py"))
+        self.assertFalse(_is_input("docs/adr/0031.md"))
+        self.assertTrue(_is_input("crates/coglet-hub/src/lib.rs"))
+        self.assertFalse(_is_input(".github/workflows/wamr-platforms.yml"))
 
     def test_unrelated_commits_preserve_hash_while_mac_edits_and_modes_change_it(self):
-        h0 = th.compute_tree_hash(self.repo, "HEAD")
+        h0 = th.compute_suite_tree_hash(self.repo, MAC, "HEAD")
         self.assertRegex(h0, r"^[0-9a-f]{64}$")
 
         # Unrelated docs and other workflow commits must NOT alter the hash.
@@ -188,32 +117,32 @@ class TreeHashDeterminismTests(unittest.TestCase):
         self._write(".github/workflows/swift.yml", "name: swift\n")
         self.git("add", ".")
         self.git("commit", "-m", "unrelated")
-        h_unrelated = th.compute_tree_hash(self.repo, "HEAD")
+        h_unrelated = th.compute_suite_tree_hash(self.repo, MAC, "HEAD")
         self.assertEqual(h0, h_unrelated)
 
         # Changing file content in apps/softmax-mac MUST alter the hash.
         self._write("apps/softmax-mac/Sources/App.swift", "struct App { let x = 1 }\n")
         self.git("add", ".")
         self.git("commit", "-m", "mac edit")
-        h_edited = th.compute_tree_hash(self.repo, "HEAD")
+        h_edited = th.compute_suite_tree_hash(self.repo, MAC, "HEAD")
         self.assertNotEqual(h0, h_edited)
 
         # Changing executable mode bit (100644 -> 100755) without changing blob content MUST alter hash.
         script = self._write("apps/softmax-mac/scripts/run.sh", "#!/bin/sh\necho hi\n", executable=False)
         self.git("add", ".")
         self.git("commit", "-m", "add script non-exec")
-        h_non_exec = th.compute_tree_hash(self.repo, "HEAD")
+        h_non_exec = th.compute_suite_tree_hash(self.repo, MAC, "HEAD")
         script.chmod(0o755)
         self.git("add", ".")
         self.git("commit", "-m", "chmod +x")
-        h_exec = th.compute_tree_hash(self.repo, "HEAD")
+        h_exec = th.compute_suite_tree_hash(self.repo, MAC, "HEAD")
         self.assertNotEqual(h_non_exec, h_exec)
 
         # Unusual filenames (spaces & newlines) are hashed losslessly.
         self._write("apps/softmax-mac/Sources/with space\nand newline.swift", "let y = 2\n")
         self.git("add", ".")
         self.git("commit", "-m", "unusual filename")
-        h_unusual = th.compute_tree_hash(self.repo, "HEAD")
+        h_unusual = th.compute_suite_tree_hash(self.repo, MAC, "HEAD")
         self.assertNotEqual(h_exec, h_unusual)
 
     def test_hub_non_build_edits_preserve_hash_but_helper_edits_invalidate(self):
@@ -237,20 +166,20 @@ class TreeHashDeterminismTests(unittest.TestCase):
             self._write(path, "initial\n")
         self.git("add", ".")
         self.git("commit", "-m", "hub inputs")
-        previous = th.compute_tree_hash(self.repo, "HEAD")
+        previous = th.compute_suite_tree_hash(self.repo, MAC, "HEAD")
         for path in excluded + included:
             with self.subTest(path=path):
                 selected = path in included
-                self.assertEqual(th.is_tree_input(path), selected)
+                self.assertEqual(_is_input(path), selected)
                 self._write(path, "changed\n")
                 self.git("add", ".")
                 self.git("commit", "-m", "edit " + path)
-                current = th.compute_tree_hash(self.repo, "HEAD")
+                current = th.compute_suite_tree_hash(self.repo, MAC, "HEAD")
                 self.assertEqual(previous == current, not selected)
                 previous = current
 
     def test_real_checkout_computes_nonempty_hash(self):
-        real_hash = th.compute_tree_hash(ROOT, "HEAD")
+        real_hash = th.compute_suite_tree_hash(ROOT, MAC, "HEAD")
         self.assertRegex(real_hash, r"^[0-9a-f]{64}$")
 
     def test_empty_mac_tree_fails_closed(self):
@@ -263,7 +192,7 @@ class TreeHashDeterminismTests(unittest.TestCase):
             subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
             subprocess.run(["git", "-C", str(repo), "commit", "-qm", "docs"], check=True)
             with self.assertRaises(ValueError):
-                th.compute_tree_hash(repo, "HEAD")
+                th.compute_suite_tree_hash(repo, MAC, "HEAD")
 
 
 class ReuseVerificationTests(unittest.TestCase):
@@ -279,7 +208,7 @@ class ReuseVerificationTests(unittest.TestCase):
         subprocess.run(["git", "-C", str(self.repo), "add", "."], check=True)
         subprocess.run(["git", "-C", str(self.repo), "commit", "-qm", "c1"], check=True)
         self.c1 = subprocess.check_output(["git", "-C", str(self.repo), "rev-parse", "HEAD"], text=True).strip()
-        self.tree_hash = th.compute_tree_hash(self.repo, self.c1)
+        self.tree_hash = th.compute_suite_tree_hash(self.repo, MAC, self.c1)
         self.repo_slug = "softmax-universe/coglet"
 
     def _register_valid_artifact_run(
@@ -292,14 +221,14 @@ class ReuseVerificationTests(unittest.TestCase):
         head_repo_full_name: str = "softmax-universe/coglet",
         run_conclusion: str = "success",
         macos_conclusion: str = "success",
-        workflow_path: str = th.WORKFLOW_PATH,
+        workflow_path: str = th.WORKFLOW_PATHS[MAC],
         xcframework: bool = False,
         ui_app: bool = True,
         runtime_host: bool = True,
         attestation_tree_hash: str | None = None,
         attestation_run_id: int | None = None,
     ):
-        art_name = th.artifact_name_for_hash(self.tree_hash)
+        art_name = th.artifact_name_for_suite_hash(MAC, self.tree_hash)
         srv.routes[f"/repos/{self.repo_slug}/actions/artifacts?name={art_name}&per_page=20"] = (
             200,
             {
@@ -331,6 +260,7 @@ class ReuseVerificationTests(unittest.TestCase):
         zip_bytes = _make_attestation_zip(
             {
                 "schema": 1,
+                "suite": MAC,
                 "tree_hash": attestation_tree_hash or self.tree_hash,
                 "checked_out_sha": self.c1,
                 "event_name": "pull_request",
@@ -396,6 +326,7 @@ class ReuseVerificationTests(unittest.TestCase):
         with _MockGitHubServer() as srv:
             self._register_valid_artifact_run(srv, xcframework=False)
             ok, msg = th.check_reuse(
+                suite=MAC,
                 repo_slug=self.repo_slug,
                 tree_hash=self.tree_hash,
                 token="ghs_secret_token",
@@ -424,6 +355,7 @@ class ReuseVerificationTests(unittest.TestCase):
             with self.subTest(case=label), _MockGitHubServer() as srv:
                 self._register_valid_artifact_run(srv, **kwargs)
                 ok, _ = th.check_reuse(
+                suite=MAC,
                     repo_slug=self.repo_slug,
                     tree_hash=self.tree_hash,
                     token="ghs_secret",
@@ -438,6 +370,7 @@ class ReuseVerificationTests(unittest.TestCase):
         with _MockGitHubServer() as srv:
             self._register_valid_artifact_run(srv, run_id=1001)
             ok, _ = th.check_reuse(
+                suite=MAC,
                 repo_slug=self.repo_slug,
                 tree_hash=self.tree_hash,
                 token="ghs_secret",
@@ -448,13 +381,14 @@ class ReuseVerificationTests(unittest.TestCase):
             self.assertFalse(ok)
 
         # 2. Expired artifact is rejected.
-        art_name = th.artifact_name_for_hash(self.tree_hash)
+        art_name = th.artifact_name_for_suite_hash(MAC, self.tree_hash)
         with _MockGitHubServer() as srv:
             self._register_valid_artifact_run(srv, run_id=1001)
             srv.routes[f"/repos/{self.repo_slug}/actions/artifacts?name={art_name}&per_page=20"][1][
                 "artifacts"
             ][0]["expired"] = True
             ok, _ = th.check_reuse(
+                suite=MAC,
                 repo_slug=self.repo_slug,
                 tree_hash=self.tree_hash,
                 token="ghs_secret",
@@ -473,6 +407,7 @@ class ReuseVerificationTests(unittest.TestCase):
                     s for s in steps if s["name"] != missing_step
                 ]
                 ok, _ = th.check_reuse(
+                suite=MAC,
                     repo_slug=self.repo_slug,
                     tree_hash=self.tree_hash,
                     token="ghs_secret",
@@ -487,6 +422,7 @@ class ReuseVerificationTests(unittest.TestCase):
             zf.writestr(th.ATTESTATION_FILENAME, "A" * (th.MAX_ATTESTATION_BYTES + 1024))
         ok_bomb, reason = th._verify_attestation_zip(
             huge_buf.getvalue(),
+            expected_suite=MAC,
             expected_tree_hash=self.tree_hash,
             expected_run_id=1001,
             require_xcframework=False,
@@ -495,8 +431,8 @@ class ReuseVerificationTests(unittest.TestCase):
         self.assertIn("size cap", reason)
 
         # 5. Same-host https -> http scheme downgrade strips Authorization header.
-        handler = th.StripCrossOriginAuthRedirectHandler()
-        orig_req = th.urllib.request.Request(
+        handler = StripCrossOriginAuthRedirectHandler()
+        orig_req = urllib.request.Request(
             "https://api.example.test/download",
             headers={"Authorization": "Bearer secret"},
         )
@@ -510,6 +446,7 @@ class ReuseVerificationTests(unittest.TestCase):
         with _MockGitHubServer() as srv:
             self._register_valid_artifact_run(srv, xcframework=False)
             ok, _ = th.check_reuse(
+                suite=MAC,
                 repo_slug=self.repo_slug,
                 tree_hash=self.tree_hash,
                 token="ghs_secret",
@@ -522,6 +459,7 @@ class ReuseVerificationTests(unittest.TestCase):
         with _MockGitHubServer() as srv:
             self._register_valid_artifact_run(srv, xcframework=True)
             ok, msg = th.check_reuse(
+                suite=MAC,
                 repo_slug=self.repo_slug,
                 tree_hash=self.tree_hash,
                 token="ghs_secret",
@@ -536,6 +474,7 @@ class ReuseVerificationTests(unittest.TestCase):
         with _MockGitHubServer() as srv:
             self._register_valid_artifact_run(srv, ui_app=False, runtime_host=True)
             ok_ui_required, _ = th.check_reuse(
+                suite=MAC,
                 repo_slug=self.repo_slug,
                 tree_hash=self.tree_hash,
                 token="ghs_secret",
@@ -551,6 +490,7 @@ class ReuseVerificationTests(unittest.TestCase):
                 attestation=True, xcframework=False, ui_app=True, runtime_host=True
             )
             ok_forged_steps, _ = th.check_reuse(
+                suite=MAC,
                 repo_slug=self.repo_slug,
                 tree_hash=self.tree_hash,
                 token="ghs_secret",
@@ -565,6 +505,7 @@ class ReuseVerificationTests(unittest.TestCase):
         with _MockGitHubServer() as srv:
             self._register_valid_artifact_run(srv, ui_app=False, runtime_host=True)
             ok_runtime_reuse, msg = th.check_reuse(
+                suite=MAC,
                 repo_slug=self.repo_slug,
                 tree_hash=self.tree_hash,
                 token="ghs_secret",
@@ -578,6 +519,7 @@ class ReuseVerificationTests(unittest.TestCase):
         with _MockGitHubServer() as srv:
             self._register_valid_artifact_run(srv, ui_app=False, runtime_host=False)
             ok_missing_runtime, _ = th.check_reuse(
+                suite=MAC,
                 repo_slug=self.repo_slug,
                 tree_hash=self.tree_hash,
                 token="ghs_secret",
@@ -602,6 +544,7 @@ class ReuseVerificationTests(unittest.TestCase):
                     ],
                 }
                 ok_bad_snap, _ = th.check_reuse(
+                suite=MAC,
                     repo_slug=self.repo_slug,
                     tree_hash=self.tree_hash,
                     token="ghs_secret",
@@ -612,7 +555,7 @@ class ReuseVerificationTests(unittest.TestCase):
                 self.assertFalse(ok_bad_snap)
 
     def test_commit_fallback_accepts_push_but_never_pull_request_head_sha(self):
-        art_name = th.artifact_name_for_hash(self.tree_hash)
+        art_name = th.artifact_name_for_suite_hash(MAC, self.tree_hash)
         for event, expected in [("pull_request", False), ("push", True)]:
             with self.subTest(event=event), _MockGitHubServer() as srv:
                 srv.routes[f"/repos/{self.repo_slug}/actions/artifacts?name={art_name}&per_page=20"] = (
@@ -641,7 +584,7 @@ class ReuseVerificationTests(unittest.TestCase):
                         "id": 3003,
                         "status": "completed",
                         "conclusion": "success",
-                        "path": th.WORKFLOW_PATH,
+                        "path": th.WORKFLOW_PATHS[MAC],
                         "event": event,
                         "repository": {"full_name": self.repo_slug},
                         "head_repository": {"full_name": self.repo_slug},
@@ -666,6 +609,7 @@ class ReuseVerificationTests(unittest.TestCase):
                     {},
                 )
                 ok, _ = th.check_reuse(
+                suite=MAC,
                     repo_slug=self.repo_slug,
                     tree_hash=self.tree_hash,
                     token="ghs_secret",
@@ -680,8 +624,8 @@ class ReuseVerificationTests(unittest.TestCase):
         res = subprocess.run(
             [
                 sys.executable,
-                str(ROOT / "scripts/ci/softmax_mac_tree_hash.py"),
-                "check-reuse",
+                str(ROOT / "scripts/ci/ci_tree_hash.py"),
+                "check-reuse", "--suite", MAC,
                 "--repo",
                 self.repo_slug,
                 "--tree-hash",
