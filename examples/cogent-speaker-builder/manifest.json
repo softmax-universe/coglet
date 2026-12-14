@@ -87,6 +87,8 @@
           "counter.state",
           "user.request",
           "user.steer",
+          "user.barge_in",
+          "user.stop_gen",
           "world.observation",
           "world.surprise",
           "slow.start",
@@ -144,8 +146,10 @@
         "slow.route",
         "slow.start",
         "slow.step",
+        "user.barge_in",
         "user.request",
         "user.steer",
+        "user.stop_gen",
         "world.observation",
         "world.surprise"
       ]
