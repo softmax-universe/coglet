@@ -391,6 +391,59 @@ fn corrupt_snapshots_are_rejected() {
     assert!(TemporalTimeline::from_json(&v.to_string()).is_err());
 }
 
+/// A snapshot whose allocation cursors or clock disagree with its history would panic on
+/// restore (`next_event == 0`), reuse and overwrite archived IDs (rewound `next_l1`/`next_l2`),
+/// or accept appends the original refused (stale `last_ms`). All must be rejected up front.
+#[test]
+fn snapshot_cursors_and_clock_must_match_history() {
+    let mut t = TemporalTimeline::default();
+    feed(&mut t, 300, &Hooks::default());
+    assert!(!t.l2().is_empty());
+    let good: serde_json::Value = serde_json::from_str(&t.to_json().unwrap()).unwrap();
+    let last = good["last_ms"].as_u64().unwrap();
+    let mutate = |f: &dyn Fn(&mut serde_json::Value)| {
+        let mut v = good.clone();
+        f(&mut v);
+        TemporalTimeline::from_json(&v.to_string())
+    };
+    assert_eq!(
+        mutate(&|v| v["next_event"] = 0.into()),
+        Err(TemporalError::Corrupt("next_event"))
+    );
+    assert!(mutate(&|v| v["next_l1"] = 1.into()).is_err());
+    assert!(mutate(&|v| v["next_l2"] = 1.into()).is_err());
+    let l1 = good["next_l1"].as_u64().unwrap();
+    assert!(
+        mutate(&|v| v["next_l1"] = (l1 + 1).into()).is_err(),
+        "gap in ids"
+    );
+    assert_eq!(
+        mutate(&|v| v["last_ms"] = serde_json::Value::Null),
+        Err(TemporalError::Corrupt("last_ms"))
+    );
+    assert_eq!(
+        mutate(&|v| v["last_ms"] = 0.into()),
+        Err(TemporalError::Corrupt("last_ms"))
+    );
+    assert_eq!(
+        mutate(&|v| v["last_ms"] = (last + 1).into()),
+        Err(TemporalError::Corrupt("last_ms"))
+    );
+    assert_eq!(
+        mutate(&|v| v["l0"][0]["at_ms"] = (last + 5).into()),
+        Err(TemporalError::Corrupt("event time order"))
+    );
+    assert!(mutate(&|v| v["l1"][0]["id"] = "s1-01".into()).is_err());
+    // The untouched snapshot still restores and then refuses a regressed append like the original.
+    let mut back = TemporalTimeline::from_json(&good.to_string()).unwrap();
+    assert_eq!(
+        back.append(last - 1, "late"),
+        Err(TemporalError::ClockRegressed)
+    );
+    back.append(last, "same-ms").unwrap();
+    back.validate().unwrap();
+}
+
 #[test]
 fn append_validation_and_config_validation() {
     let mut t = TemporalTimeline::default();
