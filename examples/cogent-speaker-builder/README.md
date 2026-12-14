@@ -12,7 +12,7 @@ From the repository root, with Python 3.10+ and `jsonschema==4.23.0` installed:
 python3 examples/cogent-speaker-builder/check.py
 ```
 
-The six named unittest checks validate every embedded guest manifest against
+The seven named unittest checks validate every embedded guest manifest against
 [the frozen manifest schema](../../spec/manifest.schema.json), resolving all
 references from checked-in schemas only. No network, compiler, Wasm engine,
 model, browser or wall clock is used. The docs CI job runs this same command.

@@ -143,7 +143,7 @@ def replay(config, trace):
                       if event['source'] == wake['source'] and event['event'] == wake['event'])
         for at, cause in inputs:
             scheduled.append((at, order, wake['target'], wake['event'], cause))
-    return [(at, target, event, cause) for at, _, target, event, cause in sorted(scheduled)]
+    return [(at, target, event, cause) for at, _, target, event, cause in sorted(scheduled, key=lambda row: row[:2])]
 
 
 def load():
@@ -198,6 +198,12 @@ class WakeReplayTests(unittest.TestCase):
                 mutate(config)
                 with self.assertRaises((ValueError, __import__('jsonschema').ValidationError)):
                     validate(config)
+
+    def test_same_time_events_keep_numeric_recording_order(self):
+        trace = {'start': 0, 'end': 1, 'events': [
+            {'at': 1, 'source': SOURCE, 'event': 'speech.end'} for _ in range(12)]}
+        self.assertEqual(replay(load(), trace), [
+            (1, 'speaker', 'speech.end', f'event:{i}') for i in range(12)])
 
     def test_malformed_recording(self):
         for mutate in [lambda t: t.update(start=-1),
