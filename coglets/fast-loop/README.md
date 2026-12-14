@@ -12,6 +12,10 @@ Terminals use schema-validated ABI `runtime.inbox`; bounded reads and independen
 
 Acceptance: `cargo test --locked -p coglet-fast-loop-reference` exercises public-entry routing and real WAMR/Wasmtime traces twice each, comparing all state/effect bytes. `--nocapture` prints request-handle timing: the 50ms guest budget excludes admission and physical completion.
 
+## Scope-checked skill bundles (opt-in)
+
+`routing::skill_scope` is pure-data selection over already-installed skills. If `/code/live-skill-scope.json` exists, each reflex/step lookup must pass its scope (adapter kinds any-of, domain tags any-of, required capabilities and preconditions all-of, negative exclusions refuse) plus revision/verification checks; otherwise the router stages `slow.route {reason:"skill_scope_refused", scope}` and no body action. A malformed or oversize catalog refuses closed. No file means unchanged behavior. Opting in requires existing `/code/live-safety.json` revision bindings and an available safety snapshot: absent revision evidence refuses. Context and verified-revision atoms are installer-declared metadata, not a verifier or live capability discovery. `Router::bundle` returns a composite's ordered member set (DAG; diamonds dedupe; cycles, unknown/stale/unverified members, and node/edge/depth/work/output bounds refuse atomically) and `Snapshot::replay` re-derives any outcome from digests of its inputs. Records are metadata, never code or authorization; adapter grants still gate effects. Acceptance: `cargo test --locked -p coglet-fast-loop-reference --test skill_scope`.
+
 ## Fast concierge
 
 Novel authenticated requests use the bounded `concierge` gateway route. Status and reflexes stay local. A first-round context request can read one local factory summary. Fast stages `face.say` and may stage a [Slow handoff](../fast-loop-work/README.md).

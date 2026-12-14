@@ -61,3 +61,10 @@ Isolated skill records miss higher-order relationships—many real tasks require
 ## Acceptance Criteria
 
 - [x] Unit tests (`cargo test -p coglet-fast-loop --test hyperskill`) verify multi-skill hyperedge retrieval returns coordinated skill bundles for composite tasks and blocks out-of-scope skills cleanly.
+
+## Closeout (empirical)
+
+Delivered, bounded: `coglets/fast-loop/src/skill_scope.rs` plus a minimal lookup/API hook in `routing.rs`. Scope profiles (`adapter_kinds`, `domain_tags`, `required_capabilities`, `negative_exclusions`, `preconditions`) gate the existing guest-local skill lookup (`Router::run`) and `Router::bundle` returns coordinated composite bundles (members before composites, deduplicated, DAG). Refusals are typed and atomic: missing capability/precondition, negative match, domain/adapter mismatch, stale/unverified revision, unknown/uninstalled member, cycle, node/edge/depth/work/output bounds. `Snapshot::replay` reproduces outcomes from input digests. Tests: `cargo test --locked -p coglet-fast-loop-reference --test skill_scope` (pure selector cases plus the exported `wake` path).
+
+Not delivered: SQLite hyperedge tables (a bounded JSON catalog in the guest's `/code` is used instead), precondition/postcondition *inference* or verification (atoms are declared facts), automatic hypergraph growth or execution of composites, Factory capsule schema changes (catalog is a separate installed file), any authority grant.
+
