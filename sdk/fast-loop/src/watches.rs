@@ -491,6 +491,7 @@ impl<C: Controller<Obs = Value>, K: Kernels> Adapter<'_, C, K> {
             ..
         } = &mut *s;
         let mut chosen = None;
+        let mut updates = Vec::new();
         for law in self.rules.pinned_laws.iter().chain(laws.values()) {
             b.charge(1)?;
             let mut m = law_memory.get(&law.name).cloned().unwrap_or(LawMemory {
@@ -549,23 +550,28 @@ impl<C: Controller<Obs = Value>, K: Kernels> Adapter<'_, C, K> {
                     };
                     let mutation = step.filter(|s| !matches!(s, Step::Act { .. })).cloned();
                     m.cursor = (cursor + 1 < law.program.len()).then_some(cursor + 1);
-                    chosen = Some((law.name.clone(), m, command, mutation, firing));
+                    chosen = Some((
+                        law.name.clone(),
+                        command,
+                        mutation,
+                        firing.then_some(m.fired),
+                    ));
                     // Continue observing later laws for retirement and rearm,
                     // but execute only the first eligible program.
-                    continue;
                 }
             }
-            law_memory.insert(law.name.clone(), m);
+            updates.push((law.name.clone(), m));
         }
+        // Commit observations only after every metered predicate succeeds.
+        s.law_memory.extend(updates);
         s.previous = Some(previous);
-        if let Some((name, m, command, mutation, firing)) = chosen {
+        if let Some((name, command, mutation, firing)) = chosen {
             *self.law_active.borrow_mut() = true;
-            if firing {
+            if let Some(fired) = firing {
                 self.journal
                     .borrow_mut()
-                    .push(json!({"reason":format!("law:{name}"),"tick":tick,"firing":m.fired}));
+                    .push(json!({"reason":format!("law:{name}"),"tick":tick,"firing":fired}));
             }
-            s.law_memory.insert(name.clone(), m);
             if let Some(step) = mutation {
                 let result = s.apply(&step, self.rules);
                 self.journal.borrow_mut().push(

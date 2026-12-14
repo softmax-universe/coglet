@@ -506,6 +506,26 @@ fn earlier_law_does_not_hide_later_retirement_or_rearm() {
     assert_eq!(reasons(&s, "law:stop"), 0);
 }
 #[test]
+fn exhausted_later_predicate_does_not_partially_commit_law_memory() {
+    let mut retiring = law();
+    retiring.name = "retiring".into();
+    retiring.until = Some(literal(json!(true)));
+    let mut expensive = law();
+    expensive.name = "expensive".into();
+    expensive.until = Some(literal(json!("x".repeat(10000))));
+    let d = driver(Rules {
+        pinned_laws: vec![law(), retiring, expensive],
+        ..Rules::default()
+    });
+    let mut s = Sim::default();
+    tick(&d, &mut s, 1, true, false);
+    let state = d.load(&mut Context::new(&mut s, 2, 2, 7)).unwrap();
+    let state = serde_json::to_value(state).unwrap();
+    assert_eq!(state["rules"]["law_memory"], json!({}));
+    assert_eq!(actions(&s, "fixture.stop"), 0);
+    assert_eq!(actions(&s, "fixture.fallback"), 0);
+}
+#[test]
 fn unselected_large_program_is_not_charged_or_cloned() {
     let mut l = law();
     l.watch = literal(json!(false));
