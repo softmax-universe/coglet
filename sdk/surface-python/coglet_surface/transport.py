@@ -177,12 +177,35 @@ def serve(surface, read_fd, write_fd, *, hello_id=None, configured=None, poll=No
     parser = Frames()
     was_ready = False
     blocked_since = None
+    # Borrow socket descriptors only; stdio/pipe adapters still use read EOF.
+    # Peeking leaves any next fragment in the kernel for the normal parser.
+    try:
+        peer = socket.socket(fileno=read_fd)
+    except OSError:
+        peer = None
+
+    def ended():
+        if surface.state == 'closed':
+            return True
+        if peer is not None:
+            try:
+                if not peer.recv(1, socket.MSG_PEEK):
+                    parser.eof()
+                    return True
+            except BlockingIOError:
+                pass
+        return False
+
     try:
         for fd in old:
             os.set_blocking(fd, False)
         while True:
+            if ended():
+                return
             if poll:
                 poll()
+            if ended():
+                return
             surface.tick()
             pending.revoke(surface.revocation, killed=bool(surface._get('killed')))
             for raw in surface.drain():
@@ -196,6 +219,8 @@ def serve(surface, read_fd, write_fd, *, hello_id=None, configured=None, poll=No
                 blocked_since = None
             readable, writable, _ = select.select([read_fd], [write_fd] if pending else [], [], .01)
             if writable:
+                if ended():
+                    return
                 try:
                     sent = os.write(write_fd, pending.peek())
                 except BlockingIOError:
@@ -212,6 +237,8 @@ def serve(surface, read_fd, write_fd, *, hello_id=None, configured=None, poll=No
                     parser.eof()
                     return
                 for raw in parser.feed(data):
+                    if ended():
+                        return
                     surface.receive(raw)
                     if surface.state == 'ready' and not was_ready:
                         was_ready = True
@@ -221,5 +248,7 @@ def serve(surface, read_fd, write_fd, *, hello_id=None, configured=None, poll=No
         try:
             surface.disconnect()
         finally:
+            if peer is not None:
+                peer.detach()  # The supervisor retains ownership of read_fd.
             for fd, blocking in old.items():
                 os.set_blocking(fd, blocking)
