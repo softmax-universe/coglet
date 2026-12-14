@@ -78,7 +78,7 @@ profile and cannot claim ADR-0033 safety qualification.
 
 Run full installed-push/device-restart/native operational regression suites and
 workspace tests; preserve frozen inputs. Required Linux CI already invokes
-`scripts/ci/cargo-test --test device --locked -p coglet-runtime --features native-engine ` -- device_lifecycle::
+`scripts/ci/cargo-test --test device --locked -p coglet-runtime --features native-engine`
 with `RUST_TEST_THREADS=1`, which includes all seventeen producer tests; no workflow edit
 or new shared CI surface is needed. Verify actual executed counts at exact head.
 

@@ -30,6 +30,16 @@ class ParallelRunnerTests(unittest.TestCase):
         self.assertEqual(sorted(flat), sorted(names))
         self.assertEqual(runner.partition_round_robin(["only"], 8), [["only"]])
 
+    def test_device_ci_invocation_respects_wrapper_cargo_only_contract(self):
+        workflow = (ROOT / ".github/workflows/rust.yml").read_text()
+        step = workflow.split("name: Device lifecycle and ADR-0027 real-daemon restart admission", 1)[1].split("      - name:", 1)[0]
+        command = next(line.strip() for line in step.splitlines() if "scripts/ci/cargo-test " in line)
+        args = command.split()[1:]
+        self.assertNotIn("--", args)
+        self.assertEqual(args[args.index("--test") + 1], "device")
+        self.assertIn("COGLET_PARALLEL_PROCESSES: \"1\"", step)
+        self.assertIn("RUST_TEST_THREADS: \"1\"", step)
+
     def test_has_target_filter_detects_target_flags(self):
         self.assertTrue(runner.has_target_filter(["--locked", "-p", "coglet-runtime", "--test", "device"]))
         self.assertTrue(runner.has_target_filter(["--lib"]))
