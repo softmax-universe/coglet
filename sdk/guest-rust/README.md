@@ -175,6 +175,46 @@ runtime and exercises the real HTTP provider's offline request preparation.
 bash sdk/guest-rust/tests/explicit_state/run.sh
 ```
 
+## History-driven tool presentation (value-only)
+
+`tool_deferral::project` is an opt-in public guest utility, distinct from the
+adapter SDK catalog APIs. Supply an exact `Catalog`/expected `Revision`, logical
+`now`, optional previous time, bounded `History` and explicit tool-ID pins.
+It neither calls `Host` nor changes ABI imports, grants, runtime defaults or
+provider behavior. It does not load or validate schema encodings: supply already
+validated, nonempty bytes. Catalog/history/revision assertions are not authority.
+Execution and provider disclosure still require ordinary independent admission.
+
+Only complete revision-bound history can prove an optional tool unused in the
+inclusive `[start, end]` window (`end == now`). Missing or incomplete history
+preserves every full schema. Required, pinned and invoked tools always stay full;
+all remaining tools become names-only entries, even with spare budget. Entries
+sort by exact UTF-8 tool identity, independent of catalog/pin order. Duplicate or
+unknown IDs, mismatched revisions, invalid/rollback times and exceeded bounds
+refuse the entire projection, including malformed incomplete histories.
+
+`Limits::default()` defines hard ceilings; callers may lower every bound (zero
+is valid). Input-byte accounting counts all supplied string/schema occurrences.
+Output accounting counts catalog ID + revision once, each tool ID once, and each
+emitted schema once. It excludes caller serialization/escaping/separators and is
+not a token estimate. `full_payload_bytes` may exceed the output budget when the
+projected view fits. If all names plus mandatory schemas cannot fit, the result
+is `MandatoryEntriesDoNotFit`, never silent eviction/truncation. The original
+schema slices are borrowed unchanged. Explicitly pin a deferred ID in a later
+projection to show its supplied schema; there is no automatic schema fetch.
+
+Runnable usage and focused acceptance (also buildable on Wasm):
+
+```sh
+cargo run --locked -p coglet-guest-rust --example tool_deferral
+cargo test --locked -p coglet-guest-rust --test tool_deferral
+cargo build --locked -p coglet-guest-rust --lib --target wasm32-wasip1
+```
+
+See [the example](examples/tool_deferral.rs) for complete-empty versus absent
+history and explicit expansion. These are offline presentation/replay tests, not
+runtime/provider execution or cache-hit qualification.
+
 ## Build and test
 
 From the repository root:
