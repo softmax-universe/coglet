@@ -1,5 +1,5 @@
-//! Runnable narrator guest: deterministic diary entries and whole-run compaction requests
-//! over the existing `coglet-memory` diary SDK. Trusted-local component, not an authority:
+//! Runnable narrator guest: deterministic diary entries, whole-run compaction requests and
+//! an opt-in asynchronous `summarize` command (see `summarization`) over the existing `coglet-memory` diary SDK. Trusted-local component, not an authority:
 //! the Trace it keeps is component data, never runtime-journal authentication.
 //!
 //! Commands arrive as ordinary `runtime.inbox` wakes whose immutable inbox row encloses a
@@ -11,6 +11,9 @@ use coglet_memory::diary::{Diary, Trace};
 use serde::{Deserialize, Serialize};
 
 pub mod commands;
+pub mod summarization;
+
+use summarization::Ledger;
 
 pub const DIARY: &str = "/data/narrator-diary.jsonl";
 pub const TRACE: &str = "/data/narrator-trace.jsonl";
@@ -33,7 +36,7 @@ struct Cursor {
     next_offset: u64,
 }
 
-fn invalid<T>(_: T) -> HostError {
+pub(crate) fn invalid<T>(_: T) -> HostError {
     HostError::InvalidArgument
 }
 
@@ -45,8 +48,14 @@ fn read<H: Host>(ctx: &mut Context<'_, H>, path: &str) -> Result<Option<Vec<u8>>
     Ok(bytes)
 }
 
-fn load<H: Host>(ctx: &mut Context<'_, H>) -> Result<(Diary, Trace, Cursor), HostError> {
+fn load<H: Host>(ctx: &mut Context<'_, H>) -> Result<(Diary, Trace, Cursor, Ledger), HostError> {
+    // The ledger exists only once a summarization was staged; absence means none.
+    let ledger = read(ctx, summarization::LEDGER)?;
+    let parsed_ledger = |ledger: Option<Vec<u8>>| {
+        ledger.map_or_else(|| Ok(Ledger::default()), |b| Ledger::parse(&b))
+    };
     match (read(ctx, DIARY)?, read(ctx, TRACE)?, read(ctx, CURSOR)?) {
+        (None, None, None) if ledger.is_some() => Err(HostError::InvalidArgument),
         (None, None, None) => Ok((
             Diary::new(),
             Trace::new(),
@@ -55,6 +64,7 @@ fn load<H: Host>(ctx: &mut Context<'_, H>) -> Result<(Diary, Trace, Cursor), Hos
                 next_index: 0,
                 next_offset: 0,
             },
+            Ledger::default(),
         )),
         (Some(diary), Some(trace), Some(cursor)) => {
             let parsed: Cursor = serde_json::from_slice(&cursor).map_err(invalid)?;
@@ -75,7 +85,19 @@ fn load<H: Host>(ctx: &mut Context<'_, H>) -> Result<(Diary, Trace, Cursor), Hos
             }) {
                 return Err(HostError::InvalidArgument);
             }
-            Ok((Diary::parse(&diary).map_err(invalid)?, trace, parsed))
+            let ledger = parsed_ledger(ledger)?;
+            if ledger
+                .newest_step()
+                .is_some_and(|step| step >= parsed.next_index)
+            {
+                return Err(HostError::InvalidArgument);
+            }
+            Ok((
+                Diary::parse(&diary).map_err(invalid)?,
+                trace,
+                parsed,
+                ledger,
+            ))
         }
         // Partial state is never silently re-initialized.
         _ => Err(HostError::InvalidArgument),
@@ -87,7 +109,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
     if events.is_empty() || events.len() > MAX_BATCH {
         return Err(HostError::ResourceExhausted);
     }
-    let (mut diary, mut trace, mut cursor) = load(ctx)?;
+    let (mut diary, mut trace, mut cursor, mut ledger) = load(ctx)?;
     let mut pending: Vec<(u64, String)> = Vec::new();
     for event in events {
         if event.kind == "runtime.manage_step" {
@@ -125,22 +147,50 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         return Err(HostError::InvalidArgument);
     }
     let mut outputs: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut requests = Vec::new();
     let mut start = cursor.next_offset;
     for ((position, id), (row, end)) in pending.iter().zip(rows) {
         if end - start > MAX_COMMAND_BYTES
             || row["id"].as_str() != Some(id)
-            || row["event"]["kind"] != COMMAND_KIND
+            || ![COMMAND_KIND, summarization::REPLY_KIND]
+                .contains(&row["event"]["kind"].as_str().unwrap_or_default())
         {
             return Err(HostError::InvalidArgument);
         }
         start = end;
         cursor.next_offset = end;
+        if row["event"]["kind"] == summarization::REPLY_KIND {
+            // A reply cannot precede staging: requests in this invocation are not
+            // handed to the host until all rows have validated.
+            if requests.iter().any(|r: &coglet_guest_rust::LlmRequest| {
+                row["event"]["payload"]["request_id"].as_str() == Some(r.id.as_str())
+            }) {
+                continue;
+            }
+            if let Some(done) = summarization::reply(&row, &mut ledger)? {
+                outputs.push(done);
+            }
+            continue;
+        }
         let envelope: commands::Envelope =
             serde_json::from_value(row["event"]["payload"].clone()).map_err(invalid)?;
         if envelope.version != commands::CONTRACT_VERSION {
             return Err(HostError::InvalidArgument);
         }
-        if let Some(body) = commands::apply(*position, envelope.command, &mut diary, &mut trace)? {
+        let body = match envelope.command {
+            commands::Command::Summarize(spec) => summarization::stage(
+                *position,
+                &row,
+                spec,
+                &diary,
+                &mut trace,
+                &mut ledger,
+                &mut requests,
+            )?
+            .or(Some(commands::no_compaction(*position)?)),
+            command => commands::apply(*position, command, &mut diary, &mut trace)?,
+        };
+        if let Some(body) = body {
             outputs.push((output_path(*position), body));
         }
     }
@@ -150,7 +200,16 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         return Err(HostError::ResourceExhausted);
     }
     let cursor = serde_json::to_vec(&cursor).map_err(invalid)?;
+    // Requests are staged exactly once, after the whole batch validated; a refused one is
+    // recorded terminal. Pending custody is written below in the same transaction.
+    summarization::issue(ctx, &mut ledger, requests, &mut outputs)?;
+    if outputs.iter().map(|(_, b)| b.len()).sum::<usize>() > MAX_FILE_BYTES {
+        return Err(HostError::ResourceExhausted);
+    }
     // Validation is complete; the runtime transaction discards all of these if any fails.
+    if !ledger.is_empty() {
+        ctx.write_file(summarization::LEDGER, &ledger.encode()?)?;
+    }
     ctx.write_file(DIARY, &diary)?;
     ctx.write_file(TRACE, &trace)?;
     for (path, body) in &outputs {
