@@ -162,6 +162,7 @@ fn router_envelopes_and_correlated_replies_are_validated() {
 }
 
 #[tokio::test]
+#[allow(clippy::result_large_err)] // tungstenite handshake callback Result<Response, Response>
 async fn mock_relay_chat_and_work_record_round_trip() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();

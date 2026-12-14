@@ -181,10 +181,10 @@ impl Boundary {
         let correlation_id = hex::encode(
             &Sha256::digest(json!([source, kind, id, seq]).to_string().as_bytes())[..16],
         );
-        if frame["message"].get("id").is_some() {
-            if self.pending.len() >= 64 || self.pending.contains_key(id) {
-                return Err(Error::Invalid);
-            }
+        if frame["message"].get("id").is_some()
+            && (self.pending.len() >= 64 || self.pending.contains_key(id))
+        {
+            return Err(Error::Invalid);
         }
         let event = RouterEvent {
             source,
