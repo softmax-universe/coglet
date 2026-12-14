@@ -41,7 +41,7 @@ def running(pid):
     try:
         # A killed orphan may await init's reap; it has no executing code/custody.
         return Path(f'/proc/{pid}/stat').read_text().split(') ', 1)[1][0] != 'Z'
-    except FileNotFoundError:
+    except (FileNotFoundError, ProcessLookupError):
         return False
 
 
