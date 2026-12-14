@@ -73,7 +73,7 @@ final class CompositeScoreTests: XCTestCase {
     }
 
     func testInvalidWeightsAndZeroTotalRejected() throws {
-        for weight: Int64 in [Int64.min, -1, 0] {
+        for weight in [Int64.min, -1, 0] {
             fails(.invalidWeight) { try CompositeScore([component("a", weight)]) }
             fails(.invalidWeight) { try CompositeScore([component("a", 1), component("b", weight)]) }
         }
