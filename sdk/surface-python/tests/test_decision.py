@@ -124,6 +124,44 @@ def test_noul_tie_and_error_escalate():
     assert route_noul(True, threshold=0) == Escalation(EscalationReason.INVALID_ANSWER)
 
 
+def test_custom_containers_refused_without_invoking_methods():
+    from collections.abc import Mapping
+    calls = []
+
+    class ActiveMapping(Mapping):
+        def __iter__(self):
+            calls.append('iter')
+            raise RuntimeError('backend data must not run code')
+
+        def __len__(self):
+            calls.append('len')
+            return 2
+
+        def __getitem__(self, key):
+            calls.append('get')
+            return 500_000
+
+    class ActiveDict(dict):
+        def copy(self):
+            calls.append('copy')
+            raise RuntimeError('must not copy subclass')
+
+    class ActiveList(list):
+        def __iter__(self):
+            calls.append('list iter')
+            raise RuntimeError('must not iterate subclass')
+
+    menu = LegalMenu([('a', 1), ('b', 2)])
+    for distribution in [ActiveMapping(), ActiveDict(a=500_000, b=500_000)]:
+        answer = ChoiceAnswer('a', distribution, 1_000_000)
+        assert menu.select(answer, threshold=0) == Escalation(EscalationReason.INVALID_ANSWER)
+    for entries in [ActiveList([('a', 1), ('b', 2)]),
+                    [ActiveList(['a', 1]), ('b', 2)]]:
+        with pytest.raises(ValueError):
+            LegalMenu(entries)
+    assert calls == []
+
+
 def test_readme_recorded_answer_example():
     # Execute the actual self-contained README block, not a second copy.
     from pathlib import Path

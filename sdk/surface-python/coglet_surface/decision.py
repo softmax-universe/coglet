@@ -5,7 +5,7 @@ Nothing here calls a backend, executes a candidate, or grants authority.
 """
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import Enum
 from typing import Generic, TypeVar
@@ -50,7 +50,7 @@ class ChoiceAnswer:
     Confidence is backend-reported, not a measured calibration guarantee.
     """
     choice: str
-    probabilities: Mapping[str, int]
+    probabilities: dict[str, int]
     confidence: int
 
 
@@ -79,11 +79,11 @@ class LegalMenu(Generic[T]):
     and grants immediately before any eventual effect.
     """
     def __init__(self, entries: Sequence[tuple[str, T]]) -> None:
-        if not isinstance(entries, (list, tuple)) or not 2 <= len(entries) <= 255:
+        if type(entries) not in (list, tuple) or not 2 <= len(entries) <= 255:
             raise ValueError('menu requires 2..255 labelled candidates')
         candidates: dict[str, T] = {}
         for entry in entries:
-            if not isinstance(entry, (list, tuple)) or len(entry) != 2:
+            if type(entry) not in (list, tuple) or len(entry) != 2:
                 raise ValueError('menu entries must be (label, candidate) pairs')
             label, candidate = entry
             if type(label) is not str or not label or label in candidates:
@@ -119,9 +119,9 @@ class LegalMenu(Generic[T]):
                 raise ValueError('choice must be a label')
             if answer.choice not in self._candidates:
                 return Escalation(EscalationReason.UNOFFERED_CHOICE)
-            if not isinstance(answer.probabilities, Mapping):
-                raise ValueError('distribution must be a mapping')
-            distribution = dict(answer.probabilities)
+            if type(answer.probabilities) is not dict:
+                raise ValueError('distribution must be a plain dict')
+            distribution = answer.probabilities.copy()
             if (any(type(label) is not str for label in distribution)
                     or distribution.keys() != self._candidates.keys()
                     or sum(probability_millionths(p) for p in distribution.values()) != _SCALE):

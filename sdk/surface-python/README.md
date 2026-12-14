@@ -263,7 +263,9 @@ callbacks or execute actions. They do not serialize or authenticate recordings.
 Legality, grant checks, recording provenance, fallback policy and eventual effects
 remain entirely with the caller; recheck current legality/grants before effects.
 
-`LegalMenu` snapshots 2..255 `(label, candidate)` pairs from a list/tuple. As in
+`LegalMenu` snapshots 2..255 `(label, candidate)` pairs from a plain list/tuple.
+Distributions must be plain dicts; custom containers/subclasses are refused
+without invoking their methods. This is input hygiene, not a Python sandbox. As in
 host `crates/coglet-llm/src/decide.rs`, one option is invalid (handle that case
 explicitly in caller policy), labels are unique nonempty strings of at most 1024
 UTF-8 bytes, and a Choice distribution must cover exactly the menu and sum to
