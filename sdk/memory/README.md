@@ -246,6 +246,7 @@ itself appends without a dedicated 1 MiB inbox-size check (ordinary snapshot,
 transport and host budgets still apply); the documented 1 MiB cliff is in these
 consumers. A future reviewed ABI migration must address acknowledgment, base
 cursor, durable wake/ID custody, archives and replay before enabling compaction.
+
 ## Native background Sleep runner
 
 `background::BackgroundSleep` executes `Sleep::run` on one named native worker
@@ -268,3 +269,23 @@ policy, dispatch asks, export to providers, or introduce an authority bypass.
 Tests: `tests/background.rs` exercises actual worker execution, bounded single
 flight, all output budgets, publication refusal, restart taint and shutdown;
 `coglets/memory/tests/sleep.rs` drives the step-loop and expired context pruning.
+
+## Authority descriptors, write-before-read barrier, attribution gate
+
+`coglet_memory::authority` and `coglet_memory::barrier` are in-process component
+proof (no wire/ABI, no host I/O); the embedding owner serializes access.
+
+- `authority::derive` gives a summary the MINIMUM authority of its sources (an
+  `Evidence` + `Policy` summary is `Evidence`; a higher request is refused) and the
+  INTERSECTION of the sources' audiences. A deriver outside any source's audience is
+  refused, never silently dropping that source.
+- `barrier::Store` assigns each write a global sequence at `stage` and makes it
+  visible at `publish`; `head` advances only over a contiguous published prefix. A
+  read pinned to `S` returns `Behind` until every write `<= S` is visible, so a
+  reader never sees pre-barrier state. `abandon` releases a stalled sequence.
+- A read by a non-owner without a `sharing` entry returns `Denied`, identical to an
+  absent entity, and never falls back to an older readable version.
+- `barrier::attribute` promotes a learning change only if it beats baseline by a
+  margin and the sham, blocked-persistence, restart and rollback controls do not.
+
+
