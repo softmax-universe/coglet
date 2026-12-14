@@ -4,9 +4,13 @@
 //! sorted keys) that a guest reads from a pinned path, so a query is a pure function of
 //! its bytes and replays exactly. Nothing here touches the network, a clock, a random
 //! source or product data: embedding products supply the corpus and the query text.
+/// Min-authority / meet-of-audience descriptors for derived memory.
+pub mod authority;
 /// Bounded native worker for immutable Sleep snapshots (not available in Wasm).
 #[cfg(not(target_arch = "wasm32"))]
 pub mod background;
+/// Sequence-pinned write-before-read barrier, fail-closed reads, attribution gate.
+pub mod barrier;
 /// Opt-in prompt/policy text caps, logical-time TTL views and the immutable-prefix
 /// renderer for the logarithmic temporal pyramid.
 pub mod context;
