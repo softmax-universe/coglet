@@ -24,7 +24,7 @@ fn assert_native_payload(frame: &[u8]) {
 }
 
 fn commit_and_reopen<E: SharedEngine>(engine: E, fx: Fx, runs: Option<Arc<AtomicUsize>>) {
-    let (mut db, service, result) = first_step(&fx, &engine);
+    let (db, service, result) = first_step(&fx, &engine);
     assert_eq!(result["journal"]["version"], "1.1");
     assert_eq!(result["journal"]["status"], "committed");
     assert_eq!(service.queued(), 0);

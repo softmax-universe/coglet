@@ -82,7 +82,7 @@ fn selected_02_app_event_read_action_through_wire() {
     // Selected read validation: sibling/other output rejected, valid accepted.
     let bad = |value: Value| {
         let env = Env::new();
-        let (service, mut p) = ready_app(&env, &raw);
+        let (_service, mut p) = ready_app(&env, &raw);
         p.pump();
         p.send(
             "read_reply",
@@ -205,7 +205,7 @@ fn selected_02_invalid_fields_and_names_fail_closed() {
     ];
     for (label, event, expected) in cases {
         let env = Env::new();
-        let (service, mut p) = ready_app(&env, &raw);
+        let (_service, mut p) = ready_app(&env, &raw);
         assert_eq!(p.send("event", event), expected, "{label}");
         assert!(p.s.is_closed(), "{label}");
     }

@@ -1,5 +1,5 @@
 ---
-status: in-progress
+status: shipped
 priority: medium
 source: coglet pass-context test-file growth audit
 created: 2026-12-14
