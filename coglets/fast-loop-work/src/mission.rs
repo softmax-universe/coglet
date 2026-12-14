@@ -4,8 +4,11 @@ use coglet_guest_rust::{Action, Context, Event, Host, HostError, LlmRequest};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
+#[path = "task_board.rs"]
+pub mod task_board;
 #[path = "watchdog.rs"]
 pub mod watchdog;
+use task_board::{Requirement, TickGuard};
 fn one() -> u64 {
     1
 }
@@ -57,6 +60,11 @@ pub struct Task {
     pub version: u64,
     #[serde(default)]
     pub state: TaskState,
+    /// Opt-in world predicate; absent retains verified-step plan semantics.
+    #[serde(default)]
+    pub requirement: Option<Requirement>,
+    #[serde(default)]
+    pub guards: Vec<TickGuard>,
 }
 #[derive(Clone, Copy, Default, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -83,6 +91,10 @@ pub struct UserIntent {
     pub concierge_acked: bool,
     #[serde(default)]
     pub concierge_reply: Option<String>,
+    #[serde(default)]
+    pub generation: Option<u64>,
+    #[serde(default)]
+    pub operation_id: Option<String>,
 }
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Progress {
@@ -116,6 +128,11 @@ pub struct Mission {
     pub started: bool,
     #[serde(default)]
     pub dispatched_lease: Option<u64>,
+    /// Only authenticated Fast Loop observations populate this snapshot.
+    #[serde(default)]
+    pub live_state: Option<Value>,
+    #[serde(default)]
+    pub guard_interrupted: bool,
     #[serde(default)]
     pub watchdog: watchdog::Watchdog,
 }
@@ -134,6 +151,8 @@ pub struct State {
     pub set_aside: Vec<Value>,
     #[serde(default)]
     pub memory_revision: Option<u64>,
+    #[serde(default)]
+    pub control_fence: coglet_fast_loop::control::ControlFence,
     #[serde(default)]
     planning: Option<Planning>,
     #[serde(default)]
@@ -302,7 +321,14 @@ fn report_with_ack<H: Host>(
     emit(ctx, c, &m.correlation, "intent.report", payload)
 }
 fn command<H: Host>(ctx: &mut Context<'_, H>, c: &Config, m: &Mission, cap: &str) -> Result<()> {
-    let payload = json!({"mission":m.id,"lease":m.lease,"verified_step":m.step});
+    let mut payload = json!({"mission":m.id,"lease":m.lease,"verified_step":m.step});
+    if cap == "slow.start"
+        && m.tasks
+            .iter()
+            .any(|t| t.requirement.is_some() || !t.guards.is_empty())
+    {
+        payload["live_board"] = json!(true);
+    }
     emit(ctx, c, &m.correlation, cap, payload)
 }
 fn help<H: Host>(ctx: &mut Context<'_, H>, c: &Config, m: &mut Mission) -> Result<()> {
@@ -369,6 +395,18 @@ fn dispatch<H: Host>(ctx: &mut Context<'_, H>, c: &Config, s: &mut State) -> Res
         m.started = true;
         return command(ctx, c, m, "slow.start");
     }
+    // Re-evaluate every requirement and guard on every dispatch, including after
+    // resume. A cached Done bit never stands in for current world evidence.
+    let blocked = task_board::refresh(&mut m.tasks, m.live_state.as_ref());
+    if blocked {
+        if task_board::interrupted(&m.tasks, m.live_state.as_ref())
+            && m.tasks.iter().any(|t| t.state == TaskState::Running)
+        {
+            m.guard_interrupted = true;
+            preempt(ctx, c, m, &mut s.cancelling, false)?;
+        }
+        return Ok(());
+    }
     if m.tasks.iter().any(|t| t.state == TaskState::Running) {
         return Ok(());
     }
@@ -385,7 +423,11 @@ fn dispatch<H: Host>(ctx: &mut Context<'_, H>, c: &Config, s: &mut State) -> Res
         emit(ctx, c, &m.correlation, "slow.step", payload)?;
     } else {
         // Exhausting a plan is not evidence that the requested world target exists.
-        let reached_target = m.progress.done >= m.progress.total;
+        let reached_target = m.progress.done >= m.progress.total
+            || (!m.tasks.is_empty()
+                && m.tasks
+                    .iter()
+                    .all(|t| t.requirement.is_some() && t.state == TaskState::Done));
         m.status = if reached_target { "done" } else { "needs_help" }.into();
         command(ctx, c, m, "slow.release")?;
         report(ctx, c, m)?;
@@ -412,6 +454,11 @@ fn reconcile<H: Host>(
         || u.tasks
             .iter()
             .any(|t| !bounded(&t.id) || !bounded(&t.skill) || t.state != TaskState::Pending)
+        || u.tasks.iter().any(|t| {
+            t.guards.len() > 16
+                || t.requirement.as_ref().is_some_and(|r| !r.valid())
+                || t.guards.iter().any(|g| !g.when.valid())
+        })
         || u.tasks
             .iter()
             .enumerate()
@@ -518,6 +565,8 @@ fn reconcile<H: Host>(
                 correlation: correlation.into(),
                 started: false,
                 dispatched_lease: None,
+                live_state: None,
+                guard_interrupted: false,
                 watchdog: watchdog::Watchdog::default(),
             });
             let m = s.active.as_mut().unwrap();
@@ -579,9 +628,23 @@ fn control<H: Host>(ctx: &mut Context<'_, H>, c: &Config, s: &mut State, p: &Val
             m.started = false;
             m.dispatched_lease = None;
             for t in m.tasks.iter_mut().filter(|t| t.state == TaskState::Running) {
-                t.state = TaskState::Cancelled;
+                // Only a declarative task can be safely reconstructed from world
+                // state after the old action is physically fenced.
+                t.state = if m.guard_interrupted && t.requirement.is_some() {
+                    TaskState::Pending
+                } else {
+                    TaskState::Cancelled
+                };
             }
-            help(ctx, c, m)?;
+            if m.guard_interrupted && m.tasks.iter().all(|t| t.requirement.is_some()) {
+                m.guard_interrupted = false;
+                m.step = 0;
+                m.live_state = None;
+                m.paused = false;
+                m.status = "working".into();
+            } else {
+                help(ctx, c, m)?;
+            }
         }
         return dispatch(ctx, c, s);
     }
@@ -613,9 +676,20 @@ fn control<H: Host>(ctx: &mut Context<'_, H>, c: &Config, s: &mut State, p: &Val
         return dispatch(ctx, c, s);
     }
     match kind {
+        "observed" if m.lease == Some(lease) => {
+            let live = p
+                .get("live_state")
+                .filter(|v| v.is_object())
+                .ok_or_else(bad)?;
+            if serde_json::to_vec(live).map_err(|_| bad())?.len() > 8192 {
+                return Err(HostError::ResourceExhausted);
+            }
+            m.live_state = Some(live.clone());
+        }
         "released" if m.lease == Some(lease) => m.lease = None,
         "acquired" if m.lease.is_none() => {
             m.lease = Some(lease);
+            m.live_state = p.get("live_state").filter(|v| v.is_object()).cloned();
         }
         "verified" if m.lease == Some(lease) && m.status == "working" => {
             let step = p["cursor"]["verified_step"].as_u64().ok_or_else(bad)?;
@@ -626,6 +700,7 @@ fn control<H: Host>(ctx: &mut Context<'_, H>, c: &Config, s: &mut State, p: &Val
                 return Ok(());
             };
             t.state = TaskState::Done;
+            m.live_state = p.get("live_state").filter(|v| v.is_object()).cloned();
             let skill = t.skill.clone();
             let version = t.version;
             m.dispatched_lease = None;
@@ -634,6 +709,13 @@ fn control<H: Host>(ctx: &mut Context<'_, H>, c: &Config, s: &mut State, p: &Val
             if let Some(done) = p["evidence"][&m.evidence]
                 .as_u64()
                 .and_then(|n| m.progress.done.checked_add(n))
+                .map(|n| {
+                    if m.tasks.iter().all(|t| t.requirement.is_some()) {
+                        n.min(m.progress.total)
+                    } else {
+                        n
+                    }
+                })
                 .filter(|n| *n <= m.progress.total)
             {
                 m.progress.done = done;
@@ -656,6 +738,7 @@ fn control<H: Host>(ctx: &mut Context<'_, H>, c: &Config, s: &mut State, p: &Val
         }
         "pause" if m.lease.is_some_and(|old| lease > old) => {
             m.paused = true;
+            m.live_state = None;
             m.lease = Some(lease);
         }
         "resume_available" if m.lease == Some(lease) => {
@@ -686,6 +769,7 @@ fn preempt<H: Host>(
     acked: bool,
 ) -> Result<()> {
     m.paused = true;
+    m.live_state = None;
     // Fence cancellation; remain paused for replan, never replay uncertain effects.
     if cancelling.is_none() && (m.started || m.lease.is_some()) {
         command(ctx, c, m, "slow.cancel")?;
@@ -827,7 +911,39 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<()> {
             if u.reconciliation != Reconcile::Query && !s.requests.contains(&u.request) {
                 s.planning = None;
             }
-            reconcile(ctx, &c, &mut s, u, &e.correlation_id, false)?;
+            match (u.generation, u.operation_id.clone()) {
+                (Some(generation), Some(operation)) => {
+                    let mut fence = std::mem::take(&mut s.control_fence);
+                    let request = json!({"intent":u.intent,"mission":u.mission,
+                        "reconciliation":u.reconciliation,"tasks":u.tasks,"total":u.total,
+                        "unit":u.unit,"phase":u.phase,"evidence":u.evidence});
+                    let mut failure = None;
+                    let accepted =
+                        fence.apply(&generation.to_string(), &operation, &request, || {
+                            reconcile(ctx, &c, &mut s, u, &e.correlation_id, false)
+                                .map(|_| Value::Null)
+                                .map_err(|err| {
+                                    failure = Some(err);
+                                    coglet_fast_loop::control::Refusal::Invalid
+                                })
+                        });
+                    s.control_fence = fence;
+                    if let Some(err) = failure {
+                        return Err(err);
+                    }
+                    accepted.map_err(|r| match r {
+                        coglet_fast_loop::control::Refusal::Conflict => HostError::Conflict,
+                        coglet_fast_loop::control::Refusal::Exhausted => {
+                            HostError::ResourceExhausted
+                        }
+                        _ => bad(),
+                    })?;
+                }
+                (None, None) if s.control_fence.generation() == 0 => {
+                    reconcile(ctx, &c, &mut s, u, &e.correlation_id, false)?;
+                }
+                _ => return Err(HostError::Conflict),
+            }
         } else {
             control(ctx, &c, &mut s, &p)?;
         }

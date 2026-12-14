@@ -488,3 +488,96 @@ fn public_guest_wake_dispatches_many_bodies_and_runs_the_worker_role() {
             .contains_key(coglet_fast_loop_work::MEMORY_STATE_PATH)
     );
 }
+
+#[test]
+fn live_board_waits_for_fresh_state_after_interrupt_and_reopens_requirements() {
+    let mut r = Rig::new();
+    let tasks = json!([
+        {"id":"stock","skill":"place","requirement":{"predicate":"at_least","pointer":"/stock","value":5}},
+        {"id":"target","skill":"place","requirement":{"predicate":"equals","pointer":"/ready","value":true},
+         "guards":[{"when":{"predicate":"equals","pointer":"/danger","value":true}}]}
+    ]);
+    let a = r.intent("replace", "live", tasks);
+    assert_eq!(action(&a, "slow.start")["args"]["live_board"], true);
+    assert!(!cap(
+        &r.control(control("acquired", "live", 1, 0)),
+        "slow.step"
+    ));
+    let observe = |lease, stock, danger| {
+        json!({"kind":"observed","lease":lease,"mission":"live",
+        "live_state":{"stock":stock,"ready":false,"danger":danger}})
+    };
+    let a = r.control(observe(1, 5, false));
+    assert!(cap(&a, "slow.step"));
+    assert_eq!(r.state().active.unwrap().tasks[0].state, TaskState::Done);
+    // Existing physical pause/resume handshake preserves an uncertain running task.
+    r.control(control("pause", "live", 2, 0));
+    assert!(!cap(
+        &r.control(control("resume", "live", 3, 0)),
+        "slow.step"
+    ));
+    r.control(observe(3, 0, false));
+    let m = r.state().active.unwrap();
+    assert_eq!(m.tasks[0].state, TaskState::Pending);
+    assert_eq!(m.tasks[1].state, TaskState::Running);
+    let a = r.control(observe(3, 0, true));
+    assert!(
+        cap(&a, "slow.cancel"),
+        "tick guard cancels through the physical fence"
+    );
+    assert!(!cap(&a, "slow.step"));
+    let a = r.control(json!({"kind":"cancelled","mission":"live","lease":4}));
+    assert!(cap(&a, "slow.start"));
+    let a = r.control({
+        let mut p = control("acquired", "live", 5, 0);
+        p["live_state"] = json!({"stock":0,"ready":false,"danger":false});
+        p
+    });
+    assert_eq!(action(&a, "slow.step")["args"]["step"], 1);
+    let a = r.control({
+        let mut p = control("verified", "live", 5, 1);
+        p["evidence"] = json!({"placed":0});
+        p["live_state"] = json!({"stock":5,"ready":true,"danger":false});
+        p
+    });
+    assert!(cap(&a, "slow.release"));
+    assert_eq!(r.state().active.unwrap().status, "done");
+}
+
+#[test]
+fn reconnect_generation_fences_intents_and_operation_id_deduplicates() {
+    let mut r = Rig::new();
+    let intent = |generation, operation, request| {
+        json!({"request":request,
+        "generation":generation,"operation_id":operation,"reconciliation":"replace",
+        "mission":"fenced","intent":"build","total":10,"unit":"blocks",
+        "phase":"placing","evidence":"placed","tasks":tasks()})
+    };
+    assert!(cap(
+        &r.send(PLAN, "slow.intent", intent(2, "op", "first"))
+            .unwrap(),
+        "slow.start"
+    ));
+    assert!(
+        r.send(PLAN, "slow.intent", intent(3, "op", "retry"))
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(r.state().control_fence.generation(), 3);
+    let before = r.sim.files[mission::STATE].clone();
+    assert_eq!(
+        r.send(PLAN, "slow.intent", intent(2, "other", "stale")),
+        Err(HostError::Conflict)
+    );
+    assert_eq!(r.sim.files[mission::STATE], before);
+    assert_eq!(
+        r.send(
+            PLAN,
+            "slow.intent",
+            json!({"request":"legacy","reconciliation":"query",
+        "mission":"fenced","intent":"build","total":10,"unit":"blocks","phase":"placing",
+        "evidence":"placed","tasks":[]})
+        ),
+        Err(HostError::Conflict)
+    );
+}
