@@ -27,6 +27,11 @@ jobs:
         run: |
           python3 scripts/check_structure.py
           python3 -m unittest discover -s scripts/ci -p test_check_structure.py -v
+      - name: Test checkout, architecture spine, and Work socket readiness
+        run: |
+          python3 -m unittest discover -s deploy/cogletd -p test_work_wait.py -v
+          python3 -m unittest discover -s scripts -p test_check_checkout.py -v
+          python3 -m unittest discover -s scripts -p test_check_architecture_spine.py -v
       - name: Verify Linux request-time Realtime broker accessor
         run: python3 -m unittest discover -s scripts -p test_realtime_broker_bridge.py -v
       - name: Validate Softmax Mac design assets

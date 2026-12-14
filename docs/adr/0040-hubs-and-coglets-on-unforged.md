@@ -24,7 +24,7 @@
 The cogent design had a runtime that stored each coglet's files its own way,
 a router that only carried messages, a separate fast loop that did the
 cogent's thinking, and a Softmax app that was the one place a runtime ran on
-the user's machine. [Coglets on unforged](../cogent-design/unforged.md) showed
+the user's machine. Coglets on unforged (retired design proposal) showed
 that coglet state, steps and patches map directly onto unforged's git objects,
 and ADR-0036 removed the centre.
 
@@ -51,7 +51,7 @@ Each coglet is a **user** of the repository it runs in:
 - it has an identity (a key), and signs the ref updates it makes;
 - it has its own namespace of refs, `refs/users/<coglet>/…`, holding its `state`,
   `policy`, `published` and `inputs` refs as described in
-  [Coglets on unforged](../cogent-design/unforged.md#a-coglet-is-a-ref);
+  Coglets on unforged (retired design proposal);
 - it sees its own tree as its filesystem (`/code`, `/data`, `/logs`), and nothing
   of other users' trees unless granted;
 - its grants are per user: which adapters and tools it may use, which other

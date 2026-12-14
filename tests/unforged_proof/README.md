@@ -5,7 +5,7 @@ For each recorded step it submits a separate **Merge Stream** job using the
 current CLI, `unforge stream exec`, then checks the **entire output tree** against
 the recorded ABI `output_hash`. No subtree projection, hash conversion, mock
 engine, or copied expected output is accepted. See ADR-0035 and
-[staging](../../docs/cogent-design/unforged-staging.md#later-stages-not-part-of-this-change).
+staging (retired design proposal).
 
 This is a local, synthetic, unsigned proof, **not** a production sandbox,
 signature/CAOS qualification, or stage-2 authorization. Run as an ordinary user,

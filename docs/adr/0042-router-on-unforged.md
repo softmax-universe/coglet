@@ -10,7 +10,7 @@
 
 ## Context
 
-The [staged plan](../cogent-design/unforged-staging.md) separates tree identity,
+The staged plan (retired design proposal) separates tree identity,
 proof, hosted cold path, router storage and the eventual single effect path.
 Stage 1 passed in [PR #214](https://github.com/softmax-universe/coglet/pull/214):
 five counter steps have equal **whole filesystem tree IDs** in cogletd and
