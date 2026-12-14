@@ -197,6 +197,13 @@ impl<C: LeaseController, S: SecretStore + Send, K: Clock, T: InferenceTransport>
     fn complete(&mut self, call: &Call) -> Result<Completion> {
         self.complete_checked(call, || Ok(()))
     }
+    fn complete_scoped(
+        &mut self,
+        call: &Call,
+        check: &mut dyn FnMut() -> Result<()>,
+    ) -> Result<Completion> {
+        self.complete_checked(call, check)
+    }
 }
 
 /// The wrapped transport must authenticate the configured router and enforce
