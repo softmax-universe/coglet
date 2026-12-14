@@ -668,18 +668,23 @@ final class SoftmaxUITests: XCTestCase {
             image.name = "\(appearance)-settings-\(section)"; image.lifetime = .keepAlways; add(image)
             let scroll = settings.scrollViews.firstMatch
             for _ in 0..<8 { scroll.scroll(byDeltaX: 0, deltaY: -180) }
-            // Eager grouped forms keep scrolled-away rows in the AX tree. Their
-            // frames can land on the menu bar, where the audit samples another
-            // process's pixels (native run 49177232950: Vivaldi row over
-            // "Go Window Help"). Skip only contrast issues for elements wholly
-            // outside the Settings window; every on-window element, including
-            // partly clipped ones, and every other audit type still fails.
-            let windowFrame = settings.frame
+            // Eager grouped forms retain scrolled-away rows in the AX tree.
+            // Their frames can straddle the menu/window chrome while the audit
+            // samples Finder's "Go Window Help" (native runs 49177232950 and
+            // 49183901464). The content viewport, not the outer window including
+            // its title bar, bounds pixels actually drawn by this Form. Keep
+            // failures for every partly visible row and all other audit types.
+            let viewport = scroll.frame
+            let scrolled = XCTAttachment(screenshot: settings.screenshot())
+            scrolled.name = "\(appearance)-scrolled-settings-\(section)"
+            scrolled.lifetime = .keepAlways; add(scrolled)
             try app.performAccessibilityAudit { issue in
                 if self.isSystemChrome(issue) { return true }
-                if issue.auditType == .contrast, let frame = issue.element?.frame,
-                   !frame.isEmpty, !frame.intersects(windowFrame) {
-                    print("AX audit skipped off-window contrast: \(issue.detailedDescription); frame: \(frame); window: \(windowFrame)")
+                let frame = issue.element?.frame
+                print("AX scrolled audit: \(issue.detailedDescription); type: \(issue.auditType); frame: \(String(describing: frame)); viewport: \(viewport)")
+                if issue.auditType == .contrast, let frame,
+                   !frame.isEmpty, !frame.intersects(viewport) {
+                    print("AX audit skipped outside-viewport contrast sample")
                     return true
                 }
                 return false
