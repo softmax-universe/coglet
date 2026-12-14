@@ -326,6 +326,56 @@ fn long_reason_is_truncated_in_trace() {
 }
 
 #[test]
+fn applicability_panic_denies_with_cached_name_and_trace() {
+    struct BadMetadata(AtomicU64);
+    impl Interceptor for BadMetadata {
+        fn name(&self) -> &str {
+            assert_eq!(
+                self.0.fetch_add(1, Ordering::SeqCst),
+                0,
+                "name queried twice"
+            );
+            "bad_metadata"
+        }
+        fn applies(&self, _: Boundary) -> bool {
+            panic!("applicability bug")
+        }
+        fn check(&self, _: &Call, _: &Deadline) -> Result<Verdict, String> {
+            panic!("must not check")
+        }
+    }
+    let mut p = pipeline(clock());
+    p.push(BadMetadata(AtomicU64::new(0))).unwrap();
+    for _ in 0..2 {
+        let Decision::Deny(d) = p.evaluate(&llm("c1", 0)) else {
+            panic!("must deny applicability panic")
+        };
+        assert_eq!(d.kind, DenyKind::Panic);
+        assert_eq!(d.interceptor, "bad_metadata");
+    }
+    assert_eq!(p.sink().records().len(), 2);
+    assert!(
+        p.sink()
+            .records()
+            .iter()
+            .all(|r| r.deny_kind == Some(DenyKind::Panic))
+    );
+}
+
+#[test]
+fn missing_budget_denies_even_zero_units() {
+    let mut p = pipeline(clock());
+    p.push(BudgetInterceptor::new([("configured".into(), 0)]))
+        .unwrap();
+    let Decision::Deny(d) = p.evaluate(&llm("unknown", 0)) else {
+        panic!("missing budget must deny")
+    };
+    assert_eq!(d.kind, DenyKind::Policy);
+    assert_eq!(p.sink().records()[0].outcome, "deny");
+    assert!(p.evaluate(&llm("configured", 0)).is_allow());
+}
+
+#[test]
 fn cooperative_interceptor_observes_deadline_expiry() {
     struct Polite(Arc<FakeClock>);
     impl Interceptor for Polite {

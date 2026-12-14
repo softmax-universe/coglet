@@ -9,7 +9,8 @@
 //! - Interceptors run in registration order; the first non-allow outcome wins.
 //! - Fail closed: an interceptor error, panic or overrun of the per-interceptor
 //!   time limit is a denial, never a pass.
-//! - Every denial is recorded in the [`TraceSink`] *before* the caller sees it.
+//! - Every decision is submitted to the [`TraceSink`] before returning; a sink
+//!   failure cannot turn a denial into an allow.
 //!   An allow is only returned if its record was durably accepted by the sink.
 //! - Interceptors observe a call with `check` (no mutation); state such as spend
 //!   is charged by `commit`, which runs only once every interceptor has allowed.
@@ -251,7 +252,7 @@ impl TraceSink for MemoryTrace {
 
 /// Ordered interceptor chain plus its audit sink.
 pub struct Pipeline<S: TraceSink = MemoryTrace> {
-    interceptors: Vec<Box<dyn Interceptor>>,
+    interceptors: Vec<(String, Box<dyn Interceptor>)>,
     sink: S,
     clock: Arc<dyn Clock>,
     timeout_ms: u64,
@@ -282,11 +283,12 @@ impl<S: TraceSink> Pipeline<S> {
 
     /// Append an interceptor; order of calls is evaluation order.
     pub fn push(&mut self, interceptor: impl Interceptor + 'static) -> Result<(), String> {
-        let name = interceptor.name();
-        if name.is_empty() || self.interceptors.iter().any(|i| i.name() == name) {
+        let name = catch_unwind(AssertUnwindSafe(|| interceptor.name().to_string()))
+            .map_err(|_| "interceptor name panicked".to_string())?;
+        if name.is_empty() || self.interceptors.iter().any(|(n, _)| *n == name) {
             return Err(format!("interceptor name empty or duplicate: {name:?}"));
         }
-        self.interceptors.push(Box::new(interceptor));
+        self.interceptors.push((name, Box::new(interceptor)));
         Ok(())
     }
 
@@ -294,41 +296,47 @@ impl<S: TraceSink> Pipeline<S> {
         &self.sink
     }
 
-    /// Decide a call. Never panics; every denial is traced first.
+    /// Decide a call. Interceptor callbacks are panic-contained; decisions are
+    /// submitted to the sink before returning (a failed sink cannot retain them).
     pub fn evaluate(&mut self, call: &Call) -> Decision {
         let mut failure = None;
-        for (index, ic) in self.interceptors.iter().enumerate() {
-            if !ic.applies(call.boundary) {
-                continue;
-            }
+        let mut applicable = Vec::new();
+        for (index, (name, ic)) in self.interceptors.iter().enumerate() {
             let started = self.clock.now_ms();
             let deadline = Deadline {
                 clock: self.clock.clone(),
                 started,
                 limit_ms: self.timeout_ms,
             };
-            let outcome = catch_unwind(AssertUnwindSafe(|| ic.check(call, &deadline)));
+            let outcome = catch_unwind(AssertUnwindSafe(|| {
+                if ic.applies(call.boundary) {
+                    ic.check(call, &deadline).map(Some)
+                } else {
+                    Ok(None)
+                }
+            }));
             let overran = self.clock.now_ms().saturating_sub(started) > self.timeout_ms;
             let (kind, reason) = match outcome {
                 Err(_) => (DenyKind::Panic, "interceptor panicked".to_string()),
                 Ok(Err(e)) => (DenyKind::Error, e),
-                Ok(Ok(Verdict::Deny(r))) => (DenyKind::Policy, r),
-                Ok(Ok(Verdict::Allow)) if overran => {
-                    (DenyKind::Timeout, "interceptor exceeded time limit".into())
+                Ok(Ok(Some(Verdict::Deny(r)))) => (DenyKind::Policy, r),
+                Ok(_) if overran => (DenyKind::Timeout, "interceptor exceeded time limit".into()),
+                Ok(Ok(Some(Verdict::Allow))) => {
+                    applicable.push(index);
+                    continue;
                 }
-                Ok(Ok(Verdict::Allow)) => continue,
+                Ok(Ok(None)) => continue,
             };
-            failure = Some((index, ic.name().to_string(), kind, reason));
+            failure = Some((index, name.clone(), kind, reason));
             break;
         }
         if failure.is_none() {
             // Commit phase: only reached when everyone allowed.
-            for (index, ic) in self.interceptors.iter_mut().enumerate() {
-                if ic.applies(call.boundary)
-                    && catch_unwind(AssertUnwindSafe(|| ic.commit(call))).is_err()
-                {
+            for index in applicable {
+                let (name, ic) = &mut self.interceptors[index];
+                if catch_unwind(AssertUnwindSafe(|| ic.commit(call))).is_err() {
                     let reason = "interceptor panicked while committing".to_string();
-                    failure = Some((index, ic.name().to_string(), DenyKind::Panic, reason));
+                    failure = Some((index, name.clone(), DenyKind::Panic, reason));
                     break;
                 }
             }
@@ -383,7 +391,7 @@ fn truncate(text: &str) -> String {
 }
 
 /// Reference interceptor: per-coglet `llm.complete` spend ceiling. A coglet
-/// without a configured limit has a budget of zero, so it is denied.
+/// without a configured limit is denied, including zero-unit requests.
 pub struct BudgetInterceptor {
     limits: BTreeMap<String, u64>,
     spent: BTreeMap<String, u64>,
@@ -408,7 +416,9 @@ impl Interceptor for BudgetInterceptor {
         boundary == Boundary::LlmComplete
     }
     fn check(&self, call: &Call, _: &Deadline) -> Result<Verdict, String> {
-        let limit = self.limits.get(&call.coglet).copied().unwrap_or(0);
+        let Some(&limit) = self.limits.get(&call.coglet) else {
+            return Ok(Verdict::Deny("no budget configured".into()));
+        };
         // Overflow means the request cannot possibly fit.
         match self.spent(&call.coglet).checked_add(call.units) {
             Some(total) if total <= limit => Ok(Verdict::Allow),
