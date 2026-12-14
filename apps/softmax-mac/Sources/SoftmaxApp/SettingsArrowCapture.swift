@@ -91,4 +91,3 @@ func settingsArrowCapture(_ phase: SettingsArrowCapture.Phase,
         .init(selected: selected(), queryEmpty: queryEmpty(), matchCount: matchCount(), searchFocused: searchFocused())
     }
 }
-
