@@ -33,9 +33,9 @@ struct SettingsRowText: ViewModifier {
     }
 }
 
-/// Standard body copy needs its own opaque native row surface: the grouped
-/// Form material failed the native contrast audit even with black/white ink.
-/// Keep the background on the whole row, not a rectangle behind each glyph.
+/// Standard-size policy copy uses the same medium body strokes as Audio and
+/// Browser settings. Native grouped Forms ignore listRowBackground on macOS;
+/// back the full-width content instead of drawing a strip behind each line.
 struct SettingsBodyText: ViewModifier {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.softmaxTextScale) private var scale
@@ -43,9 +43,12 @@ struct SettingsBodyText: ViewModifier {
     func body(content: Content) -> some View {
         if grouped {
             content
-                .font(.system(size: SoftmaxDesignTokens.fontBody * scale))
+                .font(.system(size: SoftmaxDesignTokens.fontBody * scale, weight: .medium))
                 .foregroundColor(scheme == .dark ? .white : .black)
-                .listRowBackground(scheme == .dark ? Color.black : Color.white)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(8)
+                .background(scheme == .dark ? Color.black : Color.white)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
         } else {
             content
         }
