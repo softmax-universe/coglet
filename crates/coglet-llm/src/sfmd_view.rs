@@ -153,7 +153,42 @@ impl Bridge {
     /// Constant resident interface: independent of number of tools/views. The
     /// document pin is held by the host, not repeated in every LLM prompt.
     pub fn root(&self) -> &'static str {
-        "# App\n/open view: read a staged Markdown view.\n/act operation: submit a typed action.\nOnly current affordances are available; presentation never grants authority.\n"
+        "# App\n/open index:N: discover a bounded page of available views.\n/open view: read a staged Markdown view.\n/act operation: submit a typed action.\nOnly current affordances are available; presentation never grants authority.\n"
+    }
+
+    /// Local projection of pinned catalog metadata, not adapter state. Paginated
+    /// by declared view position so the resident prompt never grows with catalog.
+    #[allow(clippy::too_many_arguments)]
+    pub fn index(
+        &self,
+        page: usize,
+        caps: &Capabilities,
+        grants: &Grants,
+        coglet: &str,
+        epoch: u64,
+        now: u64,
+    ) -> Result<String> {
+        let start = page.checked_mul(8).ok_or("page overflow")?;
+        if start >= self.views.len() {
+            return Err("unknown index page".into());
+        }
+        let mut text = String::from("# Views\n");
+        for view in self.views.iter().skip(start).take(8) {
+            if let Some(op) = view.operations.iter().find(|op| {
+                op.kind == Kind::Read
+                    && self.ready(view, op, coglet)
+                    && self.authorize(caps, grants, coglet, epoch, now, op).is_ok()
+            }) {
+                text.push_str(&format!("- /open {} via {}\n", view.name, op.name));
+            }
+        }
+        if start + 8 < self.views.len() {
+            text.push_str(&format!("- /open index:{}\n", page + 1));
+        }
+        if text.len() > MAX_VIEW_BYTES {
+            return Err("index byte budget".into());
+        }
+        Ok(text)
     }
 
     fn ready(&self, view: &View, op: &Operation, coglet: &str) -> bool {
@@ -202,6 +237,7 @@ impl Bridge {
 
     /// Check the *current* snapshots, not prompt-time authority. Exclusive
     /// resources must be held in the same grant entry as the operation.
+    #[allow(clippy::too_many_arguments)]
     fn authorize(
         &self,
         caps: &Capabilities,
@@ -262,6 +298,7 @@ impl Bridge {
 
     /// `/open`: invoke only an admitted existing Read, then render the named view.
     /// Caller supplies host-authenticated coglet identity and monotonic time.
+    #[allow(clippy::too_many_arguments)]
     pub fn open(
         &self,
         view_name: &str,
@@ -290,6 +327,7 @@ impl Bridge {
         Ok((text, snapshot))
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn render(
         &self,
         view: &View,
@@ -319,6 +357,7 @@ impl Bridge {
     /// `/act`: exact generated Act goes to the adapter unchanged. Successful
     /// terminal response unlocks that operation's fact; rejection unlocks nothing.
     /// This synchronous spike has no retries or physical effects of its own.
+    #[allow(clippy::too_many_arguments)]
     pub fn act(
         &mut self,
         act: &Act,

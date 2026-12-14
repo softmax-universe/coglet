@@ -56,7 +56,7 @@ fn bridge(views: &[View]) -> Bridge {
 }
 fn caps(views: &[View]) -> Capabilities {
     serde_json::from_value(json!({"revision":1,"clock":0,"correlation_id":ID,
-        "entries": views.iter().map(|v| json!({"name":v.name,"events":[],"exclusive":[],
+        "entries": views.iter().map(|v| json!({"name":format!("{}.catalog",v.name),"events":[],"exclusive":[],
             "reads":v.operations.iter().filter(|o|o.kind==Kind::Read).map(|o|&o.name).collect::<Vec<_>>(),
             "actions":v.operations.iter().filter(|o|o.kind==Kind::Act).map(|o|&o.name).collect::<Vec<_>>(),
             "schemas":v.operations.iter().map(|o|(o.name.clone(),schema_pin(&o.schema))).collect::<BTreeMap<_,_>>()
@@ -116,12 +116,47 @@ fn first_action(text: &str) -> &str {
         .unwrap()
 }
 
+#[derive(Clone, Default)]
+struct Tape {
+    entries: Vec<(Vec<u8>, Vec<u8>)>,
+    cursor: Option<usize>,
+}
+impl Tape {
+    fn call(
+        &mut self,
+        request: Vec<u8>,
+        reply: impl FnOnce() -> Result<Vec<u8>>,
+    ) -> Result<Vec<u8>> {
+        if let Some(cursor) = self.cursor {
+            let (expected, response) = self.entries.get(cursor).ok_or("missing tape reply")?;
+            if expected != &request {
+                return Err("replay request mismatch".into());
+            }
+            self.cursor = Some(cursor + 1);
+            Ok(response.clone())
+        } else {
+            let response = reply()?;
+            self.entries.push((request, response.clone()));
+            Ok(response)
+        }
+    }
+}
+impl AdapterApi for Tape {
+    fn observe(&mut self, read: &Read) -> Result<Vec<u8>> {
+        self.call(read.to_cbor()?, || LocalAdapter::default().observe(read))
+    }
+    fn act(&mut self, act: &Act) -> Result<Vec<u8>> {
+        self.call(act.to_cbor()?, || LocalAdapter::default().act(act))
+    }
+}
 fn episode(staged: bool, tools: usize) -> (Metrics, Vec<u8>) {
+    episode_with(staged, tools, &mut Tape::default())
+}
+fn episode_with(staged: bool, tools: usize, api: &mut Tape) -> (Metrics, Vec<u8>) {
     let views = catalog(tools);
     let mut b = bridge(&views);
     let caps = caps(&views);
     let grants = grants(&caps);
-    let mut api = LocalAdapter::default();
     let resident = if staged {
         b.root().to_owned()
     } else {
@@ -129,18 +164,34 @@ fn episode(staged: bool, tools: usize) -> (Metrics, Vec<u8>) {
     };
     let mut metrics = Metrics::new(&resident);
     let mut recording = Vec::new();
+    let mut navigation = ("editor".to_owned(), "editor.read".to_owned());
+    if staged {
+        let index = b.index(0, &caps, &grants, C, 1, 1).unwrap();
+        let entry = index
+            .lines()
+            .find_map(|l| l.strip_prefix("- /open "))
+            .unwrap();
+        let (view, operation) = entry.split_once(" via ").unwrap();
+        navigation = (view.to_owned(), operation.to_owned());
+        assert_eq!(navigation.0, "editor");
+        assert!(!index.contains("receipt"));
+        metrics.episode_tokens += estimated_tokens(&resident)
+            + estimated_tokens("/open index:0")
+            + estimated_tokens(&index);
+        recording.extend_from_slice(index.as_bytes());
+    }
     // Two goals, with an explicit recovery turn for a premature action. Same
     // task oracle, catalog, adapter, estimator and downstream effects in both arms.
     for goal in ["editor.prepare", "editor.publish"] {
         let (view, snapshot) = b
             .open(
-                "editor",
-                &read("editor.read"),
+                &navigation.0,
+                &read(&navigation.1),
                 &caps,
                 &grants,
                 C,
                 1,
-                &mut api,
+                api,
             )
             .unwrap();
         let prompt = if staged {
@@ -149,7 +200,7 @@ fn episode(staged: bool, tools: usize) -> (Metrics, Vec<u8>) {
             resident.clone()
         };
         let chosen = first_action(&prompt);
-        let outcome = b.act(&act(chosen), &caps, &grants, C, 1, &mut api);
+        let outcome = b.act(&act(chosen), &caps, &grants, C, 1, api);
         let response = match &outcome {
             Ok(v) => hex::encode(v),
             Err(e) => e.clone(),
@@ -167,7 +218,7 @@ fn episode(staged: bool, tools: usize) -> (Metrics, Vec<u8>) {
                 outcome.is_err(),
                 "premature downstream effect must be refused"
             );
-            let result = b.act(&act(goal), &caps, &grants, C, 1, &mut api).unwrap();
+            let result = b.act(&act(goal), &caps, &grants, C, 1, api).unwrap();
             let response = hex::encode(result);
             metrics.turn(&prompt, goal, &response, true);
             recording.extend_from_slice(response.as_bytes());
@@ -175,20 +226,17 @@ fn episode(staged: bool, tools: usize) -> (Metrics, Vec<u8>) {
             outcome.unwrap();
         }
     }
-    assert!(
-        b.open(
-            "receipt",
-            &read("receipt.read"),
-            &caps,
-            &grants,
-            C,
-            1,
-            &mut api
-        )
-        .is_ok()
-    );
-    for call in api.calls {
-        recording.extend_from_slice(&call);
+    let (receipt, snapshot) = b
+        .open("receipt", &read("receipt.read"), &caps, &grants, C, 1, api)
+        .unwrap();
+    metrics.episode_tokens += estimated_tokens(&resident)
+        + estimated_tokens("/open receipt")
+        + estimated_tokens(&receipt)
+        + estimated_tokens(&String::from_utf8_lossy(&snapshot));
+    recording.extend_from_slice(receipt.as_bytes());
+    for (request, response) in &api.entries {
+        recording.extend_from_slice(request);
+        recording.extend_from_slice(response);
     }
     (metrics, recording)
 }
@@ -359,22 +407,25 @@ fn sfmd_pins_bounds_and_failed_outcomes() {
     assert_eq!(estimated_tokens("abcde"), 2);
 }
 
-struct Script(Value);
+struct Script {
+    fixture: Value,
+    tape: Tape,
+}
 impl Engine for Script {
     fn execute(
         &mut self,
         inputs: &Value,
         host: &mut StepHost,
     ) -> coglet_runtime::Result<EngineReport> {
-        MockEngine::new(self.0.clone()).execute(inputs, host)
+        let (_, recording) = episode_with(true, 24, &mut self.tape);
+        let mut script = self.fixture.clone();
+        script["writes"] = json!({"/data/sfmd-recording":hex::encode(recording)});
+        MockEngine::new(script).execute(inputs, host)
     }
 }
 
 #[test]
 fn sfmd_recorded_trace_replays_bit_for_bit() {
-    let (_, recording) = episode(true, 24);
-    // Feed exact staged view + admitted adapter envelopes/outcomes through the
-    // existing Runtime journal/tree hashing and replay, not just render twice.
     let cases: Value =
         serde_json::from_str(include_str!("../../../conformance/abi/cases.json")).unwrap();
     let fixture = cases
@@ -384,24 +435,38 @@ fn sfmd_recorded_trace_replays_bit_for_bit() {
         .find(|c| c["name"] == "manage-step")
         .unwrap()["steps"][0]["send"]
         .clone();
-    let mut script = fixture["guest_script"].clone();
-    script["writes"] = json!({"/data/sfmd-recording":hex::encode(&recording)});
     let mut runtime = Runtime::from_fixture(&fixture).unwrap();
     let mut replay = runtime.clone();
-    let result = runtime
-        .step(&fixture["inputs"], &mut Script(script.clone()))
-        .unwrap();
+    let mut program = Script {
+        fixture: fixture["guest_script"].clone(),
+        tape: Tape::default(),
+    };
+    let result = runtime.step(&fixture["inputs"], &mut program).unwrap();
+    let mut tape = program.tape.clone();
+    tape.cursor = Some(0);
     let expected = vec![result["state_hash"].as_str().unwrap().to_owned()];
+    let mut offline = Script {
+        fixture: fixture["guest_script"].clone(),
+        tape: tape.clone(),
+    };
     assert_eq!(
-        replay
-            .replay(runtime.records(), &mut Script(script.clone()))
-            .unwrap(),
+        replay.replay(runtime.records(), &mut offline).unwrap(),
         expected
     );
-    let mut changed = recording;
-    changed[0] ^= 1;
-    let mut bad = script;
-    bad["writes"] = json!({"/data/sfmd-recording":hex::encode(changed)});
+    assert_eq!(offline.tape.cursor, Some(offline.tape.entries.len()));
+    // Re-execution must consume exact recorded Read/Act requests and outcomes.
+    // Mutating a recorded snapshot changes the journal/tree and fails replay.
+    tape.entries[0].1[0] ^= 1;
     let mut replay = Runtime::from_fixture(&fixture).unwrap();
-    assert!(replay.replay(runtime.records(), &mut Script(bad)).is_err());
+    assert!(
+        replay
+            .replay(
+                runtime.records(),
+                &mut Script {
+                    fixture: fixture["guest_script"].clone(),
+                    tape
+                }
+            )
+            .is_err()
+    );
 }
