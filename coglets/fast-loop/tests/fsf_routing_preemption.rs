@@ -510,7 +510,7 @@ fn come_here_during_active_slow_action_pauses_before_reflex_with_no_body_overlap
     // Default installed binding: `come here` is not cursor-preserving.
     let mut r = Rig::new();
     let (lease, work) = r.working();
-    assert_eq!(r.open, [work.id.clone()]);
+    assert_eq!(r.open.as_slice(), std::slice::from_ref(&work.id));
     let a = r.send(USER, "user.request", json!({"intent":"come here"}));
     // Pause and fence are staged; the reflex is NOT actuated while work is open.
     assert_eq!(kinds(&a), ["slow.control", "body.pause"]);
@@ -622,8 +622,8 @@ fn come_here_resumes_only_from_last_verified_step_else_reports_preempted() {
     );
     assert!(out.iter().any(|a| a.capability == "slow.route"));
     assert_eq!(
-        r.open,
-        [work.id.clone()],
+        r.open.as_slice(),
+        std::slice::from_ref(&work.id),
         "old action is still open: body not released"
     );
 }
