@@ -417,7 +417,9 @@ fn request_json(r: &DecideAsk) -> Value {
 }
 fn result_json(r: &DecideResult) -> Value {
     let probs = |p: &BTreeMap<String, Probability>| {
-        p.iter().map(|(k, v)| (k, v.0)).collect::<BTreeMap<_, _>>()
+        p.iter()
+            .map(|(k, v)| (k.clone(), v.0))
+            .collect::<BTreeMap<_, _>>()
     };
     let answers: BTreeMap<_, _> = r.answers.iter().map(|(name, a)| (name, match a {
         Answer::Choice { choice, probabilities, confidence } => json!({"kind":"choice","choice":choice,"probabilities":probs(probabilities),"confidence":confidence.0}),
