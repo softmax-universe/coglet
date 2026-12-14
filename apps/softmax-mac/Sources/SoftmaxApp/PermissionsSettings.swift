@@ -44,8 +44,9 @@ struct PermissionsSettings: View {
                     .nativePermissionButton("settings.connectedapps.macos.accessibility_settings",
                         label: "Accessibility Settings", model: model)
             } label: {
-                // Native grouped labels need stronger strokes at 1× rasterization.
-                Text("Accessibility").fontWeight(.semibold)
+                // Form's native label style overrides inherited typography and ink.
+                // Use the same explicit leaf treatment as the audited row copy.
+                Text("Accessibility").modifier(SettingsRowText())
             }
             LabeledContent("Screen Recording") {
                 Text(model.settingsConsent.screenRecording)
