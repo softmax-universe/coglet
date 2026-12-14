@@ -263,12 +263,37 @@ fn public_v4(ip: Ipv4Addr) -> bool {
 }
 
 fn public_v6(ip: Ipv6Addr) -> bool {
-    let s = ip.segments()[0];
+    let seg = ip.segments();
+    let s = seg[0];
+    // 6to4 (2002::/16) and NAT64 (64:ff9b::/96) embed an IPv4 address that
+    // would otherwise smuggle a private target past the IPv6 rules.
+    let embedded = if s == 0x2002 {
+        Some(Ipv4Addr::new(
+            (seg[1] >> 8) as u8,
+            seg[1] as u8,
+            (seg[2] >> 8) as u8,
+            seg[2] as u8,
+        ))
+    } else if seg[..6] == [0x64, 0xff9b, 0, 0, 0, 0] {
+        Some(Ipv4Addr::new(
+            (seg[6] >> 8) as u8,
+            seg[6] as u8,
+            (seg[7] >> 8) as u8,
+            seg[7] as u8,
+        ))
+    } else {
+        None
+    };
+    if embedded.is_some_and(|v4| !public_v4(v4)) {
+        return false;
+    }
     !(ip.is_loopback()
         || ip.is_unspecified()
         || ip.is_multicast()
         || (s & 0xfe00) == 0xfc00
-        || (s & 0xffc0) == 0xfe80)
+        || (s & 0xffc0) == 0xfe80
+        || (s & 0xffc0) == 0xfec0
+        || (s == 0x2001 && seg[1] == 0x0db8))
 }
 
 /// Real TCP connector. Resolves once, refuses the whole name if any answer is
@@ -603,6 +628,10 @@ mod tests {
             "100.64.0.1",
             "::1",
             "fd00::1",
+            "2002:0a00:0001::1",
+            "64:ff9b::a00:1",
+            "fec0::1",
+            "2001:db8::1",
             "::ffff:10.0.0.1",
         ] {
             assert!(!is_public(ip.parse().unwrap()), "{ip}");
