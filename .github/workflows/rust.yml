@@ -24,8 +24,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # Path comparisons need the event base/head history.
-          ref: ${{ github.sha }}
+          # Keep the manifest/classifier on the qualified source version, not
+          # the PR merge tree. Full history still supports base/head path diffs.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
       - name: Attempt-scoped artifact custody regression
         run: python3 scripts/ci/test_rust_artifacts.py -v
