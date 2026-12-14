@@ -68,8 +68,11 @@ class GuidedPermissionsTests(unittest.TestCase):
         body = (APP / "SettingsRowText.swift").read_text().split("struct SettingsBodyText", 1)[1]
         self.assertIn(".font(.system(size: SoftmaxDesignTokens.fontBody * scale, weight: .medium))", body)
         self.assertNotIn(".semibold", body)
-        self.assertIn('.frame(maxWidth: .infinity, alignment: .leading)', body)
-        self.assertIn(".background(scheme == .dark ? Color.black : Color.white)", body)
+        self.assertNotIn(".background(", body)
+        # Each policy statement is a readable native body row, not one dense paragraph.
+        self.assertIn('Text("Allow on-demand screen capture until the runtime session ends.")', source)
+        self.assertIn('Text("Softmax and its overlays are excluded. Disabling clears cached frames.")', source)
+        self.assertIn('Text("After restarting the runtime or relaunching Softmax, enable again here.")', source)
         self.assertNotIn(".listRowBackground", body)
         permissions = (APP / "PermissionsSettings.swift").read_text()
         self.assertIn("Text(guidance).modifier(SettingsRowText())", permissions)

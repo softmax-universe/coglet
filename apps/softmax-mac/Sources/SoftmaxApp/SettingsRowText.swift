@@ -34,8 +34,8 @@ struct SettingsRowText: ViewModifier {
 }
 
 /// Standard-size policy copy uses the same medium body strokes as Audio and
-/// Browser settings. Native grouped Forms ignore listRowBackground on macOS;
-/// back the full-width content instead of drawing a strip behind each line.
+/// Browser settings. Keep separate policy statements in native Form rows rather
+/// than a dense paragraph, without oversized type or an extra backing surface.
 struct SettingsBodyText: ViewModifier {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.softmaxTextScale) private var scale
@@ -45,10 +45,6 @@ struct SettingsBodyText: ViewModifier {
             content
                 .font(.system(size: SoftmaxDesignTokens.fontBody * scale, weight: .medium))
                 .foregroundColor(scheme == .dark ? .white : .black)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(8)
-                .background(scheme == .dark ? Color.black : Color.white)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
         } else {
             content
         }
