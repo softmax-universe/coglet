@@ -59,17 +59,15 @@ pub struct Receipt {
     pub status: String,
 }
 fn cancel<H: Host>(ctx: &mut Context<'_, H>, s: &mut State) -> Result<(), HostError> {
-    if let Some(r) = &mut s.active {
-        if r.cancel.is_none() {
-            r.cancel = Some(emit(
-                ctx,
-                &s.config.coglet,
-                "body.cancel",
-                &json!({
-                    "body_id":s.config.body_id,"generation":r.assignment.generation,"action":r.action
-                }),
-            )?);
-        }
+    if let Some(r) = s.active.as_mut().filter(|r| r.cancel.is_none()) {
+        r.cancel = Some(emit(
+            ctx,
+            &s.config.coglet,
+            "body.cancel",
+            &json!({
+                "body_id":s.config.body_id,"generation":r.assignment.generation,"action":r.action
+            }),
+        )?);
     }
     Ok(())
 }
