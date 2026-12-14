@@ -66,7 +66,7 @@ pub struct HttpProvider<S> {
 }
 impl HttpConfig {
     /// Pure startup validation: no secret lookup, client construction or I/O.
-    fn validated(&self) -> Result<(Url, i64)> {
+    pub(crate) fn validated(&self) -> Result<(Url, i64)> {
         let config = self;
         let endpoint = Url::parse(&config.endpoint).map_err(|_| "invalid provider endpoint")?;
         let loopback = endpoint
@@ -268,7 +268,7 @@ impl<S: SecretStore> HttpProvider<S> {
 }
 
 // Shared by ordinary HTTP and synchronous writer-gated pool transport.
-fn decode_receipt(
+pub(crate) fn decode_receipt(
     config: &HttpConfig,
     id: &str,
     raw: &[u8],
@@ -358,7 +358,10 @@ fn decode_receipt(
     })
 }
 
-fn request_body(config: &HttpConfig, input: &serde_json::Map<String, Value>) -> Option<Value> {
+pub(crate) fn request_body(
+    config: &HttpConfig,
+    input: &serde_json::Map<String, Value>,
+) -> Option<Value> {
     let (system, user) = match input.len() {
         1 => (None, input.get("prompt")?.as_str()?),
         2 => (
