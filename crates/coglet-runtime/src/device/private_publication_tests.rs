@@ -120,7 +120,10 @@ impl OperationHandler for Held {
                 self.gate
                     .tail_returned_error
                     .store(result.is_err(), Ordering::SeqCst);
-                self.gate.clone().hold("tail handler-return hold timed out").await;
+                self.gate
+                    .clone()
+                    .hold("tail handler-return hold timed out")
+                    .await;
             }
             result
         })
