@@ -59,6 +59,18 @@ mod reliability_tests {
             ));
         }
         assert!(!w.undone);
+        // More than 60 observations of each target must not be stitched across
+        // intervening incompatible targets (including restored old history).
+        for n in 0..240 {
+            let x = (n / 2) % 2;
+            assert!(!w.transition(
+                "move",
+                &changed(if n % 2 == 0 { "/x" } else { "/y" }),
+                &json!({"x":x,"y":x}),
+                &json!({"x":1-x,"y":1-x}),
+            ));
+        }
+        assert!(!w.undone);
     }
     #[test]
     fn led_to_counts_only_other_commands_and_flags_exactly_half_after_twenty() {
@@ -245,6 +257,14 @@ impl Watchdog {
         // Keep only targeted transitions. Incompatible target sets cannot form
         // a trajectory; retain a bounded 600-step search window as in Loopy.
         if !point.is_empty() {
+            if self
+                .aimed
+                .last()
+                .is_some_and(|last| !last.keys().eq(point.keys()))
+            {
+                // Never splice unrelated target runs into a synthetic path.
+                self.aimed.clear();
+            }
             self.aimed.push(point);
             if self.aimed.len() > 600 {
                 self.aimed.remove(0);
@@ -260,7 +280,10 @@ impl Watchdog {
         let points: Vec<Vec<i64>> = self
             .aimed
             .iter()
-            .filter_map(|point| last.keys().map(|name| point.get(name).copied()).collect())
+            .rev()
+            .take_while(|point| point.keys().eq(last.keys()))
+            .take(60)
+            .map(|point| point.values().copied().collect())
             .collect();
         if points.len() < 60 {
             return false;
