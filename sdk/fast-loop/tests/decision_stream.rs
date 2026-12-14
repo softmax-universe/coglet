@@ -129,49 +129,103 @@ fn start(c: &DecisionModelCoglet, h: &mut TestHost) -> Value {
     requests(h)[0].clone()
 }
 
+// Pixels-only deterministic game adapter. Backend sees a raster reference, not
+// the internal player/flag state. Both live and replay feed emitted inputs into
+// this same transition function; hashing the guest file alone is insufficient.
+#[derive(Default, Debug, PartialEq, serde::Serialize)]
+struct PixelGame {
+    player: u8,
+    ticks: u8,
+}
+impl PixelGame {
+    fn capture(&self) -> Event {
+        let mut pixels = [0u8; 5];
+        pixels[4] = 2; // goal
+        pixels[self.player as usize] = 1;
+        event(
+            "observe.frame",
+            json!({"seq":self.ticks as u64+1,
+            "frame_ref":format!("raster:{pixels:?}")}),
+        )
+    }
+    fn apply(&mut self, actions: &[Value]) {
+        for a in actions {
+            if a["capability"] == "act.keyboard" && a["args"]["pressed"] == true {
+                match a["args"]["input"].as_str().unwrap() {
+                    "right" => self.player = (self.player + 1).min(4),
+                    other => panic!("unexpected game control {other}"),
+                }
+                self.ticks += 1;
+            }
+        }
+    }
+    fn hash(&self) -> Vec<u8> {
+        Sha256::digest(serde_json::to_vec(self).unwrap()).to_vec()
+    }
+}
+#[derive(Default)]
+struct MockBackend {
+    calls: usize,
+    forbidden: bool,
+}
+impl MockBackend {
+    fn decide(&mut self, request: &Value) -> Event {
+        assert!(!self.forbidden, "replay called backend");
+        self.calls += 1;
+        let raster = request["args"]["frames"][0]["frame_ref"].as_str().unwrap();
+        assert!(raster.starts_with("raster:["));
+        assert!(!raster.ends_with("1]"), "goal already reached");
+        result(
+            request,
+            json!([{"input":{"device":"keyboard","name":"right"},"pressed":true}]),
+            Value::Null,
+        )
+    }
+}
 #[test]
 fn decision_plays_scripted_game_replays_same_hash() {
     let c = coglet();
     let mut h = TestHost::default();
-    let mut journal = vec![vec![goal(), frame(1)]];
+    let mut game = PixelGame::default();
+    let mut backend = MockBackend::default();
+    let mut journal = vec![vec![goal(), game.capture()]];
     wake(&c, &mut h, 1, &journal[0]).unwrap();
-    let mut backend_calls = 0;
-    // Pixels-only mock: its entire observation is the opaque captured-frame ref.
-    // The game advances solely when a recorded input action is applied.
-    let mut x = 0;
     for n in 1..=4 {
         let request = requests(&h).last().unwrap().clone();
-        assert_eq!(
-            request["args"]["frames"][0]["frame_ref"],
-            format!("pixel:{n}")
-        );
-        backend_calls += 1;
-        let reply = result(
-            &request,
-            json!([{"input":{"device":"keyboard","name":"right"},"pressed":true}]),
-            Value::Null,
-        );
-        let events = vec![reply];
+        let events = vec![backend.decide(&request)];
         let before = h.actions.len();
         wake(&c, &mut h, 2 * n, &events).unwrap();
         journal.push(events);
-        x += h.actions[before..]
-            .iter()
-            .filter(|a| a["capability"] == "act.keyboard")
-            .count();
+        game.apply(&h.actions[before..]);
         if n < 4 {
-            let events = vec![frame(n + 1)];
+            let events = vec![game.capture()];
             wake(&c, &mut h, 2 * n + 1, &events).unwrap();
             journal.push(events);
         }
     }
-    assert_eq!(x, 4);
-    assert_eq!(backend_calls, 4);
+    assert_eq!(game.player, 4);
+    assert_eq!(game.ticks, 4);
+    assert_eq!(backend.calls, 4);
     let mut replay = TestHost::default();
-    for (i, events) in journal.iter().enumerate() {
+    let mut replay_game = PixelGame::default();
+    let replay_backend = MockBackend {
+        forbidden: true,
+        ..Default::default()
+    };
+    // Store and decode the journal, not in-memory aliases to original events.
+    let bytes = serde_json::to_vec(&journal).unwrap();
+    let recorded: Vec<Vec<Event>> = serde_json::from_slice(&bytes).unwrap();
+    for (i, events) in recorded.iter().enumerate() {
+        if let Some(capture) = events.iter().find(|e| e.kind == "observe.frame") {
+            assert_eq!(capture.payload, replay_game.capture().payload);
+        }
+        let before = replay.actions.len();
         wake(&c, &mut replay, i as u64 + 1, events).unwrap();
+        replay_game.apply(&replay.actions[before..]);
     }
-    // Replay has no backend object/callback: the journal supplies replies.
+    assert_eq!(replay_backend.calls, 0);
+    assert_eq!(game, replay_game);
+    assert_eq!(game.hash(), replay_game.hash());
     assert_eq!(h, replay);
     assert_eq!(
         Sha256::digest(&h.files[PATH]),
@@ -261,32 +315,50 @@ fn decision_stop_releases_held_inputs() {
 }
 
 #[test]
-fn report_routing_leaves_absent_holds_to_router() {
+fn reports_stage_unsolicited_router_actions_and_stuck_requests() {
     let c = coglet();
     let mut h = TestHost::default();
     let req = start(&c, &mut h);
+    let report = json!({"progress":"moving","stuck":false,"help":null});
+    wake(&c, &mut h, 2, &[result(&req, json!([]), report.clone())]).unwrap();
+    let reports: Vec<_> = h
+        .actions
+        .iter()
+        .filter(|a| a["capability"] == "decision.report")
+        .collect();
+    assert_eq!(reports.len(), 1);
+    assert_eq!(reports[0]["args"], report);
+    // Do not echo an attention call correlation: unsolicited reports must enter
+    // the router's normal presence-hold path. This test proves SDK staging only,
+    // not serving-router presence/check-in delivery (outside this crate's layer).
+    assert_eq!(reports[0]["correlation_id"], reports[0]["id"]);
+    assert!(
+        h.actions
+            .iter()
+            .all(|a| a["capability"] != "attention.request")
+    );
+    wake(&c, &mut h, 3, &[frame(2)]).unwrap();
+    let req = requests(&h).last().unwrap().clone();
     let report = json!({"progress":"looping","stuck":true,"help":"which way?"});
-    wake(&c, &mut h, 2, &[result(&req, json!([]), report)]).unwrap();
-    // ADR-0036 semantics in the mock router: absent unsolicited reports are
-    // held; attention.request bypasses. The SDK must not locally drain/hold.
-    let mut held = Vec::new();
-    let mut delivered = Vec::new();
-    for a in &h.actions {
-        match a["capability"].as_str().unwrap() {
-            "decision.report" => held.push(a.clone()),
-            "attention.request" => delivered.push(a.clone()),
-            _ => (),
-        }
-    }
-    assert_eq!(held.len(), 1);
-    assert_eq!(delivered.len(), 1);
-    assert_eq!(held[0]["args"]["stuck"], true);
-    let check_in = json!({"held":held});
-    assert_eq!(check_in["held"][0]["args"]["progress"], "looping");
-    // Presence is deliberately not an SDK switch: a present router delivers
-    // this same report as-is, with no model or action-policy change.
-    delivered.push(check_in["held"][0].clone());
-    assert_eq!(delivered.len(), 2);
+    wake(&c, &mut h, 4, &[result(&req, json!([]), report.clone())]).unwrap();
+    let reports: Vec<_> = h
+        .actions
+        .iter()
+        .filter(|a| a["capability"] == "decision.report")
+        .collect();
+    assert_eq!(reports.len(), 2);
+    assert_eq!(reports[1]["args"], report);
+    let attention: Vec<_> = h
+        .actions
+        .iter()
+        .filter(|a| a["capability"] == "attention.request")
+        .collect();
+    assert_eq!(attention.len(), 1);
+    assert_eq!(
+        attention[0]["args"],
+        json!({"urgency":"high","reason":"which way?"})
+    );
+    assert_ne!(attention[0]["id"], reports[1]["id"]);
 }
 
 #[test]
