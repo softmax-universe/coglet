@@ -30,7 +30,7 @@ fn explicit_connection_settings_preserve_schema_and_lock_policy() {
         ("busy_timeout", 0),
     ] {
         assert_eq!(
-            db.query_row(&format!("PRAGMA {pragma}"), [], |r| r.get::<_, u64>(0))
+            db.query_row(&format!("PRAGMA {pragma}"), [], |r| r.get::<_, i64>(0))
                 .unwrap(),
             expected
         );
@@ -42,7 +42,7 @@ fn explicit_connection_settings_preserve_schema_and_lock_policy() {
     );
     assert_eq!(
         db.query_row("SELECT count(*) FROM sqlite_master", [], |r| r
-            .get::<_, u64>(0))
+            .get::<_, i64>(0))
             .unwrap(),
         0
     );
@@ -50,7 +50,7 @@ fn explicit_connection_settings_preserve_schema_and_lock_policy() {
     sqlite::busy_timeout(&other, Duration::from_millis(20)).unwrap();
     assert_eq!(
         other
-            .query_row("PRAGMA busy_timeout", [], |r| r.get::<_, u64>(0))
+            .query_row("PRAGMA busy_timeout", [], |r| r.get::<_, i64>(0))
             .unwrap(),
         20
     );
