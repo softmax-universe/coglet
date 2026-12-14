@@ -73,6 +73,7 @@ mod receiver_action_driver;
 #[path = "../../coglet-proto/src/retired_method.rs"]
 mod retired_method;
 mod router;
+pub mod session_taint;
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "ios"))]
 pub mod socket;
 mod surface;
