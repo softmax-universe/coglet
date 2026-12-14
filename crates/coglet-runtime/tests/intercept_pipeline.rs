@@ -324,3 +324,29 @@ fn long_reason_is_truncated_in_trace() {
     p.evaluate(&llm("c1", 1));
     assert_eq!(p.sink().records()[0].reason.as_ref().unwrap().len(), 200);
 }
+
+#[test]
+fn cooperative_interceptor_observes_deadline_expiry() {
+    struct Polite(Arc<FakeClock>);
+    impl Interceptor for Polite {
+        fn name(&self) -> &str {
+            "polite"
+        }
+        fn applies(&self, _: Boundary) -> bool {
+            true
+        }
+        fn check(&self, _: &Call, deadline: &Deadline) -> Result<Verdict, String> {
+            assert!(!deadline.expired());
+            self.0.0.fetch_add(51, Ordering::SeqCst);
+            assert!(deadline.expired());
+            Err("gave up at deadline".into())
+        }
+    }
+    let c = clock();
+    let mut p = pipeline(c.clone());
+    p.push(Polite(c)).unwrap();
+    let Decision::Deny(d) = p.evaluate(&llm("c1", 1)) else {
+        panic!("must deny")
+    };
+    assert_eq!(d.reason, "gave up at deadline");
+}
