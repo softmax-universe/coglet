@@ -28,7 +28,7 @@ fn router_kind_refuses_numeric_variants_and_preserves_immediate_surprise_ban() {
             skills: vec![Skill {
                 trigger: "try".into(),
                 capability: "body.advance".into(),
-                args: BTreeMap::from([("delta".into(), Cbor::Integer(delta))]),
+                args: BTreeMap::from([("delta".into(), Cbor::Integer(delta.into()))]),
                 priority: 0,
                 preserves_cursor: true,
                 expected: ExpectedResult::Changed {
@@ -53,7 +53,7 @@ fn router_kind_refuses_numeric_variants_and_preserves_immediate_surprise_ban() {
             .cloned();
         assert_eq!(body.is_some(), delta < 3);
         if let Some(a) = body {
-            let receipt = rig.queue_receipt(&a, BODY, "action.outcome", json!({"status":"failed"}));
+            let receipt = rig.queue_receipt(&a, BODY, "action.outcome", json!({"status":"failed","error":{"code":"conflict","message":"occupied","retryable":true}}));
             router
                 .wake(&mut Context::new(&mut rig, 2, 2, 42), &[receipt])
                 .unwrap();
