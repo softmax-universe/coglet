@@ -714,6 +714,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "coglet-narrator"
+version = "0.1.0"
+dependencies = [
+ "coglet-engine",
+ "coglet-engine-wamr",
+ "coglet-engine-wasmtime",
+ "coglet-fast-loop",
+ "coglet-guest-rust",
+ "coglet-memory",
+ "coglet-transform",
+ "coglet-types",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "coglet-proto"
 version = "0.1.0"
 dependencies = [
