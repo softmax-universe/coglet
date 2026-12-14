@@ -1,5 +1,5 @@
 /* Coglet architecture diagrams.
- * Shared by docs/site/index.html and docs/slides/index.html.
+ * Rendered by docs/site/index.html.
  * Every diagram mounts into <figure class="dg" data-diagram="NAME">. Stepped diagrams get
  * prev / play / next controls, keyboard (← → space) and a caption per step.
  * Static mode (print / PDF export, or ?static) renders each diagram at its final step.
