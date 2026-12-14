@@ -211,7 +211,14 @@ fn dispatch_resolves_rotation_and_canary_only_enters_http_auth() {
                 }
             }
             let body = r#"{"error":{"message":"synthetic-accessor-canary"}}"#;
-            write!(socket, "HTTP/1.1 401 Unauthorized\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+            // 403 is definitive but not debounced, so both dispatches exercise
+            // fresh secret resolution and rotation rather than decline suppression.
+            write!(
+                socket,
+                "HTTP/1.1 403 Forbidden\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
         }
     });
     let mut provider = HttpProvider::new(

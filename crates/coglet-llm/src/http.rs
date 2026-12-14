@@ -8,7 +8,15 @@ use reqwest::{
     header::{AUTHORIZATION, HeaderValue},
 };
 use serde_json::{Value, json};
-use std::{io::Read, time::Duration};
+use std::{
+    io::Read,
+    time::{Duration, Instant},
+};
+
+#[cfg(test)]
+mod decline_tests;
+
+const DECLINE_COOLDOWN: Duration = Duration::from_secs(180);
 
 #[derive(Clone, Copy)]
 pub enum Api {
@@ -54,6 +62,7 @@ pub struct HttpProvider<S> {
     client: Client,
     secrets: S,
     ceiling: i64,
+    decline_until: Option<Instant>,
 }
 impl HttpConfig {
     /// Pure startup validation: no secret lookup, client construction or I/O.
@@ -118,6 +127,7 @@ impl<S: SecretStore> HttpProvider<S> {
             .map_err(|_| "provider client setup failed")?;
         Ok(Self {
             timings: None,
+            decline_until: None,
             config,
             endpoint,
             client,
@@ -144,7 +154,17 @@ impl<S: SecretStore> HttpProvider<S> {
     pub fn complete_checked(
         &mut self,
         call: &Call,
+        authorize: impl FnMut() -> Result<()>,
+    ) -> Result<Completion> {
+        self.complete_with_clock(call, authorize, Instant::now)
+    }
+
+    // Private monotonic time seam; production always samples Instant::now.
+    fn complete_with_clock(
+        &mut self,
+        call: &Call,
         mut authorize: impl FnMut() -> Result<()>,
+        mut now: impl FnMut() -> Instant,
     ) -> Result<Completion> {
         self.timings = None;
         let preflight = std::time::Instant::now();
@@ -167,6 +187,11 @@ impl<S: SecretStore> HttpProvider<S> {
                 "resource_exhausted",
                 "route ceiling below configured provider maximum",
             );
+        }
+        // Validate and authorize every new call, even while declining. No secret
+        // or provider content is retained, and suppressed calls never move expiry.
+        if self.decline_until.is_some_and(|until| now() < until) {
+            return rejected("unavailable", "provider temporarily unavailable");
         }
         let secret_value = match self.secrets.get(&self.config.secret_name) {
             Ok(s) => s,
@@ -202,6 +227,9 @@ impl<S: SecretStore> HttpProvider<S> {
             .send()
             .map_err(|_| "uncertain provider transport")?;
         let status = response.status().as_u16();
+        if matches!(status, 401 | 402) {
+            self.decline_until = Some(now() + DECLINE_COOLDOWN);
+        }
         let code = match status {
             400 | 413 | 422 => Some("invalid_argument"),
             401 | 403 => Some("permission_denied"),
