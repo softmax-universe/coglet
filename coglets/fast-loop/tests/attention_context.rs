@@ -156,9 +156,19 @@ impl Rig {
             .unwrap()
     }
     fn ack(&mut self, now: u64, a: &Action, source: &str, success: bool) {
-        self.input(now, source, "action.outcome", json!({"id":a.id,"status":if success {"succeeded"} else {"failed"},
-            "result":{},"error":if success {Value::Null} else {json!({"code":"unavailable","message":"offline"})},
-            "correlation_id":a.correlation_id}), Some(a.correlation_id.clone()));
+        let mut payload = json!({"id":a.id,"status":if success {"succeeded"} else {"failed"},"correlation_id":a.correlation_id});
+        if success {
+            payload["result"] = json!({});
+        } else {
+            payload["error"] = json!({"code":"resource_exhausted","message":"offline"});
+        }
+        self.input(
+            now,
+            source,
+            "action.outcome",
+            payload,
+            Some(a.correlation_id.clone()),
+        );
     }
 }
 #[test]
