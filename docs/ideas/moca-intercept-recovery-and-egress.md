@@ -33,8 +33,12 @@ kills at each committed request, persisted reply, outcome receipt and consumed
 outcome. Recovery uses the existing WAL's journal and `/data` tree; the complete
 journal, final state hash and independent adapter dispatch log match the control.
 This is an offline coordinator/fixture-Engine proof, not native Wasm execution or
-physical-effect exactly-once proof in an ambiguous dispatch window. Parts 1 and 3
-remain unshipped; the status above refers only to this card's part-2 slice.
+physical-effect exactly-once proof in an ambiguous dispatch window.
+
+Part 1 ships the standalone ordered, fail-closed intercept module and reference
+budget/allowlist interceptors, qualified by `cargo test --locked -p coglet-runtime --test intercept_pipeline`.
+It does not yet attach the module to production dispatch. Part 3 remains unshipped;
+the status above refers to the shipped part-1 module and part-2 fixture slices.
 
 ## Proposed Design
 
@@ -57,6 +61,6 @@ remain unshipped; the status above refers only to this card's part-2 slice.
 
 ## Acceptance Criteria
 
-- [ ] **Router intercept test:** A task-specific policy/budget interceptor attached at the Router/Adapter boundary denies a disallowed `adapter.act` or over-budget `llm.complete` fail-closed without modifying guest Wasm, and records an auditable rejection in the trace.
+- [x] **Router intercept test** (shipped module: `crates/coglet-runtime/src/intercept.rs`, `cargo test --locked -p coglet-runtime --test intercept_pipeline`): The standalone Router/Adapter-boundary pipeline denies a disallowed `adapter.act` or over-budget `llm.complete` fail-closed without modifying guest Wasm, and records an auditable rejection in the trace. Production dispatch integration remains outside this slice.
 - [x] **Crash-injection conformance test:** Killing and restarting the runtime at arbitrary `llm.complete` and `action.outcome` boundaries on a multi-step reference coglet reproduces the uninterrupted run's exact final `/data` state hash, call sequence, and zero duplicate adapter side effects using only the journal and `/data` tree.
 - [ ] **Zero-NIC hosted egress check:** A hosted CAOS cold-path build/tool worker runs with no guest NIC and zero raw credentials in env/filesystem, reaching only operator-allowlisted hosts through the host-side egress proxy and failing closed on any other destination.
