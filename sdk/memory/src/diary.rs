@@ -278,6 +278,27 @@ impl Diary {
             if entry.index != diary.entries.len() as u64 || entry.digest != want {
                 return Err(Error::Mismatch("diary chain"));
             }
+            // The chain digest is not secret, so a rewriter could recompute it: also
+            // re-check the append-time invariants.
+            ident(&entry.run_id, "run_id")?;
+            ident(&entry.coglet, "coglet")?;
+            if entry.text.is_empty() || entry.text.len() > MAX_ENTRY_BYTES {
+                return Err(Error::Limit("entry bytes"));
+            }
+            if diary
+                .entries
+                .iter()
+                .any(|prior| prior.run_id == entry.run_id)
+            {
+                return Err(Error::DuplicateRun);
+            }
+            if diary
+                .entries
+                .last()
+                .is_some_and(|prior| entry.at_ms < prior.at_ms)
+            {
+                return Err(Error::Invalid("time order"));
+            }
             diary.entries.push(entry);
         }
         Ok(diary)
@@ -580,5 +601,54 @@ impl Trace {
             out.push(Replayed { step, text });
         }
         Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn forged(prev: &Diary, index: u64, run_id: &str, at_ms: u64, text: &str) -> Entry {
+        let digest = entry_digest(prev.head(), index, run_id, "c", at_ms, text);
+        Entry {
+            index,
+            run_id: run_id.into(),
+            coglet: "c".into(),
+            at_ms,
+            text: text.into(),
+            digest,
+        }
+    }
+
+    fn parse_two(a: &Entry, b: &Entry) -> Result<Diary, Error> {
+        let line = |e: &Entry| serde_json::to_string(e).unwrap() + "\n";
+        Diary::parse((line(a) + &line(b)).as_bytes())
+    }
+
+    #[test]
+    fn parse_rechecks_append_invariants_with_a_recomputed_chain() {
+        let mut base = Diary::new();
+        let first = forged(&base, 0, "r1", 5, "I did a thing.");
+        base.entries.push(first.clone());
+        // Valid control.
+        assert!(parse_two(&first, &forged(&base, 1, "r2", 5, "ok")).is_ok());
+        // Each forgery carries a correct digest, so only the invariant checks can refuse it.
+        assert_eq!(
+            parse_two(&first, &forged(&base, 1, "r1", 6, "dup")),
+            Err(Error::DuplicateRun)
+        );
+        assert_eq!(
+            parse_two(&first, &forged(&base, 1, "r2", 4, "back")),
+            Err(Error::Invalid("time order"))
+        );
+        assert_eq!(
+            parse_two(&first, &forged(&base, 1, "r2", 6, "")),
+            Err(Error::Limit("entry bytes"))
+        );
+        let big = "x".repeat(MAX_ENTRY_BYTES + 1);
+        assert_eq!(
+            parse_two(&first, &forged(&base, 1, "r2", 6, &big)),
+            Err(Error::Limit("entry bytes"))
+        );
     }
 }
