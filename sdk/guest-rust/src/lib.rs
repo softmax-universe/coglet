@@ -4,6 +4,7 @@
 pub mod database;
 pub mod explicit_state;
 
+pub mod r#box;
 pub mod composite_score;
 pub mod decision;
 
