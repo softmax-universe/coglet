@@ -160,11 +160,128 @@ impl DecideAsk {
                 return Err(Error::InvalidRequest);
             }
         }
-        if request_json(self).to_string().len() > MAX_RECORD_BYTES {
-            return Err(Error::InvalidRequest);
+        request_budget(self)
+    }
+}
+
+// Preflight borrowed inputs before request_json clones any caller-owned graph.
+// These are host implementation limits, not a new wire/ABI contract. Bound
+// recursion and small-value work independently of the complete encoded byte cap.
+const MAX_JSON_DEPTH: usize = 64;
+const MAX_JSON_VALUES: usize = 131_072;
+struct RequestBudget {
+    bytes: usize,
+    values: usize,
+}
+impl RequestBudget {
+    fn charge(&mut self, bytes: usize) -> Result<()> {
+        self.bytes = self.bytes.checked_sub(bytes).ok_or(Error::InvalidRequest)?;
+        Ok(())
+    }
+    fn text(&mut self, text: &str) -> Result<()> {
+        // UTF-8 passes through unchanged. Reject oversized strings in O(1)
+        // before scanning; serde_json escapes ASCII controls, quote and backslash.
+        self.charge(2)?;
+        self.charge(text.len())?;
+        for byte in text.bytes() {
+            self.charge(match byte {
+                b'"' | b'\\' | b'\x08' | b'\t' | b'\n' | b'\x0c' | b'\r' => 1,
+                0..=0x1f => 5,
+                _ => 0,
+            })?;
         }
         Ok(())
     }
+    fn value(&mut self, value: &Value, depth: usize) -> Result<()> {
+        if depth > MAX_JSON_DEPTH {
+            return Err(Error::InvalidRequest);
+        }
+        self.values = self.values.checked_sub(1).ok_or(Error::InvalidRequest)?;
+        match value {
+            Value::Null => self.charge(4),
+            Value::Bool(v) => self.charge(if *v { 4 } else { 5 }),
+            Value::Number(n) => self.charge(n.to_string().len()),
+            Value::String(s) => self.text(s),
+            Value::Array(items) => {
+                self.charge(2)?;
+                self.charge(items.len().saturating_sub(1))?;
+                for item in items {
+                    self.value(item, depth + 1)?;
+                }
+                Ok(())
+            }
+            Value::Object(items) => {
+                self.charge(2)?;
+                self.charge(items.len().saturating_sub(1))?;
+                for (key, item) in items {
+                    self.text(key)?;
+                    self.charge(1)?; // colon
+                    self.value(item, depth + 1)?;
+                }
+                Ok(())
+            }
+        }
+    }
+}
+fn request_budget(r: &DecideAsk) -> Result<()> {
+    let mut budget = RequestBudget {
+        bytes: MAX_RECORD_BYTES,
+        values: MAX_JSON_VALUES,
+    };
+    // Count the same compact JSON shape as request_json, without constructing it.
+    budget.charge(r#"{"id":,"model":,"state":[],"questions":{}}"#.len())?;
+    budget.text(&r.id)?;
+    budget.text(&r.model)?;
+    budget.charge(r.state.len().saturating_sub(1))?;
+    for part in &r.state {
+        match part {
+            StatePart::Text(s) => {
+                budget.charge(r#"{"text":}"#.len())?;
+                budget.text(s)?;
+            }
+            StatePart::ImageRef(s) => {
+                budget.charge(r#"{"image_ref":}"#.len())?;
+                budget.text(s)?;
+            }
+            StatePart::Json(value) => {
+                budget.charge(r#"{"json":}"#.len())?;
+                budget.value(value, 0)?;
+            }
+        }
+    }
+    budget.charge(r.questions.len().saturating_sub(1))?;
+    for (name, question) in &r.questions {
+        budget.text(name)?;
+        budget.charge(1)?;
+        let (instructions, labels) = match question {
+            Question::Choice {
+                instructions,
+                options,
+            } => {
+                budget.charge(r#"{"kind":"choice","instructions":,"options":[]}"#.len())?;
+                (instructions, Some(options))
+            }
+            Question::Score {
+                instructions,
+                levels,
+            } => {
+                budget.charge(r#"{"kind":"score","instructions":,"levels":[]}"#.len())?;
+                (instructions, Some(levels))
+            }
+            Question::Noul { instructions } => {
+                budget.charge(r#"{"kind":"noul","instructions":}"#.len())?;
+                (instructions, None)
+            }
+        };
+        budget.text(instructions)?;
+        if let Some(labels) = labels {
+            budget.charge(labels.len().saturating_sub(1))?;
+            for label in labels {
+                budget.text(label)?;
+            }
+        }
+    }
+    Ok(())
 }
 fn distribution(labels: &[String], probabilities: &BTreeMap<String, Probability>) -> bool {
     labels.len() == probabilities.len()
