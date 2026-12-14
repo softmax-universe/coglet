@@ -45,33 +45,40 @@ try:
         require(png_size(APP_ICON/image['filename'])==(pixels,pixels),f'{image}: pixel size')
     master=ET.parse(ROOT/'AppIcon.svg').getroot()
     require(master.attrib['viewBox']=='0 0 1024 1024','1024 master SVG')
-    for state in ['idle','listening','thinking','speaking','offline','update','error']:
-        for pt in [16,18]:
-            for scale in [1,2]:
-                p=ROOT/f'MenuBar/{state}-{pt}@{scale}x.svg'
-                svg=ET.parse(p).getroot()
-                require(int(svg.attrib['width'])==pt*scale and int(svg.attrib['height'])==pt*scale,f'{p}: correct size')
-                require(svg.attrib['viewBox']==f'0 0 {pt*scale} {pt*scale}',f'{p}: viewBox')
-                for node in svg.iter():
-                    for key in ['fill','stroke']:
-                        require(node.attrib.get(key,'#000') in ['#000','none'],f'{p}: monochrome only')
-                    require('href' not in node.attrib and 'style' not in node.attrib,f'{p}: no remote assets or inline styles')
+    def check_menu_svg(p):
+        svg=ET.parse(p).getroot()
+        require(svg.attrib['width']=='18' and svg.attrib['height']=='18',f'{p}: correct size')
+        require(svg.attrib['viewBox']=='0 0 18 18',f'{p}: viewBox')
+        for node in svg.iter():
+            for key in ['fill','stroke']:
+                require(node.attrib.get(key,'#000') in ['#000','none'],f'{p}: monochrome only')
+            require('href' not in node.attrib and 'style' not in node.attrib,f'{p}: no remote assets or inline styles')
+    states=['idle','listening','thinking','speaking','offline','update','error']
+    # Only the canonical 18 pt @1x vector is committed; compile-design.py renders the PDFs from it.
+    require({p.name for p in (ROOT/'MenuBar').glob('*.svg')}=={f'{s}-18@1x.svg' for s in states},'exactly seven canonical static templates')
+    for state in states:
+        check_menu_svg(ROOT/f'MenuBar/{state}-18@1x.svg')
     animation=json.loads((ROOT/'MenuBar/animations.json').read_text())
     require(animation['frameDurationMs']==160,'Animation timing')
+    referenced=set()
     for state in ['listening','speaking']:
         frames=animation['states'][state]
         require(len(frames)==4,f'{state}: four frames')
-        for frame in frames:
-            require(len(frame)==4,'four size/scale variants per frame')
-            for path in frame:
-                ET.parse(ROOT/path)
-                checks+=1
-        require(len({(ROOT/frame[0]).read_bytes() for frame in frames})>1,f'{state}: frames change')
+        for path in frames:
+            require(path.endswith('-18@1x.svg'),f'{path}: canonical 18 pt @1x frame only')
+            check_menu_svg(ROOT/path)
+            referenced.add(path)
+        require(len({(ROOT/path).read_bytes() for path in frames})>1,f'{state}: frames change')
+    on_disk={p.relative_to(ROOT).as_posix() for p in (ROOT/'MenuBar/animated').glob('*.svg')}
+    require(on_disk==referenced,'every animation SVG is referenced and none are orphaned')
+    require(len({(ROOT/path).read_bytes() for path in referenced})==len(referenced),'animation frames are deduplicated')
     for scale in [1,2]:
         require(png_size(ROOT/f'DMG/background@{scale}x.png')==(660*scale,440*scale),'DMG dimensions')
     for name in ['welcome','permissions','hub']:
         ET.parse(ROOT/f'Onboarding/{name}.svg');checks+=1
-    for state in ['idle','listening','thinking','speaking','happy','concerned','sleeping']:
+    # listening/sleeping are byte-identical to idle/thinking and are not committed separately.
+    require({p.name for p in (ROOT/'Face').glob('*.svg')}=={f'{s}.svg' for s in ['idle','thinking','speaking','happy','concerned']},'five distinct Face poses')
+    for state in ['idle','thinking','speaking','happy','concerned']:
         ids={n.attrib.get('id') for n in ET.parse(ROOT/f'Face/{state}.svg').iter()}
         require({'head','eyes','mouth'}<=ids,f'{state}: layered Face')
     tokens=json.loads((ROOT/'DesignTokens.json').read_text())
@@ -96,7 +103,7 @@ try:
             a,b=sorted([lum(c[fg]),lum(c[bg])]);ratio=(b+.05)/(a+.05)
             require(ratio>=4.5,f'{theme} {fg}/{bg} contrast {ratio:.2f}')
             print(f'contrast {theme} {fg}/{bg}: {ratio:.2f}:1')
-    print(f'PASS: {checks} asset contract checks; ten icon slots; 28 static templates; 32 animation SVGs.')
+    print(f'PASS: {checks} asset contract checks; ten icon slots; 7 static templates; {len(referenced)} unique animation SVGs.')
 except (AssertionError, OSError, ValueError, KeyError, ET.ParseError, struct.error) as e:
     print(f'FAIL: {e}',file=sys.stderr)
     sys.exit(1)

@@ -9,7 +9,7 @@ created: 2026-12-04
 # Measure Real Per-Step Cost; Snapshot Start If It Misses the Budget
 
 - **Tracking issue:** [#373](https://github.com/softmax-universe/coglet/issues/373)
-- **Reference:** [ADR 0001](../adr/0001-engine-findings-cap.md) (fresh-instance latency), [coglet-runtime.md](../design/coglet-runtime.md) (step loop, filesystem as state)
+- **Reference:** [ADR 0001](../adr/0001-engine-findings-cap.md) (fresh-instance latency), [coglets and runtime](../cogent-design/coglets-and-runtime.md) (step loop, filesystem as state)
 
 ## Problem / Motivation
 

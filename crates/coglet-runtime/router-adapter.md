@@ -111,6 +111,6 @@ patches and the production receiver with original SQL/WAL readback. Named tests:
 Managed safe-stop and unknown-attempt tests also live in `managed_lifecycle`;
 manage/log/alias suites and the shared reference+mock corpus are separate.
 Run complete default and serial `native-engine` packages, not only this target.
-The current whole-card ledger is [ADR-0031 core acceptance](../../docs/adr0031-core-acceptance.md).
+The decision is [ADR-0031](../../docs/adr/0031-manage-port-and-filesystem-patches.md); the whole-card ledger lives on the owning card.
 Scoped tests do not close its remaining workspace, platform, exact-head CI,
 independent whole-card review or merge-queue gates.
