@@ -246,7 +246,7 @@ fn read_records(
     let rows = stmt
         .query_map([], |r| {
             Ok((
-                r.get::<_, u64>(0)?,
+                r.get::<_, i64>(0)?,
                 r.get::<_, String>(1)?,
                 r.get::<_, Vec<u8>>(2)?,
                 r.get::<_, u32>(3)?,
@@ -257,6 +257,7 @@ fn read_records(
     let mut records = Vec::new();
     for row in rows {
         let (step_id, adapter_id, hash, latency_ms, fallback) = row.map_err(db)?;
+        let step_id = u64::try_from(step_id).map_err(|_| "invalid recorded step id")?;
         let adapter_sha: [u8; 32] = hash
             .try_into()
             .map_err(|_| "invalid recorded adapter hash")?;
