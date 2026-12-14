@@ -6,18 +6,16 @@
 //! constant, never caller-supplied, so the guest can only ever reach its own
 //! slot through the host's restricted `/data` mount. The cap applies to the
 //! canonical encoding. Over-cap writes are refused and leave both the in-memory
-//! state and the stored slot untouched. Nothing here summarizes, truncates or
-//! reorders content: what is stored is what is injected.
+//! state and the stored slot untouched. The prompt carries every canonical byte
+//! as lowercase hex.
 use crate::{Context, Host, HostError};
 use coglet_types::{LlmRequest, Value};
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, fmt::Write};
 
 /// Maximum canonical encoded size of the slot, in bytes.
 pub const MAX_BYTES: usize = 4096;
 /// The only path this module reads or writes.
 pub const PATH: &str = "/data/explicit_state.cbor";
-/// Reserved `LlmRequest.input` key carrying the verbatim state.
-pub const INPUT_KEY: &str = "explicit_state";
 /// Maximum UTF-8 length of a state key.
 pub const MAX_KEY_BYTES: usize = 128;
 
@@ -29,8 +27,8 @@ pub enum StateError {
     },
     /// Bad key, non-profile value, or a stored slot that is not canonical state.
     Invalid(String),
-    /// The request already carries the reserved input key.
-    Reserved,
+    /// The input is neither text `prompt` nor text `system` and `user`.
+    IncompatibleInput,
     Host(HostError),
 }
 impl From<HostError> for StateError {
@@ -119,24 +117,24 @@ impl ExplicitState {
         }
         Ok(Self { entries })
     }
-    /// The verbatim value placed into an LLM request: the full map, in
-    /// canonical key order, with no filtering or summarization.
-    pub fn as_value(&self) -> Value {
-        Value::Map(
-            self.entries
-                .iter()
-                .map(|(k, v)| (Value::Text(k.clone()), v.clone()))
-                .collect(),
-        )
-    }
-    /// Inject the whole slot into `request.input[INPUT_KEY]`. A request that
-    /// already uses the reserved key is refused rather than overwritten.
+    /// Append a delimited lowercase hex copy of the canonical CBOR to the
+    /// provider's user text. The provider counts the entire suffix as prompt
+    /// text. Keeping it flat preserves states at the CBOR nesting limit.
     pub fn inject(&self, request: &mut LlmRequest) -> Result<()> {
-        self.canonical()?;
-        if request.input.contains_key(INPUT_KEY) {
-            return Err(StateError::Reserved);
+        let bytes = self.canonical()?;
+        let key = match request.input.len() {
+            1 => "prompt",
+            2 if matches!(request.input.get("system"), Some(Value::Text(_))) => "user",
+            _ => return Err(StateError::IncompatibleInput),
+        };
+        let Some(Value::Text(prompt)) = request.input.get_mut(key) else {
+            return Err(StateError::IncompatibleInput);
+        };
+        prompt.push_str("\n<explicit_state encoding=\"cbor-hex\">");
+        for byte in bytes {
+            write!(prompt, "{byte:02x}").expect("writing to a String cannot fail");
         }
-        request.input.insert(INPUT_KEY.to_owned(), self.as_value());
+        prompt.push_str("</explicit_state>");
         Ok(())
     }
 }
@@ -144,13 +142,8 @@ impl ExplicitState {
 impl<H: Host> Context<'_, H> {
     /// Load this coglet's slot; an absent slot is the empty state.
     pub fn load_explicit_state(&mut self) -> Result<ExplicitState> {
-        // Bounded read first: one byte past the cap proves oversize without
-        // reading an unbounded file. Hosts without range reads fall back.
-        let stored = match self.read_file_range(PATH, 0, MAX_BYTES + 1) {
-            Err(HostError::PermissionDenied) => self.read_file(PATH)?,
-            other => other?,
-        };
-        match stored {
+        // One byte past the cap proves oversize without an unbounded read.
+        match self.read_file_range(PATH, 0, MAX_BYTES + 1)? {
             None => Ok(ExplicitState::new()),
             Some(bytes) => ExplicitState::from_canonical(&bytes),
         }
@@ -164,8 +157,10 @@ impl<H: Host> Context<'_, H> {
     }
     /// Stage an LLM request with the stored slot injected verbatim.
     pub fn llm_with_explicit_state(&mut self, request: &mut LlmRequest) -> Result<()> {
-        self.load_explicit_state()?.inject(request)?;
-        self.llm(request)?;
+        let mut staged = request.clone();
+        self.load_explicit_state()?.inject(&mut staged)?;
+        self.llm(&staged)?;
+        *request = staged;
         Ok(())
     }
 }
