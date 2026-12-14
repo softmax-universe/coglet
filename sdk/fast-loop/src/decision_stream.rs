@@ -3,7 +3,8 @@
 //! `decide.step` is staged through the ordinary action path, not `llm.complete`
 //! or a new ABI import. The embedding adapter records `decide.result` events
 //! (including their authenticated source) for replay. Frames are opaque references;
-//! this helper never opens pixels, calls a model, or performs network I/O.
+//! Structured observations are bounded integer-profile maps passed directly to the
+//! same backend path. This helper never calls a model or performs network I/O.
 //! Reports always go to the router: only the router owns presence holds/check-ins.
 use coglet_guest_rust::{Action, Context, Event, Host, HostError};
 use serde::{Deserialize, Serialize};
@@ -19,6 +20,7 @@ pub struct Config {
     pub coglet: String,
     /// Authenticated event sources, supplied by the embedding product, not payloads.
     pub control_source: String,
+    /// Supplies frames or structured state, sharing one monotonic seq/revision.
     pub observation_source: String,
     pub backend_source: String,
     pub state_path: String,
@@ -89,7 +91,10 @@ pub struct DecisionReport {
 #[serde(deny_unknown_fields)]
 pub struct DecisionResult {
     pub request_id: String,
-    pub frame_ref: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frame_ref: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<u64>,
     pub actions: Vec<InputAction>,
     pub thought: Option<String>,
     pub report: Option<DecisionReport>,
@@ -101,21 +106,55 @@ pub struct Frame {
     pub seq: u64,
     pub frame_ref: String,
 }
+/// Local helper payload, not a frozen adapter protocol. `state` is a nonempty
+/// text-keyed map of null/bool/text/integer/array/map values. No pixels are made.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StructuredState {
+    pub revision: u64,
+    pub state: serde_json::Map<String, Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Observation {
+    Frame(Frame),
+    State(StructuredState),
+}
+impl Observation {
+    pub fn revision(&self) -> u64 {
+        match self {
+            Self::Frame(f) => f.seq,
+            Self::State(s) => s.revision,
+        }
+    }
+    fn matches(&self, result: &DecisionResult) -> bool {
+        match self {
+            Self::Frame(f) => {
+                result.frame_ref.as_ref() == Some(&f.frame_ref) && result.revision.is_none()
+            }
+            Self::State(s) => result.revision == Some(s.revision) && result.frame_ref.is_none(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Pending {
     pub request_id: String,
-    pub frame: Frame,
+    /// Retains the legacy storage key; may now hold either observation kind.
+    pub frame: Observation,
     pub deadline: u64,
 }
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct State {
     pub goal: Option<DecisionGoal>,
-    pub latest: Option<Frame>,
+    pub latest: Option<Observation>,
     pub last_seq: Option<u64>,
     pub pending: Option<Pending>,
     pub held: BTreeSet<Input>,
     pub notes: Vec<String>,
     pub thoughts_since_write: u32,
+    /// Counts superseded/old observations of either kind (legacy storage key).
     pub dropped_frames: u64,
 }
 
@@ -166,19 +205,27 @@ impl DecisionModelCoglet {
             }
             // Observe the entire batch before considering results: an old result
             // cannot act merely because it precedes a newer frame in this wake.
-            for event in events
-                .iter()
-                .filter(|e| e.source == self.config.observation_source && e.kind == "observe.frame")
-            {
-                let frame: Frame = decode(event)?;
-                if !text(&frame.frame_ref) {
-                    return Err(HostError::InvalidArgument);
-                }
-                if state.last_seq.is_some_and(|seq| frame.seq <= seq) {
+            for event in events.iter().filter(|e| {
+                e.source == self.config.observation_source
+                    && matches!(e.kind.as_str(), "observe.frame" | "observe.state")
+            }) {
+                let frame = if event.kind == "observe.frame" {
+                    let frame: Frame = decode(event)?;
+                    if !text(&frame.frame_ref) {
+                        return Err(HostError::InvalidArgument);
+                    }
+                    Observation::Frame(frame)
+                } else {
+                    // Bound and validate CBOR before recursive JSON conversion.
+                    validate_state(event)?;
+                    Observation::State(decode(event)?)
+                };
+                // Both observation kinds share one monotonic source revision.
+                if state.last_seq.is_some_and(|seq| frame.revision() <= seq) {
                     state.dropped_frames = state.dropped_frames.saturating_add(1);
                     continue;
                 }
-                state.last_seq = Some(frame.seq);
+                state.last_seq = Some(frame.revision());
                 if state.goal.is_some() && state.latest.replace(frame).is_some() {
                     state.dropped_frames = state.dropped_frames.saturating_add(1);
                 }
@@ -194,9 +241,7 @@ impl DecisionModelCoglet {
                 let Some(pending) = state.pending.as_ref() else {
                     continue;
                 };
-                if result.request_id != pending.request_id
-                    || result.frame_ref != pending.frame.frame_ref
-                {
+                if result.request_id != pending.request_id || !pending.frame.matches(&result) {
                     continue;
                 }
                 let current = state.latest.as_ref() == Some(&pending.frame);
@@ -228,16 +273,19 @@ impl DecisionModelCoglet {
                     .logical_time
                     .checked_add(u64::from(goal.budget_ms) * 1000)
                     .ok_or(HostError::InvalidArgument)?;
-                let id = self.emit(
-                    ctx,
-                    "decide.step",
-                    json!({
-                        "profile":goal.profile, "instruction":goal.instruction,
-                        "mode":goal.mode, "budget_ms":goal.budget_ms,
-                        "notes":state.notes, "frames":[frame]
-                    }),
-                    deadline,
-                )?;
+                let mut args = json!({
+                    "profile":goal.profile, "instruction":goal.instruction,
+                    "mode":goal.mode, "budget_ms":goal.budget_ms,
+                    "notes":state.notes
+                });
+                match frame {
+                    Observation::Frame(f) => args["frames"] = json!([f]),
+                    Observation::State(s) => {
+                        args["state"] = json!(s.state);
+                        args["revision"] = json!(s.revision);
+                    }
+                }
+                let id = self.emit(ctx, "decide.step", args, deadline)?;
                 state.pending = Some(Pending {
                     request_id: id,
                     frame: frame.clone(),
@@ -272,13 +320,16 @@ impl DecisionModelCoglet {
             return Ok(());
         }
         for action in result.actions {
+            let mut args = json!({"input":action.input.name, "pressed":action.pressed});
+            if let Some(frame_ref) = &result.frame_ref {
+                args["frame_ref"] = json!(frame_ref);
+            } else if let Some(revision) = result.revision {
+                args["revision"] = json!(revision);
+            }
             self.emit(
                 ctx,
                 action.input.device.capability(),
-                json!({
-                    "input":action.input.name, "pressed":action.pressed,
-                    "frame_ref":result.frame_ref
-                }),
+                args,
                 self.action_deadline(ctx.logical_time)?,
             )?;
             if action.pressed {
@@ -380,6 +431,71 @@ impl DecisionModelCoglet {
         })?;
         Ok(id)
     }
+}
+/// Structured payload bounds, checked on borrowed CBOR before JSON allocation.
+/// Bytes are a conservative CBOR upper bound (nine bytes per scalar/container
+/// header plus UTF-8 text), including keys and the revision envelope.
+pub const MAX_STATE_BYTES: usize = 16 * 1024;
+pub const MAX_STATE_NODES: usize = 1024;
+pub const MAX_STATE_DEPTH: usize = 8;
+fn validate_state(event: &Event) -> Result<(), HostError> {
+    use coglet_types::Value as Cbor;
+    if event.payload.len() != 2
+        || !matches!(event.payload.get("state"), Some(Cbor::Map(m)) if !m.is_empty())
+        || !matches!(event.payload.get("revision"), Some(Cbor::Integer(i))
+            if u64::try_from(i128::from(*i)).is_ok())
+    {
+        return Err(HostError::InvalidArgument);
+    }
+    let mut nodes = 0;
+    let mut bytes = 0;
+    for (key, value) in &event.payload {
+        bytes += key.len() + 9;
+        bounded_value(value, 0, &mut nodes, &mut bytes)?;
+    }
+    Ok(())
+}
+fn bounded_value(
+    value: &coglet_types::Value,
+    depth: usize,
+    nodes: &mut usize,
+    bytes: &mut usize,
+) -> Result<(), HostError> {
+    use coglet_types::Value as Cbor;
+    *nodes += 1;
+    *bytes += 9;
+    if depth > MAX_STATE_DEPTH || *nodes > MAX_STATE_NODES || *bytes > MAX_STATE_BYTES {
+        return Err(HostError::InvalidArgument);
+    }
+    match value {
+        Cbor::Null | Cbor::Bool(_) => {}
+        Cbor::Integer(i)
+            if u64::try_from(i128::from(*i)).is_ok() || i64::try_from(i128::from(*i)).is_ok() => {}
+        Cbor::Text(s) if s.len() <= MAX_TEXT => *bytes += s.len(),
+        Cbor::Array(items) => {
+            for item in items {
+                bounded_value(item, depth + 1, nodes, bytes)?;
+            }
+        }
+        Cbor::Map(entries) => {
+            let mut keys = BTreeSet::new();
+            for (key, value) in entries {
+                let Cbor::Text(name) = key else {
+                    return Err(HostError::InvalidArgument);
+                };
+                bounded_value(key, depth + 1, nodes, bytes)?;
+                if !keys.insert(name) {
+                    return Err(HostError::InvalidArgument);
+                }
+                bounded_value(value, depth + 1, nodes, bytes)?;
+            }
+        }
+        _ => return Err(HostError::InvalidArgument),
+    }
+    if *bytes > MAX_STATE_BYTES {
+        return Err(HostError::InvalidArgument);
+    }
+    Ok(())
 }
 fn text(s: &str) -> bool {
     !s.is_empty() && s.len() <= MAX_TEXT
