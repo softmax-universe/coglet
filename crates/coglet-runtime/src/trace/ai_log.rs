@@ -84,10 +84,10 @@ impl Store {
             for line in raw.split(|b| *b == b'\n').filter(|s| !s.is_empty()) {
                 let message: Value =
                     serde_json::from_slice(line).map_err(|_| "invalid AI log inbox")?;
-                if message["event"]["kind"] == "llm.reply" {
-                    if let Some(id) = message["event"]["payload"]["request_id"].as_str() {
-                        replies.insert(id.to_owned(), message["index"].clone());
-                    }
+                if message["event"]["kind"] == "llm.reply"
+                    && let Some(id) = message["event"]["payload"]["request_id"].as_str()
+                {
+                    replies.insert(id.to_owned(), message["index"].clone());
                 }
             }
         }
