@@ -12,7 +12,7 @@ loop is a chain of steps, and long-running harnesses run beside the cogent, not
 inside a step. Part of the [cogent design](README.md).
 
 Status: `proposed`. This changes the ABI, so it is a future standalone ABI
-revision (formerly tracked under [Staged integration](unforged-staging.md), now
+revision (formerly tracked under Staged integration (retired design proposal), now
 superseded), not a change to make now.
 
 ## A model is just another adapter

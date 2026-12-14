@@ -11,8 +11,6 @@ concurrency:
   min: 2
   default: 8
   max: 12
-  merge_queue_backpressure_limit: 6
-  infra_red_cap: 1
 
 # Named directory touch-sets used by the Repo Manager to serialize overlapping
 # cards via card_dependencies while running orthogonal subsystems in parallel.

@@ -144,12 +144,12 @@ def main():
         # Builder, native DeviceHandler and independent original SQL/WAL oracle.
     # Do not choose a lifecycle binary by mtime/name or an inherited override.
     # Even --no-build asks Cargo to validate the current checkout's freshness.
-    artifact = subprocess.run(["cargo", "test", "--locked", "-j", "2", "-p", "coglet-hub", "--features", "optimizer-operator", "--test", "router2_installed", "--no-run", "--message-format=json"], cwd=ROOT, env=env, check=True, stdout=subprocess.PIPE, text=True)
+    artifact = subprocess.run(["cargo", "test", "--locked", "-j", "2", "-p", "coglet-hub", "--features", "optimizer-operator", "--test", "promotion", "--no-run", "--message-format=json"], cwd=ROOT, env=env, check=True, stdout=subprocess.PIPE, text=True)
     paths = []
     for line in artifact.stdout.splitlines():
         message = json.loads(line)
         if (message.get("reason") == "compiler-artifact"
-                and message.get("target", {}).get("name") == "router2_installed"
+                and message.get("target", {}).get("name") == "promotion"
                 and message.get("executable")):
             paths.append(message["executable"])
     if len(paths) != 1 or not Path(paths[0]).is_file():

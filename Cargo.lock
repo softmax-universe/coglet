@@ -522,10 +522,8 @@ dependencies = [
  "coglet-engine",
  "coglet-engine-wamr",
  "coglet-fs",
- "coglet-transform",
  "serde",
  "serde_json",
- "sha2 0.10.9",
  "wasmtime",
  "wat",
 ]
@@ -635,7 +633,6 @@ dependencies = [
 name = "coglet-hub"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "coglet-db",
  "coglet-engine",
  "coglet-engine-wamr",
@@ -664,7 +661,6 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
- "wasm-encoder 0.245.1",
  "wasmparser 0.245.1",
  "wat",
 ]
@@ -772,7 +768,6 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "tokio",
- "wasm-encoder 0.245.1",
  "wasmparser 0.245.1",
  "wat",
 ]

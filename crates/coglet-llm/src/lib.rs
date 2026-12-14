@@ -12,15 +12,18 @@ use std::{collections::BTreeMap, path::Path};
 
 #[cfg(unix)]
 pub mod broker_secrets;
+pub mod decide;
 pub mod delivery;
 pub mod driver;
 pub mod http;
+pub mod inference_lease;
 mod policies;
 pub mod pool_http;
 pub mod realtime_token;
 pub mod recovery;
 #[cfg(feature = "runtime-authority")]
 pub mod runtime_authority;
+pub mod sfmd_view;
 pub mod transaction;
 pub mod transcript_cleaner;
 

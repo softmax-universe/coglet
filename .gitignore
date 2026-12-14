@@ -7,3 +7,5 @@ __pycache__/
 .build/
 .DS_Store
 .repopt/telemetry/
+# Optional local renders; Markdown is the design source of truth.
+/docs/cogent-design/*.html

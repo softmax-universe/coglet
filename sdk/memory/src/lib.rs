@@ -12,6 +12,8 @@ pub mod diary;
 pub mod index;
 /// Opt-in outcome-weighted retrieval influence; never mutates record text.
 pub mod influence;
+/// Below-divider receipts and checkpoint-independent revocation component.
+pub mod quarantine;
 /// Deterministic recall ranking, power-law forgetting and per-reader views above the index.
 pub mod recall;
 /// Bounded immutable-snapshot consolidation; no policy or authority mutation.

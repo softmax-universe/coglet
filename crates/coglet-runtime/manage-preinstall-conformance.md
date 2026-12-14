@@ -18,7 +18,7 @@ cargo build --locked -j2 -p coglet-runtime --example manage_preinstall_peer
 python3 crates/coglet-runtime/tools/manage-preinstall-conformance.py \
   --scratch "$HERMES_KANBAN_WORKSPACE" \
   --output "$HERMES_KANBAN_WORKSPACE/manage-common-results.json"
-cargo test --locked -j2 -p coglet-proto --test manage_session_boundaries
+cargo test --test integration --locked -j2 -p coglet-proto  -- manage_session_boundaries::
 ```
 
 Add `--installed` to the Python command to execute the same **39 named checks
