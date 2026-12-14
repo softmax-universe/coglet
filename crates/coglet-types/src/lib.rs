@@ -24,7 +24,7 @@ const MAX_EXPR_DEPTH: usize = 128;
 
 // ---------------------------------------------------------------- profile
 
-fn check_profile(v: &Value, depth: usize) -> Result<(), String> {
+pub(crate) fn check_profile(v: &Value, depth: usize) -> Result<(), String> {
     if depth > MAX_DEPTH {
         return Err("nesting too deep".into());
     }

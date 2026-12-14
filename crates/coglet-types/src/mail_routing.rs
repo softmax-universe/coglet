@@ -10,9 +10,13 @@
 //! - `#{key := Pattern, ...}` destructures payload maps.
 
 mod parser;
+mod send_and_diff;
 pub use parser::{is_atom_ident, is_var_ident};
+pub use send_and_diff::{
+    ErlangSendTemplate, SendExpr, apply_unified_diff, sha256_hex, unified_diff,
+};
 
-use crate::{Event, ProfileMap, Value};
+use crate::{Event, ProfileMap, Value, check_profile};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -499,6 +503,20 @@ impl TryFrom<RawErlangMailTable> for ErlangMailTable {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
+pub enum RoutingPatch {
+    Replace { source: String },
+    UnifiedDiff { diff: String },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RoutingUpdate {
+    pub base_revision: String,
+    pub patch: RoutingPatch,
+}
+
 impl ErlangMailTable {
     pub fn new(clauses: Vec<MailClause>) -> Result<Self, String> {
         if clauses.is_empty() {
@@ -544,6 +562,34 @@ impl ErlangMailTable {
         }
         out.push_str("end\n");
         out
+    }
+
+    pub fn revision_sha256(&self) -> String {
+        sha256_hex(self.to_canonical_erlang().as_bytes())
+    }
+
+    pub fn unified_diff_to(&self, next: &Self) -> String {
+        unified_diff(&self.to_canonical_erlang(), &next.to_canonical_erlang())
+    }
+
+    pub fn apply_update(&self, update: &RoutingUpdate) -> Result<Self, String> {
+        if !valid_sha256_hex(&update.base_revision) {
+            return Err("RoutingUpdate.base_revision must be a 64-hex SHA-256 digest".into());
+        }
+        let current_rev = self.revision_sha256();
+        if current_rev != update.base_revision {
+            return Err(format!(
+                "routing revision conflict: current {current_rev} != expected {}",
+                update.base_revision
+            ));
+        }
+        match &update.patch {
+            RoutingPatch::Replace { source } => Self::parse(source),
+            RoutingPatch::UnifiedDiff { diff } => {
+                let patched = apply_unified_diff(&self.to_canonical_erlang(), diff)?;
+                Self::parse(&patched)
+            }
+        }
     }
 
     /// Return a new table with any clause targeting `revoked_worker` rewritten to `self`.
@@ -620,6 +666,86 @@ impl ErlangMailTable {
         }
         None
     }
+
+    pub fn update_to_action_args(update: &RoutingUpdate) -> ProfileMap {
+        let mut args = ProfileMap::new();
+        args.insert(
+            "base_revision".into(),
+            Value::Text(update.base_revision.clone()),
+        );
+        match &update.patch {
+            RoutingPatch::Replace { source } => {
+                args.insert("mode".into(), Value::Text("replace".into()));
+                args.insert("source".into(), Value::Text(source.clone()));
+            }
+            RoutingPatch::UnifiedDiff { diff } => {
+                args.insert("mode".into(), Value::Text("diff".into()));
+                args.insert("diff".into(), Value::Text(diff.clone()));
+            }
+        }
+        args
+    }
+
+    pub fn update_from_action_args(args: &ProfileMap) -> Result<RoutingUpdate, String> {
+        for key in args.keys() {
+            if !matches!(key.as_str(), "base_revision" | "mode" | "source" | "diff") {
+                return Err(format!("unknown hub.routing arg key {key:?}"));
+            }
+        }
+        if args.contains_key("source") && args.contains_key("diff") {
+            return Err("hub.routing args cannot specify both 'source' and 'diff'".into());
+        }
+        let Some(Value::Text(base_revision)) = args.get("base_revision") else {
+            return Err("hub.routing args require 64-hex text 'base_revision'".into());
+        };
+        if !valid_sha256_hex(base_revision) {
+            return Err("invalid base_revision sha256".into());
+        }
+        let mode = match args.get("mode") {
+            Some(Value::Text(s)) => s.as_str(),
+            Some(_) => return Err("hub.routing 'mode' must be text".into()),
+            None if args.contains_key("diff") => "diff",
+            None if args.contains_key("source") => "replace",
+            None => return Err("hub.routing args require 'source' or 'diff'".into()),
+        };
+        let patch = match mode {
+            "replace" => {
+                if args.contains_key("diff") {
+                    return Err("replace mode forbids 'diff'".into());
+                }
+                let Some(Value::Text(source)) = args.get("source") else {
+                    return Err("replace mode requires text 'source'".into());
+                };
+                if source.is_empty() || source.len() > MAX_ROUTING_SOURCE_BYTES {
+                    return Err("routing source out of byte bounds".into());
+                }
+                RoutingPatch::Replace {
+                    source: source.clone(),
+                }
+            }
+            "diff" => {
+                if args.contains_key("source") {
+                    return Err("diff mode forbids 'source'".into());
+                }
+                let Some(Value::Text(diff)) = args.get("diff") else {
+                    return Err("diff mode requires text 'diff'".into());
+                };
+                if diff.is_empty() || diff.len() > MAX_ROUTING_SOURCE_BYTES {
+                    return Err("routing diff out of byte bounds".into());
+                }
+                RoutingPatch::UnifiedDiff { diff: diff.clone() }
+            }
+            other => return Err(format!("unsupported routing update mode {other:?}")),
+        };
+        Ok(RoutingUpdate {
+            base_revision: base_revision.clone(),
+            patch,
+        })
+    }
+}
+
+pub(crate) fn check_structured_value(v: &Value, depth: usize) -> Result<(), String> {
+    check_profile(v, depth)
 }
 
 fn match_segment_pat(pat: &TermPat, seg: &str, bindings: &mut BTreeMap<String, Value>) -> bool {
