@@ -162,7 +162,7 @@ class DatabaseContracts(unittest.TestCase):
         for rel,content in outputs().items():
             self.assertEqual((ROOT/rel).read_text(),content,rel)
         contracts=json.loads((ROOT/'codegen/contracts.json').read_text())
-        self.assertEqual(contracts['database'],'generated')
+        self.assertEqual(contracts['database']['mode'],'generated')
 
     def test_dual_schemas_and_goldens(self):
         self.assertEqual(len(self.cases),len({x['name'] for x in self.cases}))

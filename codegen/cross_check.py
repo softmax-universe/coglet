@@ -13,6 +13,7 @@ from referencing import Registry, Resource
 
 from fixtures import cases as load_cases, shape_valid
 from contracts import schema_paths, fixture_paths
+from cddl import parse_files
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'spec/tests'))
@@ -30,13 +31,14 @@ def _init_worker(cddl, schemas):
     for schema in schemas:
         for name in schema.get('$defs', {}):
             definitions[name] = schema
-    _WORKER_STATE = (cddl, registry, definitions)
+    rules = parse_files({p.stem: p.read_text() for p in schema_paths(ROOT)})
+    _WORKER_STATE = (cddl, registry, definitions, rules)
 
 
 def _check_rule_group(rule_items):
     """Validate all fixtures for one rule, reusing its compiled CDDL and JSON Schema."""
     rule, items = rule_items
-    cddl, registry, definitions = _WORKER_STATE
+    cddl, registry, definitions, rules = _WORKER_STATE
     schema = definitions[rule]
     selected = {'$schema': schema['$schema'], '$ref': schema['$id'] + '#/$defs/' + rule}
     js_validator = Draft202012Validator(selected, registry=registry)
@@ -51,7 +53,7 @@ def _check_rule_group(rule_items):
             cd = False
 
         try:
-            validate(rule, case['value'])
+            validate(rule, case['value'], schema=rules)
             generated = True
         except ValueError:
             generated = False

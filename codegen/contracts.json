@@ -1,14 +1,34 @@
 {
   "common": "generated",
-  "hub": "generated",
+  "hub": {
+    "mode": "generated",
+    "targets": [
+      "rust"
+    ]
+  },
   "abi": "generated",
   "surface": "generated",
   "surface02": "generated",
   "speech": "generated",
   "expression": "generated",
-  "sandbox": "generated",
-  "database": "generated",
-  "guest_read12": "generated",
+  "sandbox": {
+    "mode": "generated",
+    "targets": [
+      "rust"
+    ]
+  },
+  "database": {
+    "mode": "generated",
+    "targets": [
+      "rust"
+    ]
+  },
+  "guest_read12": {
+    "mode": "generated",
+    "targets": [
+      "rust"
+    ]
+  },
   "screen": "generated",
   "overlay": "generated",
   "browser": "generated",
