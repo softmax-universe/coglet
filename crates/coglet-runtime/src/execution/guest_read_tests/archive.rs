@@ -1,6 +1,6 @@
 #[test]
 fn guest_read_original_source_fields_are_checked_individually() {
-    let (dir, setup, service, mut adapter) = read_fixture();
+    let (_dir, _setup, service, mut adapter) = read_fixture();
     adapter.pump_dispatch(0).unwrap();
     let locked = service.lock().unwrap();
     let original = &locked.state.runtime.reads.pending[&"a".repeat(32)];

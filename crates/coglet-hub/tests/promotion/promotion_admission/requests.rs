@@ -66,7 +66,7 @@ async fn proposal_rejects_wrong_base_generation_policy_and_ended_ticket() {
             "{field}"
         );
     }
-    let mut c = ticket_caller();
+    let c = ticket_caller();
     let db = rusqlite::Connection::open(dir.path().join("kernel.db")).unwrap();
     db.execute(
         "INSERT INTO ended_tickets(actor,ticket) VALUES(?1,?2)",

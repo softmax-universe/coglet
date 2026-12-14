@@ -144,7 +144,7 @@ fn guest_read_c_abi_copy_holds_coordinator_and_refuses_prior_eligibility_after_c
 
 #[test]
 fn guest_read_c_abi_post_copy_cut_preserves_next_unpublished_frame() {
-    let (dir, setup, service, mut adapter) = read_fixture();
+    let (_dir, _setup, service, mut adapter) = read_fixture();
     adapter.pump_dispatch(0).unwrap();
     let expected = adapter.front().unwrap().to_vec();
     let correlation = "7".repeat(32);

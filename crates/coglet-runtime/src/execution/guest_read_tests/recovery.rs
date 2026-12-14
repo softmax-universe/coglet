@@ -150,7 +150,7 @@ fn native_guest_read_rejects_forged_generic_inbox_and_db_mix() {
 
 #[test]
 fn guest_read_transport_tombstone_exhaustion_terminalizes_without_resampling() {
-    let (dir, setup, service, mut adapter) = read_fixture();
+    let (_dir, _setup, service, mut adapter) = read_fixture();
     // Exhaust the actual native API, consuming each result without evicting
     // any correlation tombstone. No test-only production limit override.
     for index in 0..4096 {

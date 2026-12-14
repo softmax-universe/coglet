@@ -74,7 +74,7 @@ async fn ticket_only_human_approval_rejects_missing_reference_without_proposal_o
     let dir = tempfile::tempdir().unwrap();
     let (k, _, target) = setup(dir.path()).await;
     assert_eq!(policy(&target, "a")["human_approval"], false);
-    let mut c = ticket_caller();
+    let c = ticket_caller();
     let mut v = propose(&target, "1");
     let mut game = v["gates"][0].clone();
     game["kind"] = json!("headless_game");
@@ -132,7 +132,7 @@ async fn ticket_only_human_approval_rejects_missing_reference_without_proposal_o
 async fn ticket_union_approval_request_binding_and_compatibility_are_independent() {
     let dir = tempfile::tempdir().unwrap();
     let (k, _, target) = setup(dir.path()).await;
-    let mut c = ticket_caller();
+    let c = ticket_caller();
     let mut v = propose(&target, "1");
     v["approval_ref"] = json!("artifact:approval");
     let mut game = v["gates"][0].clone();
