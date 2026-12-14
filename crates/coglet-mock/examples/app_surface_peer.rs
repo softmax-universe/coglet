@@ -75,10 +75,7 @@ fn owner() -> String {
 }
 
 // Use the workspace's existing SHA-256 implementation, not proof-local crypto.
-fn sha256_hex(data: &[u8]) -> String {
-    use sha2::{Digest, Sha256};
-    format!("{:x}", Sha256::digest(data))
-}
+use coglet_mock::hash::sha256_hex;
 
 // ------------------------------------------------------------------ JSON / CBOR bridge
 /// Explicit conversion: integers only as u64 or i64, text keys only, no floats/bytes/tags.

@@ -504,7 +504,7 @@ async fn memory_consume_writer_serializes_independent_fences_then_begin_refuses(
                 .unwrap();
         }
         let db = Connection::open(&env.b.path).unwrap();
-        db.busy_timeout(Duration::ZERO).unwrap();
+        coglet_hub::sqlite::busy_timeout(&db, Duration::ZERO).unwrap();
         let sql = match fence {
             "revoke" => "UPDATE scoped_memory_grants SET generation='2'",
             "cancel" => "UPDATE work_router_items SET cancel=1 WHERE role='executor'",
@@ -607,7 +607,7 @@ async fn memory_run_writer_revoke_case(revoke: bool) {
         .unwrap();
     case.install(&mut env.b());
     let db = Connection::open(&env.b.path).unwrap();
-    db.busy_timeout(Duration::ZERO).unwrap();
+    coglet_hub::sqlite::busy_timeout(&db, Duration::ZERO).unwrap();
     let samples = std::cell::Cell::new(0);
     let called = std::cell::Cell::new(0);
     // A supplied local closure proves only Store transaction/custody behavior.

@@ -332,7 +332,7 @@ fn push_receipt_for_scope_denies_missing_clock_unknown_and_expiry_indistinguisha
 fn push_receipt_for_scope_samples_clock_after_lock_wait_and_denies_stale_expiry() {
     let fixture = seed_scope_receipt(20, 1, "authoritative");
     let mut holder = rusqlite::Connection::open(&fixture.path).unwrap();
-    holder.busy_timeout(Duration::from_secs(5)).unwrap();
+    crate::sqlite::busy_timeout(&holder, Duration::from_secs(5)).unwrap();
     let guard = holder
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .unwrap();
@@ -391,7 +391,7 @@ fn push_receipt_for_scope_cross_connection_revoke_cannot_interleave_authorized_r
                     let path = path.clone();
                     thread::spawn(move || {
                         let other = rusqlite::Connection::open(&path).unwrap();
-                        other.busy_timeout(Duration::from_secs(5)).unwrap();
+                        crate::sqlite::busy_timeout(&other, Duration::from_secs(5)).unwrap();
                         blocked_tx.send(()).unwrap();
                         other.execute("DELETE FROM proto_grants", []).unwrap();
                         done_tx.send(()).unwrap();

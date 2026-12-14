@@ -179,7 +179,7 @@ impl Env {
     }
     fn raw(&self) -> rusqlite::Connection {
         let c = rusqlite::Connection::open(&self.path).unwrap();
-        c.busy_timeout(Duration::from_secs(5)).unwrap();
+        coglet_hub::sqlite::busy_timeout(&c, Duration::from_secs(5)).unwrap();
         c
     }
 }
