@@ -460,7 +460,7 @@ fn exact_catalog_budget_and_pin_stable() {
     views[0].requires.remove(&"z".repeat(14));
     views[0].requires.insert("z".repeat(15));
     assert_eq!(Bridge::document(&views).unwrap_err(), "catalog byte budget");
-    assert!(Bridge::new(views, &pin).is_err());
+    assert!(Bridge::new(views, pin).is_err());
 }
 
 #[test]
