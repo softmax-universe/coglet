@@ -66,7 +66,9 @@ class MCContracts(unittest.IsolatedAsyncioTestCase):
 
     def test_generated_mc_contracts_current(self):
         for path, value in outputs().items():
-            if not path.endswith('-timeline.fixture'):
+            if path.endswith('heard-archive.fixture'):
+                self.assertEqual(fixture('heard-archive.fixture'), value, path)
+            elif not path.endswith('-timeline.fixture'):
                 self.assertEqual(json.loads((SPEC.parent/path).read_text()), value, path)
 
     async def frames_through_harness(self, case, frames):
