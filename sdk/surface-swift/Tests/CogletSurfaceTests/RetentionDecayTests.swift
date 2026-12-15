@@ -27,6 +27,21 @@ final class RetentionDecayTests: XCTestCase {
         XCTAssertGreaterThan(try fact.retention(at: 10), try episode.retention(at: 10))
     }
 
+    func testSubnormalRatiosAndRecoverableOverflow() throws {
+        let tiny = Double.leastNonzeroMagnitude
+        XCTAssertEqual(try RetentionDecay.retention(elapsed: tiny, stability: tiny),
+                       1 / (1 + 19.0 / 81.0).squareRoot(), accuracy: 1e-15)
+        // Previously scaling elapsed first rounded 64*tiny to 15*tiny,
+        // returning exactly 0.25 and incorrectly excluding this faded record.
+        let record = try RetentionRecord(id: "tiny", text: "preserve", stability: tiny, lastUsed: 0)
+        let table = try RetentionTable(records: [record])
+        XCTAssertLessThan(try record.retention(at: 64 * tiny), 0.25)
+        XCTAssertEqual(try table.sweep(at: 64 * tiny, limit: 1), ["tiny"])
+        let huge = Double.greatestFiniteMagnitude
+        let expected = 1 / (1 + ((19.0 / 81.0) * huge) / 0.5).squareRoot()
+        XCTAssertEqual(try RetentionDecay.retention(elapsed: huge, stability: 0.5), expected)
+    }
+
     func testUseImprovesAndPinnedNeverFades() throws {
         var record = try RetentionRecord(id: "e", text: "unaltered\n{you}")
         let before = try record.retention(at: 7)
@@ -50,11 +65,11 @@ final class RetentionDecayTests: XCTestCase {
     }
 
     func testExactThresholdAndBoundedSweep() throws {
-        // 19/81 * 1215 / 19 = 15; all input values are exactly representable.
-        let threshold = 1215.0
+        // Choose a ratio whose floating-point scaled value is exactly 15.
+        let threshold = 15 / (19.0 / 81.0)
         let table = try RetentionTable(records: [
-            RetentionRecord(id: "z", text: "same", stability: 19, lastUsed: 0),
-            RetentionRecord(id: "a", text: "same", stability: 19, lastUsed: 0),
+            RetentionRecord(id: "z", text: "same", stability: 1, lastUsed: 0),
+            RetentionRecord(id: "a", text: "same", stability: 1, lastUsed: 0),
             RetentionRecord(id: "p", text: "same", pinned: true)
         ], capacity: 3)
         XCTAssertEqual(try table.records[0].retention(at: threshold), 0.25)

@@ -74,8 +74,11 @@ public enum RetentionDecay {
     public static func retention(elapsed: Double, stability: Double) throws -> Double {
         try checkTime(elapsed)
         guard stability.isFinite, stability > 0 else { throw RetentionDecayError.invalidStability }
-        // Scale elapsed first so a representable scaled ratio need not overflow.
-        let scaled = (19.0 / 81.0) * elapsed / stability
+        // Divide first to preserve subnormal elapsed/stability pairs. If the
+        // ratio overflows, scale first to recover a representable scaled ratio.
+        let ratio = elapsed / stability
+        let scaled = ratio.isFinite ? (19.0 / 81.0) * ratio
+            : ((19.0 / 81.0) * elapsed) / stability
         let base = 1 + scaled
         guard base.isFinite else { throw RetentionDecayError.overflow }
         return 1 / base.squareRoot()
