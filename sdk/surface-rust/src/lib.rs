@@ -23,6 +23,7 @@ pub mod prefix_compaction;
 pub mod projected_planning;
 pub mod recall_selection;
 pub mod recorded_choice;
+pub mod recorded_noul;
 pub mod recorded_score;
 pub mod reference;
 pub mod run_compaction;
