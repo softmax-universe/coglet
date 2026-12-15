@@ -5,6 +5,7 @@
 pub mod attention_context;
 pub mod backend;
 pub mod box_decision;
+pub mod calibration_records;
 pub mod catalog;
 pub mod codec;
 pub mod composite_score;
