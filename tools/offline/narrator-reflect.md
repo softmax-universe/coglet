@@ -31,7 +31,7 @@ below are closed: required keys must be present and unknown keys are refused.
 The diary is JSONL of the existing `sdk/memory/src/diary.rs` Entry shape:
 
 ```json
-{"index":0,"run_id":"run-0","coglet":"speaker","at_ms":0,"text":"I noted the user prefers quiet mornings.","digest":"2a132897548a671e"}
+{"index":0,"run_id":"run-0","coglet":"speaker","at_ms":0,"text":"I noted the user prefers quiet mornings.","digest":"e54383cc29db949d"}
 ```
 
 The example digest is illustrative; use the digest from your actual export.
