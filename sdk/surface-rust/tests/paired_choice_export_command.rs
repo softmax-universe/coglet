@@ -278,6 +278,53 @@ fn bounds_and_duplicate_fields_refuse() {
 }
 
 #[test]
+fn positional_objects_refuse() {
+    let p = pair("case-1");
+    let mut bad = p.clone();
+    bad["reverse"]["answer"] = json!(["go", 0, [["wait", 500000], ["go", 500000]]]);
+    refused(&serde_json::to_vec(&json!([bad])).unwrap());
+    let r = &p["reverse"];
+    let mut bad = p.clone();
+    bad["reverse"] = json!([r["case_id"], r["input"], r["candidates"], r["answer"]]);
+    refused(&serde_json::to_vec(&json!([bad])).unwrap());
+    refused(&serde_json::to_vec(&json!([[p["correct"], p["forward"], p["reverse"]]])).unwrap());
+}
+
+#[cfg(unix)]
+#[test]
+fn fifo_refuses_without_waiting_for_writer() {
+    use std::os::unix::ffi::OsStrExt;
+    use std::time::{Duration, Instant};
+    let fixture = Fixture::new(b"");
+    std::fs::remove_file(&fixture.0).unwrap();
+    let path = std::ffi::CString::new(fixture.0.as_os_str().as_bytes()).unwrap();
+    // SAFETY: the NUL-terminated path remains live for the call.
+    assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
+    let mut child = Command::new(executable())
+        .arg(&fixture.0)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        if child.try_wait().unwrap().is_some() {
+            break;
+        }
+        if Instant::now() >= deadline {
+            child.kill().unwrap();
+            child.wait().unwrap();
+            panic!("exporter blocked opening FIFO");
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let out = child.wait_with_output().unwrap();
+    assert!(!out.status.success());
+    assert!(out.stdout.is_empty());
+    assert_eq!(out.stderr, b"paired_choice_export: refused\n");
+}
+
+#[test]
 fn input_unchanged() {
     let bytes = serde_json::to_vec_pretty(&json!([pair("case-1")])).unwrap();
     let fixture = Fixture::new(&bytes);

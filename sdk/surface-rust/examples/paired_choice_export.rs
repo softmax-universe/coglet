@@ -12,7 +12,9 @@ use std::io::{Read, Write};
 #[serde(deny_unknown_fields)]
 struct Pair {
     correct: String,
+    #[serde(deserialize_with = "object_only")]
     forward: Presentation,
+    #[serde(deserialize_with = "object_only")]
     reverse: Presentation,
 }
 
@@ -22,8 +24,27 @@ struct Presentation {
     case_id: String,
     input: Vec<u8>,
     candidates: Vec<String>,
+    #[serde(deserialize_with = "object_only")]
     answer: Answer,
 }
+
+// Derived structs otherwise accept positional JSON arrays. RawValue preserves
+// duplicate fields for the typed decoder, unlike an intermediate JSON Value.
+fn object_only<'de, D, T>(decoder: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned,
+{
+    let raw = Box::<serde_json::value::RawValue>::deserialize(decoder)?;
+    if !raw.get().starts_with('{') {
+        return Err(serde::de::Error::custom("object required"));
+    }
+    serde_json::from_str(raw.get()).map_err(serde::de::Error::custom)
+}
+
+#[derive(Deserialize)]
+#[serde(transparent)]
+struct ObjectPair(#[serde(deserialize_with = "object_only")] Pair);
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -76,7 +97,19 @@ fn export() -> Result<String, ()> {
     if args.next().is_some() {
         return Err(());
     }
-    let file = File::open(path).map_err(|_| ())?;
+    let mut options = File::options();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        // Do not wait for a FIFO writer before descriptor-based type checking.
+        options.custom_flags(libc::O_NONBLOCK);
+    }
+    #[cfg(not(unix))]
+    if !std::fs::metadata(&path).map_err(|_| ())?.is_file() {
+        return Err(());
+    }
+    let file = options.open(path).map_err(|_| ())?;
     let metadata = file.metadata().map_err(|_| ())?;
     if !metadata.is_file() || metadata.len() > MAX_BYTES as u64 {
         return Err(());
@@ -90,18 +123,18 @@ fn export() -> Result<String, ()> {
     }
     // Typed structs reject duplicate/unknown fields, missing fields, non-integer
     // numbers and malformed JSON. Serde's default finite nesting limit remains on.
-    let pairs: Vec<Pair> = serde_json::from_slice(&bytes).map_err(|_| ())?;
+    let pairs: Vec<ObjectPair> = serde_json::from_slice(&bytes).map_err(|_| ())?;
     if pairs.is_empty() || pairs.len() > MAX_PAIRS {
         return Err(());
     }
     let borrowed: Vec<_> = pairs
         .iter()
-        .map(|p| Ok((Borrowed::new(&p.forward)?, Borrowed::new(&p.reverse)?)))
+        .map(|ObjectPair(p)| Ok((Borrowed::new(&p.forward)?, Borrowed::new(&p.reverse)?)))
         .collect::<Result<_, ()>>()?;
     let trials: Vec<_> = pairs
         .iter()
         .zip(&borrowed)
-        .map(|(p, (f, r))| ChoicePair {
+        .map(|(ObjectPair(p), (f, r))| ChoicePair {
             forward: f.record(&p.forward),
             reverse: r.record(&p.reverse),
             correct: &p.correct,
