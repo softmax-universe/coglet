@@ -19,6 +19,12 @@ pub struct Install {
     pub baseline_ppm: u32,
     pub cooldown_ms: u64,
     pub bindings: BTreeMap<String, Binding>,
+    /// Trusted-local installer opt-in; omitted/false preserves the original command set.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub last_seen: bool,
+}
+fn is_false(value: &bool) -> bool {
+    !value
 }
 impl Install {
     pub fn config(&self) -> Result<Config, HostError> {
@@ -80,6 +86,12 @@ enum Command {
         seed: u64,
     },
     ForgetFaded {},
+    Look {
+        thing: String,
+        // Require explicit null for disappearance; a missing field is not an observation.
+        #[serde(deserialize_with = "Deserialize::deserialize")]
+        now: Option<String>,
+    },
 }
 pub fn operation(event: &Event, install: &Install) -> Result<Op, HostError> {
     let binding = install
@@ -148,7 +160,26 @@ pub fn operation(event: &Event, install: &Install) -> Result<Op, HostError> {
             now_ms,
         },
         Command::ForgetFaded {} => Op::ForgetFaded { now_ms },
+        Command::Look { thing, now } => {
+            if !install.last_seen {
+                return Err(HostError::PermissionDenied);
+            }
+            Op::Look {
+                reader: binding.reader.clone(),
+                thing,
+                now,
+                now_ms,
+            }
+        }
     })
+}
+/// Guest-owned serialization of the SDK last-seen result (no SDK wire change).
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LastSeenDiff {
+    pub thing: String,
+    pub was: String,
+    pub now: Option<String>,
 }
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "result", rename_all = "snake_case", deny_unknown_fields)]
@@ -156,6 +187,7 @@ pub enum Reply {
     Done,
     Hits { hits: Vec<Hit> },
     Swept { folded: usize, dropped: usize },
+    Diff { diff: Option<LastSeenDiff> },
 }
 impl TryFrom<Outcome> for Reply {
     type Error = HostError;
@@ -167,9 +199,13 @@ impl TryFrom<Outcome> for Reply {
                 folded: s.folded,
                 dropped: s.dropped,
             },
-            // The installed command set has no Diff operation. Refuse an
-            // unexpected SDK outcome rather than inventing a successful reply.
-            Outcome::Diff(_) => return Err(HostError::InvalidArgument),
+            Outcome::Diff(diff) => Self::Diff {
+                diff: diff.map(|d| LastSeenDiff {
+                    thing: d.thing,
+                    was: d.was,
+                    now: d.now,
+                }),
+            },
         })
     }
 }

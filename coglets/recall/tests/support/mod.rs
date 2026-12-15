@@ -38,6 +38,7 @@ pub fn host() -> Local {
         forgetfulness_permille: 1000,
         baseline_ppm: 300_000,
         cooldown_ms: 86_400_000,
+        last_seen: false,
         bindings: BTreeMap::from([(
             SOURCE.into(),
             Binding {
@@ -53,15 +54,18 @@ pub fn host() -> Local {
     }
 }
 pub fn append(h: &mut Local, command: Value, time: u64) -> Event {
+    append_from(h, SOURCE, command, time)
+}
+pub fn append_from(h: &mut Local, source: &str, command: Value, time: u64) -> Event {
     let bytes = h.files.entry(INBOX.into()).or_default();
     let n = bytes.iter().filter(|b| **b == b'\n').count();
     let id = format!("{n:032x}");
-    let row = json!({"index":n,"id":id,"sender":SOURCE,"event":{
-        "source":SOURCE,"seq":n,"logical_time":time,"kind":"recall.command",
+    let row = json!({"index":n,"id":id,"sender":source,"event":{
+        "source":source,"seq":n,"logical_time":time,"kind":"recall.command",
         "correlation_id":id,"payload":{"version":1,"command":command}}});
     bytes.extend(serde_json::to_vec(&row).unwrap());
     bytes.push(b'\n');
-    serde_json::from_value(json!({"source":SOURCE,"seq":n,"logical_time":time,
+    serde_json::from_value(json!({"source":source,"seq":n,"logical_time":time,
         "kind":"runtime.inbox","correlation_id":id,"payload":{"index":n,"id":id}}))
     .unwrap()
 }
