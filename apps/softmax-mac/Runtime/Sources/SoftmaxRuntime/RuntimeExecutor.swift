@@ -217,8 +217,7 @@ actor RuntimeExecutor {
     /// Translate the unchanged installed runtime.json into the daemon's service
     /// arguments: identical WAL, setup, native schedule, profile and catalog pin.
     private func launchHelper(binding: URL, config: [String: Any], wal: String, profile: SurfaceContractProfile,
-                              cogletID: String, faceWork: FaceWorkProvisioning?, workRouter: WorkRouterConfig?,
-                              localReset: Bool) throws {
+                              cogletID: String, faceWork: FaceWorkProvisioning?, workRouter: WorkRouterConfig?) throws {
         let fm = FileManager.default
         for directory in ["helper", "tmp"] {
             try fm.createDirectory(at: root.appendingPathComponent(directory), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -244,9 +243,11 @@ actor RuntimeExecutor {
         let setupURL = root.appendingPathComponent("helper/setup.json")
         try writePrivate(try JSONSerialization.data(withJSONObject: setup, options: [.sortedKeys]), setupURL)
         var arguments = ["--surface-service-socket", socket.path, binding.path, String(getuid()), wal, setupURL.path]
-        // Only the explicit operator restart may retire expired retransmissions.
-        // Normal launch keeps the historical retention refusal unchanged.
-        if localReset { arguments += ["--reconcile-retained-dispatches"] }
+        // Every supervised startup explicitly reconciles expired retransmissions
+        // before listeners or guest execution. This app holds host.lock and the
+        // helper owns the WAL: retirement preserves receipts and unknown outcomes,
+        // and does not reset the SDK ledger or grant any new authority.
+        arguments += ["--reconcile-retained-dispatches"]
         if let selected = setup["contract_profile"] as? String { arguments += ["--contract-profile", selected] }
         let catalogRecords: [[String: Any]]
         if let catalog = config["trusted_extension_catalog"] as? [String: Any] {
@@ -468,8 +469,7 @@ actor RuntimeExecutor {
                                                   screen: screenBackend, overlay: overlayBackend, macOS: macOSBackend)
             backend = composite
             try launchHelper(binding: root.appendingPathComponent("binding.json"), config: config, wal: wal,
-                             profile: provision.profile, cogletID: id, faceWork: provision.faceWork, workRouter: workRouter,
-                             localReset: localReset)
+                             profile: provision.profile, cogletID: id, faceWork: provision.faceWork, workRouter: workRouter)
             active = true
             let ledgerDir = root.appendingPathComponent("surface")
             // Provisioning is an explicit installer operation, never inferred from
