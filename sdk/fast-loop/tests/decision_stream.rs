@@ -266,7 +266,7 @@ fn stale_frames_dropped_never_queued() {
         wake(&c, &mut h, n, &[frame(n)]).unwrap();
     }
     assert_eq!(requests(&h).len(), 1);
-    assert_eq!(state(&h).latest.unwrap().seq, 100);
+    assert_eq!(state(&h).latest.unwrap().revision(), 100);
     wake(&c, &mut h, 101, &[result(&req, press_all(), Value::Null)]).unwrap();
     assert!(state(&h).held.is_empty());
     assert_eq!(requests(&h).len(), 2);
@@ -501,7 +501,7 @@ fn goal_reset_releases_and_ignores_previous_episode_reply() {
     let s = state(&h);
     assert!(s.held.is_empty());
     assert!(s.notes.is_empty());
-    assert_eq!(s.pending.unwrap().frame.seq, 3);
+    assert_eq!(s.pending.unwrap().frame.revision(), 3);
 }
 #[test]
 fn exact_deadline_expires_and_stop_refusal_retains_held_for_retry() {
