@@ -275,6 +275,11 @@ impl Candidate {
         }
         r3.evidence.verify().map_err(|_| Error::Denied)?;
         let files = self.tree(coglet_transform::profile_bytes())?;
+        // Structural validation belongs to this immutable, non-deserializable
+        // build. Revalidating the same Wasm at every authority check can consume
+        // the original native health window before probation sees its sample.
+        coglet_proto::manage_code::validate_code(&files, 64 * 1024 * 1024)
+            .map_err(|_| Error::Denied)?;
         Ok(QualifiedBuild {
             scope: BuildScope {
                 coglet: self.target.coglet.clone(),
@@ -1002,7 +1007,10 @@ impl PromotionAuthority for OperatorAuthority {
         if files != &self.build.files {
             return Err(Error::Denied);
         }
-        coglet_proto::manage_code::validate_code(files, 64 * 1024 * 1024).map_err(|_| Error::Denied)
+        // Exact equality ties these bytes to optimizer_build's structural
+        // validation. Current authority, compatibility and scope still recheck
+        // above on every call; no mutable or caller-provided cache is trusted.
+        Ok(())
     }
     fn ticket(
         &self,
