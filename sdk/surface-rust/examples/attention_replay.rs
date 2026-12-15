@@ -156,6 +156,18 @@ impl Write for BoundedOutput {
         Ok(())
     }
 }
+fn object_shapes(value: &Value) -> Result<(), &'static str> {
+    match value {
+        Value::Array(_) => Err("invalid recording schema"),
+        Value::Object(fields) => {
+            for value in fields.values() {
+                object_shapes(value)?;
+            }
+            Ok(())
+        }
+        _ => Ok(()),
+    }
+}
 fn replay() -> Result<Vec<u8>, &'static str> {
     let mut args = std::env::args_os().skip(1);
     let path = args
@@ -185,6 +197,28 @@ fn replay() -> Result<Vec<u8>, &'static str> {
     if bytes.len() as u64 > INPUT_BYTES {
         return Err("input budget exceeded");
     }
+    // Serde's struct decoder also accepts positional sequences. Check object
+    // shapes first; this pass is NOT the schema decoder (Value collapses keys).
+    // The typed second pass below still rejects every duplicate/unknown field.
+    let shape: Value = serde_json::from_slice(&bytes).map_err(|_| "invalid recording schema")?;
+    let root = shape.as_object().ok_or("invalid recording schema")?;
+    let operations = root
+        .get("operations")
+        .and_then(Value::as_array)
+        .ok_or("invalid recording schema")?;
+    if operations.len() > OPERATIONS {
+        return Err("operation budget exceeded");
+    }
+    for (key, value) in root {
+        if key == "operations" {
+            for operation in operations {
+                object_shapes(operation)?;
+            }
+        } else {
+            object_shapes(value)?;
+        }
+    }
+    drop(shape);
     let recording: Recording =
         serde_json::from_slice(&bytes).map_err(|_| "invalid recording schema")?;
     if recording.operations.len() > OPERATIONS {

@@ -347,6 +347,38 @@ fn input_files_unchanged() {
     }
 }
 #[test]
+fn positional_arrays_are_not_recorded_objects() {
+    let original = recording(&limits(), &[(0, event("PRIVATE")), (1, Input::Prompt)]);
+    rejects(
+        &serde_json::to_vec(&json!([
+            original["limits"],
+            original["system"],
+            original["presence"],
+            original["operations"]
+        ]))
+        .unwrap(),
+    );
+    for pointer in [
+        "/limits",
+        "/system",
+        "/presence",
+        "/operations/0",
+        "/operations/0/input/event",
+        "/operations/0/input/event/fragment",
+        "/operations/1/input/prompt",
+    ] {
+        let mut value = original.clone();
+        *value.pointer_mut(pointer).unwrap() = json!([]);
+        rejects(&serde_json::to_vec(&value).unwrap());
+    }
+    let mut value = original.clone();
+    value["system"] = json!(["PRIVATE", 1]);
+    rejects(&serde_json::to_vec(&value).unwrap());
+    value = original;
+    value["operations"][0] = json!([0, value["operations"][0]["input"]]);
+    rejects(&serde_json::to_vec(&value).unwrap());
+}
+#[test]
 fn strict_schema_clocks_and_budgets() {
     let bytes = serde_json::to_string(&recording(
         &limits(),
