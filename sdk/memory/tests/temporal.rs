@@ -470,7 +470,7 @@ fn append_validation_and_config_validation() {
     assert!(t.l0().len() <= 4 && t.l1().len() <= 2 && t.l2().len() <= 2);
 }
 
-/// The JS mirror (`temporal-compression.mjs`) must produce the same bytes for the same feed.
+/// Serialization is deterministic for the same event feed.
 /// Regenerate with `UPDATE_TEMPORAL_FIXTURE=1 cargo test -p coglet-memory --test temporal`.
 #[test]
 fn snapshot_matches_shared_js_parity_fixture() {

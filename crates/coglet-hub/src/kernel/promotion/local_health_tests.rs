@@ -12,7 +12,7 @@ use tokio::{
 
 fn archive() -> Value {
     serde_json::from_str(include_str!(
-        "../../../../../archive/hub0/local-producer/policy_local_replies.json"
+        "../../../../../conformance/fixtures/hub0/local-producer/policy_local_replies.json"
     ))
     .unwrap()
 }

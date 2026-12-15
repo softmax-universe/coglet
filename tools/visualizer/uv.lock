@@ -35,7 +35,7 @@ wheels = [
 [[package]]
 name = "coglet-gate"
 version = "0.1.0"
-source = { editable = "../../crates/coglet-gate" }
+source = { editable = "../../sim/coglet-gate" }
 
 [[package]]
 name = "coglet-sim"
@@ -48,7 +48,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "coglet-gate", editable = "../../crates/coglet-gate" },
+    { name = "coglet-gate", editable = "../../sim/coglet-gate" },
     { name = "coglet-surface", editable = "../../sdk/surface-python" },
 ]
 

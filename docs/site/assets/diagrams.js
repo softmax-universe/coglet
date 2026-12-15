@@ -689,7 +689,7 @@
     svg.appendChild(T(714, 210, 'coglet', 'small dim', { 'text-anchor': 'end' }));
     svg.appendChild(TL(516, 234, ['ticket → code for any coglet', 'incl. fast loop and itself', 'builds Wasm · requests gates'], 'small', 18));
     // services
-    [['LLM gateway', 'routing · spend · recordings', 'coglet-llm'], ['gate service', 'journal replay · game forks', 'coglet-gate'], ['trace store', 'journals · audit · training', 'coglet-trace']].forEach(function (s, i) {
+    [['LLM gateway', 'routing · spend · recordings', 'coglet-llm'], ['gate service', 'journal replay · game forks', 'coglet-gate'], ['trace store', 'journals · audit · training', 'coglet-runtime/src/trace']].forEach(function (s, i) {
       var y = 64 + i * 78;
       svg.appendChild(box(750, y, 214, 70, 'bx nd-s', 8));
       svg.appendChild(T(764, y + 24, s[0], 'mono small'));

@@ -21,7 +21,7 @@ controls, not management clients or restored Git support; retain them through
 the dated alias window. Historical archives and signed evidence remain immutable.
 
 The retired Git transfer/export cases now live byte-for-byte under
-`archive/hub0/conformance/`, outside suite discovery. They are historical inputs,
+`conformance/fixtures/hub0/conformance/`, outside suite discovery. They are historical inputs,
 not current wire methods, executable current-suite cases, or compatibility aliases.
 The receiver's archive-integrity tests read that directory explicitly. Do not
 rename an old fetch/push request to a manage method: patches and log tails have

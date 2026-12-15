@@ -19,7 +19,7 @@ class Router2GateTests(unittest.TestCase):
         from unittest.mock import patch
         original_glob = Path.glob
         current = ROOT / 'conformance/hub2'
-        archive = ROOT / 'archive/hub0/conformance'
+        archive = ROOT / 'conformance/fixtures/hub0/conformance'
         for directory, removed, added in (
             (current, 'manage-traversal', None),
             (archive, 'git-push-activate', None),

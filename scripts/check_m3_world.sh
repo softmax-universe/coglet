@@ -9,6 +9,7 @@ umask 077
 private="$(mktemp -d "$TMPDIR/m3-world.XXXXXX")"
 trap 'rm -rf "$private"' EXIT
 uv venv "$private/python"
+# coglet-gate is the local Python package at sim/coglet-gate, excluded below.
 uv export --project sim --locked --no-dev --no-emit-project \
   --no-emit-package coglet-gate --no-emit-package coglet-surface \
   --output-file "$private/python/requirements.txt" > /dev/null

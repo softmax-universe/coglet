@@ -76,7 +76,7 @@ fn fetch_logs_snapshot_is_crate_owned_and_self_consistent() {
     );
     // The frozen positive case must request exactly the ref this input serves.
     let case: Value = serde_json::from_str(&read(
-        &repo_root().join("archive/hub0/conformance/fetch-scoped-allowed.json"),
+        &repo_root().join("conformance/fixtures/hub0/conformance/fetch-scoped-allowed.json"),
     ))
     .unwrap();
     let requested = case["steps"]
@@ -105,7 +105,7 @@ fn every_frozen_receiver_case_input_exists_and_parses() {
     for case in &archived {
         assert!(!cases.contains(case));
         let value: Value = serde_json::from_str(&read(
-            &repo_root().join(format!("archive/hub0/conformance/{case}.json")),
+            &repo_root().join(format!("conformance/fixtures/hub0/conformance/{case}.json")),
         ))
         .unwrap();
         assert_eq!(

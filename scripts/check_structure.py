@@ -58,6 +58,7 @@ def forbidden(source, destination, directory):
     if source == "coglet-types":
         return True
     guest = directory in {"sdk/guest-rust", "sdk/fast-loop", "sdk/memory"}
+    # sim/coglet-gate is Python-only, so it has no Cargo graph entry.
     # Match identities too, so a rename/move cannot silently drop the boundary.
     guest |= source in {"coglet-guest-rust", "coglet-fast-loop", "coglet-memory"}
     if guest or source.startswith("coglet-engine") or source == "coglet-gate":

@@ -52,7 +52,7 @@ class ManageVocabulary(unittest.TestCase):
                     self.assertEqual(match['result.selection.version'], '2.0', path)
 
     def test_retired_transfers_are_preserved_outside_current_suite(self):
-        archive = ROOT / 'archive/hub0/conformance'
+        archive = ROOT / 'conformance/fixtures/hub0/conformance'
         paths = sorted(archive.glob('*.json'))
         self.assertEqual(len(paths), 16)
         allowed = set(json.loads((ROOT / 'spec/messages/hub.schema.json').read_text())['$defs']['hub-method']['enum'])
