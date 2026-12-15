@@ -465,6 +465,8 @@ pub async fn run(
     ));
     let snapshot: Vec<u8> = db.query_row("SELECT snapshot FROM promotion_probation_history WHERE operation=?1 AND decision='rollback_required'", [&second.operation], |r| r.get(0)).unwrap();
     let snapshot: Value = serde_json::from_slice(&snapshot).unwrap();
+    assert_eq!(snapshot["water"]["budget_exceeded"], "1");
+    assert_eq!(snapshot["water"]["failed"], "1");
     assert_eq!(snapshot["reducer"]["budget_violations"], "1");
     assert_eq!(snapshot["reducer"]["limits"]["max_budget_violations"], 1);
     assert_eq!(snapshot["reducer"]["step_failures"], "1");
