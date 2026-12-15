@@ -79,6 +79,50 @@ CARGO_TARGET_DIR=/your/private/disposable-target cargo test --locked -p coglet-s
 CARGO_TARGET_DIR=/your/private/disposable-target cargo clean
 ```
 
+## Paired-order Choice evaluation (offline)
+
+`paired_choice_eval::collect` takes complete caller-recorded forward/reverse
+`ChoicePair`s and returns a single atomic JSONL string for the
+[existing offline evaluator](../../tools/decision-eval/README.md). It reuses
+`decision::LegalMenu` to validate both full distributions; it never calls a model,
+executes a candidate, retries or schedules work. Caller-provided menus and input
+bytes confer no authority: retain current freshness, legality, grants and effect
+checks. This is opt-in and does not change ordinary decision routing.
+
+Each pair must share an exact stable case ID and original state/question bytes
+(excluding menu order). Menus must contain the same 2..=255 distinct candidate IDs
+in exactly reversed order. Values are borrowed, not cloned, inspected or reordered
+by the collector; IDs identify picks independently of position. The shared `correct`
+label must be offered. Labels follow the report's stricter rule: 1..=128 Unicode
+scalar values, not all whitespace, compared exactly without normalization.
+
+The existing fixed-point `ChoiceAnswer` projection requires every offered label
+exactly once, values and confidence in 0..=1,000,000, and total mass exactly
+1,000,000. Map wrong-kind/undecodable records to `Malformed`, failed calls to
+`Backend`; when projecting floating-point sources, reject nonfinite, negative or
+out-of-range values before conversion, never clamp/cast them into valid integers.
+Valid ties and low-confidence picks are retained as observed, with no argmax,
+fallback, threshold filtering or calibration/position-bias improvement claim.
+
+Batches require 1..=5,000 pairs with unique case IDs. Original input bytes
+(counting both presentations) and emitted UTF-8 bytes are independently capped at
+4 MiB. Any invalid pair or exceeded bound refuses the entire result without
+mutating caller inputs. Output has only the report's five existing fields; original
+input and distributions remain in caller custody, not exported in a new format.
+
+Runnable recorded-data example and named acceptance tests (Python 3 required for
+the actual report integration fixture):
+
+```sh
+cargo test --locked -p coglet-surface-rust --test paired_choice_eval
+cargo run --locked -q -p coglet-surface-rust --example paired_choice_eval \
+  | python3 tools/decision-eval/report.py -
+```
+
+The example has two cases: one correct/incorrect pair scores zero and one
+correct/correct pair scores one. The actual report must yield four records, two
+complete pairs, one disagreement and `worse_accuracy: 0.5` (not 0.75).
+
 ## Supplied-count tool overhead (offline)
 
 `tool_overhead::ToolOverhead::report` accounts for complete caller-owned request
