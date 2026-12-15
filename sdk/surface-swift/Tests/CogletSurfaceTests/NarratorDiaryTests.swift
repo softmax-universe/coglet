@@ -137,6 +137,10 @@ final class NarratorDiaryTests: XCTestCase {
         ] { XCTAssertThrowsError(try diary.replay(bad)) }
         let empty = try Diary.Injection.parse(Data(rustEmpty.utf8))
         XCTAssertEqual(try diary.replay(empty), "")
+        let shiftedEmpty = rustEmpty.replacingOccurrences(of: "\"first\":0", with: "\"first\":1")
+        XCTAssertThrowsError(try Diary.Injection.parse(Data(shiftedEmpty.utf8)))
+        XCTAssertThrowsError(try diary.replay(.init(first: 1, count: 0,
+            headDigest: "", textDigest: empty.textDigest)))
         for bad in [rustInjection + "\n", rustInjection + " ",
                     rustInjection.replacingOccurrences(of: "\"count\":2", with: "\"count\":2e0"),
                     rustInjection.replacingOccurrences(of: "\"first\":1", with: "\"first\":18446744073709551616"),

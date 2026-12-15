@@ -84,7 +84,8 @@ public struct NarratorDiary: Equatable, Sendable {
         }
 
         fileprivate func validate() throws {
-            guard first <= UInt64(maxEntries), count <= UInt64(maxEntries),
+            guard (count != 0 || first == 0),
+                  first <= UInt64(maxEntries), count <= UInt64(maxEntries),
                   first <= UInt64(maxEntries) - count else { throw Error.mismatch("diary range") }
             func digest(_ value: String) -> Bool {
                 value.utf8.count == 16 && value.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
