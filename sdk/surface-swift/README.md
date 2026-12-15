@@ -271,6 +271,41 @@ expected strings as the Go tests.
 swift test --package-path sdk/surface-swift --filter PlanningPromptTests
 ```
 
+## Supplied-count tool overhead (optional local utility)
+
+`ToolOverhead.report` accounts for caller-owned complete request catalogs and
+invocations over a logical start-inclusive/end-exclusive window. It validates
+all supplied records, including those outside the selected window, before returning
+any report. Request and invocation IDs are globally unique; tool IDs are unique
+within each catalog and keep one schema count across the entire history.
+Identities use 1...128 ASCII letters, digits, `_`, `.`, `:` or `-`.
+
+```swift
+let overhead = try ToolOverhead.report(
+    scopeID: "session:1", tokenCountBasis: "caller-counts:v1",
+    requests: [ToolOverhead.Request(
+        id: "request:1", time: 10, catalogComplete: true, invocationsComplete: true,
+        tools: [ToolOverhead.Tool(id: "search:v1", schemaTokens: 12)],
+        invocations: [])],
+    window: ToolOverhead.Window(startInclusive: 10, endExclusive: 20))
+assert(overhead.totals.unusedSuppliedSchemaTokens == 12)
+assert(overhead.measuredProviderSavings == nil)
+```
+
+This example is executable in `ToolOverheadTests.testToolOverheadUsageExample`.
+Counts are caller-supplied, not tokenizer/provider measurements; actual savings
+remain unknown. No input digest or trace provenance is invented. This utility does
+not defer tools, prune grants, read history, modify a ledger or call a provider.
+Repeated calls count separately; a later invocation does not erase earlier unused
+exposure. Rows sort by tool ID, and all totals use checked Int64 arithmetic.
+
+Fixed public limits are 10,000 requests, 128 tools and 256 invocations per request,
+10,000 distinct tools, schema counts in 0...1,000,000,000 and logical times in
+0...9,007,199,254,740,991. Input must contain at least one request; a valid window
+may select none. Temporary accounting state is bounded; caller input allocations
+remain the caller's responsibility. Refusal throws without partial results or
+retained state. Replay of the same supplied values produces the same report.
+
 ## Reference and verification
 
 ```sh
