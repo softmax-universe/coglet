@@ -81,6 +81,18 @@ final class SoftmaxStatusMenuTests: XCTestCase {
     }
 
     @MainActor
+    func testAvailableUpdatePresentsNativeUIWithoutRequiringANewCycle() {
+        var calls = 0
+        // An available update may still own its Sparkle session. Native menu
+        // presentation must not use the adapter's new-cycle completion gate.
+        UpdateController.presentAvailableUpdate(enabled: true, available: true) { calls += 1 }
+        XCTAssertEqual(calls, 1)
+        UpdateController.presentAvailableUpdate(enabled: false, available: true) { calls += 1 }
+        UpdateController.presentAvailableUpdate(enabled: true, available: false) { calls += 1 }
+        XCTAssertEqual(calls, 1)
+    }
+
+    @MainActor
     func testCommandsRegistryLabelAndInvocation() throws {
         var calls = 0
         try withStatusMenu(searchCommands: { calls += 1 }) { owner, menu, model in

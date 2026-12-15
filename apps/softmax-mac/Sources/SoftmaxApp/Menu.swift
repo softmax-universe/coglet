@@ -96,7 +96,7 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
         add("Update Available…", id: "menu.check_updates", sensitive: true,
             adapterSynchronous: false,
             invokeAsync: { _, context in try await checkUpdates(context) }) {
-                Task { try? await checkUpdates(nil) }
+                model.updates.showAvailableUpdate()
             }
         add("Chat", id: "menu.open_chat") { showChat(false) }
         add("Voice", id: "menu.open_voice") { showChat(true) }
@@ -217,8 +217,10 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
 
     #if SOFTMAX_TEST_HOST
     var highlightedID: String? { menu.highlightedItem?.identifier?.rawValue }
-    var testMenu: NSMenu { menu }
     #endif
+
+    // Native unit tests inspect the same menu used for production tracking.
+    var testMenu: NSMenu { menu }
 
     @objc private func selectItem(_ item: NSMenuItem) {
         guard item.isEnabled, let command = commands.first(where: { $0.item === item }) else { return }
