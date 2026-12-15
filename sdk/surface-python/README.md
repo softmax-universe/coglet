@@ -474,9 +474,10 @@ Go/Node-compatible JSON spelling, and are content identities, not signatures
 or runtime `/data` hashes. Literal JSON is data, never evaluated as code.
 
 Results expose `status`, independent `state`, `state_hash`, a tuple of action
-descriptions and optional `residual`. All RHS expressions and action arguments
-read a region's entry snapshot; writes commit only when every write, bound and
-postguard succeeds. A guard/binding failure preserves that entry state, emits
+descriptions and optional `residual`. Write RHS expressions and action arguments
+read a region's entry snapshot; postguard target paths and expressions both read
+the staged snapshot, matching Go/Node. Writes commit only when every write, bound
+and postguard succeeds. A guard/binding failure preserves that entry state, emits
 no action for the failed region, and returns explicit residual instructions,
 source-skill digest, region index, reason, params and state. Earlier successful
 regions remain in the offline result. Invalid replay inputs instead raise

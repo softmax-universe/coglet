@@ -244,6 +244,20 @@ def test_canonical_string_hashes(state, expected):
     assert r.state_hash == expected
 
 
+def test_postguard_state_expressions_use_staged_snapshot():
+    # Go/Node postconditions evaluate both sides against the proposed snapshot.
+    t = recording()
+    region(t)['post'][0]['equals'] = {'state': ['selected']}
+    c = compile_skill_capsule(encode(t))
+    result = c.replay(PARAMS, encode(INITIAL))
+    assert result.status == 'completed' and result.state['selected'] == 'birch'
+    # A postguard expecting the old value after it was overwritten is ungrounded.
+    t = recording()
+    region(t)['post'][0]['equals'] = {'literal': None}
+    with pytest.raises(ValueError):
+        compile_skill_capsule(encode(t))
+
+
 def test_numeric_types_do_not_alias_booleans():
     t = recording()
     region(t)['pre'][1]['equals'] = {'literal': 1}
