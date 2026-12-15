@@ -90,7 +90,7 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
 
     /// The baseline census element types, plus `.menuButton` (strictly additive:
     /// SwiftUI `Menu` may surface as a menu button rather than a pop-up button).
-    private let coverageTypes: [XCUIElement.ElementType] = [.button, .checkBox, .radioGroup, .radioButton,
+    private let coverageTypes: [XCUIElement.ElementType] = [.button, .checkBox, .switch, .segmentedControl, .radioGroup, .radioButton,
         .popUpButton, .comboBox, .textField, .secureTextField, .textView, .slider, .stepper, .link,
         .disclosureTriangle, .menuButton]
 
@@ -354,7 +354,7 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
     @MainActor
     private func enableOrb(_ app: XCUIApplication) -> Bool {
         guard let settings = openSettings(app) else { return false }
-        let toggle = settings.checkBoxes["floatingOrbToggle"]
+        let toggle = settings.descendants(matching: .any)["floatingOrbToggle"]
         guard toggle.waitForExistence(timeout: 5) else { XCTFail("floating orb toggle missing"); return false }
         toggle.click()
         return app.buttons["Open Softmax chat"].waitForExistence(timeout: 5)
@@ -798,7 +798,7 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         let chat = app.dialogs["Softmax Conversation"]
         XCTAssertTrue(chat.buttons["Start talking"]
             .waitForExistence(timeout: 5))
-        let toggle = app.windows["Softmax Settings"].checkBoxes["floatingOrbToggle"]
+        let toggle = app.windows["Softmax Settings"].descendants(matching: .any)["floatingOrbToggle"]
         toggle.click()
         XCTAssertTrue(app.buttons["orb.open_chat"].waitForNonExistence(timeout: 5))
         try assertNoVisibleRegistrations(window: "orb", tag: "hidden")

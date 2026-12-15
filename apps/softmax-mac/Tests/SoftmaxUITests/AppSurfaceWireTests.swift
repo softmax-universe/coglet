@@ -441,7 +441,7 @@ final class AppSurfaceWireTests: XCTestCase {
         // view_changed, not merely an initial window_changed.
         _ = try observe(route: "general")
         try act("softmax.app.navigate", ["window": "settings", "route": "hotkey"])
-        XCTAssertTrue(settings.checkBoxes["settings.audio.sound_cues"].waitForExistence(timeout: 5))
+        XCTAssertTrue(settings.descendants(matching: .any)["settings.audio.sound_cues"].waitForExistence(timeout: 5))
         _ = try observe(route: "hotkey")
         let navigateMark = try peer.snapshot().count
         try act("softmax.app.navigate", ["window": "settings", "route": "general"])
@@ -521,7 +521,7 @@ final class AppSurfaceWireTests: XCTestCase {
             try wait { search.value as? String == "" }
             try act("softmax.app.navigate", ["window": "settings", "route": "hotkey"])
             _ = try observe(route: "hotkey")
-            let checkbox = settings.checkBoxes["settings.audio.sound_cues"]
+            let checkbox = settings.descendants(matching: .any)["settings.audio.sound_cues"]
             XCTAssertTrue(checkbox.waitForExistence(timeout: 5))
             let before = try XCTUnwrap(value("settings.audio.sound_cues")["value"] as? Bool)
             let toggleMark = try peer.snapshot().count

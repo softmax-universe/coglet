@@ -150,19 +150,22 @@ public struct CogletToggle: View {
     private let window: String
     private let route: String
     private let sensitive: Bool
+    private let adapterSynchronous: Bool
     @Binding private var isOn: Bool
     private let failure: (ControlRegistryFailure) -> Void
     public init(_ title: String, id: String, registry: ControlRegistry, window: String, route: String,
-                sensitive: Bool = false, isOn: Binding<Bool>,
+                sensitive: Bool = false, adapterSynchronous: Bool = true, isOn: Binding<Bool>,
                 failure: @escaping (ControlRegistryFailure) -> Void) {
         self.title = title; self.id = id; self.registry = registry; self.window = window; self.route = route
-        self.sensitive = sensitive; self._isOn = isOn; self.failure = failure
+        self.sensitive = sensitive; self.adapterSynchronous = adapterSynchronous
+        self._isOn = isOn; self.failure = failure
     }
     public var body: some View {
         Toggle(title, isOn: $isOn).coglet(id: id, registry: registry, window: window, route: route,
             role: "toggle", label: title, sensitive: sensitive, verbs: ["toggle"],
             value: { .map([.init("kind", .text("boolean")), .init("value", .boolean(isOn))]) },
             failure: failure, invoke: { args in
+                guard adapterSynchronous else { throw ControlRegistryFailure.unavailable }
                 guard case .map(let fields) = args,
                       let field = fields.first(where: { $0.key == "value" }), case .boolean(let newValue) = field.value else {
                     throw ControlRegistryFailure.unsupported

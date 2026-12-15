@@ -108,7 +108,7 @@ final class SettingsSafetyWireTests: XCTestCase {
                 let expected = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
                 XCTAssertEqual(expected["name"] as? String, name)
                 if name == "sound_cues" {
-                    let checkbox = app.windows["Softmax Settings"].checkBoxes["settings.audio.sound_cues"]
+                    let checkbox = app.windows["Softmax Settings"].descendants(matching: .any)["settings.audio.sound_cues"]
                     XCTAssertTrue(checkbox.waitForExistence(timeout: 5))
                     try wait { (checkbox.value as? NSNumber)?.intValue == 0 || checkbox.value as? String == "0" }
                     XCTAssertEqual(expected["value"] as? Bool, false)

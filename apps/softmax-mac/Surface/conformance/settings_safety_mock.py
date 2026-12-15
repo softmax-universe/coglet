@@ -21,7 +21,7 @@ SETTINGS = {
     'sound_cues': ('hotkey', 'settings.audio.sound_cues', 'boolean'),
 }
 PROTECTED = {
-    'general': ['settings.general.login_enable', 'settings.general.login_disable', 'settings.general.login_settings'],
+    'general': ['settings.general.login_toggle'],
     'privacy': ['settings.privacy.microphone_settings', 'settings.permissions.grant_all',
                     'settings.connectedapps.macos.input_monitoring_settings',
                     'settings.connectedapps.macos.accessibility_settings'],
@@ -68,7 +68,8 @@ class SettingsSafetyMock(BehavioralMock):
             if route == self.route:
                 value = self.settings[key] == 'toggle' if key == 'talk_mode' else self.settings[key]
                 rows.append(self.row(identity, role='toggle' if kind == 'boolean' else 'picker', value=dict(kind=kind, value=value)))
-        rows.extend(self.row(identity, sensitive=True) for identity in PROTECTED.get(self.route, []))
+        rows.extend(self.row(identity, role='toggle' if identity.endswith('.login_toggle') else 'button',
+                             sensitive=True) for identity in PROTECTED.get(self.route, []))
         if self.route == 'connectedapps':
             rows.append(self.row('settings.connections.runtime_diagnostics', role='disclosure',
                                  value=dict(kind='boolean', value=self.diagnostics)))

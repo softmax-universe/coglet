@@ -125,6 +125,43 @@ final class CogletRadioGroupTests: XCTestCase {
         XCTAssertEqual(writes, 1)
     }
 
+    func testDecoratedRowsPreserveNativeButtonsFocusMountsAndSensitiveAuthority() throws {
+        let registry = ControlRegistry(revision: 0, currentRoute: { _ in "general" })
+        let window = window(); defer { window.close() }
+        var selected = "System", active = "Light", writes = 0
+        let binding = Binding(get: { selected }, set: { selected = $0; writes += 1 })
+        let group = CogletRadioGroup.NativeView(frame: NSRect(x: 0, y: 0, width: 400, height: 180))
+        func update(_ enabled: Bool = true) {
+            group.configure(title: "Appearance", id: "settings.general.appearance", registry: registry,
+                window: "settings", route: "general", choices: appearance, selection: binding,
+                enabled: enabled, sensitive: true, rowContent: { value in
+                    AnyView(HStack { Text(value); if value == active { Text("Active") } })
+                }, failure: { XCTFail("Registration failed: \($0)") })
+        }
+        update()
+        window.contentView?.addSubview(group)
+        let original = group.buttons
+        XCTAssertTrue(window.makeFirstResponder(original[1]))
+        let prepared = try registry.prepare(args(appearance[2].id), sensitive: true)
+        active = "Dark"
+        update()
+        XCTAssertTrue(window.firstResponder === original[1])
+        for (button, old) in zip(group.buttons, original) { XCTAssertTrue(button === old) }
+        XCTAssertEqual(registry.registrationInventory().count, 4)
+        XCTAssertEqual(selected, "System")
+        XCTAssertEqual(writes, 0)
+        XCTAssertThrowsError(try registry.prepare(args(appearance[1].id), sensitive: false))
+        try registry.perform(prepared, authorized: { true })
+        XCTAssertEqual(selected, "Dark")
+        XCTAssertEqual(writes, 1)
+        update(false)
+        XCTAssertTrue(group.buttons.allSatisfy { !$0.isEnabled })
+        XCTAssertFalse(group.buttons[0].accessibilityPerformPress())
+        XCTAssertThrowsError(try registry.perform(registry.prepare(args(appearance[0].id), sensitive: true), authorized: { true }))
+        group.dismantle()
+        XCTAssertTrue(registry.registrationInventory().isEmpty)
+    }
+
     func testRepresentableForwardsFontOnInitialRenderAndUpdate() throws {
         let registry = ControlRegistry(revision: 0, currentRoute: { _ in "general" })
         let window = window(); defer { window.close() }

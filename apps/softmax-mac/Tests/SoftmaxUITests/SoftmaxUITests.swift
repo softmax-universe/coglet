@@ -177,7 +177,7 @@ final class SoftmaxUITests: XCTestCase {
                       "_XCUI:MinimizeWindow": "onboarding.titlebar.minimize",
                       "_XCUI:ZoomWindow": "onboarding.titlebar.zoom"]
         var seen: [String] = []
-        let interactive: [XCUIElement.ElementType] = [.button, .checkBox, .radioButton, .popUpButton,
+        let interactive: [XCUIElement.ElementType] = [.button, .checkBox, .switch, .segmentedControl, .radioButton, .popUpButton,
             .comboBox, .textField, .secureTextField, .textView, .slider, .stepper, .link, .disclosureTriangle]
         for type in interactive {
             for element in window.descendants(matching: type).allElementsBoundByIndex {
@@ -267,7 +267,7 @@ final class SoftmaxUITests: XCTestCase {
         settings.buttons["settings.tab.connections"].click()
         XCTAssertTrue(settings.staticTexts["Browsers"].waitForExistence(timeout: 5))
         for kind in ["chrome", "arc", "brave", "edge", "vivaldi"] {
-            let toggle = settings.checkBoxes["settings.connectedapps.browser." + kind]
+            let toggle = settings.descendants(matching: .any)["settings.connectedapps.browser." + kind]
             XCTAssertTrue(toggle.exists, kind)
             // Only Chrome has verified release pins. Availability is not opt-in:
             // every browser still starts unchecked in this isolated policy fixture.
@@ -417,7 +417,7 @@ final class SoftmaxUITests: XCTestCase {
             // Include disabled/offscreen controls, radio parents AND children.
             // Text views are conservatively included, never silently excluded
             // because they lack a registration; native classification is retained.
-            let types: [XCUIElement.ElementType] = [.button, .checkBox, .radioGroup, .radioButton,
+            let types: [XCUIElement.ElementType] = [.button, .checkBox, .switch, .segmentedControl, .radioGroup, .radioButton,
                 .popUpButton, .comboBox, .textField, .secureTextField, .textView,
                 .slider, .stepper, .link, .disclosureTriangle]
             var actual: [String] = []
@@ -480,7 +480,7 @@ final class SoftmaxUITests: XCTestCase {
         let settings = app.windows["Softmax Settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
         let routes: [(String, String, XCUIElement)] = [
-            ("general", "settings.tab.general", settings.buttons["settings.general.login_settings"]),
+            ("general", "settings.tab.general", settings.descendants(matching: .any)["settings.general.login_toggle"]),
             ("hotkey", "settings.tab.voice", settings.buttons["settings.hotkey.record"]),
             ("privacy", "settings.tab.permissions", settings.buttons["settings.permissions.grant_all"]),
             ("connectedapps", "settings.tab.connections", settings.staticTexts["hub.status"])]
@@ -514,7 +514,7 @@ final class SoftmaxUITests: XCTestCase {
     }
 
     @MainActor
-    func testGeneralNativeRadioChoicesAndRouteRemount() throws {
+    func testGeneralNativeSegmentedChoicesAndRouteRemount() throws {
         let app = XCUIApplication()
         // Do not pin mutable AppStorage keys in NSArgumentDomain: those
         // launch overrides outrank writes to the application's defaults.
@@ -530,8 +530,8 @@ final class SoftmaxUITests: XCTestCase {
         let groups = [("settings.general.appearance", ["system", "light", "dark"]),
                       ("settings.general.text_size", ["standard", "large", "largest"])]
         func assertSelection(_ parent: String, _ choices: [String], selected: String) {
-            XCTAssertEqual(settings.radioButtons.count, 6, "Each actual radio is exactly one AX leaf; no cell duplicates")
-            XCTAssertEqual(settings.radioGroups.matching(identifier: parent).count, 1)
+            XCTAssertEqual(settings.segmentedControls.count, 2, "Theme and Text size use native segmented controls")
+            XCTAssertEqual(settings.segmentedControls.matching(identifier: parent).count, 1)
             for choice in choices {
                 let buttons = settings.radioButtons.matching(identifier: parent + "." + choice)
                 XCTAssertEqual(buttons.count, 1)
@@ -553,7 +553,7 @@ final class SoftmaxUITests: XCTestCase {
         // while returning exactly one native child per semantic identity.
         settings.buttons["settings.tab.voice"].click()
         let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"),
-            object: settings.radioGroups["settings.general.appearance"])
+            object: settings.segmentedControls["settings.general.appearance"])
         XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 5), .completed)
         let voiceGroup = "settings.audio.voice_route"
         XCTAssertEqual(settings.radioGroups.matching(identifier: voiceGroup).count, 1)
@@ -562,7 +562,7 @@ final class SoftmaxUITests: XCTestCase {
             XCTAssertEqual(settings.radioButtons.matching(identifier: voiceGroup + "." + choice).count, 1)
         }
         settings.buttons["settings.tab.general"].click()
-        XCTAssertTrue(settings.radioGroups["settings.general.appearance"].waitForExistence(timeout: 5))
+        XCTAssertTrue(settings.segmentedControls["settings.general.appearance"].waitForExistence(timeout: 5))
         assertSelection(groups[0].0, groups[0].1, selected: "dark")
         assertSelection(groups[1].0, groups[1].1, selected: "largest")
         settings.radioButtons["settings.general.appearance.light"].click()
@@ -761,7 +761,7 @@ final class SoftmaxUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [freshRoute], timeout: 5), .completed,
             "The settings title must remain above the grouped form")
         for id in ["supervised_drive", "finder_window_counts"] {
-            let toggle = settings.checkBoxes["settings.connectedapps.macos." + id]
+            let toggle = settings.descendants(matching: .any)["settings.connectedapps.macos." + id]
             reveal(toggle, in: scroll)
             XCTAssertTrue(toggle.exists, id)
         }
@@ -839,7 +839,7 @@ final class SoftmaxUITests: XCTestCase {
             onboarding.buttons["Open Settings…"].click()
             let settings = app.windows["Softmax Settings"]
             XCTAssertTrue(settings.waitForExistence(timeout: 5))
-            reveal(settings.buttons["Login Item Settings"], in: settings.scrollViews.firstMatch)
+            reveal(settings.descendants(matching: .any)["settings.general.login_toggle"], in: settings.scrollViews.firstMatch)
             let general = XCTAttachment(screenshot: settings.screenshot())
             general.name = "\(appearance)-largest-general-scrolled"; general.lifetime = .keepAlways; add(general)
             settings.buttons["settings.tab.connections"].click()
@@ -1167,7 +1167,7 @@ final class SoftmaxUITests: XCTestCase {
         onboarding.buttons["Open Settings…"].click()
         let settings = app.windows["Softmax Settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
-        let toggle = settings.checkBoxes["floatingOrbToggle"]
+        let toggle = settings.descendants(matching: .any)["floatingOrbToggle"]
         XCTAssertTrue(toggle.exists)
         toggle.click()
         let orb = app.buttons["Open Softmax chat"]
@@ -1207,7 +1207,7 @@ final class SoftmaxUITests: XCTestCase {
         guard pair.waitForExistence(timeout: 5) else {
             XCTFail("Final onboarding must expose router enrollment"); return
         }
-        XCTAssertTrue(onboarding.buttons["Login Item Settings"].exists)
+        XCTAssertTrue(onboarding.descendants(matching: .any)["onboarding.hub.login_toggle"].exists)
         XCTAssertTrue(onboarding.buttons["Finish"].exists)
         pair.click()
         let sheet = app.sheets.firstMatch
@@ -1258,7 +1258,7 @@ final class SoftmaxUITests: XCTestCase {
         let check = settings.buttons["Check for Updates…"]
         XCTAssertTrue(check.exists)
         XCTAssertFalse(check.isEnabled, "UI-test/development builds must not start updater requests")
-        let automatic = settings.checkBoxes["Automatically check for updates"]
+        let automatic = settings.descendants(matching: .any)["settings.updates.automatic_checks"]
         XCTAssertTrue(automatic.exists)
         XCTAssertFalse(automatic.isEnabled)
         app.terminate()

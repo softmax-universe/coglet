@@ -178,18 +178,17 @@ struct UpdatesView: View {
     var route = "general"
     var idPrefix = "settings.updates"
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "development")").modifier(SettingsRowText())
-            CogletToggle("Automatically check for updates", id: "\(idPrefix).automatic_checks", registry: registry,
-                window: window, route: route, isOn: $updates.automaticallyChecks, failure: failure)
-                .disabled(!updates.enabled)
+        SettingsRow(title: "Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "development")",
+            subtitle: updates.enabled ? nil : "Updates are disabled in development and ad-hoc builds. Install a notarized Developer ID release to enable them.") {
             CogletAsyncButton("Check for Updates…", id: "\(idPrefix).check", registry: registry, window: window, route: route,
                 sensitive: true, failure: failure) { context in
                     try await updates.checkForUpdates(context: context)
                 }.disabled(!updates.enabled)
-            if !updates.enabled {
-                Text("Updates are disabled in development and ad-hoc builds. Install a notarized Developer ID release to enable them.").modifier(SettingsRowText())
-            }
+        }
+        SettingsRow(title: "Automatically check for updates") {
+            CogletToggle("Automatically check for updates", id: "\(idPrefix).automatic_checks", registry: registry,
+                window: window, route: route, isOn: $updates.automaticallyChecks, failure: failure)
+                .labelsHidden().toggleStyle(.switch).disabled(!updates.enabled)
         }
     }
 }

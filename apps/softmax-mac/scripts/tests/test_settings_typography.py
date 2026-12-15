@@ -1,0 +1,47 @@
+"""Portable token/structure guards; native CI owns raster and AX contrast proof."""
+from pathlib import Path
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+APP = ROOT / 'Sources/SoftmaxApp'
+
+
+def luminance(rgb):
+    def linear(c):
+        c /= 255
+        return c / 12.92 if c <= .04045 else ((c + .055) / 1.055) ** 2.4
+    return sum(w * linear(c) for w, c in zip((.2126, .7152, .0722), rgb))
+
+
+class SettingsTypographyTests(unittest.TestCase):
+    def test_secondary_ink_aa_on_surface_and_footer_background(self):
+        pairs = [((166, 173, 200), (26, 29, 43)),
+                 ((166, 173, 200), (17, 19, 28)),
+                 ((82, 88, 107), (255, 255, 255)),
+                 ((82, 88, 107), (247, 248, 252))]
+        for ink, surface in pairs:
+            a, b = sorted((luminance(ink), luminance(surface)))
+            with self.subTest(ink=ink, surface=surface):
+                self.assertGreaterEqual((b + .05) / (a + .05), 4.5)
+        source = (APP / 'SettingsRowText.swift').read_text()
+        for channels in ('166/255', '173/255', '200/255', '82/255', '88/255', '107/255'):
+            self.assertIn(channels, source)
+
+    def test_compact_leaf_typography_and_reusable_inline_row(self):
+        source = (APP / 'SettingsRowText.swift').read_text()
+        self.assertNotIn('18 * scale', source)
+        self.assertIn('labelSize: CGFloat = 13.5', source)
+        self.assertIn('subtitleSize: CGFloat = 12', source)
+        row = source.split('struct SettingsRow<', 1)[1].split('struct SettingsSectionFooter', 1)[0]
+        for component in ('HStack', 'VStack', 'Text(title)', 'Text(subtitle)', 'control()'):
+            self.assertIn(component, row)
+        self.assertIn('weight: .regular', row)
+        self.assertIn('weight: .medium', row)
+        leaf = source.split('struct SettingsRowText:', 1)[1].split('struct SettingsBodyText:', 1)[0]
+        self.assertNotIn('.white', leaf)
+        self.assertNotIn('.black', leaf)
+        self.assertIn('SettingsTypography.secondaryInk(scheme)', leaf)
+
+
+if __name__ == '__main__':
+    unittest.main()

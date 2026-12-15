@@ -10,6 +10,14 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     case connections = "Connections & Advanced"
 
     var id: Self { self }
+    var symbol: String {
+        switch self {
+        case .general: "gearshape"
+        case .voice: "waveform"
+        case .permissions: "lock.shield"
+        case .connections: "network"
+        }
+    }
     var route: String {
         switch self {
         case .general: "general"
@@ -118,13 +126,18 @@ struct SettingsView: View {
                         model.selectedTab = tabs[max(index - 1, 0)]
                         return .handled
                     }
-                // Keep the sidebar count at body size: the native contrast audit
-                // rejects its small caption raster on the neutral light surface.
-                Text("\(tabs.count) sections").softmaxFont(SoftmaxDesignTokens.fontBody)
                 ForEach(tabs) { tab in
                     let select = { model.selectedTab = tab }
                     Button(action: select) {
-                        highlightedMatch(tab.rawValue, query: query)
+                        HStack(spacing: 8) {
+                            Image(systemName: tab.symbol).frame(width: 16).accessibilityHidden(true)
+                            highlightedMatch(tab.rawValue, query: query)
+                            Spacer(minLength: 0)
+                            if tab == .permissions && missingPermissions {
+                                Circle().fill(.orange).frame(width: 6, height: 6)
+                                    .accessibilityLabel("Missing permissions")
+                            }
+                        }
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading).padding(6)
                             .background(model.selectedTab == tab ? accent.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: SoftmaxDesignTokens.radiusControl))
@@ -174,8 +187,7 @@ struct SettingsView: View {
                     .softmaxFont(SoftmaxDesignTokens.fontBody, weight: .semibold)
                     .foregroundStyle(.primary)
                     .listRowBackground(scheme == .dark ? SoftmaxDesignTokens.Dark.surface : SoftmaxDesignTokens.Light.surface)
-                    // Grouped forms otherwise promote Settings toggles to switches.
-                    .toggleStyle(.checkbox)
+                    .toggleStyle(.switch)
                 }
                 .formStyle(.grouped)
                 .scrollContentBackground(.hidden)
@@ -217,9 +229,12 @@ struct SettingsView: View {
             }
     }
 
-    // Grouped Form splits SwiftUI radio pickers into separate rows and
-    // repeats the parent AX identifier on each. AppKit owns one group and its leaves.
     private var settingsRadioFontSize: CGFloat { SoftmaxDesignTokens.fontBody * layoutTextScale }
+
+    private var missingPermissions: Bool {
+        model.permissions.microphone != .granted || model.permissions.inputMonitoring != .granted
+            || model.settingsConsent.accessibility != "granted" || model.settingsConsent.screenRecording != "granted"
+    }
 
     private var textSizeSelection: Binding<String> {
         let scales = ["standard": 1.0, "large": 1.3, "largest": 1.6]
@@ -232,30 +247,39 @@ struct SettingsView: View {
     @ViewBuilder
     private var generalSections: some View {
         Section("Startup") {
-            CogletToggle("Show floating orb", id: "floatingOrbToggle", registry: model.appControls,
-                window: "settings", route: "general", isOn: $model.orbEnabled, failure: model.appControlFailure)
-            Text("Click the orb for chat, right-click for voice, or drag it to a screen edge.").modifier(SettingsRowText())
+            SettingsRow(title: "Show floating orb", subtitle: "Click for chat, right-click for voice, or drag to a screen edge.") {
+                CogletToggle("Show floating orb", id: "floatingOrbToggle", registry: model.appControls,
+                    window: "settings", route: "general", isOn: $model.orbEnabled, failure: model.appControlFailure)
+                    .labelsHidden()
+            }
             LoginItemControls(model: model, window: "settings", route: "general", idPrefix: "settings.general")
         }
         Section("Appearance") {
-            // Native radio-group titles use the 13 pt control font, which the OS contrast
-            // audit rejects on this surface; draw the title with the 14 pt body token.
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Appearance").softmaxFont(SoftmaxDesignTokens.fontBody).accessibilityHidden(true)
-                CogletRadioGroup("Appearance", id: "settings.general.appearance", registry: model.appControls,
-                    window: "settings", route: "general",
-                    choices: ["System", "Light", "Dark"].map { choice in
-                        .init(value: choice, label: choice, id: "settings.general.appearance." + choice.lowercased())
-                    }, selection: $appearance, fontSize: settingsRadioFontSize, failure: model.appControlFailure)
+            SettingsRow(title: "Theme") {
+                Picker("Theme", selection: $appearance) {
+                    ForEach(["System", "Light", "Dark"], id: \.self) { choice in
+                        Text(choice).tag(choice)
+                            .cogletPickerChoice(id: "settings.general.appearance." + choice.lowercased(),
+                                registry: model.appControls, window: "settings", route: "general", label: choice,
+                                selection: $appearance, choice: choice, failure: model.appControlFailure)
+                    }
+                }.pickerStyle(.segmented).labelsHidden().fixedSize()
+                    .cogletPickerSelection(id: "settings.general.appearance", registry: model.appControls,
+                        window: "settings", route: "general", label: "Theme", selection: $appearance,
+                        choices: ["System", "Light", "Dark"].map { (value: $0, wire: $0) }, failure: model.appControlFailure)
             }
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Text size").softmaxFont(SoftmaxDesignTokens.fontBody).accessibilityHidden(true)
-                CogletRadioGroup("Text size", id: "settings.general.text_size", registry: model.appControls,
-                    window: "settings", route: "general", choices: [
-                        .init(value: "standard", label: "Standard", id: "settings.general.text_size.standard"),
-                        .init(value: "large", label: "Large", id: "settings.general.text_size.large"),
-                        .init(value: "largest", label: "Largest", id: "settings.general.text_size.largest")
-                    ], selection: textSizeSelection, fontSize: settingsRadioFontSize, failure: model.appControlFailure)
+            SettingsRow(title: "Text size") {
+                Picker("Text size", selection: textSizeSelection) {
+                    ForEach(["standard", "large", "largest"], id: \.self) { choice in
+                        Text(choice.capitalized).tag(choice)
+                            .cogletPickerChoice(id: "settings.general.text_size." + choice,
+                                registry: model.appControls, window: "settings", route: "general", label: choice.capitalized,
+                                selection: textSizeSelection, choice: choice, failure: model.appControlFailure)
+                    }
+                }.pickerStyle(.segmented).labelsHidden().fixedSize()
+                    .cogletPickerSelection(id: "settings.general.text_size", registry: model.appControls,
+                        window: "settings", route: "general", label: "Text size", selection: textSizeSelection,
+                        choices: ["standard", "large", "largest"].map { (value: $0, wire: $0) }, failure: model.appControlFailure)
             }
         }
         Section("Updates") {
@@ -266,43 +290,66 @@ struct SettingsView: View {
     @ViewBuilder
     private var voiceSections: some View {
         Section("Shortcuts") {
-            Text("Push-to-talk: \(model.hotkeyName)").modifier(SettingsRowText())
-            CogletButton(model.recordingKey ? "Cancel Recording" : "Record Hotkey…",
-                id: "settings.hotkey.record", registry: model.appControls, window: "settings", route: "hotkey",
-                failure: model.appControlFailure, action: model.recordHotkey)
-            CogletButton("Reset to Right Option", id: "settings.hotkey.reset", registry: model.appControls,
-                window: "settings", route: "hotkey", failure: model.appControlFailure, action: model.resetHotkey)
-            if model.recordingKey { Text("Press a key or chord. Modifier-only keys are supported.") }
+            SettingsRow(title: "Push-to-talk", subtitle: model.recordingKey
+                ? "Press a key or chord. Modifier-only keys are supported." : "Hold to speak, release to send.") {
+                HStack {
+                    CogletButton(model.recordingKey ? "Cancel Recording" : model.hotkeyName,
+                        id: "settings.hotkey.record", registry: model.appControls, window: "settings", route: "hotkey",
+                        failure: model.appControlFailure, action: model.recordHotkey)
+                        .font(.system(size: SettingsTypography.labelSize * layoutTextScale, design: .monospaced))
+                        .buttonStyle(.bordered)
+                    if model.keySource.keyCode != 61 || model.keySource.modifiers != 0 {
+                        CogletButton("Reset", id: "settings.hotkey.reset", registry: model.appControls,
+                            window: "settings", route: "hotkey", failure: model.appControlFailure, action: model.resetHotkey)
+                    }
+                }
+            }
             CogletToggle("Toggle mode (press to start, press again to stop)", id: "settings.hotkey.toggle_mode",
                 registry: model.appControls, window: "settings", route: "hotkey", isOn: $model.toggleMode,
                 failure: model.appControlFailure)
         }
-        Section("Audio") {
-            Text("Default system input · voice processing and echo cancellation enabled.").modifier(SettingsRowText())
+        Section {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Voice route").softmaxFont(SoftmaxDesignTokens.fontBody).accessibilityHidden(true)
                 // Both the group and its choices require sensitive Settings authority.
                 CogletRadioGroup("Voice route", id: "settings.audio.voice_route", registry: model.appControls,
                     window: "settings", route: "hotkey", choices: [
                         .init(value: "local_mac", label: "On-device Mac speech", id: "settings.audio.voice_route.local_mac"),
-                        .init(value: "openai_realtime", label: "OpenAI Realtime · sends PTT audio", id: "settings.audio.voice_route.openai_realtime"),
-                        .init(value: "gemini_live", label: "Gemini Live · sends PTT audio", id: "settings.audio.voice_route.gemini_live"),
+                        .init(value: "openai_realtime", label: "OpenAI Realtime", id: "settings.audio.voice_route.openai_realtime"),
+                        .init(value: "gemini_live", label: "Gemini Live", id: "settings.audio.voice_route.gemini_live"),
                         .init(value: "text", label: "Text only", id: "settings.audio.voice_route.text")
                     ], selection: Binding(
                         get: { model.preferredVoiceRoute.rawValue },
                         set: { if let route = VoiceRoute(rawValue: $0) { model.preferredVoiceRoute = route } }
-                    ), fontSize: settingsRadioFontSize, sensitive: true, failure: model.appControlFailure)
+                    ), fontSize: settingsRadioFontSize, sensitive: true, rowContent: { value in
+                        AnyView(voiceRouteRow(value))
+                    }, failure: model.appControlFailure)
             }
-            Text("Active: \(model.voiceRouteLabel)")
             if let reason = model.voiceRouteReason {
                 Text("Fallback: \(reason.replacingOccurrences(of: "_", with: " "))")
             }
-            Text("Selecting a cloud voice permits sending push-to-talk audio to that provider. Provider keys stay on the hub. A failed cloud route falls back to on-device speech or text, never another cloud provider.")
-                .modifier(SettingsRowText())
-                .fixedSize(horizontal: false, vertical: true)
             CogletToggle("Play sound cues", id: "settings.audio.sound_cues", registry: model.appControls,
                 window: "settings", route: "hotkey", isOn: $model.startSound, failure: model.appControlFailure)
+        } header: {
+            Text("Audio")
+        } footer: {
+            SettingsSectionFooter("Default system input uses voice processing and echo cancellation. Selecting a cloud voice permits sending push-to-talk audio to that provider. Provider keys stay on the hub. A failed cloud route falls back to on-device speech or text, never another cloud provider.")
         }
+    }
+
+    private func voiceRouteRow(_ value: String) -> some View {
+        let descriptions = [
+            "local_mac": ("On-device Mac speech", "Speech stays on this Mac."),
+            "openai_realtime": ("OpenAI Realtime", "Sends push-to-talk audio to OpenAI."),
+            "gemini_live": ("Gemini Live", "Sends push-to-talk audio to Google."),
+            "text": ("Text only", "Use chat without a voice provider.")
+        ]
+        let copy = descriptions[value] ?? (value, "")
+        return SettingsRow(title: copy.0, subtitle: copy.1) {
+            if model.activeVoiceRoute.rawValue == value { StatusPill(title: "Active") }
+        }
+        .environment(\.softmaxTextScale, layoutTextScale)
+        .environment(\.colorScheme, scheme)
     }
 
     @ViewBuilder
@@ -339,18 +386,20 @@ struct LoginItemControls: View {
     let route: String
     let idPrefix: String
     var body: some View {
-        VStack(alignment: .leading, spacing: SoftmaxDesignTokens.spacing[1]) {
-            Text("Launch at login: \(model.loginItem.rawValue)")
-            // Login approval paths are sensitive (ADR 0030); the sensitive flag follows every alias.
-            CogletButton("Enable Launch at Login", id: "\(idPrefix).login_enable", registry: model.appControls,
-                window: window, route: route, sensitive: true, adapterSynchronous: false,
-                failure: model.appControlFailure) { model.setLoginItem(enabled: true) }
-            CogletButton("Disable Launch at Login", id: "\(idPrefix).login_disable", registry: model.appControls,
-                window: window, route: route, sensitive: true, adapterSynchronous: false,
-                failure: model.appControlFailure) { model.setLoginItem(enabled: false) }
-            CogletButton("Login Item Settings", id: "\(idPrefix).login_settings", registry: model.appControls,
-                window: window, route: route, sensitive: true, adapterSynchronous: false, failure: model.appControlFailure) {
-                if !model.testing { SMAppService.openSystemSettingsLoginItems() }
+        SettingsRow(title: "Launch at login", subtitle: model.loginItem == .requiresApproval
+            ? "Approval is required in macOS Login Items." : "Start Softmax when you sign in.") {
+            HStack(spacing: 12) {
+                if model.loginItem == .requiresApproval {
+                    CogletButton("Open Login Items…", id: "\(idPrefix).login_settings", registry: model.appControls,
+                        window: window, route: route, sensitive: true, adapterSynchronous: false, failure: model.appControlFailure) {
+                        if !model.testing { SMAppService.openSystemSettingsLoginItems() }
+                    }
+                }
+                CogletToggle("Launch at login", id: "\(idPrefix).login_toggle", registry: model.appControls,
+                    window: window, route: route, sensitive: true, adapterSynchronous: false,
+                    isOn: Binding(get: { model.loginItem == .enabled || model.loginItem == .requiresApproval },
+                                  set: { model.setLoginItem(enabled: $0) }), failure: model.appControlFailure)
+                    .labelsHidden().toggleStyle(.switch)
             }
         }
     }
