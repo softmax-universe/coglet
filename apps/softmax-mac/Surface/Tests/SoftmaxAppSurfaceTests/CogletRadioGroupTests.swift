@@ -136,7 +136,8 @@ final class CogletRadioGroupTests: XCTestCase {
                 window: "settings", route: "general", choices: appearance, selection: binding,
                 enabled: enabled, sensitive: true, rowContent: { value in
                     AnyView(HStack { Text(value); if value == active { Text("Active") } })
-                }, failure: { XCTFail("Registration failed: \($0)") })
+                }, choiceHelp: { value in value == active ? "Active" : "Available" },
+                failure: { XCTFail("Registration failed: \($0)") })
         }
         update()
         window.contentView?.addSubview(group)
@@ -146,7 +147,15 @@ final class CogletRadioGroupTests: XCTestCase {
         active = "Dark"
         update()
         XCTAssertTrue(window.firstResponder === original[1])
-        for (button, old) in zip(group.buttons, original) { XCTAssertTrue(button === old) }
+        let axChildren = try XCTUnwrap(group.accessibilityChildren() as? [NSButton])
+        XCTAssertEqual(axChildren.count, original.count)
+        for (index, button) in original.enumerated() {
+            XCTAssertTrue(group.buttons[index] === button)
+            XCTAssertTrue(axChildren[index] === button)
+            XCTAssertTrue((button.accessibilityParent() as? NSView) === group)
+        }
+        XCTAssertEqual(original[1].accessibilityHelp(), "Available")
+        XCTAssertEqual(original[2].accessibilityHelp(), "Active")
         XCTAssertEqual(registry.registrationInventory().count, 4)
         XCTAssertEqual(selected, "System")
         XCTAssertEqual(writes, 0)

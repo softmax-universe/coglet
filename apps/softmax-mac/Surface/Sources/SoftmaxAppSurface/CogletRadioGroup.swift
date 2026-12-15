@@ -23,6 +23,7 @@ public struct CogletRadioGroup: NSViewRepresentable {
     private let choices: [Choice]
     private let fontSize: CGFloat
     private let sensitive: Bool
+    private let choiceHelp: ((String) -> String)?
     private let rowContent: ((String) -> AnyView)?
     @Binding private var selection: String
     private let failure: (ControlRegistryFailure) -> Void
@@ -30,12 +31,12 @@ public struct CogletRadioGroup: NSViewRepresentable {
 
     public init(_ title: String, id: String, registry: ControlRegistry, window: String, route: String,
                 choices: [Choice], selection: Binding<String>, fontSize: CGFloat = 14, sensitive: Bool = false,
-                rowContent: ((String) -> AnyView)? = nil,
+                rowContent: ((String) -> AnyView)? = nil, choiceHelp: ((String) -> String)? = nil,
                 failure: @escaping (ControlRegistryFailure) -> Void) {
         self.title = title; self.id = id; self.registry = registry; self.window = window; self.route = route
         self.choices = choices; self._selection = selection; self.failure = failure
         self.fontSize = fontSize; self.sensitive = sensitive
-        self.rowContent = rowContent
+        self.rowContent = rowContent; self.choiceHelp = choiceHelp
     }
     public func makeNSView(context: Context) -> NativeView {
         let view = NativeView(frame: .zero)
@@ -45,7 +46,7 @@ public struct CogletRadioGroup: NSViewRepresentable {
     public func updateNSView(_ view: NativeView, context: Context) {
         view.configure(title: title, id: id, registry: registry, window: window, route: route,
             choices: choices, selection: $selection, enabled: enabled, fontSize: fontSize, sensitive: sensitive,
-            rowContent: rowContent, failure: failure)
+            rowContent: rowContent, choiceHelp: choiceHelp, failure: failure)
     }
     public static func dismantleNSView(_ view: NativeView, coordinator: ()) { view.dismantle() }
 
@@ -89,7 +90,7 @@ public struct CogletRadioGroup: NSViewRepresentable {
 
         func configure(title: String, id: String, registry: ControlRegistry, window: String, route: String,
                        choices: [Choice], selection: Binding<String>, enabled: Bool, fontSize: CGFloat = 14, sensitive: Bool = false,
-                       rowContent: ((String) -> AnyView)? = nil,
+                       rowContent: ((String) -> AnyView)? = nil, choiceHelp: ((String) -> String)? = nil,
                        failure: @escaping (ControlRegistryFailure) -> Void) {
             let next = Identity(title: title, id: id, window: window, route: route, choices: choices,
                                 sensitive: sensitive, decorated: rowContent != nil)
@@ -126,7 +127,7 @@ public struct CogletRadioGroup: NSViewRepresentable {
                         button.owner = self
                         buttons.append(button)
                         if let rowContent {
-                            let host = NSHostingView(rootView: rowContent(choice.value))
+                            let host = NSHostingView(rootView: AnyView(rowContent(choice.value).accessibilityHidden(true)))
                             let row = NSStackView(views: [button, host])
                             row.orientation = .horizontal
                             row.spacing = 12
@@ -139,14 +140,19 @@ public struct CogletRadioGroup: NSViewRepresentable {
                         }
                     }
                 } catch { report(error) }
-                setAccessibilityChildren(rowContent == nil ? buttons : arrangedSubviews)
+                // The group owns the native radios directly. Row stacks and hosting
+                // views are layout, and the radio carries the visible row's help text.
+                setAccessibilityChildren(buttons)
             }
             // Presentation changes retain native controls, focus and mounts.
             let pointSize = fontSize.isFinite && fontSize > 0 ? fontSize : 14
             let font = NSFont.systemFont(ofSize: pointSize)
-            for button in buttons where button.font != font { button.font = font }
-            if let rowContent {
-                for (index, host) in rowHosts.enumerated() { host.rootView = rowContent(choices[index].value) }
+            for (index, button) in buttons.enumerated() {
+                if button.font != font { button.font = font }
+                button.setAccessibilityHelp(choiceHelp?(choices[index].value))
+                if let rowContent {
+                    rowHosts[index].rootView = AnyView(rowContent(choices[index].value).accessibilityHidden(true))
+                }
             }
             refreshButtons()
             synchronizePresentation()
@@ -367,6 +373,10 @@ private final class RadioButton: NSButton {
     // The NSButton owns this complete semantic control. Its AppKit cell is
     // implementation detail, not a second independently actionable radio.
     override func accessibilityChildren() -> [Any]? { [] }
+    override func accessibilityParent() -> Any? {
+        if let owner { return owner }
+        return super.accessibilityParent()
+    }
     override func accessibilityValue() -> Any? { NSNumber(value: state == .on ? 1 : 0) }
     override var acceptsFirstResponder: Bool { isEnabled }
     override func performClick(_ sender: Any?) {

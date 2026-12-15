@@ -798,7 +798,11 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         let chat = app.dialogs["Softmax Conversation"]
         XCTAssertTrue(chat.buttons["Start talking"]
             .waitForExistence(timeout: 5))
-        let toggle = app.windows["Softmax Settings"].descendants(matching: .any)["floatingOrbToggle"]
+        let settings = app.windows["Softmax Settings"]
+        settings.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0))
+            .withOffset(CGVector(dx: 0, dy: 12)).click()
+        let toggle = settings.descendants(matching: .any)["floatingOrbToggle"]
+        XCTAssertTrue(toggle.isHittable)
         toggle.click()
         XCTAssertTrue(app.buttons["orb.open_chat"].waitForNonExistence(timeout: 5))
         try assertNoVisibleRegistrations(window: "orb", tag: "hidden")

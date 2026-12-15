@@ -135,7 +135,7 @@ struct SettingsView: View {
                             Spacer(minLength: 0)
                             if tab == .permissions && missingPermissions {
                                 Circle().fill(.orange).frame(width: 6, height: 6)
-                                    .accessibilityLabel("Missing permissions")
+                                    .accessibilityHidden(true)
                             }
                         }
                             .fixedSize(horizontal: false, vertical: true)
@@ -145,6 +145,8 @@ struct SettingsView: View {
                                 .strokeBorder(model.selectedTab == tab && (contrast == .increased || forceContrast) ? accent : .clear, lineWidth: 2))
                     }.buttonStyle(.borderless)
                         .fontWeight(model.selectedTab == tab ? .semibold : .regular)
+                        .accessibilityLabel(tab.rawValue)
+                        .accessibilityHint(tab == .permissions && missingPermissions ? "Missing permissions" : "")
                         .accessibilityAddTraits(model.selectedTab == tab ? .isSelected : [])
                         // The sidebar is visible on every route, so it registers under the actual open route.
                         .coglet(id: tab.controlID, registry: model.appControls,
@@ -323,6 +325,9 @@ struct SettingsView: View {
                         set: { if let route = VoiceRoute(rawValue: $0) { model.preferredVoiceRoute = route } }
                     ), fontSize: settingsRadioFontSize, sensitive: true, rowContent: { value in
                         AnyView(voiceRouteRow(value))
+                    }, choiceHelp: { value in
+                        let detail = voiceRouteDescription(value)
+                        return model.activeVoiceRoute.rawValue == value ? "Active. " + detail : detail
                     }, failure: model.appControlFailure)
             }
             if let reason = model.voiceRouteReason {
@@ -337,15 +342,19 @@ struct SettingsView: View {
         }
     }
 
+    private func voiceRouteDescription(_ value: String) -> String {
+        switch value {
+        case "local_mac": "Speech stays on this Mac."
+        case "openai_realtime": "Sends push-to-talk audio to OpenAI."
+        case "gemini_live": "Sends push-to-talk audio to Google."
+        default: "Use chat without a voice provider."
+        }
+    }
+
     private func voiceRouteRow(_ value: String) -> some View {
-        let descriptions = [
-            "local_mac": ("On-device Mac speech", "Speech stays on this Mac."),
-            "openai_realtime": ("OpenAI Realtime", "Sends push-to-talk audio to OpenAI."),
-            "gemini_live": ("Gemini Live", "Sends push-to-talk audio to Google."),
-            "text": ("Text only", "Use chat without a voice provider.")
-        ]
-        let copy = descriptions[value] ?? (value, "")
-        return SettingsRow(title: copy.0, subtitle: copy.1) {
+        let titles = ["local_mac": "On-device Mac speech", "openai_realtime": "OpenAI Realtime",
+                      "gemini_live": "Gemini Live", "text": "Text only"]
+        return SettingsRow(title: titles[value] ?? value, subtitle: voiceRouteDescription(value)) {
             if model.activeVoiceRoute.rawValue == value { StatusPill(title: "Active") }
         }
         .environment(\.softmaxTextScale, layoutTextScale)

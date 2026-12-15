@@ -151,6 +151,7 @@ public struct CogletToggle: View {
     private let route: String
     private let sensitive: Bool
     private let adapterSynchronous: Bool
+    @Environment(\.isEnabled) private var enabled
     @Binding private var isOn: Bool
     private let failure: (ControlRegistryFailure) -> Void
     public init(_ title: String, id: String, registry: ControlRegistry, window: String, route: String,
@@ -161,17 +162,21 @@ public struct CogletToggle: View {
         self._isOn = isOn; self.failure = failure
     }
     public var body: some View {
-        Toggle(title, isOn: $isOn).coglet(id: id, registry: registry, window: window, route: route,
-            role: "toggle", label: title, sensitive: sensitive, verbs: ["toggle"],
-            value: { .map([.init("kind", .text("boolean")), .init("value", .boolean(isOn))]) },
-            failure: failure, invoke: { args in
-                guard adapterSynchronous else { throw ControlRegistryFailure.unavailable }
-                guard case .map(let fields) = args,
-                      let field = fields.first(where: { $0.key == "value" }), case .boolean(let newValue) = field.value else {
-                    throw ControlRegistryFailure.unsupported
-                }
-                isOn = newValue
-            })
+        Toggle(title, isOn: $isOn)
+            .accessibilityAction(.default) {
+                if enabled { isOn.toggle() }
+            }
+            .coglet(id: id, registry: registry, window: window, route: route,
+                role: "toggle", label: title, sensitive: sensitive, verbs: ["toggle"],
+                value: { .map([.init("kind", .text("boolean")), .init("value", .boolean(isOn))]) },
+                failure: failure, invoke: { args in
+                    guard adapterSynchronous else { throw ControlRegistryFailure.unavailable }
+                    guard case .map(let fields) = args,
+                          let field = fields.first(where: { $0.key == "value" }), case .boolean(let newValue) = field.value else {
+                        throw ControlRegistryFailure.unsupported
+                    }
+                    isOn = newValue
+                })
     }
 }
 #endif

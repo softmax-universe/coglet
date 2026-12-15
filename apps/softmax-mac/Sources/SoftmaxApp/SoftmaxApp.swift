@@ -250,6 +250,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         invalidateAppControlSnapshots()
     }
 
+    func windowDidBecomeKey(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow, window === settingsWindow else { return }
+        orbOverlay.orderConversationBehind(window)
+    }
+
     func windowWillClose(_ notification: Notification) {
         let closing = notification.object as? NSWindow
         if let closed = notification.object as? NSWindow, closed === settingsWindow,
@@ -755,7 +760,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // AX container can retain stale hit geometry after scrolling its children.
         // Keep semantic groups on the content, not around the whole window.
         let host = SoftmaxHostingView(rootView: SoftmaxWindowRoot { view })
-        host.setAccessibilityLabel(title)
         window.contentView = host
         window.center()
         SoftmaxWindowExclusionRegistry.shared.register(window)

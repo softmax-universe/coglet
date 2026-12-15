@@ -14,16 +14,25 @@ struct ContrastCalibrationView: View {
             Text("Appearance").font(.body).foregroundStyle(.primary).accessibilityIdentifier("native-body-primary")
             Form {
                 Section("Grouped row text") {
+                    SettingsRow(title: "Launch at login", subtitle: "Start Softmax when you sign in.") {
+                        Toggle("Launch at login", isOn: .constant(false))
+                            .labelsHidden().toggleStyle(.switch)
+                    }
                     Text("Version 0.1.0").modifier(SettingsRowText())
                     Text("Allow on-demand screen capture until the runtime session ends.")
                         .modifier(SettingsBodyText())
                     Text("Microphone authorization is unavailable. Check System Settings → Privacy & Security → Microphone and restart Softmax.")
                         .modifier(SettingsRowText(isError: true)).modifier(SoftmaxErrorText())
                 }
+                Section {
+                    SettingsRow(title: "Theme") { Text("System") }
+                } footer: {
+                    SettingsSectionFooter("Default system input uses voice processing and echo cancellation.")
+                }
             }
             .formStyle(.grouped)
             .environment(\.groupedSettingsText, true)
-            .frame(height: 240)
+            .frame(height: 320)
         }
         .padding(24).frame(width: 760, height: 540, alignment: .topLeading)
         .background(.white).environment(\.colorScheme, .light)
