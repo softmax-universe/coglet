@@ -354,7 +354,7 @@ impl QueryPlan {
             .collect()
     }
     fn atomic_command(&self) -> Result<Vec<u8>> {
-        let bytes = serde_json::to_vec(&json!({
+        let bytes = preparation::encode_command(json!({
             "version": 1, "kind": "memory.actor.epoch-zero",
             "setup": self.setup, "original_finite_intent": self.intent,
             "records": self.records,
