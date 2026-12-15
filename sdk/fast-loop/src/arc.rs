@@ -2,10 +2,12 @@
 //! plan/state; route authenticated outcomes and plan arrivals to `apply`. Effects
 //! are requests, not authority: the controller still stages them through its Host.
 //!
-//! JSON is the complete grammar. Text accepts `verb({"arg":value}); next()`
-//! (missing separators/closing final parenthesis, bare first string argument,
-//! trailing commas and think prefixes are tolerated). Structured text is not
-//! supported: use JSON for control flow. Expressions are the public watch AST;
+//! JSON is the complete grammar. Text accepts calls, `if(EXPR) { ... } else
+//! { ... }`, `loop(N) { ... }`, and `group { ... }`. Calls may have explicit
+//! `if_ok:`, `always:`, or `if_failed:` prefixes. Conditions use JSON watch ASTs
+//! or literals. Simple-call repairs (missing separators/final parenthesis, bare
+//! first argument, trailing commas and think prefixes) remain supported; blocks
+//! must close. Expressions are the public watch AST;
 //! reads see `/world`, `/let`, and `/fail` (reason/verb). No model or clock calls.
 use crate::{
     Budget,
@@ -19,6 +21,8 @@ pub const MAX_BYTES: usize = 32 * 1024;
 const MAX_CODE: usize = 256;
 const MAX_DEPTH: usize = 16;
 const MAX_COUNT: u32 = 1024;
+
+mod text;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
@@ -333,74 +337,7 @@ impl Program {
                 kit,
             );
         }
-        // Small call-text subset; no control-flow guesses or executable source.
-        let mut rest = text;
-        let mut body = vec![];
-        while !rest
-            .trim_matches(|c: char| c.is_whitespace() || ",;)".contains(c))
-            .is_empty()
-        {
-            rest = rest.trim_start_matches(|c: char| c.is_whitespace() || ",;)".contains(c));
-            let open = rest.find('(').ok_or_else(|| invalid("call expected"))?;
-            let verb = rest[..open].trim().to_string();
-            rest = &rest[open + 1..];
-            let mut quoted = false;
-            let mut escape = false;
-            let mut nesting = 0i32;
-            let mut end = rest.len();
-            for (i, c) in rest.char_indices() {
-                if escape {
-                    escape = false;
-                    continue;
-                }
-                if quoted && c == '\\' {
-                    escape = true;
-                    continue;
-                }
-                if c == '"' {
-                    quoted = !quoted;
-                }
-                if quoted {
-                    continue;
-                }
-                match c {
-                    '{' | '[' => nesting += 1,
-                    '}' | ']' => nesting -= 1,
-                    ')' if nesting == 0 => {
-                        end = i;
-                        break;
-                    }
-                    _ => {}
-                }
-            }
-            let raw = rest[..end].trim().trim_end_matches(',').trim();
-            let values: BTreeMap<String, Value> = if raw.is_empty() {
-                BTreeMap::new()
-            } else if raw.starts_with('{') {
-                serde_json::from_str(raw).map_err(|_| invalid("call arguments"))?
-            } else {
-                let spec = kit.get(&verb).ok_or_else(|| invalid("unknown verb"))?;
-                if spec.args.len() != 1 {
-                    return Err(invalid("single argument"));
-                }
-                let value = serde_json::from_str(raw).unwrap_or_else(|_| json!(raw));
-                BTreeMap::from([(spec.args.keys().next().unwrap().clone(), value)])
-            };
-            body.push(Node::Act {
-                verb,
-                args: values
-                    .into_iter()
-                    .map(|(k, v)| (k, Expr::Literal { value: v }))
-                    .collect(),
-                then: Join::IfOk,
-                bind: None,
-            });
-            if body.len() > MAX_CODE {
-                return Err(invalid("instruction limit"));
-            }
-            rest = &rest[end..];
-        }
-        Self::compile(Source { body, until: None }, kit)
+        Self::compile(text::parse(text, kit)?, kit)
     }
 }
 
