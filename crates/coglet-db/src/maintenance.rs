@@ -340,7 +340,10 @@ impl Database {
         sync(root)?;
         write_new(&dir.join("private.sqlite3"), &database)?;
         sync(&dir)?;
-        let db = Database::open(root, owner)?;
+        // Validate the archived host metadata as stored. Create-mode open would
+        // recreate missing marker tables or reset a missing counter row before
+        // alignment/boundary checks, masking an incomplete recovery archive.
+        let db = Database::open_existing(root, owner)?;
         integrity(&db.connection)?;
         if db.schema_pin()? != (m.schema_version, m.schema_hash)
             || db.counters()? != (m.revision, m.attempts)
@@ -351,7 +354,7 @@ impl Database {
         verifier.verify_replay_and_references(owner, &bundle)?;
         drop(db);
         // Exercise actual disk reopen, not only the backup connection.
-        let reopened = Database::open(root, owner)?;
+        let reopened = Database::open_existing(root, owner)?;
         integrity(&reopened.connection)?;
         if reopened.dispatch_fence().is_ok() {
             return Err("restore isolation lost".into());

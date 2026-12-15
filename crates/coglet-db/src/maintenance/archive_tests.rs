@@ -139,6 +139,51 @@ fn snapshot_roundtrip(historical: bool) {
     );
 }
 #[test]
+fn restore_rejects_missing_recovery_metadata_without_reinitializing_it() {
+    for damage in ["DROP TABLE _coglet_markers", "DELETE FROM _coglet_state"] {
+        let root = tempfile::tempdir().unwrap();
+        let mut db = provision(root.path());
+        let mut snapshot = db
+            .snapshot(&root.path().join("backup"), &bundle(), &mut replay())
+            .unwrap();
+        let database_path = snapshot.directory.join("database.sqlite3");
+        let archive = Connection::open(&database_path).unwrap();
+        archive.execute_batch(damage).unwrap();
+        archive.close().unwrap();
+        // Model an internally checksummed but incomplete archive. Validation must
+        // inspect the stored metadata, not silently repair it before checking.
+        let manifest_path = snapshot.directory.join("manifest.json");
+        let mut manifest: Manifest =
+            serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
+        manifest.database_hash = hash(&fs::read(&database_path).unwrap());
+        let bytes = encoded(&manifest).unwrap();
+        fs::write(&manifest_path, &bytes).unwrap();
+        snapshot.manifest_digest = hash(&bytes);
+
+        let restored = root.path().join("copy");
+        assert!(
+            Database::restore_isolated(&restored, OWNER, &snapshot, &mut replay()).is_err(),
+            "restore repaired {damage}"
+        );
+        let copy = Database::open_existing(&restored, OWNER).unwrap();
+        assert!(copy.dispatch_fence().is_err());
+        let count: i64 = if damage.starts_with("DROP") {
+            copy.connection
+                .query_row(
+                    "SELECT count(*) FROM sqlite_schema WHERE name='_coglet_markers'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap()
+        } else {
+            copy.connection
+                .query_row("SELECT count(*) FROM _coglet_state", [], |r| r.get(0))
+                .unwrap()
+        };
+        assert_eq!(count, 0, "restore modified {damage}");
+    }
+}
+#[test]
 fn approved_additive_outbox_ddl_allows_constraints_but_never_row_mutation() {
     let root = tempfile::tempdir().unwrap();
     let mut db = provision(root.path());
