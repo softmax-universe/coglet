@@ -251,17 +251,31 @@ _ABSENT = object()
 
 def evaluate(expr, observation, *, previous=_ABSENT,
              kernels: Mapping[str, Callable] | None = None,
-             limits: Limits | None = None):
+             limits: Limits | None = None, budget: Budget | None = None):
     """Evaluate a shared Expr dict; return detached JSON or raise EvalError.
 
     Omitting ``previous`` means no previous snapshot (Changed returns false
     without evaluating its child). ``previous=None`` supplies a JSON null snapshot.
     Limits are per call; kernel work shares the cumulative operation meter.
+    An optional caller-owned Budget additionally bounds work across calls; charges
+    are retained on refusal. No budget means the original independent-call meter.
     """
     limits = Limits() if limits is None else limits
     if type(limits) is not Limits:
         raise Invalid("expected Limits")
-    budget = Budget(limits.max_operations)
+    if budget is None:
+        budget = Budget(limits.max_operations)
+    elif type(budget) is not Budget:
+        raise Invalid("expected Budget")
+    else:
+        shared = budget
+
+        class CallBudget(Budget):
+            def charge(self, operations=1):
+                super().charge(operations)
+                shared.charge(operations)
+
+        budget = CallBudget(limits.max_operations)
     inputs = _Values(limits, budget, limits.max_input_bytes)
     for value in (expr, observation) + (() if previous is _ABSENT else (previous,)):
         inputs.walk(value)
