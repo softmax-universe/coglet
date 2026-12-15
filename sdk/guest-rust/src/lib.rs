@@ -7,6 +7,7 @@ pub mod explicit_state;
 pub mod composite_score;
 pub mod decision;
 pub mod score;
+pub mod weighted_score;
 
 #[cfg(feature = "async-read")]
 pub use coglet_types::staged_read::Request as ReadRequest;
