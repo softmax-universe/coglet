@@ -301,7 +301,7 @@ fn detached_outputs() {
     let original = obs.to_vec();
     let mut out = w::evaluate(e, obs, None, &Identity, 100).unwrap();
     out["a"][0] = json!(9);
-    assert_eq!(obs, original);
+    assert_eq!(obs.as_slice(), original.as_slice());
     assert_eq!(
         w::evaluate(e, obs, None, &Identity, 100).unwrap(),
         json!({"a":[1]})
