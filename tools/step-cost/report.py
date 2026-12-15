@@ -97,6 +97,8 @@ def report(lines, expected_steps=None):
             elif current != provenance:
                 raise InvalidRun("mixed run provenance/config")
             if sample["warmup"]:
+                if timings["step_ns"]:
+                    raise InvalidRun("warmup after measurement begins")
                 warmup_count += 1
             else:
                 for name in timings:
