@@ -27,7 +27,7 @@ fn habit_command(data: serde_json::Value) -> Event {
         "expires_at":100, "fulfilled_cluster":data
     }).to_string()))])
 }
-fn install(h: &mut TestHost) -> coglet_factory::capability::SkillHabit {
+pub(super) fn install(h: &mut TestHost) -> coglet_factory::capability::SkillHabit {
     configure(h);
     let command = habit_command(cluster());
     let wake = inbox(h, command, 1);
@@ -53,7 +53,7 @@ fn install(h: &mut TestHost) -> coglet_factory::capability::SkillHabit {
     assert_eq!(habit.kind, "habit");
     habit
 }
-fn request() -> HabitRequest {
+pub(super) fn request() -> HabitRequest {
     serde_json::from_value(json!({"kind":"inspect","params":{"site":"west"}})).unwrap()
 }
 
@@ -67,7 +67,10 @@ fn three_fulfilled_episodes_crystallize_and_execute_new_instance_with_zero_llm()
     let mut run = habit.decide(&request, &state, &[]).unwrap();
     let elapsed = start.elapsed();
     assert!(elapsed.as_millis() < 10, "bounded decide took {elapsed:?}");
-    let HabitDecision::Act(first) = run.advance(&state, &[], 1) else {
+    let HabitDecision::Act(first) = run
+        .advance_with_telemetry(&mut Context::new(&mut h, 1, 1, 3), &state, &[], 1)
+        .unwrap()
+    else {
         panic!()
     };
     assert_eq!(first.kind, "navigate");
@@ -76,7 +79,10 @@ fn three_fulfilled_episodes_crystallize_and_execute_new_instance_with_zero_llm()
     // Cursor persists across a normal embedding checkpoint.
     let mut run: coglet_factory::capability::HabitRun =
         serde_json::from_value(serde_json::to_value(run).unwrap()).unwrap();
-    let HabitDecision::Act(second) = run.advance(&after, &[], 2) else {
+    let HabitDecision::Act(second) = run
+        .advance_with_telemetry(&mut Context::new(&mut h, 2, 2, 3), &after, &[], 2)
+        .unwrap()
+    else {
         panic!()
     };
     assert_eq!(second.kind, "sample");
@@ -86,6 +92,35 @@ fn three_fulfilled_episodes_crystallize_and_execute_new_instance_with_zero_llm()
         run.advance(&json!({"ready":true,"at":"west","sampled":"west"}), &[], 3),
         HabitDecision::Fulfilled
     );
+    let final_state = json!({"ready":true,"at":"west","sampled":"west"});
+    for tick in 4..6 {
+        assert_eq!(
+            run.advance_with_telemetry(
+                &mut Context::new(&mut h, tick, tick, 3),
+                &final_state,
+                &[],
+                tick,
+            )
+            .unwrap(),
+            HabitDecision::Fulfilled,
+        );
+    }
+    let metrics: Vec<_> = h
+        .logs
+        .iter()
+        .filter(|entry| entry.message == "factory.habit.execute")
+        .collect();
+    assert_eq!(metrics.len(), 2);
+    assert_eq!(metrics[0].fields["habit_hit"], Value::Bool(true));
+    assert_eq!(metrics[1].fields["habit_hit"], Value::Bool(false));
+    for entry in metrics {
+        assert_eq!(
+            entry.fields["skill_id"],
+            Value::Text(habit.skill_id.clone())
+        );
+        assert_eq!(entry.fields["steps_executed"], Value::Integer(1.into()));
+        assert_eq!(entry.fields["llm_calls_avoided"], Value::Integer(1.into()));
+    }
     assert!(h.staged.is_empty());
 }
 
