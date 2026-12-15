@@ -3,7 +3,7 @@ proposal_id: 2026-12-07-measure-first-runtime-step-cost
 status: active
 origin: "promoter:t_47b8f7f5573c4579:idea373"
 subsystems: [rust_runtime, spec_docs]
-touched_paths: [crates/coglet-runtime/examples/step_cost_probe.rs, crates/coglet-runtime/examples/step_cost_support/, tools/step-cost/]
+touched_paths: [crates/coglet-runtime/examples/step_cost_probe.rs, crates/coglet-runtime/examples/step_cost_support/, tools/offline/]
 critic_verdict: conditional_pass
 requires_human_choice: false
 issue: 373
@@ -41,7 +41,7 @@ B1 owns crates/coglet-runtime/examples/step_cost_probe.rs and examples/step_cost
 
 Frozen JSONL v1 contract (this spec owns it; neither builder changes it unilaterally): one JSON object per completed step; required fields schema_version=1, run_id(string), source_commit(40 lowercase hex), host(string), engine="wamr", workload="stateful-runtime-v1", coglets=1, rate_hz=10, sample_index(nonnegative integer), warmup(bool), step_ns(nonnegative integer), event_to_effect_ns(nonnegative integer), missed_slot(bool), state_hash(string SHA256), outcome="ok", phases_ns(object of named nonnegative integer durations, empty allowed). `step_ns` is monotonic elapsed from immediately before runtime step admission through durable commit and local effect recording; event_to_effect_ns includes scheduling delay from planned input arrival. Do not imply equal start boundaries. Timings are host observations, never replay inputs. Record git/host/config once per sample for standalone provenance. Error steps are reported on stderr and abort the run, not successful samples. No credentials, absolute user paths or event payloads. Partial runs remain partial.
 
-B2 owns tools/step-cost/ only, including report.py, test_report.py and README.md. Stdlib offline CLI `python3 tools/step-cost/report.py INPUT.jsonl --json` strictly validates v1 types/ranges/provenance and rejects mixed run_id/source_commit/host/config, duplicate or gapped sample_index, malformed JSON, invalid hashes, unsupported version, unknown engine/workload, zero measured samples or fewer than configured measured samples when `--expected-steps N` is passed. JSON output contains provenance, warmup_count, measured_count, nearest-rank p50/p99, max of step_ns and event_to_effect_ns, missed_slots count. Explain nearest-rank: sort n samples and select ceil(p*n)-1 for p in {0.5,0.99}. Never merge warmup or failed runs into quantiles. Raw input remains unchanged. Tests include known hand-checked sequences, truncated input, negative/bool-as-number, NaN and duplicate/gap cases. No extrapolation to voice/JS/concurrency. README commands explain how to run B1 once landed. B2 may land using contract fixtures; final real producer/report integration remains a post-merge check, not a prerequisite to start its implementation.
+B2 owns the step report in tools/offline/ (step.py, tests/test_step.py and step.md). Stdlib offline CLI `python3 -m tools.offline cost step INPUT.jsonl --json` strictly validates v1 types/ranges/provenance and rejects mixed run_id/source_commit/host/config, duplicate or gapped sample_index, malformed JSON, invalid hashes, unsupported version, unknown engine/workload, zero measured samples or fewer than configured measured samples when `--expected-steps N` is passed. JSON output contains provenance, warmup_count, measured_count, nearest-rank p50/p99, max of step_ns and event_to_effect_ns, missed_slots count. Explain nearest-rank: sort n samples and select ceil(p*n)-1 for p in {0.5,0.99}. Never merge warmup or failed runs into quantiles. Raw input remains unchanged. Tests include known hand-checked sequences, truncated input, negative/bool-as-number, NaN and duplicate/gap cases. No extrapolation to voice/JS/concurrency. README commands explain how to run B1 once landed. B2 may land using contract fixtures; final real producer/report integration remains a post-merge check, not a prerequisite to start its implementation.
 
 Non-goals: snapshot start, instance reuse, ABI/package changes, production scheduling changes, new dependencies, credential/provider calls, release/deployment or fabricated performance budgets. Implementation-slice benchmark evidence goes in PR/card attachments, not trailing commits that invalidate CI. The subsequent evidence-only integration PR may commit unchanged raw JSONL, its validated report and provenance under `docs/evidence/step-cost/`, with the idea evidence/status update; review and CI must cover that exact committed head.
 
@@ -49,20 +49,20 @@ Non-goals: snapshot start, instance reuse, ABI/package changes, production sched
 
 B1: `cargo test --locked -p coglet-runtime --features native-engine --example step_cost_probe` and the smoke invocation above with raw output attached; actual WAMR/runtime custody and replay must be demonstrated, not MockEngine.
 
-B2: `python3 -m unittest discover -s tools/step-cost -p test_report.py -v`; negative CLI cases exit nonzero. After B1 merges, run report.py against its actual raw output with --expected-steps 100; attach the result and preserve the original samples.
+B2: `python3 -m unittest tools.offline.tests.test_step -v`; negative CLI cases exit nonzero. After B1 merges, run `python3 -m tools.offline cost step` against its actual raw output with --expected-steps 100; attach the result and preserve the original samples.
 
 Both: `python3 scripts/check_structure.py`; independent exact-head review, required CI and merged PR.
 
 ## 4. Subsystem Touch-Set
 
-B1 rust_runtime, exact example/support paths only. B2 spec_docs operational tooling, exact tools/step-cost/ subtree only. No root module, production provider, MCPFS coglet-proto or product files. All source contract decisions are frozen here. No service/deploy dependencies. Distinguish independent implementation admission from the later cross-slice integration evidence.
+B1 rust_runtime, exact example/support paths only. B2 spec_docs operational tooling, exact tools/offline/ subtree only. No root module, production provider, MCPFS coglet-proto or product files. All source contract decisions are frozen here. No service/deploy dependencies. Distinguish independent implementation admission from the later cross-slice integration evidence.
 
 ## 5. Decomposition Slices
 
 | # | Slice | Subsystems | Depends on | Paths | Done when |
 | --- | --- | --- | --- | --- | --- |
 | 1 | Native WAMR real-runtime step cost probe with raw custody evidence | rust_runtime | none | crates/coglet-runtime/examples/step_cost_probe.rs, crates/coglet-runtime/examples/step_cost_support/ | Actual bounded WAMR run and replay pass; raw schema-v1 samples attached; reviewed PR merged |
-| 2 | Strict offline step-cost sample validator and percentile report | spec_docs | none | tools/step-cost/ | Adversarial fixture tests and CLI pass; reporting preserves provenance and rejects invalid runs; reviewed PR merged; real-probe integration recorded after producer lands |
+| 2 | Strict offline step-cost sample validator and percentile report | spec_docs | none | tools/offline/ | Adversarial fixture tests and CLI pass; reporting preserves provenance and rejects invalid runs; reviewed PR merged; real-probe integration recorded after producer lands |
 
 ## Approval and calibration
 
