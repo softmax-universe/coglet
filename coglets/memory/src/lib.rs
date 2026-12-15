@@ -13,8 +13,11 @@ pub const MAX_INBOX_BYTES: usize = 1024 * 1024;
 pub const MAX_COMMAND_BYTES: usize = 16 * 1024;
 pub const MAX_BATCH: usize = 16;
 pub const MAX_CANDIDATE_BYTES: usize = 64 * 1024;
-pub const MAX_STATE_BYTES: usize =
-    2 * MAX_INDEX_BYTES + 2 * MAX_CANDIDATE_BYTES + beliefs::MAX_LEDGER_BYTES + 1024;
+pub const MAX_STATE_BYTES: usize = 2 * MAX_INDEX_BYTES
+    + 2 * MAX_CANDIDATE_BYTES
+    + beliefs::MAX_LEDGER_BYTES
+    + 2 * influence::MAX_LEDGER_BYTES
+    + 1024;
 pub const CONTRACT_VERSION: u32 = 1;
 
 #[derive(Serialize, Deserialize)]
@@ -28,6 +31,8 @@ struct State {
     /// snapshots) until the first belief command is committed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     beliefs: Vec<Claim>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    influence: Option<String>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -38,6 +43,17 @@ struct Envelope {
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 enum Command {
+    InfluenceQuery {
+        text: String,
+        limit: usize,
+        episode: u64,
+    },
+    InfluenceFeedback {
+        episode: u64,
+        id: String,
+        revision: u64,
+        score_permille: i32,
+    },
     Query {
         text: String,
         limit: usize,
@@ -76,6 +92,8 @@ struct Output {
     replies: Vec<Reply>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     beliefs: Vec<Entry>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    influence: Vec<influence::Entry>,
 }
 fn invalid<T>(_: T) -> HostError {
     HostError::InvalidArgument
@@ -111,6 +129,7 @@ fn command(payload: &Value) -> Result<Command, HostError> {
 pub mod beliefs;
 pub mod coworld;
 mod inbox;
+mod influence;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod sleep;
 
@@ -130,6 +149,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         return Err(HostError::ResourceExhausted);
     }
     let mut ledger = Ledger::new();
+    let mut influence = None;
     let (mut state, mut index) = match (ctx.read_file(STATE)?, ctx.read_file(CANDIDATES)?) {
         (Some(bytes), Some(candidates)) => {
             object(&bytes, MAX_STATE_BYTES)?;
@@ -141,6 +161,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
             }
             let index = Index::decode(state.index.as_bytes()).map_err(invalid)?;
             ledger = Ledger::from_claims(state.beliefs.clone()).map_err(invalid)?;
+            influence = influence::restore(state.influence.as_deref())?;
             object(&candidates, MAX_CANDIDATE_BYTES)?;
             let output: Output = serde_json::from_slice(&candidates).map_err(invalid)?;
             if output.version != CONTRACT_VERSION
@@ -149,6 +170,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 || serde_json::to_vec(&output).map_err(invalid)? != candidates
                 || output.replies.len() > MAX_BATCH
                 || output.beliefs.len() > MAX_BATCH
+                || !influence::valid_entries(&output.influence)
                 || output.beliefs.iter().any(|e| {
                     e.inbox_id.len() != 32 || !e.inbox_id.bytes().all(|b| b.is_ascii_hexdigit())
                 })
@@ -188,6 +210,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     index: String::new(),
                     candidates: String::new(),
                     beliefs: Vec::new(),
+                    influence: None,
                 },
                 index,
             )
@@ -197,6 +220,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
     let mut changed = state.index.is_empty();
     let mut replies = Vec::new();
     let mut belief_replies = Vec::new();
+    let mut influence_replies = Vec::new();
     // The inbox cannot rotate. Validate restore cursor even on manage/duplicate wakes.
     let (line_count, lines) = inbox::announced_rows(ctx, events)?;
     if state.next_index > line_count {
@@ -244,6 +268,35 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
             return Err(HostError::Conflict);
         }
         match command(&row["event"]["payload"])? {
+            Command::InfluenceQuery {
+                text,
+                limit,
+                episode,
+            } => {
+                influence_replies.push(influence::query(
+                    &mut influence,
+                    &index,
+                    row["id"].as_str().ok_or(HostError::InvalidArgument)?,
+                    &text,
+                    limit,
+                    episode,
+                )?);
+            }
+            Command::InfluenceFeedback {
+                episode,
+                id,
+                revision,
+                score_permille,
+            } => {
+                influence::feedback(
+                    &mut influence,
+                    &index,
+                    episode,
+                    &id,
+                    revision,
+                    score_permille,
+                )?;
+            }
             Command::Query { text, limit } => {
                 let candidates = index
                     .query(&text, limit)
@@ -295,11 +348,13 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
     if changed {
         state.index = String::from_utf8(index.encode().map_err(invalid)?).map_err(invalid)?;
         state.beliefs = ledger.claims().to_vec();
+        state.influence = influence::snapshot(influence.as_ref())?;
         let output = serde_json::to_vec(&Output {
             version: CONTRACT_VERSION,
             next_index: state.next_index,
             replies,
             beliefs: belief_replies,
+            influence: influence_replies,
         })
         .map_err(invalid)?;
         if output.len() > MAX_CANDIDATE_BYTES {

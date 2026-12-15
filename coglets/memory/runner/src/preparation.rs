@@ -105,12 +105,32 @@ fn bounded(bytes: &[u8]) -> Result<()> {
     );
     Ok(())
 }
+// Internal custody encoding only: keep legacy bytes for small payloads. For
+// over-cap payloads retain Wasm once in setup, not twice. The stored-byte cap,
+// complete runtime configuration and all integrity/authorization pins remain.
+pub(crate) fn encode_command(mut body: Value) -> Result<Vec<u8>> {
+    let bytes = serde_json::to_vec(&body)?;
+    if bytes.len() <= MAX_PREPARATION_BYTES {
+        return Ok(bytes);
+    }
+    ensure!(
+        body["wasm"].is_string()
+            && body["wasm"] == body["setup"]["initial_files"]["/code/bin/step.wasm"],
+        "invalid command"
+    );
+    body["version"] = json!(2);
+    body.as_object_mut()
+        .ok_or_else(|| anyhow!("invalid command"))?
+        .remove("wasm");
+    Ok(serde_json::to_vec(&body)?)
+}
+
 impl Preparation {
     /// Encode an actor plan and the exact receipts returned by its atomic Store
     /// admission. This is integrity binding only: the codec cannot prove receipt
     /// custody, historical completeness, or compiled guest completion.
     pub fn encode(plan: &QueryPlan, receipts: &[WriteReceipt]) -> Result<Self> {
-        let body = Body {
+        let mut body = Body {
             version: 1,
             slot: slot(
                 plan.setup["manifest"]["id"]
@@ -147,7 +167,12 @@ impl Preparation {
             receipts: receipts.to_vec(),
         };
         body.validate()?;
-        let bytes = serde_json::to_vec(&body)?;
+        let mut bytes = serde_json::to_vec(&body)?;
+        if bytes.len() > MAX_PREPARATION_BYTES {
+            body.version = 2;
+            body.wasm.clear();
+            bytes = serde_json::to_vec(&body)?;
+        }
         bounded(&bytes)?;
         let pin = body.pin(&bytes)?;
         Ok(Self { bytes, pin })
@@ -181,6 +206,7 @@ impl Preparation {
         body.validate()?;
         let index = Index::decode(&hex::decode(&body.index)?)
             .map_err(|_| anyhow!("invalid preparation"))?;
+        let wasm = hex::decode(body.wasm_hex()?)?;
         Ok((
             QueryPlan {
                 setup: body.setup,
@@ -197,7 +223,7 @@ impl Preparation {
                     .collect(),
                 actor_generations: Some(body.generations),
                 dependencies: body.dependencies,
-                wasm: hex::decode(body.wasm)?,
+                wasm,
                 index,
                 epoch: body.epoch,
                 parent: body.parent,
@@ -208,11 +234,22 @@ impl Preparation {
     }
 }
 impl Body {
+    fn wasm_hex(&self) -> Result<&str> {
+        match self.version {
+            1 => Ok(&self.wasm),
+            2 if self.wasm.is_empty() => self.setup["initial_files"]["/code/bin/step.wasm"]
+                .as_str()
+                .ok_or_else(|| anyhow!("invalid preparation")),
+            _ => Err(anyhow!("invalid preparation")),
+        }
+    }
     fn pin(&self, bytes: &[u8]) -> Result<PreparationPin> {
         Ok(PreparationPin {
             digest: digest(bytes),
             configuration: digest(&serde_json::to_vec(&self.setup)?),
-            guest: digest(&hex::decode(&self.wasm).map_err(|_| anyhow!("invalid preparation"))?),
+            guest: digest(
+                &hex::decode(self.wasm_hex()?).map_err(|_| anyhow!("invalid preparation"))?,
+            ),
             target: self.setup["manifest"]["id"]
                 .as_str()
                 .ok_or_else(|| anyhow!("invalid preparation"))?
@@ -227,7 +264,7 @@ impl Body {
             .as_str()
             .ok_or_else(|| anyhow!("invalid preparation"))?;
         ensure!(
-            self.version == 1
+            (self.version == 1 || self.version == 2)
                 && self.epoch <= MAX_EPOCHS
                 && (self.epoch == 0) == self.parent.is_none(),
             "invalid preparation"
@@ -244,10 +281,10 @@ impl Body {
                 && self.receipts.len() == self.writes.len(),
             "invalid preparation"
         );
-        let wasm = hex::decode(&self.wasm).map_err(|_| anyhow!("invalid preparation"))?;
+        let wasm = hex::decode(self.wasm_hex()?).map_err(|_| anyhow!("invalid preparation"))?;
         ensure!(
-            hex::encode(&wasm) == self.wasm
-                && self.setup["initial_files"]["/code/bin/step.wasm"] == self.wasm,
+            hex::encode(&wasm) == self.wasm_hex()?
+                && self.setup["initial_files"]["/code/bin/step.wasm"] == self.wasm_hex()?,
             "invalid preparation"
         );
         let index_bytes = hex::decode(&self.index).map_err(|_| anyhow!("invalid preparation"))?;
@@ -355,4 +392,33 @@ pub(crate) fn decode_completed(
         "historical reservation mismatch"
     );
     Ok(plan)
+}
+
+#[cfg(test)]
+mod payload_tests {
+    use super::*;
+
+    #[test]
+    fn command_deduplicates_only_over_cap_and_keeps_complete_setup() {
+        let small =
+            json!({"version":1,"wasm":"00","setup":{"initial_files":{"/code/bin/step.wasm":"00"}}});
+        assert_eq!(
+            encode_command(small.clone()).unwrap(),
+            serde_json::to_vec(&small).unwrap()
+        );
+        let wasm = "00".repeat(MAX_PREPARATION_BYTES / 3);
+        let large =
+            json!({"version":1,"wasm":wasm,"setup":{"initial_files":{"/code/bin/step.wasm":wasm}}});
+        assert!(serde_json::to_vec(&large).unwrap().len() > MAX_PREPARATION_BYTES);
+        let bytes = encode_command(large.clone()).unwrap();
+        bounded(&bytes).unwrap();
+        let compact: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(compact["version"], 2);
+        assert!(compact.get("wasm").is_none());
+        assert_eq!(compact["setup"], large["setup"]);
+        let mut wrong = large;
+        wrong["wasm"] = json!("ff".repeat(MAX_PREPARATION_BYTES / 3));
+        assert!(encode_command(wrong).is_err());
+        assert!(bounded(&vec![0; MAX_PREPARATION_BYTES + 1]).is_err());
+    }
 }
