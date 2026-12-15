@@ -4,6 +4,9 @@
 //! wall clock; entity IDs are caller-owned exact identities (never inferred aliases).
 //! Cash-out values are caller-supplied deterministic evaluations of the *proposed*
 //! state. Matching bytes attest only to that input, not to real-world verification.
+mod graph;
+pub mod namespaced;
+
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -301,14 +304,16 @@ impl Ledger {
     }
 
     fn conflicting(&self, a: &Observation, b: &Observation, at: u64) -> bool {
-        a.entity == b.entity
-            && a.predicate == b.predicate
-            && (a.value != b.value
-                || self.edges.iter().any(|e| {
-                    e.relation == Relation::Conflicts
-                        && e.effective_at <= at
-                        && ((e.from == a.id && e.to == b.id) || (e.to == a.id && e.from == b.id))
-                }))
+        graph::conflicts(
+            a.entity == b.entity && a.predicate == b.predicate,
+            true,
+            a.value != b.value,
+            self.edges.iter().any(|e| {
+                e.relation == Relation::Conflicts
+                    && e.effective_at <= at
+                    && ((e.from == a.id && e.to == b.id) || (e.to == a.id && e.from == b.id))
+            }),
+        )
     }
 
     /// Exact identity plus logical time are mandatory; `None` explicitly abstains.
@@ -326,12 +331,13 @@ impl Ledger {
         if active.is_empty() {
             return Resolution::Abstain(Abstain::NoEvidence);
         }
-        for (i, a) in active.iter().enumerate() {
-            if active[i + 1..].iter().any(|b| self.conflicting(a, b, at)) {
-                return Resolution::Abstain(Abstain::Conflict(
-                    active.iter().map(|c| c.id.clone()).collect(),
-                ));
-            }
+        if graph::pairs(&active, |a, b| self.conflicting(a, b, at))
+            .next()
+            .is_some()
+        {
+            return Resolution::Abstain(Abstain::Conflict(
+                active.iter().map(|c| c.id.clone()).collect(),
+            ));
         }
         Resolution::Belief(active)
     }
@@ -339,13 +345,9 @@ impl Ledger {
     pub fn contradiction_density(&self, at: u64) -> Density {
         let active = self.active(at);
         let mut conflicting = BTreeSet::new();
-        for (i, a) in active.iter().enumerate() {
-            for b in &active[i + 1..] {
-                if self.conflicting(a, b, at) {
-                    conflicting.insert(&a.id);
-                    conflicting.insert(&b.id);
-                }
-            }
+        for (i, j) in graph::pairs(&active, |a, b| self.conflicting(a, b, at)) {
+            conflicting.insert(&active[i].id);
+            conflicting.insert(&active[j].id);
         }
         Density {
             conflicting: conflicting.len(),
