@@ -20,6 +20,7 @@ pub mod operator;
 pub mod process;
 pub mod receiver;
 pub mod receiver_recovery;
+pub mod view_catalog;
 #[rustfmt::skip]
 use coglet_engine::nancanon;
 

@@ -20,6 +20,9 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Commands {
+    /// Offline pinned JSON view authoring and snapshot-only index preview
+    #[command(subcommand)]
+    ViewCatalog(coglet_cli::view_catalog::Command),
     /// Validate and R3-rewrite a Wasm + manifest into a new unsigned package
     Build {
         #[arg(long)]
@@ -332,6 +335,7 @@ async fn execute(cli: Cli) -> Result<Value> {
         }
         Commands::Replay { trace, package } => replay(&package, &read_json(&trace)?),
         Commands::Inspect { trace } => inspect(&read_json(&trace)?),
+        Commands::ViewCatalog(command) => command.execute(),
         Commands::DevMcp { fixture, dev_grant } => {
             ensure!(dev_grant, "dev grant required");
             let mut session = coglet_cli::dev_surface::Session::new(
