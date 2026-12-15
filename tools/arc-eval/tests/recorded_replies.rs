@@ -204,6 +204,24 @@ fn report_never_echoes_private_replies() {
 }
 
 #[test]
+fn positional_records_refuse_without_partial_report() {
+    let valid = corpus(&[case("a", "move(home)", None)]);
+    let mut positional_case = valid.clone();
+    positional_case.extend_from_slice(br#"["b","m","p","unknown()","move(home)"]"#);
+    refuses(&positional_case);
+    for kit in [
+        r#"[[["move",100,[]]]]"#,
+        r#"{"verbs":[["move",100,[]]]}"#,
+        r#"{"verbs":[{"name":"move","impact":100,"args":[["target","String"]]}]}"#,
+        r#"{"verbs":[{"name":"move","name":"move","impact":100,"args":[]}]}"#,
+    ] {
+        let out = cli(&valid, kit.as_bytes());
+        assert_eq!(out.status.code(), Some(2));
+        assert!(out.stdout.is_empty());
+    }
+}
+
+#[test]
 fn finite_budgets_and_malformed_framing_refuse() {
     refuses(&vec![b' '; MAX_INPUT_BYTES + 1]);
     refuses(&vec![b' '; MAX_LINE_BYTES + 1]);

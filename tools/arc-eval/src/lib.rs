@@ -65,6 +65,26 @@ pub fn parse_kit(bytes: &[u8]) -> Result<Kit, Error> {
     if bytes.len() > MAX_KIT_BYTES {
         return Err(Error("kit byte limit exceeded"));
     }
+    // Serde struct derives also accept positional sequences. Check record shapes
+    // first, then deserialize original bytes to retain duplicate-field rejection.
+    let shape: serde_json::Value =
+        serde_json::from_slice(bytes).map_err(|_| Error("invalid kit JSON"))?;
+    let object_records = shape.is_object()
+        && shape
+            .get("verbs")
+            .and_then(|v| v.as_array())
+            .is_some_and(|verbs| {
+                verbs.iter().all(|verb| {
+                    verb.is_object()
+                        && verb
+                            .get("args")
+                            .and_then(|v| v.as_array())
+                            .is_some_and(|args| args.iter().all(serde_json::Value::is_object))
+                })
+            });
+    if !object_records {
+        return Err(Error("kit records must be JSON objects"));
+    }
     let file: KitFile = serde_json::from_slice(bytes).map_err(|_| Error("invalid kit JSON"))?;
     if file.verbs.is_empty() || file.verbs.len() > 256 {
         return Err(Error("kit verb limit"));
@@ -154,6 +174,9 @@ pub fn evaluate(bytes: &[u8], kit: &Kit) -> Result<Report, Error> {
         }
         if line.len() > MAX_LINE_BYTES {
             return Err(Error("line byte limit exceeded"));
+        }
+        if !line.trim_start().starts_with('{') {
+            return Err(Error("case must be a JSON object"));
         }
         let case: Case = serde_json::from_str(line).map_err(|_| Error("invalid case JSON"))?;
         if !label(&case.case_id) || !label(&case.model) || !label(&case.profile) {
