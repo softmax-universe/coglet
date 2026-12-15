@@ -314,7 +314,7 @@ impl super::Router {
         e: &Event,
         reason: &str,
     ) -> Result<()> {
-        s.concierge.supersede();
+        s.concierge.supersede(true)?;
         s.stop_epoch = s
             .stop_epoch
             .checked_add(1)

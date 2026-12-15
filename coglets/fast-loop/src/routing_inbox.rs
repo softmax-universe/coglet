@@ -68,12 +68,15 @@ impl Router {
         if e.kind == "llm.reply" && inbox && e.source == self.0.llm_sender {
             return self.concierge_reply(ctx, s, e);
         }
+        if e.kind == "runtime.timer" && e.source == self.0.coglet {
+            return self.concierge_hedge(ctx, s, e);
+        }
         let authority = match e.kind.as_str() {
             "memory.snapshot" => match &s.safety.config {
                 Some(c) => &c.memory,
                 None => return Ok(()),
             },
-            "user.request" | "user.steer" => &self.0.user,
+            "user.request" | "user.steer" | "user.barge_in" | "user.stop_gen" => &self.0.user,
             "world.observation" | "world.surprise" => &self.0.world,
             "slow.start" | "slow.step" | "slow.resume" | "slow.release" | "slow.cancel"
             | "slow.set_aside" => &self.0.slow,

@@ -20,6 +20,10 @@ pub(super) struct Concierge {
     pending: Option<Pending>,
     exchanges: Vec<(String, String)>,
     goal: String,
+    #[serde(default)]
+    epoch: u64,
+    #[serde(default)]
+    stop_gen: u64,
     #[serde(skip)]
     changed: bool,
 }
@@ -31,6 +35,16 @@ struct Pending {
     user: String,
     data: String,
     loaded: bool,
+    #[serde(default)]
+    hedge_id: Option<String>,
+    #[serde(default)]
+    hedge_at: Option<u64>,
+    #[serde(default)]
+    failed_ids: Vec<String>,
+    #[serde(default)]
+    epoch: u64,
+    #[serde(default)]
+    stop_gen: u64,
 }
 
 #[derive(Default, Deserialize)]
@@ -141,7 +155,64 @@ impl Router {
             model: "concierge".into(),
             input: map(json!({"system":system,"user":pending.data,"asked_again":s.asked_again}))?,
         };
-        Ok(ctx.llm(&request).is_ok().then_some(pending))
+        if ctx.llm(&request).is_err() {
+            return Ok(None);
+        }
+        pending.hedge_id = None;
+        pending.hedge_at = None;
+        pending.failed_ids.clear();
+        if self.0.fast_hedge_ms > 0 {
+            let delay = self
+                .0
+                .fast_hedge_ms
+                .checked_mul(1000)
+                .ok_or(HostError::ResourceExhausted)?;
+            let at = ctx
+                .logical_time
+                .checked_add(delay)
+                .ok_or(HostError::ResourceExhausted)?;
+            ctx.timer(&pending.id, at)?;
+            pending.hedge_at = Some(at);
+        }
+        Ok(Some(pending))
+    }
+
+    // Runtime timers use the original request ID. Removing the deadline before
+    // dispatch makes duplicate timer delivery a no-op, including after reopen.
+    pub(super) fn concierge_hedge<H: Host>(
+        &self,
+        ctx: &mut Context<'_, H>,
+        s: &mut State,
+        e: &Event,
+    ) -> Result<()> {
+        let Some(pending) = s.concierge.pending.as_mut() else {
+            return Ok(());
+        };
+        if e.payload.get("id").and_then(|v| v.as_text()) != Some(&pending.id)
+            || !pending.hedge_at.is_some_and(|at| ctx.logical_time >= at)
+        {
+            return Ok(());
+        }
+        pending.hedge_at = None;
+        s.concierge.changed = true;
+        let skills: Vec<_> = self.0.skills.iter().map(|s| clip(&s.trigger, 32)).collect();
+        let id = ctx.next_id()?;
+        let request = LlmRequest {
+            id: id.clone(),
+            correlation_id: pending.correlation.clone(),
+            capability: "llm.complete".into(),
+            model: "concierge".into(),
+            input: map(
+                json!({"system":format!("{POLICY}{}",json!(skills)),"user":pending.data,"asked_again":s.asked_again}),
+            )?,
+        };
+        if ctx.llm(&request).is_ok() {
+            pending.hedge_id = Some(id);
+        } else if pending.failed_ids.contains(&pending.id) {
+            let pending = s.concierge.pending.take().unwrap();
+            return self.concierge_face(ctx, s, e, &pending.user, FALLBACK);
+        }
+        Ok(())
     }
 
     pub(super) fn concierge_input<H: Host>(
@@ -196,6 +267,11 @@ impl Router {
             user: user.clone(),
             data: data.to_string(),
             loaded: false,
+            hedge_id: None,
+            hedge_at: None,
+            failed_ids: Vec::new(),
+            epoch: s.concierge.epoch,
+            stop_gen: s.concierge.stop_gen,
         };
         s.concierge.pending = self.concierge_call(ctx, s, pending)?;
         s.concierge.changed = true;
@@ -232,19 +308,47 @@ impl Router {
         let Some(pending) = s.concierge.pending.as_ref() else {
             return Ok(());
         };
+        let id = e.payload.get("request_id").and_then(|v| v.as_text());
         if e.correlation_id != pending.correlation
-            || e.payload.get("request_id").and_then(|v| v.as_text()) != Some(&pending.id)
+            || (id != Some(&pending.id)
+                && !id.is_some_and(|id| pending.hedge_id.as_deref() == Some(id)))
+            || id.is_some_and(|id| pending.failed_ids.iter().any(|failed| failed == id))
+            || pending.epoch != s.concierge.epoch
+            || pending.stop_gen != s.concierge.stop_gen
         {
             return Ok(());
         }
-        let mut pending = s.concierge.pending.take().unwrap();
-        s.concierge.changed = true;
         let p = super::payload(e)?;
         let decision: Decision = p["output"]["text"]
             .as_str()
             .filter(|t| p["status"] == "succeeded" && t.len() <= 4096)
             .and_then(|t| serde_json::from_str(t).ok())
             .unwrap_or_default();
+        let valid_context = decision.load_context == Some(true)
+            && decision.face_reply.is_none()
+            && decision.route_slow.is_none()
+            && !pending.loaded;
+        let valid_face = decision
+            .face_reply
+            .as_ref()
+            .is_some_and(|face| coglet_fast_loop::face_reply(&face.text).is_some());
+        if !valid_context && !valid_face {
+            let pending = s.concierge.pending.as_mut().unwrap();
+            pending.failed_ids.push(id.unwrap().to_owned());
+            s.concierge.changed = true;
+            // A failed leg is terminal only when no scheduled or live sibling remains.
+            if pending.hedge_at.is_some()
+                || !pending.failed_ids.contains(&pending.id)
+                || pending
+                    .hedge_id
+                    .as_ref()
+                    .is_some_and(|id| !pending.failed_ids.contains(id))
+            {
+                return Ok(());
+            }
+        }
+        let mut pending = s.concierge.pending.take().unwrap();
+        s.concierge.changed = true;
         if decision.load_context == Some(true)
             && decision.face_reply.is_none()
             && decision.route_slow.is_none()
@@ -331,7 +435,19 @@ impl Concierge {
         ctx.write_file(STATE_PATH, &bytes)
     }
 
-    pub(super) fn supersede(&mut self) {
-        self.changed |= self.pending.take().is_some();
+    pub(super) fn supersede(&mut self, full_stop: bool) -> Result<()> {
+        self.epoch = self
+            .epoch
+            .checked_add(1)
+            .ok_or(HostError::ResourceExhausted)?;
+        if full_stop {
+            self.stop_gen = self
+                .stop_gen
+                .checked_add(1)
+                .ok_or(HostError::ResourceExhausted)?;
+        }
+        self.pending = None;
+        self.changed = true;
+        Ok(())
     }
 }

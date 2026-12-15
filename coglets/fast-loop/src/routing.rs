@@ -46,6 +46,8 @@ pub struct Config {
     pub body: String,
     pub skills: Vec<Skill>,
     pub action_deadline_us: u64,
+    /// Duplicate a pending concierge call after this many milliseconds; zero disables.
+    pub fast_hedge_ms: u64,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -575,6 +577,15 @@ impl Router {
         Ok(())
     }
     fn route<H: Host>(&self, ctx: &mut Context<'_, H>, s: &mut State, e: &Event) -> Result<()> {
+        if e.kind == "user.barge_in" {
+            return s.concierge.supersede(false);
+        }
+        if e.kind == "user.stop_gen" {
+            let mut stop = e.clone();
+            stop.kind = "user.request".into();
+            stop.payload = map(json!({"intent":"stop"}))?;
+            return self.route(ctx, s, &stop);
+        }
         let p = payload(e)?;
         if e.kind == "memory.snapshot" {
             let snapshot = serde_json::from_value(p).map_err(|_| InvalidArgument)?;
@@ -622,7 +633,7 @@ impl Router {
         if user {
             let status = concierge::status(&p);
             if !status {
-                s.concierge.supersede();
+                s.concierge.supersede(p["intent"] == "stop")?;
                 let intent = p["intent"].as_str().unwrap_or_default();
                 if self.skill(intent).is_some() {
                     if intent == "stop" {

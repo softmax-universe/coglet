@@ -109,6 +109,9 @@ impl Host for Rig {
                 self.requests
                     .push(coglet_types::decode_typed("abi::llm-request", bytes).unwrap());
             }
+            Operation::Timer => {
+                coglet_types::decode("abi::timer-request", bytes).unwrap();
+            }
             other => panic!("unexpected host operation {other:?}"),
         }
         0

@@ -27,6 +27,7 @@ pub fn live_driver() -> routing::Router {
         slow: SLOW.into(),
         body: BODY.into(),
         action_deadline_us: 1_000_000,
+        fast_hedge_ms: 1500,
         skills: [
             ("stop", "body.stop", 3, false),
             ("hazard", "body.avoid", 2, false),

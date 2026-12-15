@@ -16,6 +16,9 @@ struct Rig<'a> {
     reads: usize,
     actions: Vec<Action>,
     requests: Vec<LlmRequest>,
+    timers: Vec<Value>,
+    now: Option<u64>,
+    hedge_ms: Option<u64>,
 }
 
 impl Host for Rig<'_> {
@@ -36,6 +39,9 @@ impl Host for Rig<'_> {
             Operation::Llm => self
                 .requests
                 .push(coglet_types::decode_typed("abi::llm-request", bytes).unwrap()),
+            Operation::Timer => self
+                .timers
+                .push(coglet_types::decode_typed("abi::timer-request", bytes).unwrap()),
             _ => panic!("unexpected host operation {op:?}"),
         }
         0
@@ -96,7 +102,14 @@ impl Rig<'_> {
         let event: Event = serde_json::from_value(event).unwrap();
         self.actions.clear();
         let step = self.step;
-        wake(&mut Context::new(self, step, step, 42), &[event]).unwrap();
+        let now = self.now.unwrap_or(step);
+        let mut driver = coglet_fast_loop_reference::live_driver();
+        if let Some(ms) = self.hedge_ms {
+            driver.0.fast_hedge_ms = ms;
+        }
+        driver
+            .wake(&mut Context::new(self, step, now, 42), &[event])
+            .unwrap();
     }
 
     fn send(&mut self, from: &str, kind: &str, payload: Value) {
@@ -210,9 +223,13 @@ fn bounded_prompt_uses_only_selected_context_and_a_byte_identical_prefix() {
     last_round["factory_summary"] = data(&first)["factory_summary"].clone();
     assert_eq!(last_round, data(&first));
     r.reply(&second, json!({"load_context":true}));
+    r.caps(&[]);
+    r.now = Some(2_000_000);
+    r.send(COGLET, "runtime.timer", json!({"id":second.id}));
+    r.reply(&r.last(), json!({"load_context":true}));
     r.caps(&["face.say"]);
     assert_eq!(r.reads, 1);
-    assert_eq!(r.requests.len(), 9);
+    assert_eq!(r.requests.len(), 10);
     let prefix = r.requests[0].input["system"].as_text().unwrap();
     assert!(prefix.contains(r#""stop""#));
     for (index, req) in r.requests.iter().enumerate() {
@@ -265,6 +282,11 @@ fn only_the_current_authenticated_reply_can_route_with_the_original_correlation_
     ] {
         let request = r.request("Handle the report");
         r.reply(&request, decision(kind, text, "start"));
+        if r.actions.is_empty() {
+            r.now = Some(r.now.unwrap_or(r.step) + 1_500_000);
+            r.send(COGLET, "runtime.timer", json!({"id":request.id}));
+            r.reply(&r.last(), decision(kind, text, "start"));
+        }
         r.caps(&["face.say"]);
     }
     let request = r.request("Handle the report");
@@ -275,6 +297,10 @@ fn only_the_current_authenticated_reply_can_route_with_the_original_correlation_
         &request.correlation_id,
         json!({"status":"succeeded","request_id":request.id,"output":{"text":ambiguous}}),
     );
+    r.caps(&[]);
+    r.now = Some(r.now.unwrap_or(r.step) + 1_500_000);
+    r.send(COGLET, "runtime.timer", json!({"id":request.id}));
+    r.reply(&r.last(), json!({}));
     r.caps(&["face.say"]);
 
     r.send(USER, "user.steer", json!({"intent":"Cancel the report"}));
@@ -303,6 +329,186 @@ fn only_the_current_authenticated_reply_can_route_with_the_original_correlation_
     r.send(USER, "user.steer", json!({"intent":"stop"}));
     r.caps(&["body.stop"]);
     assert_eq!((r.requests.len(), r.reads), (requests, 0));
+}
+
+#[test]
+fn hedge_races_once_and_loser_cannot_speak_or_route() {
+    for hedge_wins in [false, true] {
+        let mut r = Rig::default();
+        let first = r.request("Draft a report");
+        let timer = r.timers[0].clone();
+        assert_eq!(timer["at"], 1_500_001);
+        r.now = Some(1_500_000);
+        r.send(COGLET, "runtime.timer", json!({"id":first.id}));
+        assert_eq!(r.requests.len(), 1);
+        r.now = Some(1_500_001);
+        r.send(USER, "runtime.timer", json!({"id":first.id}));
+        assert_eq!(r.requests.len(), 1);
+        r.send(COGLET, "runtime.timer", json!({"id":first.id}));
+        let hedge = r.last();
+        assert_ne!(hedge.id, first.id);
+        assert_eq!(hedge.input, first.input);
+        assert_eq!(hedge.correlation_id, first.correlation_id);
+        r.send(COGLET, "runtime.timer", json!({"id":first.id}));
+        assert_eq!(r.requests.len(), 2);
+        let (winner, loser) = if hedge_wins {
+            (&hedge, &first)
+        } else {
+            (&first, &hedge)
+        };
+        r.reply(winner, decision("ack", "I'll draft it.", "start"));
+        r.caps(&["face.say", "slow.route"]);
+        r.reply(loser, decision("ack", "I'll draft it again.", "start"));
+        r.caps(&[]);
+        r.send(COGLET, "runtime.timer", json!({"id":first.id}));
+        assert_eq!(r.requests.len(), 2);
+    }
+}
+
+#[test]
+fn invalid_hedge_leg_does_not_discard_valid_sibling() {
+    for hedge_fails in [false, true] {
+        for malformed in [false, true] {
+            let mut r = Rig::default();
+            let first = r.request("Explain the report");
+            r.now = Some(1_500_001);
+            r.send(COGLET, "runtime.timer", json!({"id":first.id}));
+            let hedge = r.last();
+            let (bad, good) = if hedge_fails {
+                (&hedge, &first)
+            } else {
+                (&first, &hedge)
+            };
+            let bad_reply = if malformed {
+                json!({"request_id":bad.id,"status":"succeeded","output":{"text":"not json"}})
+            } else {
+                json!({"request_id":bad.id,"status":"failed","error":{"code":"unavailable","message":"provider unavailable","retryable":true}})
+            };
+            r.inbox(
+                AUTHORITY,
+                "llm.reply",
+                &bad.correlation_id,
+                bad_reply.clone(),
+            );
+            r.caps(&[]);
+            // A duplicate failed leg cannot exhaust the still-live sibling.
+            r.inbox(AUTHORITY, "llm.reply", &bad.correlation_id, bad_reply);
+            r.caps(&[]);
+            r.reply(
+                good,
+                json!({"face_reply":{"kind":"answer","text":"A valid report."}}),
+            );
+            r.caps(&["face.say"]);
+            r.reply(bad, decision("ack", "Too late.", "start"));
+            r.caps(&[]);
+        }
+    }
+}
+
+#[test]
+fn failed_primary_waits_for_scheduled_hedge_and_all_failed_falls_back_once() {
+    let mut r = Rig::default();
+    let first = r.request("Explain the report");
+    r.reply(&first, json!({}));
+    r.caps(&[]);
+    r.now = Some(1_500_001);
+    r.send(COGLET, "runtime.timer", json!({"id":first.id}));
+    let hedge = r.last();
+    r.reply(&hedge, json!({}));
+    r.caps(&["face.say"]);
+    r.reply(&first, json!({}));
+    r.caps(&[]);
+    let mut r = Rig {
+        hedge_ms: Some(0),
+        ..Rig::default()
+    };
+    let first = r.request("Explain the report");
+    r.reply(&first, json!({}));
+    r.caps(&["face.say"]);
+}
+
+#[test]
+fn hedge_configuration_fast_completion_and_context_round_are_fenced() {
+    for ms in [0, 27] {
+        let mut r = Rig {
+            hedge_ms: Some(ms),
+            ..Rig::default()
+        };
+        let first = r.request("Explain this");
+        if ms == 0 {
+            assert!(r.timers.is_empty());
+        } else {
+            assert_eq!(r.timers[0]["at"], 27_001);
+        }
+        r.reply(
+            &first,
+            json!({"face_reply":{"kind":"answer","text":"An explanation."}}),
+        );
+        r.now = Some(2_000_000);
+        r.send(COGLET, "runtime.timer", json!({"id":first.id}));
+        assert_eq!(r.requests.len(), 1);
+    }
+    let mut r = Rig::default();
+    let first = r.request("Explain the report");
+    r.now = Some(1_500_001);
+    r.send(COGLET, "runtime.timer", json!({"id":first.id}));
+    let old_hedge = r.last();
+    r.reply(&old_hedge, json!({"load_context":true}));
+    let second = r.last();
+    assert_ne!(second.id, old_hedge.id);
+    r.reply(&first, decision("ack", "I'll do it.", "start"));
+    r.caps(&[]);
+    r.now = Some(3_000_001);
+    r.send(COGLET, "runtime.timer", json!({"id":second.id}));
+    let second_hedge = r.last();
+    assert_eq!(second_hedge.input, second.input);
+    r.reply(
+        &second_hedge,
+        json!({"face_reply":{"kind":"answer","text":"Here is the summary."}}),
+    );
+    r.caps(&["face.say"]);
+    r.reply(&second, decision("ack", "I'll do it.", "start"));
+    r.caps(&[]);
+    assert_eq!(r.reads, 1);
+}
+
+#[test]
+fn epoch_barge_in_preserves_body_custody_but_stop_gen_runs_stop_reflex() {
+    let mut r = Rig::default();
+    r.send(SLOW, "slow.start", json!({"mission":"report"}));
+    let body_before = r.files["/data/live-routing.json"].clone();
+    let first = r.request("Explain the report");
+    r.now = Some(1_500_002);
+    r.send(COGLET, "runtime.timer", json!({"id":first.id}));
+    let hedge = r.last();
+    r.send(SLOW, "user.barge_in", json!({})); // foreign cancellation has no authority
+    r.reply(
+        &hedge,
+        json!({"face_reply":{"kind":"answer","text":"A report."}}),
+    );
+    r.caps(&["face.say"]);
+    let first = r.request("Explain again");
+    r.send(USER, "user.barge_in", json!({}));
+    r.caps(&[]);
+    let after: Value = serde_json::from_slice(&r.files["/data/live-routing.json"]).unwrap();
+    let before: Value = serde_json::from_slice(&body_before).unwrap();
+    for field in ["mode", "lease", "cursor", "flight"] {
+        assert_eq!(after[field], before[field]);
+    }
+    r.reply(&first, decision("ack", "I'll replace it.", "start"));
+    r.caps(&[]);
+    r.now = Some(9_000_000);
+    let count = r.requests.len();
+    r.send(COGLET, "runtime.timer", json!({"id":first.id}));
+    assert_eq!(r.requests.len(), count);
+    let next = r.request("One more question");
+    r.send(USER, "user.stop_gen", json!({}));
+    r.caps(&["slow.control", "body.pause"]);
+    r.reply(&next, decision("ack", "I'll restart it.", "start"));
+    r.caps(&[]);
+    let concierge: Value = serde_json::from_slice(&r.files["/data/concierge.json"]).unwrap();
+    assert_eq!(concierge["stop_gen"], 1);
+    assert!(concierge["pending"].is_null());
 }
 
 #[allow(dead_code)]
