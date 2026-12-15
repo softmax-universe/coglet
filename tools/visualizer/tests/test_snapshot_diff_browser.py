@@ -92,6 +92,19 @@ def test_diff_refuses_cross_trace_pair_and_clears_on_source_change(viewer):
     expect(page.get_by_role('button', name='Step 129', exact=True)).to_be_visible()
     expect(page.get_by_test_id('diff-baseline')).to_have_text('No baseline pinned.')
     pin(page, 129)
+    # Reusing the visible key must not silently repoint a pin to new bytes.
+    replacement = observed(129, {'/data/replaced': '31'}, coglet=second['coglet'])
+    publish([replacement])
+    expect(page.get_by_test_id('files')).to_contain_text('/data/replaced')
+    expect(page.get_by_test_id('diff-baseline')).to_have_text('No baseline pinned.')
+    pin(page, 129)
+    # Ambiguous identity also invalidates the pinned observation.
+    publish([replacement, {**replacement, 'record_hash': 'b' * 64}])
+    expect(page.get_by_test_id('timeline').get_by_role('button')).to_have_count(2)
+    expect(page.get_by_test_id('diff-baseline')).to_have_text('No baseline pinned.')
+    publish([replacement])
+    expect(page.get_by_test_id('timeline').get_by_role('button')).to_have_count(1)
+    pin(page, 129)
     export.write_text('{invalid}\n')
     expect(page.get_by_test_id('connection')).to_contain_text('Observation unavailable')
     expect(page.get_by_test_id('diff-baseline')).to_have_text('No baseline pinned.')
@@ -114,7 +127,7 @@ def test_diff_refuses_cross_trace_pair_and_clears_on_source_change(viewer):
 def test_diff_binary_large_and_hostile_text_are_bounded(viewer):
     page, publish, _ = viewer
     hostile = '<img src=x onerror="window.bad=1"><script>window.bad=2</script>'
-    files = {'/data/a-binary': 'ff00', '/data/b-large': '61' * 20000,
+    files = {'/data/a-wasm': '0061736d01000000', '/data/a-binary': 'ff00', '/data/b-large': '61' * 20000,
              '/data/c-hostile': hostile.encode().hex(), '/data/d-utf8': 'é'.encode().hex(),
              '/data/e-invalid': 'c328'}
     files.update({f'/data/z{i:03}': '31' for i in range(100)})
@@ -123,6 +136,7 @@ def test_diff_binary_large_and_hostile_text_are_bounded(viewer):
     page.get_by_role('button', name='Step 1', exact=True).click()
     panel = page.get_by_test_id('data-diff')
     expect(panel).to_contain_text('2 bytes · binary · hex prefix ff00')
+    expect(panel).to_contain_text('8 bytes · binary · hex prefix 0061736d01000000')
     expect(panel).to_contain_text('20000 bytes · large file; text omitted')
     expect(panel).to_contain_text(hostile)
     expect(panel).to_contain_text('é')
@@ -130,7 +144,7 @@ def test_diff_binary_large_and_hostile_text_are_bounded(viewer):
     expect(panel.locator('img, script')).to_have_count(0)
     assert page.evaluate('window.bad === undefined')
     expect(panel.locator('.diff-file')).to_have_count(64)
-    expect(page.get_by_test_id('diff-status')).to_contain_text('Showing first 64 of 105')
+    expect(page.get_by_test_id('diff-status')).to_contain_text('Showing first 64 of 106')
     assert len(panel.inner_text()) < 20000
 
 

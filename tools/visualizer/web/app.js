@@ -19,19 +19,27 @@ function fileSummary(hex) {
   if (hex === undefined) return 'Absent';
   const bytes = hex.length / 2;
   if (bytes <= DIFF_TEXT_BYTES) {
-    try { return `${bytes} bytes · UTF-8 text\n${decode(hex)}`; } catch { /* binary */ }
+    try {
+      const text = decode(hex);
+      if (!/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(text)) return `${bytes} bytes · UTF-8 text\n${text}`;
+    } catch { /* binary */ }
   }
   return `${bytes} bytes · ${bytes > DIFF_TEXT_BYTES ? 'large file; text omitted' : 'binary'} · hex prefix ${hex.slice(0, DIFF_HEX_BYTES * 2)}${bytes > DIFF_HEX_BYTES ? '…' : ''}`;
 }
 function drawComparison(record) {
   const panel = q('[data-testid=data-diff]'); panel.replaceChildren();
-  if (baseline && (!snapshot.records.some(r => key(r) === baseline) || !baseline.startsWith(`${record.coglet}/`))) resetComparison();
+  if (baseline) {
+    const retained = snapshot.records.filter(r => key(r) === key(baseline));
+    if (retained.length !== 1 || baseline.coglet !== record.coglet ||
+        retained[0].record_hash !== baseline.record_hash ||
+        JSON.stringify(retained[0].output_files) !== JSON.stringify(baseline.output_files)) resetComparison();
+  }
   q('#pin-baseline').disabled = false;
   q('#clear-baseline').disabled = !baseline;
-  q('#pin-baseline').onclick = () => { baseline = key(record); drawComparison(record); };
+  q('#pin-baseline').onclick = () => { baseline = record; drawComparison(record); };
   q('#clear-baseline').onclick = () => { resetComparison(); drawComparison(record); };
   if (!baseline) return;
-  const before = snapshot.records.find(r => key(r) === baseline);
+  const before = baseline;
   q('[data-testid=diff-baseline]').textContent = `Baseline: ${before.coglet} · trace ${before.trace_id} · step ${before.step}`;
   if (before.trace_id !== record.trace_id) {
     q('[data-testid=diff-status]').textContent = 'Comparison unavailable: select a step in the same coglet and trace as the baseline.';
