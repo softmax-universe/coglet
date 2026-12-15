@@ -43,7 +43,7 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
             retireControls()
             orb?.orderOut(nil)
             chat?.orderOut(nil)
-            model.faceHost.setVisible(false)
+            model.faceHost.setConversationVisible(false)
             model.ptt.cancel()
             onChange?()
             return
@@ -112,13 +112,13 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
             do { try chatControls.invalidate() }
             catch { model.appControlFailure(.exhausted) }
             chat?.orderOut(nil)
-            model.faceHost.setVisible(false)
+            model.faceHost.setConversationVisible(false)
             model.ptt.cancel()
             onChange?()
         } else { showChat(voice: false) }
     }
 
-    func showChat(voice: Bool) {
+    func showChat(voice _: Bool) {
         // All entry paths converge on one presentation and one control route.
         // `voice` remains an internal caller hint, never a separate mode.
         model.refreshPermissions()
@@ -140,7 +140,7 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
         positionChat()
         NSApp.activate(ignoringOtherApps: true)
         model.faceHost.updateFromShell()
-        model.faceHost.setVisible(true)
+        model.faceHost.setConversationVisible(true)
         chat?.makeKeyAndOrderFront(nil)
         synchronizeControls()
 
@@ -148,7 +148,7 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
-        model.faceHost.setVisible(false)
+        model.faceHost.setConversationVisible(false)
         model.ptt.cancel()
         do { try chatControls.invalidate() }
         catch { model.appControlFailure(.exhausted) }

@@ -25,6 +25,34 @@ final class SoftmaxStatusMenuTests: XCTestCase {
     }
 
     @MainActor
+    func testPresenceTimerRemainsActiveUntilBothPresentationsClose() {
+        let model = ShellModel(testing: true)
+        let host = model.faceHost
+        for closeConversationFirst in [false, true] {
+            host.setVisible(true)
+            host.setConversationVisible(true)
+            XCTAssertTrue(host.renderingActive)
+            if closeConversationFirst { host.setConversationVisible(false) }
+            else { host.setVisible(false) }
+            XCTAssertTrue(host.renderingActive)
+            if closeConversationFirst { host.setVisible(false) }
+            else { host.setConversationVisible(false) }
+            XCTAssertFalse(host.renderingActive)
+            host.setConversationVisible(true)
+            XCTAssertTrue(host.renderingActive)
+            host.setConversationVisible(false)
+            XCTAssertFalse(host.renderingActive)
+        }
+    }
+
+    @MainActor
+    func testVoiceRouteAliasCanonicalizesToUnifiedConversation() {
+        XCTAssertEqual(AppDelegate.canonicalAppRoute("chat", "voice"), "chat")
+        XCTAssertEqual(AppDelegate.canonicalAppRoute("chat", "chat"), "chat")
+        XCTAssertEqual(AppDelegate.canonicalAppRoute("face", "face"), "face")
+    }
+
+    @MainActor
     func testPaletteHasOneSummonActionForChatVoiceAndPresence() {
         var calls = 0
         let commands = SoftmaxCommand.catalog(settings: { _ in }, summonCoglet: { calls += 1 }, about: {})

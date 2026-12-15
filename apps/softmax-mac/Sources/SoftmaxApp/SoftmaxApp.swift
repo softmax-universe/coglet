@@ -379,9 +379,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 guard let self else { throw AppSurfaceFailure.unavailable }
                 return try self.appSnapshot()
             }, currentRoute: { [weak self] in self?.appRoute($0) },
-            canonicalRoute: { window, route in
-                window == "settings" ? (SettingsTab(route: route)?.route ?? route) : route
-            }, navigate: { [weak self] window, route in
+            canonicalRoute: Self.canonicalAppRoute, navigate: { [weak self] window, route in
                 guard let self else { throw AppSurfaceFailure.unavailable }
                 guard !self.hasUnqualifiedAppModal, self.model.hubPairingRoute == nil,
                       !self.model.signOutConfirmationOpen, !self.model.keyboardShortcutsOpen else { throw AppSurfaceFailure.unavailable }
@@ -644,6 +642,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return true
         }
     }
+    static func canonicalAppRoute(_ window: String, _ route: String) -> String {
+        if window == "settings" { return SettingsTab(route: route)?.route ?? route }
+        if window == "chat", route == "voice" { return "chat" }
+        return route
+    }
+
     private func appRoute(_ window: String) -> String? {
         if window == "menu_bar" { return model.menuBarOpen ? "menu" : nil }
         if window == "keyboard_shortcuts" {
