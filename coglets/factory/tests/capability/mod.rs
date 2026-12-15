@@ -2,6 +2,7 @@
 use super::*;
 use coglet_factory::capability::SkillArgument;
 
+mod habit_telemetry;
 mod habits;
 mod targets;
 
