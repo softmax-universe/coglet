@@ -232,6 +232,7 @@ impl WaitTelemetry {
     }
 }
 
+#[derive(Clone)]
 struct Queued {
     seq: u64,
     req: Request,
@@ -240,6 +241,7 @@ struct Queued {
 
 struct Running {
     route: String,
+    queued: Queued,
 }
 
 #[derive(Default)]
@@ -532,6 +534,7 @@ impl ThinkQueue {
                         q.req.coglet.clone(),
                         Running {
                             route: name.clone(),
+                            queued: q.clone(),
                         },
                     ),
                 );
@@ -577,6 +580,19 @@ impl ThinkQueue {
                 }
             })
             .min()
+    }
+
+    /// Release an unclaimed dispatch without losing its priority or arrival order.
+    /// A temporary authority/budget refusal is not cancellation or completion.
+    pub(crate) fn defer(&mut self, now_ms: u64, ticket: Ticket) -> Result<(), ThinkError> {
+        self.tick(now_ms)?;
+        let (coglet, run) = self.running.remove(&ticket.0).ok_or(ThinkError::NotFound)?;
+        self.by_coglet.remove(&coglet);
+        self.routes.get_mut(&run.route).expect("route").running -= 1;
+        self.queue.push(run.queued);
+        self.advance(now_ms);
+        self.refresh(&run.route, now_ms);
+        Ok(())
     }
 
     /// Explicitly release the slot of a finished think (success or failure).

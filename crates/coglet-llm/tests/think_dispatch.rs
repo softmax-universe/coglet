@@ -286,3 +286,48 @@ fn default_unconfigured_pump_preserves_existing_order_and_recovery() {
     drop(g);
     std::fs::remove_file(path).unwrap();
 }
+
+#[test]
+fn restored_authority_retries_unclaimed_request() {
+    let mut gateway = gateway();
+    configure(&mut gateway);
+    bind(&mut gateway, 0, 0);
+    attach(&mut gateway, 0, 0, 1.0, 0);
+    let mut provider = Writer::default();
+    let mut receiver = Inbox {
+        calls_left: Some(1),
+        ..Default::default()
+    };
+    let denied = gateway.pump(0, &mut receiver, &mut provider).unwrap();
+    assert_eq!(denied.denied, vec![id(0)]);
+    assert!(provider.ids.is_empty());
+    assert!(matches!(
+        gateway
+            .request_state(&owner(0), &id(0))
+            .unwrap()
+            .unwrap()
+            .state,
+        RequestState::Queued
+    ));
+    receiver.calls_left = None;
+    let retried = gateway.pump(1, &mut receiver, &mut provider).unwrap();
+    assert_eq!(retried.dispatched, vec![id(0)]);
+    let stats = gateway.think_dispatch_stats().unwrap();
+    assert_eq!((stats.running, stats.queued, stats.completed), (0, 0, 1));
+    assert_eq!(stats.cancelled, 0);
+    assert!(
+        gateway
+            .attach_think_priority(
+                1,
+                &owner(0),
+                &id(0),
+                Priority {
+                    score: 1.0,
+                    rank: 0,
+                    why: "retry".into(),
+                }
+            )
+            .unwrap_err()
+            .contains("already claimed")
+    );
+}
