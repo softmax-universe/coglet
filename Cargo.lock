@@ -489,6 +489,7 @@ dependencies = [
  "coglet-common",
  "coglet-engine",
  "coglet-hub",
+ "coglet-llm",
  "coglet-proto",
  "coglet-runtime",
  "coglet-transform",
