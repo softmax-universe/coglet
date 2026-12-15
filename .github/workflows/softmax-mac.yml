@@ -484,7 +484,9 @@ jobs:
     # Build independently of macos: same-run artifact downloads serialize the
     # critical path even when the hosted and Blacksmith toolchains differ.
     runs-on: macos-latest
-    timeout-minutes: 50
+    # Cold hosted builds plus the full AX/contrast matrix exceeded 50 minutes.
+    # Allow cache seeding to finish without skipping any qualification.
+    timeout-minutes: 75
     env:
       MACOSX_DEPLOYMENT_TARGET: '14.0'
     steps:
@@ -509,6 +511,18 @@ jobs:
           restore-keys: |
             softmax-mac-swift-cas-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-${{ hashFiles('sdk/surface-swift/**', 'surfaces/face-mac/**', 'apps/softmax-mac/project.yml', 'apps/softmax-mac/**/Package.swift', 'apps/softmax-mac/Surface/catalog.v1.json') }}-
             softmax-mac-swift-cas-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-
+      # Keep incremental products separate from CAS/package downloads. Never
+      # cache xcresults or rendered PNGs: tests and comparisons must run afresh.
+      - name: Cache hosted GUI DerivedData and SwiftPM
+        uses: actions/cache@v4
+        with:
+          path: |
+            apps/softmax-mac/build/Build
+            apps/softmax-mac/build/ModuleCache.noindex
+            apps/softmax-mac/.build-arm64
+          key: softmax-mac-gui-build-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-${{ github.sha }}
+          restore-keys: |
+            softmax-mac-gui-build-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-wasip1,aarch64-apple-darwin

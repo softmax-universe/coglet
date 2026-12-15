@@ -289,7 +289,7 @@ class MacPathsTests(unittest.TestCase):
         self.assertIn('runs-on: blacksmith-12vcpu-macos-27', macos_job)
         self.assertNotIn('runs-on: macos-latest', macos_job)
         self.assertIn('runs-on: macos-latest', snapshots_job)
-        self.assertIn('timeout-minutes: 50', snapshots_job)
+        self.assertIn('timeout-minutes: 75', snapshots_job)
         snapshots_timeout = int(
             next(
                 line.split(':', 1)[1].strip()
@@ -306,6 +306,21 @@ class MacPathsTests(unittest.TestCase):
         self.assertIn('--require-ui-app "$ui_app"', workflow)
         self.assertIn('--ui-app "$BUILT_UI_APP"', workflow)
 
+
+    def test_hosted_ui_caches_derived_data_and_swiftpm_without_caching_evidence(self):
+        workflow = (ROOT / '.github/workflows/softmax-mac.yml').read_text()
+        snapshots = workflow.split('  macos-snapshots:\n', 1)[1]
+        cache = snapshots.split('      - name: Cache hosted GUI DerivedData and SwiftPM\n', 1)[1].split('      - uses: dtolnay/', 1)[0]
+        self.assertIn('apps/softmax-mac/build/Build', cache)
+        self.assertIn('apps/softmax-mac/.build-arm64', cache)
+        self.assertIn('steps.toolchain.outputs.swift_xcode_hash', cache)
+        self.assertIn('github.sha', cache)
+        self.assertIn('restore-keys:', cache)
+        self.assertNotIn('TestResults', cache)
+        self.assertNotIn('DesignSnapshots', cache)
+        self.assertNotIn('DesignComparisons', cache)
+        # Always execute native tests/rendering; a cache hit is never qualification.
+        self.assertNotIn('cache-hit', snapshots)
 
     def test_ui_toolchain_fingerprint_is_bound_to_checkout_root(self):
         script = ROOT / 'apps/softmax-mac/scripts/ui-test-toolchain.sh'
