@@ -134,8 +134,16 @@ impl Gateway {
         completed: bool,
     ) -> Result<()> {
         if let Some(ticket) = ticket {
-            let retryable = matches!(self.request_state(coglet, id)?,
-                Some(r) if matches!(r.state, crate::recovery::RequestState::Queued));
+            let retryable = match self.request_state(coglet, id) {
+                Ok(Some(r)) => matches!(r.state, crate::recovery::RequestState::Queued),
+                Ok(None) => false,
+                Err(error) => {
+                    let d = self.think_dispatch.as_mut().expect("configured ticket");
+                    d.queue.cancel(now_ms, coglet).map_err(|e| e.to_string())?;
+                    d.entries.remove(&(coglet.into(), id.into()));
+                    return Err(error);
+                }
+            };
             let d = self.think_dispatch.as_mut().expect("configured ticket");
             if retryable {
                 d.queue.defer(now_ms, ticket).map_err(|e| e.to_string())?;
