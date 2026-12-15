@@ -347,6 +347,9 @@ impl Gateway {
                     }
                 }
                 Ok(None) => {
+                    if self.think_suppressed(&b.coglet, &b.id) {
+                        continue;
+                    }
                     if receiver.authorize(&b.coglet).is_err() {
                         report.denied.push(b.id.clone());
                         continue;
@@ -371,7 +374,11 @@ impl Gateway {
         // Dispatch exactly the bound, queued requests in committed order. Authorization
         // is checked before the claim (the request stays queued; other coglets proceed)
         // and again inside it. Rows that are not bound are never claimed here.
-        let mut waiting: Vec<_> = bindings.iter().collect();
+        let mut waiting: Vec<_> = bindings
+            .iter()
+            .filter(|b| !skip.contains(&key(b)) && !self.think_suppressed(&b.coglet, &b.id))
+            .filter(|b| matches!(self.request_state(&b.coglet, &b.id), Ok(Some(r)) if matches!(r.state, RequestState::Queued)))
+            .collect();
         while !waiting.is_empty() {
             self.refresh_task_service()?;
             // Descendants share the root's counter: ten children do not earn
@@ -382,7 +389,7 @@ impl Gateway {
                     .and_then(|(s, _)| s.virtual_service().ok())
                     .unwrap_or((0, 1))
             };
-            let index = (0..waiting.len())
+            let mut index = (0..waiting.len())
                 .min_by(|&a, &b| {
                     let (ac, aw) = service(&waiting[a]);
                     let (bc, bw) = service(&waiting[b]);
@@ -391,20 +398,53 @@ impl Gateway {
                         .then(a.cmp(&b))
                 })
                 .unwrap();
+            // Root fairness is selected first. Think priority can only break
+            // equal virtual-service ties, never cross that boundary.
+            let (calls, weight) = service(&waiting[index]);
+            let eligible: HashSet<String> = waiting.iter().filter(|b| {
+                self.think_dispatch.as_ref().is_some_and(|d| d.entries.get(&key(b)) == Some(&true))
+            }).filter(|b| {
+                let (c, w) = service(b);
+                u128::from(c) * u128::from(weight) == u128::from(calls) * u128::from(w)
+            }).filter(|b| matches!(self.request_state(&b.coglet, &b.id), Ok(Some(r)) if matches!(r.state, RequestState::Queued)))
+                .map(|b| b.coglet.clone()).collect();
+            let start = if let Some(d) = &mut self.think_dispatch {
+                d.queue
+                    .poll_one(now_ms, |c| eligible.contains(c))
+                    .map_err(|e| e.to_string())?
+            } else {
+                None
+            };
+            if let Some(s) = &start {
+                index = waiting
+                    .iter()
+                    .position(|b| {
+                        b.coglet == s.coglet
+                            && self.think_dispatch.as_ref().unwrap().entries.get(&key(b))
+                                == Some(&true)
+                    })
+                    .expect("attached binding");
+            }
+            let ticket = start.map(|s| s.ticket);
             let b = waiting.remove(index);
             if skip.contains(&key(b)) {
                 continue;
             }
             match self.request_state(&b.coglet, &b.id) {
                 Ok(Some(r)) if matches!(r.state, RequestState::Queued) => {}
-                Ok(_) => continue,
+                Ok(_) => {
+                    self.finish_think(now_ms, &b.coglet, &b.id, ticket, false)?;
+                    continue;
+                }
                 Err(_) => {
+                    self.finish_think(now_ms, &b.coglet, &b.id, ticket, false)?;
                     report.rejected.push(b.id.clone());
                     skip.insert(key(b));
                     continue;
                 }
             }
             if receiver.authorize(&b.coglet).is_err() {
+                self.finish_think(now_ms, &b.coglet, &b.id, ticket, false)?;
                 report.denied.push(b.id.clone());
                 continue;
             }
@@ -423,6 +463,13 @@ impl Gateway {
                     })
                 },
             );
+            self.finish_think(
+                now_ms,
+                &b.coglet,
+                &b.id,
+                ticket,
+                matches!(outcome, Ok(true)),
+            )?;
             match outcome {
                 Ok(true) => report.dispatched.push(b.id.clone()),
                 Ok(false) => {}

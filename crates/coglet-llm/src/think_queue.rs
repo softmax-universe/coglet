@@ -232,6 +232,7 @@ impl WaitTelemetry {
     }
 }
 
+#[derive(Clone)]
 struct Queued {
     seq: u64,
     req: Request,
@@ -240,6 +241,7 @@ struct Queued {
 
 struct Running {
     route: String,
+    queued: Queued,
 }
 
 #[derive(Default)]
@@ -431,8 +433,50 @@ impl ThinkQueue {
         })
     }
 
+    /// Start at most one eligible think, across routes. The synchronous gateway
+    /// uses this only AFTER selecting the minimum root virtual service. Ineligible
+    /// entries retain their arrival time and occupy no running slot.
+    pub fn poll_one(
+        &mut self,
+        now_ms: u64,
+        eligible: impl Fn(&str) -> bool,
+    ) -> Result<Option<Start>, ThinkError> {
+        self.tick(now_ms)?;
+        let best = self
+            .queue
+            .iter()
+            .filter(|q| {
+                let r = &self.routes[&q.req.route];
+                eligible(&q.req.coglet)
+                    && r.running < r.slots
+                    && (r.running == 0
+                        || r.wave_opened_ms
+                            .is_some_and(|t| now_ms.saturating_sub(t) >= self.cfg.batch_wait_ms))
+            })
+            .min_by(|a, b| {
+                let ae = a.req.score * self.recency(&a.req.coglet, now_ms);
+                let be = b.req.score * self.recency(&b.req.coglet, now_ms);
+                be.total_cmp(&ae)
+                    .then(a.req.rank.cmp(&b.req.rank))
+                    .then(a.seq.cmp(&b.seq))
+                    .then(a.req.coglet.cmp(&b.req.coglet))
+            })
+            .map(|q| q.req.coglet.clone());
+        Ok(self
+            .poll_matching(now_ms, |c| best.as_deref() == Some(c))?
+            .pop())
+    }
+
     /// Start every think the wave rules allow now, in priority order.
     pub fn poll(&mut self, now_ms: u64) -> Result<Vec<Start>, ThinkError> {
+        self.poll_matching(now_ms, |_| true)
+    }
+
+    fn poll_matching(
+        &mut self,
+        now_ms: u64,
+        eligible: impl Fn(&str) -> bool,
+    ) -> Result<Vec<Start>, ThinkError> {
         self.tick(now_ms)?;
         self.advance(now_ms);
         let mut started = Vec::new();
@@ -454,7 +498,7 @@ impl ThinkQueue {
                 .queue
                 .iter()
                 .enumerate()
-                .filter(|(_, q)| q.req.route == name)
+                .filter(|(_, q)| q.req.route == name && eligible(&q.req.coglet))
                 .map(|(i, q)| {
                     let eff = q.req.score * self.recency(&q.req.coglet, now_ms);
                     (eff, q.req.rank, q.seq, i)
@@ -490,6 +534,7 @@ impl ThinkQueue {
                         q.req.coglet.clone(),
                         Running {
                             route: name.clone(),
+                            queued: q.clone(),
                         },
                     ),
                 );
@@ -535,6 +580,19 @@ impl ThinkQueue {
                 }
             })
             .min()
+    }
+
+    /// Release an unclaimed dispatch without losing its priority or arrival order.
+    /// A temporary authority/budget refusal is not cancellation or completion.
+    pub(crate) fn defer(&mut self, now_ms: u64, ticket: Ticket) -> Result<(), ThinkError> {
+        self.tick(now_ms)?;
+        let (coglet, run) = self.running.remove(&ticket.0).ok_or(ThinkError::NotFound)?;
+        self.by_coglet.remove(&coglet);
+        self.routes.get_mut(&run.route).expect("route").running -= 1;
+        self.queue.push(run.queued);
+        self.advance(now_ms);
+        self.refresh(&run.route, now_ms);
+        Ok(())
     }
 
     /// Explicitly release the slot of a finished think (success or failure).
