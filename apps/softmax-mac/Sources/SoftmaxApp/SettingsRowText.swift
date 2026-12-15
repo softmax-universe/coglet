@@ -22,21 +22,6 @@ enum SettingsTypography {
     }
 }
 
-/// Grouped Form can lay compact text out at half-point origins on a 1x
-/// display. Align the text origin to the backing grid before compositing.
-private struct SettingsTextPixelAlignment: ViewModifier {
-    @Environment(\.displayScale) private var displayScale
-
-    func body(content: Content) -> some View {
-        let scale = displayScale
-        content.visualEffect { view, geometry in
-            let origin = geometry.frame(in: .global).origin
-            return view.offset(x: (origin.x * scale).rounded() / scale - origin.x,
-                        y: (origin.y * scale).rounded() / scale - origin.y)
-        }
-    }
-}
-
 /// One native Form row, with explanatory copy kept beside its own control.
 struct SettingsRow<Control: View>: View {
     let title: String
@@ -51,13 +36,13 @@ struct SettingsRow<Control: View>: View {
                 Text(title)
                     .font(.system(size: SettingsTypography.labelSize * scale, weight: .medium))
                     .foregroundStyle(scheme == .dark ? SoftmaxDesignTokens.Dark.ink : SoftmaxDesignTokens.Light.ink)
-                    .modifier(SettingsTextPixelAlignment())
+
                 if let subtitle {
                     Text(subtitle)
                         .font(.system(size: SettingsTypography.subtitleSize * scale, weight: .regular))
                         .foregroundStyle(SettingsTypography.secondaryInk(scheme))
                         .fixedSize(horizontal: false, vertical: true)
-                        .modifier(SettingsTextPixelAlignment())
+
                 }
             }
             Spacer(minLength: 12)
@@ -77,7 +62,7 @@ struct SettingsSectionFooter: View {
             .font(.system(size: SettingsTypography.subtitleSize * scale, weight: .regular))
             .foregroundStyle(SettingsTypography.secondaryInk(scheme))
             .fixedSize(horizontal: false, vertical: true)
-            .modifier(SettingsTextPixelAlignment())
+
     }
 }
 
@@ -109,7 +94,7 @@ struct SettingsRowText: ViewModifier {
                 .foregroundColor(isError
                     ? (scheme == .dark ? SoftmaxDesignTokens.Dark.danger : SoftmaxDesignTokens.Light.danger)
                     : SettingsTypography.secondaryInk(scheme))
-                .modifier(SettingsTextPixelAlignment())
+
         } else {
             content
         }
