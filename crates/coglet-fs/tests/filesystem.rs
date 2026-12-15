@@ -314,13 +314,16 @@ fn guest_data_write_at_truncate_and_unlink() {
 #[test]
 fn abi_tree_hash_matches_frozen_trace_snapshot_goldens() {
     let cases: Vec<Value> = serde_json::from_str(include_str!(
-        "../../../spec/fixtures/abi/trace-cases.fixture"
+        "../../../conformance/abi/boundary-receipts.json"
     ))
     .unwrap();
     let mut count = 0;
     // Only explicitly valid cases; invalid variants intentionally forge hashes.
-    for case in cases.iter().filter(|c| c["valid"].as_bool() == Some(true)) {
-        let trace = &case["value"];
+    for case in cases
+        .iter()
+        .filter(|c| c["steps"][1]["expect"]["valid"].as_bool() == Some(true))
+    {
+        let trace = &case["steps"][0]["send"]["trace"];
         let Some(files) = trace["initial_files"].as_object() else {
             continue;
         };

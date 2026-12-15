@@ -54,8 +54,8 @@ def json_node(n):
     raise ValueError('unsupported product node: ' + op)
 
 
-def dump(value):
-    return (json.dumps(value, indent=2, ensure_ascii=False, sort_keys=True) + '\n').encode()
+def dump(value, compact=False):
+    return (json.dumps(value, indent=None if compact else 2, separators=(',', ':') if compact else None, ensure_ascii=False, sort_keys=True) + '\n').encode()
 
 
 def artifacts():
@@ -93,7 +93,7 @@ def artifacts():
     corpus = cases(rules)
     for case in corpus:
         case['cbor_hex'] = cbor2.dumps(case['value'], canonical=True).hex()
-    return {'fixtures.json': dump(corpus), 'softmax-app.schema.json': dump(schema), 'softmax-app.ir.json': dump(rules),
+    return {'fixtures.json': dump(corpus, compact=True), 'softmax-app.schema.json': dump(schema), 'softmax-app.ir.json': dump(rules),
             'catalog.v1.json': raw, 'catalog.v1.sha256': (hashlib.sha256(raw).hexdigest() + '\n').encode(),
             'Sources/SoftmaxAppSurface/Generated/Types.swift': swift.encode()}
 

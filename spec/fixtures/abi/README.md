@@ -15,8 +15,12 @@ Regenerate data/schemas with `python3 spec/tests/generate_abi.py`.
 | Manifest | manifest-valid | unknown fields, duplicate subscription, exclusive output not required |
 
 `cases.json` contains dual-schema shape cases and valid deterministic-CBOR hex.
-Temporal data uses JSON syntax with the `.fixture` extension, explicitly loaded
-by test_abi in CI. These are not codec shape cases: a semantic-negative trace
+Temporal data is derived in memory by `spec/tests/abi_fixtures.py` and
+explicitly loaded by test_abi in CI. The single stored executable corpus lives
+in `conformance/abi/*.json`; spec-only views retain their diagnostic metadata
+and versioned provenance. `test_abi_fixtures.py` pins the canonical JSON value
+hashes of every removed view, checks fresh copies, and forbids file writes.
+The small authored manifest-admission and clock-domain inputs remain here. These are not codec shape cases: a semantic-negative trace
 can be schema-valid, and must not be mislabeled invalid to the recursive codegen
 `*.json` corpus. No temporal fixtures are skipped by the ABI tests.
 `semantic-cases.fixture` contains cross-field positive/negative records; tests also

@@ -12,7 +12,7 @@ OUT = Path(__file__).resolve().parents[1] / 'fixtures/hub'
 
 
 def write(name, value):
-    (OUT / name).write_text(json.dumps(value, indent=2) + '\n')
+    (OUT / name).write_text(json.dumps(value, separators=(',', ':')) + '\n')
 
 
 with tempfile.TemporaryDirectory() as td:

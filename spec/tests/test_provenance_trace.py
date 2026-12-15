@@ -1,4 +1,5 @@
 """Replay provenance contracts, not production admission or engine execution."""
+from abi_fixtures import fixture
 import asyncio
 import copy
 import json
@@ -20,7 +21,7 @@ class ProvenanceTrace(unittest.IsolatedAsyncioTestCase):
     def setUpClass(cls):
         test_abi.AbiFixtures.setUpClass()
         cls.validators = test_abi.AbiFixtures()
-        cls.vectors = json.loads((SPEC / 'fixtures/abi/provenance-cases.fixture').read_text())
+        cls.vectors = fixture('provenance-cases.fixture')
         cls.timelines = timeline('provenance')
 
     async def test_rehashed_provenance_and_timelines(self):

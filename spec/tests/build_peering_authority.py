@@ -50,7 +50,7 @@ def outputs():
     add('wrong-household', request_changes={'household': '0'*32})
     add('forged-origin-actor', request_changes={'actor': '0'*64})
     add('ended-ticket', state_changes={'origin_binding': []})
-    return {'spec/fixtures/peering/authority.fixture': json.dumps(cases, indent=2)+'\n'}
+    return {'spec/fixtures/peering/authority.fixture': json.dumps(cases, separators=(',', ':'))+'\n'}
 
 
 if __name__ == '__main__':

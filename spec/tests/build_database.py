@@ -195,7 +195,7 @@ def timelines():
 
 
 def outputs():
-    return {'spec/messages/database.schema.json':json.dumps(schemas(),indent=2)+'\n','spec/messages/database.cddl':extended_cddl(),'spec/fixtures/database/cases.json':json.dumps(fixtures(),indent=2)+'\n','conformance/database/cases.json':json.dumps(timelines(),indent=2)+'\n'}
+    return {'spec/messages/database.schema.json':json.dumps(schemas(),indent=2)+'\n','spec/messages/database.cddl':extended_cddl(),'spec/fixtures/database/cases.json':json.dumps(fixtures(), separators=(',', ':'))+'\n','conformance/database/cases.json':json.dumps(timelines(), separators=(',', ':'))+'\n'}
 
 
 def main():

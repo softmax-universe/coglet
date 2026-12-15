@@ -1,4 +1,5 @@
 """M-A archive and real-harness case contracts, NOT engine conformance."""
+from abi_fixtures import fixture
 import asyncio
 import copy
 import json
@@ -20,7 +21,7 @@ class BoundaryReceipts(unittest.IsolatedAsyncioTestCase):
     def setUpClass(cls):
         test_abi.AbiFixtures.setUpClass()
         cls.validators = test_abi.AbiFixtures()
-        cls.vectors = json.loads((SPEC / 'fixtures/abi/boundary-receipts.fixture').read_text())
+        cls.vectors = fixture('boundary-receipts.fixture')
         cls.timelines = generate(write_files=False)[1]
 
     def test_generator_and_named_coverage(self):

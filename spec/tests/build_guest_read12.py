@@ -314,7 +314,7 @@ def main():
     outputs = {
         MESSAGES / 'guest_read12.cddl': cddl(),
         MESSAGES / 'guest_read12.schema.json': json.dumps(schemas(), indent=2) + '\n',
-        FIXTURES / 'guest_read12/cases.json': json.dumps(fixtures(), indent=2) + '\n',
+        FIXTURES / 'guest_read12/cases.json': json.dumps(fixtures(), separators=(',', ':')) + '\n',
     }
     for path, content in outputs.items():
         if args.check:

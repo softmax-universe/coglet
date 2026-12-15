@@ -84,7 +84,9 @@ def write(path, value):
                 complete(child)
     complete(value)
     OUTPUTS[name] = copy.deepcopy(value)
-    if WRITE_FILES and not name.endswith('-timeline.fixture'):
+    if WRITE_FILES and not name.endswith('-timeline.fixture') and Path(name).name not in {
+            'semantic-cases.fixture', 'llm-reply-trace.fixture',
+            'trace-cases.fixture', 'provenance-cases.fixture'}:
         path.parent.mkdir(parents=True, exist_ok=True)
         compact = name.startswith(('spec/fixtures/abi/', 'conformance/abi/'))
         path.write_text(json.dumps(value, indent=None if compact else 2,
