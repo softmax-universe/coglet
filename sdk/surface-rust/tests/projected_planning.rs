@@ -289,6 +289,19 @@ fn duplicates_invalid_and_refusal_are_atomic() {
 }
 
 #[test]
+fn canonical_schemas_preserve_exact_numeric_constraints() {
+    let mut p = projection(false, &[]);
+    p.entries[0].schema_json = Some(br#"{"maximum":0.123456789012345678901}"#);
+    let stable = Stable {
+        reply_schema_json: br#"{"const":18446744073709551617}"#,
+        ..stable()
+    };
+    let r = assemble(&p, stable, tail(), Limits::default()).unwrap();
+    assert!(r.system.contains(r#""const":18446744073709551617"#));
+    assert!(r.system.contains(r#""maximum":0.123456789012345678901"#));
+}
+
+#[test]
 fn byte_count_depth_and_aggregate_output_limits() {
     let p = projection(false, &[]);
     let r = request(&p);
