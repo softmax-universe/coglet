@@ -104,7 +104,7 @@ pub fn evaluate_watch_expr(
         used: 0,
     };
     let value = ast.eval(&obs, old.as_ref(), &Value::Null, kernels, &mut budget, 0)?;
-    let out = serde_json::to_vec(&value).map_err(|_| Error::Invalid)?;
+    let out = encode(&value)?;
     if out.len() > MAX_OUTPUT_BYTES {
         return Err(Error::Exhausted);
     }
@@ -279,7 +279,11 @@ impl<'a> Ast<'a> {
                 let args = (0..self.children.len())
                     .map(|i| child(i, b))
                     .collect::<Result<Vec<_>, _>>()?;
-                copy(&k.call(self.text, &args, b)?, b)?
+                let value = k.call(self.text, &args, b)?;
+                // Go validates each callback result as an independent bounded JSON
+                // document before copying. Typed Rust values need the same limit.
+                validate_result(&value, &mut 0, 0)?;
+                copy(&value, b)?
             }
             "Count" | "Some" | "Filter" | "MinBy" => {
                 let values = child(0, b)?;
@@ -322,10 +326,40 @@ impl<'a> Ast<'a> {
 fn boolean(v: &Value) -> Result<bool, Error> {
     v.as_bool().ok_or(Error::Invalid)
 }
+// Match encoding/json's HTML-safe spelling so encoded byte ceilings and
+// returned bytes agree across SDKs (including U+2028 and U+2029).
+fn encode(v: &impl serde::Serialize) -> Result<Vec<u8>, Error> {
+    let text = serde_json::to_string(v).map_err(|_| Error::Invalid)?;
+    let text = text
+        .replace('&', "\\u0026")
+        .replace('<', "\\u003c")
+        .replace('>', "\\u003e")
+        .replace('\u{2028}', "\\u2028")
+        .replace('\u{2029}', "\\u2029");
+    Ok(text.into_bytes())
+}
 fn encoded_len(v: &impl serde::Serialize) -> Result<usize, Error> {
-    serde_json::to_vec(v)
-        .map(|v| v.len())
-        .map_err(|_| Error::Invalid)
+    encode(v).map(|v| v.len())
+}
+fn validate_result(v: &Value, nodes: &mut usize, depth: usize) -> Result<(), Error> {
+    if depth > JSON_DEPTH || *nodes >= MAX_NODES {
+        return Err(Error::Exhausted);
+    }
+    *nodes += 1;
+    match v {
+        Value::Array(a) => {
+            for v in a {
+                validate_result(v, nodes, depth + 1)?;
+            }
+        }
+        Value::Object(m) => {
+            for v in m.values() {
+                validate_result(v, nodes, depth + 1)?;
+            }
+        }
+        _ => (),
+    }
+    Ok(())
 }
 fn add_size(size: &mut usize, n: usize) -> Result<(), Error> {
     if n > MAX_OUTPUT_BYTES - *size {

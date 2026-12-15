@@ -219,6 +219,50 @@ fn history_truth_and_numbers() {
         Ok(json!(false))
     );
 }
+#[test]
+fn encoded_output_and_kernel_node_bounds() {
+    for ch in ['<', '>', '&', '\u{2028}', '\u{2029}'] {
+        // Each character occupies six encoded bytes in the shared Go encoding.
+        for n in [10922, 10923] {
+            let result = run(
+                &lit(json!(ch.to_string().repeat(n))),
+                &json!({}),
+                None,
+                MAX_OPERATIONS,
+            );
+            assert_eq!(result.is_ok(), n == 10922, "{ch:?} {n}");
+            let object = lit(json!({ch.to_string().repeat(n):0}));
+            assert_eq!(
+                run(&object, &json!({}), None, MAX_OPERATIONS),
+                Err(Error::Exhausted)
+            );
+        }
+    }
+    struct Nodes(usize);
+    impl Kernels for Nodes {
+        fn call(&self, _: &str, _: &[Value], _: &mut Budget) -> Result<Value, Error> {
+            Ok(Value::Array(vec![json!(0); self.0]))
+        }
+    }
+    let expr = br#"{"op":"Call","name":"nodes","args":[]}"#;
+    for n in [MAX_NODES - 1, MAX_NODES, 20000] {
+        let result = evaluate_watch_expr(expr, b"{}", None, &Nodes(n), MAX_OPERATIONS);
+        assert_eq!(result.is_ok(), n == MAX_NODES - 1, "nodes {n}");
+        if n >= MAX_NODES {
+            assert_eq!(result, Err(Error::Exhausted));
+        }
+    }
+    assert_eq!(
+        evaluate_watch_expr(
+            br#"{"op":"Literal","value":"<&>\u2028\u2029"}"#,
+            b"{}",
+            None,
+            &(),
+            100
+        ),
+        Ok(br#""\u003c\u0026\u003e\u2028\u2029""#.to_vec())
+    );
+}
 struct Identity;
 impl Kernels for Identity {
     fn call(&self, _: &str, args: &[Value], budget: &mut Budget) -> Result<Value, Error> {
