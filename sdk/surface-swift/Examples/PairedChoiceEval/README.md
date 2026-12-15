@@ -5,13 +5,13 @@ Run offline from the repository root with Swift 6 and Python 3 available:
 ```sh
 swift run --package-path sdk/surface-swift/Examples/PairedChoiceEval PairedChoiceEvalExample > paired.jsonl
 cmp paired.jsonl sdk/surface-swift/Examples/PairedChoiceEval/expected.jsonl
-python3 tools/decision-eval/report.py paired.jsonl --format text
+python3 -B -m tools.offline decision eval paired.jsonl --format text
 swift test --package-path sdk/surface-swift --filter PairedChoiceEvalTests
 ```
 
 No third-party package or provider is used. The example only writes stdout after
 collection succeeds; the caller chooses whether/where to persist it. The fixture
-is the exact existing [report input schema](../../../../tools/decision-eval/README.md),
+is the exact existing [report input schema](../../../../tools/offline/eval.md),
 not a new wire type.
 
 Hand calculation: route-1 selects correct `a` forward but incorrect `b` reverse,

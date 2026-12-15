@@ -83,7 +83,7 @@ CARGO_TARGET_DIR=/your/private/disposable-target cargo clean
 
 `paired_choice_eval::collect` takes complete caller-recorded forward/reverse
 `ChoicePair`s and returns a single atomic JSONL string for the
-[existing offline evaluator](../../tools/decision-eval/README.md). It reuses
+[existing offline evaluator](../../tools/offline/eval.md). It reuses
 `decision::LegalMenu` to validate both full distributions; it never calls a model,
 executes a candidate, retries or schedules work. Caller-provided menus and input
 bytes confer no authority: retain current freshness, legality, grants and effect
@@ -116,7 +116,7 @@ the actual report integration fixture):
 ```sh
 cargo test --locked -p coglet-surface-rust --test paired_choice_eval
 cargo run --locked -q -p coglet-surface-rust --example paired_choice_eval \
-  | python3 tools/decision-eval/report.py -
+  | python3 -B -m tools.offline decision eval -
 ```
 
 The example has two cases: one correct/incorrect pair scores zero and one

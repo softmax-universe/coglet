@@ -41,7 +41,7 @@ public enum PairedChoiceEvalError: Error, Equatable {
     case invalidAnswer(DecisionFallbackReason)
 }
 
-/// Opt-in, offline, value-only collector for tools/decision-eval/report.py.
+/// Opt-in, offline, value-only collector for tools.offline decision eval.
 /// Validates a whole bounded batch before returning any UTF-8 JSONL. No model,
 /// file, network, clock, scheduling or action calls occur here. A successful
 /// collection confers no authority: freshness, legality, grants and final effect

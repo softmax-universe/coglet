@@ -3,7 +3,7 @@
 //! No model, action, retry, scheduling, or authority is provided. The caller owns
 //! the legal candidates, ground truth and exact original input bytes. Current
 //! freshness, legality, grants and effect checks remain the caller's responsibility.
-//! Output is the existing `tools/decision-eval/report.py` JSONL schema, not a wire
+//! Output is the existing `tools.offline decision eval` JSONL schema, not a wire
 //! capability. Nothing is written until the entire batch succeeds.
 //!
 //! Choices are observations, not confidence routing: valid ties and low-confidence
