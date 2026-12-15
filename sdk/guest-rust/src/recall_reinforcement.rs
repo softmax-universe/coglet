@@ -10,9 +10,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 // Reuse the shipped local SDK's exact fixed-point curve, not a second formula.
-// Other selection entrypoints in this private source module are not used here.
+// Other store entrypoints in this private source module are not used here.
 #[allow(dead_code)]
-#[path = "../../surface-rust/src/recall_selection.rs"]
+#[path = "../../memory/src/recall.rs"]
 mod recall_math;
 pub use recall_math::{DAY_MS, PPM, chance_ppm};
 
