@@ -203,6 +203,17 @@ func TestWatchExprStrictAST(t *testing.T) {
 }
 
 func TestWatchExprReferenceRefusals(t *testing.T) {
+	filter := `{"op":"Filter","list":{"op":"Literal","value":0},"predicate":{"op":"Literal","value":true}}`
+	for _, limit := range []uint64{2, 3, 4} {
+		got, err := watchRun(t, filter, `{}`, "", limit)
+		want := ErrWatchExprExhausted
+		if limit == 4 {
+			want = ErrWatchExprInvalid
+		}
+		if got != nil || !errors.Is(err, want) {
+			t.Fatalf("Filter budget %d: %s %v", limit, got, err)
+		}
+	}
 	for _, value := range []string{`"\ud800"`, `"\udfff"`, `"\ud800x"`, `"\ud800\ud800"`} {
 		got, err := watchRun(t, `{"op":"Literal","value":`+value+`}`, `{}`, "", 1000)
 		if got != nil || !errors.Is(err, ErrWatchExprInvalid) {

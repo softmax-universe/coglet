@@ -582,6 +582,11 @@ func (e *watchAST) eval(obs, prev any, hasPrev bool, item any, kernels map[strin
 		if err != nil {
 			return nil, err
 		}
+		if e.op == "Filter" {
+			if err := b.Charge(1); err != nil {
+				return nil, err
+			}
+		}
 		list, ok := v.([]any)
 		if !ok {
 			return nil, ErrWatchExprInvalid
@@ -593,11 +598,6 @@ func (e *watchAST) eval(obs, prev any, hasPrev bool, item any, kernels map[strin
 		var best any
 		var key int64
 		found := false
-		if e.op == "Filter" {
-			if err := b.Charge(1); err != nil {
-				return nil, err
-			}
-		}
 		// Track Filter's total serialized output before append; individual copies
 		// also enforce the same ceiling and carry the Rust copy charge.
 		outputSize := 2
