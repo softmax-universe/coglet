@@ -18,7 +18,9 @@
 //!     case_id: "turn-1", input: cases[0].input,
 //!     answer: Some(ChoiceAnswer { choice, probabilities: &probabilities, confidence: 0 }),
 //! };
-//! let report = evaluate(&cases, &[record("move")], &[record("wait")])?;
+//! let left = [record("move")];
+//! let right = [record("wait")];
+//! let report = evaluate(&cases, &left, &right)?;
 //! assert_eq!(report.wins, 1);
 //! assert_eq!(report.comparable, 1);
 //! assert_eq!(report.rows[0].verdict, Verdict::Win);
