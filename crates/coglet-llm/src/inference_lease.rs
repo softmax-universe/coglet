@@ -612,4 +612,13 @@ impl<C: LeaseController, S: SecretStore + Send, K: Clock, T: InferenceTransport>
     fn complete(&mut self, call: &Call) -> crate::Result<Completion> {
         self.complete_checked(call, || Ok(()))
     }
+    fn complete_scoped(
+        &mut self,
+        call: &Call,
+        check: &mut dyn FnMut() -> crate::Result<()>,
+    ) -> crate::Result<Completion> {
+        // Auxiliary calls use the same attributed boundary and final authority
+        // fence as primary calls, including after a blocking lease lookup.
+        self.complete_checked(call, check)
+    }
 }
