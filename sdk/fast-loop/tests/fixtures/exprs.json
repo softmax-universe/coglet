@@ -1,0 +1,760 @@
+[
+  {
+    "name": "stable_filter",
+    "observation": {
+      "world": {
+        "items": [
+          {
+            "n": 4,
+            "children": [
+              9
+            ]
+          },
+          {
+            "n": -2,
+            "children": [
+              1,
+              3
+            ]
+          },
+          {
+            "n": 1,
+            "children": []
+          },
+          {
+            "n": -2,
+            "children": [
+              2
+            ]
+          }
+        ],
+        "limit": 2
+      }
+    },
+    "expr": {
+      "op": "Filter",
+      "list": {
+        "op": "Read",
+        "pointer": "/world/items"
+      },
+      "predicate": {
+        "op": "Lt",
+        "left": {
+          "op": "Item",
+          "pointer": "/n"
+        },
+        "right": {
+          "op": "Read",
+          "pointer": "/world/limit"
+        }
+      }
+    },
+    "expected": [
+      {
+        "n": -2,
+        "children": [
+          1,
+          3
+        ]
+      },
+      {
+        "n": 1,
+        "children": []
+      },
+      {
+        "n": -2,
+        "children": [
+          2
+        ]
+      }
+    ],
+    "invalid": false
+  },
+  {
+    "name": "empty",
+    "observation": {
+      "world": {
+        "items": [
+          {
+            "n": 4,
+            "children": [
+              9
+            ]
+          },
+          {
+            "n": -2,
+            "children": [
+              1,
+              3
+            ]
+          },
+          {
+            "n": 1,
+            "children": []
+          },
+          {
+            "n": -2,
+            "children": [
+              2
+            ]
+          }
+        ],
+        "limit": 2
+      }
+    },
+    "expr": {
+      "op": "Filter",
+      "list": {
+        "op": "Literal",
+        "value": []
+      },
+      "predicate": {
+        "op": "Read",
+        "pointer": "/missing"
+      }
+    },
+    "expected": [],
+    "invalid": false
+  },
+  {
+    "name": "count_filter",
+    "observation": {
+      "world": {
+        "items": [
+          {
+            "n": 4,
+            "children": [
+              9
+            ]
+          },
+          {
+            "n": -2,
+            "children": [
+              1,
+              3
+            ]
+          },
+          {
+            "n": 1,
+            "children": []
+          },
+          {
+            "n": -2,
+            "children": [
+              2
+            ]
+          }
+        ],
+        "limit": 2
+      }
+    },
+    "expr": {
+      "op": "Count",
+      "list": {
+        "op": "Filter",
+        "list": {
+          "op": "Read",
+          "pointer": "/world/items"
+        },
+        "predicate": {
+          "op": "Lt",
+          "left": {
+            "op": "Item",
+            "pointer": "/n"
+          },
+          "right": {
+            "op": "Read",
+            "pointer": "/world/limit"
+          }
+        }
+      }
+    },
+    "expected": 3,
+    "invalid": false
+  },
+  {
+    "name": "some_filter",
+    "observation": {
+      "world": {
+        "items": [
+          {
+            "n": 4,
+            "children": [
+              9
+            ]
+          },
+          {
+            "n": -2,
+            "children": [
+              1,
+              3
+            ]
+          },
+          {
+            "n": 1,
+            "children": []
+          },
+          {
+            "n": -2,
+            "children": [
+              2
+            ]
+          }
+        ],
+        "limit": 2
+      }
+    },
+    "expr": {
+      "op": "Some",
+      "list": {
+        "op": "Filter",
+        "list": {
+          "op": "Read",
+          "pointer": "/world/items"
+        },
+        "predicate": {
+          "op": "Lt",
+          "left": {
+            "op": "Item",
+            "pointer": "/n"
+          },
+          "right": {
+            "op": "Read",
+            "pointer": "/world/limit"
+          }
+        }
+      },
+      "predicate": {
+        "op": "Lt",
+        "left": {
+          "op": "Item",
+          "pointer": "/n"
+        },
+        "right": {
+          "op": "Literal",
+          "value": 0
+        }
+      }
+    },
+    "expected": true,
+    "invalid": false
+  },
+  {
+    "name": "min_filter",
+    "observation": {
+      "world": {
+        "items": [
+          {
+            "n": 4,
+            "children": [
+              9
+            ]
+          },
+          {
+            "n": -2,
+            "children": [
+              1,
+              3
+            ]
+          },
+          {
+            "n": 1,
+            "children": []
+          },
+          {
+            "n": -2,
+            "children": [
+              2
+            ]
+          }
+        ],
+        "limit": 2
+      }
+    },
+    "expr": {
+      "op": "MinBy",
+      "list": {
+        "op": "Filter",
+        "list": {
+          "op": "Read",
+          "pointer": "/world/items"
+        },
+        "predicate": {
+          "op": "Lt",
+          "left": {
+            "op": "Item",
+            "pointer": "/n"
+          },
+          "right": {
+            "op": "Read",
+            "pointer": "/world/limit"
+          }
+        }
+      },
+      "key": {
+        "op": "Item",
+        "pointer": "/n"
+      }
+    },
+    "expected": {
+      "n": -2,
+      "children": [
+        1,
+        3
+      ]
+    },
+    "invalid": false
+  },
+  {
+    "name": "nested_scope",
+    "observation": {
+      "world": {
+        "items": [
+          {
+            "n": 4,
+            "children": [
+              9
+            ]
+          },
+          {
+            "n": -2,
+            "children": [
+              1,
+              3
+            ]
+          },
+          {
+            "n": 1,
+            "children": []
+          },
+          {
+            "n": -2,
+            "children": [
+              2
+            ]
+          }
+        ],
+        "limit": 2
+      }
+    },
+    "expr": {
+      "op": "Filter",
+      "list": {
+        "op": "Read",
+        "pointer": "/world/items"
+      },
+      "predicate": {
+        "op": "All",
+        "exprs": [
+          {
+            "op": "Some",
+            "list": {
+              "op": "Filter",
+              "list": {
+                "op": "Item",
+                "pointer": "/children"
+              },
+              "predicate": {
+                "op": "Lt",
+                "left": {
+                  "op": "Item",
+                  "pointer": ""
+                },
+                "right": {
+                  "op": "Literal",
+                  "value": 3
+                }
+              }
+            },
+            "predicate": {
+              "op": "Literal",
+              "value": true
+            }
+          },
+          {
+            "op": "Lt",
+            "left": {
+              "op": "Item",
+              "pointer": "/n"
+            },
+            "right": {
+              "op": "Literal",
+              "value": 0
+            }
+          }
+        ]
+      }
+    },
+    "expected": [
+      {
+        "n": -2,
+        "children": [
+          1,
+          3
+        ]
+      },
+      {
+        "n": -2,
+        "children": [
+          2
+        ]
+      }
+    ],
+    "invalid": false
+  },
+  {
+    "name": "integer_edges",
+    "observation": {
+      "world": {
+        "items": [
+          {
+            "n": 4,
+            "children": [
+              9
+            ]
+          },
+          {
+            "n": -2,
+            "children": [
+              1,
+              3
+            ]
+          },
+          {
+            "n": 1,
+            "children": []
+          },
+          {
+            "n": -2,
+            "children": [
+              2
+            ]
+          }
+        ],
+        "limit": 2
+      }
+    },
+    "expr": {
+      "op": "Filter",
+      "list": {
+        "op": "Literal",
+        "value": [
+          -9223372036854775808,
+          0,
+          9223372036854775807
+        ]
+      },
+      "predicate": {
+        "op": "Lt",
+        "left": {
+          "op": "Item",
+          "pointer": ""
+        },
+        "right": {
+          "op": "Literal",
+          "value": 1
+        }
+      }
+    },
+    "expected": [
+      -9223372036854775808,
+      0
+    ],
+    "invalid": false
+  },
+  {
+    "name": "unsigned_copy",
+    "observation": {
+      "world": {
+        "items": [
+          {
+            "n": 4,
+            "children": [
+              9
+            ]
+          },
+          {
+            "n": -2,
+            "children": [
+              1,
+              3
+            ]
+          },
+          {
+            "n": 1,
+            "children": []
+          },
+          {
+            "n": -2,
+            "children": [
+              2
+            ]
+          }
+        ],
+        "limit": 2
+      }
+    },
+    "expr": {
+      "op": "Filter",
+      "list": {
+        "op": "Literal",
+        "value": [
+          18446744073709551615
+        ]
+      },
+      "predicate": {
+        "op": "Literal",
+        "value": true
+      }
+    },
+    "expected": [
+      18446744073709551615
+    ],
+    "invalid": false
+  },
+  {
+    "name": "non_array",
+    "observation": {
+      "world": {
+        "items": [
+          {
+            "n": 4,
+            "children": [
+              9
+            ]
+          },
+          {
+            "n": -2,
+            "children": [
+              1,
+              3
+            ]
+          },
+          {
+            "n": 1,
+            "children": []
+          },
+          {
+            "n": -2,
+            "children": [
+              2
+            ]
+          }
+        ],
+        "limit": 2
+      }
+    },
+    "expr": {
+      "op": "Filter",
+      "list": {
+        "op": "Literal",
+        "value": 3
+      },
+      "predicate": {
+        "op": "Literal",
+        "value": true
+      }
+    },
+    "expected": null,
+    "invalid": true
+  },
+  {
+    "name": "non_boolean",
+    "observation": {
+      "world": {
+        "items": [
+          {
+            "n": 4,
+            "children": [
+              9
+            ]
+          },
+          {
+            "n": -2,
+            "children": [
+              1,
+              3
+            ]
+          },
+          {
+            "n": 1,
+            "children": []
+          },
+          {
+            "n": -2,
+            "children": [
+              2
+            ]
+          }
+        ],
+        "limit": 2
+      }
+    },
+    "expr": {
+      "op": "Filter",
+      "list": {
+        "op": "Literal",
+        "value": [
+          1
+        ]
+      },
+      "predicate": {
+        "op": "Item",
+        "pointer": ""
+      }
+    },
+    "expected": null,
+    "invalid": true
+  },
+  {
+    "name": "missing",
+    "observation": {
+      "world": {
+        "items": [
+          {
+            "n": 4,
+            "children": [
+              9
+            ]
+          },
+          {
+            "n": -2,
+            "children": [
+              1,
+              3
+            ]
+          },
+          {
+            "n": 1,
+            "children": []
+          },
+          {
+            "n": -2,
+            "children": [
+              2
+            ]
+          }
+        ],
+        "limit": 2
+      }
+    },
+    "expr": {
+      "op": "Filter",
+      "list": {
+        "op": "Literal",
+        "value": [
+          {}
+        ]
+      },
+      "predicate": {
+        "op": "Item",
+        "pointer": "/missing"
+      }
+    },
+    "expected": null,
+    "invalid": true
+  },
+  {
+    "name": "unsigned_lt",
+    "observation": {
+      "world": {
+        "items": [
+          {
+            "n": 4,
+            "children": [
+              9
+            ]
+          },
+          {
+            "n": -2,
+            "children": [
+              1,
+              3
+            ]
+          },
+          {
+            "n": 1,
+            "children": []
+          },
+          {
+            "n": -2,
+            "children": [
+              2
+            ]
+          }
+        ],
+        "limit": 2
+      }
+    },
+    "expr": {
+      "op": "Filter",
+      "list": {
+        "op": "Literal",
+        "value": [
+          18446744073709551615
+        ]
+      },
+      "predicate": {
+        "op": "Lt",
+        "left": {
+          "op": "Item",
+          "pointer": ""
+        },
+        "right": {
+          "op": "Literal",
+          "value": 1
+        }
+      }
+    },
+    "expected": null,
+    "invalid": true
+  },
+  {
+    "name": "float",
+    "observation": {
+      "world": {
+        "items": [
+          {
+            "n": 4,
+            "children": [
+              9
+            ]
+          },
+          {
+            "n": -2,
+            "children": [
+              1,
+              3
+            ]
+          },
+          {
+            "n": 1,
+            "children": []
+          },
+          {
+            "n": -2,
+            "children": [
+              2
+            ]
+          }
+        ],
+        "limit": 2
+      }
+    },
+    "expr": {
+      "op": "Filter",
+      "list": {
+        "op": "Literal",
+        "value": [
+          1.25
+        ]
+      },
+      "predicate": {
+        "op": "Literal",
+        "value": true
+      }
+    },
+    "expected": null,
+    "invalid": true
+  }
+]
