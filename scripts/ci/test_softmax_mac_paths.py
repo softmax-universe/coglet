@@ -1,5 +1,6 @@
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -266,6 +267,20 @@ class MacPathsTests(unittest.TestCase):
             capture_output=True,
         )
         self.assertEqual(bad_flag.returncode, 2)
+
+    def test_native_jobs_install_targets_for_repo_pinned_toolchain(self):
+        workflow = (ROOT / '.github/workflows/softmax-mac.yml').read_text()
+        for name in ('macos-swift-packages', 'macos-runtime-conformance', 'macos-app-release'):
+            job = re.split(r'\n  [a-z][\w-]*:', workflow.split(f'  {name}:\n', 1)[1], maxsplit=1)[0]
+            with self.subTest(job=name):
+                # An @stable installer adds targets to stable, not the toolchain
+                # rust-toolchain.toml selects for Cargo/Xcode helper builds.
+                self.assertNotIn('dtolnay/rust-toolchain@stable', job)
+                self.assertIn('rustup target add ${{', job)
+                self.assertIn("needs.changes.outputs.universal == 'true'", job)
+                self.assertIn("needs.changes.outputs.xcframework == 'true'", job)
+                self.assertIn("'wasm32-wasip1 aarch64-apple-darwin x86_64-apple-darwin'", job)
+                self.assertIn("'wasm32-wasip1 aarch64-apple-darwin'", job)
 
     def test_hosted_ui_runs_independently_and_keeps_qualification(self):
         workflow = (ROOT / '.github/workflows/softmax-mac.yml').read_text()

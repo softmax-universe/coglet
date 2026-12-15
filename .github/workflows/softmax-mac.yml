@@ -212,9 +212,10 @@ jobs:
           restore-keys: |
             macos-swift-packages-swift-cas-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-${{ hashFiles('sdk/surface-swift/**', 'surfaces/face-mac/**', 'apps/softmax-mac/project.yml', 'apps/softmax-mac/**/Package.swift', 'apps/softmax-mac/Surface/catalog.v1.json') }}-
             macos-swift-packages-swift-cas-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ (needs.changes.outputs.universal == 'true' || needs.changes.outputs.xcframework == 'true') && 'wasm32-wasip1,aarch64-apple-darwin,x86_64-apple-darwin' || 'wasm32-wasip1,aarch64-apple-darwin' }}
+      # Install into the toolchain selected by rust-toolchain.toml, not stable:
+      # Cargo and Xcode helper builds honor the repository pin.
+      - name: Install targets for repository Rust toolchain
+        run: rustup target add ${{ (needs.changes.outputs.universal == 'true' || needs.changes.outputs.xcframework == 'true') && 'wasm32-wasip1 aarch64-apple-darwin x86_64-apple-darwin' || 'wasm32-wasip1 aarch64-apple-darwin' }}
       - uses: ./.github/actions/rust-cache
         with:
           shared-key: macos-swift-packages-v1
@@ -341,9 +342,10 @@ jobs:
           restore-keys: |
             macos-runtime-conformance-swift-cas-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-${{ hashFiles('sdk/surface-swift/**', 'surfaces/face-mac/**', 'apps/softmax-mac/project.yml', 'apps/softmax-mac/**/Package.swift', 'apps/softmax-mac/Surface/catalog.v1.json') }}-
             macos-runtime-conformance-swift-cas-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ (needs.changes.outputs.universal == 'true' || needs.changes.outputs.xcframework == 'true') && 'wasm32-wasip1,aarch64-apple-darwin,x86_64-apple-darwin' || 'wasm32-wasip1,aarch64-apple-darwin' }}
+      # Install into the toolchain selected by rust-toolchain.toml, not stable:
+      # Cargo and Xcode helper builds honor the repository pin.
+      - name: Install targets for repository Rust toolchain
+        run: rustup target add ${{ (needs.changes.outputs.universal == 'true' || needs.changes.outputs.xcframework == 'true') && 'wasm32-wasip1 aarch64-apple-darwin x86_64-apple-darwin' || 'wasm32-wasip1 aarch64-apple-darwin' }}
       - uses: ./.github/actions/rust-cache
         with:
           shared-key: macos-runtime-conformance-v1
@@ -510,9 +512,10 @@ jobs:
           restore-keys: |
             macos-app-release-swift-cas-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-${{ hashFiles('sdk/surface-swift/**', 'surfaces/face-mac/**', 'apps/softmax-mac/project.yml', 'apps/softmax-mac/**/Package.swift', 'apps/softmax-mac/Surface/catalog.v1.json') }}-
             macos-app-release-swift-cas-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ (needs.changes.outputs.universal == 'true' || needs.changes.outputs.xcframework == 'true') && 'wasm32-wasip1,aarch64-apple-darwin,x86_64-apple-darwin' || 'wasm32-wasip1,aarch64-apple-darwin' }}
+      # Install into the toolchain selected by rust-toolchain.toml, not stable:
+      # Cargo and Xcode helper builds honor the repository pin.
+      - name: Install targets for repository Rust toolchain
+        run: rustup target add ${{ (needs.changes.outputs.universal == 'true' || needs.changes.outputs.xcframework == 'true') && 'wasm32-wasip1 aarch64-apple-darwin x86_64-apple-darwin' || 'wasm32-wasip1 aarch64-apple-darwin' }}
       - uses: ./.github/actions/rust-cache
         with:
           shared-key: macos-app-release-v1
