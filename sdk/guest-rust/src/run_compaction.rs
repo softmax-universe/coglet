@@ -153,8 +153,7 @@ pub fn plan(history: &History<'_>, expected: &Binding, limits: Limits) -> Result
         return Err(Refusal::CannotFit);
     }
     let mut cut = history.runs.len();
-    let mut kept = 0;
-    for run in history.runs.iter().rev() {
+    for (kept, run) in history.runs.iter().rev().enumerate() {
         let next = retained.checked_add(run.cost).ok_or(Refusal::Overflow)?;
         if kept == limits.runs_kept || next > limits.retained_cost {
             if kept == 0 {
@@ -165,7 +164,6 @@ pub fn plan(history: &History<'_>, expected: &Binding, limits: Limits) -> Result
         retained = next;
         total -= run.cost;
         cut -= 1;
-        kept += 1;
     }
     if total > limits.frozen_cost {
         return Err(Refusal::CannotFit);
