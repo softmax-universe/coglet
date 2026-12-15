@@ -12,6 +12,7 @@ pub mod r#box;
 pub mod composite_score;
 pub mod decision;
 pub mod paired_choice_eval;
+pub mod prefix_compaction;
 pub mod recall_reinforcement;
 pub mod score;
 pub mod tool_deferral;
