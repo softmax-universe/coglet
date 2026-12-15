@@ -17,6 +17,7 @@ pub mod prefix_compaction;
 pub mod recall_reinforcement;
 pub mod recall_selection;
 pub mod recorded_score;
+pub mod run_compaction;
 pub mod score;
 pub mod skill_capsule;
 pub mod tool_deferral;
