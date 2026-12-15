@@ -213,6 +213,63 @@ of compiled WAMR bundle execution or deployed runner qualification.
 
 `coworld::cache::LocalCache` embeds in Fast Loop: hydrate authorized committed Memory bytes outside dispatch; 64-cell read-through is in-process only, without I/O/callbacks. Require latest committed revision per read; stale/unhydrated yields None/safe fallback. Refresh clears cells; failed refresh, disconnect/revocation invalidate availability. Hydration is outside sub-50ms reflex budget. Tests print 8192-cell lookup timing, not device SLA. No live installation/authenticated world-memory service is claimed.
 
+## Opt-in retrieval influence (bounded MemCryst slice)
+
+Two additional closed runner-only commands use the same private `memory.command`
+inbox and transaction; ordinary `query`, `write`, belief commands and Wasm exports
+are unchanged. This is local guest data semantics, not a frozen wire/ABI extension
+or an authenticated Hub/CAOS integration. Caller inputs confer no authority; the
+runner must authorize the index and every command before admitting the inbox row.
+
+```json
+{"version":1,"command":{"op":"influence_query","text":"blue moon","limit":8,"episode":1}}
+```
+```json
+{"version":1,"command":{"op":"influence_feedback","episode":1,"id":"local-1","revision":1,"score_permille":-1000}}
+```
+
+`influence_query` calls the unchanged `Index::query(text, limit)` first, then the
+SDK influence `Ledger::serve` on exactly those candidates. It cannot add records,
+widen the limit, search other corpora or accept caller-supplied candidates.
+Replies appear only in an optional `influence` output array:
+`{inbox_id,episode,candidates:[{id,revision,weight_ppm}]}`. No text is exported.
+Weights and ordering come entirely from `sdk/memory/src/influence.rs`: signed
+permille outcomes, four neutral prior outcomes, integer fixed-point weight,
+descending weight then ascending ID. Record text/provenance/revision are never
+modified by influence. Weights belong to exact revisions, not future writes.
+
+Episodes must be positive and greater than the highest served episode. Empty
+queries return no candidates and consume no episode (SDK semantics); they still
+refuse zero or already-served episode numbers. Feedback must name an exact served
+episode/ID/revision and a currently matching index revision. Unknown, evicted,
+wrong-ID, wrong-revision, stale and out-of-range feedback refuse. A second inbox
+command repeating even identical feedback returns `Conflict` without changing
+anything; an already-committed inbox wake remains the ordinary cursor no-op.
+Every refusal aborts the whole batch before file writes, including its cursor.
+The runner must not admit invalid commands as a way to advance that cursor.
+
+The canonical SDK ledger is stored as an optional JSON string `influence` inside
+`memory-state.json`, omitted until opt-in use. Decode validates both outer state
+and inner ledger canonical bytes, including manage/duplicate wakes. Legacy
+snapshots and replies remain byte-identical when influence is unused. Both fixed
+files are still committed together via existing runtime rollback conventions;
+whole-pair rollback/loss has the same recovery limitation described above.
+Bounds are unchanged SDK ceilings: 2,048 tracked records, 256 retained episodes,
+8 served records/episode, 1,000,000 outcomes/revision and 1 MiB canonical ledger.
+Eviction cannot permit episode reuse; folded weights survive. State's byte ceiling
+adds `2 * influence::MAX_LEDGER_BYTES` for the escaped optional ledger; output
+retains the existing 64 KiB cap. The append-only host inbox is not compacted here.
+
+Run `cargo test --locked --manifest-path coglets/memory/Cargo.toml --test influence_guest`
+with a private target directory. Five new host-seam tests cover 50 outcomes,
+byte-identical index text, reconstruction from persisted files, bounded ledger
+history, duplicate/refused feedback, current revisions, candidate injection,
+batch rollback, output-write failure and corrupt restore. These are not claims
+of deployed authority, process-crash custody or compiled influence execution.
+The existing required `coglets/memory/check.py` all-feature test/clippy gate
+includes this new integration target without a workflow change. This slice does
+not complete recursive invoke, skill compilation or the broader source idea.
+
 ## Belief ledger (DISCERN preserve-at-write, resolve-at-read)
 
 Guest-local data semantics in `src/beliefs.rs`; no new file, host call, authority
