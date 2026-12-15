@@ -2,9 +2,9 @@
 //! authorized by the caller BEFORE projection, including excluded records.
 use coglet_memory::recall::render;
 use coglet_surface_rust::memory_view_projection::{
-    project, MemoryViewGroup, MemoryViewRecord, Sharing,
+    MemoryViewGroup, MemoryViewRecord, Sharing, project,
 };
-use coglet_surface_rust::recall_selection::{select_recall, RecallQuery, RecallRecord};
+use coglet_surface_rust::recall_selection::{RecallQuery, RecallRecord, select_recall};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub fn snapshots() -> (Vec<MemoryViewRecord>, Vec<RecallRecord>) {
