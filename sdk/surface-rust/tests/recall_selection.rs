@@ -362,27 +362,31 @@ fn validate_unmatched_and_zero_limit() {
         );
     }
     assert!(select_recall(&[], &query(), 0).unwrap().is_empty());
-    assert!(select_recall(
-        &[record("a")],
-        &RecallQuery {
-            limit: 0,
-            ..query()
-        },
-        0
-    )
-    .unwrap()
-    .is_empty());
-    assert!(select_recall(
-        &[record("a")],
-        &RecallQuery {
-            text: "".into(),
-            tags: vec![],
-            ..query()
-        },
-        0
-    )
-    .unwrap()
-    .is_empty());
+    assert!(
+        select_recall(
+            &[record("a")],
+            &RecallQuery {
+                limit: 0,
+                ..query()
+            },
+            0
+        )
+        .unwrap()
+        .is_empty()
+    );
+    assert!(
+        select_recall(
+            &[record("a")],
+            &RecallQuery {
+                text: "".into(),
+                tags: vec![],
+                ..query()
+            },
+            0
+        )
+        .unwrap()
+        .is_empty()
+    );
 }
 
 #[test]
