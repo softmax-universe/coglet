@@ -458,7 +458,17 @@ impl<'de> DeserializeSeed<'de> for Strict {
         if self.0 > 128 {
             return Err(de::Error::custom("JSON depth"));
         }
-        d.deserialize_any(self)
+        // Read the lexical token, not serde's feature-dependent private Number
+        // map. Real objects with that key remain objects, never numeric tags.
+        let raw = <Box<serde_json::value::RawValue> as serde::Deserialize>::deserialize(d)?;
+        let text = raw.get();
+        if matches!(text.as_bytes().first(), Some(b'-' | b'0'..=b'9')) {
+            let n = text.parse::<f64>().map_err(de::Error::custom)?;
+            return self.visit_f64(n);
+        }
+        let mut d = serde_json::Deserializer::from_str(text);
+        d.disable_recursion_limit();
+        serde::Deserializer::deserialize_any(&mut d, self).map_err(de::Error::custom)
     }
 }
 impl<'de> Visitor<'de> for Strict {

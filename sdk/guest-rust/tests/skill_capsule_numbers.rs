@@ -73,6 +73,22 @@ fn correctly_rounded_numeric_grounding() {
     assert!(SkillCapsule::compile(trace.as_bytes()).is_ok());
 }
 #[test]
+fn numeric_tokens_do_not_alias_private_map_keys() {
+    let capsule =
+        SkillCapsule::compile(include_bytes!("../examples/skill_capsule_trace.json")).unwrap();
+    let state = br#"{"n":{"$serde_json::private::Number":"1.25"}}"#;
+    let result = capsule.replay(br#"{"item":"birch"}"#, state).unwrap();
+    assert!(result.state["n"].is_object());
+    assert_eq!(result.state["n"]["$serde_json::private::Number"], "1.25");
+    for state in [
+        br#"{"n":1e400}"#.as_slice(),
+        br#"{"n":1,"n":2}"#,
+        br#"{"n":{"$serde_json::private::Number":"1","$serde_json::private::Number":"2"}}"#,
+    ] {
+        assert!(capsule.replay(br#"{"item":"birch"}"#, state).is_err());
+    }
+}
+#[test]
 fn exact_json_depth_boundary() {
     let capsule =
         SkillCapsule::compile(include_bytes!("../examples/skill_capsule_trace.json")).unwrap();
