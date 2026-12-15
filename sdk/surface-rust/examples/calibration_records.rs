@@ -111,5 +111,7 @@ fn main() {
     assert!(replay.import(&export).is_err());
     assert_eq!(replay.export().unwrap(), export);
     println!("{}", std::str::from_utf8(&export).unwrap());
-    println!("2 records joined and replayed; incomplete, missing, identity, type, malformed and duplicate refusals verified");
+    println!(
+        "2 records joined and replayed; incomplete, missing, identity, type, malformed and duplicate refusals verified"
+    );
 }
