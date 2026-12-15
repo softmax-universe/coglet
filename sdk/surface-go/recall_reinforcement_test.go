@@ -234,6 +234,33 @@ func TestRecallReinforcementBatchRefusalIsAtomic(t *testing.T) {
 	}
 }
 
+func TestRecallReinforcementInitializationBoundsBeforeClone(t *testing.T) {
+	// Input may share an oversized slice. Refusal must not copy that slice for
+	// every row before noticing the invalid count. Compare allocated bytes,
+	// not wall time, so the regression is independent of host speed.
+	allocated := func(tagCount int) int64 {
+		tags := make([]string, tagCount)
+		in := make([]RecallInitialRecord, 64)
+		for i := range in {
+			in[i] = reinforcementInitial(fmt.Sprintf("m%d", i), RecallEpisode, 1000)
+			in[i].Tags = tags
+		}
+		result := testing.Benchmark(func(b *testing.B) {
+			for i := 0; i < b.N; i++ {
+				n, err := InitializeRecallReinforcement(in, 0)
+				if n != nil || err == nil {
+					b.Fatal("oversized tags accepted")
+				}
+			}
+		})
+		return result.AllocedBytesPerOp()
+	}
+	small, large := allocated(9), allocated(4096)
+	if large > small*2 {
+		t.Fatalf("refusal copied unbounded tags: small=%d large=%d bytes/op", small, large)
+	}
+}
+
 func TestRecallReinforcementOfflineSelectionReplay(t *testing.T) {
 	s := reinforcementStart(t)
 	q := RecallQuery{Text: "owner review", Limit: 8, ForgetfulnessPermille: 1000, Seed: 42}

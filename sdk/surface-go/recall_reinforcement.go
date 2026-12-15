@@ -72,12 +72,17 @@ func InitializeRecallReinforcement(records []RecallInitialRecord, nowMS uint64) 
 			stability = MaxRecallStabilityMS
 		}
 		next.Records[i] = RecallReinforcementRecord{
-			Record: RecallRecord{ID: r.ID, Text: r.Text, Tags: cloneRecallTags(r.Tags), WeightPermille: r.WeightPermille, Pinned: r.Pinned, LastUsedMS: nowMS, StabilityMS: stability},
+			Record: RecallRecord{ID: r.ID, Text: r.Text, Tags: r.Tags, WeightPermille: r.WeightPermille, Pinned: r.Pinned, LastUsedMS: nowMS, StabilityMS: stability},
 			Kind:   r.Kind, CreatedMS: nowMS,
 		}
 	}
 	if err := validateRecallReinforcement(*next); err != nil {
 		return nil, err
+	}
+	// Clone only after every bound is checked: malformed tag counts must not
+	// cause allocation proportional to caller-owned, potentially shared slices.
+	for i := range next.Records {
+		next.Records[i].Record.Tags = cloneRecallTags(next.Records[i].Record.Tags)
 	}
 	return next, nil
 }
