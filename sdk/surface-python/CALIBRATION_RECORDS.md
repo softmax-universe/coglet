@@ -69,7 +69,7 @@ effect checks remain independent.
 ```sh
 cd sdk/surface-python
 PYTHONPATH=. python3 -m pytest tests/test_calibration_records.py
-PYTHONPATH=. python3 -m pytest
+PYTHONPATH="$PWD" python3 -m pytest
 cd ../..
 python3 -B -m unittest tools.offline.tests.test_calibration -v
 ```
