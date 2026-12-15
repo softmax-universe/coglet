@@ -202,7 +202,9 @@ impl Router {
             correlation_id: pending.correlation.clone(),
             capability: "llm.complete".into(),
             model: "concierge".into(),
-            input: map(json!({"system":format!("{POLICY}{}",json!(skills)),"user":pending.data,"asked_again":s.asked_again}))?,
+            input: map(
+                json!({"system":format!("{POLICY}{}",json!(skills)),"user":pending.data,"asked_again":s.asked_again}),
+            )?,
         };
         if ctx.llm(&request).is_ok() {
             pending.hedge_id = Some(id);
