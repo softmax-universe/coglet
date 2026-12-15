@@ -39,6 +39,16 @@ pub enum Command {
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Query {
+    /// Exact entity and caller-supplied logical time; never chooses by recency.
+    Belief {
+        #[serde(default)]
+        entity: Option<String>,
+        predicate: String,
+        at: u64,
+    },
+    BeliefDensity {
+        at: u64,
+    },
     Bundle {
         id: String,
         context: super::composition::BundleContext,
@@ -198,6 +208,17 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         return Err(HostError::InvalidArgument);
                     }
                     match query {
+                        Query::Belief {
+                            entity,
+                            predicate,
+                            at,
+                        } => state
+                            .memory
+                            .resolve_belief(&coworld, entity.as_deref(), &predicate, at)
+                            .map_err(invalid)?,
+                        Query::BeliefDensity { at } => {
+                            state.memory.belief_density(&coworld, at).map_err(invalid)?
+                        }
                         Query::Bundle { id, context } => json!(
                             state
                                 .memory
