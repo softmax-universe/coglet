@@ -9,8 +9,8 @@
 
 use crate::catalog::tool_deferral::{Pin, Projection};
 use serde::Serialize;
-use serde_json::Value;
-use std::collections::BTreeSet;
+use serde_json::value::RawValue;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Write};
 
 /// Exactly the gateway's existing two-string input, not a new wire contract.
@@ -84,8 +84,48 @@ fn identity(s: &str) -> Result<(), Error> {
     Ok(())
 }
 
+#[derive(Serialize)]
+#[serde(untagged)]
+enum Canonical {
+    Object(BTreeMap<String, Canonical>),
+    Array(Vec<Canonical>),
+    String(String),
+    Scalar(Box<RawValue>),
+}
+
+// Parse containers explicitly, so serde's private arbitrary-precision marker is
+// never confused with a literal schema object. Numbers retain exact JSON text.
+fn canonical(raw: &RawValue) -> Result<Canonical, Error> {
+    let text = raw.get();
+    match text.as_bytes()[0] {
+        b'{' => {
+            let map: BTreeMap<String, Box<RawValue>> =
+                serde_json::from_str(text).map_err(|_| Error::InvalidSchema)?;
+            Ok(Canonical::Object(
+                map.into_iter()
+                    .map(|(k, v)| Ok((k, canonical(&v)?)))
+                    .collect::<Result<_, Error>>()?,
+            ))
+        }
+        b'[' => {
+            let array: Vec<Box<RawValue>> =
+                serde_json::from_str(text).map_err(|_| Error::InvalidSchema)?;
+            Ok(Canonical::Array(
+                array
+                    .iter()
+                    .map(|v| canonical(v))
+                    .collect::<Result<_, _>>()?,
+            ))
+        }
+        b'"' => Ok(Canonical::String(
+            serde_json::from_str(text).map_err(|_| Error::InvalidSchema)?,
+        )),
+        _ => Ok(Canonical::Scalar(raw.to_owned())),
+    }
+}
+
 // Scan bytes before parsing/allocating a JSON tree. Strings cannot affect depth.
-fn schema(bytes: &[u8], limits: Limits) -> Result<Value, Error> {
+fn schema(bytes: &[u8], limits: Limits) -> Result<Canonical, Error> {
     if bytes.len() > limits.schema_bytes {
         return Err(Error::LimitExceeded);
     }
@@ -115,13 +155,11 @@ fn schema(bytes: &[u8], limits: Limits) -> Result<Value, Error> {
             }
         }
     }
-    let mut value: Value = serde_json::from_slice(bytes).map_err(|_| Error::InvalidSchema)?;
-    if !value.is_object() {
+    let raw: Box<RawValue> = serde_json::from_slice(bytes).map_err(|_| Error::InvalidSchema)?;
+    if !raw.get().starts_with('{') {
         return Err(Error::InvalidSchema);
     }
-    // Also canonical when another workspace consumer enables preserve_order.
-    value.sort_all_objects();
-    Ok(value)
+    canonical(&raw)
 }
 
 #[derive(Serialize)]
@@ -129,14 +167,14 @@ struct Tool<'a> {
     id: &'a str,
     name: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
-    schema: Option<Value>,
+    schema: Option<Canonical>,
 }
 
 #[derive(Serialize)]
 struct System<'a> {
     identity: &'a str,
     instructions: &'a str,
-    reply_schema: Value,
+    reply_schema: Canonical,
     catalog: Catalog<'a>,
 }
 

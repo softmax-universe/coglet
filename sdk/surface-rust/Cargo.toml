@@ -8,7 +8,7 @@ description = "Coglet surface SDK core for spec-v0 (protocol 0.1): durable ledge
 [dependencies]
 coglet-types = { path = "../../crates/coglet-types" }
 serde = { version = "1", features = ["derive"] }
-# Preserve exact JSON Schema numeric constraints during local canonical assembly.
-serde_json = { version = "1", features = ["arbitrary_precision"] }
+# Retain exact schema scalars without interpreting serde's private number marker.
+serde_json = { version = "1", features = ["raw_value"] }
 libc = "0.2"
 getrandom = "0.4"

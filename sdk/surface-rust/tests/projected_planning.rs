@@ -299,6 +299,23 @@ fn canonical_schemas_preserve_exact_numeric_constraints() {
     let r = assemble(&p, stable, tail(), Limits::default()).unwrap();
     assert!(r.system.contains(r#""const":18446744073709551617"#));
     assert!(r.system.contains(r#""maximum":0.123456789012345678901"#));
+    let literal =
+        br#"{"const":{"$serde_json::private::Number":"123"},"enum":[true,null,-0,1e999]}"#;
+    let r = assemble(
+        &p,
+        Stable {
+            reply_schema_json: literal,
+            ..stable
+        },
+        tail(),
+        Limits::default(),
+    )
+    .unwrap();
+    assert!(
+        r.system
+            .contains(r#""const":{"$serde_json::private::Number":"123"}"#)
+    );
+    assert!(r.system.contains(r#""enum":[true,null,-0,1e999]"#));
 }
 
 #[test]
