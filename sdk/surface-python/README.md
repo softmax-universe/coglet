@@ -388,6 +388,53 @@ callbacks, retries or execution occur. This local helper changes no wire/spec.
 `tests/test_decision.py` covers independent permutations, half-up boundaries,
 exact rational references, maximum resources, malformed data and failed terms.
 
+### Offline paired-order Choice evaluations
+
+The opt-in `coglet_surface.paired_choice_eval` module exports `RecordedChoice`
+and `collect_paired_choices(pairs)`. Supply a plain list/tuple of forward/reverse
+record pairs, each containing the stable `case_id`, original `LegalMenu`, truth
+label `correct`, and recorded `ChoiceAnswer` (or an Exception for failure).
+Candidate IDs, not indices or candidate object equality, define identity. Callers
+must use the same legal candidate IDs for the same decision case; supplied IDs
+cannot prove that two recordings actually observed the same state or are fresh.
+
+The collector validates both complete distributions with the existing decision
+helpers and emits only the five fields accepted by the existing
+[offline report](../../tools/decision-eval/README.md). It rejects changed case IDs,
+truth or menus (the second menu must be the exact reversal), duplicate case IDs,
+malformed/failed answers and over-bound batches. All errors raise `ValueError`;
+no partial pair/batch is returned and no output is written. There must be 1..5000
+pairs, with 2..255 candidates per menu; the emitted UTF-8 JSONL is capped at 4 MiB.
+For report compatibility all labels must be nonblank, nonempty strings of at most
+128 Unicode scalar values, without surrogates. Unicode identities stay exact,
+without normalization. Reject duplicate labels before converting a distribution
+sequence into a dict: a dict cannot retain evidence of overwritten duplicates.
+
+Valid low-confidence or tied answers retain the recorded choice, including a
+non-argmax choice. Collection uses threshold zero solely for validation: it does
+not route confidence, break ties, substitute a fallback, omit a hard case or
+reorder identities. This is offline evaluation data, not an action selection or
+proof of improved position bias, calibration, provenance or provider behavior.
+Caller inputs are unchanged. Callers retain freshness, legality, grants,
+confidence/fallback policy and independent effect checks; inputs confer no
+execution authority. No model calls, callbacks, scheduling or file/network I/O
+occur in the collector.
+
+Run the recorded-only example from this directory:
+
+```sh
+uv run --locked python examples/paired_choice_eval.py | python3 ../../tools/decision-eval/report.py -
+uv run --locked pytest -q tests/test_paired_choice_eval.py
+```
+
+The example has one case correct in both orders, one with differing picks, and
+one wrong in both: the actual report gives `worse_correct_cases=1`,
+`worse_accuracy=1/3`, and `disagreements=1`. The acceptance tests invoke the actual
+report CLI, exercise the example, boundary and malformed inputs, low-confidence
+and tie retention, deterministic replay and unchanged caller-owned inputs. This
+adds no wire/ABI or provider integration and does not close the broader typed
+decisions idea.
+
 ## Local Box geometry
 
 See [Box validation and confidence routing](BOX.md) for the optional direct-import
