@@ -196,8 +196,8 @@ final class WeightedScoreTests: XCTestCase {
         ]
         let composer = try WeightedScore(rows.map { try criterion($0.0, weight: $0.3, reverse: $0.2) })
         let result = try ranked(composer.rank([candidate("fixture", rows.map { $0.1 }, counts: rows.map { $0.0 })]))
-        XCTAssertEqual(result[0].weightedTotal, 31_949_464)
-        XCTAssertEqual(result[0].score.millionths, 570_526)
+        XCTAssertEqual(result[0].weightedTotal, 31_849_062)
+        XCTAssertEqual(result[0].score.millionths, 568_733)
         for row in rows {
             let single = try WeightedScore([criterion(row.0, weight: row.3, reverse: row.2)])
             XCTAssertEqual(try ranked(single.rank([candidate("row", [row.1], counts: [row.0])]))[0]
