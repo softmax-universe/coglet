@@ -1,4 +1,5 @@
-use coglet_fast_loop::watches::Step;
+use coglet_fast_loop::Budget;
+use coglet_fast_loop::watches::{EvalError, Kernels, Step};
 use coglet_guest_rust::{Context, Event, Host, HostError, Operation};
 use coglet_standing_rules::*;
 use serde_json::{Value, json};
@@ -14,6 +15,184 @@ fn installed() -> Value {
         "watches":[{"name":"edge","expr":{"op":"Read","pointer":"/edge"},"every":1,"epsilon":0}],
         "laws":[{"name":"stop","watch":{"op":"Read","pointer":"/danger"},
             "program":[{"verb":"Act","capability":"fixture.stop","args":{}}],"times":2,"rearm":2,"until":null}]})
+}
+fn spatial_install() -> Value {
+    let mut config = installed();
+    config["kernels"] = json!(["distanceSquared", "isNear", "isApproaching"]);
+    config["watches"] = json!([]);
+    config["laws"][0]["watch"] = json!({"op":"Call","name":"isNear","args":[
+        {"op":"Read","pointer":"/a"},{"op":"Read","pointer":"/b"},
+        {"op":"Literal","value":5}]});
+    config["laws"][0]["times"] = json!(1);
+    config
+}
+#[test]
+fn installed_nearness_law_emits_with_zero_llm_calls() {
+    let mut sim = Sim::new(spatial_install());
+    sim.observe(json!({"a":[0,0,0],"b":[3,4,0]}));
+    sim.observe(json!({"a":[0,0,0],"b":[3,4,0]}));
+    assert_eq!(sim.count(Operation::Emit), 1);
+    assert_eq!(sim.count(Operation::Llm), 0);
+}
+fn approach_install() -> Value {
+    let mut c = spatial_install();
+    c["laws"] = json!([]);
+    c["watches"] = json!([{"name":"approach","every":1,"epsilon":0,
+        "expr":{"op":"Call","name":"isApproaching","args":[
+            {"op":"Read","pointer":"/a"},{"op":"Read","pointer":"/b"},
+            {"op":"Read","pointer":"/old_a"},{"op":"Read","pointer":"/old_b"}]}}]);
+    c
+}
+#[test]
+fn approach_watch_fires_once_from_recorded_observations() {
+    let mut sim = Sim::new(approach_install());
+    for x in [10, 9, 8, 7] {
+        sim.observe(json!({"a":[0,0,0],"b":[x,0,0],"old_a":[0,0,0],"old_b":[10,0,0]}));
+    }
+    assert_eq!(sim.count(Operation::Llm), 1);
+    assert_eq!(sim.count(Operation::Emit), 0);
+    assert!(
+        sim.calls
+            .iter()
+            .any(|(op, v)| *op == Operation::Log && v.to_string().contains("watch:approach"))
+    );
+}
+#[test]
+fn uninstalled_relation_fails_closed() {
+    for names in [json!([]), json!(["distanceSquared"])] {
+        let mut c = spatial_install();
+        c["kernels"] = names;
+        let k: Installed = serde_json::from_value(c.clone()).unwrap();
+        assert_eq!(
+            k.driver()
+                .kernels
+                .call("isNear", &[], &mut Budget::new(100)),
+            Err(EvalError::MissingKernel("isNear".into()))
+        );
+        let mut sim = Sim::new(c);
+        sim.observe(json!({"a":[0,0,0],"b":[0,0,0]}));
+        assert_eq!(sim.count(Operation::Emit), 0);
+        assert_eq!(sim.count(Operation::Llm), 0);
+    }
+    for names in [json!(["invented"]), json!(["isNear", "isNear"])] {
+        let mut c = spatial_install();
+        c["kernels"] = names;
+        assert_eq!(Sim::new(c).wake(&[]), Err(HostError::InvalidArgument));
+    }
+}
+#[test]
+fn coordinate_overflow_and_invalid_shapes_emit_nothing() {
+    for (a, b, radius) in [
+        (json!([i64::MIN, 0, 0]), json!([1, 0, 0]), json!(5)),
+        (json!([3037000500i64, 0, 0]), json!([0, 0, 0]), json!(5)),
+        (
+            json!([2147483648i64, 2147483648i64, 0]),
+            json!([0, 0, 0]),
+            json!(5),
+        ),
+        (json!([0, 0, 0]), json!([0, 0, 0]), json!(i64::MAX)),
+        (json!([0, 0, 0]), json!([0, 0, 0]), json!(-1)),
+        (json!([0, 0]), json!([0, 0, 0]), json!(5)),
+        (json!({"x":0,"y":0,"z":0}), json!([0, 0, 0]), json!(5)),
+        (json!(["0", 0, 0]), json!([0, 0, 0]), json!(5)),
+        (json!([u64::MAX, 0, 0]), json!([0, 0, 0]), json!(5)),
+    ] {
+        let mut c = spatial_install();
+        c["laws"][0]["watch"]["args"][2]["value"] = radius;
+        let mut sim = Sim::new(c);
+        sim.observe(json!({"a":a,"b":b}));
+        assert_eq!(sim.count(Operation::Emit), 0);
+        assert_eq!(sim.count(Operation::Llm), 0);
+    }
+}
+#[test]
+fn relation_work_is_charged_before_evaluation() {
+    let k: Installed = serde_json::from_value(spatial_install()).unwrap();
+    let k = k.driver().kernels;
+    for (name, args, expected) in [
+        (
+            "distanceSquared",
+            vec![json!([0, 0, 0]), json!([3, 4, 0])],
+            json!(25),
+        ),
+        (
+            "isNear",
+            vec![json!([0, 0, 0]), json!([3, 4, 0]), json!(5)],
+            json!(true),
+        ),
+        (
+            "isApproaching",
+            vec![
+                json!([0, 0, 0]),
+                json!([3, 4, 0]),
+                json!([0, 0, 0]),
+                json!([6, 8, 0]),
+            ],
+            json!(true),
+        ),
+    ] {
+        let mut b = Budget::new(66);
+        assert_eq!(k.call(name, &args, &mut b), Err(EvalError::Exhausted));
+        assert_eq!(b.used(), 3);
+        let mut b = Budget::new(67);
+        assert_eq!(k.call(name, &args, &mut b), Ok(expected));
+        assert_eq!(b.used(), 67);
+        let mut b = Budget::new(66);
+        assert_eq!(
+            k.call(name, &[json!(null)], &mut b),
+            Err(EvalError::Exhausted)
+        );
+        assert_eq!(
+            k.call(name, &[json!(null)], &mut Budget::new(67)),
+            Err(EvalError::Invalid)
+        );
+    }
+    assert_eq!(
+        k.call("invented", &[], &mut Budget::new(67)),
+        Err(EvalError::MissingKernel("invented".into()))
+    );
+}
+#[test]
+fn fresh_instance_replay_preserves_rule_state_and_effects() {
+    let trace = [
+        json!({"a":[0,0,0],"b":[10,0,0]}),
+        json!({"a":[0,0,0],"b":[3,4,0]}),
+        json!({"a":[0,0,0],"b":[0,0,0]}),
+    ];
+    let mut continuous = Sim::new(spatial_install());
+    let mut fresh = Sim::new(spatial_install());
+    for observation in trace {
+        continuous.observe(observation.clone());
+        let mut next = Sim {
+            files: fresh.files.clone(),
+            step: fresh.step,
+            ..Sim::default()
+        };
+        let before = continuous.calls.len();
+        next.observe(observation);
+        assert_eq!(next.files, continuous.files);
+        assert_eq!(
+            next.calls,
+            continuous.calls[before - next.calls.len()..before]
+        );
+        fresh = next;
+    }
+    assert_eq!(continuous.count(Operation::Emit), 1);
+    assert_eq!(continuous.count(Operation::Llm), 0);
+}
+#[test]
+fn legacy_install_without_kernel_configuration_retains_behavior() {
+    let mut old = Sim::new(installed());
+    let mut c = installed();
+    c["kernels"] = json!([]);
+    let mut explicit = Sim::new(c);
+    for (danger, edge) in [(false, false), (true, false), (true, true)] {
+        old.tick(danger, edge);
+        explicit.tick(danger, edge);
+        assert_eq!(old.files[STATE], explicit.files[STATE]);
+        assert_eq!(old.files[RULE_STATE], explicit.files[RULE_STATE]);
+        assert_eq!(old.calls, explicit.calls);
+    }
 }
 #[derive(Default)]
 struct Sim {
@@ -81,12 +260,10 @@ impl Sim {
         result
     }
     fn tick(&mut self, danger: bool, edge: bool) {
-        self.wake(&[event(
-            "fixture.state",
-            HUB,
-            json!({"danger":danger,"edge":edge}),
-        )])
-        .unwrap();
+        self.observe(json!({"danger":danger,"edge":edge}));
+    }
+    fn observe(&mut self, payload: Value) {
+        self.wake(&[event("fixture.state", HUB, payload)]).unwrap();
     }
     fn count(&self, op: Operation) -> usize {
         self.calls.iter().filter(|(kind, _)| *kind == op).count()

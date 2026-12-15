@@ -67,6 +67,32 @@ and uninstalled actions are rejected; no executable law programs or arguments
 are included in SDK law summaries. No fallback action
 or unsolicited planning runs without a watch. Missing kernel calls fail closed.
 
+## Installed spatial relations
+
+An optional `"kernels":["distanceSquared","isNear","isApproaching"]` field in
+`/code/standing-rules.json` enables only the named, read-only relations. Omission
+or `[]` preserves legacy behavior: every relation call fails closed. Unknown or
+duplicate installed names reject installation. No dynamic code or host reads run.
+
+Use SDK `Call` expressions with these exact names and argument order:
+
+- `distanceSquared(a,b)` returns the integer sum of squared coordinate differences.
+- `isNear(a,b,radius)` returns whether squared distance is at most `radius²`
+  (inclusive); radius must be a nonnegative signed integer.
+- `isApproaching(a,b,previous_a,previous_b)` returns whether the current squared
+  distance is strictly less than the previous squared distance. All four points
+  must come from recorded observations/expressions; there is no hidden previous
+  sample, velocity estimate, wall clock or adapter lookup.
+
+Points are exactly three-element arrays of signed 64-bit integers `[x,y,z]`.
+Every subtraction, multiplication and sum must fit signed 64-bit arithmetic;
+malformed shapes, floats, unsigned out-of-range values and overflow fail closed,
+not saturate. Each call prepays 3 budget units for the bounded registry lookup,
+then 64 units before inspecting argument shapes or doing arithmetic (in addition
+to SDK expression/argument evaluation costs). Insufficient budget also fails
+closed. Existing watch-edge, law precedence, grants and replay semantics apply.
+These functions do not install or integrate Arc.
+
 Writable rule steps arrive only as canonical runtime-owned inbox rows with
 event kind `standing.rules`, authenticated sender equal to `writer`, and payload
 equal to one SDK `Watch`, `Unwatch`, `Law` or `Unlaw` step. Announce the row via
