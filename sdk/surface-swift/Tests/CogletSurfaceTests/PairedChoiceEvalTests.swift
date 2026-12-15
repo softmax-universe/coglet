@@ -174,7 +174,8 @@ final class PairedChoiceEvalTests: XCTestCase {
         try data.write(to: input)
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        process.arguments = ["python3", root.appendingPathComponent("tools/decision-eval/report.py").path, input.path]
+        process.currentDirectoryURL = root
+        process.arguments = ["python3", "-B", "-m", "tools.offline", "decision", "eval", input.path]
         let stdout = Pipe(), stderr = Pipe()
         process.standardOutput = stdout
         process.standardError = stderr

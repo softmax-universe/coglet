@@ -1,6 +1,7 @@
 """Recorded-only example; run with `uv run python examples/paired_choice_eval.py`.
 
-Pipe stdout to ../../tools/decision-eval/report.py - from this SDK directory.
+From this SDK directory, pipe stdout to:
+(cd ../.. && python3 -B -m tools.offline decision eval -)
 One both-correct, one disagreement, one both-wrong => worse accuracy 1/3.
 No model, action, scheduling, calibration or position-bias improvement claim.
 """

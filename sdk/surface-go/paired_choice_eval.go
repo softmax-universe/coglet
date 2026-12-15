@@ -7,7 +7,7 @@ import (
 )
 
 // PairedChoiceRecord is one local evaluation record accepted by
-// tools/decision-order. It deliberately excludes snapshots, probabilities and
+// tools.offline decision order. It deliberately excludes snapshots, probabilities and
 // confidence. It is not a wire message, grant, or calibrated performance claim.
 type PairedChoiceRecord struct {
 	CaseID     string   `json:"case_id"`

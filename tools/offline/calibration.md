@@ -23,6 +23,69 @@ Success exits 0. Redirect stdout yourself if you want to retain a report.
 Inputs must be regular UTF-8 JSONL files, one object per line; a final newline
 is optional. Empty files are valid; blank lines, BOMs and comments are not.
 
+## Export a recorded local mock fixture
+
+The operator-invoked `decision-calibration-export` binary in `coglet-llm` feeds
+this existing report directly. It never discovers journals or calls a provider.
+Use only explicitly supplied, caller-authorized local mock fixtures, not private
+production data. Selecting a path or identity is not new disclosure permission.
+The public library composition is `decide::calibration::{ExportRequest,
+export_fixture, read_manifest}`; `ExportRequest` contains the original `DecideAsk`
+and a map from every original question name to an exact versioned report identity.
+
+Run this complete synthetic example from the repository root (choose a new path):
+
+```sh
+cargo run --locked -p coglet-llm --example calibration_fixture -- /path/to/new-fixture
+cargo run --locked -p coglet-llm --bin decision-calibration-export -- --mock-journal /path/to/new-fixture/mock.sqlite --requests /path/to/new-fixture/requests.json > /path/to/new-fixture/decisions.jsonl
+python3 -B -m tools.offline decision calibration --decisions /path/to/new-fixture/decisions.jsonl --outcomes /path/to/new-fixture/outcomes.jsonl
+cargo test --locked -p coglet-llm --test decision_calibration
+```
+
+The example creates only synthetic data and an empty outcome file (zero label
+coverage, unknown accuracy). Label outcomes externally using the exported
+`decision_id` and identical `question`; the exporter never infers correctness.
+It preserves Choice/Score confidence and uses existing Noul certainty
+`max(P(true), P(false))`, not P(true) alone.
+
+The manifest is a JSON array of objects with exactly `request` and `questions`.
+`request` is the original journal request JSON (id, model, state, questions),
+not a normalized reconstruction. `questions` maps every original question name
+to an explicit versioned identity, e.g. `{"interrupt":"example.interrupt.v1"}`.
+Versions/semantics are caller-owned: the exporter isolates exact identities but
+cannot detect reuse of an identity after a semantic change. Manifest bytes must
+be canonical compact sorted-key JSON, optionally ending in one newline. Python
+can write it using `json.dumps(value, sort_keys=True, separators=(",", ":"),
+ensure_ascii=False, allow_nan=False)`; the example writes the same form in Rust.
+Duplicate keys, extra fields and noncanonical bytes refuse rather than silently
+normalizing an ambiguous original request.
+
+Close/checkpoint the fixture journal before exporting. The exporter opens an
+existing regular SQLite database in read-only immutable mode, refuses WAL/SHM/
+journal sidecars and never creates a database, schema or sidecar. It does not
+synchronize concurrent writers: the operator must provide a stable closed
+snapshot. It verifies each requested recording using existing exact-request
+replay validation; pending, missing, conflicting or corrupt records refuse the
+whole export, including when an earlier requested record was valid. Unselected
+recordings are neither discovered nor exported. No stdout bytes are written
+until the complete export passes. Failure exits 2 with a static diagnostic that
+never echoes a path, state, prompt, image, answer, usage or SQLite error.
+
+Output rows have exactly the report's three fields, without payload/usage.
+Decision IDs are domain-separated SHA-256 of length-prefixed UTF-8
+(request-id, original-question-name) tuples, retaining all 256 bits as lowercase
+hex. They are stable across exports and distinct across questions, without raw
+request IDs or ambiguous delimiter concatenation. This is identity hashing, not
+anonymization or a permission grant. Question identities themselves are explicit
+caller-authorized output and must not contain private payloads.
+
+Fixed limits: 16 MiB closed DB; 8 MiB manifest/original request total/output;
+256 requests; 32 questions per request (8,192 exported records); existing 1 MiB
+per-request/per-result replay limits. Oversized BLOB lengths are refused before
+loading them. Repeated request IDs refuse. All limits are implementation bounds,
+not new wire/ABI contracts or tuning knobs. The report and frozen journal schema
+are unchanged; this does not implement the source idea's broader learning loop.
+
 ## Explicit records
 
 Each decision has exactly these three fields:

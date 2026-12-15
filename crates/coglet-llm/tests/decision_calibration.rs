@@ -161,10 +161,10 @@ fn actual_journal_export_feeds_calibration_cli_with_expected_bins_and_coverage()
         })
         .collect();
     std::fs::write(&outcomes, labels).unwrap();
-    let report =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/decision-calibration/report.py");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let result = Command::new("python3")
-        .arg(report)
+        .current_dir(root)
+        .args(["-B", "-m", "tools.offline", "decision", "calibration"])
         .arg("--decisions")
         .arg(decisions)
         .arg("--outcomes")

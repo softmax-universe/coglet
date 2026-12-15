@@ -1,4 +1,4 @@
-"""Opt-in offline collection for tools/decision-eval/report.py; no I/O/effects.
+"""Opt-in offline collection for tools.offline decision eval; no I/O/effects.
 
 Inputs are caller-owned recordings, not authenticated observations or authority.
 Caller legality, freshness, grants, confidence routing and effect checks remain

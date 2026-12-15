@@ -400,7 +400,7 @@ cannot prove that two recordings actually observed the same state or are fresh.
 
 The collector validates both complete distributions with the existing decision
 helpers and emits only the five fields accepted by the existing
-[offline report](../../tools/decision-eval/README.md). It rejects changed case IDs,
+[offline report](../../tools/offline/eval.md). It rejects changed case IDs,
 truth or menus (the second menu must be the exact reversal), duplicate case IDs,
 malformed/failed answers and over-bound batches. All errors raise `ValueError`;
 no partial pair/batch is returned and no output is written. There must be 1..5000
@@ -423,7 +423,7 @@ occur in the collector.
 Run the recorded-only example from this directory:
 
 ```sh
-uv run --locked python examples/paired_choice_eval.py | python3 ../../tools/decision-eval/report.py -
+uv run --locked python examples/paired_choice_eval.py | (cd ../.. && python3 -B -m tools.offline decision eval -)
 uv run --locked pytest -q tests/test_paired_choice_eval.py
 ```
 

@@ -14,7 +14,7 @@ from coglet_surface.paired_choice_eval import (
 )
 
 ROOT = Path(__file__).resolve().parents[3]
-REPORT = ROOT / 'tools/decision-eval/report.py'
+REPORT = ['-B', '-m', 'tools.offline', 'decision', 'eval']
 
 
 def pair(case_id='case', labels=('a', 'b'), choices=('a', 'b'), confidence=0):
@@ -26,8 +26,8 @@ def pair(case_id='case', labels=('a', 'b'), choices=('a', 'b'), confidence=0):
 
 
 def report(data):
-    result = subprocess.run([sys.executable, str(REPORT), '-'], input=data,
-                            capture_output=True, text=True, check=True)
+    result = subprocess.run([sys.executable, *REPORT, '-'], input=data,
+                            capture_output=True, text=True, check=True, cwd=ROOT)
     return json.loads(result.stdout)
 
 
