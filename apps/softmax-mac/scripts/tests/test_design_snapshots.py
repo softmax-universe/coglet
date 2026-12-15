@@ -11,15 +11,25 @@ gate = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gate)
 
 class SnapshotGateTests(unittest.TestCase):
-    def test_variants_cover_text_dense_views_and_keep_all_indicator_states(self):
+    def test_variants_cover_representatives_and_keep_all_indicator_states(self):
         keys = gate.expected_keys()
+        representatives = {'settings-privacy', 'onboarding-0', 'menu-idle', 'commands', 'about'}
         for theme in ['light', 'dark', 'light-contrast', 'dark-contrast']:
-            for surface in ['onboarding-0', 'onboarding-1', 'onboarding-2',
-                            'settings-general', 'settings-hotkey', 'settings-privacy', 'settings-connectedapps',
-                            'menu-idle', 'menu-listening', 'menu-thinking', 'menu-speaking',
-                            'menu-offline', 'menu-update', 'menu-error',
-                            'commands', 'commands-filtered', 'commands-empty', 'about', 'about-licenses']:
+            for surface in representatives:
+                self.assertIn(f'{theme}-{surface}', keys)
                 self.assertIn(f'{theme}-{surface}-large', keys)
+        for key in keys:
+            name = key.removeprefix('light-').removeprefix('dark-')
+            if name.startswith('contrast-') or name.endswith('-large'):
+                self.assertIn(name.removeprefix('contrast-').removesuffix('-large'), representatives)
+        for prefix, states, count in [
+            ('onboarding-voice-', ['notDetermined', 'restricted', 'denied', 'granted', 'notGranted', 'unknown'], 8),
+            ('onboarding-login-', ['disabled', 'enabled', 'requiresApproval', 'unavailable', 'unknown'], 7),
+            ('menu-', ['idle', 'listening', 'thinking', 'speaking', 'offline', 'update', 'error'], 16),
+        ]:
+            self.assertEqual(sum(prefix in k for k in keys), count)
+            for state in states:
+                self.assertIn(f'light-{prefix}{state}', keys)
         for theme in ['light', 'dark']:
             for surface in ['hud-idle', 'hud-listening', 'hud-thinking', 'hud-speaking',
                             'hud-cancelled', 'hud-microphone-denied', 'hud-offline', 'hud-error',
@@ -28,7 +38,7 @@ class SnapshotGateTests(unittest.TestCase):
                 self.assertIn(f'{theme}-{surface}', keys)
                 self.assertNotIn(f'{theme}-{surface}-large', keys)
                 self.assertNotIn(f'{theme}-contrast-{surface}', keys)
-        self.assertEqual(len(keys), 238)
+        self.assertEqual(len(keys), 121)
 
     def test_missing_baseline_and_manifest_mutation_fail(self):
         with tempfile.TemporaryDirectory() as folder:

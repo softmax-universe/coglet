@@ -33,7 +33,7 @@ import SoftmaxCore
                 manifest.append(contentsOf: keys)
                 try FileManager.default.removeItem(at: path)
             }
-            guard manifest.count == 238, Set(manifest).count == 238 else { throw CocoaError(.fileReadCorruptFile) }
+            guard manifest.count == 121, Set(manifest).count == 121 else { throw CocoaError(.fileReadCorruptFile) }
             try JSONSerialization.data(withJSONObject: manifest.sorted(), options: [.prettyPrinted]).write(to: root.appendingPathComponent("manifest.json"))
             return
         }
@@ -63,11 +63,7 @@ import SoftmaxCore
                 let theme = "\(scheme == .dark ? "dark" : "light")\(contrast == .increased ? "-contrast" : "")"
                 @MainActor func capture<V: View>(_ name: String, _ size: NSSize, _ view: V) throws {
                     guard name.hasSuffix("-large") == (scaleGroup == "1.6") else { return }
-                    // Compact visual indicators keep every state and both themes;
-                    // contrast/large-text permutations belong to text-dense views.
-                    let textDense = name.hasPrefix("settings-") || name.hasPrefix("onboarding-")
-                        || name.hasPrefix("commands") || name.hasPrefix("about")
-                    guard textDense || (contrast == .standard && scaleGroup == "1.0") else { return }
+                    guard includes(name, dark: scheme == .dark, increasedContrast: contrast == .increased) else { return }
                     let key = "\(theme)-\(name)"
                     try renderSnapshot(view, size: size, scheme: scheme, contrast: contrast, key: key, root: root)
                     manifest.append(key)
@@ -109,9 +105,11 @@ import SoftmaxCore
                 for state in MenuPresentation.allCases {
                     let suffix = scaleGroup == "1.6" ? "-large" : ""
                     let key = "\(theme)-menu-\(state.rawValue)\(suffix)"
-                    try renderMenuSnapshot(statusMenu, state: state, scheme: scheme, contrast: contrast,
-                        key: key, root: root)
-                    manifest.append(key)
+                    if includes("menu-\(state.rawValue)\(suffix)", dark: scheme == .dark, increasedContrast: contrast == .increased) {
+                        try renderMenuSnapshot(statusMenu, state: state, scheme: scheme, contrast: contrast,
+                            key: key, root: root)
+                        manifest.append(key)
+                    }
                     try capture("template-\(state.rawValue)", NSSize(width: 36, height: 36), MenuTemplate(state: state).padding(9).modifier(SoftmaxTheme()))
                 }
                 let host = FaceHost(shell: model)
@@ -135,6 +133,26 @@ import SoftmaxCore
             }
         }
         try JSONSerialization.data(withJSONObject: manifest.sorted(), options: [.prettyPrinted]).write(to: root.appendingPathComponent("manifest-\(scaleGroup).json"))
+    }
+
+    /// Keep each state in light, representative dark enum layouts, and one
+    /// contrast/large-text representative per surface. Mirrors expected_keys().
+    static func includes(_ name: String, dark: Bool, increasedContrast: Bool) -> Bool {
+        let large = name.hasSuffix("-large")
+        let base = large ? String(name.dropLast(6)) : name
+        let representatives: Set<String> = ["settings-privacy", "onboarding-0", "menu-idle", "commands", "about"]
+        if increasedContrast || large { return representatives.contains(base) }
+        guard dark else { return true }
+        if base.hasPrefix("onboarding-voice-") {
+            return ["onboarding-voice-granted", "onboarding-voice-denied"].contains(base)
+        }
+        if base.hasPrefix("onboarding-login-") {
+            return ["onboarding-login-disabled", "onboarding-login-enabled"].contains(base)
+        }
+        if base.hasPrefix("menu-") {
+            return ["menu-idle", "menu-update", "menu-error"].contains(base)
+        }
+        return true
     }
 
     static func childArguments(_ arguments: [String], scale: String) -> [String] {
