@@ -442,6 +442,55 @@ See [Box validation and confidence routing](BOX.md) for the optional direct-impo
 answer bindings, and a runnable value-only example. This adds no provider or wire
 support and does not change the top-level SDK exports.
 
+## Offline skill capsule trials
+
+`coglet_surface.skill_capsule.compile_skill_capsule(recorded_bytes)` is an
+opt-in, direct-import utility. It compiles caller-supplied successful archived
+JSON into a `SkillCapsule`; `capsule.replay(params_bytes, state_bytes)` performs
+pure offline transitions. See the self-contained [example](examples/skill_capsule.py):
+
+```sh
+uv run --locked python examples/skill_capsule.py
+uv run --locked pytest -q tests/test_skill_capsule.py
+```
+
+The recording has exactly `sourceSkill` (a lowercase `sha256:` content digest),
+`parameters` (string/boolean/safe-integer slot types), `bindings`, `steps` and
+`residual`. Each step has `region` (`op`, `args`, `pre`, `post`, `writes`) and
+`recorded` (`args`, `before`, `after`). Expressions have one tag: `param`,
+`state` (path), `literal` (JSON), or `record` (named expressions). Guards are
+`{path, equals}`; writes are `{path, value}`. Every parameter slot must be used,
+recordings must be continuous, and templates must reproduce actual arguments
+and snapshots. Duplicate JSON keys, invalid Unicode, unknown fields and
+ungrounded recordings refuse with `ValueError`, without a partial capsule.
+This checks consistency, not authenticity; callers own the retained archive.
+
+Bounds match the Go trial: 64 KiB per raw/expanded JSON value, 2..64 regions,
+1..32 parameters, pre/post guards and writes, 1..16 path components, expression
+depth 16, JSON depth 128, and 4000 UTF-16 units of residual instructions. Input
+APIs accept only `bytes`. JSON numbers use finite binary64 semantics; integer
+parameters are limited to ±(2**53-1). Hashes use sorted UTF-16 object keys and
+Go/Node-compatible JSON spelling, and are content identities, not signatures
+or runtime `/data` hashes. Literal JSON is data, never evaluated as code.
+
+Results expose `status`, independent `state`, `state_hash`, a tuple of action
+descriptions and optional `residual`. All RHS expressions and action arguments
+read a region's entry snapshot; writes commit only when every write, bound and
+postguard succeeds. A guard/binding failure preserves that entry state, emits
+no action for the failed region, and returns explicit residual instructions,
+source-skill digest, region index, reason, params and state. Earlier successful
+regions remain in the offline result. Invalid replay inputs instead raise
+`ValueError` with no result. Mutable result snapshots never alias the capsule,
+other result fields or caller inputs; callers must not mutate private attributes.
+
+There are no callbacks, action/model dispatch, grants, source fetches,
+installation, signatures, automatic hooks, or file/network I/O in this API.
+`llm.complete` in residual data is not a dispatched request or permission. The
+caller explicitly chooses fallback and rechecks current legality/grants before
+any separate effect. This usable SDK trial neither implements Factory promotion
+nor qualifies runtime replay/cross-model efficiency, and leaves the broader
+[skill capsule idea](../../docs/ideas/execution-grounded-skill-capsules.md) open.
+
 ## Reference-device scope
 
 `ReferenceDevice` is an explicit no-visual semantic expression renderer plus
