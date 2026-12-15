@@ -67,6 +67,46 @@ These pure helpers do not check grants or ongoing legality, execute native
 callbacks/actions, retry, fetch recordings, or perform IO. The caller retains
 all those responsibilities and explicitly decides what fallback means.
 
+## Optional local planning prompts
+
+`PlanningPrompt` is an opt-in local helper that builds the gateway's existing
+two-string `{system, user}` input (`coglet-llm` `request_body`: exactly those
+keys, both strings). It ports the stable-prefix layout from
+[think scheduling and prefix cache](../../docs/ideas/think-scheduling-and-prefix-cache.md)
+(#381) already implemented for Rust in `sdk/fast-loop`. It does no I/O, does
+not talk to a provider, does not grant verbs, adds no wire fields, and makes
+no cache-hit or authority claims. Callers still bound inputs and validate
+parsed replies against the current kit.
+
+System JSON uses fixed field order: standing identity, instructions, ordered
+kit, fixed reply schema. Kit order is preserved, never sorted. Nested object
+keys (including Unicode keys) are sorted by UTF-8 bytes so the same map always
+emits the same bytes. Quotes, backslashes and ASCII controls use JSON escapes;
+other UTF-8, including `é`, is emitted raw; invalid Go string bytes become U+FFFD. User JSON is observations, events,
+goals and the running program — the volatile tail. Changing only the tail
+leaves the system bytes identical.
+
+```go
+p := surface.PlanningPrompt{
+    Identity: "planner é", Instructions: "Use the kit. Return only the fixed reply schema.",
+    Kit: []string{"walk", "look"},
+    ReplySchema: surface.PlanningObject(map[string]surface.PlanningJSON{
+        "type": surface.PlanningString("object"),
+        "required": surface.PlanningArray(surface.PlanningString("steps")),
+    }),
+    Observations: surface.PlanningObject(map[string]surface.PlanningJSON{"tick": surface.PlanningInt(1)}),
+    Events: surface.PlanningArray(surface.PlanningInt(1)),
+    Goals: surface.PlanningArray(surface.PlanningString("goal 1")),
+    Program: surface.PlanningObject(map[string]surface.PlanningJSON{"cursor": surface.PlanningInt(1)}),
+}
+in := p.GatewayInput() // keys: "system", "user"
+_ = in
+```
+
+```sh
+go test . -run '^TestPlanningPrompt'
+```
+
 ## Host integration
 
 ```go
