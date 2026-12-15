@@ -33,6 +33,8 @@ struct Descriptor {
 pub struct Overlay {
     pub files: BTreeMap<String, Vec<u8>>,
     pub calls: Vec<Value>,
+    /// Every `llm` import attempt, including refused ones (which `calls` omits).
+    pub llm_attempts: usize,
     result: u32,
     descriptors: BTreeMap<u32, Descriptor>,
     next_fd: u32,
@@ -66,6 +68,7 @@ impl Host for Overlay {
         if module == "coglet_v0" && matches!(name, "timer" | "emit" | "llm" | "log") && a.len() == 2
         {
             let bytes = m.read(word(a, 0)?, word(a, 1)?)?;
+            self.llm_attempts += usize::from(name == "llm");
             let result = if name == "llm" { self.result } else { 0 };
             if result == 0 {
                 self.calls
@@ -301,6 +304,7 @@ impl Overlay {
         Self {
             files,
             calls: vec![],
+            llm_attempts: 0,
             result: if refuse { 3 } else { 0 },
             descriptors: BTreeMap::new(),
             next_fd: 6,
