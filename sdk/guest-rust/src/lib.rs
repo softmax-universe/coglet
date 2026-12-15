@@ -8,9 +8,11 @@ pub mod speech_act;
 pub mod r#box;
 pub mod composite_score;
 pub mod decision;
+pub mod paired_choice_eval;
 pub mod recall_selection;
 pub mod score;
 pub mod tool_deferral;
+pub mod tool_overhead;
 pub mod weighted_score;
 
 #[cfg(feature = "async-read")]
