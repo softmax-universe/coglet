@@ -2,6 +2,7 @@
 //!
 //! See `README.md` for scope, guarantees and the list of open qualification gates.
 
+pub mod attention_context;
 pub mod backend;
 pub mod catalog;
 pub mod codec;
