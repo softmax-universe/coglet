@@ -132,11 +132,7 @@ pub fn render(text: &str, reader: &str, names: &[Name<'_>]) -> Result<String, Er
                         || (output.len() >= 2
                             && output.last() == Some(&b' ')
                             && matches!(output[output.len() - 2], b'.' | b'!' | b'?'));
-                    if boundary {
-                        "You"
-                    } else {
-                        "you"
-                    }
+                    if boundary { "You" } else { "you" }
                 } else {
                     lookup.get(id).copied().unwrap_or(id)
                 };

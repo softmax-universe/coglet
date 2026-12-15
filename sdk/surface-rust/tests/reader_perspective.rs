@@ -1,4 +1,4 @@
-use coglet_surface_rust::reader_perspective::{render, Error, Name, MAX_OUTPUT_BYTES};
+use coglet_surface_rust::reader_perspective::{Error, MAX_OUTPUT_BYTES, Name, render};
 
 fn name<'a>(id: &'a str, display_name: &'a str) -> Name<'a> {
     Name { id, display_name }
