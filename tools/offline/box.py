@@ -3,8 +3,9 @@
 import hashlib
 import io
 from fractions import Fraction
+import sys
 
-from .common import InputError, buffered_jsonl, decode
+from .common import InputError, buffered_jsonl, decode, canonical, regular_file, threshold as _threshold
 
 SCALE = 1_000_000
 MAX_DIMENSION = 2**31 - 1
@@ -152,3 +153,40 @@ def evaluate(records, basis, confidence_thresholds, iou_threshold):
             "summary": {"records": total, "predicted": len(predictions),
                         "abstained": abstained, "missing": missing},
             "routing": routes, "records": rows}
+
+
+def configure(parser):
+    parser.add_argument("input", help="caller-supplied regular UTF-8 JSONL file, or - for stdin")
+    parser.add_argument("--confidence-threshold-millionths", type=_threshold, action="append",
+                        required=True, help="repeat for up to 32 supplied routing thresholds")
+    parser.add_argument("--iou-threshold-millionths", type=_threshold, required=True)
+
+
+def run(args):
+    try:
+        if len(args.confidence_threshold_millionths) > MAX_THRESHOLDS:
+            raise InputError("too many confidence thresholds")
+        if args.input == "-":
+            records, basis = read_records(sys.stdin.buffer)
+        else:
+            with regular_file(args.input, MAX_BYTES) as source:
+                records, basis = read_records(source)
+        result = evaluate(records, basis, args.confidence_threshold_millionths,
+                          args.iou_threshold_millionths)
+    except (InputError, OSError):
+        print("error: invalid, unreadable or over-limit input; no report produced", file=sys.stderr)
+        return 2
+    # Only this command changes the interpreter's decimal-output guard.
+    # Exact aggregate fractions can exceed its default 4300 digits even though
+    # every input integer is bounded by _integer. Do this after full validation,
+    # restore the process setting, and keep all JSON input conversions guarded.
+    old_limit = sys.get_int_max_str_digits() if hasattr(sys, "get_int_max_str_digits") else None
+    try:
+        if old_limit is not None:
+            sys.set_int_max_str_digits(0)
+        output = canonical(result)
+    finally:
+        if old_limit is not None:
+            sys.set_int_max_str_digits(old_limit)
+    print(output)
+    return 0

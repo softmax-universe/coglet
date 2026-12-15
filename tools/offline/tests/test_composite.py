@@ -197,3 +197,7 @@ class CompositeTests(unittest.TestCase):
             self.assertEqual(invalid.stdout, b"")
             self.assertIn(b"decision-composite:", invalid.stderr)
             self.assertEqual({p.name: p.read_bytes() for p in root.iterdir()}, before)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -2,8 +2,10 @@
 
 import argparse
 import json
+from pathlib import Path
+import sys
 
-from .common import InputError, integer_records
+from .common import InputError, decision_lines, decode, canonical, threshold as _threshold
 
 SCALE = 1_000_000
 BIN_WIDTH = 100_000
@@ -26,23 +28,26 @@ def read_records(path, kind):
     fields = {"decision_id", "question"}
     fields.add("confidence_millionths" if kind == "decisions" else "correct")
     records = {}
-    for location, record in integer_records(path, MAX_BYTES, MAX_LINE_BYTES, MAX_RECORDS, kind=kind):
-        try:
-            if not isinstance(record, dict) or set(record) != fields:
-                raise InputError("record has missing or unknown fields")
-            identity = _name(record["decision_id"])
-            _name(record["question"])
-            if identity in records:
-                raise InputError("duplicate decision/outcome identity")
-            if kind == "decisions":
-                confidence = record["confidence_millionths"]
-                if type(confidence) is not int or not 0 <= confidence <= SCALE:
-                    raise InputError("confidence must be integer millionths in 0..1000000")
-            elif record["correct"] is not None and type(record["correct"]) is not bool:
-                raise InputError("correct must be true, false, or null")
-        except InputError as error:
-            raise InputError(f"{location}: {error}") from error
-        records[identity] = record
+    with decision_lines(path, MAX_BYTES, MAX_LINE_BYTES, MAX_RECORDS,
+                        kind="inputs must be regular files") as rows:
+        for line_number, line in enumerate(rows, 1):
+            try:
+                record = decode(line)
+                if not isinstance(record, dict) or set(record) != fields:
+                    raise InputError("record has missing or unknown fields")
+                identity = _name(record["decision_id"])
+                _name(record["question"])
+                if identity in records:
+                    raise InputError("duplicate decision/outcome identity")
+                if kind == "decisions":
+                    confidence = record["confidence_millionths"]
+                    if type(confidence) is not int or not 0 <= confidence <= SCALE:
+                        raise InputError("confidence must be integer millionths in 0..1000000")
+                elif record["correct"] is not None and type(record["correct"]) is not bool:
+                    raise InputError("correct must be true, false, or null")
+            except (ValueError, UnicodeError, RecursionError) as error:
+                raise InputError(f"{kind} line {line_number}: {error}") from error
+            records[identity] = record
     return records
 
 
@@ -53,7 +58,7 @@ def _ratio(numerator, denominator):
     return (2 * numerator + denominator) // (2 * denominator)
 
 
-class Thresholds(argparse.Action):
+class _Thresholds(argparse.Action):
     def __call__(self, parser, namespace, value, option_string=None):
         values = list(getattr(namespace, self.dest) or ())
         if len(values) >= MAX_THRESHOLDS:
@@ -188,3 +193,29 @@ def text_report(report):
                 f"acted_accuracy={number(row['acted_observed_accuracy_millionths'])}"
             )
     return "\n".join(lines) + "\n"
+
+
+def configure(parser):
+    parser.add_argument("--decisions", required=True, type=Path)
+    parser.add_argument("--outcomes", required=True, type=Path)
+    parser.add_argument("--format", choices=("json", "text"), default="json")
+    parser.add_argument(
+        "--threshold-millionths", dest="thresholds", action=_Thresholds,
+        type=_threshold, default=(), metavar="INTEGER",
+        help=f"descriptive confidence >= cutoff report; repeat at most {MAX_THRESHOLDS} times",
+    )
+
+
+def run(args):
+    try:
+        decisions = read_records(args.decisions, "decisions")
+        outcomes = read_records(args.outcomes, "outcomes")
+        report = build_report(decisions, outcomes, args.thresholds)
+    except (OSError, InputError) as error:
+        print(f"calibration: {error}", file=sys.stderr)
+        return 2
+    if args.format == "json":
+        print(canonical(report, indent=2))
+    else:
+        print(text_report(report), end="")
+    return 0

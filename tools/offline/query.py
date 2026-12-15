@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import stat
 import struct
+import sys
 
 from .common import canonical, decode, unique_keys
 
@@ -377,3 +378,30 @@ def query_file(path, *, start=0, end=None, kind=None, event_source=None,
     output = dump(result) + b'\n'
     require(len(output) <= limits['output_bytes'], 'output byte budget exhausted')
     return output
+
+
+def configure(parser):
+    parser.add_argument('archive', help='one explicitly selected exported JSON file')
+    parser.add_argument('--start-step', type=int, default=0, help='inclusive (default 0)')
+    parser.add_argument('--end-step', type=int, help='exclusive (default archive length)')
+    parser.add_argument('--event-kind', help='exact event kind')
+    parser.add_argument('--event-source', help='exact event envelope source')
+    parser.add_argument('--correlation-id', help='exact event envelope correlation_id')
+    parser.add_argument('--contains', help='literal substring of canonical event JSON; no regex')
+    parser.add_argument('--count', action='store_true')
+    for name, ceiling in LIMITS.items():
+        parser.add_argument('--max-' + name.replace('_', '-'), type=int, default=ceiling)
+
+
+def run(args):
+    try:
+        output = query_file(args.archive, start=args.start_step, end=args.end_step,
+                            kind=args.event_kind, event_source=args.event_source,
+                            correlation_id=args.correlation_id, contains=args.contains, count=args.count,
+                            **{k: getattr(args, 'max_' + k) for k in LIMITS})
+    except (Refusal, OSError, ValueError, TypeError, KeyError, RecursionError, OverflowError):
+        # Never echo a parser exception: it may contain private input fragments.
+        print('journal-query: refused invalid, unsupported or over-budget export/query', file=sys.stderr)
+        return 2
+    sys.stdout.buffer.write(output)  # no success bytes until every check passes
+    return 0

@@ -199,3 +199,7 @@ class CliTests(unittest.TestCase):
                                     capture_output=True, text=True, check=False)
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(result.stdout, "")
+
+
+if __name__ == "__main__":
+    unittest.main()

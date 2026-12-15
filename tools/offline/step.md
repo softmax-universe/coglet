@@ -3,8 +3,8 @@
 Python standard library only. Run from the repository root:
 
 ```sh
-python3 -m tools.offline cost step INPUT.jsonl --json --expected-steps 100
-python3 -m tools.offline cost step INPUT.jsonl --expected-steps 100
+python3 -B -m tools.offline cost step INPUT.jsonl --json --expected-steps 100
+python3 -B -m tools.offline cost step INPUT.jsonl --expected-steps 100
 ```
 
 The reporter opens the UTF-8 JSONL input read-only. It validates every row before

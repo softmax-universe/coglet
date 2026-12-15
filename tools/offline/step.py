@@ -3,8 +3,10 @@
 import argparse
 import json
 import re
+from pathlib import Path
+import sys
 
-from .common import decode, unique_keys
+from .common import decode, unique_keys, canonical
 
 PROVENANCE = (
     "schema_version", "run_id", "source_commit", "host", "engine", "workload",
@@ -121,11 +123,28 @@ def positive_integer(text):
     return value
 
 
-def render_text(result):
-    lines = ["Provenance: " + json.dumps(result["provenance"], sort_keys=True),
-             f"Warmup: {result['warmup_count']}; measured: {result['measured_count']}; "
-             f"measured missed slots: {result['missed_slots']}"]
-    for name in ("step_ns", "event_to_effect_ns"):
-        stats = result[name]
-        lines.append(f"{name}: p50={stats['p50']} p99={stats['p99']} max={stats['max']}")
-    return "\n".join(lines) + "\n"
+def configure(parser):
+    parser.add_argument("input", type=Path, help="raw UTF-8 JSONL v1 samples (read only)")
+    parser.add_argument("--json", action="store_true", help="emit a JSON report")
+    parser.add_argument("--expected-steps", type=positive_integer,
+                        help="reject fewer than N measured samples; warmup does not count")
+
+
+def run(args):
+    try:
+        with args.input.open(encoding="utf-8") as source:
+            result = report(source, args.expected_steps)
+    except (OSError, UnicodeError, InvalidRun) as error:
+        reason = str(error) if isinstance(error, InvalidRun) else "cannot read UTF-8 input"
+        print(f"step-cost: {reason}", file=sys.stderr)
+        return 1
+    if args.json:
+        print(canonical(result, compact=False))
+    else:
+        print("Provenance: " + json.dumps(result["provenance"], sort_keys=True))
+        print(f"Warmup: {result['warmup_count']}; measured: {result['measured_count']}; "
+              f"measured missed slots: {result['missed_slots']}")
+        for name in ("step_ns", "event_to_effect_ns"):
+            stats = result[name]
+            print(f"{name}: p50={stats['p50']} p99={stats['p99']} max={stats['max']}")
+    return 0

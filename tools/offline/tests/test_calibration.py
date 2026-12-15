@@ -296,3 +296,7 @@ class CalibrationTests(unittest.TestCase):
             self.assertEqual(main([*ARGS, "--decisions", str(self.root / "absent"),
                                           "--outcomes", str(paths[1])]), 2)
         self.assertEqual(stdout.getvalue(), "")
+
+
+if __name__ == "__main__":
+    unittest.main()

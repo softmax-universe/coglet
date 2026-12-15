@@ -214,3 +214,7 @@ class ReportTests(unittest.TestCase):
                                         capture_output=True, timeout=3)
                 self.assertEqual(result.returncode, 2, result.stderr)
                 self.assertEqual(result.stdout, b"")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -46,7 +46,7 @@ jobs:
       - name: Run generic Observer and Coach offline tests
         run: node --test tools/observer/test/*.test.mjs
       - name: Run all offline report tests
-        run: python3 -m unittest discover -s tools/offline -v
+        run: python3 -B -m unittest discover -s tools/offline -v
       - name: Run Cogent strategy skill tests
         if: hashFiles('skills/**/*.mjs', 'skills/**/*.js') != ''
         run: |

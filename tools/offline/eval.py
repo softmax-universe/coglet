@@ -1,8 +1,9 @@
 """Offline paired-order decision scoring; no provider or runtime integration."""
 
 import json
+import sys
 
-from .common import InputError, buffered_jsonl, decode
+from .common import InputError, buffered_jsonl, decode, canonical
 
 MAX_INPUT_BYTES = 4 * 1024 * 1024
 MAX_RECORDS = 10_000
@@ -114,3 +115,24 @@ def render_text(report):
                      f"disagreement={int(row['disagreement'])} "
                      f"choices={json.dumps(row['choices'], sort_keys=True, ensure_ascii=True)}")
     return "\n".join(lines)
+
+
+def configure(parser):
+    parser.add_argument("input", help="UTF-8 JSONL file, or - for stdin")
+    parser.add_argument("--format", choices=("json", "text"), default="json")
+
+
+def run(args):
+    try:
+        if args.input == "-":
+            records = load_records(sys.stdin.buffer)
+        else:
+            with open(args.input, "rb") as stream:
+                records = load_records(stream)
+        report = evaluate(records)
+    except (OSError, InputError) as exc:
+        print(f"decision-eval: {exc}", file=sys.stderr)
+        return 2
+    print(canonical(report, compact=False)
+          if args.format == "json" else render_text(report))
+    return 0

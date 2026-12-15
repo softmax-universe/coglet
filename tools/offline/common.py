@@ -105,16 +105,10 @@ def lines(stream, maximum, line_limit, record_limit=None, *, error=InputError,
         yield raw
 
 
-def integer_records(path, maximum, line_limit, record_limit, *, kind=""):
-    """Validate framing and decode one integer-only decision record at a time."""
-    regular = "inputs must be regular files" if kind else "input must be a regular file"
+@contextmanager
+def decision_lines(path, maximum, line_limit, record_limit, *, kind="input must be a regular file"):
+    """Keep the regular file open only while its bounded records are consumed."""
     limit = "input exceeds byte or line limit"
-    with regular_file(path, maximum, kind=regular) as source:
-        rows = lines(source, maximum, line_limit, record_limit, byte_error=limit,
-                     line_error=limit, record_error="input exceeds record limit")
-        for number, raw in enumerate(rows, 1):
-            label = f"{kind} line {number}" if kind else f"line {number}"
-            try:
-                yield label, decode(raw)
-            except (ValueError, RecursionError) as error:
-                raise InputError(f"{label}: {error}") from error
+    with regular_file(path, maximum, kind=kind) as source:
+        yield lines(source, maximum, line_limit, record_limit, byte_error=limit,
+                    line_error=limit, record_error="input exceeds record limit")

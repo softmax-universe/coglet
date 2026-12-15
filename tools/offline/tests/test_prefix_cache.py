@@ -253,3 +253,7 @@ class CLITests(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertNotIn(SECRET.encode(), result.stderr)
         self.assertEqual(result.stdout, b"")
+
+
+if __name__ == "__main__":
+    unittest.main()

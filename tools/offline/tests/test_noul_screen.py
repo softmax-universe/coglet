@@ -219,3 +219,7 @@ class ReportTests(unittest.TestCase):
                      ["--threshold", "1", "--unknown"]):
             result = subprocess.run(command + args, capture_output=True, timeout=5)
             self.assertEqual((result.returncode, result.stdout), (2, b""))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -262,3 +262,7 @@ class ParserAndCliTests(unittest.TestCase):
              patch("subprocess.Popen", side_effect=AssertionError("process")), \
              patch("os.system", side_effect=AssertionError("process")):
             self.assertEqual(evaluate([record()])["summary"]["predicted"], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,6 +1,7 @@
 """Bounded, offline paired-order Choice evaluation; no inference or effects."""
+import sys
 
-from .common import InputError as InvalidInput, decode, lines, unique_keys
+from .common import InputError as InvalidInput, decode, lines, unique_keys, canonical
 
 MAX_INPUT_BYTES = 8 * 1024 * 1024
 MAX_LINE_BYTES = 64 * 1024
@@ -106,3 +107,18 @@ def report(stream):
         "disagreement_count": fraction(disagreements, n),
         "position_following_count": fraction(position_following, n),
     }
+
+
+def configure(parser):
+    parser.add_argument("input", help="read-only UTF-8 JSONL recorded Choice pairs")
+
+
+def run(args):
+    try:
+        with open(args.input, "rb") as source:
+            result = report(source)
+    except (OSError, InvalidInput) as exc:
+        print("decision-order: " + str(exc), file=sys.stderr)
+        return 2
+    print(canonical(result))
+    return 0

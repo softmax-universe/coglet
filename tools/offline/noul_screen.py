@@ -2,8 +2,9 @@
 
 import argparse
 import json
+import sys
 
-from .common import InputError, integer_records
+from .common import InputError, decision_lines, decode, format_json
 
 SCALE = 1_000_000
 MAX_BYTES = 8 * 1024 * 1024
@@ -24,27 +25,29 @@ def _name(value):
 def read_records(path):
     """Read only the explicit regular file, with bounds before JSON allocation."""
     records, identities, questions = [], set(), set()
-    for location, record in integer_records(path, MAX_BYTES, MAX_LINE_BYTES, MAX_RECORDS):
-        try:
-            if type(record) is not dict or set(record) != FIELDS:
-                raise InputError("record has missing or unknown fields")
-            _name(record["case_id"])
-            _name(record["question"])
-            p = record["p_true_millionths"]
-            if type(p) is not int or not 0 <= p <= SCALE:
-                raise InputError("p_true_millionths must be integer 0..1000000")
-            label = record["should_call"]
-            if label is not None and type(label) is not bool:
-                raise InputError("should_call must be true, false, or null")
-            if record["case_id"] in identities:
-                raise InputError("duplicate case_id")
-            if record["question"] not in questions and len(questions) >= MAX_QUESTIONS:
-                raise InputError("input exceeds question limit")
-        except InputError as error:
-            raise InputError(f"{location}: {error}") from error
-        identities.add(record["case_id"])
-        questions.add(record["question"])
-        records.append(record)
+    with decision_lines(path, MAX_BYTES, MAX_LINE_BYTES, MAX_RECORDS) as rows:
+        for line in rows:
+            try:
+                record = decode(line)
+                if type(record) is not dict or set(record) != FIELDS:
+                    raise InputError("record has missing or unknown fields")
+                _name(record["case_id"])
+                _name(record["question"])
+                p = record["p_true_millionths"]
+                if type(p) is not int or not 0 <= p <= SCALE:
+                    raise InputError("p_true_millionths must be integer 0..1000000")
+                label = record["should_call"]
+                if label is not None and type(label) is not bool:
+                    raise InputError("should_call must be true, false, or null")
+                if record["case_id"] in identities:
+                    raise InputError("duplicate case_id")
+                if record["question"] not in questions and len(questions) >= MAX_QUESTIONS:
+                    raise InputError("input exceeds question limit")
+            except (ValueError, UnicodeError, RecursionError) as error:
+                raise InputError(f"line {len(records) + 1}: {error}") from error
+            identities.add(record["case_id"])
+            questions.add(record["question"])
+            records.append(record)
     return records
 
 
@@ -123,3 +126,22 @@ class ThresholdAction(argparse.Action):
             raise InputError("threshold must be decimal integer millionths")
         values.append(int(value))
         setattr(namespace, self.dest, values)
+
+
+def configure(parser):
+    parser.add_argument("--input", required=True, help="explicit local JSONL file")
+    parser.add_argument("--threshold", required=True, action=ThresholdAction,
+                        help="integer millionths; repeat 1..32 times")
+    parser.add_argument("--format", choices=("json", "text"), default="json")
+
+
+def run(args):
+    try:
+        thresholds = validate_thresholds(args.threshold)
+        report = build_report(read_records(args.input), thresholds)
+        output = format_json(report) if args.format == "json" else render_text(report)
+    except (InputError, OSError, ValueError, RecursionError) as error:
+        print(f"noul-screen: {error}", file=sys.stderr)
+        return 2
+    sys.stdout.write(output)
+    return 0

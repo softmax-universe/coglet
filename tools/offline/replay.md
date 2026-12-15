@@ -13,8 +13,8 @@ The broader production compaction/trimming/tool-deferral idea is not shipped.
 From the repository root:
 
 ```sh
-python3 -m tools.offline replay tools/offline/synthetic.jsonl
-python3 -m tools.offline replay /path/to/export.normalized.jsonl --ceiling-percent 90
+python3 -B -m tools.offline replay tools/offline/synthetic.jsonl
+python3 -B -m tools.offline replay /path/to/export.normalized.jsonl --ceiling-percent 90
 ```
 
 Output is JSONL on stdout; diagnostics go to stderr. Exit 0 means a complete
@@ -31,8 +31,8 @@ normalize sensitive exports locally rather than adding secrets to this schema.
 Both ceilings are required; equal policies are allowed:
 
 ```sh
-python3 -m tools.offline replay --compare /path/to/export.normalized.jsonl --ceiling-a 90 --ceiling-b 80
-python3 -m tools.offline replay --compare tools/offline/synthetic.jsonl --ceiling-a 90 --ceiling-b 80
+python3 -B -m tools.offline replay --compare /path/to/export.normalized.jsonl --ceiling-a 90 --ceiling-b 80
+python3 -B -m tools.offline replay --compare tools/offline/synthetic.jsonl --ceiling-a 90 --ceiling-b 80
 ```
 
 This read-only CLI uses the same bounded reader, schema validation and `Replay`

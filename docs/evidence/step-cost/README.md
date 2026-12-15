@@ -35,7 +35,7 @@ these classes in the active spec. A synthetic 10 Hz result must not close
 On Linux x86_64 host `hermes-worker-a2`, rustc 1.100.0, cargo 1.100.0:
 
 - `python3 scripts/check_structure.py`: 0 findings.
-- `python3 -m unittest tools.offline.tests.test_step -v`: 14 tests pass.
+- `python3 -B -m unittest tools.offline.tests.test_step -v`: 14 tests pass.
 
 - `cargo test --locked -p coglet-runtime --features native-engine --lib`:
   534 passed, 0 failed, 7 ignored (356.67 s).
@@ -51,7 +51,7 @@ On Linux x86_64 host `hermes-worker-a2`, rustc 1.100.0, cargo 1.100.0:
 probe; [report JSON](linux-worker-a2-10hz.report.json) is stdout from:
 
 ```sh
-python3 -m tools.offline cost step docs/evidence/step-cost/linux-worker-a2-10hz.jsonl --json --expected-steps 100
+python3 -B -m tools.offline cost step docs/evidence/step-cost/linux-worker-a2-10hz.jsonl --json --expected-steps 100
 ```
 
 Full source commit: `ab3628c39a7e69ae139e34f42d42d152fcd016d1`.

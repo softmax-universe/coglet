@@ -23,8 +23,8 @@ Explicitly decompress this one selected fixture outside the CLI:
 
 ```sh
 python3 -c 'import lzma,pathlib; pathlib.Path("gridbot-export.json").write_bytes(lzma.decompress(pathlib.Path("tools/visualizer/native/fixtures/m2-gridbot-trace.json.xz").read_bytes()))'
-python3 -m tools.offline journal-query gridbot-export.json --start-step 1 --end-step 8 --event-kind sim.gridbot_state
-python3 -m tools.offline journal-query gridbot-export.json --contains '"done":true' --count
+python3 -B -m tools.offline journal-query gridbot-export.json --start-step 1 --end-step 8 --event-kind sim.gridbot_state
+python3 -B -m tools.offline journal-query gridbot-export.json --contains '"done":true' --count
 ```
 
 The first command returns four observations at steps 1, 3, 5, 7, preserving every
@@ -96,8 +96,8 @@ Do not use private production exports without existing operator authorization.
 ```sh
 python3 scripts/check_structure.py
 # Explicitly GENERATED test data, not a runtime successful execution sample:
-python3 -m tools.offline.tests.test_query --generate generated-1000.json
-python3 -m tools.offline journal-query generated-1000.json --start-step 100 --end-step 900 --contains 雪 --count
+python3 -B -m tools.offline.tests.test_query --generate generated-1000.json
+python3 -B -m tools.offline journal-query generated-1000.json --start-step 100 --end-step 900 --contains 雪 --count
 ```
 
 The generator produces a full schema/integrity-valid archive using existing

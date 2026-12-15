@@ -4,7 +4,9 @@ import hashlib
 import io
 import json
 from pathlib import Path
+import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -36,6 +38,20 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertEqual(result.stdout, b"")
         return result
+
+    def test_documented_comparison_leaves_cold_package_unchanged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            package = Path(tmp) / "tools/offline"
+            shutil.copytree(HERE.parent, package, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+            before = set(package.rglob("*"))
+            example = next(line for line in (package / "replay.md").read_text().splitlines()
+                           if " replay --compare tools/offline/synthetic.jsonl " in line)
+            # Ignore inherited Python settings that could hide a missing -B.
+            result = subprocess.run([sys.executable, *example.split()[1:]], cwd=tmp,
+                                    env={}, capture_output=True, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("paired", json.loads(result.stdout))
+            self.assertEqual(set(package.rglob("*")), before)
 
     def test_equal_policies_and_fixture_totals(self):
         report = self.success(raw=(HERE.parent / "synthetic.jsonl").read_bytes(), policies=(90, 90))

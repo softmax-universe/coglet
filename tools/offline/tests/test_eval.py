@@ -212,3 +212,7 @@ class ReportTests(unittest.TestCase):
             self.assertEqual(result.returncode, 2)
             self.assertEqual(result.stdout, b"")
             self.assertEqual(path.read_bytes(), data + b"{}\n")
+
+
+if __name__ == "__main__":
+    unittest.main()

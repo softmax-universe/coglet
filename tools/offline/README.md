@@ -1,30 +1,31 @@
 # Offline reports
 
 Run from the repository root with Python 3 and the standard library.
+Keep `-B` to prevent Python from writing bytecode caches on first import.
 Supply local recordings you are authorized to inspect. These commands read
 inputs without contacting providers or running the runtime. Keep reports
 private and redirect output to a separate file so the shell cannot truncate
 your input.
 
 ```sh
-python3 -m tools.offline --help
-python3 -m tools.offline decision box --help
-python3 -m tools.offline replay tools/offline/synthetic.jsonl
-python3 -m tools.offline replay --compare tools/offline/synthetic.jsonl --ceiling-a 90 --ceiling-b 80
-python3 -m unittest discover -s tools/offline -v
+python3 -B -m tools.offline --help
+python3 -B -m tools.offline decision box --help
+python3 -B -m tools.offline replay tools/offline/synthetic.jsonl
+python3 -B -m tools.offline replay --compare tools/offline/synthetic.jsonl --ceiling-a 90 --ceiling-b 80
+python3 -B -m unittest discover -s tools/offline -v
 ```
 
-Append a command below to `python3 -m tools.offline`. Each guide includes
+Append a command below to `python3 -B -m tools.offline`. Each guide includes
 the input schema, limits, examples and interpretation.
 
 | Command | What it measures |
 | --- | --- |
-| [decision box](decision.md#box) | Exact box overlap and localization coverage |
-| [decision calibration](decision.md#calibration) | Confidence bins and routing coverage against labeled outcomes |
-| [decision composite](decision.md#composite) | Weighted rankings of normalized Score and Noul answers |
-| [decision eval](decision.md#eval) | Worst pick across forward and reverse orders using `correct` |
-| [decision order](decision.md#order) | Agreement and position following across original and reversed orders using `expected` |
-| [decision noul-screen](decision.md#noul-screen) | Hypothetical calls at supplied raw probability thresholds |
+| [decision box](box.md) | Exact box overlap and localization coverage |
+| [decision calibration](calibration.md) | Confidence bins and routing coverage against labeled outcomes |
+| [decision composite](composite.md) | Weighted rankings of normalized Score and Noul answers |
+| [decision eval](eval.md) | Worst pick across forward and reverse orders using `correct` |
+| [decision order](order.md) | Agreement and position following across original and reversed orders using `expected` |
+| [decision noul-screen](noul-screen.md) | Hypothetical calls at supplied raw probability thresholds |
 | [cost step](step.md) | Measured step and event-to-effect latency, excluding warmup |
 | [cost prefix-cache](prefix-cache.md) | Before/after prompt reuse and recorded cache usage |
 | [cost tool-overhead](tool-overhead.md) | Supplied tool catalog token counts within a time window |

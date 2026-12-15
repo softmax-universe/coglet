@@ -2,8 +2,9 @@
 
 import io
 import re
+import sys
 
-from .common import InputError, buffered_jsonl, decode, read_bytes
+from .common import InputError, buffered_jsonl, decode, read_bytes, canonical
 
 SCALE = 1_000_000
 MAX_CONFIG_BYTES = 64 * 1024
@@ -117,3 +118,25 @@ def evaluate(config, records):
             previous = total
         rows.append({"case_id": case_id, "candidates": ranked})
     return {"scale": SCALE, "weight_sum": weight_sum, "cases": rows}
+
+
+def configure(parser):
+    parser.add_argument("input", help="UTF-8 JSONL file, or - for stdin")
+    parser.add_argument("--config", required=True, help="explicit UTF-8 JSON config file")
+
+
+def run(args):
+    try:
+        with open(args.config, "rb") as stream:
+            config = load_config(stream)
+        if args.input == "-":
+            records = load_records(sys.stdin.buffer)
+        else:
+            with open(args.input, "rb") as stream:
+                records = load_records(stream)
+        report = evaluate(config, records)
+    except (OSError, InputError) as exc:
+        print(f"decision-composite: {exc}", file=sys.stderr)
+        return 2
+    print(canonical(report, compact=False))
+    return 0

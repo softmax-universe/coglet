@@ -2,8 +2,9 @@
 import argparse
 import hashlib
 import re
+import sys
 
-from .common import InputError as Invalid, decode, lines, regular_file, unique_keys
+from .common import InputError as Invalid, decode, lines, regular_file, unique_keys, canonical
 
 MAX_FILE_BYTES = 8 * 1024 * 1024
 MAX_RECORD_BYTES = 64 * 1024
@@ -146,3 +147,20 @@ def time_arg(text):
         return integer(int(text), MAX_TIME)
     except Invalid as error:
         raise argparse.ArgumentTypeError(str(error)) from error
+
+
+def configure(parser):
+    parser.add_argument("input", help="explicit normalized UTF-8 JSONL regular file")
+    parser.add_argument("--start", required=True, type=time_arg, help="inclusive logical time")
+    parser.add_argument("--end", required=True, type=time_arg, help="exclusive logical time")
+
+
+def run(args):
+    try:
+        result = report(args.input, args.start, args.end)
+    except (OSError, ValueError, RecursionError, StopIteration):
+        # Never echo input fragments, file contents, or decoder exception excerpts.
+        print("tool-overhead: invalid, incomplete, inconsistent, or oversized input", file=sys.stderr)
+        return 2
+    print(canonical(result))
+    return 0

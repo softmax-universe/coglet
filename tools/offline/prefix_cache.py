@@ -2,6 +2,7 @@
 import io
 import json
 from dataclasses import dataclass
+import sys
 
 from .common import decode, lines, unique_keys
 
@@ -181,3 +182,29 @@ def render(report, maximum):
         out.write(chunk.encode("utf-8"))
     out.write(b"\n")
     return out.getvalue()
+
+
+def configure(parser):
+    parser.add_argument("--before", required=True)
+    parser.add_argument("--after", required=True)
+    for name in Limits.__dataclass_fields__:
+        parser.add_argument("--max-" + name.replace("_", "-"), type=int,
+                            default=getattr(Limits(), name))
+
+
+def run(args):
+    try:
+        limits = Limits(**{name: getattr(args, "max_" + name) for name in Limits.__dataclass_fields__})
+        limits.validate()
+        with open(args.before, "rb") as stream:
+            before = analyze(stream, limits)
+        with open(args.after, "rb") as stream:
+            after = analyze(stream, limits)
+        output = render(compare(before, after), limits.report_bytes)
+        sys.stdout.buffer.write(output)
+        return 0
+    except Invalid as error:
+        sys.stderr.write("prefix-cache: " + str(error) + "\n")
+    except (OSError, ValueError, OverflowError, RecursionError):
+        sys.stderr.write("prefix-cache: input_or_output_error\n")
+    return 2

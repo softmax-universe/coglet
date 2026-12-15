@@ -9,7 +9,7 @@ tools, change grants/privacy, or write files. The broader idea remains unshipped
 ## Run
 
 ```sh
-python3 -m tools.offline cost tool-overhead /path/to/normalized.jsonl --start 10 --end 20
+python3 -B -m tools.offline cost tool-overhead /path/to/normalized.jsonl --start 10 --end 20
 ```
 
 Both window bounds are required nonnegative integers no greater than

@@ -208,3 +208,7 @@ class PairedOrderTests(unittest.TestCase):
             self.assertIn(b"missing order pair", failure.stderr)
             absent = subprocess.run(command + ["extra"], capture_output=True)
             self.assertNotEqual(absent.returncode, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

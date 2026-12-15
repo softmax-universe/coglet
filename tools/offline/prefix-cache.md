@@ -53,7 +53,7 @@ A final line need not end with a newline. Empty files are valid but unknown.
 ## Running
 
 ```sh
-python3 -m tools.offline cost prefix-cache --before /private/before.jsonl --after /private/after.jsonl
+python3 -B -m tools.offline cost prefix-cache --before /private/before.jsonl --after /private/after.jsonl
 ```
 
 Success exits 0 with one compact JSON object on stdout, including a trailing
