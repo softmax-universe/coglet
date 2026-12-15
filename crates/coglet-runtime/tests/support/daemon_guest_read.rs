@@ -208,8 +208,18 @@ coglet-types = {{ path = "{}/crates/coglet-types", default-features = false }}
         )
         .unwrap();
         // A private target avoids contending with the outer Cargo test build.
+        // Resolve only the guest target: unfiltered metadata also downloads
+        // unrelated platform dependencies (e.g. half's SPIR-V-only crunchy).
+        // Both resolution and compilation must remain offline.
         for args in [
-            vec!["metadata", "--offline", "--format-version", "1"],
+            vec![
+                "metadata",
+                "--offline",
+                "--format-version",
+                "1",
+                "--filter-platform",
+                "wasm32-wasip1",
+            ],
             vec![
                 "rustc",
                 "--offline",
