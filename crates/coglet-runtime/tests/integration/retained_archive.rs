@@ -5,12 +5,14 @@ use sha2::{Digest, Sha256};
 fn archived_producer_vectors_and_schema_keep_the_original_bytes() {
     for (bytes, expected) in [
         (
-            &include_bytes!("../../../../archive/hub0/local-producer/policy_local_replies.json")[..],
+            &include_bytes!(
+                "../../../../conformance/fixtures/hub0/local-producer/policy_local_replies.json"
+            )[..],
             "0e3da00ac0a43ce7ce2e4b24f756e3faaa39ce0d520a67641e1f2febb6804973",
         ),
         (
             &include_bytes!(
-                "../../../../archive/hub0/local-producer/policy_local_replies.schema.json"
+                "../../../../conformance/fixtures/hub0/local-producer/policy_local_replies.schema.json"
             )[..],
             "502056fca1773cc345c9b9323e68c8d239c8803d1b9839bae01c0faeadec033c",
         ),

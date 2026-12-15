@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { evaluateEpisode } from '../scorecard.mjs';
-import { MAX_USAGE_ROWS } from '../prefix-cache.mjs';
+import { MAX_USAGE_ROWS } from '../../prefix-cache/diagnostics.mjs';
 const fixture = JSON.parse(await readFile(new URL('./fixtures/passing.json', import.meta.url)));
 const a = 'a'.repeat(64), b = 'b'.repeat(64);
 const row = (timestamp, extra = {}) => ({ timestamp, prompt_tokens: 100,

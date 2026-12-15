@@ -1,6 +1,4 @@
 use coglet_memory::*;
-use std::io::Write;
-use std::process::{Command, Stdio};
 
 fn coverage(t: &TemporalTimeline) -> Vec<TemporalEvent> {
     t.l2()
@@ -12,7 +10,7 @@ fn coverage(t: &TemporalTimeline) -> Vec<TemporalEvent> {
 }
 
 #[test]
-fn generated_32000_events_roundtrip_and_continue_across_js_and_rust() {
+fn generated_32000_events_roundtrip_and_continue() {
     let mut t = TemporalTimeline::default();
     for i in 0..32000 {
         t.append(i, &format!("event {i}")).unwrap();
@@ -31,51 +29,16 @@ fn generated_32000_events_roundtrip_and_continue_across_js_and_rust() {
     assert_eq!(back.events_for("e1").unwrap()[0], events[0]);
     assert_eq!(back.events_for("e32000").unwrap()[0], events[31999]);
 
-    // Exercise the actual JS decoder, full drill-down, re-encoder and append path
-    // on a Rust-produced long snapshot, without checking a multi-MB fixture in.
-    let mut child = Command::new("node")
-        .args([
-            "--input-type=module",
-            "-e",
-            r#"
-import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { TemporalTimeline } from './temporal-compression.mjs';
-const json = readFileSync(0, 'utf8');
-const t = TemporalTimeline.deserialize(json);
-assert.equal(t.serialize(), json);
-const events = [...t.l2, ...t.l1].flatMap(s => t.eventsFor(s.id)).concat(t.l0);
-assert.deepEqual(events, t.queryEvents());
-assert.equal(events.length, 32000);
-for (let i = 32000; i < 32100; i++) t.append(i, `event ${i}`);
-process.stdout.write(t.serialize());
-"#,
-        ])
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("node required for long-snapshot interoperability test");
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(json.as_bytes())
-        .unwrap();
-    let out = child.wait_with_output().unwrap();
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+    // Continue both the original and restored Rust timelines after a deep snapshot.
     for i in 32000..32100 {
         t.append(i, &format!("event {i}")).unwrap();
         back.append(i, &format!("event {i}")).unwrap();
     }
-    let js_json = String::from_utf8(out.stdout).unwrap();
-    assert_eq!(js_json, t.to_json().unwrap());
-    assert_eq!(back, TemporalTimeline::from_json(&js_json).unwrap());
+    assert_eq!(back.to_json().unwrap(), t.to_json().unwrap());
+    assert_eq!(
+        back,
+        TemporalTimeline::from_json(&t.to_json().unwrap()).unwrap()
+    );
     assert_eq!(coverage(&back).len(), 32100);
 }
 

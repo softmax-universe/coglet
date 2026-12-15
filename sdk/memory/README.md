@@ -231,7 +231,7 @@ Test: `cargo test --locked -p coglet-memory --test influence`.
 Generic, domain-agnostic episodic memory that stays `O(log T)` instead of a flat ring
 buffer. Events are opaque text; time is injected logical milliseconds. Additive: no ABI,
 fast-loop or guest change. Types live in `temporal` (re-exported from `diary`), consolidation policy in `sleep`, the
-renderer in `context`; `temporal-compression.mjs` is the JS/Node mirror.
+renderer in `context`.
 
 | Tier | Holds | Default cap | Created when |
 | --- | --- | --- | --- |
@@ -257,11 +257,11 @@ renderer in `context`; `temporal-compression.mjs` is the JS/Node mirror.
   *extends* `prefix`; only an L1 -> L2 (or deeper) fold rewrites it, once per `l2_fanin`
   episodes.
 - `to_json` / `from_json` persist every tier, link and archive canonically and reject
-  dangling links, bad accounting or tier overflow. The JS `serialize()` output is
-  byte-identical to Rust for the same feed (`tests/fixtures/temporal-700.json`).
+  dangling links, bad accounting or tier overflow. Canonical snapshots are pinned
+  by `tests/fixtures/temporal-700.json`.
 
-Tests: `tests/temporal.rs` (Rust, 13 cases), `temporal-compression.test.mjs` (`node --test`,
-13 cases), and `tests/temporal_js.rs`, which runs the JS suite under `cargo test`.
+Tests: `tests/temporal.rs` and `tests/temporal_long.rs` cover canonical snapshots,
+deep archive round-trips, continued appends, and malformed-link rejection.
 
 ## Inbox remains append-only
 

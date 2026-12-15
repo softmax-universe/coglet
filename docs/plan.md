@@ -91,8 +91,6 @@ crates/                     Cargo workspace
   coglet-hub                kernel: identity/enroll, registry, routing, promotion, policy,
                             probation, action arbitration, audit
   coglet-llm                LLM gateway: routing, spend ledger, recordings
-  coglet-gate               journal replay gates, headless forks
-  coglet-trace              trace store + training export
   coglet-mock               mock engine / adapter / router / LLM
   coglet-cli                coglet new|build|run|replay|attach|push
 sdk/
@@ -102,6 +100,7 @@ surfaces/
   face-mac/                 Swift: reusable audio kit (capture, echo cancellation, voice detection,
                             ducking) + hold-to-talk app
 sim/
+  coglet-gate/               Python journal replay gates, headless forks
   worlds/gridbot  cartpole  arm2d  duplex-audio  paint
   scenarios/                recorded traces, fault-injection scripts
 tools/visualizer/           local live inspector + simulated mode

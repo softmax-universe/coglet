@@ -16,7 +16,7 @@ ARCHIVED_GIT_CASES = (
     "fetch-missing-ticket",
     "fetch-scoped-allowed",
 )
-# These frozen inputs live under archive/hub0/conformance; removed Git export has no
+# These frozen inputs live under conformance/fixtures/hub0/conformance; removed Git export has no
 # current wire alias. Replacement tail authority is a separate qualification gap.
 CASES = (
     "action-expired",

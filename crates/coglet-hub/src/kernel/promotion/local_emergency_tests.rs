@@ -46,7 +46,7 @@ fn check(v: &Value, b: &EmergencyBinding, method: &str, nonce: &str) -> Result<(
 #[test]
 fn unchanged_shared_emergency_reply_vectors() {
     let vectors: Value = serde_json::from_str(include_str!(
-        "../../../../../archive/hub0/local-producer/policy_local_replies.json"
+        "../../../../../conformance/fixtures/hub0/local-producer/policy_local_replies.json"
     ))
     .unwrap();
     let mut counts = [0usize; 2];

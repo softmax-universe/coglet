@@ -29,7 +29,7 @@ class PolicyTests(unittest.TestCase):
             "crates/a/tests/long.rs", "apps/Tests/Foo.swift", "test_thing.py",
             "sdk/a_test.go", "crates/a/src/long_tests.rs", "ui/thing.test.js",
             "vendor/code.c", "deps/third_party/a.cpp", "node_modules/a.js",
-            "archive/a.py", "docs/evidence/check.py", "spikes/attempt.rs",
+            "conformance/fixtures/hub0/a.py", "docs/evidence/check.py", "spikes/attempt.rs",
             *loc.GENERATED_FILES,
             "sdk/surface-swift/Sources/CogletTypes/Generated/Surface.swift",
             "crates/coglet-types/src/generated/mod.rs",

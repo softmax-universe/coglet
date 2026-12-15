@@ -72,8 +72,8 @@ helper = { path = "../helper" }
             ("sdk/fast-loop", "coglet-fast-loop", "coglet-llm"),
             ("sdk/memory", "coglet-memory", "coglet-hub"),
             ("crates/coglet-engine-wamr", "coglet-engine-wamr", "coglet-llm"),
-            ("crates/coglet-gate", "coglet-gate", "coglet-hub"),
-            ("crates/coglet-gate", "coglet-gate", "coglet-llm"),
+            ("sim/coglet-gate", "coglet-gate", "coglet-hub"),
+            ("sim/coglet-gate", "coglet-gate", "coglet-llm"),
         ]
         for directory, source, target in cases:
             with self.subTest(source=source, target=target):

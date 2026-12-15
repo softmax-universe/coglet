@@ -1,5 +1,5 @@
 // Product-neutral observer contract. No world, provider, or fixed guest topology.
-import { validateCacheUsage, prefixCacheDiagnostics } from './prefix-cache.mjs';
+import { validateCacheUsage, prefixCacheDiagnostics } from '../prefix-cache/diagnostics.mjs';
 export const SCHEMA = 'coglet-episode-scorecard/v1';
 export const MILESTONES = ['input_to_hud_ms', 'submit_to_ack_ms',
   'submit_to_first_reply_ms', 'submit_to_first_action_ms'];
