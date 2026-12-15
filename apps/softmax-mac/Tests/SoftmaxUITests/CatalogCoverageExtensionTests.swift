@@ -809,7 +809,7 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         try captureOrbOwner(app, tag: "shown")
         app.buttons["orb.open_chat"].rightClick()
         let chat = app.dialogs["Softmax Conversation"]
-        XCTAssertTrue(chat.staticTexts["Use the push-to-talk hotkey to capture audio. Runtime speech delivery is not connected yet."]
+        XCTAssertTrue(chat.buttons["Start talking"]
             .waitForExistence(timeout: 5))
         let toggle = app.windows["Softmax Settings"].checkBoxes["floatingOrbToggle"]
         toggle.click()
@@ -822,8 +822,8 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         XCTAssertTrue(app.buttons["orb.open_chat"].waitForExistence(timeout: 5))
         try captureOrbOwner(app, tag: "remounted")
         app.buttons["orb.open_chat"].rightClick()
-        XCTAssertTrue(chat.staticTexts["Use the push-to-talk hotkey to capture audio. Runtime speech delivery is not connected yet."]
-            .waitForExistence(timeout: 5), "remounted secondary mouse command must still enter the real voice route")
+        XCTAssertTrue(chat.buttons["Start talking"]
+            .waitForExistence(timeout: 5), "remounted secondary mouse command must still expose unified voice controls")
     }
 
     // MARK: - chat / voice (titled NSPanel; SwiftUI Menu popup)
