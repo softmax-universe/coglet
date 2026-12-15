@@ -28,7 +28,7 @@ fn main() -> Result<(), Error> {
     // Keep the caller's own transcript separate and authoritative. No prompt is
     // built, no model called, and neither channel is silently merged or injected.
     let own_transcript = "The PR was opened; the work is not yet merged.";
-    assert!(!own_transcript.is_empty());
+    assert_ne!(frozen.entries()[0].summary, own_transcript);
     assert!(TRANSCRIPT_PRECEDENCE.contains("transcript is authoritative"));
     Ok(())
 }

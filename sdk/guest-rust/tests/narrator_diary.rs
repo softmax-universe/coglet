@@ -90,7 +90,8 @@ fn ordered_whole_run_ranges_empty_exact_and_over() {
         assert_eq!(d.freeze(range.clone(), exact).unwrap(), frozen);
         assert_eq!(d.freeze(range, exact - 1), Err(Error::Limit));
     }
-    for range in [2..1, 0..4, 4..4, u64::MAX..u64::MAX] {
+    for (start, end) in [(2, 1), (0, 4), (4, 4), (u64::MAX, u64::MAX)] {
+        let range = start..end;
         assert_eq!(d.freeze(range, MAX_INPUT_BYTES), Err(Error::Range));
     }
     assert_eq!(d.freeze(0..0, 0), Err(Error::Limit)); // canonical framing costs bytes
