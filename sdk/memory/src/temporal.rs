@@ -331,33 +331,24 @@ impl TemporalTimeline {
     /// oldest first.
     pub fn events_for(&self, id: &str) -> Result<Vec<TemporalEvent>, TemporalError> {
         let mut out = Vec::new();
-        self.collect_events(id, &mut out, 0)?;
+        // Generated chapters may be arbitrarily deep. Bound work by distinct archive
+        // IDs, not call-stack depth. Consolidation never repeats a child transitively.
+        let mut pending = vec![id];
+        let mut seen = BTreeSet::new();
+        while let Some(cur) = pending.pop() {
+            if !seen.insert(cur) {
+                return Err(TemporalError::Corrupt("repeated link"));
+            }
+            if let Some(summary) = self.summary(cur) {
+                pending.extend(summary.children.iter().map(String::as_str));
+            } else if let Some(event) = self.event(cur) {
+                out.push(event.clone());
+            } else {
+                return Err(TemporalError::UnknownId(cur.to_string()));
+            }
+        }
         out.sort_by_key(|e| e.seq);
         Ok(out)
-    }
-
-    fn collect_events(
-        &self,
-        id: &str,
-        out: &mut Vec<TemporalEvent>,
-        depth: usize,
-    ) -> Result<(), TemporalError> {
-        if depth > 256 {
-            return Err(TemporalError::Corrupt("link depth"));
-        }
-        if let Some(summary) = self.summary(id) {
-            for child in &summary.children {
-                self.collect_events(child, out, depth + 1)?;
-            }
-            return Ok(());
-        }
-        match self.event(id) {
-            Some(event) => {
-                out.push(event.clone());
-                Ok(())
-            }
-            None => Err(TemporalError::UnknownId(id.to_string())),
-        }
     }
 
     /// Query live + archived events by inclusive time range and/or ASCII-case-insensitive
