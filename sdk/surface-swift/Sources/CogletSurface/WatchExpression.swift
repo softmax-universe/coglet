@@ -17,9 +17,10 @@ public indirect enum WatchValue: Sendable, Equatable {
         case let (.string(a), .string(b)): return a.utf8.elementsEqual(b.utf8)
         case let (.array(a), .array(b)): return a == b
         case let (.object(a), .object(b)):
-            return a.count == b.count && a.allSatisfy { field in
-                b.contains { $0.name.utf8.elementsEqual(field.name.utf8) && $0.value == field.value }
-            }
+            guard a.count == b.count else { return false }
+            var indexed: [Data: WatchValue] = [:]
+            for field in b { indexed[Data(field.name.utf8)] = field.value }
+            return a.allSatisfy { indexed[Data($0.name.utf8)] == $0.value }
         default: return false
         }
     }
@@ -90,7 +91,7 @@ public struct WatchExpression: Sendable {
     }
 
     public init(json: Data) throws {
-        var parser = Parser(json)
+        var parser = Parser(json, preserveMembers: true)
         root = try Node.parse(parser.parse(), depth: 0)
     }
 
@@ -139,7 +140,7 @@ private indirect enum Node: Sendable {
         // Match op bytes, so canonically equivalent Unicode never expands grammar.
         switch Array(op.utf8) {
         case Array("Literal".utf8):
-            try require(["value"]); return .literal(fields.lookup("value")!)
+            try require(["value"]); return .literal(normalize(fields.lookup("value")!))
         case Array("Read".utf8): try require(["pointer"]); return try .read(text("pointer"))
         case Array("Item".utf8): try require(["pointer"]); return try .item(text("pointer"))
         case Array("Not".utf8): try require(["expr"]); return try .not(child("expr"))
@@ -230,6 +231,22 @@ private extension Array where Element == WatchField {
         first { $0.name.utf8.elementsEqual(name.utf8) }?.value
     }
 }
+// AST objects retain duplicate members for strict schema validation; ordinary
+// literal JSON objects, like snapshots and serde_json::Value, use last-key wins.
+private func normalize(_ v: WatchValue) -> WatchValue {
+    switch v {
+    case let .array(a): return .array(a.map(normalize))
+    case let .object(fields):
+        var out: [WatchField] = [], indices: [Data: Int] = [:]
+        for f in fields {
+            let key = Data(f.name.utf8), value = WatchField(f.name, normalize(f.value))
+            if let i = indices[key] { out[i] = value }
+            else { indices[key] = out.count; out.append(value) }
+        }
+        return .object(out)
+    default: return v
+    }
+}
 private func truth(_ v: WatchValue) throws -> Bool {
     guard case let .bool(b) = v else { throw WatchExpressionError.invalid }; return b
 }
@@ -292,9 +309,12 @@ private extension WatchValue {
 // alone uses JSONDecoder after the byte scanner bounds the token.
 private struct Parser {
     let data: Data
+    let preserveMembers: Bool
     var bytes: [UInt8] = []
     var i = 0, nodes = 0
-    init(_ data: Data) { self.data = data }
+    init(_ data: Data, preserveMembers: Bool = false) {
+        self.data = data; self.preserveMembers = preserveMembers
+    }
     mutating func parse() throws -> WatchValue {
         guard data.count <= WatchExpression.maxInputBytes else { throw WatchExpressionError.inputLimit }
         bytes = Array(data)
@@ -345,7 +365,7 @@ private struct Parser {
                 let key = try string()
                 guard take(58) else { throw WatchExpressionError.invalid }
                 let v = try value(depth + 1), identity = Data(key.utf8)
-                if let index = indices[identity] { fields[index] = WatchField(key, v) }
+                if let index = indices[identity], !preserveMembers { fields[index] = WatchField(key, v) }
                 else { indices[identity] = fields.count; fields.append(WatchField(key, v)) }
             } while take(44)
             guard take(125) else { throw WatchExpressionError.invalid }; return .object(fields)

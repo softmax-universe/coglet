@@ -141,6 +141,22 @@ final class WatchExpressionTests: XCTestCase {
         assertRefusal(.exhausted) { _ = try evaluate(call, kernels: ["k": { _, _ in big }]) }
     }
 
+    func testDuplicateASTFieldsRefuseButJSONMapsKeepLast() throws {
+        for source in [#"{"op":"Literal","value":1,"value":2}"#,
+                       #"{"op":"Literal","op":"Literal","value":2}"#,
+                       #"{"op":"Not","expr":{"op":"Literal","value":true,"value":false}}"#] {
+            assertRefusal(.invalid) { _ = try evaluate(source) }
+        }
+        XCTAssertEqual(try evaluate(literal(#"{"n":1,"n":2}"#)).value,
+                       .object([WatchField("n", .unsigned(2))]))
+        XCTAssertEqual(try evaluate(#"{"op":"Read","pointer":"/n"}"#, current: #"{"n":1,"n":2}"#).value,
+                       .unsigned(2))
+        let fields = (0..<4000).map { "\"k\($0)\":\($0)" }.joined(separator: ",")
+        let object = "{" + fields + "}"
+        XCTAssertEqual(try evaluate(#"{"op":"Eq","left":{"op":"Read","pointer":""},"right":{"op":"Read","pointer":""}}"#,
+                                    current: object).value, .bool(true))
+    }
+
     func testUnicodePointersAndStrictGrammar() throws {
         let snapshot = #"{"é":1,"e\u0301":2,"a/b":{"~key":[3]},"💡":"雪"}"#
         XCTAssertEqual(try evaluate(#"{"op":"Read","pointer":"/é"}"#, current: snapshot).value, .unsigned(1))
