@@ -21,6 +21,7 @@ pub mod surface;
 #[doc(hidden)]
 pub mod testing;
 pub mod transport;
+pub mod weighted_score;
 
 pub use backend::{ActionRequest, Backend, BackendHealth, Native, ReadSnapshot, Sink};
 pub use config::{AdapterFixture, Config, ExpressionState, GrantSpec, Limits, SpeechConfig};
