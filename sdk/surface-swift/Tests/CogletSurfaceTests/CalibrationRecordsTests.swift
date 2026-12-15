@@ -98,10 +98,11 @@ final class CalibrationRecordsTests: XCTestCase {
     }
 
     func testOutputConsumedByExistingReport() throws {
-        let data = try Data(contentsOf: package.appendingPathComponent("Examples/CalibrationRecords/expected.jsonl"))
-        XCTAssertEqual(try CalibrationRecordsCollector().collect([
+        let data = try CalibrationRecordsCollector().collect([
             try choice("call-1/route", confidence: 800_000),
-            try score("call-2/score", confidence: 850_000)]), data)
+            try score("call-2/score", confidence: 850_000)])
+        XCTAssertEqual(data, try Data(contentsOf: package
+            .appendingPathComponent("Examples/CalibrationRecords/expected.jsonl")))
         let bucket = try report(decisions: data, outcomes: Data(contentsOf: package
             .appendingPathComponent("Examples/CalibrationRecords/outcomes.jsonl")))
         XCTAssertEqual(bucket["sample_count"] as? Int, 2)
@@ -133,7 +134,7 @@ final class CalibrationRecordsTests: XCTestCase {
     func testLateRefusalIsAtomic() throws {
         let good = try choice("call-1/route")
         let collector = try CalibrationRecordsCollector()
-        XCTAssertEqual(try collector.collect([]), Data())
+        XCTAssertEqual(try collector.collect([CalibrationRecording<Int>]()), Data())
         var answers: [Result<DecisionChoiceAnswer, any Error>] = [.failure(Failed())]
         let valid = [DecisionLabelProbability(label: "a", millionths: 1_000_000),
                      DecisionLabelProbability(label: "b", millionths: 0)]
