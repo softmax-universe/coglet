@@ -17,6 +17,7 @@ pub mod ids;
 pub mod last_seen;
 pub mod noul_screen;
 pub mod paired_choice_eval;
+pub mod projected_planning;
 pub mod reference;
 pub mod score;
 pub mod speech;
