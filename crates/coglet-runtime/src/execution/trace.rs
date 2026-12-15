@@ -551,7 +551,7 @@ impl Runtime {
             64 * 1024,
             true,
         )?;
-        let hashes = runtime.replay_in_place(&observed.records, &mut engine)?;
+        let hashes = runtime.replay_in_place(observed.records.as_slice(), &mut engine)?;
         if runtime.reads != observed.reads {
             return Err("guest replay changed the final read ledger".into());
         }

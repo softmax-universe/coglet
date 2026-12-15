@@ -241,7 +241,7 @@ impl Runtime {
         next.sealed = true;
         next.trace_id = Some(trace_id.clone());
         next.time = logical_time;
-        std::sync::Arc::make_mut(&mut next.records).push(record.clone());
+        next.records.push(record.clone());
         *self = next;
         Ok(record)
     }
@@ -251,7 +251,7 @@ impl Runtime {
         if guest_read::selected(&self.manifest) {
             return &[];
         }
-        &self.records[..]
+        self.records.as_slice()
     }
 
     /// Re-execute a journal with a pinned engine/program. Only recorded step
