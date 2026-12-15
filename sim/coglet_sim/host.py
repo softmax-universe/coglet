@@ -595,8 +595,9 @@ def unix_supervisor(directory):
                                 # Other errors remain visible at context teardown.
                                 continue
                             except ProtocolError as exc:
-                                if str(exc) != 'EOF mid-frame':
+                                if str(exc) not in ('EOF mid-frame', 'peer heartbeat timeout'):
                                     raise
+                                # Truncation and heartbeat expiry end only this session.
                                 # The failed client observes EOF; later scenarios
                                 # still get a fresh ledger and live accept loop.
                             finally:

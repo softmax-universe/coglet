@@ -50,4 +50,45 @@ final class PermissionTests: XCTestCase {
         XCTAssertEqual(LoginItemStatus(serviceRawValue: 3), .unavailable)
         XCTAssertEqual(LoginItemStatus(serviceRawValue: 99), .unknown)
     }
+
+    func testDisplayLabelsAreHumanReadableNeverRawEnumText() {
+        XCTAssertEqual(PermissionStatus.granted.displayLabel, "Granted")
+        XCTAssertEqual(PermissionStatus.notGranted.displayLabel, "Not granted")
+        for status in PermissionStatus.allCases {
+            XCTAssertFalse(status.displayLabel.contains("notGranted"), "\(status)")
+            XCTAssertFalse(status.displayLabel.contains("notDetermined"), "\(status)")
+            XCTAssertNotEqual(status.displayLabel, status.rawValue, "\(status)")
+        }
+    }
+
+    func testGuidedOrderIsLowestFrictionFirstRelaunchLast() {
+        XCTAssertEqual(GuidedPermission.allCases, [.microphone, .accessibility, .inputMonitoring, .screenRecording])
+        XCTAssertEqual(GuidedPermissionPlan.next(granted: [], skipped: []), .microphone)
+        XCTAssertEqual(GuidedPermissionPlan.next(granted: [.microphone], skipped: []), .accessibility)
+        XCTAssertEqual(GuidedPermissionPlan.next(granted: [.microphone, .accessibility], skipped: []), .inputMonitoring)
+        XCTAssertEqual(GuidedPermissionPlan.next(
+            granted: [.microphone, .accessibility, .inputMonitoring], skipped: []), .screenRecording)
+    }
+
+    func testGuidedPlanStepsPastGrantedAndSkippedAndFinishes() {
+        // User enabled Accessibility only: next is Input Monitoring, not Accessibility again.
+        XCTAssertEqual(GuidedPermissionPlan.next(granted: [.accessibility], skipped: [.microphone]), .inputMonitoring)
+        XCTAssertEqual(GuidedPermissionPlan.next(
+            granted: [.microphone, .accessibility, .inputMonitoring], skipped: [.screenRecording]), nil)
+        XCTAssertNil(GuidedPermissionPlan.next(granted: Set(GuidedPermission.allCases), skipped: []))
+    }
+
+    func testDeniedAndRestrictedMicrophoneGuidanceNeverPromisesPrompt() {
+        XCTAssertTrue(GuidedPermissionPlan.banner(step: .microphone, microphone: .denied).contains("Microphone settings"))
+        XCTAssertTrue(GuidedPermissionPlan.banner(step: .microphone, microphone: .restricted).contains("administrator"))
+        XCTAssertFalse(GuidedPermissionPlan.banner(step: .microphone, microphone: .denied).contains("Click Allow"))
+    }
+
+    func testGuidedBannerAndPanes() {
+        XCTAssertEqual(GuidedPermissionPlan.banner(step: .accessibility),
+                       "Step 2 of 4 · Toggle Softmax ON in Accessibility")
+        XCTAssertEqual(GuidedPermission.allCases.map(\.privacyPane), [
+            "Privacy_Microphone", "Privacy_Accessibility", "Privacy_ListenEvent", "Privacy_ScreenCapture"])
+        XCTAssertEqual(GuidedPermission.allCases.filter(\.mayNeedRelaunch), [.inputMonitoring, .screenRecording])
+    }
 }

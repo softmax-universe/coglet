@@ -343,6 +343,12 @@ final class SoftmaxUITests: XCTestCase {
         let grant = settings.buttons["settings.permissions.grant_all"]
         XCTAssertTrue(grant.waitForExistence(timeout: 5))
         grant.click() // The UI test guard keeps this on the app surface.
+        XCTAssertFalse(settings.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "notGranted")).firstMatch.exists)
+        XCTAssertFalse(settings.staticTexts.matching(NSPredicate(format: "label == %@", "granted")).firstMatch.exists)
+        let permissionsImage = XCTAttachment(screenshot: settings.screenshot())
+        permissionsImage.name = "permissions-readable-labels-primary-contrast"
+        permissionsImage.lifetime = .keepAlways
+        add(permissionsImage)
         XCTAssertTrue(settings.buttons["settings.connectedapps.macos.accessibility_settings"].exists)
         XCTAssertTrue(settings.buttons["settings.connectedapps.macos.input_monitoring_settings"].exists)
         XCTAssertEqual(settings.buttons.matching(NSPredicate(format: "label == %@", "Input Monitoring Settings")).count, 1)
@@ -934,7 +940,7 @@ final class SoftmaxUITests: XCTestCase {
             XCTAssertTrue(filtered.exists)
             XCTAssertTrue(scroll.frame.contains(filtered.frame), "Filtering from the bottom must reveal the first match")
             palette.typeKey(.return, modifierFlags: [])
-            XCTAssertTrue(app.windows["Softmax Settings"].buttons["Refresh Permissions"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.windows["Softmax Settings"].buttons["Grant All Permissions"].waitForExistence(timeout: 5))
             let settingsSearch = app.windows["Softmax Settings"].textFields["Search settings"]
             XCTAssertTrue(settingsSearch.exists)
             XCTAssertEqual(settingsSearch.frame.height, expectedSearchHeight, accuracy: 0.5,

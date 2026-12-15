@@ -4,8 +4,17 @@ use serde_json::{Value, json};
 
 #[path = "journal_query/profiles.rs"]
 mod profiles;
+#[path = "journal_query/source.rs"]
+mod source;
 
 fn recording(steps: u64) -> (Vec<u8>, Vec<Vec<u8>>) {
+    recording_with_events(steps, |_, _| {})
+}
+
+fn recording_with_events(
+    steps: u64,
+    mut edit: impl FnMut(u64, &mut Value),
+) -> (Vec<u8>, Vec<Vec<u8>>) {
     let cases: Value =
         serde_json::from_str(include_str!("../../../conformance/abi/cases.json")).unwrap();
     let mut send = cases
@@ -30,6 +39,7 @@ fn recording(steps: u64) -> (Vec<u8>, Vec<Vec<u8>>) {
         });
         inputs["events"][0]["payload"] =
             json!({"text": if step % 7 == 0 { "needle.*[x] café \" \\ } ]" } else { "haystack" }});
+        edit(step, &mut inputs);
         let result = runtime
             .step(&inputs, &mut MockEngine::new(send["guest_script"].clone()))
             .unwrap();
@@ -82,6 +92,7 @@ fn thousand_step_fetched_archive_has_independent_exact_ordered_matches_and_count
         step_range: Some((100, 899)),
         event_kind: Some("sensor.other"),
         literal: Some("needle.*[x] café"),
+        ..Query::default()
     };
     // Oracle from fixture construction arithmetic, not the query or parsed predicates.
     let expected: Vec<&[u8]> = (100..=899)

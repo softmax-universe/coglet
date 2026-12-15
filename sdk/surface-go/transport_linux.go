@@ -250,6 +250,10 @@ func ServeFD(ctx context.Context, s *Surface, in, out int, opts ServeOptions) (e
 			return e
 		}
 		old[fd] = flags
+	}
+	// Snapshot both descriptors before mutating either: dup descriptors share
+	// status flags, so a later F_GETFL could otherwise capture O_NONBLOCK.
+	for fd := range old {
 		if e := syscall.SetNonblock(fd, true); e != nil {
 			return e
 		}
@@ -260,6 +264,9 @@ func ServeFD(ctx context.Context, s *Surface, in, out int, opts ServeOptions) (e
 	}
 	if opts.Ready != nil {
 		opts.Ready()
+	}
+	if err = ctx.Err(); err != nil {
+		return err
 	}
 	pending := []outputFrame{}
 	offset := 0
@@ -297,7 +304,13 @@ func ServeFD(ctx context.Context, s *Surface, in, out int, opts ServeOptions) (e
 				return err
 			}
 		}
+		if err = ctx.Err(); err != nil {
+			return err
+		}
 		if err = s.Tick(); err != nil {
+			return err
+		}
+		if err = ctx.Err(); err != nil {
 			return err
 		}
 		gen, killed := s.generation.Load(), s.killed.Load()
@@ -377,6 +390,9 @@ func ServeFD(ctx context.Context, s *Surface, in, out int, opts ServeOptions) (e
 		}
 		tv := syscall.Timeval{Usec: 10000}
 		_, e := syscall.Select(max(in, out, opts.Control)+1, &r, &w, nil, &tv)
+		if err = ctx.Err(); err != nil {
+			return err
+		}
 		if e == syscall.EINTR {
 			continue
 		}
@@ -425,7 +441,13 @@ func ServeFD(ctx context.Context, s *Surface, in, out int, opts ServeOptions) (e
 				if e = opts.Advance(binary.BigEndian.Uint64(advance[:])); e != nil {
 					return e
 				}
+				if err = ctx.Err(); err != nil {
+					return err
+				}
 				acks = append(acks, opts.Now())
+				if err = ctx.Err(); err != nil {
+					return err
+				}
 			}
 		}
 		if isset(&r, in) {
@@ -444,17 +466,31 @@ func ServeFD(ctx context.Context, s *Surface, in, out int, opts ServeOptions) (e
 				return e
 			}
 			for _, raw := range frames {
+				// A previous frame/callback can synchronously cancel the owner.
+				// Never admit another frame from the same coalesced read afterward.
+				if err = ctx.Err(); err != nil {
+					return err
+				}
 				if e = s.Receive(raw); e != nil {
 					return e
 				}
+				if err = ctx.Err(); err != nil {
+					return err
+				}
 				if control {
 					acks = append(acks, opts.Now())
+					if err = ctx.Err(); err != nil {
+						return err
+					}
 				}
 				if !ready && s.Ready() {
 					ready = true
 					if opts.Configured != nil {
 						if e = opts.Configured(); e != nil {
 							return e
+						}
+						if err = ctx.Err(); err != nil {
+							return err
 						}
 					}
 				}

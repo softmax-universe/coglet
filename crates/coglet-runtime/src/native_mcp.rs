@@ -182,6 +182,17 @@ impl NativeMcpAuthority {
         deadline: Option<Instant>,
         grant_cutoff: Option<u64>,
     ) -> Result<()> {
+        self.send_with_grant_checked(stream, bytes, deadline, grant_cutoff, &|| Ok(()))
+    }
+
+    pub(crate) fn send_with_grant_checked(
+        &self,
+        stream: &UnixStream,
+        bytes: &[u8],
+        deadline: Option<Instant>,
+        grant_cutoff: Option<u64>,
+        check: &dyn Fn() -> Result<()>,
+    ) -> Result<()> {
         let deadline = deadline.map_or(self.cutoff, |limit| limit.min(self.cutoff));
         let _held = self
             .publication
@@ -191,6 +202,7 @@ impl NativeMcpAuthority {
         // Only concrete descriptor operations under the lock. The helper
         // checks time again after setting O_NONBLOCK, immediately before send.
         send_nonblocking_checked(stream, bytes, || {
+            check()?;
             if let Some(cutoff) = grant_cutoff
                 && crate::execution::continuous_micros()? >= cutoff
             {
@@ -270,6 +282,21 @@ impl Publication<'_> {
                 None => gate.send(stream, bytes),
             },
             Self::Native(authority) => authority.send_before(stream, bytes, deadline),
+        }
+    }
+
+    pub(crate) fn send_checked(
+        self,
+        stream: &mut UnixStream,
+        bytes: &[u8],
+        deadline: Option<Instant>,
+        check: &dyn Fn() -> Result<()>,
+    ) -> Result<()> {
+        match self {
+            Self::Managed(gate) => gate.send_before_checked(stream, bytes, deadline, check),
+            Self::Native(authority) => {
+                authority.send_with_grant_checked(stream, bytes, deadline, None, check)
+            }
         }
     }
 
@@ -443,5 +470,91 @@ mod tests {
         peer.read_to_end(&mut received).unwrap();
         assert!(writes > 0 && received.len() >= writes * bytes.len());
         assert!(received.iter().all(|byte| *byte == 42));
+    }
+}
+
+#[cfg(test)]
+mod task_scope_tests {
+    use super::*;
+    use crate::task_scope::{TaskBudget, TaskScopeRouter};
+    use std::{io::Read, sync::mpsc, thread};
+
+    #[test]
+    fn task_scope_check_retains_native_revocation_guard() {
+        let binding = SurfaceBinding::new(
+            format!("surface:{}", "b".repeat(64)),
+            vec![format!("coglet:{}", "a".repeat(64))],
+        )
+        .unwrap();
+        let (approval, revoker) = NativeMcpApproval::from_trusted_supervisor(
+            binding,
+            &["mcp.accounts"],
+            Duration::from_secs(60),
+        )
+        .unwrap();
+        let authority = approval.into_authority();
+        let (writer, mut peer) = UnixStream::pair().unwrap();
+        assert!(
+            authority
+                .send_with_grant_checked(&writer, b"revoked", None, None, &|| {
+                    revoker.begin_revocation();
+                    Ok(())
+                })
+                .is_err()
+        );
+        peer.set_nonblocking(true).unwrap();
+        assert_eq!(
+            peer.read(&mut [0]).unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+    }
+
+    #[test]
+    fn task_scope_cancel_after_publication_lock() {
+        let mut router = TaskScopeRouter::<()>::new(10).unwrap();
+        let (_, scope) = router
+            .root(
+                "root".into(),
+                ["adapter.act".into()].into(),
+                TaskBudget {
+                    max_calls: 5,
+                    max_tokens: 0,
+                    deadline: Instant::now() + Duration::from_secs(60),
+                },
+                1,
+            )
+            .unwrap();
+        scope.admit_outbound("adapter.act", 0).unwrap();
+        let binding = SurfaceBinding::new(
+            format!("surface:{}", "b".repeat(64)),
+            vec![format!("coglet:{}", "a".repeat(64))],
+        )
+        .unwrap();
+        let (approval, _revoker) = NativeMcpApproval::from_trusted_supervisor(
+            binding,
+            &["mcp.accounts"],
+            Duration::from_secs(60),
+        )
+        .unwrap();
+        let authority = approval.into_authority();
+        let (writer, mut peer) = UnixStream::pair().unwrap();
+        let (ready_tx, ready_rx) = mpsc::channel();
+        let (resume_tx, resume_rx) = mpsc::channel();
+        let task = scope.clone();
+        let worker = thread::spawn(move || {
+            authority.send_with_grant_checked(&writer, b"must not publish", None, None, &|| {
+                // This callback runs with publication custody, after descriptor setup.
+                ready_tx.send(()).unwrap();
+                resume_rx.recv().unwrap();
+                task.check_active()
+                    .map_err(|e| format!("task scope: {e:?}"))
+            })
+        });
+        ready_rx.recv_timeout(Duration::from_secs(4)).unwrap();
+        scope.cancel().unwrap();
+        resume_tx.send(()).unwrap();
+        assert_eq!(worker.join().unwrap(), Err("task scope: Cancelled".into()));
+        assert_eq!(peer.read(&mut [0]).unwrap(), 0);
+        assert_eq!(scope.usage().unwrap().calls, 1);
     }
 }

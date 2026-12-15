@@ -314,6 +314,9 @@ impl Gateway {
     ) -> Result<Report> {
         let mut report = Report::default();
         let bindings = self.bindings()?;
+        // Snapshot trusted attachments for this pump. A failed attached scope is
+        // a terminal refusal for this claimed request, never an unscoped retry.
+        let task_scopes = self.task_scopes.clone();
         let mut skip: HashSet<(String, String)> = HashSet::new();
         let key = |b: &Binding| (b.coglet.clone(), b.id.clone());
         // Admission (exact request, route and target; idempotent). An existing row is
@@ -368,7 +371,27 @@ impl Gateway {
         // Dispatch exactly the bound, queued requests in committed order. Authorization
         // is checked before the claim (the request stays queued; other coglets proceed)
         // and again inside it. Rows that are not bound are never claimed here.
-        for b in &bindings {
+        let mut waiting: Vec<_> = bindings.iter().collect();
+        while !waiting.is_empty() {
+            self.refresh_task_service()?;
+            // Descendants share the root's counter: ten children do not earn
+            // ten scheduling shares. Re-evaluate after every real dispatch.
+            let service = |b: &&Binding| {
+                task_scopes
+                    .get(&b.coglet)
+                    .and_then(|(s, _)| s.virtual_service().ok())
+                    .unwrap_or((0, 1))
+            };
+            let index = (0..waiting.len())
+                .min_by(|&a, &b| {
+                    let (ac, aw) = service(&waiting[a]);
+                    let (bc, bw) = service(&waiting[b]);
+                    (u128::from(ac) * u128::from(bw))
+                        .cmp(&(u128::from(bc) * u128::from(aw)))
+                        .then(a.cmp(&b))
+                })
+                .unwrap();
+            let b = waiting.remove(index);
             if skip.contains(&key(b)) {
                 continue;
             }
@@ -389,7 +412,16 @@ impl Gateway {
                 &b.coglet,
                 &b.id,
                 |call| receiver.authorize(&call.coglet),
-                |call| provider.complete(call),
+                |call| {
+                    provider.complete_scoped(call, &mut || {
+                        if let Some((scope, _)) = task_scopes.get(&call.coglet) {
+                            scope
+                                .check_active()
+                                .map_err(|e| format!("task scope: {e:?}"))?;
+                        }
+                        Ok(())
+                    })
+                },
             );
             match outcome {
                 Ok(true) => report.dispatched.push(b.id.clone()),

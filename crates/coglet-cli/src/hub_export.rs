@@ -8,7 +8,7 @@
 //! copied raw, and nothing is exported unless it is explicitly allowlisted: the
 //! state root is scanned, a central deny-list (`deny_reason`) removes secret
 //! material and SQLite sidecars first, and every excluded path is recorded with
-//! its rule in `MANIFEST.json`. The archive is a dependency-free framed stream
+//! its rule in `MANIFEST.json`. The archive is a framed stream, optionally zstd-wrapped
 //! (manifest first, then files); `replica` unpacks it into a NEW private root,
 //! re-checks every digest, reopens each database and natively replays the newest
 //! traces. Recognized raw Hub Store/Authority databases are refused by schema.
@@ -19,6 +19,7 @@ use crate::backup::{
     private_dir, recheck, sha, valid_name, valid_receipt_name,
 };
 use crate::private_file;
+mod compression;
 mod eligibility;
 use anyhow::{Context, Result, anyhow, ensure};
 use rusqlite::{Connection, OpenFlags};
@@ -28,7 +29,7 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
-    io::{BufReader, Read, Write},
+    io::{Read, Write},
     path::{Path, PathBuf},
 };
 
@@ -266,6 +267,11 @@ fn now_ms() -> Result<u64> {
 /// Returns a summary including the archive and manifest SHA-256 (keep the
 /// manifest digest outside the archive; checksums are integrity, not authority).
 pub fn export(config: &ExportConfig, output: &Path) -> Result<Value> {
+    export_with_compression(config, output, false)
+}
+
+/// Optionally wrap the unchanged inner archive in one streaming zstd frame.
+pub fn export_with_compression(config: &ExportConfig, output: &Path, zstd: bool) -> Result<Value> {
     ensure!(
         !config.workspace_id.is_empty()
             && config.workspace_id.len() <= 128
@@ -403,22 +409,36 @@ pub fn export(config: &ExportConfig, output: &Path) -> Result<Value> {
     })?;
     ensure!(manifest.len() <= MAX_MANIFEST, "manifest too large");
     let parsed: ExportManifest = serde_json::from_slice(&manifest)?;
+    if zstd {
+        let overhead =
+            MAGIC.len() as u64 + 2 + MANIFEST.len() as u64 + 8 + manifest.len() as u64 + 2;
+        let total = parsed.files.iter().try_fold(overhead, |sum, entry| {
+            sum.checked_add(2 + entry.file.len() as u64 + 8)?
+                .checked_add(entry.bytes)
+        });
+        ensure!(
+            total.is_some_and(|n| n <= compression::MAX_BYTES),
+            "compressed archive output limit exceeded"
+        );
+    }
     let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
     {
         let mut out = std::io::BufWriter::new(tmp.as_file_mut());
-        out.write_all(MAGIC)?;
-        frame(
-            &mut out,
-            MANIFEST,
-            manifest.len() as u64,
-            &mut &manifest[..],
-        )?;
-        for entry in &parsed.files {
-            let mut src = open_regular(&stage.path().join(&entry.file))?;
-            frame(&mut out, &entry.file, entry.bytes, &mut src)?;
+        if zstd {
+            let mut encoder = zstd::stream::write::Encoder::new(&mut out, 3)?;
+            encoder.include_checksum(true)?;
+            write_archive(&mut encoder, &manifest, &parsed, stage.path())?;
+            encoder.finish()?;
+        } else {
+            write_archive(&mut out, &manifest, &parsed, stage.path())?;
         }
-        out.write_all(&0u16.to_be_bytes())?;
         out.flush()?;
+    }
+    if zstd {
+        ensure!(
+            tmp.as_file().metadata()?.len() <= compression::MAX_BYTES,
+            "compressed archive input limit exceeded"
+        );
     }
     tmp.as_file().sync_all()?;
     tmp.persist_noclobber(output)
@@ -430,6 +450,22 @@ pub fn export(config: &ExportConfig, output: &Path) -> Result<Value> {
         "manifest_sha256": sha(&manifest), "export_id": parsed.export_id,
         "files": parsed.files.len(), "excluded": parsed.excluded.len()}),
     )
+}
+
+fn write_archive(
+    out: &mut impl Write,
+    manifest: &[u8],
+    parsed: &ExportManifest,
+    stage: &Path,
+) -> Result<()> {
+    out.write_all(MAGIC)?;
+    frame(out, MANIFEST, manifest.len() as u64, &mut &manifest[..])?;
+    for entry in &parsed.files {
+        let mut src = open_regular(&stage.join(&entry.file))?;
+        frame(out, &entry.file, entry.bytes, &mut src)?;
+    }
+    out.write_all(&0u16.to_be_bytes())?;
+    Ok(())
 }
 
 fn read_exact_vec(input: &mut impl Read, len: usize) -> Result<Vec<u8>> {
@@ -461,7 +497,7 @@ pub fn replica(archive: &Path, root: &Path) -> Result<Value> {
 }
 
 fn unpack(archive: &Path, root: &Path) -> Result<Value> {
-    let mut input = BufReader::new(open_regular(archive)?);
+    let mut input = compression::Input::open(archive)?;
     ensure!(
         read_exact_vec(&mut input, MAGIC.len())? == MAGIC,
         "not a coglet hub export"
@@ -475,6 +511,7 @@ fn unpack(archive: &Path, root: &Path) -> Result<Value> {
         manifest.format == FORMAT && manifest.kind == KIND,
         "unsupported archive"
     );
+    input.check_declared_bytes(manifest.files.iter().map(|entry| entry.bytes))?;
     let mut expected = BTreeMap::new();
     let mut names = BTreeSet::new();
     for entry in &manifest.files {
@@ -517,7 +554,7 @@ fn unpack(archive: &Path, root: &Path) -> Result<Value> {
         let mut remaining = size;
         let mut buffer = vec![0u8; 1 << 20];
         while remaining > 0 {
-            let n = buffer.len().min(remaining as usize);
+            let n = (buffer.len() as u64).min(remaining) as usize;
             input
                 .read_exact(&mut buffer[..n])
                 .context("truncated archive")?;

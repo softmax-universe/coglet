@@ -5,13 +5,16 @@
 pub mod backend;
 pub mod catalog;
 pub mod codec;
+pub mod composite_score;
 pub mod config;
 pub mod decision;
 pub mod error;
 #[doc(hidden)]
 pub mod fixture_clock;
 pub mod ids;
+pub mod noul_screen;
 pub mod reference;
+pub mod score;
 pub mod speech;
 pub mod store;
 pub mod surface;

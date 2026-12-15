@@ -233,8 +233,17 @@ struct Pool<'a, S> {
 }
 impl<S: SecretStore + Send> Provider for Pool<'_, S> {
     fn complete(&mut self, call: &Call) -> Result<Completion> {
+        self.complete_scoped(call, &mut || Ok(()))
+    }
+    fn complete_scoped(
+        &mut self,
+        call: &Call,
+        check: &mut dyn FnMut() -> Result<()>,
+    ) -> Result<Completion> {
         let result = self.inner.complete_checked(call, || {
-            self.boundary.lock().map_err(|_| "gateway lock")?.check()
+            check()?;
+            self.boundary.lock().map_err(|_| "gateway lock")?.check()?;
+            check()
         });
         if let (Some(turn), Some(t)) = (
             call.request["correlation_id"].as_str(),

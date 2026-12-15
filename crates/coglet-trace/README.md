@@ -37,6 +37,35 @@ retrieve the exact replay bytes; runtime guest re-execution remains
   prior accepted data. Each call is bounded by archive size but is blocking;
   network services must use bounded blocking execution, not the async reactor.
 
+## Offline AI-call log
+
+`Store::read_ai_log(archive_id, AiLogQuery)` projects retained `llm` host-call
+attempts, including rejected attempts, from one explicitly selected archive. Use
+`Store::query` for coglet/run/time discovery first. Authorize the complete archive
+before either operation; a matching filter or possession of its hash is no grant.
+This is not a live control, MCP, or remote export endpoint.
+
+Rows have a one-based invocation sequence, coglet, step, call ordinal, result,
+step status and a JSON-pointer request reference. A reply reference identifies an
+inbox line only when a successful committed request has a retained reply. Private
+request/reply bytes are never returned or searched. The frozen ABI does not type
+reason/why, parsed plans, repairs, tool calls or per-call latency/spend, so those
+fields are explicitly null, even if arbitrary input/output contains similar keys.
+No generic decision calls are inferred from logs or actions.
+
+Filters are ANDed: exact coglet, exclusive `after` sequence, and case-sensitive
+literal substring over returned metadata JSON. Empty filters are rejected; pattern
+length is at most 256 bytes. Limit is 1–100 and cannot exceed the persisted Store
+query-row policy. `next_after` is the last returned sequence when another matching
+row exists, otherwise null. Keep archive ID and filters fixed between pages.
+Whole-archive fetch/integrity validation precedes filtering, bounded by the existing
+Store archive-byte policy; no second index/database or provider call is introduced.
+
+`cargo test --locked -p coglet-trace --test ai_log` covers live recording/imported
+replay equality, stable pagination, truthful missing fields, private payload
+non-disclosure, literal matching, explicit archive selection and fail-closed bounds.
+The broader live-control and dev-grant criteria in issue #383 remain deferred.
+
 ## Trust boundary
 
 The supervisor must provision a private database directory and keep DB/WAL/SHM

@@ -76,14 +76,14 @@ def analyze(stream, limits):
     while True:
         # One sentinel byte detects exhaustion without an unbounded read. At
         # exact total/record limits EOF is probed without allocating a record.
-        allowance = min(limits.line_bytes, limits.total_bytes - total)
+        allowance = 0 if count >= limits.records else min(limits.line_bytes, limits.total_bytes - total)
         line = stream.readline(allowance + 1)
         if not line:
             break
-        if len(line) > allowance:
-            raise Invalid("byte_limit")
         if count >= limits.records:
             raise Invalid("record_limit")
+        if len(line) > allowance:
+            raise Invalid("byte_limit")
         total += len(line)
         try:
             row = json.loads(line.decode("utf-8"), object_pairs_hook=object_pairs,

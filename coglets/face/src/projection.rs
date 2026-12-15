@@ -202,6 +202,8 @@ pub(crate) fn route<H: Host>(
     s: &mut Projection,
     words: &mut super::words::Words,
     events: &[Event],
+    awake: bool,
+    room: bool,
 ) -> Result<(), HostError> {
     let Some(raw) = ctx.read_file(CONFIG)? else {
         if s.config.is_some() {
@@ -280,7 +282,7 @@ pub(crate) fn route<H: Host>(
             }
         }
     }
-    if interrupted || s.muted {
+    if interrupted || s.muted || !awake {
         s.waiting = None;
     }
     let mut spoken = None;
@@ -314,7 +316,21 @@ pub(crate) fn route<H: Host>(
                 let Some((text, keep)) = super::words::reply(&payload) else {
                     continue;
                 };
-                let Some(text) = face_reply(text) else {
+                let text = if room {
+                    (text.len() <= super::MAX_TEXT_BYTES && !text.trim().is_empty())
+                        .then(|| super::room::egress(text, 0))
+                        .flatten()
+                        .and_then(|safe| {
+                            if safe.starts_with('/') {
+                                (safe.len() <= 512).then_some(safe)
+                            } else {
+                                face_reply(&safe)
+                            }
+                        })
+                } else {
+                    face_reply(text)
+                };
+                let Some(text) = text else {
                     continue;
                 };
                 super::record_keep(ctx, keep)?;
@@ -439,7 +455,7 @@ pub(crate) fn route<H: Host>(
         }
         // The bound applies to all unsolicited chat, including mission and
         // feature summaries. Status/HUD rendering continues when chat is capped.
-        if chat.is_some() && !words.say() {
+        if !awake || (chat.is_some() && !words.say()) {
             chat = None;
         }
         if let Some(text) = &chat {
@@ -453,7 +469,7 @@ pub(crate) fn route<H: Host>(
     }
     // Coalesce a batch to the latest reply, and never open a second stream until
     // the previous action's terminal outcome (not mere synthesis/admission).
-    if c.voice != Voice::Off && !s.muted && !interrupted {
+    if c.voice != Voice::Off && !s.muted && !interrupted && awake {
         if spoken.is_some() {
             s.waiting = spoken;
         }

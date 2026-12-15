@@ -145,6 +145,36 @@ also return explicit fallback. All helper outcomes replay deterministically from
 the same inputs. The complete idea in #349 includes capabilities/providers and
 other primitives which this local helper does not implement.
 
+## Explicit state (<= 4 KiB)
+
+`explicit_state::ExplicitState` is one deterministic slot of round-trip-critical
+invariants (bindings, coordinates, pending obligations): a text-keyed map of
+profile values (no floats/bytes/tags) whose canonical CBOR encoding is capped at
+`MAX_BYTES` (4096). `set` refuses an over-cap result and leaves the state
+unchanged; `Context::save_explicit_state` re-checks before any host write, so a
+refused write never replaces the stored slot. The slot lives at the fixed path
+`/data/explicit_state.cbor` (never caller-supplied), so a guest reaches only its
+own namespace through the host's `/data` mount. `load_explicit_state` requires
+bounded host reads and propagates host errors. Oversized, non-canonical or
+malformed bytes fail closed. An absent slot is empty.
+
+`Context::llm_with_explicit_state` accepts a single text `input.prompt` or
+a pair of text fields, `input.system` and `input.user`. It appends a newline and
+`<explicit_state encoding="cbor-hex">…</explicit_state>` to `prompt` or `user`,
+respectively. Each canonical CBOR byte appears in order as two lowercase hex
+digits. Decoding the text between the tags reproduces the stored bytes exactly.
+At the slot limit, the hex payload is 8192 text bytes plus the delimiters and
+newline. The provider counts the complete suffix against its prompt-byte limit.
+An incompatible input or failed staging leaves the caller's request untouched.
+A successful save stages a file write for the host to commit.
+
+The separate host integration test runs the compiled SDK guest under the native
+runtime and exercises the real HTTP provider's offline request preparation.
+
+```sh
+bash sdk/guest-rust/tests/explicit_state/run.sh
+```
+
 ## Build and test
 
 From the repository root:

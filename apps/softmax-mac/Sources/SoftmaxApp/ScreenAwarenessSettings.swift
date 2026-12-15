@@ -13,8 +13,13 @@ struct ScreenAwarenessSettings: View {
     @State private var denied = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Allow on-demand screen capture until the runtime session ends. Softmax and its overlays are excluded. Disabling purges cached frames; after a runtime restart or relaunch, enable again here.").modifier(SettingsRowText())
+        Group {
+            Text("Allow on-demand screen capture until the runtime session ends.")
+                .modifier(SettingsBodyText())
+            Text("Softmax and its overlays are excluded. Disabling clears cached frames.")
+                .modifier(SettingsBodyText())
+            Text("After restarting the runtime or relaunching Softmax, enable again here.")
+                .modifier(SettingsBodyText())
             HStack {
                 Button("Enable Screen Awareness…") {
                     guard permitsPermissionRequests else { return }
@@ -42,6 +47,7 @@ struct ScreenAwarenessSettings: View {
             .disabled(busy)
             if denied {
                 Text("Screen Recording permission was not granted. Enable it in macOS System Settings, then try again here.")
+                    .modifier(SettingsBodyText())
             }
         }
         .softmaxFont(SoftmaxDesignTokens.fontBody)

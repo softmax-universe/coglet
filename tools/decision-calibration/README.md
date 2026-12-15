@@ -96,15 +96,62 @@ share a bin with sample/labeled count 2, coverage 1,000,000, mean confidence
 unlabeled 890,000 decision changes sample count to 3 and coverage to 666,667,
 not accuracy, mean labeled confidence or calibration error.
 
-Reports contain no timestamps, source paths, thresholds or provider metadata;
-input record order does not affect output. The tool performs no threshold
+Reports contain no timestamps, source paths or provider metadata; input record
+order does not affect output. Without threshold arguments, output is unchanged.
+The tool performs no threshold
 tuning, distillation, automatic labeling, inference, or input mutation. Coverage
 and calibration describe only the supplied labeled subset, not a claim that
 missing labels are random or that deployment confidence is calibrated.
+
+## Supplied-threshold routing coverage (optional)
+
+Repeat `--threshold-millionths INTEGER` to describe the rule
+`confidence >= threshold` for explicitly supplied cutoffs, for example:
+
+```sh
+python3 tools/decision-calibration/report.py --decisions decisions.jsonl --outcomes outcomes.jsonl --threshold-millionths 800000 --threshold-millionths 1000000
+```
+
+Each value must be 1..7 ASCII decimal digits representing an integer in
+0..1,000,000 inclusive. No signs, whitespace, floats, booleans or exponents.
+At most 32 arguments are accepted, counting duplicates before deduplication.
+Invalid arguments exit 2 with empty stdout before opening either input.
+This bounds work to at most 32 comparisons per decision. These limits are not
+CLI tuning knobs. Reordered/duplicate cutoffs produce the same report, sorted
+ascending, with one row per distinct cutoff per question.
+
+Only when cutoffs are supplied, each question adds a `thresholds` list (text
+adds threshold lines). Every row contains:
+
+- `threshold_millionths`: the supplied cutoff, not a suggested threshold.
+- `acted_count`: all decisions at or above the cutoff, including unknown labels.
+- `escalated_count`: all decisions below it. The two counts sum to the
+  question's `sample_count`; these are hypothetical partitions, not actions.
+- `acted_labeled_count`: acted decisions with boolean outcomes.
+- `acted_unknown_count`: acted decisions with absent or null outcomes.
+- `acted_label_coverage_millionths`: acted labeled / acted count, scaled.
+- `acted_observed_accuracy_millionths`: correct acted / acted labeled, scaled.
+
+Rates use the same integer rounding as other statistics. Zero denominators are
+JSON `null` / text `unknown`. An all-escalated question has null acted label
+coverage and accuracy; an acted-but-unlabeled subset has zero label coverage
+and null accuracy, never zero accuracy. Unknown labels do not count as wrong.
+Threshold 0 acts on everything; 1,000,000 acts only on confidence exactly
+1,000,000. No questions are invented for empty input.
+
+This is descriptive, per-question analysis of supplied data, not deployment
+routing or evidence that unlabeled outcomes are random. It does not select,
+rank, optimize or recommend cutoffs, tune configuration, call a provider, or
+mutate data. It implements only this reporting slice of the source idea, not
+`decide.ask`, distillation, journal joining or automatic threshold tuning.
 
 ## Acceptance tests
 
 `test_report.py` exercises known bins, exact question isolation, unknown-label
 coverage, duplicate/mismatch refusals, strict bounded parsing, rounding,
-deterministic JSON/text CLI output and unchanged input hashes/mtimes.
+deterministic JSON/text CLI output and unchanged input hashes/mtimes. Threshold
+cases cover inclusive equality/endpoints, all-escalated nulls, high-confidence
+unknown labels, question isolation, reordered/duplicate arguments, the argument
+bound, strict refusals with empty stdout before input reads, and default output
+compatibility.
 The tests and CLI require only Python's standard library.

@@ -1,6 +1,7 @@
 //! Closed command wire and pure application over the existing `coglet-memory` diary SDK.
 //! Nothing here narrates, cuts or plans itself: those algorithms stay in `sdk/memory`.
 use coglet_guest_rust::HostError;
+use coglet_memory::diary::Compaction;
 use coglet_memory::diary::{
     Batch, Diary, DiaryInjection, Error, Outcome, Policy, RECENT_ENTRIES, RUNS_KEPT, RunCompletion,
     Trace, plan_compaction,
@@ -40,6 +41,26 @@ pub enum Command {
         diary_lines: Option<usize>,
         batches: Vec<BatchWire>,
     },
+    /// Explicit opt-in: plan exactly like `compact`, then stage one `llm.complete` request
+    /// carrying the SDK prompt. Handled by `summarization`, never by `apply`.
+    Summarize(SummarizeSpec),
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SummarizeSpec {
+    pub own: String,
+    /// The only sender whose `llm.reply` may complete this request (the host gateway).
+    pub llm_sender: String,
+    /// Routing model name; the host keeps keys, attribution, budget and authority.
+    pub route: String,
+    #[serde(default)]
+    pub runs_kept: Option<usize>,
+    #[serde(default)]
+    pub budget: Option<u64>,
+    #[serde(default)]
+    pub diary_lines: Option<usize>,
+    pub batches: Vec<BatchWire>,
 }
 
 #[derive(Deserialize)]
@@ -132,21 +153,7 @@ pub fn apply(
             diary_lines,
             batches,
         } => {
-            let batches: Vec<Batch> = batches
-                .into_iter()
-                .map(|b| Batch {
-                    run_id: b.run_id,
-                    seq: b.seq,
-                    cost: b.cost,
-                    text: b.text,
-                })
-                .collect();
-            let policy = Policy {
-                runs_kept: runs_kept.unwrap_or(RUNS_KEPT),
-                budget: budget.unwrap_or(u64::MAX),
-                diary_lines: diary_lines.unwrap_or(RECENT_ENTRIES),
-            };
-            let Some(plan) = plan_compaction(&batches, &own, diary, policy).map_err(refuse)? else {
+            let Some(plan) = plan(&own, runs_kept, budget, diary_lines, batches, diary)? else {
                 return bytes(&Output::NoCompaction { step }).map(Some);
             };
             trace.record_compaction(step, &plan).map_err(refuse)?;
@@ -159,5 +166,37 @@ pub fn apply(
             })
             .map(Some)
         }
+        // Staging a model request needs the host and ledger: see `summarization::stage`.
+        Command::Summarize(_) => Err(HostError::InvalidArgument),
     }
+}
+
+pub(crate) fn no_compaction(step: u64) -> Result<Vec<u8>, HostError> {
+    bytes(&Output::NoCompaction { step })
+}
+
+/// Whole-run planning shared by `compact` and `summarize`; the algorithm is the SDK's.
+pub(crate) fn plan(
+    own: &str,
+    runs_kept: Option<usize>,
+    budget: Option<u64>,
+    diary_lines: Option<usize>,
+    batches: Vec<BatchWire>,
+    diary: &Diary,
+) -> Result<Option<Compaction>, HostError> {
+    let batches: Vec<Batch> = batches
+        .into_iter()
+        .map(|b| Batch {
+            run_id: b.run_id,
+            seq: b.seq,
+            cost: b.cost,
+            text: b.text,
+        })
+        .collect();
+    let policy = Policy {
+        runs_kept: runs_kept.unwrap_or(RUNS_KEPT),
+        budget: budget.unwrap_or(u64::MAX),
+        diary_lines: diary_lines.unwrap_or(RECENT_ENTRIES),
+    };
+    plan_compaction(&batches, own, diary, policy).map_err(refuse)
 }

@@ -40,7 +40,11 @@ Do not use private production exports without existing operator authorization.
 - `--start-step` is inclusive; `--end-step` is exclusive, defaulting to archive
   length. Steps are trace-local, contiguous from zero. Empty ranges/archives are
   successful empty results; negative/reversed/out-of-archive ranges are refusals.
-- `--event-kind` matches an exact kind. `--contains` is a literal substring of
+- `--event-kind`, `--event-source` and `--correlation-id` match exact envelope
+  `kind`, `source` and `correlation_id` values on the SAME event, never payload
+  fields or separate events in a batch. `query_file` exposes these as `kind`,
+  `event_source` and `correlation_id` keyword arguments (default `None`).
+  `--contains` is a literal substring of
   sorted-key compact, unescaped-Unicode JSON for the COMPLETE event envelope.
   JSON string escaping applies (a literal newline is represented as `\n`). No
   regex, normalization, tokenization, summarization or float coercion occurs.
@@ -90,7 +94,7 @@ Do not use private production exports without existing operator authorization.
 ## Tests and measured limits
 
 ```sh
-python3 -m unittest discover -s tools/journal-query -p test_query.py -v
+python3 -m unittest discover -s tools/journal-query -p 'test_query*.py' -v
 python3 scripts/check_structure.py
 # Explicitly GENERATED test data, not a runtime successful execution sample:
 python3 tools/journal-query/test_query.py --generate generated-1000.json
@@ -117,7 +121,9 @@ not an unreliable shared-host timing threshold.
 This delivers an exercised offline operator query, not the whole
 [PRO-LONG idea](../../docs/ideas/prolong-programmatic-journal-and-explicit-state.md).
 The idea stays proposed. Its <=4 KiB explicit runtime/owned-DB state, restart
-round-trip consistency, capability-checked guest query API, entity queries,
-private observations, and <50 ms runtime replay/query acceptance remain
-UNIMPLEMENTED or unqualified. No ABI, capability, runtime-state, frozen schema,
-CI, runtime export policy or production default changes are made here.
+round-trip consistency, capability-checked guest query API, general payload
+entity queries, private observations, and <50 ms runtime replay/query
+acceptance remain UNIMPLEMENTED or unqualified. Exact envelope identity
+filters are only a bounded offline slice, not a general entity resolver.
+No ABI, capability, runtime-state, frozen schema, CI, runtime export policy
+or production default changes are made here.

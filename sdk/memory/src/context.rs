@@ -3,6 +3,8 @@
 //! never the target dependency union. This is not a disclosure/authorization gate.
 use crate::sleep::{Dependency, Error, union};
 
+pub mod pre_expiry;
+
 pub const HOUR_MS: u64 = 60 * 60 * 1000;
 pub const MAX_SUMMARY_CHARS: usize = 6000;
 pub const MAX_SUMMARY_BYTES: usize = 16 * 1024;

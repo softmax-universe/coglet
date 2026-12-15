@@ -509,6 +509,106 @@ fn expressions_are_read_only_deterministic_metered_and_kernel_scoped() {
         serde_json::from_value::<Expr>(json!({"op":"Act","capability":"fixture.stop"})).is_err()
     );
 }
+fn filter(list: Expr, predicate: Expr) -> Expr {
+    Expr::Filter {
+        list: Box::new(list),
+        predicate: Box::new(predicate),
+    }
+}
+#[test]
+fn filter_preserves_order_and_item_scope() {
+    let e = filter(
+        read("/items"),
+        Expr::Lt {
+            left: Box::new(Expr::Item {
+                pointer: "/n".into(),
+            }),
+            right: Box::new(read("/limit")),
+        },
+    );
+    let obs = json!({"limit":3,"items":[{"n":2},{"n":4},{"n":1},{"n":2}]});
+    assert_eq!(
+        e.evaluate(&obs, None, &(), &mut Budget::new(1000)).unwrap(),
+        json!([{"n":2},{"n":1},{"n":2}])
+    );
+    assert_eq!(
+        filter(literal(json!([])), read("/missing"))
+            .evaluate(&obs, None, &(), &mut Budget::new(1000))
+            .unwrap(),
+        json!([])
+    );
+    let mut d = driver(Rules {
+        pinned_watches: vec![Watch {
+            expr: Expr::Count { list: Box::new(e) },
+            epsilon: 0,
+            ..watch()
+        }],
+        ..Rules::default()
+    });
+    d.config.tick_budget = 1000;
+    let mut s = Sim::default();
+    observe(&d, &mut s, 1, obs.clone());
+    observe(&d, &mut s, 2, obs);
+    assert_eq!(requests(&s), 1);
+}
+#[test]
+fn filter_exhaustion_has_no_effects() {
+    let e = filter(
+        literal(json!([{"payload":"x".repeat(128)}, {"payload":"y".repeat(128)}])),
+        literal(json!(true)),
+    );
+    let mut budget = Budget::new(10_000);
+    e.evaluate(&Value::Null, None, &(), &mut budget).unwrap();
+    for limit in 0..budget.used() {
+        assert_eq!(
+            e.evaluate(&Value::Null, None, &(), &mut Budget::new(limit)),
+            Err(EvalError::Exhausted)
+        );
+    }
+    // A law cannot consume its allowance or emit any plan/fallback on refusal.
+    let mut l = law();
+    l.watch = Expr::Count {
+        list: Box::new(e.clone()),
+    };
+    l.until = None;
+    l.times = Some(1);
+    let mut d = driver(Rules {
+        pinned_laws: vec![l],
+        ..Rules::default()
+    });
+    let mut s = Sim::default();
+    d.config.tick_budget = budget.used(); // observation + rule overhead leave too little
+    observe(&d, &mut s, 1, json!({}));
+    assert_eq!(actions(&s, "fixture.stop"), 0);
+    assert_eq!(actions(&s, "fixture.plan"), 0);
+    assert_eq!(actions(&s, "fixture.fallback"), 0);
+    assert_eq!(requests(&s), 0);
+    assert_eq!(reasons(&s, "law:stop"), 0);
+    d.config.tick_budget = 10_000;
+    observe(&d, &mut s, 2, json!({}));
+    assert_eq!(actions(&s, "fixture.stop"), 1);
+    // Declaration traversal must meter the Filter predicate, not only its list.
+    let mut outer = law();
+    outer.watch = literal(json!(true));
+    outer.until = None;
+    outer.program = vec![Step::Watch {
+        watch: Watch {
+            expr: filter(literal(json!([])), literal(json!("z".repeat(2000)))),
+            ..watch()
+        },
+    }];
+    let mut d = driver(Rules {
+        pinned_laws: vec![outer],
+        writable_verbs: vec!["watch".into()],
+        ..Rules::default()
+    });
+    d.config.tick_budget = 1000;
+    let mut s = Sim::default();
+    observe(&d, &mut s, 1, json!({}));
+    assert_eq!(reasons(&s, "law:stop"), 0);
+    let state = serde_json::to_value(d.load(&mut Context::new(&mut s, 2, 2, 7)).unwrap()).unwrap();
+    assert_eq!(state["rules"]["watches"], json!({}));
+}
 #[test]
 fn writable_rule_changes_require_kit_grants_and_persist() {
     let d = driver(Rules::default());

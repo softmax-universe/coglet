@@ -33,7 +33,9 @@ let candidates = [("wait", String::from("hold position")),
                   ("move", String::from("move one legal square"))];
 let menu = LegalMenu::new(&candidates).unwrap();
 // The caller supplies this recorded answer. Nothing invokes a model.
-let recorded = Ok(ChoiceAnswer { choice: "move", confidence: 900_000 });
+let distribution = [("wait", 100_000), ("move", 900_000)];
+let recorded = Ok(ChoiceAnswer { choice: "move", confidence: 900_000,
+                                 probabilities: &distribution });
 match menu.select(recorded, Probability::new(800_000).unwrap()) {
     Route::Ready(candidate) => assert!(std::ptr::eq(candidate, &candidates[1].1)),
     Route::Escalate(reason) => panic!("caller must handle fallback: {reason:?}"),
@@ -49,18 +51,26 @@ Confidence and thresholds are integer millionths, 0..=1_000_000, compared with
 inclusive `>=`. Invalid bounds are rejected, never clamped. Reported confidence
 is not evidence of calibrated accuracy.
 
-`ChoiceAnswer` is a local projection, not a public wire type. The caller must
-validate the original answer's kind, fields and any distribution, mapping missing,
-wrong-kind or malformed results to `Err(AnswerError::Malformed)` and backend
-failures to `Err(AnswerError::Backend)`. The helper checks raw confidence and exact
-menu membership itself. Errors and low confidence produce only explicit
-`Route::Escalate` reasons; the caller chooses whether/how to fall back.
+`ChoiceAnswer` is a local projection, not a public wire type. API adjustment:
+it now has a required `probabilities: &[(&str, u32)]` field with the complete
+distribution over the offered labels, so there is no permissive label+confidence
+entrypoint. `select` escalates as `Malformed` unless the distribution names each
+offered label exactly once (no missing, extra or duplicate labels), every entry
+is within 0..=1_000_000 and the entries sum to exactly 1_000_000 (summed without
+overflow). The chosen label need not hold the maximum probability, and `confidence`
+is checked separately. The caller still validates the answer's kind/fields and
+maps missing, wrong-kind or undecodable results to `Err(AnswerError::Malformed)`
+and backend failures to `Err(AnswerError::Backend)`. The helper checks raw
+confidence, exact menu membership and the distribution itself. Errors and low
+confidence produce only explicit `Route::Escalate` reasons; the caller chooses
+whether/how to fall back.
 
 `route_noul` takes a caller-supplied P(true), uses host-style certainty
 `max(P(true), P(false))`, and returns `Route::Ready(true)` or
-`Route::Ready(false)`. A confident false answer is not approval. At P(true) =
-500_000 the classification is true; a threshold above 500_000 escalates that tie.
-No route result substitutes for application policy or authorization.
+`Route::Ready(false)`. A confident false answer is not approval. An exact
+P(true) = 500_000 tie always escalates as `LowConfidence`, even with a threshold
+of 0..=500_000. No route result substitutes for application policy or
+authorization.
 
 Run the named local acceptance tests and executable example with:
 

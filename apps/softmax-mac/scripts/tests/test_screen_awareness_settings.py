@@ -25,7 +25,7 @@ class ScreenAwarenessSettingsTests(unittest.TestCase):
         self.assertLess(view.index("guard permitsPermissionRequests"), view.index("requestUserOptInPermission()"))
         self.assertNotIn(".task {", view)
         self.assertIn("until the runtime session ends", view)
-        self.assertIn("after a runtime restart or relaunch, enable again here", view)
+        self.assertIn("After restarting the runtime or relaunching Softmax, enable again here.", view)
 
     def test_overlay_team_readback_requests_signing_information(self):
         source = (APP / "Overlay/OverlayWorkerSupervisor.swift").read_text()

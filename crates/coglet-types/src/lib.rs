@@ -932,3 +932,4 @@ mod lazy_schema_tests {
         }
     }
 }
+pub mod task_scope;

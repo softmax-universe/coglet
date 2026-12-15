@@ -81,6 +81,7 @@ pub mod session_taint;
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "ios"))]
 pub mod socket;
 mod surface;
+pub mod task_scope;
 #[cfg(feature = "device")]
 mod transcript_export;
 #[cfg(feature = "device")]

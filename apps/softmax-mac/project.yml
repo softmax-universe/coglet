@@ -10,17 +10,11 @@ settings:
     CODE_SIGNING_ALLOWED: NO
     MACOSX_DEPLOYMENT_TARGET: '14.0'
 packages:
-  SoftmaxMCPHost:
-    path: MCPHost
   Sparkle:
     url: https://github.com/sparkle-project/Sparkle
     exactVersion: 2.10.1
   FaceMac:
     path: ../../surfaces/face-mac
-  SoftmaxRuntime:
-    path: Runtime
-  SoftmaxAppSurface:
-    path: Surface
   CogletSurfaceSDK:
     path: ../../sdk/surface-swift
   # Runtime and App must import the same module identity. A second framework
@@ -69,12 +63,14 @@ targets:
         buildPhase: resources
     dependencies:
       - package: SoftmaxCore
-      - package: SoftmaxMCPHost
+      - package: SoftmaxCore
         product: MCPHostCore
       - package: FaceMac
       - package: Sparkle
-      - package: SoftmaxRuntime
-      - package: SoftmaxAppSurface
+      - package: SoftmaxCore
+        product: SoftmaxRuntime
+      - package: SoftmaxCore
+        product: SoftmaxAppSurface
       - package: CogletSurfaceSDK
         product: CogletSurface
       - package: CogletSurfaceSDK
@@ -225,7 +221,7 @@ targets:
     dependencies:
       - package: SoftmaxCore
       - package: FaceMac
-      - package: SoftmaxMCPHost
+      - package: SoftmaxCore
         product: MCPHostCore
     settings:
       base:
@@ -250,7 +246,8 @@ targets:
     sources: [Tests/SoftmaxStatusMenuTests]
     dependencies:
       - target: SoftmaxApp
-      - package: SoftmaxAppSurface
+      - package: SoftmaxCore
+        product: SoftmaxAppSurface
       - package: CogletSurfaceSDK
         product: CogletTypes
     settings:
@@ -269,7 +266,8 @@ targets:
       - path: Sources/SoftmaxApp/Overlay
       - path: Tests/ExtensionSurfaceOwnerTests
     dependencies:
-      - package: SoftmaxRuntime
+      - package: SoftmaxCore
+        product: SoftmaxRuntime
       - package: CogletSurfaceSDK
         product: CogletSurface
       - package: CogletSurfaceSDK
@@ -303,7 +301,8 @@ targets:
           - MacOSAutomationSettings.swift
       - path: Tests/MacOSStepConsentTests
     dependencies:
-      - package: SoftmaxRuntime
+      - package: SoftmaxCore
+        product: SoftmaxRuntime
       - package: CogletSurfaceSDK
         product: CogletTypes
     settings:

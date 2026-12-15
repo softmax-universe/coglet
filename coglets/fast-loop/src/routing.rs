@@ -17,6 +17,8 @@ use std::collections::BTreeMap;
 mod concierge;
 #[path = "safety.rs"]
 pub mod safety;
+#[path = "skill_scope.rs"]
+pub mod skill_scope;
 type Result<T> = std::result::Result<T, HostError>;
 pub const STATE_PATH: &str = "/data/live-routing.json";
 pub const MAX_SKILLS: usize = 32;
@@ -378,6 +380,54 @@ impl Router {
     fn skill(&self, trigger: &str) -> Option<&Skill> {
         self.0.skills.iter().find(|skill| skill.trigger == trigger)
     }
+    /// Facts about the skills this router has installed, for scope checking.
+    fn installed(&self, s: &State) -> skill_scope::Installed {
+        let config = s.safety.config.as_ref();
+        let triggers = || self.0.skills.iter().map(|k| k.trigger.clone());
+        skill_scope::Installed {
+            skills: triggers().collect(),
+            revisions: config.map(|c| {
+                c.skills
+                    .iter()
+                    .map(|(k, b)| (k.clone(), b.version))
+                    .collect()
+            }),
+            withheld: triggers().filter(|t| !s.safety.allowed(t)).collect(),
+        }
+    }
+    /// Opt-in bundle retrieval: `Ok(None)` when no scope catalog is installed.
+    /// Metadata only; it neither runs the skills nor grants any capability.
+    pub fn bundle<H: Host>(
+        &self,
+        ctx: &mut Context<'_, H>,
+        s: &State,
+        root: &str,
+        limits: skill_scope::Limits,
+    ) -> Result<Option<std::result::Result<skill_scope::Bundle, skill_scope::Refusal>>> {
+        Ok(skill_scope::Catalog::load(ctx)?
+            .map(|catalog| catalog.select(root, &self.installed(s), limits)))
+    }
+    fn scope_check<H: Host>(
+        &self,
+        ctx: &mut Context<'_, H>,
+        s: &State,
+        trigger: &str,
+    ) -> std::result::Result<(), skill_scope::Refusal> {
+        match skill_scope::Catalog::load(ctx) {
+            Ok(Some(catalog)) => {
+                // Set-aside skills keep their existing rollback path in `run`.
+                let installed = skill_scope::Installed {
+                    withheld: Default::default(),
+                    ..self.installed(s)
+                };
+                catalog
+                    .select(trigger, &installed, Default::default())
+                    .map(drop)
+            }
+            Ok(None) => Ok(()),
+            Err(_) => Err(skill_scope::Refusal::Catalog),
+        }
+    }
     fn run<H: Host>(
         &self,
         ctx: &mut Context<'_, H>,
@@ -388,6 +438,21 @@ impl Router {
     ) -> Result<()> {
         if s.flight.is_some() {
             return Err(Conflict);
+        }
+        if let Err(refusal) = self.scope_check(ctx, s, &skill.trigger) {
+            if step.is_some() {
+                self.not_entered(ctx, e, false)?;
+            }
+            if s.mode == Mode::Pausing {
+                self.preempt(ctx, s, e)?;
+            }
+            return self.notify(
+                ctx,
+                e,
+                "slow.route",
+                json!({"reason":"skill_scope_refused","scope":refusal,"event":e,"lease":s.lease}),
+            )
+            .map(drop);
         }
         if !s.safety.allowed(&skill.trigger) {
             if let Some(entry) = s.safety.banned(&skill.trigger).cloned()

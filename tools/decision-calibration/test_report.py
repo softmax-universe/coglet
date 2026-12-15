@@ -38,11 +38,11 @@ class CalibrationTests(unittest.TestCase):
     def write(self, path, rows):
         path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
 
-    def evaluate(self, decisions, outcomes):
+    def evaluate(self, decisions, outcomes, thresholds=()):
         self.write(self.decisions, decisions)
         self.write(self.outcomes, outcomes)
         return report.build_report(report.read_records(self.decisions, "decisions"),
-                                   report.read_records(self.outcomes, "outcomes"))
+                                   report.read_records(self.outcomes, "outcomes"), thresholds)
 
     def test_known_calibration_bins(self):
         question = self.evaluate(
@@ -95,6 +95,117 @@ class CalibrationTests(unittest.TestCase):
         self.assertEqual(unknown["coverage_millionths"], 0)
         self.assertIsNone(unknown["expected_calibration_error_millionths"])
         self.assertEqual(self.evaluate([], []), {"report_version": 1, "scale": 1000000, "questions": []})
+
+    def test_threshold_inclusive_endpoints_and_unknown_denominators(self):
+        q = self.evaluate(
+            [decision("zero", 0), decision("below", 799999), decision("equal", 800000),
+             decision("above", 800001), decision("null", 999999), decision("max", 1000000)],
+            [outcome("zero", False), outcome("below", True), outcome("equal", True),
+             outcome("above", False), outcome("null", None)],
+            [0, 800000, 1000000],
+        )["questions"][0]
+        self.assertEqual(q["thresholds"], [
+            {"threshold_millionths": 0, "acted_count": 6, "escalated_count": 0,
+             "acted_labeled_count": 4, "acted_unknown_count": 2,
+             "acted_label_coverage_millionths": 666667,
+             "acted_observed_accuracy_millionths": 500000},
+            {"threshold_millionths": 800000, "acted_count": 4, "escalated_count": 2,
+             "acted_labeled_count": 2, "acted_unknown_count": 2,
+             "acted_label_coverage_millionths": 500000,
+             "acted_observed_accuracy_millionths": 500000},
+            {"threshold_millionths": 1000000, "acted_count": 1, "escalated_count": 5,
+             "acted_labeled_count": 0, "acted_unknown_count": 1,
+             "acted_label_coverage_millionths": 0,
+             "acted_observed_accuracy_millionths": None},
+        ])
+
+    def test_threshold_all_escalated_and_question_isolation(self):
+        result = self.evaluate(
+            [decision("a", 800000, "z"), decision("b", 800000, "a"),
+             decision("c", 799999, "low")],
+            [outcome("a", True, "z"), outcome("b", False, "a"),
+             outcome("c", True, "low")], [800000],
+        )
+        a, low, z = [q["thresholds"][0] for q in result["questions"]]
+        self.assertEqual(a["acted_observed_accuracy_millionths"], 0)
+        self.assertEqual(z["acted_observed_accuracy_millionths"], 1000000)
+        self.assertEqual(low["acted_count"], 0)
+        self.assertEqual(low["escalated_count"], 1)
+        self.assertEqual(low["acted_labeled_count"], 0)
+        self.assertEqual(low["acted_unknown_count"], 0)
+        self.assertIsNone(low["acted_label_coverage_millionths"])
+        self.assertIsNone(low["acted_observed_accuracy_millionths"])
+        self.assertIn("acted_label_coverage=unknown acted_accuracy=unknown",
+                      report.text_report(result))
+        self.assertEqual(self.evaluate([], [], [0, 1000000])["questions"], [])
+
+    def test_threshold_cli_determinism_default_compatibility_and_read_only(self):
+        decisions = [decision("a", 800000), decision("b", 999999), decision("c", 0, "other")]
+        outcomes = [outcome("a", True), outcome("c", False, "other")]
+        baseline = self.evaluate(decisions, outcomes)
+        expected = self.evaluate(decisions, outcomes, [800000, 0, 1000000, 800000])
+        reordered = self.evaluate(list(reversed(decisions)), list(reversed(outcomes)),
+                                  [1000000, 800000, 0])
+        self.assertEqual(expected, reordered)
+        without = json.loads(json.dumps(expected))
+        for q in without["questions"]:
+            del q["thresholds"]
+        self.assertEqual(without, baseline)
+        self.assertEqual(report.build_report({}, {}), report.build_report({}, {}, []))
+        paths = (self.decisions, self.outcomes)
+        before = [(p.read_bytes(), p.stat().st_mtime_ns) for p in paths]
+        command = [sys.executable, str(Path(__file__).with_name("report.py")),
+                   "--decisions", str(paths[0]), "--outcomes", str(paths[1])]
+        flags = ["--threshold-millionths", "800000", "--threshold-millionths", "0",
+                 "--threshold-millionths", "1000000", "--threshold-millionths", "800000"]
+        sorted_flags = ["--threshold-millionths", "0", "--threshold-millionths", "800000",
+                        "--threshold-millionths", "1000000"]
+        for fmt in ("json", "text"):
+            first = subprocess.run(command + flags + ["--format", fmt],
+                                   capture_output=True, check=True)
+            second = subprocess.run(command + sorted_flags + ["--format", fmt],
+                                    capture_output=True, check=True)
+            self.assertEqual(first.stdout, second.stdout)
+            if fmt == "json":
+                self.assertEqual(json.loads(first.stdout), expected)
+            else:
+                self.assertEqual(first.stdout.decode(), report.text_report(expected))
+        maximum = subprocess.run(command + ["--threshold-millionths", "0"] * report.MAX_THRESHOLDS,
+                                 capture_output=True, check=True)
+        self.assertEqual(len(json.loads(maximum.stdout)["questions"][0]["thresholds"]), 1)
+        self.assertEqual(before, [(p.read_bytes(), p.stat().st_mtime_ns) for p in paths])
+
+    def test_invalid_thresholds_fail_before_reading_with_empty_stdout(self):
+        self.write(self.decisions, [decision("a", 800000)])
+        self.write(self.outcomes, [outcome("a", True)])
+        paths = (self.decisions, self.outcomes)
+        before = [(p.read_bytes(), p.stat().st_mtime_ns) for p in paths]
+        cases = [["--threshold-millionths", value] for value in
+                 ("-1", "1000001", "0.5", "1e6", "NaN", "true", "", " 1", "+1",
+                  "1_000", "１２", "0" * 10000)]
+        cases += [["--threshold-millionths"],
+                  ["--threshold-millionths", "0"] * (report.MAX_THRESHOLDS + 1)]
+        for flags in cases:
+            with self.subTest(flags=str(flags)[:100]):
+                with patch.object(report, "read_records", side_effect=AssertionError("read")):
+                    with contextlib.redirect_stdout(io.StringIO()) as stdout, \
+                            contextlib.redirect_stderr(io.StringIO()):
+                        with self.assertRaises(SystemExit) as error:
+                            report.main(["--decisions", str(paths[0]), "--outcomes", str(paths[1])] + flags)
+                self.assertEqual(error.exception.code, 2)
+                self.assertEqual(stdout.getvalue(), "")
+                failed = subprocess.run(
+                    [sys.executable, str(Path(__file__).with_name("report.py")),
+                     "--decisions", str(paths[0]), "--outcomes", str(paths[1])] + flags,
+                    capture_output=True,
+                )
+                self.assertEqual(failed.returncode, 2)
+                self.assertEqual(failed.stdout, b"")
+                self.assertTrue(failed.stderr)
+        for values in ([True], [-1], [1000001], [0.5], ["800000"], [0] * 33):
+            with self.assertRaises(report.InputError):
+                report.build_report({}, {}, values)
+        self.assertEqual(before, [(p.read_bytes(), p.stat().st_mtime_ns) for p in paths])
 
     def test_duplicate_and_mismatched_outcomes_refused(self):
         cases = [

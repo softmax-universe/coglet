@@ -34,6 +34,26 @@ def test_framing_handles_fragments_coalescing_and_eof():
         parser.eof()
 
 
+def test_serve_stops_coalesced_dispatch_when_callback_disconnects(tmp_path):
+    from coglet_surface.surface import Surface
+    from coglet_surface.transport import serve, frame
+    from test_surface import SURFACE, COGLET, CID
+    surface = Surface(SURFACE, {COGLET}, tmp_path / 'ledger', create=True,
+                      clock=lambda: 0, stop=lambda: None)
+    client, server = socket.socketpair()
+    reply = frame(encode('surface::surface-message', dict(type='hello_reply', body=dict(
+        selection={'version': '0.1'}, correlation_id=CID))))
+    client.sendall(reply + reply)
+    try:
+        serve(surface, server.fileno(), server.fileno(), hello_id=CID,
+              configured=surface.disconnect)
+        assert surface.state == 'closed'
+    finally:
+        surface.close()
+        client.close()
+        server.close()
+
+
 def test_transport_revocation_drops_unsent_private_frames_and_fails_partial():
     from coglet_surface.transport import Output
     from test_surface import CID
@@ -67,11 +87,11 @@ def test_private_socket_permissions_and_peer_credentials(short_path):
             pass
 
 
-def test_wrong_socket_peer_uid_is_not_trusted(tmp_path):
+def test_wrong_socket_peer_uid_is_not_trusted(short_path):
     from coglet_surface.transport import UnixListener
-    tmp_path.chmod(0o700)
-    with UnixListener(tmp_path / 's', runtime_uid=os.getuid() + 1) as listener:
+    short_path.chmod(0o700)
+    with UnixListener(short_path / 's', runtime_uid=os.getuid() + 1) as listener:
         with socket.socket(socket.AF_UNIX) as client:
-            client.connect(str(tmp_path / 's'))
+            client.connect(str(short_path / 's'))
             with pytest.raises(PermissionError):
                 listener.accept()

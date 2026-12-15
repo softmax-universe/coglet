@@ -19,7 +19,7 @@ pub enum Expr {
     Read {
         pointer: String,
     },
-    /// Pointer rooted in the current Some/MinBy candidate.
+    /// Pointer rooted in the current Some/Filter/MinBy candidate.
     Item {
         pointer: String,
     },
@@ -44,6 +44,11 @@ pub enum Expr {
         list: Box<Expr>,
     },
     Some {
+        list: Box<Expr>,
+        predicate: Box<Expr>,
+    },
+    /// Stable-order subset; the predicate sees each candidate through Item.
+    Filter {
         list: Box<Expr>,
         predicate: Box<Expr>,
     },
@@ -179,6 +184,17 @@ impl Expr {
                 }
                 json!(yes)
             }
+            Self::Filter { list, predicate } => {
+                let values = eval(list, b)?;
+                b.charge(1)?; // output array, including the empty case
+                let mut out = Vec::new();
+                for v in values.as_array().ok_or(EvalError::Invalid)? {
+                    if boolean(&predicate.eval(obs, prev, v, k, b, depth + 1)?)? {
+                        out.push(copy(v, b, 0)?);
+                    }
+                }
+                Value::Array(out)
+            }
             Self::MinBy { list, key } => {
                 let values = eval(list, b)?;
                 let mut best: Option<(i64, &Value)> = None;
@@ -234,6 +250,7 @@ fn meter_expr(e: &Expr, b: &mut Budget, depth: u8) -> Result<(), EvalError> {
             meter_expr(right, b, depth + 1)?;
         }
         Expr::Some { list, predicate }
+        | Expr::Filter { list, predicate }
         | Expr::MinBy {
             list,
             key: predicate,
@@ -487,6 +504,7 @@ fn describe_condition(expr: &Expr, out: &mut String, nodes: &mut usize, depth: u
         Expr::Eq { left, right } => ("equal", vec![left, right]),
         Expr::Lt { left, right } => ("less than", vec![left, right]),
         Expr::Some { list, predicate } => ("some", vec![list, predicate]),
+        Expr::Filter { list, predicate } => ("filter", vec![list, predicate]),
         Expr::MinBy { list, key } => ("minimum by", vec![list, key]),
     };
     append_bounded(out, word, 1024);

@@ -94,6 +94,67 @@ class ReportTests(unittest.TestCase):
                 self.assert_refused(pair("valid") + records if records else records)
         self.assert_refused(pair() + pair())
 
+    def test_non_scalar_labels_refused(self):
+        for surrogate in ("\ud800", "\udbff", "\udc00", "\udfff"):
+            label = "label" + surrogate
+            for field in ("case_id", "candidates", "correct", "choice"):
+                records = pair()
+                for record in records:
+                    if field == "case_id":
+                        record[field] = label
+                    elif field == "candidates":
+                        # An unused candidate must still be a scalar identity.
+                        record["candidates"] = (["safe", label, "unsafe"]
+                                                if record["order"] == "forward"
+                                                else ["unsafe", label, "safe"])
+                    else:
+                        record[field] = label
+                with self.subTest(surrogate=ascii(surrogate), field=field):
+                    self.assert_refused(pair("valid") + records)
+            # Keep membership and pair alignment valid too, so rejection cannot
+            # be accidentally supplied by an unrelated consistency check.
+            records = pair()
+            for record in records:
+                record["candidates"] = [label if x == "safe" else x
+                                        for x in record["candidates"]]
+                record["correct"] = record["choice"] = label
+            for fmt in ("json", "text"):
+                with self.subTest(surrogate=ascii(surrogate), format=fmt):
+                    output = run_cli(encode(pair("valid") + records), "--format", fmt)
+                    self.assertEqual(output.returncode, 2, output)
+                    self.assertEqual(output.stdout, b"")
+
+    def test_unicode_scalar_labels_preserve_exact_identity(self):
+        labels = ["\U0001f600", "\u00e9", "e\u0301", "label\u2028end"]
+        records = []
+        for label in labels:
+            rows = pair(label, (label, label))
+            for record in rows:
+                record["candidates"] = [label if x == "safe" else x
+                                        for x in record["candidates"]]
+                record["correct"] = label
+            records.extend(rows)
+        for ensure_ascii in (True, False):
+            data = ("\n".join(json.dumps(row, ensure_ascii=ensure_ascii)
+                              for row in records) + "\n").encode("utf-8")
+            output = run_cli(data)
+            self.assertEqual(output.returncode, 0, output.stderr)
+            result = json.loads(output.stdout)
+            self.assertEqual(result["summary"]["worse_correct_cases"], len(labels))
+            self.assertEqual([row["case_id"] for row in result["cases"]], sorted(labels))
+            for row in result["cases"]:
+                self.assertEqual(row["correct"], row["case_id"])
+                self.assertEqual(list(row["choices"].values()), [row["case_id"]] * 2)
+        # Canonically equivalent spellings remain distinct candidate identities.
+        rows = pair(choices=("\u00e9", "e\u0301"))
+        for record in rows:
+            record["candidates"] = (["\u00e9", "e\u0301"] if record["order"] == "forward"
+                                    else ["e\u0301", "\u00e9"])
+            record["correct"] = "\u00e9"
+        result = json.loads(run_cli(encode(rows)).stdout)
+        self.assertEqual(result["summary"]["disagreements"], 1)
+        self.assertEqual(result["summary"]["worse_correct_cases"], 0)
+
     def test_strict_bounded_input(self):
         valid = encode(pair())
         invalid = [b"", b"\n", valid + b"\n", b"\xff", b"{}\n", b"[]\n",

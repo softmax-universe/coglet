@@ -39,7 +39,9 @@ def _float(value):
 
 
 def _label(value):
-    return isinstance(value, str) and 0 < len(value) <= 128 and not value.isspace()
+    return (isinstance(value, str) and 0 < len(value) <= 128
+            and not value.isspace()
+            and not any(0xD800 <= ord(char) <= 0xDFFF for char in value))
 
 
 def load_records(stream):

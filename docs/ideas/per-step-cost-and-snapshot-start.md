@@ -1,5 +1,5 @@
 ---
-status: idea
+status: in-progress
 priority: high
 issue: 373
 source: coglet ADR 0001
@@ -57,6 +57,38 @@ Every step still begins from identical bytes, so replay stays exact and the cost
 - **A long-running guest loop.** It gives up replay, per-step patching and crash recovery, which are the reasons for the architecture.
 - **Warm instance reuse as the default.** Keeping an instance alive between steps is faster still, but a guest that quietly keeps state in memory breaks replay until a sampled fresh-instance check catches it. Consider it only if snapshot start is not enough, and only with that check.
 - **Moving raw audio or per-frame input into coglets.** High-rate signal stays in adapters, which report events.
+
+## Evidence & Outcome (partial; 2026-12-14)
+
+[Native phase-1 evidence](../evidence/step-cost/README.md) from Linux host
+`hermes-worker-a2`, source `ab3628c39a7e69ae139e34f42d42d152fcd016d1`:
+one synthetic stateful WAMR coglet, 10 Hz, 20 warmup + 100 measured steps;
+120 effects checked, durable reopen and fresh WAMR replay passed.
+Step p50/p99/max: 118.644 / 607.801 / 690.079 ms.
+Event-to-effect p50/p99/max: 1522.385 / 6325.355 / 6340.719 ms;
+98/100 measured slots missed. Internal phase breakdown is unavailable.
+This default-dev-profile run on an unreserved worker is not a production
+capacity measurement and does not isolate instantiation cost.
+
+| Class | Numerical budget | Evidence verdict |
+| --- | --- | --- |
+| Voice / Face | Not defined by the frozen phase-1 spec | Unqualified: no Face guest or voice trace executed |
+| Fast loop | 100 ms at 10 Hz; 16.667 ms at 60 Hz; 8.333 ms at 120 Hz are input-slot envelopes, not approved class p99 budgets | Synthetic 10 Hz run misses its slot envelope (98/100); actual fast-loop guest and 60/120 Hz are unqualified |
+| Interpreted guest | Not defined by the frozen phase-1 spec | Unqualified: no interpreter/JS guest executed |
+
+The producer rejects 60/120 Hz (exit 1), and the frozen v1 validator rejects
+`rate_hz != 10`. Extending those requires an explicit spec/scope revision;
+relabeling samples would be false evidence. All original acceptance checkboxes
+remain open because the full matrix, breakdown and per-class budget definitions
+are not established. Do not close #373 or mark this idea `weak-evidence`.
+The 2026-12-14 bounded-work ruling on evidence card `t_911b069d73f14e74`
+retains the frozen 10 Hz contract and defers 60/120 Hz and undefined budget
+qualification; the acceptance criteria below are unchanged.
+
+ADR-needed note: the synthetic 10 Hz slot miss warrants further measurement,
+not snapshot implementation. If actual class qualification misses its approved
+budget, specify snapshot start in an ADR before ABI/package changes. No snapshot
+start or warm-instance reuse is implemented here.
 
 ## Acceptance Criteria
 

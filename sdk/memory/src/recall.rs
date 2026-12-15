@@ -315,13 +315,15 @@ fn check_id(id: &str, what: &'static str) -> Result<(), Error> {
 }
 
 /// Render `{id}` references in `reader`'s person: itself is "you", others use the name
-/// the reader knows them by (else the ID). Text inside double quotes is left alone.
+/// the reader knows them by (else the ID). Text inside double quotes is left alone; a quote
+/// preceded by an odd number of backslashes is escaped and neither opens nor closes a quotation.
 pub fn render(text: &str, reader: &str, names: Option<&BTreeMap<String, String>>) -> String {
-    let (mut out, mut quoted, mut rest) = (String::new(), false, text);
+    let (mut out, mut quoted, mut rest, mut slashes) = (String::new(), false, text, 0usize);
     while let Some(c) = rest.chars().next() {
-        if c == '"' {
+        if c == '"' && slashes % 2 == 0 {
             quoted = !quoted;
         }
+        slashes = if c == '\\' { slashes + 1 } else { 0 };
         if c == '{'
             && !quoted
             && let Some(end) = rest.find('}')
@@ -336,6 +338,7 @@ pub fn render(text: &str, reader: &str, names: Option<&BTreeMap<String, String>>
                     out.push_str(names.and_then(|n| n.get(id)).map_or(id, String::as_str));
                 }
                 rest = &rest[end + 1..];
+                slashes = 0;
                 continue;
             }
         }

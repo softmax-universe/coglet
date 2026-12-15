@@ -12,7 +12,9 @@
 //!                   ("move", String::from("move one legal square"))];
 //! let menu = LegalMenu::new(&candidates).unwrap();
 //! // Locally recorded answer supplied by the caller; no model is invoked.
-//! let recorded = Ok(ChoiceAnswer { choice: "move", confidence: 900_000 });
+//! let distribution = [("wait", 100_000), ("move", 900_000)];
+//! let recorded = Ok(ChoiceAnswer { choice: "move", confidence: 900_000,
+//!                                  probabilities: &distribution });
 //! match menu.select(recorded, Probability::new(800_000).unwrap()) {
 //!     Route::Ready(candidate) => assert!(std::ptr::eq(candidate, &candidates[1].1)),
 //!     Route::Escalate(reason) => panic!("caller must handle fallback: {reason:?}"),
@@ -61,12 +63,17 @@ pub enum AnswerError {
 }
 
 /// Projection of a caller-supplied answer, not a new provider/wire answer type.
-/// Raw confidence is checked on every selection; missing/wrong-kind/invalid
-/// distributions must be mapped to `Err(AnswerError::Malformed)` by the caller.
+/// `probabilities` is the complete distribution over exactly the offered labels,
+/// in integer millionths (each 0..=1_000_000, total exactly 1_000_000, any order).
+/// It is required: `select` escalates as `Malformed` if it is missing a label,
+/// has an extra or duplicate label, has an out-of-range entry, or does not sum to
+/// 1_000_000. Raw confidence is checked on every selection. Wrong-kind/undecodable
+/// answers must still be mapped to `Err(AnswerError::Malformed)` by the caller.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ChoiceAnswer<'a> {
     pub choice: &'a str,
     pub confidence: u32,
+    pub probabilities: &'a [(&'a str, u32)],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -114,8 +121,32 @@ impl<'a, T> LegalMenu<'a, T> {
         Ok(Self { candidates })
     }
 
+    /// The distribution must name every offered label exactly once and no other,
+    /// each entry within 0..=1_000_000, summing to exactly 1_000_000. The sum is
+    /// accumulated in u64, so it cannot overflow for any slice length.
+    fn distribution_is_valid(&self, probabilities: &[(&str, u32)]) -> bool {
+        if probabilities.len() != self.candidates.len() {
+            return false;
+        }
+        let mut total: u64 = 0;
+        for (index, (label, raw)) in probabilities.iter().enumerate() {
+            if *raw > SCALE
+                || !self.candidates.iter().any(|(offered, _)| offered == label)
+                || probabilities[..index]
+                    .iter()
+                    .any(|(other, _)| other == label)
+            {
+                return false;
+            }
+            total += u64::from(*raw);
+        }
+        // Equal length + every entry offered + no duplicates => exact label cover.
+        total == u64::from(SCALE)
+    }
+
     /// Return the exact caller-owned candidate, never a reconstructed action.
     /// Equality with the threshold is sufficient; all failures only escalate.
+    /// The answer's full distribution is validated against this menu first.
     /// This checks selection membership, not current world legality or grants.
     pub fn select(
         &self,
@@ -136,6 +167,9 @@ impl<'a, T> LegalMenu<'a, T> {
         else {
             return Route::Escalate(Escalation::UnofferedChoice);
         };
+        if !self.distribution_is_valid(answer.probabilities) {
+            return Route::Escalate(Escalation::Malformed);
+        }
         if confidence < threshold {
             Route::Escalate(Escalation::LowConfidence)
         } else {
@@ -147,8 +181,9 @@ impl<'a, T> LegalMenu<'a, T> {
 /// Route a local Noul P(true) in integer millionths. Like the host convention,
 /// certainty is max(P(true), P(false)); unlike a bare "Act" routing flag, Ready
 /// carries the truth classification, so a confident false remains false.
-/// At exactly 500_000 the classification is true (a tie); use a threshold above
-/// 500_000 to escalate all such uncertain answers. This is never authorization.
+/// An exact 500_000 tie carries no classification, so it always escalates as
+/// `LowConfidence`, even with a threshold of 0..=500_000. This is never
+/// authorization.
 /// The caller maps absent/wrong-kind/undecodable results to Malformed.
 pub fn route_noul(answer: Result<u32, AnswerError>, threshold: Probability) -> Route<bool> {
     let probability = match answer {
@@ -158,9 +193,9 @@ pub fn route_noul(answer: Result<u32, AnswerError>, threshold: Probability) -> R
         },
         Err(error) => return error_route(error),
     };
-    if probability.max(SCALE - probability) < threshold.0 {
+    if probability == SCALE / 2 || probability.max(SCALE - probability) < threshold.0 {
         Route::Escalate(Escalation::LowConfidence)
     } else {
-        Route::Ready(probability >= SCALE / 2)
+        Route::Ready(probability > SCALE / 2)
     }
 }

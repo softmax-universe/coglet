@@ -48,9 +48,12 @@ Each UTF-8 JSONL record has exactly these fields:
 - `correct`: one offered label for the correct candidate, identical across the pair.
 - `choice`: the offered label actually selected in this presentation, not an index.
 
-All labels are nonempty strings of at most 128 Unicode code points and cannot
-consist only of whitespace. Empty inputs, blank lines, unknown fields, duplicate
-keys at any depth, nonfinite numbers (including exponent overflow), invalid JSON
+All labels are nonempty strings of at most 128 Unicode scalar values and cannot
+consist only of whitespace. Surrogate code points (including escaped JSON lone
+surrogates) are refused. Valid Unicode labels are compared exactly, without
+normalization; composed and decomposed spellings remain distinct identities.
+Empty inputs, blank lines, unknown fields, duplicate keys at any depth,
+nonfinite numbers (including exponent overflow), invalid JSON
 and invalid UTF-8 are refused. CRLF and an optional final newline are accepted.
 
 ## Scoring, coverage and refusal
@@ -89,7 +92,8 @@ python3 -m unittest discover -s tools/decision-eval -p test_report.py -v
 ```
 
 Named acceptance tests: `test_worse_pick_scoring`, `test_label_alignment`,
-`test_refuse_unpaired_or_mismatched_cases`, `test_strict_bounded_input`, and
+`test_refuse_unpaired_or_mismatched_cases`, `test_non_scalar_labels_refused`,
+`test_unicode_scalar_labels_preserve_exact_identity`, `test_strict_bounded_input`, and
 `test_no_network_or_input_mutation`. They exercise the CLI, label alignment,
 worst-case aggregation, deterministic reports, pre-parse byte/record guards,
 strict parser refusals, network/process-call traps, and unchanged input bytes.
