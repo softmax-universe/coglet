@@ -226,10 +226,10 @@ impl ToolOverhead {
                 if catalog.insert(tool.tool_id, tool.schema_tokens).is_some() {
                     return Err(Error::DuplicateTool);
                 }
-                if let Some(previous) = schema_counts.insert(tool.tool_id, tool.schema_tokens) {
-                    if previous != tool.schema_tokens {
-                        return Err(Error::InconsistentTokenCount);
-                    }
+                if let Some(previous) = schema_counts.insert(tool.tool_id, tool.schema_tokens)
+                    && previous != tool.schema_tokens
+                {
+                    return Err(Error::InconsistentTokenCount);
                 }
                 if schema_counts.len() > MAX_IDENTITIES {
                     return Err(Error::LimitExceeded);
