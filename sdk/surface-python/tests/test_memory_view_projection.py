@@ -152,6 +152,17 @@ class MemoryViewProjectionTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 project([Record('r', 'ann', [value])], 'outside')
 
+    def test_offline_projection_recall_rendering_example(self):
+        from examples.memory_view_departure import departure_demo
+        from unittest.mock import patch
+        # No network or model is needed, including during exact replay.
+        with patch('socket.socket', side_effect=AssertionError('offline only')):
+            first = departure_demo()
+            self.assertEqual(first, departure_demo())
+        self.assertEqual(len(first['bob before']), 2)
+        self.assertEqual(len(first['bob after']), 1)
+        self.assertEqual(first['cy after'], ('lantern oil is stored in the cellar',))
+
     def test_empty_and_tuple_inputs_and_permutations(self):
         self.assertEqual(project((), 'reader'), ())
         records = (Record('b', 'ann', ('bob',)), Record('a', 'cy'))
