@@ -3,6 +3,7 @@
 #[cfg(feature = "database")]
 pub mod database;
 pub mod explicit_state;
+pub mod planning_prompt;
 pub mod speech_act;
 
 pub mod r#box;
