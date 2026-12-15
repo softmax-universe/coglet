@@ -25,6 +25,18 @@ final class ToolOverheadTests: XCTestCase {
         }
     }
 
+    func testToolOverheadUsageExample() throws {
+        let overhead = try ToolOverhead.report(
+            scopeID: "session:1", tokenCountBasis: "caller-counts:v1",
+            requests: [ToolOverhead.Request(
+                id: "request:1", time: 10, catalogComplete: true, invocationsComplete: true,
+                tools: [ToolOverhead.Tool(id: "search:v1", schemaTokens: 12)],
+                invocations: [])],
+            window: ToolOverhead.Window(startInclusive: 10, endExclusive: 20))
+        XCTAssertEqual(overhead.totals.unusedSuppliedSchemaTokens, 12)
+        XCTAssertNil(overhead.measuredProviderSavings)
+    }
+
     func testToolOverheadValidReferenceVectors() throws {
         let records = [request("before", 9), request("r1", 10, calls: [
             .init(id: "i1", toolID: "a:v1"), .init(id: "i2", toolID: "a:v1")]),
