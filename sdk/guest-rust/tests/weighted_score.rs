@@ -236,11 +236,13 @@ fn checked_weight_sum_product_and_numerator_overflow() {
     let maximum = compose(&terms[..1], &[answer("x", 1, &P2)]).unwrap();
     assert_eq!(maximum.millionths_floor(), SCALE);
     assert_eq!(maximum.compare(maximum), Ordering::Equal);
-    assert!(compose(
-        &[term("x", &scale, u64::MAX, Direction::Higher)],
-        &[answer("x", 0, &P2)]
-    )
-    .is_ok());
+    assert!(
+        compose(
+            &[term("x", &scale, u64::MAX, Direction::Higher)],
+            &[answer("x", 0, &P2)]
+        )
+        .is_ok()
+    );
 }
 
 #[test]
@@ -333,11 +335,13 @@ fn exact_count_and_utf8_byte_bounds() {
     assert_eq!(compose(&terms[..1], &answers), Err(Error::Count));
     assert_eq!(compose::<()>(&[], &[]), Err(Error::Count));
     let name = "é".repeat(512);
-    assert!(compose(
-        &[term(&name, &scale, 1, Direction::Higher)],
-        &[answer(&name, 1, &P2)]
-    )
-    .is_ok());
+    assert!(
+        compose(
+            &[term(&name, &scale, 1, Direction::Higher)],
+            &[answer(&name, 1, &P2)]
+        )
+        .is_ok()
+    );
     let candidates: Vec<_> = names
         .iter()
         .map(|name| Candidate {
