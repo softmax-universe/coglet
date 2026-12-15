@@ -8,6 +8,64 @@ use std::{
     },
 };
 
+// Count only the validation thread, excluding fixture setup and parallel tests.
+struct CountingAllocator;
+thread_local! {
+    static VALIDATION_ALLOCS: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+fn count_allocation(size: usize) {
+    if size >= 4096 {
+        let _ = VALIDATION_ALLOCS.try_with(|n| {
+            if let Some(count) = n.get() {
+                n.set(Some(count + 1));
+            }
+        });
+    }
+}
+unsafe impl std::alloc::GlobalAlloc for CountingAllocator {
+    unsafe fn alloc(&self, layout: std::alloc::Layout) -> *mut u8 {
+        count_allocation(layout.size());
+        unsafe { std::alloc::System.alloc(layout) }
+    }
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: std::alloc::Layout) {
+        unsafe { std::alloc::System.dealloc(ptr, layout) }
+    }
+    unsafe fn realloc(&self, ptr: *mut u8, layout: std::alloc::Layout, size: usize) -> *mut u8 {
+        count_allocation(size);
+        unsafe { std::alloc::System.realloc(ptr, layout, size) }
+    }
+}
+#[global_allocator]
+static ALLOCATOR: CountingAllocator = CountingAllocator;
+
+#[test]
+fn numeric_preflight_does_not_materialize_digits() {
+    // The ordinary build exercises primitive formatting. The same test with
+    // --features serde_json/arbitrary_precision exercises string-backed numbers.
+    let mut r = request();
+    for digits in [
+        "1.25".to_owned(),
+        "7".repeat(4096),
+        "7".repeat(RECORD_LIMIT + 1),
+    ] {
+        let Ok(number) = serde_json::from_str::<serde_json::Number>(&digits) else {
+            // Large numbers are unrepresentable without arbitrary_precision.
+            continue;
+        };
+        r.state = vec![StatePart::Json(serde_json::Value::Number(number))];
+        let expected = if canonical_request(&r).len() > RECORD_LIMIT {
+            Err(Error::InvalidRequest)
+        } else {
+            Ok(())
+        };
+        VALIDATION_ALLOCS.with(|n| n.set(Some(0)));
+        let result = r.validate();
+        let allocations = VALIDATION_ALLOCS.with(|n| n.replace(None).unwrap());
+        assert_eq!(result, expected);
+        assert_eq!(allocations, 0, "validation must borrow numeric digits");
+    }
+}
+
 fn p(n: u32) -> Probability {
     Probability::new(n).unwrap()
 }
@@ -323,6 +381,193 @@ fn decide_ask_rejects_invalid_answers() {
         *score = 3;
     }
     assert_eq!(bad.validate(&r), Err(Error::InvalidAnswer));
+}
+
+const RECORD_LIMIT: usize = 1_048_576;
+
+// Independent oracle for the unchanged persisted shape, including sorted keys.
+fn canonical_request(r: &DecideAsk) -> Vec<u8> {
+    let state: Vec<_> = r
+        .state
+        .iter()
+        .map(|part| match part {
+            StatePart::Text(s) => json!({"text": s}),
+            StatePart::Json(v) => json!({"json": v}),
+            StatePart::ImageRef(s) => json!({"image_ref": s}),
+        })
+        .collect();
+    let questions: BTreeMap<_, _> = r
+        .questions
+        .iter()
+        .map(|(name, q)| {
+            (
+                name,
+                match q {
+                    Question::Choice {
+                        instructions,
+                        options,
+                    } => json!({"kind":"choice","instructions":instructions,"options":options}),
+                    Question::Score {
+                        instructions,
+                        levels,
+                    } => json!({"kind":"score","instructions":instructions,"levels":levels}),
+                    Question::Noul { instructions } => {
+                        json!({"kind":"noul","instructions":instructions})
+                    }
+                },
+            )
+        })
+        .collect();
+    serde_json::to_vec(&json!({"id":r.id,"model":r.model,"state":state,"questions":questions}))
+        .unwrap()
+}
+
+struct CountCalls(AtomicUsize);
+impl Backend for CountCalls {
+    fn answer(&self, model: &str, state: &[StatePart], q: &Question) -> Result<(Answer, Usage)> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        MockBackend.answer(model, state, q)
+    }
+}
+
+fn assert_refused_without_claim(r: &DecideAsk) {
+    let mut j = journal();
+    let backend = CountCalls(AtomicUsize::new(0));
+    assert_eq!(r.validate(), Err(Error::InvalidRequest));
+    assert_eq!(j.ask(r, &backend), Err(Error::InvalidRequest));
+    assert_eq!(j.replay_bytes(r), Err(Error::InvalidRequest));
+    assert_eq!(j.replay(r), Err(Error::InvalidRequest));
+    assert_eq!(backend.0.load(Ordering::SeqCst), 0);
+    // Reusing the same id with valid input proves no pending claim was made.
+    let mut valid = request();
+    valid.id = r.id.clone();
+    j.ask(&valid, &backend).unwrap();
+    assert_eq!(backend.0.load(Ordering::SeqCst), valid.questions.len());
+}
+
+#[test]
+fn oversized_state_rejected_before_backend_or_claim() {
+    for state in [
+        StatePart::Text("x".repeat(RECORD_LIMIT * 2)),
+        StatePart::ImageRef("x".repeat(RECORD_LIMIT * 2)),
+        StatePart::Json(json!({"huge": "x".repeat(RECORD_LIMIT * 2)})),
+    ] {
+        let mut r = request();
+        r.state = vec![state];
+        assert_refused_without_claim(&r);
+    }
+    let mut r = request();
+    r.questions.insert(
+        "interrupt".into(),
+        Question::Noul {
+            instructions: "x".repeat(RECORD_LIMIT * 2),
+        },
+    );
+    assert_refused_without_claim(&r);
+    r = request();
+    r.state = vec![StatePart::Text(String::new()); RECORD_LIMIT];
+    assert_refused_without_claim(&r);
+}
+
+#[test]
+fn escaped_text_encoded_limit() {
+    // Every ASCII control, quote, backslash and multibyte UTF-8; '/' is not escaped.
+    let escapes: String = (0..=31).map(char::from).chain("\"\\/é🦀".chars()).collect();
+    for part in [
+        StatePart::Text(escapes.repeat(8192)),
+        StatePart::ImageRef(escapes.repeat(8192)),
+        StatePart::Json(json!({escapes.clone(): escapes.repeat(8192)})),
+    ] {
+        let mut r = request();
+        r.state = vec![part];
+        assert!(canonical_request(&r).len() > RECORD_LIMIT);
+        assert_refused_without_claim(&r);
+    }
+    let mut r = request();
+    r.state.push(StatePart::Json(
+        json!({escapes.clone(): [null, true, false, -17, 1.25, escapes]}),
+    ));
+    r.questions.insert(
+        "interrupt".into(),
+        Question::Noul {
+            instructions: "\0".repeat(RECORD_LIMIT / 6),
+        },
+    );
+    assert!(canonical_request(&r).len() > RECORD_LIMIT);
+    assert_refused_without_claim(&r);
+}
+
+#[test]
+fn nested_json_budget_rejected() {
+    let mut r = request();
+    let mut value = json!(null);
+    for _ in 0..64 {
+        value = json!([value]);
+    }
+    r.state = vec![StatePart::Json(value.clone())];
+    let mut j = journal();
+    let result = j.ask(&r, &MockBackend).unwrap();
+    assert_eq!(j.replay(&r).unwrap(), result);
+    r.state = vec![StatePart::Json(json!([value]))];
+    assert!(canonical_request(&r).len() < RECORD_LIMIT);
+    assert_refused_without_claim(&r);
+    // Small encoded values can exceed the work limit without hitting the byte cap.
+    r.state = vec![StatePart::Json(json!(vec![
+        serde_json::Value::Null;
+        131_072
+    ]))];
+    assert!(canonical_request(&r).len() < RECORD_LIMIT);
+    assert_refused_without_claim(&r);
+    // The work budget is shared by all JSON state parts, not reset per part.
+    r.state = (0..2)
+        .map(|_| StatePart::Json(json!(vec![serde_json::Value::Null; 65_536])))
+        .collect();
+    assert_refused_without_claim(&r);
+}
+
+#[test]
+fn exact_limit_roundtrip() {
+    let path =
+        std::env::temp_dir().join(format!("typed-decide-limit-{}.sqlite", std::process::id()));
+    let mut r = request();
+    let escapes: String = (0..=31).map(char::from).chain("\"\\/é🦀".chars()).collect();
+    r.state = vec![
+        StatePart::Text(String::new()),
+        StatePart::ImageRef(escapes.clone()),
+        StatePart::Json(json!({escapes.clone(): [null, true, false, -17, 1.25, escapes]})),
+    ];
+    let padding = RECORD_LIMIT - canonical_request(&r).len();
+    r.state[0] = StatePart::Text("x".repeat(padding));
+    let expected = canonical_request(&r);
+    assert_eq!(expected.len(), RECORD_LIMIT);
+    r.validate().unwrap();
+    let result;
+    let bytes;
+    {
+        let mut j = Journal::open(&path).unwrap();
+        result = j.ask(&r, &MockBackend).unwrap();
+        bytes = j.replay_bytes(&r).unwrap();
+    }
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    let stored: Vec<u8> = conn
+        .query_row(
+            "SELECT request FROM typed_decisions WHERE id=?",
+            [&r.id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(stored, expected);
+    drop(conn);
+    let j = Journal::open(&path).unwrap();
+    assert_eq!(j.replay(&r).unwrap(), result);
+    assert_eq!(j.replay_bytes(&r).unwrap(), bytes);
+    if let StatePart::Text(s) = &mut r.state[0] {
+        s.push('x');
+    }
+    assert_eq!(canonical_request(&r).len(), RECORD_LIMIT + 1);
+    assert_refused_without_claim(&r);
+    drop(j);
+    std::fs::remove_file(path).unwrap();
 }
 
 struct Fails;
