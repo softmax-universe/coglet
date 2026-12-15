@@ -334,21 +334,24 @@ fn export_limits_and_ambiguous_manifest_refuse_atomically() {
     #[cfg(unix)]
     {
         let fifo = f.0.join("fifo");
-        assert!(Command::new("mkfifo")
-            .arg(&fifo)
-            .status()
-            .unwrap()
-            .success());
+        assert!(
+            Command::new("mkfifo")
+                .arg(&fifo)
+                .status()
+                .unwrap()
+                .success()
+        );
         let started = std::time::Instant::now();
         let (tx, rx) = std::sync::mpsc::channel();
         let probe = fifo.clone();
         std::thread::spawn(move || {
             let _ = tx.send(read_manifest(&probe));
         });
-        assert!(rx
-            .recv_timeout(std::time::Duration::from_millis(500))
-            .unwrap()
-            .is_err());
+        assert!(
+            rx.recv_timeout(std::time::Duration::from_millis(500))
+                .unwrap()
+                .is_err()
+        );
         assert!(started.elapsed() < std::time::Duration::from_secs(1));
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_decision-calibration-export"));
         cmd.arg("--mock-journal")
