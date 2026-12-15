@@ -612,3 +612,106 @@ fn verified_stop_terminal_detaches_unrelated_surprise_from_next_stop() {
     cap(&r.surprise("other", "unrelated"), "slow.route");
     cap(&r.user("stop"), "body.stop");
 }
+
+#[test]
+fn claimed_progress_without_delta_is_delivered_only_as_null_evidence() {
+    for (after, claimed, verified) in [(5, 1, false), (6, 2, false), (6, 1, true)] {
+        let mut r = Rig::default();
+        r.send(
+            WORLD,
+            "world.observation",
+            json!({"state":{"position":0,"placed":5}}),
+        );
+        let lease = r.start();
+        let actions = r.send(SLOW, "slow.step", json!({"lease":lease,"mission":"build","step":1,"skill":"advance","progress":{"kind":"placed","unit":"blocks"}}));
+        let out = r.terminal(
+            &actions[0],
+            json!({"state":{"position":1,"placed":after},"evidence":{"placed":claimed}}),
+        );
+        let receipt = out
+            .iter()
+            .find(|a| {
+                a.capability == "slow.control"
+                    && a.args.get("kind").and_then(Cbor::as_text) == Some("verified")
+            })
+            .unwrap();
+        let evidence = receipt.args.get("evidence").unwrap();
+        assert_eq!(*evidence == Cbor::Null, !verified);
+        assert_eq!(r.state().cursor.unwrap().verified_step, 1);
+    }
+}
+
+#[test]
+fn death_loop_fences_inflight_body_and_never_drains_to_another_act() {
+    let mut r = Rig::default();
+    let (_, work) = r.moving();
+    for alive in [true, false, false, true, false, true] {
+        let out = r.send(WORLD, "world.observation", json!({"state":{"alive":alive}}));
+        no_cap(&out, "body.pause");
+    }
+    let out = r.send(
+        WORLD,
+        "world.observation",
+        json!({"state":{"alive":false},"reflex":"hazard"}),
+    );
+    no_cap(&out, "body.avoid");
+    let pause = out
+        .iter()
+        .find(|a| a.capability == "body.pause")
+        .unwrap()
+        .clone();
+    assert_eq!(pause.args["action_id"].as_text(), Some(work.id.as_str()));
+    let late = r.outcome(&work, true);
+    no_cap(&late, "slow.control");
+    let ack = r.ack(&pause);
+    assert_eq!(ack.capability, "slow.control");
+    assert_eq!(r.state().mode, Mode::Idle);
+    no_cap(
+        &r.send(WORLD, "world.observation", json!({"reflex":"hazard"})),
+        "body.avoid",
+    );
+    cap(&r.user("stop"), "body.stop");
+}
+
+#[test]
+fn repeated_failed_operation_halts_world_actuation_across_changing_observations() {
+    let mut r = Rig::default();
+    for position in 0..4 {
+        let out = r.send(
+            WORLD,
+            "world.observation",
+            json!({"state":{"position":position},"reflex":"hazard"}),
+        );
+        let action = out.iter().find(|a| a.capability == "body.avoid").unwrap();
+        let failed = r.outcome(action, false);
+        assert_eq!(
+            failed
+                .iter()
+                .any(|a| a.args.get("reason").and_then(Cbor::as_text) == Some("failed_act_loop")),
+            position == 3
+        );
+    }
+    no_cap(
+        &r.send(
+            WORLD,
+            "world.observation",
+            json!({"state":{"position":4},"reflex":"hazard"}),
+        ),
+        "body.avoid",
+    );
+    cap(&r.user("stop"), "body.stop");
+}
+
+#[test]
+fn a_delayed_plan_cannot_acquire_the_body_after_owner_stop() {
+    let mut r = Rig::default();
+    let stop = r.user("stop")[0].clone();
+    r.outcome(&stop, true);
+    let out = r.send(
+        SLOW,
+        "slow.start",
+        json!({"mission":"old plan","stop_epoch":0}),
+    );
+    assert_eq!(out[0].args["kind"].as_text(), Some("acquisition_failed"));
+    r.idle();
+}

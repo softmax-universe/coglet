@@ -335,3 +335,68 @@ impl Watchdog {
             && (self.samples.len() > steps || now.saturating_sub(first.at) >= window_us)
     }
 }
+
+pub const TURN_TIMEOUT_US: u64 = 60_000_000;
+
+/// Local planner context only. Rotation never changes the mission, lease,
+/// replay ledger, or the IDs of requests already staged with the gateway.
+#[derive(Default, Deserialize, Serialize)]
+pub struct SlowSession {
+    pub epoch: u64,
+    timeouts: u8,
+    continuation: Option<(String, String)>,
+}
+
+impl SlowSession {
+    pub fn finish_turn(&mut self, timed_out: bool) {
+        if !timed_out {
+            self.timeouts = 0;
+        } else {
+            self.timeouts = self.timeouts.saturating_add(1);
+            if self.timeouts >= 3 {
+                self.epoch = self.epoch.saturating_add(1);
+                self.clear();
+            }
+        }
+    }
+
+    pub fn clear(&mut self) {
+        self.continuation = None;
+        self.timeouts = 0;
+    }
+
+    pub fn remember(&mut self, mission: String, plan: &str) {
+        self.continuation = Some((mission, plan.to_owned()));
+    }
+
+    pub fn context(&self, mission: &str) -> Option<&str> {
+        self.continuation
+            .as_ref()
+            .filter(|(id, _)| id == mission)
+            .map(|(_, plan)| plan.as_str())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn completed_or_cancelled_turns_break_the_timeout_streak() {
+        let mut session = SlowSession::default();
+        session.remember("goal".into(), "plan");
+        session.finish_turn(true);
+        session.finish_turn(true);
+        session.finish_turn(false);
+        session.finish_turn(true);
+        assert_eq!(session.epoch, 0);
+        assert_eq!(session.context("goal"), Some("plan"));
+        session.clear();
+        session.finish_turn(true);
+        session.finish_turn(true);
+        assert_eq!(session.epoch, 0);
+        session.finish_turn(true);
+        assert_eq!(session.epoch, 1);
+        assert_eq!(session.context("goal"), None);
+    }
+}
