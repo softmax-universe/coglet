@@ -54,6 +54,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "coglet-decision-core"
+version = "0.1.0"
+
+[[package]]
 name = "coglet-face"
 version = "0.1.0"
 dependencies = [
@@ -102,6 +106,7 @@ dependencies = [
 name = "coglet-guest-rust"
 version = "0.1.0"
 dependencies = [
+ "coglet-decision-core",
  "coglet-guest-macros",
  "coglet-types",
  "serde",
@@ -122,6 +127,7 @@ dependencies = [
 name = "coglet-surface-rust"
 version = "0.1.0"
 dependencies = [
+ "coglet-decision-core",
  "coglet-types",
  "getrandom",
  "libc",

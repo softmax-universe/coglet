@@ -54,6 +54,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "coglet-decision-core"
+version = "0.1.0"
+
+[[package]]
 name = "coglet-echo"
 version = "0.1.0"
 dependencies = [
@@ -72,6 +76,7 @@ dependencies = [
 name = "coglet-guest-rust"
 version = "0.1.0"
 dependencies = [
+ "coglet-decision-core",
  "coglet-guest-macros",
  "coglet-types",
  "serde",
