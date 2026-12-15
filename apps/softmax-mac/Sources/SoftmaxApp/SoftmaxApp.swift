@@ -760,6 +760,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // AX container can retain stale hit geometry after scrolling its children.
         // Keep semantic groups on the content, not around the whole window.
         let host = SoftmaxHostingView(rootView: SoftmaxWindowRoot { view })
+        host.setAccessibilityLabel(title)
         window.contentView = host
         window.center()
         SoftmaxWindowExclusionRegistry.shared.register(window)

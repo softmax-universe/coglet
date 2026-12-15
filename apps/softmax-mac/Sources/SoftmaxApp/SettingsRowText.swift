@@ -22,6 +22,28 @@ enum SettingsTypography {
     }
 }
 
+/// Keep native text on whole backing pixels without a visualEffect layer.
+/// Native grouped Forms can center a compact label at a half-point x origin.
+private struct SettingsTextPixelAlignment: ViewModifier {
+    @Environment(\.displayScale) private var displayScale
+    @State private var correction = CGSize.zero
+
+    func body(content: Content) -> some View {
+        content
+            .offset(correction)
+            .onGeometryChange(for: CGPoint.self) { geometry in
+                geometry.frame(in: .global).origin
+            } action: { origin in
+                // Geometry includes our current offset; recover the layout origin
+                // so a second observation does not undo the correction.
+                let x = origin.x - correction.width
+                let y = origin.y - correction.height
+                correction = CGSize(width: (x * displayScale).rounded() / displayScale - x,
+                                    height: (y * displayScale).rounded() / displayScale - y)
+            }
+    }
+}
+
 /// One native Form row, with explanatory copy kept beside its own control.
 struct SettingsRow<Control: View>: View {
     let title: String
@@ -36,11 +58,13 @@ struct SettingsRow<Control: View>: View {
                 Text(title)
                     .font(.system(size: SettingsTypography.labelSize * scale, weight: .medium))
                     .foregroundStyle(scheme == .dark ? SoftmaxDesignTokens.Dark.ink : SoftmaxDesignTokens.Light.ink)
+                    .modifier(SettingsTextPixelAlignment())
 
                 if let subtitle {
                     Text(subtitle)
                         .font(.system(size: SettingsTypography.subtitleSize * scale, weight: .regular))
                         .foregroundStyle(SettingsTypography.secondaryInk(scheme))
+                        .modifier(SettingsTextPixelAlignment())
                         .fixedSize(horizontal: false, vertical: true)
 
                 }
@@ -61,6 +85,7 @@ struct SettingsSectionFooter: View {
         Text(text)
             .font(.system(size: SettingsTypography.subtitleSize * scale, weight: .regular))
             .foregroundStyle(SettingsTypography.secondaryInk(scheme))
+            .modifier(SettingsTextPixelAlignment())
             .fixedSize(horizontal: false, vertical: true)
 
     }
@@ -74,6 +99,7 @@ struct StatusPill: View {
         Text(title)
             .font(.system(size: SettingsTypography.subtitleSize * scale, weight: .medium))
             .foregroundStyle(SettingsTypography.secondaryInk(scheme))
+            .modifier(SettingsTextPixelAlignment())
             .padding(.horizontal, 8).padding(.vertical, 3)
             .background(scheme == .dark ? SoftmaxDesignTokens.Dark.background : SoftmaxDesignTokens.Light.background,
                         in: Capsule())
@@ -94,6 +120,7 @@ struct SettingsRowText: ViewModifier {
                 .foregroundColor(isError
                     ? (scheme == .dark ? SoftmaxDesignTokens.Dark.danger : SoftmaxDesignTokens.Light.danger)
                     : SettingsTypography.secondaryInk(scheme))
+                .modifier(SettingsTextPixelAlignment())
 
         } else {
             content
