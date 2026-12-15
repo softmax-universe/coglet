@@ -102,7 +102,7 @@ fn record_join_export_import_is_deterministic_and_preserves_provenance() {
         value["rows"][0]["decision"]["provenance"]["state_ref"],
         "state/1"
     );
-    assert_eq!(replay.outcome("a").unwrap().correct, false);
+    assert!(!replay.outcome("a").unwrap().correct);
     let mut reverse = store();
     score(&mut reverse, "b").unwrap();
     choice(&mut reverse, "a").unwrap();
