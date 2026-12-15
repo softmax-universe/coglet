@@ -91,8 +91,8 @@ struct DecodeState {
     nodes: usize,
 }
 // Parse containers ourselves so duplicate keys cannot disappear into Value's
-// map, and arbitrary_precision's private number transport cannot be confused
-// with a caller JSON object. Scalar syntax/Unicode/number parsing stays serde's.
+// map. Strings use serde's Unicode validation; numeric tokens are validated
+// and decoded locally without enabling workspace-wide serde feature changes.
 struct Parser<'a, 'b> {
     raw: &'a [u8],
     pos: usize,
@@ -192,13 +192,70 @@ impl Parser<'_, '_> {
             b"null" => Ok(Value::Null),
             b"true" => Ok(Value::Bool(true)),
             b"false" => Ok(Value::Bool(false)),
-            // Parse directly as Number to preserve integer range and lexical
-            // fractions/exponents, without any floating-point round trip.
-            _ => serde_json::from_slice::<serde_json::Number>(raw)
-                .map(Value::Number)
-                .map_err(|_| EvalError::Invalid),
+            // Validate JSON number syntax, then parse integer tokens directly.
+            // Do not enable arbitrary_precision globally: feature unification
+            // changes generic serde bridges in unrelated guest wire consumers.
+            // Fractions/exponents remain non-integer values and fail on copy.
+            _ => {
+                validate_number(raw)?;
+                let token = std::str::from_utf8(raw).map_err(|_| EvalError::Invalid)?;
+                let integer =
+                    if token == "-0" || raw.iter().any(|c| matches!(c, b'.' | b'e' | b'E')) {
+                        None
+                    } else if token.starts_with('-') {
+                        token.parse::<i64>().ok().map(Value::from)
+                    } else {
+                        token.parse::<u64>().ok().map(Value::from)
+                    };
+                // Invalid numeric values may sit in unselected branches/paths.
+                // A private non-integer sentinel preserves deferred refusal;
+                // it is never exposed because copy rejects non-integers.
+                Ok(integer.unwrap_or_else(|| Value::from(0.5)))
+            }
         }
     }
+}
+// JSON's number grammar without converting through floating point, including
+// syntactically valid out-of-range exponents in unused snapshot paths.
+fn validate_number(raw: &[u8]) -> Result<(), EvalError> {
+    let mut i = usize::from(raw.first() == Some(&b'-'));
+    match raw.get(i) {
+        Some(b'0') => i += 1,
+        Some(b'1'..=b'9') => {
+            i += 1;
+            while raw.get(i).is_some_and(u8::is_ascii_digit) {
+                i += 1;
+            }
+        }
+        _ => return Err(EvalError::Invalid),
+    }
+    if raw.get(i) == Some(&b'.') {
+        i += 1;
+        let start = i;
+        while raw.get(i).is_some_and(u8::is_ascii_digit) {
+            i += 1;
+        }
+        if i == start {
+            return Err(EvalError::Invalid);
+        }
+    }
+    if matches!(raw.get(i), Some(b'e' | b'E')) {
+        i += 1;
+        if matches!(raw.get(i), Some(b'+' | b'-')) {
+            i += 1;
+        }
+        let start = i;
+        while raw.get(i).is_some_and(u8::is_ascii_digit) {
+            i += 1;
+        }
+        if i == start {
+            return Err(EvalError::Invalid);
+        }
+    }
+    if i != raw.len() {
+        return Err(EvalError::Invalid);
+    }
+    Ok(())
 }
 fn decode(raw: &[u8], state: &mut DecodeState) -> Result<Value, EvalError> {
     let mut p = Parser { raw, pos: 0, state };

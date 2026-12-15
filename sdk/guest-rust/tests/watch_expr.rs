@@ -96,6 +96,43 @@ fn integer_boolean_types() {
 }
 
 #[test]
+fn numeric_tokens_do_not_require_global_serde_features() {
+    for raw in ["-0", "1.0", "1e0", "1e9999", "18446744073709551616"] {
+        let expr = format!(r#"{{"op":"Literal","value":{raw}}}"#);
+        assert_eq!(
+            w::evaluate(expr.as_bytes(), b"null", None, &(), 100),
+            Err(E::Invalid)
+        );
+        let obs = format!(r#"{{"unused":{raw},"n":9007199254740993}}"#);
+        assert_eq!(
+            w::evaluate(
+                br#"{"op":"Read","pointer":"/n"}"#,
+                obs.as_bytes(),
+                None,
+                &(),
+                100
+            )
+            .unwrap()
+            .to_string(),
+            "9007199254740993"
+        );
+    }
+    for raw in ["01", "+1", "1.", ".1", "1e", "1e+", "--1", "NaN"] {
+        let obs = format!(r#"{{"unused":{raw}}}"#);
+        assert_eq!(
+            w::evaluate(
+                br#"{"op":"Literal","value":true}"#,
+                obs.as_bytes(),
+                None,
+                &(),
+                100
+            ),
+            Err(E::Invalid)
+        );
+    }
+}
+
+#[test]
 fn changed_item() {
     let changed = json!({"op":"Changed","expr":read("")});
     assert_eq!(run(changed.clone(), json!(7), None, 100), Ok(json!(false)));
