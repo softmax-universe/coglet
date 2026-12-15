@@ -271,6 +271,90 @@ func TestKillLatchedAcrossRestartAndLocalReset(t *testing.T) {
 		t.Fatal("local reset failed")
 	}
 }
+
+// A released writer must never overwrite a later owner's durable kill latch.
+func TestClosedSurfaceCannotOverwriteNewOwner(t *testing.T) {
+	for _, operation := range []string{"Open", "Receive", "Complete", "Kill", "Remove", "Grant", "Reset", "Disconnect", "Close", "Tick"} {
+		t.Run(operation, func(t *testing.T) {
+			h := newHost(t, true)
+			must(t, h.s.Receive(action(t, testID, h.s.Epoch(), 10000, args())))
+			must(t, h.s.Close())
+			h.cfg.Create = false
+			owner, err := New(h.cfg)
+			must(t, err)
+			t.Cleanup(func() { _ = owner.Close() })
+			must(t, owner.Kill("operator stop"))
+			epoch := owner.Epoch()
+			before, err := os.ReadFile(h.cfg.Ledger)
+			must(t, err)
+			stops := h.stops.Load()
+			switch operation {
+			case "Open":
+				_, err = h.s.Open(testID)
+			case "Receive":
+				err = h.s.Receive([]byte{0})
+			case "Complete":
+				_, err = h.s.Complete(h.ctx, "succeeded", map[string]any{}, "")
+			case "Kill":
+				err = h.s.Kill("stale stop")
+			case "Remove":
+				err = h.s.Remove("expression.set_expression")
+			case "Grant":
+				err = h.s.Grant(h.grants())
+			case "Reset":
+				err = h.s.Reset()
+			case "Disconnect":
+				err = h.s.Disconnect()
+			case "Close":
+				err = h.s.Close()
+			case "Tick":
+				err = h.s.Tick()
+			}
+			if err == nil && operation != "Disconnect" && operation != "Close" && operation != "Tick" {
+				t.Fatal("closed operation accepted")
+			}
+			// Kill retains its immediate native stop, but error cleanup must not
+			// abort again. Other rejected calls must not invoke native cleanup.
+			wantStops := stops
+			if operation == "Kill" {
+				wantStops++
+			}
+			if h.stops.Load() != wantStops {
+				t.Fatal("closed operation invoked abort")
+			}
+			after, err := os.ReadFile(h.cfg.Ledger)
+			must(t, err)
+			if !bytes.Equal(before, after) {
+				t.Fatal("closed writer changed new owner's ledger")
+			}
+			// Simulate owner loss without a final save masking stale writes.
+			owner.ledger.close()
+			recovered, err := New(h.cfg)
+			must(t, err)
+			defer recovered.Close()
+			if recovered.Epoch() != epoch || !recovered.ledger.data.Killed {
+				t.Fatal("new owner's persisted epoch/kill latch was rolled back")
+			}
+		})
+	}
+}
+
+func TestLedgerSaveAfterCloseRefused(t *testing.T) {
+	h := newHost(t, false)
+	must(t, h.s.Close())
+	before, err := os.ReadFile(h.cfg.Ledger)
+	must(t, err)
+	h.s.ledger.data.Epoch++
+	if h.s.ledger.save() == nil {
+		t.Fatal("released ledger accepted a save")
+	}
+	after, err := os.ReadFile(h.cfg.Ledger)
+	must(t, err)
+	if !bytes.Equal(before, after) {
+		t.Fatal("released ledger changed the snapshot")
+	}
+}
+
 func TestUnsafeMissingCorruptAndLockedLedger(t *testing.T) {
 	h := newHost(t, false)
 	cfg := h.cfg

@@ -242,7 +242,9 @@ func (s *Surface) stopNative() {
 	s.stop()
 }
 func (s *Surface) guard(err *error) {
-	if *err != nil {
+	// Close has already stopped native work and released ledger ownership.
+	// Rejected calls must not abort/save the stale in-memory snapshot.
+	if *err != nil && !s.closed {
 		if e := s.abort(); e != nil {
 			*err = errors.Join(*err, e)
 		}
