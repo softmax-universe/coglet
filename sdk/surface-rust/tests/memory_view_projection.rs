@@ -197,7 +197,10 @@ fn inclusive_collection_bounds_and_implicit_writer() {
     let names: Vec<_> = (0..MAX_WITNESSES).map(|n| format!("w{n}")).collect();
     let refs: Vec<_> = names.iter().map(String::as_str).collect();
     let r = record("r", "w0", &refs);
-    assert_eq!(project(&[r.clone()], "w63", &[]).unwrap(), ["r"]);
+    assert_eq!(
+        project(std::slice::from_ref(&r), "w63", &[]).unwrap(),
+        ["r"]
+    );
     assert_eq!(
         project(&[record("r", "extra", &refs[..63])], "extra", &[]).unwrap(),
         ["r"]
@@ -213,7 +216,10 @@ fn inclusive_collection_bounds_and_implicit_writer() {
         Err(Error::Limit("witnesses"))
     );
     let g = group("g", Sharing::Shared, &refs);
-    assert_eq!(project(&[r], "w1", &[g.clone()]).unwrap(), ["r"]);
+    assert_eq!(
+        project(&[r], "w1", std::slice::from_ref(&g)).unwrap(),
+        ["r"]
+    );
     let mut over = g;
     over.member_ids.push("extra".into());
     over.sharing = Sharing::PerCharacter;
