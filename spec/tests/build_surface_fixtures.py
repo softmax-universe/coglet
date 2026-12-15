@@ -206,7 +206,7 @@ values['surface']['grants'] = {'epoch':1,'entries':[values['surface']['grant']],
 values['surface']['surface-message'] = {'type':'hello','body':values['surface']['hello']}
 
 
-def dumps(value, compact=True):
+def dumps(value, compact=False):
     return json.dumps(value, indent=None if compact else 2, separators=(',', ':') if compact else None, ensure_ascii=False) + '\n'
 
 
@@ -252,7 +252,7 @@ def outputs():
             for field,val in [('intensity',1001),('duration_ms',60001),('expression','mac_only')]:
                 cases.append({'name':'expression-bad-'+field,'type':'set-expression','valid':False,
                               'value':dict(values[name]['set-expression'],**{field:val})})
-        result[f'spec/fixtures/{name}/cases.json']=dumps(cases)
+        result[f'spec/fixtures/{name}/cases.json']=dumps(cases, compact=True)
     return result
 
 
