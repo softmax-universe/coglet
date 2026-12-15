@@ -332,6 +332,37 @@ func TestSkillCapsuleExpandedArgumentsAtomic(t *testing.T) {
 	}
 }
 
+func TestSkillCapsuleCanonicalStringEscapes(t *testing.T) {
+	c := skillCapsuleCompile(t)
+	for _, tc := range []struct{ state, hash string }{
+		{`{"v":7,"note":"\\u2028"}`, "sha256:f55c6abf39cae2bd4bca1d8b7c24be45ffd68211c317629fb757f65d0587e17b"},
+		{`{"v":7,"note":"\\u2029"}`, "sha256:71e6fd2c2eb77f2249328ea72a4a9b7e6a7f9b43a672712d00bac53af6e16d29"},
+	} {
+		r := skillCapsuleReplay(t, c, []byte(`{"item":"birch"}`), []byte(tc.state))
+		if r.StateHash != tc.hash {
+			t.Fatalf("Node digest mismatch: %s", r.StateHash)
+		}
+	}
+	for _, s := range []string{"\u2028", "\u2029", `\u2028`, `\u2029`, "\t", "\x00", "\b\f\n\r", `\"<>`} {
+		encoded := capsuleString(s)
+		var got string
+		if e := json.Unmarshal([]byte(encoded), &got); e != nil || got != s {
+			t.Fatalf("string changed: %q => %q (%v)", s, encoded, e)
+		}
+	}
+}
+
+func TestSkillCapsuleExpandedInputRefusal(t *testing.T) {
+	c := skillCapsuleCompile(t)
+	state := []byte(`{"v":[` + strings.Repeat(`1e20,`, 8400) + `0]}`)
+	if len(state) >= 65536 {
+		t.Fatal("probe must fit raw byte budget")
+	}
+	if r, e := c.Replay([]byte(`{"item":"birch"}`), state); e == nil || r != nil {
+		t.Fatal("accepted expanded oversized snapshot")
+	}
+}
+
 func TestSkillCapsuleParallelAssignment(t *testing.T) {
 	data := skillCapsuleMutate(t, func(m map[string]any) {
 		r := skillCapsuleRegionAt(m, 0)
