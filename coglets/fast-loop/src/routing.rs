@@ -13,12 +13,15 @@ use coglet_types::Value as Cbor;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
+#[path = "composite_execution.rs"]
+mod composite_execution;
 #[path = "concierge.rs"]
 mod concierge;
 #[path = "safety.rs"]
 pub mod safety;
 #[path = "skill_scope.rs"]
 pub mod skill_scope;
+use composite_execution::Execution;
 type Result<T> = std::result::Result<T, HostError>;
 pub const STATE_PATH: &str = "/data/live-routing.json";
 pub const MAX_SKILLS: usize = 32;
@@ -95,6 +98,8 @@ pub struct State {
     pub lease: u64,
     pub cursor: Option<Cursor>,
     flight: Option<Flight>,
+    #[serde(default)]
+    composite: Option<Execution>,
     pause_id: Option<String>,
     queued: Option<Queued>,
     pause_correlation: Option<String>,
@@ -156,6 +161,9 @@ impl Router {
             || s.safety.denied.len() > 128
         {
             return Err(ResourceExhausted);
+        }
+        if s.composite.as_ref().is_some_and(|c| !c.valid()) {
+            return Err(InvalidArgument);
         }
         Ok(s)
     }
@@ -261,6 +269,7 @@ impl Router {
             self.control(ctx, s, e, "preempted")?;
         }
         s.cursor = None;
+        s.composite = None;
         s.mode = Mode::Idle;
         s.priority = 0;
         Ok(())
@@ -287,6 +296,7 @@ impl Router {
         Ok(true)
     }
     fn next_lease(s: &mut State) -> Result<()> {
+        s.composite = None;
         s.lease = s.lease.checked_add(1).ok_or(ResourceExhausted)?;
         Ok(())
     }
@@ -738,41 +748,7 @@ impl Router {
                 s.mode = Mode::Slow;
                 self.control(ctx, s, e, "acquired")?;
             }
-            "slow.step" => {
-                let Some(cursor) = s.cursor.as_ref() else {
-                    return self.slow(ctx, s, e, "stale_cursor");
-                };
-                if p["mission"] != cursor.mission
-                    || p["step"].as_u64() != cursor.verified_step.checked_add(1)
-                    || cursor.uncertain
-                {
-                    return self.slow(ctx, s, e, "stale_cursor");
-                }
-                // A duplicate of a possibly entered attempt is not a rejection.
-                if s.flight
-                    .as_ref()
-                    .is_some_and(|f| f.step == p["step"].as_u64())
-                {
-                    return self.slow(ctx, s, e, "body_busy");
-                }
-                if s.mode != Mode::Slow || p["lease"].as_u64() != Some(s.lease) {
-                    return self.not_entered(ctx, e, true);
-                }
-                let Some(skill) = p["skill"].as_str().and_then(|t| self.skill(t)) else {
-                    let key = text(&p, "skill")?;
-                    if key.len() > 128 {
-                        return Err(InvalidArgument);
-                    }
-                    let identity = format!("MissingSkill:{key}");
-                    self.feature(ctx, s, e, identity, Failure::MissingSkill, key)?;
-                    self.not_entered(ctx, e, false)?;
-                    return self.slow(ctx, s, e, "missing_skill");
-                };
-                if skill.priority > 0 {
-                    return self.not_entered(ctx, e, false);
-                }
-                self.run(ctx, s, e, skill, p["step"].as_u64())?;
-            }
+            "slow.step" => self.slow_step(ctx, s, e, &p)?,
             "body.paused" if s.mode == Mode::Pausing => {
                 if s.pause_id.is_none()
                     || p["lease"].as_u64() != Some(s.lease)
@@ -852,13 +828,15 @@ impl Router {
                     outcome.evidence(&p["result"]["state"], &p["result"]["evidence"])
                 });
                 let delta_failed = progress.as_ref().is_some_and(Value::is_null);
-                let success = p["status"] == "succeeded"
+                let success = (!delta_failed || s.composite.is_none())
+                    && p["status"] == "succeeded"
                     && !s.forbidden.contains(&f.identity)
                     && p["result"]["state"].is_object()
                     && f.expected.verify(&f.before, &p["result"]["state"])
                     && f.check.as_ref().is_none_or(|check| {
                         s.safety.verify(check, &f.id, &p["result"]["evidence"])
                     });
+                Self::bundle_receipt(s, &f, success && !delta_failed)?;
                 s.tried_tick = s.tried_tick.saturating_add(1);
                 if !f.kind.is_empty() {
                     s.tried.note(
@@ -939,6 +917,7 @@ impl Router {
                 }
                 self.control(ctx, s, e, "released")?;
                 s.cursor = None;
+                s.composite = None;
                 s.mode = Mode::Idle;
                 s.priority = 0;
             }
