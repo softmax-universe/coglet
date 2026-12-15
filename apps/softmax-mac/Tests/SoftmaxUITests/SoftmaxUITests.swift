@@ -679,8 +679,18 @@ final class SoftmaxUITests: XCTestCase {
             scrolled.name = "\(appearance)-scrolled-settings-\(section)"
             scrolled.lifetime = .keepAlways; add(scrolled)
             try app.performAccessibilityAudit { issue in
-                print("AX scrolled audit: \(issue.detailedDescription); element: \(String(describing: issue.element))")
-                return self.isSystemChrome(issue)
+                if self.isSystemChrome(issue) { return true }
+                // Eager Form retains scrolled-away rows in AX. Audit only
+                // rendered pixels; partly visible rows must still pass.
+                let viewport = scroll.frame
+                let frame = issue.element?.frame
+                print("AX scrolled audit: \(issue.detailedDescription); frame: \(String(describing: frame)); viewport: \(viewport)")
+                if issue.auditType == .contrast, let frame,
+                   !frame.isEmpty, !frame.intersects(viewport) {
+                    print("AX audit skipped outside-viewport contrast sample")
+                    return true
+                }
+                return false
             }
         }
         resizeSettings(settings, height: originalHeight, width: originalWidth)
