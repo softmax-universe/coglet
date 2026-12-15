@@ -107,6 +107,8 @@ fn independent_streams_and_copies_have_no_shared_mutation() {
     let initial = PromptPrefixState::default();
     let (first, _) = observe(initial, Some(b"first"), true);
     let copy = first;
+    // Exercise Clone independently of the implicit Copy path above.
+    #[allow(clippy::clone_on_copy)]
     let cloned = first.clone();
     let (second, warning) = observe(copy, Some(b"second"), true);
     assert_ne!(second, first);
