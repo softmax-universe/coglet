@@ -16,7 +16,7 @@ MAX_COMPOSITE_COMPONENTS = 255
 MAX_COMPOSITE_WEIGHT = 1_000_000_000_000
 
 
-def _component_name(name: object) -> bool:
+def _utf8_label(name: object) -> bool:
     if type(name) is not str or not name:
         return False
     try:
@@ -58,7 +58,7 @@ def composite_noul(weights: dict[str, int], answers: object) -> NoulScore | Esca
         raise ValueError('weights require 1..255 named components')
     configured = weights.copy()
     for name, weight in configured.items():
-        if not _component_name(name):
+        if not _utf8_label(name):
             raise ValueError('component names must be nonempty and <=1024 UTF-8 bytes')
         if type(weight) is not int or not 1 <= weight <= MAX_COMPOSITE_WEIGHT:
             raise ValueError('weights must be positive integers <=1000000000000')
@@ -67,7 +67,7 @@ def composite_noul(weights: dict[str, int], answers: object) -> NoulScore | Esca
     if type(answers) is not dict or len(answers) != len(configured):
         return Escalation(EscalationReason.INVALID_ANSWER)
     recorded = answers.copy()
-    if (any(not _component_name(name) for name in recorded)
+    if (any(not _utf8_label(name) for name in recorded)
             or recorded.keys() != configured.keys()):
         return Escalation(EscalationReason.INVALID_ANSWER)
     # Validate the whole set first; malformed data takes precedence over backend
