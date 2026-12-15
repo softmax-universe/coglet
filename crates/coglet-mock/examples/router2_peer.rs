@@ -7,7 +7,7 @@ mod action;
 #[cfg(feature = "native-engine")]
 #[path = "support/router2_atomicity.rs"]
 mod atomicity;
-#[path = "../../coglet-mock/examples/support/router2_backend.rs"]
+#[path = "support/router2_backend.rs"]
 pub mod backend;
 #[cfg(feature = "native-engine")]
 #[path = "support/router2_boundary.rs"]
@@ -95,5 +95,5 @@ pub(crate) mod native_oracle;
 mod sender;
 #[path = "support/router2_sender_oracle.rs"]
 mod sender_oracle;
-#[path = "../../coglet-mock/examples/support/router2_sql_snapshot.rs"]
+#[path = "support/router2_sql_snapshot.rs"]
 mod sql_snapshot;

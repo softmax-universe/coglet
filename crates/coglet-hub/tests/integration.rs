@@ -11,6 +11,8 @@ mod gateway_dispatch_guard;
 mod gateway_startup;
 #[path = "integration/health.rs"]
 mod health;
+#[path = "integration/home_peering_daemon.rs"]
+mod home_peering_daemon;
 #[path = "integration/installed_helper_cli.rs"]
 mod installed_helper_cli;
 #[path = "integration/kernel.rs"]
@@ -63,6 +65,10 @@ mod registration_cli_retained;
 mod registration_rotation;
 #[path = "integration/relay.rs"]
 mod relay;
+#[path = "integration/router2_service.rs"]
+mod router2_service;
+#[path = "integration/runtime_entry_authority.rs"]
+mod runtime_entry_authority;
 #[path = "integration/serve.rs"]
 mod serve;
 #[path = "integration/store_startup.rs"]

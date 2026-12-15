@@ -716,6 +716,7 @@ dependencies = [
 name = "coglet-hub"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "coglet-common",
  "coglet-db",
  "coglet-engine",
@@ -742,6 +743,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
+ "sha1",
  "sha2 0.10.9",
  "tempfile",
  "thiserror 2.0.21",
@@ -806,15 +808,19 @@ name = "coglet-mock"
 version = "0.1.0"
 dependencies = [
  "coglet-common",
+ "coglet-db",
  "coglet-engine",
+ "coglet-engine-wamr",
  "coglet-fs",
  "coglet-hub",
  "coglet-llm",
  "coglet-proto",
+ "coglet-runtime",
  "coglet-surface-rust",
  "coglet-types",
  "hex",
  "iroh",
+ "libc",
  "rusqlite",
  "serde",
  "serde_json",

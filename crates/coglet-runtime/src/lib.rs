@@ -1,6 +1,6 @@
 //! Product-neutral runtime. Guest code never receives native surface handles.
-#[cfg(all(feature = "browser-installed-router-tests", not(debug_assertions)))]
-compile_error!("browser-installed-router-tests is fixture-only and forbidden in release builds");
+#[cfg(all(feature = "integration-test-support", not(debug_assertions)))]
+compile_error!("integration-test-support is fixture-only and forbidden in release builds");
 mod admission;
 pub use admission::{admit_manifest, admit_manifest_with_profile, admit_module};
 mod boundary;
@@ -74,8 +74,7 @@ pub mod presence;
 #[cfg(feature = "device")]
 mod receiver_action_driver;
 // Embedded builds omit Proto's transport dependencies but share its closed vocabulary.
-#[path = "../../coglet-proto/src/retired_method.rs"]
-mod retired_method;
+use coglet_types::retired_method;
 mod router;
 pub mod session_taint;
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "ios"))]

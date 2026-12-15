@@ -437,7 +437,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--out-conformance', type=Path, default=ROOT / 'conformance/hub2')
     parser.add_argument('--out-expected', type=Path,
-                        default=ROOT / 'crates/coglet-runtime/examples/support/router2-installed-expected.json')
+                        default=ROOT / 'crates/coglet-mock/examples/support/router2-installed-expected.json')
     args = parser.parse_args()
     args.out_conformance.mkdir(parents=True, exist_ok=True)
     generate(args.out_conformance, args.out_expected)

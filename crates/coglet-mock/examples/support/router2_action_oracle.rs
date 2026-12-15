@@ -255,8 +255,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let wasm = dir.path().join("stand-in.wasm");
         std::fs::write(&wasm, b"\0asm\x01\0\0\0").unwrap();
-        let tool =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("tools/generate_router2_action_cases.py");
+        let tool = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../coglet-runtime/tools/generate_router2_action_cases.py");
         let out = Command::new("python3")
             .arg(tool)
             .args(["--expected", "--wasm"])

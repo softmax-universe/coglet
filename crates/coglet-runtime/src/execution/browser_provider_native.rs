@@ -95,7 +95,7 @@ impl NativeBrowserProviderConnection {
     /// Integration-fixture ONLY: original TLS upgrade against a loopback peer
     /// with an explicit ephemeral fixture CA. Never built into release artifacts;
     /// this proves neither platform trust nor live provider service acceptance.
-    #[cfg(feature = "browser-installed-router-tests")]
+    #[cfg(feature = "integration-test-support")]
     pub fn fixture_openai_loopback(
         socket: TcpStream,
         config: Arc<ClientConfig>,

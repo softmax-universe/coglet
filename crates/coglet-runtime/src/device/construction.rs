@@ -163,7 +163,7 @@ impl DeviceHandler {
     // In-process peer fixtures never bind adapter sockets. Keep their per-target
     // native grants without qualifying filesystem path/listener admission.
     #[cfg(all(
-        any(test, feature = "browser-installed-router-tests"),
+        any(test, feature = "integration-test-support"),
         unix,
         feature = "native-engine",
         feature = "browser-provider-native"

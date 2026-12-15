@@ -178,7 +178,7 @@ async fn installed_operator_approval_revocation_and_preissued_deadline_controls(
 #[cfg(feature = "optimizer-operator")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[cfg_attr(
-    not(feature = "r3-qualification"),
+    not(feature = "optimizer-operator"),
     ignore = "explicit native transform tools and compiled Factory guest"
 )]
 async fn optimizer_factory_guest_result_approval_and_installed_patch() {
@@ -188,21 +188,21 @@ async fn optimizer_factory_guest_result_approval_and_installed_patch() {
 #[cfg(feature = "optimizer-operator")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[cfg_attr(
-    not(feature = "r3-qualification"),
+    not(feature = "optimizer-operator"),
     ignore = "explicit native tools and compiled Factory; ticketed retained restore"
 )]
 async fn optimizer_factory_ticket_probation_and_automatic_rollback() {
     exercise_lifecycle(None, false, true, None, true, 26, 0).await;
 }
 
-#[cfg(feature = "r3-qualification")]
+#[cfg(feature = "optimizer-operator")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "explicit compiled guests, protected world tools and authentic R3 CI provisioning"]
 async fn gridbot_candidate_promotes_after_native_evaluation() {
     exercise_mode(None, false, true, Some("gridbot")).await;
 }
 
-#[cfg(feature = "r3-qualification")]
+#[cfg(feature = "optimizer-operator")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "explicit compiled guests, protected world tools and authentic R3 CI provisioning"]
 async fn cartpole_candidate_rejects_failed_evaluation() {
@@ -290,7 +290,7 @@ async fn rollback_restores_last_known_good_with_new_generation() {
     }
 }
 
-#[cfg(all(target_os = "linux", feature = "r3-qualification"))]
+#[cfg(all(target_os = "linux", feature = "optimizer-operator"))]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn installed_original_clock_boot_change_denies_at_actual_key() {
     for mode in 8..=9 {
@@ -298,7 +298,7 @@ async fn installed_original_clock_boot_change_denies_at_actual_key() {
     }
 }
 
-#[cfg(all(target_os = "linux", feature = "r3-qualification"))]
+#[cfg(all(target_os = "linux", feature = "optimizer-operator"))]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "explicit native tools; joined audit/receipt/CAS qualification"]
 async fn audit_and_receipts_survive_restart_atomically() {
@@ -307,7 +307,7 @@ async fn audit_and_receipts_survive_restart_atomically() {
     }
 }
 
-#[cfg(all(target_os = "linux", feature = "r3-qualification"))]
+#[cfg(all(target_os = "linux", feature = "optimizer-operator"))]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "explicit native tools; joined policy/clock/authority controls"]
 async fn policy_clock_and_authority_fail_closed() {
@@ -316,7 +316,7 @@ async fn policy_clock_and_authority_fail_closed() {
     }
 }
 
-#[cfg(all(target_os = "linux", feature = "r3-qualification"))]
+#[cfg(all(target_os = "linux", feature = "optimizer-operator"))]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "explicit native tools; timeout, native counters and current completion"]
 async fn probation_checks_timeout_before_expiry() {

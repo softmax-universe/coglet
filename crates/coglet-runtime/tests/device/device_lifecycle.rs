@@ -19,11 +19,19 @@
 // Keep shared fixtures in this scope: browser harness consumers and the existing
 // support modules depend on these private builders. Define timed! before users.
 include!("../support/device_lifecycle_fixture.rs");
+const NATIVE: bool = cfg!(feature = "native-engine");
+fn native_compute_mode() -> String {
+    #[cfg(feature = "native-engine")]
+    {
+        coglet_engine_wamr::COMPUTE_MODE.into()
+    }
+    #[cfg(not(feature = "native-engine"))]
+    {
+        "fixture.interpreter".into()
+    }
+}
 
-#[cfg(all(
-    feature = "native-engine",
-    not(feature = "browser-installed-router-tests")
-))]
+#[cfg(feature = "native-engine")]
 #[path = "../support/database_receiver.rs"]
 mod database_receiver;
 
@@ -32,9 +40,7 @@ mod browser_joined;
 #[cfg(target_os = "linux")]
 #[path = "../support/browser_registration.rs"]
 mod browser_registration;
-#[cfg(feature = "browser-installed-router-tests")]
-#[path = "../support/browser_installed_setup.rs"]
-mod installed_browser;
+
 #[cfg(target_os = "linux")]
 #[path = "../support/work_retirement_store.rs"]
 mod work_retirement_store;

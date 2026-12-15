@@ -112,7 +112,7 @@ def generate():
         sort_keys=True,
         separators=(',', ':'),
     ).encode() + b'\n'
-    dumps(ROOT / 'crates/coglet-runtime/examples/support/router2-tail-expected.json', dict(
+    dumps(ROOT / 'crates/coglet-mock/examples/support/router2-tail-expected.json', dict(
         bytes_hex=expected.hex(),
         highwater=len(expected),
         suffix_hex=suffix.hex(),

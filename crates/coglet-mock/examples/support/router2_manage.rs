@@ -136,7 +136,7 @@ pub async fn run() -> Result<(), Error> {
         serde_json::from_slice(&std::fs::read(format!("conformance/hub2/{case}.json"))?)?;
     let steps = fixture["steps"].as_array().ok_or("missing steps")?;
     let expected: Value = serde_json::from_slice(&std::fs::read(
-        "crates/coglet-runtime/examples/support/router2-manage-expected.json",
+        "crates/coglet-mock/examples/support/router2-manage-expected.json",
     )?)?;
     let case_expected = expected["cases"][case.as_str()].clone();
     if case_expected.is_null() {

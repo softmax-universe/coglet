@@ -41,17 +41,31 @@ const WASM_WAT: &str = "(module (memory (export \"memory\") 1 2) \
     (func (export \"abi_alloc\") (param i32) (result i32) i32.const 0) \
     (func (export \"handle\") (param i32 i32 i64 i64 i64) (result i32) i32.const 0))";
 
-#[cfg(feature = "native-engine")]
-const NATIVE: bool = true;
-#[cfg(not(feature = "native-engine"))]
-const NATIVE: bool = false;
 
 type Clock = Arc<AtomicU64>;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
+// Cargo exposes binary environment variables only to the owning package's tests.
+// A joined Hub harness uses the explicitly prebuilt sibling Runtime binaries.
+fn runtime_binary(name: &str) -> PathBuf {
+    let built = match name {
+        "cogletd" => option_env!("CARGO_BIN_EXE_cogletd"),
+        "coglet-runtime-git-validator" => option_env!("CARGO_BIN_EXE_coglet-runtime-git-validator"),
+        _ => panic!("unknown Runtime fixture binary: {name}"),
+    };
+    if let Some(path) = built {
+        return path.into();
+    }
+    std::env::current_exe()
+        .expect("test executable")
+        .parent().expect("deps directory")
+        .parent().expect("profile directory")
+        .join(name)
+}
+
 /// Use the runtime package's installed shared validator, built by Cargo.
 fn validator_path() -> PathBuf {
-    PathBuf::from(env!("CARGO_BIN_EXE_coglet-runtime-git-validator"))
+    runtime_binary("coglet-runtime-git-validator")
 }
 
 fn key(seed: u8, role: u8) -> SecretKey {
@@ -654,14 +668,6 @@ struct PatchFixture {
     tip: String,
 }
 
-#[cfg(feature = "native-engine")]
-fn native_compute_mode() -> String {
-    coglet_engine_wamr::COMPUTE_MODE.into()
-}
-#[cfg(not(feature = "native-engine"))]
-fn native_compute_mode() -> String {
-    "fixture.interpreter".into()
-}
 
 async fn serve(session: Session, handler: DeviceHandler) {
     let _ = session.serve(Arc::new(handler)).await;
@@ -764,7 +770,7 @@ impl ChildGuard {
     fn spawn(config: &Path, log: &Path) -> Self {
         let stderr = std::fs::File::create(log).unwrap();
         Self(
-            Command::new(env!("CARGO_BIN_EXE_cogletd"))
+            Command::new(runtime_binary("cogletd"))
                 .arg("--router-service")
                 .arg(config)
                 .env("TOKIO_WORKER_THREADS", "2")

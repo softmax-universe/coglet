@@ -264,7 +264,7 @@ async fn observe(
     oracle::no_uploads(&root.join("quarantine"))?;
     let path = root.join("authority.db");
     let expected: Value = serde_json::from_slice(&std::fs::read(format!(
-        "crates/coglet-runtime/examples/support/router2-patch-inputs/{case}.json"
+        "crates/coglet-mock/examples/support/router2-patch-inputs/{case}.json"
     ))?)?;
     let expected = fixture::expand(expected)?;
     tokio::task::spawn_blocking(move || oracle::verify(&path, &expected)).await??;

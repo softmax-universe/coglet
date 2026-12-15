@@ -16,8 +16,8 @@ trace-store = ["dep:coglet-common", "dep:rusqlite"]
 private-ownership-foundation = ["device"]
 # Opt-in original provider connection; never enabled by app/runtime defaults.
 browser-provider-native = ["private-ownership-foundation", "dep:rustls", "dep:rustls-platform-verifier", "dep:sha1", "dep:base64"]
-# Explicit fixture-only joined owner target; never enabled by app defaults.
-browser-installed-router-tests = ["native-engine", "browser-provider-native", "coglet-hub/browser-installed-host"]
+# Release-forbidden support for composition tests owned by downstream hosts.
+integration-test-support = ["native-engine", "browser-provider-native"]
 # Explicit opt-in for fault-injection C symbols; never enable in product builds.
 ffi-test-hooks = []
 native-engine = ["dep:coglet-engine", "dep:coglet-engine-wamr", "dep:coglet-db"]
@@ -108,6 +108,3 @@ required-features = ["native-engine"]
 name = "softmax-runtime"
 path = "src/bin/softmax_runtime/main.rs"
 required-features = ["native-engine"]
-[[example]]
-name = "router2_peer"
-required-features = ["device"]

@@ -1,5 +1,5 @@
 //! Actual cogletd Device + Home enrollment on one retained native identity.
-#![cfg(all(unix, feature = "device"))]
+#![cfg(unix)]
 use coglet_hub::{Kernel, Store, peering::PeerLinkPin, peering_service};
 use coglet_proto::{
     authority::{Authority, EnrollmentPin, Grant},
@@ -14,6 +14,19 @@ use std::{
     sync::Arc,
     time::Duration,
 };
+// Runtime owns these binaries; the joined test consumes the prebuilt siblings.
+fn runtime_binary(name: &str) -> String {
+    std::env::current_exe()
+        .expect("test executable")
+        .parent()
+        .expect("deps directory")
+        .parent()
+        .expect("profile directory")
+        .join(name)
+        .to_str()
+        .expect("binary path")
+        .into()
+}
 struct Child(std::process::Child);
 impl Drop for Child {
     fn drop(&mut self) {
@@ -30,9 +43,9 @@ async fn same_identity_device_and_bilateral_home_then_revocation() {
 }
 async fn qualify() {
     let daemon = std::env::var("COGLET_HOME_PRODUCTION_DAEMON")
-        .unwrap_or_else(|_| env!("CARGO_BIN_EXE_cogletd").into());
+        .unwrap_or_else(|_| runtime_binary("cogletd"));
     let validator = std::env::var("COGLET_HOME_PRODUCTION_VALIDATOR")
-        .unwrap_or_else(|_| env!("CARGO_BIN_EXE_coglet-runtime-git-validator").into());
+        .unwrap_or_else(|_| runtime_binary("coglet-runtime-git-validator"));
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
     let hub_root = root.join("hub");

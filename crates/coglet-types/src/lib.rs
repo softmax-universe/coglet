@@ -4,6 +4,7 @@
 pub mod browser_work;
 mod generated;
 pub mod parcels;
+pub mod retired_method;
 pub mod sealed;
 pub mod staged_read;
 pub mod work_clock;

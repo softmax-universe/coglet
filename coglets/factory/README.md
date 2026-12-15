@@ -336,7 +336,7 @@ The transport also checks
 `factory_local_transport_recovers_admitted_read_and_mutation_before_segment_cut`
 and `factory_local_transport_refuses_cached_receipt_after_source_revocation`.
 The required R3 publication inventory explicitly selects both native loop tests
-and the protected issuer controls under `r3-qualification`; ordinary local runs
+and the protected issuer controls under `optimizer-operator`; ordinary local runs
 without that feature must explicitly select their ignored native-tool tests.
 The rollback composition starts a new ticketed turn after the initial healthy
 native LKG is stable, retains the original boot-aware source across cold receiver

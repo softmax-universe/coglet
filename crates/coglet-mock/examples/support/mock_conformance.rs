@@ -12,11 +12,9 @@ use serde_json::{Value, json};
 use std::{future::Future, pin::Pin, sync::Arc, time::Duration};
 use tokio::io::AsyncWriteExt;
 
-#[path = "support/router2_oracle.rs"]
-mod oracle;
+use crate::oracle;
 
-#[path = "support/router2_backend.rs"]
-pub mod backend;
+use crate::backend;
 use backend::Backend;
 
 struct UnselectedDevice;
@@ -71,8 +69,7 @@ async fn enroll(session: &Session, token: Option<&str>, id: &str) -> Result<()> 
     Ok(())
 }
 
-#[tokio::main]
-async fn main() -> Result<()> {
+pub async fn run() -> Result<()> {
     let case = std::env::var("COGLET_CONFORMANCE_CASE")?;
     let expected = expected_events(&case);
     if expected.is_none() && !enrollment_supported(&case) {

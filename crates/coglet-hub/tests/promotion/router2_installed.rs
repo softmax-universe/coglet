@@ -1,7 +1,7 @@
 //! Thin dual-listener composition of landed installed-promotion APIs.
 //! Real native replay, reserved signing, encrypted DeviceHandler activation and
 //! Reopened-coordinator terminal retry for the DEV-ONLY installed R3 case.
-//! The opt-in `r3-qualification` cases instead exercise protected initial deploy
+//! The opt-in `optimizer-operator` cases instead exercise protected initial deploy
 //! in each receiving router's sole Store; neither is the neutral hub gate.
 #![cfg(all(target_os = "linux", feature = "optimizer-operator"))]
 // Shared compiled Factory fixture uses the generated contract's canonical name.
@@ -14,7 +14,7 @@ mod backend;
 mod installed;
 #[path = "../support/lifecycle.rs"]
 mod lifecycle;
-#[cfg(feature = "r3-qualification")]
+#[cfg(feature = "optimizer-operator")]
 #[path = "../support/router2_protected.rs"]
 mod protected;
 #[path = "../support/router2_sender_lifecycle.rs"]
@@ -226,9 +226,9 @@ async fn exercise(implementation: &str) {
     let source = root.path().join("source");
     std::fs::create_dir(&source).unwrap();
     let source_wat = lifecycle::WAT;
-    #[cfg(feature = "r3-qualification")]
+    #[cfg(feature = "optimizer-operator")]
     let observable_source = protected.then(protected::guest);
-    #[cfg(feature = "r3-qualification")]
+    #[cfg(feature = "optimizer-operator")]
     let source_wat = observable_source.as_deref().unwrap_or(source_wat);
     let manifest = serde_json::to_vec(&json!({"version":"1.0","id":target,
         "subscriptions":[],"required_capabilities":[],"exclusive_outputs":[],
@@ -250,7 +250,7 @@ async fn exercise(implementation: &str) {
         hash(&manifest),
         hash(&wat::parse_str(source_wat).unwrap()),
     );
-    #[cfg(feature = "r3-qualification")]
+    #[cfg(feature = "optimizer-operator")]
     let profile = if protected {
         protected::profile(root.path(), source_wat, &manifest)
     } else {
@@ -297,7 +297,7 @@ async fn exercise(implementation: &str) {
     let mut router = Backend::with_operator(implementation, provisioning, executor.clone())
         .await
         .unwrap();
-    #[cfg(feature = "r3-qualification")]
+    #[cfg(feature = "optimizer-operator")]
     if protected && (protected::rewrite_failure() || protected::gate_failure()) {
         // No request has been admitted: abort/join cannot leave a build behind.
         router.pause_idle_executor().await.unwrap();
@@ -418,7 +418,7 @@ async fn exercise(implementation: &str) {
     if protected {
         deploy["timeout_ms"] = json!(120_000);
     }
-    #[cfg(feature = "r3-qualification")]
+    #[cfg(feature = "optimizer-operator")]
     let refusal_baseline = if protected && protected::refusal() {
         if std::env::var(CHILD)
             .unwrap()
@@ -505,7 +505,7 @@ async fn exercise(implementation: &str) {
             .unwrap()
         }
     };
-    #[cfg(feature = "r3-qualification")]
+    #[cfg(feature = "optimizer-operator")]
     let result = if protected && (protected::rewrite_failure() || protected::gate_failure()) {
         // Both futures finish before any oracle snapshot or trace end marker.
         let (result, ()) = tokio::join!(
@@ -516,12 +516,12 @@ async fn exercise(implementation: &str) {
     } else {
         response.await
     };
-    #[cfg(not(feature = "r3-qualification"))]
+    #[cfg(not(feature = "optimizer-operator"))]
     let result = {
         let _ = provisioning_for_passes;
         response.await
     };
-    #[cfg(feature = "r3-qualification")]
+    #[cfg(feature = "optimizer-operator")]
     if let Some(baseline) = refusal_baseline {
         protected::verify_refusal(
             &router,
@@ -539,13 +539,13 @@ async fn exercise(implementation: &str) {
             "{implementation}: {result}"
         );
     }
-    #[cfg(not(feature = "r3-qualification"))]
+    #[cfg(not(feature = "optimizer-operator"))]
     assert_eq!(
         result["receipt"]["state"], "applied",
         "{implementation}: {result}"
     );
     let session = router.session(device).await.unwrap();
-    #[cfg(feature = "r3-qualification")]
+    #[cfg(feature = "optimizer-operator")]
     if protected && !protected::refusal() {
         protected::verify(
             &router,

@@ -135,7 +135,7 @@ def generate():
             expected_case['scopes'] = [dict(peer=inputs.hub, actor=actor, ticket='', method=method,
                                           target=inputs.target, expires='1800001000', generation='7')
                                        for actor in sorted(actors) for method in sorted(['manage.patch', 'hub.receipt', 'hub.status'])]
-            compact_dump(ROOT / f'crates/coglet-runtime/examples/support/router2-patch-inputs/{name}.json', expected_case)
+            compact_dump(ROOT / f'crates/coglet-mock/examples/support/router2-patch-inputs/{name}.json', expected_case)
         dump(ROOT / 'conformance/fixtures/router2-patch.fixture', shared)
 
 

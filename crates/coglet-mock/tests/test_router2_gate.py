@@ -338,7 +338,7 @@ class Router2GateTests(unittest.TestCase):
             for item in generated:
                 relative = item.relative_to(destination)
                 self.assertEqual(item.read_bytes(), (ROOT / relative).read_bytes(), str(relative))
-        expected = json.loads((ROOT / "crates/coglet-runtime/examples/support/router2-manage-expected.json").read_text())
+        expected = json.loads((ROOT / "crates/coglet-mock/examples/support/router2-manage-expected.json").read_text())
         # The Python Git-tree hash must be non-trivially different after one applied write.
         self.assertNotEqual(expected["hashes"]["initial"], expected["hashes"]["written"])
         for name, state in expected["cases"].items():
@@ -375,7 +375,7 @@ class Router2GateTests(unittest.TestCase):
         self.assertNotIn("removed-method-and-version-refusal", pending)
         names = {n for n in active if n.startswith("runtime-")}
         self.assertEqual(len(names), 29)
-        expected = json.loads((ROOT / "crates/coglet-runtime/examples/support/router2-manage-expected.json").read_text())
+        expected = json.loads((ROOT / "crates/coglet-mock/examples/support/router2-manage-expected.json").read_text())
         for name in names:
             body = json.loads((ROOT / f"conformance/hub2/{name}.json").read_text())
             want = expected['cases'][name]
@@ -397,7 +397,7 @@ class Router2GateTests(unittest.TestCase):
         self.assertEqual(len(want['audit']), 2)
 
     def test_alias_authority_cases_keep_original_scope_and_native_canonical_custody(self):
-        expected = json.loads((ROOT / 'crates/coglet-runtime/examples/support/router2-manage-expected.json').read_text())
+        expected = json.loads((ROOT / 'crates/coglet-mock/examples/support/router2-manage-expected.json').read_text())
         suffixes = ('read', 'write', 'pause', 'step')
         denied = []
         for suffix in suffixes:
@@ -445,7 +445,7 @@ class Router2GateTests(unittest.TestCase):
         self.assertTrue(all('debug' not in a['method'] for a in want['receiver']['audit']))
 
     def test_inbox_original_identity_and_wake_are_independently_expected(self):
-        expected = json.loads((ROOT / "crates/coglet-runtime/examples/support/router2-manage-expected.json").read_text())
+        expected = json.loads((ROOT / "crates/coglet-mock/examples/support/router2-manage-expected.json").read_text())
         for name in ("manage-inbox-durable-dedup", "manage-inbox-conflicting-id"):
             want = expected["cases"][name]
             self.assertEqual(len(want["operations"]), 1)
@@ -510,11 +510,11 @@ class Router2GateTests(unittest.TestCase):
             fixtures.mkdir()
             output = destination / "expected.json"
             generator.generate(fixtures, output)
-            self.assertEqual(output.read_bytes(), (ROOT / "crates/coglet-runtime/examples/support/router2-installed-expected.json").read_bytes())
+            self.assertEqual(output.read_bytes(), (ROOT / "crates/coglet-mock/examples/support/router2-installed-expected.json").read_bytes())
             self.assertEqual(len(list(fixtures.glob("*.json"))), 5)
             for generated in fixtures.glob("*.json"):
                 self.assertEqual(generated.read_bytes(), (ROOT / "conformance/hub2" / generated.name).read_bytes())
-        expected = json.loads((ROOT / "crates/coglet-runtime/examples/support/router2-installed-expected.json").read_text())
+        expected = json.loads((ROOT / "crates/coglet-mock/examples/support/router2-installed-expected.json").read_text())
         active, pending = gate.inventory()
         for name, state in expected["cases"].items():
             self.assertIn(name, active)
@@ -549,7 +549,7 @@ class Router2GateTests(unittest.TestCase):
 
     def test_original_receipt_matrix_keeps_independent_authority_and_every_checkpoint(self):
         name = 'original-actor-ticket-receipt-reopen'
-        global_state = json.loads((ROOT / 'crates/coglet-runtime/examples/support/router2-installed-expected.json').read_text())
+        global_state = json.loads((ROOT / 'crates/coglet-mock/examples/support/router2-installed-expected.json').read_text())
         state = global_state['cases'][name]
         body = json.loads((ROOT / f'conformance/hub2/{name}.json').read_text())
         # Only post-wire fixture completion may use the extended oracle budget.
@@ -780,7 +780,7 @@ class Router2GateTests(unittest.TestCase):
         self.assertEqual(set(coverage["additional_implemented"][
             "all-method-positive-relay-and-exact-grants"]), names)
         self.assertTrue(names.isdisjoint(coverage["supplemental_cases"]))
-        expected = json.loads((ROOT / "crates/coglet-runtime/examples/support/router2-manage-expected.json").read_text())
+        expected = json.loads((ROOT / "crates/coglet-mock/examples/support/router2-manage-expected.json").read_text())
         for name in names:
             body = json.loads((ROOT / f"conformance/hub2/{name}.json").read_text())
             requests = [s['send'] for s in body['steps'] if 'send' in s]

@@ -78,7 +78,7 @@ class AuthorityControls(unittest.TestCase):
             self.assertEqual(body['steps'][-1]['match']['result']['state'], 'applied')
 
     def test_lifetime_cases_expect_no_receiver_custody_or_private_changes(self):
-        expected = json.loads((ROOT / 'crates/coglet-runtime/examples/support/router2-manage-expected.json').read_text())
+        expected = json.loads((ROOT / 'crates/coglet-mock/examples/support/router2-manage-expected.json').read_text())
         for name, state in expected['cases'].items():
             if not name.startswith('authority-'):
                 continue
