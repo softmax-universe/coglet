@@ -211,6 +211,47 @@ fn scope_and_output_aliases_are_refused_without_mutation() {
     assert_eq!(fs::read(dir.0.join("input")).unwrap(), bytes);
     assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 1);
 }
+#[cfg(unix)]
+#[test]
+fn fifo_input_is_refused_without_waiting_for_a_writer() {
+    use std::time::{Duration, Instant};
+    let dir = Dir::new();
+    assert!(
+        Command::new("mkfifo")
+            .arg(dir.0.join("fifo"))
+            .status()
+            .unwrap()
+            .success()
+    );
+    for mode in ["render", "expand"] {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_context-trim"))
+            .args([mode, "--input"])
+            .arg(dir.0.join("fifo"))
+            .arg("--output")
+            .arg(dir.0.join("output"))
+            .args(["--scope", "private-session"])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let status = loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                break status;
+            }
+            if Instant::now() >= deadline {
+                child.kill().unwrap();
+                child.wait().unwrap();
+                panic!("FIFO refusal exceeded deadline");
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        assert!(!status.success());
+        assert!(!dir.0.join("output").exists());
+        assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 1);
+    }
+}
+
 #[test]
 fn damaged_artifacts_and_noncanonical_recordings_are_rejected() {
     let payload = vec![b'Q'; 4096];

@@ -1,10 +1,19 @@
 use context_trim::{MAX_FILE_BYTES, expand, render};
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 fn read_bounded(path: &Path) -> Result<Vec<u8>, String> {
-    let file = File::open(path).map_err(|e| format!("open input: {e}"))?;
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        // Opening a FIFO must not wait for a writer before descriptor validation.
+        // The descriptor check below also closes path-metadata/open races.
+        options.custom_flags(libc::O_NONBLOCK);
+    }
+    let file = options.open(path).map_err(|e| format!("open input: {e}"))?;
     if !file.metadata().map_err(|e| e.to_string())?.is_file() {
         return Err("input must be a regular file".into());
     }
