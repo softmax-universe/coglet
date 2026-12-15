@@ -402,7 +402,12 @@ fn copy(v: &Value, b: &mut Budget) -> Result<Value, Error> {
             _ => {
                 match v {
                     Value::String(s) => b.charge(s.len() as u64)?,
-                    Value::Number(n) if !n.is_i64() && !n.is_u64() => return Err(Error::Invalid),
+                    // With arbitrary_precision unified by another workspace crate,
+                    // serde_json retains -0 as an integer instead of a float.
+                    // Refuse its spelling too, matching Go's watchInteger.
+                    Value::Number(n) if (!n.is_i64() && !n.is_u64()) || n.to_string() == "-0" => {
+                        return Err(Error::Invalid);
+                    }
                     _ => (),
                 }
                 add_size(size, encoded_len(v)?)?;
