@@ -18,6 +18,29 @@ func watchRun(t *testing.T, expr, obs, prev string, limit uint64) ([]byte, error
 	}
 	return EvaluateWatchExpr([]byte(expr), []byte(obs), old, nil, limit)
 }
+func TestWatchExprJSONStringScalars(t *testing.T) {
+	for _, tc := range []struct {
+		raw   string
+		valid bool
+	}{
+		{`"\ud800"`, false}, {`"\udfff"`, false},
+		{`"\ud800x"`, false}, {`"\ud800\u0041"`, false},
+		{`"\uD83D\uDE00"`, true}, {`"\\ud800"`, true},
+		{`"�"`, true}, {string([]byte{'"', 0xff, '"'}), false},
+	} {
+		t.Run(fmt.Sprintf("%q", tc.raw), func(t *testing.T) {
+			got, err := watchRun(t, `{"op":"Read","pointer":""}`, tc.raw, "", 100)
+			if tc.valid {
+				if err != nil || !json.Valid(got) {
+					t.Fatalf("%s %v", got, err)
+				}
+			} else if got != nil || !errors.Is(err, ErrWatchExprInvalid) {
+				t.Fatalf("want invalid without output, got %s %v", got, err)
+			}
+		})
+	}
+}
+
 func TestWatchExprSharedCorpus(t *testing.T) {
 	raw, err := os.ReadFile("../fast-loop/tests/fixtures/exprs.json")
 	if err != nil {
