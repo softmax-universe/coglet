@@ -162,8 +162,50 @@ runtime substitute. The configured application/runtime binding precedes open.
 `EmbeddedSurfaceTransport.send` returns false for would-block (no copy/effect;
 retry identical bytes). Receive performs NULL/0 size query, then an exact read;
 no caller buffer or pointer is retained. Close is idempotent and applies the
-runtime's disconnect path. The runtime implementation still needs its own native
-ABI conformance; the package tests a native function-table fixture, not WAMR.
+runtime's disconnect path. The legacy initializer continues to use the legacy
+runtime slot; it does not select or switch explicit instances.
+
+For multiple embedded owners, supply `SurfaceRuntimeInstanceABI` from the same
+linked runtime image. It uses the existing opaque-instance API in
+`crates/coglet-runtime/include/coglet_runtime.h`; no new ABI, dynamic loading or
+process-global selector is added. For example, in an application that imports
+that C header (or equivalent exact C declarations):
+
+```swift
+let instanceABI = SurfaceRuntimeInstanceABI(
+    create: coglet_runtime_instance_create, start: coglet_runtime_instance_start,
+    status: coglet_runtime_instance_status, stop: coglet_runtime_instance_stop,
+    destroy: coglet_runtime_instance_destroy, open: coglet_surface_open_instance,
+    send: coglet_surface_send, recv: coglet_surface_recv, close: coglet_surface_close)
+let owner = try EmbeddedRuntimeInstance(abi: instanceABI, bindingJSON: trustedBindingJSON)
+try owner.start(configurationJSON: trustedStartupJSON)
+let transport = try EmbeddedSurfaceTransport(instance: owner, contractProfile: .surface02)
+// Use SurfaceSession start/drain/receive/tick as above. Negotiation still gates 0.2.
+// On shutdown, first fence native callbacks and disconnect Session, then:
+transport.close()
+if try owner.stop() { _ = try owner.destroy() }
+```
+
+Create a distinct owner and trusted immutable binding for each runtime. These
+configuration bytes confer no consent, grants or provider authority. All owner
+and link calls must share one serialized non-audio control queue. The transport
+retains its owner while its link is live, and closes the native link before
+releasing that reference. `stop()` / `destroy()` return false on native status 1
+(busy), retaining ownership; close every link for that owner and retry. A true
+`destroy()` consumes the handle; start/status/open then throw closed. Explicit
+shutdown is recommended; abandonment closes links before the final owner's
+deinit destroys the instance. Keep the linked runtime image alive throughout.
+Send/receive/close remain link-scoped with unchanged version and backpressure
+validation, including cleanup of any link returned by a failed open.
+
+`swift test --package-path sdk/surface-swift --filter TransportTests` runs ordinary
+transport fixtures. `python3 sdk/surface-swift/check-native-instances.py` additionally
+builds `native-engine,ffi-test-hooks`, links the actual runtime exports into the
+Swift tests, enables the four `InstanceTransportTests`, and runs Rust's existing
+`native embedded_instances` tests. The supplied `no-effects` conformance fixture
+and fresh temporary WALs are the only runtime inputs. This proves native instance
+composition/lifecycle and Rust guest isolation, not physical audio or provider
+acceptance. The opt-in tests are absent from ordinary unlinked package runs.
 
 ## Durability and bounds
 
