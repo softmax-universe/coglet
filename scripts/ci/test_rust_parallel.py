@@ -29,6 +29,16 @@ class ParallelQualification(unittest.TestCase):
         for name in ('rust_source.py', 'test_rust_source.py'):
             self.assertFalse((ROOT / 'scripts/ci' / name).exists())
 
+    def test_source_checkout_uses_selected_manifest_version(self):
+        # A PR may predate a qualification-file relocation on main. Its source
+        # validator, classifier and tree hash must come from the qualified head,
+        # not the synthetic merge tree; merge_group still qualifies github.sha.
+        source = jobs()['source']
+        checkout = source.split('      - uses: actions/checkout@v4', 1)[1].split('      - name:', 1)[0]
+        self.assertIn('ref: ${{ github.event.pull_request.head.sha || github.sha }}', checkout)
+        self.assertIn('fetch-depth: 0', checkout)
+        self.assertEqual(source.count('uses: actions/checkout@v4'), 1)
+
     def test_exact_source_and_independent_runner_dag(self):
         workflow = jobs()
         self.assertEqual(set(workflow), {'source', 'transform-native', 'transform-publication', 'transform-runtime-x86', 'transform-runtime-arm', 'r3-aggregate', 'factory', 'memory', 'rust-core', 'rust-runtime', 'rust-e2e', 'rust-visualizer', 'rust'})

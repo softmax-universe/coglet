@@ -73,7 +73,7 @@ class RouterReceiverPackagingTests(unittest.TestCase):
                     release.verify_helpers(app)
                 self.assertIn(bad_arch, seen)
 
-    def test_launcher_signing_and_gui_prebuilt_contract(self):
+    def test_launcher_signing_and_independent_gui_build_contract(self):
         identifier = HELPER_IDENTIFIERS[NAME]
         self.assertNotEqual(identifier, HELPER_IDENTIFIERS['cogletd'])
         runtime = (ROOT/'Runtime/Sources/SoftmaxRuntime/RuntimeInstalledBrowserProcess.swift').read_text()
@@ -86,7 +86,14 @@ class RouterReceiverPackagingTests(unittest.TestCase):
         self.assertIn('build-helper.sh" router-receiver', project)
         self.assertIn('Helpers/'+NAME, project)
         workflow = (ROOT.parents[1]/'.github/workflows/softmax-mac.yml').read_text()
-        self.assertIn('Helpers/'+NAME+' "$RUNNER_TEMP/ui-helpers/coglet-router-receiver"', workflow)
+        # The hosted GUI job builds this project independently of the native job;
+        # the project phase above installs the real receiver via build-helper.sh.
+        snapshots = workflow.split('  macos-snapshots:', 1)[1].split('\n  softmax-mac-gate:', 1)[0]
+        self.assertIn('needs: [changes]', snapshots)
+        self.assertIn("COGLET_HELPER_HOST_ONLY: '1'", snapshots)
+        self.assertIn('xcodebuild test -project Softmax.xcodeproj -scheme Softmax', snapshots)
+        self.assertNotIn('SOFTMAX_CI_PREBUILT_HELPER_DIR', snapshots)
+        self.assertNotIn('ui-helpers', snapshots)
         # The app-owned runtime's source binary and supervision contract are unchanged.
         self.assertIn('"softmax-runtime"', (ROOT/'scripts/build-helper.sh').read_text())
 

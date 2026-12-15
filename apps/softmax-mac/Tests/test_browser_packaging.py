@@ -163,13 +163,19 @@ else:
                 with self.assertRaises(ValueError):
                     release.verify_helpers(app)
 
-    def test_project_and_prebuilt_ci_inventory_include_installed_host(self):
+    def test_project_and_independent_ci_build_include_installed_host(self):
         project = (APP / 'project.yml').read_text()
         self.assertIn('scripts/build-helper.sh" browser', project)
         self.assertIn('$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/coglet-browser-host', project)
         workflow = (APP.parents[1] / '.github/workflows/softmax-mac.yml').read_text()
-        self.assertIn('Helpers/coglet-browser-host "$RUNNER_TEMP/ui-helpers/browser-installed-host"', workflow)
-        self.assertIn('"$RUNNER_TEMP/ui-helpers/browser-installed-host" \\', workflow)
+        native, hosted = workflow.split('  macos-snapshots:', 1)
+        self.assertIn('browser_helper="$app/Contents/Helpers/coglet-browser-host"', native)
+        self.assertIn('python3 scripts/browser_host_features.py "$browser_helper"', native)
+        self.assertIn('codesign --verify --strict --verbose=2 "$browser_helper"', native)
+        self.assertIn('needs: [changes]', hosted)
+        self.assertIn('xcodegen generate', hosted)
+        self.assertIn('xcodebuild test -project Softmax.xcodeproj -scheme Softmax', hosted)
+        self.assertNotIn('ui-helpers/browser-installed-host', workflow)
 
 
 if __name__ == '__main__':

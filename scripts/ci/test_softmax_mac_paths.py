@@ -256,22 +256,30 @@ class MacPathsTests(unittest.TestCase):
         )
         self.assertEqual(bad_flag.returncode, 2)
 
-    def test_hosted_ui_reuse_keeps_local_build_and_qualification(self):
+    def test_hosted_ui_runs_independently_and_keeps_qualification(self):
         workflow = (ROOT / '.github/workflows/softmax-mac.yml').read_text()
         upstream, snapshots = workflow.split('  macos-snapshots:\n', 1)
+        self.assertIn('needs: [changes]\n', snapshots)
+        self.assertNotIn('needs.macos.', snapshots)
+        self.assertNotIn('actions/download-artifact', snapshots)
+        self.assertNotIn('Softmax-ui-test-products-attempt-', upstream)
+        self.assertNotIn('Softmax-ui-helpers-attempt-', upstream)
+        self.assertIn('needs: [changes, macos, macos-snapshots]', upstream)
         self.assertIn('xcodebuild build-for-testing', upstream)
         self.assertIn('-skip-testing:SoftmaxUITests', upstream)
-        self.assertLess(upstream.index('Stage relocatable UI test products'),
-                        upstream.index('Verify bundled helpers and inside-out signing'))
-        artifact = 'name: Softmax-ui-test-products-attempt-${{ github.run_attempt }}'
-        self.assertIn(artifact, upstream)
-        self.assertIn(artifact, snapshots)
-        self.assertIn('if [[ "$UPSTREAM_TOOLCHAIN" == "$local_toolchain" ]]', snapshots)
-        self.assertIn('xcodebuild test-without-building -xctestrun "$1"', snapshots)
         self.assertIn('xcodebuild test -project Softmax.xcodeproj -scheme Softmax', snapshots)
-        self.assertEqual(snapshots.count('-only-testing:SoftmaxUITests'), 2)
+        self.assertEqual(snapshots.count('-only-testing:SoftmaxUITests'), 1)
+        self.assertIn("COGLET_HELPER_HOST_ONLY: '1'", snapshots)
+        self.assertNotIn('SOFTMAX_CI_PREBUILT_HELPER_DIR', snapshots)
+        self.assertIn('dtolnay/rust-toolchain@stable', snapshots)
+        self.assertIn('uses: ./.github/actions/rust-cache', snapshots)
+        self.assertIn('cargo build --locked -p coglet-mock --example app_surface_peer', snapshots)
+        self.assertIn('--example qualify_apple_guest', snapshots)
+        self.assertIn('tools/install_speech_echo.py --output-dir "$RUNNER_TEMP/speech-echo"', snapshots)
+        self.assertIn('--fixture "$RUNNER_TEMP/speech-echo"', snapshots)
         self.assertIn('test-runtime-termination.py', snapshots)
         self.assertIn('--design-snapshots', snapshots)
+        self.assertIn('scripts/check-design-snapshots.py --actual build/DesignSnapshots', snapshots)
 
     def test_workflows_use_blacksmith_12vcpu_macos_27_and_ui_app_gates(self):
         workflow = (ROOT / '.github/workflows/softmax-mac.yml').read_text()
@@ -281,7 +289,7 @@ class MacPathsTests(unittest.TestCase):
         self.assertIn('runs-on: blacksmith-12vcpu-macos-27', macos_job)
         self.assertNotIn('runs-on: macos-latest', macos_job)
         self.assertIn('runs-on: macos-latest', snapshots_job)
-        self.assertIn('timeout-minutes: 50', snapshots_job)
+        self.assertIn('timeout-minutes: 75', snapshots_job)
         snapshots_timeout = int(
             next(
                 line.split(':', 1)[1].strip()
@@ -298,6 +306,21 @@ class MacPathsTests(unittest.TestCase):
         self.assertIn('--require-ui-app "$ui_app"', workflow)
         self.assertIn('--ui-app "$BUILT_UI_APP"', workflow)
 
+
+    def test_hosted_ui_caches_derived_data_and_swiftpm_without_caching_evidence(self):
+        workflow = (ROOT / '.github/workflows/softmax-mac.yml').read_text()
+        snapshots = workflow.split('  macos-snapshots:\n', 1)[1]
+        cache = snapshots.split('      - name: Cache hosted GUI DerivedData and SwiftPM\n', 1)[1].split('      - uses: dtolnay/', 1)[0]
+        self.assertIn('apps/softmax-mac/build/Build', cache)
+        self.assertIn('apps/softmax-mac/.build-arm64', cache)
+        self.assertIn('steps.toolchain.outputs.swift_xcode_hash', cache)
+        self.assertIn('github.sha', cache)
+        self.assertIn('restore-keys:', cache)
+        self.assertNotIn('TestResults', cache)
+        self.assertNotIn('DesignSnapshots', cache)
+        self.assertNotIn('DesignComparisons', cache)
+        # Always execute native tests/rendering; a cache hit is never qualification.
+        self.assertNotIn('cache-hit', snapshots)
 
     def test_ui_toolchain_fingerprint_is_bound_to_checkout_root(self):
         script = ROOT / 'apps/softmax-mac/scripts/ui-test-toolchain.sh'
