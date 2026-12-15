@@ -91,7 +91,7 @@ def build():
     for wire, rule in [('event', 'event'), ('capabilities', 'capabilities'),
                        ('grants', 'grants'), ('read', 'read'), ('act', 'act')]:
         add('wire-' + wire, 's02-surface-message', dict(type=wire, body=records[rule]), True)
-    return json.dumps(cases, indent=2, ensure_ascii=False) + '\n'
+    return json.dumps(cases, separators=(',', ':'), ensure_ascii=False) + '\n'
 
 
 def main():

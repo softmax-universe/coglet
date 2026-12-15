@@ -105,7 +105,7 @@ def outputs():
     add('root-route', 'peering', private, True)
     add('root-unknown-method', 'peering', dict(private, method='hub.inbox'), False)
     return {'spec/messages/peering.schema.json': json.dumps(schema, indent=2)+'\n',
-            'spec/fixtures/peering/cases.json': json.dumps(cases, indent=2)+'\n'}
+            'spec/fixtures/peering/cases.json': json.dumps(cases, separators=(',', ':'))+'\n'}
 
 
 if __name__ == '__main__':

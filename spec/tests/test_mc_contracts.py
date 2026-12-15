@@ -1,4 +1,5 @@
 """M-C case contracts and journal-only replay, not runtime qualification."""
+from abi_fixtures import fixture
 import asyncio
 import copy
 import json
@@ -53,7 +54,7 @@ class MCContracts(unittest.IsolatedAsyncioTestCase):
     def setUpClass(cls):
         test_abi.AbiFixtures.setUpClass()
         cls.validators = test_abi.AbiFixtures()
-        cls.vectors = json.loads((SPEC/'fixtures/abi/heard-archive.fixture').read_text())
+        cls.vectors = fixture('heard-archive.fixture')
 
     def validate_wire(self, family, rule, frame):
         schema = json.loads((SPEC/f'messages/{family}.schema.json').read_text())
@@ -65,7 +66,9 @@ class MCContracts(unittest.IsolatedAsyncioTestCase):
 
     def test_generated_mc_contracts_current(self):
         for path, value in outputs().items():
-            if not path.endswith('-timeline.fixture'):
+            if path.endswith('heard-archive.fixture'):
+                self.assertEqual(fixture('heard-archive.fixture'), value, path)
+            elif not path.endswith('-timeline.fixture'):
                 self.assertEqual(json.loads((SPEC.parent/path).read_text()), value, path)
 
     async def frames_through_harness(self, case, frames):

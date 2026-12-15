@@ -109,7 +109,7 @@ def rules_for(family):
 
 
 def dump(value, indent=2):
-    return json.dumps(value, indent=indent, ensure_ascii=False, sort_keys=True) + '\n'
+    return json.dumps(value, indent=indent, separators=(',', ':') if indent is None else None, ensure_ascii=False, sort_keys=True) + '\n'
 
 
 def json_node(n):
@@ -363,7 +363,7 @@ def outputs():
     for family in FAMILIES:
         rules = rules_for(family)
         out[f'spec/messages/{family}.schema.json'] = dump(schema(family, rules)).encode()
-        out[f'spec/fixtures/{family}/cases.json'] = dump(fixtures(family, rules)).encode()
+        out[f'spec/fixtures/{family}/cases.json'] = dump(fixtures(family, rules), indent=None).encode()
         raw = dump(catalog(family, rules)).encode()
         if len(raw) > 1_048_576: raise ValueError(family + ' catalog exceeds 1 MiB')
         out[f'{CATALOGS}/{family}.catalog.v1.json'] = raw

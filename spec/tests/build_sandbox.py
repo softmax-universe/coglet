@@ -84,7 +84,7 @@ def outputs():
     dumps = lambda v: json.dumps(v, indent=2) + '\n'
     return {'spec/messages/sandbox.cddl': cddl,
         'spec/messages/sandbox.schema.json': dumps(schema),
-        'spec/fixtures/sandbox/cases.json': dumps(fixtures)}
+        'spec/fixtures/sandbox/cases.json': json.dumps(fixtures, separators=(',', ':')) + '\n'}
 
 
 if __name__ == '__main__':

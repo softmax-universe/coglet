@@ -155,5 +155,5 @@ def outputs():
 
 if __name__=='__main__':
     for path,value in outputs().items():
-        if not path.endswith('-timeline.fixture'):
+        if not path.endswith(('-timeline.fixture', 'heard-archive.fixture')):
             dump(SPEC.parent/path,value)

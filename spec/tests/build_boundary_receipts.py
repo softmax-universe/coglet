@@ -221,9 +221,7 @@ def generate(write_files=True):
         bad.update(initial_files=clone(bad['trailing_boundary']['output_files']),
                    initial_hash=bad['final_hash'], trailing_boundary=None)
         add('initial-'+label+'-already-terminal', bad, 'initial action already terminal')
-    path = SPEC / 'fixtures/abi/boundary-receipts.fixture'
-    if write_files:
-        path.write_text(json.dumps(vectors, separators=(',', ':'), ensure_ascii=False)+'\n')
+    # Spec vectors are derived in memory; only conformance timelines are stored.
     timelines = []
     for vector in vectors:
         result = dict(valid=vector['valid'], dispatched=False, engine_invocations=0)
