@@ -6,7 +6,9 @@ pub mod safety;
 pub mod skill;
 pub mod world;
 
-use serde::{Deserialize, Serialize};
+pub use coglet_memory::belief;
+use coglet_memory::belief::{Abstain, Batch, Ledger, Resolution};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use skill::Skill;
 use world::{World, WorldDiff};
 
@@ -39,6 +41,38 @@ pub(crate) fn bounded<T: Serialize>(v: &T, max: usize) -> Result<()> {
         Ok(())
     }
 }
+fn belief_err(e: belief::Error) -> Error {
+    match e {
+        belief::Error::Limit => Error::Limit,
+        _ => Error::Invalid,
+    }
+}
+/// Snapshot of the SDK ledger, omitted until the first committed transaction.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Beliefs(Ledger);
+impl Serialize for Beliefs {
+    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        let bytes = self
+            .0
+            .snapshot()
+            .map_err(|e| serde::ser::Error::custom(format!("{e:?}")))?;
+        serde_json::from_slice::<serde_json::Value>(&bytes)
+            .map_err(serde::ser::Error::custom)?
+            .serialize(serializer)
+    }
+}
+impl<'de> Deserialize<'de> for Beliefs {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+        let value = serde_json::Value::deserialize(deserializer)?;
+        let bytes = serde_json::to_vec(&value).map_err(serde::de::Error::custom)?;
+        Ledger::reload(&bytes)
+            .map(Self)
+            .map_err(|e| serde::de::Error::custom(format!("{e:?}")))
+    }
+}
+fn beliefs_omitted(b: &Beliefs) -> bool {
+    b.0.observations().is_empty() && b.0.edges().is_empty()
+}
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Memory {
@@ -57,17 +91,38 @@ pub struct Memory {
     agent_blocks: Vec<safety::Attribution>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     receipt_id: Option<String>,
+    #[serde(default, skip_serializing_if = "beliefs_omitted")]
+    beliefs: Beliefs,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Write {
-    World { diff: WorldDiff },
-    Skill { skill: Skill },
-    Bundle { bundle: composition::Bundle },
-    SkillProfile { profile: composition::SkillProfile },
-    VerifiedWorld { diff: WorldDiff, receipt_id: String },
-    SetAside { entry: safety::SetAside },
-    AgentBlock { entry: safety::AgentBlock },
+    World {
+        diff: WorldDiff,
+    },
+    Skill {
+        skill: Skill,
+    },
+    Bundle {
+        bundle: composition::Bundle,
+    },
+    SkillProfile {
+        profile: composition::SkillProfile,
+    },
+    VerifiedWorld {
+        diff: WorldDiff,
+        receipt_id: String,
+    },
+    SetAside {
+        entry: safety::SetAside,
+    },
+    AgentBlock {
+        entry: safety::AgentBlock,
+    },
+    /// Opt in by appending one SDK transaction; no sensor or provider calls.
+    Beliefs {
+        batch: Batch,
+    },
 }
 impl Memory {
     pub fn new(coworld: String) -> Result<Self> {
@@ -83,7 +138,48 @@ impl Memory {
             set_aside: Vec::new(),
             agent_blocks: Vec::new(),
             receipt_id: None,
+            beliefs: Beliefs::default(),
         })
+    }
+    /// Read-only SDK history; source/check labels are caller data, not authority.
+    pub fn beliefs(&self) -> &Ledger {
+        &self.beliefs.0
+    }
+    pub fn resolve_belief(
+        &self,
+        coworld: &str,
+        entity: Option<&str>,
+        predicate: &str,
+        at: u64,
+    ) -> Result<serde_json::Value> {
+        if coworld != self.coworld {
+            return Err(Error::Scope);
+        }
+        require(
+            predicate.len() <= belief::MAX_ID_BYTES
+                && entity.is_none_or(|s| s.len() <= belief::MAX_ID_BYTES),
+        )?;
+        Ok(match self.beliefs.0.resolve(entity, predicate, at) {
+            Resolution::Belief(observations) => {
+                serde_json::json!({"kind":"belief","observations":observations})
+            }
+            Resolution::Abstain(reason) => match reason {
+                Abstain::IdentityRequired => {
+                    serde_json::json!({"kind":"abstain","reason":"identity_required"})
+                }
+                Abstain::NoEvidence => serde_json::json!({"kind":"abstain","reason":"no_evidence"}),
+                Abstain::Conflict(ids) => {
+                    serde_json::json!({"kind":"abstain","reason":"conflict","ids":ids})
+                }
+            },
+        })
+    }
+    pub fn belief_density(&self, coworld: &str, at: u64) -> Result<serde_json::Value> {
+        if coworld != self.coworld {
+            return Err(Error::Scope);
+        }
+        let density = self.beliefs.0.contradiction_density(at);
+        Ok(serde_json::json!({"conflicting":density.conflicting,"active":density.active}))
     }
     pub fn coworld(&self) -> &str {
         &self.coworld
@@ -120,6 +216,7 @@ impl Memory {
         bounded(&write, 64 * 1024)?;
         let mut next = self.clone();
         match write {
+            Write::Beliefs { batch } => next.beliefs.0.append(batch).map_err(belief_err)?,
             Write::World { diff } => {
                 next.world.apply(diff)?;
                 next.receipt_id = None;

@@ -162,6 +162,36 @@ Suggested mechanism: Fast Loop submits typed diffs from observations and committ
 `memory.query` takes `coworld` and `query`: `voxel` takes `at`; `world` takes pinned `revision`, `offset`, `limit` (1..64), returning typed `records`/`next_offset`; `skills` takes `intent`, currently admitted `capabilities`, `k` (1..8). Pin revision across pages. Private replies carry inbox ID/revision, never provider disclosure authority. Overlarge query replies return `reply_too_large` (retry new ID, lower limit/k), never truncation; fixed write/refusal receipts are reserved separately.
 Limits: 1 MiB model, 8192 cells, 128 entities/type and skills; 64 KiB writes/reply batches, 48 KiB skills. Null block means known air, absent means unknown. Named diffs explicitly upsert/remove; inventories replace. Ground inference chooses modal top solid column height outside structure footprints, >=3 columns, lower-y ties; not terrain-safety proof. Structures take classification precedence.
 Skill writes: `{"kind":"skill","skill":...}`; closed types in `src/coworld/skill.rs` retain primitive parameter schemas, gates, unique verifier/run/artifact-digest pass/fail metadata. Retrieval filters ALL gates before lexical overlap, pass count, ID ranking. General entries replicate locally; foreign-world entries refuse. Evidence is metadata, not signature verification. Blueprints, palettes, acyclic recipe graphs are data; procedural entries hold digests only. Executable installation remains Optimizer `manage.patch` + R3.
+### Transactional coworld beliefs (opt-in SDK ledger)
+
+The trusted-local coworld guest accepts a `memory.write` with the existing
+`coworld` and `expected_revision`, and `write: {"kind":"beliefs","batch":...}`.
+The batch is the SDK `coglet_memory::belief::Batch` (observations, explicit edges,
+and caller-supplied cash-out results), not the separate private-corpus ledger
+below. See [the SDK contract](../../sdk/memory/BELIEF.md) for semantics and bounds.
+No provider/sensor/check code is executed; supplied source and verification labels
+are data, not authenticated truth or grants.
+
+`memory.query` supports `{"kind":"belief","entity":"device:7","predicate":"location","at":2}`
+and `{"kind":"belief_density","at":2}`. Entity identity and logical time are
+caller supplied. Resolution returns `{kind:"belief",observations:[...]}` retaining
+all agreeing sources, or `{kind:"abstain",reason:...}` with `identity_required`,
+`no_evidence`, or `conflict` (and sorted `ids`). Recency alone never selects a
+winner. Density returns exact integer `{conflicting,active}` counts.
+
+The SDK history is stored in optional `memory.beliefs` in the existing private
+coworld checkpoint; unused legacy snapshots reencode identically. Successful
+batches commit once with Memory revision/CAS and the existing inbox cursor;
+failed validation or cash-out leaves Memory bytes/revision unchanged while a
+bound command still receives its terminal refusal and advances the inbox.
+Duplicate wakes do not reapply. SDK reload replays and validates every batch.
+The existing 64 KiB write, 1 MiB Memory and aggregate reply bounds still apply;
+large query results refuse with `reply_too_large`, never truncate. No new file,
+Hub endpoint, frozen ABI, installation, disclosure authority, or default private
+corpus behavior is added. Tests: `cargo test --locked --manifest-path
+coglets/memory/Cargo.toml --test coworld_beliefs` (public host seam, not live WAMR
+or deployment qualification).
+
 ### Declarative skill bundles (bounded HyperSkill slice)
 
 The same trusted-local `memory.command` inbox accepts CAS writes
