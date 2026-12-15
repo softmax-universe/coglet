@@ -138,7 +138,7 @@ private extension PlanningJSON {
 enum Command {
     static let maximumFileBytes = 1_048_576
     static let maximumInputBytes = 4_194_304
-    static let maximumEnvelopeBytes = 4_194_304
+    static let maximumEnvelopeBytes = 1_048_576
 
     /// Read only regular files, at most limit+1 bytes even if they grow. No writes,
     /// path interpolation in diagnostics, stdin, FIFOs, sockets or device reads.
