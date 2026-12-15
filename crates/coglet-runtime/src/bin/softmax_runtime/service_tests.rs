@@ -41,10 +41,11 @@ fn startup_reconciles_expired_wal_before_exposing_surface() {
                 json!({"type":"grants","body":{"epoch":1,"entries":[{"coglet":owner,"operations":["speech.work_result"],"resources":["audio.mic","audio.speaker"],"expires":u64::MAX}],"correlation_id":"3".repeat(32)}}),
             ] {
                 assert_eq!(
-                    session.send(
-                        &coglet_types::encode_typed("surface-message", &frame).unwrap(),
-                        now
-                    ),
+                    // Workspace tests enable serde_json/arbitrary_precision;
+                    // encode JSON numbers explicitly rather than as Serde's
+                    // private number-map representation. SurfaceSession still
+                    // validates the complete surface-message on receipt.
+                    session.send(&coglet_runtime::cbor(&frame).unwrap(), now),
                     0
                 );
             }
