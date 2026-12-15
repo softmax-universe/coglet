@@ -90,17 +90,16 @@ impl<'a, T> ScreenedMenu<'a, T> {
             return Selection::Fallback(Fallback::LowConfidence);
         }
         // Bound even malformed downstream inputs before core validation scans.
-        if let Ok(answer) = answer {
-            if answer.probabilities.len() > MAX_REPLIES
+        if let Ok(answer) = answer
+            && (answer.probabilities.len() > MAX_REPLIES
                 || answer.choice.is_empty()
                 || answer.choice.len() > MAX_ID_BYTES
                 || answer
                     .probabilities
                     .iter()
-                    .any(|(id, _)| id.is_empty() || id.len() > MAX_ID_BYTES)
-            {
-                return Selection::Fallback(Fallback::Malformed);
-            }
+                    .any(|(id, _)| id.is_empty() || id.len() > MAX_ID_BYTES))
+        {
+            return Selection::Fallback(Fallback::Malformed);
         }
         let menu = LegalMenu::new(&self.entries).expect("validated survivor labels");
         match menu.select(answer, threshold) {
