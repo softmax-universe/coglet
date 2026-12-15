@@ -25,6 +25,7 @@ fn router_kind_refuses_numeric_variants_and_preserves_immediate_surprise_ban() {
             slow: SLOW.into(),
             body: BODY.into(),
             action_deadline_us: 100,
+            fast_hedge_ms: 1500,
             skills: vec![Skill {
                 trigger: "try".into(),
                 capability: "body.advance".into(),

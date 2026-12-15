@@ -633,8 +633,7 @@ impl Router {
         if user {
             let status = concierge::status(&p);
             if !status {
-<<<<<<< HEAD
-                s.concierge.supersede();
+                s.concierge.supersede(p["intent"] == "stop")?;
                 let intent = p["intent"].as_str().unwrap_or_default();
                 if self.skill(intent).is_some() {
                     if intent == "stop" {
@@ -643,9 +642,6 @@ impl Router {
                         s.healer.owner_instruction();
                     }
                 }
-=======
-                s.concierge.supersede(p["intent"] == "stop")?;
->>>>>>> 4afb5b07 (feat(fast-loop): hedge concierge calls and separate barge-in from full stop)
             }
             if status || p["intent"].as_str().and_then(|t| self.skill(t)).is_none() {
                 return self.concierge_input(ctx, s, e, &p, status);
