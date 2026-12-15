@@ -7,6 +7,27 @@ that transport. This is not hub enrollment: the trusted supervisor binds the
 surface identity and allowed coglets, then OS peer credentials authenticate the
 local runtime before the surface initiates hello.
 
+## Optional local last-seen observations
+
+`LastSeenTable` is a zero-value-ready, caller-owned observation table, not an
+access authority or a ranking store. `Look(reader, thing, state, logicalMS)`
+accepts recorded logical time, shared and nondecreasing across readers. Initial
+and unchanged observations emit nothing; a change emits one `LastSeenDiff`.
+A nil state reports disappearance once and frees the row; reappearance is a
+fresh silent baseline. Empty present state is distinct from absence.
+
+IDs are nonempty UTF-8 without control characters, up to 128 bytes. State is
+UTF-8 up to 2048 bytes. The 4096-row limit is global across readers. All refusals
+leave rows and time unchanged. Callers serialize access; the utility performs no
+IO, persistence, permission checks, or adapter/provider calls. `Render` uses
+literal text (including `gone`); escape it for the chosen output context.
+
+Run the complete executable usage example, including error handling:
+
+```sh
+go test -run '^ExampleLastSeenTable$' -v .
+```
+
 ## Optional local decision utilities
 
 `DecisionMenu[T]` binds caller-owned values to 2..255 distinct, nonempty UTF-8
