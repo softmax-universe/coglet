@@ -50,7 +50,7 @@ public struct ProjectedPlanning: Sendable {
         }
         var text: [String: String] = [:]
         for tool in catalog.tools {
-            guard let value = String(validating: tool.schemaBytes, as: UTF8.self),
+            guard let value = String(bytes: tool.schemaBytes, encoding: .utf8),
                   value.utf8.elementsEqual(tool.schemaBytes) else {
                 throw ProjectedPlanningError.invalidSchemaUTF8(tool.id)
             }
