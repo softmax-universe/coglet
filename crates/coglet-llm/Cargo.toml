@@ -9,7 +9,7 @@ publish.workspace = true
 runtime-authority = ["dep:coglet-proto"]
 
 [dependencies]
-coglet-common = { path = "../coglet-common", features = ["sqlite"] }
+coglet-common = { path = "../coglet-common", features = ["sqlite", "ed25519", "http-tls"] }
 ed25519-dalek = "2"
 coglet-proto = { path = "../coglet-proto", optional = true }
 coglet-types = { path = "../coglet-types" }

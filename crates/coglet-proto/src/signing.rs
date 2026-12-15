@@ -1,5 +1,5 @@
 //! Signature primitives. The caller selects authority, never the untrusted signer field.
-use ed25519_dalek::{Signature, VerifyingKey};
+use ed25519_dalek::VerifyingKey;
 use serde_json::Value;
 
 #[derive(Debug, thiserror::Error)]
@@ -106,11 +106,10 @@ fn verify_original(
         .map_err(|_| InvalidSignature)?
         .try_into()
         .map_err(|_| InvalidSignature)?;
-    VerifyingKey::from_bytes(&key)
-        .map_err(|_| InvalidSignature)?
-        .verify_strict(
-            &preimage(purpose, &signed["statement"])?,
-            &Signature::from_bytes(&sig),
-        )
-        .map_err(|_| InvalidSignature)
+    coglet_common::signing::verify_domain_separated(
+        &VerifyingKey::from_bytes(&key).map_err(|_| InvalidSignature)?,
+        &preimage(purpose, &signed["statement"])?,
+        &sig,
+    )
+    .map_err(|_| InvalidSignature)
 }

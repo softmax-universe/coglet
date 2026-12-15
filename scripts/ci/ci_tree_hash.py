@@ -22,8 +22,8 @@ Security & fail-closed guarantees:
 - `workflow_call` runs (`stability.yml`) are rejected via
   strict `run.path == ".github/workflows/<suite>.yml"` matching.
 - Skipped or previously-reused runs are rejected by verifying every mandatory
-  qualification job (`rust`), execution step (`conformance`) or `macos` /
-  `macos-snapshots` step (`softmax-mac`) succeeded.
+  qualification job (`rust`), execution step (`conformance`) or Mac shard,
+  aggregate attestation and selected snapshot step (`softmax-mac`) succeeded.
 - Commit-SHA fallback (`Strategy 2`) never trusts `pull_request` `head_sha`
   (only `push`, `merge_group`, and `workflow_dispatch` runs whose exact commit
   exists locally with identical suite tree digest).
@@ -107,12 +107,8 @@ REQUIRED_CONFORMANCE_STEPS = (
 
 REQUIRED_MACOS_STEPS = (
     "Build and test app (unit bundles)",
-    "Release excludes private app wire proof",
-)
-LEGACY_COMBINED_MACOS_STEPS = (
-    "Build and test app (unit + UI smoke)",
-    "Release excludes private app wire proof",
-    "Compare reviewed native snapshots and build HTML side-by-sides",
+    "Build shipping Release app",
+    "Verify bundled helpers and inside-out signing",
 )
 REQUIRED_SNAPSHOT_STEPS = (
     "Build and test app (UI smoke)",
@@ -123,6 +119,25 @@ RUNTIME_HOST_STEP_NAME = (
 )
 ATTESTATION_STEP_NAME = ATTESTATION_STEP_NAMES["softmax-mac"]
 XCFRAMEWORK_STEP_NAME = "Rebuild distributable runtime without fault-injection hooks"
+
+
+REQUIRED_MAC_SHARDS = {
+    "macos-swift-packages": (
+        "Product app catalog differential and native registry tests",
+        "MCPAdapterTests (policy, local stdio, managed sessions)",
+        "Hub account tests (before native runtime build)",
+        "Test portable core",
+    ),
+    "macos-runtime-conformance": (
+        "Check Darwin proto and prove validator refuses unsupported execution",
+        "Darwin ADAPTER SDK randomness",
+        "Common app wire scenario against behavioral mock",
+        "Settings and sensitive catalog common-wire conformance",
+        "HubConnectionTests against real coglet-mock",
+        RUNTIME_HOST_STEP_NAME,
+    ),
+    "macos-app-release": ("Test dev identity pinning and hub helper packaging",),
+}
 
 
 def _validate_suite(suite: str) -> str:
@@ -206,55 +221,29 @@ def _verify_mac_jobs(
     require_attestation_step: bool,
     require_ui_app: bool,
 ) -> tuple[bool, str]:
-    macos_jobs = jobs_by_name.get("macos", [])
-    if len(macos_jobs) != 1:
-        return False, f"run {run_id} expected 1 macos job, found {len(macos_jobs)}"
-    macos_job = macos_jobs[0]
-    if macos_job.get("status") != "completed" or macos_job.get("conclusion") != "success":
-        return (
-            False,
-            f"run {run_id} macos job status={macos_job.get('status')} conclusion={macos_job.get('conclusion')}",
-        )
-
-    steps = macos_job.get("steps")
-    if not isinstance(steps, list):
-        return False, f"run {run_id} macos job missing steps"
+    required = {name: list(steps) for name, steps in REQUIRED_MAC_SHARDS.items()}
     if require_ui_app:
-        snapshot_jobs = jobs_by_name.get("macos-snapshots", [])
-        if len(snapshot_jobs) == 1:
-            for required_step in REQUIRED_MACOS_STEPS:
-                if not _step_succeeded(steps, required_step):
-                    return False, f"run {run_id} macos missing successful step {required_step!r}"
-            snap_job = snapshot_jobs[0]
-            if snap_job.get("status") != "completed" or snap_job.get("conclusion") != "success":
-                return (
-                    False,
-                    f"run {run_id} macos-snapshots job status={snap_job.get('status')} conclusion={snap_job.get('conclusion')}",
-                )
-            snap_steps = snap_job.get("steps")
-            if not isinstance(snap_steps, list):
-                return False, f"run {run_id} macos-snapshots job missing steps"
-            for required_snap_step in REQUIRED_SNAPSHOT_STEPS:
-                if not _step_succeeded(snap_steps, required_snap_step):
-                    return (
-                        False,
-                        f"run {run_id} macos-snapshots missing successful step {required_snap_step!r}",
-                    )
-        elif len(snapshot_jobs) == 0:
-            # Backwards-compatible with pre-split runs where UI smoke & snapshots ran inside `macos`.
-            for required_step in LEGACY_COMBINED_MACOS_STEPS:
-                if not _step_succeeded(steps, required_step):
-                    return False, f"run {run_id} macos missing successful step {required_step!r}"
-        else:
-            return False, f"run {run_id} expected at most 1 macos-snapshots job, found {len(snapshot_jobs)}"
-    else:
-        if not _step_succeeded(steps, RUNTIME_HOST_STEP_NAME):
-            return False, f"run {run_id} macos missing successful step {RUNTIME_HOST_STEP_NAME!r}"
-    if require_attestation_step and not _step_succeeded(steps, ATTESTATION_STEP_NAME):
-        return False, f"run {run_id} macos missing successful step {ATTESTATION_STEP_NAME!r}"
-    if require_xcframework and not _step_succeeded(steps, XCFRAMEWORK_STEP_NAME):
-        return False, f"run {run_id} macos skipped required xcframework step"
-
+        required["macos-app-release"] += list(REQUIRED_MACOS_STEPS)
+        required["macos-snapshots"] = list(REQUIRED_SNAPSHOT_STEPS)
+    if require_xcframework:
+        required["macos-runtime-conformance"].append(XCFRAMEWORK_STEP_NAME)
+    # Both artifact and commit fallback require the aggregate's post-shard proof.
+    required["softmax-mac-gate"] = [
+        "Require path selection and selected native build", ATTESTATION_STEP_NAME,
+    ]
+    for name, required_steps in required.items():
+        matches = jobs_by_name.get(name, [])
+        if len(matches) != 1:
+            return False, f"run {run_id} expected 1 {name} job, found {len(matches)}"
+        job = matches[0]
+        if job.get("status") != "completed" or job.get("conclusion") != "success":
+            return False, f"run {run_id} {name} did not succeed"
+        steps = job.get("steps")
+        if not isinstance(steps, list):
+            return False, f"run {run_id} {name} missing steps"
+        for step in required_steps:
+            if not _step_succeeded(steps, step):
+                return False, f"run {run_id} {name} missing successful step {step!r}"
     return True, f"verified softmax-mac via run {run_id}"
 
 

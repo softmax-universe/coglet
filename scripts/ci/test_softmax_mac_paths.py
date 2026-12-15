@@ -128,8 +128,8 @@ class MacPathsTests(unittest.TestCase):
     def test_gate_shell_fails_closed_and_accepts_only_legitimate_skip(self):
         import os
         workflow = (ROOT / '.github/workflows/softmax-mac.yml').read_text()
-        gate = workflow.split('  softmax-mac-gate:', 1)[1].split('  macos:', 1)[0]
-        script = gate.split('        run: |\n', 1)[1]
+        gate = workflow.split('  softmax-mac-gate:', 1)[1].split('  macos-swift-packages:', 1)[0]
+        script = gate.split('        run: |\n', 1)[1].split('      - uses:', 1)[0]
         script = '\n'.join(line[10:] for line in script.splitlines())
         for paths, selected, ui_app, reuse, event, build, snapshots, expected in [
             ('success', 'true', 'true', 'false', 'pull_request', 'success', 'success', True),
@@ -171,11 +171,22 @@ class MacPathsTests(unittest.TestCase):
                     BUILD_SELECTED=selected,
                     UI_APP_SELECTED=ui_app,
                     REUSE_VERIFIED=reuse,
-                    BUILD_RESULT=build,
+                    SWIFT_RESULT=build, RUNTIME_RESULT=build, APP_RESULT=build,
                     SNAPSHOTS_RESULT=snapshots,
                 )
                 result = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', script], env=env)
                 self.assertEqual(result.returncode == 0, expected)
+
+        for shard in ("SWIFT_RESULT", "RUNTIME_RESULT", "APP_RESULT"):
+            for conclusion in ("failure", "skipped", "cancelled", ""):
+                with self.subTest(shard=shard, conclusion=conclusion):
+                    env = dict(os.environ, EVENT_NAME="pull_request", IS_DRAFT="false",
+                               PATHS_RESULT="success", BUILD_SELECTED="true", UI_APP_SELECTED="true",
+                               REUSE_VERIFIED="false", SWIFT_RESULT="success", RUNTIME_RESULT="success",
+                               APP_RESULT="success", SNAPSHOTS_RESULT="success")
+                    env[shard] = conclusion
+                    result = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', script], env=env)
+                    self.assertNotEqual(result.returncode, 0)
 
     def test_workflow_runs_on_main_and_merge_group_without_path_filter(self):
         workflow = (ROOT / '.github/workflows/softmax-mac.yml').read_text()
@@ -264,7 +275,7 @@ class MacPathsTests(unittest.TestCase):
         self.assertNotIn('actions/download-artifact', snapshots)
         self.assertNotIn('Softmax-ui-test-products-attempt-', upstream)
         self.assertNotIn('Softmax-ui-helpers-attempt-', upstream)
-        self.assertIn('needs: [changes, macos, macos-snapshots]', upstream)
+        self.assertIn('needs: [changes, macos-swift-packages, macos-runtime-conformance, macos-app-release, macos-snapshots]', upstream)
         self.assertIn('xcodebuild build-for-testing', upstream)
         self.assertIn('-skip-testing:SoftmaxUITests', upstream)
         self.assertIn('xcodebuild test -project Softmax.xcodeproj -scheme Softmax', snapshots)
@@ -284,7 +295,7 @@ class MacPathsTests(unittest.TestCase):
     def test_workflows_use_blacksmith_12vcpu_macos_27_and_ui_app_gates(self):
         workflow = (ROOT / '.github/workflows/softmax-mac.yml').read_text()
         release_wf = (ROOT / '.github/workflows/softmax-mac-release.yml').read_text()
-        macos_job = workflow.split('  macos:\n', 1)[1].split('  macos-snapshots:\n', 1)[0]
+        macos_job = workflow.split('  macos-swift-packages:\n', 1)[1].split('  macos-snapshots:\n', 1)[0]
         snapshots_job = workflow.split('  macos-snapshots:\n', 1)[1]
         self.assertIn('runs-on: blacksmith-12vcpu-macos-27', macos_job)
         self.assertNotIn('runs-on: macos-latest', macos_job)

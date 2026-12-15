@@ -440,13 +440,9 @@ pub struct HttpInferenceTransport {
 impl HttpInferenceTransport {
     pub fn new(config: crate::http::HttpConfig) -> crate::Result<Self> {
         let (endpoint, ceiling) = config.validated()?;
-        let _ = rustls::crypto::ring::default_provider().install_default();
-        let client = reqwest::blocking::Client::builder()
+        let client = coglet_common::http::direct_client_builder()
             .timeout(config.timeout)
             .connect_timeout(config.timeout)
-            .redirect(reqwest::redirect::Policy::none())
-            .retry(reqwest::retry::never())
-            .no_proxy()
             .build()
             .map_err(|_| "inference client setup failed")?;
         Ok(Self {
