@@ -7,6 +7,14 @@ that transport. This is not hub enrollment: the trusted supervisor binds the
 surface identity and allowed coglets, then OS peer credentials authenticate the
 local runtime before the surface initiates hello.
 
+## Optional read-only watch expressions
+
+`EvaluateWatchExpr` evaluates the existing Rust watch-expression JSON AST against
+supplied current/previous snapshots and explicitly trusted kernels, with fixed
+input, depth, node, output and operation bounds. It has no host or runtime
+attachment. See [watch expressions](WATCH_EXPRESSIONS.md) for the API, semantics,
+limits, and executable usage (`go test -run ExampleEvaluateWatchExpr .`).
+
 ## Optional local last-seen observations
 
 `LastSeenTable` is a zero-value-ready, caller-owned observation table, not an
