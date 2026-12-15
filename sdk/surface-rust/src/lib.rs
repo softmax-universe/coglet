@@ -17,6 +17,7 @@ pub mod ids;
 pub mod influence;
 pub mod last_seen;
 pub mod memory_view_projection;
+pub mod narrator_diary;
 pub mod noul_screen;
 pub mod paired_choice_eval;
 pub mod prefix_compaction;
