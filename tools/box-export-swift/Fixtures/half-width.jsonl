@@ -1,0 +1,1 @@
+{"record_id":"example-1","width":100,"height":80,"ground_truth":[0,0,10,10],"expected_request_id":"req","expected_question_id":"question","answer":{"status":"predicted","box":[0,0,5,10],"confidence_millionths":800000,"request_id":"req","question_id":"question"}}
