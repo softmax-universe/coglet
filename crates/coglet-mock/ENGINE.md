@@ -44,6 +44,52 @@ must stage transactional effects and discard them on failed StepOutcome, as the
 shared trait requires. Nonzero return, explicit errors and unwinding panics fail
 the step; `panic=abort` cannot be caught.
 
+## Instant-mode observation/action ticks
+
+`MockEngine::instant_tick(identity, observation, timing, limits)` is the first,
+mock-only slice of the decision-model idea (#343), not a new Wasm ABI or a
+production decision-model adapter. Register a native policy with the existing
+`NativeModule` API. The helper runs it through ordinary Engine load,
+instantiate and handle with a fresh guest and the unchanged per-step compute,
+memory, host-copy and absolute wall-deadline limits.
+
+The input is `Some(nonempty observation bytes)` from a retained recording (up to
+16 KiB); the caller resolves any frame reference to those exact bytes before
+entry. Missing, empty or oversized observations fail before the factory runs.
+In this helper only, `StepInput.events` carries those opaque bytes rather than
+common-event CBOR; step, logical_time and seed are zero. Each tick is independent:
+this slice has no recurrent state, stale-frame queue or adaptive thinking.
+
+The policy must emit exactly one nonempty JSON object (up to 16 KiB) using
+`Context::call("coglet_v0", "emit", ...)`. This is an opaque mock action payload,
+not validation or authorization of a common wire action. The helper's restricted
+Host refuses all other imports, including `llm` / `llm.complete`, and never calls
+a Provider. Duplicate emits and ignored Host errors fail the whole step. No
+missing observation/action can fall back to a model. Actions are staged locally:
+a failed step returns no record or action; a successful step returns an
+`InstantStep`, without dispatching any input to a device.
+
+`InstantStep::jsonl()` returns a compact LF-terminated JSON line with exactly
+`{observation_digest, action, timing}`. The digest is lowercase SHA-256 of the
+exact retained observation bytes, not of a frame URL or JSON reserialization.
+Append each returned line to a caller-owned log in observation order. No file is
+opened and no persistence/durability guarantee is added by the helper.
+
+`InstantTiming { elapsed_us, budget_us }` is caller-supplied recorded simulation
+timing: budget must be positive and elapsed must not exceed it. It is not a
+measurement of live inference, GPU latency or wall-clock execution. Actual
+execution still has the independent real Engine deadline and cooperative
+safe-point limitations described above. `replay_instant_tick` re-executes the
+native policy from the retained observation and compares the digest, action,
+timing and exact JSONL bytes. Expected actions never feed execution. Missing
+recordings, tampering, noncanonical lines and output mismatches fail closed;
+replay neither queries a model nor dispatches actions. This format is separate
+from the runtime's durable ABI journal.
+
+Named unit tests in `src/engine.rs`: `instant_mode_tick_emits_action_without_llm`,
+`jsonl_step_log_replays_to_same_digests`, `missing_observation_refuses_closed`,
+and `instant_tick_enforces_limits_and_atomic_staging`.
+
 ## Shared black-box suite
 
 ```sh
