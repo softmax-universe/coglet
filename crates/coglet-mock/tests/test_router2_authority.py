@@ -3,10 +3,13 @@ from pathlib import Path
 import importlib.util
 import json
 import subprocess
+import sys
 import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / 'conformance'))
+from harness import load_json
 spec = importlib.util.spec_from_file_location('authority_wire', ROOT / 'conformance/wire.py')
 assert spec is not None and spec.loader is not None
 wire = importlib.util.module_from_spec(spec)
@@ -58,7 +61,7 @@ class AuthorityControls(unittest.TestCase):
                 'patch-foreign-signer': 'ca93ac1705187071d67b83c7ff0efe8108e8ec4530575d7726879333dbdabe7c'}
         router = '8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394'
         for name, signer in keys.items():
-            body = json.loads((ROOT / f'conformance/hub2/{name}.json').read_text())
+            body = load_json(ROOT / f'conformance/hub2/{name}.json')
             requests = [s['send'] for s in body['steps'] if s.get('send', {}).get('method') == 'manage.patch']
             candidate_frames = []
             current = None
