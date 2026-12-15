@@ -23,6 +23,7 @@ pub mod store;
 pub mod surface;
 #[doc(hidden)]
 pub mod testing;
+pub mod tool_overhead;
 pub mod transport;
 pub mod weighted_score;
 
