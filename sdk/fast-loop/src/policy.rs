@@ -578,3 +578,136 @@ fn save<T: Serialize, H: Host>(
         &serde_json::to_vec(value).map_err(|_| HostError::InvalidArgument)?,
     )
 }
+
+/// One owner sample, normalized by the adapter from observations it already has.
+/// Motion is distance in centimeters since the previous sample. Discontinuities
+/// (teleports, owner changes) should be reported as absence before resampling.
+#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct OwnerObservation {
+    #[serde(default)]
+    pub motion_cm: u16,
+    #[serde(default)]
+    pub threatened: bool,
+    #[serde(default)]
+    pub modifying_world: bool,
+    #[serde(default)]
+    pub using_station: bool,
+    #[serde(default)]
+    pub needs_assistance: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OwnerActivity {
+    RespondingToThreat,
+    ModifyingWorld,
+    UsingStation,
+    Traveling,
+    Moving,
+    Idle,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct OwnerContext {
+    pub activity: OwnerActivity,
+    pub needs_assistance: bool,
+}
+
+/// Constant storage and work per sample. Two fixed time buckets bound the
+/// motion history even when observations arrive at very high frequency.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+pub struct OwnerActivityInference {
+    last_at: Option<u64>,
+    current_cm: u16,
+    previous_cm: u16,
+    context: Option<OwnerContext>,
+}
+impl OwnerActivityInference {
+    const BUCKET_US: u64 = 15_000_000;
+
+    pub fn observe(&mut self, at: u64, sample: Option<OwnerObservation>) {
+        let Some(sample) = sample else {
+            *self = Self::default();
+            return;
+        };
+        match self.last_at {
+            Some(last) if at <= last => return,
+            Some(last) if at / Self::BUCKET_US == last / Self::BUCKET_US => {}
+            Some(last) if at / Self::BUCKET_US == last / Self::BUCKET_US + 1 => {
+                self.previous_cm = self.current_cm;
+                self.current_cm = 0;
+            }
+            _ => {
+                self.current_cm = 0;
+                self.previous_cm = 0;
+            }
+        }
+        self.last_at = Some(at);
+        let motion = sample.motion_cm.min(1_200);
+        self.current_cm = self.current_cm.saturating_add(motion);
+        let activity = if sample.threatened {
+            OwnerActivity::RespondingToThreat
+        } else if sample.modifying_world {
+            OwnerActivity::ModifyingWorld
+        } else if sample.using_station {
+            OwnerActivity::UsingStation
+        } else if self.current_cm.saturating_add(self.previous_cm) >= 2_400 {
+            OwnerActivity::Traveling
+        } else if motion >= 50 {
+            OwnerActivity::Moving
+        } else {
+            OwnerActivity::Idle
+        };
+        self.context = Some(OwnerContext {
+            activity,
+            needs_assistance: sample.needs_assistance,
+        });
+    }
+
+    pub fn context(&self, now: u64) -> Option<OwnerContext> {
+        self.last_at
+            .filter(|at| {
+                now.checked_sub(*at)
+                    .is_some_and(|age| age < Self::BUCKET_US)
+            })
+            .and(self.context)
+    }
+}
+
+#[cfg(test)]
+mod owner_activity_tests {
+    use super::*;
+
+    #[test]
+    fn motion_is_bounded_deduplicated_and_expires() {
+        let moving = OwnerObservation {
+            motion_cm: 1_200,
+            threatened: false,
+            modifying_world: false,
+            using_station: false,
+            needs_assistance: false,
+        };
+        let mut inference = OwnerActivityInference::default();
+        inference.observe(1, Some(moving));
+        inference.observe(1, Some(moving));
+        assert_eq!(
+            inference.context(1).unwrap().activity,
+            OwnerActivity::Moving
+        );
+        inference.observe(2, Some(moving));
+        assert_eq!(
+            inference.context(2).unwrap().activity,
+            OwnerActivity::Traveling
+        );
+        assert!(inference.context(15_000_002).is_none());
+        inference.observe(30_000_003, Some(moving));
+        assert_eq!(
+            inference.context(30_000_003).unwrap().activity,
+            OwnerActivity::Moving
+        );
+        inference.observe(30_000_004, None);
+        assert!(inference.context(30_000_004).is_none());
+    }
+}

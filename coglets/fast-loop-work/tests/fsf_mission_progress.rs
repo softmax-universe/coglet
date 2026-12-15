@@ -17,6 +17,8 @@ struct Sim {
     files: BTreeMap<String, Vec<u8>>,
     actions: Vec<Value>,
     deny: bool,
+    llm: Vec<Value>,
+    timers: Vec<Value>,
 }
 impl Host for Sim {
     fn read_file_range(
@@ -31,8 +33,18 @@ impl Host for Sim {
         }))
     }
     fn call(&mut self, op: Operation, b: &[u8]) -> i32 {
-        if op == Operation::Timer {
-            return 0;
+        match op {
+            Operation::Timer => {
+                self.timers
+                    .push(coglet_types::decode_typed("abi::timer-request", b).unwrap());
+                return 0;
+            }
+            Operation::Llm => {
+                self.llm
+                    .push(coglet_types::decode_typed("abi::llm-request", b).unwrap());
+                return 0;
+            }
+            _ => {}
         }
         assert_eq!(op, Operation::Emit, "no model/body host calls");
         if self.deny {
@@ -512,4 +524,179 @@ fn public_guest_wake_dispatches_many_bodies_and_runs_the_worker_role() {
             .files
             .contains_key(coglet_fast_loop_work::MEMORY_STATE_PATH)
     );
+}
+
+#[test]
+fn completion_writer_uses_inventory_gain_even_when_initial_total_is_sufficient() {
+    for (inventory, complete) in [
+        (json!({"parts": 10}), false),
+        (json!({"parts": 10, "other": 13}), false),
+        (json!({"parts": 11}), false),
+        (json!({"parts": 13}), true),
+        (Value::Null, false),
+    ] {
+        let mut r = Rig::new();
+        let router = router();
+        fast(
+            &mut r,
+            &router,
+            PLAN,
+            "world.observation",
+            json!({"state":{"placed":0,"inventory":{"parts":10}}}),
+        );
+        let initial = r.send(PLAN, "slow.intent", json!({
+            "request":"req","reconciliation":"replace","mission":"a","intent":"collect parts",
+            "total":3,"unit":"parts","phase":"collecting","evidence":"collected",
+            "tasks":[{"id":"one","skill":"place"}]
+        })).unwrap();
+        let acquired = drive(&mut r, &router, &initial, "slow.start");
+        let step = deliver(&mut r, &acquired);
+        let action = action(&drive(&mut r, &router, &step, "slow.step"), "body.place");
+        let verified = receipt(
+            &mut r,
+            &router,
+            &action,
+            json!({"status":"succeeded","result":{
+                "state":{"placed":1,"inventory":inventory},"evidence":{"collected":3}
+            }}),
+        );
+        let out = deliver(&mut r, &verified);
+        let m = r.state().active.unwrap();
+        assert_eq!(m.progress.done, if complete { 3 } else { 0 });
+        assert_eq!(m.status, if complete { "done" } else { "needs_help" });
+        assert_eq!(
+            m.tasks[0].state,
+            if complete {
+                TaskState::Done
+            } else {
+                TaskState::Cancelled
+            }
+        );
+        assert!(cap(&out, "slow.release"));
+        assert!(cap(&out, "intent.report"));
+        assert!(receipt(&mut r, &router, &action,
+            json!({"status":"succeeded","result":{"state":{"placed":2,"inventory":{"parts":20}},"evidence":{"collected":3}}})).is_empty());
+    }
+}
+
+const GATEWAY: &str = "hub:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd";
+
+impl Rig {
+    fn gateway(&mut self, source: &str, kind: &str, correlation: &str, p: Value, now: u64) {
+        self.seq += 1;
+        let inbox = self
+            .sim
+            .files
+            .entry("/data/inbox.jsonl".into())
+            .or_default();
+        let index = inbox.iter().filter(|b| **b == b'\n').count();
+        let id = format!("{index:032x}");
+        let row = json!({"index":index,"id":id,"sender":source,"event":{
+            "source":source,"seq":self.seq,"kind":kind,"logical_time":now,
+            "correlation_id":correlation,"payload":p
+        }});
+        inbox.extend(serde_json::to_vec(&row).unwrap());
+        inbox.push(b'\n');
+        let e = serde_json::from_value(json!({
+            "source":SLOW,"seq":self.seq,"kind":"runtime.inbox","logical_time":now,
+            "correlation_id":correlation,"payload":{"index":index,"id":id}
+        }))
+        .unwrap();
+        wake(&mut Context::new(&mut self.sim, self.seq, now, 42), &[e]).unwrap();
+    }
+
+    fn planner_route(&mut self, mode: &str, corr: &str, now: u64) {
+        self.gateway(
+            FAST,
+            "slow.route",
+            corr,
+            json!({
+                "reason":"concierge","mode":mode,"intent":"place parts","context_hint":"","stop_epoch":0,
+                "concierge_acked":true,"concierge_reply":"I'll take care of it."
+            }),
+            now,
+        );
+    }
+
+    fn timeout(&mut self, source: &str, timer: &Value) {
+        self.seq += 1;
+        let now = timer["at"].as_u64().unwrap();
+        let e = serde_json::from_value(json!({
+            "source":source,"seq":self.seq,"kind":"runtime.timer","logical_time":now,
+            "correlation_id":timer["id"],"payload":timer
+        }))
+        .unwrap();
+        wake(&mut Context::new(&mut self.sim, self.seq, now, 42), &[e]).unwrap();
+    }
+}
+
+#[test]
+fn third_matched_turn_timeout_rotates_local_context_and_fences_late_replies() {
+    let mut r = Rig::new();
+    let config = json!({"coglet":SLOW,"fast":FAST,"planner":PLAN,
+                        "gateway":GATEWAY,"skills":{"place":1}});
+    r.sim
+        .files
+        .insert(mission::CONFIG.into(), serde_json::to_vec(&config).unwrap());
+    let plan = json!({"total":3,"unit":"parts","phase":"placing","evidence":"placed",
+                      "tasks":[{"id":"one","skill":"place"}]})
+    .to_string();
+    let success = |id: &Value| json!({"status":"succeeded","request_id":id,"output":{"text":plan}});
+    let prompt = |req: &Value| {
+        serde_json::from_str::<Value>(req["input"]["user"].as_str().unwrap()).unwrap()
+    };
+    r.planner_route("start", CORR, 1);
+    let first = r.sim.llm.last().unwrap()["id"].clone();
+    r.gateway(GATEWAY, "llm.reply", CORR, success(&first), 2);
+    let original = r.state().active.unwrap();
+    assert_eq!(
+        action(&r.sim.actions, "slow.start")["args"]["stop_epoch"],
+        0
+    );
+    for i in 2..=4 {
+        let correlation = format!("{i:032x}");
+        let now = (i - 2) * 60_000_010 + 3;
+        r.planner_route("steer", &correlation, now);
+        let request = r.sim.llm.last().unwrap().clone();
+        assert_eq!(prompt(&request)["previous_plan"], plan);
+        let timer = r.sim.timers.last().unwrap().clone();
+        if i == 2 {
+            r.timeout(PLAN, &timer);
+            let state: Value = serde_json::from_slice(&r.sim.files[mission::STATE]).unwrap();
+            assert_eq!(state["planning"]["id"], request["id"]);
+        }
+        r.timeout(SLOW, &timer);
+        let at = timer["at"].as_u64().unwrap();
+        r.gateway(
+            GATEWAY,
+            "llm.reply",
+            &correlation,
+            success(&request["id"]),
+            at + 1,
+        );
+        let count = r.sim.llm.len();
+        r.planner_route("steer", &correlation, at + 2);
+        assert_eq!(r.sim.llm.len(), count);
+    }
+    r.planner_route("steer", &format!("{:032x}", 5), 180_000_040);
+    let current = r.sim.llm.last().unwrap().clone();
+    assert_eq!(prompt(&current)["local_session_epoch"], 1);
+    assert!(prompt(&current)["previous_plan"].is_null());
+    assert_ne!(current["id"], first);
+    let preserved = r.state().active.unwrap();
+    assert_eq!(
+        (preserved.id, preserved.tasks, preserved.progress),
+        (original.id.clone(), original.tasks, original.progress)
+    );
+    r.planner_route("cancel", &format!("{:032x}", 6), 180_000_041);
+    let cancel = action(&r.sim.actions, "slow.cancel");
+    assert_eq!(cancel["args"]["mission"], original.id);
+    r.gateway(
+        GATEWAY,
+        "llm.reply",
+        &format!("{:032x}", 5),
+        success(&current["id"]),
+        180_000_042,
+    );
+    assert_eq!(r.state().cancelling, Some(original.id));
 }

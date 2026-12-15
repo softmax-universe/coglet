@@ -141,12 +141,22 @@ impl DiskStore {
             ));
         }
         let blobs = self.root.join("blobs");
+        // Only trust objects validated or published during this locked flush.
+        // Retain the bytes too: matching hashes alone must not hide a conflict.
+        let mut validated: BTreeMap<&str, &[u8]> = BTreeMap::new();
         for blob in snapshot.files.values() {
+            if let Some(bytes) = validated.get(blob.hash.as_str()) {
+                if *bytes != blob.bytes.as_ref() {
+                    return Err(invalid("existing blob corrupt"));
+                }
+                continue;
+            }
             let target = blobs.join(&blob.hash);
             if target.exists() {
                 if fs::read(&target)? != blob.bytes.as_ref() {
                     return Err(invalid("existing blob corrupt"));
                 }
+                validated.insert(&blob.hash, &blob.bytes);
                 continue;
             }
             let mut temp = tempfile::NamedTempFile::new_in(&blobs)?;
@@ -156,6 +166,7 @@ impl DiskStore {
             hook(FlushPoint::BlobSynced)?;
             temp.persist(&target).map_err(|e| e.error)?;
             hook(FlushPoint::BlobPublished)?;
+            validated.insert(&blob.hash, &blob.bytes);
         }
         sync_dir(&blobs)?;
         hook(FlushPoint::BlobsSynced)?;

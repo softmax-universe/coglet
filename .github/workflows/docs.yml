@@ -47,6 +47,8 @@ jobs:
         run: node --test tools/observer/test/*.test.mjs
       - name: Run offline decision calibration tests
         run: python3 -m unittest discover -s tools/decision-calibration -p test_report.py -v
+      - name: Run offline Box localization tests
+        run: python3 -m unittest discover -s tools/decision-box -p 'test_*.py' -v
       - name: Run offline unused-tool catalog report tests
         run: python3 -m unittest discover -s tools/tool-overhead -p test_report.py -v
       - name: Run Cogent strategy skill tests

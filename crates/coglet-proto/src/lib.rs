@@ -6,6 +6,7 @@ pub mod git_metadata;
 mod historical_artifact;
 pub mod manage_admit;
 pub mod manage_canary;
+pub mod manage_charon;
 pub mod manage_code;
 pub mod manage_names;
 pub mod manage_patch;

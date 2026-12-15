@@ -11,6 +11,8 @@ pub mod authority;
 pub mod background;
 /// Sequence-pinned write-before-read barrier, fail-closed reads, attribution gate.
 pub mod barrier;
+/// Opt-in local append-only belief ledger, cash-out validation and read-time abstention.
+pub mod belief;
 /// Opt-in prompt/policy text caps, logical-time TTL views and the immutable-prefix
 /// renderer for the logarithmic temporal pyramid.
 pub mod context;

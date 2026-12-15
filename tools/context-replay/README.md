@@ -27,6 +27,53 @@ Store outputs separately; keep the original raw export and normalized JSONL for
 audit. This command does not copy or redact them. It does not need prompt text;
 normalize sensitive exports locally rather than adding secrets to this schema.
 
+## Compare two ceiling policies
+
+Both ceilings are required; equal policies are allowed:
+
+```sh
+python3 tools/context-replay/compare.py /path/to/export.normalized.jsonl --ceiling-a 90 --ceiling-b 80
+python3 tools/context-replay/compare.py tools/context-replay/synthetic.jsonl --ceiling-a 90 --ceiling-b 80
+```
+
+This read-only CLI uses the same bounded reader, schema validation and `Replay`
+state machine as `replay.py`. It emits ONE deterministic JSON comparison on stdout
+only after the entire archive and both integer policies (1..100) validate. Exit 2
+means invalid input/read failure, with no comparison or partial output. Malformed
+tails, unfinished runs, mismatched summary sources, out-of-range numbers and
+byte/record bounds fail rather than producing a seemingly complete comparison.
+It never opens an output file. Do not use shell redirection over the input: a shell
+can truncate a file before starting either CLI; the command cannot prevent that.
+
+The report preserves SHA-256 of the exact original input bytes as `input_sha256`,
+the supplied ceilings under `policies.a` and `policies.b`, and explicit supplied
+assumptions/independent-counterfactual semantics. The input hash is not a provider
+receipt, authentication, or a hash of the raw export before normalization.
+Each policy reports original, selected, known-selected and comparable-original
+supplied input-token totals plus `decisions.preserve`, `decisions.swap` (the
+existing replay's `compact`), and `decisions.blocked_unknown` counts. Its full
+`selected_input_tokens` is null if ANY request is unknown. Known-selected totals
+are never estimates for excluded requests.
+
+`paired` includes only requests with known selected counts under BOTH policies.
+It reports that subset's A/B totals, `known_both_requests`,
+`excluded_unknown_requests`, and signed `b_minus_a_input_tokens` (B minus A;
+negative means B supplied fewer tokens on that subset). With no known pairs the
+delta is null, not evidence of zero savings. Asymmetric unknowns are excluded,
+never scored as zero tokens. For the synthetic fixture, A=90 has a full total of
+230; B=80 has one in-run unknown and a null full total. Over the three known pairs,
+A selects 150 and B selects 100 supplied tokens: paired delta -50.
+
+Every request still starts from its ORIGINAL inputs; one policy's choice does not
+change the other policy or later requests. No expiry, cache refresh, future
+summary or tokenizer observation is inferred. Summary generation cost, output
+tokens, cache tiers/prices/hits, semantic fidelity, and live behavior remain
+unknown. There are zero provider calls and no provider cache-hit or savings
+claims. This is a ceiling-policy comparison, not a production policy deployment,
+a tool-deferral benchmark, or a whole-conversation cost simulation. Retained state
+is constant-size; aggregate arithmetic uses Python integers and is checked against
+the schema-derived maximum of 10000 * 1000000000 supplied tokens (no wrapping).
+
 ## Normalize a real export
 
 There is no implicit adapter for a particular provider or Coglet journal format.

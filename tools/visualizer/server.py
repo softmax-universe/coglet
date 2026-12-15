@@ -32,7 +32,7 @@ def project(record):
     for field in ["step", "logical_time"]:
         if type(record.get(field)) is not int or not 0 <= record[field] <= 2**64 - 1:
             raise ValueError("Invalid unsigned record counter")
-    if record.get("status") not in {"committed", "aborted"}:
+    if record.get("status") not in ("committed", "aborted"):
         raise ValueError("Invalid record status")
     events, files = record.get("events"), record.get("output_files")
     if not isinstance(events, list) or len(events) > 4096 or not isinstance(files, dict):

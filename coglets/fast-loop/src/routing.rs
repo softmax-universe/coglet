@@ -6,7 +6,7 @@
 use HostError::{Conflict, InvalidArgument, ResourceExhausted};
 use coglet_fast_loop::{
     cbor_to_json as to_json,
-    policy::{ExpectedResult, hash, situation},
+    policy::{ExpectedResult, OwnerActivityInference, hash, situation},
 };
 use coglet_guest_rust::{Action, Context, Event, Host, HostError};
 use coglet_types::Value as Cbor;
@@ -78,6 +78,12 @@ struct Flight {
     situation: String,
     #[serde(default)]
     check: Option<safety::Check>,
+    #[serde(default)]
+    outcome: Option<safety::OutcomeTracker>,
+    #[serde(default)]
+    operation: Option<String>,
+    #[serde(default)]
+    owner_stop: bool,
 }
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -97,6 +103,8 @@ pub struct State {
     surprises: BTreeMap<String, u64>,
     requested: Vec<String>,
     world: Value,
+    #[serde(default)]
+    progress_baseline_valid: bool,
     last_attempt: Option<String>,
     forbidden: Vec<String>,
     #[serde(default)]
@@ -107,24 +115,22 @@ pub struct State {
     asked_again: bool,
     #[serde(default)]
     safety: safety::State,
+    #[serde(default)]
+    owner: OwnerActivityInference,
+    #[serde(default)]
+    healer: safety::Healer,
+    #[serde(default)]
+    healing_pause: bool,
+    #[serde(default)]
+    stop_epoch: u64,
     #[serde(skip)]
     concierge: concierge::Concierge,
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Failure {
-    OutOfReach,
-    Occupied,
-    MissingMaterials,
-    MissingOp,
-    MissingSkill,
-    PolicySurprise,
-    Other,
-}
-pub fn capability_gap(reason: Failure, count: u64) -> bool {
-    matches!(reason, Failure::MissingOp | Failure::MissingSkill)
-        || reason == Failure::PolicySurprise && count >= SURPRISE_LIMIT
-}
+#[path = "routing_failure.rs"]
+mod routing_failure;
+#[path = "routing_inbox.rs"]
+mod routing_inbox;
+pub use routing_failure::{Failure, capability_gap};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Queued {
@@ -194,94 +200,6 @@ impl Router {
         }
         ctx.write_file(STATE_PATH, &bytes)?;
         s.concierge.save(ctx)
-    }
-    fn inbox<H: Host>(
-        &self,
-        ctx: &mut Context<'_, H>,
-        s: &State,
-        events: &[Event],
-    ) -> Result<BTreeMap<u64, (Event, u64)>> {
-        let wakes: Vec<_> = events
-            .iter()
-            .filter(|e| e.kind == "runtime.inbox")
-            .collect();
-        let mut upto = None;
-        for wake in &wakes {
-            if wake.source != self.0.coglet {
-                return Err(InvalidArgument);
-            }
-            let index = inbox_index(wake).ok_or(InvalidArgument)?;
-            upto = Some(upto.map_or(index, |v: u64| v.max(index)));
-        }
-        let Some(upto) = upto.filter(|n| *n >= s.inbox_cursor) else {
-            return Ok(BTreeMap::new());
-        };
-        let mut staged = BTreeMap::new();
-        for (row, offset) in
-            coglet_fast_loop::inbox::read_rows(ctx, s.inbox_offset, s.inbox_cursor, upto)?
-        {
-            let index = row["index"].as_u64().ok_or(InvalidArgument)?;
-            let event = &row["event"];
-            if event["kind"] == "runtime.action_rejected"
-                && event["payload"]["correlation_id"] != event["correlation_id"]
-            {
-                return Err(InvalidArgument);
-            }
-            for wake in &wakes {
-                if inbox_index(wake) == Some(index)
-                    && (wake.payload.get("id").and_then(Cbor::as_text) != row["id"].as_str()
-                        || Some(wake.correlation_id.as_str()) != event["correlation_id"].as_str())
-                {
-                    return Err(InvalidArgument);
-                }
-            }
-            let bytes = coglet_types::encode("common::event", &to_cbor(event.clone())?)
-                .map_err(|_| InvalidArgument)?;
-            staged.insert(
-                index,
-                (
-                    coglet_types::decode_typed("common::event", &bytes)
-                        .map_err(|_| InvalidArgument)?,
-                    offset,
-                ),
-            );
-        }
-        if staged.len() as u64 != upto - s.inbox_cursor + 1 {
-            return Err(InvalidArgument);
-        }
-        Ok(staged)
-    }
-    fn accept<H: Host>(
-        &self,
-        ctx: &mut Context<'_, H>,
-        s: &mut State,
-        e: &Event,
-        inbox: bool,
-    ) -> Result<()> {
-        if e.kind == "llm.reply" && inbox && e.source == self.0.llm_sender {
-            return self.concierge_reply(ctx, s, e);
-        }
-        let authority = match e.kind.as_str() {
-            "memory.snapshot" => match &s.safety.config {
-                Some(c) => &c.memory,
-                None => return Ok(()),
-            },
-            "user.request" | "user.steer" => &self.0.user,
-            "world.observation" | "world.surprise" => &self.0.world,
-            "slow.start" | "slow.step" | "slow.resume" | "slow.release" | "slow.cancel"
-            | "slow.set_aside" => &self.0.slow,
-            "body.paused" => &self.0.body,
-            "action.outcome" if inbox && e.source == self.0.body => &self.0.body,
-            "action.outcome" | "runtime.action_rejected" if inbox && e.source == self.0.coglet => {
-                &self.0.coglet
-            }
-            _ => return Ok(()),
-        };
-        if &e.source != authority || s.seen.get(authority).is_some_and(|seq| e.seq <= *seq) {
-            return Ok(());
-        }
-        s.seen.insert(authority.clone(), e.seq);
-        self.route(ctx, s, e)
     }
     fn emit<H: Host>(
         &self,
@@ -454,7 +372,15 @@ impl Router {
             )
             .map(drop);
         }
-        if !s.safety.allowed(&skill.trigger) {
+        // Reviewed local emergency reflexes need no remote-memory installation.
+        // An explicit memory binding still owns its version/set-aside checks;
+        // ordinary skills remain fail-closed when memory is unavailable.
+        let local_reflex = skill.priority > 0
+            && s.safety
+                .config
+                .as_ref()
+                .is_some_and(|c| !c.skills.contains_key(&skill.trigger));
+        if !local_reflex && !s.safety.allowed(&skill.trigger) {
             if let Some(entry) = s.safety.banned(&skill.trigger).cloned()
                 && entry.rollback_version.is_some()
             {
@@ -514,7 +440,31 @@ impl Router {
             "expected_delta".into(),
             to_cbor(json!({"receipt":skill.expected,"world":s.safety.check(&skill.trigger)}))?,
         );
+        let outcome = if step.is_some() {
+            let p = payload(e)?;
+            if p["progress"].is_null() {
+                None
+            } else {
+                let counter: safety::ProgressCounter =
+                    serde_json::from_value(p["progress"].clone()).map_err(|_| InvalidArgument)?;
+                if !counter.valid() {
+                    return Err(InvalidArgument);
+                }
+                Some(safety::OutcomeTracker::begin(
+                    counter,
+                    if s.progress_baseline_valid {
+                        &s.world
+                    } else {
+                        &Value::Null
+                    },
+                ))
+            }
+        } else {
+            None
+        };
+        let operation = hash(&json!({"op":skill.capability,"args":skill.args}))?;
         let id = self.emit(ctx, e, &skill.capability, args)?;
+        s.progress_baseline_valid = false;
         s.last_attempt = Some(identity.clone());
         s.flight = Some(Flight {
             id,
@@ -528,6 +478,9 @@ impl Router {
             kind: skill.capability.clone(),
             situation,
             check: s.safety.check(&skill.trigger),
+            outcome,
+            operation: Some(operation),
+            owner_stop: skill.trigger == "stop",
         });
         if step.is_none() {
             s.mode = Mode::Reflex;
@@ -547,7 +500,7 @@ impl Router {
             ctx,
             e,
             "slow.route",
-            json!({"reason":reason,"event":e,"lease":s.lease,"asked_again":s.asked_again}),
+            json!({"reason":reason,"event":e,"lease":s.lease,"asked_again":s.asked_again,"owner_activity":s.owner.context(ctx.logical_time)}),
         )?;
         Ok(())
     }
@@ -569,8 +522,11 @@ impl Router {
         {
             return self.slow(ctx, s, e, "body_busy");
         }
-        if s.mode == Mode::Pausing && (s.pause_id.is_some() || s.queued.is_none()) {
-            if s.queued.is_none() {
+        let stop_during_healing = skill.trigger == "stop" && s.healing_pause;
+        if s.mode == Mode::Pausing
+            && (s.pause_id.is_some() || s.queued.is_none() && !stop_during_healing)
+        {
+            if s.queued.is_none() && !stop_during_healing {
                 // Cancellation custody survives fence refusal, until a real ack.
                 return self.slow(ctx, s, e, "body_busy");
             }
@@ -582,6 +538,7 @@ impl Router {
             s.priority = skill.priority;
             return Ok(());
         }
+        s.healing_pause = false;
         Self::next_lease(s)?; // invalidates every queued Slow Loop step immediately
         s.mode = Mode::Pausing;
         s.priority = skill.priority;
@@ -630,8 +587,21 @@ impl Router {
             self.notify(ctx,e,"memory.write",json!({"method":"memory.write","coworld":s.safety.config.as_ref().map(|c|&c.coworld),"expected_revision":s.safety.snapshot.as_ref().map(|s|s.revision),"write":{"kind":"set_aside","entry":{"skill_id":skill,"version":version,"reason":"not_serving_goal","set_aside_at":ctx.logical_time,"rollback_version":null}}}))?;
             return Ok(());
         }
-        if e.kind == "world.observation" && p["state"].is_object() {
-            s.world = p["state"].clone();
+        if e.kind == "world.observation" {
+            s.owner.observe(
+                ctx.logical_time,
+                coglet_fast_loop::policy::OwnerObservation::deserialize(&p["owner"]).ok(),
+            );
+            if p["state"].is_object() {
+                s.world = p["state"].clone();
+                s.progress_baseline_valid = s.flight.is_none() && s.mode != Mode::Pausing;
+                if s.world["alive"]
+                    .as_bool()
+                    .is_some_and(|alive| s.healer.observe(alive, ctx.logical_time))
+                {
+                    return self.heal(ctx, s, e, "death_loop");
+                }
+            }
         }
         if e.kind == "world.surprise"
             && let Some(identity) = s.last_attempt.clone()
@@ -643,10 +613,21 @@ impl Router {
             let status = concierge::status(&p);
             if !status {
                 s.concierge.supersede();
+                let intent = p["intent"].as_str().unwrap_or_default();
+                if self.skill(intent).is_some() {
+                    if intent == "stop" {
+                        s.stop_epoch = s.stop_epoch.checked_add(1).ok_or(ResourceExhausted)?;
+                    } else {
+                        s.healer.owner_instruction();
+                    }
+                }
             }
             if status || p["intent"].as_str().and_then(|t| self.skill(t)).is_none() {
                 return self.concierge_input(ctx, s, e, &p, status);
             }
+        }
+        if s.healer.halted && matches!(e.kind.as_str(), "world.observation" | "world.surprise") {
+            return Ok(());
         }
         match e.kind.as_str() {
             "user.request" | "user.steer" | "world.observation" | "world.surprise"
@@ -713,6 +694,7 @@ impl Router {
                     Self::next_lease(s)?;
                     s.mode = Mode::Pausing;
                     s.queued = None;
+                    s.healing_pause = false;
                     s.pause_correlation = Some(e.correlation_id.clone());
                     s.pause_id = Some(self.notify(
                         ctx,
@@ -729,7 +711,12 @@ impl Router {
                     )?;
                 }
             }
-            "slow.start" if s.mode != Mode::Idle => {
+            "slow.start"
+                if s.mode != Mode::Idle
+                    || s.healer.halted
+                    || !p["stop_epoch"].is_null()
+                        && p["stop_epoch"].as_u64() != Some(s.stop_epoch) =>
+            {
                 self.notify(
                     ctx,
                     e,
@@ -795,11 +782,16 @@ impl Router {
                 }
                 // Ack guarantees the old effect cannot still execute. Without its
                 // receipt, its cursor remains uncertain and cannot be resumed.
+                s.progress_baseline_valid &= s.flight.is_none();
                 s.flight = None;
                 s.last_attempt = None;
                 s.pause_id = None;
+                s.pause_correlation = None;
+                s.healing_pause = false;
                 let Some(queued) = s.queued.take() else {
-                    self.control(ctx, s, e, "cancelled")?;
+                    if s.cursor.is_some() {
+                        self.control(ctx, s, e, "cancelled")?;
+                    }
                     s.cursor = None;
                     s.mode = Mode::Idle;
                     s.priority = 0;
@@ -856,6 +848,10 @@ impl Router {
                     return Ok(());
                 }
                 let f = s.flight.take().ok_or(Conflict)?;
+                let progress = f.outcome.as_ref().map(|outcome| {
+                    outcome.evidence(&p["result"]["state"], &p["result"]["evidence"])
+                });
+                let delta_failed = progress.as_ref().is_some_and(Value::is_null);
                 let success = p["status"] == "succeeded"
                     && !s.forbidden.contains(&f.identity)
                     && p["result"]["state"].is_object()
@@ -874,6 +870,7 @@ impl Router {
                     );
                 }
                 s.last_attempt = None;
+                s.progress_baseline_valid = success;
                 if success {
                     s.world = p["result"]["state"].clone();
                 } else {
@@ -895,12 +892,26 @@ impl Router {
                         }
                     }
                 }
+                if success && delta_failed {
+                    Self::forbid(s, f.identity.clone());
+                }
+                if let Some(op) = &f.operation
+                    && !f.owner_stop
+                    && s.healer
+                        .receipt(op, success && !delta_failed, ctx.logical_time)
+                {
+                    return self.heal(ctx, s, e, "failed_act_loop");
+                }
+                if s.healing_pause {
+                    return Ok(());
+                }
                 if let Some(step) = f.step {
                     if let Some(cursor) = &mut s.cursor {
                         if success {
                             cursor.verified_step = step;
                             cursor.uncertain = false;
-                            self.notify(ctx,e,"slow.control",json!({"kind":"verified","lease":s.lease,"cursor":s.cursor,"receipt_id":f.id,"evidence":p["result"]["evidence"],"transition":{"command":f.kind,"expected":f.expected,"before":f.before,"after":p["result"]["state"]}}))?;
+                            let evidence = progress.unwrap_or(Value::Null);
+                            self.notify(ctx,e,"slow.control",json!({"kind":"verified","lease":s.lease,"cursor":s.cursor,"receipt_id":f.id,"evidence":evidence,"transition":{"command":f.kind,"expected":f.expected,"before":f.before,"after":p["result"]["state"]}}))?;
                         } else {
                             cursor.uncertain = true;
                         }

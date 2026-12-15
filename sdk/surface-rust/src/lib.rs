@@ -2,7 +2,9 @@
 //!
 //! See `README.md` for scope, guarantees and the list of open qualification gates.
 
+pub mod attention_context;
 pub mod backend;
+pub mod box_decision;
 pub mod catalog;
 pub mod codec;
 pub mod composite_score;
@@ -21,6 +23,7 @@ pub mod surface;
 #[doc(hidden)]
 pub mod testing;
 pub mod transport;
+pub mod weighted_score;
 
 pub use backend::{ActionRequest, Backend, BackendHealth, Native, ReadSnapshot, Sink};
 pub use config::{AdapterFixture, Config, ExpressionState, GrantSpec, Limits, SpeechConfig};

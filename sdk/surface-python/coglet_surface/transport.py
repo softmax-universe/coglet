@@ -112,15 +112,30 @@ class UnixListener:
                 or stat.S_IMODE(info.st_mode) != 0o700 or directory.resolve() != directory.absolute()):
             raise PermissionError('surface socket directory must be private and not symlinked')
         sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        identity = None
         try:
             sock.bind(str(self.path))
-            self.socket = sock
+            info = self.path.lstat()
+            identity = (info.st_dev, info.st_ino)
+            self.inode = info.st_ino
             os.chmod(self.path, 0o600)
-            self.inode = self.path.lstat().st_ino
             sock.listen(1)
         except BaseException:
-            sock.close()
+            # A failed bind owns nothing. After bind, retire only the entry
+            # captured by this attempt, never a replacement at the same path.
+            try:
+                if identity is not None:
+                    info = self.path.lstat()
+                    if (info.st_dev, info.st_ino) == identity and stat.S_ISSOCK(info.st_mode):
+                        self.path.unlink()
+            except BaseException:
+                pass  # Best-effort cleanup must not mask the setup exception.
+            try:
+                sock.close()
+            except BaseException:
+                pass
             raise
+        self.socket = sock
         return self
 
     def accept(self):

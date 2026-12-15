@@ -137,9 +137,6 @@ async fn waiting(cut: Cut, route_held: bool) {
         start.send(()).unwrap();
     }
     invalidate(&f, cut, c.deadline).await;
-    if !route_held {
-        start.send(()).unwrap();
-    }
     let initial = usize::from(route_held);
     assert_eq!(
         reads.load(Ordering::SeqCst),
@@ -151,6 +148,11 @@ async fn waiting(cut: Cut, route_held: bool) {
         initial,
         "{cut:?}: no queued provider traffic"
     );
+    // Keep the mint-thread barrier held through both assertions: a live
+    // invocation may read its secret as soon as the worker is released.
+    if !route_held {
+        start.send(()).unwrap();
+    }
     if let Some(t) = blocker {
         provider_release.send(()).unwrap();
         t.await.unwrap().unwrap();

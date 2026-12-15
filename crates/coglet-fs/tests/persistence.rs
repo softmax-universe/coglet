@@ -185,6 +185,98 @@ fn disk_conflicts_corruption_and_deduplicated_blobs() {
     assert!(store.recover().is_err());
     assert!(store.flush(&old, Some(&hash)).is_err());
 }
+fn aliased_snapshot(count: usize) -> Snapshot {
+    let bytes: Vec<u8> = (0..1024 * 1024).map(|i| (i % 251) as u8).collect();
+    Snapshot::from_files(
+        (0..count)
+            .map(|i| (format!("/data/alias-{i:02}"), bytes.clone()))
+            .collect(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn disk_alias_initial_and_repeat_flush_round_trip() {
+    // Also serves as a bounded-work probe under strace: each store has exactly
+    // two flushes, before recovery adds its own blob reads. One path is control.
+    for count in [1, 64] {
+        let dir = tempfile::tempdir().unwrap();
+        let store = DiskStore::open(dir.path()).unwrap();
+        let snapshot = aliased_snapshot(count);
+        let hash = snapshot.tree_hash();
+        let mut points = Vec::new();
+        assert_eq!(
+            store
+                .flush_with(&snapshot, None, |p| {
+                    points.push(p);
+                    Ok(())
+                })
+                .unwrap(),
+            hash
+        );
+        assert_eq!(fs::read_dir(dir.path().join("blobs")).unwrap().count(), 1);
+        assert_eq!(
+            points
+                .iter()
+                .filter(|&&p| p == coglet_fs::FlushPoint::BlobPublished)
+                .count(),
+            1
+        );
+        assert_eq!(store.flush(&snapshot, Some(&hash)).unwrap(), hash);
+        let recovered = store.recover().unwrap().unwrap();
+        assert_eq!(recovered.export(), snapshot.export());
+        assert_eq!(recovered.tree_hash(), hash);
+        assert_eq!(recovered.files().count(), count);
+        for (path, bytes) in snapshot.files() {
+            assert_eq!(recovered.read(path).unwrap(), bytes);
+            assert_eq!(recovered.blob_hash(path), snapshot.blob_hash(path));
+        }
+        assert_eq!(
+            store.flush(&snapshot, None).unwrap_err().kind(),
+            std::io::ErrorKind::AlreadyExists
+        );
+        assert_eq!(
+            fs::read_to_string(dir.path().join("CURRENT")).unwrap(),
+            hash
+        );
+    }
+}
+
+#[test]
+fn disk_shared_blob_is_revalidated_between_flushes() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = DiskStore::open(dir.path()).unwrap();
+    let snapshot = aliased_snapshot(64);
+    let hash = store.flush(&snapshot, None).unwrap();
+    store.flush(&snapshot, Some(&hash)).unwrap();
+    let blob = dir
+        .path()
+        .join("blobs")
+        .join(snapshot.blob_hash("/data/alias-00").unwrap());
+    // Same length corruption must not be mistaken for a validated object.
+    fs::write(blob, vec![0; 1024 * 1024]).unwrap();
+    let mut points = Vec::new();
+    assert_eq!(
+        store
+            .flush_with(&snapshot, Some(&hash), |p| {
+                points.push(p);
+                Ok(())
+            })
+            .unwrap_err()
+            .kind(),
+        std::io::ErrorKind::InvalidData
+    );
+    assert!(points.is_empty(), "corruption refused before publication");
+    assert_eq!(
+        store.recover().unwrap_err().kind(),
+        std::io::ErrorKind::InvalidData
+    );
+    assert_eq!(
+        fs::read_to_string(dir.path().join("CURRENT")).unwrap(),
+        hash
+    );
+}
+
 #[test]
 fn disk_rejects_corrupt_tree_pointer_and_missing_blob() {
     for target in ["tree", "pointer", "missing"] {

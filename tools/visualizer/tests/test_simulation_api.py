@@ -43,3 +43,47 @@ def test_private_simulation_api_reexecutes_m2_and_never_exports_guest_code(tmp_p
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
+
+
+@pytest.mark.parametrize('status', [[], {}])
+def test_snapshot_invalid_status_clears_records_and_recovers(tmp_path, status):
+    path = tmp_path / 'export.jsonl'
+    record = archive()['records'][0]
+    valid = json.dumps(record) + '\n'
+    path.write_text(valid)
+    server = load().make_server(path)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    url, token = server.url.split('/#')
+
+    def snapshot():
+        request = Request(url + '/api/snapshot', headers={'Authorization': 'Bearer ' + token})
+        with urlopen(request, timeout=5) as response:
+            assert response.status == 200
+            return json.load(response)
+
+    try:
+        assert snapshot()['state'] == 'observing'
+        record['status'] = status
+        path.write_text(json.dumps(record) + '\n')
+        invalid = snapshot()
+        assert invalid['state'] == 'error'
+        assert invalid['records'] == []
+        assert 'invalid' in invalid['error']
+        assert 'modified_at' not in invalid
+
+        path.write_text('')
+        empty = snapshot()
+        assert empty['state'] == 'waiting'
+        assert empty['records'] == []
+        assert 'error' not in empty
+
+        path.write_text(valid)
+        recovered = snapshot()
+        assert recovered['state'] == 'observing'
+        assert recovered['records'][0]['record_hash'] == record['record_hash']
+        assert 'error' not in recovered
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)

@@ -1,3 +1,4 @@
+export { compileCapsule, replayCapsule, capsuleDigest } from './capsule.mjs';
 import { Worker } from 'node:worker_threads';
 import { createHash } from 'node:crypto';
 
