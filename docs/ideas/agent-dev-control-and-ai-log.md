@@ -25,8 +25,8 @@ The supervisor selects an ABI mock fixture (the `send` object from the existing
 ABI `llm` conformance case is a starting point). Without the explicit process-local
 dev grant, startup refuses before opening the fixture. This is not a router grant
 or a production connection: there is no network/provider/adapter dispatch path.
-The three tools are `load { replay?: bool }`, `force_think {}`, and
-`read_ai_log { name?, after?, limit?, pattern? }`. `load` resets the selected
+The four tools are `load { replay?: bool }`, `scrub { steps: N }`,
+`force_think {}`, and `read_ai_log { name?, after?, limit?, pattern? }`. `load` resets the selected
 world; `load { replay: true }` independently executes and verifies the current
 recording before restoring its head. Each forced step stages mock LLM requests
 and leaves a `dev.force_think` event in the frozen journal. Every tool attempt
@@ -46,9 +46,43 @@ and `refuses_without_dev_grant_and_never_infers_it_from_fixture`. The stuck
 case is explicitly a scripted mock with pending requests and no world progress,
 not a claim of native Wasm execution or a deployed user incident.
 
-The acceptance-sized slice is shipped. The broader proposal below remains
-future design: multi-client Console hub, arbitrary world snapshots/scrubbing,
+### Verified local committed prefixes
+
+`scrub {"steps": N}` retains exactly the first N committed dev steps of the
+current recording (0 resets to the supervisor's original fixture; the current
+length is also valid). N must be an integer in 0..current length; extra fields
+are refused. The session independently replays that prefix from the original
+fixture, then executes the same mock program again to reconstruct an actual
+resumable runtime, checking replay hashes and records before atomic adoption.
+Failures leave the current runtime and AI rows untouched; the separate control
+journal still records the attempt. The next `force_think` branches at N, with
+no future records, pending requests or AI rows retained. Existing limits and
+the mandatory supervisor grant still apply; scrub does not refund tool calls.
+
+Example, after starting the command above with an explicitly supplied local
+mock fixture, send these line-delimited MCP requests over stdin:
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"load","arguments":{}}}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"force_think","arguments":{}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"force_think","arguments":{}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"scrub","arguments":{"steps":1}}}
+{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"force_think","arguments":{}}}
+{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"read_ai_log","arguments":{}}}
+```
+
+The branch's forced step is 1 and the log contains exactly two metadata rows.
+Named acceptance in the same `dev_surface` target:
+`scrub_to_zero_and_middle_reconstruct_exact_recorded_heads`,
+`scrub_then_force_think_branches_from_selected_prefix_without_future_rows`,
+`scrub_failure_preserves_current_head`,
+`scrub_rejects_negative_fractional_out_of_range_and_unknown_arguments`, and
+`scrubbed_branch_replay_ai_metadata_rows_equal`.
+
+The bounded mock slice is shipped. The broader source idea remains open:
+multi-client Console hub, arbitrary world snapshots, production scrubbing,
 actions/config, teleport/kill and typed reason/plan/spend fields are not shipped.
+This adds no snapshot writer, production attachment or runtime API.
 
 ## Original Proposed Design
 
