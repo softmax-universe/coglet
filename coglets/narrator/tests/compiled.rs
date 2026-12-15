@@ -151,6 +151,88 @@ fn replay<E: Engine>(engine: E, code: &[u8]) -> BTreeMap<String, Vec<u8>> {
     }
     files
 }
+fn summarize_replay<E: Engine>(engine: E, code: &[u8]) -> (BTreeMap<String, Vec<u8>>, Vec<Value>) {
+    let limits = || Limits {
+        compute_mode: engine.metadata().compute_mode.into(),
+        compute: 100_000_000,
+        memory_pages: 256,
+        host_bytes: 4 * 1024 * 1024,
+        runtime_bytes: 64 * 1024 * 1024,
+        stack_bytes: 1024 * 1024,
+        deadline: Instant::now() + Duration::from_secs(10),
+    };
+    let module = engine.load(code, &limits()).unwrap();
+    let mut native = Overlay::default();
+    let mut files = BTreeMap::new();
+    let mut calls = Vec::new();
+    let id = "00000000000000000000000000000001";
+    for n in 0..6 {
+        let (event, bytes) = match n {
+            0 => frame(n, completion("r0", 10)),
+            1 => frame(n, summarize()),
+            2 => raw_frame(
+                n,
+                SOURCE,
+                "llm.reply",
+                json!({"request_id":id,"status":"succeeded","output":{"text":"forged"}}),
+                &format!("{n:032x}"),
+                id,
+            ),
+            3 | 4 => raw_frame(
+                n,
+                GATEWAY,
+                "llm.reply",
+                json!({"request_id":id,"status":"succeeded","output":{"text":"red moon"}}),
+                &format!("{n:032x}"),
+                id,
+            ),
+            _ => frame(n, completion("r1", 11)),
+        };
+        native
+            .files
+            .entry("/data/inbox.jsonl".into())
+            .or_default()
+            .extend(&bytes);
+        files
+            .entry("/data/inbox.jsonl".into())
+            .or_insert_with(Vec::new)
+            .extend(&bytes);
+        run(&mut native, std::slice::from_ref(&event)).unwrap();
+        let mut host = wasi::Overlay::new(files.clone(), false);
+        let input = StepInput {
+            events: coglet_types::encode("hub::hub-event-batch", &profile(&json!([event])))
+                .unwrap(),
+            step: n,
+            logical_time: n,
+            seed: 42,
+        };
+        assert_eq!(
+            engine
+                .instantiate(&module, limits())
+                .unwrap()
+                .handle(input, &mut host)
+                .result,
+            Ok(()),
+            "compiled summarize {n}"
+        );
+        calls.extend(host.calls);
+        files = host.files;
+        assert_eq!(files, native.files, "exact native/compiled files at {n}");
+        let expected: Vec<_> = native.llm.iter().map(|b| json!({"op":"llm","argument_hex":b.iter().map(|v| format!("{v:02x}")).collect::<String>()})).collect();
+        assert_eq!(calls, expected, "exact model request bytes at {n}");
+    }
+    assert_eq!(calls.len(), 1);
+    assert!(files.contains_key(&coglet_narrator::summarization::summary_path(1)));
+    (files, calls)
+}
+#[test]
+fn compiled_summarization_replay_matches_native_bytes_and_effects() {
+    let code = wasm();
+    let wamr = summarize_replay(Wamr::interpreter(), &code);
+    assert_eq!(wamr, summarize_replay(Wamr::interpreter(), &code));
+    assert_eq!(wamr, summarize_replay(Wasmtime::default(), &code));
+}
+
 #[test]
 fn compiled_replay_matches_diary_trace_and_request_bytes() {
     let code = wasm();

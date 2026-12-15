@@ -12,6 +12,83 @@ from typing import Generic, TypeVar
 
 T = TypeVar('T')
 _SCALE = 1_000_000
+MAX_COMPOSITE_COMPONENTS = 255
+MAX_COMPOSITE_WEIGHT = 1_000_000_000_000
+
+
+def _component_name(name: object) -> bool:
+    if type(name) is not str or not name:
+        return False
+    try:
+        return len(name) <= 1024 and len(name.encode('utf-8')) <= 1024
+    except UnicodeEncodeError:
+        return False
+
+
+@dataclass(frozen=True)
+class NoulScore:
+    """Weighted mean of P(true) in millionths, NOT confidence or authorization.
+
+    A high mean does not imply that every component is true. In particular this
+    value must never replace an independent required approval or safety gate.
+    """
+    millionths: int
+
+
+def composite_noul(weights: dict[str, int], answers: object) -> NoulScore | Escalation:
+    """Combine named caller-supplied NoulAnswer records, without I/O or effects.
+
+    Configuration is a plain dict of 1..255 nonempty case-sensitive names (each
+    <=1024 UTF-8 bytes, no normalization) to positive integer weights <=10^12.
+    Weight units are arbitrary; only ratios matter. Invalid configuration raises
+    ValueError, including empty/zero-total weights. Bools/subclasses are refused.
+
+    Answers must be a plain dict with exactly those names and valid NoulAnswer
+    values, or an Exception for failure (whole call or individual component).
+    Malformed/failed answers return Escalation, never a partial/default score.
+    Custom containers are refused without invoking their methods. This is input
+    hygiene, not a sandbox or validation of recording provenance/calibration.
+
+    Exact integer arithmetic rounds the final mean once to nearest millionth,
+    with exact halves rounded up. Input order and ambient float/Decimal modes
+    cannot affect a successful result. Nothing authenticates inputs or infers
+    permission; callers retain freshness, legality, grants and effect checks.
+    """
+    if type(weights) is not dict or not 1 <= len(weights) <= MAX_COMPOSITE_COMPONENTS:
+        raise ValueError('weights require 1..255 named components')
+    configured = weights.copy()
+    for name, weight in configured.items():
+        if not _component_name(name):
+            raise ValueError('component names must be nonempty and <=1024 UTF-8 bytes')
+        if type(weight) is not int or not 1 <= weight <= MAX_COMPOSITE_WEIGHT:
+            raise ValueError('weights must be positive integers <=1000000000000')
+    if isinstance(answers, Exception):
+        return Escalation(EscalationReason.BACKEND_ERROR)
+    if type(answers) is not dict or len(answers) != len(configured):
+        return Escalation(EscalationReason.INVALID_ANSWER)
+    recorded = answers.copy()
+    if (any(not _component_name(name) for name in recorded)
+            or recorded.keys() != configured.keys()):
+        return Escalation(EscalationReason.INVALID_ANSWER)
+    # Validate the whole set first; malformed data takes precedence over backend
+    # failures so even mixed invalid sets have an order-independent refusal.
+    failed = False
+    numerator = 0
+    for name, answer in recorded.items():
+        if isinstance(answer, Exception):
+            failed = True
+            continue
+        if type(answer) is not NoulAnswer:
+            return Escalation(EscalationReason.INVALID_ANSWER)
+        try:
+            probability = probability_millionths(answer.noul)
+        except ValueError:
+            return Escalation(EscalationReason.INVALID_ANSWER)
+        numerator += configured[name] * probability
+    if failed:
+        return Escalation(EscalationReason.BACKEND_ERROR)
+    total = sum(configured.values())
+    return NoulScore((numerator + total // 2) // total)
 
 
 def probability_millionths(value: int) -> int:

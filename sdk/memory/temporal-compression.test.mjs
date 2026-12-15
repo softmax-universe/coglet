@@ -197,6 +197,50 @@ test('serialization round-trip preserves all tiers, links and archive', () => {
   assert.equal(back.serialize(), t.serialize());
 });
 
+test('32000 generated events roundtrip, drill completely, and continue after restore', () => {
+  const t = new TemporalTimeline();
+  for (let i = 0; i < 32000; i++) t.append(i, `event ${i}`);
+  assert.ok(t.l2.some((s) => s.depth > 256), 'exercise historical deep chapters');
+  const json = t.serialize();
+  const back = TemporalTimeline.deserialize(json);
+  assert.equal(back.serialize(), json);
+  const coverage = (timeline) => [...timeline.l2, ...timeline.l1]
+    .flatMap((s) => timeline.eventsFor(s.id)).concat(timeline.l0);
+  assert.deepEqual(coverage(back), back.queryEvents());
+  assert.equal(back.event('e1').text, 'event 0');
+  assert.equal(back.event('e32000').text, 'event 31999');
+  coverage(back).forEach((e, i) => {
+    assert.equal(e.seq, i + 1);
+    assert.equal(e.text, `event ${i}`);
+  });
+  for (let i = 32000; i < 32100; i++) {
+    t.append(i, `event ${i}`);
+    back.append(i, `event ${i}`);
+  }
+  assert.equal(TemporalTimeline.deserialize(back.serialize()).serialize(), t.serialize());
+  assert.equal(coverage(back).length, 32100);
+});
+
+test('drill rejects cycles, repeated coverage and dangling IDs without depth limits', () => {
+  const t = new TemporalTimeline();
+  feed(t, 700);
+  const corrupt = (mutate) => {
+    const o = t.toObject();
+    mutate(o);
+    assert.throws(() => TemporalTimeline.deserialize(o), (e) => e.code === 'corrupt');
+  };
+  corrupt((o) => { o.l2[0].children[0] = o.l2[0].id; });
+  corrupt((o) => {
+    const child = o.summary_archive[o.l2[0].children[0]];
+    child.children[0] = o.l2[0].id;
+  });
+  corrupt((o) => { o.l2[0].children.push(o.l2[0].children[0]); });
+  corrupt((o) => { o.l2[0].children[0] = 'missing-summary'; });
+  const root = t.l2[0];
+  root.children[0] = root.id;
+  assert.throws(() => t.eventsFor(root.id), (e) => e.code === 'corrupt');
+});
+
 test('corrupt snapshots rejected; invalid input refused atomically', () => {
   const t = new TemporalTimeline();
   feed(t, 100);

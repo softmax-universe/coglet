@@ -257,15 +257,21 @@ export class TemporalTimeline {
   /** Exact original L0 events under a summary (or the event itself), oldest first. */
   eventsFor(id) {
     const out = [];
-    const walk = (cur, depth) => {
-      if (depth > 256) throw new TemporalError('corrupt', 'link depth');
+    // Generated chapters may be arbitrarily deep. Bound work by distinct archive
+    // IDs instead of call-stack depth; a repeated link is a cycle or duplicate
+    // coverage, neither of which can be produced by consolidation.
+    const pending = [id];
+    const seen = new Set();
+    while (pending.length) {
+      const cur = pending.pop();
+      if (seen.has(cur)) throw new TemporalError('corrupt', 'repeated link');
+      seen.add(cur);
       const s = this.summary(cur);
-      if (s) { for (const c of s.children) walk(c, depth + 1); return; }
+      if (s) { for (const c of s.children) pending.push(c); continue; }
       const e = this.event(cur);
       if (!e) throw new TemporalError('unknown_id', cur);
       out.push(e);
-    };
-    walk(id, 0);
+    }
     return out.sort((a, b) => a.seq - b.seq).map((e) => ({ ...e }));
   }
 
