@@ -9,6 +9,8 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, path::Path};
 
+pub mod calibration;
+
 const SCALE: u32 = 1_000_000;
 pub const MAX_QUESTIONS: usize = 32;
 const MAX_RECORD_BYTES: usize = 1_048_576;
