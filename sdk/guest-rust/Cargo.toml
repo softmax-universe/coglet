@@ -13,9 +13,13 @@ async-read = []
 coglet-types = { path = "../../crates/coglet-types", default-features = false }
 serde = { version = "1", features = ["derive"] }
 sha2 = "0.10"
+serde_json = "1"
+thiserror = "2"
 coglet-guest-macros = { path = "macros" }
 
 [dev-dependencies]
+ciborium = "0.2"
+hex = "0.4"
 coglet-engine = { path = "../../crates/coglet-engine" }
 coglet-engine-wamr = { path = "../../crates/coglet-engine-wamr" }
 coglet-mock = { path = "../../crates/coglet-mock" }

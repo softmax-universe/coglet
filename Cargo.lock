@@ -638,6 +638,7 @@ name = "coglet-guest-rust"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "ciborium",
  "coglet-counter",
  "coglet-echo",
  "coglet-engine",
@@ -645,9 +646,11 @@ dependencies = [
  "coglet-guest-macros",
  "coglet-mock",
  "coglet-types",
+ "hex",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "thiserror 2.0.21",
  "wasmparser 0.245.1",
 ]
 
