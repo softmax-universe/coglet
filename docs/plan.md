@@ -2,8 +2,7 @@
 
 Approved by David on 2026-11-23 ("write up the plan, spin out sessions, and put it into action").
 Current design: [`docs/cogent-design/`](cogent-design/README.md), in the names of ADR-0020 and ADR-0031; `spec/` stays the source of truth for what is built.
-Earlier design of record: [`docs/design/coglet-runtime.md`](design/coglet-runtime.md), copied from mindister main `0e7bd24bf`. Where the two differ, the newer pages win.
-Review that shaped this revision: [`docs/design/plan-review-2026-11-23.md`](design/plan-review-2026-11-23.md).
+The earlier runtime design (copied from mindister main `0e7bd24bf`) and the revision-2 plan review are retired; `docs/cogent-design/` and `spec/` win.
 
 ## Goal
 

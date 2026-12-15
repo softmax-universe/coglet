@@ -6,8 +6,11 @@ use coglet_types::{decode, decode_profile, encode};
 // every frozen positive/negative shape below, including exact refusal messages.
 fn validate(rule: &str, value: &Value) -> Result<(), String> {
     let lazy = coglet_types::validate(rule, value);
-    let eager = coglet_types::validate_with_schema(coglet_types::SCHEMA_JSON, rule, value);
-    assert_eq!(lazy, eager, "lazy/full IR disagreement for {rule}");
+    #[cfg(feature = "schema")]
+    {
+        let eager = coglet_types::validate_with_schema(coglet_types::SCHEMA_JSON, rule, value);
+        assert_eq!(lazy, eager, "lazy/full IR disagreement for {rule}");
+    }
     lazy
 }
 use std::path::{Path, PathBuf};

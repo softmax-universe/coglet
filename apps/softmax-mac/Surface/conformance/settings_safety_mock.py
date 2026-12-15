@@ -18,13 +18,14 @@ SETTINGS = {
     'text_size': ('general', 'settings.general.text_size', 'selection'),
     'floating_orb': ('general', 'floatingOrbToggle', 'boolean'),
     'talk_mode': ('hotkey', 'settings.hotkey.toggle_mode', 'boolean'),
-    'sound_cues': ('audio', 'settings.audio.sound_cues', 'boolean'),
+    'sound_cues': ('hotkey', 'settings.audio.sound_cues', 'boolean'),
 }
 PROTECTED = {
     'general': ['settings.general.login_enable', 'settings.general.login_disable', 'settings.general.login_settings'],
-    'hotkey': ['settings.hotkey.input_monitoring'],
-    'privacy': ['settings.privacy.microphone_settings', 'settings.privacy.input_monitoring_settings'],
-    'coglets': ['restartRuntime'], 'hub': ['settings.hub.pair'],
+    'privacy': ['settings.privacy.microphone_settings', 'settings.permissions.grant_all',
+                    'settings.connectedapps.macos.input_monitoring_settings',
+                    'settings.connectedapps.macos.accessibility_settings'],
+    'connectedapps': ['settings.hub.pair'],
 }
 
 
@@ -33,6 +34,7 @@ class SettingsSafetyMock(BehavioralMock):
         super().__init__()
         self.settings = super().state()['settings']
         self.pairing = False
+        self.diagnostics = False
         self.secret = ''
 
     def install(self, surface):
@@ -67,6 +69,11 @@ class SettingsSafetyMock(BehavioralMock):
                 value = self.settings[key] == 'toggle' if key == 'talk_mode' else self.settings[key]
                 rows.append(self.row(identity, role='toggle' if kind == 'boolean' else 'picker', value=dict(kind=kind, value=value)))
         rows.extend(self.row(identity, sensitive=True) for identity in PROTECTED.get(self.route, []))
+        if self.route == 'connectedapps':
+            rows.append(self.row('settings.connections.runtime_diagnostics', role='disclosure',
+                                 value=dict(kind='boolean', value=self.diagnostics)))
+            if self.diagnostics:
+                rows.append(self.row('restartRuntime', sensitive=True))
         return rows
 
     def pairing_controls(self):
@@ -99,12 +106,12 @@ class SettingsSafetyMock(BehavioralMock):
                 raise Rejection('permission_denied', 'permission_denied')
             if row['sensitive'] and args['control'] not in ('settings.hub.pair', 'settings.hub.pairing.code'):
                 raise Rejection('unavailable', 'unavailable')
-            verbs = {'settings.hub.pair': 'press', 'settings.hub.pairing.code': 'type_text',
+            verbs = {'settings.connections.runtime_diagnostics': 'toggle', 'settings.hub.pair': 'press', 'settings.hub.pairing.code': 'type_text',
                      'settings.hub.pairing.cancel': 'press'}
             if args.get('verb') != verbs.get(args['control']):
                 raise Rejection('unavailable', 'unavailable')
             return
-        if op == 'navigate' and args.get('route') in (*PROTECTED, 'audio'):
+        if op == 'navigate' and args.get('route') in (*PROTECTED, 'hotkey'):
             if not self.opened or self.pairing:
                 raise Rejection('unavailable', 'unavailable')
             return
@@ -118,7 +125,11 @@ class SettingsSafetyMock(BehavioralMock):
             self.prepare(name, args)
             return dict(revision=self.revision, window='hub_pairing', controls=self.pairing_controls(), next=None)
         if op not in ('invoke', 'invoke_sensitive', 'set_setting'):
-            return super().execute(name, args, context)
+            old_route = self.route
+            result = super().execute(name, args, context)
+            if op == 'close_window' or self.route != old_route:
+                self.diagnostics = False
+            return result
         self.prepare(name, args)
         self.revision += 1
         if op == 'set_setting':
@@ -129,6 +140,10 @@ class SettingsSafetyMock(BehavioralMock):
                 _, control, kind = SETTINGS[key]
                 self._event('control_changed', dict(window='settings', control=control,
                     value=dict(kind=kind, value=value == 'toggle' if key == 'talk_mode' else value)), context)
+        elif args['control'] == 'settings.connections.runtime_diagnostics':
+            self.diagnostics = args['value']
+            self._event('control_changed', dict(window='settings', control=args['control'],
+                value=dict(kind='boolean', value=self.diagnostics)), context)
         elif args['control'] == 'settings.hub.pair':
             self.pairing = True
             self._event('window_changed', dict(window='hub_pairing', open=True, route='code'), context)

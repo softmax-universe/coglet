@@ -259,13 +259,13 @@ struct MCPSettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("MCP servers").fontWeight(.semibold)
-            Text(owner.status).textSelection(.enabled)
+            Text("MCP servers").modifier(SettingsRowText()).fontWeight(.semibold)
+            Text(owner.status).modifier(SettingsRowText()).textSelection(.enabled)
             ForEach(Array(owner.accountStatus.enumerated()), id: \.offset) { index, text in
                 Text(text).textSelection(.enabled)
                     .accessibilityIdentifier("settings.coglets.mcp.account.\(index)")
             }
-            Text("Default off. Native review and macOS device-owner authentication are required. Managed servers use an administrator-installed signed hub deployment and node Keychain credential, never a project API key. Connect accounts through the hub; unknown or changed tools stay blocked.")
+            Text("Default off. Native review and macOS device-owner authentication are required. Managed servers use an administrator-installed signed hub deployment and node Keychain credential, never a project API key. Connect accounts through the hub; unknown or changed tools stay blocked.").modifier(SettingsRowText())
             ForEach(owner.managedServerIDs, id: \.self) { id in
                 Toggle(id, isOn: Binding(get: { owner.selectedManagedIDs.contains(id) }, set: { selected in
                     if selected { owner.selectedManagedIDs.insert(id) } else { owner.selectedManagedIDs.remove(id) }

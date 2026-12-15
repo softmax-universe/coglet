@@ -12,6 +12,7 @@ import xml.etree.ElementTree as ET
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 BACKENDS = ("router2-reference", "router2-mock")
+ORIGINAL = json.loads((HERE / "router2-original-cases.json").read_text())
 PUBLICATION_LANE = "hub2-publication"
 PUBLICATION_GROUP = "signed-patch-build-provenance-replay"
 PUBLICATION_LEGACY = frozenset((
@@ -75,7 +76,11 @@ def inventory():
         "manage-inbox-protected": "debug-inbox-protected",
         "manage-traversal": "debug-traversal",
     }
-    current = list((ROOT / "conformance/hub").glob("*.json"))
+    original = ORIGINAL
+    current = [p for p in (ROOT / "conformance/hub2").glob("*.json")
+               if p.stem in original["original_cases"]]
+    if len(set(current)) != 44:
+        raise ValueError("legacy acceptance inventory drift")
     archived = list((ROOT / "archive/hub0/conformance").glob("*.json"))
     legacy = {original_names.get(p.stem, p.stem) for p in current}
     legacy |= {p.stem for p in archived}
@@ -114,7 +119,10 @@ def inventory():
         raise ValueError("duplicate/overlapping acceptance replacement identities")
     active = set(all_active)
     actual = {p.stem for p in (ROOT / "conformance/hub2").glob("*.json")}
-    if active != actual:
+    isolated = set(original["isolated_cases"])
+    if len(isolated) != 26 or not isolated <= set(original["original_cases"]) or active & isolated:
+        raise ValueError("isolated receiver/publication inventory drift")
+    if active | isolated != actual:
         raise ValueError("implemented case inventory does not match the actual hub2 suite")
     pending = [name for name, row in entries.items() if row["status"] != "implemented"]
     pending += data["additional_pending"]
@@ -158,7 +166,13 @@ def main():
     counter = Path(os.environ.get("COGLET_COUNTER_WASM", ROOT / "target/guests/wasm32-wasip1/release/coglet_counter.wasm"))
     if not counter.is_file():
         raise SystemExit(f"qualified coglet-counter wasm missing ({counter}); run sdk/guest-rust/build-guests.sh or set COGLET_COUNTER_WASM")
-    subprocess.run([str(ROOT / "conformance/run"), "--registry", str(HERE / "router2-conformance.toml"), "--junit", str(args.junit)], cwd=ROOT, env=env, check=True)
+    # Isolated receiver inputs share storage, not this backend's fixture contract.
+    with tempfile.TemporaryDirectory(prefix="router2-cases-") as directory:
+        suite = Path(directory) / "hub2"
+        suite.mkdir()
+        for name in expected:
+            (suite / f"{name}.json").symlink_to(ROOT / "conformance/hub2" / f"{name}.json")
+        subprocess.run([str(ROOT / "conformance/run"), "--registry", str(HERE / "router2-conformance.toml"), "--cases", directory, "--junit", str(args.junit)], cwd=ROOT, env=env, check=True)
     count = verify_report(args.junit, expected)
     print(f"Router 2.0 implemented subset: {count} exact backend/case identities passed; zero skips.", flush=True)
     if args.no_publication:

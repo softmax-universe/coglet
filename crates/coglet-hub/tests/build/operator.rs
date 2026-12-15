@@ -1,11 +1,11 @@
 //! Real native evaluation with DEV-ONLY CI metadata. These tests do not claim
 //! production cross-architecture CI provenance or complete M3 world acceptance.
 use super::*;
-use coglet_gate::rehearsal::Episode;
 use coglet_hub::build::operator::{
     AuthorityEpoch, BuildScope, FactoryResult, NativeReplaySuite, Operator, OperatorPin,
     sign_factory_result,
 };
+use coglet_hub::gate::rehearsal::Episode;
 use coglet_hub::kernel::promotion::{
     GateAuthority, GateBinding, PromotionAuthority, PromotionCaller, TicketLink,
 };

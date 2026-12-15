@@ -458,6 +458,7 @@ impl RuntimeService {
                 .insert(request.clone());
         }
         let mut service = Self {
+            task_scope: None,
             #[cfg(feature = "device")]
             transcript_export: Default::default(),
             surface_commit_gate: Default::default(),

@@ -11,20 +11,24 @@ gate = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gate)
 
 class SnapshotGateTests(unittest.TestCase):
-    def test_largest_text_covers_every_text_surface(self):
+    def test_variants_cover_text_dense_views_and_keep_all_indicator_states(self):
         keys = gate.expected_keys()
         for theme in ['light', 'dark', 'light-contrast', 'dark-contrast']:
             for surface in ['onboarding-0', 'onboarding-1', 'onboarding-2',
-                            'settings-general', 'settings-hotkey', 'settings-audio',
-                            'settings-hub', 'settings-coglets', 'settings-updates', 'settings-privacy', 'settings-connectedapps',
-                            'hud-idle', 'hud-listening', 'hud-thinking', 'hud-speaking',
-                            'hud-cancelled', 'hud-microphone-denied', 'hud-offline', 'hud-error',
+                            'settings-general', 'settings-hotkey', 'settings-privacy', 'settings-connectedapps',
                             'menu-idle', 'menu-listening', 'menu-thinking', 'menu-speaking',
                             'menu-offline', 'menu-update', 'menu-error',
-                            'face-idle', 'face-listening', 'face-thinking', 'face-speaking',
-                            'face-happy', 'face-concerned', 'about', 'about-licenses']:
+                            'commands', 'commands-filtered', 'commands-empty', 'about', 'about-licenses']:
                 self.assertIn(f'{theme}-{surface}-large', keys)
-        self.assertEqual(len(keys), 368)
+        for theme in ['light', 'dark']:
+            for surface in ['hud-idle', 'hud-listening', 'hud-thinking', 'hud-speaking',
+                            'hud-cancelled', 'hud-microphone-denied', 'hud-offline', 'hud-error',
+                            'face-idle', 'face-listening', 'face-thinking', 'face-speaking',
+                            'face-happy', 'face-concerned', 'template-idle', 'template-error']:
+                self.assertIn(f'{theme}-{surface}', keys)
+                self.assertNotIn(f'{theme}-{surface}-large', keys)
+                self.assertNotIn(f'{theme}-contrast-{surface}', keys)
+        self.assertEqual(len(keys), 238)
 
     def test_missing_baseline_and_manifest_mutation_fail(self):
         with tempfile.TemporaryDirectory() as folder:

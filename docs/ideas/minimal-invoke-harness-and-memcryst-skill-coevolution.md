@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: in-progress
 priority: medium
 issue: null
 source: neurips-2026-cl-workshops

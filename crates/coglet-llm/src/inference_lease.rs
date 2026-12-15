@@ -78,15 +78,83 @@ impl<K: Clock> SecretLeaseController<K> {
 }
 impl<K: Clock> LeaseController for SecretLeaseController<K> {
     fn acquire(&mut self) -> Result<LeaseAllocation, LeaseError> {
-        self.generation += 1;
-        Ok(LeaseAllocation {
-            lease_id: format!("broker-{}", self.generation),
+        if self.ttl.is_zero() {
+            return Err(LeaseError::InvalidLease);
+        }
+        let generation = self
+            .generation
+            .checked_add(1)
+            .ok_or(LeaseError::InvalidLease)?;
+        let expires_at = self
+            .clock
+            .now()
+            .checked_add(self.ttl)
+            .ok_or(LeaseError::InvalidLease)?;
+        let allocation = LeaseAllocation {
+            lease_id: format!("broker-{generation}"),
             secret_name: self.secret_name.clone(),
-            expires_at: self.clock.now() + self.ttl,
-        })
+            expires_at,
+        };
+        // Publish only after every fallible validation/allocation has succeeded.
+        self.generation = generation;
+        Ok(allocation)
     }
     fn renew(&mut self, _: &str) -> Result<Duration, LeaseError> {
         Err(LeaseError::InvalidLease)
+    }
+}
+
+#[cfg(test)]
+mod secret_lease_tests {
+    use super::*;
+
+    struct FixedClock(Duration);
+    impl Clock for FixedClock {
+        fn now(&self) -> Duration {
+            self.0
+        }
+    }
+
+    #[test]
+    fn secret_lease_generation_overflow_is_typed_error() {
+        let mut controller = SecretLeaseController::new(
+            "fixture",
+            Duration::from_secs(1),
+            FixedClock(Duration::ZERO),
+        );
+        controller.generation = u64::MAX - 1;
+        assert_eq!(
+            controller.acquire().unwrap().lease_id,
+            format!("broker-{}", u64::MAX)
+        );
+        for _ in 0..2 {
+            assert!(matches!(
+                controller.acquire(),
+                Err(LeaseError::InvalidLease)
+            ));
+            assert_eq!(controller.generation, u64::MAX);
+        }
+    }
+
+    #[test]
+    fn secret_lease_accepts_exact_duration_boundary() {
+        let mut controller = SecretLeaseController::new(
+            "fixture",
+            Duration::from_nanos(1),
+            FixedClock(Duration::MAX - Duration::from_nanos(1)),
+        );
+        assert_eq!(controller.acquire().unwrap().expires_at, Duration::MAX);
+    }
+
+    #[test]
+    fn zero_ttl_preserves_generation() {
+        let mut controller =
+            SecretLeaseController::new("fixture", Duration::ZERO, FixedClock(Duration::ZERO));
+        assert!(matches!(
+            controller.acquire(),
+            Err(LeaseError::InvalidLease)
+        ));
+        assert_eq!(controller.generation, 0);
     }
 }
 

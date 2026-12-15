@@ -6,7 +6,7 @@
 
 ## Context
 
-The [runtime platform notes](../design/coglet-runtime.md#platform-notes) require
+The runtime platform notes (the retired `docs/design/coglet-runtime.md`; see the [cogent design](../cogent-design/coglets-and-runtime.md)) require
 validation before depending on WAMR for the EO1; iOS must use interpreter-only
 execution. This spike is independent of the skeleton/spec work and lives in
 [`tests/wamr-platforms`](https://github.com/softmax-universe/coglet/tree/f91bf295ada3e4b2dcb470e4bbfc6e5c36c16ec6/spikes/wamr-platforms/README.md). No source from

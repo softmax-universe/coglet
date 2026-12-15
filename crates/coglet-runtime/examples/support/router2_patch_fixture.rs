@@ -16,11 +16,20 @@ pub fn expand(mut value: Value) -> Result<Value, Error> {
                 let key = map["$router2_patch"]
                     .as_str()
                     .ok_or("invalid fixture key")?;
-                *value = shared
-                    .get(key)
-                    .filter(|v| v.is_string())
-                    .ok_or("missing fixture string")?
-                    .clone();
+                *value = shared.get(key).ok_or("missing fixture string")?.clone();
+                if let Some(parts) = value.as_array() {
+                    let mut text = String::new();
+                    for part in parts {
+                        if let Some(literal) = part.as_str() {
+                            text.push_str(literal);
+                        } else {
+                            let unit = part["repeat"].as_str().ok_or("invalid repeat")?;
+                            let count = part["count"].as_u64().ok_or("invalid count")?;
+                            text.push_str(&unit.repeat(count.try_into()?));
+                        }
+                    }
+                    *value = Value::String(text);
+                }
             }
             Value::Object(map) => {
                 for item in map.values_mut() {

@@ -1,6 +1,6 @@
 # ADR-0018: Local operator control of the reference hub
 
-- Status: Proposed (accepted when the independently reviewed PR merges)
+- Status: Accepted and shipped (`coglet-cli` operator client; implementation qualification separate)
 - Date: 2026-11-24
 - Authors: Coglet contributors
 - Related PR: PR containing this ADR

@@ -14,9 +14,8 @@
   var REPO = 'https://github.com/softmax-universe/coglet';
   var PR = REPO + '/pull/';
   var SPECS = {
-    design:      { path: 'docs/design/coglet-runtime.md', label: 'docs/design/coglet-runtime.md', status: 'live' },
+    design:      { path: 'docs/cogent-design/README.md', label: 'docs/cogent-design/', status: 'live' },
     plan:        { path: 'docs/plan.md', label: 'docs/plan.md', status: 'live' },
-    review:      { path: 'docs/design/plan-review-2026-11-23.md', label: 'docs/design/plan-review-2026-11-23.md', status: 'live' },
     adrs:        { path: 'docs/adr', dir: true, label: 'docs/adr/', status: 'live' },
     adrTemplate: { path: 'docs/adr/0000-template.md', label: 'docs/adr/0000-template.md', status: 'live' },
     adrFreeze:   { path: 'docs/adr/0009-spec-v0-freeze.md', label: 'ADR-0009 v0 freeze proposal', status: 'live' },

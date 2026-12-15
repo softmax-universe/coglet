@@ -357,7 +357,7 @@ API is exposed by Session.
    is not Session/end-to-end acceptance.
 4. Reference hub/device test endpoints and `coglet-mock::hub`, lifecycle/debug/
    inbox/action/relay behavior with durable receipts and stateful observations.
-5. Same `conformance/hub/` cases/oracles against reference and mock using the
+5. Same `conformance/hub2/` cases/oracles against reference and mock using the
    harness's iroh-driver. The current upstream driver is dial-only; the hub suite
    README explicitly requires accept/reverse-stream, reverse-fetch mapping and
    post-run durable oracles before advertising the corresponding fixtures.

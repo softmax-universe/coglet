@@ -349,6 +349,8 @@ pub(crate) struct BrowserPrivateExecution {
 pub(crate) struct BrowserCustody {
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub native_provider_calls: std::collections::BTreeMap<String, NativeBrowserCallBinding>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub terminal_failures: std::collections::BTreeMap<String, crate::BrowserTerminal>,
     /// Explicit trusted-local request grants. Old WAL/config has none; deny.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub private_execution: std::collections::BTreeMap<String, BrowserPrivateExecution>,
@@ -381,6 +383,9 @@ pub(crate) struct BrowserCustody {
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ReportReceiptData {
+    /// Runtime-local diagnostic only; absent in pre-terminal-reason WALs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal: Option<crate::BrowserTerminal>,
     pub tuple: serde_json::Value,
     pub request_digest: String,
     pub request_action: String,

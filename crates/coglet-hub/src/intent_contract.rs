@@ -15,7 +15,7 @@ fn rules(pin: &str) -> Result<&'static str> {
             &OLD,
             include_bytes!("../../../spec/catalogs/intent.catalog.v1.json"),
         ),
-        coglet_types_current::browser_work::INTENT_PIN => (
+        coglet_types::browser_work::INTENT_PIN => (
             &BROWSER,
             include_bytes!("../../../spec/catalogs/intent.catalog.v2.json"),
         ),
@@ -49,15 +49,12 @@ pub(crate) fn validate_payload_at_pin(pin: &str, operation: &str, payload: &Valu
     if matches!(operation, "intent.request" | "intent.assign") && raw.len() > 8192 {
         return Err(Error::Invalid);
     }
-    let value = coglet_types_current::decode_profile(&raw).map_err(|_| Error::Invalid)?;
-    coglet_types_current::validate_with_schema(rules(pin)?, rule, &value)
-        .map_err(|_| Error::Invalid)?;
+    let value = coglet_types::decode_profile(&raw).map_err(|_| Error::Invalid)?;
+    coglet_types::validate_with_schema(rules(pin)?, rule, &value).map_err(|_| Error::Invalid)?;
     if matches!(operation, "intent.request" | "intent.assign")
         && payload["kind"] == "do"
-        && coglet_types_current::browser_work::command_url(
-            payload["text"].as_str().ok_or(Error::Invalid)?,
-        )
-        .is_none()
+        && coglet_types::browser_work::command_url(payload["text"].as_str().ok_or(Error::Invalid)?)
+            .is_none()
     {
         return Err(Error::Invalid);
     }
@@ -66,7 +63,7 @@ pub(crate) fn validate_payload_at_pin(pin: &str, operation: &str, payload: &Valu
 #[cfg(test)]
 mod tests {
     use super::*;
-    use coglet_types_current::browser_work::INTENT_PIN;
+    use coglet_types::browser_work::INTENT_PIN;
     use serde_json::json;
     fn browser() -> Value {
         json!({"request":"1".repeat(32),"owner":format!("coglet:{}","a".repeat(64)),

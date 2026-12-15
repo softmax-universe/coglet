@@ -8,16 +8,16 @@ newline-delimited JSON-RPC pipes. The bundled executable is named
 ## Build and tests
 
 ```
-swift test --package-path apps/softmax-mac/MCPHost
+swift test --package-path apps/softmax-mac --filter MCPAdapterTests
 # Real stalled subprocesses using the production watchdog (macOS and Linux):
 python3 apps/softmax-mac/MCPHost/Tests/test_native_parent_watchdog.py -v
 # macOS executable refusal/cleanup smoke (no successful signed auth or UI proof):
-python3 apps/softmax-mac/MCPHost/Tests/native_host_smoke.py apps/softmax-mac/MCPHost/.build/debug/SoftmaxMCPHost
+python3 apps/softmax-mac/MCPHost/Tests/native_host_smoke.py apps/softmax-mac/.build/debug/SoftmaxMCPHost
 # Portable tests of the C proof peer only (not adapter authentication):
 python3 apps/softmax-mac/MCPHost/Tests/test_native_auth_peer.py -v
 # Actual Apple-signed peer + bearer gates; explicitly select an existing identity:
 uv run --with cbor2 python apps/softmax-mac/MCPHost/Tests/native_host_auth.py \
-  apps/softmax-mac/MCPHost/.build/debug/SoftmaxMCPHost \
+  apps/softmax-mac/.build/debug/SoftmaxMCPHost \
   --signing-identity <existing-Developer-ID-certificate-SHA1>
 bash apps/softmax-mac/scripts/build-mcp-helper.sh /path/to/Softmax.app/Contents/Helpers/SoftmaxMCPHost
 ```

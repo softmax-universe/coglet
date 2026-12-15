@@ -40,7 +40,7 @@ fn err(msg: impl std::fmt::Display) -> TransportError {
 
 fn validate_common(rule: &str, value: &Value) -> Result<(), String> {
     let cbor = profile(value).map_err(|e| e.to_string())?;
-    coglet_router_types::validate(rule, &cbor)
+    coglet_types::validate(rule, &cbor)
 }
 
 fn closed_object<'a>(

@@ -228,6 +228,71 @@ fn regular_files_only_and_failed_rename_is_atomic() {
     assert_eq!(tx.snapshot().read("/data/dest").unwrap(), b"old");
 }
 #[test]
+fn empty_write_at_beyond_eof_preserves_bytes_and_tree_hash() {
+    let original = seeded();
+    let before = original.tree_hash();
+    for offset in [8, 0, 3, usize::MAX] {
+        let mut tx = original.transaction();
+        tx.write_at("/data/state", offset, b"").unwrap();
+        assert_eq!(tx.snapshot().read("/data/state").unwrap(), b"old");
+        assert_eq!(tx.snapshot().tree_hash(), before, "offset {offset}");
+        // No replacement blob or copy-on-write allocation for an empty write.
+        assert!(std::ptr::eq(
+            tx.snapshot().read("/data/state").unwrap(),
+            original.read("/data/state").unwrap()
+        ));
+        assert_eq!(tx.commit().tree_hash(), before);
+        assert_eq!(original.tree_hash(), before);
+    }
+}
+
+#[test]
+fn empty_write_at_preserves_path_and_permission_errors() {
+    let mut host = seeded().transaction();
+    host.host_append_inbox(b"message\n").unwrap();
+    host.host_replace_heard(b"heard").unwrap();
+    host.host_append_log(b"event\n").unwrap();
+    for original in [seeded(), host.commit()] {
+        let mut tx = original.transaction();
+        let before = tx.snapshot().tree_hash();
+        for offset in [0, 8, usize::MAX] {
+            assert_eq!(
+                tx.write_at("/data/missing", offset, b""),
+                Err(Error::NotFound)
+            );
+            for path in [
+                "/code/bin/step.wasm",
+                "/code/missing",
+                "/logs/output",
+                "/logs/missing",
+                INBOX,
+                HEARD,
+                EVENTS,
+                coglet_fs::WORK_CLOCK,
+                "/data/runtime",
+                "/data/inbox.jsonl/child",
+                "/data/../code/escape",
+                "/other/file",
+            ] {
+                assert_eq!(
+                    tx.write_at(path, offset, b""),
+                    Err(Error::PermissionDenied),
+                    "{path} at {offset}"
+                );
+            }
+            assert_eq!(tx.snapshot().tree_hash(), before);
+        }
+        tx.write_at("/data/state", 8, b"x").unwrap();
+        assert_eq!(
+            tx.snapshot().read("/data/state").unwrap(),
+            b"old\0\0\0\0\0x"
+        );
+        assert_ne!(tx.snapshot().tree_hash(), before);
+        assert_eq!(original.tree_hash(), before);
+    }
+}
+
+#[test]
 fn guest_data_write_at_truncate_and_unlink() {
     let mut tx = seeded().transaction();
     let before = tx.snapshot().tree_hash();

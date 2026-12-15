@@ -139,7 +139,7 @@ pub(crate) fn setup(coglet: &str, wasm: &[u8], action: &Value) -> Value {
             .unwrap(),
     )
     .unwrap();
-    let mut prov: Value = coglet_types_current::decode_profile(&raw)
+    let mut prov: Value = coglet_types::decode_profile(&raw)
         .unwrap()
         .deserialized()
         .unwrap();

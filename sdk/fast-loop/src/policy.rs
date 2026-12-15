@@ -12,6 +12,9 @@ pub const POLICY_STATE_PATH: &str = "/data/policy-state.json";
 pub const SURFACE_STATE_PATH: &str = "/data/surface-state.json";
 pub const INBOX_PATH: &str = "/data/inbox.jsonl";
 pub const POLICY_INSTALL_KIND: &str = "policy.install";
+/// SetAsideStatements payload on the ABI's lowercase event-kind namespace.
+pub const SET_ASIDE_KIND: &str = "policy.set_aside";
+pub const MAX_NOT_EXPECTED: usize = 12;
 pub const OFFLINE_ROLLBACK_SURPRISE_LIMIT: u64 = 3;
 /// At the bound, fail closed rather than forgetting a surprised action.
 pub const MAX_FORBIDDEN_ACTIONS: usize = 128;
@@ -25,6 +28,9 @@ pub struct VersionedPolicy<P> {
     pub policy: P,
     pub slow_required: Vec<ActionKind>,
     pub set_aside: Vec<RuleId>,
+    /// Global forbidden outcomes, evaluated independently of action predictions.
+    #[serde(default)]
+    pub not_expected: Vec<ExpectedResult>,
 }
 /// Not deserializable or constructible by a controller. Created only after inbox
 /// validation and authority/version checks inside the guarded driver.
@@ -106,7 +112,9 @@ impl PredictedAction {
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Surprise {
-    pub action: PredictedAction,
+    pub action: Option<PredictedAction>,
+    #[serde(default)]
+    pub not_expected: Option<ExpectedResult>,
     pub observed: Value,
     pub tick: u64,
 }
@@ -125,8 +133,7 @@ pub struct SurfaceState {
     pub surprises_in_a_row: u64,
     pub same_action_in_a_row: u64,
     pub steps_since_slow_path: u64,
-    /// Wave B can add authenticated SetAsideStatements inbox handling that updates
-    /// this list; the enforcement seam already checks it before every emission.
+    /// Authenticated, cumulative SetAsideStatements; policy installs cannot clear it.
     pub set_aside_ids: Vec<RuleId>,
     pub recurrent_carry: Option<Vec<i64>>,
     pub tick: u64,
@@ -139,6 +146,12 @@ pub struct SurfaceState {
     pub slow_unreachable: bool,
     pub escalation_required: bool,
     pub forbidden_actions: Vec<String>,
+    #[serde(default)]
+    pub tried: crate::tried::Tried,
+    #[serde(default)]
+    pub asked_again: bool,
+    #[serde(default)]
+    pub invariant_surprise: bool,
 }
 
 pub trait GuardedController {
@@ -210,6 +223,9 @@ impl<C: GuardedController> GuardedLoop<C> {
                             .map_err(|_| HostError::InvalidArgument)?;
                     if update.version > surface.policy_version_high_water {
                         json_to_cbor(payload)?;
+                        if update.not_expected.len() > MAX_NOT_EXPECTED {
+                            return Err(HostError::InvalidArgument);
+                        }
                         surface.policy_version_high_water = update.version;
                         policy.install(AcceptedPolicy(update));
                         surface.pending = None;
@@ -218,6 +234,27 @@ impl<C: GuardedController> GuardedLoop<C> {
                         surface.surprises_in_a_row = 0;
                         // Keep pending prediction and bans: installation cannot hide
                         // an unverified action or re-author a failed action.
+                    }
+                } else if event["kind"] == SET_ASIDE_KIND
+                    && row["sender"] == self.config.policy_authority
+                {
+                    #[derive(Deserialize)]
+                    #[serde(deny_unknown_fields)]
+                    struct SetAsideStatements {
+                        ids: Vec<RuleId>,
+                    }
+                    let update: SetAsideStatements = serde_json::from_value(payload.clone())
+                        .map_err(|_| HostError::InvalidArgument)?;
+                    for id in update.ids {
+                        if id.is_empty() || id.len() > 128 {
+                            return Err(HostError::InvalidArgument);
+                        }
+                        if !surface.set_aside_ids.contains(&id) {
+                            surface.set_aside_ids.push(id);
+                        }
+                    }
+                    if surface.set_aside_ids.len() > MAX_FORBIDDEN_ACTIONS {
+                        return Err(HostError::InvalidArgument);
                     }
                 } else if event["kind"] == "llm.reply"
                     && row["sender"] == self.config.llm_sender
@@ -243,7 +280,38 @@ impl<C: GuardedController> GuardedLoop<C> {
             let obs = cbor_map_to_json(&event.payload)?;
             surface.tick = surface.tick.saturating_add(1);
             surface.steps_since_slow_path = surface.steps_since_slow_path.saturating_add(1);
-            let mut surprised = false;
+            // Check on every observation, even with no outstanding authored action.
+            surface.invariant_surprise = policy.current().is_some_and(|p| {
+                p.not_expected
+                    .iter()
+                    .any(|never| never.verify(surface.last_sensed.as_ref().unwrap_or(&obs), &obs))
+            });
+            let mut surprised = surface.invariant_surprise;
+            surface.escalation_required |= surprised;
+            if surface.invariant_surprise {
+                let violated = policy
+                    .current()
+                    .and_then(|p| {
+                        p.not_expected.iter().find(|never| {
+                            never.verify(surface.last_sensed.as_ref().unwrap_or(&obs), &obs)
+                        })
+                    })
+                    .cloned();
+                surface.last_surprise = Some(Surprise {
+                    action: surface.last_action.clone(),
+                    not_expected: violated,
+                    observed: obs.clone(),
+                    tick: surface.tick,
+                });
+                if let Some(action) = &surface.last_action {
+                    let id = action.identity()?;
+                    if !surface.forbidden_actions.contains(&id)
+                        && surface.forbidden_actions.len() < MAX_FORBIDDEN_ACTIONS
+                    {
+                        surface.forbidden_actions.push(id);
+                    }
+                }
+            }
             if let (Some(expected), Some(action), Some(before)) = (
                 surface.last_expected.take(),
                 surface.last_action.as_ref(),
@@ -253,7 +321,15 @@ impl<C: GuardedController> GuardedLoop<C> {
                     .last_action_policy_version
                     .zip(policy.current().map(|p| p.version))
                     .is_some_and(|(origin, current)| origin == current);
-                if expected.verify(before, &obs) {
+                let verified = expected.verify(before, &obs) && !surface.invariant_surprise;
+                surface.tried.note(
+                    &situation(before)?,
+                    &action.identity()?,
+                    &action.kind,
+                    verified,
+                    surface.tick,
+                );
+                if verified {
                     if current_origin {
                         surface.surprises_in_a_row = 0;
                     }
@@ -268,11 +344,14 @@ impl<C: GuardedController> GuardedLoop<C> {
                     {
                         surface.forbidden_actions.push(id);
                     }
-                    surface.last_surprise = Some(Surprise {
-                        action: action.clone(),
-                        observed: obs.clone(),
-                        tick: surface.tick,
-                    });
+                    if !surface.invariant_surprise {
+                        surface.last_surprise = Some(Surprise {
+                            action: Some(action.clone()),
+                            not_expected: None,
+                            observed: obs.clone(),
+                            tick: surface.tick,
+                        });
+                    }
                     surface.escalation_required = true;
                 }
             }
@@ -305,6 +384,9 @@ impl<C: GuardedController> GuardedLoop<C> {
                     || p.set_aside.contains(&action.rule)
                     || surface.set_aside_ids.contains(&action.rule)
                     || surface.forbidden_actions.contains(&id)
+                    || surface
+                        .tried
+                        .refused(&situation(&obs)?, &id, &action.kind, surface.tick)
                     || surface.forbidden_actions.len() >= MAX_FORBIDDEN_ACTIONS
                 {
                     must_escalate = true;
@@ -338,6 +420,7 @@ impl<C: GuardedController> GuardedLoop<C> {
             surface.last_sensed = Some(obs.clone());
             surface.escalation_required |= must_escalate;
             if surface.escalation_required && surface.pending.is_none() {
+                surface.asked_again = surface.tried.ask(&situation(&obs)?, surface.tick);
                 let request_id = ctx.next_id()?;
                 let request = LlmRequest {
                     id: request_id.clone(),
@@ -346,6 +429,11 @@ impl<C: GuardedController> GuardedLoop<C> {
                     model: self.config.route.clone(),
                     input: json_map_to_cbor(&Map::from_iter([
                         ("observation".into(), obs),
+                        ("asked_again".into(), json!(surface.asked_again)),
+                        (
+                            "invariant_surprise".into(),
+                            json!(surface.invariant_surprise),
+                        ),
                         (
                             "surprise".into(),
                             serde_json::to_value(&surface.last_surprise)
@@ -374,6 +462,17 @@ impl<C: GuardedController> GuardedLoop<C> {
         }
         save(ctx, POLICY_STATE_PATH, &policy)?;
         save(ctx, SURFACE_STATE_PATH, &surface)
+    }
+}
+/// An adapter may name a recurring situation; otherwise use the exact state.
+pub fn situation(observation: &Value) -> Result<String, HostError> {
+    if let Some(name) = observation.get("situation").and_then(Value::as_str) {
+        if name.is_empty() || name.len() > 128 {
+            return Err(HostError::InvalidArgument);
+        }
+        Ok(format!("named:{name}"))
+    } else {
+        hash(observation)
     }
 }
 pub fn hash(v: &Value) -> Result<String, HostError> {

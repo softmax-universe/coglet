@@ -101,7 +101,7 @@ final class RuntimeAppSurfaceTests: XCTestCase {
         XCTAssertEqual(focusRequests, 1, "request uses the shared native focus path once")
         XCTAssertFalse(focused, "Suspension must not manufacture terminal success")
         let pendingLedger = try CogletTypes.CBORCodec.decodeProfile(Array(Data(contentsOf: root.appendingPathComponent("surface/ledger.cbor"))))
-        XCTAssertEqual(pendingLedger["records"]?[owner + "/" + actionID]?["outcome"], .array([]))
+        XCTAssertEqual(pendingLedger["records"]?[owner + "/" + actionID]?["outcome"], .null)
         let continuation = try XCTUnwrap(resume)
         resume = nil // teardown must not resume this continuation twice
         continuation.resume()
@@ -111,10 +111,12 @@ final class RuntimeAppSurfaceTests: XCTestCase {
         XCTAssertTrue(focused)
         XCTAssertTrue(host.actions.isEmpty, "app actions must never enter RuntimeAction speech decoding")
         let ledger = try CogletTypes.CBORCodec.decodeProfile(Array(Data(contentsOf: root.appendingPathComponent("surface/ledger.cbor"))))
-        guard case .array(let outcome)? = ledger["records"]?[owner + "/" + actionID]?["outcome"] else {
+        guard case .text(let encoded)? = ledger["records"]?[owner + "/" + actionID]?["outcome"],
+              let receipt = Data(base64Encoded: encoded) else {
             await host.stop(); return XCTFail("missing real durable app outcome")
         }
-        XCTAssertEqual(outcome.first?["status"], .text("succeeded"))
+        let outcome = try CogletTypes.CBORCodec.decodeProfile(Array(receipt))
+        XCTAssertEqual(outcome["status"], .text("succeeded"))
         await host.stop()
         XCTAssertNil(registry.onChange)
     }

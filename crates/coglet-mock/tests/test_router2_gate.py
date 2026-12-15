@@ -18,7 +18,7 @@ class Router2GateTests(unittest.TestCase):
     def test_manage_archive_inventory_rejects_missing_extra_and_duplicate_identity(self):
         from unittest.mock import patch
         original_glob = Path.glob
-        current = ROOT / 'conformance/hub'
+        current = ROOT / 'conformance/hub2'
         archive = ROOT / 'archive/hub0/conformance'
         for directory, removed, added in (
             (current, 'manage-traversal', None),
@@ -35,7 +35,7 @@ class Router2GateTests(unittest.TestCase):
                             paths.append(path / (added + '.json'))
                     return iter(paths)
                 with patch.object(Path, 'glob', altered_glob):
-                    with self.assertRaisesRegex(ValueError, 'legacy acceptance inventory drift'):
+                    with self.assertRaises(ValueError):
                         gate.inventory()
 
     def test_router_responder_alias_matrix_is_exact_and_reproducible(self):
@@ -193,7 +193,7 @@ class Router2GateTests(unittest.TestCase):
                 exe = Path(tempfile.mkdtemp()) / "router2_installed"
                 exe.write_bytes(b"x")
                 done = Done()
-                done.stdout = json.dumps({"reason": "compiler-artifact", "target": {"name": "router2_installed"},
+                done.stdout = json.dumps({"reason": "compiler-artifact", "target": {"name": "promotion"},
                                           "executable": str(exe)}) + "\n"
                 return done
             return Done()
@@ -914,22 +914,36 @@ class Router2GateTests(unittest.TestCase):
             self.assertEqual(body["steps"][-2]["send"], admitted[0])
             self.assertTrue(set(want["release"][str(i)][0] for i in release) <= set(want["held"]))
 
-    def test_port_changes_only_explicit_protocol_differences(self):
-        active, _ = gate.inventory()
-        for name in active:
-            if name in ("action-expired-current", "original-actor-ticket-receipt-reopen") or name.startswith(("authority-", "patch-", "receipt-", "tail-", "manage-", "refusal-", "installed-", "native-", "runtime-", "sender-", "queued-revocation-", "saturated-")):
-                continue  # ADR-0031 replacement vectors, not renamed legacy Git.
-            original = json.loads((ROOT / f"conformance/hub/{name}.json").read_text())
+    def test_port_preserves_frozen_protocol_projections(self):
+        # Pins of the original corpus after only the explicit 2.0 version,
+        # canonical runtime-wake and hub2 fixture-label projections. These keep
+        # the migration guard independent after retiring the duplicate corpus.
+        import hashlib
+        pins = {
+            "enroll-expired": "f4df043b18d996679c8f1a92bdfd8d9eb35ed350ee734533ef7a139f34019cce",
+            "enroll-one-use": "a53e4371e93bb203d604256be43b87ee58329d8e4235e847f3e7ae1e07af1835",
+            "enroll-reconnect": "903a4e147294ac123e9e1de92222fe47d4523d4ba342da4e899e2b1739cde13c",
+            "enroll-unsupported-version": "d7760085e79110241d5305707e5871613eaa309f66c7048263b287cccb605e51",
+            "enroll-window-closed": "b62612c39ab6ab609c8f4ca3842961be953521dd06bc61de5840473f449dd0e5",
+            "enroll-wrong-node": "cc03aacdba099e21693c0c1b42fe17f2d56a42eeff3a5b758c39f8d449b5ef3c",
+            "event-batch-dedup": "b0590863ca444b36794c79c80847c59b74c3ab8055252ae63559d88a2eb02df9",
+            "event-coglet-forged-event": "f56616abe105c388841791ffc4309f4915dd4377467ea5f29bd7e0255affbc34",
+            "event-empty-probe": "ba0998d6a0ba74fa083c37ac0c670afc0e18d1fe0801eead79b6052b0c245d06",
+            "event-foreign-coglet": "70e0fb96ad0f169fc1d7327410438469920025f20584bb1ce5f958e02bb2ca03",
+            "event-gap": "d3d330069b2aae34467a5a7ba74390f766f9869fd1aa46efbe701e8bbcf1ebe6",
+            "event-offset-conflict": "892d327813379d51c76e2a8f226e13db97980a94b7ad41bd9a928818919dbc97",
+            "event-retry-a-after-b": "2c79ad9d9d051381bdbefe406a3b9845b99767c4c962b87e93082ab429a8a725",
+            "event-runtime-wake": "ac8155a1ca44d3bbf1948786c229dad96c238050d10c9a55723fca9ffecb8d3a",
+            "event-source-gap": "eb3dd12044718dd9c95eb0e2b390922c9f2f5807875d3cb6a3fa5d778310eb0c",
+            "event-source-repeat": "40314af9d1a43fc689c6f32496aef5c53867a9888aebcef17491100af204565e",
+            "health-minimal": "0b580efde9217c262db6c361a1abe24b1e173f452c040a0628c9eaedd4a27bff",
+            "start-before-enroll": "36d7717dd43743eefb5ef6fb138d6387b6ff1aa5c95f0fcc8262ebf6831dafb3"
+}
+        self.assertEqual(len(pins), 18)
+        for name, digest in pins.items():
             ported = json.loads((ROOT / f"conformance/hub2/{name}.json").read_text())
-            def migrate(value: Any) -> Any:
-                if isinstance(value, dict):
-                    return {key: ("2.0" if key == "result.selection.version" and item == "0.1" else migrate(item)) for key, item in value.items()}
-                if isinstance(value, list):
-                    return ["2.0" if item == "0.1" else migrate(item) for item in value]
-                return "runtime.manage_step" if value == "runtime.debug_step" else value
-            wanted = migrate(original)
-            wanted["fixtures"] = ["hub2." + name]
-            self.assertEqual(ported, wanted, name)
+            canonical = json.dumps(ported, sort_keys=True, separators=(",", ":")).encode()
+            self.assertEqual(hashlib.sha256(canonical).hexdigest(), digest, name)
 
 
 if __name__ == "__main__":

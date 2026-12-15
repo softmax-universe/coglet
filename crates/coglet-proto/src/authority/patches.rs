@@ -597,7 +597,7 @@ fn record_terminal(
     Ok(())
 }
 fn valid(rule: &str, value: &Value) -> bool {
-    crate::wire::profile(value).is_ok_and(|v| coglet_router_types::validate(rule, &v).is_ok())
+    crate::wire::profile(value).is_ok_and(|v| coglet_types::validate(rule, &v).is_ok())
 }
 fn serialize(value: &Value) -> Result<String> {
     serde_json::to_string(value).map_err(|_| StoreError::Storage)

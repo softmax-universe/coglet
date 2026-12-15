@@ -11,7 +11,8 @@ ROOT = Path(__file__).resolve().parents[2]
 
 class ManageVocabulary(unittest.TestCase):
     def test_current_hub_cases_emit_canonical_management_methods(self):
-        cases = list((ROOT / 'conformance/hub').glob('*.json'))
+        names = json.loads((ROOT / 'crates/coglet-mock/router2-original-cases.json').read_text())['original_cases']
+        cases = [ROOT / 'conformance/hub2' / f'{name}.json' for name in names]
         self.assertTrue(cases)
         allowed = set(json.loads((ROOT / 'spec/messages/hub.schema.json').read_text())['$defs']['hub-method']['enum'])
         seen = set()
@@ -38,7 +39,8 @@ class ManageVocabulary(unittest.TestCase):
         self.assertTrue({'manage.read', 'manage.write', 'manage.pause', 'manage.step'} <= seen)
 
     def test_enrollment_uses_current_hub_profile_except_explicit_negative(self):
-        for path in (ROOT / 'conformance/hub').glob('*.json'):
+        names = json.loads((ROOT / 'crates/coglet-mock/router2-original-cases.json').read_text())['original_cases']
+        for path in (ROOT / 'conformance/hub2' / f'{name}.json' for name in names):
             case = json.loads(path.read_text())
             for step in case['steps']:
                 frame = step.get('send', {})
@@ -55,7 +57,7 @@ class ManageVocabulary(unittest.TestCase):
         self.assertEqual(len(paths), 16)
         allowed = set(json.loads((ROOT / 'spec/messages/hub.schema.json').read_text())['$defs']['hub-method']['enum'])
         for path in paths:
-            self.assertFalse((ROOT / 'conformance/hub' / path.name).exists())
+            self.assertFalse((ROOT / 'conformance/hub2' / path.name).exists())
             case = json.loads(path.read_text())
             self.assertEqual(case['name'], path.stem)
             methods = {s.get(action, {}).get('method') for s in case['steps']

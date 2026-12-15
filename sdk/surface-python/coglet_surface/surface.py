@@ -371,7 +371,9 @@ class Surface:
         except ValueError as exc:
             raise Rejection('invalid_argument') from exc
         if prepare:
-            op.prepare(request['args'], RequestContext.from_request(request, epoch))
+            # Prepare may inspect/refuse, but must not rewrite validated inputs.
+            args = decode_profile(encode_profile(request['args']))
+            op.prepare(args, RequestContext.from_request(request, epoch))
         self._execution_window(request, epoch)
         return op
 

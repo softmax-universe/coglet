@@ -4,9 +4,8 @@ Companion implementation architecture for
 [ADR-0049](../adr/0049-softmax-mac-companion-adapters.md),
 [screen and overlay capabilities](../../spec/capabilities/screen-overlay.md), and
 [browser, MCP, and macOS capabilities](../../spec/capabilities/browser-mcp-macos.md).
-Read alongside [Softmax for Mac visual design](softmax-app.md),
-[Softmax Mac implementation plan](softmax-app-implementation.md), and
-[The Softmax app](../cogent-design/softmax-app.md).
+Read alongside [The Softmax app](../cogent-design/softmax-app.md) and the
+[Softmax Mac design package](../../apps/softmax-mac/Design/README.md).
 
 This document defines the concrete macOS process topology, module layout,
 entitlements, budgets, and five vertical slices (`S1`–`S5`) to take

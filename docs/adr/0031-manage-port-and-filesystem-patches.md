@@ -1,6 +1,6 @@
 # ADR-0031: Manage port, and patches on a plain filesystem
 
-- Status: Accepted decision (PR #157); hub 1.0 wire revision effective on reviewed merge of #164
+- Status: Accepted decision (PR #157); shipped (hub 1.0 wire PR #164 and filesystem management PR #235 merged); implementation qualification separate
 - Date: 2026-11-25
 - Authors: Coglet Orchestrator (on David's instruction)
 - Related PR: [#157](https://github.com/softmax-universe/coglet/pull/157) (decision); accepting spec PR linked in Approval
@@ -161,7 +161,7 @@ part of 0.1 and needs its own ADR.
   restart and file rotation; each credit-bounded operation streams at most
   65536 bytes and returns `next_offset`. No implicit export/read grant is added.
 - The spec-only migration regenerates new ABI timeline companions under
-  `spec/fixtures/abi/*-timeline.fixture`. Legacy 0.1 implementation harness
+  in-memory spec test timelines (`spec/tests/abi_timelines.py`). Legacy 0.1 implementation harness
   inputs under `conformance/` remain unchanged for the separately owned runtime
   conversion. Passing new specification oracles does not qualify those runtimes.
   Existing Rust proto/runtime/hub/CLI consumers pin the implementation-only

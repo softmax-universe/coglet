@@ -8,7 +8,8 @@
 
 ## Context
 
-[The design of record](../design/coglet-runtime.md#face-full-duplex-conversation)
+The retired runtime design's Face full-duplex conversation section (see
+[The Softmax app](../cogent-design/softmax-app.md))
 requires heard-only conversation history, cancellable voice-to-agent work and
 surface-owned hands-free/push-to-talk modes before the v0 freeze.
 

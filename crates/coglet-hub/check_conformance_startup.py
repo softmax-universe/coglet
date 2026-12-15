@@ -75,7 +75,7 @@ async def check(args):
     impl = registry(ROOT / 'crates/coglet-hub/conformance.toml')[0]
     if impl.get('ready_line') != MARKER:
         raise RuntimeError('event-kernel registry must declare readiness')
-    case = json.loads((ROOT / 'conformance/hub/event-batch-dedup.json').read_text())
+    case = json.loads((ROOT / 'conformance/hub2/event-batch-dedup.json').read_text())
     results = []
     captured = []
     original_close = Peer.close

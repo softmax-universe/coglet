@@ -13,6 +13,6 @@ trap-injection = []
 
 [dependencies]
 coglet-guest-rust = { path = "../../sdk/guest-rust" }
-coglet-types = { path = "../../crates/coglet-types" }
+coglet-types = { path = "../../crates/coglet-types", default-features = false }
 
 [workspace]

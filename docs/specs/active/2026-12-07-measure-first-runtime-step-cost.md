@@ -43,7 +43,7 @@ Frozen JSONL v1 contract (this spec owns it; neither builder changes it unilater
 
 B2 owns tools/step-cost/ only, including report.py, test_report.py and README.md. Stdlib offline CLI `python3 tools/step-cost/report.py INPUT.jsonl --json` strictly validates v1 types/ranges/provenance and rejects mixed run_id/source_commit/host/config, duplicate or gapped sample_index, malformed JSON, invalid hashes, unsupported version, unknown engine/workload, zero measured samples or fewer than configured measured samples when `--expected-steps N` is passed. JSON output contains provenance, warmup_count, measured_count, nearest-rank p50/p99, max of step_ns and event_to_effect_ns, missed_slots count. Explain nearest-rank: sort n samples and select ceil(p*n)-1 for p in {0.5,0.99}. Never merge warmup or failed runs into quantiles. Raw input remains unchanged. Tests include known hand-checked sequences, truncated input, negative/bool-as-number, NaN and duplicate/gap cases. No extrapolation to voice/JS/concurrency. README commands explain how to run B1 once landed. B2 may land using contract fixtures; final real producer/report integration remains a post-merge check, not a prerequisite to start its implementation.
 
-Non-goals: snapshot start, instance reuse, ABI/package changes, production scheduling changes, new dependencies, credential/provider calls, release/deployment or fabricated performance budgets. Benchmark evidence goes in PR/card attachments, not trailing commits that invalidate CI.
+Non-goals: snapshot start, instance reuse, ABI/package changes, production scheduling changes, new dependencies, credential/provider calls, release/deployment or fabricated performance budgets. Implementation-slice benchmark evidence goes in PR/card attachments, not trailing commits that invalidate CI. The subsequent evidence-only integration PR may commit unchanged raw JSONL, its validated report and provenance under `docs/evidence/step-cost/`, with the idea evidence/status update; review and CI must cover that exact committed head.
 
 ## 3. Executable Acceptance / Blind-Check Command
 
@@ -73,6 +73,16 @@ Calibration: `repopt base-rates --slices 2` returned 33 repo samples, zero match
 Cold Critic: checkout checks and measure-first runtime evidence have the best bounded ROI; the existing handoff/evidence ledger and blind-first Judge already cover most of ideas334/333. Defer broad AIDE relay, new memory/attention semantics, narrator injection, inference credentials and snapshot-start changes because they need wider design/security/integration work. MCPFS is already assigned; do not repost. Exact disjoint paths do not by themselves override manifest subsystem serialization. Binding ruling 45325 approves exact path-level parallel admission for the checkout pair only. Remove only that broad spec_docs edge; keep all other real dependencies.
 
 Suggested mechanism: use the frozen interface above, exercise positive and adversarial fixtures, obtain blind-first independent review, satisfy exact-head CI, enqueue merge, and verify merged main ancestry. No issue closes until its full original acceptance criteria are met; these are bounded phases only.
+
+## Bounded integration evidence disposition
+
+Evidence card `t_911b069d73f14e74` received a 2026-12-14 bounded-work ruling:
+keep the frozen 10 Hz contract, preserve validated real evidence, and defer
+60/120 Hz and undefined per-class budget qualification. This does not revise
+the v1 schema, workload matrix or original idea acceptance criteria.
+[Observed evidence](../../evidence/step-cost/README.md) records the partial
+result and limitations. The idea and #373 stay open; no snapshot implementation
+is authorized by this observation.
 
 ## Decision & Outcome
 

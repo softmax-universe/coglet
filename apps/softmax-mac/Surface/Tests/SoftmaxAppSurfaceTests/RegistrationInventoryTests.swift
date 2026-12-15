@@ -31,7 +31,7 @@ final class RegistrationInventoryTests: XCTestCase {
     }
 
     @MainActor func testInventoryIncludesDisabledOffRouteMountsAndExcludesRefusedDuplicate() async throws {
-        let registry = ControlRegistry(revision: 0, currentRoute: { _ in "audio" })
+        let registry = ControlRegistry(revision: 0, currentRoute: { _ in "hotkey" })
         func mount(_ id: String) throws {
             try registry.mount(id: id, window: "settings", route: "general", role: "button",
                 label: "Button", sensitive: true, verbs: ["press"], value: { XCTFail("secret getter"); return .null },

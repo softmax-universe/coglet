@@ -56,27 +56,36 @@ def menu(state, frame=0):
             body += '<circle cx="15" cy="3" r="2.5"/>'
     return body
 
+# Only the canonical 18 pt @1x vector is emitted: scripts/compile-design.py renders
+# every native PDF (an 18 pt page) from it; other sizes/scales were never consumed.
+import shutil
+shutil.rmtree(ROOT / 'MenuBar', ignore_errors=True)
+
+def menu_svg(state, frame=0):
+    return svg(f'<g fill="#000" transform="scale(1.0)">{menu(state, frame)}</g>', 18)
+
+FRAME_COUNT = 4
 animation = {'frameDurationMs':160, 'reduceMotion':'use static state icon', 'states':{}}
 for state in STATES:
-    for pt in [16,18]:
-        for scale in [1,2]:
-            # fixed 18-unit design box; integral export size, consistent optical center
-            source = svg(f'<g fill="#000" transform="scale({pt*scale/18})">{menu(state)}</g>',pt*scale)
-            save(f'MenuBar/{state}-{pt}@{scale}x.svg',source)
+    save(f'MenuBar/{state}-18@1x.svg', menu_svg(state))
     if state in ['listening','speaking']:
-        animation['states'][state] = []
-        for frame in range(4):
-            paths=[]
-            for pt in [16,18]:
-                for scale in [1,2]:
-                    name=f'MenuBar/animated/{state}-{frame}-{pt}@{scale}x.svg'
-                    save(name, svg(f'<g fill="#000" transform="scale({pt*scale/18})">{menu(state,frame)}</g>',pt*scale))
-                    paths.append(name)
-            animation['states'][state].append(paths)
+        # Repeated frames (listening alternates, speaking cycles mod 3) share one file;
+        # animations.json keeps FRAME_COUNT entries so playback order is unchanged.
+        canonical, paths = {}, []
+        for frame in range(FRAME_COUNT):
+            source = menu_svg(state, frame)
+            if source not in canonical:
+                canonical[source] = f'MenuBar/animated/{state}-{frame}-18@1x.svg'
+                save(canonical[source], source)
+            paths.append(canonical[source])
+        animation['states'][state] = paths
 save('MenuBar/animations.json',json.dumps(animation,indent=2))
 
-for state in ['idle','listening','thinking','speaking','happy','concerned','sleeping']:
-    rendered = face('thinking' if state in ['thinking','sleeping'] else state)
+# listening reuses idle and sleeping reuses thinking (byte-identical poses), so only the
+# five distinct layered poses are committed; consumers resolve FACE_ALIASES.
+shutil.rmtree(ROOT / 'Face', ignore_errors=True)
+for state in ['idle','thinking','speaking','happy','concerned']:
+    rendered = face(state)
     if state == 'happy':
         rendered += '<path id="expression" d="M420 600q92 90 184 0" fill="none" stroke="#101917" stroke-width="20" stroke-linecap="round"/>'
     elif state == 'concerned':
@@ -113,4 +122,4 @@ def swift_tokens(t):
         lines.append('    }')
     return '\n'.join(lines+['}'])+'\n'
 save('DesignTokens.swift',swift_tokens(tokens).rstrip())
-print('Generated iconset, 60 menu vectors, Face layers, onboarding, DMG, tokens.')
+print('Generated iconset, menu vectors (18 pt @1x, deduplicated frames), Face layers, onboarding, DMG, tokens.')

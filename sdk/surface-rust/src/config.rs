@@ -41,10 +41,13 @@ pub struct Limits {
     pub max_pending: usize,
     /// Dedup ledger entries (rejections included); beyond this new work is refused.
     pub max_ledger: usize,
+    /// Positive admission horizon, at most 60 seconds (surface-protocol.md).
     pub max_deadline_ahead_us: u64,
+    /// Positive health period, at most 1 second (surface-protocol.md).
     pub health_interval_us: u64,
+    /// Positive silence bound, at most 3 seconds (surface-protocol.md).
     pub silence_timeout_us: u64,
-    /// Idle unfinalized speak stream closes after this long without an admitted chunk.
+    /// Positive idle unfinalized speak stream timeout, at most 60 seconds (speech.md).
     pub stream_idle_us: u64,
 }
 
@@ -121,6 +124,30 @@ impl Config {
         }
         if self.limits.max_pending == 0 || self.limits.max_ledger == 0 {
             return Err("limits must be positive".into());
+        }
+        // These are ceilings, not tunable protocol extensions. A supervisor may
+        // tighten admission and stop sooner, or publish health more frequently.
+        for (name, value, ceiling) in [
+            (
+                "max_deadline_ahead_us",
+                self.limits.max_deadline_ahead_us,
+                MAX_DEADLINE_AHEAD_US,
+            ),
+            (
+                "health_interval_us",
+                self.limits.health_interval_us,
+                HEALTH_INTERVAL_US,
+            ),
+            (
+                "silence_timeout_us",
+                self.limits.silence_timeout_us,
+                SILENCE_TIMEOUT_US,
+            ),
+            ("stream_idle_us", self.limits.stream_idle_us, 60_000_000),
+        ] {
+            if value == 0 || value > ceiling {
+                return Err(format!("{name} must be in 1..={ceiling} microseconds"));
+            }
         }
         // Operator grants must be well formed and bound. Operations the backend lacks are
         // dropped (and reported) later; unknown or malformed names are config errors.

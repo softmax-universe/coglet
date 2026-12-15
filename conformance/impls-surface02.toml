@@ -16,10 +16,8 @@ contract_profile = "surface-0.2"
 command = ["env", "PYTHONPATH=sdk/surface-python", "python3", "-m", "coglet_surface.reference", "--conformance-clock"]
 ready_line = "COGLET_PYTHON_READY"
 fixture_clock = true
-[implementations.fixtures.surface02-base.env]
-COGLET_FIXTURE_CONFIG = "conformance/surface02-fixtures/adapter-config.json"
-COGLET_FIXTURE_CATALOG = "conformance/surface02-fixtures/app-catalog.json"
-COGLET_FIXTURE_CATALOG_SHA256 = "e1f07da1f671daa8c71a2a9027f3f744d7a972a6718d3e765cec5c883be77198"
+[implementations.fixtures.surface02-base]
+env_file = "surface02-fixtures/provisioning.toml"
 
 [[implementations]]
 name = "surface-go-reference-02"
@@ -30,7 +28,5 @@ contract_profile = "surface-0.2"
 command = ["target/coglet-go-surface"]
 ready_line = "COGLET_CONFORMANCE_READY"
 fixture_clock = true
-[implementations.fixtures.surface02-base.env]
-COGLET_FIXTURE_CONFIG = "conformance/surface02-fixtures/adapter-config.json"
-COGLET_FIXTURE_CATALOG = "conformance/surface02-fixtures/app-catalog.json"
-COGLET_FIXTURE_CATALOG_SHA256 = "e1f07da1f671daa8c71a2a9027f3f744d7a972a6718d3e765cec5c883be77198"
+[implementations.fixtures.surface02-base]
+env_file = "surface02-fixtures/provisioning.toml"

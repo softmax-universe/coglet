@@ -676,7 +676,7 @@ final class AppSurfaceBackendTests: XCTestCase, @unchecked Sendable {
                     _ = try host.registry.mount(id: "async.control", window: "settings", route: "general", role: "button", label: "Replacement",
                         verbs: ["press"], value: { .map([.init("kind", .text("none"))]) }, invoke: { _ in host.pressCalls += 100 })
                 }
-                if reason == "route" { host.windows["settings"] = "audio" }
+                if reason == "route" { host.windows["settings"] = "hotkey" }
                 suspension.resume()
             }
             let done = try await awaitResult(harness)

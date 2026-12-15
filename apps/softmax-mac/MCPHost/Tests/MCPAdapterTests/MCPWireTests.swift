@@ -465,8 +465,10 @@ final class MCPAdapterWireTests: MCPHostTestCase {
         // into a revoked stream. Reconcile must not deliver a late success.
         XCTAssertFalse(killed.contains { $0["body"]?["payload"]?["status"] == .text("succeeded") })
         let ledger = try CBORCodec.decodeProfile(Array(Data(contentsOf: dir.appendingPathComponent("ledger.cbor"))))
-        guard case .array(let receipts)? = ledger["records"]?[owner + "/" + id]?["outcome"] else { return XCTFail("missing durable cancellation receipt") }
-        XCTAssertEqual(receipts.first?["status"], .text("cancelled"))
+        guard case .text(let encoded)? = ledger["records"]?[owner + "/" + id]?["outcome"],
+              let receipt = Data(base64Encoded: encoded) else { return XCTFail("missing durable cancellation receipt") }
+        let outcome = try CBORCodec.decodeProfile(Array(receipt))
+        XCTAssertEqual(outcome["status"], .text("cancelled"))
         try rig.backend.reconcile(rig.session, owner: owner)
         XCTAssertEqual(rig.server.calls.value, 0)
     }

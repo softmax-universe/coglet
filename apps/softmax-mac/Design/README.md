@@ -1,14 +1,14 @@
 # Softmax Mac design package
 
-This is the **Companion** product design, not the signed application. Start with [the design of record](../../../docs/design/softmax-app.md) and [implementation plan](../../../docs/design/softmax-app-implementation.md).
+This is the **Companion** product design, not the signed application. Start with [the Softmax app design](../../../docs/cogent-design/softmax-app.md) and [companion architecture](../../../docs/design/softmax-mac-companion-architecture.md).
 
 The browser-era prototypes, icon explorations and November 24 audit captures have been retired. Native snapshot coverage lives in `apps/softmax-mac/Tests/DesignSnapshots/`; its verifier is `apps/softmax-mac/scripts/check-design-snapshots.py`.
 
 ## Files
 
 - `AppIcon.svg`: editable 1024 master; `../Sources/SoftmaxApp/Resources/Assets.xcassets/AppIcon.appiconset/`: all ten macOS slots, generated directly by `generate-assets.py` and `../scripts/compile-design.py`.
-- `MenuBar/`: 28 static templates (seven states × two point sizes × two scales) and 32 animation frame SVGs. Black alpha-only artwork; `animations.json` gives timing.
-- `Face/`: seven layered poses and a presentation-only channel/motion specification. Expression protocol remains unspecified; do not treat these JSON keys as capability payloads.
+- `MenuBar/`: seven static 18 pt @1x templates plus the five unique animation frame SVGs (repeated frames are shared); `animations.json` lists four frames per animated state and gives timing. Black alpha-only artwork; `scripts/compile-design.py` renders every native PDF from these.
+- `Face/`: five distinct layered poses (listening reuses `idle`, sleeping reuses `thinking`) and a presentation-only channel/motion specification. Expression protocol remains unspecified; do not treat these JSON keys as capability payloads.
 - `DMG/`: 660×440 SVG and 1×/2× PNGs; app/Applications positions are specified in the design record.
 - `Onboarding/`: three editable source illustrations.
 - `DesignTokens.json`: color, type, space, radius and timing source. `DesignTokens.swift`: generated SwiftUI values.

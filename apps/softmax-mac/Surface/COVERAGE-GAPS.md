@@ -75,7 +75,7 @@ passing checkpoints.
   before MainActor yields. The validated private catalog launch additionally
   requires `--catalog-sign-out-startup-error`; runtime must be stopped and no
   connection may exist. No credentials, Keychain, network or storage mutation.
-  `testCatalogCoverageSignOutConfirmationCancelAndReopen` uses actual Settings/Hub
+  `testCatalogCoverageSignOutConfirmationCancelAndReopen` uses actual Settings router pairing
   navigation and Sign out, strict two-button AX/registry census, **Cancel only**,
   full mount retirement, reopen/cancel and unchanged closed fixture counters.
   `testCatalogSignOutFixtureIsNotSelectedByDefault` retains the ordinary launch

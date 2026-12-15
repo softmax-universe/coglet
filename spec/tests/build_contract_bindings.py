@@ -84,7 +84,12 @@ def vectors():
 
 
 def outputs():
-    return {'spec/capabilities/bindings.json': build.dumps(catalog()),
+    # SDK package-local assets are generated from the same catalog; keep them
+    # physical files for standalone wheel and Go embed distribution.
+    text = build.dumps(catalog())
+    return {'spec/capabilities/bindings.json': text,
+            'sdk/surface-python/coglet_surface/bindings.json': text,
+            'sdk/surface-go/bindings.json': text,
             'spec/fixtures/surface/bindings.fixture': build.dumps(vectors())}
 
 

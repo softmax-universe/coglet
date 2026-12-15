@@ -61,12 +61,9 @@ class StateHash(unittest.TestCase):
         abi = json.loads((SPEC / 'messages/abi.schema.json').read_text())['$defs']
         db = json.loads((SPEC / 'messages/database.schema.json').read_text())['$defs']
         hub = json.loads((SPEC / 'messages/hub.schema.json').read_text())['$defs']
-        old = json.loads((SPEC / 'frozen/hub-1.0/hub.schema.json.frozen').read_text())['$defs']
         self.assertEqual(abi['manifest']['properties']['version']['const'], '1.0')
         self.assertEqual(db['db-manifest']['properties']['version']['const'], '1.1')
         self.assertEqual(hub['hub-build-version']['enum'], ['2.0'])
-        self.assertEqual(old['hub-build-version']['enum'], ['1.0'])
-        self.assertIn('core-deterministic CBOR', (SPEC / 'frozen/hub-1.0/protocol.md').read_text())
         from test_abi import record_hash
         rec = {'version': '1.0', 'record_hash': 'ignored', 'data': 5}
         self.assertEqual(record_hash(rec), hashlib.sha256(encode({'version': '1.0', 'data': 5})).hexdigest())

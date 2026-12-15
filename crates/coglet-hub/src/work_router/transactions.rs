@@ -6,7 +6,7 @@ use super::*;
 // public wrapper committed (false: the historical read-only/no-op return
 // dropped the transaction). The durable adapter ledger composes them with its
 // own rows in ONE transaction.
-pub(super) fn admit_request_tx(
+pub(crate) fn admit_request_tx(
     tx: &Transaction<'_>,
     w: &Witness,
     request: &Value,
@@ -78,14 +78,14 @@ pub(super) fn admit_request_tx(
     ))
 }
 
-pub(super) fn report_payload(item: &Item) -> Result<Value> {
+pub(crate) fn report_payload(item: &Item) -> Result<Value> {
     if item.cancel {
         cancelled_report(&skeleton(item)?, "cancelled before publication")
     } else {
         item.terminal.clone().ok_or(Error::Denied)
     }
 }
-pub(super) fn cancel_tx(
+pub(crate) fn cancel_tx(
     tx: &Transaction<'_>,
     w: &Witness,
     cancel: &Value,
@@ -133,7 +133,7 @@ pub(super) fn cancel_tx(
     Ok((state.into(), true))
 }
 
-pub(super) fn complete_tx(
+pub(crate) fn complete_tx(
     tx: &Transaction<'_>,
     w: &Witness,
     report: &Value,
@@ -141,7 +141,7 @@ pub(super) fn complete_tx(
 ) -> Result<(String, bool)> {
     complete_browser_tx(tx, w, report, now, None)
 }
-pub(super) fn complete_browser_tx(
+pub(crate) fn complete_browser_tx(
     tx: &Transaction<'_>,
     w: &Witness,
     report: &Value,
@@ -153,7 +153,7 @@ pub(super) fn complete_browser_tx(
     }
     complete_retained_tx(tx, w, report, now, readiness)
 }
-pub(super) fn complete_retained_tx(
+pub(crate) fn complete_retained_tx(
     tx: &Transaction<'_>,
     w: &Witness,
     report: &Value,

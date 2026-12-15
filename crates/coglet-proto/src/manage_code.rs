@@ -42,7 +42,7 @@ pub fn validate_code(files: &BTreeMap<String, String>, max_bytes: usize) -> Resu
         return Err(PatchError::Invalid("provenance_size"));
     }
     let record = hex::decode(record).map_err(|_| PatchError::Invalid("provenance"))?;
-    let parsed = coglet_router_types::HubBuildRecord::from_cbor(&record)
+    let parsed = coglet_types::HubBuildRecord::from_cbor(&record)
         .map_err(|_| PatchError::Invalid("provenance"))?;
     if parsed
         .to_cbor()

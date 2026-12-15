@@ -1,6 +1,6 @@
 // Former binaries intentionally keep independent fixture modules and state.
 #![allow(clippy::duplicate_mod)]
-extern crate coglet_types_current as coglet_types;
+extern crate coglet_types as coglet_types;
 // Domain harness: keep each former integration binary in its own namespace.
 #[path = "promotion/build.rs"]
 mod build;

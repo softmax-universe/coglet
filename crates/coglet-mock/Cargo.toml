@@ -25,6 +25,7 @@ name = "router2_saturation_peer"
 required-features = ["test-controls"]
 
 [dependencies]
+coglet-common = { path = "../coglet-common", features = ["sqlite"] }
 rusqlite = { version = "0.38", features = ["bundled"] }
 coglet-hub = { path = "../coglet-hub" }
 coglet-proto = { path = "../coglet-proto" }

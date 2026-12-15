@@ -5,12 +5,12 @@
 //! operator. Native replay runs outside Store writers and cannot reach a live
 //! adapter. No socket method, capability grant or permissive default is added.
 use super::{Candidate, hash};
+use crate::gate::{Gate, GateVerdict, prediction::TryPrediction, rehearsal::Episode};
 use crate::kernel::promotion::{
     BuiltCandidate, GateAuthority, GateBinding, GateKind, GateReport, GateRequirement,
     PromotionAuthority, PromotionCaller, TicketLink, TicketRules,
 };
 use crate::{Error, Result, Store};
-use coglet_gate::{Gate, GateVerdict, prediction::TryPrediction, rehearsal::Episode};
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use rusqlite::{TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
@@ -503,7 +503,7 @@ impl Operator {
             .rehearse(&build.wasm, &suite.prediction)
             .map_err(|_| Error::Denied)?;
         let passed = matches!(
-            suite.gate.admit_candidate(coglet_gate::Candidate {
+            suite.gate.admit_candidate(crate::gate::Candidate {
                 wasm: &build.wasm,
                 prediction: Some(&suite.prediction),
                 rehearsal: Some(&evidence),

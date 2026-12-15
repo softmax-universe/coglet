@@ -4,7 +4,7 @@
 //! snapshot at 1e972a7c2f4071af346ba5dc45da1ec6cb7f2f01. It contains only signed
 //! ref and build-record roots and their dependencies: no request, delegation,
 //! method, reply, transfer or ABI roots. Current admission uses current types.
-use coglet_router_types::Value;
+use coglet_types::Value;
 
 const SCHEMA: &str = include_str!("historical_artifact.json");
 
@@ -12,11 +12,11 @@ pub(crate) fn validate(rule: &str, value: &Value) -> Result<(), String> {
     if !matches!(rule, "hub-signed-ref" | "hub-build-record") {
         return Err("not a retained artifact root".into());
     }
-    coglet_router_types::validate_with_schema(SCHEMA, rule, value)
+    coglet_types::validate_with_schema(SCHEMA, rule, value)
 }
 
 pub(crate) fn decode_build_record(raw: &[u8]) -> Result<serde_json::Value, String> {
-    let value = coglet_router_types::decode_profile(raw)?;
+    let value = coglet_types::decode_profile(raw)?;
     validate("hub-build-record", &value)?;
     value.deserialized().map_err(|e| e.to_string())
 }
@@ -108,7 +108,7 @@ mod tests {
         let encode = |v: &serde_json::Value| crate::wire::encode(v).unwrap();
         let raw = encode(&record);
         assert_eq!(decode_build_record(&raw).unwrap(), record);
-        assert!(coglet_router_types::decode("hub-build-record", &raw).is_err());
+        assert!(coglet_types::decode("hub-build-record", &raw).is_err());
         for field in record.as_object().unwrap().keys() {
             let mut bad = record.clone();
             bad.as_object_mut().unwrap().remove(field);

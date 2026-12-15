@@ -56,7 +56,7 @@ not an artificial constraint that forbids tool-first turns.
 
 Regression commands:
 
-    cargo test --locked -p coglet-trace --lib
+    cargo test --locked -p coglet-runtime --lib trace::
     cargo test --locked -p coglet-hub --lib kernel::turn::tests
 
 The hub regression exercises a real loopback HTTP backend delayed by 2000 ms,

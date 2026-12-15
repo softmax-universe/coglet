@@ -112,6 +112,31 @@ final class ContractProfileTests: XCTestCase {
         try next.receive(raw); _ = next.drain(); XCTAssertEqual(backend.calls, 1)
         try next.close()
     }
+    func testRetainedExtensionAdmissionUsesProvisionedProfileAcrossReopenAndDowngrade() throws {
+        let cat = try catalog(), store = Store(), backend = Backend()
+        let selected = try session(store, backend, catalog: cat, profile: .surface02)
+        _ = try negotiate(selected, version: "0.2")
+        let envelope = action()
+        let raw = try SurfaceWire.encode(envelope, from: .runtime, contractProfile: .surface02)
+        let admitted = try XCTUnwrap(SurfaceWire.decode(raw, from: .runtime, contractProfile: .surface02)["body"]?["action"])
+        try selected.receive(raw)
+        let results = try selected.drain().map { try SurfaceWire.decode($0, from: .surface, contractProfile: .surface02) }
+        XCTAssertEqual(results[0]["body"]?["accepted"], .boolean(true))
+        XCTAssertEqual(backend.calls, 1)
+        XCTAssertEqual(try selected.retainedAdmittedActions(), [admitted])
+        XCTAssertEqual(backend.calls, 1)
+        try selected.close()
+
+        let reopened = try session(store, backend, catalog: cat, profile: .surface02)
+        defer { try? reopened.close() }
+        // Retained admissions describe historical effects, not current wire authority.
+        XCTAssertEqual(try reopened.retainedAdmittedActions(), [admitted])
+        XCTAssertEqual(backend.calls, 1)
+        _ = try negotiate(reopened, version: "0.1")
+        XCTAssertEqual(try reopened.retainedAdmittedActions(), [admitted])
+        XCTAssertEqual(backend.calls, 1)
+    }
+
     func testDowngradeKeepsBuiltinAndProvisionedIdentity() throws {
         let cat = try catalog(), store = Store(), backend = Backend()
         let selected = try session(store, backend, catalog: cat, profile: .surface02)

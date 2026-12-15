@@ -711,6 +711,35 @@ fn write_dequeued_frame_before(
     deadline: Option<Instant>,
     native_grant: Option<&crate::surface::NativeFrameGrant>,
 ) -> Result<()> {
+    let scope = session.outbound_task_scope()?;
+    // Only act frames are outbound capability calls; replies and handshake
+    // frames consume no program entitlement. Retained sends are attempts too.
+    let action = crate::profile_codec::decode("surface-message", response)
+        .ok()
+        .is_some_and(|value| match value {
+            coglet_types::Value::Map(fields) => fields.iter().any(|(k, v)| {
+                k == &coglet_types::Value::Text("type".into())
+                    && v == &coglet_types::Value::Text("act".into())
+            }),
+            _ => false,
+        });
+    let scope = scope.filter(|_| action);
+    if let Some(scope) = &scope {
+        scope
+            .admit_outbound("adapter.act", 0)
+            .map_err(|e| format!("task scope: {e:?}"))?;
+    }
+    let deadline = scope
+        .as_ref()
+        .map(|s| s.envelope().budget.deadline)
+        .map_or(deadline, |cutoff| {
+            Some(deadline.map_or(cutoff, |d| d.min(cutoff)))
+        });
+    let check_scope = || {
+        scope.as_ref().map_or(Ok(()), |s| {
+            s.check_active().map_err(|e| format!("task scope: {e:?}"))
+        })
+    };
     let mut frame = Vec::with_capacity(4 + response.len());
     frame.extend_from_slice(&(response.len() as u32).to_be_bytes());
     frame.extend_from_slice(response);
@@ -718,10 +747,16 @@ fn write_dequeued_frame_before(
     if session.publish_receiver_action(response, &mut |action_cutoff, check| {
         let deadline = Some(deadline.map_or(action_cutoff, |cutoff| cutoff.min(action_cutoff)));
         ensure_outbound_deadline(deadline)?;
+        let checked = || {
+            check()?;
+            check_scope()
+        };
         match publication {
-            Some(publication) => publication.send_incoming_action(stream, &frame, deadline, check),
+            Some(publication) => {
+                publication.send_incoming_action(stream, &frame, deadline, &checked)
+            }
             None => crate::native_mcp::send_nonblocking_checked(stream, &frame, || {
-                check()?;
+                checked()?;
                 ensure_outbound_deadline(deadline)
             }),
         }
@@ -746,9 +781,24 @@ fn write_dequeued_frame_before(
                     &acquired
                 };
                 let grant_deadline = session.native_frame_deadline(service, grant)?;
-                authority.send_with_grant_before(stream, &frame, deadline, Some(grant_deadline))
+                authority.send_with_grant_checked(
+                    stream,
+                    &frame,
+                    deadline,
+                    Some(grant_deadline),
+                    &check_scope,
+                )
+            }
+            (Some(publication), _) if scope.is_some() => {
+                publication.send_checked(stream, &frame, deadline, &check_scope)
             }
             (Some(publication), _) => publication.send(stream, &frame, deadline),
+            (None, _) if scope.is_some() => {
+                crate::native_mcp::send_nonblocking_checked(stream, &frame, || {
+                    check_scope()?;
+                    ensure_outbound_deadline(deadline)
+                })
+            }
             (None, _) if guest_read => send_nonblocking_before(stream, &frame, None),
             (None, _) => stream.write_all(&frame).map_err(|e| e.to_string()),
         }
@@ -834,4 +884,102 @@ fn read_exact_until(
         }
     }
     Ok(true)
+}
+
+#[cfg(test)]
+mod task_scope_tests {
+    use super::*;
+    use crate::task_scope::{TaskBudget, TaskScopeRouter};
+    use coglet_llm::{Admission, Completion, Gateway, Route};
+    use serde_json::json;
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn task_scope_tree_cap_actual_writers() {
+        let mut router = TaskScopeRouter::<()>::new(10).unwrap();
+        let (_, root) = router
+            .root(
+                "root".into(),
+                ["adapter.act".into(), "llm.complete".into()].into(),
+                TaskBudget {
+                    max_calls: 5,
+                    max_tokens: 100,
+                    deadline: Instant::now() + Duration::from_secs(60),
+                },
+                1,
+            )
+            .unwrap();
+        let mut leaf = root.clone();
+        for depth in 0..3 {
+            leaf = leaf
+                .child(
+                    format!("child{depth}"),
+                    leaf.envelope().scopes.clone(),
+                    leaf.envelope().budget.clone(),
+                )
+                .unwrap();
+        }
+        let f = outbound_tests::Fixture::with_mcp(false);
+        f.service
+            .lock()
+            .unwrap()
+            .attach_task_scope(leaf.clone())
+            .unwrap();
+        f.gate.enable().unwrap();
+        let session = SurfaceSession::with_service(
+            SurfaceBinding::new(outbound_tests::S.into(), vec![outbound_tests::C.into()]).unwrap(),
+            f.service.clone(),
+        )
+        .unwrap();
+        let mut gateway = Gateway::open(
+            ":memory:",
+            BTreeMap::from([(
+                "subscription".into(),
+                Route {
+                    provider: "offline".into(),
+                    ceiling: 1,
+                },
+            )]),
+        )
+        .unwrap();
+        let mut llm_leaf = root.clone();
+        for depth in 0..3 {
+            llm_leaf = llm_leaf
+                .child(
+                    format!("llm{depth}"),
+                    llm_leaf.envelope().scopes.clone(),
+                    llm_leaf.envelope().budget.clone(),
+                )
+                .unwrap();
+        }
+        gateway
+            .attach_task_scope(outbound_tests::C, llm_leaf, 10)
+            .unwrap();
+        gateway.set_budget(outbound_tests::C, 100).unwrap();
+        let (mut writer, mut peer) = UnixStream::pair().unwrap();
+        let mut llm_calls = 0;
+        for i in 0..4 {
+            gateway.enqueue_at(Admission { coglet: outbound_tests::C, llm_complete_granted: true }, &json!({"id":format!("{i:032x}"),"correlation_id":"c".repeat(32),"capability":"llm.complete","model":"subscription","input":{"prompt":"offline"}}), 0).unwrap();
+            let sent = gateway.dispatch_next(|call| {
+                llm_calls += 1;
+                Ok(Completion { cost: 0, reply: json!({"request_id":call.request["id"],"status":"succeeded","output":{}}) })
+            });
+            assert_eq!(sent.is_ok(), i < 3);
+            let act = crate::cbor(&json!({"type":"act","body":{"grant_epoch":1,"action":{"coglet":outbound_tests::C,"id":format!("{:032x}",i+10),"capability":"expression.set","args":{},"deadline":5000,"correlation_id":"c".repeat(32)}}})).unwrap();
+            let sent = write_dequeued_frame(&mut writer, &session, Some(&f.gate), &act);
+            assert_eq!(sent.is_ok(), i < 2, "{sent:?}");
+            if i < 2 {
+                let mut bytes = vec![0; act.len() + 4];
+                peer.read_exact(&mut bytes).unwrap();
+                assert_eq!(&bytes[4..], &act);
+            }
+        }
+        assert_eq!(llm_calls, 3);
+        assert_eq!(root.usage().unwrap().calls, 5);
+        peer.set_nonblocking(true).unwrap();
+        assert_eq!(
+            peer.read(&mut [0]).unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+    }
 }

@@ -1,5 +1,6 @@
 //! Trusted-local runner component; provenance labels are NOT authorization.
 //! Ordinary runtime transaction custody is required for every file write.
+use beliefs::{BeliefCommand, Claim, Entry, Ledger, Query};
 use coglet_guest_rust::{Context, Event, Host, HostError};
 use coglet_memory::index::{Index, IndexedRecord, MAX_INDEX_BYTES, Origin};
 use serde::{Deserialize, Serialize};
@@ -12,7 +13,8 @@ pub const MAX_INBOX_BYTES: usize = 1024 * 1024;
 pub const MAX_COMMAND_BYTES: usize = 16 * 1024;
 pub const MAX_BATCH: usize = 16;
 pub const MAX_CANDIDATE_BYTES: usize = 64 * 1024;
-pub const MAX_STATE_BYTES: usize = 2 * MAX_INDEX_BYTES + 2 * MAX_CANDIDATE_BYTES + 1024;
+pub const MAX_STATE_BYTES: usize =
+    2 * MAX_INDEX_BYTES + 2 * MAX_CANDIDATE_BYTES + beliefs::MAX_LEDGER_BYTES + 1024;
 pub const CONTRACT_VERSION: u32 = 1;
 
 #[derive(Serialize, Deserialize)]
@@ -22,6 +24,10 @@ struct State {
     next_index: u64,
     index: String,
     candidates: String,
+    /// Append-only belief claims; absent (and byte-identical to older
+    /// snapshots) until the first belief command is committed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    beliefs: Vec<Claim>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -35,6 +41,15 @@ enum Command {
     Query {
         text: String,
         limit: usize,
+    },
+    BeliefAppend {
+        claim: Claim,
+    },
+    BeliefResolve {
+        query: Query,
+    },
+    BeliefDensity {
+        namespace: String,
     },
     Write {
         record: IndexedRecord,
@@ -59,6 +74,8 @@ struct Output {
     version: u32,
     next_index: u64,
     replies: Vec<Reply>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    beliefs: Vec<Entry>,
 }
 fn invalid<T>(_: T) -> HostError {
     HostError::InvalidArgument
@@ -83,36 +100,58 @@ fn command(payload: &Value) -> Result<Command, HostError> {
     {
         return Err(HostError::InvalidArgument);
     }
-    let envelope: Envelope = serde_json::from_value(payload.clone()).map_err(invalid)?;
+    let envelope: Envelope =
+        serde_json::from_slice(&serde_json::to_vec(payload).map_err(invalid)?).map_err(invalid)?;
     if envelope.version != CONTRACT_VERSION {
         return Err(HostError::InvalidArgument);
     }
     Ok(envelope.command)
 }
 
+pub mod beliefs;
 pub mod coworld;
+mod inbox;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod sleep;
+
+fn belief_entry(
+    row: &Value,
+    ledger: &mut Ledger,
+    command: BeliefCommand,
+) -> Result<Entry, HostError> {
+    Ok(Entry {
+        inbox_id: row["id"].as_str().ok_or(HostError::InvalidArgument)?.into(),
+        reply: beliefs::apply(ledger, command),
+    })
+}
 #[cfg_attr(not(feature = "coworld"), coglet_guest_rust::coglet)]
 pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), HostError> {
     if events.is_empty() || events.len() > MAX_BATCH {
         return Err(HostError::ResourceExhausted);
     }
+    let mut ledger = Ledger::new();
     let (mut state, mut index) = match (ctx.read_file(STATE)?, ctx.read_file(CANDIDATES)?) {
         (Some(bytes), Some(candidates)) => {
-            let value = object(&bytes, MAX_STATE_BYTES)?;
-            let state: State = serde_json::from_value(value).map_err(invalid)?;
+            object(&bytes, MAX_STATE_BYTES)?;
+            let state: State = serde_json::from_slice(&bytes).map_err(invalid)?;
             if state.version != CONTRACT_VERSION
                 || serde_json::to_vec(&state).map_err(invalid)? != bytes
             {
                 return Err(HostError::InvalidArgument);
             }
             let index = Index::decode(state.index.as_bytes()).map_err(invalid)?;
-            let output: Output = serde_json::from_value(object(&candidates, MAX_CANDIDATE_BYTES)?)
-                .map_err(invalid)?;
+            ledger = Ledger::from_claims(state.beliefs.clone()).map_err(invalid)?;
+            object(&candidates, MAX_CANDIDATE_BYTES)?;
+            let output: Output = serde_json::from_slice(&candidates).map_err(invalid)?;
             if output.version != CONTRACT_VERSION
                 || output.next_index != state.next_index
                 || state.candidates.as_bytes() != candidates
                 || serde_json::to_vec(&output).map_err(invalid)? != candidates
                 || output.replies.len() > MAX_BATCH
+                || output.beliefs.len() > MAX_BATCH
+                || output.beliefs.iter().any(|e| {
+                    e.inbox_id.len() != 32 || !e.inbox_id.bytes().all(|b| b.is_ascii_hexdigit())
+                })
                 || output.replies.iter().any(|reply| {
                     reply.inbox_id.len() != 32
                         || !reply.inbox_id.bytes().all(|b| b.is_ascii_hexdigit())
@@ -148,6 +187,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     next_index: 0,
                     index: String::new(),
                     candidates: String::new(),
+                    beliefs: Vec::new(),
                 },
                 index,
             )
@@ -156,19 +196,10 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
     };
     let mut changed = state.index.is_empty();
     let mut replies = Vec::new();
+    let mut belief_replies = Vec::new();
     // The inbox cannot rotate. Validate restore cursor even on manage/duplicate wakes.
-    let inbox = {
-        let bytes = ctx.read_file("/data/inbox.jsonl")?.unwrap_or_default();
-        if bytes.len() > MAX_INBOX_BYTES {
-            return Err(HostError::ResourceExhausted);
-        }
-        if !bytes.is_empty() && !bytes.ends_with(b"\n") {
-            return Err(HostError::InvalidArgument);
-        }
-        bytes
-    };
-    let lines: Vec<&[u8]> = inbox.split(|b| *b == b'\n').collect();
-    if state.next_index > (lines.len() - 1) as u64 {
+    let (line_count, lines) = inbox::announced_rows(ctx, events)?;
+    if state.next_index > line_count {
         return Err(HostError::InvalidArgument);
     }
     for event in events {
@@ -184,11 +215,9 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
             .and_then(coglet_types::Value::as_integer)
             .and_then(|i| u64::try_from(i).ok())
             .ok_or(HostError::InvalidArgument)?;
-        let line = lines
-            .get(usize::try_from(position).map_err(invalid)?)
-            .ok_or(HostError::InvalidArgument)?;
+        let line = lines.get(&position).ok_or(HostError::InvalidArgument)?;
         let row = object(line, MAX_COMMAND_BYTES)?;
-        if serde_json::to_vec(&row).map_err(invalid)? != *line {
+        if serde_json::to_vec(&row).map_err(invalid)? != **line {
             return Err(HostError::InvalidArgument);
         }
         let wire = coglet_types::Value::serialized(&row).map_err(invalid)?;
@@ -230,6 +259,21 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     candidates,
                 });
             }
+            Command::BeliefAppend { claim } => belief_replies.push(belief_entry(
+                &row,
+                &mut ledger,
+                BeliefCommand::Append(Box::new(claim)),
+            )?),
+            Command::BeliefResolve { query } => belief_replies.push(belief_entry(
+                &row,
+                &mut ledger,
+                BeliefCommand::Resolve(query),
+            )?),
+            Command::BeliefDensity { namespace } => belief_replies.push(belief_entry(
+                &row,
+                &mut ledger,
+                BeliefCommand::Density(namespace),
+            )?),
             Command::Write {
                 record,
                 expected_revision,
@@ -250,10 +294,12 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
     }
     if changed {
         state.index = String::from_utf8(index.encode().map_err(invalid)?).map_err(invalid)?;
+        state.beliefs = ledger.claims().to_vec();
         let output = serde_json::to_vec(&Output {
             version: CONTRACT_VERSION,
             next_index: state.next_index,
             replies,
+            beliefs: belief_replies,
         })
         .map_err(invalid)?;
         if output.len() > MAX_CANDIDATE_BYTES {

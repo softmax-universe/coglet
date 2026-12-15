@@ -24,7 +24,8 @@ cargo build --locked -p coglet-mock --example app_surface_peer
 SOFTMAX_APP_PEER="$PWD/target/debug/examples/app_surface_peer" \
   uv run --python 3.12 --with-requirements apps/softmax-mac/Surface/requirements.txt \
   python -m unittest discover -s conformance/softmax_app_settings_safety -v
-python3 apps/softmax-mac/scripts/tests/test_settings_safety_policy.py
 ```
+
+Native Settings policy XCTests live in `SettingsPolicyTests` (`SoftmaxStatusMenuTests`).
 
 Native evidence is produced by `SettingsSafetyWireTests` in the existing macOS app test scheme. Public evidence contains wire observations, sanitized command metadata, result hashes and boolean native witnesses, never the private secure input or credential fixtures. The Release whole-bundle audit checks the new witness markers are absent, with Debug positive controls.

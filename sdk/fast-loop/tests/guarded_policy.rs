@@ -1,4 +1,132 @@
 use coglet_fast_loop::policy::*;
+
+fn inbox_event(
+    d: &GuardedLoop<Counter>,
+    h: &mut MemoryHost,
+    sender: &str,
+    kind: &str,
+    payload: Value,
+) -> Result<(), HostError> {
+    let index = h
+        .files
+        .get(INBOX_PATH)
+        .map_or(0, |b| b.iter().filter(|b| **b == b'\n').count());
+    let row = json!({"index":index,"id":format!("{:032x}",index+100),"sender":sender,"event":{
+        "source":sender,"kind":kind,"seq":index+1,"logical_time":1,
+        "correlation_id":"00000000000000000000000000000001","payload":payload}});
+    let bytes = h.files.entry(INBOX_PATH.into()).or_default();
+    bytes.extend(serde_json::to_vec(&row).unwrap());
+    bytes.push(b'\n');
+    d.wake(
+        &mut Context::new(h, 1, 1, 42),
+        &[event("runtime.inbox", json!({"index":index}))],
+    )
+}
+#[test]
+fn global_never_happen_triggers_without_pending_action_and_survives_verified_prediction() {
+    for pending in [false, true] {
+        let d = driver();
+        let mut h = MemoryHost::default();
+        inbox_event(&d,&mut h,AUTH,POLICY_INSTALL_KIND,json!({"version":1,"policy":1,
+            "slow_required":[],"set_aside":[],"not_expected":[{"predicate":"Equals","pointer":"/count","value":1}]})).unwrap();
+        if pending {
+            tick(&d, &mut h, 1, 0);
+        }
+        tick(&d, &mut h, 2, 1);
+        let s = state(&h);
+        assert!(s.invariant_surprise);
+        assert!(s.last_surprise.unwrap().not_expected.is_some());
+        assert!(!h.calls.contains(&Operation::Emit));
+        if pending {
+            assert_eq!(s.forbidden_actions.len(), 1);
+            tick(&d, &mut h, 3, 0);
+            assert!(!h.calls.contains(&Operation::Emit));
+        }
+    }
+}
+#[test]
+fn global_invariants_are_bounded_and_foreign_installs_cannot_set_them() {
+    for n in [12, 13] {
+        let d = driver();
+        let mut h = MemoryHost::default();
+        let invariants = vec![json!({"predicate":"Present","pointer":"/bad"}); n];
+        assert_eq!(
+            inbox_event(
+                &d,
+                &mut h,
+                AUTH,
+                POLICY_INSTALL_KIND,
+                json!({"version":1,"policy":1,
+            "slow_required":[],"set_aside":[],"not_expected":invariants})
+            )
+            .is_ok(),
+            n == 12
+        );
+    }
+}
+#[test]
+fn set_aside_requires_authenticated_inbox_and_is_cumulative_and_replay_safe() {
+    let d = driver();
+    let mut h = MemoryHost::default();
+    install(&d, &mut h, 0, 1, json!([]), json!([]), AUTH);
+    d.wake(
+        &mut Context::new(&mut h, 1, 1, 42),
+        &[event(SET_ASIDE_KIND, json!({"ids":["increment"]}))],
+    )
+    .unwrap();
+    assert!(state(&h).set_aside_ids.is_empty());
+    inbox_event(&d, &mut h, ME, SET_ASIDE_KIND, json!({"ids":["increment"]})).unwrap();
+    assert!(state(&h).set_aside_ids.is_empty());
+    inbox_event(
+        &d,
+        &mut h,
+        AUTH,
+        SET_ASIDE_KIND,
+        json!({"ids":["increment","increment"]}),
+    )
+    .unwrap();
+    assert_eq!(state(&h).set_aside_ids, vec!["increment"]);
+    install(&d, &mut h, 10, 1, json!([]), json!([]), AUTH);
+    tick(&d, &mut h, 11, 0);
+    assert!(!h.calls.contains(&Operation::Emit));
+    assert_eq!(state(&h).set_aside_ids, vec!["increment"]);
+}
+#[test]
+fn tried_kind_blocks_argument_tweaking_across_policy_installs_in_named_situation() {
+    let d = driver();
+    let mut h = MemoryHost::default();
+    for n in 0..3 {
+        install(&d, &mut h, n * 3, n as i64 + 1, json!([]), json!([]), AUTH);
+        d.wake(
+            &mut Context::new(&mut h, 1, 1, 42),
+            &[event(
+                "counter.state",
+                json!({"count":0,"situation":"stuck"}),
+            )],
+        )
+        .unwrap();
+        d.wake(
+            &mut Context::new(&mut h, 2, 2, 42),
+            &[event(
+                "counter.state",
+                json!({"count":0,"situation":"stuck"}),
+            )],
+        )
+        .unwrap();
+    }
+    install(&d, &mut h, 20, 100, json!([]), json!([]), AUTH);
+    h.calls.clear();
+    d.wake(
+        &mut Context::new(&mut h, 3, 3, 42),
+        &[event(
+            "counter.state",
+            json!({"count":0,"situation":"stuck"}),
+        )],
+    )
+    .unwrap();
+    assert!(!h.calls.contains(&Operation::Emit));
+}
+
 use coglet_fast_loop::{Budget, Exhausted};
 use coglet_guest_rust::{Context, Event, Host, HostError, Operation};
 use serde_json::{Value, json};

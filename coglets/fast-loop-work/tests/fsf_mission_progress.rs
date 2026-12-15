@@ -83,6 +83,31 @@ impl Rig {
         serde_json::from_slice(&self.sim.files[mission::STATE]).unwrap()
     }
 }
+#[test]
+fn verified_control_transition_audits_tautology_and_replayed_or_foreign_controls_do_not_count() {
+    let mut r = Rig::new();
+    r.sim.files.insert(mission::CONFIG.into(),serde_json::to_vec(&json!({"coglet":SLOW,"fast":FAST,"planner":PLAN,"window_steps":64,"window_us":1000000})).unwrap());
+    let tasks: Vec<Value> = (0..25)
+        .map(|n| json!({"id":format!("t{n}"),"skill":"place"}))
+        .collect();
+    r.intent("replace", "a", json!(tasks));
+    r.control(control("acquired", "a", 1, 0));
+    for n in 1..=21 {
+        let mut p = control("verified", "a", 1, n);
+        p["receipt_id"] = json!(format!("{n:032x}"));
+        p["evidence"] = json!({"placed":0});
+        p["transition"] = json!({"command":if n==1 {"clock"}else{"place"},
+            "expected":{"predicate":"Changed","pointer":if n==1 {"/tick"}else{"/placed"}},
+            "before":{"tick":n,"placed":0},"after":{"tick":n+1,"placed":1}});
+        assert!(r.send(PLAN, "slow.control", p.clone()).unwrap().is_empty());
+        let out = r.control(p.clone());
+        assert_eq!(cap(&out, "goal.audit"), n == 21);
+        r.control(p);
+    }
+    let w = r.state().active.unwrap().watchdog;
+    assert!(w.audited);
+    assert_eq!(w.tautologies, vec!["clock"]);
+}
 fn tasks() -> Value {
     json!([{"id":"one","skill":"place"},{"id":"two","skill":"place"}])
 }

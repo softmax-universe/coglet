@@ -214,8 +214,9 @@ fn bounded_prompt_uses_only_selected_context_and_a_byte_identical_prefix() {
     assert_eq!(r.requests.len(), 9);
     let prefix = r.requests[0].input["system"].as_text().unwrap();
     assert!(prefix.contains(r#""stop""#));
-    for req in &r.requests {
-        assert_eq!(req.input.len(), 2);
+    for (index, req) in r.requests.iter().enumerate() {
+        assert_eq!(req.input.len(), 3);
+        assert_eq!(req.input["asked_again"].as_bool(), Some(index >= 5));
         assert_eq!(req.input["system"].as_text(), Some(prefix));
         assert!(prefix.len() + req.input["user"].as_text().unwrap().len() <= 10_000);
     }

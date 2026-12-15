@@ -1,8 +1,33 @@
 {
   "version": "1.0",
   "id": "coglet:1111111111111111111111111111111111111111111111111111111111111111",
-  "subscriptions": ["many.submit", "many.cancel", "worker.receipt"],
-  "required_capabilities": ["worker.assign", "worker.cancel", "many.report"],
+  "subscriptions": [
+    "many.submit",
+    "many.cancel",
+    "worker.receipt",
+    "actor.assign_program",
+    "actor.replace_program",
+    "actor.interrupt",
+    "actor.steer",
+    "actor.stop"
+  ],
+  "required_capabilities": [
+    "worker.assign",
+    "worker.cancel",
+    "many.report",
+    "actor.assign_program",
+    "actor.replace_program",
+    "actor.interrupt",
+    "actor.steer",
+    "actor.stop"
+  ],
   "exclusive_outputs": [],
-  "budgets": {"compute": 10000000, "compute_mode": "wamr-2.4.3-fast-cumulative-v1", "memory_pages": 256, "wall_time_us": 1000000, "max_events": 64, "host_bytes": 1048576}
+  "budgets": {
+    "compute": 10000000,
+    "compute_mode": "wamr-2.4.3-fast-cumulative-v1",
+    "memory_pages": 256,
+    "wall_time_us": 1000000,
+    "max_events": 64,
+    "host_bytes": 1048576
+  }
 }

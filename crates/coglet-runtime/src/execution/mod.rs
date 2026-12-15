@@ -104,8 +104,8 @@ pub mod browser_provider_native;
 mod browser_provider_signed_fixture;
 #[cfg(feature = "device")]
 mod browser_report;
-#[cfg(feature = "device")]
 mod browser_result;
+pub use browser_result::{BrowserProviderRoute, BrowserTerminal, BrowserTerminalReason};
 #[cfg(feature = "device")]
 pub(crate) mod browser_router_session;
 #[cfg(feature = "device")]
@@ -385,6 +385,7 @@ mod wal_runtime_growth_tests;
 /// Serial durable coordinator. Admission and consumption commit host metadata
 /// together with files/journal; dispatchers may observe only committed state.
 pub struct RuntimeService {
+    pub(crate) task_scope: Option<crate::task_scope::TaskScope>,
     #[cfg(feature = "device")]
     pub(crate) transcript_export: crate::transcript_export::Slot,
     pub(crate) surface_commit_gate: std::sync::Arc<std::sync::Mutex<()>>,

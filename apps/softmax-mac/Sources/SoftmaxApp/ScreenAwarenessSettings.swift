@@ -8,19 +8,25 @@ struct ScreenAwarenessSettings: View {
     let permitsPermissionRequests: Bool
     let registry: ControlRegistry
     let failure: (ControlRegistryFailure) -> Void
+    let refreshPermissions: () -> Void
     @State private var busy = false
     @State private var denied = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Screen awareness").softmaxFont(SoftmaxDesignTokens.fontBody, weight: .semibold)
-            Text("Allow on-demand screen capture until the runtime session ends. Softmax and its overlays are excluded. Disabling purges cached frames; after a runtime restart or relaunch, enable again here.")
+        Group {
+            Text("Allow on-demand screen capture until the runtime session ends.")
+                .modifier(SettingsBodyText())
+            Text("Softmax and its overlays are excluded. Disabling clears cached frames.")
+                .modifier(SettingsBodyText())
+            Text("After restarting the runtime or relaunching Softmax, enable again here.")
+                .modifier(SettingsBodyText())
             HStack {
                 Button("Enable Screen Awareness…") {
                     guard permitsPermissionRequests else { return }
                     busy = true
                     Task { @MainActor in
                         denied = !(await adapter.requestUserOptInPermission())
+                        refreshPermissions()
                         busy = false
                     }
                 }
@@ -41,6 +47,7 @@ struct ScreenAwarenessSettings: View {
             .disabled(busy)
             if denied {
                 Text("Screen Recording permission was not granted. Enable it in macOS System Settings, then try again here.")
+                    .modifier(SettingsBodyText())
             }
         }
         .softmaxFont(SoftmaxDesignTokens.fontBody)
@@ -52,8 +59,6 @@ struct ScreenAwarenessSettings: View {
 @MainActor private extension View {
     func nativeScreenSetting(id: String, registry: ControlRegistry, label: String,
                              failure: @escaping (ControlRegistryFailure) -> Void) -> some View {
-        coglet(id: id, registry: registry, window: "settings", route: "privacy", role: "button", label: label,
-            sensitive: true, verbs: ["press"], value: { .map([.init("kind", .text("redacted"))]) }, failure: failure,
-            invoke: { _ in throw ControlRegistryFailure.unsupported })
+        localOnlySetting(id: id, registry: registry, route: "privacy", label: label, failure: failure)
     }
 }

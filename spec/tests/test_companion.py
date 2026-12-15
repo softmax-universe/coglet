@@ -18,6 +18,13 @@ from build_companion import BINDINGS, CATALOGS, FAMILIES, outputs
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'sdk/surface-python'))
 from coglet_surface.codec import decode, validate  # noqa: E402
+sys.path.insert(0, str(ROOT / 'codegen'))
+from cddl import parse_files  # noqa: E402
+from contracts import schema_paths  # noqa: E402
+
+# Spec proof covers every generated companion family, including Swift/Rust-only
+# macos and mcp. Adapter emit is covered by each target's fixture suite.
+FULL_RULES = parse_files({p.stem: p.read_text() for p in schema_paths(ROOT)})
 
 FROZEN = ['spec/capabilities/bindings.json', 'spec/capabilities/bindings.md',
           'spec/conventions.md', 'spec/abi.md']
@@ -88,7 +95,7 @@ class CompanionTests(unittest.TestCase):
                     try: oracles[rule].validate_cbor(cbor2.dumps(value)); cd = True
                     except ValidationError: cd = False
                     self.assertEqual(cd, valid, 'CDDL')
-                    try: validate(rule, value); gen = True
+                    try: validate(rule, value, schema=FULL_RULES); gen = True
                     except ValueError: gen = False
                     self.assertEqual(gen, valid, 'generated codec')
                     if valid: self.assertEqual(cbor2.dumps(value, canonical=True).hex(), case['cbor_hex'])

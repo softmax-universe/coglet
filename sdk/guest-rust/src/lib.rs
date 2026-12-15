@@ -2,6 +2,10 @@
 //! No ambient time or randomness is used; contexts receive recorded runtime inputs.
 #[cfg(feature = "database")]
 pub mod database;
+pub mod explicit_state;
+
+pub mod composite_score;
+pub mod decision;
 
 #[cfg(feature = "async-read")]
 pub use coglet_types::staged_read::Request as ReadRequest;

@@ -71,6 +71,69 @@ fn backchannel_item_is_original_action_id_not_native_token() {
 }
 
 #[test]
+fn stale_barge_in_position_preserves_stop_reconciliation() {
+    let mut r = Rig::new();
+    r.connect();
+    assert_eq!(
+        accepted(
+            &r.act(
+                7,
+                "speech.speak_chunk",
+                json!({"stream":hid(50),"chunk":0,"text":"hello","final":true}),
+            )[0]
+        ),
+        Some(true)
+    );
+    let request = r.backend.executed()[0].clone();
+    r.backend.native(Native::SpeechStart {
+        utterance: hid(100),
+        position_ms: 0,
+    });
+    r.backend.native(Native::Position {
+        stream: hid(50),
+        chunk: 0,
+        item: request.wire_id.clone(),
+        played_ms: 40,
+        position_ms: 100,
+        state: "playing".into(),
+    });
+    let out = r.tick();
+    assert_eq!(
+        events(&out, "speech.position")[0]["body"]["payload"]["position_ms"],
+        100
+    );
+    r.backend.native(Native::BargeIn {
+        utterance: hid(100),
+        stream: hid(50),
+        item: request.wire_id,
+        played_ms: 50,
+        position_ms: 90,
+        reflex: "stopped".into(),
+    });
+    let out = r.tick();
+    let barge_in = events(&out, "speech.barge_in");
+    assert_eq!(barge_in.len(), 1);
+    assert_eq!(barge_in[0]["body"]["payload"]["position_ms"], 100);
+    assert_eq!(barge_in[0]["body"]["payload"]["played_ms"], 50);
+    assert_eq!(barge_in[0]["body"]["payload"]["item"], hid(7));
+    let cancelled = outcomes(&out);
+    assert_eq!(cancelled.len(), 1);
+    assert_eq!(cancelled[0]["body"]["payload"]["id"], hid(7));
+    assert_eq!(status(cancelled[0]), "cancelled");
+    assert_eq!(r.backend.cancelled(), [hid(7)]);
+    r.backend.complete(&request.id, Ok(()));
+    assert!(
+        outcomes(&r.tick()).is_empty(),
+        "late success must remain fenced"
+    );
+    assert!(
+        outcomes(&r.tick()).is_empty(),
+        "cancellation must be terminal exactly once"
+    );
+    assert_eq!(r.backend.cancelled(), [hid(7)]);
+}
+
+#[test]
 fn reused_owner_scoped_wire_id_remains_bound_to_its_stream_and_native_token() {
     let mut r = Rig::with(Opts {
         bound_c: true,

@@ -152,7 +152,8 @@ final class SessionTests: XCTestCase {
             XCTAssertEqual(persisted["records"]?.arrayValue, nil)
             guard case .map(let rows) = persisted["records"] else { return XCTFail("no durable admission") }
             XCTAssertEqual(rows.count, 1)
-            XCTAssertEqual(rows[0].value["accept"]?["accepted"], .boolean(true))
+            let durable = try SurfaceLedger(store: store, identity: identity)
+            XCTAssertEqual(durable.records[owner + "/" + requestID]?.accept["accepted"], .boolean(true))
         }
         let bytes = try action()
         try session.receive(bytes)

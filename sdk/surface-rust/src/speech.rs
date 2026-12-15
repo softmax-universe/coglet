@@ -616,7 +616,9 @@ impl SpeechState {
                     }
                     _ => return self.discard("barge-in item unknown or regressed"),
                 }
-                self.stream_position
+                // Preserve the stream watermark while still forwarding the applied reflex.
+                let position_ms = *self
+                    .stream_position
                     .entry(stream.clone())
                     .and_modify(|p| *p = (*p).max(position_ms))
                     .or_insert(position_ms);
@@ -730,6 +732,64 @@ mod tests {
             .check("speech.speak_chunk", C, &chunk(&st, 70, false), None, &[])
             .unwrap_err();
         assert_eq!(e.code, crate::error::Code::Conflict);
+    }
+
+    #[test]
+    fn barge_in_emits_monotonic_stream_position() {
+        for (reported, expected) in [(90, 100), (100, 100), (110, 110)] {
+            let mut sp = SpeechState::default();
+            let stream = sid(1);
+            let item = sid(2);
+            let utterance = sid(3);
+            sp.admit("speech.speak_chunk", C, &item, &chunk(&stream, 0, true), 0);
+            sp.normalize(Native::SpeechStart {
+                utterance: utterance.clone(),
+                position_ms: 0,
+            });
+            assert!(matches!(
+                sp.normalize(Native::Position {
+                    stream: stream.clone(),
+                    chunk: 0,
+                    item: item.clone(),
+                    played_ms: 40,
+                    position_ms: 100,
+                    state: "playing".into(),
+                }),
+                Normalized::Event { .. }
+            ));
+            let Normalized::Event {
+                kind,
+                payload,
+                owner,
+            } = sp.normalize(Native::BargeIn {
+                utterance: utterance.clone(),
+                stream: stream.clone(),
+                item: item.clone(),
+                played_ms: 50,
+                position_ms: reported,
+                reflex: "stopped".into(),
+            })
+            else {
+                panic!("stale stream position must not discard an applied reflex");
+            };
+            assert_eq!(kind, "speech.barge_in");
+            assert_eq!(owner.as_deref(), Some(C));
+            assert_eq!(payload["position_ms"], expected);
+            assert_eq!(payload["played_ms"], 50);
+            assert_eq!(sp.stream_position[&stream], expected);
+            // Clamping the stream clock must not relax the independent item clock.
+            assert!(matches!(
+                sp.normalize(Native::BargeIn {
+                    utterance,
+                    stream,
+                    item,
+                    played_ms: 49,
+                    position_ms: expected + 1,
+                    reflex: "stopped".into(),
+                }),
+                Normalized::Discarded("barge-in item unknown or regressed")
+            ));
+        }
     }
 
     #[test]

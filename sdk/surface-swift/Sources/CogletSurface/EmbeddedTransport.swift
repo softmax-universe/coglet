@@ -29,7 +29,12 @@ public final class EmbeddedSurfaceTransport {
         self.version = SurfaceTransportVersion(contractProfile)
         var link: OpaquePointer?
         let result = abi.open(1, &link)
-        guard result == 0, let link else { throw SurfaceFailure.protocolViolation("ABI open failed: \(result)") }
+        guard result == 0, let link else {
+            // A failed open may still return an owned link. It never reaches
+            // handle, so release it here rather than relying on deinit.
+            if let link { abi.close(link) }
+            throw SurfaceFailure.protocolViolation("ABI open failed: \(result)")
+        }
         handle = link
     }
     deinit { close() }

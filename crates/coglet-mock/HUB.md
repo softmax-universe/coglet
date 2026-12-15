@@ -46,7 +46,7 @@ CARGO_PROFILE_TEST_DEBUG=0` for all commands in a verification run.
 ```
 cargo test --locked -p coglet-mock --test hub
 python3 crates/coglet-mock/test_hub_launcher.py
-python3 crates/coglet-mock/run_hub_conformance.py
+python3 crates/coglet-mock/run_router2_conformance.py
 cargo test --locked --workspace -j 2
 cargo clippy --locked --workspace --all-targets -j 2 -- -D warnings
 cargo fmt --all -- --check

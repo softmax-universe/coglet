@@ -94,7 +94,7 @@ pub struct ActionRecord {
     pub request: Option<String>,
 }
 
-pub(super) fn initialize(db: &Connection) -> Result<()> {
+pub(crate) fn initialize(db: &Connection) -> Result<()> {
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS work_adapter_surfaces(
             surface TEXT PRIMARY KEY NOT NULL, role TEXT NOT NULL, coglet TEXT NOT NULL,
@@ -154,7 +154,7 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn reserve_seq_in(tx: &Transaction<'_>, surface: &str, count: u64) -> Result<u64> {
+pub(crate) fn reserve_seq_in(tx: &Transaction<'_>, surface: &str, count: u64) -> Result<u64> {
     if count == 0 || count > MAX_SEQ_RESERVE {
         return Err(Error::Invalid);
     }
@@ -180,7 +180,7 @@ pub(super) fn reserve_seq_in(tx: &Transaction<'_>, surface: &str, count: u64) ->
 
 /// Validate the administrator-pinned session epoch without treating it as an
 /// operation grant. Actual receiver admission independently checks those grants.
-pub(super) fn check_event_epoch(
+pub(crate) fn check_event_epoch(
     tx: &Transaction<'_>,
     surface: &str,
     role: WorkRole,
@@ -243,7 +243,7 @@ fn load_epoch(tx: &Transaction<'_>, surface: &str, epoch: u64) -> Result<Option<
     .map(|b| Ok(serde_json::from_str(&b)?))
     .transpose()
 }
-pub(super) fn check_executor_epoch_tx(
+pub(crate) fn check_executor_epoch_tx(
     tx: &Transaction<'_>,
     pin: &AdapterEpoch,
     w: &Witness,
@@ -545,7 +545,7 @@ impl Store {
         )
     }
 
-    pub(super) fn work_adapter_act_inner(
+    pub(crate) fn work_adapter_act_inner(
         &mut self,
         surface: &str,
         w: &Witness,

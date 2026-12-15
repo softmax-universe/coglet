@@ -2,6 +2,7 @@
 """Comprehensive unit tests for Rust & Conformance deterministic tree-hash & merge_group reuse."""
 from __future__ import annotations
 
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import io
 import json
 import os
@@ -9,14 +10,93 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ci_tree_hash as cth  # noqa: E402
-from test_softmax_mac_tree_hash import _MockGitHubServer  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+class _MockGitHubServer:
+    """Two local HTTP servers simulating api.github.com and cross-origin blob storage."""
+
+    def __init__(self):
+        self.routes: dict[str, tuple[int, dict | bytes, dict[str, str]]] = {}
+        self.blob_requests: list[dict[str, str]] = []
+        self.api_requests: list[dict[str, str]] = []
+        parent = self
+
+        class ApiHandler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                parent.api_requests.append(
+                    {"path": self.path, "auth": self.headers.get("Authorization", "")}
+                )
+                entry = parent.routes.get(self.path)
+                if entry is None:
+                    self.send_response(404)
+                    self.end_headers()
+                    self.wfile.write(b'{"message":"not found"}')
+                    return
+                status, body, extra_headers = entry
+                self.send_response(status)
+                for k, v in extra_headers.items():
+                    self.send_header(k, v)
+                if isinstance(body, dict):
+                    raw = json.dumps(body).encode("utf-8")
+                    self.send_header("Content-Type", "application/json")
+                else:
+                    raw = body
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def log_message(self, fmt, *args):
+                return
+
+        class BlobHandler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                auth = self.headers.get("Authorization", "")
+                parent.blob_requests.append({"path": self.path, "auth": auth})
+                # Simulate Azure Blob Storage rejecting leaked GitHub Bearer tokens!
+                if auth:
+                    self.send_response(400)
+                    self.end_headers()
+                    self.wfile.write(b"AuthenticationFailed: Authorization header not allowed")
+                    return
+                entry = parent.routes.get(f"blob:{self.path}")
+                if entry is None:
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+                status, body, extra_headers = entry
+                self.send_response(status)
+                for k, v in extra_headers.items():
+                    self.send_header(k, v)
+                self.end_headers()
+                self.wfile.write(body if isinstance(body, bytes) else json.dumps(body).encode())
+
+            def log_message(self, fmt, *args):
+                return
+
+        self.api_httpd = HTTPServer(("127.0.0.1", 0), ApiHandler)
+        self.blob_httpd = HTTPServer(("127.0.0.1", 0), BlobHandler)
+        self.api_base = f"http://127.0.0.1:{self.api_httpd.server_port}"
+        self.blob_base = f"http://127.0.0.1:{self.blob_httpd.server_port}"
+        self._t1 = threading.Thread(target=self.api_httpd.serve_forever, daemon=True)
+        self._t2 = threading.Thread(target=self.blob_httpd.serve_forever, daemon=True)
+
+    def __enter__(self):
+        self._t1.start()
+        self._t2.start()
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        self.api_httpd.shutdown()
+        self.blob_httpd.shutdown()
+        self.api_httpd.server_close()
+        self.blob_httpd.server_close()
 
 
 def _make_attestation_zip(payload: dict) -> bytes:

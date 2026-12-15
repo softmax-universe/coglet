@@ -135,55 +135,7 @@ def _compile_swift_ir(rules, codec='CBORCodec', message_protocol='CBORMessage'):
             return '[CBORMapEntry]'
         raise ValueError('unsupported Swift op ' + op)
 
-    def literal(v):
-        if v is None:
-            return '.null'
-        if type(v) is bool:
-            return '.boolean(' + str(v).lower() + ')'
-        if isinstance(v, str):
-            return '.text(' + quote(v) + ')'
-        return ('.negative(' if v < 0 else '.unsigned(') + str(v) + ')'
-
-    def schema(n):
-        op = n['op']
-
-        def bound(value):
-            return 'nil' if value is None else str(value)
-
-        def fields():
-            return '[' + ', '.join('.init(name: ' + quote(f['name']) + ', optional: ' + str(f['optional']).lower() + ', node: ' + schema(f['type']) + ')' for f in n['fields']) + ']'
-
-        if op == 'intersection':
-            return '.intersection([' + ', '.join(map(schema, n['items'])) + '])'
-        if op == 'default':
-            # Default is metadata, never a wire insertion or type broadening.
-            return '.defaultValue(' + schema(n['item']) + ')'
-        if op == 'tuple':
-            return '.tuple([' + ', '.join(f'.init(min: {v["min"]}, max: {bound(v.get("max"))}, node: {schema(v["type"])})' for v in n['items']) + '])'
-        if op == 'ref':
-            return '.reference(' + quote(n['name']) + ')'
-        if op == 'literal':
-            return '.literal(' + literal(n['value']) + ')'
-        if op == 'primitive':
-            return '.text' if n['name'] == 'tstr' else '.literal(.null)' if n['name'] == 'null' else '.boolean'
-        if op == 'range':
-            return '.range(' + literal(n['min']) + ', ' + literal(n['max']) + ')'
-        if op == 'regexp':
-            return '.regexp(' + quote(n['pattern']) + ')'
-        if op == 'size':
-            return f'.size({n["min"]}, {n["max"]})'
-        if op == 'array':
-            return f'.boundedArray({n["min"]}, {bound(n.get("max"))}, {schema(n["item"])})'
-        if op == 'map':
-            return f'.boundedMap({n.get("min", 0)}, {bound(n.get("max"))}, {schema(n.get("key", {"op": "primitive", "name": "tstr"}))}, {schema(n["item"])})'
-        if op == 'union':
-            return '.union([' + ', '.join(map(schema, n['items'])) + '])'
-        if op == 'record':
-            if 'rest' in n:
-                rest = n['rest']
-                return f'.openRecord({fields()}, {rest["min"]}, {bound(rest.get("max"))}, {schema(rest.get("key", {"op": "primitive", "name": "tstr"}))}, {schema(rest["item"])})'
-            return '.record(' + fields() + ')'
-        raise ValueError(op)
+    schema = _schema_emitter()
 
     type_blocks = {}
     index = 0
@@ -271,25 +223,71 @@ def _shard_stem(ns, part_index, total_parts):
     return f'Types_{safe}_{part_index + 1}'
 
 
+def _schema_emitter():
+    def literal(v):
+        if v is None:
+            return '.null'
+        if type(v) is bool:
+            return '.boolean(' + str(v).lower() + ')'
+        if isinstance(v, str):
+            return '.text(' + quote(v) + ')'
+        return ('.negative(' if v < 0 else '.unsigned(') + str(v) + ')'
+
+    def schema(n):
+        op = n['op']
+
+        def bound(value):
+            return 'nil' if value is None else str(value)
+
+        def fields():
+            return '[' + ', '.join('.init(name: ' + quote(f['name']) + ', optional: ' + str(f['optional']).lower() + ', node: ' + schema(f['type']) + ')' for f in n['fields']) + ']'
+
+        if op == 'intersection':
+            return '.intersection([' + ', '.join(map(schema, n['items'])) + '])'
+        if op == 'default':
+            # Default is metadata, never a wire insertion or type broadening.
+            return '.defaultValue(' + schema(n['item']) + ')'
+        if op == 'tuple':
+            return '.tuple([' + ', '.join(f'.init(min: {v["min"]}, max: {bound(v.get("max"))}, node: {schema(v["type"])})' for v in n['items']) + '])'
+        if op == 'ref':
+            return '.reference(' + quote(n['name']) + ')'
+        if op == 'literal':
+            return '.literal(' + literal(n['value']) + ')'
+        if op == 'primitive':
+            return '.text' if n['name'] == 'tstr' else '.literal(.null)' if n['name'] == 'null' else '.boolean'
+        if op == 'range':
+            return '.range(' + literal(n['min']) + ', ' + literal(n['max']) + ')'
+        if op == 'regexp':
+            return '.regexp(' + quote(n['pattern']) + ')'
+        if op == 'size':
+            return f'.size({n["min"]}, {n["max"]})'
+        if op == 'array':
+            return f'.boundedArray({n["min"]}, {bound(n.get("max"))}, {schema(n["item"])})'
+        if op == 'map':
+            return f'.boundedMap({n.get("min", 0)}, {bound(n.get("max"))}, {schema(n.get("key", {"op": "primitive", "name": "tstr"}))}, {schema(n["item"])})'
+        if op == 'union':
+            return '.union([' + ', '.join(map(schema, n['items'])) + '])'
+        if op == 'record':
+            if 'rest' in n:
+                rest = n['rest']
+                return f'.openRecord({fields()}, {rest["min"]}, {bound(rest.get("max"))}, {schema(rest.get("key", {"op": "primitive", "name": "tstr"}))}, {schema(rest["item"])})'
+            return '.record(' + fields() + ')'
+        raise ValueError(op)
+
+    return schema
+
+
 def generate_swift_files(rules):
     """Emit deterministic multi-file Swift module sources keyed by filename."""
-    names, definitions, inline_parents, type_blocks, schema_exprs = _compile_swift_ir(rules)
-
-    # Resolve every definition's owning namespace (inline types follow their parent).
-    def root_rule(key):
-        while key in inline_parents:
-            key = inline_parents[key]
-        return key
+    from target_ir import require_v1
+    require_v1(rules)
+    schema = _schema_emitter()
+    schema_exprs = {key: schema(node) for key, node in rules.items()}
 
     by_ns = {}
     for key in sorted(rules):
         ns = _namespace_for_rule(key, rules)
         by_ns.setdefault(ns, []).append(key)
-
-    inlines_by_root = {}
-    for key in definitions:
-        if key.startswith('@'):
-            inlines_by_root.setdefault(root_rule(key), []).append(key)
 
     shards = []
     seen_stems = set()
@@ -311,52 +309,22 @@ def generate_swift_files(rules):
         'internal enum GeneratedSchema {',
         '    static let rules: [Swift.String: SchemaNode] = {',
         f'        var rules: [Swift.String: SchemaNode] = [:]',
-        f'        rules.reserveCapacity({len(definitions)})',
+        f'        rules.reserveCapacity({len(rules)})',
     ]
     for stem, _ in shards:
         index_lines.append(f'        registerRules_{stem}(into: &rules)')
     index_lines += [
         '        return rules',
         '    }()',
-        '',
-        '    static func typedRoundTrip(rule: Swift.String, bytes: [Swift.UInt8]) throws -> [Swift.UInt8] {',
-        '        let value = try CBORCodec.decode(rule: rule, bytes: bytes)',
-        '        let typed: CBORValue',
-    ]
-    if shards:
-        for i, (stem, _) in enumerate(shards):
-            prefix = '        if' if i == 0 else '        } else if'
-            index_lines.append(f'{prefix} let result = try typedRoundTrip_{stem}(rule: rule, value: value) {{')
-            index_lines.append('            typed = result')
-        index_lines += [
-            '        } else {',
-            '            throw CBORFailure.invalid("unknown typed rule")',
-            '        }',
-        ]
-    else:
-        index_lines.append('        throw CBORFailure.invalid("unknown typed rule")')
-    index_lines += [
-        '        return try CBORCodec.encode(rule: rule, value: typed)',
-        '    }',
         '}',
     ]
     files['GeneratedSchema.swift'] = '\n'.join(index_lines) + '\n'
 
     for stem, chunk_rules in shards:
         lines = [HEADER, 'import Foundation', '', 'extension GeneratedSchema {', f'    static func registerRules_{stem}(into rules: inout [Swift.String: SchemaNode]) {{']
-        chunk_defs = []
-        for r in chunk_rules:
-            chunk_defs.append(r)
-            chunk_defs.extend(inlines_by_root.get(r, []))
-        for k in chunk_defs:
+        for k in chunk_rules:
             lines.append(f'        rules[{quote(k)}] = {schema_exprs[k]}')
-        lines += ['    }', '', f'    static func typedRoundTrip_{stem}(rule: Swift.String, value: CBORValue) throws -> CBORValue? {{', '        switch rule {']
-        for r in chunk_rules:
-            lines.append(f'        case {quote(r)}: return try {names[r]}.init(cborValue: value, depth: 0).cborValue(depth: 0)')
-        lines += ['        default: return nil', '        }', '    }', '}', '']
-        for k in chunk_defs:
-            lines.extend(type_blocks[k])
-            lines.append('')
+        lines += ['    }', '}', '']
         files[f'{stem}.swift'] = '\n'.join(lines)
 
     return files

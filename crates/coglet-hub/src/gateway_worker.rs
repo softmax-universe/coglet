@@ -107,7 +107,7 @@ impl Settings {
             ("coglet-id", &self.origin.coglet),
             ("correlation-id", &self.origin.trace_id),
         ] {
-            coglet_types_current::encode_typed(rule, value)?;
+            coglet_types::encode_typed(rule, value)?;
         }
         if self.budget < 0
             || self.ceiling <= 0
@@ -233,8 +233,17 @@ struct Pool<'a, S> {
 }
 impl<S: SecretStore + Send> Provider for Pool<'_, S> {
     fn complete(&mut self, call: &Call) -> Result<Completion> {
+        self.complete_scoped(call, &mut || Ok(()))
+    }
+    fn complete_scoped(
+        &mut self,
+        call: &Call,
+        check: &mut dyn FnMut() -> Result<()>,
+    ) -> Result<Completion> {
         let result = self.inner.complete_checked(call, || {
-            self.boundary.lock().map_err(|_| "gateway lock")?.check()
+            check()?;
+            self.boundary.lock().map_err(|_| "gateway lock")?.check()?;
+            check()
         });
         if let (Some(turn), Some(t)) = (
             call.request["correlation_id"].as_str(),
@@ -244,7 +253,7 @@ impl<S: SecretStore + Send> Provider for Pool<'_, S> {
             let _ = self.kernel.turn_stages(
                 &call.coglet,
                 turn,
-                coglet_trace::latency::Measurements {
+                coglet_runtime::trace::latency::Measurements {
                     preflight_ms: Some(t.preflight_ms),
                     llm_total_ms: Some(t.total_ms),
                     prompt_tokens: t.prompt_tokens,
@@ -530,7 +539,7 @@ pub fn run(
                     .is_some_and(|es| es.iter().any(|e| e["kind"] == "intent.assign"))
                 || record["boundary"].as_array().is_some_and(|bs| {
                     bs.iter()
-                        .any(|b| b["path"] == coglet_types_current::work_clock::PROJECTION_PATH)
+                        .any(|b| b["path"] == coglet_types::work_clock::PROJECTION_PATH)
                 })
             {
                 return Err("Work records require their sole Store provider owner".into());

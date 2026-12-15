@@ -73,7 +73,7 @@ def main():
     parser.add_argument("--app", type=Path, required=True)
     parser.add_argument("--fixture", type=Path, required=True)
     args = parser.parse_args()
-    binary = args.app.resolve() / "Contents/MacOS/Softmax"
+    binary = args.app.resolve() / "Contents/MacOS/SoftmaxProof"
     with (args.app.resolve() / "Contents/Info.plist").open("rb") as info:
         bundle_id = plistlib.load(info)["CFBundleIdentifier"]
     with tempfile.TemporaryDirectory(prefix="softmax-termination-") as temporary:

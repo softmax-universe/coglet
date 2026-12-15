@@ -38,7 +38,7 @@ async fn main() -> Result<()> {
         return Err("unsupported isolated fixture".into());
     }
     let fixture: Value =
-        serde_json::from_slice(&std::fs::read(format!("conformance/hub/{case}.json"))?)?;
+        serde_json::from_slice(&std::fs::read(format!("conformance/hub2/{case}.json"))?)?;
     let requests = fixture["steps"]
         .as_array()
         .ok_or("bad case")?

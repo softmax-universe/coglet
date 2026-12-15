@@ -8,7 +8,7 @@ use super::*;
 #[path = "request_correlation_tests.rs"]
 mod tests;
 
-pub(super) fn initialize(db: &Connection) -> Result<()> {
+pub(crate) fn initialize(db: &Connection) -> Result<()> {
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS work_request_correlations(
             role TEXT NOT NULL, request TEXT NOT NULL, correlation TEXT NOT NULL,
@@ -24,7 +24,7 @@ pub(super) fn initialize(db: &Connection) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn retained(
+pub(crate) fn retained(
     tx: &Transaction<'_>,
     role: WorkRole,
     request: &str,
@@ -38,7 +38,7 @@ pub(super) fn retained(
         .optional()?)
 }
 
-pub(super) fn retain_executor(
+pub(crate) fn retain_executor(
     tx: &Transaction<'_>,
     request: &str,
     correlation: Option<&str>,
@@ -70,7 +70,7 @@ pub(super) fn retain_executor(
     Ok(())
 }
 
-pub(super) fn dispatch(
+pub(crate) fn dispatch(
     tx: &Transaction<'_>,
     role: WorkRole,
     request: &str,

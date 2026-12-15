@@ -57,15 +57,15 @@ fn hash(bytes: &[u8]) -> String {
 }
 fn checked(rule: &str, value: &Value) -> Result<()> {
     let bytes = coglet_proto::wire::encode(value).map_err(|_| Error::Invalid)?;
-    let value = coglet_types_current::decode_profile(&bytes).map_err(|_| Error::Invalid)?;
-    coglet_types_current::validate(rule, &value).map_err(|_| Error::Invalid)
+    let value = coglet_types::decode_profile(&bytes).map_err(|_| Error::Invalid)?;
+    coglet_types::validate(rule, &value).map_err(|_| Error::Invalid)
 }
 fn io<T>(r: std::io::Result<T>) -> Result<T> {
     r.map_err(|_| Error::Invalid)
 }
 fn checked_current(rule: &str, value: &Value) -> Result<()> {
     let bytes = coglet_proto::wire::encode(value).map_err(|_| Error::Invalid)?;
-    coglet_types_current::decode(rule, &bytes)
+    coglet_types::decode(rule, &bytes)
         .map(|_| ())
         .map_err(|_| Error::Invalid)
 }
@@ -282,7 +282,7 @@ impl Builder {
         // Keep router/provenance admission frozen, but publish only the current
         // ABI manifest. The old hub codec deliberately rejects ABI 1.0.
         let manifest_bytes = coglet_proto::wire::encode(&parsed).map_err(|_| Error::Invalid)?;
-        coglet_types_current::decode("manifest", &manifest_bytes).map_err(|_| Error::Invalid)?;
+        coglet_types::decode("manifest", &manifest_bytes).map_err(|_| Error::Invalid)?;
         if self.r3.is_some()
             && (parsed["budgets"]["compute_mode"] != "wamr-2.4.3-fast-cumulative-v1"
                 || parsed["budgets"]["memory_pages"]

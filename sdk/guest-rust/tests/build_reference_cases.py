@@ -56,7 +56,7 @@ def build():
     for text in ('invalid', str(2**64-1)):
         cases.append(case('counter-'+('corrupt' if text=='invalid' else 'overflow'), request('counter', files={'/data/count': text.encode().hex()}), False))
     cases.append(case('counter-write-rollback', request('counter', host_result=2, files={'/data/count': b'5'.hex()}), False))
-    return json.dumps(cases, indent=2) + '\n'
+    return json.dumps(cases, separators=(',', ':'), ensure_ascii=False) + '\n'
 
 
 if __name__ == '__main__':

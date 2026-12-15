@@ -20,6 +20,8 @@ STEP_KIND = 'runtime.manage_step'
 BASE = 'https://coglet.dev/spec/'
 COMMON = BASE + 'messages/common.schema.json#/$defs/'
 ABI = BASE + 'messages/abi.schema.json'
+OUTPUTS = {}
+WRITE_FILES = __name__ == '__main__'
 DEFS = {}
 CDDL = ['; Filesystem state hashes: Git SHA-256 tree ids, 100644 blobs, 40000 trees, Git ordering (ADR-0035).', '; Snapshot CBOR is the wire representation, not the filesystem hash input.']
 
@@ -55,8 +57,8 @@ def write(path, value):
     # Spec case contracts stay separate from the legacy runtime harness corpus.
     if path.startswith('conformance/abi/') and not RUNTIME_CORPUS:
         path = 'spec/fixtures/abi/' + Path(path).stem + '-timeline.fixture'
+    name = path
     path = ROOT / path
-    path.parent.mkdir(parents=True, exist_ok=True)
     # Upgrade all generated trace views together, including nested timelines.
     def complete(item):
         if isinstance(item, dict):
@@ -81,7 +83,13 @@ def write(path, value):
             for child in item:
                 complete(child)
     complete(value)
-    path.write_text(json.dumps(value, indent=2, ensure_ascii=False) + '\n')
+    OUTPUTS[name] = copy.deepcopy(value)
+    if WRITE_FILES and not name.endswith('-timeline.fixture'):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        compact = name.startswith(('spec/fixtures/abi/', 'conformance/abi/'))
+        path.write_text(json.dumps(value, indent=None if compact else 2,
+                                   separators=(',', ':') if compact else None,
+                                   ensure_ascii=False) + '\n')
 
 
 U = ref('uint64')
@@ -190,7 +198,8 @@ write('spec/fixtures/abi/manifest-admission.fixture', admission_vectors)
 rule('manifest', obj({'version': {'const': '1.0'}, 'id': ref('coglet-id'), **{k: arr(ref('capability-name')) for k in ['subscriptions', 'required_capabilities', 'exclusive_outputs']}, 'budgets': local('budgets')}), '{version: "1.0", id: coglet-id, subscriptions: [* capability-name], required_capabilities: [* capability-name], exclusive_outputs: [* capability-name], budgets: budgets}')
 ROOT_RULES = ['trace', 'step-record', 'boundary-record', 'inbox-message', 'timer-request', 'llm-request', 'llm-reply', 'log-entry', 'manifest']
 write('spec/messages/abi.schema.json', {'$schema': 'https://json-schema.org/draft/2020-12/schema', '$id': ABI, 'anyOf': [local(k) for k in ROOT_RULES], '$defs': DEFS})
-(ROOT / 'spec/messages/abi.cddl').write_text('; Import common.cddl after this file. Shapes only; semantic invariants are in abi.md.\nabi = ' + ' / '.join(ROOT_RULES) + '\n' + '\n'.join(CDDL) + '\n')
+if WRITE_FILES:
+    (ROOT / 'spec/messages/abi.cddl').write_text('; Import common.cddl after this file. Shapes only; semantic invariants are in abi.md.\nabi = ' + ' / '.join(ROOT_RULES) + '\n' + '\n'.join(CDDL) + '\n')
 
 COG = 'coglet:' + '1'*64
 SURFACE = 'surface:' + '2'*64

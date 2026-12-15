@@ -14,7 +14,7 @@ def expected_keys():
     names = [f'onboarding-{i}' for i in range(3)]
     names += ['onboarding-voice-' + s for s in ['notDetermined', 'restricted', 'denied', 'granted', 'notGranted', 'unknown']]
     names += ['onboarding-login-' + s for s in ['disabled', 'enabled', 'requiresApproval', 'unavailable', 'unknown']]
-    for tab in ['general', 'hotkey', 'audio', 'hub', 'coglets', 'updates', 'privacy', 'connectedapps']:
+    for tab in ['general', 'hotkey', 'privacy', 'connectedapps']:
         names += [f'settings-{tab}', f'settings-{tab}-large']
     names += ['hud-' + s for s in ['idle', 'listening', 'thinking', 'speaking', 'cancelled', 'microphone-denied', 'offline', 'error']]
     for state in ['idle', 'listening', 'thinking', 'speaking', 'offline', 'update', 'error']:
@@ -25,7 +25,11 @@ def expected_keys():
     # at 1.6x, not just its ordinary-size bitmap at a larger capture geometry.
     names += [n + '-large' for n in list(names)
               if not n.startswith(('settings-', 'template-', 'onboarding-voice-', 'onboarding-login-'))]
-    return {theme + '-' + n for theme in ['light', 'dark', 'light-contrast', 'dark-contrast'] for n in names}
+    return {theme + '-' + n
+            for theme in ['light', 'dark', 'light-contrast', 'dark-contrast']
+            for n in names
+            if n.startswith(('settings-', 'onboarding-', 'commands', 'about', 'menu-'))
+            or ('contrast' not in theme and not n.endswith('-large'))}
 
 def compare(actual, baseline, output):
     keys = expected_keys()

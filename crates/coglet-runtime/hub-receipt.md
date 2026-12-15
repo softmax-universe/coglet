@@ -88,8 +88,8 @@ fresh authentication and require the SAME original ID terminal exactly once.
 A handler panic/reopen or SQL mirror of an already applied WAL is separate proof.
 See [B1 evidence](https://github.com/softmax-universe/coglet/blob/f91bf295ada3e4b2dcb470e4bbfc6e5c36c16ec6/docs/evidence/adr0031-b1-c330.md),
 [C1 cancellation evidence](https://github.com/softmax-universe/coglet/blob/f91bf295ada3e4b2dcb470e4bbfc6e5c36c16ec6/docs/evidence/adr0031-c-cancel.md), and the
-[core acceptance ledger](../../docs/adr0031-core-acceptance.md) for exact source,
-commands and remaining whole-card gates.
+[ADR-0031](../../docs/adr/0031-manage-port-and-filesystem-patches.md) for the
+decision; exact source, commands and remaining whole-card gates live on the owning card.
 
 Fixture names ending in `-unknown` test an unknown field, not an unknown ID.
 Malformed envelopes invoke the production handler directly because Session

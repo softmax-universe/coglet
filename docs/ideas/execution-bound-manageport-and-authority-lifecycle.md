@@ -1,5 +1,5 @@
 ---
-status: idea
+status: in-progress
 priority: high
 issue: 656
 source: WTB (arXiv:2609.08472), Authority Lifecycle, Recoverability & Verifier Strength (arXiv:2610.27465), AC-Saga, CHARON, Source Severance, VerifierContractBench (NeurIPS 2026 AgenticOS)
@@ -50,7 +50,7 @@ created: 2026-12-11
 
 ## Acceptance Criteria
 
-- [ ] **Execution-bound `Admit(b, S)` test:** `ManagePort::patch` rejects replayed, superseded, identical-byte-reverted, and revoke-and-regranted approvals fail-closed, consuming each `Admit(b, S)` grant exactly once.
-- [ ] **Recoverability & silent-collapse canary test:** Deleting passing evidence from a calibration fixture triggers the canary alarm ($\sigma(v) < \sigma_{\min}$) and blocks unattended `Optimizer` promotion, while any failed probation rolls back deterministically to the immutable $g=0$ snapshot with zero LLM calls (`AC-Saga`).
+- [x] **Execution-bound `Admit(b, S)` test** (`crates/coglet-proto/tests/manage_admit.rs`, #776): `ManagePort::patch` rejects replayed, superseded, identical-byte-reverted, and revoke-and-regranted approvals fail-closed, consuming each `Admit(b, S)` grant exactly once.
+- [x] **Recoverability & silent-collapse canary test** (`crates/coglet-proto/tests/manage_canary.rs`; `manage_canary::{CanaryFixture, finish_unattended, rollback_to_g0}`): Deleting passing evidence from a calibration fixture triggers the canary alarm ($\sigma(v) < \sigma_{\min}$) and blocks unattended `Optimizer` promotion, while any failed probation rolls back deterministically to the immutable $g=0$ snapshot with zero LLM calls (`AC-Saga`).
 - [ ] **CHARON independent admission test:** Mutating `/data` or `/code` out-of-band after a coglet's proposal causes independent pre-effect admission to reject stale actions fail-closed.
-- [ ] **Source-severance replay test:** A CAOS cold-path replay / migrated Wasm coglet completes deterministically with origin host handles severed, and fails explicitly if an unsevered external handle is required.
+- [x] **Source-severance replay test** (`crates/coglet-runtime/tests/source_severance.rs`: `severed_replay_matches_control_state_hash`, `required_external_handle_fails_closed`): Recorded cold-path replay re-executes the pinned fixture Engine in a fresh process after deleting the origin filesystem and closing its socket endpoint, matching every control state hash. A deliberately tethered Engine aborts with typed `unavailable` / `external_handle_required`, rolling back tentative writes and refusing the successful trace. This uses the public fixture Engine seam, like `crash_boundary_injection`; it does not claim native Wasm migration or deployed CAOS qualification. Overall status remains in-progress pending CHARON admission.

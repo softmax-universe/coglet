@@ -223,7 +223,7 @@ def generate(write_files=True):
         add('initial-'+label+'-already-terminal', bad, 'initial action already terminal')
     path = SPEC / 'fixtures/abi/boundary-receipts.fixture'
     if write_files:
-        path.write_text(json.dumps(vectors, indent=2)+'\n')
+        path.write_text(json.dumps(vectors, separators=(',', ':'), ensure_ascii=False)+'\n')
     timelines = []
     for vector in vectors:
         result = dict(valid=vector['valid'], dispatched=False, engine_invocations=0)
@@ -232,8 +232,7 @@ def generate(write_files=True):
         timelines.append(dict(name=vector['name'], steps=[
             dict(send=dict(operation='abi.validate_trace', trace=vector['value'])),
             dict(expect=result, within_ms=200)]))
-    if write_files:
-        (SPEC / 'fixtures/abi/boundary-receipts-timeline.fixture').write_text(json.dumps(timelines, indent=2)+'\n')
+
     return vectors, timelines
 
 

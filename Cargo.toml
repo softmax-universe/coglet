@@ -2,6 +2,7 @@
 resolver = "3"
 exclude = ["coglets/echo", "coglets/counter"]
 members = [
+    "crates/coglet-common",
     "crates/coglet-types",
     "crates/coglet-db",
     "crates/coglet-engine",
@@ -13,21 +14,27 @@ members = [
     "crates/coglet-hub",
     "crates/coglet-worker-control",
     "crates/coglet-llm",
-    "crates/coglet-gate",
-    "crates/coglet-trace",
     "crates/coglet-transform",
     "crates/coglet-mock",
     "crates/coglet-cli",
     "sdk/guest-rust",
     "sdk/fast-loop",
     "coglets/fast-loop",
+    "coglets/narrator",
     "sdk/memory",
     "sdk/surface-rust",
+    "hosted-memory",
+    "coglets/memory/runner",
+    "coglets/factory",
+    "coglets/factory/host",
+    "apps/softmax-mac/HubTransport",
+    "sim/native",
+    "conformance/iroh-driver",
+    "tools/visualizer/native",
 ]
 
 # Wasmtime is a dev cross-engine oracle; select it with -p or --workspace.
 default-members = [
-    "coglets/factory/host",
     "sdk/guest-rust/macros",
     "crates/coglet-types",
     "crates/coglet-db",
@@ -39,14 +46,13 @@ default-members = [
     "crates/coglet-hub",
     "crates/coglet-worker-control",
     "crates/coglet-llm",
-    "crates/coglet-gate",
-    "crates/coglet-trace",
     "crates/coglet-transform",
     "crates/coglet-mock",
     "crates/coglet-cli",
     "sdk/guest-rust",
     "sdk/fast-loop",
     "coglets/fast-loop",
+    "coglets/narrator",
     "sdk/memory",
     "sdk/surface-rust",
 ]

@@ -267,6 +267,24 @@ impl Host for SimHost {
         self.calls.push((op, bytes.to_vec()));
         0
     }
+    fn read_file_range(
+        &mut self,
+        path: &str,
+        offset: u64,
+        limit: usize,
+    ) -> Result<Option<Vec<u8>>, HostError> {
+        self.reads.push(path.into());
+        let offset = usize::try_from(offset).map_err(|_| HostError::InvalidArgument)?;
+        Ok(self.files.get(path).map(|bytes| {
+            bytes
+                .get(offset..)
+                .unwrap_or_default()
+                .iter()
+                .take(limit)
+                .copied()
+                .collect()
+        }))
+    }
     fn read_file(&mut self, path: &str) -> Result<Option<Vec<u8>>, HostError> {
         self.reads.push(path.into());
         Ok(self.files.get(path).cloned())
@@ -976,9 +994,8 @@ fn damaged_inbox_is_counted_and_never_stops_the_fast_path() {
         assert!(s.plan.is_none(), "{name}: damaged reply installs nothing");
         assert_eq!(s.pending, before.pending, "{name}: request stays pending");
         assert_eq!(
-            s.inbox_cursor,
-            wake + 1,
-            "{name}: lines skipped, not retried"
+            s.inbox_cursor, before.inbox_cursor,
+            "{name}: unread custody retained for retry"
         );
         // The next tick also acts and the awaited request still times out normally.
         assert_eq!(

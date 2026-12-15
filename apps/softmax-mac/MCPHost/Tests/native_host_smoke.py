@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Negative native MCP helper smoke proof; no signing key, network or UI actions.
 
-Run on macOS after `swift build --package-path apps/softmax-mac/MCPHost`:
+Run on macOS after `swift build --package-path apps/softmax-mac`:
   python3 apps/softmax-mac/MCPHost/Tests/native_host_smoke.py <helper-binary>
 This tests refusal of an unsigned/foreign peer and app-lifeline cleanup, NOT
 successful signed auth, bearer-only refusal or native confirmation UI. All state

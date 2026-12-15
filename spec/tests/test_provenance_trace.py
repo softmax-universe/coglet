@@ -4,6 +4,7 @@ import copy
 import json
 from types import SimpleNamespace
 import unittest
+from abi_timelines import timeline
 
 import cbor2
 from reference_cddl import Schema, ValidationError
@@ -20,7 +21,7 @@ class ProvenanceTrace(unittest.IsolatedAsyncioTestCase):
         test_abi.AbiFixtures.setUpClass()
         cls.validators = test_abi.AbiFixtures()
         cls.vectors = json.loads((SPEC / 'fixtures/abi/provenance-cases.fixture').read_text())
-        cls.timelines = json.loads((SPEC / 'fixtures/abi/provenance-timeline.fixture').read_text())
+        cls.timelines = timeline('provenance')
 
     async def test_rehashed_provenance_and_timelines(self):
         self.assertEqual(len(self.vectors), len(self.timelines))

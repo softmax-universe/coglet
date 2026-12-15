@@ -4,197 +4,8 @@ package types
 
 import "github.com/softmax-universe/coglet/sdk/surface-go/codec"
 
-// Abi is CDDL rule 'abi'; constraints are enforced by Encode/Decode.
-type Abi = any
-
-func asAbi(x any) (Abi, error) {
-	return codec.AsAny(x)
-}
-
-// AbiAbi is CDDL rule 'abi::abi'; constraints are enforced by Encode/Decode.
-type AbiAbi = Abi
-
-func asAbiAbi(x any) (AbiAbi, error) {
-	return asAbi(x)
-}
-
-// AbiActionRejection is CDDL rule 'abi::action-rejection'; constraints are enforced by Encode/Decode.
-type AbiActionRejection = ActionRejection
-
-func asAbiActionRejection(x any) (AbiActionRejection, error) {
-	return asActionRejection(x)
-}
-
-// AbiBoundaryChange is CDDL rule 'abi::boundary-change'; constraints are enforced by Encode/Decode.
-type AbiBoundaryChange = BoundaryChange
-
-func asAbiBoundaryChange(x any) (AbiBoundaryChange, error) {
-	return asBoundaryChange(x)
-}
-
-// AbiBoundaryRecord is CDDL rule 'abi::boundary-record'; constraints are enforced by Encode/Decode.
-type AbiBoundaryRecord = BoundaryRecord
-
-func asAbiBoundaryRecord(x any) (AbiBoundaryRecord, error) {
-	return asBoundaryRecord(x)
-}
-
-// AbiBudgets is CDDL rule 'abi::budgets'; constraints are enforced by Encode/Decode.
-type AbiBudgets = Budgets
-
-func asAbiBudgets(x any) (AbiBudgets, error) {
-	return asBudgets(x)
-}
-
-// AbiCall is CDDL rule 'abi::call'; constraints are enforced by Encode/Decode.
-type AbiCall = Call
-
-func asAbiCall(x any) (AbiCall, error) {
-	return asCall(x)
-}
-
-// AbiEffectLedger is CDDL rule 'abi::effect-ledger'; constraints are enforced by Encode/Decode.
-type AbiEffectLedger = EffectLedger
-
-func asAbiEffectLedger(x any) (AbiEffectLedger, error) {
-	return asEffectLedger(x)
-}
-
-// AbiEngine is CDDL rule 'abi::engine'; constraints are enforced by Encode/Decode.
-type AbiEngine = Engine
-
-func asAbiEngine(x any) (AbiEngine, error) {
-	return asEngine(x)
-}
-
-// AbiFailure is CDDL rule 'abi::failure'; constraints are enforced by Encode/Decode.
-type AbiFailure = Failure
-
-func asAbiFailure(x any) (AbiFailure, error) {
-	return asFailure(x)
-}
-
-// AbiHash is CDDL rule 'abi::hash'; constraints are enforced by Encode/Decode.
-type AbiHash = Hash
-
-func asAbiHash(x any) (AbiHash, error) {
-	return asHash(x)
-}
-
-// AbiHeardItem is CDDL rule 'abi::heard-item'; constraints are enforced by Encode/Decode.
-type AbiHeardItem = HeardItem
-
-func asAbiHeardItem(x any) (AbiHeardItem, error) {
-	return asHeardItem(x)
-}
-
-// AbiHeardSpan is CDDL rule 'abi::heard-span'; constraints are enforced by Encode/Decode.
-type AbiHeardSpan = HeardSpan
-
-func asAbiHeardSpan(x any) (AbiHeardSpan, error) {
-	return asHeardSpan(x)
-}
-
-// AbiHeardState is CDDL rule 'abi::heard-state'; constraints are enforced by Encode/Decode.
-type AbiHeardState = HeardState
-
-func asAbiHeardState(x any) (AbiHeardState, error) {
-	return asHeardState(x)
-}
-
-// AbiHex is CDDL rule 'abi::hex'; constraints are enforced by Encode/Decode.
-type AbiHex = Hex
-
-func asAbiHex(x any) (AbiHex, error) {
-	return asHex(x)
-}
-
-// AbiInboxMessage is CDDL rule 'abi::inbox-message'; constraints are enforced by Encode/Decode.
-type AbiInboxMessage = InboxMessage
-
-func asAbiInboxMessage(x any) (AbiInboxMessage, error) {
-	return asInboxMessage(x)
-}
-
-// AbiLlmReply is CDDL rule 'abi::llm-reply'; constraints are enforced by Encode/Decode.
-type AbiLlmReply = LlmReply
-
-func asAbiLlmReply(x any) (AbiLlmReply, error) {
-	return asLlmReply(x)
-}
-
-// AbiLlmRequest is CDDL rule 'abi::llm-request'; constraints are enforced by Encode/Decode.
-type AbiLlmRequest = LlmRequest
-
-func asAbiLlmRequest(x any) (AbiLlmRequest, error) {
-	return asLlmRequest(x)
-}
-
-// AbiLogEntry is CDDL rule 'abi::log-entry'; constraints are enforced by Encode/Decode.
-type AbiLogEntry = LogEntry
-
-func asAbiLogEntry(x any) (AbiLogEntry, error) {
-	return asLogEntry(x)
-}
-
-// AbiManifest is CDDL rule 'abi::manifest'; constraints are enforced by Encode/Decode.
-type AbiManifest = Manifest
-
-func asAbiManifest(x any) (AbiManifest, error) {
-	return asManifest(x)
-}
-
-// AbiPath is CDDL rule 'abi::path'; constraints are enforced by Encode/Decode.
-type AbiPath = Path
-
-func asAbiPath(x any) (AbiPath, error) {
-	return asPath(x)
-}
-
-// AbiSnapshot is CDDL rule 'abi::snapshot'; constraints are enforced by Encode/Decode.
-type AbiSnapshot = Snapshot
-
-func asAbiSnapshot(x any) (AbiSnapshot, error) {
-	return asSnapshot(x)
-}
-
-// AbiStepRecord is CDDL rule 'abi::step-record'; constraints are enforced by Encode/Decode.
-type AbiStepRecord = StepRecord
-
-func asAbiStepRecord(x any) (AbiStepRecord, error) {
-	return asStepRecord(x)
-}
-
-// AbiTimerRequest is CDDL rule 'abi::timer-request'; constraints are enforced by Encode/Decode.
-type AbiTimerRequest = TimerRequest
-
-func asAbiTimerRequest(x any) (AbiTimerRequest, error) {
-	return asTimerRequest(x)
-}
-
-// AbiTrace is CDDL rule 'abi::trace'; constraints are enforced by Encode/Decode.
-type AbiTrace = Trace
-
-func asAbiTrace(x any) (AbiTrace, error) {
-	return asTrace(x)
-}
-
-// AbiUsage is CDDL rule 'abi::usage'; constraints are enforced by Encode/Decode.
-type AbiUsage = Usage
-
-func asAbiUsage(x any) (AbiUsage, error) {
-	return asUsage(x)
-}
-
-// ActionRejection is CDDL rule 'action-rejection'; constraints are enforced by Encode/Decode.
-type ActionRejection = any
-
-func asActionRejection(x any) (ActionRejection, error) {
-	return codec.AsAny(x)
-}
-
-// BoundaryChange is CDDL rule 'boundary-change'. Optional fields are pointers; nil means absent.
-type BoundaryChange struct {
+// AbiBoundaryChange is CDDL rule 'abi::boundary-change'. Optional fields are pointers; nil means absent.
+type AbiBoundaryChange struct {
 	Actor   CommonSourceId
 	AuditId CommonCorrelationId
 	Ticket  any
@@ -206,7 +17,7 @@ type BoundaryChange struct {
 }
 
 // ToValue returns the generic CBOR value model of the record.
-func (v BoundaryChange) ToValue() map[string]any {
+func (v AbiBoundaryChange) ToValue() map[string]any {
 	m := make(map[string]any, 8)
 	m["actor"] = v.Actor
 	m["audit_id"] = v.AuditId
@@ -219,8 +30,8 @@ func (v BoundaryChange) ToValue() map[string]any {
 	return m
 }
 
-func asBoundaryChange(x any) (BoundaryChange, error) {
-	var out BoundaryChange
+func asAbiBoundaryChange(x any) (AbiBoundaryChange, error) {
+	var out AbiBoundaryChange
 	m, ok := x.(map[string]any)
 	if !ok {
 		return out, codec.ErrShape
@@ -254,22 +65,22 @@ func asBoundaryChange(x any) (BoundaryChange, error) {
 }
 
 // ToCBOR encodes the record as deterministic CBOR.
-func (v BoundaryChange) ToCBOR() ([]byte, error) {
-	return schema.Encode("boundary-change", v)
+func (v AbiBoundaryChange) ToCBOR() ([]byte, error) {
+	return schema.Encode("abi::boundary-change", v)
 }
 
-// DecodeBoundaryChange strictly decodes and validates a boundary-change item.
-func DecodeBoundaryChange(raw []byte) (BoundaryChange, error) {
-	var zero BoundaryChange
-	v, err := schema.Decode("boundary-change", raw)
+// DecodeAbiBoundaryChange strictly decodes and validates a abi::boundary-change item.
+func DecodeAbiBoundaryChange(raw []byte) (AbiBoundaryChange, error) {
+	var zero AbiBoundaryChange
+	v, err := schema.Decode("abi::boundary-change", raw)
 	if err != nil {
 		return zero, err
 	}
-	return asBoundaryChange(v)
+	return asAbiBoundaryChange(v)
 }
 
-// BoundaryRecord is CDDL rule 'boundary-record'. Optional fields are pointers; nil means absent.
-type BoundaryRecord struct {
+// AbiBoundaryRecord is CDDL rule 'abi::boundary-record'. Optional fields are pointers; nil means absent.
+type AbiBoundaryRecord struct {
 	Version     string
 	TraceId     CommonCorrelationId
 	Coglet      CommonCogletId
@@ -283,7 +94,7 @@ type BoundaryRecord struct {
 }
 
 // ToValue returns the generic CBOR value model of the record.
-func (v BoundaryRecord) ToValue() map[string]any {
+func (v AbiBoundaryRecord) ToValue() map[string]any {
 	m := make(map[string]any, 10)
 	m["version"] = v.Version
 	m["trace_id"] = v.TraceId
@@ -298,8 +109,8 @@ func (v BoundaryRecord) ToValue() map[string]any {
 	return m
 }
 
-func asBoundaryRecord(x any) (BoundaryRecord, error) {
-	var out BoundaryRecord
+func asAbiBoundaryRecord(x any) (AbiBoundaryRecord, error) {
+	var out AbiBoundaryRecord
 	m, ok := x.(map[string]any)
 	if !ok {
 		return out, codec.ErrShape
@@ -341,22 +152,22 @@ func asBoundaryRecord(x any) (BoundaryRecord, error) {
 }
 
 // ToCBOR encodes the record as deterministic CBOR.
-func (v BoundaryRecord) ToCBOR() ([]byte, error) {
-	return schema.Encode("boundary-record", v)
+func (v AbiBoundaryRecord) ToCBOR() ([]byte, error) {
+	return schema.Encode("abi::boundary-record", v)
 }
 
-// DecodeBoundaryRecord strictly decodes and validates a boundary-record item.
-func DecodeBoundaryRecord(raw []byte) (BoundaryRecord, error) {
-	var zero BoundaryRecord
-	v, err := schema.Decode("boundary-record", raw)
+// DecodeAbiBoundaryRecord strictly decodes and validates a abi::boundary-record item.
+func DecodeAbiBoundaryRecord(raw []byte) (AbiBoundaryRecord, error) {
+	var zero AbiBoundaryRecord
+	v, err := schema.Decode("abi::boundary-record", raw)
 	if err != nil {
 		return zero, err
 	}
-	return asBoundaryRecord(v)
+	return asAbiBoundaryRecord(v)
 }
 
-// Budgets is CDDL rule 'budgets'. Optional fields are pointers; nil means absent.
-type Budgets struct {
+// AbiBudgets is CDDL rule 'abi::budgets'. Optional fields are pointers; nil means absent.
+type AbiBudgets struct {
 	Compute     uint64
 	ComputeMode string
 	MemoryPages uint64
@@ -366,7 +177,7 @@ type Budgets struct {
 }
 
 // ToValue returns the generic CBOR value model of the record.
-func (v Budgets) ToValue() map[string]any {
+func (v AbiBudgets) ToValue() map[string]any {
 	m := make(map[string]any, 6)
 	m["compute"] = v.Compute
 	m["compute_mode"] = v.ComputeMode
@@ -377,8 +188,8 @@ func (v Budgets) ToValue() map[string]any {
 	return m
 }
 
-func asBudgets(x any) (Budgets, error) {
-	var out Budgets
+func asAbiBudgets(x any) (AbiBudgets, error) {
+	var out AbiBudgets
 	m, ok := x.(map[string]any)
 	if !ok {
 		return out, codec.ErrShape
@@ -406,359 +217,29 @@ func asBudgets(x any) (Budgets, error) {
 }
 
 // ToCBOR encodes the record as deterministic CBOR.
-func (v Budgets) ToCBOR() ([]byte, error) {
-	return schema.Encode("budgets", v)
+func (v AbiBudgets) ToCBOR() ([]byte, error) {
+	return schema.Encode("abi::budgets", v)
 }
 
-// DecodeBudgets strictly decodes and validates a budgets item.
-func DecodeBudgets(raw []byte) (Budgets, error) {
-	var zero Budgets
-	v, err := schema.Decode("budgets", raw)
+// DecodeAbiBudgets strictly decodes and validates a abi::budgets item.
+func DecodeAbiBudgets(raw []byte) (AbiBudgets, error) {
+	var zero AbiBudgets
+	v, err := schema.Decode("abi::budgets", raw)
 	if err != nil {
 		return zero, err
 	}
-	return asBudgets(v)
+	return asAbiBudgets(v)
 }
 
-// Call is one of the record branches of CDDL rule 'call'.
-type Call interface {
-	codec.Valuer
-	ToCBOR() ([]byte, error)
-	isCall()
-}
-
-// Call1 is branch 1 of CDDL rule 'call'. Optional fields are pointers; nil means absent.
-type Call1 struct {
-	Op       string
-	Argument AbiTimerRequest
-	Result   uint64
-}
-
-// ToValue returns the generic CBOR value model of the record.
-func (v Call1) ToValue() map[string]any {
-	m := make(map[string]any, 3)
-	m["op"] = v.Op
-	m["argument"] = v.Argument
-	m["result"] = v.Result
-	return m
-}
-
-func asCall1(x any) (Call1, error) {
-	var out Call1
-	m, ok := x.(map[string]any)
-	if !ok {
-		return out, codec.ErrShape
-	}
-	var err error
-	if out.Op, err = codec.AsString(m["op"]); err != nil {
-		return out, err
-	}
-	if out.Argument, err = asAbiTimerRequest(m["argument"]); err != nil {
-		return out, err
-	}
-	if out.Result, err = codec.AsUint64(m["result"]); err != nil {
-		return out, err
-	}
-	return out, nil
-}
-
-func (Call1) isCall() {}
-
-// ToCBOR encodes the record as branch 1 of call.
-func (v Call1) ToCBOR() ([]byte, error) {
-	return schema.EncodeVariant("call", 0, v)
-}
-
-// DecodeCall1 decodes an item that matches branch 1 of call.
-func DecodeCall1(raw []byte) (Call1, error) {
-	var zero Call1
-	v, err := codec.DecodeProfile(raw)
-	if err != nil {
-		return zero, err
-	}
-	if err := schema.ValidateVariant("call", 0, v); err != nil {
-		return zero, err
-	}
-	return asCall1(v)
-}
-
-// Call2 is branch 2 of CDDL rule 'call'. Optional fields are pointers; nil means absent.
-type Call2 struct {
-	Op       string
-	Argument CommonAction
-	Result   uint64
-}
-
-// ToValue returns the generic CBOR value model of the record.
-func (v Call2) ToValue() map[string]any {
-	m := make(map[string]any, 3)
-	m["op"] = v.Op
-	m["argument"] = v.Argument
-	m["result"] = v.Result
-	return m
-}
-
-func asCall2(x any) (Call2, error) {
-	var out Call2
-	m, ok := x.(map[string]any)
-	if !ok {
-		return out, codec.ErrShape
-	}
-	var err error
-	if out.Op, err = codec.AsString(m["op"]); err != nil {
-		return out, err
-	}
-	if out.Argument, err = asCommonAction(m["argument"]); err != nil {
-		return out, err
-	}
-	if out.Result, err = codec.AsUint64(m["result"]); err != nil {
-		return out, err
-	}
-	return out, nil
-}
-
-func (Call2) isCall() {}
-
-// ToCBOR encodes the record as branch 2 of call.
-func (v Call2) ToCBOR() ([]byte, error) {
-	return schema.EncodeVariant("call", 1, v)
-}
-
-// DecodeCall2 decodes an item that matches branch 2 of call.
-func DecodeCall2(raw []byte) (Call2, error) {
-	var zero Call2
-	v, err := codec.DecodeProfile(raw)
-	if err != nil {
-		return zero, err
-	}
-	if err := schema.ValidateVariant("call", 1, v); err != nil {
-		return zero, err
-	}
-	return asCall2(v)
-}
-
-// Call3 is branch 3 of CDDL rule 'call'. Optional fields are pointers; nil means absent.
-type Call3 struct {
-	Op       string
-	Argument AbiLlmRequest
-	Result   uint64
-}
-
-// ToValue returns the generic CBOR value model of the record.
-func (v Call3) ToValue() map[string]any {
-	m := make(map[string]any, 3)
-	m["op"] = v.Op
-	m["argument"] = v.Argument
-	m["result"] = v.Result
-	return m
-}
-
-func asCall3(x any) (Call3, error) {
-	var out Call3
-	m, ok := x.(map[string]any)
-	if !ok {
-		return out, codec.ErrShape
-	}
-	var err error
-	if out.Op, err = codec.AsString(m["op"]); err != nil {
-		return out, err
-	}
-	if out.Argument, err = asAbiLlmRequest(m["argument"]); err != nil {
-		return out, err
-	}
-	if out.Result, err = codec.AsUint64(m["result"]); err != nil {
-		return out, err
-	}
-	return out, nil
-}
-
-func (Call3) isCall() {}
-
-// ToCBOR encodes the record as branch 3 of call.
-func (v Call3) ToCBOR() ([]byte, error) {
-	return schema.EncodeVariant("call", 2, v)
-}
-
-// DecodeCall3 decodes an item that matches branch 3 of call.
-func DecodeCall3(raw []byte) (Call3, error) {
-	var zero Call3
-	v, err := codec.DecodeProfile(raw)
-	if err != nil {
-		return zero, err
-	}
-	if err := schema.ValidateVariant("call", 2, v); err != nil {
-		return zero, err
-	}
-	return asCall3(v)
-}
-
-// Call4 is branch 4 of CDDL rule 'call'. Optional fields are pointers; nil means absent.
-type Call4 struct {
-	Op       string
-	Argument AbiLogEntry
-	Result   uint64
-}
-
-// ToValue returns the generic CBOR value model of the record.
-func (v Call4) ToValue() map[string]any {
-	m := make(map[string]any, 3)
-	m["op"] = v.Op
-	m["argument"] = v.Argument
-	m["result"] = v.Result
-	return m
-}
-
-func asCall4(x any) (Call4, error) {
-	var out Call4
-	m, ok := x.(map[string]any)
-	if !ok {
-		return out, codec.ErrShape
-	}
-	var err error
-	if out.Op, err = codec.AsString(m["op"]); err != nil {
-		return out, err
-	}
-	if out.Argument, err = asAbiLogEntry(m["argument"]); err != nil {
-		return out, err
-	}
-	if out.Result, err = codec.AsUint64(m["result"]); err != nil {
-		return out, err
-	}
-	return out, nil
-}
-
-func (Call4) isCall() {}
-
-// ToCBOR encodes the record as branch 4 of call.
-func (v Call4) ToCBOR() ([]byte, error) {
-	return schema.EncodeVariant("call", 3, v)
-}
-
-// DecodeCall4 decodes an item that matches branch 4 of call.
-func DecodeCall4(raw []byte) (Call4, error) {
-	var zero Call4
-	v, err := codec.DecodeProfile(raw)
-	if err != nil {
-		return zero, err
-	}
-	if err := schema.ValidateVariant("call", 3, v); err != nil {
-		return zero, err
-	}
-	return asCall4(v)
-}
-
-// Call5 is branch 5 of CDDL rule 'call'. Optional fields are pointers; nil means absent.
-type Call5 struct {
-	Op          string
-	ArgumentHex AbiHex
-	Result      uint64
-}
-
-// ToValue returns the generic CBOR value model of the record.
-func (v Call5) ToValue() map[string]any {
-	m := make(map[string]any, 3)
-	m["op"] = v.Op
-	m["argument_hex"] = v.ArgumentHex
-	m["result"] = v.Result
-	return m
-}
-
-func asCall5(x any) (Call5, error) {
-	var out Call5
-	m, ok := x.(map[string]any)
-	if !ok {
-		return out, codec.ErrShape
-	}
-	var err error
-	if out.Op, err = codec.AsString(m["op"]); err != nil {
-		return out, err
-	}
-	if out.ArgumentHex, err = asAbiHex(m["argument_hex"]); err != nil {
-		return out, err
-	}
-	if out.Result, err = codec.AsUint64(m["result"]); err != nil {
-		return out, err
-	}
-	return out, nil
-}
-
-func (Call5) isCall() {}
-
-// ToCBOR encodes the record as branch 5 of call.
-func (v Call5) ToCBOR() ([]byte, error) {
-	return schema.EncodeVariant("call", 4, v)
-}
-
-// DecodeCall5 decodes an item that matches branch 5 of call.
-func DecodeCall5(raw []byte) (Call5, error) {
-	var zero Call5
-	v, err := codec.DecodeProfile(raw)
-	if err != nil {
-		return zero, err
-	}
-	if err := schema.ValidateVariant("call", 4, v); err != nil {
-		return zero, err
-	}
-	return asCall5(v)
-}
-
-func asCall(x any) (Call, error) {
-	if schema.ValidateVariant("call", 0, x) == nil {
-		v, err := asCall1(x)
-		if err != nil {
-			return nil, err
-		}
-		return v, nil
-	}
-	if schema.ValidateVariant("call", 1, x) == nil {
-		v, err := asCall2(x)
-		if err != nil {
-			return nil, err
-		}
-		return v, nil
-	}
-	if schema.ValidateVariant("call", 2, x) == nil {
-		v, err := asCall3(x)
-		if err != nil {
-			return nil, err
-		}
-		return v, nil
-	}
-	if schema.ValidateVariant("call", 3, x) == nil {
-		v, err := asCall4(x)
-		if err != nil {
-			return nil, err
-		}
-		return v, nil
-	}
-	if schema.ValidateVariant("call", 4, x) == nil {
-		v, err := asCall5(x)
-		if err != nil {
-			return nil, err
-		}
-		return v, nil
-	}
-	return nil, codec.ErrShape
-}
-
-// DecodeCall strictly decodes and validates a call item into its branch.
-func DecodeCall(raw []byte) (Call, error) {
-	v, err := schema.Decode("call", raw)
-	if err != nil {
-		return nil, err
-	}
-	return asCall(v)
-}
-
-// EffectLedger is CDDL rule 'effect-ledger'. Optional fields are pointers; nil means absent.
-type EffectLedger struct {
+// AbiEffectLedger is CDDL rule 'abi::effect-ledger'. Optional fields are pointers; nil means absent.
+type AbiEffectLedger struct {
 	Actions     []CommonCorrelationId
 	Timers      []CommonCorrelationId
 	LlmRequests []CommonCorrelationId
 }
 
 // ToValue returns the generic CBOR value model of the record.
-func (v EffectLedger) ToValue() map[string]any {
+func (v AbiEffectLedger) ToValue() map[string]any {
 	m := make(map[string]any, 3)
 	m["actions"] = v.Actions
 	m["timers"] = v.Timers
@@ -766,8 +247,8 @@ func (v EffectLedger) ToValue() map[string]any {
 	return m
 }
 
-func asEffectLedger(x any) (EffectLedger, error) {
-	var out EffectLedger
+func asAbiEffectLedger(x any) (AbiEffectLedger, error) {
+	var out AbiEffectLedger
 	m, ok := x.(map[string]any)
 	if !ok {
 		return out, codec.ErrShape
@@ -792,36 +273,36 @@ func asEffectLedger(x any) (EffectLedger, error) {
 }
 
 // ToCBOR encodes the record as deterministic CBOR.
-func (v EffectLedger) ToCBOR() ([]byte, error) {
-	return schema.Encode("effect-ledger", v)
+func (v AbiEffectLedger) ToCBOR() ([]byte, error) {
+	return schema.Encode("abi::effect-ledger", v)
 }
 
-// DecodeEffectLedger strictly decodes and validates a effect-ledger item.
-func DecodeEffectLedger(raw []byte) (EffectLedger, error) {
-	var zero EffectLedger
-	v, err := schema.Decode("effect-ledger", raw)
+// DecodeAbiEffectLedger strictly decodes and validates a abi::effect-ledger item.
+func DecodeAbiEffectLedger(raw []byte) (AbiEffectLedger, error) {
+	var zero AbiEffectLedger
+	v, err := schema.Decode("abi::effect-ledger", raw)
 	if err != nil {
 		return zero, err
 	}
-	return asEffectLedger(v)
+	return asAbiEffectLedger(v)
 }
 
-// Engine is CDDL rule 'engine'. Optional fields are pointers; nil means absent.
-type Engine struct {
+// AbiEngine is CDDL rule 'abi::engine'. Optional fields are pointers; nil means absent.
+type AbiEngine struct {
 	Build  string
 	Policy string
 }
 
 // ToValue returns the generic CBOR value model of the record.
-func (v Engine) ToValue() map[string]any {
+func (v AbiEngine) ToValue() map[string]any {
 	m := make(map[string]any, 2)
 	m["build"] = v.Build
 	m["policy"] = v.Policy
 	return m
 }
 
-func asEngine(x any) (Engine, error) {
-	var out Engine
+func asAbiEngine(x any) (AbiEngine, error) {
+	var out AbiEngine
 	m, ok := x.(map[string]any)
 	if !ok {
 		return out, codec.ErrShape
@@ -837,36 +318,36 @@ func asEngine(x any) (Engine, error) {
 }
 
 // ToCBOR encodes the record as deterministic CBOR.
-func (v Engine) ToCBOR() ([]byte, error) {
-	return schema.Encode("engine", v)
+func (v AbiEngine) ToCBOR() ([]byte, error) {
+	return schema.Encode("abi::engine", v)
 }
 
-// DecodeEngine strictly decodes and validates a engine item.
-func DecodeEngine(raw []byte) (Engine, error) {
-	var zero Engine
-	v, err := schema.Decode("engine", raw)
+// DecodeAbiEngine strictly decodes and validates a abi::engine item.
+func DecodeAbiEngine(raw []byte) (AbiEngine, error) {
+	var zero AbiEngine
+	v, err := schema.Decode("abi::engine", raw)
 	if err != nil {
 		return zero, err
 	}
-	return asEngine(v)
+	return asAbiEngine(v)
 }
 
-// Failure is CDDL rule 'failure'. Optional fields are pointers; nil means absent.
-type Failure struct {
+// AbiFailure is CDDL rule 'abi::failure'. Optional fields are pointers; nil means absent.
+type AbiFailure struct {
 	Kind  string
 	Error CommonError
 }
 
 // ToValue returns the generic CBOR value model of the record.
-func (v Failure) ToValue() map[string]any {
+func (v AbiFailure) ToValue() map[string]any {
 	m := make(map[string]any, 2)
 	m["kind"] = v.Kind
 	m["error"] = v.Error
 	return m
 }
 
-func asFailure(x any) (Failure, error) {
-	var out Failure
+func asAbiFailure(x any) (AbiFailure, error) {
+	var out AbiFailure
 	m, ok := x.(map[string]any)
 	if !ok {
 		return out, codec.ErrShape
@@ -882,461 +363,43 @@ func asFailure(x any) (Failure, error) {
 }
 
 // ToCBOR encodes the record as deterministic CBOR.
-func (v Failure) ToCBOR() ([]byte, error) {
-	return schema.Encode("failure", v)
+func (v AbiFailure) ToCBOR() ([]byte, error) {
+	return schema.Encode("abi::failure", v)
 }
 
-// DecodeFailure strictly decodes and validates a failure item.
-func DecodeFailure(raw []byte) (Failure, error) {
-	var zero Failure
-	v, err := schema.Decode("failure", raw)
+// DecodeAbiFailure strictly decodes and validates a abi::failure item.
+func DecodeAbiFailure(raw []byte) (AbiFailure, error) {
+	var zero AbiFailure
+	v, err := schema.Decode("abi::failure", raw)
 	if err != nil {
 		return zero, err
 	}
-	return asFailure(v)
+	return asAbiFailure(v)
 }
 
-// Hash is CDDL rule 'hash'; constraints are enforced by Encode/Decode.
-type Hash = string
+// AbiHash is CDDL rule 'abi::hash'; constraints are enforced by Encode/Decode.
+type AbiHash = string
 
-func asHash(x any) (Hash, error) {
+func asAbiHash(x any) (AbiHash, error) {
 	return codec.AsString(x)
 }
 
-// HeardItem is CDDL rule 'heard-item'. Optional fields are pointers; nil means absent.
-type HeardItem struct {
-	Surface    CommonSurfaceId
-	Item       CommonCorrelationId
-	DurationMs CommonUint64
-	PlayedMs   CommonUint64
-	Stopped    bool
-	Spans      []AbiHeardSpan
-	Heard      string
-}
+// AbiHex is CDDL rule 'abi::hex'; constraints are enforced by Encode/Decode.
+type AbiHex = string
 
-// ToValue returns the generic CBOR value model of the record.
-func (v HeardItem) ToValue() map[string]any {
-	m := make(map[string]any, 7)
-	m["surface"] = v.Surface
-	m["item"] = v.Item
-	m["duration_ms"] = v.DurationMs
-	m["played_ms"] = v.PlayedMs
-	m["stopped"] = v.Stopped
-	m["spans"] = v.Spans
-	m["heard"] = v.Heard
-	return m
-}
-
-func asHeardItem(x any) (HeardItem, error) {
-	var out HeardItem
-	m, ok := x.(map[string]any)
-	if !ok {
-		return out, codec.ErrShape
-	}
-	var err error
-	if out.Surface, err = asCommonSurfaceId(m["surface"]); err != nil {
-		return out, err
-	}
-	if out.Item, err = asCommonCorrelationId(m["item"]); err != nil {
-		return out, err
-	}
-	if out.DurationMs, err = asCommonUint64(m["duration_ms"]); err != nil {
-		return out, err
-	}
-	if out.PlayedMs, err = asCommonUint64(m["played_ms"]); err != nil {
-		return out, err
-	}
-	if out.Stopped, err = codec.AsBool(m["stopped"]); err != nil {
-		return out, err
-	}
-	if out.Spans, err = (func(x any) ([]AbiHeardSpan, error) {
-		return codec.AsList(x, asAbiHeardSpan)
-	})(m["spans"]); err != nil {
-		return out, err
-	}
-	if out.Heard, err = codec.AsString(m["heard"]); err != nil {
-		return out, err
-	}
-	return out, nil
-}
-
-// ToCBOR encodes the record as deterministic CBOR.
-func (v HeardItem) ToCBOR() ([]byte, error) {
-	return schema.Encode("heard-item", v)
-}
-
-// DecodeHeardItem strictly decodes and validates a heard-item item.
-func DecodeHeardItem(raw []byte) (HeardItem, error) {
-	var zero HeardItem
-	v, err := schema.Decode("heard-item", raw)
-	if err != nil {
-		return zero, err
-	}
-	return asHeardItem(v)
-}
-
-// HeardSpan is CDDL rule 'heard-span'. Optional fields are pointers; nil means absent.
-type HeardSpan struct {
-	EndMs uint64
-	Text  string
-}
-
-// ToValue returns the generic CBOR value model of the record.
-func (v HeardSpan) ToValue() map[string]any {
-	m := make(map[string]any, 2)
-	m["end_ms"] = v.EndMs
-	m["text"] = v.Text
-	return m
-}
-
-func asHeardSpan(x any) (HeardSpan, error) {
-	var out HeardSpan
-	m, ok := x.(map[string]any)
-	if !ok {
-		return out, codec.ErrShape
-	}
-	var err error
-	if out.EndMs, err = codec.AsUint64(m["end_ms"]); err != nil {
-		return out, err
-	}
-	if out.Text, err = codec.AsString(m["text"]); err != nil {
-		return out, err
-	}
-	return out, nil
-}
-
-// ToCBOR encodes the record as deterministic CBOR.
-func (v HeardSpan) ToCBOR() ([]byte, error) {
-	return schema.Encode("heard-span", v)
-}
-
-// DecodeHeardSpan strictly decodes and validates a heard-span item.
-func DecodeHeardSpan(raw []byte) (HeardSpan, error) {
-	var zero HeardSpan
-	v, err := schema.Decode("heard-span", raw)
-	if err != nil {
-		return zero, err
-	}
-	return asHeardSpan(v)
-}
-
-// HeardState is CDDL rule 'heard-state'. Optional fields are pointers; nil means absent.
-type HeardState struct {
-	Items []AbiHeardItem
-}
-
-// ToValue returns the generic CBOR value model of the record.
-func (v HeardState) ToValue() map[string]any {
-	m := make(map[string]any, 1)
-	m["items"] = v.Items
-	return m
-}
-
-func asHeardState(x any) (HeardState, error) {
-	var out HeardState
-	m, ok := x.(map[string]any)
-	if !ok {
-		return out, codec.ErrShape
-	}
-	var err error
-	if out.Items, err = (func(x any) ([]AbiHeardItem, error) {
-		return codec.AsList(x, asAbiHeardItem)
-	})(m["items"]); err != nil {
-		return out, err
-	}
-	return out, nil
-}
-
-// ToCBOR encodes the record as deterministic CBOR.
-func (v HeardState) ToCBOR() ([]byte, error) {
-	return schema.Encode("heard-state", v)
-}
-
-// DecodeHeardState strictly decodes and validates a heard-state item.
-func DecodeHeardState(raw []byte) (HeardState, error) {
-	var zero HeardState
-	v, err := schema.Decode("heard-state", raw)
-	if err != nil {
-		return zero, err
-	}
-	return asHeardState(v)
-}
-
-// Hex is CDDL rule 'hex'; constraints are enforced by Encode/Decode.
-type Hex = string
-
-func asHex(x any) (Hex, error) {
+func asAbiHex(x any) (AbiHex, error) {
 	return codec.AsString(x)
 }
 
-// InboxMessage is CDDL rule 'inbox-message'. Optional fields are pointers; nil means absent.
-type InboxMessage struct {
-	Index  CommonUint64
-	Id     CommonCorrelationId
-	Sender CommonSourceId
-	Event  CommonEvent
-}
-
-// ToValue returns the generic CBOR value model of the record.
-func (v InboxMessage) ToValue() map[string]any {
-	m := make(map[string]any, 4)
-	m["index"] = v.Index
-	m["id"] = v.Id
-	m["sender"] = v.Sender
-	m["event"] = v.Event
-	return m
-}
-
-func asInboxMessage(x any) (InboxMessage, error) {
-	var out InboxMessage
-	m, ok := x.(map[string]any)
-	if !ok {
-		return out, codec.ErrShape
-	}
-	var err error
-	if out.Index, err = asCommonUint64(m["index"]); err != nil {
-		return out, err
-	}
-	if out.Id, err = asCommonCorrelationId(m["id"]); err != nil {
-		return out, err
-	}
-	if out.Sender, err = asCommonSourceId(m["sender"]); err != nil {
-		return out, err
-	}
-	if out.Event, err = asCommonEvent(m["event"]); err != nil {
-		return out, err
-	}
-	return out, nil
-}
-
-// ToCBOR encodes the record as deterministic CBOR.
-func (v InboxMessage) ToCBOR() ([]byte, error) {
-	return schema.Encode("inbox-message", v)
-}
-
-// DecodeInboxMessage strictly decodes and validates a inbox-message item.
-func DecodeInboxMessage(raw []byte) (InboxMessage, error) {
-	var zero InboxMessage
-	v, err := schema.Decode("inbox-message", raw)
-	if err != nil {
-		return zero, err
-	}
-	return asInboxMessage(v)
-}
-
-// LlmReply is one of the record branches of CDDL rule 'llm-reply'.
-type LlmReply interface {
-	codec.Valuer
-	ToCBOR() ([]byte, error)
-	isLlmReply()
-}
-
-// LlmReply1 is branch 1 of CDDL rule 'llm-reply'. Optional fields are pointers; nil means absent.
-type LlmReply1 struct {
-	RequestId CommonCorrelationId
-	Status    string
-	Output    CommonProfileMap
-}
-
-// ToValue returns the generic CBOR value model of the record.
-func (v LlmReply1) ToValue() map[string]any {
-	m := make(map[string]any, 3)
-	m["request_id"] = v.RequestId
-	m["status"] = v.Status
-	m["output"] = v.Output
-	return m
-}
-
-func asLlmReply1(x any) (LlmReply1, error) {
-	var out LlmReply1
-	m, ok := x.(map[string]any)
-	if !ok {
-		return out, codec.ErrShape
-	}
-	var err error
-	if out.RequestId, err = asCommonCorrelationId(m["request_id"]); err != nil {
-		return out, err
-	}
-	if out.Status, err = codec.AsString(m["status"]); err != nil {
-		return out, err
-	}
-	if out.Output, err = asCommonProfileMap(m["output"]); err != nil {
-		return out, err
-	}
-	return out, nil
-}
-
-func (LlmReply1) isLlmReply() {}
-
-// ToCBOR encodes the record as branch 1 of llm-reply.
-func (v LlmReply1) ToCBOR() ([]byte, error) {
-	return schema.EncodeVariant("llm-reply", 0, v)
-}
-
-// DecodeLlmReply1 decodes an item that matches branch 1 of llm-reply.
-func DecodeLlmReply1(raw []byte) (LlmReply1, error) {
-	var zero LlmReply1
-	v, err := codec.DecodeProfile(raw)
-	if err != nil {
-		return zero, err
-	}
-	if err := schema.ValidateVariant("llm-reply", 0, v); err != nil {
-		return zero, err
-	}
-	return asLlmReply1(v)
-}
-
-// LlmReply2 is branch 2 of CDDL rule 'llm-reply'. Optional fields are pointers; nil means absent.
-type LlmReply2 struct {
-	RequestId CommonCorrelationId
-	Status    string
-	Error     CommonError
-}
-
-// ToValue returns the generic CBOR value model of the record.
-func (v LlmReply2) ToValue() map[string]any {
-	m := make(map[string]any, 3)
-	m["request_id"] = v.RequestId
-	m["status"] = v.Status
-	m["error"] = v.Error
-	return m
-}
-
-func asLlmReply2(x any) (LlmReply2, error) {
-	var out LlmReply2
-	m, ok := x.(map[string]any)
-	if !ok {
-		return out, codec.ErrShape
-	}
-	var err error
-	if out.RequestId, err = asCommonCorrelationId(m["request_id"]); err != nil {
-		return out, err
-	}
-	if out.Status, err = codec.AsString(m["status"]); err != nil {
-		return out, err
-	}
-	if out.Error, err = asCommonError(m["error"]); err != nil {
-		return out, err
-	}
-	return out, nil
-}
-
-func (LlmReply2) isLlmReply() {}
-
-// ToCBOR encodes the record as branch 2 of llm-reply.
-func (v LlmReply2) ToCBOR() ([]byte, error) {
-	return schema.EncodeVariant("llm-reply", 1, v)
-}
-
-// DecodeLlmReply2 decodes an item that matches branch 2 of llm-reply.
-func DecodeLlmReply2(raw []byte) (LlmReply2, error) {
-	var zero LlmReply2
-	v, err := codec.DecodeProfile(raw)
-	if err != nil {
-		return zero, err
-	}
-	if err := schema.ValidateVariant("llm-reply", 1, v); err != nil {
-		return zero, err
-	}
-	return asLlmReply2(v)
-}
-
-func asLlmReply(x any) (LlmReply, error) {
-	if schema.ValidateVariant("llm-reply", 0, x) == nil {
-		v, err := asLlmReply1(x)
-		if err != nil {
-			return nil, err
-		}
-		return v, nil
-	}
-	if schema.ValidateVariant("llm-reply", 1, x) == nil {
-		v, err := asLlmReply2(x)
-		if err != nil {
-			return nil, err
-		}
-		return v, nil
-	}
-	return nil, codec.ErrShape
-}
-
-// DecodeLlmReply strictly decodes and validates a llm-reply item into its branch.
-func DecodeLlmReply(raw []byte) (LlmReply, error) {
-	v, err := schema.Decode("llm-reply", raw)
-	if err != nil {
-		return nil, err
-	}
-	return asLlmReply(v)
-}
-
-// LlmRequest is CDDL rule 'llm-request'. Optional fields are pointers; nil means absent.
-type LlmRequest struct {
-	Id            CommonCorrelationId
-	CorrelationId CommonCorrelationId
-	Capability    CommonCapabilityName
-	Model         string
-	Input         CommonProfileMap
-}
-
-// ToValue returns the generic CBOR value model of the record.
-func (v LlmRequest) ToValue() map[string]any {
-	m := make(map[string]any, 5)
-	m["id"] = v.Id
-	m["correlation_id"] = v.CorrelationId
-	m["capability"] = v.Capability
-	m["model"] = v.Model
-	m["input"] = v.Input
-	return m
-}
-
-func asLlmRequest(x any) (LlmRequest, error) {
-	var out LlmRequest
-	m, ok := x.(map[string]any)
-	if !ok {
-		return out, codec.ErrShape
-	}
-	var err error
-	if out.Id, err = asCommonCorrelationId(m["id"]); err != nil {
-		return out, err
-	}
-	if out.CorrelationId, err = asCommonCorrelationId(m["correlation_id"]); err != nil {
-		return out, err
-	}
-	if out.Capability, err = asCommonCapabilityName(m["capability"]); err != nil {
-		return out, err
-	}
-	if out.Model, err = codec.AsString(m["model"]); err != nil {
-		return out, err
-	}
-	if out.Input, err = asCommonProfileMap(m["input"]); err != nil {
-		return out, err
-	}
-	return out, nil
-}
-
-// ToCBOR encodes the record as deterministic CBOR.
-func (v LlmRequest) ToCBOR() ([]byte, error) {
-	return schema.Encode("llm-request", v)
-}
-
-// DecodeLlmRequest strictly decodes and validates a llm-request item.
-func DecodeLlmRequest(raw []byte) (LlmRequest, error) {
-	var zero LlmRequest
-	v, err := schema.Decode("llm-request", raw)
-	if err != nil {
-		return zero, err
-	}
-	return asLlmRequest(v)
-}
-
-// LogEntry is CDDL rule 'log-entry'. Optional fields are pointers; nil means absent.
-type LogEntry struct {
+// AbiLogEntry is CDDL rule 'abi::log-entry'. Optional fields are pointers; nil means absent.
+type AbiLogEntry struct {
 	Level   string
 	Message string
 	Fields  CommonProfileMap
 }
 
 // ToValue returns the generic CBOR value model of the record.
-func (v LogEntry) ToValue() map[string]any {
+func (v AbiLogEntry) ToValue() map[string]any {
 	m := make(map[string]any, 3)
 	m["level"] = v.Level
 	m["message"] = v.Message
@@ -1344,8 +407,8 @@ func (v LogEntry) ToValue() map[string]any {
 	return m
 }
 
-func asLogEntry(x any) (LogEntry, error) {
-	var out LogEntry
+func asAbiLogEntry(x any) (AbiLogEntry, error) {
+	var out AbiLogEntry
 	m, ok := x.(map[string]any)
 	if !ok {
 		return out, codec.ErrShape
@@ -1364,544 +427,52 @@ func asLogEntry(x any) (LogEntry, error) {
 }
 
 // ToCBOR encodes the record as deterministic CBOR.
-func (v LogEntry) ToCBOR() ([]byte, error) {
-	return schema.Encode("log-entry", v)
+func (v AbiLogEntry) ToCBOR() ([]byte, error) {
+	return schema.Encode("abi::log-entry", v)
 }
 
-// DecodeLogEntry strictly decodes and validates a log-entry item.
-func DecodeLogEntry(raw []byte) (LogEntry, error) {
-	var zero LogEntry
-	v, err := schema.Decode("log-entry", raw)
+// DecodeAbiLogEntry strictly decodes and validates a abi::log-entry item.
+func DecodeAbiLogEntry(raw []byte) (AbiLogEntry, error) {
+	var zero AbiLogEntry
+	v, err := schema.Decode("abi::log-entry", raw)
 	if err != nil {
 		return zero, err
 	}
-	return asLogEntry(v)
+	return asAbiLogEntry(v)
 }
 
-// Manifest is CDDL rule 'manifest'. Optional fields are pointers; nil means absent.
-type Manifest struct {
-	Version              string
-	Id                   CommonCogletId
-	Subscriptions        []CommonCapabilityName
-	RequiredCapabilities []CommonCapabilityName
-	ExclusiveOutputs     []CommonCapabilityName
-	Budgets              AbiBudgets
-}
+// AbiPath is CDDL rule 'abi::path'; constraints are enforced by Encode/Decode.
+type AbiPath = string
 
-// ToValue returns the generic CBOR value model of the record.
-func (v Manifest) ToValue() map[string]any {
-	m := make(map[string]any, 6)
-	m["version"] = v.Version
-	m["id"] = v.Id
-	m["subscriptions"] = v.Subscriptions
-	m["required_capabilities"] = v.RequiredCapabilities
-	m["exclusive_outputs"] = v.ExclusiveOutputs
-	m["budgets"] = v.Budgets
-	return m
-}
-
-func asManifest(x any) (Manifest, error) {
-	var out Manifest
-	m, ok := x.(map[string]any)
-	if !ok {
-		return out, codec.ErrShape
-	}
-	var err error
-	if out.Version, err = codec.AsString(m["version"]); err != nil {
-		return out, err
-	}
-	if out.Id, err = asCommonCogletId(m["id"]); err != nil {
-		return out, err
-	}
-	if out.Subscriptions, err = (func(x any) ([]CommonCapabilityName, error) {
-		return codec.AsList(x, asCommonCapabilityName)
-	})(m["subscriptions"]); err != nil {
-		return out, err
-	}
-	if out.RequiredCapabilities, err = (func(x any) ([]CommonCapabilityName, error) {
-		return codec.AsList(x, asCommonCapabilityName)
-	})(m["required_capabilities"]); err != nil {
-		return out, err
-	}
-	if out.ExclusiveOutputs, err = (func(x any) ([]CommonCapabilityName, error) {
-		return codec.AsList(x, asCommonCapabilityName)
-	})(m["exclusive_outputs"]); err != nil {
-		return out, err
-	}
-	if out.Budgets, err = asAbiBudgets(m["budgets"]); err != nil {
-		return out, err
-	}
-	return out, nil
-}
-
-// ToCBOR encodes the record as deterministic CBOR.
-func (v Manifest) ToCBOR() ([]byte, error) {
-	return schema.Encode("manifest", v)
-}
-
-// DecodeManifest strictly decodes and validates a manifest item.
-func DecodeManifest(raw []byte) (Manifest, error) {
-	var zero Manifest
-	v, err := schema.Decode("manifest", raw)
-	if err != nil {
-		return zero, err
-	}
-	return asManifest(v)
-}
-
-// Path is CDDL rule 'path'; constraints are enforced by Encode/Decode.
-type Path = string
-
-func asPath(x any) (Path, error) {
+func asAbiPath(x any) (AbiPath, error) {
 	return codec.AsString(x)
 }
 
-// Snapshot is CDDL rule 'snapshot'; constraints are enforced by Encode/Decode.
-type Snapshot = map[string]AbiHex
+// AbiSnapshot is CDDL rule 'abi::snapshot'; constraints are enforced by Encode/Decode.
+type AbiSnapshot = map[string]AbiHex
 
-func asSnapshot(x any) (Snapshot, error) {
+func asAbiSnapshot(x any) (AbiSnapshot, error) {
 	return (func(x any) (map[string]AbiHex, error) {
 		return codec.AsMap(x, asAbiHex)
 	})(x)
 }
 
-// StepRecord is one of the record branches of CDDL rule 'step-record'.
-type StepRecord interface {
-	codec.Valuer
-	ToCBOR() ([]byte, error)
-	isStepRecord()
-}
-
-// StepRecord1 is branch 1 of CDDL rule 'step-record'. Optional fields are pointers; nil means absent.
-type StepRecord1 struct {
-	Version      string
-	TraceId      CommonCorrelationId
-	Coglet       CommonCogletId
-	Step         CommonUint64
-	LogicalTime  CommonUint64
-	Seed         CommonUint64
-	Previous     any
-	CodeHash     AbiHash
-	ManifestHash AbiHash
-	BeforeHash   AbiHash
-	InputHash    AbiHash
-	OutputHash   AbiHash
-	RecordHash   AbiHash
-	Engine       AbiEngine
-	Budgets      AbiBudgets
-	Grants       []CommonCapabilityName
-	Events       []CommonEvent
-	Boundary     []AbiBoundaryChange
-	Calls        []AbiCall
-	Actions      []CommonAction
-	Timers       []AbiTimerRequest
-	LlmRequests  []AbiLlmRequest
-	Logs         []AbiLogEntry
-	InputFiles   AbiSnapshot
-	OutputFiles  AbiSnapshot
-	Usage        AbiUsage
-	Status       string
-}
-
-// ToValue returns the generic CBOR value model of the record.
-func (v StepRecord1) ToValue() map[string]any {
-	m := make(map[string]any, 27)
-	m["version"] = v.Version
-	m["trace_id"] = v.TraceId
-	m["coglet"] = v.Coglet
-	m["step"] = v.Step
-	m["logical_time"] = v.LogicalTime
-	m["seed"] = v.Seed
-	m["previous"] = v.Previous
-	m["code_hash"] = v.CodeHash
-	m["manifest_hash"] = v.ManifestHash
-	m["before_hash"] = v.BeforeHash
-	m["input_hash"] = v.InputHash
-	m["output_hash"] = v.OutputHash
-	m["record_hash"] = v.RecordHash
-	m["engine"] = v.Engine
-	m["budgets"] = v.Budgets
-	m["grants"] = v.Grants
-	m["events"] = v.Events
-	m["boundary"] = v.Boundary
-	m["calls"] = v.Calls
-	m["actions"] = v.Actions
-	m["timers"] = v.Timers
-	m["llm_requests"] = v.LlmRequests
-	m["logs"] = v.Logs
-	m["input_files"] = v.InputFiles
-	m["output_files"] = v.OutputFiles
-	m["usage"] = v.Usage
-	m["status"] = v.Status
-	return m
-}
-
-func asStepRecord1(x any) (StepRecord1, error) {
-	var out StepRecord1
-	m, ok := x.(map[string]any)
-	if !ok {
-		return out, codec.ErrShape
-	}
-	var err error
-	if out.Version, err = codec.AsString(m["version"]); err != nil {
-		return out, err
-	}
-	if out.TraceId, err = asCommonCorrelationId(m["trace_id"]); err != nil {
-		return out, err
-	}
-	if out.Coglet, err = asCommonCogletId(m["coglet"]); err != nil {
-		return out, err
-	}
-	if out.Step, err = asCommonUint64(m["step"]); err != nil {
-		return out, err
-	}
-	if out.LogicalTime, err = asCommonUint64(m["logical_time"]); err != nil {
-		return out, err
-	}
-	if out.Seed, err = asCommonUint64(m["seed"]); err != nil {
-		return out, err
-	}
-	if out.Previous, err = codec.AsAny(m["previous"]); err != nil {
-		return out, err
-	}
-	if out.CodeHash, err = asAbiHash(m["code_hash"]); err != nil {
-		return out, err
-	}
-	if out.ManifestHash, err = asAbiHash(m["manifest_hash"]); err != nil {
-		return out, err
-	}
-	if out.BeforeHash, err = asAbiHash(m["before_hash"]); err != nil {
-		return out, err
-	}
-	if out.InputHash, err = asAbiHash(m["input_hash"]); err != nil {
-		return out, err
-	}
-	if out.OutputHash, err = asAbiHash(m["output_hash"]); err != nil {
-		return out, err
-	}
-	if out.RecordHash, err = asAbiHash(m["record_hash"]); err != nil {
-		return out, err
-	}
-	if out.Engine, err = asAbiEngine(m["engine"]); err != nil {
-		return out, err
-	}
-	if out.Budgets, err = asAbiBudgets(m["budgets"]); err != nil {
-		return out, err
-	}
-	if out.Grants, err = (func(x any) ([]CommonCapabilityName, error) {
-		return codec.AsList(x, asCommonCapabilityName)
-	})(m["grants"]); err != nil {
-		return out, err
-	}
-	if out.Events, err = (func(x any) ([]CommonEvent, error) {
-		return codec.AsList(x, asCommonEvent)
-	})(m["events"]); err != nil {
-		return out, err
-	}
-	if out.Boundary, err = (func(x any) ([]AbiBoundaryChange, error) {
-		return codec.AsList(x, asAbiBoundaryChange)
-	})(m["boundary"]); err != nil {
-		return out, err
-	}
-	if out.Calls, err = (func(x any) ([]AbiCall, error) {
-		return codec.AsList(x, asAbiCall)
-	})(m["calls"]); err != nil {
-		return out, err
-	}
-	if out.Actions, err = (func(x any) ([]CommonAction, error) {
-		return codec.AsList(x, asCommonAction)
-	})(m["actions"]); err != nil {
-		return out, err
-	}
-	if out.Timers, err = (func(x any) ([]AbiTimerRequest, error) {
-		return codec.AsList(x, asAbiTimerRequest)
-	})(m["timers"]); err != nil {
-		return out, err
-	}
-	if out.LlmRequests, err = (func(x any) ([]AbiLlmRequest, error) {
-		return codec.AsList(x, asAbiLlmRequest)
-	})(m["llm_requests"]); err != nil {
-		return out, err
-	}
-	if out.Logs, err = (func(x any) ([]AbiLogEntry, error) {
-		return codec.AsList(x, asAbiLogEntry)
-	})(m["logs"]); err != nil {
-		return out, err
-	}
-	if out.InputFiles, err = asAbiSnapshot(m["input_files"]); err != nil {
-		return out, err
-	}
-	if out.OutputFiles, err = asAbiSnapshot(m["output_files"]); err != nil {
-		return out, err
-	}
-	if out.Usage, err = asAbiUsage(m["usage"]); err != nil {
-		return out, err
-	}
-	if out.Status, err = codec.AsString(m["status"]); err != nil {
-		return out, err
-	}
-	return out, nil
-}
-
-func (StepRecord1) isStepRecord() {}
-
-// ToCBOR encodes the record as branch 1 of step-record.
-func (v StepRecord1) ToCBOR() ([]byte, error) {
-	return schema.EncodeVariant("step-record", 0, v)
-}
-
-// DecodeStepRecord1 decodes an item that matches branch 1 of step-record.
-func DecodeStepRecord1(raw []byte) (StepRecord1, error) {
-	var zero StepRecord1
-	v, err := codec.DecodeProfile(raw)
-	if err != nil {
-		return zero, err
-	}
-	if err := schema.ValidateVariant("step-record", 0, v); err != nil {
-		return zero, err
-	}
-	return asStepRecord1(v)
-}
-
-// StepRecord2 is branch 2 of CDDL rule 'step-record'. Optional fields are pointers; nil means absent.
-type StepRecord2 struct {
-	Version      string
-	TraceId      CommonCorrelationId
-	Coglet       CommonCogletId
-	Step         CommonUint64
-	LogicalTime  CommonUint64
-	Seed         CommonUint64
-	Previous     any
-	CodeHash     AbiHash
-	ManifestHash AbiHash
-	BeforeHash   AbiHash
-	InputHash    AbiHash
-	OutputHash   AbiHash
-	RecordHash   AbiHash
-	Engine       AbiEngine
-	Budgets      AbiBudgets
-	Grants       []CommonCapabilityName
-	Events       []CommonEvent
-	Boundary     []AbiBoundaryChange
-	Calls        []AbiCall
-	Actions      []CommonAction
-	Timers       []AbiTimerRequest
-	LlmRequests  []AbiLlmRequest
-	Logs         []AbiLogEntry
-	InputFiles   AbiSnapshot
-	OutputFiles  AbiSnapshot
-	Usage        AbiUsage
-	Status       string
-	Failure      AbiFailure
-}
-
-// ToValue returns the generic CBOR value model of the record.
-func (v StepRecord2) ToValue() map[string]any {
-	m := make(map[string]any, 28)
-	m["version"] = v.Version
-	m["trace_id"] = v.TraceId
-	m["coglet"] = v.Coglet
-	m["step"] = v.Step
-	m["logical_time"] = v.LogicalTime
-	m["seed"] = v.Seed
-	m["previous"] = v.Previous
-	m["code_hash"] = v.CodeHash
-	m["manifest_hash"] = v.ManifestHash
-	m["before_hash"] = v.BeforeHash
-	m["input_hash"] = v.InputHash
-	m["output_hash"] = v.OutputHash
-	m["record_hash"] = v.RecordHash
-	m["engine"] = v.Engine
-	m["budgets"] = v.Budgets
-	m["grants"] = v.Grants
-	m["events"] = v.Events
-	m["boundary"] = v.Boundary
-	m["calls"] = v.Calls
-	m["actions"] = v.Actions
-	m["timers"] = v.Timers
-	m["llm_requests"] = v.LlmRequests
-	m["logs"] = v.Logs
-	m["input_files"] = v.InputFiles
-	m["output_files"] = v.OutputFiles
-	m["usage"] = v.Usage
-	m["status"] = v.Status
-	m["failure"] = v.Failure
-	return m
-}
-
-func asStepRecord2(x any) (StepRecord2, error) {
-	var out StepRecord2
-	m, ok := x.(map[string]any)
-	if !ok {
-		return out, codec.ErrShape
-	}
-	var err error
-	if out.Version, err = codec.AsString(m["version"]); err != nil {
-		return out, err
-	}
-	if out.TraceId, err = asCommonCorrelationId(m["trace_id"]); err != nil {
-		return out, err
-	}
-	if out.Coglet, err = asCommonCogletId(m["coglet"]); err != nil {
-		return out, err
-	}
-	if out.Step, err = asCommonUint64(m["step"]); err != nil {
-		return out, err
-	}
-	if out.LogicalTime, err = asCommonUint64(m["logical_time"]); err != nil {
-		return out, err
-	}
-	if out.Seed, err = asCommonUint64(m["seed"]); err != nil {
-		return out, err
-	}
-	if out.Previous, err = codec.AsAny(m["previous"]); err != nil {
-		return out, err
-	}
-	if out.CodeHash, err = asAbiHash(m["code_hash"]); err != nil {
-		return out, err
-	}
-	if out.ManifestHash, err = asAbiHash(m["manifest_hash"]); err != nil {
-		return out, err
-	}
-	if out.BeforeHash, err = asAbiHash(m["before_hash"]); err != nil {
-		return out, err
-	}
-	if out.InputHash, err = asAbiHash(m["input_hash"]); err != nil {
-		return out, err
-	}
-	if out.OutputHash, err = asAbiHash(m["output_hash"]); err != nil {
-		return out, err
-	}
-	if out.RecordHash, err = asAbiHash(m["record_hash"]); err != nil {
-		return out, err
-	}
-	if out.Engine, err = asAbiEngine(m["engine"]); err != nil {
-		return out, err
-	}
-	if out.Budgets, err = asAbiBudgets(m["budgets"]); err != nil {
-		return out, err
-	}
-	if out.Grants, err = (func(x any) ([]CommonCapabilityName, error) {
-		return codec.AsList(x, asCommonCapabilityName)
-	})(m["grants"]); err != nil {
-		return out, err
-	}
-	if out.Events, err = (func(x any) ([]CommonEvent, error) {
-		return codec.AsList(x, asCommonEvent)
-	})(m["events"]); err != nil {
-		return out, err
-	}
-	if out.Boundary, err = (func(x any) ([]AbiBoundaryChange, error) {
-		return codec.AsList(x, asAbiBoundaryChange)
-	})(m["boundary"]); err != nil {
-		return out, err
-	}
-	if out.Calls, err = (func(x any) ([]AbiCall, error) {
-		return codec.AsList(x, asAbiCall)
-	})(m["calls"]); err != nil {
-		return out, err
-	}
-	if out.Actions, err = (func(x any) ([]CommonAction, error) {
-		return codec.AsList(x, asCommonAction)
-	})(m["actions"]); err != nil {
-		return out, err
-	}
-	if out.Timers, err = (func(x any) ([]AbiTimerRequest, error) {
-		return codec.AsList(x, asAbiTimerRequest)
-	})(m["timers"]); err != nil {
-		return out, err
-	}
-	if out.LlmRequests, err = (func(x any) ([]AbiLlmRequest, error) {
-		return codec.AsList(x, asAbiLlmRequest)
-	})(m["llm_requests"]); err != nil {
-		return out, err
-	}
-	if out.Logs, err = (func(x any) ([]AbiLogEntry, error) {
-		return codec.AsList(x, asAbiLogEntry)
-	})(m["logs"]); err != nil {
-		return out, err
-	}
-	if out.InputFiles, err = asAbiSnapshot(m["input_files"]); err != nil {
-		return out, err
-	}
-	if out.OutputFiles, err = asAbiSnapshot(m["output_files"]); err != nil {
-		return out, err
-	}
-	if out.Usage, err = asAbiUsage(m["usage"]); err != nil {
-		return out, err
-	}
-	if out.Status, err = codec.AsString(m["status"]); err != nil {
-		return out, err
-	}
-	if out.Failure, err = asAbiFailure(m["failure"]); err != nil {
-		return out, err
-	}
-	return out, nil
-}
-
-func (StepRecord2) isStepRecord() {}
-
-// ToCBOR encodes the record as branch 2 of step-record.
-func (v StepRecord2) ToCBOR() ([]byte, error) {
-	return schema.EncodeVariant("step-record", 1, v)
-}
-
-// DecodeStepRecord2 decodes an item that matches branch 2 of step-record.
-func DecodeStepRecord2(raw []byte) (StepRecord2, error) {
-	var zero StepRecord2
-	v, err := codec.DecodeProfile(raw)
-	if err != nil {
-		return zero, err
-	}
-	if err := schema.ValidateVariant("step-record", 1, v); err != nil {
-		return zero, err
-	}
-	return asStepRecord2(v)
-}
-
-func asStepRecord(x any) (StepRecord, error) {
-	if schema.ValidateVariant("step-record", 0, x) == nil {
-		v, err := asStepRecord1(x)
-		if err != nil {
-			return nil, err
-		}
-		return v, nil
-	}
-	if schema.ValidateVariant("step-record", 1, x) == nil {
-		v, err := asStepRecord2(x)
-		if err != nil {
-			return nil, err
-		}
-		return v, nil
-	}
-	return nil, codec.ErrShape
-}
-
-// DecodeStepRecord strictly decodes and validates a step-record item into its branch.
-func DecodeStepRecord(raw []byte) (StepRecord, error) {
-	v, err := schema.Decode("step-record", raw)
-	if err != nil {
-		return nil, err
-	}
-	return asStepRecord(v)
-}
-
-// TimerRequest is CDDL rule 'timer-request'. Optional fields are pointers; nil means absent.
-type TimerRequest struct {
+// AbiTimerRequest is CDDL rule 'abi::timer-request'. Optional fields are pointers; nil means absent.
+type AbiTimerRequest struct {
 	Id CommonCorrelationId
 	At CommonUint64
 }
 
 // ToValue returns the generic CBOR value model of the record.
-func (v TimerRequest) ToValue() map[string]any {
+func (v AbiTimerRequest) ToValue() map[string]any {
 	m := make(map[string]any, 2)
 	m["id"] = v.Id
 	m["at"] = v.At
 	return m
 }
 
-func asTimerRequest(x any) (TimerRequest, error) {
-	var out TimerRequest
+func asAbiTimerRequest(x any) (AbiTimerRequest, error) {
+	var out AbiTimerRequest
 	m, ok := x.(map[string]any)
 	if !ok {
 		return out, codec.ErrShape
@@ -1917,149 +488,22 @@ func asTimerRequest(x any) (TimerRequest, error) {
 }
 
 // ToCBOR encodes the record as deterministic CBOR.
-func (v TimerRequest) ToCBOR() ([]byte, error) {
-	return schema.Encode("timer-request", v)
+func (v AbiTimerRequest) ToCBOR() ([]byte, error) {
+	return schema.Encode("abi::timer-request", v)
 }
 
-// DecodeTimerRequest strictly decodes and validates a timer-request item.
-func DecodeTimerRequest(raw []byte) (TimerRequest, error) {
-	var zero TimerRequest
-	v, err := schema.Decode("timer-request", raw)
+// DecodeAbiTimerRequest strictly decodes and validates a abi::timer-request item.
+func DecodeAbiTimerRequest(raw []byte) (AbiTimerRequest, error) {
+	var zero AbiTimerRequest
+	v, err := schema.Decode("abi::timer-request", raw)
 	if err != nil {
 		return zero, err
 	}
-	return asTimerRequest(v)
+	return asAbiTimerRequest(v)
 }
 
-// Trace is CDDL rule 'trace'. Optional fields are pointers; nil means absent.
-type Trace struct {
-	Version            string
-	TraceId            CommonCorrelationId
-	Coglet             CommonCogletId
-	InitialEffectIds   AbiEffectLedger
-	InitialActions     []CommonAction
-	InitialInboxWakes  []CommonUint64
-	InitialHash        AbiHash
-	InitialFiles       AbiSnapshot
-	CodeHash           AbiHash
-	ManifestHash       AbiHash
-	FinalHash          AbiHash
-	TrailingBoundary   any
-	InitialTimers      []AbiTimerRequest
-	InitialLlmRequests []AbiLlmRequest
-	Records            []AbiStepRecord
-	Blobs              map[string]AbiHex
-}
-
-// ToValue returns the generic CBOR value model of the record.
-func (v Trace) ToValue() map[string]any {
-	m := make(map[string]any, 16)
-	m["version"] = v.Version
-	m["trace_id"] = v.TraceId
-	m["coglet"] = v.Coglet
-	m["initial_effect_ids"] = v.InitialEffectIds
-	m["initial_actions"] = v.InitialActions
-	m["initial_inbox_wakes"] = v.InitialInboxWakes
-	m["initial_hash"] = v.InitialHash
-	m["initial_files"] = v.InitialFiles
-	m["code_hash"] = v.CodeHash
-	m["manifest_hash"] = v.ManifestHash
-	m["final_hash"] = v.FinalHash
-	m["trailing_boundary"] = v.TrailingBoundary
-	m["initial_timers"] = v.InitialTimers
-	m["initial_llm_requests"] = v.InitialLlmRequests
-	m["records"] = v.Records
-	m["blobs"] = v.Blobs
-	return m
-}
-
-func asTrace(x any) (Trace, error) {
-	var out Trace
-	m, ok := x.(map[string]any)
-	if !ok {
-		return out, codec.ErrShape
-	}
-	var err error
-	if out.Version, err = codec.AsString(m["version"]); err != nil {
-		return out, err
-	}
-	if out.TraceId, err = asCommonCorrelationId(m["trace_id"]); err != nil {
-		return out, err
-	}
-	if out.Coglet, err = asCommonCogletId(m["coglet"]); err != nil {
-		return out, err
-	}
-	if out.InitialEffectIds, err = asAbiEffectLedger(m["initial_effect_ids"]); err != nil {
-		return out, err
-	}
-	if out.InitialActions, err = (func(x any) ([]CommonAction, error) {
-		return codec.AsList(x, asCommonAction)
-	})(m["initial_actions"]); err != nil {
-		return out, err
-	}
-	if out.InitialInboxWakes, err = (func(x any) ([]CommonUint64, error) {
-		return codec.AsList(x, asCommonUint64)
-	})(m["initial_inbox_wakes"]); err != nil {
-		return out, err
-	}
-	if out.InitialHash, err = asAbiHash(m["initial_hash"]); err != nil {
-		return out, err
-	}
-	if out.InitialFiles, err = asAbiSnapshot(m["initial_files"]); err != nil {
-		return out, err
-	}
-	if out.CodeHash, err = asAbiHash(m["code_hash"]); err != nil {
-		return out, err
-	}
-	if out.ManifestHash, err = asAbiHash(m["manifest_hash"]); err != nil {
-		return out, err
-	}
-	if out.FinalHash, err = asAbiHash(m["final_hash"]); err != nil {
-		return out, err
-	}
-	if out.TrailingBoundary, err = codec.AsAny(m["trailing_boundary"]); err != nil {
-		return out, err
-	}
-	if out.InitialTimers, err = (func(x any) ([]AbiTimerRequest, error) {
-		return codec.AsList(x, asAbiTimerRequest)
-	})(m["initial_timers"]); err != nil {
-		return out, err
-	}
-	if out.InitialLlmRequests, err = (func(x any) ([]AbiLlmRequest, error) {
-		return codec.AsList(x, asAbiLlmRequest)
-	})(m["initial_llm_requests"]); err != nil {
-		return out, err
-	}
-	if out.Records, err = (func(x any) ([]AbiStepRecord, error) {
-		return codec.AsList(x, asAbiStepRecord)
-	})(m["records"]); err != nil {
-		return out, err
-	}
-	if out.Blobs, err = (func(x any) (map[string]AbiHex, error) {
-		return codec.AsMap(x, asAbiHex)
-	})(m["blobs"]); err != nil {
-		return out, err
-	}
-	return out, nil
-}
-
-// ToCBOR encodes the record as deterministic CBOR.
-func (v Trace) ToCBOR() ([]byte, error) {
-	return schema.Encode("trace", v)
-}
-
-// DecodeTrace strictly decodes and validates a trace item.
-func DecodeTrace(raw []byte) (Trace, error) {
-	var zero Trace
-	v, err := schema.Decode("trace", raw)
-	if err != nil {
-		return zero, err
-	}
-	return asTrace(v)
-}
-
-// Usage is CDDL rule 'usage'. Optional fields are pointers; nil means absent.
-type Usage struct {
+// AbiUsage is CDDL rule 'abi::usage'. Optional fields are pointers; nil means absent.
+type AbiUsage struct {
 	Compute     CommonUint64
 	MemoryPages CommonUint64
 	WallTimeUs  CommonUint64
@@ -2067,7 +511,7 @@ type Usage struct {
 }
 
 // ToValue returns the generic CBOR value model of the record.
-func (v Usage) ToValue() map[string]any {
+func (v AbiUsage) ToValue() map[string]any {
 	m := make(map[string]any, 4)
 	m["compute"] = v.Compute
 	m["memory_pages"] = v.MemoryPages
@@ -2076,8 +520,8 @@ func (v Usage) ToValue() map[string]any {
 	return m
 }
 
-func asUsage(x any) (Usage, error) {
-	var out Usage
+func asAbiUsage(x any) (AbiUsage, error) {
+	var out AbiUsage
 	m, ok := x.(map[string]any)
 	if !ok {
 		return out, codec.ErrShape
@@ -2099,16 +543,16 @@ func asUsage(x any) (Usage, error) {
 }
 
 // ToCBOR encodes the record as deterministic CBOR.
-func (v Usage) ToCBOR() ([]byte, error) {
-	return schema.Encode("usage", v)
+func (v AbiUsage) ToCBOR() ([]byte, error) {
+	return schema.Encode("abi::usage", v)
 }
 
-// DecodeUsage strictly decodes and validates a usage item.
-func DecodeUsage(raw []byte) (Usage, error) {
-	var zero Usage
-	v, err := schema.Decode("usage", raw)
+// DecodeAbiUsage strictly decodes and validates a abi::usage item.
+func DecodeAbiUsage(raw []byte) (AbiUsage, error) {
+	var zero AbiUsage
+	v, err := schema.Decode("abi::usage", raw)
 	if err != nil {
 		return zero, err
 	}
-	return asUsage(v)
+	return asAbiUsage(v)
 }

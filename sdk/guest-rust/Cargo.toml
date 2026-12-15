@@ -10,7 +10,7 @@ database = []
 async-read = []
 
 [dependencies]
-coglet-types = { path = "../../crates/coglet-types" }
+coglet-types = { path = "../../crates/coglet-types", default-features = false }
 serde = { version = "1", features = ["derive"] }
 sha2 = "0.10"
 coglet-guest-macros = { path = "macros" }

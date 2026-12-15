@@ -19,6 +19,9 @@ private final class NativeProbe {
     var sent: [[UInt8]] = []
     var blocked = true
     var closed = false
+    var closeCount = 0
+    var openResult: Int32 = 0
+    var openReturnsHandle = true
     var queries = 0
     var refusal: Int32?
 }
@@ -28,8 +31,8 @@ private func probe(_ link: OpaquePointer?) -> NativeProbe {
 private func nativeOpen(_ version: UInt32, _ out: UnsafeMutablePointer<OpaquePointer?>?) -> Int32 {
     guard version == 1, let out,
           let state = Thread.current.threadDictionary["coglet-abi-test"] as? NativeProbe else { return -1 }
-    out.pointee = OpaquePointer(Unmanaged.passRetained(state).toOpaque())
-    return 0
+    out.pointee = state.openReturnsHandle ? OpaquePointer(Unmanaged.passRetained(state).toOpaque()) : nil
+    return state.openResult
 }
 private func nativeSend(_ link: OpaquePointer?, _ bytes: UnsafePointer<UInt8>?, _ n: Int) -> Int32 {
     guard let link, let bytes, n > 0 else { return -1 }
@@ -52,12 +55,64 @@ private func nativeRecv(_ link: OpaquePointer?, _ out: UnsafeMutablePointer<UInt
     return 0
 }
 private func nativeClose(_ link: OpaquePointer?) {
-    guard let link else { return }
+    guard let link else {
+        (Thread.current.threadDictionary["coglet-abi-test"] as? NativeProbe)?.closeCount += 1
+        return
+    }
     let state = Unmanaged<NativeProbe>.fromOpaque(UnsafeRawPointer(link)).takeRetainedValue()
     state.closed = true
+    state.closeCount += 1
 }
 
 final class TransportTests: XCTestCase {
+    func testEmbeddedOpenFailureClosesReturnedHandleBeforeThrow() {
+        let state = NativeProbe()
+        state.openResult = -2
+        Thread.current.threadDictionary["coglet-abi-test"] = state
+        defer { Thread.current.threadDictionary.removeObject(forKey: "coglet-abi-test") }
+        let abi = SurfaceRuntimeABI(open: nativeOpen, send: nativeSend, recv: nativeRecv, close: nativeClose)
+        XCTAssertThrowsError(try EmbeddedSurfaceTransport(abi: abi)) { error in
+            XCTAssertEqual(error as? SurfaceFailure, .protocolViolation("ABI open failed: -2"))
+            XCTAssertEqual(state.closeCount, 1, "returned handle must be closed before the error escapes")
+        }
+        XCTAssertEqual(state.closeCount, 1)
+    }
+
+    func testEmbeddedOpenWithoutHandleRefusesWithoutClose() {
+        let state = NativeProbe()
+        state.openReturnsHandle = false
+        Thread.current.threadDictionary["coglet-abi-test"] = state
+        defer { Thread.current.threadDictionary.removeObject(forKey: "coglet-abi-test") }
+        let abi = SurfaceRuntimeABI(open: nativeOpen, send: nativeSend, recv: nativeRecv, close: nativeClose)
+        for result: Int32 in [-1, 0] {
+            state.openResult = result
+            XCTAssertThrowsError(try EmbeddedSurfaceTransport(abi: abi)) { error in
+                XCTAssertEqual(error as? SurfaceFailure, .protocolViolation("ABI open failed: \(result)"))
+            }
+            XCTAssertEqual(state.closeCount, 0)
+        }
+    }
+
+    func testEmbeddedSuccessfulOpenClosesExactlyOnceAtExplicitCloseOrDeinit() throws {
+        for explicitClose in [false, true] {
+            let state = NativeProbe()
+            Thread.current.threadDictionary["coglet-abi-test"] = state
+            defer { Thread.current.threadDictionary.removeObject(forKey: "coglet-abi-test") }
+            let abi = SurfaceRuntimeABI(open: nativeOpen, send: nativeSend, recv: nativeRecv, close: nativeClose)
+            var transport: EmbeddedSurfaceTransport? = try EmbeddedSurfaceTransport(abi: abi)
+            XCTAssertEqual(state.closeCount, 0)
+            XCTAssertNotNil(try transport?.receive())
+            XCTAssertEqual(state.closeCount, 0, "an open transport retains its handle")
+            if explicitClose {
+                transport?.close()
+                transport?.close()
+                XCTAssertEqual(state.closeCount, 1)
+            }
+            transport = nil
+            XCTAssertEqual(state.closeCount, 1, "deinit must close only a still-owned handle")
+        }
+    }
+
     func testEmbeddedProfileFollowsActualSelectionNotLocalCeiling() throws {
         let state = NativeProbe()
         Thread.current.threadDictionary["coglet-abi-test"] = state

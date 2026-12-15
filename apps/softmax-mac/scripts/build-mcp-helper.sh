@@ -10,12 +10,12 @@ if [[ "${SOFTMAX_HUB_HELPER_HOST_ONLY:-}" == "1" ]]; then
 fi
 binaries=()
 for arch in "${architectures[@]}"; do
-  swift build --package-path "$root/MCPHost" --configuration release \
-    --arch "$arch" --scratch-path "$root/MCPHost/.build-$arch" --product SoftmaxMCPHost
+  swift build --package-path "$root" --configuration release \
+    --arch "$arch" --scratch-path "$root/.build-$arch" --product SoftmaxMCPHost
   # Swift's native and legacy build systems use different output layouts. Ask
   # the same toolchain/configuration instead of assuming the legacy triple path.
-  bin_dir="$(swift build --package-path "$root/MCPHost" --configuration release \
-    --arch "$arch" --scratch-path "$root/MCPHost/.build-$arch" --show-bin-path)"
+  bin_dir="$(swift build --package-path "$root" --configuration release \
+    --arch "$arch" --scratch-path "$root/.build-$arch" --show-bin-path)"
   binaries+=("$bin_dir/SoftmaxMCPHost")
 done
 mkdir -p "$(dirname "$destination")"

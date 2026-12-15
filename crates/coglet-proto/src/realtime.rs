@@ -1,6 +1,6 @@
 //! Router 2.2 `hub.realtime_token` wire shapes (ADR-0050).
 //!
-//! Current router validation (`coglet_router_types`) already carries the
+//! Current router validation (`coglet_types`) already carries the
 //! `hub.realtime_token` CDDL shapes; this module keeps the Router 2.2 version
 //! selection helpers and route constants used by `Kernel`, `Session`, and
 //! `HubTransport`.
@@ -33,7 +33,7 @@ fn graphic(text: &str, max: usize) -> bool {
     !text.is_empty() && text.len() <= max && text.bytes().all(|b| (0x21..=0x7e).contains(&b))
 }
 fn base(rule: &str, value: &Value) -> bool {
-    crate::wire::profile(value).is_ok_and(|v| coglet_router_types::validate(rule, &v).is_ok())
+    crate::wire::profile(value).is_ok_and(|v| coglet_types::validate(rule, &v).is_ok())
 }
 
 /// True only for a closed `hub-realtime_token-request` (also profile-checked).

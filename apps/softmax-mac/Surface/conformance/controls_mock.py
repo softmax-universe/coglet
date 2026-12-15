@@ -19,9 +19,9 @@ class ControlsMock(BehavioralMock):
             'settings.general.appearance': dict(kind='selection', value='System'),
             'settings.audio.sound_cues': dict(kind='boolean', value=True)}
         self.routes = {'settings.search': None, 'settings.general.appearance': 'general',
-                       'settings.audio.sound_cues': 'audio', 'settings.tab.audio': None}
+                       'settings.audio.sound_cues': 'hotkey', 'settings.tab.voice': None}
         self.verbs = {'settings.search': 'type_text', 'settings.general.appearance': 'select',
-                      'settings.audio.sound_cues': 'toggle', 'settings.tab.audio': 'press'}
+                      'settings.audio.sound_cues': 'toggle', 'settings.tab.voice': 'press'}
 
     def install(self, surface):
         self.surface = surface
@@ -64,8 +64,8 @@ class ControlsMock(BehavioralMock):
             return super().execute(name, args, context)
         self.prepare(name, args)
         key = args['control']
-        if key == 'settings.tab.audio':
-            return super().execute('softmax.app.navigate', dict(window='settings', route='audio'), context)
+        if key == 'settings.tab.voice':
+            return super().execute('softmax.app.navigate', dict(window='settings', route='hotkey'), context)
         original = self.values[key]
         value = dict(kind=original['kind'], value=args['value'])
         if value != original:

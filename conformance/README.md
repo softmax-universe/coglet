@@ -259,6 +259,10 @@ The Go reference filters grants only on positively negotiated `0.1` downgrade vi
 
 The six complementary `peer_role: surface` cases use the **same** pinned catalog and
 read/rename/Face operation arguments, with distinct identities for the opposite endpoint.
+The three surface-0.2 registries share `surface02-fixtures/provisioning.toml`
+via fixture `env_file` (relative to the registry); inline `env` adds runtime-specific
+setup paths. The effective environment still passes the usual fixture validation.
+
 The Linux-only registry `impls-surface02-runtime.toml` launches an opaque stdio bridge to
 an actual fresh `cogletd` process. It authenticates both PID and UID with SO_PEERCRED;
 production code retains all framing/schema/grant/action/journal handling. No CBOR

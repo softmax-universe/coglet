@@ -128,6 +128,25 @@ retry; auth dialogs hand off as `refused` / `credential_handoff`. A script's
 nonzero exit or truncated output is not success. Partial receipts remain visible
 but never authorize automatic replay of a write.
 
+## Usage-driven schema deferral (offline, opt-in)
+
+`deferral.mjs` is a presentation helper, not a runner stage: nothing in
+`runSkill` calls it, and it never changes grants, pins, wire shapes or recorded
+history. `project()` takes the granted catalog, pinned schemas, a bounded cursor
+chain of `{server, tool, seq}` usage events and `{window, mode}`. In `observe`
+(default) every digest-verified schema is presented and the report lists what
+`enforce` would defer; in `enforce`, tools with zero uses in the last `window`
+sequence units become names-only stubs. Catalog order is preserved so unchanged
+entries keep their bytes. `expand()` materializes one schema only from the
+current catalog entry whose `schema_sha256` matches the schema text (revoked,
+unknown, ungranted, missing, ambiguous or mismatched tools refuse). Schema text
+and history are charged to `CatalogBudget` before they are retained.
+
+Savings are reported as `utf8_bytes` of the actual serialized projection. No
+exact tokenizer exists in this repository, so `tokens_saved` is `null`
+(`unknown_no_exact_tokenizer`). Cache-aware compaction and live provider hit
+rates from #659 are not covered here.
+
 ## Offline verification
 
 ```sh

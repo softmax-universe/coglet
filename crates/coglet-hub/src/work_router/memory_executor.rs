@@ -31,7 +31,7 @@ pub struct MemoryExecution {
     attempt: MemoryAttempt,
 }
 
-pub(super) fn initialize(db: &Connection) -> Result<()> {
+pub(crate) fn initialize(db: &Connection) -> Result<()> {
     db.execute_batch("CREATE TABLE IF NOT EXISTS work_memory_deliveries_v1(request TEXT PRIMARY KEY NOT NULL,target TEXT NOT NULL,delivery TEXT NOT NULL,body TEXT NOT NULL,UNIQUE(target,delivery));
     CREATE TRIGGER IF NOT EXISTS work_memory_deliveries_u BEFORE UPDATE ON work_memory_deliveries_v1 BEGIN SELECT RAISE(ABORT,'immutable delivery'); END;
     CREATE TRIGGER IF NOT EXISTS work_memory_deliveries_d BEFORE DELETE ON work_memory_deliveries_v1 BEGIN SELECT RAISE(ABORT,'immutable delivery'); END;

@@ -136,9 +136,24 @@ final class SurfaceLedger {
         running = root["running"] != .boolean(false)
         if running { self.killed = true }
         for row in rows {
-            guard case .text(let encoded) = row.value["envelope"], let raw = Data(base64Encoded: encoded),
-                  let accept = row.value["accept"],
-                  case .array(let outcomes) = row.value["outcome"], outcomes.count <= 1 else {
+            guard case .text(let encoded) = row.value["envelope"], let raw = Data(base64Encoded: encoded) else {
+                throw SurfaceFailure.protocolViolation("corrupt action ledger")
+            }
+            let accept: CBORValue
+            let outcome: CBORValue?
+            switch (row.value["accept"], row.value["outcome"]) {
+            case (.text(let encodedAccept), .text(let encodedOutcome)):
+                accept = try Self.decodeReceipt(encodedAccept)
+                outcome = try Self.decodeReceipt(encodedOutcome)
+            case (.text(let encodedAccept), .null):
+                accept = try Self.decodeReceipt(encodedAccept)
+                outcome = nil
+            case (.map(let entries), .array(let outcomes)) where outcomes.count <= 1:
+                // Legacy snapshots embedded receipt trees directly. The disjoint
+                // map/array versus text/(text|null) pairs prevent format guessing.
+                accept = .map(entries)
+                outcome = outcomes.first
+            default:
                 throw SurfaceFailure.protocolViolation("corrupt action ledger")
             }
             let bytes = Array(raw)
@@ -148,21 +163,31 @@ final class SurfaceLedger {
                   row.key == owner + "/" + id, accept["id"] == action["id"],
                   accept["correlation_id"] == action["correlation_id"] else { throw SurfaceFailure.protocolViolation("corrupt ledger key") }
             _ = try SurfaceWire.encode(.message("accept", accept), from: .surface, contractProfile: contractProfile)
-            if let outcome = outcomes.first {
+            if let outcome {
                 try CBORCodec.validate("common::action-outcome", outcome)
                 guard accept["accepted"] == .boolean(true), outcome["id"] == action["id"],
                       outcome["correlation_id"] == action["correlation_id"] else { throw SurfaceFailure.protocolViolation("corrupt ledger outcome") }
             }
-            records[row.key] = .init(envelope: bytes, accept: accept, outcome: outcomes.first)
+            records[row.key] = .init(envelope: bytes, accept: accept, outcome: outcome)
         }
     }
+    private static func encodeReceipt(_ value: CBORValue) throws -> CBORValue {
+        .text(Data(try CBORCodec.encodeProfile(value)).base64EncodedString())
+    }
+    private static func decodeReceipt(_ encoded: String) throws -> CBORValue {
+        guard let raw = Data(base64Encoded: encoded) else {
+            throw SurfaceFailure.protocolViolation("corrupt opaque receipt")
+        }
+        return try CBORCodec.decodeProfile(Array(raw))
+    }
     func save() throws {
-        let rows = records.sorted { $0.key < $1.key }.map { key, record in
+        let rows = try records.sorted { $0.key < $1.key }.map { key, record in
             CBORMapEntry(key, .record([
-                // Base64 is internal storage, not a new wire type. Keeping the
-                // exact envelope opaque preserves max-depth legal messages.
+                // Base64 is internal storage, not a new wire type. Keeping all
+                // wire values opaque preserves their independent depth budgets.
                 ("envelope", .text(Data(record.envelope).base64EncodedString())),
-                ("accept", record.accept), ("outcome", .array(record.outcome.map { [$0] } ?? []))]))
+                ("accept", try Self.encodeReceipt(record.accept)),
+                ("outcome", try record.outcome.map(Self.encodeReceipt) ?? .null)]))
         }
         let bytes = try CBORCodec.encodeProfile(.record([
             ("identity", .text(identity)), ("contract_profile", .text(contractProfile.rawValue)),

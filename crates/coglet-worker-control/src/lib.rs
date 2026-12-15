@@ -1,5 +1,6 @@
 //! Source-only worker transport shared by native issuers and Factory hosts.
 //! This crate has no runtime, ticket admission, build or promotion authority.
+pub mod egress;
 mod http;
 mod worker_control;
 mod worker_source;

@@ -4,6 +4,9 @@ use coglet_guest_rust::{Context, Host, HostError, Operation};
 use coglet_runtime::{Engine, EngineReport, Runtime, RuntimeService, StepHost};
 use coglet_types::parcels::*;
 use serde_json::{Value, json};
+#[path = "../../../../coglets/fast-loop-work/src/actor.rs"]
+#[allow(dead_code)]
+mod actor;
 #[path = "../../../../coglets/fast-loop-work/src/many.rs"]
 #[allow(dead_code)]
 mod many;

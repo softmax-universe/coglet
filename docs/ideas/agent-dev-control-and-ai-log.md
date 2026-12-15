@@ -1,5 +1,5 @@
 ---
-status: idea
+status: shipped
 priority: low
 issue: 383
 source: danielsig/ArcDirector (mcp/, control/, onLog)
@@ -18,7 +18,39 @@ When a coding agent changes a coglet, it can run tests and replay journals, but 
 - an MCP server that joins a running game through a local WebSocket hub;
 - an AI log that records every prompt, tool call, reply and System One pick.
 
-## Proposed Design
+## Shipped bounded mock surface
+
+`coglet dev-mcp --fixture PRIVATE_MOCK.json --dev-grant` serves stdio MCP.
+The supervisor selects an ABI mock fixture (the `send` object from the existing
+ABI `llm` conformance case is a starting point). Without the explicit process-local
+dev grant, startup refuses before opening the fixture. This is not a router grant
+or a production connection: there is no network/provider/adapter dispatch path.
+The three tools are `load { replay?: bool }`, `force_think {}`, and
+`read_ai_log { name?, after?, limit?, pattern? }`. `load` resets the selected
+world; `load { replay: true }` independently executes and verifies the current
+recording before restoring its head. Each forced step stages mock LLM requests
+and leaves a `dev.force_think` event in the frozen journal. Every tool attempt
+also has a dev-marked process-local control journal entry. EOF ends the session;
+there is no background hub.
+
+AI rows reuse `Store::read_ai_log` from #760: exact coglet filter, exclusive
+sequence cursor, 1..100 rows and bounded literal metadata pattern, never prompt
+or reply bytes. Fields absent from the frozen ABI remain null, not inferred.
+The public-event query from #766 is complementary; it cannot query private AI
+inputs and is not forked here. Limits: 16 MiB fixture/archive, 32 forced steps,
+128 tool attempts, 64 KiB MCP frame and 4 KiB tool arguments.
+
+Named acceptance: `cargo test --locked -p coglet-cli --test dev_surface`,
+particularly `agent_reproduces_mock_stuck_case_using_only_three_mcp_tools_and_replay_rows_equal`
+and `refuses_without_dev_grant_and_never_infers_it_from_fixture`. The stuck
+case is explicitly a scripted mock with pending requests and no world progress,
+not a claim of native Wasm execution or a deployed user incident.
+
+The acceptance-sized slice is shipped. The broader proposal below remains
+future design: multi-client Console hub, arbitrary world snapshots/scrubbing,
+actions/config, teleport/kill and typed reason/plan/spend fields are not shipped.
+
+## Original Proposed Design
 
 1. **A dev MCP surface for the Console** that talks to a local or dev runtime, never production. Its tools, modelled on ArcDirector's:
 
@@ -50,6 +82,6 @@ When a coding agent changes a coglet, it can run tests and replay journals, but 
 
 ## Acceptance Criteria
 
-- [ ] An agent reproduces a recorded "stuck" case on the mock adapter using only the MCP tools: load, `force_think`, `read_ai_log`.
-- [ ] `read_ai_log` output for a replayed run equals the live run's, row for row.
-- [ ] The dev surface refuses a session without the dev grant (test).
+- [x] An agent reproduces a recorded "stuck" case on the mock adapter using only the MCP tools: load, `force_think`, `read_ai_log`.
+- [x] `read_ai_log` output for a replayed run equals the live run's, row for row.
+- [x] The dev surface refuses a session without the dev grant (test).

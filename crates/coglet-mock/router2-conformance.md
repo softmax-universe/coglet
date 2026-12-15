@@ -15,8 +15,8 @@ It exits **0** only when the coverage manifest has no pending acceptance and the
 protected publication lane also passes on both backends (see "Final promotion");
 any pending entry or `--no-publication` yields **2 (INCOMPLETE)**.
 
-`conformance/hub2/` is the versioned port. The historical `conformance/hub/` corpus
-is unchanged and is not router 2.0 evidence. The first 18 cases port enrollment,
+`conformance/hub2/` is the sole current fixture directory. It also retains isolated
+receiver/publication inputs, which are not by themselves router 2.0 evidence. The first 18 cases port enrollment,
 health, event admission and the pre-enrollment session fence; their deadlines,
 negative expectations and payloads are preserved except the explicit version
 and canonical runtime-wake name changes. The pre-enrollment start test proves

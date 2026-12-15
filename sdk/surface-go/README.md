@@ -7,6 +7,66 @@ that transport. This is not hub enrollment: the trusted supervisor binds the
 surface identity and allowed coglets, then OS peer credentials authenticate the
 local runtime before the surface initiates hello.
 
+## Optional local decision utilities
+
+`DecisionMenu[T]` binds caller-owned values to 2..255 distinct, nonempty UTF-8
+labels (at most 1024 bytes each), matching the existing host choice convention.
+Singleton and empty menus are rejected rather than inventing a second option.
+`Select` accepts a caller-supplied recorded/decoded `ChoiceAnswer` and backend
+error; it never calls a backend. These are local utility types, not wire types,
+a guest SDK, a `decide.ask` capability, or provider qualification.
+
+```go
+// Complete candidates already passed the caller's legality checks.
+left, wait := &Move{Name: "left"}, &Move{Name: "wait"}
+menu, err := surface.NewDecisionMenu([]surface.Candidate[*Move]{
+    {Label: "left", Value: left}, {Label: "wait", Value: wait},
+})
+if err != nil { return err }
+// Supply a recording locally; no network, credentials or action invocation.
+recorded := &surface.ChoiceAnswer{
+    Choice: "left",
+    Probabilities: map[string]surface.Millionths{"left": 950_000, "wait": 50_000},
+    Confidence: 950_000,
+}
+selection := menu.Select(recorded, nil, 900_000)
+if candidate, ok := selection.Candidate(); ok {
+    // candidate == left. Recheck current legality/grants before any execution.
+    fmt.Println(candidate.Name)
+} else {
+    // Explicitly choose your scripted fallback or escalation here.
+    fmt.Println("escalate:", selection.Reason())
+}
+```
+
+The standalone executable Go example `ExampleDecisionMenu_Select` in
+`decision_test.go` defines its candidate type and runs without a provider:
+
+```sh
+go test -run '^ExampleDecisionMenu_Select$' -v .
+```
+
+All probabilities, confidence and thresholds are integer `Millionths` in
+0..1_000_000, inclusive. Threshold equality selects; the full distribution must
+cover exactly the offered labels and sum to 1_000_000. Confidence is independent
+of that distribution and is backend-reported, not measured calibration.
+Unoffered labels, nil/malformed answers, invalid bounds, backend errors and low
+confidence expose no candidate, only an explicit `DecisionReason`. `Candidate`
+returns `(zero, false)` for fallback (including the zero `Selection`); always
+check the bool, since a legitimate selected candidate may itself be nil/zero.
+
+`RouteNoul(&probabilityOfTruth, backendErr, threshold)` uses host certainty
+`max(P(true), P(false))` but returns distinct `NoulTrue`, `NoulFalse`, or
+`NoulEscalate` values. Confident false is not approval; an exact 500_000 tie
+always escalates. Invalid/missing inputs, errors and low certainty also escalate.
+
+Menus snapshot label/value bindings; `Labels` returns a fresh copy. Generic
+values are shallow-copied, so use pointers to preserve candidate identity and
+synchronize mutable pointees. Do not mutate an answer/map during selection.
+These pure helpers do not check grants or ongoing legality, execute native
+callbacks/actions, retry, fetch recordings, or perform IO. The caller retains
+all those responsibilities and explicitly decides what fallback means.
+
 ## Host integration
 
 ```go

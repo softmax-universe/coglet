@@ -91,7 +91,7 @@ class BehavioralMock:
             return
         if not self.opened:
             raise Rejection('unavailable', 'Settings is closed')
-        if op == 'navigate' and args['route'] not in ('general', 'audio'):
+        if op == 'navigate' and args['route'] not in ('general', 'hotkey'):
             raise Rejection('unavailable', 'mock route not implemented')
         if op == 'set_focus' and args['control'] != 'settings.search':
             raise Rejection('unavailable', 'control is unavailable or not focusable')

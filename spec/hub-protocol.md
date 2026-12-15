@@ -7,8 +7,8 @@ Router 2.2 adds `hub.realtime_token` (ephemeral Realtime voice session tokens;
 semantics and build-provenance version remain unchanged.
 
 ADR-0035 takes its fallback: merged router 1.0 retains its CBOR hash meaning.
-Its normative text and schema snapshots are retained in
-[`frozen/hub-1.0/`](frozen/hub-1.0/README.md). Router 2.0 is a distinct major;
+Its retired normative text and schema snapshots remain in Git history.
+Router 2.0 is a distinct major;
 no negotiation of 1.0 authorizes Git-tree hash semantics.
 
 

@@ -50,7 +50,10 @@ fn factory_wasm() -> &'static (Vec<u8>, u32, u32) {
             .env("CARGO_TARGET_DIR", &target)
             .env(
                 "RUSTFLAGS",
-                "-C link-arg=--max-memory=16777216 -C strip=symbols",
+                // This fixture retains the guest in multiple replay snapshots. Optimize
+                // its code for size so new Factory features do not exhaust the unchanged
+                // materialized WAL budget just by growing the embedded artifact.
+                "-C opt-level=z -C link-arg=--max-memory=16777216 -C strip=symbols",
             )
             .status()
             .unwrap();

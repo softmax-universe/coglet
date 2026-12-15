@@ -22,16 +22,17 @@ public struct CogletRadioGroup: NSViewRepresentable {
     private let registry: ControlRegistry
     private let choices: [Choice]
     private let fontSize: CGFloat
+    private let sensitive: Bool
     @Binding private var selection: String
     private let failure: (ControlRegistryFailure) -> Void
     @Environment(\.isEnabled) private var enabled
 
     public init(_ title: String, id: String, registry: ControlRegistry, window: String, route: String,
-                choices: [Choice], selection: Binding<String>, fontSize: CGFloat = 14,
+                choices: [Choice], selection: Binding<String>, fontSize: CGFloat = 14, sensitive: Bool = false,
                 failure: @escaping (ControlRegistryFailure) -> Void) {
         self.title = title; self.id = id; self.registry = registry; self.window = window; self.route = route
         self.choices = choices; self._selection = selection; self.failure = failure
-        self.fontSize = fontSize
+        self.fontSize = fontSize; self.sensitive = sensitive
     }
     public func makeNSView(context: Context) -> NativeView {
         let view = NativeView(frame: .zero)
@@ -40,7 +41,7 @@ public struct CogletRadioGroup: NSViewRepresentable {
     }
     public func updateNSView(_ view: NativeView, context: Context) {
         view.configure(title: title, id: id, registry: registry, window: window, route: route,
-            choices: choices, selection: $selection, enabled: enabled, fontSize: fontSize, failure: failure)
+            choices: choices, selection: $selection, enabled: enabled, fontSize: fontSize, sensitive: sensitive, failure: failure)
     }
     public static func dismantleNSView(_ view: NativeView, coordinator: ()) { view.dismantle() }
 
@@ -51,6 +52,7 @@ public struct CogletRadioGroup: NSViewRepresentable {
         private struct Identity: Equatable {
             let title: String, id: String, window: String, route: String
             let choices: [Choice]
+            let sensitive: Bool
         }
         private var identity: Identity?
         private var registry: ControlRegistry?
@@ -80,9 +82,9 @@ public struct CogletRadioGroup: NSViewRepresentable {
         public required init?(coder: NSCoder) { fatalError("Use init(frame:)") }
 
         func configure(title: String, id: String, registry: ControlRegistry, window: String, route: String,
-                       choices: [Choice], selection: Binding<String>, enabled: Bool, fontSize: CGFloat = 14,
+                       choices: [Choice], selection: Binding<String>, enabled: Bool, fontSize: CGFloat = 14, sensitive: Bool = false,
                        failure: @escaping (ControlRegistryFailure) -> Void) {
-            let next = Identity(title: title, id: id, window: window, route: route, choices: choices)
+            let next = Identity(title: title, id: id, window: window, route: route, choices: choices, sensitive: sensitive)
             let replaced = identity != next || self.registry !== registry
             if replaced { retire() }
             self.identity = next; self.registry = registry; self.selection = selection
@@ -101,8 +103,12 @@ public struct CogletRadioGroup: NSViewRepresentable {
                           choices.allSatisfy({ $0.id.hasPrefix(id + ".") }) else {
                         throw ControlRegistryFailure.invalidRegistration
                     }
-                    for choice in choices {
-                        try AppCBORCodec.validate("app-selection", .text(choice.value))
+                    // Sensitive groups project redacted values. Their native choices
+                    // can be outside app-selection, which still gates wire select.
+                    if !sensitive {
+                        for choice in choices {
+                            try AppCBORCodec.validate("app-selection", .text(choice.value))
+                        }
                     }
                     for choice in choices {
                         let button = RadioButton(title: choice.label, target: self, action: #selector(choose(_:)))
@@ -118,8 +124,8 @@ public struct CogletRadioGroup: NSViewRepresentable {
             }
             // Presentation changes retain native controls, focus and mounts.
             let pointSize = fontSize.isFinite && fontSize > 0 ? fontSize : 14
-            for button in buttons { button.font = .systemFont(ofSize: pointSize) }
-            invalidateIntrinsicContentSize()
+            let font = NSFont.systemFont(ofSize: pointSize)
+            for button in buttons where button.font != font { button.font = font }
             refreshButtons()
             synchronizePresentation()
             emitValues()
@@ -185,25 +191,27 @@ public struct CogletRadioGroup: NSViewRepresentable {
                 // Mount the parent FIRST. ControlRegistry validates ancestry by
                 // ID; keep its exact Mount token for atomic rollback/retirement.
                 parentMount = try registry.mount(id: identity.id, window: identity.window, route: identity.route,
-                    role: "picker", label: identity.title, verbs: ["select"],
+                    role: "picker", label: identity.title, sensitive: identity.sensitive, verbs: ["select"],
                     value: { [weak self] in
                         guard let self else { throw ControlRegistryFailure.unavailable }
                         return self.nativeSelectionValue()
                     }, enabled: { [weak self, weak native] in self?.isEnabled(in: native) == true },
                     visible: { [weak self, weak native] in self?.isVisible(in: native) == true },
                     invoke: { [weak self, weak native] args in
-                        guard let self, self.isEnabled(in: native), self.isVisible(in: native),
-                              case .map(let fields) = args,
+                        guard let self, self.isEnabled(in: native), self.isVisible(in: native) else {
+                            throw ControlRegistryFailure.unavailable
+                        }
+                        guard case .map(let fields) = args,
                               let field = fields.first(where: { $0.key == "value" }), case .text(let value) = field.value,
                               let index = identity.choices.firstIndex(where: { $0.value == value }) else {
-                            throw ControlRegistryFailure.unavailable
+                            throw ControlRegistryFailure.unsupported
                         }
                         try self.press(self.buttons[index], in: native)
                     })
                 for (index, choice) in identity.choices.enumerated() {
                     let button = buttons[index]
                     let mount = try registry.mount(id: choice.id, window: identity.window, route: identity.route,
-                        parent: parentMount!.id, role: "button", label: choice.label, verbs: ["press"],
+                        parent: parentMount!.id, role: "button", label: choice.label, sensitive: identity.sensitive, verbs: ["press"],
                         value: { [weak button] in
                             guard let button else { throw ControlRegistryFailure.unavailable }
                             return .map([.init("kind", .text("boolean")), .init("value", .boolean(button.state == .on))])
@@ -254,8 +262,9 @@ public struct CogletRadioGroup: NSViewRepresentable {
         }
         private func refreshButtons() {
             for (index, button) in buttons.enumerated() {
-                button.isEnabled = enabled
-                button.state = identity?.choices[index].value == selection?.wrappedValue ? .on : .off
+                let state: NSControl.StateValue = identity?.choices[index].value == selection?.wrappedValue ? .on : .off
+                if button.isEnabled != enabled { button.isEnabled = enabled }
+                if button.state != state { button.state = state }
             }
         }
         private func isEnabled(in native: NSWindow?) -> Bool {

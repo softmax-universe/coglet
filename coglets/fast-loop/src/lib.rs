@@ -1,4 +1,5 @@
 //! Deterministic reference counter policy, not a product policy.
+pub mod attention;
 pub mod routing;
 use coglet_fast_loop::policy::{
     ExpectedResult, GuardedConfig, GuardedController, GuardedLoop, PredictedAction, SurfaceState,
@@ -113,5 +114,6 @@ pub fn driver() -> GuardedLoop<Counter> {
 pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), HostError> {
     live_driver().wake(ctx, events)?;
     // Advance both inbox offsets on every wake, not only guarded observations.
-    driver().wake(ctx, events)
+    driver().wake(ctx, events)?;
+    attention::wake(ctx, events)
 }

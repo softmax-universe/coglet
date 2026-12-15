@@ -3,8 +3,7 @@
 //! No signing keys, network, mutable registry or clock are used by the rewrite.
 //! Digest records are not credentials.
 pub mod admit;
-#[path = "../../common/hash.rs"]
-pub mod hash;
+pub use coglet_common::hash;
 pub mod qualification;
 pub use qualification::{
     CiQualification, QualificationError, RawCiEvidence, TrustRoot, verify_ci_qualification,
@@ -58,8 +57,8 @@ pub fn transform_source_bytes() -> &'static [u8] {
     concat!(
         "lib.rs\0",
         include_str!("lib.rs"),
-        "\0../common/hash.rs\0",
-        include_str!("../../common/hash.rs"),
+        "\0../coglet-common/src/hash.rs\0",
+        include_str!("../../coglet-common/src/hash.rs"),
         "\0rewrite.rs\0",
         include_str!("rewrite.rs"),
         "\0qualification.rs\0",

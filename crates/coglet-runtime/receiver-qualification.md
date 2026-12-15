@@ -229,7 +229,7 @@ python3 -m unittest discover -s crates/coglet-runtime -p test_receiver_oracles.p
 python3 crates/coglet-runtime/check_receiver_evidence.py <evidence-directory>
 ```
 
-Harness inputs are the frozen `conformance/hub/*.json` cases plus one
+Harness inputs are the frozen `conformance/hub2/*.json` cases plus one
 crate-owned file, `examples/support/receiver-fetch-logs-snapshot.json` (the
 signed `refs/heads/logs` publication the fixture pins and the fetch oracle
 compares against). It is a harness input, not a spec fixture: the harness reads

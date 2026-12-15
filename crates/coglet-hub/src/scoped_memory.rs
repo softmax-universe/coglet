@@ -517,7 +517,7 @@ impl Runner {
                 .unwrap(),
         )
         .unwrap();
-        let mut provenance: Value = coglet_types_current::decode_profile(&raw)
+        let mut provenance: Value = coglet_types::decode_profile(&raw)
             .unwrap()
             .deserialized()
             .unwrap();
@@ -527,10 +527,8 @@ impl Runner {
         assert_eq!(provenance["version"], "0.1");
         provenance["rewritten_sha256"] = json!(digest(&wasm));
         setup["initial_files"]["/code/build/provenance.cbor"] = json!(hex::encode(
-            coglet_types_current::encode_profile(
-                &coglet_types_current::Value::serialized(&provenance).unwrap()
-            )
-            .unwrap()
+            coglet_types::encode_profile(&coglet_types::Value::serialized(&provenance).unwrap())
+                .unwrap()
         ));
         setup["manifest"]["budgets"] = json!({"compute":100000000,"compute_mode":"wamr-2.4.3-fast-cumulative-v1","memory_pages":256,"wall_time_us":5000000,"max_events":16,"host_bytes":16000000});
         for field in [

@@ -20,6 +20,14 @@ class CodecTests(unittest.TestCase):
                 skipped += 1
                 continue
             for case in cases:
+                # The shared surface02 fixture family also covers Rust-only DB
+                # rules. Assert their absence/refusal rather than count a pass.
+                if case.get('type', '').startswith(('s02-db-', 'db-')) or case.get('type') == 'manifest':
+                    from coglet_surface.generated import SCHEMA
+                    self.assertNotIn(case['type'], SCHEMA)
+                    with self.assertRaises(ValueError):
+                        encode(case['type'], case['value'])
+                    continue
                 semantic += bool(case.get('semantic'))
                 with self.subTest(file=str(path), case=case['name']):
                     if 'valid' not in case:
@@ -45,24 +53,12 @@ class CodecTests(unittest.TestCase):
         self.assertGreater(valid, 0)
         print(f'Python fixtures: {valid} shape-valid, {invalid} shape-invalid, {wire} wire-invalid, {semantic} protocol-semantic, {skipped} semantic-vectors-v1 files skipped')
 
-    def test_generated_dataclasses(self):
+    def test_generated_schema_only(self):
         from coglet_surface import generated as g
-        for family in ('common', 'surface'):
-            cases = load_cases(ROOT / 'spec/fixtures' / family / 'cases.json')
-            typed = [case for case in cases if case['valid'] and case['type'] in g.RECORDS]
-            self.assertTrue(typed, family)
-            for case in typed:
-                with self.subTest(family=family, case=case['name']):
-                    raw = bytes.fromhex(case['cbor_hex'])
-                    for cls in g.RECORDS[case['type']]:
-                        try:
-                            obj = cls.from_cbor(raw)
-                        except (TypeError, ValueError, KeyError):
-                            continue
-                        self.assertEqual(obj.to_cbor(), raw)
-                        break
-                    else:
-                        self.fail('no generated dataclass decoded ' + case['name'])
+        self.assertTrue(g.SCHEMA)
+        self.assertFalse(hasattr(g, 'RECORDS'))
+        self.assertFalse(any(isinstance(value, type) for value in vars(g).values()))
+        self.assertFalse(any(key.startswith('database::') for key in g.SCHEMA))
 
     def test_profile_guards(self):
         from coglet_surface.codec import decode_profile, encode_profile

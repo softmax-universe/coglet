@@ -8,7 +8,7 @@ use serde_json::Value as Json;
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
-const CATALOG_JSON: &str = include_str!("bindings.json");
+const CATALOG_JSON: &str = include_str!("../../../spec/capabilities/bindings.json");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Direction {
@@ -208,19 +208,5 @@ mod tests {
             c.validate_input("speech.stop", &json!({"stream": "zz"}))
                 .is_err()
         );
-    }
-
-    #[test]
-    fn pinned_copy_matches_spec_when_checked_out() {
-        let spec = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../spec/capabilities/bindings.json"
-        );
-        if let Ok(s) = std::fs::read_to_string(spec) {
-            assert_eq!(
-                s, CATALOG_JSON,
-                "src/bindings.json drifted from spec/capabilities/bindings.json"
-            );
-        }
     }
 }

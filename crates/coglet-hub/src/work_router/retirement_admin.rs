@@ -18,23 +18,23 @@ pub struct WorkRetirementPolicy {
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct LocalAdmin {
+pub(crate) struct LocalAdmin {
     pub local_admin: WorkRetirementPolicy,
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(untagged)]
-pub(super) enum AdministrativeAuthority {
+pub(crate) enum AdministrativeAuthority {
     Witness(WitnessPin),
     Local(Box<LocalAdmin>),
 }
 impl AdministrativeAuthority {
-    pub(super) fn custodian<'a>(&'a self, link: &'a WorkLink) -> (&'a str, &'a str) {
+    pub(crate) fn custodian<'a>(&'a self, link: &'a WorkLink) -> (&'a str, &'a str) {
         match self {
             Self::Witness(_) => (&link.witness.hub, &link.witness.device),
             Self::Local(p) => (&p.local_admin.native_hub, &p.local_admin.native_device),
         }
     }
-    pub(super) fn authorize(
+    pub(crate) fn authorize(
         &self,
         tx: &Transaction<'_>,
         link: &WorkLink,

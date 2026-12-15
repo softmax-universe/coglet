@@ -604,6 +604,10 @@ impl Trace {
     }
 }
 
+// The L0 -> L1 -> L2 temporal pyramid store lives in `temporal` (LOC ceiling); re-exported
+// here so `diary::TemporalTimeline` and friends resolve.
+pub use crate::temporal::*;
+
 #[cfg(test)]
 mod tests {
     use super::*;

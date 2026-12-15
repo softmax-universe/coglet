@@ -189,8 +189,9 @@ final class RuntimeHostTests: XCTestCase {
         let firstAction = try XCTUnwrap(host.actions.first)
         func outcome(_ action: RuntimeAction, in directory: URL = good) throws -> CBORValue? {
             let ledger = try CBORCodec.decodeProfile(Array(Data(contentsOf: directory.appendingPathComponent("surface/ledger.cbor"))))
-            guard case .array(let values) = ledger["records"]?[action.owner + "/" + action.id]?["outcome"] else { return nil }
-            return values.first
+            guard case .text(let encoded) = ledger["records"]?[action.owner + "/" + action.id]?["outcome"],
+                  let receipt = Data(base64Encoded: encoded) else { return nil }
+            return try CBORCodec.decodeProfile(Array(receipt))
         }
         XCTAssertEqual(device.callbacks.count, 1, "real Wasm output reaches FacePlaybackSession and FaceSpeechSink")
         try await stopOnAssertionFailure(host)

@@ -217,7 +217,7 @@ func TestFixtures(t *testing.T) {
 				}
 				// The frozen adapter refuses guest DB manifests; this selector is
 				// intentionally absent from the adapter target, not a codec shape pass.
-				if c.Type == "db-manifest" && !*c.Valid && !c.Semantic {
+				if strings.HasPrefix(c.Type, "s02-db-") || strings.HasPrefix(c.Type, "db-") || c.Type == "manifest" {
 					if _, err := types.Encode(c.Type, jsonValue(t, c.Value)); err == nil {
 						t.Fatal("adapter accepted guest DB manifest")
 					}

@@ -9,7 +9,7 @@ import unittest
 
 CONF = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(CONF))
-from harness import cases_for, timeline, validate_case  # noqa: E402
+from harness import cases_for, timeline, validate_case, registry  # noqa: E402
 
 
 class CloseValidation(unittest.TestCase):
@@ -27,7 +27,7 @@ class CloseValidation(unittest.TestCase):
         self.assertFalse({c['name'] for c in cases} & {c['name'] for c in cases_for(CONF, 'surface02')})
 
     def test_runtime_registry_is_actual_daemon_with_exact_shared_catalog(self):
-        data = tomllib.loads((CONF / 'impls-surface02-runtime.toml').read_text())
+        data = {'implementations': registry(CONF / 'impls-surface02-runtime.toml')}
         self.assertEqual(len(data['implementations']), 1)
         impl = data['implementations'][0]
         self.assertEqual(impl['name'], 'runtime-cogletd-02')
@@ -37,7 +37,7 @@ class CloseValidation(unittest.TestCase):
         self.assertEqual(impl['command'], ['python3', 'crates/coglet-runtime/tools/profile_fixture_bridge.py'])
         self.assertIs(impl['fixture_clock'], False)
         self.assertEqual(impl['ready_line'], 'COGLET_CONFORMANCE_READY')
-        shared = tomllib.loads((CONF / 'impls-surface02.toml').read_text())['implementations'][0]['fixtures']['surface02-base']['env']
+        shared = registry(CONF / 'impls-surface02.toml')[0]['fixtures']['surface02-base']['env']
         self.assertEqual(set(impl['fixtures']), {'runtime02-' + x for x in ('base', 'read', 'rename', 'face')})
         for name, fixture in impl['fixtures'].items():
             env = fixture['env']
