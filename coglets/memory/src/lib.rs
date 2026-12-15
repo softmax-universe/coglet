@@ -126,7 +126,8 @@ fn command(payload: &Value) -> Result<Command, HostError> {
     Ok(envelope.command)
 }
 
-pub mod beliefs;
+/// Guest wire-compatible namespaced belief API, implemented by the memory SDK.
+pub use coglet_memory::belief::namespaced as beliefs;
 pub mod coworld;
 mod inbox;
 mod influence;

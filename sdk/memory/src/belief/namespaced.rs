@@ -1,4 +1,8 @@
-//! DISCERN-style belief ledger: preserve at write, resolve at read.
+//! Namespaced claim API for the shared belief ledger.
+//!
+//! This preserves the memory guest wire format, built-in data checks and canonical
+//! replay. Unlike the timed batch API, edges may span keys within a namespace,
+//! density counts conflicting pairs, and equal values select one latest source.
 //!
 //! Guest-local data semantics only. The ledger is a bounded, append-only list
 //! of source-attributed claims with explicit `supersedes` / `conflicts_with`
@@ -9,6 +13,7 @@
 //! Persistence rides in the memory guest's existing owned `/data` state file:
 //! the claim list is serialized there and restored by replaying every append,
 //! so a restored ledger is always one that the append rules could have produced.
+use super::graph;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -214,23 +219,22 @@ impl Ledger {
     /// Unordered pairs of active claims that disagree: same key with different
     /// values, or an explicit `conflicts_with` edge between two active claims.
     fn conflict_pairs(&self, namespace: Option<&str>) -> Vec<(usize, usize)> {
-        let mut out = Vec::new();
-        for i in 0..self.claims.len() {
-            if !self.active(i) || namespace.is_some_and(|n| self.claims[i].namespace != n) {
-                continue;
-            }
-            for j in i + 1..self.claims.len() {
-                if !self.active(j) || self.claims[i].namespace != self.claims[j].namespace {
-                    continue;
-                }
-                let (a, b) = (&self.claims[i], &self.claims[j]);
-                let explicit = a.conflicts_with.contains(&b.id) || b.conflicts_with.contains(&a.id);
-                if explicit || (Self::same_key(a, b) && a.value != b.value) {
-                    out.push((i, j));
-                }
-            }
-        }
-        out
+        let active: Vec<_> = (0..self.claims.len())
+            .filter(|&i| self.active(i) && namespace.is_none_or(|n| self.claims[i].namespace == n))
+            .collect();
+        graph::pairs(&active, |&i, &j| self.conflicting(i, j))
+            .map(|(i, j)| (active[i], active[j]))
+            .collect()
+    }
+
+    fn conflicting(&self, i: usize, j: usize) -> bool {
+        let (a, b) = (&self.claims[i], &self.claims[j]);
+        graph::conflicts(
+            a.namespace == b.namespace,
+            Self::same_key(a, b),
+            a.value != b.value,
+            a.conflicts_with.contains(&b.id) || b.conflicts_with.contains(&a.id),
+        )
     }
 
     pub fn density(&self, namespace: &str) -> Density {
@@ -281,8 +285,7 @@ impl Ledger {
                 if i == j || !self.active(j) || a.namespace != b.namespace {
                     continue;
                 }
-                let explicit = a.conflicts_with.contains(&b.id) || b.conflicts_with.contains(&a.id);
-                if explicit || (Self::same_key(a, b) && a.value != b.value) {
+                if self.conflicting(i, j) {
                     involved.insert(a.id.clone());
                     involved.insert(b.id.clone());
                 }

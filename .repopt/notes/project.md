@@ -13,6 +13,8 @@
 - Apple runtime releases use `.github/workflows/apple-runtime-release.yml`. Dedicated iOS and macOS tag prefixes select one platform. Softmax GUI CI keeps its hosted session and builds independently alongside `macos`; it uses host-only real helpers plus Cargo/Swift caches, never same-run upstream artifacts. Hosted DerivedData/SwiftPM products are toolchain-keyed, with no cached xcresults/rendered PNGs or cache-hit qualification skips; the full cold GUI matrix has a 75-minute bound. The aggregate gate requires both jobs.
 - [Source LOC ratchet](../../docs/ci-file-loc.md): the always-run docs gate caps new production sources at 1,000 physical lines and validates sorted `ci/file-loc-baseline.json` against the event base. Lower/remove exceptions when files shrink; `python3 scripts/ci/check_file_loc.py --base origin/main --write-baseline` refreshes but cannot authorize growth.
 
+- Belief ledgers live only in `sdk/memory::belief`: timed batches retain caller-supplied verification and vertex density; `belief::namespaced` retains the guest claim/check wire API, canonical replay and pair density. `coglet_memory_guest::beliefs` re-exports the SDK API. Preserve both contracts, especially explicit cross-key guest conflicts and logical-time SDK retirement.
+
 ## Active custody boundaries
 
 - Initial receiver Authority: `coglet provision-receiver --plan PLAN --output NEW_DB` consumes existing public pins and retained-key signed delegations, enrolling only the pinned hub with exact coglet/actor/null-ticket grants. It rejects existing DBs/sidecars, never replaces/rearms state, and does not start a receiver or touch keys. See [receiver provisioning](../../docs/receiver-authority.md); tests: CLI `receiver` and real-router `operator`.
