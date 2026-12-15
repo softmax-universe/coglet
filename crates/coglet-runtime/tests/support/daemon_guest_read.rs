@@ -224,7 +224,7 @@ coglet-types = {{ path = "{}/crates/coglet-types", default-features = false }}
             ],
         ] {
             let output = Command::new(env!("CARGO"))
-                .arg(&args[0])
+                .arg(args[0])
                 .arg("--manifest-path")
                 .arg(work.path().join("Cargo.toml"))
                 .args(&args[1..])
