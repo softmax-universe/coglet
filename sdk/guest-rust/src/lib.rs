@@ -13,6 +13,8 @@ pub mod tool_deferral;
 pub mod weighted_score;
 
 #[cfg(feature = "async-read")]
+pub mod read_reply;
+#[cfg(feature = "async-read")]
 pub use coglet_types::staged_read::Request as ReadRequest;
 
 pub use coglet_types::{Action, Event, LlmRequest, LogEntry, TimerRequest};

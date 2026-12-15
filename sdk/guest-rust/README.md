@@ -26,8 +26,38 @@ Its payload is either `{id, ok: true, snapshot, value}` or
 the sanitized message is `Guest read unavailable`. A normal `runtime.inbox`
 wake announces the committed result. There is no synchronous return value,
 permission refresh, automatic resampling after uncertain exposure, or network
-access. Guest applications remain responsible for consuming their inbox and
-matching result IDs; no camera/image or product-specific API is added here.
+access. No camera/image or product-specific API is added here.
+
+`read_reply::{Cursor, Reply}` supplies an opt-in bounded consumer. Retain the
+original `ReadRequest` in the guest filesystem when staging it. On the later
+wake, load `Cursor::load(ctx)` and call
+`cursor.consume(ctx, wake, installed_owner, &original_request)?`. It reads at
+most 1 MiB per line in 4096-byte chunks, validates canonical JSONL and the
+embedded schemas, and binds index, announced ID, source, correlation and original
+request ID. UTF-8 and full-width integers survive decoding. Unknown/mismatched
+rows fail rather than being skipped. One consumer owns the cursor; applications
+with mixed inbox kinds must provide their own dispatcher.
+
+A successful consume writes `/data/read_reply_cursor.cbor` through the existing
+transactional mount. Propagate every error from the handler: neither the cursor
+nor follow-up effects commit on abort. `Reply::Positive` carries snapshot/value;
+`Reply::Negative` carries only the sanitized nonretryable code. A positive reply
+is data, not permission to act: validate the application's expected answer before
+staging any follow-up. Never resample a negative or uncertain read.
+
+The compilable [read-reply guest](tests/explicit_state/read_reply.rs) retains its
+request, checks the exact positive observation before staging one witness read,
+and records a negative locally without follow-up. Its owner/surface constants
+are explicit local fixture configuration, not discovered authority. The existing
+daemon socket fixture compiles this Rust guest to Wasm, applies R3 and runs it:
+
+```sh
+cargo test --locked -p coglet-guest-rust --features async-read
+cargo test --locked -p coglet-runtime --features native-engine --test device daemon_usage::guest_read
+```
+
+The native target requires the installed `wasm32-wasip1` toolchain and cached
+locked dependencies; missing compilation is a failure, not a skipped test.
 
 ## Opt-in database extension (in progress)
 

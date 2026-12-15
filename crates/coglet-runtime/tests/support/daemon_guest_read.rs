@@ -176,6 +176,81 @@ fn program(error: Option<&str>, db_import: bool, two_reads: bool) -> Vec<u8> {
     )).unwrap()
 }
 
+// Compile the public SDK fixture, never replace it with expected-byte WAT.
+fn compiled_sdk_setup() -> Value {
+    static WASM: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    let wasm = WASM.get_or_init(|| {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .canonicalize()
+            .unwrap();
+        let work = tempfile::tempdir().unwrap();
+        fs::copy(repo.join("Cargo.lock"), work.path().join("Cargo.lock")).unwrap();
+        fs::write(
+            work.path().join("Cargo.toml"),
+            format!(
+                r#"
+[package]
+name = "read-reply-qualification"
+version = "0.0.0"
+edition = "2024"
+[lib]
+path = "{}/sdk/guest-rust/tests/explicit_state/read_reply.rs"
+crate-type = ["cdylib"]
+[dependencies]
+coglet-guest-rust = {{ path = "{}/sdk/guest-rust", features = ["async-read"] }}
+coglet-types = {{ path = "{}/crates/coglet-types", default-features = false }}
+"#,
+                repo.display(),
+                repo.display(),
+                repo.display()
+            ),
+        )
+        .unwrap();
+        // A private target avoids contending with the outer Cargo test build.
+        for args in [
+            vec!["metadata", "--offline", "--format-version", "1"],
+            vec![
+                "rustc",
+                "--offline",
+                "--locked",
+                "--release",
+                "--target",
+                "wasm32-wasip1",
+                "--lib",
+                "--",
+                "-C",
+                "link-arg=--max-memory=16777216",
+            ],
+        ] {
+            let output = Command::new(env!("CARGO"))
+                .arg(args[0])
+                .arg("--manifest-path")
+                .arg(work.path().join("Cargo.toml"))
+                .args(&args[1..])
+                .env("CARGO_TARGET_DIR", work.path().join("target"))
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "compiled SDK guest required: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+        let raw = fs::read(
+            work.path()
+                .join("target/wasm32-wasip1/release/read_reply_qualification.wasm"),
+        )
+        .unwrap();
+        coglet_engine::nancanon::canonicalize(&raw).unwrap().0
+    });
+    let mut setup = setup_with_program(wasm.clone());
+    setup["manifest"]["budgets"]["memory_pages"] = json!(256);
+    setup["manifest"]["budgets"]["compute"] = json!(50_000_000);
+    setup["manifest"]["budgets"]["host_bytes"] = json!(1_000_000);
+    setup
+}
+
 fn setup(error: Option<&str>, db_import: bool) -> Value {
     setup_with_program(program(error, db_import, false))
 }
@@ -523,6 +598,129 @@ fn barrier_without_read(stream: &mut UnixStream, correlation: &str) {
             return;
         }
     }
+}
+
+fn compiled_run(negative: bool) -> Daemon {
+    let mut daemon = Daemon::new(compiled_sdk_setup());
+    let mut adapter = daemon.start();
+    start_read(&mut adapter);
+    if negative {
+        reply(&mut adapter, "b", json!({"secret":PRIVATE}));
+    } else {
+        reply(&mut adapter, "b", observation());
+        expect_read(&mut adapter, "f");
+        reply(&mut adapter, "f", observation());
+    }
+    barrier_without_read(&mut adapter, "4");
+    barrier_without_read(&mut adapter, "5");
+    daemon.kill();
+    let wal = daemon.wal();
+    let records = wal.records();
+    assert_eq!(records.len(), if negative { 2 } else { 3 });
+    let record = &records[1];
+    assert_eq!(record["status"], "committed", "{record}");
+    assert_eq!(
+        record["output_files"]["/data/read_result.txt"],
+        hex::encode(if negative {
+            "invalid_argument"
+        } else {
+            "positive"
+        })
+    );
+    let cursor = hex::decode(
+        record["output_files"]["/data/read_reply_cursor.cbor"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    let cursor: Value = coglet_types::decode_profile(&cursor)
+        .unwrap()
+        .deserialized()
+        .unwrap();
+    assert_eq!(cursor["index"], 1);
+    let calls = record["calls"].as_array().unwrap();
+    if negative {
+        assert!(calls.is_empty(), "negative must not resample: {calls:?}");
+        let inbox =
+            hex::decode(record["input_files"]["/data/inbox.jsonl"].as_str().unwrap()).unwrap();
+        assert!(
+            !inbox
+                .windows(PRIVATE.len())
+                .any(|w| w == PRIVATE.as_bytes())
+        );
+    } else {
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0]["op"], "read");
+        assert_eq!(calls[0]["result"], 0);
+        let request = coglet_types::staged_read::Request::decode(
+            &hex::decode(calls[0]["argument_hex"].as_str().unwrap()).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(request.id, "e".repeat(32));
+        assert_eq!(request.correlation_id, "f".repeat(32));
+        assert_eq!(request.surface, SURFACE);
+        assert_eq!(request.capability, OP);
+        assert!(request.args.is_empty());
+    }
+    drop(wal);
+    daemon
+}
+
+#[test]
+fn compiled_sdk_guest_aborts_after_consume_without_cursor_advance() {
+    let mut daemon = Daemon::new(compiled_sdk_setup());
+    let mut adapter = daemon.start();
+    start_read(&mut adapter);
+    let mut unexpected = observation();
+    unexpected["intensity"] = json!(124);
+    reply(&mut adapter, "b", unexpected);
+    barrier_without_read(&mut adapter, "4");
+    barrier_without_read(&mut adapter, "5");
+    daemon.kill();
+    let wal = daemon.wal();
+    let records = wal.records();
+    assert_eq!(records.len(), 2);
+    assert_ne!(records[1]["status"], "committed");
+    assert!(records[1]["output_files"]["/data/read_reply_cursor.cbor"].is_null());
+    assert!(records[1]["output_files"]["/data/read_result.txt"].is_null());
+    assert!(records[1]["reads"].as_array().is_none_or(|v| v.is_empty()));
+}
+
+#[test]
+fn compiled_sdk_guest_consumes_positive_reply_and_stages_exact_followup() {
+    compiled_run(false);
+}
+
+#[test]
+fn compiled_sdk_guest_consumes_sanitized_negative_without_resampling() {
+    compiled_run(true);
+}
+
+#[test]
+fn reopened_private_archive_reexecutes_compiled_sdk_guest_with_zero_adapter_io() {
+    let daemon = compiled_run(false);
+    // The adapter socket and process are gone before the archive is opened.
+    let hashes: Vec<_> = daemon
+        .wal()
+        .records()
+        .iter()
+        .map(|r| r["output_hash"].as_str().unwrap().to_owned())
+        .collect();
+    let service =
+        RuntimeService::open(&daemon.dir.path().join("state.wal"), &daemon.setup, 128).unwrap();
+    let trace = &daemon.setup["inputs"]["trace_id"];
+    let archive = service
+        .export_guest_read_archive(trace, &|owner, actual| {
+            assert_eq!(owner, OWNER);
+            assert_eq!(actual, trace);
+            Ok(())
+        })
+        .unwrap();
+    drop(service);
+    assert_eq!(
+        Runtime::replay_guest_read_archive(&archive, &digest(&archive), PROFILE).unwrap(),
+        hashes
+    );
 }
 
 #[test]
