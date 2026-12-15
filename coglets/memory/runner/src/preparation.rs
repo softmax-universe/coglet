@@ -105,35 +105,6 @@ fn bounded(bytes: &[u8]) -> Result<()> {
     );
     Ok(())
 }
-#[cfg(test)]
-mod payload_tests {
-    use super::*;
-
-    #[test]
-    fn command_deduplicates_only_over_cap_and_keeps_complete_setup() {
-        let small =
-            json!({"version":1,"wasm":"00","setup":{"initial_files":{"/code/bin/step.wasm":"00"}}});
-        assert_eq!(
-            encode_command(small.clone()).unwrap(),
-            serde_json::to_vec(&small).unwrap()
-        );
-        let wasm = "00".repeat(MAX_PREPARATION_BYTES / 3);
-        let large =
-            json!({"version":1,"wasm":wasm,"setup":{"initial_files":{"/code/bin/step.wasm":wasm}}});
-        assert!(serde_json::to_vec(&large).unwrap().len() > MAX_PREPARATION_BYTES);
-        let bytes = encode_command(large.clone()).unwrap();
-        bounded(&bytes).unwrap();
-        let compact: Value = serde_json::from_slice(&bytes).unwrap();
-        assert_eq!(compact["version"], 2);
-        assert!(compact.get("wasm").is_none());
-        assert_eq!(compact["setup"], large["setup"]);
-        let mut wrong = large;
-        wrong["wasm"] = json!("ff".repeat(MAX_PREPARATION_BYTES / 3));
-        assert!(encode_command(wrong).is_err());
-        assert!(bounded(&vec![0; MAX_PREPARATION_BYTES + 1]).is_err());
-    }
-}
-
 // Internal custody encoding only: keep legacy bytes for small payloads. For
 // over-cap payloads retain Wasm once in setup, not twice. The stored-byte cap,
 // complete runtime configuration and all integrity/authorization pins remain.
@@ -421,4 +392,33 @@ pub(crate) fn decode_completed(
         "historical reservation mismatch"
     );
     Ok(plan)
+}
+
+#[cfg(test)]
+mod payload_tests {
+    use super::*;
+
+    #[test]
+    fn command_deduplicates_only_over_cap_and_keeps_complete_setup() {
+        let small =
+            json!({"version":1,"wasm":"00","setup":{"initial_files":{"/code/bin/step.wasm":"00"}}});
+        assert_eq!(
+            encode_command(small.clone()).unwrap(),
+            serde_json::to_vec(&small).unwrap()
+        );
+        let wasm = "00".repeat(MAX_PREPARATION_BYTES / 3);
+        let large =
+            json!({"version":1,"wasm":wasm,"setup":{"initial_files":{"/code/bin/step.wasm":wasm}}});
+        assert!(serde_json::to_vec(&large).unwrap().len() > MAX_PREPARATION_BYTES);
+        let bytes = encode_command(large.clone()).unwrap();
+        bounded(&bytes).unwrap();
+        let compact: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(compact["version"], 2);
+        assert!(compact.get("wasm").is_none());
+        assert_eq!(compact["setup"], large["setup"]);
+        let mut wrong = large;
+        wrong["wasm"] = json!("ff".repeat(MAX_PREPARATION_BYTES / 3));
+        assert!(encode_command(wrong).is_err());
+        assert!(bounded(&vec![0; MAX_PREPARATION_BYTES + 1]).is_err());
+    }
 }
