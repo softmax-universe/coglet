@@ -317,6 +317,41 @@ and classification return data only. `tests/test_decision.py` exercises the real
 README example, menu bounds, exact candidate identity, strict probability and
 distribution validation, threshold boundaries, Noul polarity and no callbacks.
 
+### Weighted atomic Noul composites
+
+`composite_noul(weights, answers)` computes a value-only weighted mean of named
+atomic `NoulAnswer` probabilities. Both inputs must be plain dicts with exactly
+the same case-sensitive names (no Unicode normalization). Configuration accepts
+1..255 components, nonempty names of at most 1024 UTF-8 bytes, and positive integer
+weights in 1..1,000,000,000,000. Weight units are arbitrary; only ratios matter.
+Empty/zero-total weights or invalid configuration raise `ValueError`.
+
+Successful results are `NoulScore(millionths)` in 0..1,000,000. Integer arithmetic
+rounds only the final mean, to nearest millionth with exact halves rounded up;
+there are no floats or ambient Decimal dependencies. Input permutations have no
+effect. Missing/extra names, wrong answer kinds or invalid probabilities return
+`Escalation(INVALID_ANSWER)`. An `Exception` for the whole call or any component
+returns `Escalation(BACKEND_ERROR)`; malformed data takes precedence when both
+occur. Failures never yield a partial score or renormalize the remaining terms.
+Dicts cannot represent duplicate names: callers converting named sequences must
+reject duplicates before constructing a dict rather than silently overwriting.
+
+```python
+from coglet_surface import NoulAnswer, NoulScore, composite_noul
+
+recorded = {"safe": NoulAnswer(1_000_000), "useful": NoulAnswer(800_000)}
+score = composite_noul({"useful": 3, "safe": 1}, recorded)
+assert score == NoulScore(850_000)
+```
+
+A weighted P(true) is not confidence, calibrated joint truth, evidence that every
+component is true, or authorization. Never replace independent safety/approval
+gates with a high average. The caller retains recording provenance, freshness,
+legality, grants, fallback policy and all eventual effects. No provider calls,
+callbacks, retries or execution occur. This local helper changes no wire/spec.
+`tests/test_decision.py` covers independent permutations, half-up boundaries,
+exact rational references, maximum resources, malformed data and failed terms.
+
 ## Reference-device scope
 
 `ReferenceDevice` is an explicit no-visual semantic expression renderer plus
