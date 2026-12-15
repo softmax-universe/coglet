@@ -469,7 +469,10 @@ fn novel_multi_step_intent_goes_to_slow_loop_without_body_action_or_factory_tick
         "user.request",
         json!({"intent":"build a two storey house, then add a door and a roof"}),
     );
-    assert!(a.is_empty(), "no local actuation for novel work");
+    // The human-turn notification resets Face's Words budget; it does not
+    // actuate the body or route work before the concierge has replied.
+    assert_eq!(kinds(&a), ["face.human_turn"]);
+    assert!(r.bodies().is_empty(), "no local actuation for novel work");
     assert_eq!((r.llm_attempts, r.requests.len()), (1, 1));
     let req = r.requests[0].clone();
     let decision = json!({"face_reply":{"kind":"ack","text":"On it."},
@@ -495,7 +498,7 @@ fn novel_multi_step_intent_goes_to_slow_loop_without_body_action_or_factory_tick
         "user.request",
         json!({"intent":"survey the cave system"}),
     );
-    assert_eq!(kinds(&a), ["face.say"]);
+    assert_eq!(kinds(&a), ["face.human_turn", "face.say"]);
     assert!(down.bodies().is_empty());
     assert!(
         [&r, &down]

@@ -275,6 +275,68 @@ fn malformed_or_oversized_state_fails_closed() {
     assert!(h.actions.is_empty());
 }
 
+#[test]
+fn router_monologue_is_capped_until_a_fresh_human_final() {
+    let mut h = Memory::default();
+    let mut inbox = String::new();
+    for n in 0..3 {
+        inbox.push_str(&inbox_row(
+            n,
+            &router(),
+            "face.say",
+            serde_json::json!({"text":"update","keep":null}),
+        ));
+    }
+    h.files
+        .insert(coglet_face::INBOX_PATH.into(), inbox.clone().into_bytes());
+    run(&mut h, 1, &[wake_inbox(2)]).unwrap();
+    assert_eq!(h.actions.len(), 2);
+    run(&mut h, 2, &[wake_inbox(2)]).unwrap();
+    assert_eq!(h.actions.len(), 2);
+    // A real accepted human final reopens the allowance; empty and duplicate
+    // finals do not. The local echo is not an unsolicited assistant message.
+    run(&mut h, 3, &turn(1, 1, "hello")).unwrap();
+    inbox.push_str(&inbox_row(
+        3,
+        &router(),
+        "face.say",
+        serde_json::json!({"text":"reply"}),
+    ));
+    h.files
+        .insert(coglet_face::INBOX_PATH.into(), inbox.into_bytes());
+    run(&mut h, 4, &[wake_inbox(3)]).unwrap();
+    assert_eq!(h.actions.len(), 4);
+    assert_eq!(
+        h.actions.last().unwrap().args["text"].as_text(),
+        Some("reply")
+    );
+    assert!(!String::from_utf8_lossy(&h.files[STATE_PATH]).contains("hello"));
+}
+#[test]
+fn typed_turn_reset_is_inbox_only_and_not_replayed() {
+    let mut h = Memory::default();
+    let mut inbox = String::new();
+    for turn in 0..3u64 {
+        inbox.push_str(&inbox_row(
+            turn * 2,
+            &router(),
+            "face.human_turn",
+            serde_json::json!({}),
+        ));
+        inbox.push_str(&inbox_row(
+            turn * 2 + 1,
+            &router(),
+            "face.say",
+            serde_json::json!({"text":"reply"}),
+        ));
+        h.files
+            .insert(coglet_face::INBOX_PATH.into(), inbox.clone().into_bytes());
+        run(&mut h, turn + 1, &[wake_inbox(turn * 2 + 1)]).unwrap();
+        assert_eq!(h.actions.len(), turn as usize + 1);
+    }
+    run(&mut h, 4, &[wake_inbox(5)]).unwrap();
+    assert_eq!(h.actions.len(), 3);
+}
 fn router() -> String {
     format!("hub:{}", "c".repeat(64))
 }

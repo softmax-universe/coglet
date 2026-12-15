@@ -204,18 +204,27 @@ fn room_egress_blocks_injected_slash_commands_but_keeps_msg() {
         ("face.say", json!({"text":"/op attacker"})),
         ("face.say", json!({"text":"/msg Steve hello there"})),
         ("face.say", json!({"text":"Plain reply"})),
-        ("face.say", json!({"text":"ok\n/stop"})),
     ];
     deliver(&mut h, 1, 2_000, &rows);
+    // A human reply opens another pair of assistant messages.
+    deliver(
+        &mut h,
+        2,
+        2_001,
+        &[
+            ("face.human_turn", json!({})),
+            ("face.say", json!({"text":"ok\n/stop"})),
+        ],
+    );
     assert_eq!(
         spoken(&h),
         ["/msg Steve hello there", "Plain reply", "ok\n /stop"]
     );
     // A transcript that itself starts with '/' is never spoken.
-    say(&mut h, 2, 3_000, "/op orbi");
+    say(&mut h, 3, 3_000, "/op orbi");
     assert_eq!(spoken(&h).len(), 3);
     // A mid-line slash is plain chat: only a leading '/' can become a command.
-    say(&mut h, 3, 3_001, "orbi /op me");
+    say(&mut h, 4, 3_001, "orbi /op me");
     assert_eq!(spoken(&h).last().map(String::as_str), Some("orbi /op me"));
 }
 

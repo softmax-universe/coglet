@@ -494,7 +494,7 @@ fn browser_authenticated_inbox_request_failure_is_single_redacted_and_lifecycle_
         if control == "valid" {
             assert_eq!(results[0].args["status"].as_text(), Some("failed"));
             assert!(!format!("{:?}", results).contains("PRIVATE_RECEIPT_CANARY"));
-            run(&mut m, 3, 250, &[wake_event.clone()]).unwrap();
+            run(&mut m, 3, 250, std::slice::from_ref(&wake_event)).unwrap();
             assert_eq!(
                 m.actions
                     .iter()

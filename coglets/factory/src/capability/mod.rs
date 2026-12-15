@@ -8,6 +8,7 @@ use coglet_guest_rust::{Context, Event, Host, HostError, LogEntry, database::DbH
 use coglet_types::{LlmRequest, Value};
 
 mod habit;
+mod prose;
 mod script;
 #[allow(unused_imports)]
 pub use habit::{

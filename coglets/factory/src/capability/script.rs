@@ -498,6 +498,11 @@ fn validate_script(
             &format!("code uses forbidden token {token:?}"),
         ));
     }
+    if target.runtime_target.starts_with("js-")
+        || target.runtime_target.starts_with("browser-script-")
+    {
+        super::prose::check(&code).map_err(|message| script_error("hardcoded_prose", message))?;
+    }
     let digest = script_digest(&code);
     Ok(SkillScript {
         format: SCRIPT_FORMAT.into(),

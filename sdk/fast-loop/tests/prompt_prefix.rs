@@ -21,6 +21,37 @@ fn prompt(kit: &[&str], n: u64) -> Map<String, Value> {
     })
     .unwrap()
 }
+#[test]
+fn advice_injection_preserves_prefix_and_returns_factory_exclusions() {
+    let stable = StablePrompt {
+        identity: "planner",
+        instructions: "plan",
+        kit: &[],
+        reply_schema: &json!({}),
+    };
+    let value = json!({});
+    let tail = PromptTail {
+        observations: &value,
+        events: &value,
+        goals: &value,
+        program: &value,
+    };
+    let statements = vec![
+        "For Logos: read live state".into(),
+        "For Logos: obsolete".into(),
+    ];
+    let mut advice = coglet_fast_loop::advice::Advice::default();
+    advice.update(&statements, 3);
+    let base = stable.build(&tail).unwrap();
+    let (built, report) = stable
+        .build_with_advice(&tail, &advice, &statements, &[statements[1].clone()])
+        .unwrap();
+    assert_eq!(built["system"], base["system"]);
+    assert_eq!(report.set_aside, vec![statements[1].clone()]);
+    let user: Value = serde_json::from_str(built["user"].as_str().unwrap()).unwrap();
+    assert!(user["for_logos"][0].as_str().unwrap().contains("version 3"));
+    assert!(!built["user"].as_str().unwrap().contains("obsolete"));
+}
 struct Planner {
     kit: Vec<&'static str>,
     legacy: bool,

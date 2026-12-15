@@ -200,6 +200,7 @@ pub(crate) fn route<H: Host>(
     ctx: &mut Context<'_, H>,
     own: &str,
     s: &mut Projection,
+    words: &mut super::words::Words,
     events: &[Event],
     awake: bool,
     room: bool,
@@ -271,14 +272,13 @@ pub(crate) fn route<H: Host>(
         } else if e.kind == "speech.barge_in" {
             s.muted = true;
             interrupted = true;
-        } else if s.utterance.as_deref() == e.payload.get("utterance").and_then(|v| v.as_text()) {
-            if let Ok(rev) = super::revision(&e.payload) {
-                if rev > s.revision {
-                    s.revision = rev;
-                    if e.kind == "speech.end" {
-                        s.muted = false;
-                    }
-                }
+        } else if s.utterance.as_deref() == e.payload.get("utterance").and_then(|v| v.as_text())
+            && let Ok(rev) = super::revision(&e.payload)
+            && rev > s.revision
+        {
+            s.revision = rev;
+            if e.kind == "speech.end" {
+                s.muted = false;
             }
         }
     }
@@ -291,7 +291,7 @@ pub(crate) fn route<H: Host>(
             && (e.kind != super::SAY_KIND || super::router_source(&e.source))
             && matches!(
                 e.kind.as_str(),
-                "face.focus" | "feature.update" | super::SAY_KIND
+                "face.focus" | "feature.update" | super::SAY_KIND | "face.human_turn"
             );
         let mission = e.source == c.mission_source && e.kind == "intent.report";
         if !router && !mission {
@@ -308,33 +308,32 @@ pub(crate) fn route<H: Host>(
         *seq = Some(e.seq);
         let mut chat = None;
         match e.kind.as_str() {
+            "face.human_turn" => {
+                words.human_replied();
+            }
             super::SAY_KIND => {
-                if e.payload.len() != 1 {
-                    continue;
-                }
-                let Some(text) = e
-                    .payload
-                    .get("text")
-                    .and_then(|v| v.as_text())
-                    .and_then(|text| {
-                        if room {
-                            (text.len() <= super::MAX_TEXT_BYTES && !text.trim().is_empty())
-                                .then(|| super::room::egress(text, 0))
-                                .flatten()
-                                .and_then(|safe| {
-                                    if safe.starts_with('/') {
-                                        (safe.len() <= 512).then_some(safe)
-                                    } else {
-                                        face_reply(&safe)
-                                    }
-                                })
-                        } else {
-                            face_reply(text)
-                        }
-                    })
-                else {
+                let payload = serde_json::to_value(&e.payload).map_err(|_| bad())?;
+                let Some((text, keep)) = super::words::reply(&payload) else {
                     continue;
                 };
+                let text = if room {
+                    (text.len() <= super::MAX_TEXT_BYTES && !text.trim().is_empty())
+                        .then(|| super::room::egress(text, 0))
+                        .flatten()
+                        .and_then(|safe| {
+                            if safe.starts_with('/') {
+                                (safe.len() <= 512).then_some(safe)
+                            } else {
+                                face_reply(&safe)
+                            }
+                        })
+                } else {
+                    face_reply(text)
+                };
+                let Some(text) = text else {
+                    continue;
+                };
+                super::record_keep(ctx, keep)?;
                 chat = Some(text);
             }
             "face.focus" => {
@@ -454,7 +453,9 @@ pub(crate) fn route<H: Host>(
             }
             _ => unreachable!(),
         }
-        if !awake {
+        // The bound applies to all unsolicited chat, including mission and
+        // feature summaries. Status/HUD rendering continues when chat is capped.
+        if !awake || (chat.is_some() && !words.say()) {
             chat = None;
         }
         if let Some(text) = &chat {
@@ -472,24 +473,24 @@ pub(crate) fn route<H: Host>(
         if spoken.is_some() {
             s.waiting = spoken;
         }
-        if s.active_speech.is_none() {
-            if let Some(reply) = s.waiting.take().filter(|r| ctx.logical_time < r.deadline) {
-                let id = ctx.next_id()?;
-                let stream = ctx.next_id()?;
-                let args = serde_json::from_value(
-                    json!({"stream":stream,"chunk":0,"text":reply.text,"final":true}),
-                )
-                .map_err(|_| bad())?;
-                ctx.emit(&coglet_guest_rust::Action {
-                    id: id.clone(),
-                    coglet: own.into(),
-                    capability: "speech.speak_chunk".into(),
-                    args,
-                    deadline: reply.deadline,
-                    correlation_id: reply.correlation,
-                })?;
-                s.active_speech = Some(id);
-            }
+        if s.active_speech.is_none()
+            && let Some(reply) = s.waiting.take().filter(|r| ctx.logical_time < r.deadline)
+        {
+            let id = ctx.next_id()?;
+            let stream = ctx.next_id()?;
+            let args = serde_json::from_value(
+                json!({"stream":stream,"chunk":0,"text":reply.text,"final":true}),
+            )
+            .map_err(|_| bad())?;
+            ctx.emit(&coglet_guest_rust::Action {
+                id: id.clone(),
+                coglet: own.into(),
+                capability: "speech.speak_chunk".into(),
+                args,
+                deadline: reply.deadline,
+                correlation_id: reply.correlation,
+            })?;
+            s.active_speech = Some(id);
         }
     }
     Ok(())

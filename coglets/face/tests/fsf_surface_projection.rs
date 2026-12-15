@@ -201,7 +201,7 @@ fn one_real_receipt_stream_projects_hud_deck_inspectors_and_live_chat() {
         "I'm learning to build bridges.",
     ));
     let wake = inbox(&mut m, &stream);
-    let actions = run(&mut m, 1, &[wake.clone()]).unwrap();
+    let actions = run(&mut m, 1, std::slice::from_ref(&wake)).unwrap();
     assert_eq!(
         args(last(&actions, "face.hud"))["text"],
         "Build a castle (30% · 3/10)"
@@ -621,7 +621,8 @@ fn speech_is_coalesced_and_outcome_fenced_at_the_real_adapter_boundary() {
         1,
         &[
             focus(1, "castle"),
-            report(1, "castle", "working", 3, 10),
+            // One chat message here leaves room for the queued feature reply
+            // under Words' two-message bound.
             report(2, "castle", "needs_help", 3, 10),
         ],
     )
@@ -896,6 +897,66 @@ fn acknowledged_slow_preamble_updates_progress_without_duplicate_chat_or_speech(
     );
 }
 
+#[test]
+fn batched_human_turn_resets_only_after_earlier_capped_messages() {
+    let mut m = setup("off");
+    let say = |seq| {
+        event(
+            ROUTER,
+            "face.say",
+            seq,
+            json!({"text":format!("update {seq}"),"keep":null}),
+        )
+    };
+    let mut rows = vec![say(1), say(2)];
+    let w = inbox(&mut m, &rows);
+    let initial = run(&mut m, 1, &[w]).unwrap();
+    assert_eq!(
+        initial
+            .iter()
+            .filter(|a| a.capability == "face.chat")
+            .count(),
+        2
+    );
+    rows.extend([
+        say(3),
+        say(4),
+        event(ROUTER, "face.human_turn", 5, json!({})),
+        say(6),
+        say(7),
+    ]);
+    let w = inbox(&mut m, &rows);
+    let actions = run(&mut m, 2, &[w]).unwrap();
+    let chats: Vec<_> = actions
+        .iter()
+        .filter(|a| a.capability == "face.chat")
+        .map(|a| args(a)["text"].clone())
+        .collect();
+    assert_eq!(chats, vec![json!("update 6"), json!("update 7")]);
+}
+
+#[test]
+fn typed_conversation_keeps_replying_after_three_human_turns() {
+    let mut m = setup("off");
+    let mut events = Vec::new();
+    for turn in 0..3u64 {
+        events.extend([
+            event(ROUTER, "face.human_turn", turn * 2 + 1, json!({})),
+            event(
+                ROUTER,
+                "face.say",
+                turn * 2 + 2,
+                json!({"text":"Here is the answer."}),
+            ),
+        ]);
+        let w = inbox(&mut m, &events);
+        let actions = run(&mut m, turn + 1, &[w]).unwrap();
+        assert_eq!(
+            args(last(&actions, "face.chat"))["text"],
+            "Here is the answer."
+        );
+    }
+}
 #[test]
 fn concierge_face_reply_uses_the_pinned_router_inbox_and_face_speech_ownership() {
     let mut m = setup("ptt");
