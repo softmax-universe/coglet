@@ -88,6 +88,39 @@ These pure helpers do not check grants or ongoing legality, execute native
 callbacks/actions, retry, fetch recordings, or perform IO. The caller retains
 all those responsibilities and explicitly decides what fallback means.
 
+### Recorded host Choice adapter
+
+`menu.SelectRecordedChoice(recordedBytes, "move", backendErr, threshold)` consumes
+an existing `coglet-llm` `decide::Journal::replay_bytes` result, without hand-mapping
+its answer. This opt-in adapter supports a request with exactly one Choice question;
+extra, missing or duplicate answers are refused, not partially trusted. The
+question name must match the original request and all distribution labels must
+match the complete menu. The existing Go utility is named `DecisionMenu` (the
+legal-menu pattern), not a separate wire `LegalMenu` protocol.
+
+The host implementation in `crates/coglet-llm/src/decide.rs` is the format owner:
+`result_json` records `answers` and `usage`, a `"kind":"choice"` discriminator,
+and integer millionths for probabilities/confidence. It does not record provider
+0..1 floats. The adapter accepts those already-quantized integers unchanged; it
+never normalizes, rounds, or tolerates a sum other than exactly 1_000_000. It
+validates the whole single-question result including unsigned usage counters,
+refuses unknown/duplicate fields and invalid UTF-8/UTF-16 escapes, then delegates
+the exact distribution, threshold and candidate routing to `Select`.
+
+The embedded offline fixture `testdata/recorded_choice.json` uses this real host
+format. Run its complete executable usage (including explicit refusal handling):
+
+```sh
+go test -run '^ExampleDecisionMenu_SelectRecordedChoice$' -v .
+```
+
+Fixtures are tests, not provider or calibration evidence. This adapter does no
+I/O, callback, retry or effect; it neither opens a journal nor verifies its
+provenance. Callers bind recordings to the original request and retain freshness,
+current legality, grants, and final effect checks. A successful selection returns
+the original caller-owned candidate; every refusal exposes no candidate, never
+the first/default option. Defaults and existing `Select` behavior are unchanged.
+
 ## Optional local planning prompts
 
 `PlanningPrompt` is an opt-in local helper that builds the gateway's existing
