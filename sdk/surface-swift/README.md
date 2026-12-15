@@ -306,6 +306,50 @@ may select none. Temporary accounting state is bounded; caller input allocations
 remain the caller's responsibility. Refusal throws without partial results or
 retained state. Replay of the same supplied values produces the same report.
 
+## Caller-owned attention context
+
+`AttentionContext` is a pure local value, separate from `SurfaceSession`. The
+caller supplies logical microseconds, fragments (including separators) and exact
+token charges. It has no tokenizer, clock, provider, scheduler or memory adapter.
+Prompt bytes concatenate system, presence, oldest-to-newest notes, then recent
+events. UTF-8 byte, supplied-token, event-count and inclusive TTL limits bound the
+recent sliding window. Refusals throw without changing any state, including time.
+
+```swift
+var context = try AttentionContext(
+    limits: .init(recentMicroseconds: 24_000_000, recentBytes: 512,
+                  recentTokens: 512, recentMax: 24, notesMax: 3,
+                  noteBytes: 64, noteTokens: 64),
+    system: .init("SYSTEM\n", tokens: 7),
+    presence: .init("PRESENCE\n", tokens: 9))
+try context.apply(at: 1, .event(.init("old\n", tokens: 4), completed: true))
+if case let .summarize(snapshot) = try context.apply(at: 2, .begin) {
+    try context.apply(at: 3, .event(.init("later\n", tokens: 6), completed: true))
+    try context.apply(at: 4, .note(generation: snapshot.generation,
+                                  fragment: .init("NOTE 1\n", tokens: 7)))
+}
+let prompt = context.prompt // SYSTEM + PRESENCE + NOTE 1 + later
+```
+
+A begin captures only the completed prefix; note completion removes only that
+captured range, never newer events. When notes are full, `eviction` exposes the
+oldest note and one bounded pending replacement. Persist `eviction.oldest` using
+your own storage. Only after durable success supply
+`.acknowledge(evictedGeneration:replacementGeneration:)` with that exact pair.
+Failure, timeout or queued work must withhold acknowledgment: the oldest stays in
+the prompt, the pending replacement is retained, and further begins refuse while
+bounded recent events continue. Raw events dropped by TTL/capacity must already
+be retained in the caller's journal; this value is not long-term storage.
+
+`AttentionContextTests.testRolloverRequiresAcknowledgment` is executable caller
+usage including the exact acknowledgment pair. `testTwoHourReplayBoundedPrompts`
+freezes all supplied inputs (including acknowledgments) and reproduces every
+output and final state. `Fixtures/attention-vectors.json` is consumed by both
+Swift and Rust tests for shared transitions and exact prompt bytes. Swift refusals
+are deliberately stricter than the Rust reference's ignored/stale outputs: they
+never commit time advancement. No provider/native UI/full-router acceptance is
+claimed by these local tests.
+
 ## Reference and verification
 
 ```sh
