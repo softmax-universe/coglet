@@ -22,7 +22,6 @@ use std::{
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
 };
-
 mod approval;
 mod clock;
 use approval::ApprovalState;
@@ -41,7 +40,6 @@ enum FactoryStage<'a> {
     Completed(Option<&'a [u8]>),
     Pending,
 }
-
 const FACTORY_DOMAIN: &str = "coglet/optimizer/factory-result/v1";
 const MAX_CERTIFICATE: usize = 64 * 1024;
 
@@ -275,6 +273,8 @@ impl Candidate {
         }
         r3.evidence.verify().map_err(|_| Error::Denied)?;
         let files = self.tree(coglet_transform::profile_bytes())?;
+        coglet_proto::manage_code::validate_code(&files, 64 * 1024 * 1024)
+            .map_err(|_| Error::Denied)?;
         Ok(QualifiedBuild {
             scope: BuildScope {
                 coglet: self.target.coglet.clone(),
@@ -1002,7 +1002,7 @@ impl PromotionAuthority for OperatorAuthority {
         if files != &self.build.files {
             return Err(Error::Denied);
         }
-        coglet_proto::manage_code::validate_code(files, 64 * 1024 * 1024).map_err(|_| Error::Denied)
+        Ok(()) // Exact equality preserves optimizer_build's immutable validation.
     }
     fn ticket(
         &self,
