@@ -14,19 +14,9 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from .decision import Escalation, EscalationReason, probability_millionths
+from .decision import Escalation, EscalationReason, _utf8_label, probability_millionths
 
 _SCALE = 1_000_000
-
-
-def _utf8_label(label: object) -> bool:
-    """Nonempty exact Unicode scalar string of at most 1024 UTF-8 bytes."""
-    if type(label) is not str or not label:
-        return False
-    try:
-        return len(label.encode('utf-8')) <= 1024
-    except UnicodeEncodeError:
-        return False
 
 
 @dataclass(frozen=True)
