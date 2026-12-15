@@ -20,6 +20,7 @@ pub mod store;
 pub mod surface;
 #[doc(hidden)]
 pub mod testing;
+pub mod tool_overhead;
 pub mod transport;
 
 pub use backend::{ActionRequest, Backend, BackendHealth, Native, ReadSnapshot, Sink};

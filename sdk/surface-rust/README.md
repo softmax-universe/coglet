@@ -79,6 +79,23 @@ CARGO_TARGET_DIR=/your/private/disposable-target cargo test --locked -p coglet-s
 CARGO_TARGET_DIR=/your/private/disposable-target cargo clean
 ```
 
+## Supplied-count tool overhead (offline)
+
+`tool_overhead::ToolOverhead::report` accounts for complete caller-owned request
+catalogs and invocation records in a start-inclusive/end-exclusive logical window.
+The module's executable doctest shows a full call. It validates the entire supplied
+observation, even outside the window, before returning a report; errors publish no
+partial result and never mutate inputs. Rows are sorted by tool identity. Repeated
+calls count separately, and later use does not erase earlier unused exposure.
+
+Fixed bounds: 10,000 requests, 128 tools and 256 invocations per request, 10,000
+distinct tools, 128 ASCII bytes per identity, logical times up to 2^53-1, and
+1,000,000,000 supplied tokens per schema. No files, tokenizer, trace/spend ledger,
+provider calls, digest provenance or automatic tool deferral are involved. Counts
+are caller-supplied; actual provider savings remain unknown (`None`).
+
+Named acceptance: `cargo test --locked -p coglet-surface-rust --test tool_overhead`.
+
 ## Guarantees (tested)
 
 - Every inbound and outbound message is deterministic CBOR validated against the
