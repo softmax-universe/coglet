@@ -330,4 +330,41 @@ fn export_limits_and_ambiguous_manifest_refuse_atomically() {
     }
     std::fs::write(&path, vec![b' '; MAX_EXPORT_BYTES + 1]).unwrap();
     assert!(read_manifest(&path).is_err());
+    assert!(read_manifest(&f.0).is_err());
+    #[cfg(unix)]
+    {
+        let fifo = f.0.join("fifo");
+        assert!(Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap()
+            .success());
+        let started = std::time::Instant::now();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let probe = fifo.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(read_manifest(&probe));
+        });
+        assert!(rx
+            .recv_timeout(std::time::Duration::from_millis(500))
+            .unwrap()
+            .is_err());
+        assert!(started.elapsed() < std::time::Duration::from_secs(1));
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_decision-calibration-export"));
+        cmd.arg("--mock-journal")
+            .arg(f.db())
+            .arg("--requests")
+            .arg(&fifo);
+        let started = std::time::Instant::now();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(cmd.output());
+        });
+        let output = rx
+            .recv_timeout(std::time::Duration::from_millis(500))
+            .unwrap()
+            .unwrap();
+        refuse(output);
+        assert!(started.elapsed() < std::time::Duration::from_secs(1));
+    }
 }

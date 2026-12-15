@@ -110,15 +110,32 @@ pub fn export_fixture(path: &Path, requests: &[ExportRequest]) -> Result<Vec<u8>
     Ok(output)
 }
 
-/// Read a bounded canonical JSON manifest. Canonical compact sorted-key JSON
-/// (optionally one trailing newline) rules out duplicate/ambiguous fields without
-/// introducing a second serialization dependency. No error includes input bytes.
-pub fn read_manifest(path: &Path) -> Result<Vec<ExportRequest>> {
+fn open_regular_manifest(path: &Path) -> Result<fs::File> {
+    // Nonblocking open (Unix) matches report.py: a FIFO cannot hang before the
+    // regular-file check. O_NONBLOCK has no effect on regular-file reads.
+    #[cfg(unix)]
+    let file = {
+        use std::os::unix::fs::OpenOptionsExt;
+        fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NONBLOCK)
+            .open(path)
+            .map_err(|_| Error::InvalidRequest)?
+    };
+    #[cfg(not(unix))]
     let file = fs::File::open(path).map_err(|_| Error::InvalidRequest)?;
     let info = file.metadata().map_err(|_| Error::InvalidRequest)?;
     if !info.is_file() || info.len() > MAX_EXPORT_BYTES as u64 {
         return Err(Error::InvalidRequest);
     }
+    Ok(file)
+}
+
+/// Read a bounded canonical JSON manifest. Canonical compact sorted-key JSON
+/// (optionally one trailing newline) rules out duplicate/ambiguous fields without
+/// introducing a second serialization dependency. No error includes input bytes.
+pub fn read_manifest(path: &Path) -> Result<Vec<ExportRequest>> {
+    let file = open_regular_manifest(path)?;
     let mut bytes = Vec::new();
     file.take(MAX_EXPORT_BYTES as u64 + 1)
         .read_to_end(&mut bytes)
