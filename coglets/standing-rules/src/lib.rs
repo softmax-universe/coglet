@@ -27,6 +27,91 @@ pub struct Installed {
     pub writable_verbs: Vec<String>,
     pub watches: Vec<Watch>,
     pub laws: Vec<Law>,
+    /// Explicit opt-in; legacy installs expose no relation functions.
+    #[serde(default)]
+    pub kernels: Vec<Relation>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Relation {
+    #[serde(rename = "distanceSquared")]
+    DistanceSquared,
+    #[serde(rename = "isNear")]
+    IsNear,
+    #[serde(rename = "isApproaching")]
+    IsApproaching,
+}
+impl Relation {
+    fn name(self) -> &'static str {
+        match self {
+            Self::DistanceSquared => "distanceSquared",
+            Self::IsNear => "isNear",
+            Self::IsApproaching => "isApproaching",
+        }
+    }
+}
+/// Read-only integer geometry. Positions are exactly [x,y,z] signed i64s.
+/// All results/intermediates must fit i64; overflowing geometry is invalid.
+#[derive(Clone)]
+pub struct SpatialKernels(Vec<Relation>);
+impl coglet_fast_loop::watches::Kernels for SpatialKernels {
+    fn call(
+        &self,
+        name: &str,
+        args: &[Value],
+        b: &mut Budget,
+    ) -> Result<Value, coglet_fast_loop::watches::EvalError> {
+        use coglet_fast_loop::watches::EvalError as E;
+        // Charge the bounded registry search before inspecting any entries.
+        b.charge(3)?;
+        let relation = self
+            .0
+            .iter()
+            .take(3)
+            .find(|r| r.name() == name)
+            .ok_or_else(|| E::MissingKernel(name.into()))?;
+        let arity = match relation {
+            Relation::DistanceSquared => 2,
+            Relation::IsNear => 3,
+            Relation::IsApproaching => 4,
+        };
+        // Fixed worst-case cost covers shape checks, coordinates, checked arithmetic
+        // and comparisons. Paid even for malformed inputs; no data-sized traversal.
+        b.charge(64)?;
+        if args.len() != arity {
+            return Err(E::Invalid);
+        }
+        fn point(v: &Value) -> Result<[i64; 3], E> {
+            let a = v.as_array().filter(|a| a.len() == 3).ok_or(E::Invalid)?;
+            Ok([
+                a[0].as_i64().ok_or(E::Invalid)?,
+                a[1].as_i64().ok_or(E::Invalid)?,
+                a[2].as_i64().ok_or(E::Invalid)?,
+            ])
+        }
+        fn distance(a: &Value, c: &Value) -> Result<i64, E> {
+            let (a, c) = (point(a)?, point(c)?);
+            let mut total = 0i64;
+            for i in 0..3 {
+                let d = a[i].checked_sub(c[i]).ok_or(E::Invalid)?;
+                total = total
+                    .checked_add(d.checked_mul(d).ok_or(E::Invalid)?)
+                    .ok_or(E::Invalid)?;
+            }
+            Ok(total)
+        }
+        let d = distance(&args[0], &args[1])?;
+        Ok(match relation {
+            Relation::DistanceSquared => json!(d),
+            Relation::IsNear => {
+                let radius = args[2].as_i64().filter(|r| *r >= 0).ok_or(E::Invalid)?;
+                json!(d <= radius.checked_mul(radius).ok_or(E::Invalid)?)
+            }
+            // a,b now then a,b previously from the same recorded observation.
+            // Strictly closer squared distance; equal is not approach.
+            Relation::IsApproaching => json!(d < distance(&args[2], &args[3])?),
+        })
+    }
 }
 fn bounded(value: &impl Serialize, limit: usize) -> bool {
     serde_json::to_vec(value).is_ok_and(|bytes| bytes.len() <= limit)
@@ -78,6 +163,12 @@ impl Installed {
                     )
                     .is_ok()
                 })
+            && self.kernels.len() <= 3
+            && self
+                .kernels
+                .iter()
+                .enumerate()
+                .all(|(i, r)| !self.kernels[..i].contains(r))
             && names.len() <= MAX_RULES
             && names.iter().collect::<BTreeSet<_>>().len() == names.len()
             && self.actions.len() <= 16
@@ -108,10 +199,10 @@ impl Installed {
         !self.watches.iter().any(|watch| &watch.name == target)
             && !self.laws.iter().any(|law| &law.name == target)
     }
-    pub fn driver(&self) -> WatchesLoop<Reference> {
+    pub fn driver(&self) -> WatchesLoop<Reference, SpatialKernels> {
         WatchesLoop {
             controller: Reference(self.clone()),
-            kernels: (),
+            kernels: SpatialKernels(self.kernels.clone()),
             rules: Rules {
                 pinned_watches: self.watches.clone(),
                 pinned_laws: self.laws.clone(),
