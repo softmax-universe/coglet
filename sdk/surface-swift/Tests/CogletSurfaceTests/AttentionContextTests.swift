@@ -134,6 +134,56 @@ final class AttentionContextTests: XCTestCase {
         XCTAssertTrue(a.recentSequences.isEmpty)
     }
 
+    func testCommonRustVectors() throws {
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/attention-vectors.json")
+        let rows = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [[String: Any]])
+        var a = try context()
+        for row in rows {
+            let time = try XCTUnwrap(row["at"] as? UInt64)
+            let input = try XCTUnwrap(row["input"] as? [String: Any])
+            let expected = try XCTUnwrap(row["output"] as? [String: Any])
+            let op = try XCTUnwrap(input["op"] as? String)
+            func fragment() throws -> A.Fragment {
+                let f = try XCTUnwrap(input["fragment"] as? [String: Any])
+                return A.Fragment(try XCTUnwrap(f["text"] as? String), tokens: try XCTUnwrap(f["tokens"] as? UInt64))
+            }
+            let command: A.Input
+            switch op {
+            case "event": command = .event(try fragment(), completed: try XCTUnwrap(input["completed"] as? Bool))
+            case "begin": command = .begin
+            case "note": command = .note(generation: try XCTUnwrap(input["generation"] as? UInt64), fragment: try fragment())
+            case "prompt": command = .prompt
+            default: return XCTFail("Unknown common vector")
+            }
+            let out = try a.apply(at: time, command)
+            switch out {
+            case let .event(sequence):
+                XCTAssertEqual(expected["kind"] as? String, "event")
+                XCTAssertEqual(sequence, expected["seq"] as? UInt64)
+            case let .summarize(snapshot):
+                XCTAssertEqual(expected["kind"] as? String, "summarize")
+                XCTAssertEqual(snapshot.generation, expected["generation"] as? UInt64)
+                XCTAssertEqual(snapshot.first, expected["first"] as? UInt64)
+                XCTAssertEqual(snapshot.through, expected["through"] as? UInt64)
+                XCTAssertEqual(Array(snapshot.prompt.text.utf8), Array(try XCTUnwrap(expected["prompt"] as? String).utf8))
+            case let .noted(generation):
+                XCTAssertEqual(expected["kind"] as? String, "noted")
+                XCTAssertEqual(generation, expected["generation"] as? UInt64)
+            case let .prompt(prompt):
+                XCTAssertEqual(expected["kind"] as? String, "prompt")
+                XCTAssertEqual(Array(prompt.text.utf8), Array(try XCTUnwrap(expected["text"] as? String).utf8))
+                XCTAssertEqual(prompt.tokens, expected["tokens"] as? UInt64)
+            default: XCTFail("Unexpected common output")
+            }
+            XCTAssertEqual(Array(a.prompt.text.utf8), Array(try XCTUnwrap(row["prompt"] as? String).utf8))
+            XCTAssertEqual(a.prompt.tokens, row["tokens"] as? UInt64)
+            XCTAssertEqual(a.recentSequences, row["recent"] as? [UInt64])
+            XCTAssertEqual(a.notes.map(\.generation), row["notes"] as? [UInt64])
+        }
+    }
+
     func testTwoHourReplayBoundedPrompts() throws {
         struct Recorded: Codable { let time: UInt64; let input: A.Input }
         var trace: [Recorded] = []
