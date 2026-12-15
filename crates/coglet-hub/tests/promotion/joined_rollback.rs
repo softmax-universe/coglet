@@ -452,12 +452,11 @@ pub async fn run(
         result["journal"].clone()
     };
     drop(shared);
-    let attested = current_client.attest().await.unwrap();
-    let mut health = HealthClient::new(&attested);
-    let observed = health.observe().await.unwrap();
-    assert_eq!(observed.result().counters().budget_exceeded, 1);
-    assert_eq!(observed.result().counters().failed, 1);
     assert_eq!(manifest["budgets"]["compute"], 10000);
+    // The Kernel check obtains the authenticated native health observation itself.
+    // Do not spend the original 100ms freshness window on a redundant attestation
+    // and observation first: on loaded runners that could latch timeout rollback
+    // before the reducer consumes the real counters (which we assert below).
     // Exactly one failure equals the ORIGINAL policy's budget limit, below its
     // step/consecutive limits. No synthetic producer frame or elapsed clock edit.
     assert!(matches!(
