@@ -33,6 +33,20 @@ class GuidedPermissionsTests(unittest.TestCase):
         for forbidden in ("setCaptureEnabled", "requestUserOptInPermission", "stepEnabled", "templateEnabled"):
             self.assertNotIn(forbidden, source)
 
+    def test_completed_onboarding_launch_reconciles_live_permissions(self):
+        source = (APP / "SoftmaxApp.swift").read_text()
+        launch = source.split("func applicationDidFinishLaunching", 1)[1].split("func applicationDidBecomeActive", 1)[0]
+        self.assertIn("if model.state == .onboarding { showOnboarding() }", launch)
+        self.assertIn("await self?.model.recoverPermissionsOnLaunch()", launch)
+        recovery = (APP / "PermissionsSettings.swift").read_text().split("func recoverPermissionsOnLaunch()", 1)[1].split("func requestInputMonitoring", 1)[0]
+        self.assertIn("testing: testing", recovery)
+        self.assertIn("onboardingComplete: machine.state != .onboarding", recovery)
+        self.assertLess(recovery.index("self.refreshPermissions()"), recovery.index("self.guidedPermissions.granted(self)"))
+        self.assertIn("await self.requestSettingsPermissions()", recovery)
+        plan = (APP.parent / "SoftmaxCore/PermissionLaunchRecovery.swift").read_text()
+        self.assertLess(plan.index("guard !testing, onboardingComplete"), plan.index("let granted = refresh()"))
+        self.assertLess(plan.index("let granted = refresh()"), plan.index("await start()"))
+
     def test_native_requests_precede_revealing_settings(self):
         source = (APP / "PrivacySettings.swift").read_text()
         self.assertIn("AXIsProcessTrustedWithOptions", source)
