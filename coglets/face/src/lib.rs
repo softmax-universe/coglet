@@ -184,6 +184,7 @@ fn say_from_router<H: Host>(
     events: &[Event],
     work_events: &mut Vec<Event>,
     projection_events: &mut Vec<Event>,
+    projecting: bool,
 ) -> Result<(), HostError> {
     let mut upto: Option<u64> = None;
     for e in events
@@ -294,9 +295,6 @@ fn say_row<H: Host>(
         return Ok(());
     };
     record_keep(ctx, keep)?;
-    if !words.say() {
-        return Ok(());
-    }
     // Router prose can carry injected commands; room mode filters egress.
     let text = if room {
         let Some(text) = room::egress(text, 0) else {
@@ -306,6 +304,9 @@ fn say_row<H: Host>(
     } else {
         text.to_string()
     };
+    if !words.say() {
+        return Ok(());
+    }
     let id = ctx.next_id()?;
     let stream = ctx.next_id()?;
     ctx.emit(&Action {
