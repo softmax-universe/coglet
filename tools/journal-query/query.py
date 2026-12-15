@@ -339,12 +339,13 @@ def read_archive(path, limits):
     return raw
 
 
-def query_file(path, *, start=0, end=None, kind=None, contains=None, count=False, **overrides):
+def query_file(path, *, start=0, end=None, kind=None, event_source=None,
+               correlation_id=None, contains=None, count=False, **overrides):
     limits = LIMITS | overrides
     require(all(type(v) is int and 0 < v <= LIMITS[k] for k, v in limits.items()), 'invalid budget')
     require(type(start) is int and start >= 0, 'invalid step range')
     require(end is None or (type(end) is int and end >= start), 'invalid step range')
-    for value in (kind, contains):
+    for value in (kind, event_source, correlation_id, contains):
         require(value is None or (isinstance(value, str) and 0 < len(value.encode('utf-8')) <= 256),
                 'filter must be 1..256 UTF-8 bytes')
     raw = read_archive(path, limits)
@@ -361,7 +362,13 @@ def query_file(path, *, start=0, end=None, kind=None, contains=None, count=False
         # cross-source sorting key. Preserve event_index and exact JSON values.
         for index, event in enumerate(record['events']):
             work.use()
+            # Envelope predicates must all match this event, never its payload
+            # or another event in the same recorded batch.
             if kind is not None and event['kind'] != kind:
+                continue
+            if event_source is not None and event['source'] != event_source:
+                continue
+            if correlation_id is not None and event['correlation_id'] != correlation_id:
                 continue
             encoded = dump(event)
             work.use(len(encoded))  # finite literal substring scan budget
@@ -385,6 +392,8 @@ def main(argv=None):
     parser.add_argument('--start-step', type=int, default=0, help='inclusive (default 0)')
     parser.add_argument('--end-step', type=int, help='exclusive (default archive length)')
     parser.add_argument('--event-kind', help='exact event kind')
+    parser.add_argument('--event-source', help='exact event envelope source')
+    parser.add_argument('--correlation-id', help='exact event envelope correlation_id')
     parser.add_argument('--contains', help='literal substring of canonical event JSON; no regex')
     parser.add_argument('--count', action='store_true')
     for name, ceiling in LIMITS.items():
@@ -392,7 +401,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         output = query_file(args.archive, start=args.start_step, end=args.end_step,
-                            kind=args.event_kind, contains=args.contains, count=args.count,
+                            kind=args.event_kind, event_source=args.event_source,
+                            correlation_id=args.correlation_id, contains=args.contains, count=args.count,
                             **{k: getattr(args, 'max_' + k) for k in LIMITS})
     except (Refusal, OSError, ValueError, TypeError, KeyError, RecursionError, OverflowError):
         # Never echo a parser exception: it may contain private input fragments.
