@@ -1,4 +1,52 @@
-pub use crate::guest::decision::{AnswerError, InvalidProbability, MenuError, Probability};
+use crate::math::SCALE;
+
+/// Local fixed-point probability/threshold, inclusive range 0..=1_000_000.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Probability(u32);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InvalidProbability;
+
+impl Probability {
+    pub fn new(millionths: u32) -> Result<Self, InvalidProbability> {
+        if millionths <= SCALE {
+            Ok(Self(millionths))
+        } else {
+            Err(InvalidProbability)
+        }
+    }
+
+    pub fn millionths(self) -> u32 {
+        self.0
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MenuError {
+    /// Matches the host decision convention: 2..=255 choices, not a singleton.
+    Size,
+    /// Labels must be nonempty and at most 1024 UTF-8 bytes, as on the host.
+    Label,
+    DuplicateLabel,
+}
+
+/// The caller maps decoding failures and backend failures explicitly, without
+/// passing backend error strings (which may contain private data) to this helper.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AnswerError {
+    Malformed,
+    Backend,
+}
+
+impl From<crate::guest::decision::MenuError> for MenuError {
+    fn from(error: crate::guest::decision::MenuError) -> Self {
+        match error {
+            crate::guest::decision::MenuError::Size => Self::Size,
+            crate::guest::decision::MenuError::Label => Self::Label,
+            crate::guest::decision::MenuError::DuplicateLabel => Self::DuplicateLabel,
+        }
+    }
+}
 
 /// Projection of a caller-supplied answer, not a new provider/wire answer type.
 /// `probabilities` is the complete distribution over exactly the offered labels,

@@ -1,13 +1,35 @@
 use coglet_decision_core::{guest, surface};
 
 #[test]
-fn common_probability_and_menu_errors_have_one_definition() {
-    let probability: guest::decision::Probability =
-        surface::decision::Probability::new(1_000_000).unwrap();
-    assert_eq!(probability.millionths(), 1_000_000);
+fn public_profiles_retain_distinct_type_identity() {
+    use std::any::TypeId;
+    assert_ne!(
+        TypeId::of::<guest::decision::Probability>(),
+        TypeId::of::<surface::decision::Probability>()
+    );
+    assert_ne!(
+        TypeId::of::<guest::decision::InvalidProbability>(),
+        TypeId::of::<surface::decision::InvalidProbability>()
+    );
+    assert_ne!(
+        TypeId::of::<guest::decision::MenuError>(),
+        TypeId::of::<surface::decision::MenuError>()
+    );
+    assert_ne!(
+        TypeId::of::<guest::decision::AnswerError>(),
+        TypeId::of::<surface::decision::AnswerError>()
+    );
+    assert_ne!(
+        TypeId::of::<guest::composite_score::Score>(),
+        TypeId::of::<guest::weighted_score::Score>()
+    );
+    assert_eq!(
+        surface::decision::Probability::new(1_000_000)
+            .unwrap()
+            .millionths(),
+        1_000_000
+    );
     assert!(surface::decision::Probability::new(1_000_001).is_err());
-    let error: guest::decision::MenuError = surface::decision::MenuError::DuplicateLabel;
-    assert_eq!(error, guest::decision::MenuError::DuplicateLabel);
 }
 
 #[test]
@@ -34,7 +56,7 @@ fn choice_compound_errors_retain_profile_precedence() {
                 confidence: 0,
                 probabilities: &[],
             }),
-            zero
+            surface::decision::Probability::new(0).unwrap()
         ),
         surface::decision::Route::Escalate(surface::decision::Escalation::UnofferedChoice)
     );
@@ -56,7 +78,10 @@ fn noul_thresholds_and_ties_match_both_profiles() {
         for threshold in [0, 499_999, 500_000, 500_001, 999_999, 1_000_000] {
             let threshold = guest::decision::Probability::new(threshold).unwrap();
             let left = guest::decision::route_noul(Ok(raw), threshold);
-            let right = surface::decision::route_noul(Ok(raw), threshold);
+            let right = surface::decision::route_noul(
+                Ok(raw),
+                surface::decision::Probability::new(threshold.millionths()).unwrap(),
+            );
             match (left, right) {
                 (
                     guest::decision::NoulSelection::Confident(a),
@@ -130,7 +155,10 @@ fn box_profiles_keep_signed_and_binding_policies() {
         confidence: 0,
     };
     assert_eq!(
-        question.select(Ok(&answer), threshold),
+        question.select(
+            Ok(&answer),
+            surface::decision::Probability::new(threshold.millionths()).unwrap()
+        ),
         surface::decision::Route::Escalate(surface::decision::Escalation::Malformed)
     );
 }

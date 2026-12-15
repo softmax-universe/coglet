@@ -39,7 +39,36 @@ pub enum Error {
     Refused(ScoreFallback),
 }
 
-pub use super::composite_score::Score;
+/// Exact weighted ratio of normalized millionths; fields cannot be forged.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Score {
+    numerator: u64,
+    weight_sum: u64,
+}
+
+impl Score {
+    pub fn numerator(self) -> u64 {
+        self.numerator
+    }
+
+    pub fn weight_sum(self) -> u64 {
+        self.weight_sum
+    }
+
+    /// Presentation only. Ranking never compares rounded display values.
+    pub fn millionths_floor(self) -> u32 {
+        (self.numerator / self.weight_sum) as u32
+    }
+
+    pub fn compare(self, other: Self) -> Ordering {
+        crate::math::compare_ratios(
+            self.numerator,
+            self.weight_sum,
+            other.numerator,
+            other.weight_sum,
+        )
+    }
+}
 
 use crate::math::valid_name;
 
