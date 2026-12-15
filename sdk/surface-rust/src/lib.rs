@@ -26,6 +26,7 @@ pub mod recorded_choice;
 pub mod recorded_noul;
 pub mod recorded_score;
 pub mod reference;
+pub mod retention_decay;
 pub mod run_compaction;
 pub mod score;
 pub mod skill_capsule;
