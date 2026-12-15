@@ -37,7 +37,7 @@ jobs:
           COGLET_HOME_PRODUCTION_DAEMON: ${{ runner.temp }}/home-production/cogletd
           COGLET_HOME_PRODUCTION_VALIDATOR: ${{ runner.temp }}/home-production/coglet-runtime-git-validator
         run: |
-          cargo test --test device --locked -p coglet-runtime  -- home_peering_daemon::
+          cargo test --test integration --locked -p coglet-hub -- home_peering_daemon::
           cd "$RUNNER_TEMP/home-production"
           shasum -a 256 -c SHA256SUMS
       - uses: actions/upload-artifact@v4
