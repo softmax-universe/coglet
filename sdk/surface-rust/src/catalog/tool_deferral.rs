@@ -187,11 +187,10 @@ fn validate<'a>(
         }
         add(&mut bytes, tool.schema_json.len(), limits.input_bytes)?;
         // Validation only. Rendering below copies the original bytes verbatim.
-        let schema: serde_json::Value =
+        // Validate an object without interpreting serde's private Value markers
+        // or allocating a schema tree. Exact source bytes are retained below.
+        let _: BTreeMap<String, serde::de::IgnoredAny> =
             serde_json::from_slice(tool.schema_json).map_err(|_| Error::InvalidSchema)?;
-        if !schema.is_object() {
-            return Err(Error::InvalidSchema);
-        }
         if tools.insert(tool.id, tool).is_some() {
             return Err(Error::DuplicateId);
         }

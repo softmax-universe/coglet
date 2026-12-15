@@ -289,6 +289,45 @@ fn duplicates_invalid_and_refusal_are_atomic() {
 }
 
 #[test]
+fn literal_raw_marker_survives_projection_expansion_and_assembly() {
+    let bytes = br#"{"$serde_json::private::RawValue":"literal","properties":{"$serde_json::private::Number":{"type":"string"}}}"#;
+    let tools = [d::Tool {
+        id: "literal",
+        name: "literal",
+        schema_json: bytes,
+        eligible_for_deferral: true,
+    }];
+    let catalog = d::GrantedCatalog {
+        pin: PIN,
+        tools: &tools,
+    };
+    let p = d::project(
+        catalog,
+        PIN,
+        d::History {
+            pin: PIN,
+            window_start: 0,
+            window_end: 0,
+            complete: false,
+            invocations: &[],
+        },
+        &[],
+        0,
+        None,
+        d::Limits::default(),
+    )
+    .unwrap();
+    let expanded = d::expand(catalog, PIN, &["literal"], d::Limits::default()).unwrap();
+    assert_eq!(expanded.entries[0].schema_json, Some(bytes.as_slice()));
+    assert_eq!(request(&p), request(&expanded));
+    assert!(
+        request(&p)
+            .system
+            .contains(std::str::from_utf8(bytes).unwrap())
+    );
+}
+
+#[test]
 fn canonical_schemas_preserve_exact_numeric_constraints() {
     let mut p = projection(false, &[]);
     p.entries[0].schema_json = Some(br#"{"maximum":0.123456789012345678901}"#);
