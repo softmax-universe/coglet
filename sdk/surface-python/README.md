@@ -31,6 +31,42 @@ clock results do not establish native-device latency or physical-off-switch
 qualification. `tests/repeat_registry.py` retains 20 complete functional registry
 JUnit reports under two owned CPU burners; this proof is non-required CI.
 
+## Caller-owned last-seen changes
+
+`coglet_surface.last_seen` is an optional pure local helper, imported directly
+without changing the shared package-root exports. The caller supplies observed
+state and nondecreasing logical milliseconds (exact integers, 0..2**64-1).
+The clock is table-wide, including across readers; equal times are allowed.
+
+```python
+from coglet_surface.last_seen import LastSeenTable
+
+table = LastSeenTable()
+assert table.look('ann', 'Chest', 'full', 0) is None  # fresh baseline
+assert table.look('bob', 'Chest', 'empty', 0) is None  # isolated reader
+change = table.look('ann', 'Chest', 'empty', 1)
+assert change is not None
+assert change.render() == 'Chest was full when you last saw it. Now it is empty.'
+assert table.look('ann', 'Chest', 'empty', 2) is None  # told once
+gone = table.look('ann', 'Chest', None, 3)
+assert gone is not None
+assert gone.render() == 'Chest was empty when you last saw it. Now it is gone.'
+assert table.look('ann', 'Chest', None, 4) is None
+assert table.look('ann', 'Chest', 'full', 5) is None  # fresh baseline again
+```
+
+IDs are nonempty, control-free strings of at most 128 UTF-8 bytes; state may
+be empty and is bounded to 2048 UTF-8 bytes. At most 4096 reader/thing rows
+exist across the entire table. Removal frees capacity. Invalid input, clock
+regression, or capacity exhaustion raises `ValueError` atomically, leaving
+both rows and `now_ms` unchanged. `snapshot()` returns immutable rows sorted
+by reader and thing for deterministic inspection/replay, not a persistence
+format. `len(table)` counts retained rows. The caller serializes access.
+
+Reader labels are not authenticated identities; the table is not authority and
+does not enforce visibility or permissions. It has no transport, persistence,
+model calls, ranking, or integration with Surface grants.
+
 ## Supervisor integration
 
 The trusted supervisor owns identity, permitted coglet bindings, grants, the
