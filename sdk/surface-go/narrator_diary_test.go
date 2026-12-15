@@ -264,6 +264,14 @@ func TestNarratorDiaryFrozenReplay(t *testing.T) {
 		}
 	}
 	emptyBoundary, emptyText := empty.InjectRecent(50)
+	invalidEmpty := emptyBoundary
+	invalidEmpty.TextDigest = "0000000000000000"
+	if _, err := invalidEmpty.Encode(); err == nil {
+		t.Fatal("impossible empty checksum encoded")
+	}
+	if _, err := ParseNarratorDiaryInjection([]byte(invalidEmpty.canonical() + "\n")); err == nil {
+		t.Fatal("impossible empty checksum parsed")
+	}
 	if text, err := emptyBoundary.Replay(&d); err != nil || text != emptyText {
 		t.Fatal("empty replay", err)
 	}

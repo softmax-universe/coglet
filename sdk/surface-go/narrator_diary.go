@@ -333,7 +333,7 @@ func diaryDigestValid(s string) bool {
 }
 func (v NarratorDiaryInjection) valid() bool {
 	return v.First <= NarratorDiaryMaxEntries && v.Count <= NarratorDiaryRecentEntries && v.Count <= NarratorDiaryMaxEntries-v.First &&
-		diaryDigestValid(v.TextDigest) && ((v.Count == 0 && v.First == 0 && v.HeadDigest == "") || (v.Count > 0 && diaryDigestValid(v.HeadDigest)))
+		diaryDigestValid(v.TextDigest) && ((v.Count == 0 && v.First == 0 && v.HeadDigest == "" && v.TextDigest == "a8c7f832281a39c5") || (v.Count > 0 && diaryDigestValid(v.HeadDigest)))
 }
 
 // Encode returns one canonical LF-terminated boundary, or refuses malformed
