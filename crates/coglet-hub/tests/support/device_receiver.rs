@@ -3,7 +3,7 @@
 use super::*;
 #[path = "receiver_action_tests.rs"]
 mod action_tests;
-#[cfg(feature = "native-engine")]
+#[cfg(feature = "optimizer-operator")]
 #[path = "incoming_action_adapter.rs"]
 mod incoming_adapter;
 
@@ -310,7 +310,7 @@ async fn manage_pause_is_durable_and_single_step_requires_pause() {
     assert_eq!(env.simple("hub.status").await["result"]["state"], "paused");
 }
 
-#[cfg(feature = "native-engine")]
+#[cfg(feature = "optimizer-operator")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn real_bounded_guest_allows_durable_inbox_cancel_while_running() {
     // This guest actually enters handle and runs until its pinned deadline.
@@ -396,7 +396,7 @@ async fn real_bounded_guest_allows_durable_inbox_cancel_while_running() {
     );
 }
 
-#[cfg(feature = "native-engine")]
+#[cfg(feature = "optimizer-operator")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn stop_waits_for_detached_guest_safe_boundary_and_receipt() {
     let wat = r#"(module (memory (export "memory") 1 2)
@@ -473,7 +473,7 @@ async fn stop_waits_for_detached_guest_safe_boundary_and_receipt() {
     assert_eq!(env.simple("hub.status").await["result"]["state"], "stopped");
 }
 
-#[cfg(feature = "native-engine")]
+#[cfg(feature = "optimizer-operator")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn ordinary_guest_completion_drives_deferred_inbox_without_another_request() {
     use coglet_runtime::{SurfaceBinding, SurfaceSession, cbor};
@@ -579,7 +579,7 @@ async fn ordinary_guest_completion_drives_deferred_inbox_without_another_request
     assert_eq!(lines[1]["event"], message["event"]);
 }
 
-#[cfg(feature = "native-engine")]
+#[cfg(feature = "optimizer-operator")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn manage_single_step_runs_real_wasm_once_and_reuses_original_receipt() {
     let mut env = receiver_env(204).await;

@@ -75,6 +75,7 @@ reqwest = { version = "0.13", default-features = false, features = ["blocking", 
 tokio = { version = "1", features = ["net", "io-util", "io-std", "macros", "rt-multi-thread", "time", "sync", "signal"] }
 
 [dev-dependencies]
+coglet-fs = { path = "../coglet-fs" }
 base64 = "=0.22.1"
 sha1 = "0.10"
 # R3 build tests include factory guest source through runtime test support.
@@ -90,6 +91,10 @@ coglet-transform = { path = "../coglet-transform", features = ["test-fixtures"] 
 coglet-mock = { path = "../coglet-mock", features = ["test-controls"] }
 coglet-runtime = { path = "../coglet-runtime", features = ["native-engine"] }
 tempfile = "3"
+
+[[test]]
+name = "joined_runtime"
+required-features = ["optimizer-operator", "private-ownership-foundation"]
 
 [[test]]
 name = "r3_runtime"

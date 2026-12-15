@@ -500,7 +500,7 @@ impl RuntimeService {
             manage_executing: false,
             #[cfg(feature = "device")]
             receiver_record_cache: std::sync::Mutex::new(None),
-            #[cfg(test)]
+            #[cfg(any(test, feature = "integration-test-support"))]
             test_clock_sample: None,
             state,
             store,

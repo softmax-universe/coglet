@@ -372,5 +372,3 @@ fn runtime_torn_commit_recovers_last_complete_state_hash_at_header_payload_and_t
 #[cfg(target_os = "linux")]
 #[path = "../support/disk_full_fault.rs"]
 mod disk_full_fault;
-#[path = "../support/router_faults.rs"]
-mod router_faults;

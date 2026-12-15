@@ -101,18 +101,18 @@ impl SurfaceBinding {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "integration-test-support"))]
 #[path = "browser_grant_tests.rs"]
 mod browser_grant_tests;
 #[cfg(all(test, unix, feature = "private-ownership-foundation"))]
 pub(crate) use browser_grant_tests::expires as browser_test_grant_expires;
-#[cfg(all(test, feature = "device"))]
+#[cfg(all(any(test, feature = "integration-test-support"), feature = "device"))]
 pub(crate) use browser_grant_tests::session as browser_test_session;
 
 #[cfg(test)]
 type TestPumpHook = Box<dyn FnMut(&SurfaceSession, u64) + Send>;
 
-#[cfg(all(test, feature = "device"))]
+#[cfg(all(any(test, feature = "integration-test-support"), feature = "device"))]
 pub(crate) fn work_admission_test_session(source: &str, target: &str, now: u64) -> SurfaceSession {
     let mut session = browser_grant_tests::session(
         source,
@@ -142,7 +142,7 @@ pub(crate) fn work_native_test_session(source: &str, target: &str, now: u64) -> 
     session.mapping = Some((now, now));
     session
 }
-#[cfg(all(test, feature = "device"))]
+#[cfg(all(any(test, feature = "integration-test-support"), feature = "device"))]
 pub(crate) fn work_admission_test_attach(
     mut session: SurfaceSession,
     service: std::sync::Arc<std::sync::Mutex<crate::RuntimeService>>,

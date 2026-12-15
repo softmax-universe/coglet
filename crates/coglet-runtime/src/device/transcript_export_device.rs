@@ -13,7 +13,10 @@ impl Drop for TranscriptExportGuard {
     }
 }
 impl DeviceHandler {
-    #[cfg(all(test, feature = "native-engine"))]
+    #[cfg(all(
+        any(test, feature = "integration-test-support"),
+        feature = "native-engine"
+    ))]
     pub(crate) fn transcript_export_test_open(
         &self,
         target: &str,

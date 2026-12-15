@@ -19,7 +19,7 @@ use std::time::Duration;
 #[path = "../private_metadata_tests.rs"]
 mod metadata;
 #[path = "../sole_store_publication_tests.rs"]
-mod sole_store;
+pub mod sole_store;
 #[path = "../private_tail_wire_tests.rs"]
 mod tail;
 

@@ -159,5 +159,5 @@ pub(crate) fn publish(
         let _ = tokio::time::timeout_at(deadline, checked).await;
     });
 }
-#[cfg(test)]
+#[cfg(any(test, feature = "integration-test-support"))]
 pub(crate) mod tests;

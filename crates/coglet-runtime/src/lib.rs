@@ -596,3 +596,7 @@ mod cbor_tests {
         }
     }
 }
+#[cfg(feature = "integration-test-support")]
+pub use device::private_publication_tests::sole_store as sole_store_publication_scenarios;
+#[cfg(feature = "integration-test-support")]
+pub use execution::transcript_export_chain_tests;

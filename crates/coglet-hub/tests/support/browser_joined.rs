@@ -2,7 +2,10 @@
 //! negotiated SurfaceSessions and opaque receipt import. Browser responses and
 //! authenticated peering ingress are trusted-host fixtures, NOT native enrollment,
 //! a remote evidence transport, provider disclosure or the full L3 fault matrix.
-#![cfg(all(feature = "private-ownership-foundation", feature = "native-engine"))]
+#![cfg(all(
+    feature = "private-ownership-foundation",
+    feature = "optimizer-operator"
+))]
 use super::*;
 use coglet_hub::work_router::{AdapterEpoch, AdapterNow};
 use coglet_hub::{

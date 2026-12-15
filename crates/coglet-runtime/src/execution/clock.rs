@@ -21,7 +21,7 @@ pub fn supervisor_clock_sample() -> Result<(String, u64)> {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "integration-test-support"))]
 pub(super) type TestClockSample = std::sync::Arc<dyn Fn() -> Result<(String, u64)> + Send + Sync>;
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -356,7 +356,7 @@ impl RuntimeService {
     }
 
     fn clock_sample(&self) -> Result<(String, u64)> {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "integration-test-support"))]
         if let Some(sample) = &self.test_clock_sample {
             return sample();
         }
