@@ -31,7 +31,7 @@ private struct SettingsTextPixelAlignment: ViewModifier {
         let scale = displayScale
         content.visualEffect { view, geometry in
             let origin = geometry.frame(in: .global).origin
-            view.offset(x: (origin.x * scale).rounded() / scale - origin.x,
+            return view.offset(x: (origin.x * scale).rounded() / scale - origin.x,
                         y: (origin.y * scale).rounded() / scale - origin.y)
         }
     }
