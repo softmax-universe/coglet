@@ -96,6 +96,17 @@ struct PermissionsSettings: View {
 }
 
 @MainActor extension ShellModel {
+    /// Reconcile live TCC on every completed-onboarding launch, not a persisted
+    /// permission checklist: upgrades and TCC resets can invalidate old grants.
+    /// The same guided plan includes newly added permissions automatically.
+    func recoverPermissionsOnLaunch() async {
+        await PermissionLaunchRecovery.run(testing: testing, onboardingComplete: machine.state != .onboarding,
+            refresh: {
+                self.refreshPermissions()
+                return self.guidedPermissions.granted(self)
+            }, start: { await self.requestSettingsPermissions() })
+    }
+
     func requestInputMonitoring() {
         guard !testing else { return }
         _ = CGRequestListenEventAccess()
