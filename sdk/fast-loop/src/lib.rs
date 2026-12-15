@@ -20,6 +20,7 @@
 //! and inbox bytes reproduces every effect and every state byte.
 pub mod arc;
 pub mod decision_stream;
+pub mod hygiene;
 pub mod hyperskill;
 pub mod inbox;
 pub mod policy;
