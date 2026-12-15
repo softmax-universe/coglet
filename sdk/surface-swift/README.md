@@ -4,6 +4,35 @@ SwiftPM library for macOS 14+ and embedded iOS 17+ hosts. It uses the existing
 `CogletTypes` strict deterministic-CBOR codec and frozen `spec-v0` contracts;
 it contains no Mindister/legacy implementation code or third-party transport.
 
+## Recorded host Choice (opt-in, offline)
+
+`DecisionRouter.routeRecordedChoice(_:question:menu:)` consumes `Result<Data, Error>`
+containing the existing host `coglet-llm` `decide::Journal.replay_bytes` result JSON.
+It accepts a single named Choice answer and validates the complete distribution
+against the caller's `LegalMenu`, then reuses `routeChoice` for exact candidate
+selection and confidence routing. Multi-question recordings, missing/extra/duplicate
+answers or fields, wrong kinds and malformed probabilities explicitly fall back;
+a well-formed low-confidence answer escalates. There is no default candidate.
+
+The host records unsigned integer millionths, not provider floats. This adapter
+never normalizes, quantizes, rounds or repairs sums: they must equal 1,000,000
+exactly. Byte-distinct Unicode labels remain distinct. Confidence is independent
+of selected-label probability; neither implies measured calibration.
+
+Run the offline example and tests from the repository root:
+
+```sh
+swift run --package-path sdk/surface-swift RecordedChoiceExample
+swift test --package-path sdk/surface-swift --filter RecordedChoiceTests
+```
+
+The example consumes a real-format synthetic recorded fixture, not live-provider
+evidence. The adapter performs no I/O, callback, retry or effect. Success returns
+the original caller-owned candidate only. The caller retains host request/replay
+binding, freshness, current legality, grants and ordinary effect checks; input
+bytes and menu membership confer no authority. Defaults and existing APIs remain
+unchanged.
+
 ## Host integration
 
 1. The trusted supervisor configures the runtime identity binding, local OS and

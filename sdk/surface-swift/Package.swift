@@ -13,6 +13,7 @@ let package = Package(
         .target(name: "CogletTypes"),
         .target(name: "CogletSurface", dependencies: ["CogletTypes"]),
         .executableTarget(name: "CogletSwiftReference", dependencies: ["CogletSurface", "CogletTypes"]),
+        .executableTarget(name: "RecordedChoiceExample", dependencies: ["CogletSurface"], path: "Examples/RecordedChoice"),
         .testTarget(name: "CogletTypesTests", dependencies: ["CogletTypes"]),
         .testTarget(name: "CogletSurfaceTests", dependencies: ["CogletSurface", "CogletTypes"])
     ]

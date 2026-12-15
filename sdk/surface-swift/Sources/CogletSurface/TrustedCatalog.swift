@@ -456,9 +456,15 @@ private struct CatalogPattern: Sendable {
 
 /// Exact JSON grammar with integer-only numbers (the closed IR/CBOR profile has
 /// no floats), strict UTF-8, duplicate keys at every depth and no trailing tokens.
-private struct CatalogJSON {
+struct CatalogJSON {
     let bytes: [UInt8]; var index = 0
-    init(_ bytes: [UInt8]) { self.bytes = bytes }
+    // Host decision recordings use byte-exact identities and unsigned integers.
+    // The catalog's existing normalization-collision policy remains the default.
+    let recordedDecision: Bool
+    init(_ bytes: [UInt8], recordedDecision: Bool = false) {
+        self.bytes = bytes
+        self.recordedDecision = recordedDecision
+    }
     mutating func parse() throws -> CBORValue {
         guard String(bytes: bytes, encoding: .utf8) != nil else { throw catalogError("invalid UTF-8") }
         let result = try value(0); whitespace()
@@ -492,10 +498,12 @@ private struct CatalogJSON {
         case 34: return .text(try string())
         case 123:
             index += 1; var entries: [CBORMapEntry] = []; var seen: Set<String> = []
+            var seenBytes: Set<[UInt8]> = []
             if take(125) { return .map(entries) }
             repeat {
                 let key = try string()
-                guard seen.insert(key).inserted, take(58) else { throw catalogError("duplicate key/missing colon") }
+                let unique = recordedDecision ? seenBytes.insert(Array(key.utf8)).inserted : seen.insert(key).inserted
+                guard unique, take(58) else { throw catalogError("duplicate key/missing colon") }
                 entries.append(CBORMapEntry(key, try value(depth + 1)))
                 if take(125) { return .map(entries) }
             } while take(44)
@@ -513,7 +521,10 @@ private struct CatalogJSON {
             return word == "null" ? .null : .boolean(word == "true")
         default:
             let start = index
-            if bytes[index] == 45 { index += 1 }
+            if bytes[index] == 45 {
+                guard !recordedDecision else { throw catalogError("unsigned recording number") }
+                index += 1
+            }
             guard index < bytes.count, (48...57).contains(bytes[index]) else { throw catalogError("JSON number") }
             if bytes[index] == 48 { index += 1 }
             else { while index < bytes.count, (48...57).contains(bytes[index]) { index += 1 } }
