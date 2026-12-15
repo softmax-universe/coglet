@@ -14,19 +14,7 @@ use std::{
     sync::Arc,
     time::Duration,
 };
-// Runtime owns these binaries; the joined test consumes the prebuilt siblings.
-fn runtime_binary(name: &str) -> String {
-    std::env::current_exe()
-        .expect("test executable")
-        .parent()
-        .expect("deps directory")
-        .parent()
-        .expect("profile directory")
-        .join(name)
-        .to_str()
-        .expect("binary path")
-        .into()
-}
+include!("../../../coglet-runtime/tests/support/runtime_binaries.rs");
 struct Child(std::process::Child);
 impl Drop for Child {
     fn drop(&mut self) {
@@ -37,15 +25,22 @@ impl Drop for Child {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn same_identity_device_and_bilateral_home_then_revocation() {
+    if std::env::var_os("COGLET_HOME_PRODUCTION_DAEMON").is_none()
+        || std::env::var_os("COGLET_HOME_PRODUCTION_VALIDATOR").is_none()
+    {
+        runtime_binary("cogletd");
+    }
     tokio::time::timeout(Duration::from_secs(30), qualify())
         .await
         .unwrap();
 }
 async fn qualify() {
-    let daemon = std::env::var("COGLET_HOME_PRODUCTION_DAEMON")
-        .unwrap_or_else(|_| runtime_binary("cogletd"));
-    let validator = std::env::var("COGLET_HOME_PRODUCTION_VALIDATOR")
-        .unwrap_or_else(|_| runtime_binary("coglet-runtime-git-validator"));
+    let daemon = std::env::var_os("COGLET_HOME_PRODUCTION_DAEMON")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| runtime_binary("cogletd"));
+    let validator = std::env::var_os("COGLET_HOME_PRODUCTION_VALIDATOR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| runtime_binary("coglet-runtime-git-validator"));
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
     let hub_root = root.join("hub");

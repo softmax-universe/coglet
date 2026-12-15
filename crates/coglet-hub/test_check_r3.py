@@ -406,7 +406,7 @@ class OperatorInventoryTests(unittest.TestCase):
                 with self.assertRaises(AssertionError):
                     check.run_inventory("operator_saga", p/"operator-installed.log", check.INSTALLED_TESTS, exact=True)
                 self.assertEqual(run.call_count, 1)
-                self.assertIn("optimizer-operator", run.call_args.args[0])
+                self.assertIn("qualification-test-support", run.call_args.args[0])
 
     def test_multiple_exact_selectors_are_all_executed_and_counted(self):
         with tempfile.TemporaryDirectory() as d:

@@ -45,25 +45,7 @@ const WASM_WAT: &str = "(module (memory (export \"memory\") 1 2) \
 type Clock = Arc<AtomicU64>;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
-// Cargo exposes binary environment variables only to the owning package's tests.
-// A joined Hub harness uses the explicitly prebuilt sibling Runtime binaries.
-fn runtime_binary(name: &str) -> PathBuf {
-    let built = match name {
-        "cogletd" => option_env!("CARGO_BIN_EXE_cogletd"),
-        "coglet-runtime-git-validator" => option_env!("CARGO_BIN_EXE_coglet-runtime-git-validator"),
-        _ => panic!("unknown Runtime fixture binary: {name}"),
-    };
-    if let Some(path) = built {
-        return path.into();
-    }
-    std::env::current_exe()
-        .expect("test executable")
-        .parent().expect("deps directory")
-        .parent().expect("profile directory")
-        .join(name)
-}
-
-/// Use the runtime package's installed shared validator, built by Cargo.
+include!("runtime_binaries.rs");
 fn validator_path() -> PathBuf {
     runtime_binary("coglet-runtime-git-validator")
 }

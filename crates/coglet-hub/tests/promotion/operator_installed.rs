@@ -455,11 +455,11 @@ async fn prepare_control(
                 .and_then(|p| p.clock_source.clone())
                 .unwrap_or_else(|| {
                     let source = if matches!(control_mode, 8 | 9) {
-                        #[cfg(not(feature = "optimizer-operator"))]
+                        #[cfg(not(feature = "qualification-test-support"))]
                         {
                             Err(coglet_hub::Error::Denied)
                         }
-                        #[cfg(feature = "optimizer-operator")]
+                        #[cfg(feature = "qualification-test-support")]
                         {
                             let changed = approval_control.boot_changed.clone();
                             OriginalClockSource::qualification_sample(

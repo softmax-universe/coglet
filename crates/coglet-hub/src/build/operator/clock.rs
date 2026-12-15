@@ -37,7 +37,7 @@ impl OriginalClockSource {
         self.0.read()
     }
     /// Qualification-only sampler pinned at acquisition, never a replacement.
-    #[cfg(feature = "optimizer-operator")]
+    #[cfg(feature = "qualification-test-support")]
     pub fn qualification_sample(
         store: &mut Store,
         epoch: Arc<AuthorityEpoch>,

@@ -3,6 +3,8 @@ use super::*;
 
 #[test]
 fn incoming_action_device_config_adapter_both_listeners() {
+    // Acquisition is not device latency; build before the finite child deadline.
+    runtime_binary("cogletd");
     for name in [
         "incoming_action_real_adapter_accept_outcome_replay_conflict_restart",
         "incoming_action_reference_listener_accept_outcome_replay_conflict_restart",

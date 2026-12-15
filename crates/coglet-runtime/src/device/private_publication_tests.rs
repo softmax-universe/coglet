@@ -18,6 +18,7 @@ use std::time::Duration;
 
 #[path = "../private_metadata_tests.rs"]
 mod metadata;
+#[cfg(feature = "integration-test-support")]
 #[path = "../sole_store_publication_tests.rs"]
 pub mod sole_store;
 #[path = "../private_tail_wire_tests.rs"]

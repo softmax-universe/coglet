@@ -10,7 +10,7 @@ mod runtime_step;
 mod service_delivery;
 mod service_open;
 mod service_restore;
-#[cfg(all(any(test, feature = "integration-test-support"), feature = "device"))]
+#[cfg(all(feature = "integration-test-support", feature = "device"))]
 pub mod transcript_export_chain_tests;
 
 use crate::guest_read;

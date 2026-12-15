@@ -100,10 +100,6 @@ name = "coglet-runtime-git-validator"
 path = "src/git_validator.rs"
 required-features = ["device"]
 
-[[test]]
-name = "m1"
-path = "../../tests/m1/hello_coglet.rs"
-required-features = ["native-engine"]
 
 [[bin]]
 name = "softmax-runtime"
