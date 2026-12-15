@@ -40,6 +40,8 @@ struct Pending {
     #[serde(default)]
     hedge_at: Option<u64>,
     #[serde(default)]
+    failed_ids: Vec<String>,
+    #[serde(default)]
     epoch: u64,
     #[serde(default)]
     stop_gen: u64,
@@ -158,6 +160,7 @@ impl Router {
         }
         pending.hedge_id = None;
         pending.hedge_at = None;
+        pending.failed_ids.clear();
         if self.0.fast_hedge_ms > 0 {
             let delay = self
                 .0
@@ -203,6 +206,9 @@ impl Router {
         };
         if ctx.llm(&request).is_ok() {
             pending.hedge_id = Some(id);
+        } else if pending.failed_ids.contains(&pending.id) {
+            let pending = s.concierge.pending.take().unwrap();
+            return self.concierge_face(ctx, s, e, &pending.user, FALLBACK);
         }
         Ok(())
     }
@@ -261,6 +267,7 @@ impl Router {
             loaded: false,
             hedge_id: None,
             hedge_at: None,
+            failed_ids: Vec::new(),
             epoch: s.concierge.epoch,
             stop_gen: s.concierge.stop_gen,
         };
@@ -303,19 +310,43 @@ impl Router {
         if e.correlation_id != pending.correlation
             || (id != Some(&pending.id)
                 && !id.is_some_and(|id| pending.hedge_id.as_deref() == Some(id)))
+            || id.is_some_and(|id| pending.failed_ids.iter().any(|failed| failed == id))
             || pending.epoch != s.concierge.epoch
             || pending.stop_gen != s.concierge.stop_gen
         {
             return Ok(());
         }
-        let mut pending = s.concierge.pending.take().unwrap();
-        s.concierge.changed = true;
         let p = super::payload(e)?;
         let decision: Decision = p["output"]["text"]
             .as_str()
             .filter(|t| p["status"] == "succeeded" && t.len() <= 4096)
             .and_then(|t| serde_json::from_str(t).ok())
             .unwrap_or_default();
+        let valid_context = decision.load_context == Some(true)
+            && decision.face_reply.is_none()
+            && decision.route_slow.is_none()
+            && !pending.loaded;
+        let valid_face = decision
+            .face_reply
+            .as_ref()
+            .is_some_and(|face| coglet_fast_loop::face_reply(&face.text).is_some());
+        if !valid_context && !valid_face {
+            let pending = s.concierge.pending.as_mut().unwrap();
+            pending.failed_ids.push(id.unwrap().to_owned());
+            s.concierge.changed = true;
+            // A failed leg is terminal only when no scheduled or live sibling remains.
+            if pending.hedge_at.is_some()
+                || !pending.failed_ids.contains(&pending.id)
+                || pending
+                    .hedge_id
+                    .as_ref()
+                    .is_some_and(|id| !pending.failed_ids.contains(id))
+            {
+                return Ok(());
+            }
+        }
+        let mut pending = s.concierge.pending.take().unwrap();
+        s.concierge.changed = true;
         if decision.load_context == Some(true)
             && decision.face_reply.is_none()
             && decision.route_slow.is_none()

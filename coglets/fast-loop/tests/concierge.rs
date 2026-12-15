@@ -223,9 +223,13 @@ fn bounded_prompt_uses_only_selected_context_and_a_byte_identical_prefix() {
     last_round["factory_summary"] = data(&first)["factory_summary"].clone();
     assert_eq!(last_round, data(&first));
     r.reply(&second, json!({"load_context":true}));
+    r.caps(&[]);
+    r.now = Some(2_000_000);
+    r.send(COGLET, "runtime.timer", json!({"id":second.id}));
+    r.reply(&r.last(), json!({"load_context":true}));
     r.caps(&["face.say"]);
     assert_eq!(r.reads, 1);
-    assert_eq!(r.requests.len(), 9);
+    assert_eq!(r.requests.len(), 10);
     let prefix = r.requests[0].input["system"].as_text().unwrap();
     assert!(prefix.contains(r#""stop""#));
     for (index, req) in r.requests.iter().enumerate() {
@@ -278,6 +282,11 @@ fn only_the_current_authenticated_reply_can_route_with_the_original_correlation_
     ] {
         let request = r.request("Handle the report");
         r.reply(&request, decision(kind, text, "start"));
+        if r.actions.is_empty() {
+            r.now = Some(r.now.unwrap_or(r.step) + 1_500_000);
+            r.send(COGLET, "runtime.timer", json!({"id":request.id}));
+            r.reply(&r.last(), decision(kind, text, "start"));
+        }
         r.caps(&["face.say"]);
     }
     let request = r.request("Handle the report");
@@ -288,6 +297,10 @@ fn only_the_current_authenticated_reply_can_route_with_the_original_correlation_
         &request.correlation_id,
         json!({"status":"succeeded","request_id":request.id,"output":{"text":ambiguous}}),
     );
+    r.caps(&[]);
+    r.now = Some(r.now.unwrap_or(r.step) + 1_500_000);
+    r.send(COGLET, "runtime.timer", json!({"id":request.id}));
+    r.reply(&r.last(), json!({}));
     r.caps(&["face.say"]);
 
     r.send(USER, "user.steer", json!({"intent":"Cancel the report"}));
@@ -350,6 +363,68 @@ fn hedge_races_once_and_loser_cannot_speak_or_route() {
         r.send(COGLET, "runtime.timer", json!({"id":first.id}));
         assert_eq!(r.requests.len(), 2);
     }
+}
+
+#[test]
+fn invalid_hedge_leg_does_not_discard_valid_sibling() {
+    for hedge_fails in [false, true] {
+        for malformed in [false, true] {
+            let mut r = Rig::default();
+            let first = r.request("Explain the report");
+            r.now = Some(1_500_001);
+            r.send(COGLET, "runtime.timer", json!({"id":first.id}));
+            let hedge = r.last();
+            let (bad, good) = if hedge_fails {
+                (&hedge, &first)
+            } else {
+                (&first, &hedge)
+            };
+            let bad_reply = if malformed {
+                json!({"request_id":bad.id,"status":"succeeded","output":{"text":"not json"}})
+            } else {
+                json!({"request_id":bad.id,"status":"failed","error":{"code":"unavailable","message":"provider unavailable","retryable":true}})
+            };
+            r.inbox(
+                AUTHORITY,
+                "llm.reply",
+                &bad.correlation_id,
+                bad_reply.clone(),
+            );
+            r.caps(&[]);
+            // A duplicate failed leg cannot exhaust the still-live sibling.
+            r.inbox(AUTHORITY, "llm.reply", &bad.correlation_id, bad_reply);
+            r.caps(&[]);
+            r.reply(
+                good,
+                json!({"face_reply":{"kind":"answer","text":"A valid report."}}),
+            );
+            r.caps(&["face.say"]);
+            r.reply(bad, decision("ack", "Too late.", "start"));
+            r.caps(&[]);
+        }
+    }
+}
+
+#[test]
+fn failed_primary_waits_for_scheduled_hedge_and_all_failed_falls_back_once() {
+    let mut r = Rig::default();
+    let first = r.request("Explain the report");
+    r.reply(&first, json!({}));
+    r.caps(&[]);
+    r.now = Some(1_500_001);
+    r.send(COGLET, "runtime.timer", json!({"id":first.id}));
+    let hedge = r.last();
+    r.reply(&hedge, json!({}));
+    r.caps(&["face.say"]);
+    r.reply(&first, json!({}));
+    r.caps(&[]);
+    let mut r = Rig {
+        hedge_ms: Some(0),
+        ..Rig::default()
+    };
+    let first = r.request("Explain the report");
+    r.reply(&first, json!({}));
+    r.caps(&["face.say"]);
 }
 
 #[test]
