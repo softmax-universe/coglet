@@ -32,6 +32,26 @@ enum MenuPresentation: String, CaseIterable {
     }
 }
 
+/// Only required push-to-talk permissions participate; optional screen/automation
+/// opt-ins must not leave a permanent warning in an otherwise healthy menu.
+enum MenuAction: Equatable {
+    case attention, permissions, update
+
+    static func resolve(needsAttention: Bool, permissionsNeeded: Bool, updateAvailable: Bool) -> Self? {
+        if needsAttention { return .attention }
+        if permissionsNeeded { return .permissions }
+        return updateAvailable ? .update : nil
+    }
+
+    var controlID: String {
+        switch self {
+        case .attention: "menu.needs_attention"
+        case .permissions: "menu.permissions"
+        case .update: "menu.check_updates"
+        }
+    }
+}
+
 @MainActor
 final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
     private struct Command {
@@ -68,16 +88,21 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
         let checkUpdates: @MainActor (ControlRegistry.EffectContext?) async throws -> Void = { context in
             try await model.updates.checkForUpdates(context: context)
         }
-        add("Open Face", id: "menu.open_face", action: showFace)
-        add("Open Chat", id: "menu.open_chat") { showChat(false) }
-        add("Open Voice", id: "menu.open_voice") { showChat(true) }
-        add("Commands…", id: "menu.commands", key: "k", registryLabel: "Commands… ⌘K", action: searchCommands)
-        add("Settings…", id: "menu.settings", key: ",", action: settings)
-        add("Check for Updates…", id: "menu.check_updates", sensitive: true,
-            adapterSynchronous: false, enabled: model.updates.enabled,
+        add("Needs Attention — Open Settings…", id: "menu.needs_attention", action: settings)
+        add("Permissions Needed…", id: "menu.permissions") {
+            model.selectedTab = .permissions
+            settings()
+        }
+        add("Update Available…", id: "menu.check_updates", sensitive: true,
+            adapterSynchronous: false,
             invokeAsync: { _, context in try await checkUpdates(context) }) {
                 Task { try? await checkUpdates(nil) }
             }
+        add("Chat", id: "menu.open_chat") { showChat(false) }
+        add("Voice", id: "menu.open_voice") { showChat(true) }
+        add("Open Face", id: "menu.open_face", action: showFace)
+        add("Commands…", id: "menu.commands", key: "k", registryLabel: "Commands… ⌘K", action: searchCommands)
+        add("Settings…", id: "menu.settings", key: ",", action: settings)
         add("About Softmax", id: "menu.about", action: about)
         add("Quit Softmax", id: "menu.quit", key: "q", sensitive: true, adapterSynchronous: false, action: quit)
 
@@ -113,25 +138,17 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         guard !model.menuBarOpen else { return }
         menu.removeAllItems()
-        let presentation = snapshotPresentation ?? model.menuPresentation
-        addInfo(presentation.label, id: "status")
-        addInfo("Push-to-talk: \(model.hotkeyName)", id: "hotkey")
-        addInfo(model.hubStatus, id: "hub")
-        addInfo("Voice: \(model.voiceRouteLabel)", id: "voice")
-        if let name = model.hubConnection?.pairing?.name { addInfo(name, id: "pairing") }
-        addInfo(model.testing ? "Local runtime: not connected" : "Local runtime: \(model.runtime.state.rawValue)", id: "runtime")
-        if model.updates.updateAvailable || snapshotPresentation == .update {
-            addInfo("Update available · install from Updates", id: "update")
-        }
-        if model.overlayVisible, let overlayItem {
-            addSeparator("overlay")
-            menu.addItem(overlayItem)
-        }
+        let action = MenuAction.resolve(
+            needsAttention: snapshotPresentation == .error || model.runtime.state == .error || model.attentionMessage != nil,
+            permissionsNeeded: snapshotPresentation == nil && !model.permissions.canUseGlobalPushToTalk,
+            updateAvailable: snapshotPresentation == .update || (model.updates.enabled && model.updates.updateAvailable))
         for command in commands {
-            if let id = command.item.identifier?.rawValue, ["menu.open_face", "menu.commands", "menu.quit"].contains(id) {
-                addSeparator(id)
-            }
+            guard let id = command.item.identifier?.rawValue else { continue }
+            if ["menu.needs_attention", "menu.permissions", "menu.check_updates"].contains(id), id != action?.controlID { continue }
+            if ["menu.commands", "menu.quit"].contains(id) { addSeparator(id) }
             menu.addItem(command.item)
+            if id == action?.controlID { addSeparator("action") }
+            if id == "menu.open_face", model.overlayVisible, let overlayItem { menu.addItem(overlayItem) }
         }
     }
 
@@ -160,13 +177,6 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
         menu.addItem(separator)
     }
 
-    private func addInfo(_ title: String, id: String) {
-        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-        identify(item, as: "menu.info." + id)
-        item.isEnabled = false
-        menu.addItem(item)
-    }
-
     private func identify(_ item: NSMenuItem, as id: String) {
         item.identifier = NSUserInterfaceItemIdentifier(id)
         // Match the native CogletMenuButton's runtime-checked AX setter.
@@ -176,7 +186,7 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
 
     func menuWillOpen(_ menu: NSMenu) {
         guard !model.menuBarOpen else { return }
-        for command in commands {
+        for command in commands where command.item.menu === menu {
             let item = command.item
             guard let id = item.identifier?.rawValue else { continue }
             do {
@@ -207,6 +217,7 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
 
     #if SOFTMAX_TEST_HOST
     var highlightedID: String? { menu.highlightedItem?.identifier?.rawValue }
+    var testMenu: NSMenu { menu }
     #endif
 
     @objc private func selectItem(_ item: NSMenuItem) {
