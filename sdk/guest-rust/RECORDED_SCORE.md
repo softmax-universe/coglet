@@ -39,8 +39,10 @@ of JSON numbers occurs. Refusals expose no partial selection.
 
 Run the offline real-format fixture example (hand-authored, not provider proof):
 
-    cargo run --locked -p coglet-guest-rust --example recorded_score
-    cargo test --locked -p coglet-guest-rust --test recorded_score
+```sh
+cargo run --locked -p coglet-guest-rust --example recorded_score
+cargo test --locked -p coglet-guest-rust --test recorded_score
+```
 
 This is only the bounded guest SDK slice of
 [typed decisions](../../docs/ideas/typed-decisions-system-one.md); broader #349
