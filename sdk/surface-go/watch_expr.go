@@ -107,7 +107,7 @@ func EvaluateWatchExpr(expr, current, previous []byte, kernels map[string]WatchE
 // Token decoding bounds allocation before constructing containers and rejects
 // duplicate fields (including duplicate op), trailing values and invalid UTF-8.
 func watchDecode(raw []byte, nodes *int) (any, error) {
-	if !utf8.Valid(raw) {
+	if !utf8.Valid(raw) || !watchUnicodeEscapes(raw) {
 		return nil, ErrWatchExprInvalid
 	}
 	d := json.NewDecoder(bytes.NewReader(raw))
@@ -176,6 +176,46 @@ func watchDecode(raw []byte, nodes *int) (any, error) {
 		return nil, ErrWatchExprInvalid
 	}
 	return v, nil
+}
+
+// encoding/json replaces lone UTF-16 surrogates; serde_json refuses them.
+// Validate escapes before token decoding can lose that distinction. Other JSON
+// syntax is still checked by the decoder. Escaped backslashes are skipped.
+func watchUnicodeEscapes(raw []byte) bool {
+	unit := func(at int) (uint64, bool) {
+		if at+6 > len(raw) || raw[at] != '\\' || raw[at+1] != 'u' {
+			return 0, false
+		}
+		n, err := strconv.ParseUint(string(raw[at+2:at+6]), 16, 16)
+		return n, err == nil
+	}
+	for i := 0; i < len(raw); i++ {
+		if raw[i] != '\\' {
+			continue
+		}
+		if i+1 >= len(raw) {
+			return false
+		}
+		if raw[i+1] != 'u' {
+			i++
+			continue
+		}
+		n, ok := unit(i)
+		if !ok {
+			return false
+		}
+		if n >= 0xD800 && n <= 0xDBFF {
+			low, ok := unit(i + 6)
+			if !ok || low < 0xDC00 || low > 0xDFFF {
+				return false
+			}
+			i += 6
+		} else if n >= 0xDC00 && n <= 0xDFFF {
+			return false
+		}
+		i += 5
+	}
+	return true
 }
 
 type watchAST struct {
@@ -475,16 +515,19 @@ func (e *watchAST) eval(obs, prev any, hasPrev bool, item any, kernels map[strin
 		if err != nil {
 			return nil, err
 		}
+		var x int64
+		if e.op == "Lt" {
+			x, err = watchSigned(a)
+			if err != nil {
+				return nil, err
+			}
+		}
 		c, err := child(1)
 		if err != nil {
 			return nil, err
 		}
 		if e.op == "Eq" {
 			return watchEqual(a, c), nil
-		}
-		x, err := watchSigned(a)
-		if err != nil {
-			return nil, err
 		}
 		y, err := watchSigned(c)
 		if err != nil {

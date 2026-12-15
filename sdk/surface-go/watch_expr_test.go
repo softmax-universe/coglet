@@ -202,6 +202,30 @@ func TestWatchExprStrictAST(t *testing.T) {
 	}
 }
 
+func TestWatchExprReferenceRefusals(t *testing.T) {
+	for _, value := range []string{`"\ud800"`, `"\udfff"`, `"\ud800x"`, `"\ud800\ud800"`} {
+		got, err := watchRun(t, `{"op":"Literal","value":`+value+`}`, `{}`, "", 1000)
+		if got != nil || !errors.Is(err, ErrWatchExprInvalid) {
+			t.Fatalf("surrogate: %s %v", got, err)
+		}
+	}
+	for _, value := range []string{`"\ud83d\ude00"`, `"�"`, `"\\ud800"`} {
+		if _, err := watchRun(t, `{"op":"Literal","value":`+value+`}`, `{}`, "", 1000); err != nil {
+			t.Fatal(err)
+		}
+	}
+	expr := []byte(`{"op":"Lt","left":{"op":"Literal","value":true},"right":{"op":"Call","name":"right","args":[]}}`)
+	called := false
+	registry := map[string]WatchExprKernel{"right": func(_ []json.RawMessage, _ *WatchExprBudget) (json.RawMessage, error) {
+		called = true
+		return json.RawMessage(`0`), nil
+	}}
+	got, err := EvaluateWatchExpr(expr, []byte(`{}`), nil, registry, 1000)
+	if got != nil || !errors.Is(err, ErrWatchExprInvalid) || called {
+		t.Fatalf("Lt refusal order: %s %v called=%v", got, err, called)
+	}
+}
+
 func ExampleEvaluateWatchExpr() {
 	result, err := EvaluateWatchExpr([]byte(`{"op":"Lt","left":{"op":"Read","pointer":"/me/hunger"},"right":{"op":"Literal","value":3}}`), []byte(`{"me":{"hunger":2}}`), nil, nil, 1000)
 	fmt.Println(string(result), err)
