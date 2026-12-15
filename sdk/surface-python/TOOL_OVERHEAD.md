@@ -21,9 +21,11 @@ Change the tool ID when a schema's supplied count changes.
 
 ## Accounting contract
 
-The window is start-inclusive/end-exclusive. The entire observation is validated,
-including records outside the selected window. Requests must have nondecreasing
-times (ties allowed), unique request IDs, globally unique invocation IDs, and
+The window is start-inclusive/end-exclusive and requires `start < end`; equal
+endpoints are invalid, unlike a valid window that selects no requests. The entire
+observation is validated, including records outside the selected window. Requests
+must have nondecreasing times (ties allowed), unique request IDs, globally unique
+invocation IDs, and
 exactly `True` completeness flags, even for empty catalogs/call lists. Every call
 must reference a tool in that request's catalog. Catalog IDs cannot repeat within
 a request; schema counts must agree for each tool across the whole observation.
