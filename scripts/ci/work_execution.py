@@ -14,12 +14,14 @@ TESTS = {
 
 def main():
     with tempfile.TemporaryDirectory(prefix="work-execution-") as target:
-        subprocess.run(
-            ["cargo", "build", "--locked", "--release", "--target", "wasm32-wasip1"],
-            cwd=ROOT / "coglets/fast-loop-work", env={**os.environ, "CARGO_TARGET_DIR": target}, check=True,
-        )
+        guests = Path(target) / "roles"
+        subprocess.run(["bash", str(ROOT / "coglets/fast-loop-work/build-guests.sh"), str(guests)],
+                       cwd=ROOT, env={**os.environ, "CARGO_TARGET_DIR": target}, check=True)
+        subprocess.run(["cargo", "test", "--locked", "-p", "coglet-hub", "--features",
+                        "optimizer-operator", "--test", "gate_rehearsal"], cwd=ROOT,
+                       env={**os.environ, "COGLET_ROLE_GUESTS": str(guests)}, check=True)
         env = {**os.environ, "RUST_TEST_THREADS": "1",
-               "COGLET_WORK_JOIN_WASM": str(Path(target) / "wasm32-wasip1/release/coglet_fast_loop_work.wasm")}
+               "COGLET_WORK_JOIN_WASM": str(guests / "fast-loop-ask.wasm")}
         for package, test in TESTS.items():
             features = ["--features", "native-engine"] if package == "coglet-runtime" else []
             result = subprocess.run(

@@ -23,6 +23,7 @@ pub(super) enum AppGuestFault {
 pub struct NativeEngine {
     code: Vec<u8>,
     read_profile: bool,
+    rehearsal_reads: Option<Vec<String>>,
     admission_budgets: Value,
     /// Immutable admission proof for `code`; every step still gets a fresh native instance.
     module: coglet_engine_wamr::Module,
@@ -64,6 +65,7 @@ impl NativeEngine {
         Ok(Self {
             code,
             read_profile,
+            rehearsal_reads: None,
             admission_budgets: budgets.clone(),
             module,
             runtime_bytes,
@@ -73,6 +75,12 @@ impl NativeEngine {
             #[cfg(test)]
             test_before_wamr: None,
         })
+    }
+    /// Offline Factory rehearsal: trap filesystem observations outside declared paths.
+    /// Does not change ordinary execution or authorize any live effects.
+    pub fn with_rehearsal_reads(mut self, paths: Vec<String>) -> Self {
+        self.rehearsal_reads = Some(paths);
+        self
     }
     fn interpreter(read_profile: bool) -> Wamr {
         let engine = Wamr::interpreter();
@@ -228,6 +236,9 @@ impl NativeEngine {
             .take()
             .ok_or("native execution requires successful admission")?;
         let mut tx = TransactionHost::new(host)?;
+        if let Some(paths) = &self.rehearsal_reads {
+            tx.wasi.restrict_reads(paths.clone());
+        }
         #[cfg(test)]
         if let Some(hook) = self.test_before_wamr.take() {
             hook(started);

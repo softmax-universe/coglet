@@ -6,7 +6,7 @@ pub mod actor;
 pub mod many;
 pub mod mission;
 use coglet_fast_loop::{Budget, Command, Controller, Exhausted, FastLoop, PlanTerminalOutcome};
-use coglet_guest_rust::{Action, Context, Event, Host, HostError, coglet};
+use coglet_guest_rust::{Action, Context, Event, Host, HostError};
 use coglet_memory::index::{
     INDEX_VERSION, Index, IndexError, IndexedRecord, MAX_INDEX_BYTES,
     MAX_TEXT_BYTES as MAX_MEM_TEXT_BYTES, Origin, Provenance,
@@ -593,7 +593,6 @@ fn save_state<H: Host>(ctx: &mut Context<'_, H>, state: &State) -> Result<(), Ho
     }
     ctx.write_file(STATE_PATH, &raw)
 }
-#[coglet]
-fn guest_handle<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), HostError> {
-    wake(ctx, events)
-}
+// Kept out of native source-including test crates: their feature sets differ.
+#[cfg(target_arch = "wasm32")]
+mod guest;

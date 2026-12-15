@@ -19,6 +19,9 @@ fn wasm(body: &str) -> Vec<u8> {
 // Use the existing ABI fixture as a schema-valid setup seed, then RECORD fresh
 // real native episodes. No hand-authored success reports or output injection.
 fn corpus(code: &[u8]) -> Episode {
+    corpus_with_files(code, json!({}))
+}
+fn corpus_with_files(code: &[u8], files: Value) -> Episode {
     let cases: Value = serde_json::from_str(include_str!(
         "../../../conformance/abi/executable-archive.json"
     ))
@@ -35,10 +38,14 @@ fn corpus(code: &[u8]) -> Episode {
             .unwrap(),
     )
     .unwrap();
-    let manifest: Value = coglet_types::decode("manifest", &raw)
+    let mut manifest: Value = coglet_types::decode("manifest", &raw)
         .unwrap()
         .deserialized()
         .unwrap();
+    if code.len() > 100_000 {
+        manifest["budgets"]["memory_pages"] = json!(256);
+        manifest["budgets"]["compute"] = json!(100_000_000);
+    }
     let mut setup = json!({"manifest":manifest});
     for k in [
         "initial_files",
@@ -64,6 +71,10 @@ fn corpus(code: &[u8]) -> Episode {
     setup["initial_files"]["/code/bin/step.wasm"] = json!(hex::encode(code));
     setup["initial_files"]["/code/build/provenance.cbor"] =
         json!(hex::encode(cbor(&provenance).unwrap()));
+    setup["initial_files"]
+        .as_object_mut()
+        .unwrap()
+        .extend(files.as_object().unwrap().clone());
     let mut runtime = Runtime::from_fixture(&setup).unwrap();
     let mut engine = NativeEngine::new(
         code.to_vec(),
@@ -79,6 +90,7 @@ fn corpus(code: &[u8]) -> Episode {
         ] {
             inputs[k] = archive["records"][0][k].clone();
         }
+        inputs["budgets"] = setup["manifest"]["budgets"].clone();
         inputs["step"] = json!(step);
         inputs["seed"] = json!(7);
         inputs["logical_time"] = json!(10 + step);
@@ -97,6 +109,7 @@ fn corpus(code: &[u8]) -> Episode {
         archive: trace,
         readings: vec![],
         expected: vec![],
+        world: None,
     }
 }
 fn prediction() -> coglet_hub::gate::prediction::TryPrediction {
@@ -257,4 +270,157 @@ fn empty_corrupt_and_invalid_module_corpora_never_approve() {
     let gate = Gate::new(vec![self::corpus(&good)]).unwrap();
     let evidence = gate.rehearse(b"invalid wasm", &p).unwrap();
     assert!(!evidence.scorecard().passed());
+}
+// A real WASI observation, with its result deliberately ignored: differential
+// poisoning would miss this read, but the native read guard must not.
+fn stat_guest(path: &str) -> Vec<u8> {
+    wat::parse_str(format!(
+        r#"(module
+      (import "wasi_snapshot_preview1" "path_filestat_get"
+        (func $stat (param i32 i32 i32 i32 i32) (result i32)))
+      (memory (export "memory") 1 2)
+      (data (i32.const 0) "{path}")
+      (func (export "abi_alloc") (param i32) (result i32) i32.const 8192)
+      (func (export "handle") (param i32 i32 i64 i64 i64) (result i32)
+        i32.const 4 i32.const 0 i32.const 0 i32.const {} i32.const 1024
+        call $stat drop i32.const 0))"#,
+        path.len()
+    ))
+    .unwrap()
+}
+
+#[test]
+fn undeclared_existing_and_absent_reads_trap_even_when_result_is_ignored() {
+    use coglet_hub::gate::rehearsal::World;
+    for path in ["sensor", "absent"] {
+        let code = stat_guest(path);
+        let mut episode = corpus_with_files(&code, json!({"/data/sensor":"6162"}));
+        episode.world = Some(World::default());
+        let evidence = Gate::new(vec![episode.clone()])
+            .unwrap()
+            .rehearse(&code, &prediction())
+            .unwrap();
+        assert!(
+            evidence.scorecard().episodes[0]
+                .failures
+                .iter()
+                .any(|f| matches!(f, GateFailure::UndeclaredRead { .. })),
+            "{:?}",
+            evidence.scorecard()
+        );
+        episode
+            .world
+            .as_mut()
+            .unwrap()
+            .declared_reads
+            .push(format!("/data/{path}"));
+        let evidence = Gate::new(vec![episode])
+            .unwrap()
+            .rehearse(&code, &prediction())
+            .unwrap();
+        assert!(evidence.scorecard().passed(), "{:?}", evidence.scorecard());
+    }
+}
+
+#[test]
+fn counterfactual_runs_native_behavior_and_scores_changed_world() {
+    use coglet_hub::gate::rehearsal::{Counterfactual, World};
+    use std::collections::BTreeMap;
+    // File size influences the guest's return. The baseline commits at size 2;
+    // the altered world aborts at size 1, despite the unchanged recorded inputs.
+    let code = wat::parse_str(
+        r#"(module
+      (import "wasi_snapshot_preview1" "path_filestat_get"
+        (func $stat (param i32 i32 i32 i32 i32) (result i32)))
+      (memory (export "memory") 1 2)
+      (data (i32.const 0) "sensor")
+      (func (export "abi_alloc") (param i32) (result i32) i32.const 8192)
+      (func (export "handle") (param i32 i32 i64 i64 i64) (result i32)
+        i32.const 4 i32.const 0 i32.const 0 i32.const 6 i32.const 1024
+        call $stat drop
+        i32.const 1056 i64.load i64.const 2 i64.ne))"#,
+    )
+    .unwrap();
+    let mut rule = prediction().expect.remove(0);
+    rule.expect[0].reading.pointer = "/files/~1data~1sensor".into();
+    rule.expect[0].value = Scalar::String("61".into());
+    let mut episode = corpus_with_files(&code, json!({"/data/sensor":"6162"}));
+    episode.world = Some(World {
+        declared_reads: vec!["/data/sensor".into()],
+        counterfactuals: vec![Counterfactual {
+            id: "short-sensor".into(),
+            overrides: BTreeMap::from([("/data/sensor".into(), "61".into())]),
+            expect: vec![rule],
+        }],
+    });
+    let evidence = Gate::new(vec![episode.clone()])
+        .unwrap()
+        .rehearse(&code, &prediction())
+        .unwrap();
+    assert!(
+        evidence.scorecard().episodes[0]
+            .failures
+            .iter()
+            .any(|f| matches!(f, GateFailure::GuestFailure { .. })),
+        "{:?}",
+        evidence.scorecard()
+    );
+    // A read-only guest succeeds in both worlds. A wrong expectation still fails.
+    let code = stat_guest("sensor");
+    episode.archive = corpus_with_files(&code, json!({"/data/sensor":"6162"})).archive;
+    let gate = Gate::new(vec![episode.clone()]).unwrap();
+    assert!(
+        gate.rehearse(&code, &prediction())
+            .unwrap()
+            .scorecard()
+            .passed()
+    );
+    episode.world.as_mut().unwrap().counterfactuals[0].expect[0].expect[0].value =
+        Scalar::String("wrong".into());
+    let evidence = Gate::new(vec![episode])
+        .unwrap()
+        .rehearse(&code, &prediction())
+        .unwrap();
+    assert!(evidence.scorecard().episodes[0].failures.contains(
+        &GateFailure::CounterfactualMismatch {
+            id: "short-sensor".into()
+        }
+    ));
+}
+#[test]
+fn standalone_role_wasm_executes_its_own_entrypoint() {
+    let Ok(dir) = std::env::var("COGLET_ROLE_GUESTS") else {
+        // Ordinary gate tests use tiny WAT; work_execution.py requires all built guests.
+        return;
+    };
+    for role in ["fast-loop-ask", "mission", "many-bodies", "body-worker"] {
+        let code = std::fs::read(std::path::Path::new(&dir).join(format!("{role}.wasm"))).unwrap();
+        let episode = corpus_with_files(&code, json!({}));
+        assert!(
+            episode.archive["records"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|r| r["status"] == "committed"),
+            "{role}: {:?}",
+            episode.archive["records"]
+        );
+        // Each config is intentionally malformed. Only the selected role may parse it.
+        let config = match role {
+            "fast-loop-ask" => "/code/fast-loop/work.json",
+            "mission" => "/code/slow-loop.json",
+            "many-bodies" => "/code/many-bodies.json",
+            _ => "/code/body-worker.json",
+        };
+        let episode = corpus_with_files(&code, json!({config:"ff"}));
+        assert!(
+            episode.archive["records"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|r| r["status"] == "aborted"),
+            "{role} did not parse its config: {:?}",
+            episode.archive["records"]
+        );
+    }
 }

@@ -408,6 +408,32 @@ fn worker<H: Host>(ctx: &mut Context<'_, H>, events: &[Event], raw: &[u8]) -> Re
     }
     save(ctx, WORKER_STATE, &s)
 }
+/// Standalone dispatcher entrypoint; never falls through to another role.
+pub fn dispatcher_wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<()> {
+    if ctx.read_file(WORKER_CONFIG)?.is_some() {
+        return Err(HostError::Conflict);
+    }
+    let Some(raw) = ctx.read_file(CONFIG)? else {
+        return Ok(());
+    };
+    if events.len() > 64 {
+        return Err(HostError::ResourceExhausted);
+    }
+    dispatcher(ctx, events, &raw)
+}
+/// Standalone worker entrypoint; never falls through to another role.
+pub fn worker_wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<()> {
+    if ctx.read_file(CONFIG)?.is_some() {
+        return Err(HostError::Conflict);
+    }
+    let Some(raw) = ctx.read_file(WORKER_CONFIG)? else {
+        return Ok(());
+    };
+    if events.len() > 64 {
+        return Err(HostError::ResourceExhausted);
+    }
+    worker(ctx, events, &raw)
+}
 /// Install exactly one role. With neither config this path has no effects.
 pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<()> {
     if super::actor::wake(ctx, events)? {

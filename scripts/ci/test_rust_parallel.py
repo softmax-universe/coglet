@@ -19,7 +19,7 @@ class ParallelQualification(unittest.TestCase):
         workflow = (ROOT / '.github/workflows/rust.yml').read_text()
         self.assertNotIn('rust_source.py', workflow)
         self.assertNotIn('-boundary', workflow)
-        self.assertNotRegex(workflow, r'outputs\.[\w-]+-required')
+        self.assertNotRegex(workflow, r'outputs\.(?!recall-required)[\w-]+-required')
         source = jobs()['source']
         self.assertIn('SELECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}', source)
         self.assertIn('echo "scope=exact-head"', source)
@@ -59,10 +59,11 @@ class ParallelQualification(unittest.TestCase):
         shell = aggregate.split('        run: |\n', 1)[1].split('\n      - ', 1)[0]
         dependencies = ('source', 'transform-native', 'transform-publication', 'transform-runtime-x86', 'transform-runtime-arm', 'r3-aggregate', 'rust-core', 'rust-runtime', 'rust-e2e', 'rust-visualizer', 'factory', 'memory')
         legs = ('transform-native', 'transform-publication', 'transform-runtime-x86', 'transform-runtime-arm', 'r3-aggregate', 'rust-core', 'rust-runtime', 'rust-e2e', 'rust-visualizer', 'factory', 'memory')
-        def run(values, run_rust='true', reuse_verified='false', event='pull_request', workflow='rust'):
+        def run(values, run_rust='true', reuse_verified='false', event='pull_request', workflow='rust', recall='true'):
             script = (
                 shell.replace('${{ needs.source.outputs.run-rust }}', run_rust)
                 .replace('${{ needs.source.outputs.reuse-verified }}', reuse_verified)
+                .replace('${{ needs.source.outputs.recall-required }}', recall)
                 .replace('${{ github.event_name }}', event)
                 .replace('${{ github.workflow }}', workflow)
             )
@@ -74,6 +75,11 @@ class ParallelQualification(unittest.TestCase):
             return subprocess.run(['bash', '-e', '-c', script], capture_output=True).returncode
         # Selected Rust run: every leg must succeed, no skipped/failed/cancelled leg allowed.
         self.assertEqual(run({}, 'true'), 0)
+        self.assertEqual(run({}, recall='false'), 0)
+        for recall in ('', 'bogus', 'TRUE'):
+            self.assertNotEqual(run({}, recall=recall), 0)
+        for event in ('merge_group', 'push', 'workflow_call'):
+            self.assertNotEqual(run({}, event=event, recall='false'), 0)
         for dep in dependencies:
             for result in ('failure', 'cancelled', 'skipped', ''):
                 with self.subTest(run_rust='true', dependency=dep, result=result):

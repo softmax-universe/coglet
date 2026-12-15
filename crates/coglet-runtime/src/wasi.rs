@@ -41,6 +41,16 @@ pub(super) struct Wasi {
     next_fd: u32,
     /// Successful `/logs` appends since the last drain, in invocation order.
     appends: Vec<crate::LogAppend>,
+    /// Offline rehearsal only; normal execution has no additional read policy.
+    declared_reads: Option<Vec<String>>,
+}
+
+fn read_declared(declared: &[String], path: &str) -> bool {
+    path == "/code"
+        || path.starts_with("/code/")
+        || declared
+            .iter()
+            .any(|d| d == path || (d.ends_with('/') && path.starts_with(d)))
 }
 
 impl Wasi {
@@ -58,7 +68,12 @@ impl Wasi {
             ]),
             next_fd: 6,
             appends: Vec::new(),
+            declared_reads: None,
         })
+    }
+
+    pub(super) fn restrict_reads(&mut self, paths: Vec<String>) {
+        self.declared_reads = Some(paths);
     }
 
     /// Take appends recorded by calls since the previous drain. The caller
@@ -102,6 +117,30 @@ impl Wasi {
         budget: &mut StepBudget,
     ) -> Result<u32> {
         budget.check_deadline()?;
+        if let Some(declared) = &self.declared_reads {
+            let path = match name {
+                // Opening reveals existence even if the guest never reads bytes.
+                "path_open" | "path_filestat_get" => self
+                    .resolve(u32arg(args, 0)?, memory, u32arg(args, 2)?, u32arg(args, 3)?)?
+                    .ok(),
+                "path_readlink" => self
+                    .resolve(u32arg(args, 0)?, memory, u32arg(args, 1)?, u32arg(args, 2)?)?
+                    .ok(),
+                "fd_read" | "fd_pread" | "fd_filestat_get" | "fd_readdir" => {
+                    match self.fds.get(&u32arg(args, 0)?) {
+                        Some(Fd::File { path, .. }) => Some(path.clone()),
+                        Some(Fd::Preopen(root)) => Some(format!("{root}/")),
+                        _ => None,
+                    }
+                }
+                _ => None,
+            };
+            if let Some(path) = path
+                && !read_declared(declared, &path)
+            {
+                return Err(Error::Trap(format!("undeclared rehearsal read: {path}")));
+            }
+        }
         match name {
             "args_get" | "environ_get" => Ok(0),
             "args_sizes_get" | "environ_sizes_get" => {

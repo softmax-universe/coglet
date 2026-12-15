@@ -44,6 +44,15 @@ pub enum GateFailure {
     },
     StatementMismatch,
     PredictionMismatch,
+    /// Native rehearsal trapped a filesystem observation outside declared paths.
+    UndeclaredRead {
+        step: u64,
+        detail: String,
+    },
+    /// A declared counterfactual world did not satisfy its expectations.
+    CounterfactualMismatch {
+        id: String,
+    },
 }
 /// Local, typed evidence only; NOT a signed deployment/build authority envelope.
 /// All fields are read-only; construction stays inside this gate.
