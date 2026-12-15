@@ -18,6 +18,7 @@ jobs:
     outputs:
       sha: ${{ steps.select.outputs.sha }}
       scope: ${{ steps.select.outputs.scope }}
+      recall-required: ${{ steps.select.outputs.recall-required }}
       run-rust: ${{ steps.select.outputs.run-rust }}
       tree-hash: ${{ steps.reuse.outputs.tree-hash }}
       reuse-verified: ${{ steps.reuse.outputs.reuse-verified }}
@@ -32,6 +33,7 @@ jobs:
       - name: Parallel qualification and path classifier regression
         run: |
           python3 scripts/ci/test_rust_parallel.py -v
+          python3 scripts/ci/test_recall_qualification.py -v
           python3 scripts/ci/test_native_workspace.py -v
           python3 scripts/ci/test_cargo_test_parallel.py -v
           python3 scripts/ci/test_ci_tree_hash.py -v
@@ -49,6 +51,7 @@ jobs:
         run: |
           set -euo pipefail
           PYTHONPATH=scripts/ci python3 -c 'import os; from pathlib import Path; from ci_inputs import validate_rust_inputs; validate_rust_inputs(Path.cwd(), os.environ["SELECTED_SHA"])'
+          recall_required="$(python3 scripts/ci/recall_qualification.py)"
           run_rust="$(python3 scripts/ci/ci_paths.py rust)"
           if [[ "$EVENT_NAME" == pull_request && "$PR_DRAFT" == true ]]; then
             run_rust=false
@@ -56,9 +59,13 @@ jobs:
           {
             echo "sha=$SELECTED_SHA"
             echo "scope=exact-head"
+            echo "recall-required=$recall_required"
             echo "run-rust=$run_rust"
           } >> "$GITHUB_OUTPUT"
-          echo "Rust qualification source: $SELECTED_SHA (exact-head)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Rust qualification source: $SELECTED_SHA (exact-head); recall-required=$recall_required" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$recall_required" == false ]]; then
+            echo "Recall NOT QUALIFIED on pre-recall PR source; mandatory on merge_group" >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Compute Rust tree hash and check merge_group reuse
         id: reuse
         env:
@@ -286,6 +293,7 @@ jobs:
           python3 coglets/memory/test_check.py
           python3 coglets/memory/check.py --out "$RUNNER_TEMP/memory-native"
       - name: Executable recall guest, compiled WAMR replay and Wasmtime parity (synthetic, required)
+        if: needs.source.outputs.recall-required == 'true'
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/recall-private-target
         run: |
@@ -583,6 +591,12 @@ jobs:
         run: |
           set -euo pipefail
           test '${{ needs.source.result }}' = 'success'
+          recall='${{ needs.source.outputs.recall-required }}'
+          case "$recall" in
+            true) ;;
+            false) test '${{ github.event_name }}' = pull_request ;;
+            *) exit 1 ;;
+          esac
           reuse='${{ needs.source.outputs.reuse-verified }}'
           case "${{ needs.source.outputs.run-rust }}:${reuse:-false}" in
             true:false)
