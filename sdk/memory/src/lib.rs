@@ -23,6 +23,8 @@ pub mod diary;
 pub mod index;
 /// Opt-in outcome-weighted retrieval influence; never mutates record text.
 pub mod influence;
+/// Caller-owned bounded exact-invalidation and evolutionary graph analysis.
+pub mod invalidation;
 /// Below-divider receipts and checkpoint-independent revocation component.
 pub mod quarantine;
 /// Deterministic recall ranking, power-law forgetting and per-reader views above the index.
