@@ -23,6 +23,7 @@ pub mod recovery;
 #[cfg(feature = "runtime-authority")]
 pub mod runtime_authority;
 pub mod sfmd_view;
+pub mod think_dispatch;
 pub mod think_queue;
 pub use coglet_types::task_scope;
 pub mod transaction;
@@ -155,6 +156,7 @@ pub struct Gateway {
     routes: BTreeMap<String, Route>,
     // Explicit trusted host attachments; never populated from a request or WAL.
     task_scopes: BTreeMap<String, (task_scope::TaskScope, u64)>,
+    think_dispatch: Option<think_dispatch::Dispatch>,
 }
 
 impl Gateway {
@@ -173,6 +175,7 @@ impl Gateway {
             conn,
             routes,
             task_scopes: BTreeMap::new(),
+            think_dispatch: None,
         })
     }
 
