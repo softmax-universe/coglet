@@ -13,3 +13,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 libc = "0.2"
 getrandom = "0.4"
+
+[dev-dependencies]
+# Only the offline example/test uses the existing pure renderer, not its store.
+coglet-memory = { path = "../memory" }
