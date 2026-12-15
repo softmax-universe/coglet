@@ -60,6 +60,8 @@ pub struct Task {
 }
 #[path = "task_board.rs"]
 mod task_board;
+// Integration fixtures include the Work guest privately, without using this API.
+#[allow(unused_imports)]
 pub use task_board::{BoardDecision, BoardStep, BoardTick, Requirement, TaskBoard, TickGuard};
 
 #[derive(Clone, Copy, Default, Debug, Deserialize, Serialize, PartialEq, Eq)]
