@@ -442,6 +442,55 @@ pub enum HabitDecision {
     SlowPlanner { surprise: Option<Surprise> },
 }
 impl HabitRun {
+    /// Execute one cursor transition and emit lightweight execution telemetry via
+    /// the embedding's normal transactional guest log. No frozen wire fields or
+    /// retained cursor fields are added. Pure embeddings can still use `advance`.
+    ///
+    /// Each record is a delta: an emitted action counts as one executed step and
+    /// one avoided per-action slow-planner call (not a measured provider saving).
+    /// `habit_hit` is true only on the first action, so summing records does not
+    /// count a multi-step habit more than once. Refusal, completion and repeated
+    /// completion emit no record. Action outcome verification remains mandatory
+    /// on the next observation; emission is not evidence of effect success.
+    pub fn advance_with_telemetry<H: coglet_guest_rust::Host>(
+        &mut self,
+        context: &mut coglet_guest_rust::Context<'_, H>,
+        observed: &Value,
+        set_aside: &[String],
+        tick: u64,
+    ) -> Result<HabitDecision> {
+        // Publish the cursor only after logging succeeds, so a rejected log
+        // cannot silently consume an action in an embedding that retries.
+        let mut next = self.clone();
+        let decision = next.advance(observed, set_aside, tick);
+        if let HabitDecision::Act(action) = &decision {
+            context.log(&coglet_guest_rust::LogEntry {
+                level: "info".into(),
+                message: "factory.habit.execute".into(),
+                fields: BTreeMap::from([
+                    (
+                        "skill_id".into(),
+                        coglet_types::Value::Text(action.rule.clone()),
+                    ),
+                    (
+                        "habit_hit".into(),
+                        coglet_types::Value::Bool(self.next == 0),
+                    ),
+                    (
+                        "steps_executed".into(),
+                        coglet_types::Value::Integer(1.into()),
+                    ),
+                    (
+                        "llm_calls_avoided".into(),
+                        coglet_types::Value::Integer(1.into()),
+                    ),
+                ]),
+            })?;
+        }
+        *self = next;
+        Ok(decision)
+    }
+
     /// Route refusal/surprise to the embedding's slow planner, with the surprise
     /// available as diagnostic context. A matching verified action calls no model.
     pub fn advance_or_plan<T>(
