@@ -103,7 +103,7 @@ func NewAttentionContext(l AttentionLimits, system, presence AttentionFragment) 
 }
 
 // transition uses a bounded copy so failed operations cannot expire or partially
-// modify live data. Strings are immutable; slices/pointers must be copied.
+// modify live data. Copy mutable slices; strings and pointed-to records are immutable.
 func (a *AttentionContext) transition(now uint64, accept func(*attentionState) error) error {
 	if a == nil || a.state.NextSeq == 0 || now < a.state.Now {
 		return ErrAttentionInvalid
@@ -111,14 +111,6 @@ func (a *AttentionContext) transition(now uint64, accept func(*attentionState) e
 	s := a.state
 	s.Recent = append([]attentionEvent(nil), s.Recent...)
 	s.Notes = append([]AttentionNote(nil), s.Notes...)
-	if s.Flight != nil {
-		f := *s.Flight
-		s.Flight = &f
-	}
-	if s.Pending != nil {
-		p := *s.Pending
-		s.Pending = &p
-	}
 	s.Now = now
 	before := uint64(0)
 	if now > a.limits.RecentUS {
