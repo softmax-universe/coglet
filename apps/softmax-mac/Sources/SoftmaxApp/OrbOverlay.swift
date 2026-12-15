@@ -223,7 +223,7 @@ struct MicrophoneControls: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Microphone: \(model.permissions.microphone.rawValue)")
+            Text("Microphone: \(model.permissions.microphone.displayLabel)")
             if let guidance = model.permissions.microphone.microphoneGuidance {
                 Text(guidance).modifier(SoftmaxErrorText()).fixedSize(horizontal: false, vertical: true)
             }

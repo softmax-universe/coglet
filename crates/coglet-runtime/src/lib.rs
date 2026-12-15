@@ -58,6 +58,8 @@ mod host;
 pub mod invoke_budget;
 mod journal;
 mod log_stream;
+#[cfg(feature = "trace-store")]
+pub mod trace;
 pub use log_stream::{LogAppend, MAX_ENTRY_BYTES};
 pub mod many_bodies;
 #[cfg(unix)]
@@ -79,6 +81,7 @@ pub mod session_taint;
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "ios"))]
 pub mod socket;
 mod surface;
+pub mod task_scope;
 #[cfg(feature = "device")]
 mod transcript_export;
 #[cfg(feature = "device")]

@@ -168,10 +168,28 @@ impl Controller for Reference {
         false
     }
     fn plan_request(&self, observation: &Value) -> Map<String, Value> {
-        Map::from_iter([("observation".into(), observation.clone())])
+        Map::from_iter([(
+            "prompt".into(),
+            json!(format!(
+                "Return only one JSON action: {{\"verb\":\"Act\",\"capability\":\"installed action name\",\"args\":{{}}}}. Installed actions: {}. Observation: {}",
+                serde_json::to_string(&self.0.actions).expect("actions serialize"),
+                observation
+            )),
+        )])
     }
     fn parse_plan(&self, output: &Value) -> Option<Step> {
-        let step = serde_json::from_value(output.clone()).ok()?;
+        let step = if let Some(text) = output.get("text") {
+            let text = text.as_str()?;
+            if text.len() > 8192 {
+                return None;
+            }
+            serde_json::from_str(text).ok()?
+        } else {
+            if !bounded(output, 8192) {
+                return None;
+            }
+            serde_json::from_value(output.clone()).ok()?
+        };
         self.0.action(&step).then_some(step)
     }
     fn plan_finished(&self, _: &Value, _: &Step) -> bool {

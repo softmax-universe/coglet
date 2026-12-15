@@ -14,7 +14,7 @@ pub struct BrowserRequestPin {
     binding: BrowserBinding,
     registration: Value,
 }
-pub(in crate::work_router) fn initialize(db: &Connection) -> Result<()> {
+pub(crate) fn initialize(db: &Connection) -> Result<()> {
     db.execute_batch("CREATE TABLE IF NOT EXISTS work_browser_origin_pins(
         link TEXT NOT NULL, request TEXT NOT NULL, body TEXT NOT NULL,
         PRIMARY KEY(link,request));
@@ -25,14 +25,14 @@ pub(in crate::work_router) fn initialize(db: &Connection) -> Result<()> {
     Ok(())
 }
 /// Validate the closed receipt projection against the already admitted action.
-pub(in crate::work_router) fn check_completion_evidence(
+pub(crate) fn check_completion_evidence(
     original: &Value,
     correlation: &str,
     binding: &BrowserBinding,
     registration: &Value,
     evidence: &BrowserCompletionEvidence,
 ) -> Result<()> {
-    use coglet_types_current::browser_work::{TASK_LABEL, command_url, hex};
+    use coglet_types::browser_work::{TASK_LABEL, command_url, hex};
     let url = field(original, "text")
         .ok()
         .and_then(command_url)
@@ -70,7 +70,7 @@ fn registration(tx: &Connection, link: &str, b: &BrowserBinding) -> Result<Value
     )?;
     Ok(serde_json::from_str(&body)?)
 }
-pub(in crate::work_router) fn check(
+pub(crate) fn check(
     tx: &Transaction<'_>,
     link: &str,
     request: &Value,
@@ -78,7 +78,7 @@ pub(in crate::work_router) fn check(
 ) -> Result<()> {
     check_retained(tx, link, request, &digest(request)?, b)
 }
-pub(in crate::work_router) fn check_retained(
+pub(crate) fn check_retained(
     tx: &Transaction<'_>,
     link: &str,
     request: &Value,
@@ -104,7 +104,7 @@ pub(in crate::work_router) fn check_retained(
 }
 // Only the same-Store composition can call this, while it owns both the
 // original admitted adapter record and the executor reservation writer.
-pub(in crate::work_router) fn local_retain_origin_pin(
+pub(crate) fn local_retain_origin_pin(
     tx: &Transaction<'_>,
     origin: &WorkLink,
     executor: &WorkLink,

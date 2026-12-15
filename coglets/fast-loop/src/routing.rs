@@ -6,7 +6,7 @@
 use HostError::{Conflict, InvalidArgument, ResourceExhausted};
 use coglet_fast_loop::{
     cbor_to_json as to_json,
-    policy::{ExpectedResult, hash},
+    policy::{ExpectedResult, hash, situation},
 };
 use coglet_guest_rust::{Action, Context, Event, Host, HostError};
 use coglet_types::Value as Cbor;
@@ -17,6 +17,8 @@ use std::collections::BTreeMap;
 mod concierge;
 #[path = "safety.rs"]
 pub mod safety;
+#[path = "skill_scope.rs"]
+pub mod skill_scope;
 type Result<T> = std::result::Result<T, HostError>;
 pub const STATE_PATH: &str = "/data/live-routing.json";
 pub const MAX_SKILLS: usize = 32;
@@ -69,6 +71,12 @@ struct Flight {
     before: Value,
     identity: String,
     #[serde(default)]
+    action_identity: String,
+    #[serde(default)]
+    kind: String,
+    #[serde(default)]
+    situation: String,
+    #[serde(default)]
     check: Option<safety::Check>,
 }
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -91,6 +99,12 @@ pub struct State {
     world: Value,
     last_attempt: Option<String>,
     forbidden: Vec<String>,
+    #[serde(default)]
+    tried: coglet_fast_loop::tried::Tried,
+    #[serde(default)]
+    tried_tick: u64,
+    #[serde(default)]
+    asked_again: bool,
     #[serde(default)]
     safety: safety::State,
     #[serde(skip)]
@@ -366,6 +380,54 @@ impl Router {
     fn skill(&self, trigger: &str) -> Option<&Skill> {
         self.0.skills.iter().find(|skill| skill.trigger == trigger)
     }
+    /// Facts about the skills this router has installed, for scope checking.
+    fn installed(&self, s: &State) -> skill_scope::Installed {
+        let config = s.safety.config.as_ref();
+        let triggers = || self.0.skills.iter().map(|k| k.trigger.clone());
+        skill_scope::Installed {
+            skills: triggers().collect(),
+            revisions: config.map(|c| {
+                c.skills
+                    .iter()
+                    .map(|(k, b)| (k.clone(), b.version))
+                    .collect()
+            }),
+            withheld: triggers().filter(|t| !s.safety.allowed(t)).collect(),
+        }
+    }
+    /// Opt-in bundle retrieval: `Ok(None)` when no scope catalog is installed.
+    /// Metadata only; it neither runs the skills nor grants any capability.
+    pub fn bundle<H: Host>(
+        &self,
+        ctx: &mut Context<'_, H>,
+        s: &State,
+        root: &str,
+        limits: skill_scope::Limits,
+    ) -> Result<Option<std::result::Result<skill_scope::Bundle, skill_scope::Refusal>>> {
+        Ok(skill_scope::Catalog::load(ctx)?
+            .map(|catalog| catalog.select(root, &self.installed(s), limits)))
+    }
+    fn scope_check<H: Host>(
+        &self,
+        ctx: &mut Context<'_, H>,
+        s: &State,
+        trigger: &str,
+    ) -> std::result::Result<(), skill_scope::Refusal> {
+        match skill_scope::Catalog::load(ctx) {
+            Ok(Some(catalog)) => {
+                // Set-aside skills keep their existing rollback path in `run`.
+                let installed = skill_scope::Installed {
+                    withheld: Default::default(),
+                    ..self.installed(s)
+                };
+                catalog
+                    .select(trigger, &installed, Default::default())
+                    .map(drop)
+            }
+            Ok(None) => Ok(()),
+            Err(_) => Err(skill_scope::Refusal::Catalog),
+        }
+    }
     fn run<H: Host>(
         &self,
         ctx: &mut Context<'_, H>,
@@ -376,6 +438,21 @@ impl Router {
     ) -> Result<()> {
         if s.flight.is_some() {
             return Err(Conflict);
+        }
+        if let Err(refusal) = self.scope_check(ctx, s, &skill.trigger) {
+            if step.is_some() {
+                self.not_entered(ctx, e, false)?;
+            }
+            if s.mode == Mode::Pausing {
+                self.preempt(ctx, s, e)?;
+            }
+            return self.notify(
+                ctx,
+                e,
+                "slow.route",
+                json!({"reason":"skill_scope_refused","scope":refusal,"event":e,"lease":s.lease}),
+            )
+            .map(drop);
         }
         if !s.safety.allowed(&skill.trigger) {
             if let Some(entry) = s.safety.banned(&skill.trigger).cloned()
@@ -412,7 +489,17 @@ impl Router {
             |snapshot| json!({"body":s.world,"memory":snapshot.world}),
         );
         let identity = hash(&json!({"op":skill.capability,"args":skill.args,"state":state}))?;
-        if s.forbidden.len() >= 64 || s.forbidden.contains(&identity) {
+        let action_identity = hash(&json!({"op":skill.capability,"args":skill.args}))?;
+        let situation = situation(&state)?;
+        if s.forbidden.len() >= 64
+            || s.forbidden.contains(&identity)
+            || s.tried.refused(
+                &situation,
+                &action_identity,
+                &skill.capability,
+                s.tried_tick,
+            )
+        {
             if s.mode == Mode::Pausing {
                 self.preempt(ctx, s, e)?;
             }
@@ -437,6 +524,9 @@ impl Router {
             expected: skill.expected.clone(),
             before: s.world.clone(),
             identity,
+            action_identity,
+            kind: skill.capability.clone(),
+            situation,
             check: s.safety.check(&skill.trigger),
         });
         if step.is_none() {
@@ -448,15 +538,16 @@ impl Router {
     fn slow<H: Host>(
         &self,
         ctx: &mut Context<'_, H>,
-        s: &State,
+        s: &mut State,
         e: &Event,
         reason: &str,
     ) -> Result<()> {
+        s.asked_again = s.tried.ask(&situation(&s.world)?, s.tried_tick);
         self.notify(
             ctx,
             e,
             "slow.route",
-            json!({"reason":reason,"event":e,"lease":s.lease}),
+            json!({"reason":reason,"event":e,"lease":s.lease,"asked_again":s.asked_again}),
         )?;
         Ok(())
     }
@@ -772,6 +863,16 @@ impl Router {
                     && f.check.as_ref().is_none_or(|check| {
                         s.safety.verify(check, &f.id, &p["result"]["evidence"])
                     });
+                s.tried_tick = s.tried_tick.saturating_add(1);
+                if !f.kind.is_empty() {
+                    s.tried.note(
+                        &f.situation,
+                        &f.action_identity,
+                        &f.kind,
+                        success,
+                        s.tried_tick,
+                    );
+                }
                 s.last_attempt = None;
                 if success {
                     s.world = p["result"]["state"].clone();
@@ -799,7 +900,7 @@ impl Router {
                         if success {
                             cursor.verified_step = step;
                             cursor.uncertain = false;
-                            self.notify(ctx,e,"slow.control",json!({"kind":"verified","lease":s.lease,"cursor":s.cursor,"receipt_id":f.id,"evidence":p["result"]["evidence"]}))?;
+                            self.notify(ctx,e,"slow.control",json!({"kind":"verified","lease":s.lease,"cursor":s.cursor,"receipt_id":f.id,"evidence":p["result"]["evidence"],"transition":{"command":f.kind,"expected":f.expected,"before":f.before,"after":p["result"]["state"]}}))?;
                         } else {
                             cursor.uncertain = true;
                         }

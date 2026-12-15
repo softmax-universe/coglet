@@ -1,0 +1,152 @@
+import CogletTypes
+
+/// Standalone L8 coordination data, not a Surface message or authorization.
+/// Callers must bind identities to authenticated transport and enforce grants.
+/// No routing, retry, conversation state or L9 grounding is implied.
+public enum SpeechAct {
+    public static let maxEnvelopeBytes = 65_536
+    /// The payload root map is depth zero and counts as one value.
+    public static let maxPayloadDepth = 16
+    public static let maxPayloadValues = 1024
+    public static let maxTextBytes = 8192
+    public static let maxKeyBytes = 128
+
+    public enum Performative: String, CaseIterable, Sendable {
+        case request = "REQUEST", agree = "AGREE", refuse = "REFUSE"
+        case inform = "INFORM", propose = "PROPOSE", accept = "ACCEPT"
+        case reject = "REJECT", counterPropose = "COUNTER_PROPOSE"
+        case query = "QUERY", subscribe = "SUBSCRIBE", publish = "PUBLISH"
+    }
+
+    public enum Failure: Error, Equatable {
+        case bounds, invalidCBOR, invalidEnvelope, unknownPerformative
+    }
+
+    /// Entries preserve exact UTF-8 keys (Swift Dictionary normalizes Unicode).
+    /// Construction is unchecked; encode always preflights caller-owned values.
+    public struct Envelope: Sendable {
+        public var performative: Performative
+        public var correlationID: String
+        public var sender: String
+        public var recipient: String
+        public var payload: [CBORMapEntry]
+
+        public init(performative: Performative, correlationID: String,
+                    sender: String, recipient: String, payload: [CBORMapEntry]) {
+            self.performative = performative
+            self.correlationID = correlationID
+            self.sender = sender
+            self.recipient = recipient
+            self.payload = payload
+        }
+    }
+
+    private static func hexID(_ text: String, count: Int) -> Bool {
+        text.utf8.count == count && text.utf8.allSatisfy {
+            (48...57).contains($0) || (97...102).contains($0)
+        }
+    }
+
+    private static func cogletID(_ text: String) -> Bool {
+        text.utf8.count == 71 && text.hasPrefix("coglet:")
+            && hexID(String(text.dropFirst(7)), count: 64)
+    }
+
+    private static func headerSize(_ n: Int) -> Int {
+        n < 24 ? 1 : n <= 255 ? 2 : n <= 65535 ? 3 : n <= 0xffff_ffff ? 5 : 9
+    }
+
+    private static func record(_ envelope: Envelope) -> CBORValue {
+        .map([
+            CBORMapEntry("performative", .text(envelope.performative.rawValue)),
+            CBORMapEntry("correlation_id", .text(envelope.correlationID)),
+            CBORMapEntry("sender", .text(envelope.sender)),
+            CBORMapEntry("recipient", .text(envelope.recipient)),
+            CBORMapEntry("payload", .map(envelope.payload))
+        ])
+    }
+
+    // Compute exact encoded size before CBORCodec allocates/sorts/recurses.
+    // Work is bounded by the value budget, even for caller-built wide trees.
+    private static func validate(_ envelope: Envelope) throws {
+        guard hexID(envelope.correlationID, count: 32), cogletID(envelope.sender),
+              cogletID(envelope.recipient) else { throw Failure.invalidEnvelope }
+        var remaining = maxEnvelopeBytes
+        func charge(_ bytes: Int) throws {
+            guard bytes <= remaining else { throw Failure.bounds }
+            remaining -= bytes
+        }
+        // Fixed closed record, excluding the payload value itself.
+        try charge(1)
+        for (key, text) in [
+            ("performative", envelope.performative.rawValue),
+            ("correlation_id", envelope.correlationID),
+            ("sender", envelope.sender), ("recipient", envelope.recipient)
+        ] {
+            try charge(headerSize(key.utf8.count) + key.utf8.count)
+            try charge(headerSize(text.utf8.count) + text.utf8.count)
+        }
+        try charge(8) // encoded text key "payload"
+        var values = maxPayloadValues
+        func walk(_ value: CBORValue, _ depth: Int) throws {
+            guard depth <= maxPayloadDepth, values > 0 else { throw Failure.bounds }
+            values -= 1
+            switch value {
+            case .text(let text):
+                let size = text.utf8.count
+                guard size <= maxTextBytes else { throw Failure.bounds }
+                try charge(headerSize(size) + size)
+            case .unsigned(let n):
+                try charge(n < 24 ? 1 : n <= 255 ? 2 : n <= 65535 ? 3 : n <= 0xffff_ffff ? 5 : 9)
+            case .negative(let n):
+                guard n < 0 else { throw Failure.invalidEnvelope }
+                let magnitude = UInt64(-(n + 1))
+                try charge(magnitude < 24 ? 1 : magnitude <= 255 ? 2 : magnitude <= 65535 ? 3 : magnitude <= 0xffff_ffff ? 5 : 9)
+            case .boolean, .null: try charge(1)
+            case .array(let items):
+                guard items.count <= values else { throw Failure.bounds }
+                try charge(headerSize(items.count))
+                for item in items { try walk(item, depth + 1) }
+            case .map(let entries):
+                guard entries.count <= values else { throw Failure.bounds }
+                try charge(headerSize(entries.count))
+                var keys = Set<[UInt8]>()
+                for entry in entries {
+                    let size = entry.key.utf8.count
+                    guard size <= maxKeyBytes else { throw Failure.bounds }
+                    guard keys.insert(Array(entry.key.utf8)).inserted else {
+                        throw Failure.invalidEnvelope
+                    }
+                    try charge(headerSize(size) + size)
+                    try walk(entry.value, depth + 1)
+                }
+            }
+        }
+        try walk(.map(envelope.payload), 0)
+    }
+
+    public static func encode(_ envelope: Envelope) throws -> [UInt8] {
+        try validate(envelope)
+        do { return try CBORCodec.encodeProfile(record(envelope)) }
+        catch { throw Failure.invalidEnvelope }
+    }
+
+    /// Rejects nonshortest, unsorted, duplicate, trailing and non-profile CBOR.
+    public static func decode(_ bytes: [UInt8]) throws -> Envelope {
+        guard bytes.count <= maxEnvelopeBytes else { throw Failure.bounds }
+        let value: CBORValue
+        do { value = try CBORCodec.decodeProfile(bytes) }
+        catch { throw Failure.invalidCBOR }
+        guard case .map(let entries) = value, entries.count == 5,
+              case .text(let name) = value["performative"] else { throw Failure.invalidEnvelope }
+        guard let performative = Performative(rawValue: name) else { throw Failure.unknownPerformative }
+        guard case .text(let correlationID) = value["correlation_id"],
+              case .text(let sender) = value["sender"],
+              case .text(let recipient) = value["recipient"],
+              case .map(let payload) = value["payload"] else { throw Failure.invalidEnvelope }
+        let envelope = Envelope(performative: performative, correlationID: correlationID,
+                                sender: sender, recipient: recipient, payload: payload)
+        try validate(envelope)
+        return envelope
+    }
+}

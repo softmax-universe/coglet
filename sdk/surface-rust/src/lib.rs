@@ -5,7 +5,9 @@
 pub mod backend;
 pub mod catalog;
 pub mod codec;
+pub mod composite_score;
 pub mod config;
+pub mod decision;
 pub mod error;
 #[doc(hidden)]
 pub mod fixture_clock;

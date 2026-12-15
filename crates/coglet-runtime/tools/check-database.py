@@ -62,7 +62,9 @@ def main():
         "RUSTFLAGS": "-C link-arg=--max-memory=16777216 -C strip=symbols",
     }
     run("cargo", "build", "-p", "coglet-factory", "--locked", "--release", "--target", "wasm32-wasip1", "--manifest-path", "coglets/factory/Cargo.toml", env=factory_env)
-    run(sys.executable, "scripts/ci/cargo_test_parallel.py", "--", "--locked", "-p", "coglet-runtime", "--features", "native-engine")
+    # This runs inside the required Factory check: honor the same owned quarantine
+    # as the other required Rust jobs; stability still runs quarantined tests.
+    run(sys.executable, "scripts/ci/cargo_test_parallel.py", "--quarantine", "--", "--locked", "-p", "coglet-runtime", "--features", "native-engine")
     run("cargo", "clippy", "--locked", "-p", "coglet-runtime", "--features", "native-engine", "--all-targets", "--", "-D", "warnings")
     run("cargo", "build", "--locked", "-p", "coglet-runtime", "--features", "native-engine", "--example", "database_adapter")
     check_watchdog()

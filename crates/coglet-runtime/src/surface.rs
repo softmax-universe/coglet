@@ -198,7 +198,7 @@ pub struct SurfaceSession {
     heard_reads: BTreeSet<String>,
     read_expiry_diagnostics: VecDeque<Value>,
     read_expiry_stderr: bool,
-    service: Option<std::sync::Arc<std::sync::Mutex<crate::RuntimeService>>>,
+    pub(crate) service: Option<std::sync::Arc<std::sync::Mutex<crate::RuntimeService>>>,
     sent_dispatches: BTreeSet<String>,
     /// ADR-0033 output custody. `None` is the legacy ungated behavior; with a
     /// gate no new dispatch is even prepared while it is not enabled, and the

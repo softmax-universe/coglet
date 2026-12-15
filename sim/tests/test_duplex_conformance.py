@@ -2,9 +2,53 @@
 import json
 import os
 from pathlib import Path
+import socket
 import subprocess
+import tempfile
 import sys
 import xml.etree.ElementTree as ET
+
+from coglet_surface.codec import decode, encode
+from coglet_surface.transport import frame
+from coglet_surface.surface import WIRE
+from coglet_sim import host
+
+
+def test_supervisor_heartbeat_timeout_allows_next_scenario():
+    # A silent runtime is a failed session, not a failed supervisor. Use the
+    # real transport/SDK timeout rather than injecting an exception into serve.
+    with tempfile.TemporaryDirectory(prefix='duplex-timeout-') as directory:
+        with host.unix_supervisor(directory) as (wire, control):
+            def setup():
+                with socket.socket(socket.AF_UNIX) as peer:
+                    peer.settimeout(2)
+                    peer.connect(str(control))
+                    peer.sendall(b'{"case":"duplicate-call"}\n')
+                    assert peer.recv(32) == b'ready\n'
+
+            setup()
+            with socket.socket(socket.AF_UNIX) as peer:
+                peer.settimeout(5)
+                peer.connect(str(wire))
+                with peer.makefile('rb') as source:
+                    size = int.from_bytes(source.read(4), 'big')
+                    assert decode(WIRE, source.read(size))['type'] == 'hello'
+                    peer.sendall(frame(encode(WIRE, dict(type='hello_reply', body=dict(
+                        selection=dict(version='0.1'), correlation_id=host.HELLO_ID)))))
+                    # Drain capabilities, grants and health until the real SDK
+                    # heartbeat deadline closes this negotiated connection.
+                    while header := source.read(4):
+                        assert len(header) == 4
+                        size = int.from_bytes(header, 'big')
+                        assert len(source.read(size)) == size
+            setup()
+            with socket.socket(socket.AF_UNIX) as peer:
+                peer.settimeout(2)
+                peer.connect(str(wire))
+                with peer.makefile('rb') as source:
+                    size = int.from_bytes(source.read(4), 'big')
+                    assert decode(WIRE, source.read(size))['type'] == 'hello'
+
 
 ROOT = Path(__file__).resolve().parents[2]
 SPEECH = ROOT / 'conformance/speech'

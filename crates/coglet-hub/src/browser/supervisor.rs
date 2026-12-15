@@ -228,8 +228,8 @@ impl BrowserInstalledSupervisor {
         lifetime: Duration,
     ) -> Result<Self> {
         if !binding.valid()
-            || !coglet_types_current::browser_work::principal(&origin.target, "coglet:")
-            || !coglet_types_current::browser_work::principal(&executor.target, "coglet:")
+            || !coglet_types::browser_work::principal(&origin.target, "coglet:")
+            || !coglet_types::browser_work::principal(&executor.target, "coglet:")
             || household.len() != 32
             || !household
                 .bytes()
@@ -421,7 +421,7 @@ impl BrowserInstalledSupervisor {
         disclosure: bool,
         allow: bool,
     ) -> Result<()> {
-        if self.closed || !coglet_types_current::browser_work::hex(request, 32) {
+        if self.closed || !coglet_types::browser_work::hex(request, 32) {
             return Err(Error::Denied);
         }
         let decisions = if disclosure {

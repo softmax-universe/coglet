@@ -17,6 +17,68 @@ Configuration (`Config`, `GrantSpec`, `SpeechConfig`) comes only from the truste
 supervisor. Nothing in it is read from the wire; a claimed wire identity is never
 authentication. Operator grants are intersected with what the backend implements.
 
+## Optional local decisions (no provider or wire registration)
+
+`decision` is a pure host-side utility, not a guest SDK or provider qualification.
+The caller owns complete legal candidates, answer decoding/validation, recording,
+freshness, grant checks and all effects. The helper never calls a backend, native
+callback, fallback action, network or credential service, and never retries.
+`Route::Ready` means selection only, not approval or execution authority.
+
+A working local example (also compiled and run as the module's doctest):
+
+```rust
+use coglet_surface_rust::decision::{ChoiceAnswer, LegalMenu, Probability, Route};
+let candidates = [("wait", String::from("hold position")),
+                  ("move", String::from("move one legal square"))];
+let menu = LegalMenu::new(&candidates).unwrap();
+// The caller supplies this recorded answer. Nothing invokes a model.
+let distribution = [("wait", 100_000), ("move", 900_000)];
+let recorded = Ok(ChoiceAnswer { choice: "move", confidence: 900_000,
+                                 probabilities: &distribution });
+match menu.select(recorded, Probability::new(800_000).unwrap()) {
+    Route::Ready(candidate) => assert!(std::ptr::eq(candidate, &candidates[1].1)),
+    Route::Escalate(reason) => panic!("caller must handle fallback: {reason:?}"),
+}
+// Before an effect, recheck current legality and grants in caller-owned code.
+```
+
+Menus borrow the original candidates, without cloning or rebuilding them.
+Following existing host decision conventions, 2..=255 labels are required (a
+singleton is rejected); labels are distinct, nonempty, exact UTF-8 strings of at
+most 1024 bytes. No trimming, normalization or implicit baseline is applied.
+Confidence and thresholds are integer millionths, 0..=1_000_000, compared with
+inclusive `>=`. Invalid bounds are rejected, never clamped. Reported confidence
+is not evidence of calibrated accuracy.
+
+`ChoiceAnswer` is a local projection, not a public wire type. API adjustment:
+it now has a required `probabilities: &[(&str, u32)]` field with the complete
+distribution over the offered labels, so there is no permissive label+confidence
+entrypoint. `select` escalates as `Malformed` unless the distribution names each
+offered label exactly once (no missing, extra or duplicate labels), every entry
+is within 0..=1_000_000 and the entries sum to exactly 1_000_000 (summed without
+overflow). The chosen label need not hold the maximum probability, and `confidence`
+is checked separately. The caller still validates the answer's kind/fields and
+maps missing, wrong-kind or undecodable results to `Err(AnswerError::Malformed)`
+and backend failures to `Err(AnswerError::Backend)`. The helper checks raw
+confidence, exact menu membership and the distribution itself. Errors and low
+confidence produce only explicit `Route::Escalate` reasons; the caller chooses
+whether/how to fall back.
+
+`route_noul` takes a caller-supplied P(true), uses host-style certainty
+`max(P(true), P(false))`, and returns `Route::Ready(true)` or
+`Route::Ready(false)`. A confident false answer is not approval. An exact
+P(true) = 500_000 tie always escalates as `LowConfidence`, even with a threshold
+of 0..=500_000. No route result substitutes for application policy or
+authorization.
+
+Run the named local acceptance tests and executable example with:
+
+```sh
+CARGO_TARGET_DIR=/your/private/disposable-target cargo test --locked -p coglet-surface-rust
+CARGO_TARGET_DIR=/your/private/disposable-target cargo clean
+```
+
 ## Guarantees (tested)
 
 - Every inbound and outbound message is deterministic CBOR validated against the

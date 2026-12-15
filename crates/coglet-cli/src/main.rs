@@ -65,6 +65,14 @@ enum Commands {
     },
     /// Validate a trace and print only run metadata, not private files or events
     Inspect { trace: PathBuf },
+    /// Start a private stdio MCP session on a supervisor-selected MOCK fixture only
+    DevMcp {
+        #[arg(long)]
+        fixture: PathBuf,
+        /// Explicit process-local development grant; never inferred from fixture contents
+        #[arg(long)]
+        dev_grant: bool,
+    },
     /// Query step metadata in ONE frozen trace (16 MiB/4096 steps max); no payloads
     JournalQuery {
         trace: PathBuf,
@@ -148,6 +156,9 @@ enum HubCommand {
         /// New archive file; never overwritten
         #[arg(long)]
         output: PathBuf,
+        /// Wrap the unchanged archive in a streaming zstd frame (plain by default)
+        #[arg(long)]
+        zstd: bool,
     },
     /// Unpack an export into a NEW isolated offline root, then re-check and replay it
     Replica {
@@ -321,6 +332,20 @@ async fn execute(cli: Cli) -> Result<Value> {
         }
         Commands::Replay { trace, package } => replay(&package, &read_json(&trace)?),
         Commands::Inspect { trace } => inspect(&read_json(&trace)?),
+        Commands::DevMcp { fixture, dev_grant } => {
+            ensure!(dev_grant, "dev grant required");
+            let mut session = coglet_cli::dev_surface::Session::new(
+                serde_json::from_slice(&read(&fixture, 16 * 1024 * 1024)?)?,
+                dev_grant,
+            )?;
+            coglet_cli::dev_surface::serve(
+                std::io::stdin().lock(),
+                std::io::stdout().lock(),
+                &mut session,
+            )?;
+            // MCP owns stdout; do not append the ordinary CLI summary.
+            std::process::exit(0);
+        }
         Commands::JournalQuery { trace, query } => {
             coglet_cli::journal_query::query_file(&trace, &query)
         }
@@ -424,9 +449,15 @@ async fn execute(cli: Cli) -> Result<Value> {
             private_file(&digest_out, format!("{digest}\n").as_bytes())?;
             Ok(json!({"archive": output, "manifest_sha256": digest}))
         }
-        Commands::Hub(HubCommand::Export { config, output }) => {
-            coglet_cli::hub_export::export(&coglet_cli::hub_export::load_config(&config)?, &output)
-        }
+        Commands::Hub(HubCommand::Export {
+            config,
+            output,
+            zstd,
+        }) => coglet_cli::hub_export::export_with_compression(
+            &coglet_cli::hub_export::load_config(&config)?,
+            &output,
+            zstd,
+        ),
         Commands::Hub(HubCommand::Replica { archive, root }) => {
             coglet_cli::hub_export::replica(&archive, &root)
         }

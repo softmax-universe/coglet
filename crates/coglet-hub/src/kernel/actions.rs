@@ -128,9 +128,9 @@ impl Kernel {
             tx.commit()?;
             if let Some(turn) = action["correlation_id"].as_str() {
                 let milestone = if action["capability"] == "speech.speak_chunk" {
-                    coglet_trace::latency::Milestone::FirstReply
+                    coglet_runtime::trace::latency::Milestone::FirstReply
                 } else {
-                    coglet_trace::latency::Milestone::FirstAction
+                    coglet_runtime::trace::latency::Milestone::FirstAction
                 };
                 let _ = telemetry.turn_milestone(&target, turn, milestone);
             }
@@ -233,7 +233,7 @@ impl Kernel {
             let _ = self.turn_stages(
                 &target,
                 turn,
-                coglet_trace::latency::Measurements {
+                coglet_runtime::trace::latency::Measurements {
                     adapter_ms: Some(adapter_started.elapsed().as_millis() as u64),
                     ..Default::default()
                 },

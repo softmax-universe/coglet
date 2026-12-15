@@ -48,7 +48,7 @@ pub(super) fn pin_guest(setup: &mut Value, marker: &str) {
             .unwrap(),
     )
     .unwrap();
-    let mut provenance: Value = coglet_types_current::decode_profile(&raw)
+    let mut provenance: Value = coglet_types::decode_profile(&raw)
         .unwrap()
         .deserialized()
         .unwrap();

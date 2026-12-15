@@ -117,7 +117,7 @@ fn replay(engine: impl Engine, code: &[u8]) -> Vec<Recorded> {
                 .map(decode)
                 .unwrap();
             let id = "00000000000000000000000000000003";
-            let row = json!({"index":1,"id":id,"sender":HUB,"event":{"source":HUB,"kind":"llm.reply","seq":2,"logical_time":step,"correlation_id":request["correlation_id"],"payload":{"request_id":request["id"],"status":"succeeded","output":{"verb":"Act","capability":"fixture.stop","args":{"part":3}}}}});
+            let row = json!({"index":1,"id":id,"sender":HUB,"event":{"source":HUB,"kind":"llm.reply","seq":2,"logical_time":step,"correlation_id":request["correlation_id"],"payload":{"request_id":request["id"],"status":"succeeded","output":{"text":json!({"verb":"Act","capability":"fixture.stop","args":{"part":3}}).to_string(),"input_tokens":1,"output_tokens":1}}}});
             let bytes = files.get_mut("/data/inbox.jsonl").unwrap();
             bytes.extend(serde_json::to_vec(&row).unwrap());
             bytes.push(b'\n');
@@ -154,7 +154,7 @@ fn replay(engine: impl Engine, code: &[u8]) -> Vec<Recorded> {
     recorded
 }
 #[test]
-fn compiled_wamr_wasmtime_replay_matches_files_effects_and_digest() {
+fn normalized_watch_prompt_replays_to_same_files_effects_and_digest() {
     let code = wasm();
     let wamr = replay(Wamr::interpreter(), &code);
     assert_eq!(wamr, replay(Wamr::interpreter(), &code));
@@ -173,10 +173,9 @@ fn compiled_wamr_wasmtime_replay_matches_files_effects_and_digest() {
         vec![json!(1), json!(2), json!(1), json!(2), json!(3)]
     );
     assert_eq!(calls.iter().filter(|call| call["op"] == "llm").count(), 1);
-    assert_eq!(
-        decode(calls.iter().find(|call| call["op"] == "llm").unwrap())["input"]["reason"],
-        "watch:edge"
-    );
+    let input = decode(calls.iter().find(|call| call["op"] == "llm").unwrap())["input"].clone();
+    assert_eq!(input.as_object().unwrap().len(), 1);
+    assert!(input["prompt"].as_str().unwrap().contains("watch:edge"));
     let last = wamr.last().unwrap();
     assert!(last.files.contains_key(STATE) && last.files.contains_key(RULE_STATE));
     assert_eq!(

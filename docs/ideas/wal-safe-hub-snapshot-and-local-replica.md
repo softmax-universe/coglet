@@ -31,6 +31,30 @@ Debugging a live Coglet hub or reproducing an incident currently requires ad-hoc
 
 ## Acceptance Criteria
 
-- [ ] Exporting a hub under active write load completes without blocking writes or producing a corrupt SQLite file.
-- [ ] Secret-exclusion tests assert that device keys, tokens, and auth files are absent from the archive and listed in `MANIFEST.json`.
-- [ ] A local replica boots cleanly from an exported archive and passes `coglet inspect` / replay checks.
+- [x] Exporting a hub under active write load completes without blocking writes or producing a corrupt SQLite file.
+- [x] Secret-exclusion tests assert that device keys, tokens, and auth files are absent from the archive and listed in `MANIFEST.json`.
+- [x] An offline local replica passes `coglet inspect` / native replay checks; it is never activated.
+
+## Compression remainder (#330)
+
+`coglet hub export --config CONFIG --output NEW_ARCHIVE` remains plain by default.
+Add `--zstd` to stream the exact same inner framed format through one zstd frame
+with a checksum; this is not tar. `coglet hub replica ARCHIVE --root NEW_ROOT`
+auto-detects that wrapper without relying on a filename extension. Archive digest
+and byte count describe the published outer bytes; manifest/file digests continue
+to describe the inner logical contents. No RPC, grant, ABI or disclosure change.
+
+Compressed replicas have fixed 8 GiB input and decoded-stream ceilings and a
+64 MiB decoder window ceiling, independent of manifest claims. Truncation,
+trailing data/frames (including empty or skippable frames), invalid checksums and
+limit/size overflow fail with root cleanup. Publication remains atomic and
+no-clobber; WAL eligibility, schema refusals and secret exclusions apply equally
+to both encodings. Unknown database content is not certified public.
+
+Named acceptance tests in `crates/coglet-cli/tests/hub_export.rs`:
+`compressed_export_roundtrips_offline`,
+`compressed_and_plain_exports_have_identical_logical_contents`,
+`truncated_compressed_replica_cleans_root`,
+`compressed_export_preserves_secret_exclusions`, and the mixed plain/compressed
+active-writer snapshot/replay test. Decoder unit tests exercise fixed byte/window
+ceilings and checked manifest totals.

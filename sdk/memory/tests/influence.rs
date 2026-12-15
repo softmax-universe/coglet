@@ -228,6 +228,97 @@ fn score_boundaries_and_invalid_inputs_refuse_atomically() {
 }
 
 #[test]
+fn snapshot_rejects_sum_opposite_to_retained_outcomes() {
+    for score in [-1000, 1000] {
+        let mut ledger = Ledger::new();
+        ledger.serve(1, &[cand("a", 1)]).unwrap();
+        ledger.record_outcome(1, "a", 1, score).unwrap();
+        let bytes = ledger.encode().unwrap();
+        let damaged = String::from_utf8(bytes.clone()).unwrap().replacen(
+            &format!("\"sum_permille\":{score}"),
+            &format!("\"sum_permille\":{}", -score),
+            1,
+        );
+        assert_eq!(
+            Ledger::decode(damaged.as_bytes()),
+            Err(InfluenceError::Invalid("snapshot"))
+        );
+        assert_eq!(Ledger::decode(&bytes).unwrap().encode().unwrap(), bytes);
+    }
+}
+
+#[test]
+fn snapshot_rejects_unexplained_outcomes_before_first_eviction() {
+    let mut ledger = Ledger::new();
+    // Gaps in caller episode numbers are not evictions.
+    ledger
+        .serve(100, &[cand("a", 1), cand("unscored", 1)])
+        .unwrap();
+    ledger.record_outcome(100, "a", 1, 500).unwrap();
+    let bytes = String::from_utf8(ledger.encode().unwrap()).unwrap();
+    for damaged in [
+        bytes.replacen("\"count\":1", "\"count\":2", 1),
+        bytes.replacen("\"count\":0", "\"count\":1", 1),
+    ] {
+        assert_eq!(
+            Ledger::decode(damaged.as_bytes()),
+            Err(InfluenceError::Invalid("snapshot"))
+        );
+    }
+}
+
+#[test]
+fn snapshot_accepts_valid_evicted_outcome_residual() {
+    for score in [-1000, 1000] {
+        let mut ledger = Ledger::new();
+        for episode in 1..=MAX_EPISODES as u64 + 1 {
+            ledger.serve(episode, &[cand("a", 1)]).unwrap();
+            if episode <= 2 {
+                ledger.record_outcome(episode, "a", 1, score).unwrap();
+            }
+        }
+        assert_eq!(ledger.evicted_through(), 1);
+        let bytes = ledger.encode().unwrap();
+        let restored = Ledger::decode(&bytes).unwrap();
+        assert_eq!(restored, ledger);
+        assert_eq!(restored.encode().unwrap(), bytes);
+        // Globally bounded sums still refuse if one evicted outcome cannot explain
+        // the residual after subtracting the retained score.
+        let text = String::from_utf8(bytes).unwrap();
+        let damaged = text.replacen(
+            &format!("\"sum_permille\":{}", score * 2),
+            &format!("\"sum_permille\":{}", -score * 2),
+            1,
+        );
+        assert_eq!(
+            Ledger::decode(damaged.as_bytes()),
+            Err(InfluenceError::Invalid("snapshot"))
+        );
+        let damaged = text.replacen("\"count\":2", "\"count\":3", 1);
+        assert_eq!(
+            Ledger::decode(damaged.as_bytes()),
+            Err(InfluenceError::Invalid("snapshot"))
+        );
+    }
+}
+
+#[test]
+fn snapshot_accepts_revision_reset_with_retained_old_outcomes() {
+    let mut ledger = Ledger::new();
+    ledger.serve(1, &[cand("a", 1)]).unwrap();
+    ledger.record_outcome(1, "a", 1, 1000).unwrap();
+    ledger.serve(2, &[cand("a", 2)]).unwrap();
+    for score in [None, Some(-500)] {
+        if let Some(score) = score {
+            ledger.record_outcome(2, "a", 2, score).unwrap();
+        }
+        let bytes = ledger.encode().unwrap();
+        assert_eq!(Ledger::decode(&bytes).unwrap(), ledger);
+        assert_eq!(Ledger::decode(&bytes).unwrap().encode().unwrap(), bytes);
+    }
+}
+
+#[test]
 fn snapshot_extreme_signed_sums_refuse_without_panicking() {
     let mut ledger = Ledger::new();
     ledger.serve(1, &[cand("a", 1)]).unwrap();

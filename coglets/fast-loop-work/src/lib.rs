@@ -2,6 +2,7 @@
 //! Payload principals are not credentials: the host MUST authenticate event sources,
 //! independently recheck exact actor/owner/scope grants at entry and disclosure,
 //! and authorize llm.complete/provider export. This guest grants no authority.
+pub mod actor;
 pub mod many;
 pub mod mission;
 use coglet_fast_loop::{Budget, Command, Controller, Exhausted, FastLoop, PlanTerminalOutcome};

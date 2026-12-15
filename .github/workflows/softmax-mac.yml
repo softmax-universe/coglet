@@ -155,7 +155,6 @@ jobs:
             echo "SWIFT_CAS_ENABLED=$cas_enabled"
             echo "SWIFT_CAS_PATH=$RUNNER_TEMP/swift-cas"
             echo "SWIFT_SCRATCH_PATH=$RUNNER_TEMP/swift-scratch"
-            echo "SWIFT_RUNTIME_SCRATCH_PATH=$RUNNER_TEMP/swift-scratch-runtime"
           } >> "$GITHUB_ENV"
       - name: Cache Ruby gems
         uses: actions/cache@v4
@@ -187,7 +186,7 @@ jobs:
           if [[ "$SWIFT_CAS_ENABLED" == "1" ]]; then
             swift_args+=(-Xswiftc -explicit-module-build -Xswiftc -cache-compile-job -Xswiftc -cas-path -Xswiftc "$SWIFT_CAS_PATH")
           fi
-          swift test --package-path apps/softmax-mac/Surface "${swift_args[@]}"
+          swift test --package-path apps/softmax-mac "${swift_args[@]}" --filter SoftmaxAppSurfaceTests
       - name: MCPAdapterTests (policy, local stdio, managed sessions)
         run: |
           set -euo pipefail
@@ -198,7 +197,12 @@ jobs:
           # uv distributions can ship 0775 binaries; provision this CI-owned
           # interpreter as non-group-writable before applying production pins.
           chmod go-w "$SOFTMAX_MCP_TEST_PYTHON"
-          swift test --package-path apps/softmax-mac/MCPHost --filter MCPAdapterTests
+          swift_args=(--scratch-path "$SWIFT_SCRATCH_PATH")
+          if [[ "$SWIFT_NATIVE_BUILD_SYSTEM" == "1" ]]; then swift_args=(--build-system native "${swift_args[@]}"); fi
+          if [[ "$SWIFT_CAS_ENABLED" == "1" ]]; then
+            swift_args+=(-Xswiftc -explicit-module-build -Xswiftc -cache-compile-job -Xswiftc -cas-path -Xswiftc "$SWIFT_CAS_PATH")
+          fi
+          swift test --package-path apps/softmax-mac "${swift_args[@]}" --filter MCPAdapterTests
           # Tests the proof peer's framing/startup races, not signed adapter auth.
           python3 apps/softmax-mac/MCPHost/Tests/test_native_auth_peer.py -v
       - name: Hub account tests (before native runtime build)
@@ -306,12 +310,12 @@ jobs:
           SOFTMAX_TRAP_INSTALL: ${{ runner.temp }}/speech-trap
         run: |
           set -euo pipefail
-          swift_args=(--scratch-path "$SWIFT_RUNTIME_SCRATCH_PATH")
+          swift_args=(--scratch-path "$SWIFT_SCRATCH_PATH")
           if [[ "$SWIFT_NATIVE_BUILD_SYSTEM" == "1" ]]; then swift_args=(--build-system native "${swift_args[@]}"); fi
           if [[ "$SWIFT_CAS_ENABLED" == "1" ]]; then
             swift_args+=(-Xswiftc -explicit-module-build -Xswiftc -cache-compile-job -Xswiftc -cas-path -Xswiftc "$SWIFT_CAS_PATH")
           fi
-          swift test --package-path apps/softmax-mac/Runtime "${swift_args[@]}" -Xswiftc -DCOGLET_RUNTIME_TEST_HOOKS -Xcc -DCOGLET_RUNTIME_TEST_HOOKS
+          swift test --package-path apps/softmax-mac "${swift_args[@]}" --filter RuntimeHostTests -Xswiftc -DCOGLET_RUNTIME_TEST_HOOKS -Xcc -DCOGLET_RUNTIME_TEST_HOOKS
       - name: Rebuild distributable runtime without fault-injection hooks
         if: needs.changes.outputs.xcframework == 'true'
         run: |
@@ -333,7 +337,8 @@ jobs:
           if [[ "$SWIFT_CAS_ENABLED" == "1" ]]; then
             swift_args+=(-Xswiftc -explicit-module-build -Xswiftc -cache-compile-job -Xswiftc -cas-path -Xswiftc "$SWIFT_CAS_PATH")
           fi
-          swift test --package-path apps/softmax-mac "${swift_args[@]}"
+          # These modules ran above with their required helper/interpreter fixtures.
+          swift test --package-path apps/softmax-mac "${swift_args[@]}" --skip 'RuntimeHostTests|MCPAdapterTests|SoftmaxAppSurfaceTests'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -346,6 +351,8 @@ jobs:
           python3 apps/softmax-mac/Tests/test_dev_signing.py
           python3 apps/softmax-mac/Tests/test_hub_packaging.py
           python3 apps/softmax-mac/Tests/test_browser_packaging.py
+          python3 apps/softmax-mac/Tests/test_overlay_packaging.py
+          python3 apps/softmax-mac/Tests/test_swift_package_layout.py
       - name: Install XcodeGen
         if: needs.changes.outputs.ui_app == 'true'
         env:

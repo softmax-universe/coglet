@@ -179,6 +179,11 @@ impl Snapshot {
         Transaction { view: self.clone() }
     }
     fn put(&mut self, path: &str, bytes: &[u8]) -> Result<()> {
+        self.check_destination(path)?;
+        Arc::make_mut(&mut self.files).insert(path.to_owned(), Blob::new(bytes));
+        Ok(())
+    }
+    fn check_destination(&self, path: &str) -> Result<()> {
         validate_path(path)?;
         if reserved_alias(path) {
             return Err(Error::PermissionDenied);
@@ -196,7 +201,6 @@ impl Snapshot {
         if ancestor || descendant {
             return Err(Error::Conflict);
         }
-        Arc::make_mut(&mut self.files).insert(path.to_owned(), Blob::new(bytes));
         Ok(())
     }
 }
@@ -256,6 +260,11 @@ impl Transaction {
     }
     pub fn write_at(&mut self, path: &str, offset: usize, bytes: &[u8]) -> Result<()> {
         guest_writable(path, false)?;
+        if bytes.is_empty() {
+            // Still require an existing writable file, but do not extend or replace it.
+            self.view.read(path)?;
+            return Ok(());
+        }
         let end = offset
             .checked_add(bytes.len())
             .ok_or(Error::InvalidArgument)?;
@@ -287,13 +296,17 @@ impl Transaction {
     pub fn rename(&mut self, from: &str, to: &str) -> Result<()> {
         guest_writable(from, false)?;
         guest_writable(to, false)?;
-        let data = self.view.read(from)?.to_vec();
+        self.view.read(from)?;
         if from == to {
             return Ok(());
         }
-        // Check destination before removing source; failures have no mutation.
-        self.view.put(to, &data)?;
-        Arc::make_mut(&mut self.view.files).remove(from);
+        // Check destination before copying the index or removing source;
+        // failures have no mutation. Moving a blob preserves its shared bytes
+        // and cached identities instead of copying and hashing file contents.
+        self.view.check_destination(to)?;
+        let files = Arc::make_mut(&mut self.view.files);
+        let blob = files.remove(from).expect("source checked above");
+        files.insert(to.to_owned(), blob);
         Ok(())
     }
     /// Boundary-only trusted debug replacement; never permits reserved paths.

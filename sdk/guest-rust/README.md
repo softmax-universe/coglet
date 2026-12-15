@@ -87,6 +87,94 @@ guest code usable natively without touching an ambient host `/data`. Ordinary
 provider replies and commit/outbox durability remain runtime/application duties.
 No synchronous surface-read or network API is exposed by this SDK.
 
+## Local legal-menu decisions (no host dependency)
+
+`decision` is an optional-to-use, always available local utility, including with
+`--no-default-features` and on Wasm. It does not add a capability, provider binding,
+wire type, host import or provider/guest qualification. The caller supplies a
+recorded answer (and parses/binds it to the original question); these helpers do
+not call a model, access credentials/network/files, retry, or execute anything.
+
+`LegalMenu` borrows complete caller-owned candidates and returns the exact selected
+reference. Menus follow existing host Choice conventions: 2..=255 labels, distinct
+and nonempty, each at most 1024 UTF-8 bytes. A single candidate is rejected rather
+than silently bypassing a decision. Labels compare exactly without normalization.
+The caller owns candidate legality and current grants, and must recheck them at
+effect execution. Menu construction is not a security validation.
+
+`ChoiceAnswer` is only a local view, not a serialized SDK protocol. It checks that
+the chosen label was offered, that the distribution covers every label exactly
+once and sums to 1_000_000, and that all raw values are integer millionths in
+0..=1_000_000. Thresholds use checked `Probability`; equality passes. Confidence
+is backend-reported, not measured calibration. Map decoding/wrong-kind failures
+to `AnswerError::Malformed`, and backend errors to `AnswerError::Backend`.
+Failures and low confidence return only `Selection::Fallback(reason)`: baseline,
+escalation and effect execution are explicit caller decisions, not callbacks.
+
+This working local example uses only caller-supplied recorded data; no host or
+provider is involved (also exercised as a Rust doctest):
+
+```rust
+use coglet_guest_rust::decision::{ChoiceAnswer, LegalMenu, Probability, Selection};
+
+// Complete legal candidates prepared by the caller, not model-authored actions.
+let candidates = [("hold", [0, 0]), ("move", [1, 0])];
+let menu = LegalMenu::new(&candidates).unwrap();
+let recorded_distribution = [("hold", 100_000), ("move", 900_000)];
+let recorded_answer = ChoiceAnswer {
+    choice: "move",
+    probabilities: &recorded_distribution,
+    confidence: 900_000,
+};
+let selected = match menu.select(Ok(recorded_answer), Probability::new(800_000).unwrap()) {
+    Selection::Selected(candidate) => candidate,
+    Selection::Fallback(_reason) => &candidates[0].1, // explicit scripted baseline
+};
+assert!(std::ptr::eq(selected, &candidates[1].1));
+// No action has run. Recheck legality/grants before any caller-owned execution.
+```
+
+`route_noul` uses certainty `max(P(true), P(false))` like the host but preserves
+truth as `NoulSelection::Confident(bool)`. A confident false is not approval;
+neither result grants authority. Unlike the host's generic confidence-only `route`,
+this guest helper deliberately uses a stricter tie policy: the exactly ambiguous
+500_000 always falls back, including at thresholds 0 and 500_000. The host can
+route that same tie as `Act`; this helper never invents a truth value for it.
+Malformed/backend failures and insufficient certainty
+also return explicit fallback. All helper outcomes replay deterministically from
+the same inputs. The complete idea in #349 includes capabilities/providers and
+other primitives which this local helper does not implement.
+
+## Explicit state (<= 4 KiB)
+
+`explicit_state::ExplicitState` is one deterministic slot of round-trip-critical
+invariants (bindings, coordinates, pending obligations): a text-keyed map of
+profile values (no floats/bytes/tags) whose canonical CBOR encoding is capped at
+`MAX_BYTES` (4096). `set` refuses an over-cap result and leaves the state
+unchanged; `Context::save_explicit_state` re-checks before any host write, so a
+refused write never replaces the stored slot. The slot lives at the fixed path
+`/data/explicit_state.cbor` (never caller-supplied), so a guest reaches only its
+own namespace through the host's `/data` mount. `load_explicit_state` requires
+bounded host reads and propagates host errors. Oversized, non-canonical or
+malformed bytes fail closed. An absent slot is empty.
+
+`Context::llm_with_explicit_state` accepts a single text `input.prompt` or
+a pair of text fields, `input.system` and `input.user`. It appends a newline and
+`<explicit_state encoding="cbor-hex">…</explicit_state>` to `prompt` or `user`,
+respectively. Each canonical CBOR byte appears in order as two lowercase hex
+digits. Decoding the text between the tags reproduces the stored bytes exactly.
+At the slot limit, the hex payload is 8192 text bytes plus the delimiters and
+newline. The provider counts the complete suffix against its prompt-byte limit.
+An incompatible input or failed staging leaves the caller's request untouched.
+A successful save stages a file write for the host to commit.
+
+The separate host integration test runs the compiled SDK guest under the native
+runtime and exercises the real HTTP provider's offline request preparation.
+
+```sh
+bash sdk/guest-rust/tests/explicit_state/run.sh
+```
+
 ## Build and test
 
 From the repository root:

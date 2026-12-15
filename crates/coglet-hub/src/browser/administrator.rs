@@ -35,7 +35,7 @@ impl Request {
         let request: Self = serde_json::from_slice(bytes).map_err(|_| denied())?;
         match &request {
             Self::Execution { request, .. } | Self::Disclosure { request, .. }
-                if !coglet_types_current::browser_work::hex(request, 32) =>
+                if !coglet_types::browser_work::hex(request, 32) =>
             {
                 Err(denied())
             }

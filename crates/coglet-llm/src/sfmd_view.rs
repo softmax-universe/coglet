@@ -88,17 +88,33 @@ impl Bridge {
     /// Sorting fact sets and retaining declared view/operation order makes replay
     /// independent of hash iteration, clocks and host environment.
     pub fn document(views: &[View]) -> Result<Vec<u8>> {
-        fn field(out: &mut Vec<u8>, value: &[u8]) {
+        // Check the complete encoded addition before writing even its prefix.
+        // All catalog writes share this cumulative budget, including fact sets.
+        fn budget(out: &[u8], extra: usize) -> Result<()> {
+            if extra > MAX_CATALOG_BYTES.saturating_sub(out.len()) {
+                return Err("catalog byte budget".into());
+            }
+            Ok(())
+        }
+        fn count(out: &mut Vec<u8>, value: usize) -> Result<()> {
+            budget(out, 8)?;
+            out.extend_from_slice(&(value as u64).to_be_bytes());
+            Ok(())
+        }
+        fn field(out: &mut Vec<u8>, value: &[u8]) -> Result<()> {
+            let encoded_len = value.len().checked_add(8).ok_or("catalog byte budget")?;
+            budget(out, encoded_len)?;
             out.extend_from_slice(&(value.len() as u64).to_be_bytes());
             out.extend_from_slice(value);
+            Ok(())
         }
         fn facts(out: &mut Vec<u8>, values: &BTreeSet<String>) -> Result<()> {
-            out.extend_from_slice(&(values.len() as u64).to_be_bytes());
+            count(out, values.len())?;
             for value in values {
                 if !atom(value) {
                     return Err("invalid prerequisite".into());
                 }
-                field(out, value.as_bytes());
+                field(out, value.as_bytes())?;
             }
             Ok(())
         }
@@ -112,9 +128,9 @@ impl Bridge {
             if !atom(&view.name) || !names.insert(&view.name) {
                 return Err("invalid view".into());
             }
-            field(&mut out, view.name.as_bytes());
+            field(&mut out, view.name.as_bytes())?;
             facts(&mut out, &view.requires)?;
-            out.extend_from_slice(&(view.operations.len() as u64).to_be_bytes());
+            count(&mut out, view.operations.len())?;
             for op in &view.operations {
                 if !atom(&op.name)
                     || shell(&op.name)
@@ -126,7 +142,7 @@ impl Bridge {
                 {
                     return Err("invalid operation or budget".into());
                 }
-                field(&mut out, op.name.as_bytes());
+                field(&mut out, op.name.as_bytes())?;
                 field(
                     &mut out,
                     if op.kind == Kind::Read {
@@ -134,13 +150,10 @@ impl Bridge {
                     } else {
                         b"act"
                     },
-                );
-                field(&mut out, op.label.as_bytes());
-                field(&mut out, &op.schema);
+                )?;
+                field(&mut out, op.label.as_bytes())?;
+                field(&mut out, &op.schema)?;
                 facts(&mut out, &op.requires)?;
-            }
-            if out.len() > MAX_CATALOG_BYTES {
-                return Err("catalog byte budget".into());
             }
         }
         Ok(out)

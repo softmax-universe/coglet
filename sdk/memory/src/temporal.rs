@@ -331,33 +331,24 @@ impl TemporalTimeline {
     /// oldest first.
     pub fn events_for(&self, id: &str) -> Result<Vec<TemporalEvent>, TemporalError> {
         let mut out = Vec::new();
-        self.collect_events(id, &mut out, 0)?;
+        // Generated chapters may be arbitrarily deep. Bound work by distinct archive
+        // IDs, not call-stack depth. Consolidation never repeats a child transitively.
+        let mut pending = vec![id];
+        let mut seen = BTreeSet::new();
+        while let Some(cur) = pending.pop() {
+            if !seen.insert(cur) {
+                return Err(TemporalError::Corrupt("repeated link"));
+            }
+            if let Some(summary) = self.summary(cur) {
+                pending.extend(summary.children.iter().map(String::as_str));
+            } else if let Some(event) = self.event(cur) {
+                out.push(event.clone());
+            } else {
+                return Err(TemporalError::UnknownId(cur.to_string()));
+            }
+        }
         out.sort_by_key(|e| e.seq);
         Ok(out)
-    }
-
-    fn collect_events(
-        &self,
-        id: &str,
-        out: &mut Vec<TemporalEvent>,
-        depth: usize,
-    ) -> Result<(), TemporalError> {
-        if depth > 256 {
-            return Err(TemporalError::Corrupt("link depth"));
-        }
-        if let Some(summary) = self.summary(id) {
-            for child in &summary.children {
-                self.collect_events(child, out, depth + 1)?;
-            }
-            return Ok(());
-        }
-        match self.event(id) {
-            Some(event) => {
-                out.push(event.clone());
-                Ok(())
-            }
-            None => Err(TemporalError::UnknownId(id.to_string())),
-        }
     }
 
     /// Query live + archived events by inclusive time range and/or ASCII-case-insensitive
@@ -401,7 +392,12 @@ impl TemporalTimeline {
     /// monotonic sequence numbers, and full event accounting.
     pub fn validate(&self) -> Result<(), TemporalError> {
         self.config.validate()?;
-        let max_seq = self.next_event - 1;
+        // Counters are allocation cursors: a zero or rewound one would panic here or mint
+        // an ID that collides with (and, on archive insert, overwrites) existing history.
+        let max_seq = self
+            .next_event
+            .checked_sub(1)
+            .ok_or(TemporalError::Corrupt("next_event"))?;
         let mut seen = BTreeSet::new();
         for e in self.l0.iter().chain(self.event_archive.values()) {
             if e.seq == 0 || e.seq > max_seq || e.id != format!("e{}", e.seq) {
@@ -417,6 +413,21 @@ impl TemporalTimeline {
         if self.l0.windows(2).any(|w| w[0].seq >= w[1].seq) {
             return Err(TemporalError::Corrupt("l0 order"));
         }
+        // Injected time never regresses across sequence order, and `last_ms` is exactly the
+        // newest event's time, so a restored timeline refuses the same appends the original did.
+        let mut by_seq: Vec<(u64, u64)> = self
+            .l0
+            .iter()
+            .chain(self.event_archive.values())
+            .map(|e| (e.seq, e.at_ms))
+            .collect();
+        by_seq.sort_unstable();
+        if by_seq.windows(2).any(|w| w[0].1 > w[1].1) {
+            return Err(TemporalError::Corrupt("event time order"));
+        }
+        if self.last_ms != by_seq.last().map(|&(_, at)| at) {
+            return Err(TemporalError::Corrupt("last_ms"));
+        }
         if self.l0.len() > self.config.hot_limit
             || self.l1.len() > self.config.l1_limit
             || self.l2.len() > self.config.l2_limit
@@ -424,6 +435,7 @@ impl TemporalTimeline {
             return Err(TemporalError::Corrupt("tier bound"));
         }
         let mut sids = BTreeSet::new();
+        let (mut n1, mut n2) = (0u64, 0u64);
         for (live, level) in [(&self.l1, 1u8), (&self.l2, 2u8)] {
             for s in live.iter() {
                 if s.level != level || !sids.insert(s.id.as_str()) {
@@ -435,6 +447,30 @@ impl TemporalTimeline {
             if &s.id != id || !sids.insert(s.id.as_str()) {
                 return Err(TemporalError::Corrupt("summary id"));
             }
+        }
+        // Summaries are never deleted, so each level's IDs are exactly `s{level}-1..next-1`.
+        for s in self
+            .l1
+            .iter()
+            .chain(self.l2.iter())
+            .chain(self.summary_archive.values())
+        {
+            let (prefix, next, count) = match s.level {
+                1 => ("s1-", self.next_l1, &mut n1),
+                2 => ("s2-", self.next_l2, &mut n2),
+                _ => return Err(TemporalError::Corrupt("summary id")),
+            };
+            let n =
+                s.id.strip_prefix(prefix)
+                    .filter(|d| !d.starts_with('0') && d.bytes().all(|b| b.is_ascii_digit()))
+                    .and_then(|d| d.parse::<u64>().ok());
+            if !n.is_some_and(|n| n >= 1 && n < next) {
+                return Err(TemporalError::Corrupt("summary counter"));
+            }
+            *count += 1;
+        }
+        if n1 + 1 != self.next_l1 || n2 + 1 != self.next_l2 {
+            return Err(TemporalError::Corrupt("summary counter"));
         }
         for s in self
             .l1

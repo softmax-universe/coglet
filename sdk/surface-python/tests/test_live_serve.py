@@ -12,6 +12,119 @@ from coglet_surface.reference import ReferenceDevice
 from coglet_surface.surface import ProtocolError, Surface
 from coglet_surface.transport import frame, serve
 
+@pytest.mark.parametrize('tail', [b'', b'\x00\x00'])
+def test_live_serve_drops_coalesced_batch_after_client_close(tmp_path, monkeypatch, tail):
+    import os
+    import coglet_surface.transport as transport
+    from test_surface import SURFACE, COGLET, CID
+
+    client, server = socket.socketpair()
+    writes_after_close = []
+    received = []
+    original_write = os.write
+    original_feed = transport.Frames.feed
+    closed = False
+
+    def write(fd, data):
+        if fd == server.fileno() and closed:
+            writes_after_close.append(bytes(data))
+        return original_write(fd, data)
+
+    def feed(parser, data):
+        # Both complete messages (and an optional incomplete fragment) have
+        # left the kernel before the peer closes. No sleep/socket race.
+        result = original_feed(parser, data)
+        if result:
+            nonlocal closed
+            # Consume hello before close so this is orderly EOF, not reset.
+            client.recv(65536)
+            client.close()
+            closed = True
+        return result
+
+    monkeypatch.setattr(transport.os, 'write', write)
+    monkeypatch.setattr(transport.Frames, 'feed', feed)
+    surface = Surface(SURFACE, {COGLET}, tmp_path / 'ledger', create=True,
+                      clock=lambda: 0, stop=lambda: None)
+    original_receive = surface.receive
+    def receive(raw):
+        received.append(raw)
+        original_receive(raw)
+    surface.receive = receive
+    reply = frame(encode(WIRE, dict(type='hello_reply', body=dict(
+        selection={'version': '0.1'}, correlation_id=CID))))
+    client.sendall(reply + reply + tail)
+    try:
+        if tail:
+            with pytest.raises(ProtocolError, match='EOF mid-frame'):
+                serve(surface, server.fileno(), server.fileno(), hello_id=CID)
+        else:
+            serve(surface, server.fileno(), server.fileno(), hello_id=CID)
+        assert received == []
+        assert writes_after_close == []
+        assert surface.state == 'closed'
+    finally:
+        surface.close()
+        client.close()
+        server.close()
+
+
+@pytest.mark.parametrize('partial', [False, True])
+def test_live_serve_drops_queued_output_on_client_close(tmp_path, monkeypatch, partial):
+    import os
+    import coglet_surface.transport as transport
+    from test_surface import SURFACE, COGLET, CID
+
+    client, server = socket.socketpair()
+    client.settimeout(5)
+    surface = Surface(SURFACE, {COGLET}, tmp_path / 'ledger', create=True,
+                      clock=lambda: 0, stop=lambda: None)
+    original_write = os.write
+    closed = False
+    writes_after_close = []
+    fragments = []
+
+    def close_client():
+        nonlocal closed
+        client.close()
+        closed = True
+
+    def configured():
+        # Hello was written before negotiation. Consume it before orderly close.
+        hello = client.recv(65536)
+        assert decode(WIRE, hello[4:])['type'] == 'hello'
+        if not partial:
+            close_client()  # Capabilities are still in Surface.queue.
+
+    def write(fd, data):
+        if fd != server.fileno():
+            return original_write(fd, data)
+        if closed:
+            writes_after_close.append(bytes(data))
+        if partial and surface.state == 'ready':
+            # A real one-byte write leaves the rest of this framed capability
+            # in Output's encoder. Closing must drop, not finish, that frame.
+            sent = original_write(fd, data[:1])
+            fragments.append(client.recv(sent))
+            close_client()
+            return sent
+        return original_write(fd, data)
+
+    monkeypatch.setattr(transport.os, 'write', write)
+    client.sendall(frame(encode(WIRE, dict(type='hello_reply', body=dict(
+        selection={'version': '0.1'}, correlation_id=CID)))))
+    try:
+        serve(surface, server.fileno(), server.fileno(), hello_id=CID, configured=configured)
+        assert closed
+        assert writes_after_close == []
+        assert fragments == ([b'\x00'] if partial else [])
+        assert surface.state == 'closed'
+    finally:
+        surface.close()
+        client.close()
+        server.close()
+
+
 ROOT = Path(__file__).resolve().parents[3]
 WIRE = 'surface::surface-message'
 

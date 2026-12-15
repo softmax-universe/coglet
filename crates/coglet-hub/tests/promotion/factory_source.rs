@@ -2,7 +2,7 @@
 //! Synthetic source only; no hosted provider, native build or promotion claims.
 #![cfg(feature = "factory-source")]
 #![allow(dead_code, unused_imports)]
-extern crate coglet_types_current as coglet_types;
+extern crate coglet_types as coglet_types;
 include!("../../../coglet-runtime/tests/support/factory_database.rs");
 #[path = "../../../coglet-runtime/tests/factory_tickets/mod.rs"]
 mod driver;

@@ -20,6 +20,18 @@ public enum PermissionStatus: String, CaseIterable, Sendable {
         }
     }
 
+    /// Human-readable badge text. Never show the raw enum case in UI.
+    public var displayLabel: String {
+        switch self {
+        case .granted: "Granted"
+        case .notGranted: "Not granted"
+        case .notDetermined: "Not asked yet"
+        case .denied: "Denied"
+        case .restricted: "Restricted by macOS"
+        case .unknown: "Unknown"
+        }
+    }
+
     // CoreGraphics does not distinguish never-requested from denied.
     public static func inputMonitoring(granted: Bool) -> Self {
         granted ? .granted : .notGranted
@@ -45,6 +57,65 @@ public enum InputMonitoringSettings {
         if status != .granted { requestAccess() }
         openSettings()
     }
+}
+
+/// Guided "Grant All Permissions" order: lowest friction first, relaunch-prone last.
+public enum GuidedPermission: Int, CaseIterable, Sendable {
+    case microphone, accessibility, inputMonitoring, screenRecording
+
+    public var title: String {
+        switch self {
+        case .microphone: "Microphone"
+        case .accessibility: "Accessibility"
+        case .inputMonitoring: "Input Monitoring"
+        case .screenRecording: "Screen Recording"
+        }
+    }
+
+    public var explanation: String {
+        switch self {
+        case .microphone: "Lets Softmax hear you while you hold the push-to-talk key."
+        case .accessibility: "Lets Softmax read and act on the app you are using when you ask it to."
+        case .inputMonitoring: "Lets the push-to-talk key work in any app. Typed text is not retained."
+        case .screenRecording: "Optional. Lets Softmax see your screen when you turn on screen awareness."
+        }
+    }
+
+    public var privacyPane: String {
+        switch self {
+        case .microphone: "Privacy_Microphone"
+        case .accessibility: "Privacy_Accessibility"
+        case .inputMonitoring: "Privacy_ListenEvent"
+        case .screenRecording: "Privacy_ScreenCapture"
+        }
+    }
+
+    /// macOS often only applies these toggles to a freshly launched process.
+    public var mayNeedRelaunch: Bool { self == .inputMonitoring || self == .screenRecording }
+}
+
+public enum GuidedPermissionPlan {
+    /// First step, in guided order, that is neither granted nor skipped.
+    public static func next(granted: Set<GuidedPermission>, skipped: Set<GuidedPermission>) -> GuidedPermission? {
+        GuidedPermission.allCases.first { !granted.contains($0) && !skipped.contains($0) }
+    }
+
+    public static func banner(step: GuidedPermission, microphone: PermissionStatus = .notDetermined) -> String {
+        let number = step.rawValue + 1
+        let total = GuidedPermission.allCases.count
+        let action: String
+        if step == .microphone {
+            switch microphone {
+            case .notDetermined: action = "Click Allow in the macOS prompt"
+            case .restricted: action = "Microphone is restricted · contact your administrator or Skip"
+            default: action = "Enable Softmax in Microphone settings"
+            }
+        } else { action = "Toggle Softmax ON in \(step.title)" }
+        return "Step \(number) of \(total) · \(action)"
+    }
+
+    public static let relaunchNote =
+        "Input Monitoring or Screen Recording may require relaunch."
 }
 
 public enum LoginItemStatus: String, Sendable {
