@@ -3,6 +3,7 @@
 //! See `README.md` for scope, guarantees and the list of open qualification gates.
 
 pub mod backend;
+pub mod box_decision;
 pub mod catalog;
 pub mod codec;
 pub mod composite_score;
