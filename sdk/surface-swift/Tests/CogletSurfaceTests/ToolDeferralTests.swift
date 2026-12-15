@@ -1,5 +1,5 @@
 import XCTest
-import CogletSurface
+@testable import CogletSurface
 
 final class ToolDeferralTests: XCTestCase {
     private let search = Array("search-schema".utf8)
@@ -103,6 +103,9 @@ final class ToolDeferralTests: XCTestCase {
     func testReplayLeavesCatalogStateUnchanged() throws {
         let catalog = try catalog()
         let before = fingerprint(catalog)
+        // Hash the unchanged original catalog bytes as well as comparing values.
+        // This is a local snapshot hash, not a claim of runtime/Wasm replay proof.
+        let beforeHash = catalogDigest(catalog.tools.flatMap(\.schemaBytes))
         let history = try history(events: [
             call("write:v1", id: "later", time: 18),
             call("search:v1", id: "earlier", time: 18),
@@ -121,6 +124,7 @@ final class ToolDeferralTests: XCTestCase {
             XCTAssertEqual($0 as? ToolCatalogProjectionError, .unknownID("missing:v1"))
         }
         XCTAssertEqual(fingerprint(catalog), before)
+        XCTAssertEqual(catalogDigest(catalog.tools.flatMap(\.schemaBytes)), beforeHash)
         XCTAssertEqual(try ToolDeferral.project(catalog: catalog, revision: 7, window: window(),
                                                 history: history, requestedIDs: ["read:v1"]), first)
     }
@@ -166,6 +170,37 @@ final class ToolDeferralTests: XCTestCase {
         XCTAssertEqual(costlyResult.ledger.tools[0].suppliedTokenOverheadSaved, -7)
         XCTAssertEqual(costlyResult.ledger.suppliedTokenOverheadSaved, -7)
         XCTAssertNil(costlyResult.ledger.measuredProviderSavings)
+    }
+
+    func testTraceEncodingPreservesUnknownsAndPerToolSavings() throws {
+        let result = try ToolDeferral.project(catalog: catalog(), revision: 7, window: window(),
+                                             history: history(events: []))
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let bytes = try encoder.encode(result.ledger)
+        XCTAssertEqual(bytes, try encoder.encode(result.ledger))
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+        XCTAssertEqual(json["revision"] as? Int, 7)
+        XCTAssertEqual(json["accountingBasis"] as? String, "caller_supplied_token_counts")
+        XCTAssertTrue(json["measuredProviderSavings"] is NSNull)
+        XCTAssertEqual(json["suppliedTokenOverheadSaved"] as? Int, 278)
+        let rows = try XCTUnwrap(json["tools"] as? [[String: Any]])
+        XCTAssertEqual(rows.map { $0["toolID"] as? String }, ["search:v1", "read:v1", "write:v1"])
+        XCTAssertEqual(rows.map { $0["suppliedTokenOverheadSaved"] as? Int }, [116, 77, 85])
+    }
+
+    func testWindowBoundariesAndLoadDoNotPersistExpansion() throws {
+        let catalog = try catalog()
+        let history = try history(events: [call("search:v1", id: "atStart", time: 10),
+                                           call("read:v1", id: "atEnd", time: 20)])
+        let result = try ToolDeferral.project(catalog: catalog, revision: 7, window: window(), history: history)
+        XCTAssertEqual(kinds(result), ["search:v1:full", "read:v1:stub", "write:v1:stub"])
+        _ = try ToolDeferral.load(catalog: catalog, revision: 7, requestedIDs: ["read:v1"])
+        let expanded = try ToolDeferral.project(catalog: catalog, revision: 7, window: window(),
+                                               history: history, requestedIDs: ["read:v1"])
+        XCTAssertEqual(expanded.ledger.tools[1].suppliedTokenOverheadSaved, 0)
+        XCTAssertEqual(try ToolDeferral.project(catalog: catalog, revision: 7, window: window(),
+                                                history: history), result)
     }
 
     func testSkillIdentityUsesTheSameCatalogPath() throws {
