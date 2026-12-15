@@ -48,3 +48,41 @@ fn canonical_node_parity() {
         assert_eq!(result.state_hash, hash);
     }
 }
+#[test]
+fn correctly_rounded_numeric_grounding() {
+    let capsule =
+        SkillCapsule::compile(include_bytes!("../examples/skill_capsule_trace.json")).unwrap();
+    // All raw spellings are the same IEEE-754 value in the source Node runtime.
+    let expected = capsule
+        .replay(br#"{"item":"birch"}"#, br#"{"n":333333333.3333333}"#)
+        .unwrap();
+    for state in [
+        br#"{"n":333333333.33333329}"#.as_slice(),
+        br#"{"n":333333333.3333333}"#,
+    ] {
+        assert_eq!(
+            capsule.replay(br#"{"item":"birch"}"#, state).unwrap(),
+            expected
+        );
+    }
+    let trace =
+        std::str::from_utf8(include_bytes!("../examples/skill_capsule_trace.json")).unwrap();
+    let trace = trace
+        .replace("\"ready\":true", "\"ready\":333333333.33333329")
+        .replace("\"literal\":true", "\"literal\":333333333.3333333");
+    assert!(SkillCapsule::compile(trace.as_bytes()).is_ok());
+}
+#[test]
+fn exact_json_depth_boundary() {
+    let capsule =
+        SkillCapsule::compile(include_bytes!("../examples/skill_capsule_trace.json")).unwrap();
+    for arrays in [126, 127, 128] {
+        let state = format!("{{\"v\":{}0{}}}", "[".repeat(arrays), "]".repeat(arrays));
+        assert_eq!(
+            capsule
+                .replay(br#"{"item":"birch"}"#, state.as_bytes())
+                .is_ok(),
+            arrays <= 127
+        );
+    }
+}

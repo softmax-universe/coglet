@@ -510,6 +510,9 @@ impl<'de> Visitor<'de> for Strict {
 fn decode(bytes: &[u8]) -> Checked<Value> {
     ensure(bytes.len() <= MAX_BYTES)?;
     let mut d = serde_json::Deserializer::from_slice(bytes);
+    // Strict checks value depth before descent. serde_json's container-count
+    // limit otherwise rejects a valid depth-128 leaf one level too early.
+    d.disable_recursion_limit();
     let v = Strict(0).deserialize(&mut d).map_err(|_| CapsuleError)?;
     d.end().map_err(|_| CapsuleError)?;
     bounded(&v, 0)?;
