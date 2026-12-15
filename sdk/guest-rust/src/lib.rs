@@ -9,6 +9,7 @@ pub mod r#box;
 pub mod composite_score;
 pub mod decision;
 pub mod score;
+pub mod skill_capsule;
 pub mod tool_deferral;
 pub mod weighted_score;
 
