@@ -102,13 +102,8 @@ impl std::fmt::Debug for ComposioVendor {
 }
 
 fn client() -> Result<reqwest::blocking::Client, VendorError> {
-    // Linking ring does not select the reqwest rustls-no-provider default.
-    let _ = rustls::crypto::ring::default_provider().install_default();
-    reqwest::blocking::Client::builder()
+    coglet_common::http::direct_client_builder()
         .connect_timeout(Duration::from_secs(10))
-        .redirect(reqwest::redirect::Policy::none())
-        .retry(reqwest::retry::never())
-        .no_proxy()
         .build()
         .map_err(|_| VendorError::Unavailable)
 }

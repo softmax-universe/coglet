@@ -190,7 +190,8 @@ impl AuroraWorker {
             bearer: bearer.into(),
             lane: lane.into(),
             assignee: assignee.into(),
-            client: crate::http::http_client()?,
+            client: coglet_common::http::http_client()
+                .map_err(|note| AdapterError::Failed(note.into()))?,
             admission: None,
             exchange: None,
         })

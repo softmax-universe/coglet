@@ -2,7 +2,7 @@
 //! This verifies an embedding issuer's decision; it never admits a ticket or
 //! signs, resolves repositories/context references, builds or promotes code.
 use crate::{AdapterError, WorkerJob};
-use ed25519_dalek::{Signature, VerifyingKey};
+use ed25519_dalek::VerifyingKey;
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -72,10 +72,12 @@ impl SignedSourceJob {
             *byte = u8::from_str_radix(&signature[i * 2..i * 2 + 2], 16).map_err(|_| bad())?;
         }
         let message = Self::signing_message(grant)?;
-        VerifyingKey::from_bytes(issuer_public_key)
-            .map_err(|_| bad())?
-            .verify_strict(&message, &Signature::from_bytes(&bytes))
-            .map_err(|_| bad())?;
+        coglet_common::signing::verify_domain_separated(
+            &VerifyingKey::from_bytes(issuer_public_key).map_err(|_| bad())?,
+            &message,
+            &bytes,
+        )
+        .map_err(|_| bad())?;
         Ok(Self { job, envelope })
     }
     pub fn job(&self) -> &WorkerJob {

@@ -6,7 +6,7 @@
 //! atomically. `prepare` is not admission or completion. Its executable verifier
 //! must implement the selected ABI/manifest/provenance policy; the primitive's
 //! presence check alone does not qualify code for execution.
-use ed25519_dalek::{Signature, VerifyingKey};
+use ed25519_dalek::VerifyingKey;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
@@ -160,10 +160,12 @@ impl Patch {
                 .map_err(|_| PatchError::Signature)?
                 .try_into()
                 .map_err(|_| PatchError::Signature)?;
-        VerifyingKey::from_bytes(&key)
-            .map_err(|_| PatchError::Signature)?
-            .verify_strict(&preimage, &Signature::from_bytes(&signature))
-            .map_err(|_| PatchError::Signature)
+        coglet_common::signing::verify_domain_separated(
+            &VerifyingKey::from_bytes(&key).map_err(|_| PatchError::Signature)?,
+            &preimage,
+            &signature,
+        )
+        .map_err(|_| PatchError::Signature)
     }
 
     /// Prepare against a boundary-owned snapshot. File keys are relative to

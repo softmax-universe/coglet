@@ -5,7 +5,7 @@
 //! One journal belongs to one coglet inference session. The mock's entire state is
 //! derived from committed rows, so a failed write cannot leave unjournaled weights.
 use crate::{Result, db};
-use ed25519_dalek::{Signature, VerifyingKey};
+use ed25519_dalek::VerifyingKey;
 use rusqlite::{Connection, TransactionBehavior, params};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, path::Path};
@@ -39,9 +39,10 @@ impl Allowlist {
             if actual != bundle.sha256 {
                 return Err("adapter hash mismatch".into());
             }
-            key.verify_strict(
+            coglet_common::signing::verify_domain_separated(
+                &key,
                 &signing_bytes(&bundle.id, &bundle.sha256),
-                &Signature::from_bytes(&bundle.signature),
+                &bundle.signature,
             )
             .map_err(|_| "unapproved adapter signature")?;
             if approved.insert(bundle.id, actual).is_some() {

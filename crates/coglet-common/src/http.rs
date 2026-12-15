@@ -1,4 +1,4 @@
-//! Client-local native TLS; no redirects or implicit retries.
+//! Shared HTTP setup with explicit caller-selected TLS and transport policy.
 use reqwest::{blocking::Client, redirect::Policy};
 use std::time::Duration;
 
@@ -19,4 +19,14 @@ pub fn http_client() -> Result<Client, &'static str> {
         .retry(reqwest::retry::never())
         .build()
         .map_err(|_| "HTTP client initialization")
+}
+
+/// Existing direct-provider policy: reqwest TLS defaults, no proxy, redirects or retries.
+/// Callers retain all request and connection timeout choices.
+pub fn direct_client_builder() -> reqwest::blocking::ClientBuilder {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    Client::builder()
+        .redirect(Policy::none())
+        .retry(reqwest::retry::never())
+        .no_proxy()
 }

@@ -22,9 +22,9 @@ impl SessionJournal {
         if max == 0 || max > 65_536 {
             return Err(GatewayError::BadRequest("journal bounds"));
         }
+        coglet_common::sqlite::delete_full(&db).map_err(|_| GatewayError::Unavailable)?;
         db.execute_batch(
-            "PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL;
-            CREATE TABLE IF NOT EXISTS mcp_sessions (
+            "CREATE TABLE IF NOT EXISTS mcp_sessions (
                 intent TEXT PRIMARY KEY NOT NULL,
                 session TEXT,
                 phase TEXT NOT NULL CHECK (phase IN ('creating','active','delete')),

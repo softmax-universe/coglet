@@ -1,5 +1,4 @@
 //! Optimizer's privileged trusted-local host adapter, not Router policy ownership.
-//!
 //! Provision keys, epoch, clock, corpus and compatibility scope out of band. Actor
 //! and ticket strings are labels; existing OS peer credentials authenticate the
 //! operator. Native replay runs outside Store writers and cannot reach a live
@@ -11,6 +10,7 @@ use crate::kernel::promotion::{
     PromotionAuthority, PromotionCaller, TicketLink, TicketRules,
 };
 use crate::{Error, Result, Store};
+use coglet_common::signing::verify_domain_separated;
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use rusqlite::{TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
@@ -238,8 +238,8 @@ fn authenticate<T: for<'a> Deserialize<'a> + Serialize>(
     let signature =
         Signature::from_slice(&hex::decode(&signed.signature).map_err(|_| Error::Denied)?)
             .map_err(|_| Error::Denied)?;
-    key.verify_strict(&preimage(domain, &signed.statement)?, &signature)
-        .map_err(|_| Error::Denied)?;
+    let message = preimage(domain, &signed.statement)?;
+    verify_domain_separated(key, &message, &signature.to_bytes()).map_err(|_| Error::Denied)?;
     Ok(signed.statement)
 }
 /// Non-deserializable authenticated build. Only a real R3 Candidate can produce

@@ -5,7 +5,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
-coglet-common = { path = "../coglet-common", features = ["http-tls"] }
+coglet-common = { path = "../coglet-common", features = ["http-tls", "ed25519"] }
 serde_json = "1"
 sha2 = "0.10"
 ed25519-dalek = "2"

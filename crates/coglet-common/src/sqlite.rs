@@ -18,3 +18,8 @@ pub fn foreign_keys(db: &Connection) -> Result<()> {
 pub fn untrusted_schema(db: &Connection) -> Result<()> {
     db.execute_batch("PRAGMA trusted_schema=OFF;")
 }
+
+/// Rollback journal policy used by the vendor-session obligation journal.
+pub fn delete_full(db: &Connection) -> Result<()> {
+    db.execute_batch("PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL;")
+}

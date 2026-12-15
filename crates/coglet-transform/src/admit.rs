@@ -3,7 +3,7 @@
 //! current delegation/revocation/time, retaining evidence, and atomic signing/CAS.
 //! No function here turns caller-provided CI identity strings into authority.
 use crate::{CiQualification, PROFILE, Refuse, sha256_hex};
-use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
+use ed25519_dalek::{Signer, SigningKey, VerifyingKey};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GatePins {
@@ -285,10 +285,12 @@ pub fn admit_publication(
         .ok()
         .and_then(|b| b.try_into().ok())
         .ok_or(Refuse::Unauthenticated)?;
-    VerifyingKey::from_bytes(&issuer)
-        .map_err(|_| Refuse::Unauthenticated)?
-        .verify_strict(&preimage(&signed.statement), &Signature::from_bytes(&sig))
-        .map_err(|_| Refuse::Unauthenticated)?;
+    coglet_common::signing::verify_domain_separated(
+        &VerifyingKey::from_bytes(&issuer).map_err(|_| Refuse::Unauthenticated)?,
+        &preimage(&signed.statement),
+        &sig,
+    )
+    .map_err(|_| Refuse::Unauthenticated)?;
     let s = &signed.statement;
     if now.revoked
         || now.now_unix >= now.delegation_expires_at_unix
