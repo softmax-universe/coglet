@@ -63,6 +63,13 @@ fn replay<E: Engine>(engine: E, code: &[u8]) -> Vec<Vec<u8>> {
     };
     let module = engine.load(code, &limits()).unwrap();
     let mut h = host();
+    let mut install: coglet_recall::commands::Install =
+        serde_json::from_slice(&h.files[coglet_recall::INSTALL]).unwrap();
+    install.last_seen = true;
+    h.files.insert(
+        coglet_recall::INSTALL.into(),
+        serde_json::to_vec(&install).unwrap(),
+    );
     let mut states = vec![];
     let mut query = recall();
     query["embedding"] = json!("q");
@@ -74,7 +81,12 @@ fn replay<E: Engine>(engine: E, code: &[u8]) -> Vec<Vec<u8>> {
         query,
         json!({"op":"unbidden","text":"blue moon","tags":[],"embedding":null,"seed":42}),
         json!({"op":"forget_faded"}),
-        json!({"op":"unknown"}),
+        json!({"op":"look","thing":"chest","now":"full"}),
+        json!({"op":"look","thing":"chest","now":"empty"}),
+        json!({"op":"look","thing":"chest","now":"empty"}),
+        json!({"op":"look","thing":"chest","now":null}),
+        json!({"op":"look","thing":"chest","now":null}),
+        json!({"op":"look","thing":"chest"}),
     ];
     for (n, c) in commands.into_iter().enumerate() {
         let e = append(&mut h, c, if n >= 5 { 1000 * 86_400_000 } else { 0 });
@@ -110,7 +122,16 @@ fn replay<E: Engine>(engine: E, code: &[u8]) -> Vec<Vec<u8>> {
             let reply = serde_json::to_value(&s.replies).unwrap();
             assert_eq!(reply[0]["reply"]["hits"][0]["id"], "episode");
         }
-        if n == 4 {
+        if (6..=10).contains(&n) {
+            let reply = serde_json::to_value(&state(&h).replies).unwrap();
+            let expected = match n {
+                7 => json!({"thing":"chest","was":"full","now":"empty"}),
+                9 => json!({"thing":"chest","was":"empty","now":null}),
+                _ => json!(null),
+            };
+            assert_eq!(reply[0]["reply"], json!({"result":"diff","diff":expected}));
+        }
+        if n == 4 || n == 7 || n == 9 {
             // Duplicate wake: fresh instance, same committed bytes.
             let mut duplicate = wasi::Overlay::new(h.files.clone(), false);
             let input = StepInput {
@@ -139,9 +160,9 @@ fn compiled_replay_matches_state_and_replies() {
         "independent WAMR replay"
     );
     assert_eq!(wamr, replay(Wasmtime::default(), &code), "Wasmtime parity");
-    assert_eq!(wamr.len(), 7);
+    assert_eq!(wamr.len(), 12);
     eprintln!(
-        "7 compiled steps: WAMR replay + Wasmtime state/reply byte parity, {} qualified bytes",
+        "12 compiled steps: WAMR replay + Wasmtime state/reply byte parity, {} qualified bytes",
         code.len()
     );
 }
