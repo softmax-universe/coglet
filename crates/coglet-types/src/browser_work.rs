@@ -122,3 +122,150 @@ pub const REQUIRED_OPERATIONS: &[(&str, &str)] = &[
     ("browser.keep", "action"),
     ("browser.stopped", "event"),
 ];
+
+/// Byte-free identity in an episode. This is metadata, not disclosure authority.
+/// The private cache owner must verify the digest against its pixels separately.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct BrowserFrameRef {
+    frame_id: String,
+    sha256: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FrameRefFields {
+    frame_id: String,
+    sha256: String,
+}
+
+/// These local types do not change the frozen browser/intent/speech wire.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BrowserFrameError {
+    InvalidIdentity,
+    InvalidEpisode,
+    Expired,
+    Mismatched,
+}
+
+impl BrowserFrameRef {
+    pub fn new(frame_id: &str, sha256: &str) -> Result<Self, BrowserFrameError> {
+        if !hex(frame_id, 32) || !hex(sha256, 64) {
+            return Err(BrowserFrameError::InvalidIdentity);
+        }
+        Ok(Self {
+            frame_id: frame_id.into(),
+            sha256: sha256.into(),
+        })
+    }
+    pub fn frame_id(&self) -> &str {
+        &self.frame_id
+    }
+    pub fn sha256(&self) -> &str {
+        &self.sha256
+    }
+}
+
+// Refuse positional arrays as well as unknown map keys on every serde codec.
+fn closed_map<'de, D, T>(d: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    struct Object<T>(std::marker::PhantomData<T>);
+    impl<'de, T: Deserialize<'de>> serde::de::Visitor<'de> for Object<T> {
+        type Value = T;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a closed browser episode metadata map")
+        }
+        fn visit_map<M: serde::de::MapAccess<'de>>(self, map: M) -> Result<T, M::Error> {
+            T::deserialize(serde::de::value::MapAccessDeserializer::new(map))
+        }
+    }
+    d.deserialize_map(Object(std::marker::PhantomData))
+}
+
+impl<'de> Deserialize<'de> for BrowserFrameRef {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let fields: FrameRefFields = closed_map(d)?;
+        Self::new(&fields.frame_id, &fields.sha256)
+            .map_err(|_| serde::de::Error::custom("invalid browser frame identity"))
+    }
+}
+
+/// Local, immutable lease on private frame metadata, deliberately not serde.
+/// No pixels are accepted, retained or returned. The owner supplies a trusted
+/// monotonic clock in milliseconds and handles storage/retention independently.
+/// Matching this lease never grants permission to disclose or retain pixels.
+#[derive(Debug)]
+pub struct BrowserFrameHandle {
+    frame: BrowserFrameRef,
+    expires_at_ms: u64,
+}
+
+impl BrowserFrameHandle {
+    /// An absolute deadline in the owner's monotonic clock domain.
+    pub fn new(frame: BrowserFrameRef, expires_at_ms: u64) -> Self {
+        Self {
+            frame,
+            expires_at_ms,
+        }
+    }
+
+    /// Consumes the handle even on refusal; the exact deadline is expired.
+    /// Equality binds BOTH the cache id and its digest, never either alone.
+    pub fn resolve(
+        self,
+        expected: &BrowserFrameRef,
+        now_ms: u64,
+    ) -> Result<BrowserFrameRef, BrowserFrameError> {
+        if now_ms >= self.expires_at_ms {
+            return Err(BrowserFrameError::Expired);
+        }
+        if self.frame != *expected {
+            return Err(BrowserFrameError::Mismatched);
+        }
+        Ok(self.frame)
+    }
+}
+
+/// Minimal local episode frame index. It cannot carry pixels or extend leases.
+/// Rich task/request/outcome records remain with their existing owner.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct BrowserEpisodeRecord {
+    episode_id: String,
+    frames: Vec<BrowserFrameRef>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EpisodeFields {
+    episode_id: String,
+    frames: Vec<BrowserFrameRef>,
+}
+
+impl BrowserEpisodeRecord {
+    pub const MAX_FRAMES: usize = 256;
+    pub fn new(episode_id: &str, frames: Vec<BrowserFrameRef>) -> Result<Self, BrowserFrameError> {
+        if !hex(episode_id, 32) || frames.len() > Self::MAX_FRAMES {
+            return Err(BrowserFrameError::InvalidEpisode);
+        }
+        Ok(Self {
+            episode_id: episode_id.into(),
+            frames,
+        })
+    }
+    pub fn episode_id(&self) -> &str {
+        &self.episode_id
+    }
+    pub fn frames(&self) -> &[BrowserFrameRef] {
+        &self.frames
+    }
+}
+
+impl<'de> Deserialize<'de> for BrowserEpisodeRecord {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let fields: EpisodeFields = closed_map(d)?;
+        Self::new(&fields.episode_id, fields.frames)
+            .map_err(|_| serde::de::Error::custom("invalid browser episode frame index"))
+    }
+}
