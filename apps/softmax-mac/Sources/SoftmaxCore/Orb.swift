@@ -20,8 +20,9 @@ public enum OrbGeometry {
     public static func chatFrame(orb: CGRect, in screen: CGRect) -> CGRect {
         let width = min(408, screen.width)
         let height = min(548, screen.height)
-        return CGRect(x: min(max(orb.maxX - width, screen.minX), screen.maxX - width),
-                      y: min(max(orb.maxY + 12, screen.minY), screen.maxY - height),
+        let beside = orb.midX < screen.midX ? orb.maxX + 12 : orb.minX - width - 12
+        return CGRect(x: min(max(beside, screen.minX), screen.maxX - width),
+                      y: min(max(orb.midY - height / 2, screen.minY), screen.maxY - height),
                       width: width, height: height)
     }
 

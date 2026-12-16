@@ -31,6 +31,7 @@ the input schema, limits, examples and interpretation.
 | [cost tool-overhead](tool-overhead.md) | Supplied tool catalog token counts within a time window |
 | [replay](replay.md) | Context decisions under one ceiling or a comparison of two policies |
 | [journal-query](journal-query.md) | Public events in an explicitly exported ABI archive |
+| [narrator-reflect](narrator-reflect.md) | Recorded, range-bound reflections into caller-owned state and exact planning input |
 
 Reports go to stdout and diagnostics to stderr. Check the exit status before
 using results. Single-policy replay streams decisions as it reads and emits

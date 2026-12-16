@@ -23,6 +23,7 @@ pub mod prefix_compaction;
 pub mod projected_planning;
 pub mod recall_selection;
 pub mod recorded_choice;
+pub mod recorded_noul;
 pub mod recorded_score;
 pub mod reference;
 pub mod run_compaction;
@@ -35,6 +36,7 @@ pub mod surface;
 pub mod testing;
 pub mod tool_overhead;
 pub mod transport;
+pub mod unbidden_recall;
 pub mod weighted_score;
 
 pub use backend::{ActionRequest, Backend, BackendHealth, Native, ReadSnapshot, Sink};

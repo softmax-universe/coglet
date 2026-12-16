@@ -389,7 +389,7 @@ jobs:
           key: cargo-machete-0.9.1-${{ runner.os }}-${{ runner.arch }}
       - name: Install dependency auditor
         if: steps.machete-cache.outputs.cache-hit != 'true'
-        run: cargo install cargo-machete --version 0.9.1 --locked
+        run: cargo install cargo-machete --version 0.9.1 --locked --force
       - name: Audit unused dependencies (all nested Cargo projects)
         run: cargo machete
       - run: cargo fmt --all -- --check

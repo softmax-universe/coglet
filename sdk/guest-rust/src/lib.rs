@@ -16,6 +16,7 @@ pub mod paired_choice_eval;
 pub mod recall_reinforcement;
 pub mod recorded_score;
 pub mod score;
+pub mod skill_capsule;
 pub mod tool_deferral;
 pub mod tool_overhead;
 pub mod unbidden_recall;

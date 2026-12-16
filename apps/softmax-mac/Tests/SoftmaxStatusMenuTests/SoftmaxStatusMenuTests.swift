@@ -46,6 +46,25 @@ final class SoftmaxStatusMenuTests: XCTestCase {
     }
 
     @MainActor
+    func testOrbAndStandaloneFaceOwnIndependentVisibility() {
+        let model = ShellModel(testing: true)
+        let host = model.faceHost
+        host.setOrbVisible(true)
+        host.setVisible(true)
+        host.setVisible(false)
+        XCTAssertTrue(host.renderingActive)
+        XCTAssertFalse(host.visible)
+        host.setOrbVisible(false)
+        XCTAssertFalse(host.renderingActive)
+        host.setVisible(true)
+        host.setOrbVisible(true)
+        host.setOrbVisible(false)
+        XCTAssertTrue(host.renderingActive)
+        host.setVisible(false)
+        XCTAssertFalse(host.renderingActive)
+    }
+
+    @MainActor
     func testVoiceRouteAliasCanonicalizesToUnifiedConversation() {
         XCTAssertEqual(AppDelegate.canonicalAppRoute("chat", "voice"), "chat")
         XCTAssertEqual(AppDelegate.canonicalAppRoute("chat", "chat"), "chat")

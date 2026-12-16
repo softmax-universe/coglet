@@ -440,38 +440,7 @@ func capsuleEqual(a, b any) bool { return capsuleCanonical(a) == capsuleCanonica
 func capsuleDigest(v any) string {
 	return fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(capsuleCanonical(v))))
 }
-func capsuleString(s string) string {
-	// JSON.stringify leaves Unicode separators intact. Encode by rune rather
-	// than replacing escape substrings, which would corrupt literal \\u2028.
-	var b strings.Builder
-	b.WriteByte('"')
-	for _, r := range s {
-		switch r {
-		case '"', '\\':
-			b.WriteByte('\\')
-			b.WriteRune(r)
-		case '\b':
-			b.WriteString(`\b`)
-		case '\f':
-			b.WriteString(`\f`)
-		case '\n':
-			b.WriteString(`\n`)
-		case '\r':
-			b.WriteString(`\r`)
-		case 9:
-			b.WriteByte(92)
-			b.WriteByte('t')
-		default:
-			if r < 0x20 {
-				fmt.Fprintf(&b, `\u%04x`, r)
-			} else {
-				b.WriteRune(r)
-			}
-		}
-	}
-	b.WriteByte('"')
-	return b.String()
-}
+func capsuleString(s string) string { return string(appendJSONString(nil, s)) }
 
 // Canonical JSON follows the Node helper: sorted UTF-16 keys and JSON number
 // spelling. Hashes are content identities only, never signature verification.

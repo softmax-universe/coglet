@@ -84,6 +84,7 @@ pub enum Error {
     UnknownId,
     InvalidSchema,
     InvalidLogicalTime,
+    InvalidTokenCount,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -113,6 +114,136 @@ impl Projection<'_> {
     pub fn omitted_encoded_bytes(&self) -> usize {
         self.full_catalog_encoded_bytes - self.projected_encoded_bytes
     }
+}
+
+/// Token counts are bounded independently of the caller's tokenizer.
+pub const MAX_PREFIX_TOKENS: u64 = 1_000_000_000;
+
+/// One catalog exposure, suitable for appending to a caller-owned trace ledger.
+/// Counts describe this projection, not cumulative billing or measured cache hits.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct DeferralReport<'a> {
+    pub pin: Pin<'a>,
+    pub window_start: u64,
+    pub window_end: u64,
+    pub history_complete: bool,
+    /// Caller-asserted tokenizer/model/version; no tokenizer provenance is verified.
+    pub token_count_basis: String,
+    /// Counts of the entire encoded catalog sections, including framing.
+    pub full_prefix_tokens: u64,
+    pub emitted_prefix_tokens: u64,
+    /// Signed: tokenization can make a shorter byte string cost more tokens.
+    pub saved_prefix_tokens: i64,
+    /// Always None: an offline counter cannot establish actual provider savings.
+    pub measured_provider_savings: Option<u64>,
+    /// Stable tool ID order, including tools with zero observed invocations.
+    pub tools: Vec<ToolCost<'a>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ToolCost<'a> {
+    pub id: &'a str,
+    pub name: &'a str,
+    pub observed_invocations: u64,
+    /// Unknown when history is incomplete, even if observed_invocations is zero.
+    pub unused_in_window: Option<bool>,
+    pub deferred: bool,
+    /// Counts of isolated entry JSON; not additive across tokenizer boundaries.
+    pub full_entry_tokens: u64,
+    pub emitted_entry_tokens: u64,
+    pub saved_entry_tokens: i64,
+}
+
+/// Project and report atomically using a caller-owned deterministic offline token
+/// counter. The counter receives exact JSON bytes, not schema-byte estimates.
+/// It is called only after all catalog/history/request validation succeeds.
+///
+/// The serializable report is separate from `Projection::encoded`: recording it
+/// does not alter prompt bytes, catalog schemas, invocation history or replay
+/// state. Persist it outside the replay state hash. No I/O or model calls occur
+/// here; the caller must keep the counter pure and label its counting basis.
+/// Whole-prefix savings need not equal summed isolated-entry savings (BPE merges
+/// can cross entry boundaries). Explicit loads are new exposures: include their
+/// tokens separately when computing multi-step net savings.
+#[allow(clippy::too_many_arguments)]
+pub fn project_with_report<'a>(
+    catalog: GrantedCatalog<'a>,
+    expected: Pin<'_>,
+    history: History<'_>,
+    requested: &[&str],
+    logical_time: u64,
+    previous_logical_time: Option<u64>,
+    limits: Limits,
+    token_count_basis: &str,
+    mut count_tokens: impl FnMut(&[u8]) -> u64,
+) -> Result<(Projection<'a>, DeferralReport<'a>), Error> {
+    // Bound the only extra variable-sized input before copying it into the report.
+    if token_count_basis.len() > 256 {
+        return Err(Error::LimitExceeded);
+    }
+    identity(token_count_basis)?;
+    let projection = project(
+        catalog,
+        expected,
+        history,
+        requested,
+        logical_time,
+        previous_logical_time,
+        limits,
+    )?;
+    let mut count = |bytes: &[u8]| {
+        let tokens = count_tokens(bytes);
+        if tokens > MAX_PREFIX_TOKENS {
+            Err(Error::InvalidTokenCount)
+        } else {
+            Ok(tokens)
+        }
+    };
+    // Reuse the validated source catalog, never public/mutable Projection fields
+    // supplied by a caller. Full rendering retains the same pin/order/framing.
+    let sorted: BTreeMap<_, _> = catalog.tools.iter().map(|t| (t.id, t)).collect();
+    let full = render(catalog.pin, sorted.values().copied(), |_| true, limits)?;
+    let full_prefix_tokens = count(&full.encoded)?;
+    let emitted_prefix_tokens = count(&projection.encoded)?;
+    let mut invocations = BTreeMap::<&str, u64>::new();
+    for invocation in history.invocations {
+        *invocations.entry(invocation.tool_id).or_default() += 1;
+    }
+    let mut rows = Vec::with_capacity(projection.entries.len());
+    for entry in &projection.entries {
+        let tool = sorted[entry.id];
+        let deferred = entry.schema_json.is_none();
+        let full_entry_tokens = count(&entry_bytes(tool, true))?;
+        let emitted_entry_tokens = if deferred {
+            count(&entry_bytes(tool, false))?
+        } else {
+            full_entry_tokens
+        };
+        let observed_invocations = invocations.get(entry.id).copied().unwrap_or(0);
+        rows.push(ToolCost {
+            id: entry.id,
+            name: entry.name,
+            observed_invocations,
+            unused_in_window: history.complete.then_some(observed_invocations == 0),
+            deferred,
+            full_entry_tokens,
+            emitted_entry_tokens,
+            saved_entry_tokens: full_entry_tokens as i64 - emitted_entry_tokens as i64,
+        });
+    }
+    let report = DeferralReport {
+        pin: catalog.pin,
+        window_start: history.window_start,
+        window_end: history.window_end,
+        history_complete: history.complete,
+        token_count_basis: token_count_basis.to_owned(),
+        full_prefix_tokens,
+        emitted_prefix_tokens,
+        saved_prefix_tokens: full_prefix_tokens as i64 - emitted_prefix_tokens as i64,
+        measured_provider_savings: None,
+        tools: rows,
+    };
+    Ok((projection, report))
 }
 
 fn bounded(value: usize, cap: usize) -> bool {
