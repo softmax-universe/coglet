@@ -22,27 +22,35 @@ public enum HubConversationEvent: Sendable {
     public private(set) var turn: String?
     private var next: UInt64 = 0
     private var final = false
+    private var pending: [(text: String, chunk: UInt64, final: Bool)] = []
+    private var playing = false
     public var onFailure: (() -> Void)?
     public init(speech: RuntimeSpeechPlayback, driver: any FaceDriver) {
         self.speech = speech; self.driver = driver
     }
     public func begin(_ id: String) { stop(); turn = id; next = 0; final = false }
-    public func stop() { turn = nil; speech.stop(); driver.reset() }
+    public func stop() { turn = nil; pending = []; playing = false; speech.stop(); driver.reset() }
     public func receive(_ event: HubConversationEvent) {
         switch event {
         case .speech(let id, let text, let chunk, let end):
             guard id == turn else { return }
-            guard !final, chunk == next, chunk < 64 else { fail(); return }
+            guard !final, chunk == next, chunk < 64, !text.isEmpty, text.utf8.count <= 4096 else { fail(); return }
             next += 1; final = end
-            speech.enqueue(text: text, stream: id, chunk: chunk, final: end) { [weak self] error in
-                guard let self, self.turn == id else { return }
-                if error != nil { self.fail() }
-            }
+            pending.append((text, chunk, end)); feed()
         case .mood(let id, let name, let intensity, let duration):
             guard id == turn else { return }
             do { try driver.setExpression(name, intensity: intensity, durationMS: duration) }
             catch { fail() }
         case .failed(let id): if id == turn { fail() }
+        }
+    }
+    private func feed() {
+        guard !playing, let id = turn, !pending.isEmpty else { return }
+        let item = pending.removeFirst(); playing = true
+        speech.enqueue(text: item.text, stream: id, chunk: item.chunk, final: item.final) { [weak self] error in
+            guard let self, self.turn == id else { return }
+            self.playing = false
+            if error != nil { self.fail() } else { self.feed() }
         }
     }
     private func fail() { stop(); onFailure?() }

@@ -11,7 +11,8 @@ extension ShellModel {
     /// visibly; they must never cause a turn to run locally or be replayed later.
     func deliverConversation(_ text: String, source: ConversationSource, generation: UInt64) async throws {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.utf8.count <= 4096 else { throw HubError.unavailable }
-        if let connection = hubConnection, connection.pairing != nil {
+        guard let connection = hubConnection, connection.destination != .unknown else { throw HubError.unavailable }
+        if connection.destination == .remote {
             cancelHubConversation()
             let id = UUID().uuidString.lowercased()
             faceHost.hubConversation.begin(id)
@@ -19,8 +20,7 @@ extension ShellModel {
             do { try connection.conversationTurn(text: text, turnID: id, source: source) }
             catch { faceHost.hubConversation.stop(); throw error }
         } else {
-            await runtime.submitTranscript(text, generation: generation)
-            if runtime.state == .error { throw HubError.unavailable }
+            guard await runtime.submitTranscript(text, generation: generation) else { throw HubError.unavailable }
         }
     }
 }

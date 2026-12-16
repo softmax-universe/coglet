@@ -220,15 +220,13 @@ struct ConversationView: View {
                             }
                             draft = text
                         })
-                CogletButton("Send", id: "chat.send", registry: model.appControls, window: "chat", route: "chat",
-                    failure: model.appControlFailure) {
+                CogletAsyncButton("Send", id: "chat.send", registry: model.appControls, window: "chat", route: "chat",
+                    failure: model.appControlFailure,
+                    userFailure: { model.message = "Message could not be delivered." }) { context in
                         let text = draft
-                        Task { @MainActor in
-                            do {
-                                try await model.deliverConversation(text, source: .text, generation: model.runtime.generation)
-                                if draft == text { draft = "" }
-                            } catch { model.message = "Message could not be delivered to the router." }
-                        }
+                        try await ConversationSendCommand.run(context: context, deliver: {
+                            try await model.deliverConversation(text, source: .text, generation: model.runtime.generation)
+                        }, didDeliver: { if draft == text { draft = "" } })
                     }.disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 Divider()
                 Text("Push-to-talk · \(model.hotkeyName)")

@@ -26,6 +26,7 @@ public final class HubEnrollmentLifetime {
 
 public enum HubLinkEvent: Sendable { case ready(device: String), connected, offline, failed }
 public enum HubConnectionState: String, Sendable { case offline, connecting, connected }
+public enum HubDestination: Equatable, Sendable { case unknown, local, remote }
 @MainActor
 public protocol HubLink: AnyObject {
     func start(key: Data, event: @escaping (HubLinkEvent) -> Void) throws
@@ -38,6 +39,7 @@ public final class HubConnection {
     public private(set) var state: HubConnectionState = .offline
     public private(set) var deviceID: String?
     public private(set) var pairing: HubPairing?
+    public private(set) var destination: HubDestination = .unknown
     public private(set) var errorMessage: String?
     /// Shared projection of the Settings sign-out action's visibility.
     public var canSignOut: Bool { deviceID != nil || pairing != nil || errorMessage != nil }
@@ -77,8 +79,10 @@ public final class HubConnection {
         let current = generation
         errorMessage = nil
         do {
-            let key = try account.identity()
+            destination = pairing == nil ? .unknown : .remote
             pairing = try account.store.loadHub()?.withoutInvite
+            destination = pairing == nil ? .local : .remote
+            let key = try account.identity()
             running = true
             try link.start(key: key) { [weak self] event in
                 guard let self, self.running, self.generation == current else { return }
@@ -211,7 +215,7 @@ public final class HubConnection {
                 // never re-arms its failed attempt as background work.
                 do { try command.authorize() }
                 catch { finishReconnect(id: id, error: error); return }
-                pairing = command.target.withoutInvite; state = .connected; attempts = 0; errorMessage = nil
+                pairing = command.target.withoutInvite; destination = .remote; state = .connected; attempts = 0; errorMessage = nil
                 // Keep this exact generation as the normal live connection.
                 reconnectCommand = nil
                 command.completion.resume()
@@ -245,7 +249,7 @@ public final class HubConnection {
             guard let target = pending ?? pairing else { return }
             do {
                 try account.store.saveHub(target.withoutInvite)
-                pairing = target.withoutInvite; pending = nil
+                pairing = target.withoutInvite; pending = nil; destination = .remote
                 state = .connected; attempts = 0; errorMessage = nil
             } catch {
                 // Keep the pending invitation only in memory for ambiguous-success recovery.
@@ -289,7 +293,7 @@ public final class HubConnection {
         retry?.cancel(); retry = nil
         stopLink(); pending = nil; state = .offline
         // Keep deviceID until cleanup succeeds so the UI's Sign out stays reachable for retry.
-        do { try account.signOut(); pairing = nil; deviceID = nil; errorMessage = nil }
+        do { try account.signOut(); pairing = nil; destination = .local; deviceID = nil; errorMessage = nil }
         catch {
             errorMessage = "Sign out could not remove local identity or hub data. Try again."
             changed?()

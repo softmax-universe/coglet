@@ -14,6 +14,35 @@ import FaceMac
     func stop() -> [PCMFrame] { [] }
 }
 final class HubConversationPlaybackTests: XCTestCase {
+    @MainActor func testFullBurstDrainsOneAtATimeAndCancellationDiscardsBuffer() {
+        let ptt = PushToTalk(keys: ConversationKeys(), audio: ConversationCapture())
+        let synth = BridgeTestSynthesis(), device = BridgeTestDevice()
+        let player = RuntimeSpeechPlayback(session: FacePlaybackSession(ptt: ptt, speech: FaceSpeechSink(device: device)), synthesis: synth)
+        let conversation = HubConversationPlayback(speech: player, driver: LocalFaceDriver())
+        var failures = 0; conversation.onFailure = { failures += 1 }
+        conversation.begin("burst")
+        for chunk in 0..<64 { conversation.receive(.speech(turn: "burst", text: "chunk", chunk: UInt64(chunk), final: chunk == 63)) }
+        XCTAssertEqual(synth.completions.count, 1); XCTAssertEqual(failures, 0)
+        let frame = PCMFrame(samples: [0.1], sampleRate: 16000, timestamp: 0)
+        for chunk in 0..<64 {
+            XCTAssertEqual(synth.completions.count, chunk + 1)
+            synth.completions[chunk](.success([frame]))
+            device.renderedFrames = Int64(chunk + 1); device.callbacks[chunk]()
+        }
+        XCTAssertEqual(device.scheduled, 64); XCTAssertEqual(failures, 0)
+        conversation.receive(.speech(turn: "burst", text: "replay", chunk: 0, final: true))
+        XCTAssertEqual(failures, 1); XCTAssertEqual(synth.completions.count, 64)
+        conversation.begin("cancel")
+        for chunk in 0..<64 { conversation.receive(.speech(turn: "cancel", text: "discard", chunk: UInt64(chunk), final: chunk == 63)) }
+        conversation.stop(); conversation.begin("replacement")
+        synth.completions[64](.success([frame]))
+        XCTAssertEqual(device.scheduled, 64); XCTAssertEqual(synth.completions.count, 65)
+        conversation.receive(.speech(turn: "cancel", text: "late", chunk: 0, final: true))
+        XCTAssertEqual(synth.completions.count, 65)
+        conversation.receive(.speech(turn: "replacement", text: "new", chunk: 0, final: true))
+        XCTAssertEqual(synth.completions.count, 66)
+        conversation.stop()
+    }
     @MainActor func testCorrelatedChunksPlayAndMoodReachesDriver() throws {
         let ptt = PushToTalk(keys: ConversationKeys(), audio: ConversationCapture())
         let synth = BridgeTestSynthesis(), device = BridgeTestDevice(), driver = LocalFaceDriver()

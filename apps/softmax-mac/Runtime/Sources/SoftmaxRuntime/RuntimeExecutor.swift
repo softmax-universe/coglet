@@ -700,8 +700,8 @@ actor RuntimeExecutor {
         catch { cleanup(); throw error }
     }
     func transcript(_ text: String, generation expected: UInt64, outputEpoch: UInt64,
-                    browserLifetime: BrowserTaskLifetime? = nil) throws -> [RuntimeAction] {
-        guard generation == expected else { return [] }
+                    browserLifetime: BrowserTaskLifetime? = nil) throws -> (accepted: Bool, actions: [RuntimeAction]) {
+        guard generation == expected else { return (false, []) }
         guard let session, let token else { throw HostFailure("Runtime not connected") }
         do {
             // Drain old guest output while reflex cancellation is still fenced.
@@ -710,21 +710,21 @@ actor RuntimeExecutor {
             #if COGLET_RUNTIME_TEST_HOOKS
             tracePump("transcript resume=\(resumed) requested=\(outputEpoch) actual=\(sink.output.epoch)")
             #endif
-            guard resumed else { return [] }
+            guard resumed else { return (false, []) }
             let utterance = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
             func publish() throws -> Bool {
                 guard try session.publishObservation(token, kind: "speech.start", payload: .record([("utterance", .text(utterance)), ("position_ms", .unsigned(0))])) else { throw HostFailure("Speech grant expired or revoked") }
                 guard try session.publishObservation(token, kind: "speech.end", payload: .record([("utterance", .text(utterance)), ("revision", .unsigned(1)), ("text", .text(text)), ("position_ms", .unsigned(0))])) else { throw HostFailure("Speech grant expired or revoked") }
                 return true
             }
-            guard browserLifetime?.isInputCurrent != false else { return [] }
+            guard browserLifetime?.isInputCurrent != false else { return (false, []) }
             _ = try publish()
             // An admitted input may race terminal after it queued frames, but
             // this scheduled stream can NEVER acquire a successor lifetime.
             // Its mailbox immediately refuses all later browser effects.
-            guard browserLifetime?.isInputCurrent != false else { return [] }
+            guard browserLifetime?.isInputCurrent != false else { return (true, []) }
             try pumpSettled(session)
-            return drainFaceActions()
+            return (true, drainFaceActions())
         } catch { cleanup(); log("runtime speech delivery fault"); throw error }
     }
     func speechObservation(kind: String, payload: CBORValue, providerGeneration: String, generation expected: UInt64, outputEpoch: UInt64) throws -> (Bool, [RuntimeAction]) {

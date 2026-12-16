@@ -38,12 +38,18 @@ async fn reply(
         .send()
         .await?
         .error_for_status()?;
+    if !stream.status().is_success() {
+        return Err("companion stream status".into());
+    }
     let response = client
         .post(format!("{base}/api/chat"))
         .json(&json!({"text":text,"turn_id":turn_id,"source":source}))
         .send()
         .await?
         .error_for_status()?;
+    if !response.status().is_success() {
+        return Err("companion chat status".into());
+    }
     drop(response);
     let mut pending = Vec::new();
     let mut next = 0;

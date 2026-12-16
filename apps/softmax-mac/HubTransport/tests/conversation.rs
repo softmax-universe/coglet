@@ -144,6 +144,56 @@ async fn unsupported_version_is_refused_before_turn() {
 }
 
 #[tokio::test]
+async fn companion_rejects_get_and_post_redirects_without_following_or_emitting_speech() {
+    use tokio::io::AsyncReadExt;
+    tokio::time::timeout(Duration::from_secs(20), async {
+        for redirect_get in [true, false] {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let base = format!("http://{}", listener.local_addr().unwrap());
+            let http = tokio::spawn(async move {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut head = Vec::new();
+                while !head.ends_with(b"\r\n\r\n") { head.push(stream.read_u8().await.unwrap()); }
+                assert!(head.starts_with(b"GET /api/stream?"));
+                let redirect = b"HTTP/1.1 307 Temporary Redirect\r\nLocation: /redirected\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                if redirect_get {
+                    stream.write_all(redirect).await.unwrap();
+                } else {
+                    stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n").await.unwrap();
+                    let (mut chat, _) = listener.accept().await.unwrap();
+                    head.clear();
+                    while !head.ends_with(b"\r\n\r\n") { head.push(chat.read_u8().await.unwrap()); }
+                    assert!(head.starts_with(b"POST /api/chat "));
+                    let head = String::from_utf8(head).unwrap();
+                    let length: usize = head.lines().find_map(|line| line.to_lowercase().strip_prefix("content-length:").map(|value| value.trim().parse().unwrap())).unwrap();
+                    let mut body = vec![0; length]; chat.read_exact(&mut body).await.unwrap();
+                    chat.write_all(redirect).await.unwrap();
+                    let speech = Message::SpeechReply { turn_id: "redirect".into(), text: "must not play".into(), chunk: 0, final_chunk: true };
+                    let line = format!("data: {}\n\n", serde_json::to_string(&speech).unwrap());
+                    stream.write_all(line.as_bytes()).await.ok();
+                }
+                assert!(tokio::time::timeout(Duration::from_millis(250), listener.accept()).await.is_err(), "redirect or GET refusal must not initiate another HTTP request");
+            });
+            let router = endpoint().await;
+            let device = endpoint().await;
+            let server = router.clone();
+            let pin = device.id();
+            let serving = tokio::spawn(async move {
+                let connection = server.accept().await.unwrap().await.unwrap();
+                let _ = companion::serve(connection, pin, &base).await;
+            });
+            let mut connection = Conversation::connect(&device, router.addr()).await.unwrap();
+            conversation::write(&mut connection.send, &Message::ConversationTurn {
+                turn_id: "redirect".into(), text: "question".into(), source: Source::Text,
+            }).await.unwrap();
+            assert_eq!(connection.next().await, Some(Message::ConversationError { turn_id: "redirect".into() }));
+            http.await.unwrap();
+            drop(connection); device.close().await; router.close().await; serving.abort();
+        }
+    }).await.unwrap();
+}
+
+#[tokio::test]
 async fn bridge_command_pairing_and_real_http_companion_roundtrip() {
     use tokio::io::AsyncReadExt;
     tokio::time::timeout(Duration::from_secs(20), async {

@@ -3,6 +3,27 @@ import XCTest
 
 @MainActor
 final class HubConnectionTests: XCTestCase {
+    func testStartupDestinationSurvivesIdentityFailureAndRefusesUnknownStorage() throws {
+        let store = MemoryHubStore(), link = FakeHubLink()
+        store.hub = try HubPairing.parse(#"{"name":"Stored router","hub":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","addresses":["127.0.0.1:1234"]}"#)
+        store.fail = true
+        let hub = HubConnection(account: HubAccount(store: store), link: link)
+        XCTAssertEqual(hub.destination, .unknown)
+        hub.start()
+        XCTAssertEqual(hub.destination, .remote); XCTAssertNotNil(hub.pairing)
+        XCTAssertEqual(link.starts, 0); XCTAssertNotNil(hub.errorMessage)
+        hub.stop(); store.failHubLoad = true
+        hub.start()
+        XCTAssertEqual(hub.destination, .remote)
+        hub.stop()
+        let unknown = HubConnection(account: HubAccount(store: store), link: link)
+        unknown.start()
+        XCTAssertEqual(unknown.destination, .unknown); XCTAssertNotNil(unknown.errorMessage)
+        unknown.stop(); store.failHubLoad = false; store.hub = nil
+        unknown.start()
+        XCTAssertEqual(unknown.destination, .local)
+        unknown.stop()
+    }
     func testFailedExplicitReconnectRestoresBackgroundRecoveryWithoutOldAuthority() async throws {
         for failure in [HubLinkEvent.offline, .failed] {
             let store = MemoryHubStore(), link = FakeHubLink()
@@ -287,11 +308,12 @@ final class HubConnectionTests: XCTestCase {
 final class MemoryHubStore: HubStore {
     var key: Data?, hub: HubPairing?, fail = false
     var failHubSave = false
+    var failHubLoad = false
     var didLoadKey: (() -> Void)?
     func loadKey() throws -> Data? { if fail { throw HubError.storage }; didLoadKey?(); return key }
     func saveKey(_ value: Data) throws { if fail { throw HubError.storage }; key = value }
     func deleteKey() throws { if fail { throw HubError.storage }; key = nil }
-    func loadHub() throws -> HubPairing? { hub }
+    func loadHub() throws -> HubPairing? { if failHubLoad { throw HubError.storage }; return hub }
     func saveHub(_ value: HubPairing?) throws { if failHubSave { throw HubError.storage }; hub = value }
 }
 @MainActor

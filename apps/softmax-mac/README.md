@@ -374,11 +374,15 @@ The normative contract is `spec/capabilities/browser-mcp-macos.md` section 1.
 ### Paired conversations and local companion bridge
 
 Final on-device ASR and conversation **Send** go to the paired router when one
-is saved. Unpaired input uses the app's local runtime. A paired router that is
+is saved. Only confirmed unpaired input uses the app's local runtime; unreadable
+destination storage fails closed, including before device identity loads. A paired router that is
 old or offline reports failure; turns are never queued, retried or redirected
 locally. Barge-in, Face dismissal and sign-out retire output and cancel the turn.
 Speech replies use the shared FaceHost synthesis/playback queue; mood uses its
 FaceDriver, including the floating Babybear projection.
+Conversation playback buffers up to 64 chunks and admits the next only after
+native playback completion. Send reports delivery refusal, not just task creation;
+busy, stopped or stale-generation local runtime submissions are refused.
 
 The app-private transport is separate from frozen `coglet/hub/0`: authenticated
 QUIC ALPN `softmax/conversation/1`, one bidirectional stream per connection,
@@ -419,7 +423,7 @@ provider key, general router authority or persistent conversation history.
 This command is the companion bridge, not a new `coglet-hub` wire method.
 
 The companion HTTP contract is GET `/api/stream?turn_id=ID` (SSE; flush response
-headers immediately), then POST `/api/chat` with JSON
+headers immediately, returning 2xx), then POST `/api/chat` with JSON
 `{"text":"...","turn_id":"ID","source":"text"}` (or `voice`), returning 2xx.
 Each SSE `data:` line contains one complete `speech_reply` or `face_mood` JSON
 message above. End with a final speech chunk. The bridge validates correlation,
