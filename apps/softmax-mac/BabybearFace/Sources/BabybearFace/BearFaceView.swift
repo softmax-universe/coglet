@@ -78,12 +78,15 @@ public struct BearBeat: Equatable, Sendable {
 final class BeatMemo { var seq: Int? }
 
 enum BearFacePresentation {
-    static func strength(_ pose: BearPose, intensity: Double, library: BearLibrary, time: Double) -> BearPose {
+    static func strength(_ pose: BearPose, intensity: Double, library: BearLibrary, time: Double, mouthLevel: Double? = nil) -> BearPose {
         guard intensity < 1 else { return pose }
         let neutral = BearFaceRig.pose(library.resolve("idle"), time, nil)
         var result = pose
         for key in BearPose.blended {
             result[keyPath: key] = neutral[keyPath: key] + (pose[keyPath: key] - neutral[keyPath: key]) * intensity
+        }
+        if let mouthLevel, mouthLevel > 0 {
+            result.mo = pose.mo; result.mw = pose.mw; result.mouth = pose.mouth
         }
         return result
     }
@@ -220,7 +223,7 @@ public struct BearFaceView: View {
 
     @ViewBuilder func face(_ kind: BearRenderer, now: Double) -> some View {
         let frame = BearFacePresentation.strength(player.frame(expression, now: now, level: mouthLevel), intensity: intensity,
-                                                   library: .shared, time: now)
+                                                   library: .shared, time: now, mouthLevel: mouthLevel)
         let p = FloatingBearStyle.pose(BearFacePresentation.pose(frame), mode: floating)
         switch kind {
         #if canImport(Metal) && canImport(MetalKit) && !os(watchOS)
@@ -292,7 +295,7 @@ public struct BearFaceFrame: View {
 
     public var body: some View {
         let frame = BearFacePresentation.strength(BearFaceRig.pose(library.resolve(expression), time, mouthLevel),
-                                                   intensity: intensity, library: library, time: time)
+                                                   intensity: intensity, library: library, time: time, mouthLevel: mouthLevel)
         let pose = FloatingBearStyle.pose(BearFacePresentation.pose(frame), mode: floating)
         GeometryReader { geo in
             let side = min(geo.size.width, geo.size.height)

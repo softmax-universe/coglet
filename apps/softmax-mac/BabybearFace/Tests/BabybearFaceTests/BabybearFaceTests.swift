@@ -25,6 +25,11 @@ final class BabybearFaceTests: XCTestCase {
             let quiet = BearFaceRig.pose(expression, 0.5, 0)
             let loud = BearFaceRig.pose(expression, 0.5, 1)
             XCTAssertGreaterThan(loud.mo, quiet.mo, name)
+            for intensity in [0.0, 0.5, 1.0] {
+                let composed = BearFacePresentation.strength(loud, intensity: intensity,
+                    library: .shared, time: 0.5, mouthLevel: 1)
+                XCTAssertEqual(composed.mo, loud.mo, "\(name) at \(intensity)")
+            }
         }
     }
 
