@@ -1,0 +1,7 @@
+{"reader":"reader-a","thing":"lamp","state":"off","sequence":0}
+{"reader":"reader-a","thing":"lamp","state":"off","sequence":1}
+{"reader":"reader-b","thing":"lamp","state":"on","sequence":2}
+{"reader":"reader-a","thing":"lamp","state":"on","sequence":3}
+{"reader":"reader-a","thing":"lamp","state":null,"sequence":4}
+{"reader":"reader-a","thing":"lamp","state":null,"sequence":5}
+{"reader":"reader-a","thing":"lamp","state":"off","sequence":6}

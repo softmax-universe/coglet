@@ -206,35 +206,8 @@ func (d *NarratorDiary) Recent(n int) []NarratorDiaryEntry {
 
 // diaryQuote matches serde_json string encoding (no HTML or U+2028 escaping).
 // All callers validate UTF-8 before storing strings.
-func diaryQuote(s string) string {
-	var b strings.Builder
-	b.WriteByte('"')
-	for _, r := range s {
-		switch r {
-		case '"', '\\':
-			b.WriteByte('\\')
-			b.WriteRune(r)
-		case '\b':
-			b.WriteString(`\b`)
-		case '\t':
-			b.WriteString(`\t`)
-		case '\n':
-			b.WriteString(`\n`)
-		case '\f':
-			b.WriteString(`\f`)
-		case '\r':
-			b.WriteString(`\r`)
-		default:
-			if r < 0x20 {
-				fmt.Fprintf(&b, `\u%04x`, r)
-			} else {
-				b.WriteRune(r)
-			}
-		}
-	}
-	b.WriteByte('"')
-	return b.String()
-}
+func diaryQuote(s string) string { return string(appendJSONString(nil, s)) }
+
 func (e NarratorDiaryEntry) canonical() string {
 	return `{"index":` + strconv.FormatUint(e.Index, 10) + `,"run_id":` + diaryQuote(e.RunID) + `,"coglet":` + diaryQuote(e.Coglet) + `,"at_ms":` + strconv.FormatUint(e.AtMS, 10) + `,"text":` + diaryQuote(e.Text) + `,"digest":` + diaryQuote(e.Digest) + `}`
 }

@@ -63,6 +63,32 @@ both rows and `now_ms` unchanged. `snapshot()` returns immutable rows sorted
 by reader and thing for deterministic inspection/replay, not a persistence
 format. `len(table)` counts retained rows. The caller serializes access.
 
+For an atomic group, use explicit `Observation` records (plain list or tuple,
+up to 256). Each carries its own `now_ms`; duplicate reader/thing pairs refuse.
+Results are immutable `ReaderDiff(reader, diff)` records in observation order,
+with initial/unchanged/unknown-absent observations omitted:
+
+```python
+from coglet_surface.last_seen import Observation, OutputLimits
+
+changes = table.observe_batch([
+    Observation('ann', 'Chest', 'empty', 6),
+    Observation('bob', 'Chest', None, 6),
+], OutputLimits(diffs=2, text_bytes=1024))
+assert [change.reader for change in changes] == ['ann', 'bob']
+```
+
+`OutputLimits` defaults to 256 diffs and 1,114,112 UTF-8 text bytes (the hard
+maxima). Tighter inclusive bounds may be zero; limits must be exact integers.
+Bytes sum reader, thing, was, and present now text, not rendered prose or
+serialization overhead. All input, capacity, clock, and output checks finish on
+a staged bounded table before rows or clock commit. A late refusal preserves
+the whole original table. Empty batches leave the clock alone. Capacity is
+checked in input order, so remove before adding at capacity. Omission never
+means disappearance. Unknown input/container types and invalid UTF-8 refuse
+with `ValueError`; mappings, tuples standing in for records, and generators are
+not coerced. `look` retains its existing single-observation API and semantics.
+
 Reader labels are not authenticated identities; the table is not authority and
 does not enforce visibility or permissions. It has no transport, persistence,
 model calls, ranking, or integration with Surface grants.

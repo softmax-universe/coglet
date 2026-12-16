@@ -79,6 +79,33 @@ Named acceptance in the same `dev_surface` target:
 `scrub_rejects_negative_fractional_out_of_range_and_unknown_arguments`, and
 `scrubbed_branch_replay_ai_metadata_rows_equal`.
 
+### Private cross-process recordings
+
+The supervisor may add `--checkpoint-out PRIVATE_RECORDING.json` to publish a
+checkpoint after each successful `load`, `scrub`, or committed `force_think`.
+Publication uses an owner-only temporary file and atomic same-directory rename;
+verification, size or write failures preserve the previous recording and session
+head. A scrub publishes only the selected prefix, never the discarded future.
+EOF needs no extra save command. No checkpoint is written for an unloaded session.
+
+Start another process with the same `--fixture`, `--dev-grant`, and
+`--resume PRIVATE_RECORDING.json`. Resume compares the complete parsed fixture
+(including private mock inputs), independently replays every committed record,
+and reconstructs a resumable runtime before adoption. It refuses malformed,
+nonprivate, oversized, noncommitted, altered or mismatched recordings. This is a
+local recording format, not a frozen trace/wire contract or a signed archive;
+a SHA-256 checksum detects edits, and replay verifies consistency against the
+supervisor's fixture, not the provenance of
+another local writer. Paths are supervisor CLI options only, never MCP arguments.
+Checkpoints contain private fixture and record bytes; do not publish them as AI
+metadata. Both checkpoint and trace remain bounded to 16 MiB and 32 steps; the
+128-call control journal is process-local and not restored. Reusing the resume
+path as `--checkpoint-out` continues publication; omitting output is read-only.
+
+Named acceptance: `cargo test --locked -p coglet-cli --test dev_checkpoint`,
+including `checkpoint_survives_eof_and_resumes_in_new_process` and
+`resumed_force_think_matches_uninterrupted_recording` (real subprocesses).
+
 The bounded mock slice is shipped. The broader source idea remains open:
 multi-client Console hub, arbitrary world snapshots, production scrubbing,
 actions/config, teleport/kill and typed reason/plan/spend fields are not shipped.

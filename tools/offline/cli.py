@@ -4,13 +4,16 @@ import argparse
 import sys
 
 from . import box, calibration, composite, eval as paired, noul_screen, order
-from . import compare, prefix_cache, query, replay, step, tool_overhead
+from . import compare, narrator_reflect, prefix_cache, query, replay, step, tool_overhead
 from .common import InputError, format_json
 
 
 class Parser(argparse.ArgumentParser):
     def error(self, message):
         # Even unknown options can contain private paths or input fragments.
+        if self.get_default("label") == "narrator-reflect":
+            from .narrator_reflect import Invalid
+            raise Invalid("invalid_arguments")
         if self.get_default("run") is prefix_cache.run:
             raise prefix_cache.Invalid("invalid_arguments")
         super().error(message)
@@ -50,6 +53,7 @@ def parser():
         p.add_argument("--ceiling-" + name, type=int, choices=range(1, 101), metavar="1..100")
 
     add(commands, "journal-query", query)
+    add(commands, "narrator-reflect", narrator_reflect)
     return root
 
 
@@ -78,6 +82,9 @@ def main(argv=None):
         args, extra = parser().parse_known_args(argv)
         if extra:
             args.parser.error("unrecognized arguments: " + " ".join(extra))
+    except narrator_reflect.Invalid:
+        print("narrator-reflect: invalid_arguments", file=sys.stderr)
+        return 2
     except InputError as error:
         # Noul's threshold action rejects malformed values before opening files.
         print(f"noul-screen: {error}", file=sys.stderr)

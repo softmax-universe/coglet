@@ -64,6 +64,9 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         }
         let nativeOrbOwners: [OrbOwner]
         let presentationFixtureEnabled: Bool
+        let faceState: String
+        let faceLevel: Double
+        let faceStatus: String?
         let snapshot: Data?
         let unqualifiedModal: Bool
     }
@@ -828,13 +831,14 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         orbButton.click()
         let chat = app.dialogs["Softmax Conversation"]
         try captureCoverage(scope: chat, owner: "chat", route: "chat", tag: "chat",
-            sentinel: chat.textViews["Message draft"], anchors: ["chat.draft", "chat.send", "chat.voice.talk", "chat.voice.stop"],
+            sentinel: chat.textViews["Message draft"], anchors: ["chat.draft", "chat.send", "chat.voice.talk"],
             expecting: ["chat.voice.talk": (role: "button", verbs: ["press"], sensitive: true),
                         "chat.draft": (role: "text_editor", verbs: ["type_text"], sensitive: false),
                         "chat.send": (role: "button", verbs: ["press"], sensitive: false)])
         XCTAssertEqual(chat.radioButtons.count, 0, "Conversation must not require a mode choice")
         XCTAssertTrue(chat.buttons["chat.voice.talk"].exists)
-        XCTAssertTrue(chat.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Coglet, ")).firstMatch.exists)
+        XCTAssertTrue(chat.staticTexts["Cogent"].exists)
+        XCTAssertFalse(chat.buttons["chat.voice.stop"].exists)
         // Dynamic: the ellipsis Menu, opened by a real click. Registered side is
         // restricted to the two menu members; the AX side is the open menu's items.
         let popups = chat.popUpButtons, menuButtons = chat.menuButtons
@@ -851,7 +855,7 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
             // Same owner and route before any secondary gesture: discriminate a close-time
             // leak from a later route-change remount, with the full strict census unchanged.
             try captureCoverage(scope: chat, owner: "chat", route: "chat", tag: "menu-closed",
-                sentinel: chat.textViews["Message draft"], anchors: ["chat.draft", "chat.send", "chat.voice.talk", "chat.voice.stop"],
+                sentinel: chat.textViews["Message draft"], anchors: ["chat.draft", "chat.send", "chat.voice.talk"],
                 absent: ["chat.clear_draft", "chat.hide_orb"],
                 expecting: ["chat.voice.talk": (role: "button", verbs: ["press"], sensitive: true),
                             "chat.draft": (role: "text_editor", verbs: ["type_text"], sensitive: false),
@@ -869,7 +873,7 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
             XCTAssertTrue(selectedMenu.waitForNonExistence(timeout: 5))
             XCTAssertTrue(waitUntil { (draft.value as? String) == "" }, "native Clear draft selection must run")
             let selection = try captureCoverage(scope: chat, owner: "chat", route: "chat", tag: "menu-selected",
-                sentinel: draft, anchors: ["chat.menu", "chat.draft", "chat.send", "chat.voice.talk", "chat.voice.stop"],
+                sentinel: draft, anchors: ["chat.menu", "chat.draft", "chat.send", "chat.voice.talk"],
                 absent: ["chat.clear_draft", "chat.hide_orb"])
             let diagnostics = try XCTUnwrap(selection?.probe.menuDiagnostics)
             XCTAssertEqual(diagnostics.dropped, 0, "truncated native-order evidence is not a diagnosis")
@@ -881,9 +885,8 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         orbButton.rightClick()
         try captureCoverage(scope: chat, owner: "chat", route: "chat", tag: "voice",
             sentinel: chat.textViews["Message draft"],
-            anchors: ["chat.draft", "chat.send", "chat.voice.talk", "chat.voice.stop", "chat.voice.microphone_settings", "chat.voice.refresh_permissions"],
-            expecting: ["chat.voice.microphone_settings": (role: "button", verbs: ["press"], sensitive: true),
-                        "chat.voice.refresh_permissions": (role: "button", verbs: ["press"], sensitive: false)])
+            anchors: ["chat.draft", "chat.send", "chat.voice.talk", "chat.voice.microphone_settings"],
+            expecting: ["chat.voice.microphone_settings": (role: "button", verbs: ["press"], sensitive: true)])
     }
 
     // MARK: - passive HUD (actual presentation, not synthetic controls)
@@ -938,7 +941,7 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         let app = try launchProbed(["--catalog-presentation-fixture"])
         defer { finish(app) }
         XCTAssertTrue(app.windows["Welcome to Softmax"].waitForExistence(timeout: 10))
-        for (state, title) in [("listening", "Listening · release to send"), ("thinking", "Thinking"),
+        for (state, title) in [("thinking", "Thinking"),
                                ("speaking", "Speaking · Esc to stop"), ("offline", "Hub disconnected"),
                                ("error", "Audio stopped · check Settings")] {
             _ = try XCTUnwrap(try freshProbe("hud-present-" + state, presentation: state))
@@ -978,14 +981,39 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         try snapshotHUD(hidden.probe, state: "error", visible: false)
         XCTAssertTrue(app.dialogs["softmax.hud"].waitForNonExistence(timeout: 5))
         XCTAssertTrue(app.windows["softmax.hud"].waitForNonExistence(timeout: 5))
-        // Listening -> idle exercises the real cancellation and its real hide timer.
-        _ = try XCTUnwrap(try freshProbe("hud-before-cancel", presentation: "listening"))
-        _ = try XCTUnwrap(try freshProbe("hud-cancel", presentation: "idle"))
-        XCTAssertTrue(waitUntil(5, {
-            !app.dialogs["softmax.hud"].exists && !app.windows["softmax.hud"].exists
-        }))
-        let cancelled = try XCTUnwrap(try freshProbe("hud-cancelled-hidden"))
-        try snapshotHUD(cancelled.probe, state: "cancelled", visible: false)
+    }
+
+    /// Drives the real onTalkChange presentation path, without microphone/TCC.
+    /// Audio/key release semantics remain covered by PushToTalkTests.
+    @MainActor
+    func testPushToTalkShowsOnlyBabybearAndReleaseClearsListening() throws {
+        let app = try launchProbed(["--catalog-presentation-fixture"])
+        defer { finish(app) }
+        XCTAssertTrue(app.windows["Welcome to Softmax"].waitForExistence(timeout: 10))
+        let face = app.dialogs["Softmax Face"]
+        XCTAssertFalse(face.exists)
+        // Also retire a previously visible fallback HUD, not only a fresh one.
+        _ = try XCTUnwrap(try freshProbe("ptt-fallback", presentation: "thinking"))
+        for (index, state) in ["listening", "thinking", "idle", "listening", "idle", "listening", "error", "offline", "idle"].enumerated() {
+            let fresh = try XCTUnwrap(try freshProbe("ptt-\(index)-" + state, presentation: state))
+            XCTAssertTrue(face.waitForExistence(timeout: 5))
+            XCTAssertFalse(app.dialogs["Softmax Conversation"].exists)
+            XCTAssertFalse(app.dialogs["softmax.hud"].exists)
+            XCTAssertFalse(app.windows["softmax.hud"].exists)
+            try snapshotHUD(fresh.probe, state: state, visible: false)
+            let status: String? = state == "error" ? "Audio stopped · check Settings"
+                : state == "offline" ? "Hub disconnected · check Settings" : nil
+            XCTAssertEqual(fresh.probe.faceStatus, status)
+            XCTAssertEqual(fresh.probe.faceState, state == "error" || state == "offline" ? "Idle" : state.capitalized)
+            XCTAssertEqual(fresh.probe.faceLevel, state == "listening" ? 0.5 : 0)
+        }
+        // Text entry is still available, but only by explicitly clicking Babybear.
+        face.buttons["face.open_chat"].click()
+        let chat = app.dialogs["Softmax Conversation"]
+        XCTAssertTrue(chat.textViews["Message draft"].waitForExistence(timeout: 5))
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(face.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(chat.waitForNonExistence(timeout: 5))
     }
 
     @MainActor

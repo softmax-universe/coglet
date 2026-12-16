@@ -5,11 +5,13 @@
 pub mod attention_context;
 pub mod backend;
 pub mod box_decision;
+pub mod calibration_records;
 pub mod catalog;
 pub mod codec;
 pub mod composite_score;
 pub mod config;
 pub mod decision;
+pub mod embedding_recall;
 pub mod error;
 #[doc(hidden)]
 pub mod fixture_clock;
@@ -21,10 +23,13 @@ pub mod noul_screen;
 pub mod paired_choice_eval;
 pub mod prefix_compaction;
 pub mod projected_planning;
+pub mod recall_reinforcement;
 pub mod recall_selection;
 pub mod recorded_choice;
+pub mod recorded_noul;
 pub mod recorded_score;
 pub mod reference;
+pub mod retention_decay;
 pub mod run_compaction;
 pub mod score;
 pub mod skill_capsule;
@@ -35,6 +40,7 @@ pub mod surface;
 pub mod testing;
 pub mod tool_overhead;
 pub mod transport;
+pub mod unbidden_recall;
 pub mod weighted_score;
 
 pub use backend::{ActionRequest, Backend, BackendHealth, Native, ReadSnapshot, Sink};

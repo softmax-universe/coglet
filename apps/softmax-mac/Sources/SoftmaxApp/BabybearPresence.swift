@@ -56,7 +56,13 @@ struct BabybearPresence: View {
         bear.intensity = state.intensity
         return bear
             .environment(\.faceSceneVisible, visible)
+            .overlay(alignment: .bottom) {
+                if let status = host.voiceStatus {
+                    Text(status).font(.caption2).multilineTextAlignment(.center)
+                        .padding(4).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
+                }
+            }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Babybear, \(host.driver.state.label)")
+            .accessibilityLabel("Babybear, \(host.voiceStatus ?? host.driver.state.label)")
     }
 }

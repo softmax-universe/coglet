@@ -40,7 +40,20 @@ struct SoftmaxApp: App {
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
-    let model = ShellModel()
+    let model: ShellModel
+    // Shared by native reopen and the menu item; replaceable in delegate tests
+    // so routing can be exercised without presenting windows or starting audio.
+    lazy var summonCoglet: () -> Void = { [weak self] in self?.showConversation() }
+
+    override init() {
+        model = ShellModel()
+        super.init()
+    }
+
+    init(model: ShellModel) {
+        self.model = model
+        super.init()
+    }
     private var settingsWindow: NSWindow?
     private var onboardingWindow: NSWindow?
     private var aboutWindow: NSWindow?
@@ -91,7 +104,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         #endif
         NSApp.setActivationPolicy(.accessory)
-        statusMenu = SoftmaxStatusMenu(model: model, summonCoglet: { [weak self] in self?.showConversation() },
+        statusMenu = SoftmaxStatusMenu(model: model, summonCoglet: { [weak self] in self?.summonCoglet() },
             settings: { [weak self] in self?.showSettings() }, about: { [weak self] in self?.showAbout() },
             quit: { [weak self] in self?.quit() }, searchCommands: { [weak self] in self?.showCommands() },
             dismissOverlay: { [weak self] in self?.dismissOverlay() })
@@ -123,18 +136,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         model.onTalkChange = { [weak self] in
             guard let self else { return }
-            talkHUD.update(model: model)
+            let listening = model.talkState == .listening
+            if listening && !wasListening { showFace() }
+            // Babybear owns voice presentation. PTT must never open the text
+            // drawer or a second listening window, even for a brief key press.
             model.faceHost.updateFromShell()
-            let listening = model.state == .listening
-            if listening && !wasListening {
-                showFace()
-                orbOverlay.showChat(voice: true, activate: false)
-            }
+            talkHUD.update(model: model, faceVisible: model.faceHost.visible)
             wasListening = listening
             invalidateAppControlSnapshots()
         }
         model.configureHub()
         model.routePermissions = { [weak self] in self?.showSettings(tab: .permissions) }
+        model.routeConnections = { [weak self] in self?.showSettings(tab: .connections) }
         restorePermissionSetup()
         if model.state == .onboarding { showOnboarding() }
         else {
@@ -232,6 +245,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func dismissOverlay() {
         model.overlayAdapter.dismissFromMenu()
     }
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !model.testing && !flag { summonCoglet() }
+        return true
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func showSettings(tab: SettingsTab? = nil) {
@@ -313,6 +331,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return self.face.frame
         }
         face.show()
+        talkHUD.update(model: model, faceVisible: true)
         invalidateAppControlSnapshots()
     }
 
@@ -578,6 +597,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
             let nativeOrbOwners: [OrbOwner]
             let presentationFixtureEnabled: Bool
+            let faceState: String
+            let faceLevel: Double
+            let faceStatus: String?
             let snapshot: Data?
             let unqualifiedModal: Bool
         }
@@ -625,6 +647,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                             customActions: root?.accessibilityCustomActions()?.map { $0.name } ?? [])
                     },
                     presentationFixtureEnabled: presentationEnabled,
+                    faceState: self.model.faceHost.driver.state.label,
+                    faceLevel: BabybearPresentation(driver: self.model.faceHost.driver).level,
+                    faceStatus: self.model.faceHost.voiceStatus,
                     snapshot: try? Data(CogletTypes.CBORCodec.encodeProfile(self.appSnapshot())),
                     unqualifiedModal: self.hasUnqualifiedAppModal)
                 do {
@@ -727,7 +752,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             ("hotkey", object([("key_code", .unsigned(UInt64(model.keySource.keyCode))), ("modifiers", .array(modifiers))]))])
         let pttMeter = try meter(model.elapsed, model.level)
         let hudMeter = try meter(talkHUD.surfaceElapsed, talkHUD.surfaceLevel)
-        let ptt = object([("state", .text(model.talkState.rawValue)), ("visible", .boolean(talkHUD.surfaceVisible)),
+        let ptt = object([("state", .text(model.talkState.rawValue)), ("visible", .boolean(model.faceHost.visible || talkHUD.surfaceVisible)),
             ("elapsed_ms", pttMeter.0), ("level", pttMeter.1)])
         let hud = object([("state", .text(talkHUD.surfaceState)), ("visible", .boolean(talkHUD.surfaceVisible)),
             ("elapsed_ms", hudMeter.0), ("level", hudMeter.1)])

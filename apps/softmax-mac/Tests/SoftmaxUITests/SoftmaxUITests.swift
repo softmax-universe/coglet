@@ -949,7 +949,7 @@ final class SoftmaxUITests: XCTestCase {
             let image = XCTAttachment(screenshot: palette.screenshot())
             image.name = "commands-last-selected-\(scale)"; image.lifetime = .keepAlways; add(image)
             palette.typeKey(.upArrow, modifierFlags: [])
-            XCTAssertTrue(scroll.frame.contains(palette.buttons["Summon Coglet"].frame))
+            XCTAssertTrue(scroll.frame.contains(palette.buttons["Summon Cogent"].frame))
             palette.typeKey(.downArrow, modifierFlags: [])
             palette.typeKey(.return, modifierFlags: [])
             let about = app.windows["About Softmax"]
@@ -1169,6 +1169,8 @@ final class SoftmaxUITests: XCTestCase {
         let face = app.dialogs["Softmax Face"]
         XCTAssertTrue(face.waitForExistence(timeout: 10))
         XCTAssertFalse(face.buttons["Compact Face"].exists)
+        XCTAssertFalse(app.dialogs["Softmax Conversation"].exists)
+        XCTAssertFalse(app.dialogs["softmax.hud"].exists)
         face.buttons["face.open_chat"].click()
         let chat = app.dialogs["Softmax Conversation"]
         XCTAssertTrue(chat.textViews["Message draft"].waitForExistence(timeout: 5))
@@ -1200,14 +1202,21 @@ final class SoftmaxUITests: XCTestCase {
         XCTAssertTrue(chat.waitForExistence(timeout: 5))
         XCTAssertTrue(chat.textViews["Message draft"].exists)
         XCTAssertFalse(chat.buttons["Send"].isEnabled)
+        XCTAssertTrue(chat.staticTexts["Cogent"].exists)
+        XCTAssertTrue(chat.staticTexts["Router offline"].exists)
+        XCTAssertFalse(chat.buttons["chat.voice.stop"].exists)
+        chat.buttons["chat.pair_router"].click()
+        XCTAssertTrue(settings.buttons["Pair router…"].waitForExistence(timeout: 5))
+        orb.rightClick()
         orb.rightClick()
         XCTAssertTrue(chat.buttons["Start talking"].waitForExistence(timeout: 5))
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = "orb-voice-panel"
         screenshot.lifetime = .keepAlways
         add(screenshot)
-        settings.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0))
-            .withOffset(CGVector(dx: 0, dy: 12)).click()
+        settings.click()
+        settings.buttons["settings.tab.general"].click()
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         XCTAssertTrue(toggle.isHittable)
         toggle.click()
         XCTAssertFalse(orb.exists)

@@ -47,7 +47,8 @@ assert not screen_recorded_noul(recorded[:-1], 'gate', threshold=0)
   authority or spend decisions.
 - Bounds are checked before parsing: input must be `bytes` of at most
   1,048,576 bytes (the host record limit). The question name is a nonempty
-  UTF-8 label of at most 256 bytes; so are answer names. At most 32 answers
+  UTF-8 label of at most 256 bytes; so are answer names. Choice values and
+  Choice/Score probability labels allow up to 1024 UTF-8 bytes. At most 32 answers
   and a bounded JSON object count are accepted. Before JSON materialization, a
   linear scan bounds objects, depth and escaped string lengths and refuses arrays;
   decoded labels are then checked against the UTF-8 byte limit.

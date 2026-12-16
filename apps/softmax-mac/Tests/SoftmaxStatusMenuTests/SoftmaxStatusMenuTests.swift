@@ -7,6 +7,21 @@ import XCTest
 
 final class SoftmaxStatusMenuTests: XCTestCase {
     @MainActor
+    func testReopenSummonsOnlyWhenNoWindowsAreVisibleOutsideTesting() {
+        for testing in [false, true] {
+            let delegate = AppDelegate(model: ShellModel(testing: testing))
+            var summons = 0
+            delegate.summonCoglet = { summons += 1 }
+            for hasVisibleWindows in [true, false] {
+                XCTAssertTrue(delegate.applicationShouldHandleReopen(NSApplication.shared,
+                    hasVisibleWindows: hasVisibleWindows))
+                XCTAssertEqual(summons, !testing && !hasVisibleWindows ? 1 : 0,
+                    "testing=\(testing), hasVisibleWindows=\(hasVisibleWindows)")
+            }
+        }
+    }
+
+    @MainActor
     func testHealthyMenuContainsOnlyCoreActions() throws {
         try withStatusMenu(searchCommands: {}) { owner, menu, model in
             model.permissions = .init(microphone: .granted, inputMonitoring: .granted)
@@ -16,7 +31,7 @@ final class SoftmaxStatusMenuTests: XCTestCase {
                 "menu.commands", "menu.settings", "menu.about", "menu.separator.menu.quit", "menu.quit"
             ])
             XCTAssertEqual(menu.items.filter { !$0.isSeparatorItem }.map(\.title),
-                ["Summon Coglet", "Commands…", "Settings…", "About Softmax", "Quit Softmax"])
+                ["Summon Cogent", "Commands…", "Settings…", "About Softmax", "Quit Softmax"])
             XCTAssertTrue(menu.items.filter { !$0.isSeparatorItem }.allSatisfy(\.isEnabled))
             XCTAssertFalse(menu.items.contains { $0.identifier?.rawValue.hasPrefix("menu.info.") == true })
             owner.menuWillOpen(menu)
@@ -77,10 +92,10 @@ final class SoftmaxStatusMenuTests: XCTestCase {
         let commands = SoftmaxCommand.catalog(settings: { _ in }, summonCoglet: { calls += 1 }, about: {})
         let summon = commands.filter { $0.id == "summon-coglet" }
         XCTAssertEqual(summon.count, 1)
-        XCTAssertEqual(summon.first?.title, "Summon Coglet")
+        XCTAssertEqual(summon.first?.title, "Summon Cogent")
         XCTAssertFalse(commands.contains { $0.title.localizedCaseInsensitiveContains("face") })
         XCTAssertFalse(commands.contains { ["chat", "voice", "face"].contains($0.id) })
-        for keyword in ["chat", "voice", "companion"] {
+        for keyword in ["cogent", "coglet", "chat", "voice", "companion"] {
             XCTAssertTrue(summon.first?.keywords.contains(keyword) == true)
         }
         summon.first?.action()

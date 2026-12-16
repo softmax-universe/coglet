@@ -59,6 +59,33 @@ Run the complete executable usage example, including error handling:
 go test -run '^ExampleLastSeenTable$' -v .
 ```
 
+For atomic caller-recorded streams, `ObserveBatch` accepts at most 256 explicit
+`LastSeenObservation` values. Each carries `Reader`, `Thing`, `State` (nil means
+absent), and `NowMS`. It stages a bounded table copy and commits only after all
+observations and output limits pass; every refusal returns nil output and leaves
+rows and logical time unchanged. `Look` is unchanged.
+
+Pairs `(Reader, Thing)` must be unique within a batch; distinct readers may
+observe the same thing. Changes return `LastSeenReaderDiff` values in input order,
+including the emitting reader even when other observations are silent. Omission
+never implies absence. Times are globally nondecreasing (equal allowed), and an
+empty batch does not advance time. Capacity is checked in input order, so an
+explicit disappearance can free a row for a later observation in that batch.
+
+Pass `DefaultLastSeenOutputLimits()` for the hard maxima, or tighter inclusive
+`LastSeenOutputLimits{Diffs: n, TextBytes: bytes}`. Zero allows only silent
+results; negative or above-maximum limits are refused. Text bytes sum reader,
+thing, previous state, and present new state, not rendering/escaping overhead.
+The hard byte maximum is `256 * (2*128 + 2*2048)` (1,114,112 bytes). Output values
+are detached; callers still serialize access and escape rendered text.
+
+Run the batch usage and acceptance checks:
+
+```sh
+go test ./... -run LastSeen -count=1
+go test -run '^ExampleLastSeenTable_ObserveBatch$' -v .
+```
+
 ## Optional local decision utilities
 
 `DecisionMenu[T]` binds caller-owned values to 2..255 distinct, nonempty UTF-8
