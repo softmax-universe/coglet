@@ -72,6 +72,7 @@ def audit(path: str) -> bytes:
             raise InvalidRecording()
         total = 0
         count = 0
+        line_index = 0
         streams = {}
         output = bytearray()
         while True:
@@ -79,7 +80,12 @@ def audit(path: str) -> bytes:
             if not raw:
                 break
             total += len(raw)
-            if total > MAX_TOTAL_BYTES or len(raw) > MAX_LINE_BYTES or count == MAX_RECORDS:
+            if total > MAX_TOTAL_BYTES or len(raw) > MAX_LINE_BYTES:
+                raise InvalidRecording()
+            line_index += 1
+            if not raw.strip():
+                continue
+            if count == MAX_RECORDS:
                 raise InvalidRecording()
             count += 1
             record = _record(raw)
@@ -93,7 +99,7 @@ def audit(path: str) -> bytes:
             next_state, warning = observe_prompt_prefix(state, system, record["accepted"])
             if warning is not None:
                 line = (json.dumps({
-                    "request_index": count,
+                    "request_index": line_index,
                     "stream_index": ordinal,
                     "previous_request_index": previous_index,
                     "previous_sha256": warning.previous_sha256,
@@ -103,7 +109,7 @@ def audit(path: str) -> bytes:
                     raise InvalidRecording()
                 output.extend(line)
             if record["accepted"] and system is not None:
-                previous_index = count
+                previous_index = line_index
             streams[stream] = (ordinal, next_state, previous_index)
         if not count:
             raise InvalidRecording()

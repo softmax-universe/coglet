@@ -99,9 +99,20 @@ class PrefixAuditCliTests(unittest.TestCase):
 
     def test_malformed_tail_emits_no_report(self):
         prefix = recording([request("A"), request("B")])
-        for tail in [b'{', b'\xff', b'\n', b'{}', b'[]', b'null', b'{"a":NaN}']:
+        for tail in [b'{', b'\xff', b'{}', b'[]', b'null', b'{"a":NaN}']:
             with self.subTest(tail=tail):
                 self.refused(prefix + tail)
+
+    def test_blank_lines_preserve_physical_indices_and_record_bounds(self):
+        raw = b"\n \t\r\n" + recording([request("A")]) + b"\n" + recording([request("B")]) + b" \n"
+        result = self.run_raw(raw)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["previous_request_index"], 3)
+        self.assertEqual(report["request_index"], 5)
+        self.refused(b"\n \t\r\n")
+        result = self.run_raw(b"\n" + recording([request()] * cli.MAX_RECORDS))
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_reports_and_errors_do_not_echo_system_text(self):
         private = "PRIVATE_MARKER_7f9"

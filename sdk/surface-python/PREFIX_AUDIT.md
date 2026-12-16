@@ -16,7 +16,8 @@ uv run --locked pytest tests/test_prefix_audit_cli.py tests/test_prompt_prefix_l
 ## Input contract
 
 Pass exactly one existing regular UTF-8 file path (no stdin, FIFO, device or output
-path). Each nonblank line must be a JSON object with exactly:
+path). Blank lines (ASCII whitespace only) are skipped, but still count toward byte
+caps and physical line indices. Each nonblank line must be a JSON object with exactly:
 
 - `stream_id`: nonempty string, at most 256 UTF-8 bytes (caller-selected identity).
 - `accepted`: explicit JSON boolean, supplied by the caller.
