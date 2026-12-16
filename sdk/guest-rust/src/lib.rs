@@ -13,6 +13,7 @@ pub mod composite_score;
 pub mod decision;
 pub mod paired_choice_eval;
 pub mod recall_reinforcement;
+pub mod recorded_score;
 pub mod score;
 pub mod tool_deferral;
 pub mod tool_overhead;
