@@ -20,4 +20,4 @@ slice guideline. This cohesive port is the documented size exception: splitting
 up the mutually dependent drawing files would ship inert prefixes rather than a
 working renderer. Individual production files remain below 1,000 physical lines.
 
-Run on macOS: swift test --package-path apps/softmax-mac/BabybearFace
+Run on macOS: swift test --package-path apps/softmax-mac --filter BabybearFaceTests

@@ -19,6 +19,15 @@ final class BabybearFaceTests: XCTestCase {
         XCTAssertEqual(ClayUniforms(loud).v.count, 10)
     }
 
+    func testAudioMouthSurvivesMoodAndReactionOverlays() {
+        for name in ["happy", "sad", "poke", "idle"] {
+            let expression = BearLibrary.shared.resolve(name)
+            let quiet = BearFaceRig.pose(expression, 0.5, 0)
+            let loud = BearFaceRig.pose(expression, 0.5, 1)
+            XCTAssertGreaterThan(loud.mo, quiet.mo, name)
+        }
+    }
+
     func testHiddenFaceAndReduceMotionPolicy() {
         XCTAssertFalse(BearFaceView.isVisible(shown: true, scenePhase: .active, luminanceReduced: false, sceneVisibleOverride: false))
         XCTAssertTrue(BearFaceView.isVisible(shown: true, scenePhase: .background, luminanceReduced: false, sceneVisibleOverride: true))

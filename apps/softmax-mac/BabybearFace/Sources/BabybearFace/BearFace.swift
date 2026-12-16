@@ -279,6 +279,8 @@ public enum BearFaceRig {
             let b = local > 0 && local < 0.16 ? sin(.pi * local / 0.16) : 0
             p.openL *= 1 - b; p.openR *= 1 - b
         }
+        // Explicit playback amplitude remains authoritative during mood/reaction overlays.
+        if let level, level > 0 { p.talk = max(1, p.talk); p.mouth = "shape" }
         if p.talk != 0 {
             p.mo = max(p.mo, min(1, l) * p.talk)
             p.mw += 6 * l * p.talk

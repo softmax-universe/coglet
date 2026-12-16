@@ -43,6 +43,7 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
             // not acquire the same NSPanel's next presentation.
             retireControls()
             orb?.orderOut(nil)
+            model.faceHost.setOrbVisible(false)
             chat?.orderOut(nil)
             model.faceHost.setConversationVisible(false)
             model.ptt.cancel()
@@ -84,7 +85,7 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
             orb = panel
         }
         snap()
-        model.faceHost.setVisible(true)
+        model.faceHost.setOrbVisible(true)
         orb?.orderFrontRegardless()
         if orbControl?.isActive != true, let button = orb?.contentView as? NSButton {
             do {
@@ -136,7 +137,7 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
         } else { showChat(voice: false) }
     }
 
-    func showChat(voice _: Bool) {
+    func showChat(voice _: Bool, activate: Bool = true) {
         // All entry paths converge on one presentation and one control route.
         // `voice` remains an internal caller hint, never a separate mode.
         model.refreshPermissions()
@@ -156,10 +157,11 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
             chat = panel
         }
         positionChat()
-        NSApp.activate(ignoringOtherApps: true)
+        if activate { NSApp.activate(ignoringOtherApps: true) }
         model.faceHost.updateFromShell()
         model.faceHost.setConversationVisible(true)
-        chat?.makeKeyAndOrderFront(nil)
+        if activate { chat?.makeKeyAndOrderFront(nil) }
+        else { chat?.orderFrontRegardless() }
         synchronizeControls()
 
         onChange?()

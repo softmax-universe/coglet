@@ -47,6 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var nativeWindowControls: [String: NativeWindowControlRegistration] = [:]
     private lazy var face = FacePanelController(shell: model)
     private let talkHUD = TalkHUD()
+    private var wasListening = false
     private lazy var orbOverlay = OrbOverlay(model: model)
     private var orbSubscription: AnyCancellable?
     private let commands = CommandPaletteController()
@@ -124,10 +125,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             guard let self else { return }
             talkHUD.update(model: model)
             model.faceHost.updateFromShell()
-            if model.state == .listening {
+            let listening = model.state == .listening
+            if listening && !wasListening {
                 showFace()
-                orbOverlay.showChat(voice: true)
+                orbOverlay.showChat(voice: true, activate: false)
             }
+            wasListening = listening
             invalidateAppControlSnapshots()
         }
         model.configureHub()

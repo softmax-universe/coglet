@@ -20,6 +20,7 @@ final class FaceHost: ObservableObject {
     @Published private(set) var visible = false
     private var timer: Timer?
     private var conversationVisible = false
+    private var orbVisible = false
     var renderingActive: Bool { timer != nil }
     private var demoStart = 0.0
     private let playback: FacePlaybackSession
@@ -105,9 +106,13 @@ final class FaceHost: ObservableObject {
         conversationVisible = visible
         updateVisibilityTimer()
     }
+    func setOrbVisible(_ visible: Bool) {
+        orbVisible = visible
+        updateVisibilityTimer()
+    }
     private func updateVisibilityTimer() {
         timer?.invalidate(); timer = nil
-        guard visible || conversationVisible else { return }
+        guard visible || orbVisible || conversationVisible else { return }
         timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
