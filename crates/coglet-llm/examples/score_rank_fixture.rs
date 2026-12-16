@@ -20,11 +20,7 @@ impl Backend for RecordedFixture {
             })
             .collect();
         let score = if self.0 == 0 {
-            if levels.len() == 4 {
-                2
-            } else {
-                1
-            }
+            if levels.len() == 4 { 2 } else { 1 }
         } else {
             0
         };
