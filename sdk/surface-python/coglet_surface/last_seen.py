@@ -10,6 +10,8 @@ from dataclasses import dataclass
 MAX_ID_BYTES = 128
 MAX_STATE_BYTES = 2048
 MAX_LAST_SEEN = 4096
+MAX_BATCH = 256
+MAX_OUTPUT_BYTES = MAX_BATCH * (2 * MAX_ID_BYTES + 2 * MAX_STATE_BYTES)
 _MAX_TIME = (1 << 64) - 1
 
 
@@ -49,6 +51,36 @@ class LastSeenRow:
     seen_ms: int
 
 
+@dataclass(frozen=True, slots=True)
+class Observation:
+    """One explicit observation; omitted things are never inferred absent."""
+
+    reader: str
+    thing: str
+    now: str | None
+    now_ms: int
+
+
+@dataclass(frozen=True, slots=True)
+class ReaderDiff:
+    """A detached change labelled with the reader who has now seen it."""
+
+    reader: str
+    diff: Diff
+
+
+@dataclass(frozen=True, slots=True)
+class OutputLimits:
+    """Inclusive batch output bounds; zero allows only silent results.
+
+    Text bytes count reader + thing + was + present now, not rendered prose.
+    Bounds must be exact ints in 0..MAX_BATCH and 0..MAX_OUTPUT_BYTES.
+    """
+
+    diffs: int = MAX_BATCH
+    text_bytes: int = MAX_OUTPUT_BYTES
+
+
 class LastSeenTable:
     """At most 4096 (reader, thing) rows, with one table-wide logical clock.
 
@@ -78,6 +110,62 @@ class LastSeenTable:
     def snapshot(self) -> tuple[LastSeenRow, ...]:
         """Return detached immutable rows sorted by (reader, thing), for replay."""
         return tuple(self._rows[key] for key in sorted(self._rows))
+
+    def observe_batch(
+        self,
+        observations: list[Observation] | tuple[Observation, ...],
+        limits: OutputLimits = OutputLimits(),
+    ) -> tuple[ReaderDiff, ...]:
+        """Apply at most MAX_BATCH observations atomically in input order.
+
+        Accept only a plain list/tuple of Observation records and OutputLimits;
+        unknown containers/records are refused, never coerced or iterated.
+        Duplicate (reader, thing) pairs refuse even if unchanged or absent.
+        Each observation supplies its own nondecreasing exact-int u64 time,
+        just as look does (equal times allowed). Empty input leaves time alone.
+        Any ValueError, including an output budget refusal, preserves all rows
+        and the clock. Output order follows input, excluding silent results.
+        """
+        if type(observations) not in (list, tuple):
+            raise ValueError('observations must be a list or tuple')
+        if len(observations) > MAX_BATCH:
+            raise ValueError('batch limit exceeded')
+        if type(limits) is not OutputLimits:
+            raise ValueError('limits must be OutputLimits')
+        for value, maximum in ((limits.diffs, MAX_BATCH),
+                               (limits.text_bytes, MAX_OUTPUT_BYTES)):
+            if type(value) is not int or not 0 <= value <= maximum:
+                raise ValueError('invalid output limits')
+
+        candidate = LastSeenTable()
+        candidate._rows = self._rows.copy()  # immutable rows; bounded shallow copy
+        candidate._now_ms = self._now_ms
+        keys: set[tuple[str, str]] = set()
+        output = []
+        text_bytes = 0
+        for observation in observations:
+            if type(observation) is not Observation:
+                raise ValueError('each observation must be an Observation')
+            # look validates exact field types/UTF-8 before keys are hashed.
+            diff = candidate.look(observation.reader, observation.thing,
+                                  observation.now, observation.now_ms)
+            key = (observation.reader, observation.thing)
+            if key in keys:
+                raise ValueError('duplicate reader/thing pair')
+            keys.add(key)
+            if diff is not None:
+                text_bytes += sum(len(text.encode('utf-8')) for text in (
+                    observation.reader, diff.thing, diff.was,
+                    '' if diff.now is None else diff.now,
+                ))
+                if len(output) >= limits.diffs or text_bytes > limits.text_bytes:
+                    raise ValueError('output limit exceeded')
+                output.append(ReaderDiff(observation.reader, diff))
+
+        result = tuple(output)
+        self._rows = candidate._rows
+        self._now_ms = candidate._now_ms
+        return result
 
     def look(self, reader: str, thing: str, now: str | None, now_ms: int) -> Diff | None:
         """Observe a state or explicit disappearance; return each change once.

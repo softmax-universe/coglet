@@ -5,6 +5,7 @@ import pytest
 
 from coglet_surface.last_seen import (
     Diff, LastSeenRow, LastSeenTable, MAX_ID_BYTES, MAX_LAST_SEEN, MAX_STATE_BYTES,
+    Observation, OutputLimits, ReaderDiff, MAX_BATCH, MAX_OUTPUT_BYTES,
 )
 
 
@@ -126,3 +127,139 @@ def test_replay_is_identical():
         return trace
 
     assert replay() == replay()
+
+
+def test_last_seen_batch_matches_sequential_look():
+    batch, sequential = LastSeenTable(), LastSeenTable()
+    for table in (batch, sequential):
+        table.look('ann', 'box', 'full', 0)
+        table.look('bob', 'box', 'empty', 0)
+        table.look('ann', 'omitted', 'keep', 0)
+    observations = [
+        Observation('bob', 'box', 'full', 1),
+        Observation('ann', 'new', '', 1),
+        Observation('ann', 'box', None, 2),
+        Observation('bob', 'missing', None, 3),
+    ]
+    expected = []
+    for o in observations:
+        diff = sequential.look(o.reader, o.thing, o.now, o.now_ms)
+        if diff is not None:
+            expected.append(ReaderDiff(o.reader, diff))
+    assert batch.observe_batch(observations) == tuple(expected)
+    assert batch.snapshot() == sequential.snapshot()
+    assert batch.now_ms == sequential.now_ms == 3
+    assert batch.observe_batch((), OutputLimits(0, 0)) == ()
+    assert batch.now_ms == 3
+
+
+@pytest.mark.parametrize('late', [
+    Observation('', 'box', 'x', 9), Observation('ann', '', 'x', 9),
+    Observation('ann', 'box', b'x', 9), Observation('ann', 'box', '\ud800', 9),
+    Observation('\ud800', 'box', 'x', 9), Observation('ann', '\ud800', 'x', 9),
+    Observation('ann', 'box', 'é' * 1025, 9),
+    Observation('ann', 'box', 'x', True), Observation('ann', 'box', 'x', 9.0),
+    Observation('ann', 'box', 'x', -1), Observation('ann', 'box', 'x', 2**64),
+    Observation('ann', 'box', 'x', 4), object(), ('ann', 'box', 'x', 9),
+])
+def test_last_seen_batch_late_failure_preserves_rows_and_clock(late):
+    table = LastSeenTable()
+    table.look('ann', 'original', 'old', 1)
+    before = table.snapshot(), table.now_ms
+    with pytest.raises(ValueError):
+        table.observe_batch([Observation('ann', 'original', 'changed', 5), late])
+    assert (table.snapshot(), table.now_ms) == before
+    assert table.look('ann', 'original', 'new', 1) == Diff('original', 'old', 'new')
+
+
+@pytest.mark.parametrize('limits', [OutputLimits(1, MAX_OUTPUT_BYTES), OutputLimits(2, 13)])
+def test_last_seen_batch_output_limit_refusal_is_atomic(limits):
+    table = LastSeenTable()
+    table.look('é', '箱', '古', 0)
+    table.look('b', 'x', 'y', 0)
+    before = table.snapshot(), table.now_ms
+    observations = [Observation('é', '箱', '新', 1), Observation('b', 'x', None, 2)]
+    # First diff = 2+3+3+3 = 11 bytes; second = 1+1+1 = 3.
+    assert table.observe_batch(observations[:1], OutputLimits(1, 11))
+    # Restore independently, so refusal must preserve both diffs, not consume one.
+    table = LastSeenTable()
+    table.look('é', '箱', '古', 0)
+    table.look('b', 'x', 'y', 0)
+    with pytest.raises(ValueError, match='output limit'):
+        table.observe_batch(observations, limits)
+    assert (table.snapshot(), table.now_ms) == before
+    assert len(table.observe_batch(observations, OutputLimits(2, 14))) == 2
+
+
+def test_last_seen_batch_duplicate_pairs_and_reader_isolation():
+    table = LastSeenTable()
+    table.observe_batch([Observation('a', 'box', 'old', 0), Observation('b', 'box', 'old', 0)])
+    before = table.snapshot(), table.now_ms
+    for now in ('old', 'new', None):
+        with pytest.raises(ValueError, match='duplicate'):
+            table.observe_batch([Observation('a', 'box', now, 1), Observation('a', 'box', None, 2)])
+        assert (table.snapshot(), table.now_ms) == before
+    assert table.observe_batch([
+        Observation('b', 'box', 'new', 1), Observation('a', 'box', None, 1),
+    ]) == (ReaderDiff('b', Diff('box', 'old', 'new')), ReaderDiff('a', Diff('box', 'old', None)))
+    assert table.observe_batch([Observation('a', 'box', 'new', 1)], OutputLimits(0, 0)) == ()
+
+
+def test_last_seen_batch_disappearance_capacity_and_equal_time():
+    table = LastSeenTable()
+    for n in range(MAX_LAST_SEEN):
+        table.look('r', str(n), 'full', 0)
+    before = table.snapshot(), table.now_ms
+    # A later capacity failure must roll back an earlier changed row and clock.
+    with pytest.raises(ValueError, match='capacity'):
+        table.observe_batch([Observation('r', '1', 'changed', 1), Observation('r', 'extra', 'x', 2)])
+    assert (table.snapshot(), table.now_ms) == before
+    # Removing later cannot rescue an earlier intermediate capacity overflow.
+    with pytest.raises(ValueError, match='capacity'):
+        table.observe_batch([Observation('r', 'extra', 'x', 1), Observation('r', '0', None, 1)])
+    assert (table.snapshot(), table.now_ms) == before
+    assert table.observe_batch([
+        Observation('r', '0', None, 2**64 - 1),
+        Observation('r', 'extra', '', 2**64 - 1),
+        Observation('r', 'missing', None, 2**64 - 1),
+    ]) == (ReaderDiff('r', Diff('0', 'full', None)),)
+    assert len(table) == MAX_LAST_SEEN
+    assert table.now_ms == 2**64 - 1
+    assert table.observe_batch([]) == ()
+    assert table.now_ms == 2**64 - 1
+
+
+@pytest.mark.parametrize('observations', [None, {}, 'x', iter(()), [None], [dict(reader='a')]])
+def test_last_seen_batch_unknown_inputs(observations):
+    table = LastSeenTable()
+    with pytest.raises(ValueError):
+        table.observe_batch(observations)
+    assert table.snapshot() == () and table.now_ms == 0
+
+
+@pytest.mark.parametrize('limits', [
+    None, {}, (1, 1), OutputLimits(True, 1), OutputLimits(1, False),
+    OutputLimits(-1, 0), OutputLimits(MAX_BATCH + 1, 0),
+    OutputLimits(0, -1), OutputLimits(0, MAX_OUTPUT_BYTES + 1), OutputLimits(1.0, 0),
+])
+def test_last_seen_batch_invalid_limits(limits):
+    table = LastSeenTable()
+    with pytest.raises(ValueError):
+        table.observe_batch([], limits)
+    assert table.snapshot() == () and table.now_ms == 0
+
+
+def test_last_seen_batch_inclusive_hard_bounds():
+    table = LastSeenTable()
+    reader, was, now = 'é' * 64, 'é' * 1024, 'x' * 2048
+    things = [str(n).zfill(128) for n in range(MAX_BATCH)]
+    table.observe_batch([Observation(reader, thing, was, 0) for thing in things], OutputLimits(0, 0))
+    before = table.snapshot(), table.now_ms
+    with pytest.raises(ValueError, match='batch limit'):
+        table.observe_batch([Observation('r', str(n), '', 1) for n in range(MAX_BATCH + 1)])
+    assert (table.snapshot(), table.now_ms) == before
+    changes = [Observation(reader, thing, now, 1) for thing in things]
+    with pytest.raises(ValueError, match='output limit'):
+        table.observe_batch(changes, OutputLimits(MAX_BATCH, MAX_OUTPUT_BYTES - 1))
+    assert (table.snapshot(), table.now_ms) == before
+    assert len(table.observe_batch(tuple(changes))) == MAX_BATCH
