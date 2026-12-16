@@ -15,6 +15,7 @@ pub mod broker_secrets;
 pub mod decide;
 pub mod delivery;
 pub mod driver;
+pub mod early_exit;
 pub mod http;
 pub mod inference_lease;
 mod policies;
