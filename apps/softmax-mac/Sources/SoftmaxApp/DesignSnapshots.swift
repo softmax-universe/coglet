@@ -115,18 +115,18 @@ import SoftmaxCore
                 try capture("conversation", NSSize(width: 408, height: 548), ConversationView(model: model))
                 try capture("conversation-large", NSSize(width: 408, height: 720), ConversationView(model: model).environment(\.softmaxTextScale, 1.6))
                 let host = FaceHost(shell: model)
-                try capture("face-idle", NSSize(width: 280, height: 330), FacePanelView(host: host, hide: {}, resize: {}))
-                try capture("face-idle-large", NSSize(width: 280, height: 330), FacePanelView(host: host, hide: {}, resize: {}).environment(\.softmaxTextScale, 1.6))
+                try capture("face-idle", NSSize(width: 120, height: 120), FacePanelView(host: host, hide: {}, resize: {}))
+                try capture("face-idle-large", NSSize(width: 120, height: 120), FacePanelView(host: host, hide: {}, resize: {}).environment(\.softmaxTextScale, 1.6))
                 for (name, state) in [("listening", FaceState.listening(level: 0.4)), ("thinking", .thinking), ("speaking", .speaking(level: 0.4))] {
                     host.driver.setState(state)
-                    try capture("face-\(name)", NSSize(width: 280, height: 330), FacePanelView(host: host, hide: {}, resize: {}))
-                    try capture("face-\(name)-large", NSSize(width: 280, height: 330), FacePanelView(host: host, hide: {}, resize: {}).environment(\.softmaxTextScale, 1.6))
+                    try capture("face-\(name)", NSSize(width: 120, height: 120), FacePanelView(host: host, hide: {}, resize: {}))
+                    try capture("face-\(name)-large", NSSize(width: 120, height: 120), FacePanelView(host: host, hide: {}, resize: {}).environment(\.softmaxTextScale, 1.6))
                 }
                 for expression in ["happy", "concerned"] {
                     host.driver.setState(.idle)
                     try host.driver.setExpression(expression, intensity: 1000, durationMS: 60000)
-                    try capture("face-\(expression)", NSSize(width: 280, height: 330), FacePanelView(host: host, hide: {}, resize: {}))
-                    try capture("face-\(expression)-large", NSSize(width: 280, height: 330), FacePanelView(host: host, hide: {}, resize: {}).environment(\.softmaxTextScale, 1.6))
+                    try capture("face-\(expression)", NSSize(width: 120, height: 120), FacePanelView(host: host, hide: {}, resize: {}))
+                    try capture("face-\(expression)-large", NSSize(width: 120, height: 120), FacePanelView(host: host, hide: {}, resize: {}).environment(\.softmaxTextScale, 1.6))
                 }
                 try capture("about", NSSize(width: 420, height: 420), AboutView())
                 try capture("about-licenses", NSSize(width: 420, height: 480), AboutView(licenses: true))

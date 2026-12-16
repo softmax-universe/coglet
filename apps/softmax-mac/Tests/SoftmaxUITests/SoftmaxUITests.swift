@@ -1140,22 +1140,20 @@ final class SoftmaxUITests: XCTestCase {
     }
 
     @MainActor
-    func testFacePanelExpandDemoAndEscape() {
+    func testFacePanelOpensAttachedConversationAndEscape() {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--show-face"]
         app.launch()
         let face = app.dialogs["Softmax Face"]
         XCTAssertTrue(face.waitForExistence(timeout: 10))
-        XCTAssertTrue(face.buttons["Compact Face"].exists)
-        face.buttons["Compact Face"].click()
-        XCTAssertTrue(face.buttons["Expand Face"].exists)
-        face.buttons["Expand Face"].click()
-        face.buttons["Start simulated demo"].click()
-        XCTAssertTrue(face.staticTexts["Simulated demo · no audio"].exists)
-        let screenshot = XCTAttachment(screenshot: app.screenshot())
-        screenshot.name = "native-face-panel"; screenshot.lifetime = .keepAlways; add(screenshot)
-        face.typeKey(.escape, modifierFlags: [])
-        XCTAssertFalse(face.exists)
+        XCTAssertFalse(face.buttons["Compact Face"].exists)
+        face.buttons["face.open_chat"].click()
+        let chat = app.dialogs["Softmax Conversation"]
+        XCTAssertTrue(chat.textViews["Message draft"].waitForExistence(timeout: 5))
+        XCTAssertLessThanOrEqual(face.frame.width, 140)
+        XCTAssertTrue(chat.frame.maxX <= face.frame.minX || chat.frame.minX >= face.frame.maxX)
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(face.waitForNonExistence(timeout: 5))
         app.terminate()
     }
 
