@@ -453,3 +453,274 @@ fn two_hour_replay_bounded_prompts() {
     }
     assert_eq!(replay, live);
 }
+
+// Acceptance audit (docs/ideas/two-timescale-attention-context.md):
+// - bounded prompt over a scripted 2-hour session: `two_hour_replay_bounded_prompts`
+//   (default limits) and `two_hour_session_bounded_at_maximum_limits` (ceilings).
+// - note empties the recent window / notes past notes_max reach memory first:
+//   `note_empties_recent_window`, `evicted_notes_reach_memory_before_drop`,
+//   plus the ack protocol in `rollover_requires_acknowledgment`.
+// - replay reproduces each step context exactly: `two_hour_replay_bounded_prompts`
+//   (generated trace) and `frozen_trace_replays_exact_contexts` (literal trace).
+
+#[test]
+fn two_hour_session_bounded_at_maximum_limits() {
+    let limits = Limits {
+        recent_us: 3_600_000_000,
+        recent_bytes: 32768,
+        recent_tokens: 32768,
+        recent_max: 256,
+        notes_max: 32,
+        note_bytes: 2048,
+        note_tokens: 2048,
+    };
+    let big = |c: char, n: usize| f(&c.to_string().repeat(n));
+    let (system, presence) = (big('S', 8192), big('P', 8192));
+    let mut a = Attention::new(limits, system.clone(), presence.clone()).unwrap();
+    let ceiling = 2 * 8192 + 32 * 2048 + 32768;
+    let mut texts = std::collections::HashMap::new();
+    let mut max_seen = 0;
+    // 7200 s at 0.5 Hz of 600-byte events; a 2048-byte note every 60 s.
+    for step in 0..3600u64 {
+        let now = step * 2_000_000;
+        let text = format!("{step:0>600}");
+        let seq = event(&mut a, now, &text, true);
+        texts.insert(seq, text);
+        if step % 30 == 29 {
+            let s = begin(&mut a, now + 1);
+            let out = a
+                .apply(
+                    now + 2,
+                    Input::Note {
+                        generation: s.generation,
+                        fragment: big('n', 2048),
+                    },
+                )
+                .unwrap();
+            if let Output::AwaitingPersistence { generation } = out {
+                let old = a.eviction().unwrap().generation;
+                a.apply(now + 3, ack(old, generation, true)).unwrap();
+            }
+        }
+        let prompt = a.prompt();
+        // Only system, presence, notes and recent events contribute.
+        let expected: usize = system.text.len()
+            + presence.text.len()
+            + a.notes()
+                .iter()
+                .map(|n| n.fragment.text.len())
+                .sum::<usize>()
+            + a.recent_sequences()
+                .iter()
+                .map(|s| texts[s].len())
+                .sum::<usize>();
+        assert_eq!(prompt.text.len(), expected);
+        assert!(prompt.text.len() <= ceiling && prompt.tokens as usize <= ceiling);
+        assert!(a.notes().len() <= 32 && a.recent_sequences().len() <= 256);
+        max_seen = max_seen.max(prompt.text.len());
+    }
+    // The session reached steady state rather than passing vacuously.
+    assert_eq!(a.notes().len(), 32);
+    assert!(max_seen > 32 * 2048);
+}
+
+#[test]
+fn note_empties_recent_window() {
+    let mut a = state();
+    let seqs: Vec<u64> = (1..=5).map(|n| event(&mut a, n, "e\n", true)).collect();
+    assert_eq!(a.recent_sequences(), seqs);
+    let s = begin(&mut a, 6);
+    assert_eq!((s.first, s.through), (1, 5));
+    // Nothing arrived while the note was written: the window is empty after it.
+    note(&mut a, 7, s.generation);
+    assert!(a.recent_sequences().is_empty());
+    assert_eq!(a.prompt().text, "SYSTEM\nPRESENCE\nNOTE 1\n");
+    // The summarised events were caller-journaled; a later note starts afresh.
+    let later = event(&mut a, 8, "next\n", true);
+    assert_eq!(a.recent_sequences(), vec![later]);
+    let s = begin(&mut a, 9);
+    assert_eq!((s.first, s.through), (later, later));
+    note(&mut a, 10, s.generation);
+    assert!(a.recent_sequences().is_empty());
+}
+
+#[test]
+fn evicted_notes_reach_memory_before_drop() {
+    let mut a = state();
+    // Stand-in for `memory.write` tagged `attention.note`; written before ack.
+    let mut memory: Vec<(u64, String)> = vec![];
+    let mut all_notes = vec![];
+    for n in 1..=40u64 {
+        event(&mut a, n * 10, "event\n", true);
+        let s = begin(&mut a, n * 10 + 1);
+        all_notes.push(format!("NOTE {}\n", s.generation));
+        match note(&mut a, n * 10 + 2, s.generation) {
+            Output::Noted { .. } => assert!(n <= 3, "full tier must await persistence"),
+            Output::AwaitingPersistence { generation } => {
+                assert!(n > 3);
+                let before = a.prompt();
+                let old = a.eviction().unwrap().clone();
+                // Not persisted yet: the oldest note must still be in the prompt.
+                assert!(before.text.contains(&old.fragment.text));
+                refuses(
+                    &mut a,
+                    n * 10 + 3,
+                    ack(old.generation, generation, false),
+                    Error::PersistenceNotSuccessful,
+                );
+                assert_eq!(a.prompt(), before);
+                memory.push((old.generation, old.fragment.text.clone()));
+                a.apply(n * 10 + 4, ack(old.generation, generation, true))
+                    .unwrap();
+                assert!(!a.prompt().text.contains(&old.fragment.text));
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(a.notes().len(), (n as usize).min(3));
+    }
+    // Every note is either still in context or already in memory, in order, once.
+    let mut seen: Vec<String> = memory.iter().map(|(_, t)| t.clone()).collect();
+    seen.extend(a.notes().iter().map(|n| n.fragment.text.clone()));
+    assert_eq!(seen, all_notes);
+    assert_eq!(memory.len(), 37);
+    assert!(memory.windows(2).all(|w| w[0].0 < w[1].0));
+}
+
+#[test]
+fn frozen_trace_replays_exact_contexts() {
+    let p = |t: &str| Prompt {
+        text: t.into(),
+        tokens: t.len() as u64,
+    };
+    let snap = |generation, first, through, t: &str| {
+        Output::Summarize(Snapshot {
+            generation,
+            first,
+            through,
+            prompt: p(t),
+        })
+    };
+    let ev = |t: &str, completed| Input::Event {
+        fragment: f(t),
+        completed,
+    };
+    let nt = |generation, t: &str| Input::Note {
+        generation,
+        fragment: f(t),
+    };
+    let s0 = "SYSTEM\nPRESENCE\n";
+    let s2 = "SYSTEM\nPRESENCE2\n";
+    let at = |prefix: &str, rest: &str| format!("{prefix}{rest}");
+    // (logical_us, input, expected output, exact context afterwards)
+    let trace: Vec<(u64, Input, Output, String)> = vec![
+        (0, ev("a\n", true), Output::Event { seq: 1 }, at(s0, "a\n")),
+        (
+            1,
+            ev("b\n", false),
+            Output::Event { seq: 2 },
+            at(s0, "a\nb\n"),
+        ),
+        (2, Input::Begin, snap(1, 1, 1, "a\n"), at(s0, "a\nb\n")),
+        (
+            3,
+            ev("c\n", true),
+            Output::Event { seq: 3 },
+            at(s0, "a\nb\nc\n"),
+        ),
+        (
+            4,
+            nt(1, "N1\n"),
+            Output::Noted { generation: 1 },
+            at(s0, "N1\nb\nc\n"),
+        ),
+        (
+            5,
+            Input::Presence(f("PRESENCE2\n")),
+            Output::PresenceUpdated,
+            at(s2, "N1\nb\nc\n"),
+        ),
+        // b (t=1) is 24_000_001us old and expires; c (t=3) is exactly at the limit.
+        (
+            24_000_002,
+            Input::Prompt,
+            Output::Prompt(p(&at(s2, "N1\nc\n"))),
+            at(s2, "N1\nc\n"),
+        ),
+        (
+            24_000_003,
+            Input::Begin,
+            snap(2, 3, 3, "c\n"),
+            at(s2, "N1\nc\n"),
+        ),
+        (
+            24_000_003,
+            nt(2, "N2\n"),
+            Output::Noted { generation: 2 },
+            at(s2, "N1\nN2\n"),
+        ),
+        (
+            24_000_006,
+            ev("d\n", true),
+            Output::Event { seq: 4 },
+            at(s2, "N1\nN2\nd\n"),
+        ),
+        (
+            24_000_007,
+            Input::Begin,
+            snap(3, 4, 4, "d\n"),
+            at(s2, "N1\nN2\nd\n"),
+        ),
+        (
+            24_000_008,
+            nt(3, "N3\n"),
+            Output::Noted { generation: 3 },
+            at(s2, "N1\nN2\nN3\n"),
+        ),
+        (
+            24_000_009,
+            ev("e\n", true),
+            Output::Event { seq: 5 },
+            at(s2, "N1\nN2\nN3\ne\n"),
+        ),
+        (
+            24_000_010,
+            Input::Begin,
+            snap(4, 5, 5, "e\n"),
+            at(s2, "N1\nN2\nN3\ne\n"),
+        ),
+        (
+            24_000_011,
+            ev("f\n", true),
+            Output::Event { seq: 6 },
+            at(s2, "N1\nN2\nN3\ne\nf\n"),
+        ),
+        // Tier full: N1 stays in context until its persistence is acknowledged.
+        (
+            24_000_012,
+            nt(4, "N4\n"),
+            Output::AwaitingPersistence { generation: 4 },
+            at(s2, "N1\nN2\nN3\ne\nf\n"),
+        ),
+        (
+            24_000_013,
+            ack(1, 4, true),
+            Output::Noted { generation: 4 },
+            at(s2, "N2\nN3\nN4\nf\n"),
+        ),
+    ];
+    // Replaying the frozen trace twice from the same initial config is identical.
+    let mut finals = vec![];
+    for _ in 0..2 {
+        let mut a = state();
+        for (i, (now, input, output, context)) in trace.iter().enumerate() {
+            assert_eq!(&a.apply(*now, input.clone()).unwrap(), output, "step {i}");
+            let prompt = a.prompt();
+            assert_eq!(&prompt.text, context, "step {i}");
+            assert_eq!(prompt.tokens, context.len() as u64, "step {i}");
+        }
+        finals.push(a);
+    }
+    assert_eq!(finals[0], finals[1]);
+    assert_eq!(finals[0].notes().len(), 3);
+    assert!(finals[0].pending().is_none());
+}
