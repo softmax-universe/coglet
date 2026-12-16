@@ -463,10 +463,25 @@ async fn bounded_driver_capacity_refuses_before_attempt_and_cancellation_leaves_
     let (peer, session) = rig.connect().await;
     let db = rig.db();
     db.execute_batch("BEGIN IMMEDIATE").unwrap();
-    // Poll callers exactly once so each reserves capacity while the Store's
-    // external writer prevents the first driver from claiming the operation.
-    let mut drivers: Vec<_> = (0..8)
-        .map(|_| Box::pin(rig.dispatch(session.clone())))
+    // The first caller is an admitted operation: cancelling it must prevent
+    // signing and wire effects. The other IDs only occupy capacity, before any
+    // Store eligibility lookup; the external writer holds all drivers there.
+    // Distinct IDs avoid conflating capacity with the active-operation fence
+    // covered separately by the pending-patch-reply test above.
+    let operations: Vec<_> = std::iter::once(rig.operation.clone())
+        .chain((1..8).map(|id| format!("{id:032x}")))
+        .collect();
+    let mut drivers: Vec<_> = operations
+        .iter()
+        .map(|operation| {
+            Box::pin(rig.k.dispatch_promotion(
+                &rig.target,
+                operation,
+                session.clone(),
+                rig.authority.clone(),
+                rig.signer.clone(),
+            ))
+        })
         .collect();
     for driver in &mut drivers {
         poll_fn(|cx| {
@@ -492,6 +507,7 @@ async fn bounded_driver_capacity_refuses_before_attempt_and_cancellation_leaves_
     .await
     .unwrap();
     assert_eq!(reply["result"]["state"], "applied");
+    assert_eq!(rig.signer.calls.load(Ordering::SeqCst), 1);
     assert_eq!(rig.attempts(), 1);
     assert_eq!(rig.receiver.requests.lock().unwrap().len(), 1);
     peer.close().await;
