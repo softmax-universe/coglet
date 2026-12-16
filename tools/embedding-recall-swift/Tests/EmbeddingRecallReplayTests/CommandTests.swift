@@ -12,9 +12,14 @@ final class CommandTests: XCTestCase {
             .deletingLastPathComponent()
     }
     private var executable: URL {
-        // SwiftPM places the test runner beside executable products on both platforms.
-        URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent()
-            .appendingPathComponent("embedding-recall")
+        var directory = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent()
+        if directory.pathExtension == "xctest" { directory.deleteLastPathComponent() }
+        if directory.lastPathComponent == "MacOS" {
+            directory.deleteLastPathComponent()
+            directory.deleteLastPathComponent()
+            directory.deleteLastPathComponent()
+        }
+        return directory.appendingPathComponent("embedding-recall")
     }
     private func runPath(_ path: String, arguments: [String]? = nil) throws -> (Int32, Data, Data) {
         let task = Process()
