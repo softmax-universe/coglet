@@ -21,6 +21,10 @@
 - Flightdeck: `cd surfaces/flightdeck-ui && npm ci && npm test && npx playwright install chromium && npm run test:browser`. Require owner/helper/session `scope`; renderer data is read-only.
 - Softmax Mac has one SwiftPM manifest at `apps/softmax-mac/Package.swift`; Runtime, Surface and MCPHost keep their module/source directories, not nested packages. Select tests with `--filter RuntimeHostTests|SoftmaxAppSurfaceTests|MCPAdapterTests` and reuse one scratch path. Runtime tests require the existing native fixture/helper environment and `-Xswiftc -DCOGLET_RUNTIME_TEST_HOOKS`; ordinary core runs use `--skip RuntimeHostTests`. Overlay/MCP helper builds honor `SOFTMAX_HUB_HELPER_HOST_ONLY=1`; default/release builds remain universal.
 
+## Local mock dev recordings
+
+- `coglet dev-mcp --fixture ... --dev-grant --checkpoint-out ...` atomically publishes private fixture-bound committed prefixes; `--resume ...` independently replays/reconstructs before adoption. Paths are supervisor-only, not MCP capabilities. Checkpoints/archives stay <=16 MiB/32 steps; the 128-call control journal is process-local. Verify `cargo test --locked -p coglet-cli --test dev_checkpoint --test dev_surface`; no provider/network calls qualify this mock slice.
+
 ## Recovery and interrupted turns
 
 - Vetter schema rejection is not a product-test failure or hold-clear authority. Preserve limits/holds and same-run identities; repeated cap/rationale/category errors need the Vetter owner's bounded retry repair, not invented fields or cap raises. Distinguish overlapping digest counters and verify pagination before claiming lane coverage; [bounded proposal](../../docs/ideas/bounded-vetter-schema-rejection.md).
