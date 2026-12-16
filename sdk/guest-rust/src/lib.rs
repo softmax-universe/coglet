@@ -6,6 +6,7 @@ pub mod database;
 pub mod explicit_state;
 pub mod last_seen;
 pub mod narrator_diary;
+pub mod planning_prompt;
 pub mod speech_act;
 
 pub mod r#box;
