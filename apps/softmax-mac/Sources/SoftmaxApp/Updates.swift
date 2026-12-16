@@ -187,8 +187,8 @@ struct UpdatesView: View {
         }
         SettingsRow(title: "Automatically check for updates") {
             CogletToggle("Automatically check for updates", id: "\(idPrefix).automatic_checks", registry: registry,
-                window: window, route: route, isOn: $updates.automaticallyChecks, failure: failure)
-                .labelsHidden().toggleStyle(.switch).disabled(!updates.enabled)
+                window: window, route: route, showsLabel: false, isOn: $updates.automaticallyChecks, failure: failure)
+                .toggleStyle(.switch).disabled(!updates.enabled)
         }
     }
 }

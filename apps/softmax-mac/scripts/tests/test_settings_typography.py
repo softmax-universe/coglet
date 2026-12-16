@@ -42,6 +42,21 @@ class SettingsTypographyTests(unittest.TestCase):
         self.assertNotIn('.black', leaf)
         self.assertIn('SettingsTypography.secondaryInk(scheme)', leaf)
 
+    def test_inline_switches_do_not_mount_hidden_label_children(self):
+        controls = (ROOT / 'Surface/Sources/SoftmaxAppSurface/SwiftUIRegistration.swift').read_text()
+        toggle = controls.split('public struct CogletToggle:', 1)[1]
+        self.assertIn('showsLabel: Bool = true', toggle)
+        self.assertIn('if showsLabel { Text(title) }', toggle)
+        self.assertIn('.accessibilityLabel(title)', toggle)
+        windows = (APP / 'Windows.swift').read_text()
+        self.assertIn('showsLabel: false, isOn: $model.orbEnabled', windows)
+        login = windows.split('struct LoginItemControls:', 1)[1].split('struct OnboardingView:', 1)[0]
+        self.assertIn('showsLabel: false', login)
+        self.assertNotIn('.labelsHidden()', login)
+        updates = (APP / 'Updates.swift').read_text().split('struct UpdatesView:', 1)[1]
+        self.assertIn('showsLabel: false', updates)
+        self.assertNotIn('.labelsHidden()', updates)
+
 
 if __name__ == '__main__':
     unittest.main()

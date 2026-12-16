@@ -34,10 +34,11 @@ private struct SettingsTextPixelAlignment: ViewModifier {
             .onGeometryChange(for: CGPoint.self) { geometry in
                 geometry.frame(in: .global).origin
             } action: { origin in
-                // Geometry includes our current offset; recover the layout origin
-                // so a second observation does not undo the correction.
-                let x = origin.x - correction.width
-                let y = origin.y - correction.height
+                // offset changes presentation, not the layout frame observed
+                // here. Subtracting the previous correction makes a half-pixel
+                // origin alternate between zero and half a pixel on relayout.
+                let x = origin.x
+                let y = origin.y
                 correction = CGSize(width: (x * displayScale).rounded() / displayScale - x,
                                     height: (y * displayScale).rounded() / displayScale - y)
             }

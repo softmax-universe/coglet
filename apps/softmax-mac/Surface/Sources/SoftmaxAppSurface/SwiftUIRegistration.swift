@@ -151,18 +151,25 @@ public struct CogletToggle: View {
     private let route: String
     private let sensitive: Bool
     private let adapterSynchronous: Bool
+    private let showsLabel: Bool
     @Environment(\.isEnabled) private var enabled
     @Binding private var isOn: Bool
     private let failure: (ControlRegistryFailure) -> Void
     public init(_ title: String, id: String, registry: ControlRegistry, window: String, route: String,
-                sensitive: Bool = false, adapterSynchronous: Bool = true, isOn: Binding<Bool>,
+                sensitive: Bool = false, adapterSynchronous: Bool = true, showsLabel: Bool = true, isOn: Binding<Bool>,
                 failure: @escaping (ControlRegistryFailure) -> Void) {
         self.title = title; self.id = id; self.registry = registry; self.window = window; self.route = route
         self.sensitive = sensitive; self.adapterSynchronous = adapterSynchronous
+        self.showsLabel = showsLabel
         self._isOn = isOn; self.failure = failure
     }
     public var body: some View {
-        Toggle(title, isOn: $isOn)
+        // A label-free switch has no hidden Text AX child. Keep its accessible
+        // name on the native control, and the adapter label in the registration.
+        Toggle(isOn: $isOn) {
+            if showsLabel { Text(title) }
+        }
+            .accessibilityLabel(title)
             .accessibilityAction(.default) {
                 if enabled { isOn.toggle() }
             }

@@ -251,8 +251,7 @@ struct SettingsView: View {
         Section("Startup") {
             SettingsRow(title: "Show floating orb", subtitle: "Click for chat, right-click for voice, or drag to a screen edge.") {
                 CogletToggle("Show floating orb", id: "floatingOrbToggle", registry: model.appControls,
-                    window: "settings", route: "general", isOn: $model.orbEnabled, failure: model.appControlFailure)
-                    .labelsHidden()
+                    window: "settings", route: "general", showsLabel: false, isOn: $model.orbEnabled, failure: model.appControlFailure)
             }
             LoginItemControls(model: model, window: "settings", route: "general", idPrefix: "settings.general")
         }
@@ -405,10 +404,10 @@ struct LoginItemControls: View {
                     }
                 }
                 CogletToggle("Launch at login", id: "\(idPrefix).login_toggle", registry: model.appControls,
-                    window: window, route: route, sensitive: true, adapterSynchronous: false,
+                    window: window, route: route, sensitive: true, adapterSynchronous: false, showsLabel: false,
                     isOn: Binding(get: { model.loginItem == .enabled || model.loginItem == .requiresApproval },
                                   set: { model.setLoginItem(enabled: $0) }), failure: model.appControlFailure)
-                    .labelsHidden().toggleStyle(.switch)
+                    .toggleStyle(.switch)
             }
         }
     }
