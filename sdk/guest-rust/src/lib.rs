@@ -1,5 +1,6 @@
 //! Guest ABI 1.0. Successful imports stage effects, not external completion.
 //! No ambient time or randomness is used; contexts receive recorded runtime inputs.
+pub mod belief_ledger;
 #[cfg(feature = "database")]
 pub mod database;
 pub mod explicit_state;
@@ -11,6 +12,7 @@ pub mod decision;
 pub mod paired_choice_eval;
 pub mod score;
 pub mod tool_deferral;
+pub mod tool_overhead;
 pub mod weighted_score;
 
 #[cfg(feature = "async-read")]

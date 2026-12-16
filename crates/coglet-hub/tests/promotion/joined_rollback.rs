@@ -452,11 +452,9 @@ pub async fn run(
         result["journal"].clone()
     };
     drop(shared);
-    let attested = current_client.attest().await.unwrap();
-    let mut health = HealthClient::new(&attested);
-    let observed = health.observe().await.unwrap();
-    assert_eq!(observed.result().counters().budget_exceeded, 1);
-    assert_eq!(observed.result().counters().failed, 1);
+    // Let the Kernel's authenticated observation be the counter oracle. An
+    // extra applied+health round trip here consumes the original 100ms health
+    // window before the Kernel can observe the injected compute failure.
     assert_eq!(manifest["budgets"]["compute"], 10000);
     // Exactly one failure equals the ORIGINAL policy's budget limit, below its
     // step/consecutive limits. No synthetic producer frame or elapsed clock edit.
@@ -470,6 +468,10 @@ pub async fn run(
     assert_eq!(snapshot["reducer"]["limits"]["max_budget_violations"], 1);
     assert_eq!(snapshot["reducer"]["step_failures"], "1");
     assert_eq!(snapshot["reducer"]["consecutive_failures"], "0");
+    let health: Vec<u8> = db.query_row("SELECT health FROM promotion_probation_history WHERE operation=?1 AND decision='rollback_required'", [&second.operation], |r| r.get(0)).unwrap();
+    let health: Value = serde_json::from_slice(&health).unwrap();
+    assert_eq!(health["result"]["counters"]["budget_exceeded"], 1);
+    assert_eq!(health["result"]["counters"]["failed"], 1);
     retain(
         root,
         mode,
