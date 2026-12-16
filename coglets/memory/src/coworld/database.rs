@@ -3,7 +3,7 @@
 use super::{
     Memory, Write,
     guest::{Command, Query, State, Storage, wake_storage},
-    safety::{OwnedRegion, region_key},
+    safety::{OwnedRegion, region_key, validate_ownership_deltas},
     world::Bounds,
 };
 use coglet_guest_rust::{Context, Event, Host, HostError, database::DbHost};
@@ -337,6 +337,11 @@ impl<H: Host + DbHost> Storage<H> for Sqlite {
             Command::Query { coworld, .. } if coworld != m.coworld() => return Ok(()),
             Command::Write { write, .. } => {
                 if let Write::RecordOwnership { regions } = write {
+                    // Let command handling refuse invalid input before a broad
+                    // spatial read can exhaust the wake's statement budget.
+                    if validate_ownership_deltas(regions).is_err() {
+                        return Ok(());
+                    }
                     self.ownership_write = true;
                     let ids = self.affected_pages(m, regions);
                     self.load_regions(ctx, m, ids)?;

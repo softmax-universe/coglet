@@ -213,7 +213,7 @@ fn memory_sqlite_restart_and_replay() {
 #[test]
 #[ignore = "needs COGLET_MEMORY_DB_WASM from coglets/memory/check.py"]
 fn memory_sqlite_large_provenance_and_undo() {
-    const BATCHES: usize = 20;
+    const BATCHES: usize = 40;
     let mut commands = Vec::new();
     for n in 0..BATCHES {
         let materials = (0..8)
@@ -228,6 +228,21 @@ fn memory_sqlite_large_provenance_and_undo() {
             .collect::<Vec<_>>();
         commands.push(write(
             n,
+            json!({"kind":"record_ownership","regions":regions}),
+        ));
+    }
+    // Either invalid command would touch every ownership page if preparation
+    // ran before checking the delta count and individual material counts.
+    let wide = |i: usize| {
+        json!({"owner":format!("builder{:03}", i % (BATCHES / 5)),
+               "bounds":{"min":point(0),"max":point(100_000)},"materials":[]})
+    };
+    let too_many = (0..65).map(wide).collect::<Vec<_>>();
+    let mut invalid = (0..BATCHES / 5).map(wide).collect::<Vec<_>>();
+    invalid[0]["materials"] = json!([{"item":"stone","count":0}]);
+    for regions in [too_many, invalid] {
+        commands.push(write(
+            BATCHES,
             json!({"kind":"record_ownership","regions":regions}),
         ));
     }
@@ -262,6 +277,27 @@ fn memory_sqlite_large_provenance_and_undo() {
             assert_eq!(reply["value"]["revision"], n + i + 1, "{reply}");
         }
     }
+    let ownership = || {
+        let index = page(&fx, "index/0000000000000000");
+        let directory: Value = serde_json::from_str(&index).unwrap();
+        let pages = directory["regions"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(|id| page(&fx, id))
+            .collect::<Vec<_>>();
+        (index, pages)
+    };
+    let before = ownership();
+    assert!(before.1.len() > 32);
+    for n in BATCHES..BATCHES + 2 {
+        let reply = step(&fx, &pins, &mut service, &mut db);
+        assert_eq!(reply["inbox_id"], format!("{n:032x}"));
+        assert_eq!(reply["error"], "command_refused");
+        assert_eq!(reply["revision"], BATCHES);
+        assert!(ownership() == before);
+    }
+    // The next row must still commit against the unchanged revision.
     for n in BATCHES..rev {
         let reply = step(&fx, &pins, &mut service, &mut db);
         assert_eq!(reply["value"]["revision"], n + 1, "{reply}");

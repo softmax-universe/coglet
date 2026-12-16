@@ -91,6 +91,14 @@ impl OwnedRegion {
 pub(super) fn region_key(r: &OwnedRegion) -> (&str, Point, Point) {
     (&r.owner, r.bounds.min, r.bounds.max)
 }
+pub(super) fn validate_ownership_deltas(deltas: &[OwnedRegion]) -> Result<()> {
+    require(!deltas.is_empty() && deltas.len() <= MAX_OWNERSHIP_DELTAS)?;
+    for delta in deltas {
+        delta.validate()?;
+    }
+    Ok(())
+}
+
 /// Sort first, then restart after each union: bridge boxes reach a fixed point.
 /// i64 gap arithmetic handles extreme i32 coordinates without overflow.
 pub(crate) fn coalesce(
@@ -98,10 +106,7 @@ pub(crate) fn coalesce(
     deltas: Vec<OwnedRegion>,
     limit: usize,
 ) -> Result<()> {
-    require(!deltas.is_empty() && deltas.len() <= MAX_OWNERSHIP_DELTAS)?;
-    for delta in &deltas {
-        delta.validate()?;
-    }
+    validate_ownership_deltas(&deltas)?;
     regions.extend(deltas);
     for region in regions.iter_mut() {
         region.normalize();
