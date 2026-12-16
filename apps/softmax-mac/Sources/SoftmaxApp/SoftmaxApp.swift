@@ -123,13 +123,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         model.onTalkChange = { [weak self] in
             guard let self else { return }
-            talkHUD.update(model: model)
+            let listening = model.talkState == .listening
+            if listening && !wasListening { showFace() }
+            // Babybear owns voice presentation. PTT must never open the text
+            // drawer or a second listening window, even for a brief key press.
             model.faceHost.updateFromShell()
-            let listening = model.state == .listening
-            if listening && !wasListening {
-                showFace()
-                orbOverlay.showChat(voice: true, activate: false)
-            }
+            talkHUD.update(model: model, faceVisible: model.faceHost.visible)
             wasListening = listening
             invalidateAppControlSnapshots()
         }
@@ -308,6 +307,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return self.face.frame
         }
         face.show()
+        talkHUD.update(model: model, faceVisible: true)
         invalidateAppControlSnapshots()
     }
 
@@ -573,6 +573,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
             let nativeOrbOwners: [OrbOwner]
             let presentationFixtureEnabled: Bool
+            let faceState: String
+            let faceLevel: Double
             let snapshot: Data?
             let unqualifiedModal: Bool
         }
@@ -620,6 +622,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                             customActions: root?.accessibilityCustomActions()?.map { $0.name } ?? [])
                     },
                     presentationFixtureEnabled: presentationEnabled,
+                    faceState: self.model.faceHost.driver.state.label,
+                    faceLevel: BabybearPresentation(driver: self.model.faceHost.driver).level,
                     snapshot: try? Data(CogletTypes.CBORCodec.encodeProfile(self.appSnapshot())),
                     unqualifiedModal: self.hasUnqualifiedAppModal)
                 do {
@@ -722,7 +726,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             ("hotkey", object([("key_code", .unsigned(UInt64(model.keySource.keyCode))), ("modifiers", .array(modifiers))]))])
         let pttMeter = try meter(model.elapsed, model.level)
         let hudMeter = try meter(talkHUD.surfaceElapsed, talkHUD.surfaceLevel)
-        let ptt = object([("state", .text(model.talkState.rawValue)), ("visible", .boolean(talkHUD.surfaceVisible)),
+        let ptt = object([("state", .text(model.talkState.rawValue)), ("visible", .boolean(model.faceHost.visible || talkHUD.surfaceVisible)),
             ("elapsed_ms", pttMeter.0), ("level", pttMeter.1)])
         let hud = object([("state", .text(talkHUD.surfaceState)), ("visible", .boolean(talkHUD.surfaceVisible)),
             ("elapsed_ms", hudMeter.0), ("level", hudMeter.1)])
