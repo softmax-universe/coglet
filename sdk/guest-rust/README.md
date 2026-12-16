@@ -1,5 +1,10 @@
 # Rust guest SDK (default ABI 1.0)
 
+Opt-in value-only [run-boundary compaction planning](RUN_COMPACTION.md) accepts
+caller-owned complete runs, an active tail and strict finite budgets without
+reading or changing transcript bytes. Run the public `run_compaction` example
+with `cargo run --locked -p coglet-guest-rust --example run_compaction`.
+
 ## Opt-in asynchronous adapter reads (ABI 1.2)
 
 Feature `async-read` exposes `ReadRequest`, `Context::read(&ReadRequest)` and
