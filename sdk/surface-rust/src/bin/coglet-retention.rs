@@ -1,5 +1,5 @@
 //! Offline, caller-operated logical-time retention diagnostic. See RETENTION_CLI.md.
-use coglet_surface_rust::retention_decay::{Kind, RetentionTable, FADED_THRESHOLD, MAX_RECORDS};
+use coglet_surface_rust::retention_decay::{FADED_THRESHOLD, Kind, MAX_RECORDS, RetentionTable};
 use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::{Read, Write};
