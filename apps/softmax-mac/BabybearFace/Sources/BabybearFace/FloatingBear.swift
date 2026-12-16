@@ -114,6 +114,7 @@ private struct FloatingClock<Content: View>: View {
 
 public struct FloatingBear: View {
     public var expression: String
+    public var intensity: Double = 1
     public var mouth: Double?
     public var beat: BearBeat?
     public var mode: FloatingBearMode
@@ -155,10 +156,10 @@ public struct FloatingBear: View {
     @ViewBuilder private var face: some View {
         if let still {
             BearFaceFrame(expression: beat?.name ?? expression, time: still, mouthLevel: mouth, library: library,
-                          renderer: renderer, scene: scene, sceneLOD: sceneLOD)
+                          renderer: renderer, scene: scene, sceneLOD: sceneLOD, intensity: intensity)
         } else {
             BearFaceView(expression: expression, mouthLevel: mouth, renderer: renderer, beat: beat,
-                         pokeable: false, scene: scene, sceneLOD: sceneLOD)
+                         pokeable: false, scene: scene, sceneLOD: sceneLOD, intensity: intensity)
         }
     }
 }

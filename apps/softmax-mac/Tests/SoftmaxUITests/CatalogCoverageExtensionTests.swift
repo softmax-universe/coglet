@@ -690,33 +690,16 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         let expecting = { (ids: [String]) -> [String: (role: String, verbs: [String], sensitive: Bool)] in
             Dictionary(uniqueKeysWithValues: ids.map { ($0, (role: "button", verbs: ["press"], sensitive: false)) })
         }
-        let full = ["face.demo_toggle", "face.stop", "face.compact_toggle", "face.hide"]
-        try captureCoverage(scope: face, owner: "face", route: "face", tag: "expanded",
-            sentinel: face.buttons["face.compact_toggle"], anchors: full, expecting: expecting(full))
-        face.buttons["face.demo_toggle"].click()
-        try captureCoverage(scope: face, owner: "face", route: "face", tag: "demo-running",
-            sentinel: face.staticTexts["Simulated demo · no audio"], anchors: full, expecting: expecting(full))
-        face.buttons["face.compact_toggle"].click()
-        XCTAssertTrue(face.buttons["face.demo_toggle"].waitForNonExistence(timeout: 5))
-        try captureCoverage(scope: face, owner: "face", route: "face", tag: "compact",
-            sentinel: face.buttons["face.compact_toggle"], anchors: ["face.compact_toggle", "face.hide"],
-            absent: ["face.demo_toggle", "face.stop"], expecting: expecting(["face.compact_toggle", "face.hide"]))
-        face.buttons["face.compact_toggle"].click()
-        XCTAssertTrue(face.buttons["face.demo_toggle"].waitForExistence(timeout: 5))
-        try captureCoverage(scope: face, owner: "face", route: "face", tag: "re-expanded",
-            sentinel: face.buttons["face.compact_toggle"], anchors: full, expecting: expecting(full))
-        face.buttons["face.hide"].click()
-        XCTAssertTrue(face.waitForNonExistence(timeout: 5))
-        try assertNoVisibleRegistrations(window: "face", tag: "hide")
-        guard let palette = openPalette(app) else { return }
-        palette.typeText("summon")
-        let summon = palette.buttons["command_palette.command.summon-coglet"]
-        XCTAssertTrue(summon.waitForExistence(timeout: 5))
-        summon.click()
+        let controls = ["face.open_chat"]
+        try captureCoverage(scope: face, owner: "face", route: "face", tag: "floating",
+            sentinel: face.buttons["face.open_chat"], anchors: controls, expecting: expecting(controls))
+        face.buttons["face.open_chat"].click()
         let conversation = app.dialogs["Softmax Conversation"]
         XCTAssertTrue(conversation.textViews["Message draft"].waitForExistence(timeout: 5))
         XCTAssertTrue(conversation.buttons["chat.voice.talk"].exists)
-        XCTAssertFalse(face.exists, "Summon must not open the standalone renderer")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(face.waitForNonExistence(timeout: 5))
+        try assertNoVisibleRegistrations(window: "face", tag: "hide")
     }
 
 

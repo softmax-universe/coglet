@@ -8,6 +8,7 @@ import FaceMac
 @MainActor
 final class OrbOverlay: NSObject, NSWindowDelegate {
     private let model: ShellModel
+    var conversationAnchor: (() -> CGRect?)?
     private var orb: NSPanel?
     private var chat: NSPanel?
     private var screenObserver: NSObjectProtocol?
@@ -69,6 +70,12 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
             button.onClick = { [weak self] in self?.toggleChat() }
             button.onVoice = { [weak self] in self?.showChat(voice: true) }
             button.onDrop = { [weak self] in self?.snap() }
+            let canvas = BabybearCanvas(rootView: BabybearPresence(host: model.faceHost, visible: true))
+            canvas.frame = button.bounds
+            canvas.autoresizingMask = [.width, .height]
+            button.isBordered = false
+            button.image = nil
+            button.addSubview(canvas)
             panel.contentView = button
             if let screen = NSScreen.main {
                 panel.setFrameOrigin(CGPoint(x: screen.visibleFrame.maxX - 168, y: screen.visibleFrame.minY + 100))
@@ -77,6 +84,7 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
             orb = panel
         }
         snap()
+        model.faceHost.setVisible(true)
         orb?.orderFrontRegardless()
         if orbControl?.isActive != true, let button = orb?.contentView as? NSButton {
             do {
@@ -102,9 +110,19 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
         return NSScreen.screens.first { $0.frame.contains(center) } ?? NSScreen.main
     }
 
-    private func positionChat() {
-        guard let orb, let chat, let screen = screen(for: orb) else { return }
-        chat.setFrame(OrbGeometry.chatFrame(orb: orb.frame, in: screen.visibleFrame), display: true)
+    func positionChat() {
+        guard let chat else { return }
+        let anchor = conversationAnchor?() ?? orb?.frame
+        guard let anchor, let screen = NSScreen.screens.first(where: { $0.frame.contains(CGPoint(x: anchor.midX, y: anchor.midY)) }) ?? NSScreen.main else { return }
+        chat.setFrame(OrbGeometry.chatFrame(orb: anchor, in: screen.visibleFrame), display: true)
+    }
+
+    func hideChat() {
+        do { try chatControls.invalidate() }
+        catch { model.appControlFailure(.exhausted) }
+        chat?.orderOut(nil)
+        model.faceHost.setConversationVisible(false)
+        onChange?()
     }
 
     private func toggleChat() {
@@ -232,7 +250,7 @@ private struct CogletPresenceView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.softmaxFreezeMotion) private var freezeMotion
     var body: some View {
-        FaceArtwork(parameters: host.driver.parameters(reduceMotion: reduceMotion || freezeMotion))
+        BabybearPresence(host: host, visible: true)
             .accessibilityElement().accessibilityLabel("Coglet, \(host.driver.state.label)")
     }
 }

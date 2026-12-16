@@ -124,6 +124,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             guard let self else { return }
             talkHUD.update(model: model)
             model.faceHost.updateFromShell()
+            if model.state == .listening {
+                showFace()
+                orbOverlay.showChat(voice: true)
+            }
             invalidateAppControlSnapshots()
         }
         model.configureHub()
@@ -294,12 +298,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func showFace() {
+        face.onHide = { [weak self] in self?.orbOverlay.hideChat() }
+        face.onOpenConversation = { [weak self] in self?.orbOverlay.showChat(voice: false) }
+        orbOverlay.conversationAnchor = { [weak self] in
+            guard let self, self.model.faceHost.visible else { return nil }
+            return self.face.frame
+        }
         face.show()
         invalidateAppControlSnapshots()
     }
 
     func showConversation(voice: Bool = false) {
-        orbOverlay.showChat(voice: voice)
+        showFace()
+        if voice { orbOverlay.showChat(voice: true) }
         invalidateAppControlSnapshots()
     }
 
@@ -347,7 +358,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         orbOverlay.onChange = { [weak self] in self?.invalidateAppControlSnapshots() }
         commands.onChange = { [weak self] in self?.invalidateAppControlSnapshots() }
         talkHUD.onChange = { [weak self] in self?.invalidateAppControlSnapshots() }
-        face.onChange = { [weak self] in self?.invalidateAppControlSnapshots() }
+        face.onChange = { [weak self] in
+            self?.orbOverlay.positionChat()
+            self?.invalidateAppControlSnapshots()
+        }
         model.appSurfaceRoute = { [weak self] in self?.appRoute($0) }
         model.appFocusObservationEligible = { [weak self] window in
             guard let self else { return true }
@@ -392,7 +406,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                         throw AppSurfaceFailure.unsupported
                     }
                     self.model.onboardingStep = index
-                case "chat": self.showConversation(voice: route == "voice")
+                case "chat": self.showFace(); self.orbOverlay.showChat(voice: route == "voice")
                 default:
                     guard self.appRoute(window) == route else { throw AppSurfaceFailure.unsupported }
                 }
@@ -404,7 +418,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 case "settings": self.showSettings()
                 case "about": self.showAbout()
                 case "face": self.showFace()
-                case "chat": self.showConversation()
+                case "chat": self.showFace(); self.orbOverlay.showChat(voice: false)
                 case "command_palette": self.showCommands()
                 case "orb": self.model.orbEnabled = true
                 // There is no main window, and native onboarding/confirmations
