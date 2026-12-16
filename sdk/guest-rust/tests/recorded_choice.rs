@@ -220,6 +220,12 @@ fn duplicate_fields_wrong_question_and_multiple_answers_refuse() {
         raw.replace("\"east\":800000", "\"east\":NaN"),
         raw.replace("\"east\":800000", "\"east\":1e999"),
         format!("{raw} {{}}"),
+        format!("[{},{}]", base["answers"], base["usage"]),
+        format!(
+            r#"{{"answers":{{"move":["choice","east",{{"east":800000,"wait":200000}},800000]}},"usage":{}}}"#,
+            base["usage"]
+        ),
+        format!(r#"{{"answers":{},"usage":[0,0]}}"#, base["answers"]),
         "null".into(),
         "".into(),
     ] {

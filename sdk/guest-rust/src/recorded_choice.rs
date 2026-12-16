@@ -46,13 +46,32 @@ where
     deserializer.deserialize_map(Unique(PhantomData))
 }
 
+// Derived structs accept positional sequences by default. Host recordings use
+// named objects only, including at the root, answer and usage boundaries.
+struct Object<T>(T);
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for Object<T> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct ObjectVisitor<T>(PhantomData<T>);
+        impl<'de, T: Deserialize<'de>> de::Visitor<'de> for ObjectVisitor<T> {
+            type Value = Object<T>;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a named object")
+            }
+            fn visit_map<M: de::MapAccess<'de>>(self, map: M) -> Result<Self::Value, M::Error> {
+                T::deserialize(de::value::MapAccessDeserializer::new(map)).map(Object)
+            }
+        }
+        deserializer.deserialize_map(ObjectVisitor(PhantomData))
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Recording {
     #[serde(deserialize_with = "unique_map")]
-    answers: BTreeMap<String, RecordedAnswer>,
+    answers: BTreeMap<String, Object<RecordedAnswer>>,
     // Required host result metadata, validated but never interpreted as authority.
-    usage: Usage,
+    usage: Object<Usage>,
 }
 
 #[derive(Deserialize)]
@@ -105,21 +124,21 @@ impl<'a, T> RecordedChoiceMenu<'a, T> for LegalMenu<'a, T> {
             if question.is_empty() || question.len() > 256 || bytes.len() > MAX_RECORD_BYTES {
                 return Err(AnswerError::Malformed);
             }
-            let recording: Recording =
+            let Object(recording): Object<Recording> =
                 serde_json::from_slice(bytes).map_err(|_| AnswerError::Malformed)?;
             if recording.answers.len() != 1 {
                 return Err(AnswerError::Malformed);
             }
             // Reading the required metadata has no routing or spend effects.
             let _usage = (
-                recording.usage.input_tokens,
-                recording.usage.cost_microunits,
+                recording.usage.0.input_tokens,
+                recording.usage.0.cost_microunits,
             );
-            let answer = recording.answers.into_iter().next().unwrap();
-            if answer.0 != question || answer.1.kind != "choice" {
+            let (name, Object(answer)) = recording.answers.into_iter().next().unwrap();
+            if name != question || answer.kind != "choice" {
                 return Err(AnswerError::Malformed);
             }
-            Ok(answer.1)
+            Ok(answer)
         };
         let answer = match decode() {
             Ok(answer) => answer,
