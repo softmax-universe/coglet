@@ -1,5 +1,5 @@
 ---
-status: idea
+status: shipped
 priority: medium
 issue: 330
 source: softmax-universe/aide-harness
@@ -58,3 +58,10 @@ Named acceptance tests in `crates/coglet-cli/tests/hub_export.rs`:
 `compressed_export_preserves_secret_exclusions`, and the mixed plain/compressed
 active-writer snapshot/replay test. Decoder unit tests exercise fixed byte/window
 ceilings and checked manifest totals.
+
+## Evidence & Outcome
+
+Shipped: #754 (WAL-safe export and offline replica), #818 (refuse raw Hub Store and
+Authority snapshots), #906 (opt-in streaming zstd). #330 is closed. All three acceptance
+criteria and the named compression tests pass on main (`cargo test -p coglet-cli --test
+hub_export`: 14 passed, 0 failed). No unshipped slice remains.
