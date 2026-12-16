@@ -577,6 +577,10 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         app.typeKey(.upArrow, modifierFlags: [])
         XCTAssertEqual(try XCTUnwrap(try freshProbe("menu-up-to-chat")).probe.statusMenuHighlight, "menu.summon_coglet")
         app.typeKey(.return, modifierFlags: [])
+        let face = app.dialogs["Softmax Face"]
+        XCTAssertTrue(face.waitForExistence(timeout: 5))
+        XCTAssertTrue(face.buttons["face.open_chat"].exists)
+        face.buttons["face.open_chat"].click()
         XCTAssertTrue(app.dialogs["Softmax Conversation"].waitForExistence(timeout: 5))
         // NSStatusItem retains its AX menu even after tracking ends.
         XCTAssertTrue(waitUntil(5, { !menu.menuItems["menu.summon_coglet"].isHittable }))
