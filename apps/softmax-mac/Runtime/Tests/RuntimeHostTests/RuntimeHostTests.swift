@@ -335,10 +335,10 @@ final class RuntimeHostTests: XCTestCase {
         let entered = DispatchSemaphore(value: 0), release = DispatchSemaphore(value: 0)
         let blocking = Task { await generationHost.blockExecutorForTesting(entered: entered, release: release) }
         defer { release.signal() }
-        var isBlocked = false
-        for _ in 0..<500 {
-            if entered.wait(timeout: .now()) == .success { isBlocked = true; break }
-            try await Task.sleep(for: .milliseconds(10))
+        let isBlocked = await withCheckedContinuation { continuation in
+            DispatchQueue.global().async {
+                continuation.resume(returning: entered.wait(timeout: .now() + 5) == .success)
+            }
         }
         guard isBlocked else { XCTFail("Executor barrier not reached"); return }
         let stopping = Task { await generationHost.stop() }
