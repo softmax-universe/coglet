@@ -918,7 +918,7 @@ final class SoftmaxUITests: XCTestCase {
             // route must not silently leave this test one command short of About.
             let commandRows = palette.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "command_palette.command."))
             let commandCount = commandRows.count
-            XCTAssertEqual(commandCount, 8)
+            XCTAssertEqual(commandCount, 6)
             // Keyboard input only: clicking a row would auto-scroll and hide the regression.
             for _ in 1..<max(1, commandCount) { palette.typeKey(.downArrow, modifierFlags: []) }
             let last = palette.buttons["About Softmax"]
@@ -927,7 +927,7 @@ final class SoftmaxUITests: XCTestCase {
             let image = XCTAttachment(screenshot: palette.screenshot())
             image.name = "commands-last-selected-\(scale)"; image.lifetime = .keepAlways; add(image)
             palette.typeKey(.upArrow, modifierFlags: [])
-            XCTAssertTrue(scroll.frame.contains(palette.buttons["Open Voice"].frame))
+            XCTAssertTrue(scroll.frame.contains(palette.buttons["Summon Coglet"].frame))
             palette.typeKey(.downArrow, modifierFlags: [])
             palette.typeKey(.return, modifierFlags: [])
             let about = app.windows["About Softmax"]
@@ -1181,7 +1181,7 @@ final class SoftmaxUITests: XCTestCase {
         XCTAssertTrue(chat.textViews["Message draft"].exists)
         XCTAssertFalse(chat.buttons["Send"].isEnabled)
         orb.rightClick()
-        XCTAssertTrue(chat.staticTexts["Use the push-to-talk hotkey to capture audio. Runtime speech delivery is not connected yet."].waitForExistence(timeout: 5))
+        XCTAssertTrue(chat.buttons["Start talking"].waitForExistence(timeout: 5))
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = "orb-voice-panel"
         screenshot.lifetime = .keepAlways

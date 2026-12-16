@@ -76,7 +76,7 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
     private var overlayItem: NSMenuItem?
     private var snapshotPresentation: MenuPresentation?
 
-    init(model: ShellModel, showFace: @escaping () -> Void, showChat: @escaping (Bool) -> Void,
+    init(model: ShellModel, summonCoglet: @escaping () -> Void,
          settings: @escaping () -> Void, about: @escaping () -> Void, quit: @escaping () -> Void,
          searchCommands: @escaping () -> Void, dismissOverlay: @escaping () -> Void) {
         self.model = model
@@ -98,9 +98,7 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
             invokeAsync: { _, context in try await checkUpdates(context) }) {
                 model.updates.showAvailableUpdate()
             }
-        add("Chat", id: "menu.open_chat") { showChat(false) }
-        add("Voice", id: "menu.open_voice") { showChat(true) }
-        add("Open Face", id: "menu.open_face", action: showFace)
+        add("Summon Coglet", id: "menu.summon_coglet", action: summonCoglet)
         add("Commands…", id: "menu.commands", key: "k", registryLabel: "Commands… ⌘K", action: searchCommands)
         add("Settings…", id: "menu.settings", key: ",", action: settings)
         add("About Softmax", id: "menu.about", action: about)
@@ -148,7 +146,7 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
             if ["menu.commands", "menu.quit"].contains(id) { addSeparator(id) }
             menu.addItem(command.item)
             if id == action?.controlID { addSeparator("action") }
-            if id == "menu.open_face", model.overlayVisible, let overlayItem { menu.addItem(overlayItem) }
+            if id == "menu.summon_coglet", model.overlayVisible, let overlayItem { menu.addItem(overlayItem) }
         }
     }
 

@@ -18,6 +18,8 @@ final class FaceHost: ObservableObject {
     /// True only while the Face panel is on screen; hidden panels keep their hosting view.
     @Published private(set) var visible = false
     private var timer: Timer?
+    private var conversationVisible = false
+    var renderingActive: Bool { timer != nil }
     private var demoStart = 0.0
     private let playback: FacePlaybackSession
     private let runtimeSpeech: RuntimeSpeechPlayback
@@ -95,9 +97,16 @@ final class FaceHost: ObservableObject {
         }
     }
     func setVisible(_ visible: Bool) {
-        timer?.invalidate(); timer = nil
         if self.visible != visible { self.visible = visible }
-        guard visible else { return }
+        updateVisibilityTimer()
+    }
+    func setConversationVisible(_ visible: Bool) {
+        conversationVisible = visible
+        updateVisibilityTimer()
+    }
+    private func updateVisibilityTimer() {
+        timer?.invalidate(); timer = nil
+        guard visible || conversationVisible else { return }
         timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }

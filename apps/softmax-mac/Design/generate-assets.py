@@ -27,7 +27,17 @@ def face(state='idle', color='#87EFBC', frame=0):
     mouth = 40 + (frame % 3) * 12 if state == 'speaking' else 16
     return f'<g id="head"><rect x="212" y="212" width="600" height="600" rx="260" fill="{color}"/></g><g id="eyes" fill="#101917"><rect x="360" y="390" width="58" height="{eye_height}" rx="29"/><rect x="606" y="390" width="58" height="{eye_height}" rx="29"/></g><g id="mouth"><rect x="428" y="570" width="168" height="{mouth}" rx="{mouth/2}" fill="#101917"/></g>'
 
-master = svg('<rect x="56" y="56" width="912" height="912" rx="206" fill="#101917"/>' + face())
+# App identity uses the same indigo/lavender endpoints as the native UI. Keep
+# presentation-only Face poses unchanged; they are not the application icon.
+tokens = json.loads((ROOT / 'DesignTokens.json').read_text())
+light, dark = tokens['color']['light'], tokens['color']['dark']
+master = svg(
+    '<defs><linearGradient id="brand" x1="0" y1="0" x2="1" y2="1">'
+    f'<stop stop-color="{light["accent"]}"/>'
+    f'<stop offset="1" stop-color="{dark["accent"]}"/>'
+    '</linearGradient></defs>'
+    f'<rect x="56" y="56" width="912" height="912" rx="206" fill="{dark["background"]}"/>'
+    + face(color='url(#brand)').replace('#101917', dark['background']))
 save('AppIcon.svg', master)
 entries = []
 for size in [16, 32, 128, 256, 512]:
@@ -46,13 +56,16 @@ def menu(state, frame=0):
         body += f'<rect x="6" y="7" width="1.5" height="2" rx=".75"/><rect x="10.5" y="7" width="1.5" height="2" rx=".75"/><rect x="7" y="10.5" width="4" height="{1+frame%3*.6}" rx=".5"/>'
     elif state == 'thinking':
         body += '<circle cx="6" cy="9" r=".8"/><circle cx="9" cy="9" r=".8"/><circle cx="12" cy="9" r=".8"/>'
-    elif state == 'offline':
-        body += '<path d="m3 15 12-12" stroke="#000" stroke-width="1.5"/>'
-    elif state == 'error':
-        body += '<path d="M9 6v4" stroke="#000" stroke-width="1.5"/><circle cx="9" cy="12" r=".8"/>'
     else:
+        # Preserve the idle mark (outline + eyes) even when disconnected/errored.
+        # Indicators live outside the face, with transparent space between them
+        # and the outline; template images must not use a white knockout.
         body += '<rect x="6" y="7" width="1.5" height="3" rx=".75"/><rect x="10.5" y="7" width="1.5" height="3" rx=".75"/>'
-        if state == 'update':
+        if state == 'offline':
+            body += '<circle cx="16" cy="15.5" r="1.5" fill="none" stroke="#000" stroke-width="1"/>'
+        elif state == 'error':
+            body += '<path d="M16 12.5v2" stroke="#000" stroke-width="1.25" stroke-linecap="round"/><circle cx="16" cy="16.25" r=".65"/>'
+        elif state == 'update':
             body += '<circle cx="15" cy="3" r="2.5"/>'
     return body
 

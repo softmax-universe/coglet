@@ -12,16 +12,60 @@ final class SoftmaxStatusMenuTests: XCTestCase {
             model.permissions = .init(microphone: .granted, inputMonitoring: .granted)
             owner.menuNeedsUpdate(menu)
             XCTAssertEqual(menu.items.map { $0.identifier?.rawValue }, [
-                "menu.open_chat", "menu.open_voice", "menu.open_face", "menu.separator.menu.commands",
+                "menu.summon_coglet", "menu.separator.menu.commands",
                 "menu.commands", "menu.settings", "menu.about", "menu.separator.menu.quit", "menu.quit"
             ])
             XCTAssertEqual(menu.items.filter { !$0.isSeparatorItem }.map(\.title),
-                ["Chat", "Voice", "Open Face", "Commands…", "Settings…", "About Softmax", "Quit Softmax"])
+                ["Summon Coglet", "Commands…", "Settings…", "About Softmax", "Quit Softmax"])
             XCTAssertTrue(menu.items.filter { !$0.isSeparatorItem }.allSatisfy(\.isEnabled))
             XCTAssertFalse(menu.items.contains { $0.identifier?.rawValue.hasPrefix("menu.info.") == true })
             owner.menuWillOpen(menu)
-            XCTAssertEqual(model.appControls.registrationInventory().filter { $0.window == "menu_bar" }.count, 7)
+            XCTAssertEqual(model.appControls.registrationInventory().filter { $0.window == "menu_bar" }.count, 5)
         }
+    }
+
+    @MainActor
+    func testPresenceTimerRemainsActiveUntilBothPresentationsClose() {
+        let model = ShellModel(testing: true)
+        let host = model.faceHost
+        for closeConversationFirst in [false, true] {
+            host.setVisible(true)
+            host.setConversationVisible(true)
+            XCTAssertTrue(host.renderingActive)
+            if closeConversationFirst { host.setConversationVisible(false) }
+            else { host.setVisible(false) }
+            XCTAssertTrue(host.renderingActive)
+            if closeConversationFirst { host.setVisible(false) }
+            else { host.setConversationVisible(false) }
+            XCTAssertFalse(host.renderingActive)
+            host.setConversationVisible(true)
+            XCTAssertTrue(host.renderingActive)
+            host.setConversationVisible(false)
+            XCTAssertFalse(host.renderingActive)
+        }
+    }
+
+    @MainActor
+    func testVoiceRouteAliasCanonicalizesToUnifiedConversation() {
+        XCTAssertEqual(AppDelegate.canonicalAppRoute("chat", "voice"), "chat")
+        XCTAssertEqual(AppDelegate.canonicalAppRoute("chat", "chat"), "chat")
+        XCTAssertEqual(AppDelegate.canonicalAppRoute("face", "face"), "face")
+    }
+
+    @MainActor
+    func testPaletteHasOneSummonActionForChatVoiceAndPresence() {
+        var calls = 0
+        let commands = SoftmaxCommand.catalog(settings: { _ in }, summonCoglet: { calls += 1 }, about: {})
+        let summon = commands.filter { $0.id == "summon-coglet" }
+        XCTAssertEqual(summon.count, 1)
+        XCTAssertEqual(summon.first?.title, "Summon Coglet")
+        XCTAssertFalse(commands.contains { $0.title.localizedCaseInsensitiveContains("face") })
+        XCTAssertFalse(commands.contains { ["chat", "voice", "face"].contains($0.id) })
+        for keyword in ["chat", "voice", "companion"] {
+            XCTAssertTrue(summon.first?.keywords.contains(keyword) == true)
+        }
+        summon.first?.action()
+        XCTAssertEqual(calls, 1)
     }
 
     @MainActor
@@ -71,7 +115,7 @@ final class SoftmaxStatusMenuTests: XCTestCase {
             model.overlayVisible = true
             owner.menuNeedsUpdate(menu)
             let index = try XCTUnwrap(menu.items.firstIndex { $0.identifier?.rawValue == "menu.native.dismiss_overlay" })
-            XCTAssertEqual(menu.items[index - 1].identifier?.rawValue, "menu.open_face")
+            XCTAssertEqual(menu.items[index - 1].identifier?.rawValue, "menu.summon_coglet")
             XCTAssertEqual(menu.items[index].keyEquivalent, "\u{1b}")
             XCTAssertTrue(menu.items[index].keyEquivalentModifierMask.isEmpty)
             model.overlayVisible = false
@@ -172,7 +216,7 @@ final class SoftmaxStatusMenuTests: XCTestCase {
         let model = ShellModel(testing: true)
         model.appSurfaceRoute = { [weak model] in $0 == "menu_bar" && model?.menuBarOpen == true ? "menu" : nil }
         model.appInteractionAllowed = { $0 == "menu_bar" }
-        let owner = SoftmaxStatusMenu(model: model, showFace: {}, showChat: { _ in },
+        let owner = SoftmaxStatusMenu(model: model, summonCoglet: {},
             settings: settings, about: {}, quit: quit, searchCommands: searchCommands, dismissOverlay: {})
         defer { owner.removeSnapshotStatusItem() }
         let menu = owner.testMenu
