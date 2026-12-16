@@ -1,11 +1,11 @@
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::{
     fs,
     path::PathBuf,
     process::{Command, Output},
     sync::{
-        atomic::{AtomicUsize, Ordering},
         OnceLock,
+        atomic::{AtomicUsize, Ordering},
     },
 };
 
@@ -256,4 +256,41 @@ fn cli_bounds_and_input_immutability() {
             .as_bytes(),
     );
     assert!(run_bytes(text.as_bytes()).status.success());
+    #[cfg(unix)]
+    {
+        let dir = std::env::temp_dir().join(format!("hyperskill-fifo-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let fifo = dir.join("input.json");
+        assert!(
+            Command::new("mkfifo")
+                .arg(&fifo)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let mut child = Command::new(binary())
+            .arg(&fifo)
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            if child.try_wait().unwrap().is_some() {
+                break;
+            }
+            if std::time::Instant::now() >= deadline {
+                child.kill().unwrap();
+                child.wait().unwrap();
+                fs::remove_dir_all(&dir).unwrap();
+                panic!("special-file input blocked");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let output = child.wait_with_output().unwrap();
+        fs::remove_dir_all(dir).unwrap();
+        assert!(!output.status.success());
+        assert!(output.stdout.is_empty());
+        assert_eq!(output.stderr, b"hyperskill_query: expected regular file\n");
+    }
 }

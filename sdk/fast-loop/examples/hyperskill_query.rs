@@ -1,7 +1,7 @@
 //! Offline query of caller-exported HyperSkill rows; never executes a bundle.
 use coglet_fast_loop::hyperskill::{
-    Query, Retrieval, ScopeContext, Store, Tables, MAX_BUNDLES, MAX_CAPSULES, MAX_EDGES,
-    MAX_MEMBERS, MAX_NAME, MAX_SET,
+    MAX_BUNDLES, MAX_CAPSULES, MAX_EDGES, MAX_MEMBERS, MAX_NAME, MAX_SET, Query, Retrieval,
+    ScopeContext, Store, Tables,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -201,6 +201,14 @@ fn run() -> Result<(), &'static str> {
     let path = args.next().ok_or("expected one JSON file")?;
     if args.next().is_some() {
         return Err("expected one JSON file");
+    }
+    // Inspect before open: opening a FIFO can block before handle metadata is
+    // available. Recheck the opened handle too (the path may have changed).
+    if !std::fs::metadata(&path)
+        .map_err(|_| "cannot inspect input")?
+        .is_file()
+    {
+        return Err("expected regular file");
     }
     let file = File::open(path).map_err(|_| "cannot open input")?;
     if !file
