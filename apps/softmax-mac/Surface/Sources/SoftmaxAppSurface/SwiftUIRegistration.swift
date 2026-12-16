@@ -152,7 +152,6 @@ public struct CogletToggle: View {
     private let sensitive: Bool
     private let adapterSynchronous: Bool
     private let showsLabel: Bool
-    @Environment(\.isEnabled) private var enabled
     @Binding private var isOn: Bool
     private let failure: (ControlRegistryFailure) -> Void
     public init(_ title: String, id: String, registry: ControlRegistry, window: String, route: String,
@@ -170,9 +169,8 @@ public struct CogletToggle: View {
             if showsLabel { Text(title) }
         }
             .accessibilityLabel(title)
-            .accessibilityAction(.default) {
-                if enabled { isOn.toggle() }
-            }
+            // Preserve Toggle's native AX press action instead of installing
+            // a redundant SwiftUI action wrapper around a label-free switch.
             .coglet(id: id, registry: registry, window: window, route: route,
                 role: "toggle", label: title, sensitive: sensitive, verbs: ["toggle"],
                 value: { .map([.init("kind", .text("boolean")), .init("value", .boolean(isOn))]) },

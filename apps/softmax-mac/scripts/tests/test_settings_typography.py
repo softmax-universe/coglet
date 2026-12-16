@@ -37,6 +37,7 @@ class SettingsTypographyTests(unittest.TestCase):
             self.assertIn(component, row)
         self.assertIn('weight: .regular', row)
         self.assertIn('weight: .medium', row)
+        self.assertIn('control()\n                .fixedSize(horizontal: true, vertical: false)', row)
         leaf = source.split('struct SettingsRowText:', 1)[1].split('struct SettingsBodyText:', 1)[0]
         self.assertNotIn('.white', leaf)
         self.assertNotIn('.black', leaf)

@@ -72,6 +72,7 @@ struct SettingsRow<Control: View>: View {
             }
             Spacer(minLength: 12)
             control()
+                .fixedSize(horizontal: true, vertical: false)
         }
         .padding(.vertical, 3)
     }
