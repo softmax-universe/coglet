@@ -8,7 +8,7 @@ use crate::{Result, db};
 use ed25519_dalek::VerifyingKey;
 use rusqlite::{Connection, TransactionBehavior, params};
 use sha2::{Digest, Sha256};
-use std::{collections::BTreeMap, path::Path};
+use std::{cell::RefCell, collections::BTreeMap, path::Path};
 
 /// Signed bundle metadata. Sign `signing_bytes`, binding both id and content hash.
 pub struct Bundle {
@@ -96,6 +96,49 @@ pub struct MockSession {
     conn: Connection,
     allowlist: Allowlist,
     route: MockRoute,
+    validated: RefCell<Option<Validated>>,
+}
+
+// Versions are compared ONLY on this session's private connection, after a
+// transaction has acquired its snapshot. data_version detects other connections;
+// total_changes detects this connection's writes (including trigger writes and
+// rolled-back changes). Neither a row count nor a version from another opener
+// can certify a snapshot. The cache stores only the validated committed tail.
+struct Validated {
+    version: i64,
+    changes: u64,
+    last: Option<SwitchRecord>,
+}
+
+fn data_version(conn: &Connection) -> Result<i64> {
+    conn.query_row("PRAGMA main.data_version", [], |r| r.get(0))
+        .map_err(db)
+}
+
+fn validated_tail(
+    conn: &Connection,
+    cache: &RefCell<Option<Validated>>,
+    allowlist: &Allowlist,
+    route: &MockRoute,
+) -> Result<(i64, Option<SwitchRecord>)> {
+    // PRAGMA data_version starts/uses the transaction's read snapshot. All
+    // subsequent validation and selection is within that same snapshot.
+    let version = data_version(conn)?;
+    let changes = conn.total_changes();
+    if let Some(v) = cache.borrow().as_ref()
+        && v.version == version
+        && v.changes == changes
+    {
+        return Ok((version, v.last.clone()));
+    }
+    cache.replace(None);
+    let last = read_records(conn, allowlist, route)?.pop();
+    cache.replace(Some(Validated {
+        version,
+        changes,
+        last: last.clone(),
+    }));
+    Ok((version, last))
 }
 
 impl MockSession {
@@ -145,8 +188,9 @@ impl MockSession {
             conn,
             allowlist,
             route,
+            validated: RefCell::new(None),
         };
-        session.replay()?;
+        session.infer("")?;
         Ok(session)
     }
 
@@ -186,17 +230,19 @@ impl MockSession {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(db)?;
-        let existing = read_records(&tx, &self.allowlist, &self.route)?;
-        if let Some(old) = existing.iter().find(|r| r.step_id == step_id) {
-            return if old == &record {
-                Ok(old.clone())
-            } else {
-                Err("step conflict".into())
+        let (version, last) = validated_tail(&tx, &self.validated, &self.allowlist, &self.route)?;
+        if last.as_ref().is_some_and(|r| r.step_id >= step_id) {
+            let old = read_step(&tx, step, &self.allowlist, &self.route)?;
+            return match old {
+                Some(old) if old == record => Ok(old),
+                Some(_) => Err("step conflict".into()),
+                None => Err("out-of-order step".into()),
             };
         }
-        if existing.last().is_some_and(|r| r.step_id >= step_id) {
-            return Err("out-of-order step".into());
-        }
+        // Invalidate before any attempted write: total_changes includes rolled
+        // back trigger work, and errors must never publish an uncommitted tail.
+        self.validated.replace(None);
+        let before = tx.total_changes();
         let changed = tx
             .execute(
                 "INSERT INTO adapter_switches VALUES(?,?,?,?,?)",
@@ -212,25 +258,43 @@ impl MockSession {
         if changed != 1 {
             return Err("switch journal write suppressed".into());
         }
+        // Do not certify just our input: triggers may suppress, replace, delete
+        // or mutate historical rows. Only a single-row write plus exact validated
+        // readback can extend a previously validated snapshot without a full scan.
+        if tx.total_changes().checked_sub(before) != Some(1)
+            || read_step(&tx, step, &self.allowlist, &self.route)? != Some(record.clone())
+        {
+            return Err("unexpected switch journal mutation".into());
+        }
+        let changes = tx.total_changes();
         tx.commit().map_err(db)?;
+        // Keep the version sampled UNDER the writer lock, not a post-commit
+        // sample which could accidentally certify a different writer's commit.
+        self.validated.replace(Some(Validated {
+            version,
+            changes,
+            last: Some(record.clone()),
+        }));
         Ok(record)
     }
 
     /// Offline replay never calls a loader, inference adapter or wall clock.
     pub fn replay(&self) -> Result<Vec<SwitchRecord>> {
-        read_records(&self.conn, &self.allowlist, &self.route)
+        let tx = self.conn.unchecked_transaction().map_err(db)?;
+        let records = read_records(&tx, &self.allowlist, &self.route)?;
+        tx.commit().map_err(db)?;
+        Ok(records)
     }
 
     /// Mock inference consumes committed selection. No cached mutable weight
     /// state can disagree with a second opener or a failed journal transaction.
     pub fn infer(&self, prompt: &str) -> Result<MockInference> {
-        let records = self.replay()?;
+        let tx = self.conn.unchecked_transaction().map_err(db)?;
+        let (_, last) = validated_tail(&tx, &self.validated, &self.allowlist, &self.route)?;
+        tx.commit().map_err(db)?;
         Ok(MockInference {
             base_model: self.route.base_model.clone(),
-            adapter_sha: records
-                .last()
-                .filter(|r| !r.fallback)
-                .map(|r| r.adapter_sha),
+            adapter_sha: last.as_ref().filter(|r| !r.fallback).map(|r| r.adapter_sha),
             prompt: prompt.into(),
         })
     }
@@ -244,42 +308,129 @@ fn read_records(
     let mut stmt = conn.prepare(
         "SELECT step_id,adapter_id,adapter_sha,latency_ms,fallback FROM adapter_switches ORDER BY step_id",
     ).map_err(db)?;
-    let rows = stmt
-        .query_map([], |r| {
-            Ok((
-                r.get::<_, i64>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, Vec<u8>>(2)?,
-                r.get::<_, u32>(3)?,
-                r.get::<_, i64>(4)?,
-            ))
-        })
-        .map_err(db)?;
+    let mut rows = stmt.query([]).map_err(db)?;
     let mut records = Vec::new();
-    for row in rows {
-        let (step_id, adapter_id, hash, latency_ms, fallback) = row.map_err(db)?;
-        let step_id = u64::try_from(step_id).map_err(|_| "invalid recorded step id")?;
-        let adapter_sha: [u8; 32] = hash
-            .try_into()
-            .map_err(|_| "invalid recorded adapter hash")?;
-        if allowlist.0.get(&adapter_id) != Some(&adapter_sha)
-            || fallback != i64::from(!route.hot_swap)
-            || latency_ms
-                != if route.hot_swap {
-                    route.switch_latency_ms
-                } else {
-                    0
-                }
-        {
-            return Err("invalid adapter switch recording".into());
-        }
-        records.push(SwitchRecord {
-            step_id,
-            adapter_id,
-            adapter_sha,
-            latency_ms,
-            fallback: fallback == 1,
-        });
+    while let Some(row) = rows.next().map_err(db)? {
+        records.push(decode_record(row, allowlist, route)?);
     }
     Ok(records)
+}
+
+fn read_step(
+    conn: &Connection,
+    step: i64,
+    allowlist: &Allowlist,
+    route: &MockRoute,
+) -> Result<Option<SwitchRecord>> {
+    let mut stmt = conn.prepare(
+        "SELECT step_id,adapter_id,adapter_sha,latency_ms,fallback FROM adapter_switches WHERE step_id=?",
+    ).map_err(db)?;
+    let mut rows = stmt.query([step]).map_err(db)?;
+    rows.next()
+        .map_err(db)?
+        .map(|r| decode_record(r, allowlist, route))
+        .transpose()
+}
+
+fn decode_record(
+    row: &rusqlite::Row<'_>,
+    allowlist: &Allowlist,
+    route: &MockRoute,
+) -> Result<SwitchRecord> {
+    #[cfg(test)]
+    HISTORY_ROWS.with(|n| n.set(n.get() + 1));
+    let step_id =
+        u64::try_from(row.get::<_, i64>(0).map_err(db)?).map_err(|_| "invalid recorded step id")?;
+    let adapter_id: String = row.get(1).map_err(db)?;
+    let hash: Vec<u8> = row.get(2).map_err(db)?;
+    let latency_ms: u32 = row.get(3).map_err(db)?;
+    let fallback: i64 = row.get(4).map_err(db)?;
+    let adapter_sha: [u8; 32] = hash
+        .try_into()
+        .map_err(|_| "invalid recorded adapter hash")?;
+    if allowlist.0.get(&adapter_id) != Some(&adapter_sha)
+        || fallback != i64::from(!route.hot_swap)
+        || latency_ms
+            != if route.hot_swap {
+                route.switch_latency_ms
+            } else {
+                0
+            }
+    {
+        return Err("invalid adapter switch recording".into());
+    }
+    Ok(SwitchRecord {
+        step_id,
+        adapter_id,
+        adapter_sha,
+        latency_ms,
+        fallback: fallback == 1,
+    })
+}
+
+#[cfg(test)]
+thread_local! { static HISTORY_ROWS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) }; }
+
+#[cfg(test)]
+mod history_work {
+    use super::*;
+    fn session(hot_swap: bool) -> MockSession {
+        MockSession::open(
+            ":memory:",
+            Allowlist(BTreeMap::from([("math".into(), [1; 32])])),
+            MockRoute {
+                base_model: "base".into(),
+                hot_swap,
+                switch_latency_ms: 7,
+            },
+        )
+        .unwrap()
+    }
+    #[test]
+    fn repeated_switch_history_work_is_bounded() {
+        for hot_swap in [true, false] {
+            let mut s = session(hot_swap);
+            for step in 0..512 {
+                s.switch_adapter(&["lora.switch:math"], step, "math")
+                    .unwrap();
+            }
+            HISTORY_ROWS.with(|n| n.set(0));
+            for step in 512..544 {
+                s.switch_adapter(&["lora.switch:math"], step, "math")
+                    .unwrap();
+            }
+            let append = HISTORY_ROWS.with(|n| n.replace(0));
+            for _ in 0..32 {
+                s.switch_adapter(&["lora.switch:math"], 100, "math")
+                    .unwrap();
+            }
+            let retry = HISTORY_ROWS.with(|n| n.replace(0));
+            println!("hot_swap={hot_swap} retained=512 append32={append} retry32={retry}");
+            assert_eq!(append, 32);
+            assert_eq!(retry, 32);
+            // Explicit replay is still full even when the cache is warm.
+            assert_eq!(s.replay().unwrap().len(), 544);
+            assert_eq!(HISTORY_ROWS.with(|n| n.replace(0)), 544);
+        }
+    }
+    #[test]
+    fn infer_history_work_is_bounded() {
+        for hot_swap in [true, false] {
+            let mut s = session(hot_swap);
+            for step in 0..544 {
+                s.switch_adapter(&["lora.switch:math"], step, "math")
+                    .unwrap();
+            }
+            HISTORY_ROWS.with(|n| n.set(0));
+            for _ in 0..32 {
+                assert_eq!(
+                    s.infer("p").unwrap().adapter_sha,
+                    hot_swap.then_some([1; 32])
+                );
+            }
+            let infer = HISTORY_ROWS.with(|n| n.replace(0));
+            println!("hot_swap={hot_swap} retained=544 infer32={infer}");
+            assert_eq!(infer, 0);
+        }
+    }
 }
