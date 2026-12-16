@@ -98,6 +98,9 @@ jobs:
       - name: Strict Swift codec and recursive schema fixtures
         if: steps.paths.outputs.run == 'true'
         run: swift test --package-path sdk/surface-swift
+      - name: Recorded tool deferral command and refusal boundaries
+        if: steps.paths.outputs.run == 'true'
+        run: swift test --package-path tools/tool-deferral-swift
   conformance:
     if: always()
     needs: [changes]

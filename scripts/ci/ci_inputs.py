@@ -316,7 +316,9 @@ def is_skip_safe(suite: str, path: str) -> bool:
         ))
 
     if suite == "swift-codegen":
-        # Runs codegen/test_swift.py and `swift test --package-path sdk/surface-swift`.
+        # Runs codegen, surface-swift and the recorded tool-deferral command.
+        if path.startswith("tools/tool-deferral-swift/"):
+            return False
         return path.startswith((
             "apps/",
             "surfaces/",
