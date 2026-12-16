@@ -47,11 +47,18 @@ struct InputRecord {
     pinned: bool,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "snake_case")]
 enum InputKind {
     Episode,
     Fact,
+}
+impl<'de> Deserialize<'de> for InputKind {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        match String::deserialize(deserializer)?.as_str() {
+            "episode" => Ok(Self::Episode),
+            "fact" => Ok(Self::Fact),
+            _ => Err(serde::de::Error::custom("invalid kind")),
+        }
+    }
 }
 
 #[derive(Serialize)]

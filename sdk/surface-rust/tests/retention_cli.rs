@@ -156,6 +156,8 @@ fn rejects_malformed_duplicate_unknown_utf8_and_trailing_data_atomically() {
     for bytes in [
         br#"{"now":0,"now":1,"page_size":1,"records":[]}"#.as_slice(),
         br#"[0,1,[]]"#,
+        br#"{"now":0,"page_size":1,"records":[{"id":"x","kind":{"episode":null},"weight":1,"last_use":0,"pinned":false}]}"#,
+        br#"{"now":0,"page_size":1,"records":[{"id":"x","kind":{"fact":null},"weight":1,"last_use":0,"pinned":false}]}"#,
         br#"{"now":0,"page_size":1,"records":[["x","fact",1,0,false]]}"#,
         br#"{"now":0,"page_size":1,"records":[],"secret":"payload"}"#,
         br#"{"now":0,"page_size":1,"records":[{"id":"x","id":"y","kind":"fact","weight":1,"last_use":0,"pinned":false}]}"#,
