@@ -34,8 +34,13 @@ final class CommandTests: XCTestCase {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try bytes.write(to: url)
         defer { try? FileManager.default.removeItem(at: url) }
-        // SwiftPM places the executable beside the test bundle on both Mac/Linux.
-        let binary = Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("box-export")
+        // Darwin wraps tests in an .xctest bundle; Linux runs a bare binary.
+        #if os(Linux)
+        let directory = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent()
+        #else
+        let directory = Bundle.main.bundleURL.deletingLastPathComponent()
+        #endif
+        let binary = directory.appendingPathComponent("box-export")
         let result = try run(binary, [url.path])
         XCTAssertEqual(try Data(contentsOf: url), bytes)
         return result
