@@ -151,6 +151,11 @@ func privateDir(path string) error {
 	return nil
 }
 func (l *ledger) save() error {
+	// Surface serializes save and close under its control lock. Once the side
+	// lock is released, this snapshot no longer has write authority.
+	if l.lock == nil {
+		return errors.New("ledger closed")
+	}
 	data, err := json.Marshal(l.data)
 	if err != nil {
 		return err

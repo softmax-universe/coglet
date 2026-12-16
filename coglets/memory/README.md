@@ -162,6 +162,40 @@ Suggested mechanism: Fast Loop submits typed diffs from observations and committ
 `memory.query` takes `coworld` and `query`: `voxel` takes `at`; `world` takes pinned `revision`, `offset`, `limit` (1..64), returning typed `records`/`next_offset`; `skills` takes `intent`, currently admitted `capabilities`, `k` (1..8). Pin revision across pages. Private replies carry inbox ID/revision, never provider disclosure authority. Overlarge query replies return `reply_too_large` (retry new ID, lower limit/k), never truncation; fixed write/refusal receipts are reserved separately.
 Limits: 1 MiB model, 8192 cells, 128 entities/type and skills; 64 KiB writes/reply batches, 48 KiB skills. Null block means known air, absent means unknown. Named diffs explicitly upsert/remove; inventories replace. Ground inference chooses modal top solid column height outside structure footprints, >=3 columns, lower-y ties; not terrain-safety proof. Structures take classification precedence.
 Skill writes: `{"kind":"skill","skill":...}`; closed types in `src/coworld/skill.rs` retain primitive parameter schemas, gates, unique verifier/run/artifact-digest pass/fail metadata. Retrieval filters ALL gates before lexical overlap, pass count, ID ranking. General entries replicate locally; foreign-world entries refuse. Evidence is metadata, not signature verification. Blueprints, palettes, acyclic recipe graphs are data; procedural entries hold digests only. Executable installation remains Optimizer `manage.patch` + R3.
+### Advisory ownership and bounded undo
+
+Required invariant: coworld Memory is the only persistence boundary; ownership
+labels are caller observations, never grants or default edit refusals. Existing
+`agent_block` writes and overlays retain their receipt-checked behavior. New
+`record_ownership` writes take `regions` (1..64 `OwnedRegion` deltas), each with
+`owner`, inclusive `bounds: {min,max}`, and up to eight `materials: [{item,count}]`.
+Single-cell bounds represent player deltas. Same-owner boxes whose coordinate
+intervals are at most two apart on every axis coalesce to a bounding box, including
+bridge boxes. Sorted spatial unions and count/name tie-breaking are deterministic
+within a batch. Counts saturate at u32 max and retain the top eight materials after
+coalescing; they are additive reported counts, not a census (overlaps and repeats
+can double-count, and previously pruned materials cannot be recovered).
+At most 128 regions are retained; overflow refuses atomically, without eviction.
+
+`owner_summary` queries take `bounds` and return `{advisory:true,regions,omitted}`.
+Only intersecting boxes are selected; material counts describe the whole selected
+box, not its clipped intersection. A deterministic prefix stays below 4 KiB,
+with an explicit omitted count. Empty/default ownership never blocks world edits.
+
+Suggested mechanism: write `scoped_world` with `scope_id` and `voxels` to capture
+an atomic before-image while updating voxel observations. Repeated writes for a
+retained scope preserve its first before-image, extend its cell set, and refresh
+its position in the last-eight-scope ring. Each snapshot is at most 96 cells and
+16 KiB. Oversize builds return `value.error: "too_large_for_undo"` without a model
+revision change; this bound remains until Memory uses coglet-db storage. Query
+`undo_snapshot` with `scope_id` to retrieve that before-image. Unknown cells are
+`before:null`; known air is a Voxel with `block:null`. `undo` writes with `scope_id`
+restore Memory observations only, never actuate the world. Later voxel writes
+from another scope or ordinary/verified world updates invalidate intersecting
+snapshots so undo cannot silently overwrite intervening observations. Evicted,
+invalidated or consumed scopes are unavailable. All data is in the existing
+canonical Memory snapshot, with empty new fields omitted to preserve old WALs.
+
 ### Transactional coworld beliefs (opt-in SDK ledger)
 
 The trusted-local coworld guest accepts a `memory.write` with the existing

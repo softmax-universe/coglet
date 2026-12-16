@@ -55,6 +55,12 @@ pub enum Query {
     },
     Safety,
     AgentBlocks,
+    OwnerSummary {
+        bounds: super::world::Bounds,
+    },
+    UndoSnapshot {
+        scope_id: String,
+    },
     Voxel {
         at: Point,
     },
@@ -197,10 +203,12 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     expected_revision,
                     write,
                 } => {
-                    state
-                        .memory
-                        .write(&coworld, expected_revision, write)
-                        .map_err(invalid)?;
+                    match state.memory.write(&coworld, expected_revision, write) {
+                        Err(super::Error::TooLargeForUndo) => {
+                            return Ok((json!({"error":"too_large_for_undo"}), false));
+                        }
+                        result => result.map_err(invalid)?,
+                    }
                     return Ok((json!({"revision":state.memory.revision()}), false));
                 }
                 Command::Query { coworld, query } => {
@@ -227,6 +235,12 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         ),
                         Query::Safety => state.memory.safety_snapshot(),
                         Query::AgentBlocks => state.memory.agent_blocks(),
+                        Query::OwnerSummary { bounds } => {
+                            state.memory.owner_summary(&bounds).map_err(invalid)?
+                        }
+                        Query::UndoSnapshot { scope_id } => {
+                            json!(state.memory.undo_snapshot(&scope_id).map_err(invalid)?)
+                        }
                         Query::Voxel { at } => json!(state.memory.world().occupancy(at)),
                         Query::World {
                             revision,

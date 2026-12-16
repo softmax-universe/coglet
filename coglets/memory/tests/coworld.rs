@@ -287,6 +287,39 @@ fn run(h: &mut Overlay, events: &[Event]) -> Result<(), HostError> {
     Ok(())
 }
 #[test]
+fn provenance_guest_old_wal_reload_summary_and_undo_refusal() {
+    let mut h = Overlay::default();
+    h.files
+        .insert(guest::CONFIG.into(), br#"{"coworld":"arena"}"#.to_vec());
+    // Literal old State/Memory field order, including pre-cursor absence.
+    h.files.insert(guest::STATE.into(), br#"{"next_index":0,"memory":{"version":1,"coworld":"arena","revision":0,"world":{"voxels":[],"ground":null,"structures":[],"containers":[],"landmarks":[]},"skills":[]},"replies":[]}"#.to_vec());
+    let region = json!({"owner":"player","bounds":{"min":point(0,0),"max":point(1,0)},"materials":[{"item":"stone","count":2}]});
+    let commands = [
+        json!({"method":"memory.write","coworld":"arena","expected_revision":0,"write":{"kind":"record_ownership","regions":[region]}}),
+        json!({"method":"memory.query","coworld":"arena","query":{"kind":"owner_summary","bounds":{"min":point(0,0),"max":point(1,0)}}}),
+        json!({"method":"memory.write","coworld":"arena","expected_revision":1,"write":{"kind":"scoped_world","scope_id":"large","voxels":(0..97).map(|x|voxel(x,0)).collect::<Vec<_>>()}}),
+        json!({"method":"memory.write","coworld":"arena","expected_revision":1,"write":{"kind":"scoped_world","scope_id":"small","voxels":[voxel(0,0)]}}),
+        json!({"method":"memory.query","coworld":"arena","query":{"kind":"undo_snapshot","scope_id":"small"}}),
+    ];
+    for (n, payload) in commands.into_iter().enumerate() {
+        let e = command(&mut h, n as u64, payload);
+        run(&mut h, std::slice::from_ref(&e)).unwrap();
+        let state: Value = serde_json::from_slice(&h.files[guest::STATE]).unwrap();
+        match n {
+            1 => assert_eq!(state["replies"][0]["value"]["advisory"], true),
+            2 => {
+                assert_eq!(state["replies"][0]["value"]["error"], "too_large_for_undo");
+                assert_eq!(state["memory"]["revision"], 1);
+            }
+            4 => assert_eq!(state["replies"][0]["value"]["scope_id"], "small"),
+            _ => (),
+        }
+        let before = h.files[guest::STATE].clone();
+        run(&mut h, &[e]).unwrap();
+        assert_eq!(h.files[guest::STATE], before);
+    }
+}
+#[test]
 fn growing_inbox_does_not_wedge_memory_and_replay_preserves_receipts() {
     let mut h = Overlay::default();
     h.files

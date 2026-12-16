@@ -1,8 +1,10 @@
 //! Guest ABI 1.0. Successful imports stage effects, not external completion.
 //! No ambient time or randomness is used; contexts receive recorded runtime inputs.
+pub mod belief_ledger;
 #[cfg(feature = "database")]
 pub mod database;
 pub mod explicit_state;
+pub mod narrator_diary;
 pub mod speech_act;
 
 pub mod r#box;
