@@ -16,10 +16,10 @@ class BrandAssetsTests(unittest.TestCase):
         mark = ET.parse(ROOT / 'Design/SoftmaxMark.svg').getroot()
         bands = mark.findall('s:path', NS)
         self.assertEqual([b.attrib['fill'] for b in bands],
-                         ['#0D2554', '#7E97C2', '#B4C6F8'])
-        # Pin the original website geometry, not an approximate mountain/robot.
+                         ['#BBCCF3', '#859EBE', '#0F285B'])
+        # Pin the exact owner-supplied geometry, not an approximate mountain/robot.
         self.assertEqual(hashlib.sha256(''.join(b.attrib['d'] for b in bands).encode()).hexdigest(),
-                         '92c782924ecce2a88ee204ba7b31a7eb5884d5c323ff2caf20ecbec9ec6e3e52')
+                         '01b7e9f2c11577aeade39e73052b09f35961be40e9062f7d5227b7bc9202ada4')
         icon = ET.parse(ROOT / 'Design/AppIcon.svg').getroot()
         self.assertEqual([p.attrib for p in icon.findall('.//s:path', NS)],
                          [{k: b.attrib[k] for k in ['d', 'fill']} for b in bands])

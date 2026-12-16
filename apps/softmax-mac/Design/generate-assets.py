@@ -27,19 +27,22 @@ def face(state='idle', color='#87EFBC', frame=0):
     mouth = 40 + (frame % 3) * 12 if state == 'speaking' else 16
     return f'<g id="head"><rect x="212" y="212" width="600" height="600" rx="260" fill="{color}"/></g><g id="eyes" fill="#101917"><rect x="360" y="390" width="58" height="{eye_height}" rx="29"/><rect x="606" y="390" width="58" height="{eye_height}" rx="29"/></g><g id="mouth"><rect x="428" y="570" width="168" height="{mouth}" rx="{mouth/2}" fill="#101917"/></g>'
 
-# One canonical copy of the website's three-band crest, shared by both identities.
-# Face poses below remain presentation-only illustrations, not application branding.
-import xml.etree.ElementTree as ET
-MARK = ET.parse(ROOT / 'SoftmaxMark.svg').getroot()
-BANDS = list(MARK)
+# Exact visually verified 0..100 crest paths and sampled colors supplied by the
+# owner. Keep one geometry for color and template exports; Face is unrelated.
+TOP_BAND = 'M 47 6 C 49 3, 53 3, 56 7 L 72 24 C 75 27, 74 33, 69 40 C 62 49, 51 52, 39 48 C 28 44, 18 45, 11 53 C 8 56, 6 54, 8 49 C 14 35, 31 17, 47 6 Z'
+MID_BAND = 'M 80 31 C 82 28, 85 31, 84 37 C 82 52, 74 67, 61 74 C 48 80, 35 76, 23 74 C 15 72, 9 75, 5 79 C 2 82, 2 76, 4 70 C 9 57, 21 51, 35 55 C 48 59, 61 57, 70 46 C 75 40, 78 35, 80 31 Z'
+BOT_BAND = 'M 89 45 C 91 42, 94 46, 95 54 C 97 65, 98 76, 97 84 C 95 92, 87 96, 75 96 L 25 96 C 11 96, 4 92, 3 85 C 2 80, 7 77, 15 78 C 27 79, 41 85, 57 82 C 73 79, 84 65, 89 45 Z'
+BANDS = [(TOP_BAND, '#BBCCF3'), (MID_BAND, '#859EBE'), (BOT_BAND, '#0F285B')]
 
 def crest(monochrome=False):
-    return ''.join(f'<path d="{band.attrib["d"]}" fill="{"#000" if monochrome else band.attrib["fill"]}"/>'
-                   for band in BANDS)
+    return ''.join(f'<path d="{path}" fill="{"#000" if monochrome else color}"/>'
+                   for path, color in BANDS)
+
+save('SoftmaxMark.svg', svg(crest(), 100))
 
 master = svg(
     '<rect x="56" y="56" width="912" height="912" rx="206" fill="#FFFFFF"/>'
-    '<g transform="translate(224.34025 218.287) scale(35)">'
+    '<g transform="translate(152 162) scale(7.2)">'
     + crest() + '</g>')
 save('AppIcon.svg', master)
 entries = []
@@ -54,7 +57,8 @@ save(APP_ICON / 'Contents.json', json.dumps({'images':entries,'info':{'author':'
 def menu(state, frame=0):
     # Keep the complete crest fixed across states. Its real negative-space
     # channels remain transparent (never white knockouts in a template image).
-    body = '<g transform="translate(2 1.85) scale(.8)">' + crest(True) + '</g>'
+    scale = '.14' if state in ['offline', 'error', 'update'] else '.15'
+    body = f'<g transform="translate(1.5 1.5) scale({scale})">' + crest(True) + '</g>'
     if state in ['listening', 'speaking']:
         # Two quiet side-wave poses; shared frames retain the 4-frame cadence.
         reach = .5 + (frame % 2) * .6
