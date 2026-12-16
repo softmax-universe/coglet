@@ -492,7 +492,15 @@ impl Ledger {
             // Episode numbers may have gaps, so this is an upper bound, not a
             // claim that every number through the watermark was actually served.
             // Before any eviction it requires exact retained count and sum.
-            if u64::from(residual_count) > self.evicted_through {
+            // A retained older revision proves the current revision started after
+            // the eviction watermark; none of its outcomes can be folded history.
+            let reset_in_window = self
+                .episodes
+                .values()
+                .any(|episode| episode.served.get(id).is_some_and(|&r| r < tally.revision));
+            if (reset_in_window && residual_count != 0)
+                || u64::from(residual_count) > self.evicted_through
+            {
                 return Err(bad);
             }
             let residual_sum = tally.sum_permille - sum;

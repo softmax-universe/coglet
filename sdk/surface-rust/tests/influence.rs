@@ -524,3 +524,21 @@ fn exact_id_and_outcome_bounds_extreme_integer_arithmetic() {
     );
     assert_eq!(full.encode().unwrap(), before);
 }
+#[test]
+fn restore_refuses_folded_outcomes_for_revision_reset_in_retained_window() {
+    let mut l = Ledger::new();
+    for e in 1..=MAX_EPISODES as u64 + 1 {
+        l.serve(e, &[cand("a", if e < 100 { 1 } else { 2 })])
+            .unwrap();
+    }
+    let bytes = l.encode().unwrap();
+    assert_eq!(Ledger::decode(&bytes).unwrap(), l);
+    let forged = String::from_utf8(bytes)
+        .unwrap()
+        .replace("\"count\":0", "\"count\":1")
+        .replace("\"sum_permille\":0", "\"sum_permille\":1000");
+    assert_eq!(
+        Ledger::decode(forged.as_bytes()),
+        Err(InfluenceError::Invalid("snapshot"))
+    );
+}
