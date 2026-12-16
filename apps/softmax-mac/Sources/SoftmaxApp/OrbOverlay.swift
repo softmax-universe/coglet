@@ -187,7 +187,7 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
 struct ConversationView: View {
     @ObservedObject var model: ShellModel
     @State private var draft = ""
-    @FocusState private var draftFocused: Bool
+    @State private var draftFocused = false
 
     private func sendDraft() {
         let submitted = draft
@@ -231,13 +231,8 @@ struct ConversationView: View {
                     }
                 }
                 if let error = model.textSendError { Text(error).modifier(SoftmaxErrorText()) }
-                TextEditor(text: $draft).accessibilityLabel("Message draft").focused($draftFocused)
-                    .frame(minHeight: 72)
-                    .onKeyPress(.return, phases: .down) { press in
-                        guard !press.modifiers.contains(.shift) else { return .ignored }
-                        sendDraft()
-                        return .handled
-                    }
+                ConversationDraftEditor(text: $draft, focused: $draftFocused, submit: sendDraft)
+                    .frame(height: 80)
                     .coglet(id: "chat.draft", registry: model.appControls, window: "chat", route: "chat", role: "text_editor",
                         label: "Message draft", verbs: ["type_text"], value: {
                             .map([.init("kind", .text("text")), .init("value", .text(draft))])
