@@ -43,7 +43,7 @@ private, not exported. There is therefore no `forgetfulness` option. Callers own
 that conversion/provenance outside this tool; no copied SDK algorithm is added.
 `UseRetention` is not exposed: inspecting is not use or reinforcement.
 
-This is an implementation slice of [memory recall and forgetting](../../../../../docs/ideas/memory-recall-and-forgetting.md)
+This is an implementation slice of [memory recall and forgetting](../../../../docs/ideas/memory-recall-and-forgetting.md)
 ([#382](https://github.com/softmax-universe/coglet/issues/382)), not completion of
 that idea. Full-store integration, repeat folding, fixed-point sweep decisions,
 reader authorization, witness tracking, live clocks, and persistence are not
