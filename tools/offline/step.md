@@ -45,4 +45,4 @@ The unused native step-cost example was removed during the Wave 4B code audit.
 The package retains the offline reporter and its validation tests, not a
 runnable benchmark producer. Fixture timings are invented for validation only,
 not performance evidence. Existing raw samples can still be checked against the
-[frozen phase-1 contract](../../docs/specs/active/2026-12-07-measure-first-runtime-step-cost.md).
+[frozen phase-1 contract](../../docs/specs/implemented/2026-12-07-measure-first-runtime-step-cost.md).
