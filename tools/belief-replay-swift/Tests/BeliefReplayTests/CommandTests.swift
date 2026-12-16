@@ -21,9 +21,13 @@ final class CommandTests: XCTestCase {
         // SwiftPM builds the executable dependency next to the test bundle on
         // Linux and in its parent directory on Darwin.
         let test = URL(fileURLWithPath: CommandLine.arguments[0])
-        let dir = test.deletingLastPathComponent()
-        let candidates = [dir.appendingPathComponent("belief-replay"),
-                          dir.deletingLastPathComponent().appendingPathComponent("belief-replay")]
+        var dir = test.deletingLastPathComponent()
+        // Darwin: .xctest/Contents/MacOS/test; Linux: debug/test.xctest.
+        var candidates: [URL] = []
+        for _ in 0..<4 {
+            candidates.append(dir.appendingPathComponent("belief-replay"))
+            dir.deleteLastPathComponent()
+        }
         let executable = try XCTUnwrap(candidates.first { FileManager.default.isExecutableFile(atPath: $0.path) })
         let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
@@ -31,7 +35,7 @@ final class CommandTests: XCTestCase {
         let source = temp.appendingPathComponent("export.json")
         let output = temp.appendingPathComponent("report.json")
         try bytes.write(to: source)
-        FileManager.default.createFile(atPath: output.path, contents: nil)
+        XCTAssertTrue(FileManager.default.createFile(atPath: output.path, contents: nil))
         let out = try FileHandle(forWritingTo: output)
         let process = Process()
         process.executableURL = executable
