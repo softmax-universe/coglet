@@ -22,10 +22,11 @@ from dataclasses import dataclass
 from .decision import probability_millionths
 from .noul_screen import ScreenFallback, ScreenProceed, ScreenSkip, screen_noul
 
-# Same limits as host decide.rs (MAX_RECORD_BYTES, MAX_QUESTIONS, name <= 256).
+# Same limits as host decide.rs: question names <= 256, option labels <= 1024.
 MAX_RECORD_BYTES = 1_048_576
 MAX_ANSWERS = 32
-MAX_LABEL_BYTES = 256
+MAX_QUESTION_NAME_BYTES = 256
+MAX_LABEL_BYTES = 1024
 # root + usage + answers map + one per answer + one probability map per answer
 # (answers and the root fit inside this; used only to stop hostile nesting early).
 _MAX_OBJECTS = 3 + 2 * MAX_ANSWERS
@@ -53,15 +54,15 @@ class RecordedNoul:
     cost_microunits: int
 
 
-def _label(value: object, name: str) -> str:
-    if type(value) is not str or not value or len(value) > MAX_LABEL_BYTES:
+def _label(value: object, name: str, limit: int) -> str:
+    if type(value) is not str or not value or len(value) > limit:
         raise ValueError(f'{name} must be a nonempty string')
     try:
         size = len(value.encode('utf-8'))
     except UnicodeEncodeError:
         raise ValueError(f'{name} must be UTF-8') from None
-    if size > MAX_LABEL_BYTES:
-        raise ValueError(f'{name} exceeds {MAX_LABEL_BYTES} UTF-8 bytes')
+    if size > limit:
+        raise ValueError(f'{name} exceeds {limit} UTF-8 bytes')
     return value
 
 
@@ -94,7 +95,7 @@ def _preflight(recorded: bytes) -> None:
     """Bound containers and encoded strings before JSON allocates values.
 
     Host result objects contain no arrays and nest at most four objects deep.
-    A 256-byte label needs at most 6*256 bytes as JSON escapes. Full syntax,
+    A 1024-byte option label needs at most 6*1024 bytes as JSON escapes. Full syntax,
     decoded UTF-8 label limits and duplicate keys are checked below.
     """
     objects = depth = string_bytes = 0
@@ -151,7 +152,7 @@ def _check_sibling(answer: object) -> None:
         return
     key = 'choice' if answer['kind'] == 'choice' else 'score'
     if answer['kind'] == 'choice':
-        _label(answer[key], 'choice')
+        _label(answer[key], 'choice', MAX_LABEL_BYTES)
     else:
         _uint(answer[key], 254)
     _uint(answer['confidence'], 1_000_000)
@@ -159,7 +160,7 @@ def _check_sibling(answer: object) -> None:
     if type(probabilities) is not dict or len(probabilities) > 255:
         raise ValueError('invalid probabilities')
     for label, mass in probabilities.items():
-        _label(label, 'label')
+        _label(label, 'label', MAX_LABEL_BYTES)
         _uint(mass, 1_000_000)
 
 
@@ -172,9 +173,10 @@ def decode_recorded_noul(recorded: bytes, question: str) -> RecordedNoul:
     numbers, more than 32 answers, an absent selected question, or a selected
     answer that is not ``kind: noul``. ``question`` and answer names are
     nonempty UTF-8 labels of at most 256 bytes; no normalization occurs. The
-    input bytes are never modified. Sibling answers are shape-checked only.
+    input bytes are never modified. Sibling answers are shape-checked only;
+    Choice values and Choice/Score probability labels allow up to 1024 UTF-8 bytes.
     """
-    _label(question, 'question')
+    _label(question, 'question', MAX_QUESTION_NAME_BYTES)
     if type(recorded) is not bytes or len(recorded) > MAX_RECORD_BYTES:
         raise ValueError('recording must be bytes of at most 1 MiB')
     # Host emits compact JSON: any leading/trailing byte (even whitespace) is
@@ -203,7 +205,7 @@ def decode_recorded_noul(recorded: bytes, question: str) -> RecordedNoul:
     tokens = _uint(usage['input_tokens'], _MAX_U64)
     cost = _uint(usage['cost_microunits'], _MAX_U64)
     for name, answer in answers.items():
-        _label(name, 'answer name')
+        _label(name, 'answer name', MAX_QUESTION_NAME_BYTES)
         _check_sibling(answer)
     selected = answers.get(question)
     if selected is None or selected['kind'] != 'noul':
@@ -223,7 +225,7 @@ def screen_recorded_noul(
     the threshold proceeds. Proceed is a recommendation only: the caller still
     checks request correlation, freshness, legality and grants.
     """
-    _label(question, 'question')
+    _label(question, 'question', MAX_QUESTION_NAME_BYTES)
     probability_millionths(threshold)
     if isinstance(recorded, Exception):
         return ScreenFallback()
