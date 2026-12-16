@@ -23,6 +23,7 @@ pub mod noul_screen;
 pub mod paired_choice_eval;
 pub mod prefix_compaction;
 pub mod projected_planning;
+pub mod prompt_prefix_lint;
 pub mod recall_reinforcement;
 pub mod recall_selection;
 pub mod recorded_choice;
