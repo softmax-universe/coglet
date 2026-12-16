@@ -256,7 +256,8 @@ fn maximum_scalar_bounds_and_over_refuse_atomically() {
     let large_query = format!("{query}x");
     assert!(select(perception(&large_query, 0), &[r], &state).is_err());
     let large_tag = format!("{tag}x");
-    r.tags = &[&large_tag];
+    let large_tags = [large_tag.as_str()];
+    r.tags = &large_tags;
     assert!(select(p, &[r], &state).is_err());
     r.tags = &[];
     r.chance_ppm = PPM + 1;
