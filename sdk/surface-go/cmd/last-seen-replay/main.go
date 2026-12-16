@@ -9,6 +9,7 @@ import (
 	"os"
 	"sort"
 	"strconv"
+	"syscall"
 	"unicode/utf8"
 
 	surface "github.com/softmax-universe/coglet/sdk/surface-go"
@@ -226,7 +227,9 @@ func run(args []string, stdout io.Writer) error {
 	if len(args) != 1 {
 		return fmt.Errorf("usage: last-seen-replay RECORDING.jsonl")
 	}
-	f, err := os.Open(args[0])
+	// O_NONBLOCK prevents a FIFO from hanging before descriptor validation.
+	// It has no effect on regular-file reads on the supported Unix platforms.
+	f, err := os.OpenFile(args[0], os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return fmt.Errorf("open recording: %w", err)
 	}

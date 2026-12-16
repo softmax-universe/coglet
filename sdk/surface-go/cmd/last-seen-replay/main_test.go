@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -9,7 +10,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 func obs(reader, thing string, state any, logical uint64) string {
@@ -235,6 +238,22 @@ func TestIO(t *testing.T) {
 		t.Fatal("oversize file", err)
 	}
 }
+func TestFIFORefusal(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "pipe")
+	if err := syscall.Mkfifo(path, 0600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, commandPath, path)
+	var out, diagnostic bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &diagnostic
+	err := cmd.Run()
+	if ctx.Err() != nil || err == nil || out.Len() != 0 || diagnostic.Len() == 0 {
+		t.Fatalf("FIFO refusal: timeout=%v err=%v stdout=%q stderr=%q", ctx.Err(), err, out.String(), diagnostic.String())
+	}
+}
+
 func TestCommand(t *testing.T) {
 	exe := commandPath
 	invoke := func(args ...string) ([]byte, []byte, error) {

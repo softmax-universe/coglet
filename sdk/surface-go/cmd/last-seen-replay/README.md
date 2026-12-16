@@ -15,6 +15,9 @@ rest of issue #382. The SDK is unchanged.
 
 ## Frozen input contract (version 1)
 
+Supported platforms: Unix (including Linux and macOS). Nonblocking open followed
+by descriptor validation refuses named pipes without waiting for a writer.
+
 Exactly one positional path to a regular local file is required (no stdin,
 directory, device or multiple-file mode). Input is nonempty UTF-8 JSONL: one
 object per line, including a mandatory final LF. Blank lines, BOMs, malformed or
