@@ -2,6 +2,10 @@ use coglet_runtime::{
     RuntimeService, SurfaceBinding, TrustedExtensionCatalog, socket::SurfaceListener,
 };
 use serde_json::Value;
+
+#[cfg(test)]
+#[path = "service_tests.rs"]
+mod tests;
 use std::{
     fs::OpenOptions,
     io::Read,
@@ -148,7 +152,7 @@ pub(super) fn open(args: &[String]) -> Result<AppService, String> {
         }
         None => RuntimeService::open(Path::new(wal), &setup, 128)?,
     };
-    // Explicit app restart only, under inherited supervision and exclusive WAL
+    // Explicit supervisor startup request, under inherited supervision and exclusive WAL
     // custody, before listeners, work-router launch or native guest execution.
     if reconcile_retention {
         let count = service.retire_expired_dispatches_for_local_restart()?;

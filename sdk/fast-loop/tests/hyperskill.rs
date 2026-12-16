@@ -149,6 +149,87 @@ fn injection_rejects_each_out_of_scope_kind() {
 }
 
 #[test]
+fn injection_snapshot_replays_in_scope_and_out_of_scope() {
+    let mut s = store();
+    let c = ctx();
+    let ok = s.inject_snapshot(&c, "scrape").unwrap();
+    assert_eq!(ok.outcome, Ok(1));
+    assert_eq!(ok.id, "scrape");
+    assert!(hex64_digest(&ok.store) && hex64_digest(&ok.context));
+    assert!(ok.replay(&s, &c).unwrap());
+    let again = s.inject_snapshot(&c, "scrape").unwrap();
+    assert_eq!(ok, again);
+
+    let refused = s.inject_snapshot(&c, "ssh-deploy").unwrap();
+    assert_eq!(
+        refused.outcome,
+        Err(Refusal::AdapterMismatch {
+            id: "ssh-deploy".into()
+        })
+    );
+    assert!(refused.replay(&s, &c).unwrap());
+    assert_eq!(ok.store, refused.store);
+    assert_eq!(ok.context, refused.context);
+
+    let mut other = c.clone();
+    other.adapter_kind = "shell".into();
+    assert!(!ok.replay(&s, &other).unwrap());
+    assert_eq!(
+        s.inject_snapshot(&other, "scrape").unwrap().outcome,
+        Err(Refusal::AdapterMismatch {
+            id: "scrape".into()
+        })
+    );
+    other.domain_tags = set(&["ops"]);
+    assert!(
+        s.inject_snapshot(&other, "ssh-deploy")
+            .unwrap()
+            .outcome
+            .is_ok()
+    );
+    other = c.clone();
+    other.capabilities.remove("net.fetch");
+    let missing = s.inject_snapshot(&other, "scrape").unwrap();
+    assert_eq!(
+        missing.outcome,
+        Err(Refusal::MissingCapability {
+            id: "scrape".into(),
+            capability: "net.fetch".into()
+        })
+    );
+    assert!(missing.replay(&s, &other).unwrap());
+    assert!(!ok.replay(&s, &other).unwrap());
+    let bytes = serde_json::to_vec(&missing).unwrap();
+    let restored: InjectionSnapshot = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(restored, missing);
+    assert!(restored.replay(&s, &other).unwrap());
+    let rebuilt = Store::from_tables(&s.to_tables()).unwrap();
+    assert_eq!(s.digest().unwrap(), rebuilt.digest().unwrap());
+    assert!(ok.replay(&rebuilt, &c).unwrap());
+    let mut tampered = ok.clone();
+    tampered.outcome = Ok(2);
+    assert!(!tampered.replay(&s, &c).unwrap());
+    let mut tampered = missing;
+    tampered.outcome = Ok(1);
+    assert!(!tampered.replay(&s, &other).unwrap());
+    // Every current context field participates, even when admission is unchanged.
+    other = c.clone();
+    other.facts.insert("extra_fact".into());
+    assert!(!ok.replay(&s, &other).unwrap());
+    assert!(s.inject(&other, "scrape").is_ok());
+
+    s.put_capsule(capsule("extra", "browser", "web", &[], &[]))
+        .unwrap();
+    assert!(!ok.replay(&s, &c).unwrap());
+}
+
+fn hex64_digest(s: &str) -> bool {
+    s.len() == 64
+        && s.bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+#[test]
 fn negative_exclusion_overrides_otherwise_matching_scope() {
     let mut s = Store::new();
     s.put_capsule(capsule("c", "browser", "web", &[], &["payments"]))
