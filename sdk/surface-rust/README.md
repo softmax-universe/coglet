@@ -74,6 +74,24 @@ confidence, exact menu membership and the distribution itself. Errors and low
 confidence produce only explicit `Route::Escalate` reasons; the caller chooses
 whether/how to fall back.
 
+For existing host `coglet-llm::decide::Journal::replay_bytes` recordings,
+`LegalMenu::select_recorded_choice(question_name, recorded_bytes, threshold)`
+(import `coglet_surface_rust::recorded_choice::RecordedChoiceMenu` for method syntax)
+performs decoding and routes through the same menu validator. This opt-in helper
+supports a complete single-question Choice result; wrong/missing kinds,
+missing/extra/duplicate answers or distribution labels, invalid metadata and
+non-integer probabilities are refused. Host recordings use exact integer
+millionths, so no float normalization, quantization tolerance or sum repair is
+applied. Duplicate JSON keys are rejected before any map can overwrite them.
+Pass backend failures as `Err(AnswerError::Backend)`, without private error text.
+A recording is not proof of freshness or authorization. Run the offline fixture
+example and named acceptance tests (fixtures are not provider evidence):
+
+```sh
+cargo run --locked -p coglet-surface-rust --example recorded_choice
+cargo test --locked -p coglet-surface-rust --test recorded_choice
+```
+
 `route_noul` takes a caller-supplied P(true), uses host-style certainty
 `max(P(true), P(false))`, and returns `Route::Ready(true)` or
 `Route::Ready(false)`. A confident false answer is not approval. An exact
