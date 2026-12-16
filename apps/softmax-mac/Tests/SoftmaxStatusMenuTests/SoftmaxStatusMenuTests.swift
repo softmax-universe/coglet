@@ -1,10 +1,141 @@
 import AppKit
 import CogletTypes
 import SoftmaxAppSurface
+import SoftmaxCore
 import XCTest
 @testable import Softmax
 
 final class SoftmaxStatusMenuTests: XCTestCase {
+    @MainActor
+    func testHealthyMenuContainsOnlyCoreActions() throws {
+        try withStatusMenu(searchCommands: {}) { owner, menu, model in
+            model.permissions = .init(microphone: .granted, inputMonitoring: .granted)
+            owner.menuNeedsUpdate(menu)
+            XCTAssertEqual(menu.items.map { $0.identifier?.rawValue }, [
+                "menu.summon_coglet", "menu.separator.menu.commands",
+                "menu.commands", "menu.settings", "menu.about", "menu.separator.menu.quit", "menu.quit"
+            ])
+            XCTAssertEqual(menu.items.filter { !$0.isSeparatorItem }.map(\.title),
+                ["Summon Coglet", "Commands…", "Settings…", "About Softmax", "Quit Softmax"])
+            XCTAssertTrue(menu.items.filter { !$0.isSeparatorItem }.allSatisfy(\.isEnabled))
+            XCTAssertFalse(menu.items.contains { $0.identifier?.rawValue.hasPrefix("menu.info.") == true })
+            owner.menuWillOpen(menu)
+            XCTAssertEqual(model.appControls.registrationInventory().filter { $0.window == "menu_bar" }.count, 5)
+        }
+    }
+
+    @MainActor
+    func testPresenceTimerRemainsActiveUntilBothPresentationsClose() {
+        let model = ShellModel(testing: true)
+        let host = model.faceHost
+        for closeConversationFirst in [false, true] {
+            host.setVisible(true)
+            host.setConversationVisible(true)
+            XCTAssertTrue(host.renderingActive)
+            if closeConversationFirst { host.setConversationVisible(false) }
+            else { host.setVisible(false) }
+            XCTAssertTrue(host.renderingActive)
+            if closeConversationFirst { host.setVisible(false) }
+            else { host.setConversationVisible(false) }
+            XCTAssertFalse(host.renderingActive)
+            host.setConversationVisible(true)
+            XCTAssertTrue(host.renderingActive)
+            host.setConversationVisible(false)
+            XCTAssertFalse(host.renderingActive)
+        }
+    }
+
+    @MainActor
+    func testVoiceRouteAliasCanonicalizesToUnifiedConversation() {
+        XCTAssertEqual(AppDelegate.canonicalAppRoute("chat", "voice"), "chat")
+        XCTAssertEqual(AppDelegate.canonicalAppRoute("chat", "chat"), "chat")
+        XCTAssertEqual(AppDelegate.canonicalAppRoute("face", "face"), "face")
+    }
+
+    @MainActor
+    func testPaletteHasOneSummonActionForChatVoiceAndPresence() {
+        var calls = 0
+        let commands = SoftmaxCommand.catalog(settings: { _ in }, summonCoglet: { calls += 1 }, about: {})
+        let summon = commands.filter { $0.id == "summon-coglet" }
+        XCTAssertEqual(summon.count, 1)
+        XCTAssertEqual(summon.first?.title, "Summon Coglet")
+        XCTAssertFalse(commands.contains { $0.title.localizedCaseInsensitiveContains("face") })
+        XCTAssertFalse(commands.contains { ["chat", "voice", "face"].contains($0.id) })
+        for keyword in ["chat", "voice", "companion"] {
+            XCTAssertTrue(summon.first?.keywords.contains(keyword) == true)
+        }
+        summon.first?.action()
+        XCTAssertEqual(calls, 1)
+    }
+
+    @MainActor
+    func testActionPriorityAndHealthyOmission() {
+        for attention in [false, true] {
+            for permissions in [false, true] {
+                for update in [false, true] {
+                    let expected: MenuAction? = attention ? .attention : permissions ? .permissions : update ? .update : nil
+                    XCTAssertEqual(MenuAction.resolve(needsAttention: attention, permissionsNeeded: permissions,
+                        updateAvailable: update), expected)
+                }
+            }
+        }
+    }
+
+    @MainActor
+    func testPermissionsActionRoutesToPermissionsAndAttentionWins() throws {
+        var settingsCalls = 0
+        try withStatusMenu(searchCommands: {}, settings: { settingsCalls += 1 }) { owner, menu, model in
+            model.permissions = .init(microphone: .denied, inputMonitoring: .granted)
+            owner.menuNeedsUpdate(menu)
+            XCTAssertEqual(menu.items.first?.title, "Permissions Needed…")
+            XCTAssertTrue(try XCTUnwrap(menu.items.first).isEnabled)
+            owner.menuWillOpen(menu)
+            let request = try model.appControls.prepare(press("menu.permissions"), sensitive: false)
+            try model.appControls.perform(request, authorized: { true })
+            XCTAssertEqual(model.selectedTab, .permissions)
+            XCTAssertEqual(settingsCalls, 1)
+            owner.menuDidClose(menu)
+
+            model.message = "Test attention"
+            owner.menuNeedsUpdate(menu)
+            XCTAssertEqual(menu.items.first?.title, "Needs Attention — Open Settings…")
+            XCTAssertFalse(menu.items.contains { $0.identifier?.rawValue == "menu.permissions" })
+            owner.menuWillOpen(menu)
+            let attention = try model.appControls.prepare(press("menu.needs_attention"), sensitive: false)
+            try model.appControls.perform(attention, authorized: { true })
+            XCTAssertEqual(settingsCalls, 2)
+            XCTAssertThrowsError(try model.appControls.prepare(press("menu.permissions"), sensitive: false))
+        }
+    }
+
+    @MainActor
+    func testDismissOverlayIsConditionalAndKeepsEscapeShortcut() throws {
+        try withStatusMenu(searchCommands: {}) { owner, menu, model in
+            XCTAssertFalse(menu.items.contains { $0.identifier?.rawValue == "menu.native.dismiss_overlay" })
+            model.overlayVisible = true
+            owner.menuNeedsUpdate(menu)
+            let index = try XCTUnwrap(menu.items.firstIndex { $0.identifier?.rawValue == "menu.native.dismiss_overlay" })
+            XCTAssertEqual(menu.items[index - 1].identifier?.rawValue, "menu.summon_coglet")
+            XCTAssertEqual(menu.items[index].keyEquivalent, "\u{1b}")
+            XCTAssertTrue(menu.items[index].keyEquivalentModifierMask.isEmpty)
+            model.overlayVisible = false
+            owner.menuNeedsUpdate(menu)
+            XCTAssertFalse(menu.items.contains { $0.identifier?.rawValue == "menu.native.dismiss_overlay" })
+        }
+    }
+
+    @MainActor
+    func testAvailableUpdatePresentsNativeUIWithoutRequiringANewCycle() {
+        var calls = 0
+        // An available update may still own its Sparkle session. Native menu
+        // presentation must not use the adapter's new-cycle completion gate.
+        UpdateController.presentAvailableUpdate(enabled: true, available: true) { calls += 1 }
+        XCTAssertEqual(calls, 1)
+        UpdateController.presentAvailableUpdate(enabled: false, available: true) { calls += 1 }
+        UpdateController.presentAvailableUpdate(enabled: true, available: false) { calls += 1 }
+        XCTAssertEqual(calls, 1)
+    }
+
     @MainActor
     func testCommandsRegistryLabelAndInvocation() throws {
         var calls = 0
@@ -79,20 +210,18 @@ final class SoftmaxStatusMenuTests: XCTestCase {
 
     @MainActor
     private func withStatusMenu(
-        searchCommands: @escaping () -> Void, quit: @escaping () -> Void = {},
+        searchCommands: @escaping () -> Void, quit: @escaping () -> Void = {}, settings: @escaping () -> Void = {},
         test: (SoftmaxStatusMenu, NSMenu, ShellModel) throws -> Void
     ) throws {
-        let appearance = try XCTUnwrap(NSAppearance(named: .aqua))
-        let model = ShellModel()
+        let model = ShellModel(testing: true)
         model.appSurfaceRoute = { [weak model] in $0 == "menu_bar" && model?.menuBarOpen == true ? "menu" : nil }
         model.appInteractionAllowed = { $0 == "menu_bar" }
-        let owner = SoftmaxStatusMenu(model: model, showFace: {}, showChat: { _ in },
-            settings: {}, about: {}, quit: quit, searchCommands: searchCommands, dismissOverlay: {})
+        let owner = SoftmaxStatusMenu(model: model, summonCoglet: {},
+            settings: settings, about: {}, quit: quit, searchCommands: searchCommands, dismissOverlay: {})
         defer { owner.removeSnapshotStatusItem() }
-        try owner.withSnapshotMenu(state: .idle, appearance: appearance) { menu in
-            defer { owner.menuDidClose(menu) }
-            try test(owner, menu, model)
-        }
+        let menu = owner.testMenu
+        defer { owner.menuDidClose(menu) }
+        try test(owner, menu, model)
     }
 
     private func press(_ id: String) -> CBORValue {
