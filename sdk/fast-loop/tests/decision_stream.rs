@@ -654,3 +654,206 @@ fn replay_matches() {
         assert_eq!(live, replay);
     }
 }
+
+fn acts(h: &TestHost) -> Vec<Value> {
+    h.actions
+        .iter()
+        .filter(|a| a["capability"].as_str().unwrap().starts_with("act."))
+        .cloned()
+        .collect()
+}
+
+// Backend slower than the frame cadence: replies that land after a newer frame
+// are discarded; any act.* that is staged names the newest frame at that wake.
+#[test]
+fn slow_backend_actions_always_name_newest_frame() {
+    let c = coglet();
+    let mut h = TestHost::default();
+    let mut newest = 1;
+    let mut step = 1;
+    let mut req = start(&c, &mut h);
+    let mut acted = 0;
+    for cycle in 0..6u64 {
+        // Odd cycles: the backend is slow, three frames arrive before its reply.
+        let slow = cycle % 2 == 1;
+        if slow {
+            for _ in 0..3 {
+                newest += 1;
+                step += 1;
+                wake(&c, &mut h, step, &[frame(newest)]).unwrap();
+            }
+        }
+        let before = acts(&h).len();
+        let held_before = state(&h).held;
+        step += 1;
+        wake(&c, &mut h, step, &[result(&req, press_all(), Value::Null)]).unwrap();
+        let staged = &acts(&h)[before..];
+        if slow {
+            // Stale reply: no input staged, nothing held, still one in flight.
+            assert!(staged.is_empty(), "stale reply acted in cycle {cycle}");
+            assert_eq!(state(&h).held, held_before);
+            assert_eq!(state(&h).pending.unwrap().frame.revision(), newest);
+        } else {
+            acted += 1;
+            assert_eq!(staged.len(), 3);
+            for a in staged {
+                assert_eq!(a["args"]["frame_ref"], format!("pixel:{newest}"));
+            }
+        }
+        // Exactly one request is ever outstanding, and it names the newest frame.
+        let last = requests(&h).last().unwrap().clone();
+        if slow {
+            assert_eq!(last["args"]["frames"][0]["seq"], newest);
+            req = last;
+        } else {
+            newest += 1;
+            step += 1;
+            wake(&c, &mut h, step, &[frame(newest)]).unwrap();
+            req = requests(&h).last().unwrap().clone();
+            assert_eq!(req["args"]["frames"][0]["seq"], newest);
+        }
+    }
+    assert_eq!(acted, 3);
+    // Every staged input refers to a frame that was the newest when it was staged.
+    for a in acts(&h) {
+        let n = a["args"]["frame_ref"]
+            .as_str()
+            .unwrap()
+            .trim_start_matches("pixel:")
+            .parse::<u64>()
+            .unwrap();
+        assert!(n <= newest);
+    }
+    assert!(state(&h).dropped_frames >= 9);
+}
+
+// Inputs pressed across several steps are all released by one stop wake; a stop
+// from any non-control source is ignored; a second stop is a no-op.
+#[test]
+fn stop_releases_inputs_held_across_steps_in_one_wake() {
+    let c = coglet();
+    let mut h = TestHost::default();
+    let req = start(&c, &mut h);
+    let one =
+        |name: &str, device: &str| json!([{"input":{"device":device,"name":name},"pressed":true}]);
+    wake(
+        &c,
+        &mut h,
+        2,
+        &[result(&req, one("right", "keyboard"), Value::Null)],
+    )
+    .unwrap();
+    wake(&c, &mut h, 3, &[frame(2)]).unwrap();
+    let req = requests(&h).last().unwrap().clone();
+    wake(
+        &c,
+        &mut h,
+        4,
+        &[result(&req, one("a", "controller"), Value::Null)],
+    )
+    .unwrap();
+    wake(&c, &mut h, 5, &[frame(3)]).unwrap();
+    let req = requests(&h).last().unwrap().clone();
+    wake(
+        &c,
+        &mut h,
+        6,
+        &[result(&req, one("left", "pointer"), Value::Null)],
+    )
+    .unwrap();
+    assert_eq!(state(&h).held.len(), 3);
+
+    // A forged stop (observation/backend source) releases nothing.
+    let mut forged = event("decision.stop", json!({}));
+    forged.source = source("surface", "b");
+    let before = h.actions.len();
+    wake(&c, &mut h, 7, &[forged]).unwrap();
+    assert_eq!(h.actions.len(), before);
+    assert_eq!(state(&h).held.len(), 3);
+
+    // One trusted stop wake releases every held input, nothing else.
+    wake(&c, &mut h, 8, &[event("decision.stop", json!({}))]).unwrap();
+    let released = &h.actions[before..];
+    assert_eq!(released.len(), 3);
+    assert!(released.iter().all(|a| a["args"]["pressed"] == false));
+    let mut caps: Vec<_> = released
+        .iter()
+        .map(|a| a["capability"].as_str().unwrap())
+        .collect();
+    caps.sort();
+    assert_eq!(caps, ["act.controller", "act.keyboard", "act.pointer"]);
+    assert!(state(&h).held.is_empty());
+
+    // Idempotent: a repeated stop and later frames stage no further input.
+    let after = h.actions.len();
+    wake(
+        &c,
+        &mut h,
+        9,
+        &[event("decision.stop", json!({})), frame(4)],
+    )
+    .unwrap();
+    assert_eq!(h.actions.len(), after);
+}
+
+// Absent-coglet escalation matrix: every report is staged to the router (which
+// owns presence holds); only stuck or help additionally stages attention.request.
+#[test]
+fn absent_coglet_reports_stage_and_only_stuck_or_help_escalate() {
+    let cases = [
+        (false, None, None),
+        (true, None, Some("no progress")),
+        (false, Some("which door?"), Some("which door?")),
+        (true, Some("which door?"), Some("which door?")),
+    ];
+    let c = coglet();
+    let mut h = TestHost::default();
+    let mut req = start(&c, &mut h);
+    let mut attention_seen = 0;
+    for (i, (stuck, help, reason)) in cases.iter().enumerate() {
+        let n = i as u64;
+        let report = json!({"progress":"no progress","stuck":stuck,"help":help});
+        let before = h.actions.len();
+        wake(
+            &c,
+            &mut h,
+            2 * n + 2,
+            &[result(&req, json!([]), report.clone())],
+        )
+        .unwrap();
+        let staged = &h.actions[before..];
+        let reports: Vec<_> = staged
+            .iter()
+            .filter(|a| a["capability"] == "decision.report")
+            .collect();
+        let attention: Vec<_> = staged
+            .iter()
+            .filter(|a| a["capability"] == "attention.request")
+            .collect();
+        assert_eq!(reports.len(), 1, "case {i}");
+        assert_eq!(reports[0]["args"], report);
+        match reason {
+            None => assert!(attention.is_empty(), "case {i} escalated"),
+            Some(reason) => {
+                attention_seen += 1;
+                assert_eq!(attention.len(), 1, "case {i}");
+                assert_eq!(
+                    attention[0]["args"],
+                    json!({"urgency":"high","reason":reason})
+                );
+                // Escalation is a separate action: the report keeps its own id
+                // and stays eligible for the router's hold.
+                assert_ne!(attention[0]["id"], reports[0]["id"]);
+                assert_ne!(attention[0]["correlation_id"], reports[0]["correlation_id"]);
+            }
+        }
+        wake(&c, &mut h, 2 * n + 3, &[frame(n + 2)]).unwrap();
+        req = requests(&h).last().unwrap().clone();
+    }
+    assert_eq!(attention_seen, 3);
+    // A malformed report stages neither a report nor an escalation.
+    let before = h.actions.len();
+    let bad = json!({"progress":"","stuck":true,"help":"x"});
+    wake(&c, &mut h, 20, &[result(&req, json!([]), bad)]).unwrap();
+    assert_eq!(h.actions.len(), before);
+}
