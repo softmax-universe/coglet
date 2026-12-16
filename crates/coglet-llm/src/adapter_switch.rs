@@ -125,10 +125,11 @@ fn validated_tail(
     // subsequent validation and selection is within that same snapshot.
     let version = data_version(conn)?;
     let changes = conn.total_changes();
-    if let Some(v) = cache.borrow().as_ref() {
-        if v.version == version && v.changes == changes {
-            return Ok((version, v.last.clone()));
-        }
+    if let Some(v) = cache.borrow().as_ref()
+        && v.version == version
+        && v.changes == changes
+    {
+        return Ok((version, v.last.clone()));
     }
     cache.replace(None);
     let last = read_records(conn, allowlist, route)?.pop();
