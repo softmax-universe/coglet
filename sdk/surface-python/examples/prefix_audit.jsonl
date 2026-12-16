@@ -1,0 +1,7 @@
+{"stream_id":"planner","accepted":true,"system":"standing A"}
+{"stream_id":"planner","accepted":false,"system":"standing B"}
+{"stream_id":"worker","accepted":true,"system":""}
+{"stream_id":"planner","accepted":true,"system":"standing B"}
+{"stream_id":"planner","accepted":true}
+{"stream_id":"worker","accepted":true,"system":"worker kit"}
+{"stream_id":"planner","accepted":true,"system":"standing A"}
