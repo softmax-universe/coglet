@@ -32,6 +32,21 @@ provider calls, grants, implicit reinforcement or retention decay/sweep.
 Named acceptance:
 `cargo test --locked -p coglet-surface-rust --test recall_reinforcement --test recall_selection`.
 
+## Caller-owned think hygiene
+
+`think_hygiene::Think` is the Rust counterpart of the Python, Go and Swift think
+hygiene helpers: one opt-in, caller-owned, offline work budget and non-evicting
+call history for a single think. `admit_tool`/`admit_tool_json` (call BEFORE
+dispatch) refuse an identical repeated tool call (objects sort recursively;
+integer-only JSON in `[-2^63, 2^64-1]`), `recall` returns explicit
+"Recall found nothing." feedback, `charge_thinking` shares the budget with repair
+turns, and `check_reply` stops three contiguous identical 1..=32-byte runs in the
+whole accumulated reply (latched). Refusals never change budget, history or caller
+inputs. No provider calls, persistence, ABI or wire change; not an authorization
+mechanism. Named acceptance:
+`cargo test --locked -p coglet-surface-rust --test think_hygiene` (replays the
+shared `tools/think-hygiene-swift/Fixtures/recorded.json` recording).
+
 ## Use
 
 ```rust
