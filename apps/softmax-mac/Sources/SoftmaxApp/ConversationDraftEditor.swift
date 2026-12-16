@@ -14,6 +14,9 @@ struct ConversationDraftEditor: NSViewRepresentable {
         editor.isRichText = false
         editor.font = .preferredFont(forTextStyle: .body)
         editor.setAccessibilityLabel("Message draft")
+        // SwiftUI's accessibilityIdentifier on the representable does not reach
+        // the native document view exposed to AX and the app-control catalog.
+        editor.setAccessibilityIdentifier("chat.draft")
         editor.delegate = context.coordinator
         return scroll
     }

@@ -1191,6 +1191,8 @@ final class SoftmaxUITests: XCTestCase {
         screenshot.lifetime = .keepAlways
         add(screenshot)
         settings.click()
+        settings.buttons["settings.tab.general"].click()
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         toggle.click()
         XCTAssertFalse(orb.exists)
         XCTAssertFalse(chat.exists)
