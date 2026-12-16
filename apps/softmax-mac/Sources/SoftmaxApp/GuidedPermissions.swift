@@ -48,7 +48,7 @@ import SwiftUI
         skipped = []
     }
 
-    private func granted(_ model: ShellModel) -> Set<GuidedPermission> {
+    func granted(_ model: ShellModel) -> Set<GuidedPermission> {
         var result: Set<GuidedPermission> = []
         if model.permissions.microphone == .granted { result.insert(.microphone) }
         if model.settingsConsent.accessibility == "granted" { result.insert(.accessibility) }

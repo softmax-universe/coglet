@@ -273,9 +273,6 @@ final class ShellModel: ObservableObject {
         hotkeyName = keySource.keyCode == 61 && keySource.modifiers == 0 ? "Right Option" :
             "Key \(keySource.keyCode) · modifiers \(keySource.modifiers)"
     }
-    @Published var voicePanelSelected = false {
-        didSet { if voicePanelSelected != oldValue { synchronizeAppSurface?() } }
-    }
     @Published var orbEnabled: Bool = false {
         didSet { if !testing { orbPreferences.isEnabled = orbEnabled } }
     }
