@@ -137,7 +137,7 @@ private final class HelperExitRelay: @unchecked Sendable {
         do {
             try refreshAppSurface()
             let received = try await executor.transcript(text, generation: expected, outputEpoch: outputEpoch, browserLifetime: lifetime)
-            if generation == expected, lifetime.isInputCurrent { deliver(received) }
+            if generation == expected, lifetime.isInputCurrent { deliver(received.actions) }
         } catch {
             if generation == expected { haltForFault(); detachAppSurface(); try? await executor.stop(); fail(error) }
             throw error
@@ -504,8 +504,8 @@ private final class HelperExitRelay: @unchecked Sendable {
             await refreshExtensionSurfaces()
             let received = try await executor.transcript(text, generation: expected, outputEpoch: outputEpoch)
             guard generation == expected else { return false }
-            deliver(received)
-            return true
+            deliver(received.actions)
+            return received.accepted
         } catch {
             if generation == expected { haltForFault(); detachAppSurface(); try? await executor.stop(); fail(error) }
             return false
