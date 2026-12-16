@@ -36,6 +36,7 @@ pub mod surface;
 pub mod testing;
 pub mod tool_overhead;
 pub mod transport;
+pub mod unbidden_recall;
 pub mod weighted_score;
 
 pub use backend::{ActionRequest, Backend, BackendHealth, Native, ReadSnapshot, Sink};
