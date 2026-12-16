@@ -14,6 +14,7 @@ pub mod score;
 pub mod tool_deferral;
 pub mod tool_overhead;
 pub mod weighted_score;
+pub mod unbidden_recall;
 
 #[cfg(feature = "async-read")]
 pub mod read_reply;
