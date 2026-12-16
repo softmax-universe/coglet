@@ -197,10 +197,10 @@ pub fn select<'a>(
         })
         .map(|r| r.id.len())
         .max();
-    if let Some(len) = largest_new {
-        if state.entries.len() == MAX_RECORDS || snapshot + 12 + len > MAX_SNAPSHOT_BYTES {
-            return Err(Error::Limit("next snapshot"));
-        }
+    if let Some(len) = largest_new
+        && (state.entries.len() == MAX_RECORDS || snapshot + 12 + len > MAX_SNAPSHOT_BYTES)
+    {
+        return Err(Error::Limit("next snapshot"));
     }
     // Bounded validation/allocation only after the scalar preflight above.
     let mut ids = BTreeSet::new();
