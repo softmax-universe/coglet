@@ -4,9 +4,10 @@ use super::*;
 impl RuntimeService {
     /// Native supervisor operation, before exposing any listener/scheduler.
     /// This is NOT a recovery RPC or a claim that an adapter effect completed.
-    /// Ordinary launch never calls it. The app must hold its existing host.lock;
-    /// this service owns the exclusive WAL lock. Managed and browser work have
-    /// separate stop/authority boundaries and are deliberately not handled here.
+    /// The app explicitly requests this on every supervised startup while holding
+    /// its existing host.lock; this service owns the exclusive WAL lock. Managed
+    /// and browser work have separate stop/authority boundaries and are deliberately
+    /// not handled here.
     pub fn retire_expired_dispatches_for_local_restart(&mut self) -> Result<usize> {
         if self.state.managed.is_some() || self.state.browser_custody.contained {
             return Err("local retention restart requires an unmanaged app runtime".into());

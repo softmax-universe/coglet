@@ -266,3 +266,169 @@ fn independent_openers_observe_only_committed_latest_switch() {
     assert_eq!(first.infer("p").unwrap().adapter_sha, Some(b.adapter_sha));
     assert_eq!(first.replay().unwrap(), second.replay().unwrap());
 }
+#[test]
+fn identical_retry_returns_original_receipt() {
+    for hot_swap in [true, false] {
+        let mut session = MockSession::open(":memory:", approved(), route(hot_swap)).unwrap();
+        let original = session
+            .switch_adapter(&["lora.switch:math"], 1, "math")
+            .unwrap();
+        for step in 2..=512 {
+            session
+                .switch_adapter(&["lora.switch:code"], step, "code")
+                .unwrap();
+        }
+        assert_eq!(
+            session
+                .switch_adapter(&["lora.switch:math"], 1, "math")
+                .unwrap(),
+            original
+        );
+        assert_eq!(session.replay().unwrap().len(), 512);
+    }
+}
+
+#[test]
+fn external_connection_mutation_invalidates_validation() {
+    for hot_swap in [true, false] {
+        let journal = Journal::new();
+        let mut session = MockSession::open(journal.db(), approved(), route(hot_swap)).unwrap();
+        for step in 0..512 {
+            session
+                .switch_adapter(&["lora.switch:math"], step, "math")
+                .unwrap();
+        }
+        let conn = rusqlite::Connection::open(journal.db()).unwrap();
+        let code: [u8; 32] = Sha256::digest(b"code weights").into();
+        // Same count and step, different committed selection, on another connection.
+        conn.execute(
+            "UPDATE adapter_switches SET adapter_id='code',adapter_sha=? WHERE step_id=511",
+            [code.as_slice()],
+        )
+        .unwrap();
+        assert_eq!(
+            session.infer("p").unwrap().adapter_sha,
+            hot_swap.then_some(code)
+        );
+        assert_eq!(
+            session
+                .switch_adapter(&["lora.switch:code"], 511, "code")
+                .unwrap()
+                .adapter_sha,
+            code
+        );
+        // A deletion also invalidates a cached tail (including for fallback).
+        conn.execute("DELETE FROM adapter_switches WHERE step_id=511", [])
+            .unwrap();
+        assert_eq!(
+            session.infer("p").unwrap().adapter_sha,
+            hot_swap.then(|| Sha256::digest(b"math weights").into())
+        );
+        assert!(
+            session
+                .switch_adapter(&["lora.switch:code"], 511, "code")
+                .is_ok()
+        );
+    }
+}
+
+#[test]
+fn corrupted_interior_record_still_fails_closed() {
+    for hot_swap in [true, false] {
+        let journal = Journal::new();
+        let mut session = MockSession::open(journal.db(), approved(), route(hot_swap)).unwrap();
+        for step in 0..512 {
+            session
+                .switch_adapter(&["lora.switch:math"], step, "math")
+                .unwrap();
+        }
+        let conn = rusqlite::Connection::open(journal.db()).unwrap();
+        for corrupt in [
+            "adapter_sha=x'00'",
+            "adapter_id='unknown'",
+            "latency_ms=-1",
+            "latency_ms='oops'",
+            "fallback=2",
+        ] {
+            conn.execute_batch(&format!(
+                "UPDATE adapter_switches SET {corrupt} WHERE step_id=100"
+            ))
+            .unwrap();
+            assert!(session.infer("p").is_err(), "{corrupt}");
+            assert!(
+                session
+                    .switch_adapter(&["lora.switch:math"], 1, "math")
+                    .is_err(),
+                "{corrupt}"
+            );
+            assert!(
+                session
+                    .switch_adapter(&["lora.switch:code"], 512, "code")
+                    .is_err(),
+                "{corrupt}"
+            );
+            assert!(session.replay().is_err(), "{corrupt}");
+            assert!(MockSession::open(journal.db(), approved(), route(hot_swap)).is_err());
+            conn.execute("UPDATE adapter_switches SET adapter_id='math',adapter_sha=?,latency_ms=?,fallback=? WHERE step_id=100",
+                rusqlite::params![Sha256::digest(b"math weights").as_slice(), if hot_swap {7} else {0}, !hot_swap]).unwrap();
+            assert!(session.infer("p").is_ok());
+        }
+    }
+}
+
+#[test]
+fn trigger_mutation_rolls_back_and_preserves_committed_selection() {
+    for hot_swap in [true, false] {
+        let journal = Journal::new();
+        let mut session = MockSession::open(journal.db(), approved(), route(hot_swap)).unwrap();
+        session
+            .switch_adapter(&["lora.switch:math"], 1, "math")
+            .unwrap();
+        let before = session.replay().unwrap();
+        let conn = rusqlite::Connection::open(journal.db()).unwrap();
+        for body in [
+            "UPDATE adapter_switches SET adapter_sha=x'00' WHERE step_id=1;",
+            "DELETE FROM adapter_switches WHERE step_id=NEW.step_id;",
+            "UPDATE adapter_switches SET latency_ms=123 WHERE step_id=NEW.step_id;",
+            "UPDATE adapter_switches SET adapter_sha=x'00' WHERE step_id=1; SELECT RAISE(ABORT,'failed');",
+        ] {
+            conn.execute_batch(&format!(
+                "CREATE TRIGGER mutate AFTER INSERT ON adapter_switches BEGIN {body} END;"
+            ))
+            .unwrap();
+            assert!(
+                session
+                    .switch_adapter(&["lora.switch:code"], 2, "code")
+                    .is_err()
+            );
+            assert_eq!(session.replay().unwrap(), before);
+            assert_eq!(
+                session.infer("p").unwrap().adapter_sha,
+                hot_swap.then_some(before[0].adapter_sha)
+            );
+            conn.execute_batch("DROP TRIGGER mutate").unwrap();
+        }
+        session
+            .switch_adapter(&["lora.switch:code"], 2, "code")
+            .unwrap();
+    }
+}
+
+#[test]
+fn uncommitted_external_mutation_does_not_poison_snapshot() {
+    let journal = Journal::new();
+    let mut session = MockSession::open(journal.db(), approved(), route(true)).unwrap();
+    let original = session
+        .switch_adapter(&["lora.switch:math"], 1, "math")
+        .unwrap();
+    let conn = rusqlite::Connection::open(journal.db()).unwrap();
+    conn.execute_batch("BEGIN IMMEDIATE; UPDATE adapter_switches SET adapter_sha=x'00';")
+        .unwrap();
+    assert_eq!(
+        session.infer("p").unwrap().adapter_sha,
+        Some(original.adapter_sha)
+    );
+    conn.execute_batch("COMMIT").unwrap();
+    assert!(session.infer("p").is_err());
+    assert!(session.replay().is_err());
+}

@@ -1,0 +1,5 @@
+{"case_id":"a","model":"synthetic-a","profile":"fixture","initial":"move(home)"}
+{"case_id":"b","model":"synthetic-a","profile":"fixture","initial":"unknown()","repair":"move(home)"}
+{"case_id":"c","model":"synthetic-a","profile":"fixture","initial":"unknown()"}
+{"case_id":"a","model":"synthetic-b","profile":"fixture","initial":"move(42)","repair":"move(home)"}
+{"case_id":"b","model":"synthetic-b","profile":"fixture","initial":"unknown()","repair":"move(42)"}

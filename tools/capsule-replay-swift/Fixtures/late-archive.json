@@ -1,0 +1,145 @@
+{
+  "sourceSkill": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "parameters": {
+    "item": "string"
+  },
+  "bindings": {
+    "item": "oak"
+  },
+  "steps": [
+    {
+      "region": {
+        "op": "inventory.select",
+        "args": {
+          "record": {
+            "item": {
+              "param": "item"
+            }
+          }
+        },
+        "pre": [
+          {
+            "path": [
+              "available"
+            ],
+            "equals": {
+              "param": "item"
+            }
+          },
+          {
+            "path": [
+              "ready"
+            ],
+            "equals": {
+              "literal": true
+            }
+          }
+        ],
+        "writes": [
+          {
+            "path": [
+              "selected"
+            ],
+            "value": {
+              "param": "item"
+            }
+          }
+        ],
+        "post": [
+          {
+            "path": [
+              "selected"
+            ],
+            "equals": {
+              "param": "item"
+            }
+          }
+        ]
+      },
+      "recorded": {
+        "args": {
+          "item": "oak"
+        },
+        "before": {
+          "available": "oak",
+          "selected": null,
+          "staged": null,
+          "ready": true
+        },
+        "after": {
+          "available": "oak",
+          "selected": "oak",
+          "staged": null,
+          "ready": true
+        }
+      }
+    },
+    {
+      "region": {
+        "op": "inventory.stage",
+        "args": {
+          "record": {
+            "item": {
+              "state": [
+                "selected"
+              ]
+            }
+          }
+        },
+        "pre": [
+          {
+            "path": [
+              "selected"
+            ],
+            "equals": {
+              "param": "item"
+            }
+          }
+        ],
+        "writes": [
+          {
+            "path": [
+              "staged"
+            ],
+            "value": {
+              "state": [
+                "selected"
+              ]
+            }
+          }
+        ],
+        "post": [
+          {
+            "path": [
+              "staged"
+            ],
+            "equals": {
+              "literal": "oak"
+            }
+          }
+        ]
+      },
+      "recorded": {
+        "args": {
+          "item": "oak"
+        },
+        "before": {
+          "available": "oak",
+          "selected": "oak",
+          "staged": null,
+          "ready": true
+        },
+        "after": {
+          "available": "oak",
+          "selected": "oak",
+          "staged": "oak",
+          "ready": true
+        }
+      }
+    }
+  ],
+  "residual": {
+    "op": "llm.complete",
+    "instructions": "Reconsider the source skill using the current inventory observation."
+  }
+}

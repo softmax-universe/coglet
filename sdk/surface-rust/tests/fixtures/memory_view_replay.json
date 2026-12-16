@@ -1,0 +1,23 @@
+{
+  "provenance": "synthetic-caller-authorized-export",
+  "records": [
+    {"id": "é", "writer_id": "carol", "witness_ids": []},
+    {"id": "z", "writer_id": "bob", "witness_ids": []},
+    {"id": "A", "writer_id": "alice", "witness_ids": []},
+    {"id": "é", "writer_id": "bob", "witness_ids": ["alice"]},
+    {"id": "😀", "writer_id": "dave", "witness_ids": []}
+  ],
+  "readers": ["alice", "bob"],
+  "snapshots": [
+    {"id": "joined", "groups": [
+      {"id": "ab", "sharing": "Shared", "member_ids": ["alice", "bob"]},
+      {"id": "bc", "sharing": "Shared", "member_ids": ["bob", "carol"]},
+      {"id": "private", "sharing": "PerCharacter", "member_ids": ["alice", "dave"]}
+    ]},
+    {"id": "departed", "groups": [
+      {"id": "ab", "sharing": "Shared", "member_ids": ["bob"]},
+      {"id": "bc", "sharing": "Shared", "member_ids": ["bob", "carol"]},
+      {"id": "private", "sharing": "PerCharacter", "member_ids": ["alice", "dave"]}
+    ]}
+  ]
+}

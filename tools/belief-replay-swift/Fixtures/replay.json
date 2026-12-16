@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "initial": {
+    "version": 1,
+    "batches": [{
+      "observations": [{"id":"a","entity":"device:7","predicate":"location","value":"kitchen","source":"caller:export","observed_at":10,"verified":{"check":"location-check","expected":"pass"}}],
+      "edges": [],
+      "cash_out": [{"claim":"a","check":"location-check","result":"pass"}]
+    }]
+  },
+  "transactions": [
+    {
+      "observations": [{"id":"b","entity":"device:7","predicate":"location","value":"hall","source":"caller:proposal","observed_at":20}],
+      "edges": [],
+      "cash_out": [{"claim":"a","check":"location-check","result":"stale"}]
+    },
+    {
+      "observations": [{"id":"b","entity":"device:7","predicate":"location","value":"hall","source":"caller:proposal","observed_at":20}],
+      "edges": [{"from":"b","to":"a","relation":"Supersedes","effective_at":20}],
+      "cash_out": []
+    }
+  ],
+  "queries": [
+    {"entity":"device:7","predicate":"location","at":20},
+    {"entity":null,"predicate":"location","at":20},
+    {"entity":"unknown","predicate":"location","at":20}
+  ]
+}

@@ -27,6 +27,31 @@ impl Bounds {
     pub(crate) fn validate(&self) -> Result<()> {
         require(self.min.x <= self.max.x && self.min.y <= self.max.y && self.min.z <= self.max.z)
     }
+    pub(crate) fn near(&self, other: &Self, gap: i64) -> bool {
+        [
+            (self.min.x, self.max.x, other.min.x, other.max.x),
+            (self.min.y, self.max.y, other.min.y, other.max.y),
+            (self.min.z, self.max.z, other.min.z, other.max.z),
+        ]
+        .iter()
+        .all(|&(a, b, c, d)| {
+            i64::from(a) <= i64::from(d) + gap && i64::from(c) <= i64::from(b) + gap
+        })
+    }
+    pub(crate) fn union(&self, other: &Self) -> Self {
+        Self {
+            min: Point {
+                x: self.min.x.min(other.min.x),
+                y: self.min.y.min(other.min.y),
+                z: self.min.z.min(other.min.z),
+            },
+            max: Point {
+                x: self.max.x.max(other.max.x),
+                y: self.max.y.max(other.max.y),
+                z: self.max.z.max(other.max.z),
+            },
+        }
+    }
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]

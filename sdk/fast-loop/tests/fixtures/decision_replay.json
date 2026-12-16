@@ -1,0 +1,120 @@
+{
+  "config": {
+    "coglet": "coglet:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "control_source": "surface:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "observation_source": "surface:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "backend_source": "surface:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "state_path": "/data/decision.json",
+    "action_timeout_us": 100000,
+    "allowed_inputs": [
+      {
+        "device": "keyboard",
+        "name": "right"
+      },
+      {
+        "device": "pointer",
+        "name": "left"
+      },
+      {
+        "device": "controller",
+        "name": "a"
+      }
+    ],
+    "memory_every": 2
+  },
+  "seed": 42,
+  "batches": [
+    {
+      "step": 1,
+      "logical_time": 1000,
+      "events": [
+        {
+          "source": "surface:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "kind": "decision.goal",
+          "seq": 0,
+          "logical_time": 0,
+          "correlation_id": "00000000000000000000000000000000",
+          "payload": {
+            "instruction": "reach flag",
+            "profile": "offline",
+            "mode": "instant",
+            "budget_ms": 200
+          }
+        },
+        {
+          "source": "surface:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "kind": "observe.frame",
+          "seq": 0,
+          "logical_time": 0,
+          "correlation_id": "00000000000000000000000000000000",
+          "payload": {
+            "seq": 1,
+            "frame_ref": "pixel:1"
+          }
+        }
+      ]
+    },
+    {
+      "step": 2,
+      "logical_time": 2000,
+      "events": [
+        {
+          "source": "surface:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "kind": "decide.result",
+          "seq": 0,
+          "logical_time": 0,
+          "correlation_id": "00000000000000000000000000000000",
+          "payload": {
+            "request_id": "06a2914943ed85b93ee4af717d2e1b7b",
+            "frame_ref": "pixel:1",
+            "actions": [
+              {
+                "input": {
+                  "device": "keyboard",
+                  "name": "right"
+                },
+                "pressed": true
+              },
+              {
+                "input": {
+                  "device": "pointer",
+                  "name": "left"
+                },
+                "pressed": true
+              },
+              {
+                "input": {
+                  "device": "controller",
+                  "name": "a"
+                },
+                "pressed": true
+              }
+            ],
+            "thought": "toward flag",
+            "report": null
+          }
+        }
+      ]
+    },
+    {
+      "step": 3,
+      "logical_time": 3000,
+      "events": [
+        {
+          "source": "surface:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "kind": "observe.state",
+          "seq": 0,
+          "logical_time": 0,
+          "correlation_id": "00000000000000000000000000000000",
+          "payload": {
+            "revision": 2,
+            "state": {
+              "player": 1,
+              "flag": 4
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

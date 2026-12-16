@@ -179,7 +179,10 @@ final class RuntimeHostTests: XCTestCase {
         XCTAssertEqual(host.coglets.first?.version, "1.0")
         try await stopOnAssertionFailure(host)
         let text = "Native Swift SDK → Wasm → speak — 世界"
-        await host.submitTranscript(text, generation: host.generation)
+        let accepted = await host.submitTranscript(text, generation: host.generation)
+        XCTAssertTrue(accepted)
+        let stale = await host.submitTranscript("stale", generation: host.generation &+ 1)
+        XCTAssertFalse(stale)
         try await requireRunning(host, boundary: "after poll or transcript handoff")
         try await requireRunning(host, boundary: "expected running")
         XCTAssertEqual(host.actions.first?.capability, "speech.speak_chunk")
