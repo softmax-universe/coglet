@@ -9,6 +9,8 @@ mod dispatcher;
 mod http;
 #[cfg(feature = "patch-only")]
 pub mod patch_only;
+#[cfg(feature = "patch-only")]
+pub mod promotion;
 pub use coglet_worker_control::{
     AuroraWorker, SignedSourceJob, WorkerCandidate, WorkerJob, WorkerStatus,
 };
