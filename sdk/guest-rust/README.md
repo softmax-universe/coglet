@@ -117,6 +117,43 @@ guest code usable natively without touching an ambient host `/data`. Ordinary
 provider replies and commit/outbox durability remain runtime/application duties.
 No synchronous surface-read or network API is exposed by this SDK.
 
+## Caller-owned attention context (no host dependency)
+
+`attention_context::AttentionContext` is an opt-in pure helper, not live-router
+integration. Supply already-authorized system/presence text, recent events and
+explicitly recorded notes; it never calls a model, retrieves memory, injects a
+prompt, writes an archive, or defines `attention.note` wire/manifest fields.
+
+`apply(logical_us, &Operation)` accepts monotonic caller logical microseconds.
+Recent events expire only beyond the inclusive age limit and evict oldest-first
+to fit count, UTF-8 bytes and supplied tokens. Each successful note append clears
+all recent events and returns displaced notes oldest-first in `evicted_notes`;
+archival is an explicit caller decision. Retain original events in your journal
+if needed. This utility does not attest that archival succeeded.
+
+Each fragment is nonempty and at most 8192 UTF-8 bytes and 8192 positive supplied
+tokens. `Limits` validates positive finite tier bounds (32768 bytes/tokens,
+256 events, 32 notes, at most one hour recent age). Tokens include caller-supplied
+separators; no tokenizer is hidden. `context()` concatenates system, presence,
+oldest-to-newest notes, then events verbatim, with a hard 81920-byte/token ceiling.
+Event and note IDs are independent positive strictly increasing u64 sequences;
+high-water marks reject duplicates even after eviction. Note ranges are inclusive
+and must satisfy `from_us <= through_us <= logical_us`. Every refusal preserves
+state, time, expiry and borrowed inputs. Replay the initial configuration plus
+successful operations to reproduce context and returned archival candidates.
+
+Executable usage and adversarial qualification:
+
+```sh
+cargo run --locked -p coglet-guest-rust --example attention_context
+cargo test --locked -p coglet-guest-rust --test attention_context
+cargo build --locked -p coglet-guest-rust --target wasm32-wasip1
+```
+
+No persistence across guest instantiations is automatic: the caller must explicitly
+retain/replay its authorized operations through the existing application lifecycle.
+This bounded utility does not close the broader two-timescale router idea (#342).
+
 ## Local legal-menu decisions (no host dependency)
 
 `decision` is an optional-to-use, always available local utility, including with
