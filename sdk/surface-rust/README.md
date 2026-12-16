@@ -12,6 +12,26 @@ caller-authorized, even records excluded from the result. Run the offline
 Ann/Bob/Cy departure example with
 `cargo run --locked -p coglet-surface-rust --example memory_view_projection`.
 
+## Explicit caller-owned recall reinforcement
+
+`recall_reinforcement::initialize_recall_reinforcement` creates a detached local
+snapshot with zero uses: episodes start at one memory-day, facts at four, scaled
+by weight/1000. `touch_recall(&snapshot, &["id"], now_ms, 1000)` explicitly returns
+an updated snapshot; it never modifies the input. Pass cloned `row.record` values
+to `recall_selection::select_recall` when selecting: selection alone is not use.
+
+Touch validates every row (including untouched rows), every requested ID, time
+and configuration before producing output. Duplicate/unknown IDs, malformed
+records and backwards time are refused atomically. Keep the returned `clock_ms`,
+even after an empty touch, to retain ordering. Same-time touches are allowed.
+Growth uses the existing fixed-point chance formula and a ten-memory-year ceiling;
+pinned rows update last-use and saturating `u32` uses without stability growth.
+This is already-authorized caller data only: no persistence, host integration,
+provider calls, grants, implicit reinforcement or retention decay/sweep.
+
+Named acceptance:
+`cargo test --locked -p coglet-surface-rust --test recall_reinforcement --test recall_selection`.
+
 ## Use
 
 ```rust
