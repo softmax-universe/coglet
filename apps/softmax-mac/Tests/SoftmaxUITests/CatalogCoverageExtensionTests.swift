@@ -827,13 +827,14 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         orbButton.click()
         let chat = app.dialogs["Softmax Conversation"]
         try captureCoverage(scope: chat, owner: "chat", route: "chat", tag: "chat",
-            sentinel: chat.textViews["Message draft"], anchors: ["chat.draft", "chat.send", "chat.voice.talk", "chat.voice.stop"],
+            sentinel: chat.textViews["Message draft"], anchors: ["chat.draft", "chat.send", "chat.voice.talk"],
             expecting: ["chat.voice.talk": (role: "button", verbs: ["press"], sensitive: true),
                         "chat.draft": (role: "text_editor", verbs: ["type_text"], sensitive: false),
                         "chat.send": (role: "button", verbs: ["press"], sensitive: false)])
         XCTAssertEqual(chat.radioButtons.count, 0, "Conversation must not require a mode choice")
         XCTAssertTrue(chat.buttons["chat.voice.talk"].exists)
-        XCTAssertTrue(chat.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Coglet, ")).firstMatch.exists)
+        XCTAssertTrue(chat.staticTexts["Cogent"].exists)
+        XCTAssertFalse(chat.buttons["chat.voice.stop"].exists)
         // Dynamic: the ellipsis Menu, opened by a real click. Registered side is
         // restricted to the two menu members; the AX side is the open menu's items.
         let popups = chat.popUpButtons, menuButtons = chat.menuButtons
@@ -850,7 +851,7 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
             // Same owner and route before any secondary gesture: discriminate a close-time
             // leak from a later route-change remount, with the full strict census unchanged.
             try captureCoverage(scope: chat, owner: "chat", route: "chat", tag: "menu-closed",
-                sentinel: chat.textViews["Message draft"], anchors: ["chat.draft", "chat.send", "chat.voice.talk", "chat.voice.stop"],
+                sentinel: chat.textViews["Message draft"], anchors: ["chat.draft", "chat.send", "chat.voice.talk"],
                 absent: ["chat.clear_draft", "chat.hide_orb"],
                 expecting: ["chat.voice.talk": (role: "button", verbs: ["press"], sensitive: true),
                             "chat.draft": (role: "text_editor", verbs: ["type_text"], sensitive: false),
@@ -868,7 +869,7 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
             XCTAssertTrue(selectedMenu.waitForNonExistence(timeout: 5))
             XCTAssertTrue(waitUntil { (draft.value as? String) == "" }, "native Clear draft selection must run")
             let selection = try captureCoverage(scope: chat, owner: "chat", route: "chat", tag: "menu-selected",
-                sentinel: draft, anchors: ["chat.menu", "chat.draft", "chat.send", "chat.voice.talk", "chat.voice.stop"],
+                sentinel: draft, anchors: ["chat.menu", "chat.draft", "chat.send", "chat.voice.talk"],
                 absent: ["chat.clear_draft", "chat.hide_orb"])
             let diagnostics = try XCTUnwrap(selection?.probe.menuDiagnostics)
             XCTAssertEqual(diagnostics.dropped, 0, "truncated native-order evidence is not a diagnosis")
@@ -880,9 +881,8 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         orbButton.rightClick()
         try captureCoverage(scope: chat, owner: "chat", route: "chat", tag: "voice",
             sentinel: chat.textViews["Message draft"],
-            anchors: ["chat.draft", "chat.send", "chat.voice.talk", "chat.voice.stop", "chat.voice.microphone_settings", "chat.voice.refresh_permissions"],
-            expecting: ["chat.voice.microphone_settings": (role: "button", verbs: ["press"], sensitive: true),
-                        "chat.voice.refresh_permissions": (role: "button", verbs: ["press"], sensitive: false)])
+            anchors: ["chat.draft", "chat.send", "chat.voice.talk", "chat.voice.microphone_settings"],
+            expecting: ["chat.voice.microphone_settings": (role: "button", verbs: ["press"], sensitive: true)])
     }
 
     // MARK: - passive HUD (actual presentation, not synthetic controls)

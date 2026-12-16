@@ -147,6 +147,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         model.configureHub()
         model.routePermissions = { [weak self] in self?.showSettings(tab: .permissions) }
+        model.routeConnections = { [weak self] in self?.showSettings(tab: .connections) }
         restorePermissionSetup()
         if model.state == .onboarding { showOnboarding() }
         else {
