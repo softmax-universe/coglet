@@ -40,6 +40,9 @@ final class RuntimeTerminationTests: XCTestCase {
         await host.start()
         XCTAssertEqual(host.state, .running, host.errorMessage ?? "")
         XCTAssertTrue(try runningMarker(ledger), "a live healthy runtime holds the durable running marker (what an exit without stop leaves)")
+        let helperLog = try String(contentsOf: dir.appendingPathComponent("logs/cogletd.log"), encoding: .utf8)
+        XCTAssertTrue(helperLog.contains("local retention restart: retired 0 expired dispatches; receipts retained"),
+                      "ordinary start must request retention reconciliation before connecting")
 
         var quiesced = 0, finished = 0
         let coordinator = RuntimeTerminationCoordinator(host: host, quiesce: { quiesced += 1 }, finish: { finished += 1 })
