@@ -7,6 +7,21 @@ import XCTest
 
 final class SoftmaxStatusMenuTests: XCTestCase {
     @MainActor
+    func testReopenSummonsOnlyWhenNoWindowsAreVisibleOutsideTesting() {
+        for testing in [false, true] {
+            let delegate = AppDelegate(model: ShellModel(testing: testing))
+            var summons = 0
+            delegate.summonCoglet = { summons += 1 }
+            for hasVisibleWindows in [true, false] {
+                XCTAssertTrue(delegate.applicationShouldHandleReopen(NSApplication.shared,
+                    hasVisibleWindows: hasVisibleWindows))
+                XCTAssertEqual(summons, !testing && !hasVisibleWindows ? 1 : 0,
+                    "testing=\(testing), hasVisibleWindows=\(hasVisibleWindows)")
+            }
+        }
+    }
+
+    @MainActor
     func testHealthyMenuContainsOnlyCoreActions() throws {
         try withStatusMenu(searchCommands: {}) { owner, menu, model in
             model.permissions = .init(microphone: .granted, inputMonitoring: .granted)
