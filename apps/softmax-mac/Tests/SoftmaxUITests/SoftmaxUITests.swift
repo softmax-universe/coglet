@@ -630,6 +630,22 @@ final class SoftmaxUITests: XCTestCase {
         return restore
     }
 
+    /// Raster audits must sample the active app, not its inactive/disabled
+    /// appearance. A key-looking accessory window can coexist with Finder as
+    /// the frontmost application after the display mode changes.
+    @MainActor
+    private func activateForAudit(_ app: XCUIApplication) throws {
+        app.activate()
+        let native = try XCTUnwrap(NSRunningApplication.runningApplications(
+            withBundleIdentifier: "com.softmax.app.proof").first)
+        native.activate(options: [.activateIgnoringOtherApps])
+        let active = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            native.isActive && NSWorkspace.shared.frontmostApplication?.processIdentifier == native.processIdentifier
+        }, object: native)
+        XCTAssertEqual(XCTWaiter.wait(for: [active], timeout: 5), .completed,
+            "Native contrast auditing requires the product app, not Finder, to be frontmost")
+    }
+
     @MainActor
     private func auditOnboardingAndSettings(appearance: String) throws {
         let app = XCUIApplication()
@@ -639,6 +655,7 @@ final class SoftmaxUITests: XCTestCase {
         let onboarding = app.windows["Welcome to Softmax"]
         XCTAssertTrue(onboarding.waitForExistence(timeout: 10))
         for step in 0..<3 {
+            try activateForAudit(app)
             let beforeAudit = XCTAttachment(screenshot: onboarding.screenshot())
             beforeAudit.name = "\(appearance)-before-audit-onboarding-\(step)"; beforeAudit.lifetime = .keepAlways; add(beforeAudit)
             print("AX onboarding chapter \(step):\n\(app.debugDescription)")
@@ -664,6 +681,7 @@ final class SoftmaxUITests: XCTestCase {
                               ("Permissions", "permissions"), ("Connections & Advanced", "connections")] {
             XCTAssertFalse(onboarding.exists, "Settings must not occlude unfinished onboarding")
             settings.buttons["settings.tab." + id].click()
+            try activateForAudit(app)
             let beforeAudit = XCTAttachment(screenshot: settings.screenshot())
             beforeAudit.name = "\(appearance)-before-audit-settings-\(section)"; beforeAudit.lifetime = .keepAlways; add(beforeAudit)
             print("AX settings \(section):\n\(app.debugDescription)")
@@ -675,6 +693,7 @@ final class SoftmaxUITests: XCTestCase {
             image.name = "\(appearance)-settings-\(section)"; image.lifetime = .keepAlways; add(image)
             let scroll = settings.scrollViews.firstMatch
             for _ in 0..<8 { scroll.scroll(byDeltaX: 0, deltaY: -180) }
+            try activateForAudit(app)
             let scrolled = XCTAttachment(screenshot: settings.screenshot())
             scrolled.name = "\(appearance)-scrolled-settings-\(section)"
             scrolled.lifetime = .keepAlways; add(scrolled)
