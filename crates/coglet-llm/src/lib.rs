@@ -16,6 +16,7 @@ pub mod decide;
 pub mod delivery;
 pub mod driver;
 pub mod http;
+pub mod handoff;
 pub mod inference_lease;
 mod policies;
 pub mod pool_http;

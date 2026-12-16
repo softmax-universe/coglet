@@ -1,5 +1,36 @@
 # Runtime core and native surface service
 
+## Trusted local inbox composition
+
+With the `device` feature, `RuntimeService::local_receiver(sender, current)`
+borrows the existing service on its owner thread and exposes `authorize(coglet)`,
+`deliver(message)` and `inbox_line(id)`. A host can delegate its
+`coglet_llm::driver::Receiver` implementation to these methods without adding a
+runtime dependency on the gateway. This is a trusted host API, not a guest API
+or an authorization source. Pin `sender` from host configuration; `current`
+must freshly check the exact coglet's grant, Stop state and binding generation
+on every invocation, without reentering the runtime or blocking on provider I/O.
+
+Delivery requires both sender and event source to match the pin, reuses ordinary
+receiver admission/application, and checks authority before staging and again
+before publication. Identical retries reuse the original receipt; changed intent
+conflicts. Failed admission/application is not success. A post-publication
+revocation can return an error despite retained custody: retry only the same
+message, never synthesize a replacement. An application denied during staging
+retains its failed receipt and cannot be revived by later authorization.
+`inbox_line` returns the exact retained JSONL bytes (allocated index and LF
+included), with current authority checked before and after readback. It reads
+the committed materialized snapshot, including staged boundaries, not a new
+index or ledger. Delivery queues one `runtime.inbox` wake, not the enclosed
+event; the guest owns decoding and its transactional cursor.
+
+Targeted tests:
+`cargo test --locked -p coglet-llm --test integration local_receiver`.
+These exercise real WAL/SQLite custody, reopen/deduplication, distinct request
+and turn identities, current authority at apply/readback, and asynchronous
+provider Stop/reconciliation without resend. Existing `retention_tests` also
+delegate through this facade.
+
 Trusted local embeddings can bind an existing Store's current exact-target
 Authority to native timer retention and actual entry. See the
 [SQL-before-WAL API and named tests](docs/current-entry-authority.md).

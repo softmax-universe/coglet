@@ -5,6 +5,8 @@ mod broker_secrets;
 mod delivery;
 #[path = "integration/driver.rs"]
 mod driver;
+#[path = "integration/local_receiver.rs"]
+mod local_receiver;
 #[path = "integration/http_pool_codec.rs"]
 mod http_pool_codec;
 #[path = "integration/policies.rs"]

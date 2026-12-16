@@ -26,36 +26,41 @@ struct Link {
 }
 impl Receiver for Link {
     fn authorize(&mut self, coglet: &str) -> coglet_llm::Result<()> {
-        if self.granted && coglet == self.coglet {
-            Ok(())
-        } else {
-            Err("permission_denied".into())
-        }
+        let current = |target: &str| {
+            if self.granted && target == self.coglet {
+                Ok(())
+            } else {
+                Err("permission_denied".into())
+            }
+        };
+        self.service
+            .local_receiver(&self.router, &current)
+            .authorize(coglet)
     }
     fn deliver(&mut self, message: &Value) -> coglet_llm::Result<()> {
-        self.authorize(&self.coglet.clone())?;
         self.deliveries += 1;
-        let request = json!({"method":"hub.inbox","target":self.coglet,
-            "correlation_id":message["id"],"timeout_ms":5000,
-            "params":{"actor":self.router,"message":message}});
-        self.service.receiver_admit(&request)?;
+        let current = |target: &str| {
+            if self.granted && target == self.coglet {
+                Ok(())
+            } else {
+                Err("permission_denied".into())
+            }
+        };
         self.service
-            .receiver_apply(message["id"].as_str().unwrap(), &|| Ok(()))?;
-        Ok(())
+            .local_receiver(&self.router, &current)
+            .deliver(message)
     }
     fn inbox_line(&mut self, id: &str) -> coglet_llm::Result<Option<Vec<u8>>> {
-        let runtime = self.service.receiver_snapshot();
-        let Some(raw) = runtime.files.files().get("/data/inbox.jsonl") else {
-            return Ok(None);
+        let current = |target: &str| {
+            if self.granted && target == self.coglet {
+                Ok(())
+            } else {
+                Err("permission_denied".into())
+            }
         };
-        let bytes = hex::decode(raw).unwrap();
-        Ok(bytes
-            .split_inclusive(|b| *b == b'\n')
-            .find(|line| {
-                let message: Value = serde_json::from_slice(line).unwrap();
-                message["id"] == id
-            })
-            .map(<[u8]>::to_vec))
+        self.service
+            .local_receiver(&self.router, &current)
+            .inbox_line(id)
     }
 }
 

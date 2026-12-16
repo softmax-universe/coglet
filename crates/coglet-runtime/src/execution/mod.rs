@@ -11,6 +11,10 @@ mod runtime_step;
 mod service_delivery;
 mod service_open;
 mod service_restore;
+#[cfg(feature = "device")]
+mod local_receiver;
+#[cfg(feature = "device")]
+pub use local_receiver::LocalReceiver;
 #[cfg(all(test, feature = "device"))]
 mod transcript_export_chain_tests;
 

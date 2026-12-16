@@ -1,5 +1,5 @@
-//! Durable manage mutation coordinator. Only the authenticated device
-//! handler may admit/apply these requests; this is not an authorization API.
+//! Durable manage mutation coordinator. The authenticated device handler or
+//! trusted local receiver facade admits/applies; this is not an authorization API.
 use super::*;
 
 #[path = "../receiver_action_dispatch.rs"]

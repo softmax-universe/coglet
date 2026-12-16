@@ -5,6 +5,42 @@ Trusted in-process outbox gateway for the frozen ABI `llm.complete` boundary in
 Mock providers remain the default: opening a gateway performs no network I/O.
 No legacy/product code was ported.
 
+## Nonblocking owner-thread composition
+
+`handoff::ProviderHandoff::new(provider, capacity, current)` runs a `Send + 'static`
+provider on one detached worker, with bounded call and outcome queues (positive
+capacity required). Pass it as the provider to `Gateway::pump` on the existing
+gateway/runtime owner thread. Pump durably claims first; the handoff enqueues
+without waiting and returns an ambiguous error, leaving the claim uncertain.
+Queue saturation/disconnection also leaves uncertainty, never permission to
+resend. There is no additional durable scheduler or delivery ledger.
+
+The owned `CurrentAuthority` callback checks the exact `Call` against current
+grants, Stop state and immutable binding generation. It must not acquire or
+mutate `RuntimeService`. The worker checks it before entering the provider and
+supplies it to `Provider::complete_scoped`; blocking providers must override that
+method to check again after secret lookup and immediately before network I/O.
+The default implementation only checks before `complete` and cannot protect
+against a blocking lookup inside that method. Revoke host-owned authority on
+Stop/replacement; dropping the handoff does not cancel blocked I/O or wait for
+the worker. Keep the handoff alive and drain its outcomes across Stop: dropping
+it discards unconsumed receipts and leaves their claims uncertain. Definitive
+late receipts must not be discarded just because Stop arrived.
+
+Poll `try_recv` without blocking on the owner thread. For each `ProviderOutcome`,
+pass an `Ok(completion)` to `Gateway::reconcile(&outcome.call.coglet,
+outcome.call.request["id"].as_str().unwrap(), completion)` even after revocation;
+retain the outcome if reconciliation fails. An `Err` stays uncertain. Pump again
+for delivery through a currently authorized receiver. Reopen/pump never resends
+an uncertain claim. Keep the original request `id` distinct from its turn
+`correlation_id`, and bind the full committed step via `Gateway::bind_step`.
+The runtime's trusted `local_receiver` facade supplies ordinary durable inbox
+custody; the embedding implements the small `driver::Receiver` delegation.
+
+Targeted tests: `cargo test --locked -p coglet-llm --lib handoff`, plus
+`cargo test --locked -p coglet-llm --test integration local_receiver` for joined real
+runtime/gateway Stop, late reconciliation, and no-resend coverage.
+
 ## Reusable voice conditioning and cleanup
 
 `transcript_cleaner::VoiceContext` holds product-neutral app/goal/recent-turn,
