@@ -40,6 +40,7 @@ func ExampleThinkHygiene() {
 	}
 	fmt.Println("stopped:", think.State().Stopped, "withheld:", published == "")
 	// Only a genuinely new think gets a new object. Never reset to retry.
+
 	// Output:
 	// duplicate refused: true effects: 1
 	// Recall found nothing.
