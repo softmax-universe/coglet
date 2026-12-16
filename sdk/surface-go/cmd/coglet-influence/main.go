@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"unicode/utf8"
 
 	surface "github.com/softmax-universe/coglet/sdk/surface-go"
@@ -166,6 +167,43 @@ func checkValue(d *json.Decoder, depth int) error {
 	return err
 }
 
+// encoding/json replaces lone UTF-16 surrogates with U+FFFD. Refuse them
+// before decoding so distinct caller identities can never collapse together.
+func checkSurrogates(b []byte) error {
+	for i := 0; i < len(b); i++ {
+		if b[i] != '\\' {
+			continue
+		}
+		i++
+		if i >= len(b) || b[i] != 'u' {
+			continue
+		}
+		if i+4 >= len(b) {
+			return errors.New("invalid Unicode escape")
+		}
+		u, err := strconv.ParseUint(string(b[i+1:i+5]), 16, 16)
+		if err != nil {
+			return errors.New("invalid Unicode escape")
+		}
+		i += 4
+		if u >= 0xdc00 && u <= 0xdfff {
+			return errors.New("unpaired Unicode surrogate")
+		}
+		if u < 0xd800 || u > 0xdbff {
+			continue
+		}
+		if i+6 >= len(b) || b[i+1] != '\\' || b[i+2] != 'u' {
+			return errors.New("unpaired Unicode surrogate")
+		}
+		low, err := strconv.ParseUint(string(b[i+3:i+7]), 16, 16)
+		if err != nil || low < 0xdc00 || low > 0xdfff {
+			return errors.New("unpaired Unicode surrogate")
+		}
+		i += 6
+	}
+	return nil
+}
+
 func parse(in io.Reader) ([]record, error) {
 	b, err := io.ReadAll(io.LimitReader(in, maxBytes+1))
 	if err != nil {
@@ -178,6 +216,9 @@ func parse(in io.Reader) ([]record, error) {
 		return nil, errors.New("input is not UTF-8")
 	}
 	if err := preflight(b); err != nil {
+		return nil, err
+	}
+	if err := checkSurrogates(b); err != nil {
 		return nil, err
 	}
 	d := json.NewDecoder(bytes.NewReader(b))

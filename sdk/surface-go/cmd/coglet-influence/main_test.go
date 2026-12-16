@@ -197,6 +197,21 @@ func TestSubprocessMalformedAndBoundsNoPartialOutput(t *testing.T) {
 	}
 }
 
+func TestSubprocessUnicodeIdentityIsLossless(t *testing.T) {
+	for _, input := range []string{
+		`[{"op":"rank","candidates":[{"id":"\ud800","revision":1}]}]`,
+		`[{"op":"serve","episode":1,"candidates":[{"id":"a","revision":1}]},{"op":"rank","candidates":[{"id":"a","revision":1,"text":"\ud801"}]}]`,
+		`[{"op":"rank","candidates":[{"id":"a","revision":1,"text":"\udc00"}]}]`,
+		`[{"op":"rank","candidates":[{"id":"a","revision":1,"text":"\ud800\u0041"}]}]`,
+	} {
+		invoke(t, input, false)
+	}
+	_, r := invoke(t, `[{"op":"rank","candidates":[{"id":"\ud83d\udc3b","revision":1,"text":"pair \ud83d\udc3b; literal \\ud800"}]}]`, true)
+	c := r.Results[0].Ranking[0]
+	if c.ID != "🐻" || c.Text == nil || *c.Text != "pair 🐻; literal \\ud800" {
+		t.Fatalf("valid Unicode changed: %+v", c)
+	}
+}
 func TestEmptyAndMaximumRecordBoundary(t *testing.T) {
 	_, r := invoke(t, "[]", true)
 	if len(r.Results) != 0 || r.LastEpisode != 0 {
