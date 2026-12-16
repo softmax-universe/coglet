@@ -271,7 +271,19 @@ func TestPythonExampleGolden(t *testing.T) {
 	if err != nil || !bytes.Equal(local, raw) {
 		t.Fatal("example differs from Python fixture")
 	}
-	cmd := exec.Command(python, "-m", "coglet_surface.prefix_audit_cli", "examples/prefix_audit.jsonl")
+	// The CLI and its prefix helper use only stdlib, but the SDK package's
+	// __init__ imports optional wire-codec dependencies before the Go CI job
+	// installs them. Load the real CLI under a package namespace pointing to
+	// the real source directory, without importing unrelated SDK APIs. -I -S
+	// verifies this comparison needs neither site packages nor a user setup.
+	bootstrap := `import pathlib, runpy, sys, types
+p = types.ModuleType("coglet_surface")
+p.__path__ = [str(pathlib.Path("coglet_surface").resolve())]
+sys.modules["coglet_surface"] = p
+sys.argv = ["coglet_surface.prefix_audit_cli", "examples/prefix_audit.jsonl"]
+runpy.run_module("coglet_surface.prefix_audit_cli", run_name="__main__")
+`
+	cmd := exec.Command(python, "-I", "-S", "-c", bootstrap)
 	cmd.Dir = root
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
