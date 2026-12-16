@@ -357,10 +357,12 @@ async fn work_retirement_store_signed_install_authority_crash_retry_and_immutabl
     let mut changed = binding.clone();
     changed.local_deadline += 1;
     assert!(coglet_runtime::VerifiedWorkBarrier::acquire(&endpoint, &changed).is_err());
-    let verified = coglet_runtime::VerifiedWorkBarrier::acquire(&endpoint, &binding)?;
+    // Resolve the original coordinator before entering the bounded custody
+    // interval; no unrelated registry lookup belongs between acquire and finish.
     let service = handler.share_service(&e.coglet).unwrap();
+    let verified = coglet_runtime::VerifiedWorkBarrier::acquire(&endpoint, &binding)?;
     assert!(
-        service.try_lock().is_err(),
+        matches!(service.try_lock(), Err(std::sync::TryLockError::WouldBlock)),
         "original native lock retained through Store commit interval"
     );
     verified.finish()?;
