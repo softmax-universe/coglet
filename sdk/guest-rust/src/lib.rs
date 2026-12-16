@@ -11,6 +11,7 @@ pub mod speech_act;
 pub mod r#box;
 pub mod composite_score;
 pub mod decision;
+pub mod noul_screen;
 pub mod paired_choice_eval;
 pub mod recall_reinforcement;
 pub mod recorded_score;
