@@ -185,7 +185,7 @@ fn fifty_mid_decode_arrivals_start_together_in_priority_order_only_after_the_wai
             .unwrap();
     }
     // Polling at every tick before the window (opened at t=10) closes starts
-    // nothing, even though 50 slots are free and the queue is full of work.
+    // nothing, even though 59 slots are free and the queue is full of work.
     for now in 59..110 {
         assert!(
             t.poll(now).unwrap().is_empty(),
