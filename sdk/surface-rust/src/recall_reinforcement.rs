@@ -5,7 +5,7 @@
 //! prompts, or decay/sweep records. Keep the returned snapshot (including its
 //! clock) to preserve ordering across calls. All output is detached from input.
 
-use crate::recall_selection::{self as selection, RecallQuery, RecallRecord, DAY_MS, PPM};
+use crate::recall_selection::{self as selection, DAY_MS, PPM, RecallQuery, RecallRecord};
 use std::collections::BTreeSet;
 use std::fmt;
 

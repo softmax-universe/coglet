@@ -1,5 +1,5 @@
 use coglet_surface_rust::recall_reinforcement::*;
-use coglet_surface_rust::recall_selection::{self as selection, RecallQuery, DAY_MS};
+use coglet_surface_rust::recall_selection::{self as selection, DAY_MS, RecallQuery};
 
 fn initial(id: &str, kind: RecallMemoryKind, weight: u32) -> RecallInitialRecord {
     RecallInitialRecord {
