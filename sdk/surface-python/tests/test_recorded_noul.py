@@ -268,7 +268,7 @@ def test_container_and_string_bounds_precede_json_materialization(monkeypatch):
     monkeypatch.setattr(module.json, 'loads', must_not_parse)
     for raw in (b'{"x":' + b'{' * 5 + b'}' * 5 + b'}',
                 b'{"x":[' + b'{},' * 100 + b'{}]}',
-                b'{"x":"' + b'a' * 1537 + b'"}',
+                b'{"x":"' + b'a' * (6 * 1024 + 1) + b'"}',
                 b'{' + b'"x":{},' * 68 + b'"z":{}}'):
         refused(raw)
 
@@ -282,6 +282,63 @@ def test_label_limits_and_maximum_answer_count():
     refused(dumps(value), label)
     answers = {f'q{i}': {'kind': 'noul', 'noul': i} for i in range(32)}
     assert decode_recorded_noul(dumps({'answers': answers, 'usage': value['usage']}), 'q31').p_true == 31
+
+
+def batched_label_record(kind, label, *, ensure_ascii=True, choice=None):
+    value = json.loads(SINGLE)
+    sibling = {'kind': kind, 'confidence': 600_000,
+               'probabilities': {label: 600_000, 'other': 400_000}}
+    if kind == 'choice':
+        sibling['choice'] = label if choice is None else choice
+    else:
+        sibling['score'] = 0
+    value['answers']['sibling'] = sibling
+    return json.dumps(value, ensure_ascii=ensure_ascii, separators=(',', ':')).encode()
+
+
+@pytest.mark.parametrize('size', [256, 257, 1024])
+def test_batched_noul_accepts_host_choice_labels_through_1024_utf8_bytes(size):
+    raw = batched_label_record('choice', 'x' * size)
+    assert decode_recorded_noul(raw, 'gate') == RecordedNoul(870_000, 12, 34)
+    assert screen_recorded_noul(raw, 'gate', threshold=870_000) == ScreenProceed(870_000)
+    assert screen_recorded_noul(raw, 'gate', threshold=870_001) == ScreenSkip(870_000)
+
+
+@pytest.mark.parametrize('size', [256, 257, 1024])
+def test_batched_noul_accepts_host_score_labels_through_1024_utf8_bytes(size):
+    raw = batched_label_record('score', 'x' * size)
+    assert decode_recorded_noul(raw, 'gate') == RecordedNoul(870_000, 12, 34)
+    assert screen_recorded_noul(raw, 'gate', threshold=870_000) == ScreenProceed(870_000)
+
+
+@pytest.mark.parametrize('kind', ['choice', 'score'])
+def test_option_label_1025_bytes_refuses_without_partial_result(kind):
+    refused(batched_label_record(kind, 'x' * 1025))
+    if kind == 'choice':
+        # Independently bound the selected Choice string, not just map keys.
+        refused(batched_label_record(kind, 'valid', choice='x' * 1025))
+
+
+@pytest.mark.parametrize('name', ['x' * 257, 'é' * 128 + 'x'])
+def test_question_names_still_refuse_above_256_bytes(name):
+    value = json.loads(SINGLE)
+    value['answers'][name] = {'kind': 'noul', 'noul': 1}
+    refused(dumps(value))  # invalid sibling name also invalidates the record
+    with pytest.raises(ValueError):
+        decode_recorded_noul(SINGLE, name)
+    with pytest.raises(ValueError):
+        screen_recorded_noul(RuntimeError(), name, threshold=0)
+
+
+@pytest.mark.parametrize('kind', ['choice', 'score'])
+@pytest.mark.parametrize('ensure_ascii', [True, False])
+@pytest.mark.parametrize('label', ['é' * 512, '😀' * 256, '\x00' * 1024,
+                                   ('"\\{}' * 256)])
+def test_escaped_and_multibyte_label_byte_boundaries(kind, ensure_ascii, label):
+    assert len(label.encode('utf-8')) == 1024
+    raw = batched_label_record(kind, label, ensure_ascii=ensure_ascii)
+    assert decode_recorded_noul(raw, 'gate').p_true == 870_000
+    refused(batched_label_record(kind, label + 'x', ensure_ascii=ensure_ascii))
 
 
 def test_documented_public_example_runs():

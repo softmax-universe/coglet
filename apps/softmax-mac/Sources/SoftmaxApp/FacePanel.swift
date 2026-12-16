@@ -16,6 +16,7 @@ final class FaceHost: ObservableObject {
     @Published var revision = 0
     @Published var compact = false
     @Published var demo = false
+    @Published private(set) var voiceStatus: String?
     /// True only while the Face panel is on screen; hidden panels keep their hosting view.
     @Published private(set) var visible = false
     private var timer: Timer?
@@ -96,6 +97,11 @@ final class FaceHost: ObservableObject {
     func stopDemo() { demo = false; driver.reset() }
     func updateFromShell() {
         guard let shell else { return }
+        switch shell.talkState {
+        case .error: voiceStatus = "Audio stopped · check Settings"
+        case .offline: voiceStatus = "Hub disconnected · check Settings"
+        default: voiceStatus = nil
+        }
         if shell.state == .listening && demo { stopDemo() }
         guard !demo, !speech.active else { return }
         switch shell.state {

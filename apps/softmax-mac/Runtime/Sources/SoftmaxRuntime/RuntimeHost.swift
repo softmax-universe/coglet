@@ -484,6 +484,7 @@ private final class HelperExitRelay: @unchecked Sendable {
         do { try await executor.stop(); await extensionTeardownTask?.value; state = .stopped; coglets = coglets.map { .init(id: $0.id, version: $0.version, status: .stopped) } }
         catch { await extensionTeardownTask?.value; fail(error) }
     }
+    public var canSubmitTranscript: Bool { !isTerminating && state == .running && !busy && browserMailbox?.schedulerBound != true }
     @discardableResult
     public func submitTranscript(_ text: String, generation expected: UInt64) async -> Bool {
         guard !isTerminating, state == .running, !busy, generation == expected else { return false }
@@ -506,8 +507,10 @@ private final class HelperExitRelay: @unchecked Sendable {
             guard !isTerminating, state == .running, generation == expected else { return false }
             deliver(received.actions)
             return received.accepted
-        } catch { if generation == expected { haltForFault(); detachAppSurface(); try? await executor.stop(); fail(error) } }
-        return false
+        } catch {
+            if generation == expected { haltForFault(); detachAppSurface(); try? await executor.stop(); fail(error) }
+            return false
+        }
     }
     /// Uses the installed SDK operation/grant set; missing speech.session/work
     /// support is unavailable, never permission for a direct native executor.

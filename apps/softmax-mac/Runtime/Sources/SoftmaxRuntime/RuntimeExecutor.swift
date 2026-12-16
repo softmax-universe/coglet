@@ -722,7 +722,7 @@ actor RuntimeExecutor {
             // An admitted input may race terminal after it queued frames, but
             // this scheduled stream can NEVER acquire a successor lifetime.
             // Its mailbox immediately refuses all later browser effects.
-            guard browserLifetime?.isInputCurrent != false else { return (true, []) }
+            guard browserLifetime?.isInputCurrent != false else { return (false, []) }
             try pumpSettled(session)
             return (true, drainFaceActions())
         } catch { cleanup(); log("runtime speech delivery fault"); throw error }

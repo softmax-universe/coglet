@@ -75,6 +75,12 @@ enum Commands {
         /// Explicit process-local development grant; never inferred from fixture contents
         #[arg(long)]
         dev_grant: bool,
+        /// Atomically publish private committed recordings after successful changes
+        #[arg(long)]
+        checkpoint_out: Option<PathBuf>,
+        /// Independently verify and continue a private recording of this exact fixture
+        #[arg(long)]
+        resume: Option<PathBuf>,
     },
     /// Query step metadata in ONE frozen trace (16 MiB/4096 steps max); no payloads
     JournalQuery {
@@ -336,12 +342,31 @@ async fn execute(cli: Cli) -> Result<Value> {
         Commands::Replay { trace, package } => replay(&package, &read_json(&trace)?),
         Commands::Inspect { trace } => inspect(&read_json(&trace)?),
         Commands::ViewCatalog(command) => command.execute(),
-        Commands::DevMcp { fixture, dev_grant } => {
+        Commands::DevMcp {
+            fixture,
+            dev_grant,
+            checkpoint_out,
+            resume,
+        } => {
             ensure!(dev_grant, "dev grant required");
+            if let Some(path) = &checkpoint_out
+                && path.exists()
+            {
+                ensure!(
+                    path.canonicalize()? != fixture.canonicalize()?,
+                    "checkpoint output must not replace the supervisor fixture"
+                );
+            }
             let mut session = coglet_cli::dev_surface::Session::new(
                 serde_json::from_slice(&read(&fixture, 16 * 1024 * 1024)?)?,
                 dev_grant,
             )?;
+            if let Some(path) = resume {
+                session.resume_checkpoint(&path)?;
+            }
+            if let Some(path) = checkpoint_out {
+                session.checkpoint_out(&path);
+            }
             coglet_cli::dev_surface::serve(
                 std::io::stdin().lock(),
                 std::io::stdout().lock(),

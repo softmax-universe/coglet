@@ -1,4 +1,4 @@
-//! Opt-in, process-local mock development session. No router/provider connection.
+//! Opt-in local mock development session. No router/provider connection.
 //! The supervisor selects the fixture and grant before starting MCP; tool arguments
 //! cannot select files, replace the guest, change grants or attach to production.
 use anyhow::{Context, Result, ensure};
@@ -7,6 +7,8 @@ use coglet_runtime::{Engine, EngineReport, MockEngine, Runtime, StepHost};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
+
+mod checkpoint;
 
 const MAX_BYTES: usize = 16 * 1024 * 1024;
 const MAX_CALLS: usize = 128;
@@ -38,6 +40,7 @@ impl Engine for ThinkEngine {
 
 pub struct Session {
     fixture: Value,
+    checkpoint_out: Option<std::path::PathBuf>,
     runtime: Option<Runtime>,
     grant: bool,
     // Control journal is separate from the frozen ABI journal. Query calls must
@@ -93,6 +96,7 @@ impl Session {
         );
         Ok(Self {
             fixture,
+            checkpoint_out: None,
             runtime: None,
             grant: dev_grant,
             journal: Vec::new(),
@@ -195,6 +199,7 @@ impl Session {
                 } else {
                     Runtime::from_fixture(&self.fixture).map_err(anyhow::Error::msg)?
                 };
+                self.publish_checkpoint(&candidate)?;
                 self.runtime = Some(candidate);
                 Ok(json!({"dev":true,"loaded":true,"replayed":args.replay}))
             }
@@ -204,6 +209,7 @@ impl Session {
                 let records = trace["records"].as_array().context("records")?;
                 ensure!(args.steps <= records.len(), "scrub steps out of range");
                 let candidate = self.verified_prefix(&records[..args.steps])?;
+                self.publish_checkpoint(&candidate)?;
                 self.runtime = Some(candidate);
                 Ok(json!({"dev":true,"steps":args.steps}))
             }
@@ -228,6 +234,7 @@ impl Session {
                     serde_json::to_vec(&archive)?.len() <= MAX_BYTES,
                     "dev archive too large"
                 );
+                self.publish_checkpoint(&candidate)?;
                 self.runtime = Some(candidate);
                 Ok(
                     json!({"dev":true,"step":step,"status":result["journal"]["status"],
