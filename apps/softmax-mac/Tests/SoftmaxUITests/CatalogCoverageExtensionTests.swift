@@ -66,6 +66,7 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         let presentationFixtureEnabled: Bool
         let faceState: String
         let faceLevel: Double
+        let faceStatus: String?
         let snapshot: Data?
         let unqualifiedModal: Bool
     }
@@ -989,14 +990,17 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         XCTAssertFalse(face.exists)
         // Also retire a previously visible fallback HUD, not only a fresh one.
         _ = try XCTUnwrap(try freshProbe("ptt-fallback", presentation: "thinking"))
-        for (index, state) in ["listening", "thinking", "idle", "listening", "idle", "listening", "error"].enumerated() {
+        for (index, state) in ["listening", "thinking", "idle", "listening", "idle", "listening", "error", "offline", "idle"].enumerated() {
             let fresh = try XCTUnwrap(try freshProbe("ptt-\(index)-" + state, presentation: state))
             XCTAssertTrue(face.waitForExistence(timeout: 5))
             XCTAssertFalse(app.dialogs["Softmax Conversation"].exists)
             XCTAssertFalse(app.dialogs["softmax.hud"].exists)
             XCTAssertFalse(app.windows["softmax.hud"].exists)
             try snapshotHUD(fresh.probe, state: state, visible: false)
-            XCTAssertEqual(fresh.probe.faceState, state == "error" ? "Idle" : state.capitalized)
+            let status: String? = state == "error" ? "Audio stopped · check Settings"
+                : state == "offline" ? "Hub disconnected · check Settings" : nil
+            XCTAssertEqual(fresh.probe.faceStatus, status)
+            XCTAssertEqual(fresh.probe.faceState, state == "error" || state == "offline" ? "Idle" : state.capitalized)
             XCTAssertEqual(fresh.probe.faceLevel, state == "listening" ? 0.5 : 0)
         }
         // Text entry is still available, but only by explicitly clicking Babybear.

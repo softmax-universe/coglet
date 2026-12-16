@@ -575,6 +575,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let presentationFixtureEnabled: Bool
             let faceState: String
             let faceLevel: Double
+            let faceStatus: String?
             let snapshot: Data?
             let unqualifiedModal: Bool
         }
@@ -624,6 +625,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     presentationFixtureEnabled: presentationEnabled,
                     faceState: self.model.faceHost.driver.state.label,
                     faceLevel: BabybearPresentation(driver: self.model.faceHost.driver).level,
+                    faceStatus: self.model.faceHost.voiceStatus,
                     snapshot: try? Data(CogletTypes.CBORCodec.encodeProfile(self.appSnapshot())),
                     unqualifiedModal: self.hasUnqualifiedAppModal)
                 do {
