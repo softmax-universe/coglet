@@ -393,9 +393,10 @@ fn depth3_tree_concurrent_admission_is_exactly_capped_and_cancel_is_linearized()
     assert_eq!(root.usage().unwrap().tokens, 5);
 
     // Cancel racing admissions on ample budget: every admission that returned Ok
-    // is accounted, every later attempt (on any clone/depth) is Cancelled.
+    // is accounted, every later attempt (on any clone/depth) is Cancelled. The
+    // budget is unbounded so only cancellation can end the workers.
     let (_, ample) = router
-        .root("ample".into(), scopes(), budget(1_000_000), 1)
+        .root("ample".into(), scopes(), budget(u64::MAX), 1)
         .unwrap();
     let leaves = depth3_leaves(&ample);
     let admitted = AtomicU64::new(0);
@@ -423,7 +424,7 @@ fn depth3_tree_concurrent_admission_is_exactly_capped_and_cancel_is_linearized()
     });
     let final_calls = ample.usage().unwrap().calls;
     assert_eq!(final_calls, admitted.load(SeqCst));
-    assert!((1..1_000_000).contains(&final_calls));
+    assert!(final_calls >= 1);
     for leaf in &leaves {
         assert_eq!(leaf.admit_outbound("adapter.act", 0), Err(E::Cancelled));
     }
