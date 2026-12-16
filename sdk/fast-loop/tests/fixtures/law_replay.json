@@ -1,0 +1,77 @@
+{
+  "version": 1,
+  "trusted_rules": {
+    "pinned_laws": [
+      {
+        "name": "stop",
+        "watch": {
+          "op": "Read",
+          "pointer": "/me/stop"
+        },
+        "program": [
+          {
+            "verb": "Act",
+            "capability": "fixture.stop",
+            "args": {}
+          }
+        ],
+        "times": 2,
+        "rearm": 2,
+        "until": {
+          "op": "Read",
+          "pointer": "/me/done"
+        }
+      }
+    ],
+    "pinned_watches": [],
+    "writable_verbs": [
+      "law",
+      "unlaw"
+    ]
+  },
+  "records": [
+    {
+      "kind": "observe",
+      "observation": {
+        "me": {
+          "stop": true,
+          "done": false
+        }
+      }
+    },
+    {
+      "kind": "mutate",
+      "step": {
+        "verb": "Unlaw",
+        "name": "stop"
+      }
+    },
+    {
+      "kind": "observe",
+      "observation": {
+        "me": {
+          "stop": false,
+          "done": false
+        }
+      }
+    },
+    {
+      "kind": "observe",
+      "observation": {
+        "me": {
+          "stop": false,
+          "done": false
+        }
+      }
+    },
+    {
+      "kind": "observe",
+      "observation": {
+        "me": {
+          "stop": true,
+          "done": false
+        }
+      }
+    }
+  ]
+}

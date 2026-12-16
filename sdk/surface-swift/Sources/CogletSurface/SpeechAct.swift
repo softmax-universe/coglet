@@ -131,9 +131,85 @@ public enum SpeechAct {
         catch { throw Failure.invalidEnvelope }
     }
 
+    // A no-allocation wire walk enforces payload bounds before decodeProfile
+    // materializes strings/arrays/maps. CBORCodec still owns UTF-8, key ordering
+    // and duplicate validation; this is not a second serializer or wire format.
+    private struct WirePreflight {
+        let bytes: [UInt8]
+        var position = 0
+        var values = maxPayloadValues
+
+        mutating func byte() throws -> UInt8 {
+            guard position < bytes.count else { throw Failure.invalidCBOR }
+            defer { position += 1 }
+            return bytes[position]
+        }
+
+        mutating func head() throws -> (UInt8, UInt64) {
+            let b = try byte(), major = b >> 5, ai = b & 31
+            guard [0, 1, 3, 4, 5, 7].contains(major), ai < 28 else { throw Failure.invalidCBOR }
+            if major == 7 {
+                guard (20...22).contains(ai) else { throw Failure.invalidCBOR }
+                return (major, UInt64(ai))
+            }
+            var n = UInt64(ai)
+            if ai >= 24 {
+                let width = 1 << Int(ai - 24)
+                n = 0
+                for _ in 0..<width { n = (n << 8) | UInt64(try byte()) }
+                let minimum: UInt64 = width == 1 ? 24 : 1 << (8 * (width / 2))
+                guard n >= minimum else { throw Failure.invalidCBOR }
+            }
+            return (major, n)
+        }
+
+        mutating func textBody(_ n: UInt64, limit: Int?) throws -> ArraySlice<UInt8> {
+            if let limit, n > UInt64(limit) { throw Failure.bounds }
+            guard n <= UInt64(bytes.count - position) else { throw Failure.invalidCBOR }
+            let start = position
+            position += Int(n)
+            return bytes[start..<position]
+        }
+
+        mutating func walk(depth: Int = 0, payloadDepth: Int? = nil) throws {
+            guard depth <= CBORCodec.maxDepth else { throw Failure.invalidCBOR }
+            if let payloadDepth {
+                guard payloadDepth <= maxPayloadDepth, values > 0 else { throw Failure.bounds }
+                values -= 1
+            }
+            let (major, n) = try head()
+            switch major {
+            case 0, 7: break
+            case 1:
+                guard n <= UInt64(Int64.max) else { throw Failure.invalidCBOR }
+            case 3:
+                _ = try textBody(n, limit: payloadDepth == nil ? nil : maxTextBytes)
+            case 4, 5:
+                guard n <= UInt64((bytes.count - position) / (major == 5 ? 2 : 1)) else {
+                    throw Failure.invalidCBOR
+                }
+                if payloadDepth != nil, n > UInt64(values) { throw Failure.bounds }
+                for _ in 0..<Int(n) {
+                    var childDepth = payloadDepth.map { $0 + 1 }
+                    if major == 5 {
+                        let (keyMajor, keySize) = try head()
+                        guard keyMajor == 3 else { throw Failure.invalidCBOR }
+                        let key = try textBody(keySize, limit: payloadDepth == nil ? nil : maxKeyBytes)
+                        if depth == 0, key.elementsEqual("payload".utf8) { childDepth = 0 }
+                    }
+                    try walk(depth: depth + 1, payloadDepth: childDepth)
+                }
+            default: throw Failure.invalidCBOR
+            }
+        }
+    }
+
     /// Rejects nonshortest, unsorted, duplicate, trailing and non-profile CBOR.
     public static func decode(_ bytes: [UInt8]) throws -> Envelope {
         guard bytes.count <= maxEnvelopeBytes else { throw Failure.bounds }
+        var preflight = WirePreflight(bytes: bytes)
+        try preflight.walk()
+        guard preflight.position == bytes.count else { throw Failure.invalidCBOR }
         let value: CBORValue
         do { value = try CBORCodec.decodeProfile(bytes) }
         catch { throw Failure.invalidCBOR }

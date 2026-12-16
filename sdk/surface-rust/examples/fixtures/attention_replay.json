@@ -1,0 +1,22 @@
+{
+  "limits": {
+    "recent_us": 24000000,
+    "recent_bytes": 512,
+    "recent_tokens": 512,
+    "recent_max": 24,
+    "notes_max": 1,
+    "note_bytes": 64,
+    "note_tokens": 64
+  },
+  "system": {"text": "system\n", "tokens": 1},
+  "presence": {"text": "present\n", "tokens": 1},
+  "operations": [
+    {"logical_us": 0, "input": {"event": {"fragment": {"text": "heard\n", "tokens": 1}, "completed": true}}},
+    {"logical_us": 1, "input": {"begin": {}}},
+    {"logical_us": 2, "input": {"event": {"fragment": {"text": "newer\n", "tokens": 1}, "completed": true}}},
+    {"logical_us": 3, "input": {"note": {"generation": 1, "fragment": {"text": "goal\n", "tokens": 1}}}},
+    {"logical_us": 4, "input": {"begin": {}}},
+    {"logical_us": 5, "input": {"note": {"generation": 2, "fragment": {"text": "new goal\n", "tokens": 2}}}},
+    {"logical_us": 6, "input": {"prompt": {}}}
+  ]
+}

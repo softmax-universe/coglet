@@ -7,12 +7,18 @@ var nativeMacTargets: [Target] = []
 var browserProducts: [Product] = []
 #if os(macOS)
 browserProducts = [
+    .library(name: "BabybearFace", targets: ["BabybearFace"]),
     .library(name: "SoftmaxRuntime", targets: ["SoftmaxRuntime"]),
     .library(name: "SoftmaxBrowser", targets: ["SoftmaxBrowser"]),
     .library(name: "SoftmaxBrowserKit", targets: ["SoftmaxBrowserKit"]),
     .library(name: "SoftmaxBrowserRuntime", targets: ["SoftmaxBrowserRuntime"])
 ]
 nativeMacTargets = [
+    .target(name: "BabybearFace", path: "BabybearFace/Sources/BabybearFace",
+        exclude: ["BearClay.metal"], resources: [.process("Resources")],
+        swiftSettings: [.swiftLanguageMode(.v5)]),
+    .testTarget(name: "BabybearFaceTests", dependencies: ["BabybearFace"],
+        path: "BabybearFace/Tests/BabybearFaceTests"),
     // Runtime stays a separate module; WAMR lives only in the bundled cogletd.
     .target(name: "SoftmaxRuntime", dependencies: [
         "SoftmaxCore", "SoftmaxAppSurface", "MCPHostCore",

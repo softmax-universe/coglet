@@ -142,6 +142,19 @@ final class UpdateController: ObservableObject {
         if enabled { controller.startUpdater() }
     }
 
+    /// A local menu press may foreground Sparkle's already-running update UI.
+    /// Unlike adapter commands this does not claim completion of a fresh cycle.
+    func showAvailableUpdate() {
+        Self.presentAvailableUpdate(enabled: enabled, available: updateAvailable) {
+            controller.checkForUpdates(nil)
+        }
+    }
+
+    static func presentAvailableUpdate(enabled: Bool, available: Bool, present: () -> Void) {
+        guard enabled, available else { return }
+        present()
+    }
+
     func checkForUpdates(context: ControlRegistry.EffectContext?) async throws {
         // Sparkle may transfer control to an OS-owned updater and terminate us.
         // Do not report adapter success without native completion/recovery proof.

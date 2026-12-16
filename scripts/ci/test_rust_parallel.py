@@ -127,7 +127,9 @@ class ParallelQualification(unittest.TestCase):
         cache = core.split('      - uses: actions/cache@v4', 1)[1].split('      - run: cargo fmt', 1)[0]
         self.assertIn('path: ~/.cargo/bin/cargo-machete', cache)
         self.assertIn('key: cargo-machete-0.9.1-${{ runner.os }}-${{ runner.arch }}', cache)
-        self.assertIn('cargo install cargo-machete --version 0.9.1 --locked', cache)
+        # A cache miss can still find a binary from the runner image or the
+        # Rust cache's cargo/bin restore. Reinstall the pinned version safely.
+        self.assertIn('cargo install cargo-machete --version 0.9.1 --locked --force', cache)
         self.assertIn("steps.machete-cache.outputs.cache-hit != 'true'", cache)
         self.assertIn('run: cargo machete', cache)
         self.assertNotIn('continue-on-error', cache)

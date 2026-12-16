@@ -15,6 +15,29 @@ input, depth, node, output and operation bounds. It has no host or runtime
 attachment. See [watch expressions](WATCH_EXPRESSIONS.md) for the API, semantics,
 limits, and executable usage (`go test -run ExampleEvaluateWatchExpr .`).
 
+## Optional caller-owned reader perspective
+
+`RenderReaderPerspective(text, reader, []ReaderPerspectiveName)` renders explicit
+`{id}` references using only supplied text and reader-local name pairs. Self
+becomes `You` at the start of rendered output or after exactly `. `, `! `, `? `;
+otherwise `you`. Supplied names are opaque, unknown IDs lose only their braces,
+and unescaped double-quoted spans remain literal. Quotes are escaped by odd
+backslash runs; backslashes do not escape braces. IDs match exact UTF-8 bytes,
+without normalization or case folding. Duplicate binding IDs refuse, even with
+identical names; pass a slice rather than collapsing names into a map.
+
+All strings must be valid UTF-8. Inclusive limits match the Swift renderer:
+128-byte nonempty IDs, 256-byte names (empty allowed), 256 bindings, 16384 input
+bytes and 65536 output bytes. Refusals return an error and an empty string, never
+truncation or partial output. This opt-in pure utility does no recall, identity
+lookup, visibility/authorization checks, persistence, or automatic prompt
+injection. The caller owns those decisions and destination-specific escaping;
+rendered output is not sanitized or an authority claim.
+
+Run the public executable example: `go test -run '^ExampleRenderReaderPerspective$' -v .`.
+The broader [memory recall idea](../../docs/ideas/memory-recall-and-forgetting.md)
+remains open; this renderer is only its local point-of-view utility phase.
+
 ## Optional local last-seen observations
 
 `LastSeenTable` is a zero-value-ready, caller-owned observation table, not an
@@ -34,6 +57,33 @@ Run the complete executable usage example, including error handling:
 
 ```sh
 go test -run '^ExampleLastSeenTable$' -v .
+```
+
+For atomic caller-recorded streams, `ObserveBatch` accepts at most 256 explicit
+`LastSeenObservation` values. Each carries `Reader`, `Thing`, `State` (nil means
+absent), and `NowMS`. It stages a bounded table copy and commits only after all
+observations and output limits pass; every refusal returns nil output and leaves
+rows and logical time unchanged. `Look` is unchanged.
+
+Pairs `(Reader, Thing)` must be unique within a batch; distinct readers may
+observe the same thing. Changes return `LastSeenReaderDiff` values in input order,
+including the emitting reader even when other observations are silent. Omission
+never implies absence. Times are globally nondecreasing (equal allowed), and an
+empty batch does not advance time. Capacity is checked in input order, so an
+explicit disappearance can free a row for a later observation in that batch.
+
+Pass `DefaultLastSeenOutputLimits()` for the hard maxima, or tighter inclusive
+`LastSeenOutputLimits{Diffs: n, TextBytes: bytes}`. Zero allows only silent
+results; negative or above-maximum limits are refused. Text bytes sum reader,
+thing, previous state, and present new state, not rendering/escaping overhead.
+The hard byte maximum is `256 * (2*128 + 2*2048)` (1,114,112 bytes). Output values
+are detached; callers still serialize access and escape rendered text.
+
+Run the batch usage and acceptance checks:
+
+```sh
+go test ./... -run LastSeen -count=1
+go test -run '^ExampleLastSeenTable_ObserveBatch$' -v .
 ```
 
 ## Optional local decision utilities

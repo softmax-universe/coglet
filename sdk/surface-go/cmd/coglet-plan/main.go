@@ -26,6 +26,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	template := fs.String("template", "", "standing-template JSON file (required)")
 	tail := fs.String("tail", "", "volatile-tail JSON file (required)")
+	catalogConfig := fs.String("catalog-config", "", "opt-in pinned catalog JSON file")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -66,12 +67,26 @@ func run(args []string, stdout, stderr io.Writer) int {
 		Observations: planning(volatile["observations"]), Events: planning(volatile["events"]),
 		Goals: planning(volatile["goals"]), Program: planning(volatile["program"]),
 	}
-	// Build only after BOTH files and all types have passed. The existing local
-	// serializer owns the inner bytes; this envelope adds no gateway fields.
+	// The opt-in path uses the same SDK serializer and two-key envelope.
+	var input map[string]string
+	catalogMode := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "catalog-config" {
+			catalogMode = true
+		}
+	})
+	if catalogMode {
+		input, err = catalogInput(*catalogConfig, prompt)
+		if err != nil {
+			return fail("catalog config")
+		}
+	} else {
+		input = prompt.GatewayInput()
+	}
 	var output bytes.Buffer
 	enc := json.NewEncoder(&output)
 	enc.SetEscapeHTML(false)
-	if err := enc.Encode(prompt.GatewayInput()); err != nil {
+	if err := enc.Encode(input); err != nil {
 		return fail("output")
 	}
 	if n, err := stdout.Write(output.Bytes()); err != nil || n != output.Len() {

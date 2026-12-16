@@ -33,6 +33,41 @@ func (d LastSeenDiff) Render() string {
 	return fmt.Sprintf("%s was %s when you last saw it. Now it is %s.", d.Thing, d.Was, now)
 }
 
+// MaxLastSeenBatch bounds both observations and emitted diffs per batch.
+const MaxLastSeenBatch = 256
+
+// MaxLastSeenOutputBytes bounds the sum of reader, thing, was and present now
+// UTF-8 bytes in batch diffs, not Render formatting or escaped output bytes.
+const MaxLastSeenOutputBytes = MaxLastSeenBatch * (2*MaxLastSeenIDBytes + 2*MaxLastSeenStateBytes)
+
+// LastSeenObservation is one explicit observation at caller-recorded logical time.
+// A nil State means absent; omission from a batch never implies disappearance.
+type LastSeenObservation struct {
+	Reader string
+	Thing  string
+	State  *string
+	NowMS  uint64
+}
+
+// LastSeenReaderDiff retains the emitting reader even when other inputs are silent.
+type LastSeenReaderDiff struct {
+	Reader string
+	Diff   LastSeenDiff
+}
+
+// LastSeenOutputLimits sets inclusive batch output bounds. Zero permits only
+// silent results. Limits above the hard maxima (or below zero) are invalid.
+// For the hard maxima use DefaultLastSeenOutputLimits.
+type LastSeenOutputLimits struct {
+	Diffs     int
+	TextBytes int
+}
+
+// DefaultLastSeenOutputLimits returns the hard batch output maxima.
+func DefaultLastSeenOutputLimits() LastSeenOutputLimits {
+	return LastSeenOutputLimits{Diffs: MaxLastSeenBatch, TextBytes: MaxLastSeenOutputBytes}
+}
+
 type lastSeenKey struct{ reader, thing string }
 type lastSeenRow struct {
 	state  string
@@ -52,7 +87,64 @@ type LastSeenTable struct {
 // Len returns the number of retained (reader, thing) rows across all readers.
 func (t *LastSeenTable) Len() int { return len(t.rows) }
 
-// LogicalTime returns the most recent successful Look time (initially zero).
+// ObserveBatch atomically applies at most MaxLastSeenBatch observations in input
+// order, with the same validation and nondecreasing logical time as Look (equal
+// times are allowed). Each (reader, thing) pair may occur only once; the same
+// thing for different readers is valid. Only changes emit reader-labelled diffs,
+// in input order. All returned values are detached from retained rows.
+//
+// State is staged in a bounded copy and committed only after every observation
+// and output limit validates. Any error returns nil output and preserves rows
+// and logical time. Empty batches do not advance time. Nothing is inferred from
+// omission. The caller must serialize access just as for Look.
+func (t *LastSeenTable) ObserveBatch(observations []LastSeenObservation, limits LastSeenOutputLimits) ([]LastSeenReaderDiff, error) {
+	if len(observations) > MaxLastSeenBatch {
+		return nil, fmt.Errorf("last seen: batch limit exceeded")
+	}
+	if limits.Diffs < 0 || limits.Diffs > MaxLastSeenBatch || limits.TextBytes < 0 || limits.TextBytes > MaxLastSeenOutputBytes {
+		return nil, fmt.Errorf("last seen: invalid output limits")
+	}
+	keys := make(map[lastSeenKey]struct{}, len(observations))
+	for _, o := range observations {
+		key := lastSeenKey{o.Reader, o.Thing}
+		if _, exists := keys[key]; exists {
+			return nil, fmt.Errorf("last seen: duplicate reader/thing pair")
+		}
+		keys[key] = struct{}{}
+	}
+	if len(observations) == 0 {
+		return nil, nil
+	}
+	candidate := LastSeenTable{nowMS: t.nowMS, rows: make(map[lastSeenKey]lastSeenRow, len(t.rows))}
+	for key, row := range t.rows {
+		candidate.rows[key] = row
+	}
+	var output []LastSeenReaderDiff
+	textBytes := 0
+	for _, o := range observations {
+		diff, err := candidate.Look(o.Reader, o.Thing, o.State, o.NowMS)
+		if err != nil {
+			return nil, err
+		}
+		if diff == nil {
+			continue
+		}
+		// Every term is bounded by Look and at most 256 diffs are possible,
+		// so this sum cannot overflow even a 32-bit int.
+		textBytes += len(o.Reader) + len(diff.Thing) + len(diff.Was)
+		if diff.Now != nil {
+			textBytes += len(*diff.Now)
+		}
+		if len(output) >= limits.Diffs || textBytes > limits.TextBytes {
+			return nil, fmt.Errorf("last seen: output limit exceeded")
+		}
+		output = append(output, LastSeenReaderDiff{Reader: o.Reader, Diff: *diff})
+	}
+	*t = candidate
+	return output, nil
+}
+
+// LogicalTime returns the most recent successful observation time (initially zero).
 func (t *LastSeenTable) LogicalTime() uint64 { return t.nowMS }
 
 func validLastSeenID(id string) bool {

@@ -1,0 +1,8 @@
+{"reader":"Ada","thing":"chest","state":"full","now_ms":0}
+{"reader":"Bea","thing":"chest","state":"full","now_ms":0}
+{"reader":"Ada","thing":"chest","state":"full","now_ms":1}
+{"reader":"Ada","thing":"chest","state":"empty","now_ms":1}
+{"reader":"Ada","thing":"chest","state":"empty","now_ms":2}
+{"reader":"Ada","thing":"chest","state":null,"now_ms":3}
+{"reader":"Ada","thing":"chest","state":null,"now_ms":3}
+{"reader":"Ada","thing":"chest","state":"new","now_ms":4}

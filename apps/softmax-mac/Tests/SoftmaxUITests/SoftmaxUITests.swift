@@ -918,7 +918,7 @@ final class SoftmaxUITests: XCTestCase {
             // route must not silently leave this test one command short of About.
             let commandRows = palette.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "command_palette.command."))
             let commandCount = commandRows.count
-            XCTAssertEqual(commandCount, 8)
+            XCTAssertEqual(commandCount, 6)
             // Keyboard input only: clicking a row would auto-scroll and hide the regression.
             for _ in 1..<max(1, commandCount) { palette.typeKey(.downArrow, modifierFlags: []) }
             let last = palette.buttons["About Softmax"]
@@ -927,7 +927,7 @@ final class SoftmaxUITests: XCTestCase {
             let image = XCTAttachment(screenshot: palette.screenshot())
             image.name = "commands-last-selected-\(scale)"; image.lifetime = .keepAlways; add(image)
             palette.typeKey(.upArrow, modifierFlags: [])
-            XCTAssertTrue(scroll.frame.contains(palette.buttons["Open Voice"].frame))
+            XCTAssertTrue(scroll.frame.contains(palette.buttons["Summon Cogent"].frame))
             palette.typeKey(.downArrow, modifierFlags: [])
             palette.typeKey(.return, modifierFlags: [])
             let about = app.windows["About Softmax"]
@@ -1140,22 +1140,22 @@ final class SoftmaxUITests: XCTestCase {
     }
 
     @MainActor
-    func testFacePanelExpandDemoAndEscape() {
+    func testFacePanelOpensAttachedConversationAndEscape() {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--show-face"]
         app.launch()
         let face = app.dialogs["Softmax Face"]
         XCTAssertTrue(face.waitForExistence(timeout: 10))
-        XCTAssertTrue(face.buttons["Compact Face"].exists)
-        face.buttons["Compact Face"].click()
-        XCTAssertTrue(face.buttons["Expand Face"].exists)
-        face.buttons["Expand Face"].click()
-        face.buttons["Start simulated demo"].click()
-        XCTAssertTrue(face.staticTexts["Simulated demo · no audio"].exists)
-        let screenshot = XCTAttachment(screenshot: app.screenshot())
-        screenshot.name = "native-face-panel"; screenshot.lifetime = .keepAlways; add(screenshot)
-        face.typeKey(.escape, modifierFlags: [])
-        XCTAssertFalse(face.exists)
+        XCTAssertFalse(face.buttons["Compact Face"].exists)
+        XCTAssertFalse(app.dialogs["Softmax Conversation"].exists)
+        XCTAssertFalse(app.dialogs["softmax.hud"].exists)
+        face.buttons["face.open_chat"].click()
+        let chat = app.dialogs["Softmax Conversation"]
+        XCTAssertTrue(chat.textViews["Message draft"].waitForExistence(timeout: 5))
+        XCTAssertLessThanOrEqual(face.frame.width, 140)
+        XCTAssertTrue(chat.frame.maxX <= face.frame.minX || chat.frame.minX >= face.frame.maxX)
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(face.waitForNonExistence(timeout: 5))
         app.terminate()
     }
 
@@ -1180,13 +1180,21 @@ final class SoftmaxUITests: XCTestCase {
         XCTAssertTrue(chat.waitForExistence(timeout: 5))
         XCTAssertTrue(chat.textViews["Message draft"].exists)
         XCTAssertFalse(chat.buttons["Send"].isEnabled)
+        XCTAssertTrue(chat.staticTexts["Cogent"].exists)
+        XCTAssertTrue(chat.staticTexts["Router offline"].exists)
+        XCTAssertFalse(chat.buttons["chat.voice.stop"].exists)
+        chat.buttons["chat.pair_router"].click()
+        XCTAssertTrue(settings.buttons["Pair router…"].waitForExistence(timeout: 5))
         orb.rightClick()
-        XCTAssertTrue(chat.staticTexts["Use the push-to-talk hotkey to capture audio. Runtime speech delivery is not connected yet."].waitForExistence(timeout: 5))
+        orb.rightClick()
+        XCTAssertTrue(chat.buttons["Start talking"].waitForExistence(timeout: 5))
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = "orb-voice-panel"
         screenshot.lifetime = .keepAlways
         add(screenshot)
         settings.click()
+        settings.buttons["settings.tab.general"].click()
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         toggle.click()
         XCTAssertFalse(orb.exists)
         XCTAssertFalse(chat.exists)
