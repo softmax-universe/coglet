@@ -173,11 +173,13 @@ fn replay(
     trace.replay(diary).map_err(fail)?;
     let frozen_diary = match trace.records() {
         [] if artifact.cut == 0 => Diary::new(),
-        [Record::Compaction {
-            step: s,
-            cut,
-            diary: boundary,
-        }] if *s == step && *cut == artifact.cut as u64 => {
+        [
+            Record::Compaction {
+                step: s,
+                cut,
+                diary: boundary,
+            },
+        ] if *s == step && *cut == artifact.cut as u64 => {
             if boundary.count > diary::RECENT_ENTRIES as u64 {
                 return Err(fail("frozen diary count limit"));
             }
@@ -202,7 +204,7 @@ fn replay(
         _ => {
             return Err(fail(
                 "expected one compaction boundary or an empty no-op trace",
-            ))
+            ));
         }
     };
     let expected = build(&frozen_diary, own, step, transcript, batches, policy)?;

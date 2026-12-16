@@ -1,11 +1,11 @@
 //! Black-box example CLI acceptance, using only caller-owned offline recordings.
-use coglet_memory::diary::{Diary, Outcome, RunCompletion, Trace, TRANSCRIPT_WINS_RULE};
-use serde_json::{json, Value};
+use coglet_memory::diary::{Diary, Outcome, RunCompletion, TRANSCRIPT_WINS_RULE, Trace};
+use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::process::{Command, Output};
 use std::sync::{
-    atomic::{AtomicUsize, Ordering},
     OnceLock,
+    atomic::{AtomicUsize, Ordering},
 };
 
 const FIXTURE: &str = include_str!("fixtures/diary_compaction.json");
@@ -158,7 +158,12 @@ fn summarizer_prompt_preserves_transcript_precedence() {
     assert!(!prompt.contains("built a bridge. [transcript governs]"));
     assert!(prompt.contains("## Transcript to summarize (authoritative)\n[run old batch 0] I actually said green\n[run old batch 1] old run ends\n"));
     assert!(!prompt.contains("new run begins"));
-    assert_eq!(prompt, format!("{TRANSCRIPT_WINS_RULE}\n\n## Recent cogent diary (context only)\n- [#0 t=0] I finished run old in speaker: said blue. [transcript governs]\n- [#1 t=1] I finished run sibling in builder: built a bridge.\n\n## Transcript to summarize (authoritative)\n[run old batch 0] I actually said green\n[run old batch 1] old run ends\n"));
+    assert_eq!(
+        prompt,
+        format!(
+            "{TRANSCRIPT_WINS_RULE}\n\n## Recent cogent diary (context only)\n- [#0 t=0] I finished run old in speaker: said blue. [transcript governs]\n- [#1 t=1] I finished run sibling in builder: built a bridge.\n\n## Transcript to summarize (authoritative)\n[run old batch 0] I actually said green\n[run old batch 1] old run ends\n"
+        )
+    );
 }
 
 #[test]
