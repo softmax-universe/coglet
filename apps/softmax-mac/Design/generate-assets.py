@@ -62,7 +62,7 @@ def menu(state, frame=0):
     if state in ['listening', 'speaking']:
         # Two quiet side-wave poses; shared frames retain the 4-frame cadence.
         reach = .5 + (frame % 2) * .6
-        x = 16 if state == 'speaking' else 1.1
+        x = 16.8 if state == 'speaking' else 1.1
         direction = 1 if state == 'speaking' else -1
         body += (f'<path d="M{x} 6.5q{direction*reach} 2.5 0 5" fill="none" '
                  'stroke="#000" stroke-width=".8" stroke-linecap="round"/>')
