@@ -145,6 +145,30 @@ fn act() -> String {
     .unwrap();
     hex::encode(a.to_cbor().unwrap())
 }
+// Preserve numeric CBOR values under workspace serde_json/arbitrary_precision
+// feature unification; generic JSON serialization exposes private number maps.
+fn typed_bytes(rule: &str, v: &Value) -> Vec<u8> {
+    fn cbor(v: &Value) -> coglet_types::Value {
+        use coglet_types::Value as Cbor;
+        match v {
+            Value::Null => Cbor::Null,
+            Value::Bool(b) => Cbor::Bool(*b),
+            Value::String(s) => Cbor::Text(s.clone()),
+            Value::Number(n) => Cbor::Integer(if let Some(u) = n.as_u64() {
+                u.into()
+            } else {
+                n.as_i64().unwrap().into()
+            }),
+            Value::Array(a) => Cbor::Array(a.iter().map(cbor).collect()),
+            Value::Object(m) => Cbor::Map(
+                m.iter()
+                    .map(|(k, v)| (Cbor::Text(k.clone()), cbor(v)))
+                    .collect(),
+            ),
+        }
+    }
+    coglet_types::encode_typed(rule, &cbor(v)).unwrap()
+}
 fn reply(request: &str, kind: &str, status: &str) -> Value {
     let (rule, v) = if kind == "act" {
         (
@@ -162,7 +186,7 @@ fn reply(request: &str, kind: &str, status: &str) -> Value {
             json!({"correlation_id":ID,"ok":true,"snapshot":1,"value":{}}),
         )
     };
-    json!({"kind":kind,"request":request,"response":hex::encode(coglet_types::encode_typed(rule,&v).unwrap())})
+    json!({"kind":kind,"request":request,"response":hex::encode(typed_bytes(rule, &v))})
 }
 fn session(status: &str) -> Value {
     let r0 = read("view0.read");
@@ -369,8 +393,10 @@ fn replay_performs_no_external_io_and_preserves_inputs() {
 fn read_refusal_and_invalid_response_bindings_are_not_facts() {
     let f = fixture();
     let mut s = session("succeeded");
-    s["responses"][0]["response"] = json!(hex::encode(coglet_types::encode_typed("read-reply",
-        &json!({"correlation_id":ID,"ok":false,"error":{"code":"unavailable","message":"no snapshot","retryable":false}})).unwrap()));
+    s["responses"][0]["response"] = json!(hex::encode(typed_bytes(
+        "read-reply",
+        &json!({"correlation_id":ID,"ok":false,"error":{"code":"unavailable","message":"no snapshot","retryable":false}})
+    )));
     let v = value(f.replay(&s, &f.pin(), "10"));
     assert_eq!(v["steps"][0]["accepted"], false);
     assert_eq!(v["steps"][3]["accepted"], true);
@@ -388,7 +414,7 @@ fn read_refusal_and_invalid_response_bindings_are_not_facts() {
         .unwrap();
         v["correlation_id"] = json!("22222222222222222222222222222222");
         s["responses"][if rule == "read-reply" { 0 } else { 1 }]["response"] =
-            json!(hex::encode(coglet_types::encode_typed(rule, &v).unwrap()));
+            json!(hex::encode(typed_bytes(rule, &v)));
         refused(f.replay(&s, &f.pin(), "10"));
     }
     // Epoch, identity, deadline and readiness are rechecked, not tape authority.
@@ -404,8 +430,7 @@ fn read_refusal_and_invalid_response_bindings_are_not_facts() {
         let mut r: Value =
             coglet_types::decode_typed("read", &hex::decode(read("view0.read")).unwrap()).unwrap();
         r[field] = replacement;
-        s["steps"][0]["request"] =
-            json!(hex::encode(coglet_types::encode_typed("read", &r).unwrap()));
+        s["steps"][0]["request"] = json!(hex::encode(typed_bytes("read", &r)));
         s["responses"].as_array_mut().unwrap().remove(0);
         assert_eq!(
             value(f.replay(&s, &f.pin(), "10"))["steps"][0]["accepted"],
