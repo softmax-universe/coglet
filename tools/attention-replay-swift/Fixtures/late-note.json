@@ -1,0 +1,25 @@
+{
+  "system": {"text": "SYSTEM\n", "tokens": 7},
+  "presence": {"text": "PRESENCE\n", "tokens": 9},
+  "limits": {
+    "recentMicroseconds": 24000000,
+    "recentBytes": 512,
+    "recentTokens": 512,
+    "recentMax": 24,
+    "notesMax": 1,
+    "noteBytes": 64,
+    "noteTokens": 64
+  },
+  "operations": [
+    {"at": 0, "op": "event", "fragment": {"text": "A\n", "tokens": 2}, "completed": true},
+    {"at": 1, "op": "begin"},
+    {"at": 2, "op": "event", "fragment": {"text": "B\n", "tokens": 2}, "completed": true},
+    {"at": 3, "op": "note", "generation": 1, "fragment": {"text": "NOTE A\n", "tokens": 7}},
+    {"at": 4, "op": "prompt"},
+    {"at": 5, "op": "begin"},
+    {"at": 6, "op": "note", "generation": 2, "fragment": {"text": "NOTE B\n", "tokens": 7}},
+    {"at": 7, "op": "prompt"},
+    {"at": 8, "op": "acknowledge", "evictedGeneration": 1, "replacementGeneration": 2},
+    {"at": 9, "op": "prompt"}
+  ]
+}
