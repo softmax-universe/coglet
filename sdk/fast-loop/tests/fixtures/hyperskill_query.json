@@ -1,0 +1,103 @@
+{
+  "version": 1,
+  "tables": {
+    "capsules": [
+      [
+        "prepare",
+        1
+      ],
+      [
+        "finish",
+        2
+      ]
+    ],
+    "scope": [
+      [
+        "prepare",
+        "adapter_kind",
+        "robot"
+      ],
+      [
+        "prepare",
+        "domain_tag",
+        "workshop"
+      ],
+      [
+        "finish",
+        "adapter_kind",
+        "robot"
+      ],
+      [
+        "finish",
+        "domain_tag",
+        "workshop"
+      ]
+    ],
+    "edges": [
+      [
+        "workflow",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ]
+    ],
+    "atoms": [
+      [
+        "workflow",
+        "precondition",
+        "ready"
+      ],
+      [
+        "workflow",
+        "postcondition",
+        "done"
+      ]
+    ],
+    "requirements": [
+      [
+        "workflow",
+        "coglet",
+        "planner"
+      ],
+      [
+        "workflow",
+        "tool",
+        "gripper"
+      ]
+    ],
+    "members": [
+      [
+        "workflow",
+        0,
+        "prepare",
+        1
+      ],
+      [
+        "workflow",
+        1,
+        "finish",
+        2
+      ]
+    ]
+  },
+  "context": {
+    "adapter_kind": "robot",
+    "capabilities": [],
+    "domain_tags": [
+      "workshop"
+    ],
+    "coglets": [
+      "planner"
+    ],
+    "tools": [
+      "gripper"
+    ],
+    "facts": [
+      "ready"
+    ]
+  },
+  "query": {
+    "wanted": [
+      "done"
+    ],
+    "max_bundles": 16
+  }
+}
