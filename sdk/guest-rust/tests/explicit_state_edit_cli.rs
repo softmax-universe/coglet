@@ -16,33 +16,37 @@ fn binary() -> &'static PathBuf {
     static BIN: OnceLock<PathBuf> = OnceLock::new();
     BIN.get_or_init(|| {
         let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let output = Command::new(env!("CARGO"))
+            .current_dir(&manifest)
+            .args([
+                "build",
+                "--locked",
+                "-p",
+                "coglet-guest-rust",
+                "--example",
+                "explicit_state_edit",
+                "--message-format=json",
+            ])
+            .output()
+            .unwrap();
         assert!(
-            Command::new(env!("CARGO"))
-                .current_dir(&manifest)
-                .args([
-                    "build",
-                    "--locked",
-                    "-p",
-                    "coglet-guest-rust",
-                    "--example",
-                    "explicit_state_edit"
-                ])
-                .status()
-                .unwrap()
-                .success()
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
         );
-        // Locate relative to this test executable, respecting CARGO_TARGET_DIR.
-        std::env::current_exe()
+        // Use Cargo's actual artifact path: no assumptions about the calling
+        // test's profile, target directory or platform executable suffix.
+        String::from_utf8(output.stdout)
             .unwrap()
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .join("examples")
-            .join(format!(
-                "explicit_state_edit{}",
-                std::env::consts::EXE_SUFFIX
-            ))
+            .lines()
+            .filter_map(|line| serde_json::from_str::<Json>(line).ok())
+            .find_map(|message| {
+                (message["reason"] == "compiler-artifact"
+                    && message["target"]["name"] == "explicit_state_edit")
+                    .then(|| message["executable"].as_str().map(PathBuf::from))
+                    .flatten()
+            })
+            .expect("Cargo must report the built example executable")
     })
 }
 struct Fixture(PathBuf);
