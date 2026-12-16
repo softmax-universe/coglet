@@ -16,6 +16,7 @@ serde_json = "1"
 
 [features]
 coworld = []
+database = ["coglet-guest-rust/database"]
 
 [workspace]
 exclude = ["host", "runner"]

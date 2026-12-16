@@ -88,12 +88,16 @@ impl OwnedRegion {
         self.materials.truncate(MAX_MATERIALS);
     }
 }
-fn region_key(r: &OwnedRegion) -> (&str, Point, Point) {
+pub(super) fn region_key(r: &OwnedRegion) -> (&str, Point, Point) {
     (&r.owner, r.bounds.min, r.bounds.max)
 }
 /// Sort first, then restart after each union: bridge boxes reach a fixed point.
 /// i64 gap arithmetic handles extreme i32 coordinates without overflow.
-pub(crate) fn coalesce(regions: &mut Vec<OwnedRegion>, deltas: Vec<OwnedRegion>) -> Result<()> {
+pub(crate) fn coalesce(
+    regions: &mut Vec<OwnedRegion>,
+    deltas: Vec<OwnedRegion>,
+    limit: usize,
+) -> Result<()> {
     require(!deltas.is_empty() && deltas.len() <= MAX_OWNERSHIP_DELTAS)?;
     for delta in &deltas {
         delta.validate()?;
@@ -112,10 +116,8 @@ pub(crate) fn coalesce(regions: &mut Vec<OwnedRegion>, deltas: Vec<OwnedRegion>)
     loop {
         let pair = (0..regions.len()).find_map(|i| {
             (i + 1..regions.len())
-                .find(|&j| {
-                    regions[i].owner == regions[j].owner
-                        && regions[i].bounds.near(&regions[j].bounds, 2)
-                })
+                .take_while(|&j| regions[i].owner == regions[j].owner)
+                .find(|&j| regions[i].bounds.near(&regions[j].bounds, 2))
                 .map(|j| (i, j))
         });
         let Some((i, j)) = pair else {
@@ -139,7 +141,7 @@ pub(crate) fn coalesce(regions: &mut Vec<OwnedRegion>, deltas: Vec<OwnedRegion>)
     for region in regions.iter_mut() {
         region.normalize();
     }
-    if regions.len() > MAX_OWNED_REGIONS {
+    if regions.len() > limit {
         return Err(Error::Limit);
     }
     Ok(())
@@ -162,9 +164,10 @@ pub struct UndoSnapshot {
     pub cells: Vec<UndoCell>,
 }
 impl UndoSnapshot {
-    pub(crate) fn validate(&self) -> Result<()> {
+    pub(crate) fn validate_with_mode(&self, sqlite: bool) -> Result<()> {
         label(&self.scope_id)?;
-        if self.cells.len() > MAX_UNDO_CELLS || bounded(self, MAX_UNDO_BYTES).is_err() {
+        if !sqlite && (self.cells.len() > MAX_UNDO_CELLS || bounded(self, MAX_UNDO_BYTES).is_err())
+        {
             return Err(Error::TooLargeForUndo);
         }
         require(!self.cells.is_empty() && self.cells.windows(2).all(|c| c[0].at < c[1].at))?;
