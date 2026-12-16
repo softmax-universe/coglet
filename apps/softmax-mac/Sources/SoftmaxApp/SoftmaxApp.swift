@@ -40,7 +40,20 @@ struct SoftmaxApp: App {
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
-    let model = ShellModel()
+    let model: ShellModel
+    // Shared by native reopen and the menu item; replaceable in delegate tests
+    // so routing can be exercised without presenting windows or starting audio.
+    lazy var summonCoglet: () -> Void = { [weak self] in self?.showConversation() }
+
+    override init() {
+        model = ShellModel()
+        super.init()
+    }
+
+    init(model: ShellModel) {
+        self.model = model
+        super.init()
+    }
     private var settingsWindow: NSWindow?
     private var onboardingWindow: NSWindow?
     private var aboutWindow: NSWindow?
@@ -91,7 +104,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         #endif
         NSApp.setActivationPolicy(.accessory)
-        statusMenu = SoftmaxStatusMenu(model: model, summonCoglet: { [weak self] in self?.showConversation() },
+        statusMenu = SoftmaxStatusMenu(model: model, summonCoglet: { [weak self] in self?.summonCoglet() },
             settings: { [weak self] in self?.showSettings() }, about: { [weak self] in self?.showAbout() },
             quit: { [weak self] in self?.quit() }, searchCommands: { [weak self] in self?.showCommands() },
             dismissOverlay: { [weak self] in self?.dismissOverlay() })
@@ -232,6 +245,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func dismissOverlay() {
         model.overlayAdapter.dismissFromMenu()
     }
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !model.testing && !flag { summonCoglet() }
+        return true
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func showSettings(tab: SettingsTab? = nil) {

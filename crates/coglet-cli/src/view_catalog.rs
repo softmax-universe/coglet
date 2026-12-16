@@ -10,11 +10,16 @@ use std::{
     path::{Path, PathBuf},
 };
 
+#[path = "view_catalog_replay.rs"]
+mod replay;
+
 /// JSON framing budget, separate from Bridge's canonical 64 KiB catalog budget.
 pub const MAX_INPUT_BYTES: u64 = 1024 * 1024;
 
 #[derive(Subcommand)]
 pub enum Command {
+    /// Replay only caller-exported bytes; never execute against a live adapter
+    Replay(replay::Args),
     /// Validate the complete local JSON catalog and print its canonical document pin
     Build {
         #[arg(long)]
@@ -104,6 +109,7 @@ impl Command {
     /// All reads, parsing, validation and rendering finish before main prints JSON.
     pub fn execute(self) -> Result<Value> {
         match self {
+            Self::Replay(args) => args.execute(),
             Self::Build { catalog } => {
                 let document = Bridge::document(&views(&catalog)?).map_err(anyhow::Error::msg)?;
                 Ok(json!({"document_pin": schema_pin(&document)}))

@@ -5,6 +5,7 @@
 pub mod attention_context;
 pub mod backend;
 pub mod box_decision;
+pub mod calibration_records;
 pub mod catalog;
 pub mod codec;
 pub mod composite_score;
@@ -27,6 +28,7 @@ pub mod recorded_choice;
 pub mod recorded_noul;
 pub mod recorded_score;
 pub mod reference;
+pub mod retention_decay;
 pub mod run_compaction;
 pub mod score;
 pub mod skill_capsule;
