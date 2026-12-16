@@ -490,10 +490,25 @@ async fn bounded_driver_capacity_refuses_before_attempt_and_cancellation_leaves_
         })
         .await;
     }
-    assert!(matches!(
-        rig.dispatch(session.clone()).await,
-        Err(Error::Full)
+    // A ninth distinct ID must be refused synchronously by capacity, not by
+    // the duplicate fence or the Store after the writer lock is released.
+    let overflow_operation = "ff".repeat(16);
+    let mut overflow = Box::pin(rig.k.dispatch_promotion(
+        &rig.target,
+        &overflow_operation,
+        session.clone(),
+        rig.authority.clone(),
+        rig.signer.clone(),
     ));
+    poll_fn(|cx| {
+        assert!(matches!(
+            overflow.as_mut().poll(cx),
+            Poll::Ready(Err(Error::Full))
+        ));
+        Poll::Ready(())
+    })
+    .await;
+    drop(overflow);
     drop(drivers);
     db.execute_batch("ROLLBACK").unwrap();
     let reply = tokio::time::timeout(Duration::from_secs(3), async {
