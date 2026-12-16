@@ -43,11 +43,15 @@ class SettingsTypographyTests(unittest.TestCase):
         self.assertNotIn('.black', leaf)
         self.assertIn('SettingsTypography.secondaryInk(scheme)', leaf)
 
-    def test_inline_switches_do_not_mount_hidden_label_children(self):
+    def test_inline_switches_use_native_label_hiding_and_accessible_press(self):
         controls = (ROOT / 'Surface/Sources/SoftmaxAppSurface/SwiftUIRegistration.swift').read_text()
         toggle = controls.split('public struct CogletToggle:', 1)[1]
         self.assertIn('showsLabel: Bool = true', toggle)
-        self.assertIn('if showsLabel { Text(title) }', toggle)
+        self.assertIn('Toggle(title, isOn: $isOn)', toggle)
+        self.assertIn('content.labelsHidden()', controls)
+        self.assertIn('.accessibilityAction(.default)', toggle)
+        self.assertIn('if enabled { isOn.toggle() }', toggle)
+        self.assertIn('.layoutPriority(1)', (APP / 'SettingsRowText.swift').read_text())
         self.assertIn('.accessibilityLabel(title)', toggle)
         windows = (APP / 'Windows.swift').read_text()
         self.assertIn('showsLabel: false, isOn: $model.orbEnabled', windows)

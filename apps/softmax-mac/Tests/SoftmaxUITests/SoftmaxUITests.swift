@@ -527,6 +527,12 @@ final class SoftmaxUITests: XCTestCase {
         welcome.buttons["onboarding.open_settings"].click()
         let settings = app.windows["Softmax Settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        // At the minimum supported width, a switch must not steal the row's
+        // label column. Test the real text frame, not merely control existence.
+        let orbLabel = settings.staticTexts["Show floating orb"]
+        XCTAssertTrue(orbLabel.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(orbLabel.frame.width, 100, "Startup labels must not wrap into narrow vertical strips")
+        XCTAssertLessThan(orbLabel.frame.height, 30)
         let groups = [("settings.general.appearance", ["system", "light", "dark"]),
                       ("settings.general.text_size", ["standard", "large", "largest"])]
         func assertSelection(_ parent: String, _ choices: [String], selected: String) {

@@ -141,6 +141,16 @@ public struct CogletAsyncButton: View {
     }
 }
 
+/// Use SwiftUI's native label-hiding path: an empty conditional label still
+/// participates in Toggle's ideal width and can consume an entire Settings row.
+@available(macOS 14.0, *)
+private struct CogletToggleLabelVisibility: ViewModifier {
+    let showsLabel: Bool
+    @ViewBuilder func body(content: Content) -> some View {
+        if showsLabel { content } else { content.labelsHidden() }
+    }
+}
+
 @available(macOS 14.0, *)
 @MainActor
 public struct CogletToggle: View {
@@ -152,6 +162,7 @@ public struct CogletToggle: View {
     private let sensitive: Bool
     private let adapterSynchronous: Bool
     private let showsLabel: Bool
+    @Environment(\.isEnabled) private var enabled
     @Binding private var isOn: Bool
     private let failure: (ControlRegistryFailure) -> Void
     public init(_ title: String, id: String, registry: ControlRegistry, window: String, route: String,
@@ -163,14 +174,12 @@ public struct CogletToggle: View {
         self._isOn = isOn; self.failure = failure
     }
     public var body: some View {
-        // A label-free switch has no hidden Text AX child. Keep its accessible
-        // name on the native control, and the adapter label in the registration.
-        Toggle(isOn: $isOn) {
-            if showsLabel { Text(title) }
-        }
+        Toggle(title, isOn: $isOn)
+            .modifier(CogletToggleLabelVisibility(showsLabel: showsLabel))
             .accessibilityLabel(title)
-            // Preserve Toggle's native AX press action instead of installing
-            // a redundant SwiftUI action wrapper around a label-free switch.
+            .accessibilityAction(.default) {
+                if enabled { isOn.toggle() }
+            }
             .coglet(id: id, registry: registry, window: window, route: route,
                 role: "toggle", label: title, sensitive: sensitive, verbs: ["toggle"],
                 value: { .map([.init("kind", .text("boolean")), .init("value", .boolean(isOn))]) },
