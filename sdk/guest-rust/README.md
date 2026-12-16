@@ -313,6 +313,44 @@ See [the example](examples/tool_deferral.rs) for complete-empty versus absent
 history and explicit expansion. These are offline presentation/replay tests, not
 runtime/provider execution or cache-hit qualification.
 
+## Caller-owned reader-perspective values
+
+`reader_perspective::render` takes a reader ID, explicit reader-local `Name`
+bindings, structured `Segment` values, and an inclusive output-byte budget.
+Only `Subject` is substituted: self becomes `You` at output start or after
+exactly `. `, `! `, `? `, otherwise `you`; another subject needs a supplied
+name or the entire render refuses with `Error::MissingName`. `Text` and
+`QuotedLiteral` copy bytes unchanged, even braces, quotes and backslashes.
+There is no prose find/replace, quote parsing, escaping or name inference.
+
+This pure opt-in helper has no `Context`/host access, store, grants, runtime
+hooks, provider calls or automatic prompt insertion. The caller must select
+already-witnessed, authorized records and reader-specific names independently;
+rendering is not membership or authorization. No IDs or bindings become durable.
+The [runnable two-reader example](examples/reader_perspective.rs) uses explicit
+caller-owned witnessed membership and asserts both outputs and missing-name
+refusal. This is only a bounded SDK phase of the memory idea, not full recall,
+sharing or forgetting acceptance.
+
+Exact UTF-8 identity bytes are used without case folding/normalization. The
+inclusive hard bounds are 128 bytes per ID, 256 per name, 256 bindings, 1024
+segments, 16384 input bytes (sum of segment payloads, including subject IDs),
+and 65536 rendered bytes. Binding input is separately bounded by its count and
+field sizes. Empty display names and the same name for different IDs are legal;
+duplicate binding IDs refuse even when unused or identical. Input strings are
+Rust `str`: decode external bytes strictly with `str::from_utf8`, not lossily.
+`output_limit` may lower the ceiling to zero but cannot raise it. All errors
+return no output and mutate nothing; no truncation occurs. The module docs
+specify validation precedence. Swift's byte bounds, opaque aliases and self
+capitalization rule are retained; this structured API deliberately does not
+claim parity with the adapter's text scanner or unknown-ID fallback.
+
+```sh
+cargo run --locked -p coglet-guest-rust --example reader_perspective
+cargo test --locked -p coglet-guest-rust --test reader_perspective
+cargo build --locked -p coglet-guest-rust --lib --target wasm32-wasip1
+```
+
 ## Build and test
 
 From the repository root:
