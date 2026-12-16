@@ -33,6 +33,13 @@
 </div></section>
 <section><h2>World observation</h2><div data-testid="world"></div></section>
 <section><h2>Snapshot / data</h2><code data-testid="hash"></code><div data-testid="files"></div></section>
+<section aria-label="Recorded data comparison" id="data-comparison">
+<h2>Recorded-observation comparison</h2>
+<p class="muted">Read-only comparison of exported /data bytes, not replay proof. Small UTF-8 is shown as text; binary and large files have bounded summaries.</p>
+<div class="diff-controls"><button id="pin-baseline" disabled>Pin selected step as baseline</button><button id="clear-baseline" disabled>Clear baseline</button></div>
+<p data-testid="diff-baseline">No baseline pinned.</p><p data-testid="diff-status" role="status">Pin a step, then select another step in the same coglet and trace.</p>
+<div data-testid="data-diff"></div>
+</section>
 <section><h2>Inbox</h2><div data-testid="inbox"></div></section>
 <section><h2>Observed surface sources</h2><div data-testid="surfaces"></div></section>
 <section><h2>Events / selected step</h2><div data-testid="events"></div></section></article></main>
