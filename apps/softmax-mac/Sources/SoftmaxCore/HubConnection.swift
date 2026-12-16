@@ -42,6 +42,14 @@ public final class HubConnection {
     /// Shared projection of the Settings sign-out action's visibility.
     public var canSignOut: Bool { deviceID != nil || pairing != nil || errorMessage != nil }
     public var changed: (() -> Void)?
+    public var onConversation: ((HubConversationEvent) -> Void)?
+    public var conversationSupported: Bool { state == .connected && (link as? any ConversationHubLink)?.conversationSupported == true }
+    public func conversationTurn(text: String, turnID: String, source: ConversationSource) throws {
+        guard conversationSupported, let transport = link as? any ConversationHubLink else { throw HubError.unavailable }
+        try transport.conversationTurn(text: text, turnID: turnID, source: source)
+    }
+    public func conversationCancel(turnID: String) { try? (link as? any ConversationHubLink)?.conversationCancel(turnID: turnID) }
+
     private let account: HubAccount
     private let link: any HubLink
     private var generation: UInt64 = 0
@@ -58,7 +66,10 @@ public final class HubConnection {
         let completion: CheckedContinuation<Void, any Error>
     }
     private var reconnectCommand: ReconnectCommand?
-    public init(account: HubAccount, link: any HubLink) { self.account = account; self.link = link }
+    public init(account: HubAccount, link: any HubLink) {
+        self.account = account; self.link = link
+        (link as? any ConversationHubLink)?.onConversation = { [weak self] event in self?.onConversation?(event) }
+    }
 
     public func start() {
         guard !running else { return }

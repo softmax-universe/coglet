@@ -128,9 +128,12 @@ final class ShellModel: ObservableObject {
             #endif
             let connection = HubConnection(account: HubAccount(store: store),
                                            link: ProcessHubLink(executable: helper))
+            connection.onConversation = { [weak self] event in self?.faceHost.hubConversation.receive(event) }
             connection.changed = { [weak self, weak connection] in
                 self?.objectWillChange.send()
-                if connection?.state != .connected { self?.realtimeVoice?.hubDisconnected() }
+                if connection?.state != .connected {
+                    self?.cancelHubConversation(); self?.realtimeVoice?.hubDisconnected()
+                }
             }
             hubConnection = connection
         }
@@ -239,6 +242,7 @@ final class ShellModel: ObservableObject {
                 inputMonitoring: .inputMonitoring(granted: CGPreflightListenEventAccess()))
         }
         ptt.stopPlayback = { [weak self] in
+            self?.cancelHubConversation()
             self?.realtimeVoice?.interrupt()
             self?.runtime.cancelOutput(); self?.stopFacePlayback?(); self?.stopFacePlayback = nil
         }

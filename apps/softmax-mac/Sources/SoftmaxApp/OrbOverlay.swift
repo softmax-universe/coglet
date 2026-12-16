@@ -46,7 +46,7 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
             model.faceHost.setOrbVisible(false)
             chat?.orderOut(nil)
             model.faceHost.setConversationVisible(false)
-            model.ptt.cancel()
+            model.cancelHubConversation(); model.ptt.cancel()
             onChange?()
             return
         }
@@ -132,7 +132,7 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
             catch { model.appControlFailure(.exhausted) }
             chat?.orderOut(nil)
             model.faceHost.setConversationVisible(false)
-            model.ptt.cancel()
+            model.cancelHubConversation(); model.ptt.cancel()
             onChange?()
         } else { showChat(voice: false) }
     }
@@ -169,7 +169,7 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         model.faceHost.setConversationVisible(false)
-        model.ptt.cancel()
+        model.cancelHubConversation(); model.ptt.cancel()
         do { try chatControls.invalidate() }
         catch { model.appControlFailure(.exhausted) }
         Task { @MainActor [weak self] in self?.onChange?() }
@@ -206,7 +206,7 @@ struct ConversationView: View {
                             .init(id: "chat.hide_orb", title: "Hide orb") { model.orbEnabled = false }
                         ], failure: model.appControlFailure).fixedSize()
                 }
-                Text("Draft a message. Text sending is not available yet.")
+                Text("Send a message to Coglet.")
                 TextEditor(text: $draft).accessibilityLabel("Message draft").focused($draftFocused)
                     .frame(minHeight: 100)
                     .coglet(id: "chat.draft", registry: model.appControls, window: "chat", route: "chat", role: "text_editor",
@@ -221,7 +221,15 @@ struct ConversationView: View {
                             draft = text
                         })
                 CogletButton("Send", id: "chat.send", registry: model.appControls, window: "chat", route: "chat",
-                    failure: model.appControlFailure) {}.disabled(true)
+                    failure: model.appControlFailure) {
+                        let text = draft
+                        Task { @MainActor in
+                            do {
+                                try await model.deliverConversation(text, source: .text, generation: model.runtime.generation)
+                                if draft == text { draft = "" }
+                            } catch { model.message = "Message could not be delivered to the router." }
+                        }
+                    }.disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 Divider()
                 Text("Push-to-talk · \(model.hotkeyName)")
                 HStack {

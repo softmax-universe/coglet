@@ -1,0 +1,60 @@
+import XCTest
+import FaceMac
+@testable import SoftmaxCore
+
+@MainActor private final class ConversationKeys: PushToTalkKeySource {
+    var onEvent: ((PushToTalkKeyEvent) -> Void)?
+    func start() -> Bool { true }
+    func stop() {}
+}
+@MainActor private final class ConversationCapture: AudioCapture {
+    let frames = AsyncStream<PCMFrame> { $0.finish() }
+    var inputLevel: Float { 0 }
+    func start() throws {}
+    func stop() -> [PCMFrame] { [] }
+}
+final class HubConversationPlaybackTests: XCTestCase {
+    @MainActor func testCorrelatedChunksPlayAndMoodReachesDriver() throws {
+        let ptt = PushToTalk(keys: ConversationKeys(), audio: ConversationCapture())
+        let synth = BridgeTestSynthesis(), device = BridgeTestDevice(), driver = LocalFaceDriver()
+        let player = RuntimeSpeechPlayback(session: FacePlaybackSession(ptt: ptt, speech: FaceSpeechSink(device: device)), synthesis: synth)
+        let conversation = HubConversationPlayback(speech: player, driver: driver)
+        conversation.begin("one")
+        conversation.receive(.mood(turn: "old", name: "concerned", intensity: 1000, durationMS: 1000))
+        XCTAssertEqual(driver.expression, .neutral)
+        conversation.receive(.mood(turn: "one", name: "happy", intensity: 800, durationMS: 1000))
+        XCTAssertEqual(driver.expression, .happy)
+        conversation.receive(.speech(turn: "one", text: "first", chunk: 0, final: false))
+        conversation.receive(.speech(turn: "one", text: "last", chunk: 1, final: true))
+        XCTAssertEqual(synth.completions.count, 1)
+        XCTAssertEqual(driver.expression, .happy, "speech must preserve the turn's mood")
+        let frame = PCMFrame(samples: [0.1], sampleRate: 16000, timestamp: 0)
+        synth.completions[0](.success([frame]))
+        XCTAssertEqual(device.scheduled, 1)
+        device.renderedFrames = 1; device.callbacks[0]()
+        XCTAssertEqual(synth.completions.count, 2)
+        synth.completions[1](.success([frame]))
+        device.renderedFrames = 2; device.callbacks[1]()
+        XCTAssertEqual(device.scheduled, 2)
+        conversation.stop()
+        XCTAssertNil(conversation.turn); XCTAssertEqual(driver.expression, .neutral)
+    }
+    @MainActor func testCancelDisconnectAndReplacementFenceSynthesisAndMood() throws {
+        let ptt = PushToTalk(keys: ConversationKeys(), audio: ConversationCapture())
+        let synth = BridgeTestSynthesis(), device = BridgeTestDevice(), driver = LocalFaceDriver()
+        let player = RuntimeSpeechPlayback(session: FacePlaybackSession(ptt: ptt, speech: FaceSpeechSink(device: device)), synthesis: synth)
+        let conversation = HubConversationPlayback(speech: player, driver: driver)
+        conversation.begin("old")
+        conversation.receive(.speech(turn: "old", text: "delayed", chunk: 0, final: true))
+        conversation.stop(); conversation.begin("new")
+        synth.completions[0](.success([PCMFrame(samples: [0.1], sampleRate: 16000, timestamp: 0)]))
+        conversation.receive(.mood(turn: "old", name: "happy", intensity: 1000, durationMS: 1000))
+        conversation.receive(.speech(turn: "old", text: "late", chunk: 1, final: true))
+        XCTAssertEqual(device.scheduled, 0); XCTAssertEqual(driver.expression, .neutral)
+        var failed = 0; conversation.onFailure = { failed += 1 }
+        conversation.receive(.speech(turn: "new", text: "gap", chunk: 1, final: true))
+        XCTAssertEqual(failed, 1); XCTAssertNil(conversation.turn)
+        conversation.receive(.failed(turn: "new"))
+        XCTAssertEqual(failed, 1)
+    }
+}
