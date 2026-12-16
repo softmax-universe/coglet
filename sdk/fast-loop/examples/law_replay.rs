@@ -2,9 +2,13 @@
 use coglet_fast_loop::watches::{Expr, Law, Rules, Step, Watch, WatchesLoop};
 use coglet_fast_loop::{Budget, Command, Config, Controller, Exhausted};
 use coglet_guest_rust::{Context, Event, Host, HostError, Operation};
-use serde::Deserialize;
+use serde::{
+    Deserialize, Deserializer,
+    de::{self, MapAccess, SeqAccess, Visitor},
+};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 use std::io::{Read, Write};
 
 const MAX_INPUT: usize = 1_048_576;
@@ -323,12 +327,110 @@ fn canonical(v: Value) -> Value {
         v => v,
     }
 }
+// Parse without losing duplicate-key evidence (including open observation/args maps).
+struct Unique(Value);
+impl<'de> Deserialize<'de> for Unique {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct JsonVisitor;
+        impl<'de> Visitor<'de> for JsonVisitor {
+            type Value = Unique;
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("unique-key JSON")
+            }
+            fn visit_bool<E: de::Error>(self, v: bool) -> Result<Unique, E> {
+                Ok(Unique(v.into()))
+            }
+            fn visit_i64<E: de::Error>(self, v: i64) -> Result<Unique, E> {
+                Ok(Unique(v.into()))
+            }
+            fn visit_u64<E: de::Error>(self, v: u64) -> Result<Unique, E> {
+                Ok(Unique(v.into()))
+            }
+            fn visit_f64<E: de::Error>(self, _: f64) -> Result<Unique, E> {
+                Err(E::custom("integers only"))
+            }
+            fn visit_str<E: de::Error>(self, v: &str) -> Result<Unique, E> {
+                Ok(Unique(v.into()))
+            }
+            fn visit_unit<E: de::Error>(self) -> Result<Unique, E> {
+                Ok(Unique(Value::Null))
+            }
+            fn visit_seq<A: SeqAccess<'de>>(self, mut a: A) -> Result<Unique, A::Error> {
+                let mut values = Vec::new();
+                while let Some(Unique(v)) = a.next_element()? {
+                    values.push(v);
+                }
+                Ok(Unique(Value::Array(values)))
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut a: A) -> Result<Unique, A::Error> {
+                let mut values = Map::new();
+                while let Some(key) = a.next_key::<String>()? {
+                    if values.contains_key(&key) {
+                        return Err(de::Error::custom("duplicate JSON key"));
+                    }
+                    let Unique(v) = a.next_value()?;
+                    values.insert(key, v);
+                }
+                Ok(Unique(Value::Object(values)))
+            }
+        }
+        d.deserialize_any(JsonVisitor)
+    }
+}
+fn object(v: &Value) -> Result<(), String> {
+    if v.is_object() {
+        Ok(())
+    } else {
+        Err("named JSON object required".into())
+    }
+}
+fn declaration_shapes(v: &Value) -> Result<(), String> {
+    object(v)?;
+    // Law and Watch structs support serde positional sequences internally; the
+    // recording format intentionally admits named objects only, at every nesting.
+    if let Some(program) = v.get("program").and_then(Value::as_array) {
+        for s in program {
+            mutation_shapes(s)?;
+        }
+    }
+    Ok(())
+}
+fn mutation_shapes(v: &Value) -> Result<(), String> {
+    object(v)?;
+    for key in ["law", "watch"] {
+        if let Some(d) = v.get(key) {
+            declaration_shapes(d)?;
+        }
+    }
+    Ok(())
+}
+fn recording_shapes(v: &Value) -> Result<(), String> {
+    object(v)?;
+    object(&v["trusted_rules"])?;
+    for key in ["pinned_laws", "pinned_watches"] {
+        if let Some(a) = v["trusted_rules"][key].as_array() {
+            for d in a {
+                declaration_shapes(d)?;
+            }
+        }
+    }
+    if let Some(a) = v["records"].as_array() {
+        for r in a {
+            object(r)?;
+            if let Some(s) = r.get("step") {
+                mutation_shapes(s)?;
+            }
+        }
+    }
+    Ok(())
+}
 fn replay(bytes: &[u8]) -> Result<Vec<u8>, String> {
     if bytes.len() > MAX_INPUT {
         return Err("input byte limit exceeded".into());
     }
-    let raw: Value = serde_json::from_slice(bytes).map_err(|e| format!("invalid JSON: {e}"))?;
+    let Unique(raw) = serde_json::from_slice(bytes).map_err(|e| format!("invalid JSON: {e}"))?;
     check_json(&raw, 0, &mut 0)?;
+    recording_shapes(&raw)?;
     let recording: Recording =
         serde_json::from_value(raw).map_err(|e| format!("invalid recording: {e}"))?;
     validate(&recording)?;

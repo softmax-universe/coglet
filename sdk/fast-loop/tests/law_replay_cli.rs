@@ -231,6 +231,41 @@ fn writable_changes_persist_and_missing_grants_are_reported() {
     assert_eq!(count(&out, "proposed_action"), 0);
 }
 #[test]
+fn positional_objects_and_duplicate_keys_are_not_recordings() {
+    let input = fixture();
+    rejected(&json!([1, input["trusted_rules"], input["records"]]));
+    let mut positional = input.clone();
+    positional["trusted_rules"] = json!([[], [], []]);
+    rejected(&positional);
+    let l = &input["trusted_rules"]["pinned_laws"][0];
+    let array_law = json!([
+        l["name"],
+        l["watch"],
+        l["program"],
+        l["times"],
+        l["rearm"],
+        l["until"]
+    ]);
+    let mut positional = input.clone();
+    positional["trusted_rules"]["pinned_laws"][0] = array_law.clone();
+    rejected(&positional);
+    let mut positional = input;
+    positional["records"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"kind":"mutate","step":{"verb":"Law","law":array_law}}));
+    rejected(&positional);
+    for bytes in [
+        FIXTURE.replacen('{', "{\"version\":255,", 1),
+        FIXTURE.replace("\"stop\": true", "\"stop\": false,\"stop\":true"),
+        FIXTURE.replace("\"done\": false", "\"done\":true,\"done\":false"),
+    ] {
+        let out = run_bytes(bytes.as_bytes());
+        assert!(!out.status.success());
+        assert!(out.stdout.is_empty());
+    }
+}
+#[test]
 fn strict_schema_and_finite_limits_reject_before_reporting() {
     let mut input = fixture();
     input["unexpected"] = json!(true);
