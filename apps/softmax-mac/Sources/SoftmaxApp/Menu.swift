@@ -98,7 +98,7 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
             invokeAsync: { _, context in try await checkUpdates(context) }) {
                 model.updates.showAvailableUpdate()
             }
-        add("Summon Coglet", id: "menu.summon_coglet", action: summonCoglet)
+        add("Summon Cogent", id: "menu.summon_coglet", action: summonCoglet)
         add("Commands…", id: "menu.commands", key: "k", registryLabel: "Commands… ⌘K", action: searchCommands)
         add("Settings…", id: "menu.settings", key: ",", action: settings)
         add("About Softmax", id: "menu.about", action: about)

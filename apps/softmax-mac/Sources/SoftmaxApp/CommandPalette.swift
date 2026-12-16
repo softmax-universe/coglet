@@ -17,7 +17,7 @@ struct SoftmaxCommand: Identifiable {
             // Route tokens keep punctuation in display titles out of control IDs.
             Self(id: "settings-\(tab.route.capitalized)", title: "Settings → \(tab.rawValue)", keywords: tab.keywords, action: { settings(tab) })
         } + [
-            Self(id: "summon-coglet", title: "Summon Coglet", keywords: "companion expression conversation message chat voice talk speech", action: summonCoglet),
+            Self(id: "summon-coglet", title: "Summon Cogent", keywords: "cogent coglet companion expression conversation message chat voice talk speech", action: summonCoglet),
             Self(id: "about", title: "About Softmax", keywords: "version licences licenses support source", action: about)
         ]
     }
