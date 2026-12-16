@@ -1,0 +1,19 @@
+{"op":"configure","limits":{"recent_us":10,"recent_bytes":32,"recent_tokens":32,"recent_max":4,"notes_max":1,"note_bytes":16,"note_tokens":16},"system":{"text":"S|","tokens":2},"presence":{"text":"P|","tokens":2},"provenance":"synthetic, not a persistence receipt"}
+{"op":"event","now":0,"expect":"ok","fragment":{"text":"old|","tokens":4},"completed":true}
+{"op":"begin","now":0,"expect":"ok"}
+{"op":"event","now":1,"expect":"ok","fragment":{"text":"new|","tokens":4},"completed":true}
+{"op":"complete","now":1,"expect":"ok","generation":1,"fragment":{"text":"N1|","tokens":3}}
+{"op":"render","now":1,"expect":"ok"}
+{"op":"begin","now":1,"expect":"ok"}
+{"op":"event","now":2,"expect":"ok","fragment":{"text":"later|","tokens":6},"completed":true}
+{"op":"complete","now":2,"expect":"ok","generation":2,"fragment":{"text":"N2|","tokens":3}}
+{"op":"render","now":2,"expect":"ok"}
+{"op":"acknowledge","now":3,"expect":"refused","oldest_generation":9,"replacement_generation":2,"persisted":true}
+{"op":"acknowledge","now":3,"expect":"refused","oldest_generation":1,"replacement_generation":3,"persisted":true}
+{"op":"acknowledge","now":3,"expect":"refused","oldest_generation":1,"replacement_generation":2,"persisted":false}
+{"op":"render","now":2,"expect":"ok"}
+{"op":"acknowledge","now":3,"expect":"ok","oldest_generation":1,"replacement_generation":2,"persisted":true}
+{"op":"render","now":3,"expect":"ok"}
+{"op":"render","now":2,"expect":"refused"}
+{"op":"render","now":12,"expect":"ok"}
+{"op":"render","now":13,"expect":"ok"}
