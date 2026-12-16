@@ -1,0 +1,404 @@
+{
+  "_spec": "Baby Bear face expressions for a 360x360 round screen. Each entry: dur (s, loop length), pose (overrides of BearFace.DEFAULTS), tracks {param: [[t, value, ease]]} sampled at t mod dur (string values step), fx (named looping effects). Eases: lin io out in back step. Renderer: bearface.js. talk>0 drives mouth openness from the live speaker level. Keys starting with _ are metadata: _states are pipeline-driven, _moods/_gestures are chosen per reply, _device are shown by a surface on its own (the hub never publishes them; e.g. disconnected = the device cannot reach the hub, updating = it is installing new firmware, reading = it is listening but set not to engage), _fallbacks lists alternatives for surfaces that lack a name, _overlays are drawn over any face (e.g. tether while an agent works on the device). v2 (_version 2): entries may carry a v2 block (keys dur/pose/tracks/waves/fx) that v2 players use instead of the top-level ones, which stay the v1 face for the EchoEar and older clients. waves {param: [[fn, a, w, phase, decay]]} add a*fn(w*time+phase)*exp(-decay*time) on top of pose/tracks (time = seconds since the face started); fn: sin cos abs (|sin|) pos (max(0,sin)) noise (-1..1) level (the talk level) one (1). New channels: sq (squash: sx*(1-0.6sq), sy*(1+sq)), yaw (-0.3..0.3), earDrop, glow, paw, pawX, pawY. _v2_states/_v2_beats are names only v2 players have (quiet = Text only: the bear eats a popsicle, eyes content, mouth never forms speech shapes; shown on the Mac capsule, iPhone and Watch voice mode while BB is not speaking aloud) (the EchoEar maps them through _fallbacks). _idle_antics are v2 beats a v2 player may play on its own while it holds idle (one every ~15-35 s, never twice in a row, none under Reduce Motion); each lasts its dur. _beats gives one-shot durations: a beat plays once, then the player returns to its current state. _aliases maps contract names to keys (sleep -> sleeping). A life layer (blink, breathing, micro saccades, an occasional ear flick) runs on every face.",
+  "_version": 2,
+  "_states": ["idle", "listening", "thinking", "speaking", "sleeping", "oops"],
+  "_moods": ["neutral", "happy", "laughing", "love", "surprised", "sad", "crying", "angry", "sleepy", "confused", "shy", "starstruck", "scared"],
+  "_gestures": ["yes", "no", "wink", "singing", "dizzy"],
+  "_device": ["disconnected", "updating", "reading"],
+  "_v2_states": ["working", "story", "music", "quiet"],
+  "_v2_beats": ["perk", "time", "lights", "question", "poke", "peek", "yawn", "wiggle", "hello", "sneeze", "blep", "doze", "bop"],
+  "_idle_antics": ["peek", "yawn", "wiggle", "hello", "sneeze", "blep", "doze", "bop"],
+  "_beats": {"perk": 0.9, "yes": 1.2, "time": 2.4, "lights": 2.2, "oops": 2.2, "question": 1.8, "poke": 1.1, "no": 1.6, "wink": 2.4, "dizzy": 2.0},
+  "_aliases": {"sleep": "sleeping"},
+  "_overlays": {"tether": "An agent is working on the device (EchoEar dev.tether): a cable plugged into the side of the head under the left ear leaves the screen, with a slowly pulsing light on the plug. Drawn on top of whatever face is showing; it is not a face."},
+  "_fallbacks": {
+    "neutral": ["idle"],
+    "laughing": ["happy"],
+    "love": ["happy"],
+    "starstruck": ["happy", "surprised"],
+    "wink": ["happy"],
+    "singing": ["happy"],
+    "yes": ["happy"],
+    "surprised": ["happy"],
+    "shy": ["happy"],
+    "crying": ["sad"],
+    "scared": ["sad", "surprised"],
+    "sleepy": ["sleeping", "sad"],
+    "sleeping": ["sleepy"],
+    "confused": ["thinking", "sad"],
+    "dizzy": ["confused", "sad"],
+    "no": ["angry", "sad"],
+    "oops": ["sad"],
+    "disconnected": ["oops", "sleepy"],
+    "updating": ["thinking", "idle"],
+    "reading": ["idle"],
+    "listening": ["idle"],
+    "thinking": ["listening", "idle"],
+    "speaking": ["idle"],
+    "working": ["thinking"],
+    "story": ["speaking"],
+    "music": ["singing", "happy"], "quiet": ["happy"],
+    "perk": ["surprised", "listening"],
+    "time": ["happy"],
+    "lights": ["happy"],
+    "question": ["confused", "thinking"],
+    "poke": ["laughing", "happy"],
+    "peek": ["idle"],
+    "yawn": ["sleepy", "idle"],
+    "wiggle": ["happy"],
+    "hello": ["happy"],
+    "sneeze": ["surprised", "idle"],
+    "blep": ["happy"],
+    "doze": ["sleepy", "idle"],
+    "bop": ["happy"]
+  },
+  "idle": {
+    "label": "Idle",
+    "dur": 7,
+    "pose": {"mouth": "w", "ringOp": 0.12},
+    "tracks": {"gx": [[0, 0], [1.6, 0], [1.9, -6], [3.2, -6], [3.5, 5], [4.8, 5], [5.1, 0]], "gy": [[0, 0], [1.6, 0], [1.9, 1], [3.2, 1], [3.5, -1], [4.8, -1], [5.1, 0]], "rot": [[0, 0], [1.9, -2.5], [3.5, 2.5], [5.1, 0], [7, 0]], "earL": [[0, 0], [5.6, 0], [5.75, 10], [5.95, 0]]},
+    "v2": {
+      "dur": 9,
+      "pose": {"mouth": "w", "ring": "#ff3d9a", "ringOp": 0.12},
+      "waves": {"gx": [["noise", 3, 0.35]], "gy": [["noise", 1.5, 0.3, 9]], "rot": [["noise", 1.7, 0.2, 3]]}
+    }
+  },
+  "listening": {
+    "label": "Listening",
+    "dur": 3,
+    "pose": {"mouth": "shape", "mw": 18, "mc": 0.5, "eyeSize": 1.12, "gy": -1, "earL": 8, "earR": -8, "ring": "#4cc9f0"},
+    "tracks": {"rot": [[0, 6], [1.5, 3.5], [3, 6]], "ringOp": [[0, 0.3], [1.5, 0.6], [3, 0.3]], "earR": [[0, -8], [0.2, -14, "out"], [0.45, -8], [3, -8]]},
+    "v2": {
+      "dur": 3,
+      "pose": {"rot": 4.0, "yaw": 0.12, "eyeSize": 1.12, "gx": 2.1, "gy": -0.3, "earR": -11.5, "browOp": 0.4, "browAng": -4.3, "mw": 24, "mc": 0.5, "ring": "#4fb3ff", "ringOp": 0.4},
+      "waves": {"earL": [["sin", -4.6, 3]], "earR": [["level", 6.9]], "hy": [["sin", -2, 2]], "ringOp": [["sin", 0.15, 2.1]]},
+      "fx": ["wave"]
+    }
+  },
+  "thinking": {
+    "label": "Thinking",
+    "dur": 3.2,
+    "pose": {"gx": 6, "gy": -7, "browOp": 1, "browLY": 2, "browRY": -7, "browAng": -4, "mw": 14, "mc": -0.15, "mx": 9, "ring": "#9b5de5", "ringOp": 0.4},
+    "fx": ["dots"],
+    "tracks": {"rot": [[0, -4], [1.6, -7], [3.2, -4]], "mx": [[0, 9], [1.6, 12], [3.2, 9]], "gx": [[0, 6], [1.2, 6], [1.6, -3], [2.4, -3], [2.8, 6], [3.2, 6]]},
+    "v2": {
+      "dur": 3.2,
+      "pose": {"gx": -3, "gy": -4.2, "rot": -4.6, "yaw": -0.1, "browOp": 0.9, "browLY": -5.6, "browRY": 1.4, "browAng": 2.9, "mc": -0.1, "mw": 14.4, "paw": 1, "pawX": 34, "pawY": 12, "ring": "#b388ff", "ringOp": 0.4},
+      "waves": {"pawY": [["sin", 2, 4]]},
+      "fx": ["dots"]
+    }
+  },
+  "speaking": {
+    "label": "Speaking",
+    "dur": 2.4,
+    "pose": {"talk": 1, "mw": 22, "mc": 0.5, "tongue": 0.6, "ring": "#ff3d9a", "ringOp": 0.45},
+    "tracks": {"hy": [[0, 0], [0.6, -2], [1.2, 0], [1.8, -2], [2.4, 0]], "rot": [[0, -2], [1.2, 2], [2.4, -2]], "gx": [[0, 0], [1.4, 0], [1.6, 3], [2.2, 3], [2.4, 0]]},
+    "v2": {
+      "dur": 2.4,
+      "pose": {"talk": 1, "mw": 22, "mc": 0.55, "tongue": 0.6, "browOp": 0.5, "ring": "#ff3d9a", "ringOp": 0.45},
+      "waves": {"rot": [["noise", 3.4, 0.9]], "gx": [["noise", 1.8, 0.5]], "hy": [["level", -3]], "sq": [["level", -0.025]], "browAng": [["level", -7.2]]}
+    }
+  },
+  "happy": {
+    "label": "Happy",
+    "dur": 1.2,
+    "pose": {"eyeL": "happy", "eyeR": "happy", "mo": 0.55, "mc": 1, "mw": 40, "tongue": 1, "blush": 0.75, "ring": "#ffd166", "ringOp": 0.35, "blink": 0},
+    "fx": ["sparkles"],
+    "tracks": {"hy": [[0, 0], [0.3, -12, "out"], [0.6, 0, "in"], [0.9, -6, "out"], [1.2, 0, "in"]], "sy": [[0, 0.96], [0.08, 1.03], [0.3, 1], [0.6, 0.96], [0.68, 1.02], [0.9, 1], [1.2, 0.96]], "earL": [[0, 0], [0.3, -10], [0.6, 0], [0.9, -6], [1.2, 0]], "earR": [[0, 0], [0.3, 10], [0.6, 0], [0.9, 6], [1.2, 0]]},
+    "v2": {
+      "dur": 2,
+      "pose": {"eyeL": "happy", "eyeR": "happy", "mo": 0.35, "mc": 1, "mw": 34, "tongue": 0.8, "blush": 0.8, "ring": "#ffd166", "ringOp": 0.35, "blink": 0},
+      "waves": {"hy": [["abs", -4, 3.2]], "sq": [["sin", 0.03, 6.4]], "earL": [["sin", -5.7, 6.4]], "earR": [["sin", 5.7, 6.4]]},
+      "fx": ["sparkles"]
+    }
+  },
+  "laughing": {
+    "label": "Laughing",
+    "dur": 0.8,
+    "pose": {"eyeL": "squint", "eyeR": "squint", "mo": 0.95, "mc": 1, "mw": 50, "tongue": 1, "blush": 0.9, "ring": "#ffd166", "ringOp": 0.45, "blink": 0},
+    "tracks": {"rot": [[0, -5], [0.2, 5], [0.4, -5], [0.6, 5], [0.8, -5]], "hy": [[0, 0], [0.1, -5], [0.2, 0], [0.3, -5], [0.4, 0], [0.5, -5], [0.6, 0], [0.7, -5], [0.8, 0]], "mo": [[0, 0.95], [0.1, 0.7], [0.2, 0.95], [0.3, 0.7], [0.4, 0.95], [0.5, 0.7], [0.6, 0.95], [0.7, 0.7], [0.8, 0.95]]},
+    "v2": {
+      "dur": 2,
+      "pose": {"eyeL": "squint", "eyeR": "squint", "mo": 0.5, "mc": 1, "mw": 50, "tongue": 1, "blush": 0.9, "ring": "#ffd166", "ringOp": 0.45, "blink": 0},
+      "waves": {"mo": [["abs", 0.4, 12]], "sq": [["abs", 0.05, 12]], "hy": [["abs", -6, 12]], "rot": [["sin", 5.7, 2]]}
+    }
+  },
+  "love": {
+    "label": "Love",
+    "dur": 2.4,
+    "pose": {"eyeL": "heart", "eyeR": "heart", "mo": 0.3, "mc": 1, "mw": 26, "tongue": 0.6, "blush": 1, "ring": "#ff4f8b", "ringOp": 0.5, "blink": 0},
+    "fx": ["hearts"],
+    "tracks": {"rot": [[0, -5], [1.2, 5], [2.4, -5]], "hx": [[0, -4], [1.2, 4], [2.4, -4]], "ringOp": [[0, 0.3], [0.3, 0.6], [0.6, 0.3], [0.9, 0.6], [1.2, 0.3], [1.5, 0.6], [1.8, 0.3], [2.1, 0.6], [2.4, 0.3]]},
+    "v2": {
+      "dur": 2.4,
+      "pose": {"eyeL": "heart", "eyeR": "heart", "mo": 0.2, "mc": 1, "mw": 26, "tongue": 0.6, "blush": 1, "ring": "#ff4f8b", "ringOp": 0.5, "blink": 0},
+      "waves": {"eyeSize": [["pos", 0.12, 7]], "rot": [["sin", 4.6, 1.5]]},
+      "fx": ["hearts"]
+    }
+  },
+  "surprised": {
+    "label": "Surprised",
+    "dur": 2.8,
+    "pose": {"eyeL": "wide", "eyeR": "wide", "mo": 0.85, "mc": 0, "mw": 20, "browOp": 1, "browY": -10, "browAng": 8, "earL": 10, "earR": -10, "ring": "#f9f871", "ringOp": 0.45, "blink": 0},
+    "fx": ["exclaim"],
+    "tracks": {"hy": [[0, 6], [0.14, -18, "out"], [0.4, 0, "in"], [0.5, -3, "out"], [0.62, 0, "in"], [2.8, 0]], "sy": [[0, 0.9], [0.14, 1.08], [0.4, 0.97], [0.55, 1], [2.8, 1]], "eyeSize": [[0, 0.8], [0.15, 1.15, "back"], [0.5, 1.05], [2.8, 1.05]]}
+  },
+  "sad": {
+    "label": "Sad",
+    "dur": 3.6,
+    "pose": {"sparkle": 1.35, "eyeSize": 1.08, "gy": 4, "browOp": 1, "browAng": 20, "browY": 2, "mc": -0.8, "mw": 24, "earL": -22, "earR": 22, "hy": 8, "blush": 0.2, "ring": "#4d7cff", "ringOp": 0.3, "lid": 0.12, "lidAng": -15},
+    "fx": ["tear"],
+    "tracks": {"rot": [[0, -3], [1.8, -5], [3.6, -3]], "sy": [[0, 0.98], [1.8, 0.96], [3.6, 0.98]]}
+  },
+  "crying": {
+    "label": "Crying",
+    "dur": 1,
+    "pose": {"eyeL": "sad", "eyeR": "sad", "mo": 0.6, "mc": -0.9, "mw": 34, "browOp": 1, "browAng": 22, "earL": -25, "earR": 25, "hy": 8, "blush": 0.6, "ring": "#4d7cff", "ringOp": 0.4, "blink": 0},
+    "fx": ["streams"],
+    "tracks": {"sy": [[0, 1], [0.12, 0.95], [0.25, 1], [0.37, 0.95], [0.5, 1], [1, 1]], "hy": [[0, 8], [0.12, 12], [0.25, 8], [0.37, 12], [0.5, 8], [1, 8]], "mo": [[0, 0.6], [0.12, 0.4], [0.25, 0.6], [0.37, 0.4], [0.5, 0.65], [1, 0.6]]}
+  },
+  "angry": {
+    "label": "Grumpy",
+    "dur": 1.6,
+    "pose": {"lid": 0.42, "lidAng": 24, "browOp": 1, "browAng": -26, "browY": 6, "mc": -0.7, "mw": 26, "blush": 0.75, "earL": 6, "earR": -6, "ring": "#ff4d4d", "ringOp": 0.45},
+    "fx": ["vein"],
+    "tracks": {"hx": [[0, 0], [0.05, -3], [0.1, 3], [0.15, -3], [0.2, 3], [0.25, 0], [1.6, 0]], "sx": [[0, 1], [0.8, 1.03], [1.6, 1]], "sy": [[0, 1], [0.8, 0.98], [1.6, 1]]}
+  },
+  "sleepy": {
+    "label": "Sleepy",
+    "dur": 6,
+    "pose": {"lid": 0.55, "mc": 0.2, "mw": 16, "ring": "#7b6cff", "ringOp": 0.15, "earL": -6, "earR": 6, "gy": 3},
+    "tracks": {"lid": [[0, 0.5], [1.4, 0.82], [1.7, 0.45, "out"], [2.6, 0.6], [4, 0.95], [4.6, 0.4, "out"], [6, 0.5]], "rot": [[0, 0], [1.4, 6], [1.7, 0], [4, 9], [4.6, 0], [6, 0]], "hy": [[0, 0], [1.4, 6], [1.7, 0], [4, 10], [4.6, 0], [6, 0]], "mo": [[0, 0], [2.4, 0], [2.8, 0.75, "out"], [3.4, 0.8], [3.8, 0, "in"], [6, 0]], "mw": [[0, 16], [2.4, 16], [2.8, 20], [3.8, 16], [6, 16]], "mc": [[0, 0.2], [2.4, 0.2], [2.8, -0.1], [3.8, 0.2], [6, 0.2]]}
+  },
+  "sleeping": {
+    "label": "Sleeping",
+    "dur": 4,
+    "pose": {"eyeL": "closed", "eyeR": "closed", "mouth": "w", "blink": 0, "breathe": 0, "rot": 8, "ring": "#3d3a7a", "ringOp": 0.12, "earL": -8, "earR": 8, "blush": 0.5},
+    "fx": ["zzz", "bubble"],
+    "tracks": {"sy": [[0, 0.97], [2, 1.03], [4, 0.97]], "hy": [[0, 6], [2, 2], [4, 6]]},
+    "v2": {
+      "dur": 4,
+      "pose": {"eyeL": "closed", "eyeR": "closed", "openL": 0, "openR": 0, "hy": 6, "rot": 6.9, "mc": 0.3, "mo": 0.08, "earDrop": 0.4, "blush": 0.5, "blink": 0, "ring": "#5b6cff", "ringOp": 0.12},
+      "waves": {"sq": [["sin", 0.03, 1.3]], "mo": [["sin", 0.05, 1.3]]},
+      "fx": ["zzz"]
+    }
+  },
+  "confused": {
+    "label": "Confused",
+    "dur": 3,
+    "pose": {"browOp": 1, "browLY": -9, "browRY": 4, "browAng": 0, "mouth": "wavy", "mw": 22, "ring": "#f9a03f", "ringOp": 0.35, "earL": 6, "earR": -14},
+    "fx": ["question"],
+    "tracks": {"rot": [[0, -10], [1.5, -13], [3, -10]], "gx": [[0, -5], [0.9, -5], [1.2, 5], [2.1, 5], [2.4, -5], [3, -5]], "openR": [[0, 0.75], [3, 0.75]]}
+  },
+  "wink": {
+    "label": "Wink",
+    "dur": 2.4,
+    "pose": {"mo": 0.32, "mc": 1, "mw": 26, "tongue": 1, "mx": 4, "blush": 0.6, "ring": "#ff3d9a", "ringOp": 0.4, "blink": 0},
+    "fx": ["sparkles"],
+    "tracks": {"eyeR": [[0, "open"], [0.5, "wink"], [1.6, "open"]], "rot": [[0, 0], [0.5, 7, "back"], [1.6, 7], [2.0, 0], [2.4, 0]], "openL": [[0, 1], [0.5, 1.05], [2.4, 1]]}
+  },
+  "starstruck": {
+    "label": "Starstruck",
+    "dur": 0.9,
+    "pose": {"eyeL": "star", "eyeR": "star", "eyeSize": 1.1, "mo": 0.7, "mc": 1, "mw": 40, "tongue": 1, "blush": 0.8, "ring": "#ffd166", "ringOp": 0.6, "blink": 0},
+    "fx": ["sparkles"],
+    "tracks": {"hy": [[0, 0], [0.22, -10, "out"], [0.45, 0, "in"], [0.67, -10, "out"], [0.9, 0, "in"]], "earL": [[0, 0], [0.22, -12], [0.45, 0], [0.67, -12], [0.9, 0]], "earR": [[0, 0], [0.22, 12], [0.45, 0], [0.67, 12], [0.9, 0]]}
+  },
+  "shy": {
+    "label": "Shy",
+    "dur": 3,
+    "pose": {"eyeSize": 0.85, "gx": -7, "gy": 5, "mouth": "w", "blush": 1, "browOp": 0.8, "browAng": 14, "ring": "#ff8fb8", "ringOp": 0.35, "earL": -10, "earR": 10},
+    "fx": ["blushlines"],
+    "tracks": {"rot": [[0, 8], [1.5, 11], [3, 8]], "hx": [[0, -6], [1.5, -9], [3, -6]], "gx": [[0, -7], [1.8, -7], [2.0, 4], [2.4, 4], [2.6, -7], [3, -7]], "sx": [[0, 0.97], [1.5, 0.95], [3, 0.97]]}
+  },
+  "dizzy": {
+    "label": "Dizzy",
+    "dur": 2,
+    "pose": {"eyeL": "spiral", "eyeR": "spiral", "mouth": "wavy", "mw": 28, "blink": 0, "ring": "#a0e426", "ringOp": 0.3},
+    "fx": ["orbit"],
+    "tracks": {"rot": [[0, -10], [0.5, 0], [1, 10], [1.5, 0], [2, -10]], "hx": [[0, -8], [0.5, 0], [1, 8], [1.5, 0], [2, -8]], "hy": [[0, 0], [0.5, 6], [1, 0], [1.5, 6], [2, 0]]}
+  },
+  "scared": {
+    "label": "Scared",
+    "dur": 1.2,
+    "pose": {"eyeL": "wide", "eyeR": "wide", "eyeSize": 0.95, "mouth": "wavy", "mw": 34, "browOp": 1, "browAng": 24, "browY": -6, "earL": -28, "earR": 28, "blush": 0.1, "ring": "#5b8cff", "ringOp": 0.3, "sy": 0.96, "hy": 8, "blink": 0},
+    "fx": ["sweat"],
+    "tracks": {"hx": [[0, -2], [0.05, 2], [0.1, -2], [0.15, 2], [0.2, -2], [0.25, 2], [0.3, -2], [0.35, 2], [0.4, -2], [0.45, 2], [0.5, -2], [0.55, 2], [0.6, -2], [0.65, 2], [0.7, -2], [0.75, 2], [0.8, -2], [0.85, 2], [0.9, -2], [0.95, 2], [1, -2], [1.05, 2], [1.1, -2], [1.15, 2], [1.2, -2]], "gx": [[0, -5], [0.5, -5], [0.6, 5], [1.1, 5], [1.2, -5]]}
+  },
+  "yes": {
+    "label": "Nod yes",
+    "dur": 1.6,
+    "pose": {"eyeL": "happy", "eyeR": "happy", "mo": 0.3, "mc": 1, "mw": 30, "tongue": 0.8, "blush": 0.6, "ring": "#5ec27a", "ringOp": 0.45, "blink": 0},
+    "tracks": {"hy": [[0, 0], [0.2, 12], [0.4, -2], [0.6, 12], [0.8, -2], [1.0, 0], [1.6, 0]], "rot": [[0, 0], [0.2, 2], [0.4, 0], [0.6, 2], [0.8, 0], [1.6, 0]], "sy": [[0, 1], [0.2, 0.95], [0.4, 1.01], [0.6, 0.95], [0.8, 1], [1.6, 1]]},
+    "v2": {
+      "dur": 1.2,
+      "pose": {"eyeL": "happy", "eyeR": "happy", "mo": 0.15, "mc": 1, "mw": 30, "blush": 0.7, "ring": "#7cf2c8", "ringOp": 0.45, "blink": 0},
+      "waves": {"hy": [["sin", 12, 12.566, 0, 1.5]], "sq": [["sin", 0.04, 12.566]]}
+    }
+  },
+  "no": {
+    "label": "Shake no",
+    "dur": 1.6,
+    "pose": {"lid": 0.2, "lidAng": 6, "browOp": 1, "browAng": -8, "mc": -0.5, "mw": 22, "ring": "#ff7b54", "ringOp": 0.4, "blink": 0},
+    "tracks": {"hx": [[0, 0], [0.15, -14], [0.35, 14], [0.55, -14], [0.75, 14], [0.95, 0], [1.6, 0]], "rot": [[0, 0], [0.15, -5], [0.35, 5], [0.55, -5], [0.75, 5], [0.95, 0], [1.6, 0]], "gx": [[0, 0], [0.15, -6], [0.35, 6], [0.55, -6], [0.75, 6], [0.95, 0], [1.6, 0]]}
+  },
+  "singing": {
+    "label": "Singing",
+    "dur": 2,
+    "pose": {"eyeL": "closed", "eyeR": "closed", "mc": 0.3, "mw": 20, "tongue": 0.6, "blush": 0.7, "ring": "#c77dff", "ringOp": 0.45, "blink": 0},
+    "fx": ["notes"],
+    "tracks": {"rot": [[0, -8], [1, 8], [2, -8]], "hx": [[0, -6], [1, 6], [2, -6]], "mo": [[0, 0.7], [0.25, 0.35], [0.5, 0.8], [0.75, 0.4], [1, 0.7], [1.25, 0.3], [1.5, 0.85], [1.75, 0.45], [2, 0.7]]}
+  },
+  "oops": {
+    "label": "Oops / error",
+    "dur": 2.4,
+    "pose": {"eyeL": "x", "eyeR": "x", "mouth": "wavy", "mw": 26, "blush": 0.2, "ring": "#ff4d4d", "ringOp": 0.35, "blink": 0, "earL": -14, "earR": 14},
+    "fx": ["sweat"],
+    "tracks": {"rot": [[0, -4], [1.2, 4], [2.4, -4]], "hy": [[0, 4], [1.2, 2], [2.4, 4]]},
+    "v2": {
+      "dur": 2.2,
+      "pose": {"earDrop": 1, "earL": -25.8, "earR": -25.8, "browOp": 1, "browAng": -20.1, "mc": 0.2, "mw": 28.8, "mo": 0.08, "gx": -2.4, "gy": 2.4, "blush": 0.6, "ring": "#ff9f43", "ringOp": 0.4},
+      "waves": {"hx": [["sin", 4, 3]]},
+      "fx": ["sweat"]
+    }
+  },
+  "disconnected": {
+    "label": "Disconnected",
+    "dur": 4,
+    "pose": {"eyeL": "x", "eyeR": "x", "eyeSize": 1.35, "blink": 0, "breathe": 0, "mo": 0.3, "mc": 0.2, "mw": 22, "mx": -3, "blush": 0.15, "ring": "#8c8aa0", "ringOp": 0.22, "earL": -26, "earR": 20, "hy": 8},
+    "fx": ["tongueout", "halo"],
+    "tracks": {"rot": [[0, -9], [2, -15], [4, -9]], "hx": [[0, -3], [2, 3], [4, -3]], "hy": [[0, 7], [2, 12], [4, 7]], "sy": [[0, 1], [2, 0.96], [4, 1]], "earL": [[0, -26], [1.8, -32], [2.2, -24, "out"], [4, -26]], "earR": [[0, 20], [2, 26], [2.4, 18, "out"], [4, 20]]},
+    "v2": {
+      "dur": 4,
+      "pose": {"eyeL": "x", "eyeR": "x", "mc": -0.6, "mo": 0, "mw": 22, "earDrop": 1, "blush": 0.15, "blink": 0, "ring": "#ff4d4d", "ringOp": 0.25},
+      "waves": {"rot": [["sin", 14.3, 1.1]]},
+      "fx": ["orbit"]
+    }
+  },
+  "updating": {
+    "label": "Updating",
+    "dur": 2.4,
+    "pose": {"hy": -12, "gy": -6, "eyeSize": 1.08, "mouth": "shape", "mw": 16, "mc": 0.45, "browOp": 0.8, "browY": -4, "blush": 0.45, "ring": "#ffd166", "ringOp": 0.3},
+    "fx": ["antenna"],
+    "tracks": {"rot": [[0, -3], [1.2, 3], [2.4, -3]], "gx": [[0, -3], [1.2, 3], [2.4, -3]], "ringOp": [[0, 0.22], [1.2, 0.45], [2.4, 0.22]], "earL": [[0, 0], [1.2, 0], [1.32, -12, "out"], [1.55, 0], [2.4, 0]], "earR": [[0, 0], [0.12, 12, "out"], [0.35, 0], [2.4, 0]]}
+  },
+  "reading": {
+    "label": "Reading",
+    "dur": 4,
+    "pose": {"gy": 9, "lid": 0.3, "blush": 0.3, "rot": 3, "hy": -4, "ring": "#8fd0a0", "ringOp": 0.14},
+    "fx": ["book"],
+    "tracks": {"gx": [[0, -7], [1.3, 7, "lin"], [1.45, -7], [2.75, 7, "lin"], [2.9, -7], [3.1, -7], [3.6, 0], [4, -7]], "rot": [[0, 3], [2, 1], [4, 3]], "earL": [[0, 0], [3.2, 0], [3.35, -10, "out"], [3.6, 0]]}
+  },
+  "working": {
+    "label": "Working",
+    "dur": 3,
+    "pose": {"gy": 3.3, "browOp": 0.7, "browAng": 7.2, "mc": 0.1, "mw": 12, "tongue": 0.6, "ring": "#b388ff", "ringOp": 0.4},
+    "waves": {"rot": [["sin", 2.3, 2]]},
+    "fx": ["gear"]
+  },
+  "story": {
+    "label": "Telling a story",
+    "dur": 6.4,
+    "pose": {"talk": 1, "mw": 24, "tongue": 0.6, "browOp": 1, "ring": "#ff3d9a", "ringOp": 0.45},
+    "tracks": {"eyeSize": [[0, 1], [1.45, 1], [1.6, 1.25], [3.05, 1.25], [3.2, 0.95], [4.65, 0.95], [4.8, 1.1], [6.25, 1.1], [6.4, 1]], "browAng": [[0, -11.5], [1.45, -11.5], [1.6, -20.1], [3.05, -20.1], [3.2, 8.6], [4.65, 8.6], [4.8, -5.7], [6.25, -5.7], [6.4, -11.5]], "rot": [[0, 2.9], [1.45, 2.9], [1.6, -4.6], [3.05, -4.6], [3.2, 0.0], [4.65, 0.0], [4.8, 5.7], [6.25, 5.7], [6.4, 2.9]], "gx": [[0, 2.4], [1.45, 2.4], [1.6, -2.4], [3.05, -2.4], [3.2, 0], [4.65, 0], [4.8, 1.8], [6.25, 1.8], [6.4, 2.4]], "mc": [[0, 0.7], [1.45, 0.7], [1.6, 0.4], [3.05, 0.4], [3.2, 0.2], [4.65, 0.2], [4.8, 0.9], [6.25, 0.9], [6.4, 0.7]]},
+    "waves": {"hy": [["level", -3]]}
+  },
+  "music": {
+    "label": "Music",
+    "dur": 2,
+    "pose": {"eyeL": "happy", "eyeR": "happy", "mc": 0.9, "mo": 0.2, "mw": 28, "blush": 0.6, "blink": 0, "ring": "#ff7ad9", "ringOp": 0.45},
+    "waves": {"rot": [["sin", 6.9, 11.938]], "hx": [["sin", 6, 11.938]], "hy": [["abs", -5, 11.938]], "sq": [["abs", 0.03, 11.938]], "earL": [["sin", -11.5, 11.938]], "earR": [["sin", -11.5, 11.938]]},
+    "fx": ["notes"]
+  },
+  "quiet": {
+    "label": "Quiet (Text only)",
+    "dur": 2.4,
+    "pose": {"eyeL": "happy", "eyeR": "happy", "mc": 0.75, "mo": 0.05, "mw": 14, "blush": 0.8, "blink": 0, "gx": 2, "gy": 3, "rot": -3, "ring": "#7fe0ff", "ringOp": 0.35},
+    "waves": {"hy": [["abs", -2.5, 1.309]], "sq": [["abs", 0.015, 1.309]], "earL": [["sin", -3, 1.309]], "earR": [["sin", 3, 1.309]], "rot": [["sin", 1.5, 2.618]]},
+    "fx": ["popsicle"]
+  },
+  "perk": {
+    "label": "Perk up",
+    "dur": 0.9,
+    "pose": {"sparkle": 1.5, "browOp": 0.6, "browAng": -8.6, "mc": 0.8, "ring": "#7cf2c8", "ringOp": 0.5},
+    "tracks": {"hy": [[0, 0], [0.225, -10], [0.45, 0]], "earL": [[0, 0], [0.225, 20.1], [0.45, 0]], "earR": [[0, 0], [0.225, -20.1], [0.45, 0]], "sq": [[0, 0], [0.225, -0.1], [0.45, 0]], "eyeSize": [[0, 1], [0.33, 1.25, "out"], [0.9, 1.25]], "mo": [[0, 0], [0.225, 0.25], [0.45, 0]]},
+    "waves": {"sq": [["sin", 0.04, 20, 0, 6]]}
+  },
+  "time": {
+    "label": "Checking the time",
+    "dur": 2.4,
+    "pose": {"pawY": -6, "browAng": -5.7, "mc": 0.6, "ring": "#ffd166", "ringOp": 0.45},
+    "tracks": {"paw": [[0, 0], [0.4, 1], [1.9, 1], [2.3, 0]], "gx": [[0, 0], [0.4, 3.3], [1.9, 3.3], [2.3, 0]], "gy": [[0, 0], [0.4, 3.9], [1.9, 3.9], [2.3, 0]], "rot": [[0, 0], [0.4, 4.6], [1.9, 4.6], [2.3, 0]], "browOp": [[0, 0], [0.4, 0.6], [1.9, 0.6], [2.3, 0]], "mo": [[0, 0], [0.4, 0.12], [1.9, 0.12], [2.3, 0]]},
+    "fx": ["clock"]
+  },
+  "lights": {
+    "label": "Lights",
+    "dur": 2.2,
+    "pose": {"sparkle": 2, "mc": 0.9, "ring": "#ffd166", "ringOp": 0.45},
+    "tracks": {"glow": [[0, 0], [0.33, 1, "out"], [1.6, 1], [2.2, 0]], "eyeSize": [[0, 1], [0.33, 1.2, "out"]], "mo": [[0, 0], [0.33, 0.3, "out"]], "hy": [[0, 0], [0.2, -6], [0.4, 0]]},
+    "fx": ["bulb"]
+  },
+  "question": {
+    "label": "Question",
+    "dur": 1.8,
+    "pose": {"yaw": 0.15, "browOp": 1, "browLY": -7, "browRY": 2.8, "gx": 1.8, "gy": -1.8, "mc": 0.3, "mw": 16.8, "earL": 14.3, "ring": "#4fb3ff", "ringOp": 0.4},
+    "tracks": {"rot": [[0, 0], [0.3, 11.5, "back"], [1.8, 11.5]]},
+    "fx": ["question"]
+  },
+  "poke": {
+    "label": "Poke",
+    "dur": 1.1,
+    "pose": {"eyeL": "squint", "eyeR": "squint", "mc": 1, "mw": 30, "blush": 1, "blink": 0, "ring": "#ff7ad9", "ringOp": 0.5},
+    "tracks": {"mo": [[0, 0.4], [1, 0]]},
+    "waves": {"sq": [["cos", 0.18, 22, 0, 4]], "earL": [["one", -17.2, 0, 0, 4]], "earR": [["one", -17.2, 0, 0, 4]]}
+  },
+  "peek": {
+    "label": "Peek around",
+    "dur": 2.6,
+    "pose": {"mc": 0.7, "ringOp": 0.12},
+    "tracks": {"yaw": [[0, 0], [0.35, -0.28, "out"], [1.0, -0.28], [1.35, 0.28, "io"], [2.0, 0.28], [2.4, 0, "io"]], "gx": [[0, 0], [0.3, -10, "out"], [1.0, -10], [1.3, 10, "io"], [2.0, 10], [2.35, 0, "io"]], "rot": [[0, 0], [0.35, -5, "out"], [1.0, -5], [1.35, 5, "io"], [2.0, 5], [2.4, 0, "io"]], "earL": [[0, 0], [0.3, 14, "back"], [0.6, 0], [2.6, 0]], "earR": [[0, 0], [1.3, 0], [1.6, -14, "back"], [1.9, 0], [2.6, 0]], "eyeSize": [[0, 1], [0.35, 1.12, "out"], [2.0, 1.12], [2.4, 1]]}
+  },
+  "yawn": {
+    "label": "Big yawn",
+    "dur": 3.2,
+    "pose": {"blink": 0, "mw": 20, "mc": -0.1, "blush": 0.55, "ringOp": 0.12},
+    "tracks": {"eyeL": [[0, "open"], [0.45, "closed"], [2.5, "open"]], "eyeR": [[0, "open"], [0.45, "closed"], [2.5, "open"]], "mo": [[0, 0], [0.5, 0.25], [1.2, 0.95, "out"], [1.9, 0.9], [2.3, 0, "in"], [2.55, 0.18], [2.75, 0], [2.95, 0.12], [3.2, 0]], "mw": [[0, 18], [1.2, 30], [1.9, 30], [2.3, 18]], "hy": [[0, 0], [1.2, -9, "out"], [1.9, -9], [2.4, 2, "io"], [3.2, 0]], "rot": [[0, 0], [1.2, -6, "out"], [1.9, -6], [2.4, 0, "io"]], "sq": [[0, 0], [1.2, 0.07, "out"], [1.9, 0.07], [2.3, -0.03], [2.6, 0]], "earL": [[0, 0], [1.2, -10], [1.9, -10], [2.4, 0]], "earR": [[0, 0], [1.2, 10], [1.9, 10], [2.4, 0]]}
+  },
+  "wiggle": {
+    "label": "Ear wiggle",
+    "dur": 2.0,
+    "pose": {"eyeL": "happy", "eyeR": "happy", "blink": 0, "mc": 1, "mo": 0.12, "mw": 26, "blush": 0.8, "ringOp": 0.12},
+    "tracks": {"earL": [[0, 0], [0.15, 18], [0.3, -6], [0.45, 18], [0.6, -6], [0.75, 18], [0.9, -6], [1.05, 18], [1.2, -6], [1.35, 14], [1.6, 0]], "earR": [[0, 0], [0.15, 6], [0.3, -18], [0.45, 6], [0.6, -18], [0.75, 6], [0.9, -18], [1.05, 6], [1.2, -18], [1.35, -14], [1.6, 0]], "hy": [[0, 0], [0.3, -4], [0.6, 0], [0.9, -4], [1.2, 0], [2.0, 0]], "sq": [[0, 0], [0.15, -0.03], [0.3, 0.02], [0.45, -0.03], [0.6, 0.02], [0.75, -0.03], [0.9, 0.02], [1.2, 0]]}
+  },
+  "hello": {
+    "label": "Little wave",
+    "dur": 2.8,
+    "pose": {"eyeL": "happy", "eyeR": "happy", "blink": 0, "mc": 1, "mo": 0.3, "mw": 30, "tongue": 0.8, "blush": 0.75, "ringOp": 0.12},
+    "tracks": {"paw": [[0, 0], [0.35, 1, "out"], [2.3, 1], [2.7, 0, "in"]], "pawX": [[0, 104], [0.45, 112], [0.7, 96, "io"], [0.95, 122, "io"], [1.2, 96, "io"], [1.45, 122, "io"], [1.7, 96, "io"], [1.95, 108, "io"]], "rot": [[0, 0], [0.35, 6, "out"], [2.3, 6], [2.7, 0]], "hy": [[0, 0], [0.35, -4, "out"], [2.3, -4], [2.7, 0]], "earL": [[0, 0], [0.35, -6], [2.3, -6], [2.7, 0]], "earR": [[0, 0], [0.35, 8], [2.3, 8], [2.7, 0]], "pawY": [[0, -20], [0.35, -55, "out"], [2.3, -55], [2.7, -20, "in"]]}
+  },
+  "sneeze": {
+    "label": "Achoo!",
+    "dur": 2.6,
+    "pose": {"blink": 0, "mw": 16, "ringOp": 0.12},
+    "tracks": {"eyeL": [[0, "open"], [0.35, "squint"], [1.45, "closed"], [1.9, "open"]], "eyeR": [[0, "open"], [0.35, "squint"], [1.45, "closed"], [1.9, "open"]], "mo": [[0, 0], [0.3, 0.3, "out"], [0.6, 0.15], [0.85, 0.45, "out"], [1.1, 0.5], [1.2, 0.1, "in"], [1.6, 0], [2.6, 0]], "mc": [[0, 0.5], [1.1, 0.2], [1.2, -0.2], [1.6, 0.8], [2.6, 0.8]], "hy": [[0, 0], [0.3, -4], [0.6, -2], [1.1, -11, "out"], [1.22, 9, "in"], [1.45, 2, "out"], [1.7, 0]], "rot": [[0, 0], [1.1, -7, "out"], [1.22, 5, "in"], [1.6, -4], [1.85, 3], [2.1, 0]], "sq": [[0, 0], [1.1, 0.06, "out"], [1.22, -0.12, "in"], [1.45, 0.03], [1.7, 0]], "earL": [[0, 0], [1.1, 10], [1.22, -18], [1.6, 0]], "earR": [[0, 0], [1.1, -10], [1.22, 18], [1.6, 0]], "blush": [[0, 0.35], [1.22, 0.35], [1.6, 1], [2.6, 0.6]]}
+  },
+  "blep": {
+    "label": "Blep",
+    "dur": 2.4,
+    "pose": {"mouth": "w", "mc": 0.6, "blush": 0.6, "ringOp": 0.12},
+    "tracks": {"rot": [[0, 0], [0.3, -7, "back"], [2.0, -7], [2.4, 0, "io"]], "gx": [[0, 0], [0.3, 3], [2.0, 3], [2.4, 0]], "gy": [[0, 0], [0.3, 4], [2.0, 4], [2.4, 0]], "eyeSize": [[0, 1], [0.3, 1.08], [2.0, 1.08], [2.4, 1]]},
+    "fx": ["tongueout"]
+  },
+  "doze": {
+    "label": "Nod off, jolt awake",
+    "dur": 4.0,
+    "pose": {"mc": 0.3, "mw": 16, "ringOp": 0.12},
+    "tracks": {"lid": [[0, 0], [0.8, 0.45, "io"], [1.3, 0.3], [2.4, 0.95, "in"], [2.75, 0.95], [2.85, 0, "out"], [4, 0]], "hy": [[0, 0], [0.8, 4], [1.3, 2], [2.4, 11, "in"], [2.75, 11], [2.9, -9, "out"], [3.3, 0, "io"]], "rot": [[0, 0], [0.8, 4], [1.3, 2], [2.4, 9, "in"], [2.75, 9], [2.9, -2, "out"], [3.3, 0]], "earL": [[0, 0], [2.4, -8], [2.75, -8], [2.9, 18, "back"], [3.4, 0]], "earR": [[0, 0], [2.4, 8], [2.75, 8], [2.9, -18, "back"], [3.4, 0]], "eyeSize": [[0, 1], [2.75, 1], [2.9, 1.3, "out"], [3.6, 1]], "blink": [[0, 0], [3.6, 1, "step"]], "gx": [[0, 0], [2.9, 0], [3.05, -6], [3.3, 6], [3.6, 0]]}
+  },
+  "bop": {
+    "label": "Head bop",
+    "dur": 3.0,
+    "pose": {"eyeL": "closed", "eyeR": "closed", "blink": 0, "mc": 0.9, "mw": 20, "mo": 0.05, "blush": 0.7, "ringOp": 0.12},
+    "tracks": {"rot": [[0, 0], [0.25, -7, "out"], [0.5, 0, "in"], [0.75, 7, "out"], [1.0, 0, "in"], [1.25, -7, "out"], [1.5, 0, "in"], [1.75, 7, "out"], [2.0, 0, "in"], [2.25, -7, "out"], [2.5, 0, "in"]], "hy": [[0, 0], [0.25, -6, "out"], [0.5, 0, "in"], [0.75, -6, "out"], [1.0, 0, "in"], [1.25, -6, "out"], [1.5, 0, "in"], [1.75, -6, "out"], [2.0, 0, "in"], [2.25, -6, "out"], [2.5, 0, "in"]], "sq": [[0, 0], [0.25, -0.02], [0.5, 0.03], [0.75, -0.02], [1.0, 0.03], [1.25, -0.02], [1.5, 0.03], [1.75, -0.02], [2.0, 0.03], [2.25, -0.02], [2.5, 0]], "earL": [[0, 0], [0.25, 8], [0.75, -8], [1.25, 8], [1.75, -8], [2.25, 8], [2.6, 0]], "earR": [[0, 0], [0.25, 8], [0.75, -8], [1.25, 8], [1.75, -8], [2.25, 8], [2.6, 0]]}
+  }
+}
