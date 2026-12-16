@@ -100,8 +100,9 @@ Conservative serialized snapshot/output ceilings use the largest escaped ID and
 full integer widths; over-budget inputs refuse before replay, even if their
 actual serialization might fit. Exact serialization limits are rechecked before
 publication. Work units conservatively bound state traversal, not elapsed time.
-Unscored records unreferenced by retained episodes are pruned only on record
-pressure; scored records are not silently dropped. These constraints can refuse
+All distinct served IDs count against the record ceiling, even if unscored and
+unreferenced after eviction. Revision high-water marks are never pruned; exports
+exceeding that budget refuse before replay. These constraints can refuse
 otherwise structurally valid exports; callers must explicitly export less data,
 not silently truncate. The per-revision outcome bound exceeds the row ceiling
 and is defense-in-depth, tested with a reduced internal limit.

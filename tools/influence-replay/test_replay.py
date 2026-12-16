@@ -216,14 +216,26 @@ class ReplayTests(unittest.TestCase):
             with self.assertRaises(m.Refusal):
                 m.replay(loaded)
 
-    def test_record_pruning_and_scored_record_limit(self):
+    def test_revision_history_survives_eviction_or_refuses_record_pressure(self):
+        rows = [header([candidate("old", 2)]), served(items=[candidate("old", 2)])]
+        rows += [served(i, [candidate("new")]) for i in range(2, 258)]
+        result = json.loads(m.replay(self.load(rows)))
+        self.assertEqual(result["snapshot"]["records"]["old"]["revision"], 2)
+        self.refuses(rows + [served(258, [candidate("old", 1)])], "stale_revision")
+        rows[0] = header([candidate("old", 1)])
+        self.refuses(rows, "stale_revision")
+        # Production-limit regression from independent review: old unscored
+        # revision history must not disappear under distinct-record pressure.
+        pressure = [header([candidate("old", 1)]), served(items=[candidate("old", 2)])]
+        for i in range(2, 258):
+            pressure.append(served(i, [candidate(f"r{i}-{j}") for j in range(8)]))
+        self.refuses(pressure, "record_limit")
+        self.refuses(pressure + [served(258, [candidate("old", 1)]),
+                                 feedback(258, "old", 1)], "record_limit")
         with patch.object(m, "MAX_RECORDS", 2), patch.object(m, "MAX_EPISODES", 1):
-            rows = [header([candidate("c")]), served(items=[candidate("a"), candidate("b")]),
-                    served(2, [candidate("c")])]
-            result = json.loads(m.replay(self.load(rows)))
-            self.assertEqual(set(result["snapshot"]["records"]), {"c"})
-            rows[2:2] = [feedback(key="a"), feedback(key="b")]
-            self.refuses(rows, "record_limit")
+            exact = [header(), served(items=[candidate("a"), candidate("b")])]
+            m.replay(self.load(exact))
+            self.refuses(exact + [served(2, [candidate("c")])], "record_limit")
 
     def test_atomic_output_and_input_aliases(self):
         output = self.root / "result"

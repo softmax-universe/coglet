@@ -112,7 +112,8 @@ def load(path):
     # Preflight finite work, state and serialized output budgets before replay.
     ids = {item["id"] for row in rows[1:] if row["type"] == "served"
            for item in row["candidates"]}
-    entries = min(len(ids), MAX_RECORDS)
+    require(len(ids) <= MAX_RECORDS, "record_limit")
+    entries = len(ids)
     episode_sizes = sorted((len(row["candidates"]) for row in rows[1:]
                             if row["type"] == "served"), reverse=True)[:MAX_EPISODES]
     retained = sum(episode_sizes)
@@ -151,10 +152,8 @@ def replay(rows):
             if len(episodes) > MAX_EPISODES:
                 evicted = next(iter(episodes))
                 del episodes[evicted]
-            if len(records) > MAX_RECORDS:
-                referenced = {key for e in episodes.values() for key in e["served"]}
-                records = {key: t for key, t in records.items()
-                           if t["count"] or key in referenced}
+            # Keep every revision high-water mark for this bounded export.
+            # Eviction discards episode bindings, never record revision history.
             require(len(records) <= MAX_RECORDS, "record_limit")
         else:
             require(episode in episodes, "evicted" if episode <= evicted else "unknown_episode")
