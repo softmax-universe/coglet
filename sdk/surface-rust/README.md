@@ -3,6 +3,15 @@
 Reference Rust SDK core for the Coglet surface protocol (spec-v0, protocol 0.1).
 Not published. Transport adapters live in `src/transport.rs`; this crate is the core.
 
+## Caller-owned memory presentation
+
+The optional [witnessed/shared memory-view projection](MemoryViewProjection.md)
+filters already-authorized metadata by direct witnesses and current Shared groups.
+It is advisory, not an authorization boundary; all supplied input must be
+caller-authorized, even records excluded from the result. Run the offline
+Ann/Bob/Cy departure example with
+`cargo run --locked -p coglet-surface-rust --example memory_view_projection`.
+
 ## Use
 
 ```rust
