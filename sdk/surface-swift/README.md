@@ -377,6 +377,28 @@ may select none. Temporary accounting state is bounded; caller input allocations
 remain the caller's responsibility. Refusal throws without partial results or
 retained state. Replay of the same supplied values produces the same report.
 
+## History-driven tool/skill deferral (optional local utility)
+
+`ToolDeferral.project` reuses the revision-pinned `ToolCatalogProjector`. Zero-use
+tools and skills over a caller-owned complete `[start, end)` window become
+names-only stubs; requested IDs load the original snapshot bytes. The returned
+ledger reports per-ID supplied-count overhead saved for a caller-owned
+trace/spend record. Recording is explicit and external: this API never writes
+`SurfaceLedgerStore`, invents provider savings, changes grants, or mutates the
+catalog.
+
+```swift
+let result = try ToolDeferral.project(
+    catalog: catalog, revision: 7, window: window, history: history)
+assert(result.ledger.tools.contains { $0.toolID == "read:v1" && $0.deferred })
+let loaded = try ToolDeferral.load(catalog: catalog, revision: 7, requestedIDs: ["read:v1"])
+```
+
+This example is executable in `ToolDeferralTests`. Counts are caller-supplied;
+`measuredProviderSavings` is always nil. Missing or incomplete history keeps
+every schema full. Replay of the same snapshot, window and history yields the
+same projection and ledger and leaves catalog bytes unchanged.
+
 ## Caller-owned attention context
 
 `AttentionContext` is a pure local value, separate from `SurfaceSession`. The
@@ -456,3 +478,47 @@ runs 20 consecutive full registries under two owned CPU burners, recording every
 JUnit result, runner/head identity and measured child CPU time in
 `target/swift-readiness/`. Both run in the nonrequired `surface-readiness` workflow;
 repetition is deliberately absent from required checks.
+
+### Offline SkillCapsule trials
+
+`SkillCapsule` compiles a caller-supplied successful annotated FactoryRuntime
+archive into a local deterministic replay. The archive has `sourceSkill`
+(`sha256:<64 lowercase hex>`), `parameters` (named string/boolean/safe-integer
+slots), `bindings`, `steps`, and `residual`. Each step has a `region` with `op`,
+`args`, `pre`, `post`, and `writes`, plus `recorded: {args,before,after}` snapshots.
+Expressions have exactly one tag: `param`, `state` (path array), `literal` (any
+JSON), or `record` (named expressions). Guards are `{path,equals}` and writes
+are `{path,value}`. Residual is `{op:"llm.complete",instructions:"..."}`.
+
+```swift
+import Foundation
+import CogletSurface
+
+// archivedTrace: Data from your retained successful annotated recording.
+let capsule = try SkillCapsule.compile(recorded: archivedTrace)
+let result = try capsule.replay(
+    params: Data(#"{"item":"birch"}"#.utf8),
+    initialState: Data(#"{"available":"birch","selected":null,"staged":null,"ready":true}"#.utf8))
+print(result.status, result.actions.count)
+// result.state and each action.args are independent canonical JSON Data.
+// result.residual, if present, is handoff data for the caller to inspect.
+```
+
+The complete executable archive/example is `testPublicOfflineUsage` in
+[SkillCapsuleTests.swift](Tests/CogletSurfaceTests/SkillCapsuleTests.swift).
+Replay commits each region atomically; every write RHS and action argument reads
+that region's entry snapshot. A failed guard or expanded value preserves the
+entry state and produces only residual data, retaining earlier successful actions.
+No operation or model request is dispatched. Digests identify canonical JSON
+content, not signatures, authenticity, grants, or installation authority.
+
+Inputs and expanded JSON values are limited to 65536 bytes, JSON depth to 128,
+expression depth to 16, paths to 16 components, parameters to 32, regions to
+2...64, and each pre/post/write list to 1...32. Instructions must be nonblank and
+at most 4000 UTF-16 units. Unknown fields, unused slots, duplicate decoded keys,
+invalid UTF-8/surrogates, and ungrounded or discontinuous recordings throw.
+Unicode keys and string values retain byte identity; canonical hashes sort keys
+by UTF-16 and use Node JSON number spelling. Integer parameters must be exact
+safe integers in the source token, including decimal/exponent forms; tokens that
+would round from a fractional or unsafe integer value are refused. Booleans and
+numbers remain distinct. This API adds no wire format or admission mechanism.

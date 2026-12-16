@@ -534,9 +534,9 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         let status = candidates.firstMatch
         try assertStatusMenuRoute(XCTUnwrap(try freshProbe("menu-before-open")).probe, open: false)
         let ids = ["menu.open_face", "menu.open_chat", "menu.open_voice", "menu.commands",
-            "menu.settings", "menu.check_updates", "menu.about", "menu.quit"]
+            "menu.settings", "menu.permissions", "menu.about", "menu.quit"]
         let expecting = Dictionary(uniqueKeysWithValues: ids.map {
-            ($0, (role: "button", verbs: ["press"], sensitive: $0 == "menu.check_updates" || $0 == "menu.quit"))
+            ($0, (role: "button", verbs: ["press"], sensitive: $0 == "menu.quit"))
         })
         status.click()
         let menu = app.menus.containing(.menuItem, identifier: "menu.open_chat").firstMatch
@@ -548,12 +548,11 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         let hierarchy = XCTAttachment(string: menu.debugDescription)
         hierarchy.name = "menu-bar-open-native-hierarchy"; hierarchy.lifetime = .keepAlways; add(hierarchy)
         func census(_ tag: String) throws {
-            // Disabled informational rows belong to the native menu. AppKit can
-            // also expose its named separators as AXMenuItems.
-            let info = ["status", "hotkey", "hub", "voice", "runtime"].map { "menu.info." + $0 }
-            let separators = ["menu.open_face", "menu.commands", "menu.quit"]
+            // AppKit can expose named separators as AXMenuItems. The onboarding
+            // fixture lacks required permissions, so its one top row is actionable.
+            let separators = ["action", "menu.commands", "menu.quit"]
                 .map { "menu.separator." + $0 }.filter { menu.menuItems[$0].exists }
-            let rows = (info + separators).map { MCPNativeControlCensus.Node(id: $0, role: "menuItem", enabled: false) }
+            let rows = separators.map { MCPNativeControlCensus.Node(id: $0, role: "menuItem", enabled: false) }
             let result = try XCTUnwrap(try captureCoverage(scope: menu, owner: "menu_bar", route: "menu", tag: tag,
                 sentinel: menu.menuItems["menu.open_chat"], anchors: ids, expecting: expecting,
                 types: coverageTypes + [.menuItem], nativeMenuRows: rows))
@@ -562,7 +561,7 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
             for entry in result.entries {
                 let item = menu.menuItems[entry.id]
                 XCTAssertTrue(item.exists, entry.id)
-                XCTAssertEqual(item.isEnabled, entry.id != "menu.check_updates", entry.id)
+                XCTAssertTrue(item.isEnabled, entry.id)
                 XCTAssertEqual(entry.enabled, item.isEnabled, entry.id)
             }
         }
@@ -570,13 +569,13 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         let opened = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         opened.name = "native-status-menu-open"; opened.lifetime = .keepAlways; add(opened)
         // Move the pointer without clicking, then witness AppKit's own highlight.
-        menu.menuItems["menu.open_face"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).hover()
-        XCTAssertEqual(try XCTUnwrap(try freshProbe("menu-hover-face")).probe.statusMenuHighlight, "menu.open_face")
+        menu.menuItems["menu.open_voice"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).hover()
+        XCTAssertEqual(try XCTUnwrap(try freshProbe("menu-hover-voice")).probe.statusMenuHighlight, "menu.open_voice")
         let hovered = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         hovered.name = "native-status-menu-hover"; hovered.lifetime = .keepAlways; add(hovered)
 
-        app.typeKey(.downArrow, modifierFlags: [])
-        XCTAssertEqual(try XCTUnwrap(try freshProbe("menu-down-to-chat")).probe.statusMenuHighlight, "menu.open_chat")
+        app.typeKey(.upArrow, modifierFlags: [])
+        XCTAssertEqual(try XCTUnwrap(try freshProbe("menu-up-to-chat")).probe.statusMenuHighlight, "menu.open_chat")
         app.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(app.dialogs["Softmax Conversation"].waitForExistence(timeout: 5))
         // NSStatusItem retains its AX menu even after tracking ends.
