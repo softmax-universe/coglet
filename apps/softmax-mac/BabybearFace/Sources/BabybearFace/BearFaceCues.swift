@@ -10,7 +10,7 @@ import Foundation
 /// call it while computing its model.
 public final class BearFaceCues {
     public struct Input {
-        public var phase: VoicePhase
+        public var phase: BearVoicePhase
         /// The remote presence state for this session's face (hub `presence.watch`), if any.
         public var presence: String?
         public var mood: String?
@@ -21,7 +21,7 @@ public final class BearFaceCues {
         public var remoteBeat: BearBeat?
         /// Text only is on: the bear is quiet (eating a popsicle) instead of listening.
         public var textOnly: Bool
-        public init(phase: VoicePhase, presence: String? = nil, mood: String? = nil, replyText: String? = nil,
+        public init(phase: BearVoicePhase, presence: String? = nil, mood: String? = nil, replyText: String? = nil,
                     replyStarted: Date? = nil, replyFinal: Bool = false, remoteBeat: BearBeat? = nil, textOnly: Bool = false) {
             self.phase = phase; self.presence = presence; self.mood = mood; self.replyText = replyText
             self.replyStarted = replyStarted; self.replyFinal = replyFinal; self.remoteBeat = remoteBeat; self.textOnly = textOnly
@@ -30,11 +30,11 @@ public final class BearFaceCues {
 
     /// A hub beat this close after a local one of the same name is the same event (hub reply beats).
     public static let duplicateWindow = 3.0
-    static let asleepish: Set<VoicePhase> = [.asleep, .connecting, .offline, .permission]
-    static let awake: Set<VoicePhase> = [.listening, .holding]
+    static let asleepish: Set<BearVoicePhase> = [.asleep, .connecting, .offline, .permission]
+    static let awake: Set<BearVoicePhase> = [.listening, .holding]
 
     private var seq = 0
-    private var lastPhase: VoicePhase?
+    private var lastPhase: BearVoicePhase?
     private var replyKey: Date?
     private var remoteSeq: Int?
     private var played: [String: Date] = [:]
