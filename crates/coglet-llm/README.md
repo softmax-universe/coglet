@@ -1,5 +1,29 @@
 # LLM gateway
 
+## Bounded WAV transcription transport
+
+`wav_transcriber::WavTranscriber::new(WavTranscriberConfig { endpoint, model,
+secret_name, max_wav_bytes, timeout }, host_secret_store)` creates a reusable
+blocking client. Call `transcribe(&wav_bytes)` on a bounded blocking worker.
+The trusted server supplies all configuration; never accept URLs, models or
+credential selectors from a browser. Credentials use the existing `http::SecretStore`
+and are resolved per call. HTTPS is required except literal loopback HTTP fixtures.
+
+The transport sends one OpenAI-compatible multipart transcription request with
+`file=audio.wav`, `model`, and `response_format=json`. It validates RIFF lengths,
+chunk bounds and nonempty PCM/IEEE-float WAV data before resolving credentials.
+Input is capped at 25 MiB (configurable downward), the total HTTP deadline at
+60 seconds, the JSON receipt at 64 KiB and returned UTF-8 `text` at 4096 bytes.
+Blank/malformed/oversized replies are refused, not truncated. Redirects, retries
+and ambient proxies are disabled; errors omit URLs, secrets and provider bodies.
+The host secret store must itself bound credential lookup. No logging is added.
+
+This is transport only: the embedding host owns authorization to disclose audio,
+admission, concurrency, spend and product/macOS PTT wiring. A failed request may
+already have incurred spend; do not automatically retry. Offline checks:
+`cargo test --locked -p coglet-llm --lib wav_transcriber` and
+`cargo test --locked -p coglet-llm --test integration wav_transcriber`.
+
 Trusted in-process outbox gateway for the frozen ABI `llm.complete` boundary in
 `spec/capabilities/bindings.md`. This is **not** a new hub RPC or surface action.
 Mock providers remain the default: opening a gateway performs no network I/O.
