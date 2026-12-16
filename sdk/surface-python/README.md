@@ -67,6 +67,51 @@ Reader labels are not authenticated identities; the table is not authority and
 does not enforce visibility or permissions. It has no transport, persistence,
 model calls, ranking, or integration with Surface grants.
 
+## Caller-owned reader perspective
+
+`coglet_surface.reader_perspective` is an optional pure local renderer, imported
+directly without changing the shared package-root exports. It is a behavioral
+port of the Swift `ReaderPerspective` renderer: explicit `{id}` references in
+caller-supplied text are rewritten from one reader's point of view. The caller
+owns the text, the reader ID and the reader-local name bindings.
+
+```python
+from coglet_surface.reader_perspective import (
+    ReaderPerspectiveError, ReaderPerspectiveName, render,
+)
+
+names = [ReaderPerspectiveName('ann', 'Annie')]
+text = '{ann} met {bob}. {bob} thanked {ann}.'
+assert render(text, 'ann', names) == 'You met bob. bob thanked you.'
+assert render(text, 'bob', names) == 'Annie met you. You thanked Annie.'
+assert render('{ann} said "{ann}"', 'r', [('ann', '{r}')]) == '{r} said "{ann}"'
+try:
+    render('{x}', 'r', [('x', 'A'), ('x', 'B')])  # duplicates are refused
+except ReaderPerspectiveError as refusal:
+    assert refusal.reason == 'duplicate_id'
+else:
+    raise AssertionError('expected refusal')
+```
+
+IDs are nonempty, at most 128 UTF-8 bytes and matched on exact bytes (no
+normalization or case folding). Names may be empty, at most 256 bytes. At most
+256 bindings, 16384 input bytes and 65536 output bytes are accepted
+inclusively. `names` must be a list or tuple of `ReaderPerspectiveName` or
+`(id, name)` pairs, never a mapping, so duplicate IDs are refused rather than
+overwritten. Unknown IDs render as themselves. Text inside unescaped double
+quotes (through the closing quote, or end of input) is copied literally; a quote
+is escaped exactly when preceded by an odd backslash run. A reference ends at
+the next `}` and must be nonempty without `{` or `"`; malformed openers are
+copied. Replacement names are opaque, never reparsed or markup-escaped. The
+reader renders as `You` at the start of output or after `. `, `! ` or `? `,
+otherwise `you`. Excess sizes, invalid IDs, duplicates, non-strings and lone
+surrogates raise `ReaderPerspectiveError` (a `ValueError` with a stable
+`reason`); no partial output is returned.
+
+It does no recall, ranking, storage, I/O, model calls or permission checks, and
+reader labels are not authenticated identities or authority. Nothing installs it
+automatically.
+
 ## Supervisor integration
 
 The trusted supervisor owns identity, permitted coglet bindings, grants, the
