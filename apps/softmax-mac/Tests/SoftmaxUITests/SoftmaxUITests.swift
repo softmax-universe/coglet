@@ -1147,6 +1147,8 @@ final class SoftmaxUITests: XCTestCase {
         let face = app.dialogs["Softmax Face"]
         XCTAssertTrue(face.waitForExistence(timeout: 10))
         XCTAssertFalse(face.buttons["Compact Face"].exists)
+        XCTAssertFalse(app.dialogs["Softmax Conversation"].exists)
+        XCTAssertFalse(app.dialogs["softmax.hud"].exists)
         face.buttons["face.open_chat"].click()
         let chat = app.dialogs["Softmax Conversation"]
         XCTAssertTrue(chat.textViews["Message draft"].waitForExistence(timeout: 5))
