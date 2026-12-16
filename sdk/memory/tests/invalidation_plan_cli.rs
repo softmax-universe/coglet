@@ -2,7 +2,7 @@
 #[path = "../examples/invalidation_plan.rs"]
 mod cli;
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::io::Write;
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -311,9 +311,11 @@ fn hard_record_depth_and_byte_boundaries() {
     refuses(&bytes(&v));
     let mut v = empty();
     v["nodes"] = json!((0..258).map(|i| format!("n{i}")).collect::<Vec<_>>());
-    v["edges"] = json!((0..256)
-        .map(|i| link(&format!("n{i}"), &format!("n{}", i + 1), "reachability"))
-        .collect::<Vec<_>>());
+    v["edges"] = json!(
+        (0..256)
+            .map(|i| link(&format!("n{i}"), &format!("n{}", i + 1), "reachability"))
+            .collect::<Vec<_>>()
+    );
     assert!(cli::process(&bytes(&v)).is_ok());
     v["edges"]
         .as_array_mut()

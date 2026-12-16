@@ -1,6 +1,6 @@
 //! Offline ID-only invalidation inspection; see invalidation_plan.md.
 use coglet_memory::invalidation::{self, Edge, Kind, Limits};
-use serde::de::{value::MapAccessDeserializer, DeserializeSeed, MapAccess, SeqAccess, Visitor};
+use serde::de::{DeserializeSeed, MapAccess, SeqAccess, Visitor, value::MapAccessDeserializer};
 use serde::{Deserialize, Deserializer, Serialize};
 use std::fmt;
 use std::io::{Read, Write};
