@@ -684,6 +684,27 @@ mod unix {
         Ok(stream)
     }
 
+    // Wait for readiness rather than adding an unconditional sleep to every
+    // applied/health exchange. The timeout only bounds owned-worker shutdown;
+    // it is not a request deadline and does not change admission capacity.
+    fn wait_listener(listener: &UnixListener) -> std::io::Result<()> {
+        use std::os::fd::AsRawFd;
+        let mut fd = libc::pollfd {
+            fd: listener.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // SAFETY: poll borrows one live descriptor and a valid one-element array.
+        let result = unsafe { libc::poll(&mut fd, 1, 10) };
+        if result < 0 {
+            let error = std::io::Error::last_os_error();
+            if error.kind() != std::io::ErrorKind::Interrupted {
+                return Err(error);
+            }
+        }
+        Ok(())
+    }
+
     /// Each connection has its own thread, bounded at 16. This
     /// pool alone gives revoke NO liveness under ordinary saturation (ADR-0043).
     fn serve_ordinary(
@@ -703,7 +724,7 @@ mod unix {
             {
                 Ok(stream) => stream,
                 Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                    std::thread::sleep(Duration::from_millis(10));
+                    wait_listener(&bound.listener).map_err(|e| e.to_string())?;
                     continue;
                 }
                 Err(error) => {
@@ -753,7 +774,7 @@ mod unix {
             {
                 Ok(stream) => stream,
                 Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                    std::thread::sleep(Duration::from_millis(10));
+                    wait_listener(&bound.listener).map_err(|e| e.to_string())?;
                     continue;
                 }
                 Err(error) => {

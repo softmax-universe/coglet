@@ -242,7 +242,7 @@ func (s *Surface) stopNative() {
 	s.stop()
 }
 func (s *Surface) guard(err *error) {
-	if *err != nil {
+	if *err != nil && !s.closed { // Close released ownership; never abort/save stale state.
 		if e := s.abort(); e != nil {
 			*err = errors.Join(*err, e)
 		}
