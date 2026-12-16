@@ -129,7 +129,7 @@ func recordedObject(raw []byte, keys ...string) (map[string]json.RawMessage, err
 
 // encoding/json replaces malformed UTF-8 and unpaired UTF-16 escapes with U+FFFD;
 // serde_json rejects them. Do not let malformed labels alias a legal U+FFFD label.
-// JSON syntax is subsequently checked by recordedObject.
+// JSON syntax is checked separately by callers.
 func recordedJSONStringsValid(raw []byte) bool {
 	if !utf8.Valid(raw) {
 		return false

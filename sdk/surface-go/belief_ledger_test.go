@@ -317,6 +317,33 @@ func TestBeliefLedgerDensityBoundsAndSnapshotReplay(t *testing.T) {
 			t.Fatal("escaped payload", err)
 		}
 	})
+	t.Run("snapshot Unicode", func(t *testing.T) {
+		var l BeliefLedger
+		beliefAdd(t, &l, BeliefBatch{Observations: []BeliefObservation{beliefClaim("a", "marker", 1)}})
+		for _, tc := range []struct {
+			name, raw string
+			valid     bool
+		}{
+			{"invalid UTF-8", "\xff", false},
+			{"high surrogate", `\ud800`, false},
+			{"low surrogate", `\udc00`, false},
+			{"wrong pair", `\ud800\u0041`, false},
+			{"valid pair", `\ud83d\ude00`, true},
+			{"escaped backslash", `\\ud800`, true},
+			{"replacement rune", "\ufffd", true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				data := bytes.Replace(beliefBytes(t, l), []byte("marker"), []byte(tc.raw), 1)
+				reloaded, err := ReloadBeliefLedger(data)
+				if (err == nil) != tc.valid {
+					t.Fatalf("valid=%v: %v", tc.valid, err)
+				}
+				if !tc.valid && len(reloaded.batches) != 0 {
+					t.Fatal("partial ledger returned")
+				}
+			})
+		}
+	})
 	t.Run("record and edge counts", func(t *testing.T) {
 		var l BeliefLedger
 		b := BeliefBatch{}
