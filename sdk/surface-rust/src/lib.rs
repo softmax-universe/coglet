@@ -25,6 +25,7 @@ pub mod recorded_score;
 pub mod reference;
 pub mod run_compaction;
 pub mod score;
+pub mod skill_capsule;
 pub mod speech;
 pub mod store;
 pub mod surface;
