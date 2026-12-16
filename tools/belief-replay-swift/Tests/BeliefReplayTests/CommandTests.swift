@@ -130,6 +130,19 @@ final class CommandTests: XCTestCase {
         XCTAssertEqual(try command(tooMany).0, 2)
     }
 
+    func testInitialExportNumericTokensAreNotNormalizedBeforeReload() throws {
+        let valid = try input(initial: [batch([observation("a")])])
+        let text = try XCTUnwrap(String(data: valid, encoding: .utf8))
+        for token in ["10.0", "1e1", "-0", "true", "18446744073709551616"] {
+            let changed = text.replacingOccurrences(of: "\"observed_at\":10", with: "\"observed_at\":\(token)")
+            XCTAssertNotEqual(changed, text)
+            let result = try command(Data(changed.utf8))
+            XCTAssertEqual(result.0, 2, token)
+            XCTAssertEqual((result.2["error"] as? [String: Any])?["kind"] as? String, "malformed_input", token)
+            XCTAssertNil(result.2["snapshot"])
+        }
+    }
+
     func testInvalidInitialExportAndMissingCashOutAreTypedRefusals() throws {
         let invalid = try input(initial: [batch([observation("a", verified: true)])])
         let initial = try command(invalid)

@@ -100,5 +100,6 @@ exports, verifies source bytes are unchanged and no extra files are created:
 - `testTypedAbstentionAndConflictPreserveBothSources`
 - `testMalformedUnknownDuplicateAndOversizedInputsNeverReplay`
 - `testInvalidInitialExportAndMissingCashOutAreTypedRefusals`
+- `testInitialExportNumericTokensAreNotNormalizedBeforeReload`
 
 These tests exercise a local utility, not a Hub, live sensor, or authority boundary.

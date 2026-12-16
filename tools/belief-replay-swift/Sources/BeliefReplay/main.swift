@@ -153,9 +153,15 @@ private struct Members {
             } while true
         }
         if bytes[pos] == 34 { _ = try string(); return }
+        if bytes[pos...].starts(with: [110, 117, 108, 108]) { pos += 4; return }
         let start = pos
-        while pos < bytes.count && ![9, 10, 13, 32, 44, 93, 125].contains(bytes[pos]) { pos += 1 }
-        guard pos > start else { throw InputFailure.malformed }
+        while pos < bytes.count, (48...57).contains(bytes[pos]) { pos += 1 }
+        // Preserve the SDK snapshot's unsigned-integer token contract before
+        // Codable can normalize 1.0 or 1e0 to an integer during re-encoding.
+        guard pos > start, pos - start == 1 || bytes[start] != 48,
+              UInt64(String(decoding: bytes[start..<pos], as: UTF8.self)) != nil else {
+            throw InputFailure.malformed
+        }
     }
 }
 
