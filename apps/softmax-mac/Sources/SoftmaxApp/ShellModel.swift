@@ -201,6 +201,27 @@ final class ShellModel: ObservableObject {
     }
     var onTalkChange: (() -> Void)?
     var routePermissions: (() -> Void)?
+    var routeConnections: (() -> Void)?
+    @Published private(set) var conversationTurns: [String] = []
+    @Published private(set) var sendingText = false
+    @Published private(set) var textSendError: String?
+    var routerConnected: Bool { hubConnection?.state == .connected }
+    var canSendText: Bool { routerConnected && runtime.canSubmitTranscript && !sendingText }
+
+    func submitText(_ draft: String) async -> Bool {
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, canSendText else { return false }
+        sendingText = true; textSendError = nil
+        defer { sendingText = false }
+        let accepted = await runtime.submitTranscript(text, generation: runtime.generation)
+        guard accepted else {
+            textSendError = "Message not sent — check Runtime & logs in Settings."
+            return false
+        }
+        conversationTurns.append(text)
+        if conversationTurns.count > 100 { conversationTurns.removeFirst() }
+        return true
+    }
     /// Runtime/Face installs the actual synchronous playback stop before speaking.
     var stopFacePlayback: (() -> Void)?
     @discardableResult

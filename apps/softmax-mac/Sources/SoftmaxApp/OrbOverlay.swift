@@ -189,14 +189,19 @@ struct ConversationView: View {
     @State private var draft = ""
     @FocusState private var draftFocused: Bool
 
+    private func sendDraft() {
+        let submitted = draft
+        Task { @MainActor in
+            if await model.submitText(submitted), draft == submitted { draft = "" }
+        }
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 HStack {
-                    CogletPresenceView(host: model.faceHost)
-                        .frame(width: 100, height: 100)
                     VStack(alignment: .leading) {
-                        Text("Coglet").font(.title2)
+                        Text("Cogent").font(.title2)
                         Text(model.state.rawValue.capitalized)
                     }
                     Spacer()
@@ -206,9 +211,33 @@ struct ConversationView: View {
                             .init(id: "chat.hide_orb", title: "Hide orb") { model.orbEnabled = false }
                         ], failure: model.appControlFailure).fixedSize()
                 }
-                Text("Draft a message. Text sending is not available yet.")
+                if !model.routerConnected {
+                    HStack {
+                        Text("Router offline").font(.callout)
+                        CogletButton("Pair in Settings…", id: "chat.pair_router", registry: model.appControls,
+                            window: "chat", route: "chat", failure: model.appControlFailure) {
+                                model.routeConnections?()
+                            }
+                    }
+                } else if !model.runtime.canSubmitTranscript {
+                    CogletButton("Runtime unavailable — Open Settings…", id: "chat.runtime_settings",
+                        registry: model.appControls, window: "chat", route: "chat",
+                        failure: model.appControlFailure) { model.routeConnections?() }
+                }
+                ForEach(Array(model.conversationTurns.enumerated()), id: \.offset) { _, text in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("You").font(.caption).foregroundStyle(.secondary)
+                        Text(text).textSelection(.enabled)
+                    }
+                }
+                if let error = model.textSendError { Text(error).modifier(SoftmaxErrorText()) }
                 TextEditor(text: $draft).accessibilityLabel("Message draft").focused($draftFocused)
-                    .frame(minHeight: 100)
+                    .frame(minHeight: 72)
+                    .onKeyPress(.return, phases: .down) { press in
+                        guard !press.modifiers.contains(.shift) else { return .ignored }
+                        sendDraft()
+                        return .handled
+                    }
                     .coglet(id: "chat.draft", registry: model.appControls, window: "chat", route: "chat", role: "text_editor",
                         label: "Message draft", verbs: ["type_text"], value: {
                             .map([.init("kind", .text("text")), .init("value", .text(draft))])
@@ -221,7 +250,8 @@ struct ConversationView: View {
                             draft = text
                         })
                 CogletButton("Send", id: "chat.send", registry: model.appControls, window: "chat", route: "chat",
-                    failure: model.appControlFailure) {}.disabled(true)
+                    adapterSynchronous: false, failure: model.appControlFailure) { sendDraft() }
+                    .disabled(!model.canSendText || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 Divider()
                 Text("Push-to-talk · \(model.hotkeyName)")
                 HStack {
@@ -237,23 +267,34 @@ struct ConversationView: View {
                                 if model.toggleMode { model.ptt.handle(.release) }
                             }
                         }
-                    CogletButton("Stop", id: "chat.voice.stop", registry: model.appControls, window: "chat", route: "chat",
-                        failure: model.appControlFailure) { model.faceHost.cancel() }
+                    if model.state == .listening || model.state == .speaking {
+                        CogletButton("Stop", id: "chat.voice.stop", registry: model.appControls, window: "chat", route: "chat",
+                            failure: model.appControlFailure) { model.faceHost.cancel() }
+                    }
                 }
-                MicrophoneControls(model: model, window: "chat", route: "chat", idPrefix: "chat.voice")
-                Text(model.hubStatus).font(.caption).foregroundStyle(.secondary)
+                if model.permissions.microphone != .granted {
+                    ConversationMicrophonePrompt(model: model)
+                }
             }.padding(20)
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
-private struct CogletPresenceView: View {
-    @ObservedObject var host: FaceHost
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.softmaxFreezeMotion) private var freezeMotion
+private struct ConversationMicrophonePrompt: View {
+    @ObservedObject var model: ShellModel
     var body: some View {
-        BabybearPresence(host: host, visible: true)
-            .accessibilityElement().accessibilityLabel("Coglet, \(host.driver.state.label)")
+        HStack {
+            Text("Microphone access needed").font(.callout)
+            if model.permissions.microphone == .notDetermined {
+                CogletAsyncButton("Allow Microphone", id: "chat.voice.allow_microphone", registry: model.appControls,
+                    window: "chat", route: "chat", sensitive: true,
+                    failure: model.appControlFailure) { context in try await model.requestMicrophone(context: context) }
+            } else {
+                CogletButton("Microphone Settings", id: "chat.voice.microphone_settings", registry: model.appControls,
+                    window: "chat", route: "chat", sensitive: true, adapterSynchronous: false,
+                    failure: model.appControlFailure) { model.openPrivacy("Privacy_Microphone") }
+            }
+        }
     }
 }
 

@@ -484,14 +484,16 @@ private final class HelperExitRelay: @unchecked Sendable {
         do { try await executor.stop(); await extensionTeardownTask?.value; state = .stopped; coglets = coglets.map { .init(id: $0.id, version: $0.version, status: .stopped) } }
         catch { await extensionTeardownTask?.value; fail(error) }
     }
-    public func submitTranscript(_ text: String, generation expected: UInt64) async {
-        guard !isTerminating, state == .running, !busy, generation == expected else { return }
+    public var canSubmitTranscript: Bool { !isTerminating && state == .running && !busy && browserMailbox?.schedulerBound != true }
+    @discardableResult
+    public func submitTranscript(_ text: String, generation expected: UInt64) async -> Bool {
+        guard !isTerminating, state == .running, !busy, generation == expected else { return false }
         let outputEpoch = output.epoch
         if browserMailbox?.schedulerBound == true {
             // Supersede/clean the scheduled attempt, but never let delayed
             // output from its provisioned stream borrow a local turn's token.
             browserMailbox?.openTurn()
-            return
+            return false
         }
         // An installed stream is bound to ONE original lifetime. Replacing the
         // mailbox turn would kill it before its first ordinary observation.
@@ -501,8 +503,13 @@ private final class HelperExitRelay: @unchecked Sendable {
             try refreshAppSurface()
             await refreshExtensionSurfaces()
             let received = try await executor.transcript(text, generation: expected, outputEpoch: outputEpoch)
-            if generation == expected { deliver(received) }
-        } catch { if generation == expected { haltForFault(); detachAppSurface(); try? await executor.stop(); fail(error) } }
+            guard generation == expected else { return false }
+            deliver(received)
+            return true
+        } catch {
+            if generation == expected { haltForFault(); detachAppSurface(); try? await executor.stop(); fail(error) }
+            return false
+        }
     }
     /// Uses the installed SDK operation/grant set; missing speech.session/work
     /// support is unavailable, never permission for a direct native executor.
