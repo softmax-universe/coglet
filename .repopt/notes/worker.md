@@ -5,7 +5,6 @@
 - Browser containment/registration and speech ownership grant no execution/provider-disclosure consent. Independent exact-request WAL grants require rechecks at effect/snapshot materialization and final provider polls. Queued `URLSessionWebSocketTask.send` lacks per-Pending final-writer custody. Rust/local-socket proof cannot lift RuntimeHost's unqualified installed-provider-join refusal.
 - Signing: distinguish login, secret-read ceiling, item-read gates before authentication retries. Public/private pins fail closed; use authorized owner/broker, never print keys, require explicit rotation authority. Source-pin landing != signed-release qualification. Three escalation observations: quiz ledger/[PR483 review](https://github.com/softmax-universe/coglet/pull/483#issuecomment-7455731090).
 - Keep `MAX_WORK_RECOVERY_BYTES` finite; test exact/over-limit offline-reader/verifier framing. Original signed-install/history bindings may exceed ordinary 1MiB service-config limits: never truncate custody, loosen ordinary Work framing or substitute caller claims.
-- Qualification artifacts: PR comments/card attachments, not trailing commits invalidating reviewed-head CI. Preserve `passed`/`weak-evidence`/`rejected` ideas; out-of-scope work uses `repopt idea new`/`repopt propose new`, not unrelated PRs.
 
 ## Verification and CI
 
