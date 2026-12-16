@@ -405,9 +405,11 @@ fn fifty_episodes_preserve_text_provenance_and_authorized_set() {
         l.record_outcome(51, "b-good", 1, 900),
         Err(InfluenceError::NotServed)
     );
-    assert!(!String::from_utf8(l.encode().unwrap())
-        .unwrap()
-        .contains("runbook"));
+    assert!(
+        !String::from_utf8(l.encode().unwrap())
+            .unwrap()
+            .contains("runbook")
+    );
 }
 
 #[test]
@@ -474,9 +476,10 @@ fn exact_id_and_outcome_bounds_extreme_integer_arithmetic() {
     l.serve(1, &[cand(&id, u64::MAX)]).unwrap();
     let bytes = l.encode().unwrap();
     assert!(l.serve(2, &[cand(&(id.clone() + "x"), 1)]).is_err());
-    assert!(l
-        .record_outcome(1, &"x".repeat(MAX_ID_BYTES + 1), 1, 0)
-        .is_err());
+    assert!(
+        l.record_outcome(1, &"x".repeat(MAX_ID_BYTES + 1), 1, 0)
+            .is_err()
+    );
     assert_eq!(l.encode().unwrap(), bytes);
     assert_eq!(boosted_score(u64::MAX, i64::MAX), u64::MAX);
     assert_eq!(boosted_score(u64::MAX, i64::MIN), u64::MAX / 2);
@@ -511,9 +514,16 @@ fn exact_id_and_outcome_bounds_extreme_integer_arithmetic() {
     );
     v["last_episode"] = (1000000 + MAX_EPISODES as u64 + 1).into();
     // Value sorts outer fields differently; construct the canonical field order explicitly.
-    let fixture = format!("{{\"version\":1,\"last_episode\":{},\"evicted_through\":1000000,\"records\":{{\"a\":{{\"revision\":1,\"count\":{},\"sum_permille\":{}}}}},\"episodes\":{}}}",
-        v["last_episode"], MAX_OUTCOMES_PER_RECORD-1, 1000i64*(MAX_OUTCOMES_PER_RECORD as i64-1),
-        serde_json::to_string(&v["episodes"]).unwrap().replace("\"outcomes\":{},\"served\":{\"a\":1}", "\"served\":{\"a\":1},\"outcomes\":{}"));
+    let fixture = format!(
+        "{{\"version\":1,\"last_episode\":{},\"evicted_through\":1000000,\"records\":{{\"a\":{{\"revision\":1,\"count\":{},\"sum_permille\":{}}}}},\"episodes\":{}}}",
+        v["last_episode"],
+        MAX_OUTCOMES_PER_RECORD - 1,
+        1000i64 * (MAX_OUTCOMES_PER_RECORD as i64 - 1),
+        serde_json::to_string(&v["episodes"]).unwrap().replace(
+            "\"outcomes\":{},\"served\":{\"a\":1}",
+            "\"served\":{\"a\":1},\"outcomes\":{}"
+        )
+    );
     let mut full = Ledger::decode(fixture.as_bytes()).unwrap();
     full.record_outcome(1000002, "a", 1, 1000).unwrap();
     assert_eq!(full.weight_ppm("a", 1), 999996);
