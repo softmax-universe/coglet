@@ -6,7 +6,7 @@ implementation is justified by the phase-1 probe alone.
 
 ## Contract boundary
 
-The [active spec](../../specs/active/2026-12-07-measure-first-runtime-step-cost.md)
+The [spec](../../specs/implemented/2026-12-07-measure-first-runtime-step-cost.md)
 freezes schema v1 to one synthetic stateful WAMR guest, one coglet, 10 Hz,
 20 warmup and 100 measured steps. It explicitly excludes Face/JS qualification,
 concurrency sweeps and Wasmtime parity. Internal phase timings are unavailable

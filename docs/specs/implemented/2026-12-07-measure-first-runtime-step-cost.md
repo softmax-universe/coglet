@@ -1,6 +1,6 @@
 ---
 proposal_id: 2026-12-07-measure-first-runtime-step-cost
-status: active
+status: shipped
 origin: "promoter:t_47b8f7f5573c4579:idea373"
 subsystems: [rust_runtime, spec_docs]
 touched_paths: [crates/coglet-runtime/examples/step_cost_probe.rs, crates/coglet-runtime/examples/step_cost_support/, tools/offline/]
@@ -25,6 +25,19 @@ decision: approve_build
 approved_by: "vetter:9711f6ae-3eb9-4384-8589-22494165a320"
 approved_at: "2026-12-07T04:31:17+00:00"
 decision_reason: "Binding ruling card comment45325: approve_both_parallel; $15/spec ceiling; independent review and CI required."
+closed_at: "2026-12-16T23:15:09+00:00"
+actuals:
+  slices: 2
+  runs: 3
+  judge_revisions: 0
+  active_work_minutes: 33.594167
+  lead_time_minutes: 33.6
+  cost_ratio_vs_p50: null
+evidence_hashes:
+  docs/evidence/step-cost/README.md: 1f0add69a6921d10326765631f4aa5a26b3356fa9a72a0dbbc6b15e4c8285a33
+watched_files: [docs/evidence/step-cost/README.md]
+evidence_commit: 0cff8f5af2c57e4428d6b2885c10dc95592440db
+previous_spec_paths: [docs/specs/active/2026-12-07-measure-first-runtime-step-cost.md]
 ---
 
 # Measure-first real runtime step cost
@@ -87,3 +100,9 @@ is authorized by this observation.
 ## Decision & Outcome
 
 Approved (`approve_build`) by `vetter:9711f6ae-3eb9-4384-8589-22494165a320`: Binding ruling card comment45325: approve_both_parallel; $15/spec ceiling; independent review and CI required.
+
+## Evidence & Outcome
+
+Both slices shipped: probe PRs #521 #787; offline report PRs #519 #1135; 10 Hz evidence PR #839. #373 stays open (60/120 Hz and class budgets deferred).
+
+- Actuals: `cost unknown` · `33.594166666666666m` active (`33.6m` lead) · `3` run(s) · `0` judge revision(s)
