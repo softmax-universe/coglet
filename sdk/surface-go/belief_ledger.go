@@ -7,7 +7,6 @@ import (
 	"io"
 	"reflect"
 	"sort"
-	"strconv"
 	"unicode/utf8"
 )
 
@@ -390,7 +389,7 @@ func ReloadBeliefLedger(data []byte) (BeliefLedger, error) {
 		return BeliefLedger{}, beliefError(BeliefLimit, "snapshot bytes")
 	}
 	// Go's JSON decoder replaces invalid Unicode; reject instead of aliasing IDs.
-	if !utf8.Valid(data) || !beliefUnicode(data) {
+	if !recordedJSONStringsValid(data) {
 		return fail()
 	}
 	d := json.NewDecoder(bytes.NewReader(data))
@@ -412,44 +411,6 @@ func ReloadBeliefLedger(data []byte) (BeliefLedger, error) {
 		}
 	}
 	return l, nil
-}
-
-// Reject unpaired escaped surrogates; the standard decoder silently replaces them.
-// Overall input is already bounded. JSON syntax is checked separately below.
-func beliefUnicode(data []byte) bool {
-	for i := 0; i < len(data); i++ {
-		if data[i] != '\\' {
-			continue
-		}
-		i++
-		if i >= len(data) {
-			return false
-		}
-		if data[i] != 'u' {
-			continue
-		}
-		if i+4 >= len(data) {
-			return false
-		}
-		u, err := strconv.ParseUint(string(data[i+1:i+5]), 16, 16)
-		if err != nil {
-			return false
-		}
-		i += 4
-		if u >= 0xD800 && u <= 0xDBFF {
-			if i+6 >= len(data) || data[i+1] != '\\' || data[i+2] != 'u' {
-				return false
-			}
-			low, err := strconv.ParseUint(string(data[i+3:i+7]), 16, 16)
-			if err != nil || low < 0xDC00 || low > 0xDFFF {
-				return false
-			}
-			i += 6
-		} else if u >= 0xDC00 && u <= 0xDFFF {
-			return false
-		}
-	}
-	return true
 }
 
 // Strict structural decoder: encoding/json alone accepts case-folded keys,

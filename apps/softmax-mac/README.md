@@ -141,7 +141,7 @@ paths on `macos-latest`. It does not prove x86_64 execution or physical speech.
   Click opens/closes a 408×548 chat panel; right-click opens its Voice tab.
   Dragging snaps to the nearest left/right visible-screen edge with a 16-point inset.
   Monitor removal rehomes it on the main display. Toggle off also hides the conversation.
-  Open Chat / Open Voice remain accessible from the menu bar when the orb is off.
+  Summon Coglet remains accessible from the menu bar when the orb is off. It opens one conversation with visual presence, a text draft, and voice controls together.
   The conversation's small menu clears the draft or hides the orb. Chat sending
   remains unavailable; runtime speech delivery uses the local ADAPTER above.
   Check for Updates opens the honest Updates placeholder; it does not claim that
@@ -239,7 +239,7 @@ the production Face route does not call both seams.
 
 ## Face host and speech output
 
-Open Face from the menu, or launch with `--show-face`. Its nonactivating floating
+Use Summon Coglet for the unified conversation. The internal renderer test harness can launch with `--show-face`. Its nonactivating floating
 panel joins all Spaces, remembers its dragged position, and clamps restored bounds
 to a visible screen. Compact Face reduces it to an orb; Expand Face restores the
 280-point panel. Escape cancels unsent capture and speech, stops the simulated demo,

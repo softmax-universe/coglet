@@ -56,6 +56,73 @@ budgets, refusal behavior and legacy single-prompt callers are unaffected; this
 is an opt-in local compiler, not a gateway request dispatcher. Treat its output
 as private prompt data and protect redirected files accordingly.
 
+## Opt-in history-driven catalog
+
+```sh
+go run ./cmd/coglet-plan --template standing.json --tail tail.json \
+  --catalog-config catalog.json > input.json
+```
+
+The config is a third explicit regular UTF-8 file with the same 1,048,576-byte,
+JSON-depth, integer, duplicate-key and encoding limits. All fields below are
+required and case-sensitive; unknown fields at any level are refused:
+
+```json
+{
+  "revision": "catalog.v1",
+  "expected_revision": "catalog.v1",
+  "tools": [
+    {"id": "walk", "schema": "{\"type\":\"object\"}"},
+    {"id": "look", "schema": "opaque granted UTF-8 bytes\n"}
+  ],
+  "logical_time": 20,
+  "previous_logical_time": 10,
+  "window": {"start": 10, "end": 20},
+  "history": {
+    "coverage": {"start": 0, "end": 20},
+    "complete": true,
+    "invocations": [{"id": "call.1", "tool_id": "walk", "time": 15}]
+  },
+  "request_full": [],
+  "max_input_bytes": 1048576
+}
+```
+
+- `revision` pins these exact caller-granted catalog bytes. Do not reuse a revision
+  for changed bytes. `expected_revision` must match exactly. Neither is a hash or
+  a grant. IDs/revisions are 1..128 ASCII `[A-Za-z0-9_.:-]` bytes.
+- `tools` is ordered, at most 128 distinct IDs. Each `schema` is a nonempty opaque
+  UTF-8 string of at most 65,536 decoded bytes, at most 1,048,576 decoded schema
+  bytes total (the file ceiling also applies). Schema strings are not parsed or
+  rewritten; their decoded bytes are restored exactly when included in output.
+- Windows are start-inclusive/end-exclusive, nonempty and nonnegative, bounded
+  by 9,007,199,254,740,991. All times are caller-defined logical time; no wall clock
+  is read. `logical_time` must be at least `previous_logical_time` (nonnegative),
+  and at least both the policy window and history coverage ends.
+- `history` is null or exactly the object shown. `complete` asserts every call in
+  coverage, including failed calls, is recorded. Use false/null for truncated or
+  unknown observations. At most 4,096 invocations, with unique IDs, known tool IDs,
+  nondecreasing times, and every event inside coverage. Validation cannot prove
+  the caller's coverage assertion. Invalid history is refused even if incomplete.
+- Only complete coverage of the entire policy `window` permits zero-use schemas
+  to become names-only entries. Missing/incomplete/insufficient coverage retains
+  the full catalog. Calls outside the policy window do not count as use.
+- `request_full` is an array of distinct granted IDs, at most 128; requested
+  schemas stay full regardless of usage. Unknown IDs refuse, never grant tools.
+- `max_input_bytes` is required in 1..16,777,216, inclusive, counting the combined
+  UTF-8 bytes of the assembled system and user strings, not outer JSON framing,
+  tokens, provider spend or cache savings. Refusal emits no partial envelope.
+
+The command invokes `ProjectedPlanningCatalog.Assemble`. The gateway envelope
+still has only `system` and `user`; revision/history/accounting remain local.
+The system string is unchanged. User `observations` becomes
+`{"observations": <original observations>, "tool_catalog": [{"id":"walk","schema":"..."},{"id":"look"}]}`;
+all other tail fields are preserved. A full entry's `schema` is an opaque string,
+not a base64 field. Catalog presentation changes no kit, grant, dispatch or reply
+validation. Without `--catalog-config`, legacy output bytes are unchanged.
+An explicitly empty flag value refuses rather than silently selecting legacy mode.
+Protect all three inputs and output as private caller-owned data.
+
 ## Tests
 
 ```sh

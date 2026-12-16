@@ -377,6 +377,28 @@ may select none. Temporary accounting state is bounded; caller input allocations
 remain the caller's responsibility. Refusal throws without partial results or
 retained state. Replay of the same supplied values produces the same report.
 
+## History-driven tool/skill deferral (optional local utility)
+
+`ToolDeferral.project` reuses the revision-pinned `ToolCatalogProjector`. Zero-use
+tools and skills over a caller-owned complete `[start, end)` window become
+names-only stubs; requested IDs load the original snapshot bytes. The returned
+ledger reports per-ID supplied-count overhead saved for a caller-owned
+trace/spend record. Recording is explicit and external: this API never writes
+`SurfaceLedgerStore`, invents provider savings, changes grants, or mutates the
+catalog.
+
+```swift
+let result = try ToolDeferral.project(
+    catalog: catalog, revision: 7, window: window, history: history)
+assert(result.ledger.tools.contains { $0.toolID == "read:v1" && $0.deferred })
+let loaded = try ToolDeferral.load(catalog: catalog, revision: 7, requestedIDs: ["read:v1"])
+```
+
+This example is executable in `ToolDeferralTests`. Counts are caller-supplied;
+`measuredProviderSavings` is always nil. Missing or incomplete history keeps
+every schema full. Replay of the same snapshot, window and history yields the
+same projection and ledger and leaves catalog bytes unchanged.
+
 ## Caller-owned attention context
 
 `AttentionContext` is a pure local value, separate from `SurfaceSession`. The

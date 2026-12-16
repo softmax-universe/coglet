@@ -14,6 +14,7 @@ pub mod error;
 #[doc(hidden)]
 pub mod fixture_clock;
 pub mod ids;
+pub mod influence;
 pub mod last_seen;
 pub mod noul_screen;
 pub mod paired_choice_eval;
@@ -24,6 +25,7 @@ pub mod recorded_score;
 pub mod reference;
 pub mod run_compaction;
 pub mod score;
+pub mod skill_capsule;
 pub mod speech;
 pub mod store;
 pub mod surface;

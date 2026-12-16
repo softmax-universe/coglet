@@ -16,13 +16,47 @@ struct Config {
 }
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct State {
-    next_index: u64,
+pub(super) struct State {
+    pub(super) next_index: u64,
     // Absent only in pre-cursor snapshots; preserve their canonical encoding.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    byte_cursor: Option<u64>,
-    memory: Memory,
-    replies: Vec<Value>,
+    pub(super) byte_cursor: Option<u64>,
+    pub(super) memory: Memory,
+    pub(super) replies: Vec<Value>,
+}
+pub(super) trait Storage<H: Host> {
+    const SQLITE: bool;
+    fn load(&mut self, ctx: &mut Context<'_, H>) -> Result<Option<State>, HostError>;
+    fn prepare(
+        &mut self,
+        _ctx: &mut Context<'_, H>,
+        _memory: &mut Memory,
+        _cmd: &Command,
+    ) -> Result<(), HostError> {
+        Ok(())
+    }
+    fn save(&mut self, ctx: &mut Context<'_, H>, state: State) -> Result<(), HostError>;
+}
+struct Files;
+impl<H: Host> Storage<H> for Files {
+    const SQLITE: bool = false;
+    fn load(&mut self, ctx: &mut Context<'_, H>) -> Result<Option<State>, HostError> {
+        let Some(bytes) = ctx.read_file(STATE)? else {
+            return Ok(None);
+        };
+        let s: State = read(&bytes, MAX_STATE)?;
+        if serde_json::to_vec(&s).map_err(invalid)? != bytes {
+            return Err(HostError::InvalidArgument);
+        }
+        Ok(Some(s))
+    }
+    fn save(&mut self, ctx: &mut Context<'_, H>, state: State) -> Result<(), HostError> {
+        let bytes = serde_json::to_vec(&state).map_err(invalid)?;
+        if bytes.len() > MAX_STATE {
+            return Err(HostError::ResourceExhausted);
+        }
+        ctx.write_file(STATE, &bytes)
+    }
 }
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "method", deny_unknown_fields)]
@@ -55,6 +89,12 @@ pub enum Query {
     },
     Safety,
     AgentBlocks,
+    OwnerSummary {
+        bounds: super::world::Bounds,
+    },
+    UndoSnapshot {
+        scope_id: String,
+    },
     Voxel {
         at: Point,
     },
@@ -82,8 +122,18 @@ fn read<T: for<'a> Deserialize<'a>>(bytes: &[u8], max: usize) -> Result<T, HostE
     }
     serde_json::from_value(value).map_err(invalid)
 }
-#[cfg_attr(feature = "coworld", coglet_guest_rust::coglet)]
+#[cfg_attr(
+    all(feature = "coworld", not(feature = "database")),
+    coglet_guest_rust::coglet
+)]
 pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), HostError> {
+    wake_storage(ctx, events, &mut Files)
+}
+pub(super) fn wake_storage<H: Host, S: Storage<H>>(
+    ctx: &mut Context<'_, H>,
+    events: &[Event],
+    storage: &mut S,
+) -> Result<(), HostError> {
     if events.is_empty() || events.len() > 16 {
         return Err(HostError::ResourceExhausted);
     }
@@ -91,12 +141,14 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         &ctx.read_file(CONFIG)?.ok_or(HostError::InvalidArgument)?,
         1024,
     )?;
-    let mut state = match ctx.read_file(STATE)? {
-        Some(bytes) => {
-            let s: State = read(&bytes, MAX_STATE)?;
-            Memory::decode(&s.memory.encode().map_err(invalid)?, &config.coworld)
-                .map_err(invalid)?;
-            if serde_json::to_vec(&s).map_err(invalid)? != bytes || s.replies.len() > 16 {
+    let mut state = match storage.load(ctx)? {
+        Some(mut s) => {
+            s.memory.sqlite = S::SQLITE;
+            s.memory.validate().map_err(invalid)?;
+            if s.memory.coworld() != config.coworld {
+                return Err(HostError::InvalidArgument);
+            }
+            if s.replies.len() > 16 {
                 return Err(HostError::InvalidArgument);
             }
             crate::coworld::bounded(&s.replies, 65536).map_err(invalid)?;
@@ -109,6 +161,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
             replies: vec![],
         },
     };
+    state.memory.sqlite = S::SQLITE;
     // One-time migration: the previously committed prefix was at most MAX_BYTES.
     // Read only that bounded prefix, even if later appends already exceed the old cap.
     let mut changed = state.byte_cursor.is_none();
@@ -188,19 +241,25 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         }
         // A bound row receives a terminal reply even when its command refuses.
         // Otherwise stale CAS/invalid queries would poison the immutable inbox.
+        let command = serde_json::from_value(row["event"]["payload"].clone());
+        // Storage failures abort the unit. Only command errors become receipts.
+        if let Ok(cmd) = &command {
+            storage.prepare(ctx, &mut state.memory, cmd)?;
+        }
         let outcome = (|| -> Result<(Value, bool), HostError> {
-            let command: Command =
-                serde_json::from_value(row["event"]["payload"].clone()).map_err(invalid)?;
+            let command: Command = command.map_err(invalid)?;
             let value = match command {
                 Command::Write {
                     coworld,
                     expected_revision,
                     write,
                 } => {
-                    state
-                        .memory
-                        .write(&coworld, expected_revision, write)
-                        .map_err(invalid)?;
+                    match state.memory.write(&coworld, expected_revision, write) {
+                        Err(super::Error::TooLargeForUndo) => {
+                            return Ok((json!({"error":"too_large_for_undo"}), false));
+                        }
+                        result => result.map_err(invalid)?,
+                    }
                     return Ok((json!({"revision":state.memory.revision()}), false));
                 }
                 Command::Query { coworld, query } => {
@@ -227,6 +286,12 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                         ),
                         Query::Safety => state.memory.safety_snapshot(),
                         Query::AgentBlocks => state.memory.agent_blocks(),
+                        Query::OwnerSummary { bounds } => {
+                            state.memory.owner_summary(&bounds).map_err(invalid)?
+                        }
+                        Query::UndoSnapshot { scope_id } => {
+                            json!(state.memory.undo_snapshot(&scope_id).map_err(invalid)?)
+                        }
                         Query::Voxel { at } => json!(state.memory.world().occupancy(at)),
                         Query::World {
                             revision,
@@ -289,11 +354,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         if !replies.is_empty() {
             state.replies = replies;
         }
-        let bytes = serde_json::to_vec(&state).map_err(invalid)?;
-        if bytes.len() > MAX_STATE {
-            return Err(HostError::ResourceExhausted);
-        }
-        ctx.write_file(STATE, &bytes)?;
+        storage.save(ctx, state)?;
     }
     Ok(())
 }
