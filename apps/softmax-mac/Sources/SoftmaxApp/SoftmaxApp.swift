@@ -90,8 +90,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         #endif
         NSApp.setActivationPolicy(.accessory)
-        statusMenu = SoftmaxStatusMenu(model: model, showFace: { [weak self] in self?.showFace() },
-            showChat: { [weak self] in self?.showConversation(voice: $0) },
+        statusMenu = SoftmaxStatusMenu(model: model, summonCoglet: { [weak self] in self?.showConversation() },
             settings: { [weak self] in self?.showSettings() }, about: { [weak self] in self?.showAbout() },
             quit: { [weak self] in self?.quit() }, searchCommands: { [weak self] in self?.showCommands() },
             dismissOverlay: { [weak self] in self?.dismissOverlay() })
@@ -124,14 +123,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.onTalkChange = { [weak self] in
             guard let self else { return }
             talkHUD.update(model: model)
-            face.host.updateFromShell()
+            model.faceHost.updateFromShell()
             invalidateAppControlSnapshots()
         }
         model.configureHub()
         model.routePermissions = { [weak self] in self?.showSettings(tab: .permissions) }
         restorePermissionSetup()
         if model.state == .onboarding { showOnboarding() }
-        else { model.configureTalk() }
+        else {
+            model.configureTalk()
+            Task { @MainActor [weak self] in await self?.model.recoverPermissionsOnLaunch() }
+        }
         if ProcessInfo.processInfo.arguments.contains("--show-face") { showFace() }
         #if SOFTMAX_TEST_HOST
         startWireProof()
@@ -304,8 +306,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func showCommands() {
         commands.show(commands: SoftmaxCommand.catalog(
             settings: { [weak self] in self?.showSettings(tab: $0) },
-            face: { [weak self] in self?.showFace() },
-            chat: { [weak self] in self?.showConversation(voice: $0) },
+            summonCoglet: { [weak self] in self?.showConversation() },
             about: { [weak self] in self?.showAbout() }), model: model)
         invalidateAppControlSnapshots()
     }
@@ -378,9 +379,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 guard let self else { throw AppSurfaceFailure.unavailable }
                 return try self.appSnapshot()
             }, currentRoute: { [weak self] in self?.appRoute($0) },
-            canonicalRoute: { window, route in
-                window == "settings" ? (SettingsTab(route: route)?.route ?? route) : route
-            }, navigate: { [weak self] window, route in
+            canonicalRoute: Self.canonicalAppRoute, navigate: { [weak self] window, route in
                 guard let self else { throw AppSurfaceFailure.unavailable }
                 guard !self.hasUnqualifiedAppModal, self.model.hubPairingRoute == nil,
                       !self.model.signOutConfirmationOpen, !self.model.keyboardShortcutsOpen else { throw AppSurfaceFailure.unavailable }
@@ -643,6 +642,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return true
         }
     }
+    static func canonicalAppRoute(_ window: String, _ route: String) -> String {
+        if window == "settings" { return SettingsTab(route: route)?.route ?? route }
+        if window == "chat", route == "voice" { return "chat" }
+        return route
+    }
+
     private func appRoute(_ window: String) -> String? {
         if window == "menu_bar" { return model.menuBarOpen ? "menu" : nil }
         if window == "keyboard_shortcuts" {
@@ -660,7 +665,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case "onboarding":
             guard (0...2).contains(model.onboardingStep) else { return nil }
             return ["welcome", "permissions", "hub"][model.onboardingStep]
-        case "chat": return model.voicePanelSelected ? "voice" : "chat"
+        case "chat": return "chat"
         case "command_palette": return "commands"
         case "keyboard_shortcuts": return "shortcuts"
         case "face", "orb", "hud", "about", "main": return window
