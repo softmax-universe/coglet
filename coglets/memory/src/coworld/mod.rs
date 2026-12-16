@@ -1,6 +1,8 @@
 //! Bounded, deterministic data only. Scope/capability/evidence labels grant no authority.
 pub mod cache;
 pub mod composition;
+#[cfg(feature = "database")]
+pub mod database;
 pub mod guest;
 pub mod safety;
 pub mod skill;
@@ -77,6 +79,8 @@ fn beliefs_omitted(b: &Beliefs) -> bool {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Memory {
+    #[serde(skip)]
+    sqlite: bool,
     version: u32,
     coworld: String,
     revision: u64,
@@ -146,6 +150,7 @@ impl Memory {
     pub fn new(coworld: String) -> Result<Self> {
         label(&coworld)?;
         Ok(Self {
+            sqlite: false,
             version: 1,
             coworld,
             revision: 0,
@@ -264,16 +269,23 @@ impl Memory {
         if expected_revision != self.revision {
             return Err(Error::Conflict);
         }
-        if matches!(&write, Write::ScopedWorld { voxels, .. } if voxels.len() > safety::MAX_UNDO_CELLS)
+        if !self.sqlite
+            && matches!(&write, Write::ScopedWorld { voxels, .. } if voxels.len() > safety::MAX_UNDO_CELLS)
         {
             return Err(Error::TooLargeForUndo);
         }
         bounded(&write, 64 * 1024)?;
         let mut next = self.clone();
         match write {
-            Write::RecordOwnership { regions } => {
-                safety::coalesce(&mut next.owned_regions, regions)?
-            }
+            Write::RecordOwnership { regions } => safety::coalesce(
+                &mut next.owned_regions,
+                regions,
+                if self.sqlite {
+                    usize::MAX
+                } else {
+                    safety::MAX_OWNED_REGIONS
+                },
+            )?,
             Write::ScopedWorld { scope_id, voxels } => {
                 label(&scope_id)?;
                 let mut snapshot =
@@ -285,16 +297,25 @@ impl Memory {
                             cells: Vec::new(),
                         }
                     };
+                let prior = snapshot.cells.len();
                 for voxel in &voxels {
-                    if !snapshot.cells.iter().any(|c| c.at == voxel.at) {
+                    if snapshot.cells[..prior]
+                        .binary_search_by_key(&voxel.at, |c| c.at)
+                        .is_err()
+                    {
                         snapshot.cells.push(safety::UndoCell {
                             at: voxel.at,
-                            before: next.world.voxels.iter().find(|v| v.at == voxel.at).cloned(),
+                            before: next
+                                .world
+                                .voxels
+                                .binary_search_by_key(&voxel.at, |v| v.at)
+                                .ok()
+                                .map(|i| next.world.voxels[i].clone()),
                         });
                     }
                 }
                 snapshot.cells.sort_by_key(|c| c.at);
-                snapshot.validate()?;
+                snapshot.validate_with_mode(self.sqlite)?;
                 next.undo
                     .retain(|s| !s.cells.iter().any(|c| voxels.iter().any(|v| v.at == c.at)));
                 next.world.apply(WorldDiff {
@@ -318,10 +339,15 @@ impl Memory {
                 next.undo.retain(|s| {
                     !s.cells
                         .iter()
-                        .any(|c| snapshot.cells.iter().any(|v| v.at == c.at))
+                        .any(|c| snapshot.cells.binary_search_by_key(&c.at, |v| v.at).is_ok())
+                });
+                next.world.voxels.retain(|v| {
+                    snapshot
+                        .cells
+                        .binary_search_by_key(&v.at, |c| c.at)
+                        .is_err()
                 });
                 for cell in snapshot.cells {
-                    next.world.voxels.retain(|v| v.at != cell.at);
                     if let Some(voxel) = cell.before {
                         next.world.voxels.push(voxel);
                     }
@@ -443,7 +469,7 @@ impl Memory {
                 && self.agent_blocks.len() <= safety::MAX_AGENT_BLOCKS,
         )?;
         require(
-            self.owned_regions.len() <= safety::MAX_OWNED_REGIONS
+            (self.sqlite || self.owned_regions.len() <= safety::MAX_OWNED_REGIONS)
                 && self.undo.len() <= safety::MAX_UNDO_SCOPES,
         )?;
         for region in &self.owned_regions {
@@ -451,7 +477,7 @@ impl Memory {
         }
         let mut scopes = std::collections::BTreeSet::new();
         for snapshot in &self.undo {
-            snapshot.validate()?;
+            snapshot.validate_with_mode(self.sqlite)?;
             require(scopes.insert(&snapshot.scope_id))?;
         }
         for entry in &self.set_aside {
@@ -494,7 +520,10 @@ impl Memory {
             profile.scope_profile.validate()?;
             require(self.skill(&profile.skill_id).is_some())?;
         }
-        bounded(self, MAX_BYTES)
+        if !self.sqlite {
+            bounded(self, MAX_BYTES)?;
+        }
+        Ok(())
     }
     pub fn encode(&self) -> Result<Vec<u8>> {
         self.validate()?;

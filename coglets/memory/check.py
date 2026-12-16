@@ -146,7 +146,23 @@ def main():
                  "native-engine", "--example", "qualify_apple_guest", "--", str(coworld)],
         out / "coworld-qualification.log", env)
     env["COGLET_COWORLD_WASM"] = str(coworld)
-    totals = {}
+    run(cargo + ["rustc", "--locked", "-j2", "--manifest-path", "coglets/memory/Cargo.toml",
+                 "--features", "coworld,database", "--target", "wasm32-wasip1", "--release", "--lib",
+                 "--", "-C", "link-arg=--max-memory=16777216"], out / "database-build.log", guest_env)
+    # The runtime fixture qualifies its own copy, then pins the resulting module.
+    database = out / "coworld-database-pristine.wasm"
+    shutil.copyfile(built, database)
+    env["COGLET_MEMORY_DB_WASM"] = str(database)
+    prefix = "database_service::memory_database::"
+    report = run(cargo + ["test", "--locked", "-j2", "-p", "coglet-runtime", "--no-default-features",
+                          "--features", "native-engine", "--test", "integration", prefix, "--",
+                          "--ignored", "--test-threads=1"], out / "database-native.log", env)
+    expected_db = {prefix + name for name in ("memory_sqlite_restart_and_replay",
+                                             "memory_sqlite_large_provenance_and_undo")}
+    rows = re.findall(r"^test ([\w:]+) \.\.\. (\w+)$", report, re.M)
+    require(sorted(rows) == sorted((name, "ok") for name in expected_db),
+            f"database execution mismatch {rows!r}")
+    totals = {"database-native": len(expected_db)}
     for workspace, target, expected in TARGETS:
         command = cargo + ["test", "--locked", "-j2", "--manifest-path",
                            f"coglets/memory/{workspace}/Cargo.toml", "--test", target]

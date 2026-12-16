@@ -175,7 +175,7 @@ bridge boxes. Sorted spatial unions and count/name tie-breaking are deterministi
 within a batch. Counts saturate at u32 max and retain the top eight materials after
 coalescing; they are additive reported counts, not a census (overlaps and repeats
 can double-count, and previously pruned materials cannot be recovered).
-At most 128 regions are retained; overflow refuses atomically, without eviction.
+File storage retains at most 128 regions; overflow refuses atomically, without eviction.
 
 `owner_summary` queries take `bounds` and return `{advisory:true,regions,omitted}`.
 Only intersecting boxes are selected; material counts describe the whole selected
@@ -185,16 +185,40 @@ with an explicit omitted count. Empty/default ownership never blocks world edits
 Suggested mechanism: write `scoped_world` with `scope_id` and `voxels` to capture
 an atomic before-image while updating voxel observations. Repeated writes for a
 retained scope preserve its first before-image, extend its cell set, and refresh
-its position in the last-eight-scope ring. Each snapshot is at most 96 cells and
+its position in the last-eight-scope ring. With file storage each snapshot is at most 96 cells and
 16 KiB. Oversize builds return `value.error: "too_large_for_undo"` without a model
-revision change; this bound remains until Memory uses coglet-db storage. Query
+revision change in file mode. Query
 `undo_snapshot` with `scope_id` to retrieve that before-image. Unknown cells are
 `before:null`; known air is a Voxel with `block:null`. `undo` writes with `scope_id`
 restore Memory observations only, never actuate the world. Later voxel writes
 from another scope or ordinary/verified world updates invalidate intersecting
 snapshots so undo cannot silently overwrite intervening observations. Evicted,
-invalidated or consumed scopes are unavailable. All data is in the existing
+invalidated or consumed scopes are unavailable. File storage uses the existing
 canonical Memory snapshot, with empty new fields omitted to preserve old WALs.
+
+### SQLite storage for the trusted coworld guest
+
+Build with `--features coworld,database` for WASI. Provision a fresh owner
+database with `database_catalog.rs` and pin the schema, catalog digest, code
+and `db.read` / `db.write` grants in an authenticated ABI 1.1 `DatabaseStep`.
+Use the same coworld config, inbox and command types. The guest refuses to
+initialize over an existing file snapshot. There is no automatic migration.
+Plain `--features coworld` continues to use the file snapshot.
+
+SQLite commits the inbox position, revision, private replies and model changes
+together. The directory gives the number of index pages. The index tracks
+core state (including replies), voxel and undo pages and ownership extents.
+Each point lookup fits a single DB reply. Only changed pages are written.
+The file byte, region and undo cell limits do not apply to SQLite. The eight
+scope retention policy, per-command validation and reply budgets still apply.
+Use revision-pinned world pages and bounded ownership summaries. A large
+`undo_snapshot` may return `reply_too_large` while the corresponding `undo`
+write remains available. A wake whose working set exceeds 32 statements or
+the guest execution budget aborts atomically. In particular, broad spatial
+queries and edits spanning many pages can exceed those budgets.
+
+`python3 coglets/memory/check.py --out ABS_NEW_DIRECTORY` builds both variants
+and runs the compiled guest against WAMR, SQLite and the runtime WAL.
 
 ### Transactional coworld beliefs (opt-in SDK ledger)
 
