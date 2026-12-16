@@ -470,3 +470,26 @@ fn works_over_loopback_tcp_worker_channel() {
     w.shutdown(std::net::Shutdown::Write).unwrap();
     assert!(matches!(h.join().unwrap(), ProxyOutcome::Tunnel(_)));
 }
+
+#[test]
+fn stalled_reader_cannot_stretch_the_tunnel_past_idle() {
+    // Destination sends a lot; the worker never reads, so the relay's write
+    // to the worker blocks and must end by idle timeout, not hang.
+    let port = firehose(64 * 1024 * 1024);
+    let guard = Arc::new(open_guard(port));
+    let limits = ProxyLimits {
+        idle_timeout: Duration::from_millis(200),
+        ..quick()
+    };
+    let (mut w, h) = serve(guard, limits);
+    w.write_all(format!("CONNECT 127.0.0.1:{port} HTTP/1.1\r\n\r\n").as_bytes())
+        .unwrap();
+    assert_eq!(status_line(&mut w), "HTTP/1.1 200 Connection Established");
+    let started = Instant::now();
+    let ProxyOutcome::Tunnel(r) = h.join().unwrap() else {
+        panic!("expected tunnel");
+    };
+    assert_eq!(r.end, TunnelEnd::Idle);
+    assert!(started.elapsed() < Duration::from_secs(5));
+    drop(w);
+}

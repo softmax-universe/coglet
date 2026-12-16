@@ -420,6 +420,29 @@ fn relay<A: Channel, B: Channel>(client: A, upstream: B, limits: &ProxyLimits) -
     }
 }
 
+/// `write_all` that re-checks the tunnel deadline between partial writes, so a
+/// peer draining a few bytes per idle period cannot stretch `max_duration`.
+fn write_bounded<W: Channel>(
+    dst: &mut W,
+    mut data: &[u8],
+    shared: &Shared,
+    limits: &ProxyLimits,
+) -> Result<(), TunnelEnd> {
+    while !data.is_empty() {
+        if shared.start.elapsed() >= limits.max_duration {
+            return Err(TunnelEnd::Deadline);
+        }
+        match dst.write(data) {
+            Ok(0) => return Err(TunnelEnd::Io),
+            Ok(n) => data = &data[n..],
+            Err(e) if is_timeout(&e) => return Err(TunnelEnd::Idle),
+            Err(e) if e.kind() == ErrorKind::Interrupted => {}
+            Err(_) => return Err(TunnelEnd::Io),
+        }
+    }
+    dst.flush().map_err(|_| TunnelEnd::Io)
+}
+
 /// Copy `src` to `dst` until EOF or a limit. An abnormal end records its cause
 /// first and then shuts both sockets so the opposite pump unblocks.
 fn pump<R: Channel, W: Channel>(
@@ -453,13 +476,12 @@ fn pump<R: Channel, W: Channel>(
                 let room = limits.max_bytes_per_direction.saturating_sub(total);
                 let take = usize::try_from(room).map_or(n, |room| room.min(n));
                 if take > 0 {
-                    match dst.write_all(&buf[..take]).and_then(|()| dst.flush()) {
+                    match write_bounded(dst, &buf[..take], shared, limits) {
                         Ok(()) => {
                             total += take as u64;
                             shared.touch();
                         }
-                        Err(e) if is_timeout(&e) => break TunnelEnd::Idle,
-                        Err(_) => break TunnelEnd::Io,
+                        Err(end) => break end,
                     }
                 }
                 if take < n {
