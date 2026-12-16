@@ -828,7 +828,7 @@ fn level_triggered_pinned_law_never_calls_the_model_and_journals_each_firing() {
 #[test]
 fn default_rearm_needs_one_false_sample_and_times_caps_total_firings() {
     let mut l = law();
-    l.times = Some(2);
+    l.times = Some(3);
     l.rearm = None;
     l.until = None;
     let d = driver(Rules {
@@ -836,15 +836,19 @@ fn default_rearm_needs_one_false_sample_and_times_caps_total_firings() {
         ..Rules::default()
     });
     let mut s = Sim::default();
-    // true,true: one firing (disarmed). false re-arms. true: second firing.
-    // false,true: times exhausted.
-    for (i, on) in [true, true, false, true, false, true]
+    // Sustained true fires once; each false sample re-arms exactly one more firing
+    // until `times` (3) is spent: true,true,true | false,true | false,true | false,true.
+    for (i, on) in [true, true, true].into_iter().enumerate() {
+        tick(&d, &mut s, i as u64 + 1, on, false);
+    }
+    assert_eq!(actions(&s, "fixture.stop"), 1);
+    for (i, on) in [false, true, false, true, false, true]
         .into_iter()
         .enumerate()
     {
-        tick(&d, &mut s, i as u64 + 1, on, false);
+        tick(&d, &mut s, i as u64 + 4, on, false);
     }
-    assert_eq!(actions(&s, "fixture.stop"), 2);
+    assert_eq!(actions(&s, "fixture.stop"), 3);
     assert_eq!(requests(&s), 0);
 }
 #[test]
