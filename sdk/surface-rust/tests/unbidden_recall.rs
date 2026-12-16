@@ -1,5 +1,5 @@
-use coglet_surface_rust::recall_selection::{self, RecallQuery, RecallRecord, DAY_MS};
-use coglet_surface_rust::unbidden_recall::{preview, CooldownState, Error};
+use coglet_surface_rust::recall_selection::{self, DAY_MS, RecallQuery, RecallRecord};
+use coglet_surface_rust::unbidden_recall::{CooldownState, Error, preview};
 
 fn record(id: &str, text: &str) -> RecallRecord {
     RecallRecord {

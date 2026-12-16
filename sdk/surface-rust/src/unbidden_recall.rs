@@ -11,7 +11,7 @@
 //! records, including suppressed ones, before selecting among eligible records.
 //! No DB, provider, ambient clock, memory touch or automatic prompt injection.
 
-use crate::recall_selection::{self, RecallHit, RecallQuery, RecallRecord, MAX_RECORDS};
+use crate::recall_selection::{self, MAX_RECORDS, RecallHit, RecallQuery, RecallRecord};
 use std::collections::BTreeMap;
 use std::fmt;
 

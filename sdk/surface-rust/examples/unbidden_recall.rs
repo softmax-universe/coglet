@@ -1,6 +1,6 @@
 //! An explicit caller planning boundary; no provider or store is contacted.
-use coglet_surface_rust::recall_selection::{RecallQuery, RecallRecord, DAY_MS};
-use coglet_surface_rust::unbidden_recall::{preview, CooldownState, Error};
+use coglet_surface_rust::recall_selection::{DAY_MS, RecallQuery, RecallRecord};
+use coglet_surface_rust::unbidden_recall::{CooldownState, Error, preview};
 
 #[derive(Debug, Eq, PartialEq)]
 struct PlanningContext {
