@@ -67,6 +67,51 @@ Reader labels are not authenticated identities; the table is not authority and
 does not enforce visibility or permissions. It has no transport, persistence,
 model calls, ranking, or integration with Surface grants.
 
+## Caller-owned reader perspective
+
+`coglet_surface.reader_perspective` is an optional pure local renderer, imported
+directly without changing the shared package-root exports. It is a behavioral
+port of the Swift `ReaderPerspective` renderer: explicit `{id}` references in
+caller-supplied text are rewritten from one reader's point of view. The caller
+owns the text, the reader ID and the reader-local name bindings.
+
+```python
+from coglet_surface.reader_perspective import (
+    ReaderPerspectiveError, ReaderPerspectiveName, render,
+)
+
+names = [ReaderPerspectiveName('ann', 'Annie')]
+text = '{ann} met {bob}. {bob} thanked {ann}.'
+assert render(text, 'ann', names) == 'You met bob. bob thanked you.'
+assert render(text, 'bob', names) == 'Annie met you. You thanked Annie.'
+assert render('{ann} said "{ann}"', 'r', [('ann', '{r}')]) == '{r} said "{ann}"'
+try:
+    render('{x}', 'r', [('x', 'A'), ('x', 'B')])  # duplicates are refused
+except ReaderPerspectiveError as refusal:
+    assert refusal.reason == 'duplicate_id'
+else:
+    raise AssertionError('expected refusal')
+```
+
+IDs are nonempty, at most 128 UTF-8 bytes and matched on exact bytes (no
+normalization or case folding). Names may be empty, at most 256 bytes. At most
+256 bindings, 16384 input bytes and 65536 output bytes are accepted
+inclusively. `names` must be a list or tuple of `ReaderPerspectiveName` or
+`(id, name)` pairs, never a mapping, so duplicate IDs are refused rather than
+overwritten. Unknown IDs render as themselves. Text inside unescaped double
+quotes (through the closing quote, or end of input) is copied literally; a quote
+is escaped exactly when preceded by an odd backslash run. A reference ends at
+the next `}` and must be nonempty without `{` or `"`; malformed openers are
+copied. Replacement names are opaque, never reparsed or markup-escaped. The
+reader renders as `You` at the start of output or after `. `, `! ` or `? `,
+otherwise `you`. Excess sizes, invalid IDs, duplicates, non-strings and lone
+surrogates raise `ReaderPerspectiveError` (a `ValueError` with a stable
+`reason`); no partial output is returned.
+
+It does no recall, ranking, storage, I/O, model calls or permission checks, and
+reader labels are not authenticated identities or authority. Nothing installs it
+automatically.
+
 ## Supervisor integration
 
 The trusted supervisor owns identity, permitted coglet bindings, grants, the
@@ -441,6 +486,56 @@ See [Box validation and confidence routing](BOX.md) for the optional direct-impo
 `coglet_surface.box` helper, explicit half-open integer pixel semantics, recorded
 answer bindings, and a runnable value-only example. This adds no provider or wire
 support and does not change the top-level SDK exports.
+
+## Offline skill capsule trials
+
+`coglet_surface.skill_capsule.compile_skill_capsule(recorded_bytes)` is an
+opt-in, direct-import utility. It compiles caller-supplied successful archived
+JSON into a `SkillCapsule`; `capsule.replay(params_bytes, state_bytes)` performs
+pure offline transitions. See the self-contained [example](examples/skill_capsule.py):
+
+```sh
+uv run --locked python examples/skill_capsule.py
+uv run --locked pytest -q tests/test_skill_capsule.py
+```
+
+The recording has exactly `sourceSkill` (a lowercase `sha256:` content digest),
+`parameters` (string/boolean/safe-integer slot types), `bindings`, `steps` and
+`residual`. Each step has `region` (`op`, `args`, `pre`, `post`, `writes`) and
+`recorded` (`args`, `before`, `after`). Expressions have one tag: `param`,
+`state` (path), `literal` (JSON), or `record` (named expressions). Guards are
+`{path, equals}`; writes are `{path, value}`. Every parameter slot must be used,
+recordings must be continuous, and templates must reproduce actual arguments
+and snapshots. Duplicate JSON keys, invalid Unicode, unknown fields and
+ungrounded recordings refuse with `ValueError`, without a partial capsule.
+This checks consistency, not authenticity; callers own the retained archive.
+
+Bounds match the Go trial: 64 KiB per raw/expanded JSON value, 2..64 regions,
+1..32 parameters, pre/post guards and writes, 1..16 path components, expression
+depth 16, JSON depth 128, and 4000 UTF-16 units of residual instructions. Input
+APIs accept only `bytes`. JSON numbers use finite binary64 semantics; integer
+parameters are limited to ±(2**53-1). Hashes use sorted UTF-16 object keys and
+Go/Node-compatible JSON spelling, and are content identities, not signatures
+or runtime `/data` hashes. Literal JSON is data, never evaluated as code.
+
+Results expose `status`, independent `state`, `state_hash`, a tuple of action
+descriptions and optional `residual`. Write RHS expressions and action arguments
+read a region's entry snapshot; postguard target paths and expressions both read
+the staged snapshot, matching Go/Node. Writes commit only when every write, bound
+and postguard succeeds. A guard/binding failure preserves that entry state, emits
+no action for the failed region, and returns explicit residual instructions,
+source-skill digest, region index, reason, params and state. Earlier successful
+regions remain in the offline result. Invalid replay inputs instead raise
+`ValueError` with no result. Mutable result snapshots never alias the capsule,
+other result fields or caller inputs; callers must not mutate private attributes.
+
+There are no callbacks, action/model dispatch, grants, source fetches,
+installation, signatures, automatic hooks, or file/network I/O in this API.
+`llm.complete` in residual data is not a dispatched request or permission. The
+caller explicitly chooses fallback and rechecks current legality/grants before
+any separate effect. This usable SDK trial neither implements Factory promotion
+nor qualifies runtime replay/cross-model efficiency, and leaves the broader
+[skill capsule idea](../../docs/ideas/execution-grounded-skill-capsules.md) open.
 
 ## Reference-device scope
 

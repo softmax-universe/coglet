@@ -3,6 +3,15 @@
 Reference Rust SDK core for the Coglet surface protocol (spec-v0, protocol 0.1).
 Not published. Transport adapters live in `src/transport.rs`; this crate is the core.
 
+## Caller-owned memory presentation
+
+The optional [witnessed/shared memory-view projection](MemoryViewProjection.md)
+filters already-authorized metadata by direct witnesses and current Shared groups.
+It is advisory, not an authorization boundary; all supplied input must be
+caller-authorized, even records excluded from the result. Run the offline
+Ann/Bob/Cy departure example with
+`cargo run --locked -p coglet-surface-rust --example memory_view_projection`.
+
 ## Use
 
 ```rust
@@ -64,6 +73,24 @@ and backend failures to `Err(AnswerError::Backend)`. The helper checks raw
 confidence, exact menu membership and the distribution itself. Errors and low
 confidence produce only explicit `Route::Escalate` reasons; the caller chooses
 whether/how to fall back.
+
+For existing host `coglet-llm::decide::Journal::replay_bytes` recordings,
+`LegalMenu::select_recorded_choice(question_name, recorded_bytes, threshold)`
+(import `coglet_surface_rust::recorded_choice::RecordedChoiceMenu` for method syntax)
+performs decoding and routes through the same menu validator. This opt-in helper
+supports a complete single-question Choice result; wrong/missing kinds,
+missing/extra/duplicate answers or distribution labels, invalid metadata and
+non-integer probabilities are refused. Host recordings use exact integer
+millionths, so no float normalization, quantization tolerance or sum repair is
+applied. Duplicate JSON keys are rejected before any map can overwrite them.
+Pass backend failures as `Err(AnswerError::Backend)`, without private error text.
+A recording is not proof of freshness or authorization. Run the offline fixture
+example and named acceptance tests (fixtures are not provider evidence):
+
+```sh
+cargo run --locked -p coglet-surface-rust --example recorded_choice
+cargo test --locked -p coglet-surface-rust --test recorded_choice
+```
 
 `route_noul` takes a caller-supplied P(true), uses host-style certainty
 `max(P(true), P(false))`, and returns `Route::Ready(true)` or

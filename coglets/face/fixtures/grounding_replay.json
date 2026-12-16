@@ -1,0 +1,135 @@
+{
+  "config": {
+    "mission_source": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "router_source": "hub:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "speech_source": "surface:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "voice": "off"
+  },
+  "batches": [
+    {
+      "step": 1,
+      "logical_time": 1,
+      "seed": 42,
+      "events": [
+        {
+          "source": "hub:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "kind": "face.focus",
+          "seq": 1,
+          "logical_time": 1,
+          "correlation_id": "11111111111111111111111111111111",
+          "payload": {
+            "mission": "delivery",
+            "intent": "Deliver the package",
+            "audience": "user",
+            "request": "11111111111111111111111111111111"
+          }
+        },
+        {
+          "source": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "kind": "intent.report",
+          "seq": 1,
+          "logical_time": 1,
+          "correlation_id": "11111111111111111111111111111111",
+          "payload": {
+            "mission": "delivery",
+            "intent": "deliver",
+            "status": "working",
+            "progress": {
+              "done": 0,
+              "total": 1,
+              "unit": "items",
+              "phase": "ready"
+            },
+            "question": null,
+            "grounding": {
+              "state": "ambiguous",
+              "request": "11111111111111111111111111111111",
+              "slot": {
+                "slot_name": "destination",
+                "expected_type": "text",
+                "required": true,
+                "candidates": [
+                  "North",
+                  "South"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "step": 2,
+      "logical_time": 2,
+      "seed": 42,
+      "events": [
+        {
+          "source": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "kind": "intent.report",
+          "seq": 2,
+          "logical_time": 1,
+          "correlation_id": "11111111111111111111111111111111",
+          "payload": {
+            "mission": "delivery",
+            "intent": "deliver",
+            "status": "working",
+            "progress": {
+              "done": 0,
+              "total": 1,
+              "unit": "items",
+              "phase": "ready"
+            },
+            "question": null,
+            "grounding": {
+              "state": "ambiguous",
+              "request": "11111111111111111111111111111111",
+              "slot": {
+                "slot_name": "destination",
+                "expected_type": "text",
+                "required": true,
+                "candidates": [
+                  "North",
+                  "South"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "step": 3,
+      "logical_time": 3,
+      "seed": 42,
+      "events": [
+        {
+          "source": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "kind": "intent.report",
+          "seq": 3,
+          "logical_time": 1,
+          "correlation_id": "11111111111111111111111111111111",
+          "payload": {
+            "mission": "delivery",
+            "intent": "deliver",
+            "status": "working",
+            "progress": {
+              "done": 0,
+              "total": 1,
+              "unit": "items",
+              "phase": "ready"
+            },
+            "question": null,
+            "grounding": {
+              "state": "grounded",
+              "request": "11111111111111111111111111111111",
+              "answer": {
+                "slot_name": "destination",
+                "value": "South"
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

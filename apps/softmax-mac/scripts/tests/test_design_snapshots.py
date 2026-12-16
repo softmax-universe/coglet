@@ -13,7 +13,7 @@ spec.loader.exec_module(gate)
 class SnapshotGateTests(unittest.TestCase):
     def test_variants_cover_representatives_and_keep_all_indicator_states(self):
         keys = gate.expected_keys()
-        representatives = {'settings-privacy', 'onboarding-0', 'menu-idle', 'commands', 'about'}
+        representatives = {'settings-privacy', 'onboarding-0', 'menu-idle', 'commands', 'about', 'conversation'}
         for theme in ['light', 'dark', 'light-contrast', 'dark-contrast']:
             for surface in representatives:
                 self.assertIn(f'{theme}-{surface}', keys)
@@ -38,7 +38,7 @@ class SnapshotGateTests(unittest.TestCase):
                 self.assertIn(f'{theme}-{surface}', keys)
                 self.assertNotIn(f'{theme}-{surface}-large', keys)
                 self.assertNotIn(f'{theme}-contrast-{surface}', keys)
-        self.assertEqual(len(keys), 121)
+        self.assertEqual(len(keys), 129)
 
     def test_missing_baseline_and_manifest_mutation_fail(self):
         with tempfile.TemporaryDirectory() as folder:

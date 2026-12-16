@@ -47,6 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var nativeWindowControls: [String: NativeWindowControlRegistration] = [:]
     private lazy var face = FacePanelController(shell: model)
     private let talkHUD = TalkHUD()
+    private var wasListening = false
     private lazy var orbOverlay = OrbOverlay(model: model)
     private var orbSubscription: AnyCancellable?
     private let commands = CommandPaletteController()
@@ -90,8 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         #endif
         NSApp.setActivationPolicy(.accessory)
-        statusMenu = SoftmaxStatusMenu(model: model, showFace: { [weak self] in self?.showFace() },
-            showChat: { [weak self] in self?.showConversation(voice: $0) },
+        statusMenu = SoftmaxStatusMenu(model: model, summonCoglet: { [weak self] in self?.showConversation() },
             settings: { [weak self] in self?.showSettings() }, about: { [weak self] in self?.showAbout() },
             quit: { [weak self] in self?.quit() }, searchCommands: { [weak self] in self?.showCommands() },
             dismissOverlay: { [weak self] in self?.dismissOverlay() })
@@ -124,7 +124,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.onTalkChange = { [weak self] in
             guard let self else { return }
             talkHUD.update(model: model)
-            face.host.updateFromShell()
+            model.faceHost.updateFromShell()
+            let listening = model.state == .listening
+            if listening && !wasListening {
+                showFace()
+                orbOverlay.showChat(voice: true, activate: false)
+            }
+            wasListening = listening
             invalidateAppControlSnapshots()
         }
         model.configureHub()
@@ -295,20 +301,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func showFace() {
+        face.onHide = { [weak self] in self?.orbOverlay.hideChat() }
+        face.onOpenConversation = { [weak self] in self?.orbOverlay.showChat(voice: false) }
+        orbOverlay.conversationAnchor = { [weak self] in
+            guard let self, self.model.faceHost.visible else { return nil }
+            return self.face.frame
+        }
         face.show()
         invalidateAppControlSnapshots()
     }
 
     func showConversation(voice: Bool = false) {
-        orbOverlay.showChat(voice: voice)
+        showFace()
+        if voice { orbOverlay.showChat(voice: true) }
         invalidateAppControlSnapshots()
     }
 
     func showCommands() {
         commands.show(commands: SoftmaxCommand.catalog(
             settings: { [weak self] in self?.showSettings(tab: $0) },
-            face: { [weak self] in self?.showFace() },
-            chat: { [weak self] in self?.showConversation(voice: $0) },
+            summonCoglet: { [weak self] in self?.showConversation() },
             about: { [weak self] in self?.showAbout() }), model: model)
         invalidateAppControlSnapshots()
     }
@@ -349,7 +361,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         orbOverlay.onChange = { [weak self] in self?.invalidateAppControlSnapshots() }
         commands.onChange = { [weak self] in self?.invalidateAppControlSnapshots() }
         talkHUD.onChange = { [weak self] in self?.invalidateAppControlSnapshots() }
-        face.onChange = { [weak self] in self?.invalidateAppControlSnapshots() }
+        face.onChange = { [weak self] in
+            self?.orbOverlay.positionChat()
+            self?.invalidateAppControlSnapshots()
+        }
         model.appSurfaceRoute = { [weak self] in self?.appRoute($0) }
         model.appFocusObservationEligible = { [weak self] window in
             guard let self else { return true }
@@ -381,9 +396,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 guard let self else { throw AppSurfaceFailure.unavailable }
                 return try self.appSnapshot()
             }, currentRoute: { [weak self] in self?.appRoute($0) },
-            canonicalRoute: { window, route in
-                window == "settings" ? (SettingsTab(route: route)?.route ?? route) : route
-            }, navigate: { [weak self] window, route in
+            canonicalRoute: Self.canonicalAppRoute, navigate: { [weak self] window, route in
                 guard let self else { throw AppSurfaceFailure.unavailable }
                 guard !self.hasUnqualifiedAppModal, self.model.hubPairingRoute == nil,
                       !self.model.signOutConfirmationOpen, !self.model.keyboardShortcutsOpen else { throw AppSurfaceFailure.unavailable }
@@ -396,7 +409,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                         throw AppSurfaceFailure.unsupported
                     }
                     self.model.onboardingStep = index
-                case "chat": self.showConversation(voice: route == "voice")
+                case "chat": self.showFace(); self.orbOverlay.showChat(voice: route == "voice")
                 default:
                     guard self.appRoute(window) == route else { throw AppSurfaceFailure.unsupported }
                 }
@@ -408,7 +421,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 case "settings": self.showSettings()
                 case "about": self.showAbout()
                 case "face": self.showFace()
-                case "chat": self.showConversation()
+                case "chat": self.showFace(); self.orbOverlay.showChat(voice: false)
                 case "command_palette": self.showCommands()
                 case "orb": self.model.orbEnabled = true
                 // There is no main window, and native onboarding/confirmations
@@ -646,6 +659,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return true
         }
     }
+    static func canonicalAppRoute(_ window: String, _ route: String) -> String {
+        if window == "settings" { return SettingsTab(route: route)?.route ?? route }
+        if window == "chat", route == "voice" { return "chat" }
+        return route
+    }
+
     private func appRoute(_ window: String) -> String? {
         if window == "menu_bar" { return model.menuBarOpen ? "menu" : nil }
         if window == "keyboard_shortcuts" {
@@ -663,7 +682,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case "onboarding":
             guard (0...2).contains(model.onboardingStep) else { return nil }
             return ["welcome", "permissions", "hub"][model.onboardingStep]
-        case "chat": return model.voicePanelSelected ? "voice" : "chat"
+        case "chat": return "chat"
         case "command_palette": return "commands"
         case "keyboard_shortcuts": return "shortcuts"
         case "face", "orb", "hud", "about", "main": return window

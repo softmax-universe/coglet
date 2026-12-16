@@ -175,6 +175,37 @@ also return explicit fallback. All helper outcomes replay deterministically from
 the same inputs. The complete idea in #349 includes capabilities/providers and
 other primitives which this local helper does not implement.
 
+## Recorded Noul screening before Choice
+
+`noul_screen` is opt-in local composition, not a capability or provider binding.
+`screen_noul` compares raw recorded P(true) to a checked threshold inclusively,
+matching surface SDK screening (not `route_noul` certainty). Even threshold zero
+or a 500_000 tie can recommend proceeding; that is never truth or authorization.
+
+`screen_menu` requires an explicit legal menu of 2..=255 candidates, exact unique
+nonempty UTF-8 labels of at most 1024 bytes, and exactly one recorded `NoulReply`
+per label (at most 255). Malformed/duplicate/missing/unknown answers and invalid
+probabilities refuse the entire batch. Recorded errors escalate atomically;
+below-threshold P(true) skips that candidate. All validation precedes output.
+Outputs borrow payloads and labels, with at most 255 entries / 261120 referenced
+label bytes; candidate payloads are not copied or size-inspected. These are local
+values, not serialized messages. Callers map decoding/wrong-kind failures to
+`AnswerError::Malformed` and bind recordings to their own original questions.
+
+Survivors retain caller order regardless of reply order. `ScreenedMenu::select`
+uses existing `LegalMenu` Choice validation on only those survivors, returning the
+original candidate reference. It never invents a tie winner or auto-selects a
+singleton: zero/one survivors escalate with `Fallback::LowConfidence`. A separate
+caller-recorded Choice must cover precisely the survivor labels. Failed/low-
+confidence Choice retains existing fallback; no provider calls, execution,
+callbacks, grants, ambient time/randomness or new host imports are involved.
+
+Run the [caller-owned menu example](examples/noul_screen.rs) offline with
+`cargo run --locked -p coglet-guest-rust --example noul_screen`. The caller still
+owns legality, recording and execution-time permission checks. This implements
+only the local screening composition from #349, not its whole provider/capability
+proposal.
+
 ## Explicit state (<= 4 KiB)
 
 `explicit_state::ExplicitState` is one deterministic slot of round-trip-critical

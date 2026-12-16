@@ -2,11 +2,13 @@ import AppKit
 import SwiftUI
 import SoftmaxCore
 import SoftmaxAppSurface
+import FaceMac
 
 /// Owns both panels. Hiding the optional orb also hides its attached conversation.
 @MainActor
-final class OrbOverlay {
+final class OrbOverlay: NSObject, NSWindowDelegate {
     private let model: ShellModel
+    var conversationAnchor: (() -> CGRect?)?
     private var orb: NSPanel?
     private var chat: NSPanel?
     private var screenObserver: NSObjectProtocol?
@@ -27,6 +29,7 @@ final class OrbOverlay {
 
     init(model: ShellModel) {
         self.model = model
+        super.init()
         screenObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -40,7 +43,10 @@ final class OrbOverlay {
             // not acquire the same NSPanel's next presentation.
             retireControls()
             orb?.orderOut(nil)
+            model.faceHost.setOrbVisible(false)
             chat?.orderOut(nil)
+            model.faceHost.setConversationVisible(false)
+            model.ptt.cancel()
             onChange?()
             return
         }
@@ -65,6 +71,12 @@ final class OrbOverlay {
             button.onClick = { [weak self] in self?.toggleChat() }
             button.onVoice = { [weak self] in self?.showChat(voice: true) }
             button.onDrop = { [weak self] in self?.snap() }
+            let canvas = BabybearCanvas(rootView: BabybearPresence(host: model.faceHost, visible: true))
+            canvas.frame = button.bounds
+            canvas.autoresizingMask = [.width, .height]
+            button.isBordered = false
+            button.image = nil
+            button.addSubview(canvas)
             panel.contentView = button
             if let screen = NSScreen.main {
                 panel.setFrameOrigin(CGPoint(x: screen.visibleFrame.maxX - 168, y: screen.visibleFrame.minY + 100))
@@ -73,6 +85,7 @@ final class OrbOverlay {
             orb = panel
         }
         snap()
+        model.faceHost.setOrbVisible(true)
         orb?.orderFrontRegardless()
         if orbControl?.isActive != true, let button = orb?.contentView as? NSButton {
             do {
@@ -98,9 +111,19 @@ final class OrbOverlay {
         return NSScreen.screens.first { $0.frame.contains(center) } ?? NSScreen.main
     }
 
-    private func positionChat() {
-        guard let orb, let chat, let screen = screen(for: orb) else { return }
-        chat.setFrame(OrbGeometry.chatFrame(orb: orb.frame, in: screen.visibleFrame), display: true)
+    func positionChat() {
+        guard let chat else { return }
+        let anchor = conversationAnchor?() ?? orb?.frame
+        guard let anchor, let screen = NSScreen.screens.first(where: { $0.frame.contains(CGPoint(x: anchor.midX, y: anchor.midY)) }) ?? NSScreen.main else { return }
+        chat.setFrame(OrbGeometry.chatFrame(orb: anchor, in: screen.visibleFrame), display: true)
+    }
+
+    func hideChat() {
+        do { try chatControls.invalidate() }
+        catch { model.appControlFailure(.exhausted) }
+        chat?.orderOut(nil)
+        model.faceHost.setConversationVisible(false)
+        onChange?()
     }
 
     private func toggleChat() {
@@ -108,87 +131,84 @@ final class OrbOverlay {
             do { try chatControls.invalidate() }
             catch { model.appControlFailure(.exhausted) }
             chat?.orderOut(nil)
+            model.faceHost.setConversationVisible(false)
+            model.ptt.cancel()
             onChange?()
         } else { showChat(voice: false) }
     }
 
-    func showChat(voice: Bool) {
-        // Same native panel may change route without closing. Retire its old
-        // titlebar incarnation before changing that route.
-        if model.voicePanelSelected != voice {
-            do { try chatControls.invalidate() }
-            catch { model.appControlFailure(.exhausted) }
-        }
-        model.voicePanelSelected = voice
+    func showChat(voice _: Bool, activate: Bool = true) {
+        // All entry paths converge on one presentation and one control route.
+        // `voice` remains an internal caller hint, never a separate mode.
+        model.refreshPermissions()
         if chat == nil {
             let panel = NSPanel(contentRect: CGRect(x: 0, y: 0, width: 408, height: 548),
                                 styleMask: [.titled, .closable], backing: .buffered, defer: false)
             panel.title = "Softmax Conversation"
+            panel.delegate = self
             panel.identifier = NSUserInterfaceItemIdentifier("softmax.chat")
             panel.level = .floating
             panel.hidesOnDeactivate = false
             panel.isReleasedWhenClosed = false
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-            panel.contentView = NSHostingView(rootView: ConversationView(model: model))
+            panel.contentView = NSHostingView(rootView: SoftmaxWindowRoot { ConversationView(model: model) })
             panel.center()
             SoftmaxWindowExclusionRegistry.shared.register(panel)
             chat = panel
         }
         positionChat()
-        NSApp.activate(ignoringOtherApps: true)
-        chat?.makeKeyAndOrderFront(nil)
+        if activate { NSApp.activate(ignoringOtherApps: true) }
+        model.faceHost.updateFromShell()
+        model.faceHost.setConversationVisible(true)
+        if activate { chat?.makeKeyAndOrderFront(nil) }
+        else { chat?.orderFrontRegardless() }
         synchronizeControls()
-        if voice { model.refreshPermissions() }
+
         onChange?()
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        model.faceHost.setConversationVisible(false)
+        model.ptt.cancel()
+        do { try chatControls.invalidate() }
+        catch { model.appControlFailure(.exhausted) }
+        Task { @MainActor [weak self] in self?.onChange?() }
     }
 
     func synchronizeControls() {
         do {
             try chatControls.synchronize(window: chat, id: "chat",
-                route: model.voicePanelSelected ? "voice" : "chat")
+                route: "chat")
         } catch { model.appControlFailure(.invalidRegistration) }
     }
 }
 
+/// The renderer, draft and voice controls share a window and never switch modes.
 struct ConversationView: View {
     @ObservedObject var model: ShellModel
     @State private var draft = ""
     @FocusState private var draftFocused: Bool
-    private var route: String { model.voicePanelSelected ? "voice" : "chat" }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Picker("Conversation mode", selection: $model.voicePanelSelected) {
-                    // Per-choice registration uses the existing Settings pattern. Whether it
-                    // reaches the segmented style's native radio buttons is unproven here.
-                    Text("Chat").cogletPickerChoice(id: "chat.mode.chat", registry: model.appControls,
-                        window: "chat", route: route, label: "Chat", selection: $model.voicePanelSelected,
-                        choice: false, failure: model.appControlFailure).tag(false)
-                    Text("Voice").cogletPickerChoice(id: "chat.mode.voice", registry: model.appControls,
-                        window: "chat", route: route, label: "Voice", selection: $model.voicePanelSelected,
-                        choice: true, failure: model.appControlFailure).tag(true)
-                }.pickerStyle(.segmented)
-                    .cogletPickerSelection(id: "chat.mode", registry: model.appControls, window: "chat", route: route,
-                        label: "Conversation mode", selection: $model.voicePanelSelected,
-                        choices: [(false, "chat"), (true, "voice")], failure: model.appControlFailure)
-                // Native NSPopUpButton/NSMenu: item registrations exist only while its own
-                // menu is open; the trigger is registered while the chat panel is visible.
-                CogletMenuButton(id: "chat.menu", label: "Conversation actions", symbol: "ellipsis.circle",
-                    registry: model.appControls, window: "chat", route: route, items: [
-                        .init(id: "chat.clear_draft", title: "Clear draft") { draft = "" },
-                        .init(id: "chat.hide_orb", title: "Hide orb") { model.orbEnabled = false }
-                    ], failure: model.appControlFailure).fixedSize()
-            }
-            if model.voicePanelSelected {
-                Text("Voice").font(.title2)
-                MicrophoneControls(model: model, window: "chat", route: "voice", idPrefix: "chat.voice")
-                Text("Use the push-to-talk hotkey to capture audio. Runtime speech delivery is not connected yet.")
-                Text("Push-to-talk: \(model.state.rawValue)")
-            } else {
-                Text("Chat").font(.title2)
-                Text("Your local runtime is not connected yet. Draft a message here; sending will be available once connected.")
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack {
+                    CogletPresenceView(host: model.faceHost)
+                        .frame(width: 100, height: 100)
+                    VStack(alignment: .leading) {
+                        Text("Coglet").font(.title2)
+                        Text(model.state.rawValue.capitalized)
+                    }
+                    Spacer()
+                    CogletMenuButton(id: "chat.menu", label: "Conversation actions", symbol: "ellipsis.circle",
+                        registry: model.appControls, window: "chat", route: "chat", items: [
+                            .init(id: "chat.clear_draft", title: "Clear draft") { draft = "" },
+                            .init(id: "chat.hide_orb", title: "Hide orb") { model.orbEnabled = false }
+                        ], failure: model.appControlFailure).fixedSize()
+                }
+                Text("Draft a message. Text sending is not available yet.")
                 TextEditor(text: $draft).accessibilityLabel("Message draft").focused($draftFocused)
+                    .frame(minHeight: 100)
                     .coglet(id: "chat.draft", registry: model.appControls, window: "chat", route: "chat", role: "text_editor",
                         label: "Message draft", verbs: ["type_text"], value: {
                             .map([.init("kind", .text("text")), .init("value", .text(draft))])
@@ -202,10 +222,38 @@ struct ConversationView: View {
                         })
                 CogletButton("Send", id: "chat.send", registry: model.appControls, window: "chat", route: "chat",
                     failure: model.appControlFailure) {}.disabled(true)
-            }
-            Spacer(minLength: 0)
-            Text("Hub offline · Runtime not connected").font(.caption).foregroundStyle(.secondary)
-        }.padding(20).frame(maxWidth: .infinity, maxHeight: .infinity)
+                Divider()
+                Text("Push-to-talk · \(model.hotkeyName)")
+                HStack {
+                    CogletButton(model.state == .listening ? "Send voice" : "Start talking", id: "chat.voice.talk",
+                        registry: model.appControls, window: "chat", route: "chat", sensitive: true,
+                        adapterSynchronous: false, failure: model.appControlFailure) {
+                            if model.state == .listening && !model.toggleMode {
+                                model.ptt.handle(.release)
+                            } else {
+                                model.ptt.handle(.press)
+                                // Toggle mode needs a balanced key pair; hold mode
+                                // finishes on Send voice or the global key release.
+                                if model.toggleMode { model.ptt.handle(.release) }
+                            }
+                        }
+                    CogletButton("Stop", id: "chat.voice.stop", registry: model.appControls, window: "chat", route: "chat",
+                        failure: model.appControlFailure) { model.faceHost.cancel() }
+                }
+                MicrophoneControls(model: model, window: "chat", route: "chat", idPrefix: "chat.voice")
+                Text(model.hubStatus).font(.caption).foregroundStyle(.secondary)
+            }.padding(20)
+        }.frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+private struct CogletPresenceView: View {
+    @ObservedObject var host: FaceHost
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.softmaxFreezeMotion) private var freezeMotion
+    var body: some View {
+        BabybearPresence(host: host, visible: true)
+            .accessibilityElement().accessibilityLabel("Coglet, \(host.driver.state.label)")
     }
 }
 

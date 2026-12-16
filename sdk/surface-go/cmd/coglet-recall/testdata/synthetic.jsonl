@@ -1,0 +1,4 @@
+{"kind":"query","provenance":"synthetic fixture; vectors authored for offline test, not provider output","now_ms":0,"text":"kitten","tags":[],"seed":7,"limit":8,"forgetfulness_permille":1000,"query_key":"query","baseline_ppm":300000}
+{"kind":"record","id":"cat","text":"the cat sat on the warm mat","tags":[],"weight_permille":1000,"pinned":true,"last_used_ms":0,"stability_ms":0}
+{"kind":"vector","key":"cat","vector":[1000,100,0]}
+{"kind":"vector","key":"query","vector":[1000,150,0]}

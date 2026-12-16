@@ -4,15 +4,24 @@ pub mod belief_ledger;
 #[cfg(feature = "database")]
 pub mod database;
 pub mod explicit_state;
+pub mod last_seen;
+pub mod narrator_diary;
 pub mod speech_act;
 
 pub mod r#box;
 pub mod composite_score;
 pub mod decision;
+pub mod noul_screen;
 pub mod paired_choice_eval;
+pub mod prefix_compaction;
+pub mod recall_reinforcement;
+pub mod recorded_score;
 pub mod score;
+pub mod skill_capsule;
 pub mod tool_deferral;
 pub mod tool_overhead;
+pub mod unbidden_recall;
+pub mod watch_expr;
 pub mod weighted_score;
 
 #[cfg(feature = "async-read")]

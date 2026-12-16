@@ -33,7 +33,7 @@ import SoftmaxCore
                 manifest.append(contentsOf: keys)
                 try FileManager.default.removeItem(at: path)
             }
-            guard manifest.count == 121, Set(manifest).count == 121 else { throw CocoaError(.fileReadCorruptFile) }
+            guard manifest.count == 129, Set(manifest).count == 129 else { throw CocoaError(.fileReadCorruptFile) }
             try JSONSerialization.data(withJSONObject: manifest.sorted(), options: [.prettyPrinted]).write(to: root.appendingPathComponent("manifest.json"))
             return
         }
@@ -69,7 +69,7 @@ import SoftmaxCore
                     manifest.append(key)
                 }
                 let model = ShellModel()
-                let commands = SoftmaxCommand.catalog(settings: { _ in }, face: {}, chat: { _ in }, about: {})
+                let commands = SoftmaxCommand.catalog(settings: { _ in }, summonCoglet: {}, about: {})
                 for query in ["", "microphone", "no-such-command"] {
                     let name = query.isEmpty ? "commands" : query == "microphone" ? "commands-filtered" : "commands-empty"
                     try capture(name, NSSize(width: 460, height: 480), CommandPaletteView(commands: commands, dismiss: {}, query: query))
@@ -99,7 +99,7 @@ import SoftmaxCore
                     try capture("hud-\(state.rawValue)", NSSize(width: 320, height: 88), TalkHUDView(state: state, level: 0.4, elapsed: 8, hotkey: "Right Option"))
                     try capture("hud-\(state.rawValue)-large", NSSize(width: 320, height: 141), TalkHUDView(state: state, level: 0.4, elapsed: 8, hotkey: "Right Option").environment(\.softmaxTextScale, 1.6))
                 }
-                let statusMenu = SoftmaxStatusMenu(model: model, showFace: {}, showChat: { _ in },
+                let statusMenu = SoftmaxStatusMenu(model: model, summonCoglet: {},
                     settings: {}, about: {}, quit: {}, searchCommands: {}, dismissOverlay: {})
                 defer { statusMenu.removeSnapshotStatusItem() }
                 for state in MenuPresentation.allCases {
@@ -112,19 +112,21 @@ import SoftmaxCore
                     }
                     try capture("template-\(state.rawValue)", NSSize(width: 36, height: 36), MenuTemplate(state: state).padding(9).modifier(SoftmaxTheme()))
                 }
+                try capture("conversation", NSSize(width: 408, height: 548), ConversationView(model: model))
+                try capture("conversation-large", NSSize(width: 408, height: 720), ConversationView(model: model).environment(\.softmaxTextScale, 1.6))
                 let host = FaceHost(shell: model)
-                try capture("face-idle", NSSize(width: 280, height: 330), FacePanelView(host: host, hide: {}, resize: {}))
-                try capture("face-idle-large", NSSize(width: 280, height: 330), FacePanelView(host: host, hide: {}, resize: {}).environment(\.softmaxTextScale, 1.6))
+                try capture("face-idle", NSSize(width: 120, height: 120), FacePanelView(host: host, hide: {}, resize: {}))
+                try capture("face-idle-large", NSSize(width: 120, height: 120), FacePanelView(host: host, hide: {}, resize: {}).environment(\.softmaxTextScale, 1.6))
                 for (name, state) in [("listening", FaceState.listening(level: 0.4)), ("thinking", .thinking), ("speaking", .speaking(level: 0.4))] {
                     host.driver.setState(state)
-                    try capture("face-\(name)", NSSize(width: 280, height: 330), FacePanelView(host: host, hide: {}, resize: {}))
-                    try capture("face-\(name)-large", NSSize(width: 280, height: 330), FacePanelView(host: host, hide: {}, resize: {}).environment(\.softmaxTextScale, 1.6))
+                    try capture("face-\(name)", NSSize(width: 120, height: 120), FacePanelView(host: host, hide: {}, resize: {}))
+                    try capture("face-\(name)-large", NSSize(width: 120, height: 120), FacePanelView(host: host, hide: {}, resize: {}).environment(\.softmaxTextScale, 1.6))
                 }
                 for expression in ["happy", "concerned"] {
                     host.driver.setState(.idle)
                     try host.driver.setExpression(expression, intensity: 1000, durationMS: 60000)
-                    try capture("face-\(expression)", NSSize(width: 280, height: 330), FacePanelView(host: host, hide: {}, resize: {}))
-                    try capture("face-\(expression)-large", NSSize(width: 280, height: 330), FacePanelView(host: host, hide: {}, resize: {}).environment(\.softmaxTextScale, 1.6))
+                    try capture("face-\(expression)", NSSize(width: 120, height: 120), FacePanelView(host: host, hide: {}, resize: {}))
+                    try capture("face-\(expression)-large", NSSize(width: 120, height: 120), FacePanelView(host: host, hide: {}, resize: {}).environment(\.softmaxTextScale, 1.6))
                 }
                 try capture("about", NSSize(width: 420, height: 420), AboutView())
                 try capture("about-licenses", NSSize(width: 420, height: 480), AboutView(licenses: true))
@@ -140,7 +142,7 @@ import SoftmaxCore
     static func includes(_ name: String, dark: Bool, increasedContrast: Bool) -> Bool {
         let large = name.hasSuffix("-large")
         let base = large ? String(name.dropLast(6)) : name
-        let representatives: Set<String> = ["settings-privacy", "onboarding-0", "menu-idle", "commands", "about"]
+        let representatives: Set<String> = ["settings-privacy", "onboarding-0", "menu-idle", "commands", "about", "conversation"]
         if increasedContrast || large { return representatives.contains(base) }
         guard dark else { return true }
         if base.hasPrefix("onboarding-voice-") {

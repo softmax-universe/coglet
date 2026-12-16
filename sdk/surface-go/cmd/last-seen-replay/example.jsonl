@@ -1,0 +1,7 @@
+{"reader":"alice","thing":"chest","state":"full","logical":0}
+{"reader":"bob","thing":"chest","state":"locked","logical":0}
+{"reader":"alice","thing":"chest","state":"empty","logical":1}
+{"reader":"alice","thing":"chest","state":"empty","logical":1}
+{"reader":"alice","thing":"chest","state":null,"logical":2}
+{"reader":"alice","thing":"chest","state":null,"logical":2}
+{"reader":"alice","thing":"chest","state":"returned","logical":2}
