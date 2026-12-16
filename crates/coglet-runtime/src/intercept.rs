@@ -23,6 +23,17 @@
 //! poll [`Deadline::expired`]. A synchronous call cannot be pre-empted here, so
 //! an overrun is detected when the interceptor returns.
 //!
+//! Rollout modes: an interceptor registered with [`Pipeline::push_with_mode`]
+//! as [`InterceptMode::Observe`] is evaluated like any other, but its refusal
+//! (verdict, error, panic or overrun) is recorded as an `intercept.observed`
+//! `would_deny` record and the call proceeds. Registering the same interceptor
+//! as [`InterceptMode::Enforce`] makes the same refusal block the same call.
+//! Observe relaxes only that interceptor's own judgment: it never relaxes
+//! another interceptor, never skips the audit sink (a sink failure still
+//! denies), never mutates the payload, and is refused for interceptors that do
+//! not declare [`Interceptor::observable`] (static grants such as the adapter
+//! allowlist cannot be observed). An observed refusal charges no `commit` state.
+//!
 //! Payloads are never stored in the trace, only their SHA-256 digest.
 use serde::Serialize;
 use serde_json::Value;
@@ -161,6 +172,22 @@ pub trait Interceptor: Send {
     fn check(&self, call: &Call, deadline: &Deadline) -> Result<Verdict, String>;
     /// Charge state for a call every interceptor allowed. Default: nothing.
     fn commit(&mut self, _call: &Call) {}
+    /// Whether a refusal from this interceptor may be rolled out in observe
+    /// mode. Defaults to `false`: static capability boundaries must stay
+    /// enforced, so an interceptor opts in explicitly.
+    fn observable(&self) -> bool {
+        false
+    }
+}
+
+/// Per-interceptor rollout mode, fixed at registration.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InterceptMode {
+    /// A refusal is audited as `would_deny` and the call proceeds.
+    Observe,
+    /// A refusal blocks the call (the default for [`Pipeline::push`]).
+    Enforce,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -252,7 +279,7 @@ impl TraceSink for MemoryTrace {
 
 /// Ordered interceptor chain plus its audit sink.
 pub struct Pipeline<S: TraceSink = MemoryTrace> {
-    interceptors: Vec<(String, Box<dyn Interceptor>)>,
+    interceptors: Vec<(String, InterceptMode, Box<dyn Interceptor>)>,
     sink: S,
     clock: Arc<dyn Clock>,
     timeout_ms: u64,
@@ -281,14 +308,30 @@ impl<S: TraceSink> Pipeline<S> {
         }
     }
 
-    /// Append an interceptor; order of calls is evaluation order.
+    /// Append an interceptor in [`InterceptMode::Enforce`]; order of calls is
+    /// evaluation order.
     pub fn push(&mut self, interceptor: impl Interceptor + 'static) -> Result<(), String> {
+        self.push_with_mode(interceptor, InterceptMode::Enforce)
+    }
+
+    /// Append an interceptor with an explicit rollout mode. Observe is refused
+    /// unless the interceptor declares itself [`Interceptor::observable`].
+    pub fn push_with_mode(
+        &mut self,
+        interceptor: impl Interceptor + 'static,
+        mode: InterceptMode,
+    ) -> Result<(), String> {
         let name = catch_unwind(AssertUnwindSafe(|| interceptor.name().to_string()))
             .map_err(|_| "interceptor name panicked".to_string())?;
-        if name.is_empty() || self.interceptors.iter().any(|(n, _)| *n == name) {
+        if name.is_empty() || self.interceptors.iter().any(|(n, ..)| *n == name) {
             return Err(format!("interceptor name empty or duplicate: {name:?}"));
         }
-        self.interceptors.push((name, Box::new(interceptor)));
+        if mode == InterceptMode::Observe
+            && !catch_unwind(AssertUnwindSafe(|| interceptor.observable())).unwrap_or(false)
+        {
+            return Err(format!("interceptor {name:?} cannot run in observe mode"));
+        }
+        self.interceptors.push((name, mode, Box::new(interceptor)));
         Ok(())
     }
 
@@ -301,7 +344,8 @@ impl<S: TraceSink> Pipeline<S> {
     pub fn evaluate(&mut self, call: &Call) -> Decision {
         let mut failure = None;
         let mut applicable = Vec::new();
-        for (index, (name, ic)) in self.interceptors.iter().enumerate() {
+        let mut observed = Vec::new();
+        for (index, (name, mode, ic)) in self.interceptors.iter().enumerate() {
             let started = self.clock.now_ms();
             let deadline = Deadline {
                 clock: self.clock.clone(),
@@ -327,19 +371,50 @@ impl<S: TraceSink> Pipeline<S> {
                 }
                 Ok(Ok(None)) => continue,
             };
-            failure = Some((index, name.clone(), kind, reason));
+            let denial = (index, name.clone(), kind, reason);
+            if *mode == InterceptMode::Observe {
+                observed.push(denial);
+                continue;
+            }
+            failure = Some(denial);
             break;
         }
         if failure.is_none() {
             // Commit phase: only reached when everyone allowed.
             for index in applicable {
-                let (name, ic) = &mut self.interceptors[index];
+                let (name, mode, ic) = &mut self.interceptors[index];
                 if catch_unwind(AssertUnwindSafe(|| ic.commit(call))).is_err() {
                     let reason = "interceptor panicked while committing".to_string();
-                    failure = Some((index, name.clone(), DenyKind::Panic, reason));
+                    let denial = (index, name.clone(), DenyKind::Panic, reason);
+                    if *mode == InterceptMode::Observe {
+                        observed.push(denial);
+                        continue;
+                    }
+                    failure = Some(denial);
                     break;
                 }
             }
+        }
+        // Observed refusals are audited before the decision record. If one
+        // cannot be recorded the call is denied: observe never turns a failed
+        // audit into a silent pass.
+        let mut observed_audit = None;
+        for (index, interceptor, kind, reason) in observed {
+            let denial = Denial {
+                interceptor,
+                index,
+                kind,
+                reason: truncate(&reason),
+            };
+            if let Err(e) = self.trace_with(call, Some(&denial), "intercept.observed", "would_deny")
+            {
+                observed_audit = Some(e);
+                break;
+            }
+        }
+        if let (None, Some(e)) = (&failure, observed_audit) {
+            let index = self.interceptors.len();
+            failure = Some((index, "pipeline".to_string(), DenyKind::Audit, e));
         }
         match failure {
             Some((index, interceptor, kind, reason)) => {
@@ -366,10 +441,21 @@ impl<S: TraceSink> Pipeline<S> {
     }
 
     fn trace(&mut self, call: &Call, denial: Option<&Denial>) -> Result<(), String> {
+        let outcome = if denial.is_some() { "deny" } else { "allow" };
+        self.trace_with(call, denial, "intercept.decision", outcome)
+    }
+
+    fn trace_with(
+        &mut self,
+        call: &Call,
+        denial: Option<&Denial>,
+        kind: &'static str,
+        outcome: &'static str,
+    ) -> Result<(), String> {
         let seq = self.seq;
         self.seq = self.seq.saturating_add(1);
         self.sink.record(TraceRecord {
-            kind: "intercept.decision",
+            kind,
             seq,
             coglet: call.coglet.clone(),
             boundary: call.boundary,
@@ -377,7 +463,7 @@ impl<S: TraceSink> Pipeline<S> {
             action: call.action.clone(),
             units: call.units,
             payload_sha256: call.payload_sha256.clone(),
-            outcome: if denial.is_some() { "deny" } else { "allow" },
+            outcome,
             interceptor: denial.map(|d| d.interceptor.clone()),
             index: denial.map(|d| d.index),
             deny_kind: denial.map(|d| d.kind),
@@ -429,6 +515,9 @@ impl Interceptor for BudgetInterceptor {
             ))),
         }
     }
+    fn observable(&self) -> bool {
+        true
+    }
     fn commit(&mut self, call: &Call) {
         let spent = self.spent.entry(call.coglet.clone()).or_insert(0);
         *spent = spent.saturating_add(call.units);
@@ -443,7 +532,8 @@ pub enum Actions {
 }
 
 /// Reference interceptor: `adapter.act` allowlist keyed by coglet then adapter.
-/// Anything not listed is denied.
+/// Anything not listed is denied. It is a static capability boundary and is not
+/// `observable`, so it cannot be registered in observe mode.
 pub struct AllowlistInterceptor {
     rules: BTreeMap<(String, String), Actions>,
 }
