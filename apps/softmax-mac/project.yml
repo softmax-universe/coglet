@@ -13,8 +13,6 @@ packages:
   Sparkle:
     url: https://github.com/sparkle-project/Sparkle
     exactVersion: 2.10.1
-  BabybearFace:
-    path: BabybearFace
   FaceMac:
     path: ../../surfaces/face-mac
   CogletSurfaceSDK:
@@ -68,7 +66,8 @@ targets:
       - package: SoftmaxCore
         product: MCPHostCore
       - package: FaceMac
-      - package: BabybearFace
+      - package: SoftmaxCore
+        product: BabybearFace
       - package: Sparkle
       - package: SoftmaxCore
         product: SoftmaxRuntime
