@@ -44,7 +44,7 @@ fn read_bounded(path: &Path, cap: usize) -> Result<Vec<u8>> {
 }
 
 fn decode_hex(text: &str) -> Result<Vec<u8>> {
-    if text.len() > MAX_BYTES * 2 || text.len() % 2 != 0 {
+    if text.len() > MAX_BYTES * 2 || !text.len().is_multiple_of(2) {
         return Err("invalid value hex");
     }
     hex::decode(text).map_err(|_| "invalid value hex")
