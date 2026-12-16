@@ -9,8 +9,9 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: softmax-mac-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # Only push/main shares a branch slot; PRs and queue SHAs stay event-isolated.
+  group: softmax-mac-${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref || github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
 jobs:
   changes:
     runs-on: blacksmith-2vcpu-ubuntu-2404
@@ -31,6 +32,7 @@ jobs:
           python3 -m unittest discover -s scripts/ci -p 'test_softmax_mac*.py' -v
           python3 scripts/ci/test_ci_tree_hash_mac.py -v
           python3 scripts/ci/test_ci_inputs.py -v
+          python3 scripts/ci/test_workflow_concurrency.py -v
       - name: Test MCP helper packaging script contracts
         run: python3 apps/softmax-mac/Tests/test_mcp_packaging.py -v
       - name: Select native build (always on main pushes and dispatches; path-filtered on PRs and merge groups)

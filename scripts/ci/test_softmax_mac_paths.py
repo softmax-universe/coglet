@@ -197,7 +197,7 @@ class MacPathsTests(unittest.TestCase):
         self.assertNotIn('feat/', triggers)
         self.assertNotIn('paths:', triggers)
         self.assertIn('actions: read', workflow)
-        self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' }}", workflow)
+        self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}", workflow)
         self.assertIn('build=true', workflow)
         self.assertIn('"$EVENT_NAME" == pull_request || "$EVENT_NAME" == merge_group', workflow)
         self.assertIn('github.event.merge_group.base_sha', workflow)

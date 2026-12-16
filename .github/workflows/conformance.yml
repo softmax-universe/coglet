@@ -15,8 +15,9 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: conformance-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # Only push/main shares a branch slot; PRs and queue SHAs stay event-isolated.
+  group: conformance-${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref || github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
 jobs:
   changes:
     runs-on: blacksmith-2vcpu-ubuntu-2404
@@ -34,6 +35,7 @@ jobs:
         run: |
           python3 scripts/ci/test_ci_tree_hash.py -v
           python3 scripts/ci/test_ci_inputs.py -v
+          python3 scripts/ci/test_workflow_concurrency.py -v
       - name: Classify changed paths and check merge_group reuse
         id: paths
         env:
