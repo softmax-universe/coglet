@@ -15,6 +15,9 @@ extension EnvironmentValues {
 enum SettingsTypography {
     static let labelSize: CGFloat = 13.5
     static let subtitleSize: CGFloat = 12
+    // 12 pt regular is raster-sensitive in the native contrast audit even at
+    // 7:1 (see native-verification); medium weight passes the same pixels.
+    static let secondaryWeight: Font.Weight = .medium
     // Shared with the native calibration: a short substitute does not exercise
     // the multiline footer that the full Settings audit actually samples.
     static let voicePrivacyNotice = "Default system input uses voice processing and echo cancellation. Selecting a cloud voice permits sending push-to-talk audio to that provider. Provider keys stay on the hub. A failed cloud route falls back to on-device speech or text, never another cloud provider."
@@ -66,7 +69,7 @@ struct SettingsRow<Control: View>: View {
 
                 if let subtitle {
                     Text(subtitle)
-                        .font(.system(size: SettingsTypography.subtitleSize * scale, weight: .regular))
+                        .font(.system(size: SettingsTypography.subtitleSize * scale, weight: SettingsTypography.secondaryWeight))
                         .foregroundStyle(SettingsTypography.secondaryInk(scheme))
                         .modifier(SettingsTextPixelAlignment())
                         .fixedSize(horizontal: false, vertical: true)
@@ -90,7 +93,7 @@ struct SettingsSectionFooter: View {
     @Environment(\.softmaxTextScale) private var scale
     var body: some View {
         Text(text)
-            .font(.system(size: SettingsTypography.subtitleSize * scale, weight: .regular))
+            .font(.system(size: SettingsTypography.subtitleSize * scale, weight: SettingsTypography.secondaryWeight))
             .foregroundStyle(SettingsTypography.secondaryInk(scheme))
             .modifier(SettingsTextPixelAlignment())
             .fixedSize(horizontal: false, vertical: true)
@@ -123,7 +126,7 @@ struct SettingsRowText: ViewModifier {
     func body(content: Content) -> some View {
         if grouped {
             content
-                .font(.system(size: SettingsTypography.subtitleSize * scale, weight: .regular))
+                .font(.system(size: SettingsTypography.subtitleSize * scale, weight: SettingsTypography.secondaryWeight))
                 .foregroundColor(isError
                     ? (scheme == .dark ? SoftmaxDesignTokens.Dark.danger : SoftmaxDesignTokens.Light.danger)
                     : SettingsTypography.secondaryInk(scheme))
