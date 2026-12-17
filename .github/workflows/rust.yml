@@ -446,7 +446,9 @@ jobs:
         run: |
           scripts/ci/cargo-test --test device --locked -p coglet-runtime --features native-engine
           scripts/ci/cargo-test --test joined_runtime --locked -p coglet-hub --features optimizer-operator
-          scripts/ci/cargo-test --test joined_runtime --locked -p coglet-hub --features optimizer-operator,private-ownership-foundation browser_joined::
+          # The process runner discovers targets, not Cargo's positional test filter.
+          # Keep this feature-specific browser slice filtered by libtest itself.
+          cargo test --test joined_runtime --locked -p coglet-hub --features optimizer-operator,private-ownership-foundation -- browser_joined:: --test-threads=1
           scripts/ci/cargo-test --test sole_store_publication --test transcript_export_chain --locked -p coglet-hub --features browser-installed-router-tests
       - name: Original Work native execution and guarded writer joins
         run: |
