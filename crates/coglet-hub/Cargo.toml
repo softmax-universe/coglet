@@ -78,6 +78,7 @@ reqwest = { version = "0.13", default-features = false, features = ["blocking", 
 tokio = { version = "1", features = ["net", "io-util", "io-std", "macros", "rt-multi-thread", "time", "sync", "signal"] }
 
 [dev-dependencies]
+coglet-surface-rust = { path = "../../sdk/surface-rust" }
 coglet-fs = { path = "../coglet-fs" }
 base64 = "=0.22.1"
 sha1 = "0.10"

@@ -729,6 +729,7 @@ dependencies = [
  "coglet-mock",
  "coglet-proto",
  "coglet-runtime",
+ "coglet-surface-rust",
  "coglet-transform",
  "coglet-types",
  "coglet-worker-control",
