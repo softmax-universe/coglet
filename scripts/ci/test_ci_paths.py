@@ -14,6 +14,13 @@ SPEC.loader.exec_module(ci_paths)
 
 
 class PathClassificationTests(unittest.TestCase):
+    def test_recorded_tool_deferral_runs_swift_command_gate(self):
+        for name in ("Package.swift", "Sources/CogletDeferral/main.swift",
+                     "Tests/CogletDeferralTests/CommandTests.swift", "Fixtures/recording.json"):
+            with self.subTest(name=name):
+                self.assertTrue(ci_paths.needs_suite("swift-codegen", ["tools/tool-deferral-swift/" + name]))
+        self.assertFalse(ci_paths.needs_suite("swift-codegen", ["tools/unrelated/main.py"]))
+
     def test_docs_only_skips_all_code_suites(self):
         docs = ["docs/design/ios-app-store-plan.md", "README.md", "AGENTS.md", "crates/coglet-runtime/README.md"]
         for suite in ci_paths.SUITES:
@@ -228,7 +235,7 @@ class PathClassificationTests(unittest.TestCase):
     def test_stability_conformance_call_keeps_a_distinct_concurrency_group(self):
         conformance = (ROOT / ".github/workflows/conformance.yml").read_text()
         stability = (ROOT / ".github/workflows/stability.yml").read_text()
-        self.assertIn("group: conformance-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}", conformance)
+        self.assertIn("group: conformance-${{ github.workflow }}-${{ github.event_name }}-", conformance)
         self.assertIn("uses: ./.github/workflows/conformance.yml", stability)
         self.assertIn("stability-repeats:", stability)
 

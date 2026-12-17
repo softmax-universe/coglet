@@ -4,6 +4,35 @@ SwiftPM library for macOS 14+ and embedded iOS 17+ hosts. It uses the existing
 `CogletTypes` strict deterministic-CBOR codec and frozen `spec-v0` contracts;
 it contains no Mindister/legacy implementation code or third-party transport.
 
+## Recorded host Choice (opt-in, offline)
+
+`DecisionRouter.routeRecordedChoice(_:question:menu:)` consumes `Result<Data, Error>`
+containing the existing host `coglet-llm` `decide::Journal.replay_bytes` result JSON.
+It accepts a single named Choice answer and validates the complete distribution
+against the caller's `LegalMenu`, then reuses `routeChoice` for exact candidate
+selection and confidence routing. Multi-question recordings, missing/extra/duplicate
+answers or fields, wrong kinds and malformed probabilities explicitly fall back;
+a well-formed low-confidence answer escalates. There is no default candidate.
+
+The host records unsigned integer millionths, not provider floats. This adapter
+never normalizes, quantizes, rounds or repairs sums: they must equal 1,000,000
+exactly. Byte-distinct Unicode labels remain distinct. Confidence is independent
+of selected-label probability; neither implies measured calibration.
+
+Run the offline example and tests from the repository root:
+
+```sh
+swift run --package-path sdk/surface-swift RecordedChoiceExample
+swift test --package-path sdk/surface-swift --filter RecordedChoiceTests
+```
+
+The example consumes a real-format synthetic recorded fixture, not live-provider
+evidence. The adapter performs no I/O, callback, retry or effect. Success returns
+the original caller-owned candidate only. The caller retains host request/replay
+binding, freshness, current legality, grants and ordinary effect checks; input
+bytes and menu membership confer no authority. Defaults and existing APIs remain
+unchanged.
+
 ## Host integration
 
 1. The trusted supervisor configures the runtime identity binding, local OS and
@@ -162,8 +191,50 @@ runtime substitute. The configured application/runtime binding precedes open.
 `EmbeddedSurfaceTransport.send` returns false for would-block (no copy/effect;
 retry identical bytes). Receive performs NULL/0 size query, then an exact read;
 no caller buffer or pointer is retained. Close is idempotent and applies the
-runtime's disconnect path. The runtime implementation still needs its own native
-ABI conformance; the package tests a native function-table fixture, not WAMR.
+runtime's disconnect path. The legacy initializer continues to use the legacy
+runtime slot; it does not select or switch explicit instances.
+
+For multiple embedded owners, supply `SurfaceRuntimeInstanceABI` from the same
+linked runtime image. It uses the existing opaque-instance API in
+`crates/coglet-runtime/include/coglet_runtime.h`; no new ABI, dynamic loading or
+process-global selector is added. For example, in an application that imports
+that C header (or equivalent exact C declarations):
+
+```swift
+let instanceABI = SurfaceRuntimeInstanceABI(
+    create: coglet_runtime_instance_create, start: coglet_runtime_instance_start,
+    status: coglet_runtime_instance_status, stop: coglet_runtime_instance_stop,
+    destroy: coglet_runtime_instance_destroy, open: coglet_surface_open_instance,
+    send: coglet_surface_send, recv: coglet_surface_recv, close: coglet_surface_close)
+let owner = try EmbeddedRuntimeInstance(abi: instanceABI, bindingJSON: trustedBindingJSON)
+try owner.start(configurationJSON: trustedStartupJSON)
+let transport = try EmbeddedSurfaceTransport(instance: owner, contractProfile: .surface02)
+// Use SurfaceSession start/drain/receive/tick as above. Negotiation still gates 0.2.
+// On shutdown, first fence native callbacks and disconnect Session, then:
+transport.close()
+if try owner.stop() { _ = try owner.destroy() }
+```
+
+Create a distinct owner and trusted immutable binding for each runtime. These
+configuration bytes confer no consent, grants or provider authority. All owner
+and link calls must share one serialized non-audio control queue. The transport
+retains its owner while its link is live, and closes the native link before
+releasing that reference. `stop()` / `destroy()` return false on native status 1
+(busy), retaining ownership; close every link for that owner and retry. A true
+`destroy()` consumes the handle; start/status/open then throw closed. Explicit
+shutdown is recommended; abandonment closes links before the final owner's
+deinit destroys the instance. Keep the linked runtime image alive throughout.
+Send/receive/close remain link-scoped with unchanged version and backpressure
+validation, including cleanup of any link returned by a failed open.
+
+`swift test --package-path sdk/surface-swift --filter TransportTests` runs ordinary
+transport fixtures. `python3 sdk/surface-swift/check-native-instances.py` additionally
+builds `native-engine,ffi-test-hooks`, links the actual runtime exports into the
+Swift tests, enables the four `InstanceTransportTests`, and runs Rust's existing
+`native embedded_instances` tests. The supplied `no-effects` conformance fixture
+and fresh temporary WALs are the only runtime inputs. This proves native instance
+composition/lifecycle and Rust guest isolation, not physical audio or provider
+acceptance. The opt-in tests are absent from ordinary unlinked package runs.
 
 ## Durability and bounds
 
@@ -306,6 +377,72 @@ may select none. Temporary accounting state is bounded; caller input allocations
 remain the caller's responsibility. Refusal throws without partial results or
 retained state. Replay of the same supplied values produces the same report.
 
+## History-driven tool/skill deferral (optional local utility)
+
+`ToolDeferral.project` reuses the revision-pinned `ToolCatalogProjector`. Zero-use
+tools and skills over a caller-owned complete `[start, end)` window become
+names-only stubs; requested IDs load the original snapshot bytes. The returned
+ledger reports per-ID supplied-count overhead saved for a caller-owned
+trace/spend record. Recording is explicit and external: this API never writes
+`SurfaceLedgerStore`, invents provider savings, changes grants, or mutates the
+catalog.
+
+```swift
+let result = try ToolDeferral.project(
+    catalog: catalog, revision: 7, window: window, history: history)
+assert(result.ledger.tools.contains { $0.toolID == "read:v1" && $0.deferred })
+let loaded = try ToolDeferral.load(catalog: catalog, revision: 7, requestedIDs: ["read:v1"])
+```
+
+This example is executable in `ToolDeferralTests`. Counts are caller-supplied;
+`measuredProviderSavings` is always nil. Missing or incomplete history keeps
+every schema full. Replay of the same snapshot, window and history yields the
+same projection and ledger and leaves catalog bytes unchanged.
+
+## Caller-owned attention context
+
+`AttentionContext` is a pure local value, separate from `SurfaceSession`. The
+caller supplies logical microseconds, fragments (including separators) and exact
+token charges. It has no tokenizer, clock, provider, scheduler or memory adapter.
+Prompt bytes concatenate system, presence, oldest-to-newest notes, then recent
+events. UTF-8 byte, supplied-token, event-count and inclusive TTL limits bound the
+recent sliding window. Refusals throw without changing any state, including time.
+
+```swift
+var context = try AttentionContext(
+    limits: .init(recentMicroseconds: 24_000_000, recentBytes: 512,
+                  recentTokens: 512, recentMax: 24, notesMax: 3,
+                  noteBytes: 64, noteTokens: 64),
+    system: .init("SYSTEM\n", tokens: 7),
+    presence: .init("PRESENCE\n", tokens: 9))
+try context.apply(at: 1, .event(.init("old\n", tokens: 4), completed: true))
+if case let .summarize(snapshot) = try context.apply(at: 2, .begin) {
+    try context.apply(at: 3, .event(.init("later\n", tokens: 6), completed: true))
+    try context.apply(at: 4, .note(generation: snapshot.generation,
+                                  fragment: .init("NOTE 1\n", tokens: 7)))
+}
+let prompt = context.prompt // SYSTEM + PRESENCE + NOTE 1 + later
+```
+
+A begin captures only the completed prefix; note completion removes only that
+captured range, never newer events. When notes are full, `eviction` exposes the
+oldest note and one bounded pending replacement. Persist `eviction.oldest` using
+your own storage. Only after durable success supply
+`.acknowledge(evictedGeneration:replacementGeneration:)` with that exact pair.
+Failure, timeout or queued work must withhold acknowledgment: the oldest stays in
+the prompt, the pending replacement is retained, and further begins refuse while
+bounded recent events continue. Raw events dropped by TTL/capacity must already
+be retained in the caller's journal; this value is not long-term storage.
+
+`AttentionContextTests.testRolloverRequiresAcknowledgment` is executable caller
+usage including the exact acknowledgment pair. `testTwoHourReplayBoundedPrompts`
+freezes all supplied inputs (including acknowledgments) and reproduces every
+output and final state. `Fixtures/attention-vectors.json` is consumed by both
+Swift and Rust tests for shared transitions and exact prompt bytes. Swift refusals
+are deliberately stricter than the Rust reference's ignored/stale outputs: they
+never commit time advancement. No provider/native UI/full-router acceptance is
+claimed by these local tests.
+
 ## Reference and verification
 
 ```sh
@@ -341,3 +478,47 @@ runs 20 consecutive full registries under two owned CPU burners, recording every
 JUnit result, runner/head identity and measured child CPU time in
 `target/swift-readiness/`. Both run in the nonrequired `surface-readiness` workflow;
 repetition is deliberately absent from required checks.
+
+### Offline SkillCapsule trials
+
+`SkillCapsule` compiles a caller-supplied successful annotated FactoryRuntime
+archive into a local deterministic replay. The archive has `sourceSkill`
+(`sha256:<64 lowercase hex>`), `parameters` (named string/boolean/safe-integer
+slots), `bindings`, `steps`, and `residual`. Each step has a `region` with `op`,
+`args`, `pre`, `post`, and `writes`, plus `recorded: {args,before,after}` snapshots.
+Expressions have exactly one tag: `param`, `state` (path array), `literal` (any
+JSON), or `record` (named expressions). Guards are `{path,equals}` and writes
+are `{path,value}`. Residual is `{op:"llm.complete",instructions:"..."}`.
+
+```swift
+import Foundation
+import CogletSurface
+
+// archivedTrace: Data from your retained successful annotated recording.
+let capsule = try SkillCapsule.compile(recorded: archivedTrace)
+let result = try capsule.replay(
+    params: Data(#"{"item":"birch"}"#.utf8),
+    initialState: Data(#"{"available":"birch","selected":null,"staged":null,"ready":true}"#.utf8))
+print(result.status, result.actions.count)
+// result.state and each action.args are independent canonical JSON Data.
+// result.residual, if present, is handoff data for the caller to inspect.
+```
+
+The complete executable archive/example is `testPublicOfflineUsage` in
+[SkillCapsuleTests.swift](Tests/CogletSurfaceTests/SkillCapsuleTests.swift).
+Replay commits each region atomically; every write RHS and action argument reads
+that region's entry snapshot. A failed guard or expanded value preserves the
+entry state and produces only residual data, retaining earlier successful actions.
+No operation or model request is dispatched. Digests identify canonical JSON
+content, not signatures, authenticity, grants, or installation authority.
+
+Inputs and expanded JSON values are limited to 65536 bytes, JSON depth to 128,
+expression depth to 16, paths to 16 components, parameters to 32, regions to
+2...64, and each pre/post/write list to 1...32. Instructions must be nonblank and
+at most 4000 UTF-16 units. Unknown fields, unused slots, duplicate decoded keys,
+invalid UTF-8/surrogates, and ungrounded or discontinuous recordings throw.
+Unicode keys and string values retain byte identity; canonical hashes sort keys
+by UTF-16 and use Node JSON number spelling. Integer parameters must be exact
+safe integers in the source token, including decimal/exponent forms; tokens that
+would round from a fractional or unsafe integer value are refused. Booleans and
+numbers remain distinct. This API adds no wire format or admission mechanism.

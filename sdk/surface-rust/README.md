@@ -3,6 +3,50 @@
 Reference Rust SDK core for the Coglet surface protocol (spec-v0, protocol 0.1).
 Not published. Transport adapters live in `src/transport.rs`; this crate is the core.
 
+## Caller-owned memory presentation
+
+The optional [witnessed/shared memory-view projection](MemoryViewProjection.md)
+filters already-authorized metadata by direct witnesses and current Shared groups.
+It is advisory, not an authorization boundary; all supplied input must be
+caller-authorized, even records excluded from the result. Run the offline
+Ann/Bob/Cy departure example with
+`cargo run --locked -p coglet-surface-rust --example memory_view_projection`.
+
+## Explicit caller-owned recall reinforcement
+
+`recall_reinforcement::initialize_recall_reinforcement` creates a detached local
+snapshot with zero uses: episodes start at one memory-day, facts at four, scaled
+by weight/1000. `touch_recall(&snapshot, &["id"], now_ms, 1000)` explicitly returns
+an updated snapshot; it never modifies the input. Pass cloned `row.record` values
+to `recall_selection::select_recall` when selecting: selection alone is not use.
+
+Touch validates every row (including untouched rows), every requested ID, time
+and configuration before producing output. Duplicate/unknown IDs, malformed
+records and backwards time are refused atomically. Keep the returned `clock_ms`,
+even after an empty touch, to retain ordering. Same-time touches are allowed.
+Growth uses the existing fixed-point chance formula and a ten-memory-year ceiling;
+pinned rows update last-use and saturating `u32` uses without stability growth.
+This is already-authorized caller data only: no persistence, host integration,
+provider calls, grants, implicit reinforcement or retention decay/sweep.
+
+Named acceptance:
+`cargo test --locked -p coglet-surface-rust --test recall_reinforcement --test recall_selection`.
+
+## Caller-owned think hygiene
+
+`think_hygiene::Think` is the Rust counterpart of the Python, Go and Swift think
+hygiene helpers: one opt-in, caller-owned, offline work budget and non-evicting
+call history for a single think. `admit_tool`/`admit_tool_json` (call BEFORE
+dispatch) refuse an identical repeated tool call (objects sort recursively;
+integer-only JSON in `[-2^63, 2^64-1]`), `recall` returns explicit
+"Recall found nothing." feedback, `charge_thinking` shares the budget with repair
+turns, and `check_reply` stops three contiguous identical 1..=32-byte runs in the
+whole accumulated reply (latched). Refusals never change budget, history or caller
+inputs. No provider calls, persistence, ABI or wire change; not an authorization
+mechanism. Named acceptance:
+`cargo test --locked -p coglet-surface-rust --test think_hygiene` (replays the
+shared `tools/think-hygiene-swift/Fixtures/recorded.json` recording).
+
 ## Use
 
 ```rust
@@ -65,6 +109,24 @@ confidence, exact menu membership and the distribution itself. Errors and low
 confidence produce only explicit `Route::Escalate` reasons; the caller chooses
 whether/how to fall back.
 
+For existing host `coglet-llm::decide::Journal::replay_bytes` recordings,
+`LegalMenu::select_recorded_choice(question_name, recorded_bytes, threshold)`
+(import `coglet_surface_rust::recorded_choice::RecordedChoiceMenu` for method syntax)
+performs decoding and routes through the same menu validator. This opt-in helper
+supports a complete single-question Choice result; wrong/missing kinds,
+missing/extra/duplicate answers or distribution labels, invalid metadata and
+non-integer probabilities are refused. Host recordings use exact integer
+millionths, so no float normalization, quantization tolerance or sum repair is
+applied. Duplicate JSON keys are rejected before any map can overwrite them.
+Pass backend failures as `Err(AnswerError::Backend)`, without private error text.
+A recording is not proof of freshness or authorization. Run the offline fixture
+example and named acceptance tests (fixtures are not provider evidence):
+
+```sh
+cargo run --locked -p coglet-surface-rust --example recorded_choice
+cargo test --locked -p coglet-surface-rust --test recorded_choice
+```
+
 `route_noul` takes a caller-supplied P(true), uses host-style certainty
 `max(P(true), P(false))`, and returns `Route::Ready(true)` or
 `Route::Ready(false)`. A confident false answer is not approval. An exact
@@ -83,7 +145,7 @@ CARGO_TARGET_DIR=/your/private/disposable-target cargo clean
 
 `paired_choice_eval::collect` takes complete caller-recorded forward/reverse
 `ChoicePair`s and returns a single atomic JSONL string for the
-[existing offline evaluator](../../tools/decision-eval/README.md). It reuses
+[existing offline evaluator](../../tools/offline/eval.md). It reuses
 `decision::LegalMenu` to validate both full distributions; it never calls a model,
 executes a candidate, retries or schedules work. Caller-provided menus and input
 bytes confer no authority: retain current freshness, legality, grants and effect
@@ -116,7 +178,7 @@ the actual report integration fixture):
 ```sh
 cargo test --locked -p coglet-surface-rust --test paired_choice_eval
 cargo run --locked -q -p coglet-surface-rust --example paired_choice_eval \
-  | python3 tools/decision-eval/report.py -
+  | python3 -B -m tools.offline decision eval -
 ```
 
 The example has two cases: one correct/incorrect pair scores zero and one

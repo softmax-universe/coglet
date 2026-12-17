@@ -128,9 +128,12 @@ final class ShellModel: ObservableObject {
             #endif
             let connection = HubConnection(account: HubAccount(store: store),
                                            link: ProcessHubLink(executable: helper))
+            connection.onConversation = { [weak self] event in self?.faceHost.hubConversation.receive(event) }
             connection.changed = { [weak self, weak connection] in
                 self?.objectWillChange.send()
-                if connection?.state != .connected { self?.realtimeVoice?.hubDisconnected() }
+                if connection?.state != .connected {
+                    self?.cancelHubConversation(); self?.realtimeVoice?.hubDisconnected()
+                }
             }
             hubConnection = connection
         }
@@ -142,6 +145,7 @@ final class ShellModel: ObservableObject {
     /// the UI-testing launch with a stopped runtime (no production override).
     func installWireProofHubFixture(_ connection: HubConnection) throws {
         guard testing, runtime.state == .stopped, hubConnection == nil else { throw HubError.unavailable }
+        connection.onConversation = { [weak self] event in self?.faceHost.hubConversation.receive(event) }
         connection.changed = { [weak self] in self?.objectWillChange.send() }
         hubConnection = connection
     }
@@ -201,6 +205,36 @@ final class ShellModel: ObservableObject {
     }
     var onTalkChange: (() -> Void)?
     var routePermissions: (() -> Void)?
+    var routeConnections: (() -> Void)?
+    @Published private(set) var conversationTurns: [String] = []
+    @Published private(set) var sendingText = false
+    @Published private(set) var textSendError: String?
+    var routerConnected: Bool { hubConnection?.state == .connected }
+    var canSendText: Bool {
+        guard routerConnected, !sendingText else { return false }
+        if hubConnection?.destination == .remote {
+            return hubConnection?.conversationSupported == true
+        }
+        return runtime.canSubmitTranscript
+    }
+
+    func submitText(_ draft: String) async -> Bool {
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, canSendText else { return false }
+        sendingText = true; textSendError = nil
+        defer { sendingText = false }
+        do {
+            try await deliverConversation(text, source: .text, generation: runtime.generation)
+        } catch {
+            textSendError = hubConnection?.destination == .remote
+                ? "Message not sent — check router connection and conversation support."
+                : "Message not sent — check Runtime & logs in Settings."
+            return false
+        }
+        conversationTurns.append(text)
+        if conversationTurns.count > 100 { conversationTurns.removeFirst() }
+        return true
+    }
     /// Runtime/Face installs the actual synchronous playback stop before speaking.
     var stopFacePlayback: (() -> Void)?
     @discardableResult
@@ -239,6 +273,7 @@ final class ShellModel: ObservableObject {
                 inputMonitoring: .inputMonitoring(granted: CGPreflightListenEventAccess()))
         }
         ptt.stopPlayback = { [weak self] in
+            self?.cancelHubConversation()
             self?.realtimeVoice?.interrupt()
             self?.runtime.cancelOutput(); self?.stopFacePlayback?(); self?.stopFacePlayback = nil
         }
@@ -272,9 +307,6 @@ final class ShellModel: ObservableObject {
     private func updateHotkeyName() {
         hotkeyName = keySource.keyCode == 61 && keySource.modifiers == 0 ? "Right Option" :
             "Key \(keySource.keyCode) · modifiers \(keySource.modifiers)"
-    }
-    @Published var voicePanelSelected = false {
-        didSet { if voicePanelSelected != oldValue { synchronizeAppSurface?() } }
     }
     @Published var orbEnabled: Bool = false {
         didSet { if !testing { orbPreferences.isEnabled = orbEnabled } }

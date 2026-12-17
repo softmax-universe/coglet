@@ -4,10 +4,12 @@
 //! their private access. Focused child modules implement construction, recovery,
 //! delivery, and deterministic runtime transitions without changing this API.
 
+mod record_history;
 mod runtime_history;
 mod runtime_setup;
 mod runtime_step;
 mod service_delivery;
+mod service_mail;
 mod service_open;
 mod service_restore;
 #[cfg(all(feature = "integration-test-support", feature = "device"))]
@@ -307,6 +309,8 @@ struct ServiceState {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     guest_read_preparations: BTreeMap<String, Value>,
     router: Router,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mail_router: Option<crate::mail_routing::CogletMailRouter>,
     #[serde(default)]
     completed_segments: Vec<trace::CompletedSegment>,
     #[serde(default)]
@@ -516,10 +520,10 @@ pub struct Runtime {
     previous: Value,
     // The WAL owns journal history. Repeating it inside every state frame would
     // make durable storage quadratic and eventually exceed transaction bounds.
-    // Metadata/preflight clones share these immutable bytes. Only append needs
-    // copy-on-write isolation; neither serialization nor the public slice changes.
+    // Speculative candidates share immutable record payloads. Explicit public
+    // slice access is lazy; appending never deep-copies retained snapshots.
     #[serde(skip)]
-    records: std::sync::Arc<Vec<Value>>,
+    records: record_history::RecordHistory,
     ledger: EffectLedger,
     #[serde(default, skip_serializing_if = "guest_read::Ledger::is_empty")]
     reads: guest_read::Ledger,

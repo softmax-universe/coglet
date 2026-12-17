@@ -1,6 +1,8 @@
 //! Bounded, deterministic data only. Scope/capability/evidence labels grant no authority.
 pub mod cache;
 pub mod composition;
+#[cfg(feature = "database")]
+pub mod database;
 pub mod guest;
 pub mod safety;
 pub mod skill;
@@ -21,6 +23,7 @@ pub enum Error {
     Limit,
     Conflict,
     Scope,
+    TooLargeForUndo,
 }
 pub type Result<T> = std::result::Result<T, Error>;
 pub(crate) fn require(ok: bool) -> Result<()> {
@@ -76,6 +79,8 @@ fn beliefs_omitted(b: &Beliefs) -> bool {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Memory {
+    #[serde(skip)]
+    sqlite: bool,
     version: u32,
     coworld: String,
     revision: u64,
@@ -93,6 +98,10 @@ pub struct Memory {
     receipt_id: Option<String>,
     #[serde(default, skip_serializing_if = "beliefs_omitted")]
     beliefs: Beliefs,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    owned_regions: Vec<safety::OwnedRegion>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    undo: Vec<safety::UndoSnapshot>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -119,6 +128,19 @@ pub enum Write {
     AgentBlock {
         entry: safety::AgentBlock,
     },
+    /// One region delta or up to 64 player cell deltas (single-cell bounds).
+    RecordOwnership {
+        regions: Vec<safety::OwnedRegion>,
+    },
+    /// Voxel-only build with an atomic before-image. Oversized scopes do not commit.
+    ScopedWorld {
+        scope_id: String,
+        voxels: Vec<world::Voxel>,
+    },
+    /// Restore Memory observations only; this never actuates the physical world.
+    Undo {
+        scope_id: String,
+    },
     /// Opt in by appending one SDK transaction; no sensor or provider calls.
     Beliefs {
         batch: Batch,
@@ -128,6 +150,7 @@ impl Memory {
     pub fn new(coworld: String) -> Result<Self> {
         label(&coworld)?;
         Ok(Self {
+            sqlite: false,
             version: 1,
             coworld,
             revision: 0,
@@ -139,6 +162,8 @@ impl Memory {
             agent_blocks: Vec::new(),
             receipt_id: None,
             beliefs: Beliefs::default(),
+            owned_regions: Vec::new(),
+            undo: Vec::new(),
         })
     }
     /// Read-only SDK history; source/check labels are caller data, not authority.
@@ -205,6 +230,37 @@ impl Memory {
     pub fn agent_blocks(&self) -> serde_json::Value {
         serde_json::json!({"channel":"softmax:agent_blocks","coworld":self.coworld,"revision":self.revision,"reset":true,"entries":self.agent_blocks})
     }
+    /// Advisory and approximate: bounds select intersecting boxes, counts describe
+    /// whole boxes. Byte-budgeted deterministic prefix; never an authorization gate.
+    pub fn owner_summary(&self, bounds: &world::Bounds) -> Result<serde_json::Value> {
+        bounds.validate()?;
+        let matches: Vec<_> = self
+            .owned_regions
+            .iter()
+            .filter(|r| r.bounds.near(bounds, 0))
+            .collect();
+        let mut value = serde_json::json!({"advisory":true,"regions":[],"omitted":matches.len()});
+        for (i, region) in matches.iter().enumerate() {
+            value["regions"]
+                .as_array_mut()
+                .unwrap()
+                .push(serde_json::json!(region));
+            value["omitted"] = serde_json::json!(matches.len() - i - 1);
+            if bounded(&value, 4095).is_err() {
+                value["regions"].as_array_mut().unwrap().pop();
+                value["omitted"] = serde_json::json!(matches.len() - i);
+                break;
+            }
+        }
+        Ok(value)
+    }
+    pub fn undo_snapshot(&self, scope_id: &str) -> Result<&safety::UndoSnapshot> {
+        label(scope_id)?;
+        self.undo
+            .iter()
+            .find(|s| s.scope_id == scope_id)
+            .ok_or(Error::Invalid)
+    }
     /// CAS and validate the complete result before publishing any changes.
     pub fn write(&mut self, coworld: &str, expected_revision: u64, write: Write) -> Result<()> {
         if coworld != self.coworld {
@@ -213,11 +269,99 @@ impl Memory {
         if expected_revision != self.revision {
             return Err(Error::Conflict);
         }
+        if !self.sqlite
+            && matches!(&write, Write::ScopedWorld { voxels, .. } if voxels.len() > safety::MAX_UNDO_CELLS)
+        {
+            return Err(Error::TooLargeForUndo);
+        }
         bounded(&write, 64 * 1024)?;
         let mut next = self.clone();
         match write {
+            Write::RecordOwnership { regions } => safety::coalesce(
+                &mut next.owned_regions,
+                regions,
+                if self.sqlite {
+                    usize::MAX
+                } else {
+                    safety::MAX_OWNED_REGIONS
+                },
+            )?,
+            Write::ScopedWorld { scope_id, voxels } => {
+                label(&scope_id)?;
+                let mut snapshot =
+                    if let Some(i) = next.undo.iter().position(|s| s.scope_id == scope_id) {
+                        next.undo.remove(i)
+                    } else {
+                        safety::UndoSnapshot {
+                            scope_id,
+                            cells: Vec::new(),
+                        }
+                    };
+                let prior = snapshot.cells.len();
+                for voxel in &voxels {
+                    if snapshot.cells[..prior]
+                        .binary_search_by_key(&voxel.at, |c| c.at)
+                        .is_err()
+                    {
+                        snapshot.cells.push(safety::UndoCell {
+                            at: voxel.at,
+                            before: next
+                                .world
+                                .voxels
+                                .binary_search_by_key(&voxel.at, |v| v.at)
+                                .ok()
+                                .map(|i| next.world.voxels[i].clone()),
+                        });
+                    }
+                }
+                snapshot.cells.sort_by_key(|c| c.at);
+                snapshot.validate_with_mode(self.sqlite)?;
+                next.undo
+                    .retain(|s| !s.cells.iter().any(|c| voxels.iter().any(|v| v.at == c.at)));
+                next.world.apply(WorldDiff {
+                    voxels,
+                    ..Default::default()
+                })?;
+                if next.undo.len() == safety::MAX_UNDO_SCOPES {
+                    next.undo.remove(0);
+                }
+                next.undo.push(snapshot);
+                next.receipt_id = None;
+            }
+            Write::Undo { scope_id } => {
+                label(&scope_id)?;
+                let i = next
+                    .undo
+                    .iter()
+                    .position(|s| s.scope_id == scope_id)
+                    .ok_or(Error::Invalid)?;
+                let snapshot = next.undo.remove(i);
+                next.undo.retain(|s| {
+                    !s.cells
+                        .iter()
+                        .any(|c| snapshot.cells.binary_search_by_key(&c.at, |v| v.at).is_ok())
+                });
+                next.world.voxels.retain(|v| {
+                    snapshot
+                        .cells
+                        .binary_search_by_key(&v.at, |c| c.at)
+                        .is_err()
+                });
+                for cell in snapshot.cells {
+                    if let Some(voxel) = cell.before {
+                        next.world.voxels.push(voxel);
+                    }
+                }
+                next.world.voxels.sort_by_key(|v| v.at);
+                next.receipt_id = None;
+            }
             Write::Beliefs { batch } => next.beliefs.0.append(batch).map_err(belief_err)?,
             Write::World { diff } => {
+                next.undo.retain(|s| {
+                    !s.cells
+                        .iter()
+                        .any(|c| diff.voxels.iter().any(|v| v.at == c.at))
+                });
                 next.world.apply(diff)?;
                 next.receipt_id = None;
             }
@@ -228,6 +372,11 @@ impl Memory {
                             .bytes()
                             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
                 )?;
+                next.undo.retain(|s| {
+                    !s.cells
+                        .iter()
+                        .any(|c| diff.voxels.iter().any(|v| v.at == c.at))
+                });
                 next.world.apply(diff)?;
                 next.receipt_id = Some(receipt_id);
             }
@@ -319,6 +468,18 @@ impl Memory {
             self.set_aside.len() <= MAX_SKILLS
                 && self.agent_blocks.len() <= safety::MAX_AGENT_BLOCKS,
         )?;
+        require(
+            (self.sqlite || self.owned_regions.len() <= safety::MAX_OWNED_REGIONS)
+                && self.undo.len() <= safety::MAX_UNDO_SCOPES,
+        )?;
+        for region in &self.owned_regions {
+            region.validate()?;
+        }
+        let mut scopes = std::collections::BTreeSet::new();
+        for snapshot in &self.undo {
+            snapshot.validate_with_mode(self.sqlite)?;
+            require(scopes.insert(&snapshot.scope_id))?;
+        }
         for entry in &self.set_aside {
             entry.validate()?;
         }
@@ -359,7 +520,10 @@ impl Memory {
             profile.scope_profile.validate()?;
             require(self.skill(&profile.skill_id).is_some())?;
         }
-        bounded(self, MAX_BYTES)
+        if !self.sqlite {
+            bounded(self, MAX_BYTES)?;
+        }
+        Ok(())
     }
     pub fn encode(&self) -> Result<Vec<u8>> {
         self.validate()?;

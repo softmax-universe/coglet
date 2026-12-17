@@ -7,7 +7,10 @@ import Glibc
 
 /// Bundled real-iroh transport. Secrets only cross anonymous pipes.
 @MainActor
-public final class ProcessHubLink: HubLink, RealtimeHubLink {
+public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink {
+    public private(set) var conversationSupported = false
+    public var onConversation: ((HubConversationEvent) -> Void)?
+    private var activeTurn: String?
     private let executable: URL
     private var process: Process?
     private var input: FileHandle?
@@ -97,16 +100,34 @@ public final class ProcessHubLink: HubLink, RealtimeHubLink {
             finishToken(id: id, result: token.map(Result.success) ?? .failure(HubError.unavailable))
             return
         }
+        if let type = object["type"] as? String {
+            guard let turn = object["turn_id"] as? String, turn == activeTurn else { return }
+            switch type {
+            case "speech_reply":
+                guard let text = object["text"] as? String, !text.isEmpty, text.utf8.count <= 4096,
+                      let chunk = object["chunk"] as? UInt64, chunk < 64,
+                      let final = object["final_chunk"] as? Bool else { failConversation(); return }
+                onConversation?(.speech(turn: turn, text: text, chunk: chunk, final: final))
+            case "face_mood":
+                guard let name = object["name"] as? String, name.utf8.count <= 64,
+                      let intensity = object["intensity"] as? Int, (0...1000).contains(intensity),
+                      let duration = object["duration_ms"] as? Int, (0...60000).contains(duration) else { failConversation(); return }
+                onConversation?(.mood(turn: turn, name: name, intensity: intensity, durationMS: duration))
+            default: failConversation()
+            }
+            return
+        }
         let event: HubLinkEvent
         switch object["state"] as? String {
         case "ready":
             guard let device = object["device"] as? String, HubPairing.isHex(device) else { deliver(.failed, generation: current); return }
             event = .ready(device: device)
-        case "connected": event = .connected
+        case "connected": conversationSupported = object["conversation_version"] as? Int == 1; event = .connected
         case "offline": event = .offline
         default: event = .failed
         }
         if case .offline = event {
+            conversationSupported = false; failConversation()
             for id in Array(tokenRequests.keys) { finishToken(id: id, result: .failure(HubError.unavailable)) }
         }
         deliver(event, generation: current)
@@ -151,10 +172,28 @@ public final class ProcessHubLink: HubLink, RealtimeHubLink {
         if let invite = pairing.invite { command["invite"] = invite }
         try send(command)
     }
+    private func failConversation() {
+        let old = activeTurn; activeTurn = nil
+        if let old { onConversation?(.failed(turn: old)) }
+    }
+    public func conversationTurn(text: String, turnID: String, source: ConversationSource) throws {
+        guard conversationSupported, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              text.utf8.count <= 4096, UUID(uuidString: turnID) != nil else { throw HubError.unavailable }
+        if let old = activeTurn { try conversationCancel(turnID: old) }
+        activeTurn = turnID
+        do { try send(["type": "conversation_turn", "text": text, "turn_id": turnID, "source": source.rawValue]) }
+        catch { failConversation(); throw error }
+    }
+    public func conversationCancel(turnID: String) throws {
+        guard activeTurn == turnID else { return }
+        activeTurn = nil
+        try send(["type": "conversation_cancel", "turn_id": turnID])
+    }
     /// Close only the current QUIC connection; retain endpoint identity for recovery.
-    public func disconnect() throws { try send([:]) }
+    public func disconnect() throws { conversationSupported = false; failConversation(); try send([:]) }
     public func stop() {
         generation &+= 1
+        conversationSupported = false; failConversation()
         for id in Array(tokenRequests.keys) { finishToken(id: id, result: .failure(HubError.unavailable)) }
         callback = nil; reader?.cancel(); reader = nil
         try? input?.close(); input = nil

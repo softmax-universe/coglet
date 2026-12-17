@@ -3,6 +3,7 @@
 
 pub mod browser_work;
 mod generated;
+pub mod mail_routing;
 pub mod parcels;
 pub mod retired_method;
 pub mod sealed;

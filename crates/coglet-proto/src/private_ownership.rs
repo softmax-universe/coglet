@@ -15,7 +15,7 @@
 //! Signatures authenticate bytes, not operator intent: the verifying side must
 //! already pin the router, runtime, source and target bindings in local policy.
 //! `verify*` methods therefore take the *expected* signer from the caller.
-use ed25519_dalek::{Signature, VerifyingKey};
+use ed25519_dalek::VerifyingKey;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -331,13 +331,12 @@ impl Signed {
             .map_err(|_| OwnershipError::Signature)?
             .try_into()
             .map_err(|_| OwnershipError::Signature)?;
-        VerifyingKey::from_bytes(&key)
-            .map_err(|_| OwnershipError::Signature)?
-            .verify_strict(
-                &self.statement.preimage()?,
-                &Signature::from_bytes(&signature),
-            )
-            .map_err(|_| OwnershipError::Signature)
+        coglet_common::signing::verify_domain_separated(
+            &VerifyingKey::from_bytes(&key).map_err(|_| OwnershipError::Signature)?,
+            &self.statement.preimage()?,
+            &signature,
+        )
+        .map_err(|_| OwnershipError::Signature)
     }
 
     fn digest(&self) -> String {

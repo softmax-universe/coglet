@@ -1,17 +1,38 @@
 //! Guest ABI 1.0. Successful imports stage effects, not external completion.
 //! No ambient time or randomness is used; contexts receive recorded runtime inputs.
+pub mod attention_context;
+pub mod belief_ledger;
+pub mod calibration_records;
 #[cfg(feature = "database")]
 pub mod database;
 pub mod explicit_state;
+pub mod last_seen;
+pub mod narrator_diary;
+pub mod planning_prompt;
+pub mod reader_perspective;
 pub mod speech_act;
 
 pub mod r#box;
 pub mod composite_score;
 pub mod decision;
+pub mod noul_screen;
+pub mod paired_choice_eval;
+pub mod prefix_compaction;
+pub mod prompt_prefix_lint;
+pub mod recall_reinforcement;
+pub mod recall_selection;
+pub mod recorded_score;
+pub mod retention_decay;
 pub mod score;
+pub mod skill_capsule;
 pub mod tool_deferral;
+pub mod tool_overhead;
+pub mod unbidden_recall;
+pub mod watch_expr;
 pub mod weighted_score;
 
+#[cfg(feature = "async-read")]
+pub mod read_reply;
 #[cfg(feature = "async-read")]
 pub use coglet_types::staged_read::Request as ReadRequest;
 

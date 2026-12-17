@@ -175,12 +175,33 @@ fn primary_compaction_narrator_and_reflection_share_required_attribution() {
     let traces = Arc::new(Mutex::new(Vec::new()));
     let mut p = HostProvider::new(&m, attribution(), Recorder(traces.clone()));
     for purpose in ["primary", "compaction", "narrator", "reflection"] {
-        p.complete(&call(purpose)).unwrap();
+        let mut c = call(purpose);
+        // Request JSON belongs to the guest; none of these lookalikes may
+        // replace the immutable host context on any dispatch entry point.
+        c.request["attribution"] = json!({"cogent_id":"forged", "coglet_id":"forged",
+            "session_id":"forged", "world_id":"forged"});
+        c.request["metadata"] = c.request["attribution"].clone();
+        c.request["headers"] = json!({"x-coglet-attribution":"forged"});
+        match purpose {
+            "primary" => {
+                p.complete(&c).unwrap();
+            }
+            "compaction" => {
+                p.complete_checked(&c, || Ok(())).unwrap();
+            }
+            _ => {
+                p.complete_scoped(&c, &mut || Ok(())).unwrap();
+            }
+        }
     }
     let traces = traces.lock().unwrap();
     assert_eq!(traces.len(), 4);
-    for trace in traces.iter() {
+    for (trace, purpose) in traces
+        .iter()
+        .zip(["primary", "compaction", "narrator", "reflection"])
+    {
         assert_eq!(trace["attribution"], attribution().metadata());
+        assert_eq!(trace["purpose"], purpose);
     }
     let mut wrong = call("primary");
     wrong.coglet = "other".into();
@@ -195,6 +216,40 @@ fn primary_compaction_narrator_and_reflection_share_required_attribution() {
         assert!(Attribution::new(labels.0, labels.1, labels.2, labels.3).is_err());
     }
 }
+#[test]
+fn scoped_auxiliary_dispatch_checks_authority_after_lease_lookup() {
+    for purpose in ["primary", "compaction", "narrator"] {
+        let resolved = Arc::new(AtomicBool::new(false));
+        let observed = resolved.clone();
+        let clock = TestClock::default();
+        let m = LeaseManager::with_clock(
+            Controller(Default::default(), clock.clone()),
+            move |_: &str| {
+                observed.store(true, Ordering::SeqCst);
+                Ok(KEY.into())
+            },
+            clock,
+            DEFAULT_DECLINE_DEBOUNCE,
+        );
+        let traces = Arc::new(Mutex::new(Vec::new()));
+        let mut provider = HostProvider::new(&m, attribution(), Recorder(traces.clone()));
+        let error = provider
+            .complete_scoped(&call(purpose), &mut || {
+                // A pre-lookup check would pass: authority changes while resolving
+                // the memory-only key. The final send must observe that change.
+                if resolved.load(Ordering::SeqCst) {
+                    Err("revoked".into())
+                } else {
+                    Ok(())
+                }
+            })
+            .err()
+            .unwrap();
+        assert_eq!(error, "permission_denied");
+        assert!(traces.lock().unwrap().is_empty());
+    }
+}
+
 #[test]
 fn expiry_during_blocking_broker_lookup_refuses_dispatch() {
     struct SlowSecrets(TestClock);
@@ -284,6 +339,10 @@ fn http_dispatch_attribution_and_decline_redaction_are_real_boundary_behavior() 
                 .unwrap()
                 .push(serde_json::from_str::<Value>(header).unwrap());
             assert!(request.contains("x-openrouter-metadata: enabled"));
+            assert!(
+                !request.contains("forged"),
+                "guest attribution must not reach HTTP"
+            );
             let (status, body) = if i < 4 {
                 ("200 OK", json!({"choices":[{"message":{"content":"ok"}}], "usage":{"prompt_tokens":1,"completion_tokens":1}}).to_string())
             } else {
@@ -336,10 +395,20 @@ fn http_dispatch_attribution_and_decline_redaction_are_real_boundary_behavior() 
     .enumerate()
     {
         let mut c = call(purpose);
-        c.request = json!({"id":"0123456789abcdef0123456789abcdef", "input":{"prompt":purpose}});
+        c.request = json!({"id":"0123456789abcdef0123456789abcdef", "input":{"prompt":purpose},
+            "attribution":{"cogent_id":"forged", "coglet_id":"forged",
+                "session_id":"forged", "world_id":"forged"},
+            "metadata":{"session_id":"forged"},
+            "headers":{"x-coglet-attribution":"forged"}});
         match i {
-            0..=3 => {
+            0 => {
                 provider.complete(&c).unwrap();
+            }
+            1 => {
+                provider.complete_checked(&c, || Ok(())).unwrap();
+            }
+            2..=3 => {
+                provider.complete_scoped(&c, &mut || Ok(())).unwrap();
             }
             4 => {
                 // 401 is a definitive receipt (same as HttpProvider); the raw body

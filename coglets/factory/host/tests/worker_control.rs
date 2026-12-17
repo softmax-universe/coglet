@@ -603,6 +603,53 @@ fn aurora_worker_rejects_non_cp_completion_wrapper() {
     assert!(s.worker().poll(&j, || 200).is_err());
 }
 #[test]
+fn permanent_invalid_inputs_are_distinct_from_state_conflicts() {
+    assert!(matches!(
+        WorkerJob::from_admitted(json!({})),
+        Err(AdapterError::Invalid(_))
+    ));
+    assert!(matches!(
+        AuroraWorker::authenticated("http://example.org", "x", "fixture", "worker"),
+        Err(AdapterError::Invalid(_))
+    ));
+    let source = source_job();
+    assert!(matches!(
+        SignedSourceJob::verify(source.job().clone(), json!({}), &source_key()),
+        Err(AdapterError::Invalid(_))
+    ));
+    let mut envelope = source.envelope().clone();
+    envelope["signature"] = json!("00".repeat(64));
+    assert!(matches!(
+        SignedSourceJob::verify(source.job().clone(), envelope, &source_key()),
+        Err(AdapterError::Invalid(_))
+    ));
+    let server = Server::new();
+    assert!(matches!(
+        server.worker().submit_source(&source, || 100),
+        Err(AdapterError::Invalid(_))
+    ));
+    assert!(server.state.lock().unwrap().requests.is_empty());
+    let j = job();
+    assert!(matches!(
+        server.worker().submit(&j, || 100_000),
+        Err(AdapterError::Conflict(_))
+    ));
+    server.worker().submit(&j, || 100).unwrap();
+    server.finish(&j);
+    server.state.lock().unwrap().runs[0]["completion"]["factory_candidate"]["files"] =
+        json!({"/data/private":"00"});
+    assert!(matches!(
+        server.worker().poll(&j, || 200),
+        Err(AdapterError::Invalid(_))
+    ));
+    server.state.lock().unwrap().card.as_mut().unwrap()["body"] = json!("changed");
+    assert!(matches!(
+        server.worker().poll(&j, || 200),
+        Err(AdapterError::Conflict(_))
+    ));
+}
+
+#[test]
 fn aurora_worker_closed_request_and_configuration_boundaries() {
     let j = job();
     let mut v = j.value().clone();

@@ -23,6 +23,7 @@ coglet-factory-host = { path = "host", features = ["patch-only"] }
 coglet-proto = { path = "../../crates/coglet-proto" }
 coglet-runtime = { path = "../../crates/coglet-runtime", features = ["native-engine"] }
 hex = "0.4"
+ed25519-dalek = "2"
 wat = "=1.263.0"
 rusqlite = { version = "0.38", features = ["bundled"] }
 tempfile = "3"

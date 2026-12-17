@@ -6,7 +6,6 @@ Reviewed macOS reference PNGs live in Tests/DesignSnapshots.
 import argparse
 import json
 from pathlib import Path
-from PIL import Image, ImageChops, ImageStat
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -15,23 +14,36 @@ def expected_keys():
     names += ['onboarding-voice-' + s for s in ['notDetermined', 'restricted', 'denied', 'granted', 'notGranted', 'unknown']]
     names += ['onboarding-login-' + s for s in ['disabled', 'enabled', 'requiresApproval', 'unavailable', 'unknown']]
     for tab in ['general', 'hotkey', 'privacy', 'connectedapps']:
-        names += [f'settings-{tab}', f'settings-{tab}-large']
+        names += [f'settings-{tab}']
     names += ['hud-' + s for s in ['idle', 'listening', 'thinking', 'speaking', 'cancelled', 'microphone-denied', 'offline', 'error']]
     for state in ['idle', 'listening', 'thinking', 'speaking', 'offline', 'update', 'error']:
         names += ['menu-' + state, 'template-' + state]
     names += ['face-' + s for s in ['idle', 'listening', 'thinking', 'speaking', 'happy', 'concerned']]
-    names += ['about', 'about-licenses', 'commands', 'commands-filtered', 'commands-empty']
-    # Settings already have largest-text coverage. Exercise every other text surface
-    # at 1.6x, not just its ordinary-size bitmap at a larger capture geometry.
-    names += [n + '-large' for n in list(names)
-              if not n.startswith(('settings-', 'template-', 'onboarding-voice-', 'onboarding-login-'))]
-    return {theme + '-' + n
-            for theme in ['light', 'dark', 'light-contrast', 'dark-contrast']
-            for n in names
-            if n.startswith(('settings-', 'onboarding-', 'commands', 'about', 'menu-'))
-            or ('contrast' not in theme and not n.endswith('-large'))}
+    names += ['about', 'about-licenses', 'commands', 'commands-filtered', 'commands-empty', 'conversation']
+    # Every enum state is exercised in light; dark covers representative success,
+    # refusal and expanded-menu layouts instead of duplicating the Cartesian product.
+    representatives = {'settings-privacy', 'onboarding-0', 'menu-idle', 'commands', 'about', 'conversation'}
+    dark_voice = {'onboarding-voice-granted', 'onboarding-voice-denied'}
+    dark_login = {'onboarding-login-disabled', 'onboarding-login-enabled'}
+    dark_menu = {'menu-idle', 'menu-update', 'menu-error'}
+    keys = set()
+    for theme in ['light', 'dark']:
+        for name in names:
+            if theme == 'dark' and (
+                (name.startswith('onboarding-voice-') and name not in dark_voice)
+                or (name.startswith('onboarding-login-') and name not in dark_login)
+                or (name.startswith('menu-') and name not in dark_menu)
+            ):
+                continue
+            keys.add(f'{theme}-{name}')
+        for name in representatives:
+            keys.update({f'{theme}-{name}-large', f'{theme}-contrast-{name}',
+                         f'{theme}-contrast-{name}-large'})
+    return keys
 
 def compare(actual, baseline, output):
+    from PIL import Image, ImageChops, ImageStat
+
     keys = expected_keys()
     manifest = json.loads((actual / 'manifest.json').read_text())
     errors = []

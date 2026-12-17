@@ -27,7 +27,23 @@ def face(state='idle', color='#87EFBC', frame=0):
     mouth = 40 + (frame % 3) * 12 if state == 'speaking' else 16
     return f'<g id="head"><rect x="212" y="212" width="600" height="600" rx="260" fill="{color}"/></g><g id="eyes" fill="#101917"><rect x="360" y="390" width="58" height="{eye_height}" rx="29"/><rect x="606" y="390" width="58" height="{eye_height}" rx="29"/></g><g id="mouth"><rect x="428" y="570" width="168" height="{mouth}" rx="{mouth/2}" fill="#101917"/></g>'
 
-master = svg('<rect x="56" y="56" width="912" height="912" rx="206" fill="#101917"/>' + face())
+# Exact visually verified 0..100 crest paths and sampled colors supplied by the
+# owner. Keep one geometry for color and template exports; Face is unrelated.
+TOP_BAND = 'M 47 6 C 49 3, 53 3, 56 7 L 72 24 C 75 27, 74 33, 69 40 C 62 49, 51 52, 39 48 C 28 44, 18 45, 11 53 C 8 56, 6 54, 8 49 C 14 35, 31 17, 47 6 Z'
+MID_BAND = 'M 80 31 C 82 28, 85 31, 84 37 C 82 52, 74 67, 61 74 C 48 80, 35 76, 23 74 C 15 72, 9 75, 5 79 C 2 82, 2 76, 4 70 C 9 57, 21 51, 35 55 C 48 59, 61 57, 70 46 C 75 40, 78 35, 80 31 Z'
+BOT_BAND = 'M 89 45 C 91 42, 94 46, 95 54 C 97 65, 98 76, 97 84 C 95 92, 87 96, 75 96 L 25 96 C 11 96, 4 92, 3 85 C 2 80, 7 77, 15 78 C 27 79, 41 85, 57 82 C 73 79, 84 65, 89 45 Z'
+BANDS = [(TOP_BAND, '#BBCCF3'), (MID_BAND, '#859EBE'), (BOT_BAND, '#0F285B')]
+
+def crest(monochrome=False):
+    return ''.join(f'<path d="{path}" fill="{"#000" if monochrome else color}"/>'
+                   for path, color in BANDS)
+
+save('SoftmaxMark.svg', svg(crest(), 100))
+
+master = svg(
+    '<rect x="56" y="56" width="912" height="912" rx="206" fill="#FFFFFF"/>'
+    '<g transform="translate(152 162) scale(7.2)">'
+    + crest() + '</g>')
 save('AppIcon.svg', master)
 entries = []
 for size in [16, 32, 128, 256, 512]:
@@ -39,21 +55,25 @@ save(APP_ICON / 'Contents.json', json.dumps({'images':entries,'info':{'author':'
 
 # NSImage.isTemplate = true; black fill only, transparent background.
 def menu(state, frame=0):
-    body = '<rect x="3" y="4" width="12" height="10" rx="5" fill="none" stroke="#000" stroke-width="1.5"/>'
-    if state == 'listening':
-        body += ''.join(f'<rect x="{6+j*2.5}" y="{7-(j+frame)%2}" width="1" height="{4+2*((j+frame)%2)}" rx=".5"/>' for j in range(3))
-    elif state == 'speaking':
-        body += f'<rect x="6" y="7" width="1.5" height="2" rx=".75"/><rect x="10.5" y="7" width="1.5" height="2" rx=".75"/><rect x="7" y="10.5" width="4" height="{1+frame%3*.6}" rx=".5"/>'
+    # Keep the complete crest fixed across states. Its real negative-space
+    # channels remain transparent (never white knockouts in a template image).
+    scale = '.14' if state in ['offline', 'error', 'update'] else '.15'
+    body = f'<g transform="translate(1.5 1.5) scale({scale})">' + crest(True) + '</g>'
+    if state in ['listening', 'speaking']:
+        # Two quiet side-wave poses; shared frames retain the 4-frame cadence.
+        reach = .5 + (frame % 2) * .6
+        x = 16.8 if state == 'speaking' else 1.1
+        direction = 1 if state == 'speaking' else -1
+        body += (f'<path d="M{x} 6.5q{direction*reach} 2.5 0 5" fill="none" '
+                 'stroke="#000" stroke-width=".8" stroke-linecap="round"/>')
     elif state == 'thinking':
-        body += '<circle cx="6" cy="9" r=".8"/><circle cx="9" cy="9" r=".8"/><circle cx="12" cy="9" r=".8"/>'
+        body += '<circle cx="15.8" cy="3" r=".9"/>'
     elif state == 'offline':
-        body += '<path d="m3 15 12-12" stroke="#000" stroke-width="1.5"/>'
+        body += '<path d="M15.4 15.8l1.6-1.6" fill="none" stroke="#000" stroke-width="1" stroke-linecap="round"/>'
     elif state == 'error':
-        body += '<path d="M9 6v4" stroke="#000" stroke-width="1.5"/><circle cx="9" cy="12" r=".8"/>'
-    else:
-        body += '<rect x="6" y="7" width="1.5" height="3" rx=".75"/><rect x="10.5" y="7" width="1.5" height="3" rx=".75"/>'
-        if state == 'update':
-            body += '<circle cx="15" cy="3" r="2.5"/>'
+        body += '<path d="M16.2 12.7v1.7" stroke="#000" stroke-width="1" stroke-linecap="round"/><circle cx="16.2" cy="16" r=".55"/>'
+    elif state == 'update':
+        body += '<circle cx="15.8" cy="3" r="1.4"/>'
     return body
 
 # Only the canonical 18 pt @1x vector is emitted: scripts/compile-design.py renders

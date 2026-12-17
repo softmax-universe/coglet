@@ -1,6 +1,6 @@
 //! Run from the repository root:
 //! cargo run --locked -q -p coglet-surface-rust --example paired_choice_eval \
-//!   | python3 tools/decision-eval/report.py -
+//!   | python3 -B -m tools.offline decision eval -
 //! Expected worse accuracy: 1/2 = 0.5, with one disagreement.
 use coglet_surface_rust::decision::ChoiceAnswer;
 use coglet_surface_rust::paired_choice_eval::{ChoicePair, RecordedChoice, collect};

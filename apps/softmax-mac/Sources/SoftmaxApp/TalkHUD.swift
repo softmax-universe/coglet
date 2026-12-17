@@ -41,7 +41,18 @@ enum HUDPresentation: String, CaseIterable {
     var surfaceState: String { presentation.state.rawValue }
     var surfaceElapsed: TimeInterval { presentation.elapsed }
     var surfaceLevel: Float { presentation.level }
-    func update(model: ShellModel) {
+    func update(model: ShellModel, faceVisible: Bool = false) {
+        if faceVisible {
+            // Retire any previous cancellation timer/panel as soon as Babybear
+            // takes over, and keep passive snapshots current without a window.
+            hideTask?.cancel(); hideTask = nil; cancelledUntil = 0
+            last = model.talkState
+            presentation.state = HUDPresentation(rawValue: model.talkState.rawValue) ?? .idle
+            presentation.level = model.level; presentation.elapsed = model.elapsed
+            panel?.orderOut(nil)
+            onChange?()
+            return
+        }
         let state: HUDPresentation
         switch model.talkState {
         case .listening: state = .listening

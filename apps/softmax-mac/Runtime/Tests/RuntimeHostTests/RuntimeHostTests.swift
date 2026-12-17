@@ -179,7 +179,10 @@ final class RuntimeHostTests: XCTestCase {
         XCTAssertEqual(host.coglets.first?.version, "1.0")
         try await stopOnAssertionFailure(host)
         let text = "Native Swift SDK → Wasm → speak — 世界"
-        await host.submitTranscript(text, generation: host.generation)
+        let accepted = await host.submitTranscript(text, generation: host.generation)
+        XCTAssertTrue(accepted)
+        let stale = await host.submitTranscript("stale", generation: host.generation &+ 1)
+        XCTAssertFalse(stale)
         try await requireRunning(host, boundary: "after poll or transcript handoff")
         try await requireRunning(host, boundary: "expected running")
         XCTAssertEqual(host.actions.first?.capability, "speech.speak_chunk")
@@ -221,7 +224,8 @@ final class RuntimeHostTests: XCTestCase {
         try await stopOnAssertionFailure(host)
         let cancelledActionCount = host.actions.count, cancelledCallbackCount = device.callbacks.count
         host.beforeTranscriptHandoff = { host.cancelOutput() }
-        await host.submitTranscript("Submitted before local Stop", generation: host.generation)
+        let cancelledAccepted = await host.submitTranscript("Submitted before local Stop", generation: host.generation)
+        XCTAssertFalse(cancelledAccepted)
         try await requireRunning(host, boundary: "after poll or transcript handoff")
         host.beforeTranscriptHandoff = nil
         await host.poll()
@@ -316,18 +320,44 @@ final class RuntimeHostTests: XCTestCase {
         await generationHost.start()
         try await requireRunning(generationHost, boundary: "expected running")
         let beforeStale = generationHost.actions.count
-        await generationHost.submitTranscript("Old recognition callback", generation: oldGeneration)
+        let staleAccepted = await generationHost.submitTranscript("Old recognition callback", generation: oldGeneration)
+        XCTAssertFalse(staleAccepted)
         try await requireRunning(generationHost, boundary: "after poll or transcript handoff")
         XCTAssertEqual(generationHost.actions.count, beforeStale)
         try await stopOnAssertionFailure(generationHost)
         let beforeRestart = generationHost.generation
         await generationHost.restart()
         try await requireRunning(generationHost, boundary: "expected running")
-        await generationHost.submitTranscript("Pre-restart callback", generation: beforeRestart)
+        let restartAccepted = await generationHost.submitTranscript("Pre-restart callback", generation: beforeRestart)
+        XCTAssertFalse(restartAccepted)
         try await requireRunning(generationHost, boundary: "after poll or transcript handoff")
         XCTAssertEqual(generationHost.actions.count, beforeStale)
         try await stopOnAssertionFailure(generationHost)
+        #if COGLET_RUNTIME_TEST_HOOKS
+        let entered = DispatchSemaphore(value: 0), release = DispatchSemaphore(value: 0)
+        let blocking = Task { await generationHost.blockExecutorForTesting(entered: entered, release: release) }
+        defer { release.signal() }
+        let isBlocked = await withCheckedContinuation { continuation in
+            DispatchQueue.global().async {
+                continuation.resume(returning: entered.wait(timeout: .now() + 5) == .success)
+            }
+        }
+        guard isBlocked else { XCTFail("Executor barrier not reached"); return }
+        let stopping = Task { await generationHost.stop() }
+        for _ in 0..<500 where !generationHost.isTransitioning { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(generationHost.isTransitioning)
+        XCTAssertEqual(generationHost.state, .running)
+        var busyAccepted: Bool?
+        let submitting = Task { busyAccepted = await generationHost.submitTranscript("Busy", generation: generationHost.generation) }
+        for _ in 0..<500 where busyAccepted == nil { try await Task.sleep(for: .milliseconds(1)) }
+        XCTAssertFalse(busyAccepted ?? true, "Busy refusal must return without waiting for the blocked executor")
+        release.signal(); await blocking.value; await stopping.value
+        await submitting.value
+        #else
         await generationHost.stop()
+        #endif
+        let stoppedAccepted = await generationHost.submitTranscript("Stopped", generation: generationHost.generation)
+        XCTAssertFalse(stoppedAccepted)
 
         let (crashHost, _, _) = try await makeHost("crash", from: source, wireSpeech: false)
         let crashDir = crashHost.directory

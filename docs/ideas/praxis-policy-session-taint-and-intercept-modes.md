@@ -44,6 +44,12 @@ created: 2026-12-11
 - Replacing `coglet`'s Adapter `grants()` model — `praxis-policy` layers information-flow control and dynamic policy *on top of* static adapter grants, never weakening them.
 - Pulling heavy optional dependencies (`valkey`, `secrets-vault`, `opa`) into the default edge/macOS build; keep feature flags strictly opt-in per runtime profile.
 
+## Shipped so far
+
+- `crates/coglet-runtime/src/session_taint.rs`: host-owned session taint gate with `observe`/`enforce` and journal audit (`cargo test --locked -p coglet-runtime --test session_taint`).
+- `crates/coglet-runtime/src/intercept.rs`: per-interceptor `InterceptMode` (`Pipeline::push_with_mode`). An `observe` refusal is audited as `intercept.observed`/`would_deny` and the call proceeds; `enforce` blocks the same call. Static grants (the adapter allowlist) are not `observable` and are refused in observe mode; a failed audit still denies (`cargo test --locked -p coglet-runtime --test intercept_modes`).
+- Still open: embedding `praxis-policy` (crate evaluation), in-transit redaction/response filtering, signed hash-chained audit, production dispatch attachment. Audit events are unsigned.
+
 ## Acceptance Criteria
 
 - [ ] **Crate evaluation & footprint check:** Prototype spike embedding `praxis-policy` behind a Cargo feature flag in the Router reports binary size, cold-init latency, and MSRV compatibility, with fail-closed startup verified on an unknown policy `kind`.

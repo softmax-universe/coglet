@@ -2,6 +2,8 @@
 pub mod hash;
 #[cfg(feature = "http-tls")]
 pub mod http;
+#[cfg(feature = "ed25519")]
+pub mod signing;
 #[cfg(feature = "sqlite")]
 pub mod sqlite;
 

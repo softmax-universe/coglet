@@ -380,3 +380,6 @@ include!("database_service/commit.rs");
 include!("database_service/recovery.rs");
 include!("database_service/admission.rs");
 include!("database_service/replay.rs");
+
+#[path = "../support/memory_database.rs"]
+mod memory_database;

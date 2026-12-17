@@ -36,28 +36,67 @@ def _make_attestation_zip(payload: dict) -> bytes:
     return buf.getvalue()
 
 
-def _macos_steps(
-    *,
-    attestation: bool = True,
-    xcframework: bool = False,
-    ui_app: bool = True,
-    runtime_host: bool = True,
-) -> list[dict]:
-    steps: list[dict] = []
-    if runtime_host:
-        steps.append({"name": th.RUNTIME_HOST_STEP_NAME, "conclusion": "success"})
-    for name in th.REQUIRED_MACOS_STEPS:
-        steps.append({
-            "name": name,
-            "conclusion": "success" if ui_app else "skipped",
-        })
-    steps.append({
-        "name": th.XCFRAMEWORK_STEP_NAME,
-        "conclusion": "success" if xcframework else "skipped",
-    })
-    if attestation:
-        steps.append({"name": th.ATTESTATION_STEP_NAME, "conclusion": "success"})
-    return steps
+def _shard_jobs(*, xcframework=False, ui_app=True, runtime_host=True, conclusion="success"):
+    jobs = []
+    for name, required in th.REQUIRED_MAC_SHARDS.items():
+        steps = [{"name": step, "conclusion": "success"} for step in required
+                 if runtime_host or step != th.RUNTIME_HOST_STEP_NAME]
+        if name == "macos-runtime-conformance" and xcframework:
+            steps.append({"name": th.XCFRAMEWORK_STEP_NAME, "conclusion": "success"})
+        if name == "macos-app-release" and ui_app:
+            steps += [{"name": step, "conclusion": "success"} for step in th.REQUIRED_MACOS_STEPS]
+        jobs.append({"name": name, "status": "completed", "conclusion": conclusion, "steps": steps})
+    jobs.append({"name": "softmax-mac-gate", "status": "completed", "conclusion": "success",
+                 "steps": [{"name": step, "conclusion": "success"} for step in
+                           ["Require path selection and selected native build", th.ATTESTATION_STEP_NAME]]})
+    return jobs
+
+
+class MacShardValidationTests(unittest.TestCase):
+    def verify(self, jobs, **kwargs):
+        by_name = {}
+        for job in jobs:
+            by_name.setdefault(job["name"], []).append(job)
+        return th._verify_mac_jobs(by_name, run_id=1, require_xcframework=False,
+                                   require_attestation_step=True, require_ui_app=False, **kwargs)[0]
+
+    def test_every_shard_and_aggregate_must_be_unique_and_successful(self):
+        import copy
+        good = _shard_jobs(ui_app=False)
+        self.assertTrue(self.verify(good))
+        for index, job in enumerate(good):
+            with self.subTest(job=job["name"]):
+                self.assertFalse(self.verify(good[:index] + good[index + 1:]))
+                self.assertFalse(self.verify(good + [job]))
+                for conclusion in ("failure", "skipped", "cancelled", ""):
+                    bad = copy.deepcopy(good)
+                    bad[index]["conclusion"] = conclusion
+                    self.assertFalse(self.verify(bad))
+                for step_index in range(len(job["steps"])):
+                    bad = copy.deepcopy(good)
+                    bad[index]["steps"][step_index]["conclusion"] = "skipped"
+                    self.assertFalse(self.verify(bad))
+                    del bad[index]["steps"][step_index]
+                    self.assertFalse(self.verify(bad))
+
+    def test_workflow_attests_only_after_all_shards_and_snapshot_success(self):
+        workflow = (ROOT / ".github/workflows/softmax-mac.yml").read_text()
+        import re
+        jobs = dict(re.findall(r"^  ([\w-]+):\n(.*?)(?=^  [\w-]+:\n|\Z)", workflow, re.M | re.S))
+        gate = jobs["softmax-mac-gate"]
+        for name in ("changes", "macos-snapshots", *th.REQUIRED_MAC_SHARDS):
+            self.assertIn(name, gate.split("    steps:")[0])
+        self.assertLess(gate.index("Require path selection and selected native build"),
+                        gate.index(th.ATTESTATION_STEP_NAME))
+        for name, required in th.REQUIRED_MAC_SHARDS.items():
+            job = jobs[name]
+            self.assertIn("needs: changes", job)
+            self.assertIn("runs-on: blacksmith-12vcpu-macos-27", job)
+            for step in required:
+                self.assertIn("name: " + step, job)
+            self.assertNotIn(th.ATTESTATION_STEP_NAME, job)
+        for step in th.REQUIRED_MACOS_STEPS:
+            self.assertIn("name: " + step, jobs["macos-app-release"])
 
 
 class TreeHashDeterminismTests(unittest.TestCase):
@@ -289,17 +328,8 @@ class ReuseVerificationTests(unittest.TestCase):
             200,
             {
                 "jobs": [
-                    {
-                        "name": "macos",
-                        "status": "completed",
-                        "conclusion": macos_conclusion,
-                        "steps": _macos_steps(
-                            attestation=True,
-                            xcframework=xcframework,
-                            ui_app=ui_app,
-                            runtime_host=runtime_host,
-                        ),
-                    },
+                    *_shard_jobs(xcframework=xcframework, ui_app=ui_app,
+                                 runtime_host=runtime_host, conclusion=macos_conclusion),
                     {
                         "name": "macos-snapshots",
                         "status": "completed",
@@ -398,12 +428,12 @@ class ReuseVerificationTests(unittest.TestCase):
             self.assertFalse(ok)
 
         # 3. Missing REQUIRED_MACOS_STEPS or ATTESTATION_STEP_NAME is rejected.
-        for missing_step in (th.REQUIRED_MACOS_STEPS[0], th.ATTESTATION_STEP_NAME):
+        for job_index, missing_step in [(2, th.REQUIRED_MACOS_STEPS[0]), (3, th.ATTESTATION_STEP_NAME)]:
             with self.subTest(missing_step=missing_step), _MockGitHubServer() as srv:
                 self._register_valid_artifact_run(srv, run_id=1001)
                 jobs_route = f"/repos/{self.repo_slug}/actions/runs/1001/jobs?per_page=100"
-                steps = srv.routes[jobs_route][1]["jobs"][0]["steps"]
-                srv.routes[jobs_route][1]["jobs"][0]["steps"] = [
+                steps = srv.routes[jobs_route][1]["jobs"][job_index]["steps"]
+                srv.routes[jobs_route][1]["jobs"][job_index]["steps"] = [
                     s for s in steps if s["name"] != missing_step
                 ]
                 ok, _ = th.check_reuse(
@@ -484,11 +514,12 @@ class ReuseVerificationTests(unittest.TestCase):
             )
             self.assertFalse(ok_ui_required)
 
-            # Even if job steps were forged to look like ui_app=True, payload ui_app=False is rejected.
+            # Successful UI steps cannot override a runtime-only attestation payload.
             jobs_route = f"/repos/{self.repo_slug}/actions/runs/1001/jobs?per_page=100"
-            srv.routes[jobs_route][1]["jobs"][0]["steps"] = _macos_steps(
-                attestation=True, xcframework=False, ui_app=True, runtime_host=True
-            )
+            srv.routes[jobs_route][1]["jobs"] = _shard_jobs(ui_app=True) + [{
+                "name": "macos-snapshots", "status": "completed", "conclusion": "success",
+                "steps": [{"name": step, "conclusion": "success"} for step in th.REQUIRED_SNAPSHOT_STEPS],
+            }]
             ok_forged_steps, _ = th.check_reuse(
                 suite=MAC,
                 repo_slug=self.repo_slug,
@@ -534,7 +565,7 @@ class ReuseVerificationTests(unittest.TestCase):
             with self.subTest(snap=snap_conclusion, step=step_conclusion), _MockGitHubServer() as srv:
                 self._register_valid_artifact_run(srv, ui_app=True)
                 jobs_route = f"/repos/{self.repo_slug}/actions/runs/1001/jobs?per_page=100"
-                srv.routes[jobs_route][1]["jobs"][1] = {
+                srv.routes[jobs_route][1]["jobs"][-1] = {
                     "name": "macos-snapshots",
                     "status": "completed",
                     "conclusion": snap_conclusion,
@@ -594,17 +625,10 @@ class ReuseVerificationTests(unittest.TestCase):
                 srv.routes[f"/repos/{self.repo_slug}/actions/runs/3003/jobs?per_page=100"] = (
                     200,
                     {
-                        "jobs": [
-                            {
-                                "name": "macos",
-                                "status": "completed",
-                                "conclusion": "success",
-                                "steps": [
-                                    {"name": step_name, "conclusion": "success"}
-                                    for step_name in th.LEGACY_COMBINED_MACOS_STEPS
-                                ],
-                            }
-                        ]
+                        "jobs": _shard_jobs() + [{
+                            "name": "macos-snapshots", "status": "completed", "conclusion": "success",
+                            "steps": [{"name": step, "conclusion": "success"} for step in th.REQUIRED_SNAPSHOT_STEPS],
+                        }]
                     },
                     {},
                 )

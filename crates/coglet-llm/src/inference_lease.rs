@@ -440,13 +440,9 @@ pub struct HttpInferenceTransport {
 impl HttpInferenceTransport {
     pub fn new(config: crate::http::HttpConfig) -> crate::Result<Self> {
         let (endpoint, ceiling) = config.validated()?;
-        let _ = rustls::crypto::ring::default_provider().install_default();
-        let client = reqwest::blocking::Client::builder()
+        let client = coglet_common::http::direct_client_builder()
             .timeout(config.timeout)
             .connect_timeout(config.timeout)
-            .redirect(reqwest::redirect::Policy::none())
-            .retry(reqwest::retry::never())
-            .no_proxy()
             .build()
             .map_err(|_| "inference client setup failed")?;
         Ok(Self {
@@ -615,5 +611,14 @@ impl<C: LeaseController, S: SecretStore + Send, K: Clock, T: InferenceTransport>
 {
     fn complete(&mut self, call: &Call) -> crate::Result<Completion> {
         self.complete_checked(call, || Ok(()))
+    }
+    fn complete_scoped(
+        &mut self,
+        call: &Call,
+        check: &mut dyn FnMut() -> crate::Result<()>,
+    ) -> crate::Result<Completion> {
+        // Auxiliary calls use the same attributed boundary and final authority
+        // fence as primary calls, including after a blocking lease lookup.
+        self.complete_checked(call, check)
     }
 }

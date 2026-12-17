@@ -252,11 +252,7 @@ fn integration_restore_maps_legacy_root_and_restores_cow_records() {
         RuntimeService::restore(&store, &configured, saved, &catalog, &BTreeMap::new()).unwrap();
     assert_eq!(state.runtime.records(), std::slice::from_ref(&first));
     let mut cloned = state.runtime.clone();
-    assert!(std::sync::Arc::ptr_eq(
-        &state.runtime.records,
-        &cloned.records
-    ));
-    std::sync::Arc::make_mut(&mut cloned.records).clear();
+    cloned.records = Default::default();
     assert_eq!(state.runtime.records(), std::slice::from_ref(&first));
     assert!(cloned.records().is_empty());
     let mut wrong = configured;

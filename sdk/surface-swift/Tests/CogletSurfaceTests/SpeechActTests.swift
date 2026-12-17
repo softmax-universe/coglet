@@ -173,6 +173,52 @@ final class SpeechActTests: XCTestCase {
         try check(envelope([CBORMapEntry("zz", .null), CBORMapEntry("a", .null)]), valid: true)
     }
 
+    func testDecodePreflightsDeclaredPayloadAllocations() throws {
+        let bytes = try SpeechAct.encode(envelope())
+        let marker = unhex("677061796c6f6164a0")
+        let index = bytes.indices.first { i in
+            i + marker.count <= bytes.count && Array(bytes[i..<(i + marker.count)]) == marker
+        }!
+        func replacingPayload(_ payload: [UInt8]) -> [UInt8] {
+            Array(bytes[..<(index + marker.count - 1)]) + payload
+                + Array(bytes[(index + marker.count)...])
+        }
+        // A text/key declaration over the limit is refused before allocating or
+        // even attempting UTF-8 conversion, despite the incomplete value body.
+        for payload in ["a16161792001", "a17881"] {
+            XCTAssertThrowsError(try SpeechAct.decode(replacingPayload(unhex(payload)))) {
+                XCTAssertEqual($0 as? SpeechAct.Failure, .bounds)
+            }
+        }
+        // Complete short values keep the byte cap below 65536 but exceed count.
+        let wide = [UInt8](repeating: 0xf6, count: 1023)
+        XCTAssertThrowsError(try SpeechAct.decode(replacingPayload(unhex("a161619903ff") + wide))) {
+            XCTAssertEqual($0 as? SpeechAct.Failure, .bounds)
+        }
+        let deep = [UInt8](repeating: 0x81, count: 16) + [0xf6]
+        XCTAssertThrowsError(try SpeechAct.decode(replacingPayload(unhex("a16161") + deep))) {
+            XCTAssertEqual($0 as? SpeechAct.Failure, .bounds)
+        }
+        // Hostile 64-bit declared lengths cannot overflow an Int or allocate.
+        for payload in ["a161617bffffffffffffffff", "a161619bffffffffffffffff",
+                        "a16161bbffffffffffffffff"] {
+            XCTAssertThrowsError(try SpeechAct.decode(replacingPayload(unhex(payload))))
+        }
+    }
+
+    func testBooleanAndIntegerVariantsAreNeverCoerced() throws {
+        let e = envelope([CBORMapEntry("bool", .boolean(true)),
+                          CBORMapEntry("one", .unsigned(1)), CBORMapEntry("zero", .unsigned(0))])
+        let decoded = try SpeechAct.decode(SpeechAct.encode(e))
+        XCTAssertEqual(decoded.payload.first { $0.key == "bool" }?.value, .boolean(true))
+        XCTAssertEqual(decoded.payload.first { $0.key == "one" }?.value, .unsigned(1))
+        XCTAssertNotEqual(CBORValue.boolean(true), .unsigned(1))
+        for field in record(e) {
+            let wrong = record(e).map { $0.key == field.key ? CBORMapEntry($0.key, .boolean(true)) : $0 }
+            XCTAssertThrowsError(try SpeechAct.decode(CBORCodec.encodeProfile(.map(wrong))))
+        }
+    }
+
     func testMalformedCBORRefusedWithoutNormalization() throws {
         let bytes = try SpeechAct.encode(envelope())
         for size in 0..<bytes.count { XCTAssertThrowsError(try SpeechAct.decode(Array(bytes.prefix(size)))) }

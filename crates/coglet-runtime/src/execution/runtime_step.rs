@@ -420,7 +420,7 @@ impl Runtime {
             self.db_revision = Some(record["db_after"].as_u64().ok_or("missing DB revision")?);
         }
         self.step = self.step.checked_add(1).ok_or("step counter exhausted")?;
-        std::sync::Arc::make_mut(&mut self.records).push(record);
+        self.records.push(record);
         self.unresolved_attempt = None;
         Ok(result)
     }

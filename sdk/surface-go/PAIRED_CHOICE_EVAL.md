@@ -20,7 +20,7 @@ immediately without retry. Callback error text is not copied into diagnostics.
 A panic is not recovered. No action is executed and no authority is granted.
 
 The two returned `PairedChoiceRecord` values have exactly the five JSON fields
-accepted by the [offline decision-order reporter](../../tools/decision-order/README.md):
+accepted by the [offline decision-order reporter](../../tools/offline/order.md):
 `case_id`, `order`, `candidates`, `expected`, `choice`. Encode each with
 `json.Encoder.Encode` for JSONL. No snapshot, answer distribution or confidence
 is retained in those records. See the executable `ExamplePairedChoice` for a
@@ -48,5 +48,5 @@ go test . -run '^(TestPairedChoice|ExamplePairedChoice)' -count=1
 Run the existing reporter tests from the repository root:
 
 ```sh
-python3 -m unittest discover -s tools/decision-order -p 'test_*.py' -v
+python3 -B -m unittest tools.offline.tests.test_order -v
 ```

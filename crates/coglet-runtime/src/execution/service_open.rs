@@ -320,6 +320,7 @@ impl RuntimeService {
                 guest_read_preparations: BTreeMap::new(),
                 runtime: configured.clone(),
                 router: Router::with_contract_profile(queue_capacity, catalog.contract_profile())?,
+                mail_router: None,
                 completed_segments: Vec::new(),
                 clock_anchor: None,
                 dispatch_order: Vec::new(),

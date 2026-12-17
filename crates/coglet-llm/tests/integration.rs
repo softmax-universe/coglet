@@ -27,3 +27,5 @@ mod retained_artifacts;
 mod transaction_ledger;
 #[path = "integration/transcript_cleaner.rs"]
 mod transcript_cleaner;
+#[path = "integration/wav_transcriber.rs"]
+mod wav_transcriber;

@@ -171,6 +171,146 @@ fn mid_decode_work_waits_then_starts_together_on_deadline() {
 }
 
 #[test]
+fn fifty_mid_decode_arrivals_start_together_in_priority_order_only_after_the_wait() {
+    let mut t = q(60);
+    t.submit(0, req("busy", "small", 0.9, 0)).unwrap();
+    let busy = t.poll(0).unwrap();
+    assert_eq!(names(&busy), ["busy"]);
+
+    // 50 coglets arrive over t=10..=59 (scrambled scores) while "busy" decodes.
+    for i in 0..50u64 {
+        let k = (i * 17) % 50;
+        let score = 0.99 - 0.01 * k as f64;
+        t.submit(10 + i, req(&format!("c{k:02}"), "small", score, 0))
+            .unwrap();
+    }
+    // Polling at every tick before the window (opened at t=10) closes starts
+    // nothing, even though 59 slots are free and the queue is full of work.
+    for now in 59..110 {
+        assert!(
+            t.poll(now).unwrap().is_empty(),
+            "started mid-decode at {now}"
+        );
+        assert_eq!(t.next_wake(), Some(110));
+    }
+    let wave = t.poll(110).unwrap();
+    let want: Vec<String> = (0..50).map(|k| format!("c{k:02}")).collect();
+    assert_eq!(
+        names(&wave),
+        want.iter().map(String::as_str).collect::<Vec<_>>()
+    );
+    assert!(wave.iter().all(|s| s.reason == StartReason::BatchWait));
+    // Together: one poll, one route, and waits measured from each arrival.
+    for s in &wave {
+        let arrival = 10
+            + (0..50u64)
+                .find(|i| format!("c{:02}", (i * 17) % 50) == s.coglet)
+                .unwrap();
+        assert_eq!(s.waited_ms, 110 - arrival);
+    }
+    assert_eq!(t.route_running("small"), Some(51));
+    assert_eq!(t.stats().queued, 0);
+    assert_eq!(t.next_wake(), None);
+}
+
+#[test]
+fn wave_is_capped_by_free_slots_and_a_late_arrival_opens_a_fresh_window() {
+    let mut t = q(3);
+    t.submit(0, req("a", "small", 0.9, 0)).unwrap();
+    let a = t.poll(0).unwrap();
+    t.submit(10, req("b", "small", 0.8, 0)).unwrap();
+    t.submit(20, req("c", "small", 0.7, 0)).unwrap();
+    t.submit(30, req("d", "small", 0.95, 0)).unwrap();
+    // Only two slots are free: the wave takes the best two, not the earliest two.
+    let wave = t.poll(110).unwrap();
+    assert_eq!(names(&wave), ["d", "b"]);
+    assert!(wave.iter().all(|s| s.reason == StartReason::BatchWait));
+    // "c" stays queued behind a full route; no window is open while no slot is free.
+    assert_eq!(t.stats().queued, 1);
+    assert_eq!(t.next_wake(), None);
+    assert!(t.poll(150).unwrap().is_empty());
+
+    // A slot frees at 200: a NEW window opens then (not at c's arrival, t=20),
+    // so c may not start mid-decode before 300.
+    t.complete(200, a[0].ticket).unwrap();
+    assert!(t.poll(299).unwrap().is_empty());
+    assert_eq!(t.next_wake(), Some(300));
+    let late = t.poll(300).unwrap();
+    assert_eq!(names(&late), ["c"]);
+    assert_eq!(late[0].reason, StartReason::BatchWait);
+    assert_eq!(late[0].waited_ms, 280);
+}
+
+/// Independent model of the wave window on "small" (4 slots).
+fn track(t: &ThinkQueue, opened: &mut Option<u64>, now: u64) {
+    let r = t.route_running("small").unwrap();
+    let open = t.stats().queued > 0 && r > 0 && r < 4;
+    *opened = match (open, *opened) {
+        (true, None) => Some(now),
+        (true, keep) => keep,
+        (false, _) => None,
+    };
+}
+
+#[test]
+fn no_start_while_route_is_mid_decode_unless_the_window_has_passed() {
+    // Deterministic churn against an independent model of the wave window: it
+    // opens when work is queued behind a route that is running but not full, and
+    // closes when that stops being true. A start on a route that already had work
+    // running must be a BatchWait at least batch_wait_ms (100) after the window opened.
+    let mut t = q(4);
+    let mut live: Vec<Ticket> = vec![];
+    let mut opened: Option<u64> = None;
+    let (mut mid_decode_starts, mut idle_starts) = (0, 0);
+    for now in 0..1_000u64 {
+        if now % 3 == 0 {
+            let score = 0.3 + (now % 7) as f64 / 10.0;
+            let _ = t.submit(now, req(&format!("c{now}"), "small", score, now % 5));
+            track(&t, &mut opened, now);
+        }
+        // Never drain the route: it must stay mid-decode for waves to matter,
+        // but go idle sometimes so both start reasons are exercised.
+        let release = now % 25 == 24 && (live.len() > 2 || now % 250 == 249);
+        if release {
+            let tk = live.pop().expect("a running think to release");
+            t.complete(now, tk).unwrap();
+            track(&t, &mut opened, now);
+        }
+        let before = t.route_running("small").unwrap();
+        let window = opened;
+        let started = t.poll(now).unwrap();
+        for s in &started {
+            if before == 0 {
+                idle_starts += 1;
+                assert_eq!(s.reason, StartReason::Idle);
+            } else {
+                mid_decode_starts += 1;
+                assert_eq!(s.reason, StartReason::BatchWait);
+                let w = window.expect("mid-decode start without an open window");
+                assert!(
+                    now - w >= 100,
+                    "started {} ms into a 100 ms window",
+                    now - w
+                );
+            }
+            live.push(s.ticket);
+        }
+        track(&t, &mut opened, now);
+        // The advertised wake is never in the past and never earlier than the window end.
+        if let (Some(wake), Some(w)) = (t.next_wake(), opened) {
+            assert!(
+                wake >= now && wake >= w + 100,
+                "wake {wake} before window end"
+            );
+        }
+    }
+    assert!(
+        mid_decode_starts > 0 && idle_starts > 0,
+        "scenario missed a path: mid={mid_decode_starts} idle={idle_starts}"
+    );
+}
+
+#[test]
 fn mid_decode_work_starts_immediately_when_route_goes_idle() {
     let mut t = q(3);
     t.submit(0, req("a", "small", 0.9, 0)).unwrap();

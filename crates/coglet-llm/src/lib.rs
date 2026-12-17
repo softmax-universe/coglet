@@ -15,6 +15,7 @@ pub mod broker_secrets;
 pub mod decide;
 pub mod delivery;
 pub mod driver;
+pub mod early_exit;
 pub mod http;
 pub mod inference_lease;
 mod policies;
@@ -29,6 +30,7 @@ pub mod think_queue;
 pub use coglet_types::task_scope;
 pub mod transaction;
 pub mod transcript_cleaner;
+pub mod wav_transcriber;
 
 pub type Result<T> = std::result::Result<T, String>;
 fn db(e: rusqlite::Error) -> String {

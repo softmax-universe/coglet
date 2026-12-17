@@ -9,8 +9,9 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: softmax-mac-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # Only push/main shares a branch slot; PRs and queue SHAs stay event-isolated.
+  group: softmax-mac-${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref || github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
 jobs:
   changes:
     runs-on: blacksmith-2vcpu-ubuntu-2404
@@ -31,6 +32,7 @@ jobs:
           python3 -m unittest discover -s scripts/ci -p 'test_softmax_mac*.py' -v
           python3 scripts/ci/test_ci_tree_hash_mac.py -v
           python3 scripts/ci/test_ci_inputs.py -v
+          python3 scripts/ci/test_workflow_concurrency.py -v
       - name: Test MCP helper packaging script contracts
         run: python3 apps/softmax-mac/Tests/test_mcp_packaging.py -v
       - name: Select native build (always on main pushes and dispatches; path-filtered on PRs and merge groups)
@@ -78,7 +80,7 @@ jobs:
   # tree-hash reuse succeeds, while classifier or native build failures fail closed.
   softmax-mac-gate:
     if: always()
-    needs: [changes, macos, macos-snapshots]
+    needs: [changes, macos-swift-packages, macos-runtime-conformance, macos-app-release, macos-snapshots]
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 10
     steps:
@@ -90,16 +92,22 @@ jobs:
           BUILD_SELECTED: ${{ needs.changes.outputs.macos }}
           UI_APP_SELECTED: ${{ needs.changes.outputs.ui_app }}
           REUSE_VERIFIED: ${{ needs.changes.outputs.reuse_verified }}
-          BUILD_RESULT: ${{ needs.macos.result }}
+          SWIFT_RESULT: ${{ needs.macos-swift-packages.result }}
+          RUNTIME_RESULT: ${{ needs.macos-runtime-conformance.result }}
+          APP_RESULT: ${{ needs.macos-app-release.result }}
           SNAPSHOTS_RESULT: ${{ needs.macos-snapshots.result }}
         run: |
           test "$PATHS_RESULT" = success
           reuse="${REUSE_VERIFIED:-false}"
           if [[ "$EVENT_NAME" == pull_request && "$IS_DRAFT" == true ]]; then
-            test "$BUILD_RESULT" = skipped
+            test "$SWIFT_RESULT" = skipped
+            test "$RUNTIME_RESULT" = skipped
+            test "$APP_RESULT" = skipped
             test "$SNAPSHOTS_RESULT" = skipped
           elif [[ "$BUILD_SELECTED" == true && "$reuse" == false ]]; then
-            test "$BUILD_RESULT" = success
+            test "$SWIFT_RESULT" = success
+            test "$RUNTIME_RESULT" = success
+            test "$APP_RESULT" = success
             if [[ "$UI_APP_SELECTED" == true ]]; then
               test "$SNAPSHOTS_RESULT" = success
             else
@@ -108,15 +116,49 @@ jobs:
             fi
           elif [[ "$BUILD_SELECTED" == true && "$reuse" == true ]]; then
             test "$EVENT_NAME" = merge_group
-            test "$BUILD_RESULT" = skipped
+            test "$SWIFT_RESULT" = skipped
+            test "$RUNTIME_RESULT" = skipped
+            test "$APP_RESULT" = skipped
             test "$SNAPSHOTS_RESULT" = skipped
           else
             test "$BUILD_SELECTED" = false
             test "$reuse" = false
-            test "$BUILD_RESULT" = skipped
+            test "$SWIFT_RESULT" = skipped
+            test "$RUNTIME_RESULT" = skipped
+            test "$APP_RESULT" = skipped
             test "$SNAPSHOTS_RESULT" = skipped
           fi
-  macos:
+      - uses: actions/checkout@v4
+      - name: Record verified Softmax Mac input tree
+        if: success() && needs.changes.outputs.macos == 'true' && needs.changes.outputs.reuse_verified != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+        env:
+          EXPECTED_TREE_HASH: ${{ needs.changes.outputs.tree_hash }}
+          BUILT_UI_APP: ${{ needs.changes.outputs.ui_app }}
+          BUILT_XCFRAMEWORK: ${{ needs.changes.outputs.xcframework }}
+          BUILT_UNIVERSAL: ${{ needs.changes.outputs.universal }}
+        run: |
+          set -euo pipefail
+          actual_hash="$(python3 scripts/ci/ci_tree_hash.py hash --suite softmax-mac --rev HEAD)"
+          test "$actual_hash" = "$EXPECTED_TREE_HASH"
+          python3 scripts/ci/ci_tree_hash.py write-attestation \
+            --suite softmax-mac \
+            --output "$RUNNER_TEMP/softmax-mac-verified/attestation.json" \
+            --tree-hash "$actual_hash" \
+            --sha "$(git rev-parse HEAD)" \
+            --event "$GITHUB_EVENT_NAME" \
+            --ui-app "$BUILT_UI_APP" \
+            --xcframework "$BUILT_XCFRAMEWORK" \
+            --universal "$BUILT_UNIVERSAL" \
+            --run-id "$GITHUB_RUN_ID" \
+            --run-attempt "$GITHUB_RUN_ATTEMPT"
+      - uses: actions/upload-artifact@v4
+        if: success() && needs.changes.outputs.macos == 'true' && needs.changes.outputs.reuse_verified != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+        with:
+          name: Verified-ci-softmax-mac-${{ needs.changes.outputs.tree_hash }}
+          path: ${{ runner.temp }}/softmax-mac-verified/attestation.json
+          if-no-files-found: error
+          retention-days: 14
+  macos-swift-packages:
     needs: changes
     # A skipped job reports success without reserving a macOS runner. Classifier
     # failures fail the workflow; non-PR events always build the merged tree.
@@ -160,7 +202,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/softmax-product-gems
-          key: softmax-mac-gems-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('spec/tests/Gemfile*') }}
+          key: macos-swift-packages-gems-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('spec/tests/Gemfile*') }}
       - name: Cache Swift compilation CAS and Xcode packages
         uses: actions/cache@v4
         with:
@@ -168,10 +210,24 @@ jobs:
             ${{ runner.temp }}/swift-cas
             apps/softmax-mac/build/CompilationCache.noindex
             apps/softmax-mac/build/SourcePackages
-          key: softmax-mac-swift-cas-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-${{ hashFiles('sdk/surface-swift/**', 'surfaces/face-mac/**', 'apps/softmax-mac/project.yml', 'apps/softmax-mac/**/Package.swift', 'apps/softmax-mac/Surface/catalog.v1.json') }}-${{ hashFiles('apps/softmax-mac/Sources/**', 'apps/softmax-mac/Runtime/Sources/**', 'apps/softmax-mac/Surface/Sources/**') }}
+          key: macos-swift-packages-swift-cas-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-${{ hashFiles('sdk/surface-swift/**', 'surfaces/face-mac/**', 'apps/softmax-mac/project.yml', 'apps/softmax-mac/**/Package.swift', 'apps/softmax-mac/Surface/catalog.v1.json') }}-${{ hashFiles('apps/softmax-mac/Sources/**', 'apps/softmax-mac/Runtime/Sources/**', 'apps/softmax-mac/Surface/Sources/**') }}
           restore-keys: |
-            softmax-mac-swift-cas-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-${{ hashFiles('sdk/surface-swift/**', 'surfaces/face-mac/**', 'apps/softmax-mac/project.yml', 'apps/softmax-mac/**/Package.swift', 'apps/softmax-mac/Surface/catalog.v1.json') }}-
-            softmax-mac-swift-cas-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-
+            macos-swift-packages-swift-cas-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-${{ hashFiles('sdk/surface-swift/**', 'surfaces/face-mac/**', 'apps/softmax-mac/project.yml', 'apps/softmax-mac/**/Package.swift', 'apps/softmax-mac/Surface/catalog.v1.json') }}-
+            macos-swift-packages-swift-cas-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-
+      # Install into the toolchain selected by rust-toolchain.toml, not stable:
+      # Cargo and Xcode helper builds honor the repository pin.
+      - name: Install targets for repository Rust toolchain
+        run: rustup target add ${{ (needs.changes.outputs.universal == 'true' || needs.changes.outputs.xcframework == 'true') && 'wasm32-wasip1 aarch64-apple-darwin x86_64-apple-darwin' || 'wasm32-wasip1 aarch64-apple-darwin' }}
+      - uses: ./.github/actions/rust-cache
+        with:
+          shared-key: macos-swift-packages-v1
+          workspaces: . -> target
+      - name: Build real hub helper and mock launcher
+        run: |
+          set -euo pipefail
+          cargo build --locked -p softmax-hub-link
+          cargo build --locked -p coglet-mock --example hub --example app_surface_peer
+          cargo test --locked -p coglet-mock --example app_surface_peer
       - name: Product app catalog differential and native registry tests
         env:
           BUNDLE_GEMFILE: ${{ github.workspace }}/spec/tests/Gemfile
@@ -214,12 +270,87 @@ jobs:
             swift_args+=(-Xswiftc -explicit-module-build -Xswiftc -cache-compile-job -Xswiftc -cas-path -Xswiftc "$SWIFT_CAS_PATH")
           fi
           swift test --package-path apps/softmax-mac "${swift_args[@]}" --filter 'Hub(Connection|EnrollmentCommand|Keychain)Tests'
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Test portable core
+        env:
+          FACE_SNAPSHOT_OUTPUT: ${{ github.workspace }}/apps/softmax-mac/build
+        run: |
+          set -euo pipefail
+          swift_args=(--scratch-path "$SWIFT_SCRATCH_PATH")
+          if [[ "$SWIFT_NATIVE_BUILD_SYSTEM" == "1" ]]; then swift_args=(--build-system native "${swift_args[@]}"); fi
+          if [[ "$SWIFT_CAS_ENABLED" == "1" ]]; then
+            swift_args+=(-Xswiftc -explicit-module-build -Xswiftc -cache-compile-job -Xswiftc -cas-path -Xswiftc "$SWIFT_CAS_PATH")
+          fi
+          # These modules ran above with their required helper/interpreter fixtures.
+          swift test --package-path apps/softmax-mac "${swift_args[@]}" --skip 'RuntimeHostTests|MCPAdapterTests|SoftmaxAppSurfaceTests'
+      - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          targets: ${{ (needs.changes.outputs.universal == 'true' || needs.changes.outputs.xcframework == 'true') && 'wasm32-wasip1,aarch64-apple-darwin,x86_64-apple-darwin' || 'wasm32-wasip1,aarch64-apple-darwin' }}
+          name: Face-native-snapshots
+          path: apps/softmax-mac/build/FaceSnapshots
+          if-no-files-found: ignore
+  macos-runtime-conformance:
+    needs: changes
+    # A skipped job reports success without reserving a macOS runner. Classifier
+    # failures fail the workflow; non-PR events always build the merged tree.
+    if: needs.changes.outputs.macos == 'true' && needs.changes.outputs.reuse_verified != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    # Blacksmith 12-vCPU Apple Silicon macOS runner (aligned with swift.yml,
+    # surface-readiness.yml, and wamr-platforms.yml).
+    runs-on: blacksmith-12vcpu-macos-27
+    # Cold-cache main pushes build universal arm64+x86_64 helpers + xcframework.
+    timeout-minutes: 120
+    env:
+      # Keep Cargo C/ObjC dependency fingerprints consistent across standalone
+      # builds, qualify_apple_guest, and xcodebuild helper scripts (project.yml).
+      MACOSX_DEPLOYMENT_TARGET: '14.0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Detect Swift/Xcode toolchain and compilation cache support
+        id: toolchain
+        run: |
+          set -euo pipefail
+          swift_ver="$(swift --version)"
+          xcode_ver="$(xcodebuild -version)"
+          printf '%s\n%s\n' "$swift_ver" "$xcode_ver"
+          hash="$(printf '%s\n%s\n' "$swift_ver" "$xcode_ver" | shasum -a 256 | awk '{print substr($1,1,16)}')"
+          echo "swift_xcode_hash=$hash" >> "$GITHUB_OUTPUT"
+          native_bs=0
+          if swift test --help 2>&1 | grep -q -- '--build-system'; then
+            native_bs=1
+          fi
+          cas_enabled=0
+          if swiftc -help-hidden 2>&1 | grep -q -- '-cache-compile-job'; then
+            cas_enabled=1
+          fi
+          {
+            echo "SWIFT_NATIVE_BUILD_SYSTEM=$native_bs"
+            echo "SWIFT_CAS_ENABLED=$cas_enabled"
+            echo "SWIFT_CAS_PATH=$RUNNER_TEMP/swift-cas"
+            echo "SWIFT_SCRATCH_PATH=$RUNNER_TEMP/swift-scratch"
+          } >> "$GITHUB_ENV"
+      - name: Cache Ruby gems
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/softmax-product-gems
+          key: macos-runtime-conformance-gems-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('spec/tests/Gemfile*') }}
+      - name: Cache Swift compilation CAS and Xcode packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ runner.temp }}/swift-cas
+            apps/softmax-mac/build/CompilationCache.noindex
+            apps/softmax-mac/build/SourcePackages
+          key: macos-runtime-conformance-swift-cas-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-${{ hashFiles('sdk/surface-swift/**', 'surfaces/face-mac/**', 'apps/softmax-mac/project.yml', 'apps/softmax-mac/**/Package.swift', 'apps/softmax-mac/Surface/catalog.v1.json') }}-${{ hashFiles('apps/softmax-mac/Sources/**', 'apps/softmax-mac/Runtime/Sources/**', 'apps/softmax-mac/Surface/Sources/**') }}
+          restore-keys: |
+            macos-runtime-conformance-swift-cas-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-${{ hashFiles('sdk/surface-swift/**', 'surfaces/face-mac/**', 'apps/softmax-mac/project.yml', 'apps/softmax-mac/**/Package.swift', 'apps/softmax-mac/Surface/catalog.v1.json') }}-
+            macos-runtime-conformance-swift-cas-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-
+      # Install into the toolchain selected by rust-toolchain.toml, not stable:
+      # Cargo and Xcode helper builds honor the repository pin.
+      - name: Install targets for repository Rust toolchain
+        run: rustup target add ${{ (needs.changes.outputs.universal == 'true' || needs.changes.outputs.xcframework == 'true') && 'wasm32-wasip1 aarch64-apple-darwin x86_64-apple-darwin' || 'wasm32-wasip1 aarch64-apple-darwin' }}
       - uses: ./.github/actions/rust-cache
         with:
-          shared-key: macos14-v2
+          shared-key: macos-runtime-conformance-v1
           workspaces: . -> target
       - name: Check Darwin proto and prove validator refuses unsupported execution
         run: |
@@ -327,24 +458,70 @@ jobs:
           name: CogletRuntime-xcframework
           path: apps/softmax-mac/Runtime/Artifacts/CogletRuntime.xcframework
           if-no-files-found: error
-      - name: Test portable core
-        env:
-          FACE_SNAPSHOT_OUTPUT: ${{ github.workspace }}/apps/softmax-mac/build
+  macos-app-release:
+    needs: changes
+    # A skipped job reports success without reserving a macOS runner. Classifier
+    # failures fail the workflow; non-PR events always build the merged tree.
+    if: needs.changes.outputs.macos == 'true' && needs.changes.outputs.reuse_verified != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    # Blacksmith 12-vCPU Apple Silicon macOS runner (aligned with swift.yml,
+    # surface-readiness.yml, and wamr-platforms.yml).
+    runs-on: blacksmith-12vcpu-macos-27
+    # Cold-cache main pushes build universal arm64+x86_64 helpers + xcframework.
+    timeout-minutes: 120
+    env:
+      # Keep Cargo C/ObjC dependency fingerprints consistent across standalone
+      # builds, qualify_apple_guest, and xcodebuild helper scripts (project.yml).
+      MACOSX_DEPLOYMENT_TARGET: '14.0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Detect Swift/Xcode toolchain and compilation cache support
+        id: toolchain
         run: |
           set -euo pipefail
-          swift_args=(--scratch-path "$SWIFT_SCRATCH_PATH")
-          if [[ "$SWIFT_NATIVE_BUILD_SYSTEM" == "1" ]]; then swift_args=(--build-system native "${swift_args[@]}"); fi
-          if [[ "$SWIFT_CAS_ENABLED" == "1" ]]; then
-            swift_args+=(-Xswiftc -explicit-module-build -Xswiftc -cache-compile-job -Xswiftc -cas-path -Xswiftc "$SWIFT_CAS_PATH")
+          swift_ver="$(swift --version)"
+          xcode_ver="$(xcodebuild -version)"
+          printf '%s\n%s\n' "$swift_ver" "$xcode_ver"
+          hash="$(printf '%s\n%s\n' "$swift_ver" "$xcode_ver" | shasum -a 256 | awk '{print substr($1,1,16)}')"
+          echo "swift_xcode_hash=$hash" >> "$GITHUB_OUTPUT"
+          native_bs=0
+          if swift test --help 2>&1 | grep -q -- '--build-system'; then
+            native_bs=1
           fi
-          # These modules ran above with their required helper/interpreter fixtures.
-          swift test --package-path apps/softmax-mac "${swift_args[@]}" --skip 'RuntimeHostTests|MCPAdapterTests|SoftmaxAppSurfaceTests'
-      - uses: actions/upload-artifact@v4
-        if: always()
+          cas_enabled=0
+          if swiftc -help-hidden 2>&1 | grep -q -- '-cache-compile-job'; then
+            cas_enabled=1
+          fi
+          {
+            echo "SWIFT_NATIVE_BUILD_SYSTEM=$native_bs"
+            echo "SWIFT_CAS_ENABLED=$cas_enabled"
+            echo "SWIFT_CAS_PATH=$RUNNER_TEMP/swift-cas"
+            echo "SWIFT_SCRATCH_PATH=$RUNNER_TEMP/swift-scratch"
+          } >> "$GITHUB_ENV"
+      - name: Cache Ruby gems
+        uses: actions/cache@v4
         with:
-          name: Face-native-snapshots
-          path: apps/softmax-mac/build/FaceSnapshots
-          if-no-files-found: ignore
+          path: ${{ runner.temp }}/softmax-product-gems
+          key: macos-app-release-gems-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('spec/tests/Gemfile*') }}
+      - name: Cache Swift compilation CAS and Xcode packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ runner.temp }}/swift-cas
+            apps/softmax-mac/build/CompilationCache.noindex
+            apps/softmax-mac/build/SourcePackages
+          key: macos-app-release-swift-cas-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-${{ hashFiles('sdk/surface-swift/**', 'surfaces/face-mac/**', 'apps/softmax-mac/project.yml', 'apps/softmax-mac/**/Package.swift', 'apps/softmax-mac/Surface/catalog.v1.json') }}-${{ hashFiles('apps/softmax-mac/Sources/**', 'apps/softmax-mac/Runtime/Sources/**', 'apps/softmax-mac/Surface/Sources/**') }}
+          restore-keys: |
+            macos-app-release-swift-cas-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-${{ hashFiles('sdk/surface-swift/**', 'surfaces/face-mac/**', 'apps/softmax-mac/project.yml', 'apps/softmax-mac/**/Package.swift', 'apps/softmax-mac/Surface/catalog.v1.json') }}-
+            macos-app-release-swift-cas-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-
+      # Install into the toolchain selected by rust-toolchain.toml, not stable:
+      # Cargo and Xcode helper builds honor the repository pin.
+      - name: Install targets for repository Rust toolchain
+        run: rustup target add ${{ (needs.changes.outputs.universal == 'true' || needs.changes.outputs.xcframework == 'true') && 'wasm32-wasip1 aarch64-apple-darwin x86_64-apple-darwin' || 'wasm32-wasip1 aarch64-apple-darwin' }}
+      - uses: ./.github/actions/rust-cache
+        with:
+          shared-key: macos-app-release-v1
+          workspaces: . -> target
       - name: Test dev identity pinning and hub helper packaging
         run: |
           set -euo pipefail
@@ -444,35 +621,6 @@ jobs:
           name: Softmax-macOS
           path: apps/softmax-mac/Softmax.app.zip
           if-no-files-found: error
-      - name: Record verified Softmax Mac input tree
-        if: success()
-        env:
-          EXPECTED_TREE_HASH: ${{ needs.changes.outputs.tree_hash }}
-          BUILT_UI_APP: ${{ needs.changes.outputs.ui_app }}
-          BUILT_XCFRAMEWORK: ${{ needs.changes.outputs.xcframework }}
-          BUILT_UNIVERSAL: ${{ needs.changes.outputs.universal }}
-        run: |
-          set -euo pipefail
-          actual_hash="$(python3 scripts/ci/ci_tree_hash.py hash --suite softmax-mac --rev HEAD)"
-          test "$actual_hash" = "$EXPECTED_TREE_HASH"
-          python3 scripts/ci/ci_tree_hash.py write-attestation \
-            --suite softmax-mac \
-            --output "$RUNNER_TEMP/softmax-mac-verified/attestation.json" \
-            --tree-hash "$actual_hash" \
-            --sha "$(git rev-parse HEAD)" \
-            --event "$GITHUB_EVENT_NAME" \
-            --ui-app "$BUILT_UI_APP" \
-            --xcframework "$BUILT_XCFRAMEWORK" \
-            --universal "$BUILT_UNIVERSAL" \
-            --run-id "$GITHUB_RUN_ID" \
-            --run-attempt "$GITHUB_RUN_ATTEMPT"
-      - uses: actions/upload-artifact@v4
-        if: success()
-        with:
-          name: Verified-ci-softmax-mac-${{ needs.changes.outputs.tree_hash }}
-          path: ${{ runner.temp }}/softmax-mac-verified/attestation.json
-          if-no-files-found: error
-          retention-days: 14
   macos-snapshots:
     needs: [changes]
     if: >-

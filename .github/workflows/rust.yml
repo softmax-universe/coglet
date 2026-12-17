@@ -9,8 +9,9 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: rust-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # Only push/main shares a branch slot; PRs and queue SHAs stay event-isolated.
+  group: rust-${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref || github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
 jobs:
   source:
     timeout-minutes: 10
@@ -39,6 +40,7 @@ jobs:
           python3 scripts/ci/test_cargo_test_parallel.py -v
           python3 scripts/ci/test_ci_tree_hash.py -v
           python3 scripts/ci/test_ci_inputs.py -v
+          python3 scripts/ci/test_workflow_concurrency.py -v
           python3 scripts/ci/test_quarantine.py -v
           python3 scripts/ci/test_python_quarantine.py -v
       - name: Select immutable qualification source
@@ -389,7 +391,7 @@ jobs:
           key: cargo-machete-0.9.1-${{ runner.os }}-${{ runner.arch }}
       - name: Install dependency auditor
         if: steps.machete-cache.outputs.cache-hit != 'true'
-        run: cargo install cargo-machete --version 0.9.1 --locked
+        run: cargo install cargo-machete --version 0.9.1 --locked --force
       - name: Audit unused dependencies (all nested Cargo projects)
         run: cargo machete
       - run: cargo fmt --all -- --check

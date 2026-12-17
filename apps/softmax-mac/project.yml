@@ -66,6 +66,8 @@ targets:
       - package: SoftmaxCore
         product: MCPHostCore
       - package: FaceMac
+      - package: SoftmaxCore
+        product: BabybearFace
       - package: Sparkle
       - package: SoftmaxCore
         product: SoftmaxRuntime

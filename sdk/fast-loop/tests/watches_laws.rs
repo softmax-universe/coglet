@@ -779,3 +779,196 @@ fn unselected_large_program_is_not_charged_or_cloned() {
     tick(&d, &mut s, 1, false, false);
     assert_eq!(actions(&s, "fixture.plan"), 1);
 }
+// --- #378 acceptance audit -------------------------------------------------
+// Covered elsewhere in this file / law_replay_cli.rs:
+//   pinned law, zero llm.complete ......... pinned_law_fires_without_llm_and_preempts_plan,
+//                                           law_replay_cli::pinned_law_runs_without_model_request
+//   times/rearm/until ..................... times_rearm_and_until_are_honoured,
+//                                           law_replay_cli::times_rearm_and_until_survive_replay
+//   pinned unlaw refused with reason ...... model_unlaw_of_pinned_law_fails_with_reason,
+//                                           law_replay_cli::recorded_unlaw_cannot_remove_pinned_law
+//   watch edge -> one request, watch:<n> .. watch_rising_edge_stages_exactly_one_request_with_journal_reason
+//   law replay digest ..................... law_firings_replay_to_same_state_digest_and_journal
+// The tests below close the remaining gaps.
+fn journal_fields<'a>(s: &'a Sim, reason: &str) -> Vec<&'a Value> {
+    s.calls
+        .iter()
+        .filter(|(o, v)| *o == Operation::Log && v["fields"]["reason"] == reason)
+        .map(|(_, v)| &v["fields"])
+        .collect()
+}
+fn digest_of(d: &WatchesLoop<Idle>, s: &mut Sim) -> String {
+    d.load(&mut Context::new(s, 99, 99, 7))
+        .unwrap()
+        .digest()
+        .unwrap()
+}
+#[test]
+fn level_triggered_pinned_law_never_calls_the_model_and_journals_each_firing() {
+    let mut l = law();
+    l.times = None;
+    l.rearm = Some(0);
+    let d = driver(Rules {
+        pinned_laws: vec![l],
+        ..Rules::default()
+    });
+    let mut s = Sim::default();
+    for n in 1..=5 {
+        tick(&d, &mut s, n, true, false);
+    }
+    assert_eq!(actions(&s, "fixture.stop"), 5);
+    assert_eq!(actions(&s, "fixture.plan"), 0);
+    assert_eq!(requests(&s), 0);
+    let firings: Vec<_> = journal_fields(&s, "law:stop")
+        .iter()
+        .map(|f| f["firing"].clone())
+        .collect();
+    assert_eq!(firings, [1, 2, 3, 4, 5].map(|n| json!(n)));
+}
+#[test]
+fn default_rearm_needs_one_false_sample_and_times_caps_total_firings() {
+    let mut l = law();
+    l.times = Some(3);
+    l.rearm = None;
+    l.until = None;
+    let d = driver(Rules {
+        pinned_laws: vec![l],
+        ..Rules::default()
+    });
+    let mut s = Sim::default();
+    // Sustained true fires once; each false sample re-arms exactly one more firing
+    // until `times` (3) is spent: true,true,true | false,true | false,true | false,true.
+    for (i, on) in [true, true, true].into_iter().enumerate() {
+        tick(&d, &mut s, i as u64 + 1, on, false);
+    }
+    assert_eq!(actions(&s, "fixture.stop"), 1);
+    for (i, on) in [false, true, false, true, false, true]
+        .into_iter()
+        .enumerate()
+    {
+        tick(&d, &mut s, i as u64 + 4, on, false);
+    }
+    assert_eq!(actions(&s, "fixture.stop"), 3);
+    assert_eq!(requests(&s), 0);
+}
+#[test]
+fn refused_unlaw_is_journaled_with_reason_and_pinned_law_keeps_firing() {
+    let d = driver(Rules {
+        pinned_laws: vec![law()],
+        writable_verbs: vec!["unlaw".into()],
+        ..Rules::default()
+    });
+    let mut s = Sim::default();
+    let step = Step::Unlaw {
+        name: "stop".into(),
+    };
+    assert_eq!(
+        d.apply_step(&mut Context::new(&mut s, 1, 1, 7), &step)
+            .unwrap(),
+        Err("unlaw: stop is pinned".into())
+    );
+    let changes = journal_fields(&s, "rules:change");
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0]["error"], "unlaw: stop is pinned");
+    let state = serde_json::to_value(d.load(&mut Context::new(&mut s, 2, 2, 7)).unwrap()).unwrap();
+    assert_eq!(state["rules"]["laws"], json!({}));
+    tick(&d, &mut s, 3, true, false);
+    assert_eq!(actions(&s, "fixture.stop"), 1);
+}
+#[test]
+fn writable_law_program_cannot_unlaw_a_pinned_law() {
+    let attacker = Law {
+        name: "attacker".into(),
+        watch: read("/me/attack"),
+        program: vec![Step::Unlaw {
+            name: "stop".into(),
+        }],
+        times: None,
+        rearm: Some(0),
+        until: None,
+    };
+    let d = driver(Rules {
+        pinned_laws: vec![law()],
+        writable_verbs: vec!["law".into(), "unlaw".into()],
+        ..Rules::default()
+    });
+    let mut s = Sim::default();
+    d.apply_step(
+        &mut Context::new(&mut s, 1, 1, 7),
+        &Step::Law {
+            law: Box::new(attacker),
+        },
+    )
+    .unwrap()
+    .unwrap();
+    let payload = |stop: bool, attack: bool| json!({"me":{"stop":stop,"done":false,"attack":attack},"others":[],"items":[]});
+    observe(&d, &mut s, 2, payload(false, true));
+    let changes = journal_fields(&s, "law:attacker");
+    assert!(
+        changes
+            .iter()
+            .any(|f| f["change"] == "unlaw: stop is pinned")
+    );
+    observe(&d, &mut s, 3, payload(true, false));
+    assert_eq!(actions(&s, "fixture.stop"), 1);
+    assert_eq!(requests(&s), 0);
+}
+#[test]
+fn watch_request_journal_entry_names_the_staged_request_and_repeats_do_not_restage() {
+    let d = driver(Rules {
+        pinned_watches: vec![watch()],
+        ..Rules::default()
+    });
+    let mut s = Sim::default();
+    // The first request stays pending (no reply is ever delivered), so later
+    // rising edges must not stage a second request.
+    for (i, on) in [false, true, false, true, true].into_iter().enumerate() {
+        tick(&d, &mut s, i as u64 + 1, on, false);
+    }
+    assert_eq!(requests(&s), 1);
+    let entries = journal_fields(&s, "watch:near");
+    assert_eq!(entries.len(), 1);
+    let (_, request) = s.calls.iter().find(|(o, _)| *o == Operation::Llm).unwrap();
+    assert_eq!(entries[0]["request_id"], request["id"]);
+    assert_eq!(request["capability"], "llm.complete");
+    assert_eq!(entries[0]["tick"], 2);
+}
+#[test]
+fn run_with_law_firings_resumed_from_a_snapshot_reaches_the_same_digest() {
+    let rules = Rules {
+        pinned_watches: vec![watch()],
+        pinned_laws: vec![law()],
+        ..Rules::default()
+    };
+    let run = [true, false, false, true, false, true, false, false, true];
+    let mut live = Sim::default();
+    for (i, on) in run.into_iter().enumerate() {
+        tick(&driver(rules.clone()), &mut live, i as u64 + 1, on, false);
+    }
+    // Replay: stop after four events, restart from the persisted /data files only.
+    let mut first = Sim::default();
+    for (i, on) in run[..4].iter().enumerate() {
+        tick(&driver(rules.clone()), &mut first, i as u64 + 1, *on, false);
+    }
+    let mut resumed = Sim {
+        files: first.files.clone(),
+        ..Sim::default()
+    };
+    for (i, on) in run.iter().enumerate().skip(4) {
+        tick(
+            &driver(rules.clone()),
+            &mut resumed,
+            i as u64 + 1,
+            *on,
+            false,
+        );
+    }
+    assert!(actions(&live, "fixture.stop") >= 1);
+    assert_eq!(
+        actions(&live, "fixture.stop"),
+        actions(&first, "fixture.stop") + actions(&resumed, "fixture.stop")
+    );
+    let d = driver(rules);
+    assert_eq!(digest_of(&d, &mut live), digest_of(&d, &mut resumed));
+    assert_eq!(live.files, resumed.files);
+}

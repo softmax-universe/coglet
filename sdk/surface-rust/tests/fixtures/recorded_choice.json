@@ -1,0 +1,1 @@
+{"answers":{"move":{"kind":"choice","choice":"east","probabilities":{"east":800000,"wait":200000},"confidence":800000}},"usage":{"input_tokens":12,"cost_microunits":0}}

@@ -266,11 +266,9 @@ fn bounded_batches_and_original_input_bytes() {
 }
 
 fn report(jsonl: &str) -> serde_json::Value {
-    let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tools/decision-eval/report.py");
     let mut child = Command::new("python3")
-        .arg(script)
-        .arg("-")
+        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .args(["-B", "-m", "tools.offline", "decision", "eval", "-"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

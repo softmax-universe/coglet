@@ -189,10 +189,10 @@ func TestPairedChoiceRecordsMatchDecisionOrderContract(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	cmd := exec.Command("python3", "-c", `import importlib.util,sys,json
-spec=importlib.util.spec_from_file_location("report", "../../tools/decision-order/report.py")
-m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
-print(json.dumps(m.report(sys.stdin.buffer)))`)
+	cmd := exec.Command("python3", "-B", "-c", `import sys,json
+sys.path.insert(0, "../..")
+from tools.offline.order import report
+print(json.dumps(report(sys.stdin.buffer)))`)
 	cmd.Stdin = &input
 	out, err := cmd.CombinedOutput()
 	if err != nil {

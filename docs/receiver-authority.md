@@ -76,6 +76,46 @@ closed/checkpointed before publication. Existing runtime DBs and signed release
 artifacts are untouched; only this new CLI entry point needs packaging for the
 installation owner. Actual-host delivery and health remain that owner's work.
 
+## Trusted-local retained expiry renewal
+
+`Authority::renew_retained_receiver_in` is the separate Rust API for an already
+installed receiver. It is not a wire operation, bootstrap, operator replacement,
+or permission to infer renewal intent from a remote signature.
+
+Required invariant: retain the exact hub/device/coglet binding, signed method
+set, enrolled hub peer, and actor/ticket intersections. Explicit grant/scope
+zero-expiry tombstones, ended tickets, missing rows/enrollment, and inactive
+bindings fail closed. Ordinary positive expiry may have elapsed. No enrollment,
+new method, new actor/ticket row, or operator reactivation is performed.
+
+Suggested mechanism:
+
+1. Under the owner's dispatch/configuration fence, open the existing Store's
+   IMMEDIATE SQLite transaction. Retain the exact current signed delegation and
+   exact grant/scope expiry and generation predecessors (not just an expired
+   authorization result).
+2. Using the existing retained guest key and `signing::preimage("delegation", ...)`,
+   sign the same statement with only a greater absolute expiry and exactly-next
+   delegation generation. Supply every signed method as a `RetainedGrant` with
+   its exact `Grant` predecessor and at least one `RetainedScope` (exact `Scope`,
+   expiry, generation). The receiver's grant peer must be the pinned hub.
+3. Call `Authority::renew_retained_receiver_in(&mut tx, hub, device, hub, coglet,
+   &expected, &signed, &grants, trusted_clock)`. Every renewed grant and scope
+   advances its own generation by exactly one and adopts the signed expiry,
+   which must exceed all supplied predecessors. Generations use checked addition;
+   stale predecessors, overflow and unavailable/expired trusted time fail closed.
+   Unselected actor/ticket rows remain unchanged.
+4. Update the receiver's retained configuration/generation pins and receipt/audit
+   in the same transaction, then commit before publishing live pins. The API
+   uses a savepoint: an error rolls back its changes even if the outer caller
+   catches the error and commits. Outer rollback also rolls renewal back. No
+   independent Authority method or second Store is needed within the transaction.
+
+`replace_delegation` remains an explicit operator-only replacement (including
+reactivation); `rotate_delegation_in` remains bounded by the previous expiry.
+Neither is automatic expiry renewal. The persisted SQLite integration tests in
+`retained_renewal` cover reopen authorization and all-or-nothing refusal.
+
 ## Bounded verification
 
 `cargo test --locked -p coglet-cli --test receiver` checks real subprocess

@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "note": "Offline recorded first-pass records for the early-exit gate; not provider evidence.",
+  "policy": {"min_confidence": 700000, "min_margin": 300000},
+  "second_pass_tokens": 512,
+  "request": {"id": "recorded-1", "model": "fixture-only", "state": "offline test state", "questions": {"move": ["wait", "east"]}},
+  "cases": [
+    {"name": "recorded_choice", "first": {"choice": "east", "probabilities": {"east": 800000, "wait": 200000}, "confidence": 800000}, "second": {"choice": "east", "probabilities": {"east": 900000, "wait": 100000}, "confidence": 900000}, "decision": "skip", "reason": "unambiguous"},
+    {"name": "narrow_margin", "first": {"choice": "east", "probabilities": {"east": 550000, "wait": 450000}, "confidence": 900000}, "second": {"choice": "wait", "probabilities": {"east": 300000, "wait": 700000}, "confidence": 700000}, "decision": "run", "reason": "low_margin"},
+    {"name": "low_confidence", "first": {"choice": "east", "probabilities": {"east": 900000, "wait": 100000}, "confidence": 400000}, "second": {"choice": "east", "probabilities": {"east": 900000, "wait": 100000}, "confidence": 900000}, "decision": "run", "reason": "low_confidence"},
+    {"name": "answer_not_argmax", "first": {"choice": "wait", "probabilities": {"east": 900000, "wait": 100000}, "confidence": 900000}, "second": {"choice": "east", "probabilities": {"east": 900000, "wait": 100000}, "confidence": 900000}, "decision": "run", "reason": "inconsistent"}
+  ]
+}

@@ -190,7 +190,8 @@ impl AuroraWorker {
             bearer: bearer.into(),
             lane: lane.into(),
             assignee: assignee.into(),
-            client: crate::http::http_client()?,
+            client: coglet_common::http::http_client()
+                .map_err(|note| AdapterError::Failed(note.into()))?,
             admission: None,
             exchange: None,
         })
@@ -510,7 +511,7 @@ impl AuroraWorker {
     }
 }
 fn invalid() -> AdapterError {
-    AdapterError::Conflict("invalid source-only worker contract".into())
+    AdapterError::Invalid("invalid source-only worker contract".into())
 }
 fn closed(v: &Value, keys: &[&str]) -> Result<(), AdapterError> {
     let o = v.as_object().ok_or_else(invalid)?;

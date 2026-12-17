@@ -75,7 +75,13 @@ class ProductTests(unittest.TestCase):
         for path in consumers:
             self.assertIn(pin, path.read_text(), str(path))
         native = (HERE.parent / 'Sources/SoftmaxApp/DesignSnapshots.swift').read_text()
-        count = len(list((HERE.parent / 'Tests/DesignSnapshots').glob('*.png')))
+        snapshot_spec = importlib.util.spec_from_file_location('snapshot_gate', HERE.parent / 'scripts/check-design-snapshots.py')
+        assert snapshot_spec is not None and snapshot_spec.loader is not None
+        snapshot_gate = importlib.util.module_from_spec(snapshot_spec)
+        snapshot_spec.loader.exec_module(snapshot_gate)
+        keys = snapshot_gate.expected_keys()
+        self.assertEqual({p.stem for p in (HERE.parent / 'Tests/DesignSnapshots').glob('*.png')}, keys)
+        count = len(keys)
         self.assertIn(f'manifest.count == {count}, Set(manifest).count == {count}', native)
 
     def test_actual_cddl_json_schema_ir_differential(self):

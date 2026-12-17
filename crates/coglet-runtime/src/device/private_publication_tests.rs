@@ -535,6 +535,8 @@ async fn fixture_tail_composed(
         };
         let script = json!({"calls":[],"writes":{
             "/data/derived-private":hex::encode("private-derived"),
+            "/data/leak-canary":hex::encode("SYNTHETIC-REPLY-SECRET-726db3"),
+            "/logs/leak-canary":hex::encode("SYNTHETIC-TAIL-SECRET-1b2d77"),
             "/logs/derived-private":hex::encode(if big_log { "x".repeat(40000) } else { "private-log".into() })},
             "termination":"committed","usage":{"compute":10,"memory_pages":1,"wall_time_us":20,"host_bytes":0}});
         if non_speech {
@@ -656,6 +658,7 @@ async fn finished<T>(task: tokio::task::JoinHandle<T>) -> T {
 }
 
 // Included behavior groups retain fully qualified test names and share fixtures.
+include!("private_publication_tests/leak_canaries.rs");
 include!("private_publication_tests/publication.rs");
 include!("private_publication_tests/prepare.rs");
 include!("private_publication_tests/revalidation.rs");

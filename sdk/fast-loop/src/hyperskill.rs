@@ -15,6 +15,7 @@
 //! makes its edges stale instead of silently reusing old evidence. Nothing here grows
 //! the graph automatically.
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const MAX_CAPSULES: usize = 256;
@@ -176,6 +177,25 @@ pub struct Retrieval {
     pub truncated: bool,
 }
 
+/// Replayable Skill Profile decision: inject one capsule into the current context.
+///
+/// `store` and `context` are SHA-256 hex of canonical JSON (tables / [`ScopeContext`]),
+/// never authorization. `outcome` is the admitted capsule revision, or a typed refusal.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InjectionSnapshot {
+    pub store: String,
+    pub context: String,
+    pub id: String,
+    pub outcome: Result<u64, Refusal>,
+}
+impl InjectionSnapshot {
+    /// True only if the same store and context reproduce this recorded decision.
+    pub fn replay(&self, store: &Store, ctx: &ScopeContext) -> Result<bool, serde_json::Error> {
+        Ok(*self == store.inject_snapshot(ctx, &self.id)?)
+    }
+}
+
 /// Rejected input, naming the first offending field.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -210,6 +230,15 @@ fn hex64(s: &str) -> bool {
     s.len() == 64
         && s.bytes()
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+fn sha256_hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+fn digest_json<T: Serialize>(v: &T) -> Result<String, serde_json::Error> {
+    Ok(sha256_hex(&serde_json::to_vec(v)?))
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -311,6 +340,25 @@ impl Store {
             .ok_or_else(|| Refusal::UnknownCapsule { id: id.into() })?;
         admit(capsule, ctx)?;
         Ok(capsule)
+    }
+
+    /// Canonical store digest: SHA-256 of [`Tables`] JSON. Metadata only.
+    pub fn digest(&self) -> Result<String, serde_json::Error> {
+        digest_json(&self.to_tables())
+    }
+
+    /// Record the Skill Profile inject decision against this store and context.
+    pub fn inject_snapshot(
+        &self,
+        ctx: &ScopeContext,
+        id: &str,
+    ) -> Result<InjectionSnapshot, serde_json::Error> {
+        Ok(InjectionSnapshot {
+            store: self.digest()?,
+            context: digest_json(ctx)?,
+            id: id.into(),
+            outcome: self.inject(ctx, id).map(|c| c.revision),
+        })
     }
 
     /// Coordinated bundles whose postconditions cover `wanted` and whose every member,
