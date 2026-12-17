@@ -14,6 +14,8 @@ use std::time::Duration;
 mod actor_session;
 #[path = "../memory_boundary/completed_history.rs"]
 mod completed_history;
+#[path = "../memory_boundary/leak_canaries.rs"]
+mod leak_canaries;
 #[path = "../memory_boundary/replay_capsules.rs"]
 mod replay_capsules;
 
@@ -158,7 +160,7 @@ fn memory_production_authority_storage_is_retryable_and_scope_exact() {
 }
 
 struct Fixture {
-    root: tempfile::TempDir,
+    root: std::sync::Arc<tempfile::TempDir>,
     store: Store,
     witness: Witness,
     source: SourceBinding,
@@ -166,7 +168,9 @@ struct Fixture {
 }
 impl Fixture {
     fn new() -> Self {
-        let root = tempfile::tempdir().unwrap();
+        Self::at(std::sync::Arc::new(tempfile::tempdir().unwrap()))
+    }
+    fn at(root: std::sync::Arc<tempfile::TempDir>) -> Self {
         let path = root.path().join("kernel.db");
         let store = Store::open(&path).unwrap();
         let authority = Authority::open(&path).unwrap();
@@ -223,16 +227,19 @@ impl Fixture {
         }
     }
     fn configured(&mut self) {
+        self.configured_at(10);
+    }
+    fn configured_at(&mut self, now: u64) {
         self.store.memory_bind_source(&self.source).unwrap();
         self.store
-            .memory_provision_grant(&self.access, Some(10))
+            .memory_provision_grant(&self.access, Some(now))
             .unwrap();
         self.store
             .memory_append_dependencies(
                 &self.witness,
                 &Purpose::Query,
                 std::slice::from_ref(&self.source),
-                Some(10),
+                Some(now),
             )
             .unwrap();
     }
