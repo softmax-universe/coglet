@@ -73,6 +73,10 @@ class IdentifierTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             shutil.copytree(ROOT / 'crates/coglet-types/src', root / 'src')
+            # This fixture replaces the production schema with synthetic records:
+            # mail routing requires the production Event/ProfileMap contracts.
+            lib = root / 'src/lib.rs'
+            lib.write_text(lib.read_text().replace('pub mod mail_routing;\n', ''))
             manifest = (ROOT / 'crates/coglet-types/Cargo.toml').read_text()
             manifest = manifest.replace('version.workspace = true', 'version = "0.1.0"').replace('edition.workspace = true', 'edition = "2024"').replace('publish.workspace = true', 'publish = false')
             (root / 'Cargo.toml').write_text(manifest)

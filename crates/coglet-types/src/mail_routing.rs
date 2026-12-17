@@ -78,7 +78,12 @@ pub fn valid_sha256_hex(s: &str) -> bool {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(tag = "kind", content = "id", rename_all = "snake_case")]
+#[serde(
+    tag = "kind",
+    content = "id",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
 pub enum RouteTarget {
     SelfSupervisor,
     Worker(String),
@@ -170,7 +175,7 @@ impl GuardType {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "op", rename_all = "snake_case")]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum TermPat {
     Ignore,
     Atom {
@@ -320,7 +325,7 @@ impl TermPat {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "op", rename_all = "snake_case")]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum HeadPattern {
     Any {
         bind: Option<String>,
@@ -377,7 +382,7 @@ impl HeadPattern {
                     if k.is_empty() || k.len() > 64 {
                         return Err("payload map key length out of bounds".into());
                     }
-                    pat.validate(1)?;
+                    pat.validate(2)?;
                 }
                 Ok(())
             }
@@ -526,7 +531,11 @@ impl ErlangMailTable {
         for clause in &clauses {
             clause.validate()?;
         }
-        Ok(Self { clauses })
+        let table = Self { clauses };
+        if table.canonical_bytes().len() > MAX_ROUTING_SOURCE_BYTES {
+            return Err("canonical routing source exceeds MAX_ROUTING_SOURCE_BYTES".into());
+        }
+        Ok(table)
     }
 
     pub fn default_self() -> Self {

@@ -297,3 +297,57 @@ fn routing_guards_repeated_variables_and_limits() {
     assert!(ErlangMailTable::parse("{metrics, #{a := 1, a := 2}} -> self").is_err());
     assert!(ErlangSendTemplate::parse("{metrics, sample, #{a => 1, a => 2}}").is_err());
 }
+#[test]
+fn canonical_size_depth_and_nested_closed_records() {
+    use coglet_types::mail_routing::{HeadPattern, MAX_ROUTING_SOURCE_BYTES, MailClause, TermPat};
+    // Canonical indentation/spacing can make a bounded source too large.
+    let clauses = (0..64)
+        .map(|_| format!("{{a, #{{x := \"{}\"}}}} -> self", "x".repeat(995)))
+        .collect::<Vec<_>>()
+        .join(";");
+    assert!(clauses.len() < MAX_ROUTING_SOURCE_BYTES);
+    assert!(ErlangMailTable::parse(&clauses).is_err());
+    let nested = |maps: usize| {
+        let mut pat = TermPat::Uint { value: 1 };
+        for _ in 0..maps {
+            pat = TermPat::Map {
+                entries: BTreeMap::from([("k".into(), pat)]),
+            };
+        }
+        MailClause {
+            pattern: HeadPattern::Tuple {
+                segments: vec![TermPat::Atom {
+                    value: "metrics".into(),
+                }],
+                tail_wildcard: false,
+                payload: BTreeMap::from([("k".into(), pat)]),
+            },
+            target: RouteTarget::SelfSupervisor,
+        }
+    };
+    let table = ErlangMailTable::new(vec![nested(MAX_NEST_DEPTH - 2)]).unwrap();
+    assert_eq!(
+        ErlangMailTable::parse(&table.to_canonical_erlang()).unwrap(),
+        table
+    );
+    assert!(ErlangMailTable::new(vec![nested(MAX_NEST_DEPTH - 1)]).is_err());
+    let raw = serde_json::to_value(&table).unwrap();
+    for pointer in [
+        "/clauses/0/pattern",
+        "/clauses/0/pattern/segments/0",
+        "/clauses/0/target",
+    ] {
+        let mut bad = raw.clone();
+        bad.pointer_mut(pointer)
+            .unwrap()
+            .as_object_mut()
+            .unwrap()
+            .insert("unexpected".into(), serde_json::json!(1));
+        assert!(
+            serde_json::from_value::<ErlangMailTable>(bad).is_err(),
+            "{pointer}"
+        );
+    }
+    let any = r#"{"clauses":[{"pattern":{"op":"any","bind":null,"unexpected":1},"target":{"kind":"self_supervisor"}}]}"#;
+    assert!(serde_json::from_str::<ErlangMailTable>(any).is_err());
+}
