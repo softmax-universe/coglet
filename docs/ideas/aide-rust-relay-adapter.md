@@ -1,5 +1,5 @@
 ---
-status: shipped
+status: in-progress
 priority: high
 issue: 327
 source: softmax-universe/aide-sdk
@@ -10,6 +10,8 @@ created: 2026-12-02
 
 - **Tracking issue:** [#327](https://github.com/softmax-universe/coglet/issues/327)
 - **Reference repos:** `softmax-universe/aide-sdk` (`rust/`), `softmax-universe/sdk` (`packages/sdk/aide`), `softmax-universe/aide-harness` (`aide/contract.js`, `server.js`)
+
+> **Status, 2026-12-17:** the AIDE 1.0.0 adapter from [PR #806](https://github.com/softmax-universe/coglet/pull/806) has been removed. It had no callers, and Softmax's relay deleted the 1.0.0 endpoints on 2026-12-06 in favour of AIDE 2. A smaller AIDE 2 adapter replaces it in a follow-up; the 1.0.0 design below is kept as history until then.
 
 ## Problem / Motivation
 
@@ -32,6 +34,6 @@ Softmax's hosted workspace relay, `@softmax-universe/sdk` frontends, Play/Orbi w
 
 ## Acceptance Criteria
 
-- [x] A Coglet hub can dial out to a local/mock AIDE 1.0.0 relay using the Rust adapter and round-trip chat + work record events.
-- [x] All inbound/outbound frames are validated against the pinned AIDE 1.0.0 schema in CI.
-- [x] Frozen trace replay preserves the adapter boundary deterministically without live network access.
+- [ ] A Coglet hub can dial out to a local/mock AIDE 1.0.0 relay using the Rust adapter and round-trip chat + work record events.
+- [ ] All inbound/outbound frames are validated against the pinned AIDE 1.0.0 schema in CI.
+- [ ] Frozen trace replay preserves the adapter boundary deterministically without live network access.
