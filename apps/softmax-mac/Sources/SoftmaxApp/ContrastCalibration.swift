@@ -4,13 +4,16 @@ import SwiftUI
 /// The 13 pt regular token failed on macOS CI even with pure black on white;
 /// 14 pt regular and 13 pt medium passed the same calibration (see native-verification).
 struct ContrastCalibrationView: View {
+    var scheme: ColorScheme = .light
+    private var ink: Color { scheme == .dark ? SoftmaxDesignTokens.Dark.ink : SoftmaxDesignTokens.Light.ink }
+    private var danger: Color { scheme == .dark ? SoftmaxDesignTokens.Dark.danger : SoftmaxDesignTokens.Light.danger }
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             Text("Appearance").font(.system(size: SoftmaxDesignTokens.fontBody))
-                .foregroundStyle(SoftmaxDesignTokens.Light.ink).accessibilityIdentifier("production-body-ink")
+                .foregroundStyle(ink).accessibilityIdentifier("production-body-ink")
             Text("Microphone authorization is unavailable. Check System Settings → Privacy & Security → Microphone and restart Softmax.")
                 .font(.system(size: SoftmaxDesignTokens.fontBody))
-                .foregroundStyle(SoftmaxDesignTokens.Light.danger).accessibilityIdentifier("production-body-danger")
+                .foregroundStyle(danger).accessibilityIdentifier("production-body-danger")
             Text("Appearance").font(.body).foregroundStyle(.primary).accessibilityIdentifier("native-body-primary")
             Form {
                 Section("Grouped row text") {
@@ -25,16 +28,19 @@ struct ContrastCalibrationView: View {
                         .modifier(SettingsRowText(isError: true)).modifier(SoftmaxErrorText())
                 }
                 Section {
-                    SettingsRow(title: "Theme") { Text("System") }
+                    SettingsRow(title: "Toggle mode", subtitle: "Press to start, press again to stop.") { Text("On") }
                 } footer: {
-                    SettingsSectionFooter("Default system input uses voice processing and echo cancellation.")
+                    SettingsSectionFooter(SettingsTypography.voicePrivacyNotice)
+                        .accessibilityIdentifier("calibration-voice-privacy")
                 }
             }
             .formStyle(.grouped)
             .environment(\.groupedSettingsText, true)
-            .frame(height: 320)
+            .frame(height: 440)
         }
-        .padding(24).frame(width: 760, height: 540, alignment: .topLeading)
-        .background(.white).environment(\.colorScheme, .light)
+        .padding(24).frame(width: 760, height: 620, alignment: .topLeading)
+        .background(scheme == .dark ? SoftmaxDesignTokens.Dark.background : SoftmaxDesignTokens.Light.background)
+        .environment(\.colorScheme, scheme)
+        .preferredColorScheme(scheme)
     }
 }

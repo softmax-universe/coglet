@@ -339,7 +339,7 @@ struct SettingsView: View {
         } header: {
             Text("Audio")
         } footer: {
-            SettingsSectionFooter("Default system input uses voice processing and echo cancellation. Selecting a cloud voice permits sending push-to-talk audio to that provider. Provider keys stay on the hub. A failed cloud route falls back to on-device speech or text, never another cloud provider.")
+            SettingsSectionFooter(SettingsTypography.voicePrivacyNotice)
         }
     }
 

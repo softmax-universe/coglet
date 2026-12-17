@@ -15,6 +15,9 @@ extension EnvironmentValues {
 enum SettingsTypography {
     static let labelSize: CGFloat = 13.5
     static let subtitleSize: CGFloat = 12
+    // Shared with the native calibration: a short substitute does not exercise
+    // the multiline footer that the full Settings audit actually samples.
+    static let voicePrivacyNotice = "Default system input uses voice processing and echo cancellation. Selecting a cloud voice permits sending push-to-talk audio to that provider. Provider keys stay on the hub. A failed cloud route falls back to on-device speech or text, never another cloud provider."
     static func secondaryInk(_ scheme: ColorScheme) -> Color {
         scheme == .dark
             ? Color(.sRGB, red: 166/255, green: 173/255, blue: 200/255, opacity: 1)

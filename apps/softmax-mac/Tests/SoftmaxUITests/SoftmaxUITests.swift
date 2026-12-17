@@ -1148,16 +1148,24 @@ final class SoftmaxUITests: XCTestCase {
 
     @MainActor
     func testContrastCalibration() throws {
-        let app = XCUIApplication()
-        app.launchArguments = ["--ui-testing", "--contrast-calibration"]
-        app.launch()
-        defer { app.terminate() }
-        XCTAssertTrue(app.windows["Contrast calibration"].waitForExistence(timeout: 10))
-        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        image.name = "contrast-calibration"; image.lifetime = .keepAlways; add(image)
-        try app.performAccessibilityAudit(for: .contrast) { issue in
-            print("CALIBRATION: \(issue.detailedDescription); identifier=\(issue.element?.identifier ?? "nil"); frame=\(String(describing: issue.element?.frame))")
-            return false
+        for appearance in ["Light", "Dark"] {
+            let app = XCUIApplication()
+            app.launchArguments = ["--ui-testing", "--contrast-calibration", "-appearance", appearance]
+            app.launch()
+            defer { app.terminate() }
+            let window = app.windows["Contrast calibration"]
+            XCTAssertTrue(window.waitForExistence(timeout: 10))
+            try activateForAudit(app)
+            let footer = window.staticTexts["calibration-voice-privacy"]
+            XCTAssertTrue(footer.exists, "Calibrate the complete production footer, not a short substitute")
+            XCTAssertTrue(window.scrollViews.firstMatch.frame.contains(footer.frame),
+                "Calibration must render every footer line inside the actual Form viewport")
+            let image = XCTAttachment(screenshot: window.screenshot())
+            image.name = "\(appearance)-contrast-calibration"; image.lifetime = .keepAlways; add(image)
+            try app.performAccessibilityAudit(for: .contrast) { issue in
+                print("CALIBRATION \(appearance): \(issue.detailedDescription); identifier=\(issue.element?.identifier ?? "nil"); frame=\(String(describing: issue.element?.frame))")
+                return false
+            }
         }
     }
 

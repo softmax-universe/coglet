@@ -43,6 +43,22 @@ class SettingsTypographyTests(unittest.TestCase):
         self.assertNotIn('.black', leaf)
         self.assertIn('SettingsTypography.secondaryInk(scheme)', leaf)
 
+    def test_calibration_uses_full_production_copy_in_both_appearances(self):
+        source = (APP / 'SettingsRowText.swift').read_text()
+        self.assertIn('never another cloud provider.', source)
+        for name in ('Windows.swift', 'ContrastCalibration.swift'):
+            self.assertIn('SettingsSectionFooter(SettingsTypography.voicePrivacyNotice)',
+                          (APP / name).read_text())
+        calibration = (APP / 'ContrastCalibration.swift').read_text()
+        self.assertIn('subtitle: "Press to start, press again to stop."', calibration)
+        self.assertIn('.preferredColorScheme(scheme)', calibration)
+        ui_test = (ROOT / 'Tests/SoftmaxUITests/SoftmaxUITests.swift').read_text()
+        calibration_test = ui_test.split('func testContrastCalibration()', 1)[1].split('func testFacePanel', 1)[0]
+        self.assertIn('for appearance in ["Light", "Dark"]', calibration_test)
+        self.assertIn('window.scrollViews.firstMatch.frame.contains(footer.frame)', calibration_test)
+        self.assertIn('performAccessibilityAudit(for: .contrast)', calibration_test)
+        self.assertIn('return false', calibration_test)
+
     def test_permission_labels_keep_native_label_typography(self):
         source = (APP / 'PermissionsSettings.swift').read_text()
         for label in ('Microphone', 'Input Monitoring', 'Accessibility', 'Screen Recording'):
