@@ -216,7 +216,7 @@ fn parse_term_pat(src: &str, depth: usize) -> Result<TermPat, String> {
     }
     let s = src.trim();
     if s == "_" {
-        return Ok(TermPat::Ignore);
+        return Ok(TermPat::Ignore {});
     }
     if s == "true" {
         return Ok(TermPat::Bool { value: true });

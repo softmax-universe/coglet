@@ -348,6 +348,8 @@ fn canonical_size_depth_and_nested_closed_records() {
             "{pointer}"
         );
     }
+    let ignore = r#"{"clauses":[{"pattern":{"op":"tuple","segments":[{"op":"ignore","unexpected":1}]},"target":{"kind":"self_supervisor"}}]}"#;
+    assert!(serde_json::from_str::<ErlangMailTable>(ignore).is_err());
     let any = r#"{"clauses":[{"pattern":{"op":"any","bind":null,"unexpected":1},"target":{"kind":"self_supervisor"}}]}"#;
     assert!(serde_json::from_str::<ErlangMailTable>(any).is_err());
 }

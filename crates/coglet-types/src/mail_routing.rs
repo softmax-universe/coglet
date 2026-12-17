@@ -177,7 +177,8 @@ impl GuardType {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum TermPat {
-    Ignore,
+    // Empty struct (not unit): Serde must reject extra tagged fields.
+    Ignore {},
     Atom {
         value: String,
     },
@@ -209,7 +210,7 @@ impl TermPat {
             return Err("pattern nesting exceeds MAX_NEST_DEPTH".into());
         }
         match self {
-            Self::Ignore | Self::Uint { .. } | Self::Bool { .. } => Ok(()),
+            Self::Ignore {} | Self::Uint { .. } | Self::Bool { .. } => Ok(()),
             Self::Int { value } => {
                 if *value >= 0 {
                     return Err(
@@ -254,7 +255,7 @@ impl TermPat {
 
     pub fn to_erlang(&self) -> String {
         match self {
-            Self::Ignore => "_".to_owned(),
+            Self::Ignore {} => "_".to_owned(),
             Self::Atom { value } => value.clone(),
             Self::Text { value } => quote_json_str(value),
             Self::Uint { value } => value.to_string(),
@@ -281,7 +282,7 @@ impl TermPat {
             return false;
         }
         match self {
-            Self::Ignore => true,
+            Self::Ignore {} => true,
             Self::Atom { value } | Self::Text { value } => {
                 matches!(val, Value::Text(s) if s == value)
             }
@@ -768,7 +769,7 @@ pub(crate) fn check_structured_value(v: &Value, depth: usize) -> Result<(), Stri
 
 fn match_segment_pat(pat: &TermPat, seg: &str, bindings: &mut BTreeMap<String, Value>) -> bool {
     match pat {
-        TermPat::Ignore => true,
+        TermPat::Ignore {} => true,
         TermPat::Atom { value } | TermPat::Text { value } => value == seg,
         TermPat::Uint { value } => seg.parse::<u64>().ok() == Some(*value),
         TermPat::Int { value } => seg.parse::<i64>().ok() == Some(*value),
