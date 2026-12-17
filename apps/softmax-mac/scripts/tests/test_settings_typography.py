@@ -35,7 +35,9 @@ class SettingsTypographyTests(unittest.TestCase):
         row = source.split('struct SettingsRow<', 1)[1].split('struct SettingsSectionFooter', 1)[0]
         for component in ('HStack', 'VStack', 'Text(title)', 'Text(subtitle)', 'control()'):
             self.assertIn(component, row)
-        self.assertIn('weight: .regular', row)
+        self.assertIn('static let secondaryWeight: Font.Weight = .medium', source)
+        self.assertIn('weight: SettingsTypography.secondaryWeight', row)
+        self.assertNotIn('weight: .regular', source)
         self.assertIn('weight: .medium', row)
         self.assertIn('control()\n                .fixedSize(horizontal: true, vertical: false)', row)
         leaf = source.split('struct SettingsRowText:', 1)[1].split('struct SettingsBodyText:', 1)[0]
