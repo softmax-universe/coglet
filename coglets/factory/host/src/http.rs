@@ -37,20 +37,20 @@ impl HttpKanban {
         assignee: &str,
     ) -> Result<Self, AdapterError> {
         let base = base.into();
-        let url = reqwest::Url::parse(&base).map_err(|_| failed("invalid Board URL"))?;
+        let url = reqwest::Url::parse(&base).map_err(|_| invalid("invalid Board URL"))?;
         // Never send gateway credentials over cleartext except loopback fixtures.
         if url.scheme() != "https"
             && !(url.scheme() == "http"
                 && matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]")))
         {
-            return Err(failed("Board requires HTTPS (loopback fixtures excepted)"));
+            return Err(invalid("Board requires HTTPS (loopback fixtures excepted)"));
         }
         if !url.username().is_empty()
             || url.password().is_some()
             || url.query().is_some()
             || url.fragment().is_some()
         {
-            return Err(failed(
+            return Err(invalid(
                 "Board URL may not contain credentials, query or fragment",
             ));
         }
@@ -58,7 +58,7 @@ impl HttpKanban {
             .bytes()
             .all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c))
         {
-            return Err(failed("invalid board identifier"));
+            return Err(invalid("invalid board identifier"));
         }
         let client = http_client()?;
         Ok(Self {
@@ -82,7 +82,7 @@ impl HttpKanban {
             || self.gateway.is_empty()
             || self.assignee.is_empty()
         {
-            return Err(AdapterError::Conflict(
+            return Err(AdapterError::Invalid(
                 "Board, enrolled gateway bearer, gateway and assignee are required".into(),
             ));
         }
@@ -157,7 +157,7 @@ impl HttpKanban {
     fn run(remote: &str, attempt: u64) -> Result<String, AdapterError> {
         identifier(remote)?;
         if attempt == 0 {
-            return Err(failed("zero attempt"));
+            return Err(invalid("zero attempt"));
         }
         Ok(format!("factory:{remote}:{attempt}"))
     }
@@ -204,7 +204,7 @@ impl HermesAdapter for HttpKanban {
                 .bytes()
                 .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
         {
-            return Err(failed("Factory idempotency key must be 32 lowercase hex"));
+            return Err(invalid("Factory idempotency key must be 32 lowercase hex"));
         }
         let digest = format!("{:x}", Sha256::digest(spec.idempotency_key.as_bytes()));
         let remote = format!("t_{}", &digest[..16]);
@@ -442,7 +442,7 @@ fn identifier(id: &str) -> Result<(), AdapterError> {
             .bytes()
             .all(|c| c.is_ascii_alphanumeric() || b"._:-".contains(&c))
     {
-        return Err(failed("invalid wire identifier"));
+        return Err(invalid("invalid wire identifier"));
     }
     Ok(())
 }
@@ -457,6 +457,9 @@ fn local_deadline(lease: &Value, until: u64) -> Result<u64, AdapterError> {
         return Err(AdapterError::Conflict("expired lease".into()));
     }
     Ok(until.saturating_sub(60_000).saturating_add(remaining))
+}
+fn invalid(note: &str) -> AdapterError {
+    AdapterError::Invalid(note.into())
 }
 fn failed(note: &str) -> AdapterError {
     AdapterError::Failed(note.into())

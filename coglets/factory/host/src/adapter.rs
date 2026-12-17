@@ -126,6 +126,7 @@ pub struct MockAdapter {
     pub results: BTreeMap<String, WorkerReport>,
     pub crash_keys: Vec<String>,
     pub fail_keys: Vec<String>,
+    pub invalid_keys: Vec<String>,
 }
 
 impl MockAdapter {
@@ -139,6 +140,9 @@ impl HermesAdapter for MockAdapter {
         true
     }
     fn create(&mut self, spec: &TaskSpec) -> Result<RemoteTask, AdapterError> {
+        if self.invalid_keys.contains(&spec.idempotency_key) {
+            return Err(AdapterError::Invalid("scripted invalid input".into()));
+        }
         if self.crash_keys.iter().any(|k| k == &spec.idempotency_key) {
             self.crash_keys.retain(|k| k != &spec.idempotency_key);
             return Err(AdapterError::Uncertain);
