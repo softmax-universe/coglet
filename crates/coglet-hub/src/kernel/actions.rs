@@ -88,7 +88,7 @@ impl State {
         if !reg.actions.iter().any(|g| {
             g.actor == actor
                 && g.ticket == ticket
-                && g.capability == coglet_types_current::mail_routing::HUB_ROUTING_CAPABILITY
+                && g.capability == coglet_types::mail_routing::HUB_ROUTING_CAPABILITY
         }) {
             return Err(Error::Denied);
         }
@@ -349,7 +349,7 @@ impl Kernel {
             if !valid("action", &action) {
                 return Err(Error::Invalid);
             }
-            if action["capability"] != coglet_types_current::mail_routing::HUB_ROUTING_CAPABILITY {
+            if action["capability"] != coglet_types::mail_routing::HUB_ROUTING_CAPABILITY {
                 return Err(Error::Denied);
             }
             let supervisor = action["coglet"].as_str().ok_or(Error::Invalid)?.to_owned();

@@ -9,7 +9,7 @@
 //! matching public events directly into the external worker's delivery queue.
 
 use crate::{Error, Registration, Result, Store, audit, number};
-use coglet_types_current::{
+use coglet_types::{
     Action as TypedAction, Event as TypedEvent,
     mail_routing::{
         ErlangMailTable, HUB_ROUTING_CAPABILITY, HeadPattern, RouteTarget, TermPat, is_atom_ident,
@@ -21,6 +21,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
+
+fn revision_sha256(table: &ErlangMailTable) -> String {
+    hex::encode(Sha256::digest(table.canonical_bytes()))
+}
 
 pub const MAX_WORKERS_PER_SUPERVISOR: i64 = 64;
 pub const MAX_ROUTE_OP_RECEIPTS: i64 = 256;
@@ -81,11 +85,7 @@ impl HubWorkerCapability {
 }
 
 pub(crate) fn valid_coglet_id(id: &str) -> bool {
-    coglet_types_current::validate(
-        "coglet-id",
-        &coglet_types_current::Value::Text(id.to_owned()),
-    )
-    .is_ok()
+    coglet_types::validate("coglet-id", &coglet_types::Value::Text(id.to_owned())).is_ok()
 }
 
 pub(crate) fn initialize(tx: &Transaction<'_>) -> Result<()> {
@@ -419,7 +419,7 @@ fn scrub_disallowed_worker_clauses(
     let next_table = table.scrub_worker_prefixes(worker, allowed_prefixes);
     if next_table != table {
         let next_epoch = number(epoch_str)?.checked_add(1).ok_or(Error::Full)?;
-        let rev = next_table.revision_sha256();
+        let rev = revision_sha256(&next_table);
         let src = next_table.to_canonical_erlang();
         let json_str = serde_json::to_string(&next_table)?;
         tx.execute(
@@ -583,10 +583,11 @@ pub(crate) fn apply_hub_routing_in(
     let Ok(update) = ErlangMailTable::update_from_action_args(&typed_action.args) else {
         return fail_with_tombstone("invalid", Error::Invalid);
     };
-    if update.base_revision != current_table.revision_sha256() {
+    if update.base_revision != revision_sha256(&current_table) {
         return fail_with_tombstone("conflict", Error::Conflict(current_epoch));
     }
-    let Ok(next_table) = current_table.apply_update(&update) else {
+    let Ok(next_table) = current_table.apply_update(&update, &revision_sha256(&current_table))
+    else {
         return fail_with_tombstone("invalid", Error::Invalid);
     };
 
@@ -627,7 +628,7 @@ pub(crate) fn apply_hub_routing_in(
     }
 
     let next_epoch = current_epoch.checked_add(1).ok_or(Error::Full)?;
-    let revision = next_table.revision_sha256();
+    let revision = revision_sha256(&next_table);
     let canonical_src = next_table.to_canonical_erlang();
     let compiled_json = serde_json::to_string(&next_table)?;
 
@@ -919,7 +920,7 @@ impl Store {
             Some((ep, rev, json_s)) => Ok((number(ep)?, rev, serde_json::from_str(&json_s)?)),
             None => {
                 let default_t = ErlangMailTable::default_self();
-                let rev = default_t.revision_sha256();
+                let rev = revision_sha256(&default_t);
                 Ok((0, rev, default_t))
             }
         }
