@@ -21,6 +21,7 @@ pub mod prefix_compaction;
 pub mod prompt_prefix_lint;
 pub mod recall_reinforcement;
 pub mod recall_selection;
+pub mod recorded_choice;
 pub mod recorded_score;
 pub mod retention_decay;
 pub mod score;
