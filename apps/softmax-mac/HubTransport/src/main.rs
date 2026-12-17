@@ -2,7 +2,11 @@
 use iroh::{EndpointAddr, EndpointId, RelayUrl, SecretKey};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use softmax_hub_link::{Result, connect_link, endpoint};
+use softmax_hub_link::{
+    Result, connect_link,
+    conversation::{Conversation, Message, write},
+    endpoint,
+};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 #[derive(Deserialize)]
@@ -43,7 +47,30 @@ async fn run() -> Result<()> {
         .map_err(|_| "invalid key")?;
     let device = endpoint(SecretKey::from_bytes(&bytes)).await?;
     emit(json!({"state":"ready", "device":device.id().to_string()})).await?;
-    while let Some(command) = read(&mut input).await? {
+    // A persistent reader owns partial pipe lines across select cancellation.
+    let (commands, mut incoming) = tokio::sync::mpsc::channel(16);
+    let reader = tokio::spawn(async move {
+        loop {
+            match read(&mut input).await {
+                Ok(Some(command)) => {
+                    if commands.send(Ok(command)).await.is_err() {
+                        break;
+                    }
+                }
+                Ok(None) => break,
+                Err(error) => {
+                    let _ = commands.send(Err(error)).await;
+                    break;
+                }
+            }
+        }
+    });
+    while let Some(command) = incoming.recv().await {
+        let command = command?;
+        // Turns are never queued across an offline interval.
+        if command.get("type").is_some() {
+            continue;
+        }
         let pairing: Pairing = serde_json::from_value(command)?;
         let mut addr = EndpointAddr::new(pairing.hub.parse::<EndpointId>()?);
         for a in pairing.addresses {
@@ -55,24 +82,63 @@ async fn run() -> Result<()> {
         // Discover/pinned-only addressing is legal; never trust a different hub ID.
         let result = connect_link(&device, addr.clone(), None).await;
         let result = match (result, pairing.invite) {
-            (Err(_), Some(invite)) => connect_link(&device, addr, Some(invite)).await,
+            (Err(_), Some(invite)) => connect_link(&device, addr.clone(), Some(invite)).await,
             (other, _) => other,
         };
-        let link = match result {
-            Ok(c) => c,
-            Err(_) => {
-                emit(json!({"state":"offline"})).await?;
-                continue;
-            }
-        };
-        let connection = link.connection.clone();
-        emit(json!({"state":"connected"})).await?;
+        let mut conversation = Conversation::connect(&device, addr).await.ok();
+        let link = result.ok();
+        if link.is_none() && conversation.is_none() {
+            emit(json!({"state":"offline"})).await?;
+            continue;
+        }
+        emit(
+            json!({"state":"connected", "conversation_version": conversation.as_ref().map(|_| 1)}),
+        )
+        .await?;
+        let mut active: Option<String> = None;
         let mut eof = false;
         loop {
             tokio::select! {
-                _ = connection.closed() => break,
-                command = read(&mut input) => {
-                    let Some(command) = command? else { eof = true; break; };
+                _ = async {
+                    match &link { Some(link) => { link.connection.closed().await; }, None => std::future::pending().await }
+                } => break,
+                event = async {
+                    match &mut conversation { Some(c) => c.next().await, None => std::future::pending().await }
+                } => {
+                    let Some(event) = event else { break; };
+                    let id = match &event {
+                        Message::SpeechReply { turn_id, .. } | Message::FaceMood { turn_id, .. } | Message::ConversationError { turn_id } => turn_id,
+                        _ => break,
+                    };
+                    if active.as_ref() == Some(id) {
+                        emit(serde_json::to_value(&event)?).await?;
+                        if matches!(event, Message::ConversationError { .. }) { active = None; }
+                    }
+                },
+                command = incoming.recv() => {
+                    let Some(command) = command else { eof = true; break; };
+                    let command = command?;
+                    if command.get("type").is_some() {
+                        let message = serde_json::from_value::<Message>(command);
+                        match message {
+                            Ok(message @ Message::ConversationTurn { .. }) if message.valid() && conversation.is_some() => {
+                                if let Some(old) = active.take() {
+                                    write(&mut conversation.as_mut().unwrap().send, &Message::ConversationCancel { turn_id: old }).await?;
+                                }
+                                if let Message::ConversationTurn { turn_id, .. } = &message { active = Some(turn_id.clone()); }
+                                write(&mut conversation.as_mut().unwrap().send, &message).await?;
+                            },
+                            Ok(message @ Message::ConversationCancel { .. }) if message.valid() => {
+                                if let Message::ConversationCancel { turn_id } = &message
+                                    && active.as_ref() == Some(turn_id) {
+                                    active = None;
+                                    if let Some(c) = &mut conversation { write(&mut c.send, &message).await?; }
+                                }
+                            },
+                            _ => {},
+                        }
+                        continue;
+                    }
                     if let Some(request) = command.get("realtime_token") {
                         let id = request.get("id").and_then(Value::as_str).unwrap_or("");
                         let route = request.get("route").and_then(Value::as_str).unwrap_or("");
@@ -83,11 +149,14 @@ async fn run() -> Result<()> {
                         // Same session that enrolled: it carries the negotiated
                         // version. A router that did not select Router 2.2 refuses
                         // the method locally (no frame sent) -> `unavailable`.
-                        let result = link.session.request(json!({
+                        let result = async {
+                            let link = link.as_ref().ok_or("no Router session")?;
+                            Ok::<_, Box<dyn std::error::Error + Send + Sync>>(link.session.request(json!({
                             "method":"hub.realtime_token", "target":null, "timeout_ms":10000,
                             "correlation_id": SecretKey::generate().public().to_string()[..32],
                             "params":{"route":route}
-                        })).await;
+                        })).await?)
+                        }.await;
                         let reply = match result {
                             Ok(reply) if coglet_proto::realtime::valid_result(&reply["result"])
                                 && reply["result"]["route"] == route => {
@@ -104,12 +173,16 @@ async fn run() -> Result<()> {
                 }
             }
         }
-        connection.close(0u32.into(), b"local disconnect");
+        drop(conversation); // abort reader; no retained text, chunks, or replay
+        if let Some(link) = link {
+            link.connection.close(0u32.into(), b"local disconnect");
+        }
         if eof {
             break;
         }
         emit(json!({"state":"offline"})).await?;
     }
+    reader.abort();
     device.close().await;
     Ok(())
 }

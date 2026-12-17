@@ -11,6 +11,9 @@ tokio = { version = "1", features = ["io-util", "io-std", "macros", "rt-multi-th
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 hex = "0.4"
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider"] }
+
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 
 [dev-dependencies]
 coglet-mock = { path = "../../../crates/coglet-mock" }

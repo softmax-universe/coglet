@@ -370,3 +370,70 @@ The normative contract is `spec/capabilities/browser-mcp-macos.md` section 1.
   card, purges screenshot frames, tells the extension and emits `browser.stopped`.
 - `BrowserBridgeProtocolTests` covers the above with injected code-signing verifiers. Real
   Security.framework validation needs a signed build and is a release gate.
+
+### Paired conversations and local companion bridge
+
+Final on-device ASR and conversation **Send** go to the paired router when one
+is saved. Only confirmed unpaired input uses the app's local runtime; unreadable
+destination storage fails closed, including before device identity loads. A paired router that is
+old or offline reports failure; turns are never queued, retried or redirected
+locally. Barge-in, Face dismissal and sign-out retire output and cancel the turn.
+Speech replies use the shared FaceHost synthesis/playback queue; mood uses its
+FaceDriver, including the floating Babybear projection.
+Conversation playback buffers up to 64 chunks and admits the next only after
+native playback completion. Send reports delivery refusal, not just task creation;
+busy, stopped or stale-generation local runtime submissions are refused.
+
+The app-private transport is separate from frozen `coglet/hub/0`: authenticated
+QUIC ALPN `softmax/conversation/1`, one bidirectional stream per connection,
+4-byte big-endian JSON length (1–16384 bytes). Client sends
+`{"type":"hello","versions":[1]}`, server selects
+`{"type":"selected","version":1}` before any turns. Unsupported versions fail
+closed. Both endpoints pin the peer's iroh identity; this is conversation
+presentation only and grants no runtime action, tool or provider authority.
+
+Messages are tagged by `type` and correlated by `turn_id` (1–128 ASCII letters,
+digits, hyphens or underscores):
+
+- `conversation_turn`: `text` (1–4096 UTF-8 bytes), `turn_id`, `source` (`voice` or `text`).
+- `conversation_cancel`: `turn_id`. Cancels only that active turn.
+- `speech_reply`: `turn_id`, `text` (1–4096 bytes), `chunk` (contiguous from 0,
+  at most 64), `final_chunk` (boolean). Text is synthesized locally.
+- `face_mood`: `turn_id`, `name` (`neutral`, `listening`, `thinking`, `speaking`,
+  `happy`, `concerned`), `intensity` (0–1000), `duration_ms` (0–60000).
+- `conversation_error`: `turn_id`; terminates the active turn visibly.
+
+Only the current turn can render; late chunks/moods after cancellation or a
+connection loss are discarded. Reconnection negotiates afresh and never replays.
+Routers serving only frozen Router 2.0/2.2 still enroll and mint supported tokens,
+but do not advertise conversation support. No frozen protocol version changes.
+
+For a companion exposing HTTP, start the thin bridge on the **same machine** as
+the app and HTTP companion (substitute the device identity shown in Settings):
+
+```sh
+cargo run --locked -p softmax-hub-link --bin softmax-conversation-bridge -- \
+  DEVICE_ID http://127.0.0.1:8080
+```
+
+Stdout is a valid `HubPairing` JSON object to paste into Settings. The bridge
+binds numeric loopback, pins exactly `DEVICE_ID`, and generates an ephemeral
+router key: restart requires replacing the saved pairing. It has no invite,
+provider key, general router authority or persistent conversation history.
+This command is the companion bridge, not a new `coglet-hub` wire method.
+
+The companion HTTP contract is GET `/api/stream?turn_id=ID` (SSE; flush response
+headers immediately, returning 2xx), then POST `/api/chat` with JSON
+`{"text":"...","turn_id":"ID","source":"text"}` (or `voice`), returning 2xx.
+Each SSE `data:` line contains one complete `speech_reply` or `face_mood` JSON
+message above. End with a final speech chunk. The bridge validates correlation,
+chunk order, frame/aggregate bounds and a 60-second timeout. Cancellation drops
+the pending HTTP requests/subscription; backend computation already accepted by
+`/api/chat` may continue but its output is discarded. HTTP errors/early EOF become
+`conversation_error`. Only numeric loopback HTTP origins are allowed; no DNS,
+proxy, redirects, automatic retries or remote provider forwarding.
+
+Targeted checks: `cargo test --locked -p softmax-hub-link --tests` and
+`swift test --package-path apps/softmax-mac --filter HubConversation`
+(on macOS). The Rust tests exercise real QUIC/helper pipes and the bridge command
+against a real HTTP/SSE fixture, including version/pin refusal and no replay.

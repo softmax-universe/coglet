@@ -128,7 +128,7 @@ async fn helper_gets_token_over_negotiated_router_2_2() {
                 };
                 let (id, k) = (server.id(), k.clone());
                 tokio::spawn(async move {
-                    let c = incoming.await.unwrap();
+                    let Ok(c) = incoming.await else { return; };
                     let _ = Session::new(c, id, Role::Hub).unwrap().serve(k).await;
                 });
             }
@@ -175,7 +175,7 @@ async fn helper_never_sends_realtime_token_to_a_router_that_selected_2_0() {
             while let Some(incoming) = server.accept().await {
                 let (id, count) = (server.id(), count.clone());
                 tokio::spawn(async move {
-                    let c = incoming.await.unwrap();
+                    let Ok(c) = incoming.await else { return; };
                     let device = c.remote_id();
                     while let Ok((mut send, mut recv)) = c.accept_bi().await {
                         count.fetch_add(1, Ordering::SeqCst);
