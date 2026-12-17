@@ -40,6 +40,8 @@ mod browser_poll;
 pub use browser_poll::BROWSER_POLL_HOLD_SECS;
 mod delegation;
 mod operator;
+mod renewal;
+pub use renewal::{RetainedGrant, RetainedScope};
 pub mod patches;
 #[cfg(test)]
 mod patches_tests;
