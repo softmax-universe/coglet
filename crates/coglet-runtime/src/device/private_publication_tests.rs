@@ -252,7 +252,9 @@ fn forward(
 
 struct Fixture {
     connection: iroh::endpoint::Connection,
+    #[cfg(feature = "integration-test-support")]
     device_connection: iroh::endpoint::Connection,
+    #[cfg(feature = "integration-test-support")]
     proxy: Option<std::net::SocketAddr>,
     _root: tempfile::TempDir,
     hub: Endpoint,
@@ -434,6 +436,7 @@ async fn fixture_tail_composed(
     };
     let connection = device.connect(target, ALPN).await.unwrap();
     let hub_connection = accepted.await.unwrap();
+    #[cfg(feature = "integration-test-support")]
     let device_connection = connection.clone();
     let hub_session = Session::with_clock(
         hub_connection.clone(),
@@ -618,7 +621,9 @@ async fn fixture_tail_composed(
     );
     Fixture {
         connection: hub_connection,
+        #[cfg(feature = "integration-test-support")]
         device_connection,
+        #[cfg(feature = "integration-test-support")]
         proxy: *pinned.0.lock().unwrap(),
         _root: root,
         hub,
