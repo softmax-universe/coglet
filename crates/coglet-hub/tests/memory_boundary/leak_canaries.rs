@@ -40,7 +40,13 @@ fn refused(f: &mut Fixture, w: &Witness, i: &Intent, record: &Record, canary: &s
             Ok(canary.to_owned())
         },
     );
-    assert!(matches!(result, Err(coglet_hub::Error::Denied)));
+    assert!(
+        matches!(
+            result,
+            Err(coglet_hub::Error::Denied | coglet_hub::Error::Authority(_))
+        ),
+        "expected authority/purpose refusal, got {result:?}"
+    );
     assert_eq!(calls.get(), 0, "denied corpus bytes must never be loaded");
     assert!(!format!("{result:?}").contains(canary));
 }
