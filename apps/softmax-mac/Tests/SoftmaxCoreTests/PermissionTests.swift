@@ -90,5 +90,6 @@ final class PermissionTests: XCTestCase {
         XCTAssertEqual(GuidedPermission.allCases.map(\.privacyPane), [
             "Privacy_Microphone", "Privacy_Accessibility", "Privacy_ListenEvent", "Privacy_ScreenCapture"])
         XCTAssertEqual(GuidedPermission.allCases.filter(\.mayNeedRelaunch), [.inputMonitoring, .screenRecording])
+        XCTAssertEqual(GuidedPermission.allCases.filter(\.supportsDragToSettings), [.accessibility, .inputMonitoring, .screenRecording])
     }
 }

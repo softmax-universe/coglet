@@ -54,8 +54,8 @@ def reject_mcp_deployment(app):
 def sign_tree(app, identity, mode):
     reject_mcp_deployment(app)
     app = app.resolve()
-    entitlements = None if mode == 'development' else ROOT/'release.entitlements'
-    expected = {} if entitlements is None else OUTER_ENTITLEMENTS
+    entitlements = ROOT/'release.entitlements'
+    expected = OUTER_ENTITLEMENTS
     if entitlements is not None and plistlib.loads(entitlements.read_bytes()) != expected:
         raise ValueError('Unexpected outer app entitlements')
     generated = None

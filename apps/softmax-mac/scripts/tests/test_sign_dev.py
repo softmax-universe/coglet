@@ -73,7 +73,10 @@ class DevelopmentSigningTests(unittest.TestCase):
             self.assertCountEqual(paths, [framework, installer, autoupdate, dylib, *helpers, app])
             for call in signing:
                 self.assertEqual(call[call.index("--options") + 1], "runtime")
-                self.assertEqual("--entitlements" in call, Path(call[-1]).name == "SoftmaxOverlayWorker")
+                self.assertEqual(
+                    "--entitlements" in call,
+                    Path(call[-1]).name in ("SoftmaxOverlayWorker", "Softmax.app"),
+                )
                 self.assertNotIn("--deep", call)
             self.assertLess(paths.index(installer), paths.index(framework))
             self.assertLess(paths.index(autoupdate), paths.index(framework))

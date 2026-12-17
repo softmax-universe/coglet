@@ -109,13 +109,14 @@ import SwiftUI
 
     private func showPanel() {
         guard panel == nil else { return }
-        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 460, height: 170),
+        let hosting = NSHostingView(rootView: GuidedPermissionBanner(flow: self))
+        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 460, height: 235),
                             styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.title = "Softmax permissions"
         panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.isReleasedWhenClosed = false
-        panel.contentView = NSHostingView(rootView: GuidedPermissionBanner(flow: self))
+        panel.contentView = hosting
         panel.center()
         panel.orderFrontRegardless()
         self.panel = panel
@@ -129,6 +130,31 @@ struct GuidedPermissionBanner: View {
             if let step = flow.step {
                 Text(GuidedPermissionPlan.banner(step: step, microphone: flow.microphoneStatus)).font(.headline)
                 Text(step.explanation).font(.body)
+                if step.supportsDragToSettings {
+                    HStack(spacing: 8) {
+                        HStack(spacing: 8) {
+                            Image(nsImage: NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath))
+                                .resizable()
+                                .frame(width: 24, height: 24)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text("Drag Softmax into System Settings")
+                                    .font(.subheadline.weight(.medium))
+                                Text("Or click + in System Settings if Softmax isn't listed.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 6)
+                        .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.08)))
+                        .contentShape(RoundedRectangle(cornerRadius: 8))
+                        .onDrag { NSItemProvider(object: Bundle.main.bundleURL as NSURL) }
+                        Spacer(minLength: 0)
+                        Button("Reveal in Finder") {
+                            NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+                        }
+                    }
+                }
                 if step.mayNeedRelaunch { Text(GuidedPermissionPlan.relaunchNote).font(.caption) }
                 HStack {
                     Button("Skip") { flow.skip() }
