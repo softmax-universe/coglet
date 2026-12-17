@@ -61,6 +61,11 @@ class SettingsTypographyTests(unittest.TestCase):
         self.assertIn('.layoutPriority(1)', (APP / 'SettingsRowText.swift').read_text())
         windows = (APP / 'Windows.swift').read_text()
         self.assertIn('showsLabel: false, isOn: $model.orbEnabled', windows)
+        mode_row = windows.split('SettingsRow(title: "Toggle mode",', 1)[1].split('Section {', 1)[0]
+        self.assertIn('subtitle: "Press to start, press again to stop."', mode_row)
+        self.assertIn('id: "settings.hotkey.toggle_mode"', mode_row)
+        self.assertIn('showsLabel: false', mode_row)
+        self.assertIn('isOn: $model.toggleMode', mode_row)
         login = windows.split('struct LoginItemControls:', 1)[1].split('struct OnboardingView:', 1)[0]
         self.assertIn('showsLabel: false', login)
         self.assertNotIn('.labelsHidden()', login)
