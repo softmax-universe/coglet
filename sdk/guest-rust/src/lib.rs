@@ -2,6 +2,7 @@
 //! No ambient time or randomness is used; contexts receive recorded runtime inputs.
 pub mod attention_context;
 pub mod belief_ledger;
+pub mod calibration_records;
 #[cfg(feature = "database")]
 pub mod database;
 pub mod explicit_state;
