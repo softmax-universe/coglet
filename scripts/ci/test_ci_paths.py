@@ -235,7 +235,7 @@ class PathClassificationTests(unittest.TestCase):
     def test_stability_conformance_call_keeps_a_distinct_concurrency_group(self):
         conformance = (ROOT / ".github/workflows/conformance.yml").read_text()
         stability = (ROOT / ".github/workflows/stability.yml").read_text()
-        self.assertIn("group: conformance-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}", conformance)
+        self.assertIn("group: conformance-${{ github.workflow }}-${{ github.event_name }}-", conformance)
         self.assertIn("uses: ./.github/workflows/conformance.yml", stability)
         self.assertIn("stability-repeats:", stability)
 

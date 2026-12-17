@@ -79,6 +79,13 @@ weaken security, required tests, independent review, or merge-queue gates.
   30–50 minutes on post-merge `push` to `main` CI (`repo-manager`'s
   `red_main_cap` already guards `main`), so downstream dependent cards fan out
   immediately.
+- **Required invariant — latest-main CI without cross-event cancellation.** In
+  Rust, conformance and Softmax Mac, a newer `push` to `main` may cancel the
+  superseded main run, never PR or merge-group evidence. Keep all eight required
+  contexts, exact-head/queue gates, and newest-main native acceptance; cancelled
+  runs are not successful qualification or reusable evidence. Dispatches remain
+  SHA-scoped. This is not permission for manual run cancellation, test skips,
+  queue-setting changes, or builder-throttle changes.
 - A test that fails a required check and passes on rerun goes in `ci/quarantine.toml`
   with an owner card (docs/ci-quarantine.md). Repeated stress runs belong in the
   non-required `stability` workflow, never in a required job.
