@@ -108,7 +108,8 @@ impl RuntimeService {
             return Err("reserved runtime/inbox event cannot enter external event router".into());
         }
         let mut next = self.state.clone();
-        let ordinal = next.router.enqueue(event)?;
+        let ordinal = next.router.enqueue(event.clone())?;
+        Self::route_local_mail(&mut next, ordinal, &event)?;
         self.store.commit(
             &serde_json::to_value(&next).map_err(|e| e.to_string())?,
             None,

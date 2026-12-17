@@ -67,6 +67,13 @@ impl RuntimeService {
             return Err("recovery supervisor read plan differs from configuration".into());
         }
         state.router.validate_recovered()?;
+        if let Some(router) = &state.mail_router {
+            router.validate_recovered(
+                state.runtime.manifest["id"]
+                    .as_str()
+                    .ok_or("missing coglet id")?,
+            )?;
+        }
         #[cfg(feature = "device")]
         state.receiver.validate()?;
         // Only the manifest version may differ from the configured root. All

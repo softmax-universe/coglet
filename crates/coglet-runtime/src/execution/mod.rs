@@ -9,6 +9,7 @@ mod runtime_history;
 mod runtime_setup;
 mod runtime_step;
 mod service_delivery;
+mod service_mail;
 mod service_open;
 mod service_restore;
 #[cfg(all(test, feature = "device"))]
@@ -299,6 +300,8 @@ struct ServiceState {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     guest_read_preparations: BTreeMap<String, Value>,
     router: Router,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mail_router: Option<crate::mail_routing::CogletMailRouter>,
     #[serde(default)]
     completed_segments: Vec<trace::CompletedSegment>,
     #[serde(default)]

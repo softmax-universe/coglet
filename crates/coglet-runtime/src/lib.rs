@@ -74,6 +74,7 @@ pub mod presence;
 #[cfg(feature = "device")]
 mod receiver_action_driver;
 // Embedded builds omit Proto's transport dependencies but share its closed vocabulary.
+pub mod mail_routing;
 #[path = "../../coglet-proto/src/retired_method.rs"]
 mod retired_method;
 mod router;
