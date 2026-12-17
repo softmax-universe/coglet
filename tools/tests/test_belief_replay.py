@@ -204,6 +204,13 @@ def test_bounds_and_new_output_only(tmp_path):
     assert out.read_bytes() == saved
 
 
+def test_explicit_empty_output_never_falls_back_to_stdout():
+    doc = request([append(batch([observation(value='private-report-value')]))])
+    p = run(doc, '--output', '')
+    assert (p.returncode, p.stdout, p.stderr) == (
+        2, b'', b'belief-replay: output refused\n')
+
+
 def test_output_bound_and_input_file_unchanged(tmp_path):
     # A valid large history repeats in before/after evidence; refuse whole report.
     initial = success(request([append(batch([observation(str(i), 'v' * 3000)

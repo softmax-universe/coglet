@@ -182,7 +182,7 @@ def main(argv=None):
         sys.stderr.write('belief-replay: request refused\n')
         return 2
     try:
-        if args.output:
+        if args.output is not None:
             # Exclusive creation: never replace caller data or follow an existing symlink.
             fd = os.open(args.output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             try:
