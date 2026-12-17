@@ -294,3 +294,63 @@ fn strict_schema_and_finite_limits_reject_before_reporting() {
     assert!(!out.status.success());
     assert!(out.stdout.is_empty());
 }
+// #378 audit: pinned-law, times/rearm and unlaw refusal are covered above; the
+// tests below add the watch journal reason and digest-through-replay checks.
+fn records(report: &Value, kind: &str) -> Vec<Value> {
+    report["host_records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["kind"] == kind)
+        .map(|r| r["value"].clone())
+        .collect()
+}
+#[test]
+fn watch_edge_journals_reason_and_names_the_single_recorded_request() {
+    let mut input = fixture();
+    input["trusted_rules"]["pinned_laws"] = json!([]);
+    input["trusted_rules"]["pinned_watches"] = json!([
+        {"name":"near","expr":{"op":"Read","pointer":"/me/stop"},"every":1,"epsilon":500}
+    ]);
+    input["records"] = json!([
+        observe(false, false),
+        observe(true, false),
+        observe(false, false),
+        observe(true, false)
+    ]);
+    let out = run(&input);
+    let requests = records(&out, "model_request");
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0]["capability"], "llm.complete");
+    let journal: Vec<_> = records(&out, "journal")
+        .into_iter()
+        .filter(|v| v["fields"]["reason"] == "watch:near")
+        .collect();
+    assert_eq!(journal.len(), 1);
+    assert_eq!(journal[0]["fields"]["request_id"], requests[0]["id"]);
+}
+#[test]
+fn law_firings_replay_to_a_stable_digest_that_tracks_the_recording() {
+    let mut input = fixture();
+    input["records"] = json!([
+        observe(true, false),
+        observe(false, false),
+        observe(false, false),
+        observe(true, false)
+    ]);
+    let first = run(&input);
+    let second = run(&input);
+    assert_eq!(count(&first, "proposed_action"), 2);
+    assert!(
+        records(&first, "journal")
+            .iter()
+            .any(|v| v["fields"]["reason"] == "law:stop")
+    );
+    assert_eq!(first["final_digest"], second["final_digest"]);
+    assert_eq!(first["final_state"], second["final_state"]);
+    // A different run (one fewer firing) must not collide.
+    input["records"].as_array_mut().unwrap().pop();
+    let shorter = run(&input);
+    assert_eq!(count(&shorter, "proposed_action"), 1);
+    assert_ne!(first["final_digest"], shorter["final_digest"]);
+}
