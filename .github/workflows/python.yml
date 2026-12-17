@@ -35,7 +35,7 @@ jobs:
         with:
           python-version: '3.12'
           enable-cache: true
-      - name: Surface SDK and Simulator tests (parallel)
+      - name: Surface SDK, Simulator and AIDE adapter tests (parallel)
         if: steps.paths.outputs.run == 'true'
         run: |
           set -euo pipefail
@@ -43,7 +43,10 @@ jobs:
           p1=$!
           (cd sim && uv run --locked --with pytest-xdist pytest -n auto) &
           p2=$!
+          (cd surfaces/aide && uv run --locked pytest) &
+          p3=$!
           wait "$p1"
           wait "$p2"
+          wait "$p3"
       - name: Enforce <60s CI budget
         run: python3 scripts/ci/check_ci_budget.py --job python --budget 60

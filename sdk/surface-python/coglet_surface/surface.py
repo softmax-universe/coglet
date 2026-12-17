@@ -129,6 +129,7 @@ class Surface:
         self.operations = {}
         self.grants = []
         self.queue = deque()
+        self.backlog = 0  # Frames `serve` has yet to write; a poll callback paces itself by it.
         self.last_received = self.last_health = 0
         self.read_ids = set()
         self.pending_reads = {}

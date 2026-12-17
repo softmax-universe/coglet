@@ -63,6 +63,12 @@ class PathClassificationTests(unittest.TestCase):
             with self.subTest(conformance_input=path):
                 self.assertTrue(ci_paths.needs_suite("conformance", [path]))
 
+    def test_aide_adapter_runs_the_suites_that_test_it(self):
+        for suite in ("rust", "python"):
+            with self.subTest(suite=suite):
+                self.assertTrue(ci_paths.needs_suite(suite, ["surfaces/aide/coglet_aide/surface.py"]))
+                self.assertFalse(ci_paths.needs_suite(suite, ["surfaces/face-mac/Sources/Face.swift"]))
+
     def test_standalone_rust_sources_cannot_skip_recursive_dependency_audit(self):
         for prefix in (
             "apps/softmax-mac/HubTransport/",
