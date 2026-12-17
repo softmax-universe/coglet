@@ -255,17 +255,20 @@ fn is_hex(value: Option<&Value>, length: Option<usize>) -> bool {
         .is_some_and(|s| lower_hex(s, length))
 }
 pub(crate) fn code_path(path: &str) -> bool {
-    let parts: Vec<_> = path.split('/').collect();
-    (1..=32).contains(&parts.len())
-        && parts.iter().all(|part| {
-            (1..=128).contains(&part.len())
-                && !matches!(*part, "." | "..")
-                && !part.eq_ignore_ascii_case(".git")
-                && part
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
-        })
+    path.split('/').enumerate().all(|(index, part)| {
+        index < 32
+            && (1..=128).contains(&part.len())
+            && !matches!(part, "." | "..")
+            && !part.eq_ignore_ascii_case(".git")
+            && part
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
+    })
 }
+
+#[cfg(test)]
+#[path = "manage_patch_path_tests.rs"]
+mod path_tests;
 
 /// ADR-0035 identity includes the /code root entry, not merely its subtree.
 /// This is a filesystem hash; it invokes no Git executable or repository.
