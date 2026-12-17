@@ -107,6 +107,31 @@ and ids; conflicting reuse fails with `conflict`, never executes again. Protocol
 specs MUST define durable deduplication, recovery and retention bounds before
 claiming exactly-once effects. Schemas check shapes, not these temporal rules.
 
+## Conceptual mapping to cogarch
+
+Softmax-Universe/cogarch's conceptual two-cable stdin/stdout boundaries and
+jacketing/unjacketing map to Coglet's `Event.kind` / `Action.capability` prefix
+routing and `manage.patch`. The current runtime [`Router`](../crates/coglet-runtime/src/router.rs)
+is a FIFO event queue; `ErlangMailTable` describes the
+[proposed routing design](../docs/specs/proposed/2026-12-14-erlang-mail-routing-and-worker-capabilities.md),
+not a shipped primitive. These are conceptual message and patch boundaries,
+not extra POSIX file descriptors (fd 2/3) or virtual filesystem routing mounts.
+The guest WASI filesystem remains strictly `/code`, `/data` and `/logs`, with
+descriptor assignments and standard-stream behavior
+unchanged from [the ABI](abi.md).
+
+The host-held Supervisor interrupt handle maps to `OutputGate::revoke` in
+[output_lease.rs](../crates/coglet-runtime/src/output_lease.rs) and `managed_stop`
+in [lifecycle.rs](../crates/coglet-runtime/src/execution/managed/lifecycle.rs):
+the host revokes output authority and stops managed execution, rather than
+introducing a guest-visible interrupt cable.
+
+Any `coglet_family` classification metadata belongs in non-authoritative
+[product documentation](products/) or external cogarch catalogs, never in the
+frozen [manifest schema](manifest.schema.json), which rejects unknown fields
+with `additionalProperties: false`. This mapping does not change the ABI,
+wire contracts or historical [ADR-0020](../docs/adr/0020-vocabulary.md).
+
 ## Shared errors
 
 `error = {code, message, retryable, ? details}`. `message` is nonempty human
