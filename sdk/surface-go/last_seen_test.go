@@ -79,7 +79,7 @@ func TestLastSeen(t *testing.T) {
 		var table LastSeenTable
 		lookSeen(t, &table, "ann", "box", seenState("full"), 10)
 		snapshot := func() LastSeenTable {
-			copy := LastSeenTable{nowMS: table.nowMS, rows: make(map[lastSeenKey]lastSeenRow)}
+			copy := LastSeenTable{nowMS: table.nowMS, rows: make(map[lastSeenKey]string)}
 			for k, v := range table.rows {
 				copy.rows[k] = v
 			}
