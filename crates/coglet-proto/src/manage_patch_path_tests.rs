@@ -1,7 +1,7 @@
 use super::code_path;
 
-// Keep the former implementation as a behavioral oracle and opt-in timing
-// baseline. It is deliberately not used by production validation.
+// Keep the former implementation as a behavioral oracle.
+// It is deliberately not used by production validation.
 fn collected_path(path: &str) -> bool {
     let parts: Vec<_> = path.split('/').collect();
     (1..=32).contains(&parts.len())
@@ -66,30 +66,5 @@ fn code_path_matches_collected_validator() {
     for byte in 0..=127u8 {
         let part = format!("a{}b", char::from(byte));
         assert_eq!(code_path(&part), collected_path(&part));
-    }
-}
-
-#[test]
-#[ignore = "opt-in microbenchmark; timings are not correctness thresholds"]
-fn benchmark_code_path() {
-    use std::{hint::black_box, time::Instant};
-    for (name, path, iterations) in [
-        ("ordinary", "bin/step.wasm".to_owned(), 1_000_000),
-        ("depth32", vec!["a"; 32].join("/"), 1_000_000),
-        ("invalid_deep", vec!["a"; 4096].join("/"), 10_000),
-    ] {
-        for (label, validate) in [
-            ("collected", collected_path as fn(&str) -> bool),
-            ("streaming", code_path as fn(&str) -> bool),
-        ] {
-            let start = Instant::now();
-            for _ in 0..iterations {
-                black_box(validate(black_box(&path)));
-            }
-            eprintln!(
-                "{name} {label}: {:.1} ns/op",
-                start.elapsed().as_nanos() as f64 / f64::from(iterations)
-            );
-        }
     }
 }
