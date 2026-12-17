@@ -11,6 +11,9 @@ async fn run() -> Result<()> {
     let base = companion::loopback_url(&args[1])?;
     let endpoint = Endpoint::builder(presets::Minimal)
         .alpns(vec![conversation::ALPN.to_vec()])
+        // bind_addr replaces only its own family's default. Remove both
+        // wildcard transports before opting into this local-only listener.
+        .clear_ip_transports()
         .bind_addr("127.0.0.1:0".parse::<std::net::SocketAddr>()?)?
         .bind()
         .await?;
