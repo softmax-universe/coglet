@@ -352,8 +352,13 @@ impl RuntimeService {
         if next.runtime.unresolved_attempt.is_some() {
             return Err("terminal receipt deferred until attempt reconciliation".into());
         }
-        if next.runtime.sealed || now < next.runtime.time {
-            return Err("cannot materialize terminal in sealed/past segment".into());
+        if next.runtime.sealed {
+            return Err("cannot materialize terminal in sealed segment".into());
+        }
+        if now < next.runtime.time {
+            // Another link committed after this one sampled the clock. Nothing is
+            // staged yet, so the same bytes can come again under a fresh sample.
+            return Err(crate::surface::OBSERVATION_BACKPRESSURE.into());
         }
         let mut staged = next
             .staged_boundary

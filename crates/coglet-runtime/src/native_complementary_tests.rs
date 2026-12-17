@@ -187,6 +187,52 @@ fn other_source_accept_and_outcome_are_backpressured_during_native_guest() {
     );
 }
 
+/// Each link samples the clock before it waits for the coordinator, so another
+/// link may commit a later boundary first.
+#[test]
+fn receipt_sampled_before_another_links_commit_is_retried_under_a_fresh_clock() {
+    let (_dir, service, mut expression, _clock) = fixture_with_subscription(true);
+    let observation = observation_session(&service);
+    {
+        let mut locked = service.lock().unwrap();
+        locked.refresh_execution_source(&expression, 0).unwrap();
+        locked.refresh_execution_source(&observation, 0).unwrap();
+    }
+    RuntimeService::run_native(&service, &expression, 0).unwrap();
+    let id = "4".repeat(32);
+    {
+        let mut locked = service.lock().unwrap();
+        locked.prepare_dispatch(&expression, &id, 0).unwrap();
+        locked.state.runtime.time = 60;
+    }
+    let reject = cbor(&json!({"type":"accept","body":{"id":id,"correlation_id":id,"accepted":false,"error":{"code":"permission_denied","message":"revoked","retryable":false}}})).unwrap();
+    assert_eq!(expression.send(&reject, 0), 1, "a late sample is retryable");
+    assert!(!expression.is_closed());
+    let dispatch = |service: &Arc<Mutex<RuntimeService>>| {
+        serde_json::to_value(&service.lock().unwrap().state.dispatches[&id]).unwrap()
+    };
+    assert!(dispatch(&service)["accept"].is_null(), "nothing was kept");
+    assert_eq!(expression.send(&reject, 60), 0);
+    assert_eq!(dispatch(&service)["accept"]["accepted"], json!(false));
+}
+
+#[test]
+fn pump_sampled_before_another_links_commit_steps_at_the_committed_boundary() {
+    let (_dir, service, expression, clock) = fixture_with_subscription(true);
+    let observation = observation_session(&service);
+    {
+        let mut locked = service.lock().unwrap();
+        locked.refresh_execution_source(&expression, 0).unwrap();
+        locked.refresh_execution_source(&observation, 0).unwrap();
+        locked.state.runtime.time = 60;
+    }
+    clock.store(60, std::sync::atomic::Ordering::SeqCst);
+    RuntimeService::run_native(&service, &expression, 0).unwrap();
+    let locked = service.lock().unwrap();
+    assert_eq!(locked.records().len(), 1);
+    assert_eq!(locked.records()[0]["logical_time"], 60);
+}
+
 #[test]
 fn disconnect_and_drop_revoke_cached_complementary_sources_immediately() {
     let (_dir, service, expression, _clock) = fixture_with_subscription(true);

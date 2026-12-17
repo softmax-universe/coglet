@@ -600,13 +600,12 @@ impl crate::RuntimeService {
             authority.check_target(&locked)?;
             recheck()?;
             locked.check_app_guest_fault()?;
-            // Read publication can advance the durable boundary after the
-            // socket's arrival sample and before its post-receive pump.
-            let now = if crate::guest_read::selected(&locked.state.runtime.manifest) {
-                locked.read_publication_now(now.max(locked.state.runtime.time))?
-            } else {
-                now
-            };
+            // Read publication or another link can advance the durable boundary
+            // after the socket's arrival sample and before its post-receive pump.
+            let mut now = now.max(locked.state.runtime.time);
+            if crate::guest_read::selected(&locked.state.runtime.manifest) {
+                now = locked.read_publication_now(now)?;
+            }
             locked.refresh_execution_source(session, now)?;
             if locked.native_stopping.load(std::sync::atomic::Ordering::Acquire)
                 || !locked.managed_running()
