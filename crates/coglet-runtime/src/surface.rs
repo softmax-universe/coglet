@@ -119,47 +119,12 @@ pub(crate) use browser_grant_tests::session as browser_test_session;
 type TestPumpHook = Box<dyn FnMut(&SurfaceSession, u64) + Send>;
 
 #[cfg(all(any(test, feature = "integration-test-support"), feature = "device"))]
-pub(crate) fn work_admission_test_session(source: &str, target: &str, now: u64) -> SurfaceSession {
-    let mut session = browser_grant_tests::session(
-        source,
-        target,
-        include_bytes!("../../../spec/catalogs/intent.catalog.v1.json"),
-        "7deaacd8a9e63758a25a1a4c8ff47ec994ea104b826d734bd4419e9c12bbe346",
-        &[("intent.assign", "event")],
-    );
-    session.grants.get_mut(target).unwrap()["expires"] = json!(u64::MAX);
-    session.last_received = now;
-    session.runtime_clock = now;
-    session.mapping = Some((now, now));
-    session
-}
+#[path = "surface_test_support.rs"]
+mod test_support;
 #[cfg(all(test, feature = "native-engine", feature = "device"))]
-pub(crate) fn work_native_test_session(source: &str, target: &str, now: u64) -> SurfaceSession {
-    let mut session = browser_grant_tests::session(
-        source,
-        target,
-        include_bytes!("../../../spec/catalogs/intent.catalog.v1.json"),
-        "7deaacd8a9e63758a25a1a4c8ff47ec994ea104b826d734bd4419e9c12bbe346",
-        &[("intent.assign", "event"), ("intent.complete", "action")],
-    );
-    session.grants.get_mut(target).unwrap()["expires"] = json!(u64::MAX);
-    session.last_received = now;
-    session.runtime_clock = now;
-    session.mapping = Some((now, now));
-    session
-}
+pub(crate) use test_support::work_native_test_session;
 #[cfg(all(any(test, feature = "integration-test-support"), feature = "device"))]
-pub(crate) fn work_admission_test_attach(
-    mut session: SurfaceSession,
-    service: std::sync::Arc<std::sync::Mutex<crate::RuntimeService>>,
-) -> SurfaceSession {
-    session.service = Some(service);
-    #[cfg(unix)]
-    {
-        session.attachment = Some(std::sync::Arc::new(()));
-    }
-    session
-}
+pub(crate) use test_support::{work_admission_test_attach, work_admission_test_session};
 
 pub struct SurfaceSession {
     #[cfg(any(feature = "device", feature = "native-engine"))]

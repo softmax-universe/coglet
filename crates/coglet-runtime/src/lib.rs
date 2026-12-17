@@ -61,6 +61,7 @@ mod log_stream;
 #[cfg(feature = "trace-store")]
 pub mod trace;
 pub use log_stream::{LogAppend, MAX_ENTRY_BYTES};
+pub mod mail_routing;
 pub mod many_bodies;
 #[cfg(unix)]
 pub mod mcp_connector;
@@ -73,7 +74,6 @@ mod policy_local;
 pub mod presence;
 #[cfg(feature = "device")]
 mod receiver_action_driver;
-pub mod mail_routing;
 // Embedded builds omit Proto's transport dependencies but share its closed vocabulary.
 use coglet_types::retired_method;
 mod router;

@@ -290,7 +290,11 @@ async fn rollback_restores_last_known_good_with_new_generation() {
     }
 }
 
-#[cfg(all(target_os = "linux", feature = "optimizer-operator"))]
+#[cfg(all(
+    target_os = "linux",
+    feature = "optimizer-operator",
+    feature = "qualification-test-support"
+))]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn installed_original_clock_boot_change_denies_at_actual_key() {
     for mode in 8..=9 {

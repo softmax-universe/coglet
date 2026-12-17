@@ -18,7 +18,7 @@ async fn revoke_canary(f: &Fixture, change: CanaryChange, method: &str) {
             .unwrap(),
         CanaryChange::Grant => {
             let mut db = rusqlite::Connection::open(authority_path(f)).unwrap();
-            coglet_hub::sqlite::busy_timeout(&db, Duration::from_secs(5)).unwrap();
+            coglet_common::sqlite::busy_timeout(&db, Duration::from_secs(5)).unwrap();
             let tx = db.transaction().unwrap();
             Authority::revoke_grant_in(&tx, f.hub.id(), method, Some(&f.coglet), 8).unwrap();
             tx.commit().unwrap();
