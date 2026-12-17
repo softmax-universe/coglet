@@ -5,6 +5,38 @@ public enum LastSeenError: Error, Sendable, Equatable {
     case stateTooLarge
     case capacityExceeded
     case staleSequence
+    case batchTooLarge
+    case duplicatePair
+    case outputTooLarge
+}
+
+/// One explicit batch input; nil state means absence, not an omitted observation.
+public struct LastSeenObservation: Sendable {
+    public let reader: String
+    public let entity: String
+    public let state: String?
+    public let sequence: UInt64
+
+    public init(reader: String, entity: String, state: String?, sequence: UInt64) {
+        self.reader = reader
+        self.entity = entity
+        self.state = state
+        self.sequence = sequence
+    }
+}
+
+/// Inclusive batch output limits. Zero permits only silent observations.
+/// Text bytes count reader + entity + was + present now UTF-8, not serialization.
+/// Negative limits and limits above the table's hard maxima are refused.
+public struct LastSeenOutputLimits: Sendable {
+    public let changes: Int
+    public let textBytes: Int
+
+    public init(changes: Int = LastSeenTable.maximumBatchObservations,
+                textBytes: Int = LastSeenTable.maximumBatchOutputBytes) {
+        self.changes = changes
+        self.textBytes = textBytes
+    }
 }
 
 /// One change witnessed by exactly one reader; nil `now` means disappearance.
@@ -66,6 +98,9 @@ public struct LastSeenTable: Sendable, Equatable {
     public static let maximumIDBytes = 128
     public static let maximumStateBytes = 2048
     public static let maximumEntries = 4096
+    public static let maximumBatchObservations = 256
+    public static let maximumBatchOutputBytes = maximumBatchObservations
+        * (2 * maximumIDBytes + 2 * maximumStateBytes)
 
     private struct Key: Hashable, Sendable {
         let reader: [UInt8]
@@ -91,6 +126,52 @@ public struct LastSeenTable: Sendable, Equatable {
                           entity: String(decoding: key.entity, as: UTF8.self),
                           state: String(decoding: rows[key]!, as: UTF8.self))
         }
+    }
+
+    /// Atomically observe up to 256 explicit pairs in input order. Each pair may
+    /// occur only once (exact UTF-8 identity); different readers remain isolated.
+    /// Each input supplies its own globally increasing sequence, including silent
+    /// inputs. Empty batches consume nothing; omitted entities remain unchanged.
+    /// Output is reader-labelled and ordered like the emitting inputs. All limits
+    /// are inclusive. Staging is bounded by the existing table and batch maxima;
+    /// rows and watermark commit together only after every output check succeeds.
+    @discardableResult
+    public mutating func observeBatch(
+        _ observations: [LastSeenObservation],
+        limits: LastSeenOutputLimits = LastSeenOutputLimits()
+    ) throws -> [LastSeenChange] {
+        guard observations.count <= Self.maximumBatchObservations else {
+            throw LastSeenError.batchTooLarge
+        }
+        guard (0...Self.maximumBatchObservations).contains(limits.changes),
+              (0...Self.maximumBatchOutputBytes).contains(limits.textBytes) else {
+            throw LastSeenError.outputTooLarge
+        }
+        var staged = self
+        var pairs: Set<Key> = []
+        var changes: [LastSeenChange] = []
+        var textBytes = 0
+        for observation in observations {
+            // Validate/count before allocating byte keys, including on refusals.
+            // observe retains the single-observation validation and sequence rules.
+            let change = try staged.observe(
+                reader: observation.reader, entity: observation.entity,
+                state: observation.state, sequence: observation.sequence)
+            let key = Key(reader: Array(observation.reader.utf8),
+                          entity: Array(observation.entity.utf8))
+            guard pairs.insert(key).inserted else { throw LastSeenError.duplicatePair }
+            if let change {
+                // Per-field and batch bounds above make this sum safely fit Int.
+                textBytes += change.reader.utf8.count + change.entity.utf8.count
+                    + change.was.utf8.count + (change.now?.utf8.count ?? 0)
+                guard changes.count < limits.changes, textBytes <= limits.textBytes else {
+                    throw LastSeenError.outputTooLarge
+                }
+                changes.append(change)
+            }
+        }
+        self = staged
+        return changes
     }
 
     /// Observe exactly one explicit reader/entity pair at a recorded sequence.
