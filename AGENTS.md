@@ -77,7 +77,7 @@ weaken security, required tests, independent review, or merge-queue gates.
   (unless the card's own acceptance criteria require a live host/device
   deployment step) — do **not** re-park in `scheduled (github_run)` waiting
   30–50 minutes on post-merge `push` to `main` CI (`repo-manager`'s
-  `red_main_cap` already guards `main`), so downstream dependent cards fan out
+  main-health merge hold already guards `main`), so downstream dependent cards fan out
   immediately.
 - **Required invariant — latest-main CI without cross-event cancellation.** In
   Rust, conformance and Softmax Mac, a newer `push` to `main` may cancel the
@@ -85,7 +85,8 @@ weaken security, required tests, independent review, or merge-queue gates.
   contexts, exact-head/queue gates, and newest-main native acceptance; cancelled
   runs are not successful qualification or reusable evidence. Dispatches remain
   SHA-scoped. This is not permission for manual run cancellation, test skips,
-  queue-setting changes, or builder-throttle changes.
+  queue-setting changes, or lane-cap changes (lanes stay uncapped,
+  `max_concurrent_runs: null`; red main holds non-fix merges, not builders).
 - A test that fails a required check and passes on rerun goes in `ci/quarantine.toml`
   with an owner card (docs/ci-quarantine.md). Repeated stress runs belong in the
   non-required `stability` workflow, never in a required job.

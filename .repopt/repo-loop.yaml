@@ -8,9 +8,9 @@ merge_mode: merge_queue
 merge_command: "gh pr merge {pr} --merge"
 
 concurrency:
-  min: 2
-  default: 8
-  max: 12
+  # Always uncapped: red main holds non-fix merges, not builders.
+  # Clear stray CP caps via PATCH /v1/lanes/<lane>/policy (throttle.mode elastic, cap fields null).
+  max_concurrent_runs: null
 
 # Named directory touch-sets used by the Repo Manager to serialize overlapping
 # cards via card_dependencies while running orthogonal subsystems in parallel.
