@@ -43,6 +43,12 @@ class SettingsTypographyTests(unittest.TestCase):
         self.assertNotIn('.black', leaf)
         self.assertIn('SettingsTypography.secondaryInk(scheme)', leaf)
 
+    def test_permission_labels_keep_native_label_typography(self):
+        source = (APP / 'PermissionsSettings.swift').read_text()
+        for label in ('Microphone', 'Input Monitoring', 'Accessibility', 'Screen Recording'):
+            self.assertIn(f'LabeledContent("{label}")', source)
+        self.assertNotIn('Text("Accessibility").modifier(SettingsRowText())', source)
+
     def test_inline_switches_omit_detached_labels_and_keep_accessible_press(self):
         controls = (ROOT / 'Surface/Sources/SoftmaxAppSurface/SwiftUIRegistration.swift').read_text()
         toggle = controls.split('public struct CogletToggle:', 1)[1]

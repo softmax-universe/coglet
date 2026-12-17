@@ -44,15 +44,11 @@ struct PermissionsSettings: View {
                     .nativePermissionButton("settings.connectedapps.macos.input_monitoring_settings",
                         label: "Input Monitoring Settings", model: model)
             }
-            LabeledContent {
+            LabeledContent("Accessibility") {
                 Text((PermissionStatus(rawValue: model.settingsConsent.accessibility) ?? .unknown).displayLabel)
                 Button("Accessibility Settings") { model.openPrivacy("Privacy_Accessibility") }
                     .nativePermissionButton("settings.connectedapps.macos.accessibility_settings",
                         label: "Accessibility Settings", model: model)
-            } label: {
-                // Form's native label style overrides inherited typography and ink.
-                // Use the same explicit leaf treatment as the audited row copy.
-                Text("Accessibility").modifier(SettingsRowText())
             }
             LabeledContent("Screen Recording") {
                 Text((PermissionStatus(rawValue: model.settingsConsent.screenRecording) ?? .unknown).displayLabel)
