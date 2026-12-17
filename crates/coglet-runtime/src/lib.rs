@@ -1,6 +1,6 @@
 //! Product-neutral runtime. Guest code never receives native surface handles.
-#[cfg(all(feature = "browser-installed-router-tests", not(debug_assertions)))]
-compile_error!("browser-installed-router-tests is fixture-only and forbidden in release builds");
+#[cfg(all(feature = "integration-test-support", not(debug_assertions)))]
+compile_error!("integration-test-support is fixture-only and forbidden in release builds");
 mod admission;
 pub use admission::{admit_manifest, admit_manifest_with_profile, admit_module};
 mod boundary;
@@ -61,6 +61,7 @@ mod log_stream;
 #[cfg(feature = "trace-store")]
 pub mod trace;
 pub use log_stream::{LogAppend, MAX_ENTRY_BYTES};
+pub mod mail_routing;
 pub mod many_bodies;
 #[cfg(unix)]
 pub mod mcp_connector;
@@ -74,9 +75,7 @@ pub mod presence;
 #[cfg(feature = "device")]
 mod receiver_action_driver;
 // Embedded builds omit Proto's transport dependencies but share its closed vocabulary.
-pub mod mail_routing;
-#[path = "../../coglet-proto/src/retired_method.rs"]
-mod retired_method;
+use coglet_types::retired_method;
 mod router;
 pub mod session_taint;
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "ios"))]
@@ -598,3 +597,7 @@ mod cbor_tests {
         }
     }
 }
+#[cfg(feature = "integration-test-support")]
+pub use device::private_publication_tests::sole_store as sole_store_publication_scenarios;
+#[cfg(feature = "integration-test-support")]
+pub use execution::transcript_export_chain_tests;

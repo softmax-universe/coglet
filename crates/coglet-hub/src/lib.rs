@@ -23,6 +23,9 @@ pub mod gate;
 pub mod gateway_worker;
 #[cfg(all(unix, feature = "installed-work-host"))]
 pub mod installed_work;
+#[cfg(all(feature = "qualification-test-support", not(debug_assertions)))]
+compile_error!("qualification-test-support is forbidden in release builds");
+
 mod intent_contract;
 pub mod kernel;
 pub mod mail_routing;

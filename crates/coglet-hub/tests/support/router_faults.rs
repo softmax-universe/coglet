@@ -1,4 +1,3 @@
-use super::*;
 use coglet_hub::{EventGrant, Kernel, Registration};
 use coglet_proto::{
     authority::Grant,
@@ -9,6 +8,12 @@ use iroh::{
     Endpoint, SecretKey,
     endpoint::{PortmapperConfig, presets},
 };
+use serde_json::json;
+#[path = "../../../coglet-runtime/tests/support/faults.rs"]
+mod faults;
+use faults::{Fault, Link};
+const S: &str = "surface:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+use std::{sync::Arc, time::Duration};
 
 /// Loopback-only endpoint. The default binds every interface and advertises LAN
 /// addresses; a host firewall (macOS application firewall in stealth mode) drops

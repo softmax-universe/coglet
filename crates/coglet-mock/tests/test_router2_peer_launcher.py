@@ -46,14 +46,14 @@ class Router2PeerLauncherTests(unittest.TestCase):
                     (str(ROOT / "target/debug/examples/router2_peer"), ["router2_peer", mode]),
                 )
 
-    def test_mock_and_lifecycle_peers_remain_separate(self):
+    def test_mock_subcommands_and_separate_lifecycle(self):
         for case, name in {
             "saturated-bulk-control-fairness": "router2_saturation_peer",
             "refusal-version-reenroll-obsolete": "router2_refusal_peer",
             "unknown-case": "router2_conformance_peer",
         }.items():
             with self.subTest(case=case):
-                self.assertEqual(self.launch(case), (str(ROOT / "target/debug/examples" / name), [name]))
+                self.assertEqual(self.launch(case), (str(ROOT / "target/debug/examples/router2_mock_peer"), ["router2_mock_peer", name.removeprefix("router2_").removesuffix("_peer")]))
         self.assertEqual(
             self.launch("sender-lifecycle-deploy-stop-status"),
             ("/usr/bin/env", ["env", "python3", str(PEER.with_name("router2_lifecycle_peer.py"))]),

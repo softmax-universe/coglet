@@ -1,5 +1,5 @@
 //! Barrier controls on the real authenticated transport, never synthesized replies.
-use coglet_hub::Kernel;
+use super::Kernel;
 use coglet_proto::transport::{OperationHandler, RequestContext};
 use serde_json::Value;
 use std::{
@@ -10,15 +10,15 @@ use std::{
         atomic::{AtomicUsize, Ordering},
     },
 };
-pub(super) struct Stall {
-    pub kernel: Kernel,
+pub(super) struct Stall<K> {
+    pub kernel: K,
     pub phase: AtomicUsize,
     pub entered: tokio::sync::Notify,
     pub release: std::sync::Mutex<Arc<tokio::sync::Semaphore>>,
     pub submissions: AtomicUsize,
 }
-impl Stall {
-    pub fn new(kernel: Kernel) -> Arc<Self> {
+impl<K: Kernel> Stall<K> {
+    pub fn new(kernel: K) -> Arc<Self> {
         Arc::new(Self {
             kernel,
             phase: AtomicUsize::new(0),
@@ -28,7 +28,7 @@ impl Stall {
         })
     }
 }
-impl OperationHandler for Stall {
+impl<K: Kernel> OperationHandler for Stall<K> {
     fn handle<'a>(
         &'a self,
         context: RequestContext,

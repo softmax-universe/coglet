@@ -218,7 +218,7 @@ def main():
     for package, required in REQUIRED.items():
         base = ["cargo", "test", "--locked", "-p", package, "--lib"]
         if package != "coglet-proto":
-            base += ["--features", "private-ownership-foundation,coglet-hub/private-ownership-foundation"]
+            base += ["--features", "private-ownership-foundation"]
         # Artifact-only scoped-memory qualifications are ignored and unrelated
         # to this ADR-0038 inventory. Exclude the same module from list and run;
         # every required foundation name still must be present and execute.
@@ -237,7 +237,7 @@ def main():
         counts[package] = len(names)
     native_name = "execution::private_store_tests::database::private_store_native_database_admission_readback_and_wal_provenance"
     native = run("private-store-database", ["cargo", "test", "--locked", "-p", "coglet-runtime",
-                 "--features", "private-ownership-foundation,native-engine,coglet-hub/private-ownership-foundation", "--lib", native_name,
+                 "--features", "private-ownership-foundation,native-engine", "--lib", native_name,
                  "--", "--exact"])
     if (re.findall(r"^test (\S+) \.\.\. (\S+)$", native, re.MULTILINE) != [(native_name, "ok")]
             or not re.search(r"^test result: ok\. 1 passed; 0 failed; 0 ignored; 0 measured; \d+ filtered out;", native, re.MULTILINE)):
@@ -253,7 +253,7 @@ def main():
     }
     receiver_names = {"device_lifecycle::" + name for name in receiver_names}
     receiver = run("database-receiver", ["cargo", "test", "--locked", "-p", "coglet-runtime",
-        "--features", "private-ownership-foundation,native-engine,coglet-hub/private-ownership-foundation", "--test", "device", "device_lifecycle::database_receiver",
+        "--features", "private-ownership-foundation,native-engine", "--test", "device", "device_lifecycle::database_receiver",
         "--", "--test-threads=1"])
     outcomes = re.findall(r"^test (\S+) \.\.\. (\S+)$", receiver, re.MULTILINE)
     if (len(outcomes) != len(receiver_names) or {name for name, _ in outcomes} != receiver_names
@@ -263,7 +263,7 @@ def main():
     # Same declarative, language-neutral observation traces on the actual
     # encrypted receiver and independent finite mock. No filters or skip path.
     run("wire-build", ["cargo", "build", "--locked", "-p", "coglet-runtime",
-                       "--features", "private-ownership-foundation,coglet-hub/private-ownership-foundation", "--example", "private_observation_peer"])
+                       "--features", "private-ownership-foundation", "--example", "private_observation_peer"])
     run("wire", ["python3", "scripts/ci/check_private_wire.py", "--evidence", str(evidence / "wire")])
     write_manifest(run, evidence, counts, deadline)
 

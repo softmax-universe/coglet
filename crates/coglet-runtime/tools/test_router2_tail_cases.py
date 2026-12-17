@@ -39,7 +39,7 @@ class TailTicketCases(unittest.TestCase):
                 self.assertEqual(path.read_bytes(), (ROOT / rel).read_bytes(), str(rel))
 
     def test_ticket_identities_are_distinct_and_bound_to_the_original_scopes(self):
-        expected = json.loads((ROOT / 'crates/coglet-runtime/examples/support/router2-tail-expected.json').read_text())
+        expected = json.loads((ROOT / 'crates/coglet-mock/examples/support/router2-tail-expected.json').read_text())
         tickets = expected['tickets']
         self.assertEqual(len(set(tickets.values())), 3)
         allowed = ops(case('tail-scoped-allowed'))
@@ -55,7 +55,7 @@ class TailTicketCases(unittest.TestCase):
             'tail-scoped-allowed', 'tail-ended-ticket', 'tail-missing-ticket')]))
 
     def test_denials_are_single_error_frames_with_positive_controls(self):
-        full = bytes.fromhex(json.loads((ROOT / 'crates/coglet-runtime/examples/support/router2-tail-expected.json').read_text())['bytes_hex'])
+        full = bytes.fromhex(json.loads((ROOT / 'crates/coglet-mock/examples/support/router2-tail-expected.json').read_text())['bytes_hex'])
         for name in ('tail-ended-ticket', 'tail-missing-ticket'):
             requests = ops(case(name))
             denied, credited, control = requests

@@ -1,6 +1,6 @@
 //! Cross-crate, normal-library proof: existing Store + Authority + native pump.
 #![cfg(all(
-    feature = "native-engine",
+    feature = "optimizer-operator",
     any(target_os = "linux", target_os = "macos")
 ))]
 use coglet_hub::{Store, memory_boundary::Witness, runtime_entry::StoreEntryAuthority};

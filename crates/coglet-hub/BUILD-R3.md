@@ -134,8 +134,8 @@ this input correction.
 
 ### Required production-path/native qualification
 
-`r3-qualification` is an explicit test-only feature; it does not enable a default
-profile or add a wire method. Selected `rust` qualification requires **all** of these jobs:
+`optimizer-operator` is an explicit native-host feature, also used by qualification;
+it does not enable a default profile or add a wire method. Selected `rust` qualification requires **all** of these jobs:
 
 1. Existing `transform-native` x86_64/aarch64 jobs run the complete pinned
    960-case WAMR/Wasmtime/oracle corpus and all component inventories, including

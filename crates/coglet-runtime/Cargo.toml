@@ -16,13 +16,15 @@ trace-store = ["dep:coglet-common", "dep:rusqlite"]
 private-ownership-foundation = ["device"]
 # Opt-in original provider connection; never enabled by app/runtime defaults.
 browser-provider-native = ["private-ownership-foundation", "dep:rustls", "dep:rustls-platform-verifier", "dep:sha1", "dep:base64"]
-# Explicit fixture-only joined owner target; never enabled by app defaults.
-browser-installed-router-tests = ["native-engine", "browser-provider-native", "coglet-hub/browser-installed-host"]
+# Release-forbidden support for composition tests owned by downstream hosts.
+integration-test-support = ["native-engine", "browser-provider-native", "dep:tempfile", "dep:wat", "iroh/unstable-custom-transports"]
 # Explicit opt-in for fault-injection C symbols; never enable in product builds.
 ffi-test-hooks = []
 native-engine = ["dep:coglet-engine", "dep:coglet-engine-wamr", "dep:coglet-db"]
 
 [dependencies]
+tempfile = { version = "3", optional = true }
+wat = { version = "1.245.1", optional = true }
 coglet-common = { path = "../coglet-common", features = ["sqlite"], optional = true }
 rusqlite = { version = "0.38", features = ["bundled"], optional = true }
 rustls = { version = "=0.23.46", default-features = false, features = ["std", "ring", "tls12"], optional = true }
@@ -53,7 +55,6 @@ coglet-transform = { path = "../coglet-transform" }
 coglet-factory-host = { path = "../../coglets/factory/host" }
 coglet-llm = { path = "../coglet-llm", features = ["runtime-authority"] }
 rusqlite = { version = "0.38", features = ["bundled"] }
-coglet-hub = { path = "../coglet-hub" }
 coglet-proto = { path = "../coglet-proto" }
 coglet-mock = { path = "../coglet-mock", features = ["test-controls"] }
 coglet-surface-rust = { path = "../../sdk/surface-rust" }
@@ -99,15 +100,8 @@ name = "coglet-runtime-git-validator"
 path = "src/git_validator.rs"
 required-features = ["device"]
 
-[[test]]
-name = "m1"
-path = "../../tests/m1/hello_coglet.rs"
-required-features = ["native-engine"]
 
 [[bin]]
 name = "softmax-runtime"
 path = "src/bin/softmax_runtime/main.rs"
 required-features = ["native-engine"]
-[[example]]
-name = "router2_peer"
-required-features = ["device"]

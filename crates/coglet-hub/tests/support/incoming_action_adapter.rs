@@ -11,6 +11,7 @@ mod configured;
 mod controls;
 #[path = "incoming_action_pressure.rs"]
 mod pressure;
+
 #[path = "incoming_action_relay_tests.rs"]
 mod relay_tests;
 
@@ -25,7 +26,7 @@ fn adapter_socket(_root: &std::fs::File, _path: &Path) -> PathBuf {
     }
 }
 
-async fn action_env(seed: u8, reference: bool) -> Env {
+pub(super) async fn action_env(seed: u8, reference: bool) -> Env {
     let mut options = Options {
         manage: true,
         ..Options::default()

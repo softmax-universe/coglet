@@ -218,7 +218,7 @@ async fn publication_authority_serializes_through_the_actual_poll_callback() {
     // Authority's actual mutex is still held inside the callback, not merely
     // the unrelated per-target ownership fence. Revoke cannot pass this poll.
     let independent = rusqlite::Connection::open(f._root.path().join("authority.db")).unwrap();
-    coglet_hub::sqlite::busy_timeout(&independent, Duration::ZERO).unwrap();
+    coglet_common::sqlite::busy_timeout(&independent, Duration::ZERO).unwrap();
     assert!(
         independent.execute_batch("BEGIN IMMEDIATE").is_err(),
         "publication callback must retain cross-connection writer fence"

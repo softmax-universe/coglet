@@ -3,6 +3,8 @@ use super::*;
 
 #[test]
 fn incoming_action_device_config_adapter_both_listeners() {
+    // Acquisition is not device latency; build before the finite child deadline.
+    runtime_binary("cogletd");
     for name in [
         "incoming_action_real_adapter_accept_outcome_replay_conflict_restart",
         "incoming_action_reference_listener_accept_outcome_replay_conflict_restart",
@@ -12,7 +14,7 @@ fn incoming_action_device_config_adapter_both_listeners() {
         let log = std::fs::File::create(&path).unwrap();
         let child = std::process::Command::new(std::env::current_exe().unwrap())
             .args([
-                &format!("device_lifecycle::receiver_tests::incoming_adapter::{name}"),
+                &format!("receiver_tests::incoming_adapter::{name}"),
                 "--exact",
                 "--nocapture",
             ])

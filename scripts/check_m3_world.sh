@@ -39,5 +39,5 @@ export COGLET_R3_GITHUB_CLIENT="${COGLET_R3_GITHUB_CLIENT:-$(command -v gh)}"
 if [ "$#" -gt 0 ]; then
   "$@"
 else
-  cargo test --locked -p coglet-hub --features r3-qualification --test m3_world -- --nocapture --test-threads=1
+  cargo test --locked -p coglet-hub --features optimizer-operator --test m3_world -- --nocapture --test-threads=1
 fi

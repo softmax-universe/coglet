@@ -26,8 +26,7 @@ use std::{
 };
 use tokio::{io::AsyncWriteExt, task::JoinHandle};
 
-#[path = "support/router2_backend.rs"]
-pub mod backend;
+use crate::backend;
 use backend::Backend;
 
 #[derive(Default)]
@@ -138,8 +137,7 @@ async fn settle(
     Ok(())
 }
 
-#[tokio::main]
-async fn main() -> Result<()> {
+pub async fn run() -> Result<()> {
     let case = std::env::var("COGLET_CONFORMANCE_CASE")?;
     let expected = expectation(&case)?;
     let fixture: Value =

@@ -448,7 +448,7 @@ def generate():
         want['receiver'] = dict(active_step=None, retired_wakes=[], cancellations={}, rejected_actions={},
                                 operations=operations, pending=[], messages=want.get('messages', {}), audit=want['audit'])
         dump(ROOT / 'conformance/hub2' / f'{name}.json', body)
-    dump(ROOT / 'crates/coglet-runtime/examples/support/router2-manage-expected.json', dict(
+    dump(ROOT / 'crates/coglet-mock/examples/support/router2-manage-expected.json', dict(
         target=TARGET, actor=ACTOR, foreign_actor=FOREIGN, code_revision=h_code,
         code_files={p: raw.hex() for p, raw in sorted(code.items())},
         initial_writes=[dict(path=DATA, hex=b'original'.hex())],

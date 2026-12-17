@@ -51,8 +51,6 @@ mod receiver_harness_inputs;
 mod recovery;
 #[path = "integration/retained_archive.rs"]
 mod retained_archive;
-#[path = "integration/runtime_entry_authority.rs"]
-mod runtime_entry_authority;
 #[path = "integration/sandbox_binding.rs"]
 mod sandbox_binding;
 #[path = "integration/service.rs"]

@@ -25,12 +25,10 @@ use std::{path::Path, time::Duration};
 use tokio::io::AsyncWriteExt;
 
 #[allow(dead_code)]
-#[path = "support/router2_oracle.rs"]
-mod oracle;
+use crate::oracle;
 
 #[allow(dead_code)]
-#[path = "support/router2_backend.rs"]
-mod backend;
+use crate::backend;
 use backend::Backend;
 
 const VERSION_CASES: &[&str] = &[
@@ -51,7 +49,7 @@ fn pre_enrolled(case: &str) -> bool {
         && !case.contains("-before-enroll-")
 }
 
-#[path = "support/router2_sql_snapshot.rs"]
+#[path = "router2_sql_snapshot.rs"]
 mod sql_snapshot;
 use sql_snapshot::{Dump, dump, identical};
 
@@ -166,8 +164,7 @@ async fn enroll_fixture(
     Ok(session)
 }
 
-#[tokio::main]
-async fn main() -> Result<()> {
+pub async fn run() -> Result<()> {
     let case = std::env::var("COGLET_CONFORMANCE_CASE")?;
     if !supported(&case) {
         return Err("unsupported refusal fixture".into());

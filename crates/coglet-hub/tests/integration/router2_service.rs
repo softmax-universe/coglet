@@ -2,7 +2,7 @@
 //! Both listeners use production Service::connection + run. No manual attach and
 //! no synthetic runtime reply. Status is deliberately an uninstalled observation,
 //! not a mutation receipt, native execution, or installed-target activation.
-#![cfg(all(unix, feature = "device"))]
+#![cfg(unix)]
 #[allow(dead_code)]
 #[path = "../../../coglet-mock/examples/support/router2_backend.rs"]
 mod backend;

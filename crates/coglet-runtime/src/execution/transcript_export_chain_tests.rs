@@ -7,7 +7,25 @@ mod receiver;
 mod stall;
 use crate::device::{DeviceConfig, DeviceHandler, TargetPin};
 use crate::transcript_export::TranscriptExportPin;
-use coglet_hub::{EventGrant, Kernel, Registration};
+pub trait Kernel:
+    coglet_proto::transport::OperationHandler + Clone + Send + Sync + 'static
+{
+    fn invite(
+        &self,
+        peer: iroh::EndpointId,
+        ttl: Duration,
+        grants: Vec<Grant>,
+    ) -> impl std::future::Future<Output = String> + Send;
+    fn register(
+        &self,
+        target: String,
+        device: String,
+        delegation: Value,
+        source: String,
+    ) -> impl std::future::Future<Output = ()> + Send;
+    fn events(&self, target: &str) -> impl std::future::Future<Output = Vec<Value>> + Send;
+    fn revoke_peer(&self, peer: iroh::EndpointId) -> impl std::future::Future<Output = ()> + Send;
+}
 use coglet_proto::authority::Authority;
 use coglet_proto::{
     authority::Grant,
@@ -18,26 +36,18 @@ use iroh::{Endpoint, SecretKey, endpoint::presets};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn transcript_export_admitted_surface_kernel_disabled_privacy_and_revocation() {
+pub async fn transcript_export_admitted_surface_kernel_disabled_privacy_and_revocation<
+    K: Kernel,
+>(
+    kernel: K,
+    hub_key: SecretKey,
+    hub: Endpoint,
+    device: Endpoint,
+) {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir(dir.path().join("hub")).unwrap();
-    let hub_key = SecretKey::generate();
-    let hub = Endpoint::builder(presets::Minimal)
-        .secret_key(hub_key.clone())
-        .alpns(vec![ALPN.to_vec()])
-        .bind()
-        .await
-        .unwrap();
-    let device = Endpoint::builder(presets::Minimal)
-        .secret_key(SecretKey::generate())
-        .bind()
-        .await
-        .unwrap();
     let key = SecretKey::generate();
     let target = format!("coglet:{}", key.public());
-    let kernel = Kernel::open(dir.path().join("hub"), hub.id(), Arc::new(|| Some(1))).unwrap();
-    kernel.open_window(Duration::from_secs(60)).await.unwrap();
     let invite = kernel
         .invite(
             device.id(),
@@ -49,8 +59,7 @@ async fn transcript_export_admitted_surface_kernel_disabled_privacy_and_revocati
                 generation: 1,
             }],
         )
-        .await
-        .unwrap();
+        .await;
     let control = stall::Stall::new(kernel.clone());
     let k = control.clone();
     let h = hub.clone();
@@ -80,9 +89,14 @@ async fn transcript_export_admitted_surface_kernel_disabled_privacy_and_revocati
         key.sign(&signing::preimage("delegation", &statement).unwrap())
             .to_bytes(),
     );
-    kernel.register(Registration {coglet:target.clone(),device:device.id().to_string(),grant_generation:1,
-        delegation:json!({"statement":statement,"signer":key.public().to_string(),"signature":signature}),
-        events:vec![EventGrant {source:source.into(),kind:crate::transcript_export::KIND.into()}],actions:vec![]}).await.unwrap();
+    kernel
+        .register(
+            target.clone(),
+            device.id().to_string(),
+            json!({"statement":statement,"signer":key.public().to_string(),"signature":signature}),
+            source.into(),
+        )
+        .await;
     let cases: Value =
         serde_json::from_str(include_str!("../../../../conformance/abi/cases.json")).unwrap();
     let mut setup = cases
@@ -159,7 +173,7 @@ async fn transcript_export_admitted_surface_kernel_disabled_privacy_and_revocati
         .unwrap()
         .record_surface_event(&surface, &event, 1)
         .unwrap();
-    assert!(kernel.events(&target).await.unwrap().is_empty());
+    assert!(kernel.events(&target).await.is_empty());
     let pin = TranscriptExportPin {
         source: source.into(),
         local_target: local.clone(),
@@ -209,7 +223,7 @@ async fn transcript_export_admitted_surface_kernel_disabled_privacy_and_revocati
         .unwrap();
     tokio::time::timeout(Duration::from_secs(2), async {
         loop {
-            if !kernel.events(&target).await.unwrap().is_empty() {
+            if !kernel.events(&target).await.is_empty() {
                 break;
             }
             tokio::task::yield_now().await;
@@ -217,7 +231,7 @@ async fn transcript_export_admitted_surface_kernel_disabled_privacy_and_revocati
     })
     .await
     .unwrap();
-    let stored = kernel.events(&target).await.unwrap();
+    let stored = kernel.events(&target).await;
     assert_eq!(stored.len(), 1);
     assert_eq!(stored[0], event);
     // Route bytes read from the real Kernel, not the original local event.
@@ -241,7 +255,7 @@ async fn transcript_export_admitted_surface_kernel_disabled_privacy_and_revocati
         .record_surface_event(&surface, &event, 1)
         .unwrap();
     drop(held);
-    assert_eq!(kernel.events(&target).await.unwrap(), stored);
+    assert_eq!(kernel.events(&target).await, stored);
     let mut forged = event.clone();
     forged["source"] = json!(format!("surface:{}", "b".repeat(64)));
     assert!(
@@ -292,7 +306,7 @@ async fn transcript_export_admitted_surface_kernel_disabled_privacy_and_revocati
             before
         );
     }
-    let stored = kernel.events(&target).await.unwrap();
+    let stored = kernel.events(&target).await;
     // Pause cursor acquisition, replace the Surface grant epoch, then release.
     *control.release.lock().unwrap() = Arc::new(tokio::sync::Semaphore::new(0));
     control.phase.store(1, std::sync::atomic::Ordering::SeqCst);
@@ -319,7 +333,7 @@ async fn transcript_export_admitted_surface_kernel_disabled_privacy_and_revocati
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(kernel.events(&target).await.unwrap(), stored);
+    assert_eq!(kernel.events(&target).await, stored);
     drop(_finished);
     assert_eq!(
         control
@@ -327,7 +341,7 @@ async fn transcript_export_admitted_surface_kernel_disabled_privacy_and_revocati
             .load(std::sync::atomic::Ordering::SeqCst),
         before
     );
-    kernel.revoke_peer(device.id()).await.unwrap();
+    kernel.revoke_peer(device.id()).await;
     let denied = session
         .request(
             json!({"method":"hub.events","target":target,"timeout_ms":1000,
@@ -336,7 +350,7 @@ async fn transcript_export_admitted_surface_kernel_disabled_privacy_and_revocati
         .await
         .unwrap();
     assert_eq!(denied["error"]["code"], "permission_denied");
-    assert_eq!(kernel.events(&target).await.unwrap(), stored);
+    assert_eq!(kernel.events(&target).await, stored);
     drop(guard);
     assert!(!export.active.load(std::sync::atomic::Ordering::SeqCst));
     assert!(

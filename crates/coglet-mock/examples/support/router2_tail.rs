@@ -74,7 +74,7 @@ pub async fn run() -> Result<(), Error> {
         serde_json::from_slice(&std::fs::read(format!("conformance/hub2/{case}.json"))?)?;
     let steps = fixture["steps"].as_array().ok_or("missing steps")?;
     let expected: Value = serde_json::from_slice(&std::fs::read(
-        "crates/coglet-runtime/examples/support/router2-tail-expected.json",
+        "crates/coglet-mock/examples/support/router2-tail-expected.json",
     )?)?;
     let initial = hex::decode(expected["bytes_hex"].as_str().ok_or("bytes")?)?;
     let suffix = hex::decode(expected["suffix_hex"].as_str().ok_or("suffix")?)?;

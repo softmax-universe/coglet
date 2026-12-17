@@ -50,7 +50,7 @@ pub async fn run() -> Result<(), Error> {
         serde_json::from_slice(&std::fs::read(format!("conformance/hub2/{case}.json"))?)?;
     let steps = fixture["steps"].as_array().ok_or("missing steps")?;
     let global: Value = serde_json::from_slice(&std::fs::read(
-        "crates/coglet-runtime/examples/support/router2-installed-expected.json",
+        "crates/coglet-mock/examples/support/router2-installed-expected.json",
     )?)?;
     let expected = global["cases"][case.as_str()].clone();
     if expected.is_null() || global["now"] != NOW {

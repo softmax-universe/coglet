@@ -1,5 +1,5 @@
 //! Actual cogletd Device + Home enrollment on one retained native identity.
-#![cfg(all(unix, feature = "device"))]
+#![cfg(unix)]
 use coglet_hub::{Kernel, Store, peering::PeerLinkPin, peering_service};
 use coglet_proto::{
     authority::{Authority, EnrollmentPin, Grant},
@@ -14,6 +14,7 @@ use std::{
     sync::Arc,
     time::Duration,
 };
+include!("../../../coglet-runtime/tests/support/runtime_binaries.rs");
 struct Child(std::process::Child);
 impl Drop for Child {
     fn drop(&mut self) {
@@ -24,15 +25,22 @@ impl Drop for Child {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn same_identity_device_and_bilateral_home_then_revocation() {
+    if std::env::var_os("COGLET_HOME_PRODUCTION_DAEMON").is_none()
+        || std::env::var_os("COGLET_HOME_PRODUCTION_VALIDATOR").is_none()
+    {
+        runtime_binary("cogletd");
+    }
     tokio::time::timeout(Duration::from_secs(30), qualify())
         .await
         .unwrap();
 }
 async fn qualify() {
-    let daemon = std::env::var("COGLET_HOME_PRODUCTION_DAEMON")
-        .unwrap_or_else(|_| env!("CARGO_BIN_EXE_cogletd").into());
-    let validator = std::env::var("COGLET_HOME_PRODUCTION_VALIDATOR")
-        .unwrap_or_else(|_| env!("CARGO_BIN_EXE_coglet-runtime-git-validator").into());
+    let daemon = std::env::var_os("COGLET_HOME_PRODUCTION_DAEMON")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| runtime_binary("cogletd"));
+    let validator = std::env::var_os("COGLET_HOME_PRODUCTION_VALIDATOR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| runtime_binary("coglet-runtime-git-validator"));
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
     let hub_root = root.join("hub");
