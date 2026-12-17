@@ -47,14 +47,16 @@ class SettingsTypographyTests(unittest.TestCase):
         controls = (ROOT / 'Surface/Sources/SoftmaxAppSurface/SwiftUIRegistration.swift').read_text()
         toggle = controls.split('public struct CogletToggle:', 1)[1]
         self.assertIn('showsLabel: Bool = true', toggle)
-        self.assertIn('Toggle(isOn: $isOn)', toggle)
-        self.assertIn('if showsLabel { Text(title) }', toggle)
-        self.assertIn('.frame(width: showsLabel ? nil : 38)', toggle)
+        self.assertIn('InlineSettingsSwitch(title: title, isOn: $isOn)', toggle)
+        self.assertIn('Toggle(title, isOn: $isOn)', toggle)
         self.assertNotIn('.labelsHidden()', toggle)
-        self.assertIn('.accessibilityAction(.default)', toggle)
-        self.assertIn('if enabled { isOn.toggle() }', toggle)
+        self.assertNotIn('.accessibilityAction(.default)', toggle)
+        inline = controls.split('private struct InlineSettingsSwitch:', 1)[1].split('public struct CogletToggle:', 1)[0]
+        self.assertIn('NSSwitch()', inline)
+        self.assertIn('view.setAccessibilityLabel(title)', inline)
+        self.assertIn('view.isEnabled = enabled', inline)
+        self.assertIn('binding.wrappedValue = sender.state == .on', inline)
         self.assertIn('.layoutPriority(1)', (APP / 'SettingsRowText.swift').read_text())
-        self.assertIn('.accessibilityLabel(title)', toggle)
         windows = (APP / 'Windows.swift').read_text()
         self.assertIn('showsLabel: false, isOn: $model.orbEnabled', windows)
         login = windows.split('struct LoginItemControls:', 1)[1].split('struct OnboardingView:', 1)[0]

@@ -1,6 +1,9 @@
 #if canImport(SwiftUI)
 import CogletTypes
 import SwiftUI
+#if canImport(AppKit)
+import AppKit
+#endif
 
 /// Stable registration attached to the actual mounted SwiftUI control. Failure
 /// leaves the control unregistered (and therefore adapter-inaccessible); the
@@ -141,6 +144,39 @@ public struct CogletAsyncButton: View {
     }
 }
 
+#if canImport(AppKit)
+/// A single native AX element, without SwiftUI's detached label/action node.
+@available(macOS 14.0, *)
+@MainActor
+private struct InlineSettingsSwitch: NSViewRepresentable {
+    let title: String
+    @Binding var isOn: Bool
+    @Environment(\.isEnabled) private var enabled
+
+    final class Coordinator: NSObject {
+        var binding: Binding<Bool>
+        init(_ binding: Binding<Bool>) { self.binding = binding }
+        @objc func changed(_ sender: NSSwitch) { binding.wrappedValue = sender.state == .on }
+    }
+    func makeCoordinator() -> Coordinator { Coordinator($isOn) }
+    func makeNSView(context: Context) -> NSSwitch {
+        let view = NSSwitch()
+        view.target = context.coordinator
+        view.action = #selector(Coordinator.changed(_:))
+        return view
+    }
+    func updateNSView(_ view: NSSwitch, context: Context) {
+        context.coordinator.binding = $isOn
+        view.state = isOn ? .on : .off
+        view.isEnabled = enabled
+        view.setAccessibilityLabel(title)
+    }
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSSwitch, context: Context) -> CGSize? {
+        nsView.fittingSize
+    }
+}
+#endif
+
 @available(macOS 14.0, *)
 @MainActor
 public struct CogletToggle: View {
@@ -152,7 +188,6 @@ public struct CogletToggle: View {
     private let sensitive: Bool
     private let adapterSynchronous: Bool
     private let showsLabel: Bool
-    @Environment(\.isEnabled) private var enabled
     @Binding private var isOn: Bool
     private let failure: (ControlRegistryFailure) -> Void
     public init(_ title: String, id: String, registry: ControlRegistry, window: String, route: String,
@@ -163,18 +198,20 @@ public struct CogletToggle: View {
         self.showsLabel = showsLabel
         self._isOn = isOn; self.failure = failure
     }
-    public var body: some View {
-        // A labelsHidden Toggle retains a detached label in the macOS 26 AX
-        // tree. Omit that label at construction instead; bound the inline
-        // switch's width so its empty label cannot consume the row proposal.
-        Toggle(isOn: $isOn) {
-            if showsLabel { Text(title) }
+    @ViewBuilder private var nativeToggle: some View {
+        #if canImport(AppKit)
+        if !showsLabel {
+            InlineSettingsSwitch(title: title, isOn: $isOn)
+                .fixedSize()
+        } else {
+            Toggle(title, isOn: $isOn)
         }
-            .frame(width: showsLabel ? nil : 38)
-            .accessibilityLabel(title)
-            .accessibilityAction(.default) {
-                if enabled { isOn.toggle() }
-            }
+        #else
+        Toggle(title, isOn: $isOn)
+        #endif
+    }
+    public var body: some View {
+        nativeToggle
             .coglet(id: id, registry: registry, window: window, route: route,
                 role: "toggle", label: title, sensitive: sensitive, verbs: ["toggle"],
                 value: { .map([.init("kind", .text("boolean")), .init("value", .boolean(isOn))]) },
