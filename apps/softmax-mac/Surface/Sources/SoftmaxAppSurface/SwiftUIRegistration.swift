@@ -141,16 +141,6 @@ public struct CogletAsyncButton: View {
     }
 }
 
-/// Use SwiftUI's native label-hiding path: an empty conditional label still
-/// participates in Toggle's ideal width and can consume an entire Settings row.
-@available(macOS 14.0, *)
-private struct CogletToggleLabelVisibility: ViewModifier {
-    let showsLabel: Bool
-    @ViewBuilder func body(content: Content) -> some View {
-        if showsLabel { content } else { content.labelsHidden() }
-    }
-}
-
 @available(macOS 14.0, *)
 @MainActor
 public struct CogletToggle: View {
@@ -174,8 +164,13 @@ public struct CogletToggle: View {
         self._isOn = isOn; self.failure = failure
     }
     public var body: some View {
-        Toggle(title, isOn: $isOn)
-            .modifier(CogletToggleLabelVisibility(showsLabel: showsLabel))
+        // A labelsHidden Toggle retains a detached label in the macOS 26 AX
+        // tree. Omit that label at construction instead; bound the inline
+        // switch's width so its empty label cannot consume the row proposal.
+        Toggle(isOn: $isOn) {
+            if showsLabel { Text(title) }
+        }
+            .frame(width: showsLabel ? nil : 38)
             .accessibilityLabel(title)
             .accessibilityAction(.default) {
                 if enabled { isOn.toggle() }
