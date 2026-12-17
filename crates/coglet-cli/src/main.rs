@@ -379,9 +379,13 @@ async fn execute(cli: Cli) -> Result<Value> {
             coglet_cli::journal_query::query_file(&trace, &query)
         }
         Commands::List { directory } => {
-            let mut paths = std::fs::read_dir(directory)?
+            let mut paths = std::fs::read_dir(&directory)
+                .with_context(|| format!("read trace directory {}", directory.display()))?
                 .map(|e| e.map(|e| e.path()))
-                .collect::<std::io::Result<Vec<_>>>()?;
+                .collect::<std::io::Result<Vec<_>>>()
+                .with_context(|| {
+                    format!("read entries in trace directory {}", directory.display())
+                })?;
             paths.sort();
             let mut results = Vec::new();
             for path in paths {
