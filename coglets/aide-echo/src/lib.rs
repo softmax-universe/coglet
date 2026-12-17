@@ -1,7 +1,8 @@
 //! The smallest cogent an AIDE 2 app can talk to, as one deterministic coglet. No model.
 //!
 //! It shows what the adapter leaves to a coglet: the thread, its history, repeated requests, and
-//! which app an answer belongs to. `/act <actuator> <json>` uses an actuator; other text is echoed.
+//! which app an answer belongs to. `/act <actuator> <json>` uses an actuator, `/see <sensor>` tells its
+//! last reading, and other text is echoed.
 use ciborium::Value;
 use coglet_guest_rust::{Action, Context, Event, Host, HostError, coglet};
 use serde::{Deserialize, Serialize};
@@ -20,9 +21,12 @@ struct State {
     messages: Vec<Json>,
     /// The `seq` each `chat.send` was given, by request id: a repeat gets the same answer.
     sent: BTreeMap<String, u64>,
-    /// `act` calls in flight, by correlation id.
-    acting: BTreeSet<String>,
+    /// `act` calls in flight, by correlation id, and when to stop waiting: if the adapter or the
+    /// runtime restarts meanwhile, no outcome comes.
+    acting: BTreeMap<String, u64>,
     inbox_read: usize,
+    /// The last reading of each sensor. Saying something for each would cost a step per app.
+    seen: BTreeMap<String, Json>,
 }
 
 struct Cogent<'c, 'h, H: Host> {
@@ -97,7 +101,8 @@ impl<H: Host> Cogent<'_, '_, H> {
                 let last = self.state.messages.len();
                 let chat = json!({"chat": {"thread": THREAD, "last_seq": last, "busy": false}});
                 self.reply(app, id, Ok(chat))?;
-                for sensor in params["sensors"].as_array().into_iter().flatten() {
+                // The adapter takes 64 calls at a time, and each answer costs a step.
+                for sensor in params["sensors"].as_array().into_iter().flatten().take(32) {
                     if let (Some(name), true) =
                         (sensor["name"].as_str(), sensor["subscribe"].is_object())
                     {
@@ -121,9 +126,17 @@ impl<H: Host> Cogent<'_, '_, H> {
                     .strip_prefix("/act ")
                     .and_then(|rest| rest.split_once(' '))
                 {
-                    let params = json!({"actuator": actuator, "args": json(args)?});
+                    let Ok(args) = json(args) else {
+                        self.say("cogent", "those arguments are not JSON")?;
+                        return Ok(());
+                    };
+                    let params = json!({"actuator": actuator, "args": args});
                     let call = self.call("act", app, &params)?;
-                    self.state.acting.insert(call);
+                    let given_up = self.ctx.logical_time.saturating_add(2 * TIMEOUT_US);
+                    self.state.acting.insert(call, given_up);
+                } else if let Some(sensor) = text.strip_prefix("/see ") {
+                    let seen = self.state.seen.get(sensor).unwrap_or(&Json::Null);
+                    self.say("cogent", &format!("saw: {seen}"))?;
                 } else {
                     self.say("cogent", &format!("echo: {text}"))?;
                 }
@@ -153,7 +166,7 @@ impl<H: Host> Cogent<'_, '_, H> {
             self.state.inbox_read += 1;
             let event = json(line)?["event"].take();
             let call = event["correlation_id"].as_str().unwrap_or_default();
-            if !self.state.acting.remove(call) {
+            if self.state.acting.remove(call).is_none() {
                 continue;
             }
             let result = &event["payload"]["result"];
@@ -179,8 +192,11 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
         match event.kind.as_str() {
             "aide.request" => cogent.request(&event.payload)?,
             "aide.sense" => {
-                let reading = field(&event.payload, "params_json")?;
-                cogent.say("cogent", &format!("saw: {reading}"))?;
+                let reading = json(field(&event.payload, "params_json")?)?;
+                if let Some(sensor) = reading["sensor"].as_str() {
+                    let value = reading["value"].clone();
+                    cogent.state.seen.insert(sensor.into(), value);
+                }
             }
             "aide.closed" => {
                 cogent.state.apps.remove(field(&event.payload, "app")?);
@@ -188,6 +204,12 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
             "runtime.inbox" => cogent.outcomes()?,
             _ => {}
         }
+    }
+    let now = cogent.ctx.logical_time;
+    let waiting = cogent.state.acting.len();
+    cogent.state.acting.retain(|_, given_up| *given_up > now);
+    if cogent.state.acting.len() < waiting {
+        cogent.say("cogent", "failed: no answer came")?;
     }
     let bytes = serde_json::to_vec(&cogent.state).map_err(|_| HostError::InvalidArgument)?;
     cogent.ctx.write_file(STATE, &bytes)

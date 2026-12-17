@@ -202,3 +202,52 @@ def test_live_serve_polls_expiry_health_silence_and_kill(tmp_path, local_kill):
     assert not thread.is_alive()
     assert len(errors) == 1 and isinstance(errors[0], ProtocolError), errors
     assert str(errors[0]) == 'peer heartbeat timeout'
+
+
+def test_serve_finishes_a_burst_larger_than_its_output_queue(tmp_path):
+    from coglet_surface.surface import Operation
+    from coglet_surface.transport import Frames
+    from test_surface import SURFACE, COGLET, CID
+    client, server = socket.socketpair()
+    client.settimeout(10)
+    surface = Surface(SURFACE, {COGLET}, tmp_path / 'ledger', create=True,
+                      clock=lambda: time.monotonic_ns() // 1000, stop=lambda: None)
+    surface.register(Operation('expression.set_expression', 'expression.control', 'action',
+        'expression::set-expression', 'surface::empty-map', ('display.face',),
+        lambda args, context: None, lambda args, context: {}))
+    configured, outcomes = threading.Event(), []
+
+    def send(*messages):
+        client.sendall(b''.join(frame(encode(WIRE, dict(type=kind, body=body))) for kind, body in messages))
+
+    def runtime():
+        try:
+            send(('hello_reply', dict(selection={'version': '0.1'}, correlation_id=CID)))
+            assert configured.wait(10)
+            send(*(('act', dict(grant_epoch=1, action=dict(
+                id=f'{i:032x}', coglet=COGLET, capability='expression.set_expression',
+                args=dict(expression='listening', intensity=500, duration_ms=1000),
+                deadline=surface.clock() + 30_000_000, correlation_id=f'{i:032x}'))) for i in range(300)))
+            parser = Frames()
+            while len(outcomes) < 300 and (data := client.recv(65536)):
+                outcomes.extend(m['body']['payload'] for raw in parser.feed(data)
+                                if (m := decode(WIRE, raw))['type'] == 'event')
+        finally:
+            client.close()
+
+    def configure():
+        surface.grant([dict(coglet=COGLET, operations=['expression.set_expression'],
+                            resources=['display.face'], expires=surface.now() + 60_000_000)])
+        configured.set()
+
+    peer = threading.Thread(target=runtime)
+    peer.start()
+    try:
+        serve(surface, server.fileno(), server.fileno(), hello_id=CID, configured=configure)
+    except ConnectionError:
+        pass    # The peer may leave a last frame unread.
+    finally:
+        peer.join(10)
+        surface.close()
+        server.close()
+    assert [(int(o['id'], 16), o['status']) for o in outcomes] == [(i, 'succeeded') for i in range(300)]

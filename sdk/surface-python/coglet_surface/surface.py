@@ -129,6 +129,7 @@ class Surface:
         self.operations = {}
         self.grants = []
         self.queue = deque()
+        self.open_actions = {}  # Accepted and unfinished: (coglet, id) -> envelope. Recovery closes the rest.
         self.backlog = 0  # Frames `serve` has yet to write; a poll callback paces itself by it.
         self.last_received = self.last_health = 0
         self.read_ids = set()
@@ -427,6 +428,8 @@ class Surface:
         with self.db:
             self.db.execute('INSERT INTO actions VALUES (?,?,?,?,NULL)',
                             (*key, raw, encode_profile(receipt)))
+        if receipt['accepted']:
+            self.open_actions[key] = raw
         self._emit('accept', receipt)
         if receipt['accepted']:
             try:
@@ -484,6 +487,7 @@ class Surface:
         with self.db:
             self.db.execute('UPDATE actions SET outcome=? WHERE coglet=? AND id=?',
                             (encode_profile(outcome), coglet, aid))
+        self.open_actions.pop((coglet, aid), None)
         self._event(outcome)
         return True
 
@@ -629,14 +633,11 @@ class Surface:
             self.complete(coglet, aid, status=status, error=Rejection(code).error)
 
     def _pending(self):
-        return [(coglet, aid, raw) for coglet, aid, raw, receipt in self.db.execute(
-            'SELECT coglet,id,envelope,receipt FROM actions WHERE outcome IS NULL').fetchall()
-            if decode_profile(receipt)['accepted']]
+        return [(*key, raw) for key, raw in self.open_actions.items()]
 
     def health(self):
-        pending = self.db.execute('SELECT receipt FROM actions WHERE outcome IS NULL').fetchall()
         self._emit('health', dict(state='stopped' if self._get('killed') else 'ready',
-            clock=self.now(), pending=sum(decode_profile(r[0])['accepted'] for r in pending),
+            clock=self.now(), pending=len(self.open_actions),
             correlation_id=correlation_id()))
 
     def tick(self):
@@ -697,6 +698,7 @@ class Surface:
                 outcome = self._outcome(action, 'cancelled', error=Rejection('unavailable').error)
                 self.db.execute('UPDATE actions SET outcome=? WHERE coglet=? AND id=?',
                                 (encode_profile(outcome), coglet, aid))
+        self.open_actions.clear()
 
     def disconnect(self):
         self.stop()

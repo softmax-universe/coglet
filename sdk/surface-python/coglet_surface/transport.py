@@ -195,6 +195,9 @@ def serve(surface, read_fd, write_fd, *, hello_id=None, configured=None, poll=No
     pending = Output()
     pending.append(surface.open(hello_id), surface.revocation)
     parser = Frames()
+    # Read, but waiting for room to write what they cause. Reading goes on meanwhile: a runtime
+    # that is blocked writing to us does not read what we write to it.
+    received = deque()
     was_ready = False
     blocked_since = None
     # Borrow socket descriptors only; stdio/pipe adapters still use read EOF.
@@ -238,7 +241,7 @@ def serve(surface, read_fd, write_fd, *, hello_id=None, configured=None, poll=No
                     raise ProtocolError('blocked peer output')
             else:
                 blocked_since = None
-            readable, writable, _ = select.select([read_fd], [write_fd] if pending else [], [], .01)
+            readable, writable, _ = select.select([read_fd] if len(received) < 4096 else [], [write_fd] if pending else [], [], .01)
             if writable:
                 if ended():
                     return
@@ -257,14 +260,15 @@ def serve(surface, read_fd, write_fd, *, hello_id=None, configured=None, poll=No
                 if not data:
                     parser.eof()
                     return
-                for raw in parser.feed(data):
-                    if ended():
-                        return
-                    surface.receive(raw)
-                    if surface.state == 'ready' and not was_ready:
-                        was_ready = True
-                        if configured:
-                            configured()
+                received.extend(parser.feed(data))
+            while received and len(pending.frames) + len(surface.queue) < 64:
+                if ended():
+                    return
+                surface.receive(received.popleft())
+                if surface.state == 'ready' and not was_ready:
+                    was_ready = True
+                    if configured:
+                        configured()
     finally:
         try:
             surface.disconnect()

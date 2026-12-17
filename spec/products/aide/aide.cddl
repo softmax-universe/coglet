@@ -6,8 +6,10 @@ aide-app = tstr .size (1..64)
 aide-id = tstr .size (1..256)
 aide-method = tstr .size (1..64)
 aide-json = tstr .size (1..1000000)
-aide-request = {app: aide-app, id: aide-id, method: aide-method, params_json: aide-json}
-aide-sense = {app: aide-app, params_json: aide-json}
+; the runtime takes no event payload over 262,144 bytes
+aide-event-json = tstr .size (1..261000)
+aide-request = {app: aide-app, id: aide-id, method: aide-method, params_json: aide-event-json}
+aide-sense = {app: aide-app, params_json: aide-event-json}
 aide-closed = {app: aide-app}
 aide-reply = {app: aide-app, id: aide-id, ok: bool, body_json: aide-json}
 ; every message the coglet starts; the operation is the method

@@ -66,9 +66,6 @@ class Ledger:
                     if catalog is not None:
                         self.db.executemany('INSERT INTO meta VALUES (?,?)',
                             catalog_identity.items())
-            # Every tick looks for open actions; do not scan all retained receipts for them.
-            with self.db:
-                self.db.execute('CREATE INDEX IF NOT EXISTS open_actions ON actions (coglet,id) WHERE outcome IS NULL')
         except BaseException as exc:
             self.close()
             if isinstance(exc, FileExistsError):

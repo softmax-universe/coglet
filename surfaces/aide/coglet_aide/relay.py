@@ -4,6 +4,7 @@ import logging
 import queue
 import threading
 from pathlib import Path
+import socket as sockets
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -12,7 +13,8 @@ from websockets.sync.client import connect
 
 log = logging.getLogger('coglet_aide')
 MAX_MESSAGE = 1_048_576
-TRACE_ROOM = 4096   # What the relay may add around a message.
+MAX_FRAME = 8 * MAX_MESSAGE     # The relay rewrites an app's JSON, and may lengthen it, before we see it.
+QUEUED = 256
 
 
 def dumps(value):
@@ -42,11 +44,10 @@ def bootstrap(path):
 class Relay:
     """Stays connected from creation to `stop`. Its thread dials and writes; the caller reads."""
 
-    def __init__(self, path, *, retry=1.0):
-        self.path, self.retry = path, retry
-        self.url, _ = bootstrap(path)
+    def __init__(self, path, url, *, retry=1.0):
+        self.path, self.url, self.retry = path, url, retry
         self.socket = None              # Set while bound. The reader clears it, so it misses no message.
-        self.outgoing = queue.Queue(64)
+        self.outgoing = queue.Queue(QUEUED)
         self.stopped = threading.Event()
         threading.Thread(target=self._run, daemon=True).start()
 
@@ -64,7 +65,7 @@ class Relay:
         except TimeoutError:
             return None
         except ConnectionClosed:
-            self.outgoing = queue.Queue(64)
+            self.outgoing = queue.Queue(QUEUED)
             self.socket = None
             return None, None
         except (ValueError, KeyError, TypeError, RecursionError):
@@ -78,7 +79,8 @@ class Relay:
         try:
             self.outgoing.put_nowait(f'{{"frontend_id":{dumps(app)},"message":{text}}}')
             return True
-        except queue.Full:
+        except queue.Full:  # The relay has stopped reading, and its keepalive waits behind our write.
+            self.socket.socket.shutdown(sockets.SHUT_RDWR)
             return False
 
     def _run(self):
@@ -97,7 +99,9 @@ class Relay:
         if url != self.url:
             raise ValueError('the workspace changed; restart the adapter')
         with connect(url, subprotocols=['aide.2'], compression=None, close_timeout=2,
-                     max_size=MAX_MESSAGE + TRACE_ROOM) as socket:
+                     max_size=MAX_FRAME) as socket:
+            if self.stopped.is_set():
+                return  # A later relay may be bound by now, and binding would replace it.
             socket.send(dumps({'auth': {'token': token}}))
             if json.loads(socket.recv(timeout=10))['binding']['version'] != '2':
                 raise ValueError('not AIDE 2')

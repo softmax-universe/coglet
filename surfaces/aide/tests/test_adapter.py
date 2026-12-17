@@ -1,16 +1,19 @@
 """The adapter between a scripted runtime and a stand-in relay. No Wasm and no network."""
+from functools import partial
 import json
 from pathlib import Path
 import subprocess
 import sys
+import threading
 import time
 import uuid
 
 import pytest
 from coglet_surface.codec import decode_profile, encode_profile
+from websockets.sync.client import connect
 
 from coglet_aide.relay import Relay, bootstrap as read_bootstrap
-from coglet_aide.surface import BACKLOG, AideSurface
+from coglet_aide.surface import BACKLOG, WAITING, AideSurface
 from stand_in import TOKEN, App
 
 S, C = 'surface:' + 'a' * 64, 'coglet:' + 'c' * 64
@@ -19,9 +22,9 @@ S, C = 'surface:' + 'a' * 64, 'coglet:' + 'c' * 64
 class Runtime:
     """The runtime's side of the link, driven by hand in place of `serve`."""
 
-    def __init__(self, tmp_path, bootstrap):
-        self.surface = AideSurface(S, C, tmp_path / 'ledger', bootstrap,
-                                   relay=lambda path: Relay(path, retry=0.05))
+    def __init__(self, tmp_path, bootstrap, **options):
+        self.surface = AideSurface(S, C, tmp_path / 'ledger', partial(
+            Relay, bootstrap, read_bootstrap(bootstrap)[0], retry=0.05), **options)
         self.frames = []
         self.connect()
 
@@ -83,12 +86,8 @@ def app(runtime, relay):
     return app
 
 
-def test_binds_to_the_aide_2_backend(runtime, relay):
-    assert relay.path == '/v2/workspaces/00000000-0000-4000-8000-000000000000/aide/2/backend'
-    assert relay.tokens == [TOKEN]
-
-
 def test_a_request_is_an_event_and_its_reply_an_answer(runtime, relay):
+    assert relay.path == '/v2/workspaces/00000000-0000-4000-8000-000000000000/aide/2/backend'
     app = App(relay)
     key = app.ask('hello', {'app': {'id': 'lmms'}, 'volume': 0.25})
     event = runtime.event('aide.request')
@@ -97,13 +96,6 @@ def test_a_request_is_an_event_and_its_reply_an_answer(runtime, relay):
     done = runtime.act('aide.reply', app=app.id, id=key, ok=True, body_json='{"chat":{"thread":"t"}}')
     assert runtime.outcome(done)['status'] == 'succeeded'
     assert app.hear(lambda m: True) == {'jsonrpc': '2.0', 'id': key, 'result': {'chat': {'thread': 't'}}}
-
-
-def test_a_method_the_protocol_gains_reaches_the_coglet(runtime, app):
-    key = app.ask('future.method')
-    assert runtime.event('aide.request')['method'] == 'future.method'
-    runtime.act('aide.reply', app=app.id, id=key, ok=False, body_json='{"code":-32000,"message":"no"}')
-    assert app.hear(lambda m: m['id'] == key)['error']['message'] == 'no'
 
 
 @pytest.mark.parametrize('name,params', [
@@ -170,8 +162,10 @@ def test_a_call_expires_at_its_deadline_and_a_late_answer_is_dropped(runtime, ap
     key = app.hear(lambda m: True)['id']
     assert runtime.outcome(action)['status'] == 'expired'
     app.answer(key, result=1)
-    app.ask('ping')
-    runtime.event('aide.request')
+    ping = app.ask('a.later.method')
+    assert runtime.event('aide.request')['method'] == 'a.later.method'
+    runtime.act('aide.reply', app=app.id, id=ping, ok=False, body_json='{"code":-32000,"message":"no"}')
+    assert app.hear(lambda m: m['id'] == ping)['error']['message'] == 'no'
     assert not any(f['type'] == 'event' and f['body']['kind'] == 'action.outcome' for f in runtime.frames)
 
 
@@ -179,7 +173,7 @@ def test_bad_arguments_and_oversize_frames(runtime, app):
     assert runtime.act('aide.act', app=app.id, params_json='{') == 'invalid_argument'
     assert runtime.act('aide.act', app=app.id, params_json='NaN') == 'invalid_argument'
     assert runtime.act('aide.act', app='nobody', params_json='{}') == 'not_found'
-    key = app.ask('chat.send', {'text': 'x' * 1_000_001})
+    key = app.ask('chat.send', {'text': 'x' * 262_144})
     for _ in range(100):
         runtime.turn()
         time.sleep(0.005)
@@ -195,16 +189,80 @@ def test_malformed_frames_are_dropped_and_the_link_lives(runtime, relay, app):
     assert runtime.event('aide.request')['id'] == key
 
 
-def test_a_flood_waits_for_the_runtime(runtime, app):
+def hold(runtime, count):
+    """Let `count` events pile up, as they do while the coglet is busy."""
     runtime.surface.backlog = BACKLOG
-    for i in range(300):
-        app.ask('sense', {'seq': i})
-    for _ in range(50):
+    runtime.surface.tick = lambda: None
+    end = time.monotonic() + 10
+    while sum(map(len, runtime.surface.waiting.values())) < count and time.monotonic() < end:
         runtime.turn()
         time.sleep(0.005)
-    assert not any(f['type'] == 'event' and f['body']['kind'] == 'aide.sense' for f in runtime.frames)
+    runtime.turn()
+    assert not any(f['type'] == 'event' and f['body']['kind'].startswith('aide.') for f in runtime.frames)
+
+
+def test_a_busy_app_does_not_hold_up_another_and_its_own_events_stay_in_order(runtime, relay, app):
+    other = App(relay)
+    for i in range(300):
+        app.ask('sense', {'sensor': 'transport', 'seq': i, 'value': i})
+    for i in range(3):
+        app.ask('sense', {'sensor': 'user_action', 'seq': i, 'events': [i]})
+    asked, others = app.ask('chat.history'), other.ask('hello')
+    hold(runtime, 6)
     runtime.surface.backlog = 0
-    assert [json.loads(runtime.event('aide.sense')['params_json'])['seq'] for _ in range(300)] == list(range(300))
+    runtime.turn()
+    events = [f['body']['payload'] for f in runtime.frames if f['type'] == 'event']
+    assert events[1]['id'] == others and events[-1]['id'] == asked
+    readings = [json.loads(e['params_json']) for e in events[:1] + events[2:-1]]
+    assert [(r['sensor'], r['seq']) for r in readings] == [
+        ('transport', 299), ('user_action', 0), ('user_action', 1), ('user_action', 2)]
+
+
+def test_a_message_from_an_app_that_left_is_still_delivered(runtime, app):
+    app.ask('sense', {'sensor': 'transport', 'seq': 1, 'value': 1})
+    key = app.ask('chat.send', {'text': 'goodbye'})
+    app.close()
+    hold(runtime, 2)
+    runtime.surface.backlog = 0
+    runtime.turn()
+    events = [f['body'] for f in runtime.frames if f['type'] == 'event']
+    assert [e['kind'] for e in events] == ['aide.request', 'aide.closed'] and events[0]['payload']['id'] == key
+
+
+def test_more_requests_than_can_wait_are_refused_as_busy(runtime, app):
+    for _ in range(WAITING + 1):
+        key = app.ask('chat.history')
+    hold(runtime, WAITING)
+    assert app.hear(lambda m: m['id'] == key)['error']['data']['code'] == 'busy'
+
+
+def test_a_relay_that_is_stopped_while_dialling_never_binds(bootstrap, relay, monkeypatch):
+    dialled = threading.Event()
+
+    def slow(*args, **options):
+        dialled.set()
+        time.sleep(0.3)
+        return connect(*args, **options)
+    monkeypatch.setattr('coglet_aide.relay.connect', slow)
+    late = Relay(bootstrap, read_bootstrap(bootstrap)[0])
+    assert dialled.wait(5)
+    late.stop()
+    time.sleep(0.8)
+    assert relay.tokens == []
+
+
+def test_only_allowed_operations_are_granted(tmp_path, bootstrap, relay):
+    with pytest.raises(ValueError, match='aide.atc'):
+        Runtime(tmp_path, bootstrap, allow=['aide.atc'])
+    runtime = Runtime(tmp_path, bootstrap, allow=['aide.request', 'aide.reply'])
+    assert runtime.until(lambda f: f['type'] == 'grants')['entries'][0]['operations'] == ['aide.reply', 'aide.request']
+    app = App(relay)
+    assert relay.bound.wait(5)
+    app.ask('hello')
+    runtime.event('aide.request')
+    assert runtime.act('aide.act', app=app.id, params_json='{}') == 'permission_denied'
+    runtime.surface.leave()
+    runtime.surface.close()
 
 
 def test_a_refused_credential_is_tried_again_and_can_be_rotated(tmp_path, bootstrap, relay):

@@ -99,10 +99,11 @@ def test_an_app_talks_to_a_coglet_that_uses_its_actuator(cogent, relay):
     assert subscribe['params'] == {'sensor': 'transport'}
     app.answer(subscribe['id'], result={'interval_ms': 250})
     app.ask('sense', {'sensor': 'transport', 'seq': 1, 'value': {'bar': 12.5}})
-    app.hear(says('saw: {"sensor":"transport","seq":1,"value":{"bar":12.5}}'))
+    app.ask('chat.send', {'text': '/see transport'})
+    app.hear(says('saw: {"bar":12.5}'))
 
     sent = app.ask('chat.send', {'text': '/act set_control {"control":"master.volume","value":0.8}'})
-    assert app.hear(lambda m: m['id'] == sent)['result'] == {'thread': 'main', 'seq': 2}
+    assert app.hear(lambda m: m['id'] == sent)['result'] == {'thread': 'main', 'seq': 3}
     act = app.hear(lambda m: m.get('method') == 'act')
     assert act['params'] == {'actuator': 'set_control', 'args': {'control': 'master.volume', 'value': 0.8}}
     app.answer(act['id'], result={'result': 0.8})
@@ -110,7 +111,7 @@ def test_an_app_talks_to_a_coglet_that_uses_its_actuator(cogent, relay):
 
     # The same request again is the same message, not a second one.
     app.ask('chat.send', {'text': 'ignored'}, key=sent)
-    assert app.hear(lambda m: m['id'] == sent)['result']['seq'] == 2
+    assert app.hear(lambda m: m['id'] == sent)['result']['seq'] == 3
 
 
 def test_the_conversation_survives_a_restart_of_the_runtime(cogent, relay):
@@ -132,3 +133,25 @@ def test_the_conversation_survives_a_restart_of_the_runtime(cogent, relay):
     assert app.hear(lambda m: m['id'] == hello)['result']['chat']['last_seq'] == 2
     history = app.ask('chat.history', {'after_seq': 1})
     assert [m['text'] for m in app.hear(lambda m: m['id'] == history)['result']['messages']] == ['echo: hi']
+
+
+def test_one_app_cannot_take_the_cogent_from_another(cogent, relay):
+    assert relay.bound.wait(30)
+    other, app = App(relay), App(relay)
+    link = relay.backend
+
+    def answered(asker, key):
+        while True:
+            to, message = relay.next(60)
+            if to == asker.id and message.get('id') == key:
+                return message
+
+    # As large as the runtime takes, then too large for it.
+    assert 'result' in answered(app, app.ask('hello', {'app': {'id': 'lmms'}, 'pad': '"' * 130_000}))
+    refused = answered(app, app.ask('chat.send', {'text': 'hi', 'context': 'x' * 270_000}))
+    assert refused['error']['data']['code'] == 'too_large'
+    # Readings faster than the coglet can use them.
+    for i in range(400):
+        app.ask('sense', {'sensor': 's0', 'seq': i, 'value': i})
+    answered(other, other.ask('chat.history', {'after_seq': 1_000_000}))
+    assert relay.backend is link and relay.bound.is_set()

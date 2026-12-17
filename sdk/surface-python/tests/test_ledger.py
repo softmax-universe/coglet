@@ -1,7 +1,6 @@
 import os
 import stat
 import pytest
-from coglet_surface.ledger import Ledger
 from coglet_surface.surface import Surface, ProtocolError
 from test_surface import SURFACE, COGLET, make_surface, act
 
@@ -40,11 +39,3 @@ def test_atomic_invalid_grants_do_not_revoke_or_change_epoch(tmp_path):
         assert surface._get('epoch') == 1
     assert act(surface)[0]['body']['accepted'] is True
     surface.close()
-
-
-def test_open_actions_are_found_without_scanning_receipts(tmp_path):
-    ledger = Ledger(tmp_path / 'ledger', 'surface:' + 'a' * 64, True)
-    plan = ledger.db.execute('EXPLAIN QUERY PLAN SELECT coglet,id,envelope,receipt FROM actions '
-                             'WHERE outcome IS NULL').fetchall()
-    ledger.close()
-    assert 'open_actions' in plan[0][-1]

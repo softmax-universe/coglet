@@ -18,7 +18,8 @@ The operations are fixed and pinned in
 [aide.catalog.v1.json](../../spec/products/aide/aide.catalog.v1.json), generated from
 [aide.cddl](../../spec/products/aide/aide.cddl) by `spec/tests/build_aide.py`. An app's own sensors and
 actuators are data inside them, so a new app or a changed registration needs no new catalog. JSON
-travels as text, at most 1,000,000 bytes, because the coglet wire profile has no floats.
+travels as text, because the coglet wire profile has no floats: at most 261,000 bytes to the coglet in an event,
+and 1,000,000 otherwise. A larger request is answered `too_large` for the coglet.
 
 | Operation | Kind | Carries |
 | --- | --- | --- |
@@ -34,11 +35,17 @@ travels as text, at most 1,000,000 bytes, because the coglet wire profile has no
 A call *succeeds* when the app answered, even with a refusal (`ok: false`). It fails as `unavailable`
 when it could not be sent or the app left first. In the second case the app may have acted.
 
+While the coglet is busy its events wait in the adapter. Apps take turns, and each app's events stay in order. Of a
+sensor's `value` readings only the newest waits; its `events` readings all do. At 64 waiting events for one app,
+further readings are missed (the sensor's `seq` shows it) and further requests are answered `busy`.
+
 ## What the coglet must do
 
 - Answer an unknown `aide.request` method with the `unsupported` error.
 - Treat a repeated request `id` as the same request, on any connection.
 - Take each `hello` as replacing that app's last one, and subscribe again after it.
+- Give up on its own calls after a while. If the adapter or the runtime restarts first, no outcome comes.
+- Make at most 64 calls at a time. The rest are rejected as `resource_exhausted`.
 - Not rely on `aide.closed` after its own runtime was down. An action for an app that has gone, or has not
   been heard from on this relay connection, is rejected as `not_found`.
 
@@ -57,15 +64,17 @@ uv run --project surfaces/aide coglet-aide --socket RUN/link/control --binding B
 ```
 
 `WORKSPACE.json` is the file Softmax writes into a workspace: `{workspace_id, credential, platform_url}`. The
-file is read again for each connection, so the credential can be rotated. Both processes run as one user. To
-narrow what the coglet may do, leave operations out of `required_capabilities` in its manifest.
+file is read again for each connection, so the credential can be rotated. Both processes run as one user.
+
+The coglet may use every operation unless `--allow` names the only ones it may, as in
+`--allow aide.request --allow aide.reply`. Its manifest's `required_capabilities` is what it needs, not a limit.
 
 The adapter is in the workspace only while the runtime is connected, so apps see the cogent as absent
 during a restart and say `hello` again afterwards. Remove a stale control socket before restarting `cogletd`.
 
 ## Limits
 
-- **One permission for all of an app's actuators.** A manifest says whether the coglet may use `aide.act`, not
+- **One permission for all of an app's actuators.** `--allow` says whether the coglet may use `aide.act`, not
   which actuators.
 - **The workspace's owner only.** A bootstrap with `frontend_bindings`, which tell several people's connections
   apart, is refused.

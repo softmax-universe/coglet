@@ -135,6 +135,20 @@
       "fields": [],
       "op": "record"
     },
+    "aide-event-json": {
+      "items": [
+        {
+          "name": "tstr",
+          "op": "primitive"
+        },
+        {
+          "max": 261000,
+          "min": 1,
+          "op": "size"
+        }
+      ],
+      "op": "intersection"
+    },
     "aide-id": {
       "items": [
         {
@@ -265,7 +279,7 @@
           "name": "params_json",
           "optional": false,
           "type": {
-            "name": "aide-json",
+            "name": "aide-event-json",
             "op": "ref"
           }
         }
@@ -286,7 +300,7 @@
           "name": "params_json",
           "optional": false,
           "type": {
-            "name": "aide-json",
+            "name": "aide-event-json",
             "op": "ref"
           }
         }
