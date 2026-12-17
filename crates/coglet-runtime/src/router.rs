@@ -67,6 +67,50 @@ impl Router {
         Ok(())
     }
 
+    /// Drain up to `max_events` from the runtime arrival `Router` directly into
+    /// `mail_router`, destructuring and queueing each event in its target local
+    /// mailbox and stopping without loss if a target mailbox reaches capacity.
+    pub fn drain_into_mail_router(
+        &mut self,
+        mail_router: &mut crate::mail_routing::CogletMailRouter,
+        max_events: usize,
+    ) -> Result<Vec<crate::mail_routing::DrainedMailEntry>> {
+        if max_events == 0 {
+            return Err("max_events must be positive".into());
+        }
+        let limit = max_events.min(self.queue.len());
+        let mut routed = Vec::with_capacity(limit);
+        for _ in 0..limit {
+            let Some((ordinal, raw)) = self.queue.front() else {
+                break;
+            };
+            let ordinal = *ordinal;
+            let typed =
+                match crate::cbor(raw).and_then(|bytes| coglet_types::Event::from_cbor(&bytes)) {
+                    Ok(ev) => ev,
+                    Err(e) => {
+                        if routed.is_empty() {
+                            return Err(e);
+                        }
+                        break;
+                    }
+                };
+            match mail_router.route_and_destructure_local(typed) {
+                Ok((target, bindings)) => {
+                    self.queue.pop_front();
+                    routed.push((ordinal, target, bindings));
+                }
+                Err(e) => {
+                    if routed.is_empty() {
+                        return Err(e);
+                    }
+                    break;
+                }
+            }
+        }
+        Ok(routed)
+    }
+
     pub(crate) fn validate_recovered(&self) -> Result<()> {
         if self.capacity == 0 || self.queue.len() > self.capacity {
             return Err("invalid recovered router capacity".into());
