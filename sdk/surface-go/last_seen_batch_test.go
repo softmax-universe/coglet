@@ -35,7 +35,7 @@ func ExampleLastSeenTable_ObserveBatch() {
 func cloneLastSeen(t LastSeenTable) LastSeenTable {
 	c := LastSeenTable{nowMS: t.nowMS}
 	if t.rows != nil {
-		c.rows = make(map[lastSeenKey]lastSeenRow, len(t.rows))
+		c.rows = make(map[lastSeenKey]string, len(t.rows))
 		for k, v := range t.rows {
 			c.rows[k] = v
 		}
