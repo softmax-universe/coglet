@@ -133,7 +133,8 @@ impl CogletMailRouter {
         })
     }
 
-    /// Number of acknowledged events for this mailbox, retained across removal.
+    /// Monotonic acknowledgement token: consumption advances by count and
+    /// worker retirement reserves one extra epoch. Retained across name reuse.
     pub fn local_offset(&self, target: &RouteTarget) -> u64 {
         self.consumed.get(&target.to_erlang()).copied().unwrap_or(0)
     }
@@ -245,9 +246,23 @@ impl CogletMailRouter {
     }
 
     pub fn unregister_local_worker(&mut self, worker_id: &str) -> Result<Vec<Event>, String> {
-        let Some(queue) = self.local_workers.remove(worker_id) else {
-            return Err(format!("unknown local worker {worker_id:?}"));
-        };
+        let queue = self
+            .local_workers
+            .get(worker_id)
+            .ok_or_else(|| format!("unknown local worker {worker_id:?}"))?;
+        // Never hand unacknowledged custody back as an ephemeral return value.
+        if !queue.is_empty() {
+            return Err("local worker mailbox must be acknowledged before removal".into());
+        }
+        // Reserve an acknowledgement epoch even for an empty mailbox. A removed
+        // worker name may be reused, but old offset tokens must never be reused.
+        let target = RouteTarget::Worker(worker_id.to_owned());
+        let retired = self
+            .local_offset(&target)
+            .checked_add(1)
+            .ok_or("local offset exhausted")?;
+        self.consumed.insert(target.to_erlang(), retired);
+        let queue = self.local_workers.remove(worker_id).unwrap();
         self.worker_policies.remove(worker_id);
         self.worker_subtables.remove(worker_id);
         self.supervisor_table = self.supervisor_table.scrub_worker(worker_id);
@@ -615,7 +630,7 @@ impl CogletMailRouter {
             return Ok(());
         }
         if self.hub_table_shadow.revision_sha256() == committed_revision {
-            self.pending_hub_table = None;
+            // Delayed duplicate ACKs cannot discard a newer staged candidate.
             return Ok(());
         }
         Err(format!(

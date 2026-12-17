@@ -491,3 +491,62 @@ fn fenced_attempt_recovery_preserves_worker_mail_and_offsets() {
     let mut service = RuntimeService::open(&wal, &setup, 16).unwrap();
     assert_eq!(service.consume_local(&target, 1, 1).unwrap()[0].seq, 2);
 }
+#[test]
+fn duplicate_hub_ack_keeps_newer_candidate() {
+    let mut router = CogletMailRouter::new(format!("coglet:{}", hex64('3'))).unwrap();
+    let a = router.hub_table_shadow().revision_sha256();
+    let (_, b) = router
+        .stage_hub_routing_replace(
+            "receive {metrics, *} -> self; Msg -> self end",
+            &"1".repeat(32),
+            100,
+            &"2".repeat(32),
+        )
+        .unwrap();
+    router.ack_hub_routing(&a).unwrap();
+    assert!(router.pending_hub_table().is_some());
+    router.ack_hub_routing(&b).unwrap();
+    assert_eq!(router.hub_table_shadow().revision_sha256(), b);
+}
+
+#[test]
+fn worker_removal_refuses_pending_custody_and_fences_name_reuse() {
+    use coglet_runtime::{RuntimeService, mail_routing::table_revision};
+    let dir = tempfile::tempdir().unwrap();
+    let wal = dir.path().join("mail.wal");
+    let setup = setup();
+    let target = RouteTarget::Worker("alpha".into());
+    let mut service = RuntimeService::open(&wal, &setup, 8).unwrap();
+    configure(&mut service);
+    let ev = json!({"source": format!("surface:{}", hex64('9')), "seq":1,
+        "kind":"metrics.cpu", "logical_time":10, "payload":{}, "correlation_id":"a".repeat(32)});
+    service.enqueue(ev.clone()).unwrap();
+    assert!(
+        service
+            .update_mail_routing(|r| r.unregister_local_worker("alpha"))
+            .is_err()
+    );
+    assert_eq!(
+        service
+            .mail_routing()
+            .unwrap()
+            .queue_len_local(&target)
+            .unwrap(),
+        1
+    );
+    service.consume_local(&target, 0, 1).unwrap();
+    service
+        .update_mail_routing(|r| r.unregister_local_worker("alpha"))
+        .unwrap();
+    drop(service);
+    let mut service = RuntimeService::open(&wal, &setup, 8).unwrap();
+    configure(&mut service);
+    service.enqueue(ev).unwrap();
+    assert!(service.consume_local(&target, 1, 1).is_err());
+    assert_eq!(service.mail_routing().unwrap().local_offset(&target), 2);
+    assert_eq!(service.consume_local(&target, 2, 1).unwrap().len(), 1);
+    assert_eq!(
+        table_revision(service.mail_routing().unwrap().supervisor_table()).len(),
+        64
+    );
+}
