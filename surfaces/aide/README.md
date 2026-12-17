@@ -85,8 +85,6 @@ during a restart and say `hello` again afterwards. Remove a stale control socket
 ## Checks
 
 ```sh
-cd surfaces/aide && uv run --locked pytest   # the adapter against a stand-in relay
-bash surfaces/aide/check-native.sh           # an app, the adapter, cogletd and a compiled coglet
+cd surfaces/aide && uv run --locked pytest   # against a stand-in for Softmax's relay
+bash surfaces/aide/check-native.sh           # the same, with cogletd and a compiled coglet
 ```
-
-Neither reaches Softmax. The stand-in relay is written from the protocol document.

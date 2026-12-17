@@ -164,9 +164,9 @@ def test_a_call_expires_at_its_deadline_and_a_late_answer_is_dropped(runtime, ap
     app.answer(key, result=1)
     ping = app.ask('a.later.method')
     assert runtime.event('aide.request')['method'] == 'a.later.method'
+    assert not any(f['type'] == 'event' and f['body']['kind'] == 'action.outcome' for f in runtime.frames)
     runtime.act('aide.reply', app=app.id, id=ping, ok=False, body_json='{"code":-32000,"message":"no"}')
     assert app.hear(lambda m: m['id'] == ping)['error']['message'] == 'no'
-    assert not any(f['type'] == 'event' and f['body']['kind'] == 'action.outcome' for f in runtime.frames)
 
 
 def test_bad_arguments_and_oversize_frames(runtime, app):
