@@ -217,6 +217,25 @@ fn receipt_sampled_before_another_links_commit_is_retried_under_a_fresh_clock() 
 }
 
 #[test]
+fn rejection_sampled_before_another_links_commit_is_made_at_the_committed_boundary() {
+    let (_dir, service, expression, _clock) = fixture_with_subscription(true);
+    let observation = observation_session(&service);
+    let mut locked = service.lock().unwrap();
+    locked.refresh_execution_source(&expression, 0).unwrap();
+    locked.refresh_execution_source(&observation, 0).unwrap();
+    drop(locked);
+    RuntimeService::run_native(&service, &expression, 0).unwrap();
+    let mut locked = service.lock().unwrap();
+    let action = locked.state.runtime.pending_actions["4".repeat(32).as_str()].clone();
+    locked.state.runtime.time = 60;
+    // The pump has no retry of its own: an error here ends the link.
+    locked
+        .reject_action(&action, 0, "deadline_exceeded")
+        .unwrap();
+    assert_eq!(locked.state.runtime.time, 60);
+}
+
+#[test]
 fn pump_sampled_before_another_links_commit_steps_at_the_committed_boundary() {
     let (_dir, service, expression, clock) = fixture_with_subscription(true);
     let observation = observation_session(&service);

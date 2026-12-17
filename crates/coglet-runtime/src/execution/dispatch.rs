@@ -315,6 +315,9 @@ impl RuntimeService {
     }
     pub(super) fn reject_action(&mut self, action: &Value, now: u64, code: &str) -> Result<()> {
         let mut next = self.state.clone();
+        // The runtime's own verdict, and the pump that asks for it has no retry:
+        // a sample that another link's commit overtook is stamped at that commit.
+        let now = now.max(next.runtime.time);
         let payload = json!({"id":action["id"],"correlation_id":action["correlation_id"],"accepted":false,
             "error":{"code":code,"message":"Runtime dispatch refused","retryable":false}});
         let event = json!({"source":action["coglet"],"kind":"runtime.action_rejected",
