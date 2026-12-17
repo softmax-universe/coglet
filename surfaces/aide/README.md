@@ -31,13 +31,12 @@ and 1,000,000 otherwise. A larger request is answered `too_large` for the coglet
 | `aide.act`, `aide.pull`, `aide.subscribe`, `aide.unsubscribe` | action | The same, as a call. The outcome is `{ok, body_json}`: the app's result, or its JSON-RPC error. |
 
 `app` is the relay's id for one connection. An app that reconnects gets a new one.
-
 A call *succeeds* when the app answered, even with a refusal (`ok: false`). It fails as `unavailable`
 when it could not be sent or the app left first. In the second case the app may have acted.
 
-While the coglet is busy its events wait in the adapter. Apps take turns, and each app's events stay in order. Of a
-sensor's `value` readings only the newest waits; its `events` readings all do. At 64 waiting events for one app,
-further readings are missed (the sensor's `seq` shows it) and further requests are answered `busy`.
+While the coglet is busy, events wait in the adapter. Apps take turns, and each app's events stay in order, except
+that of a sensor's `value` readings only the newest waits, in the place of the one before. At 64 waiting events for
+one app, further readings are missed (the sensor's `seq` shows it) and further requests are answered `busy`.
 
 ## What the coglet must do
 
@@ -66,16 +65,16 @@ uv run --project surfaces/aide coglet-aide --socket RUN/link/control --binding B
 `WORKSPACE.json` is the file Softmax writes into a workspace: `{workspace_id, credential, platform_url}`. The
 file is read again for each connection, so the credential can be rotated. Both processes run as one user.
 
-The coglet may use every operation unless `--allow` names the only ones it may, as in
-`--allow aide.request --allow aide.reply`. Its manifest's `required_capabilities` is what it needs, not a limit.
+The coglet may use every operation unless `--allow` (repeatable) names the only ones it may. Allow all that its
+manifest requires or subscribes to, or the runtime never runs it while apps still see a cogent. The manifest itself
+is no limit.
 
 The adapter is in the workspace only while the runtime is connected, so apps see the cogent as absent
 during a restart and say `hello` again afterwards. Remove a stale control socket before restarting `cogletd`.
 
 ## Limits
 
-- **One permission for all of an app's actuators.** `--allow` says whether the coglet may use `aide.act`, not
-  which actuators.
+- **One permission for all of an app's actuators.** `--allow` covers `aide.act`, not single actuators.
 - **The workspace's owner only.** A bootstrap with `frontend_bindings`, which tell several people's connections
   apart, is refused.
 - **100,000 actions per ledger.** The SDK never discards a receipt. At the limit the link closes, and the adapter
@@ -84,7 +83,4 @@ during a restart and say `hello` again afterwards. Remove a stale control socket
 
 ## Checks
 
-```sh
-cd surfaces/aide && uv run --locked pytest   # against a stand-in for Softmax's relay
-bash surfaces/aide/check-native.sh           # the same, with cogletd and a compiled coglet
-```
+`uv run --locked pytest` here uses a stand-in for Softmax's relay. `check-native.sh` adds `cogletd` and a compiled coglet.

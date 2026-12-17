@@ -236,6 +236,21 @@ def test_more_requests_than_can_wait_are_refused_as_busy(runtime, app):
     assert app.hear(lambda m: m['id'] == key)['error']['data']['code'] == 'busy'
 
 
+def test_a_relay_that_stops_reading_is_survived_then_given_up(runtime, relay, app, monkeypatch):
+    link, stuck = relay.backend, threading.Event()
+    monkeypatch.setattr(runtime.surface.relay.socket, 'send', lambda text: stuck.wait(20))
+    runtime.surface.backlog = BACKLOG
+    for _ in range(1000):   # More refusals than can be queued.
+        app.ask('chat.history')
+        runtime.surface.poll()
+    assert runtime.surface.relay.outgoing.full() and relay.backend is link
+    monkeypatch.setattr('coglet_aide.relay.STALLED', 0)
+    runtime.surface.poll()
+    runtime.surface.poll()
+    stuck.set()
+    runtime.until(lambda f: relay.backend is not link)
+
+
 def test_a_relay_that_is_stopped_while_dialling_never_binds(bootstrap, relay, monkeypatch):
     dialled = threading.Event()
 
@@ -256,11 +271,7 @@ def test_only_allowed_operations_are_granted(tmp_path, bootstrap, relay):
         Runtime(tmp_path, bootstrap, allow=['aide.atc'])
     runtime = Runtime(tmp_path, bootstrap, allow=['aide.request', 'aide.reply'])
     assert runtime.until(lambda f: f['type'] == 'grants')['entries'][0]['operations'] == ['aide.reply', 'aide.request']
-    app = App(relay)
-    assert relay.bound.wait(5)
-    app.ask('hello')
-    runtime.event('aide.request')
-    assert runtime.act('aide.act', app=app.id, params_json='{}') == 'permission_denied'
+    assert runtime.act('aide.act', app='any', params_json='{}') == 'permission_denied'
     runtime.surface.leave()
     runtime.surface.close()
 

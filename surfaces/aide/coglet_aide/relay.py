@@ -1,8 +1,10 @@
 """The cogent's outbound WebSocket to the AIDE 2 relay (softmax-universe/aide-sdk PROTOCOL.md)."""
+from contextlib import suppress
 import json
 import logging
 import queue
 import threading
+import time
 from pathlib import Path
 import socket as sockets
 from urllib.parse import urlsplit
@@ -15,6 +17,7 @@ log = logging.getLogger('coglet_aide')
 MAX_MESSAGE = 1_048_576
 MAX_FRAME = 8 * MAX_MESSAGE     # The relay rewrites an app's JSON, and may lengthen it, before we see it.
 QUEUED = 256
+STALLED = 20    # Seconds in one write before the relay is given up.
 
 
 def dumps(value):
@@ -48,6 +51,7 @@ class Relay:
         self.path, self.url, self.retry = path, url, retry
         self.socket = None              # Set while bound. The reader clears it, so it misses no message.
         self.outgoing = queue.Queue(QUEUED)
+        self.writing = None             # Since when the thread has been in one write.
         self.stopped = threading.Event()
         threading.Thread(target=self._run, daemon=True).start()
 
@@ -59,12 +63,18 @@ class Relay:
         """The next (app, message); (None, None) where a connection ended; None if there is nothing yet."""
         if self.socket is None:
             return None
+        since = self.writing
+        if since is not None and time.monotonic() - since > STALLED:
+            # The relay stopped reading, and the keepalive that would notice waits behind our write.
+            with suppress(OSError):     # It may have been shut already.
+                self.socket.socket.shutdown(sockets.SHUT_RDWR)
         try:
             frame = json.loads(self.socket.recv(timeout=0, decode=False))
             return frame['frontend_id'], dict(frame['message'])
         except TimeoutError:
             return None
-        except ConnectionClosed:
+        except ConnectionClosed as exc:
+            log.warning('AIDE relay: %s', exc)
             self.outgoing = queue.Queue(QUEUED)
             self.socket = None
             return None, None
@@ -79,8 +89,7 @@ class Relay:
         try:
             self.outgoing.put_nowait(f'{{"frontend_id":{dumps(app)},"message":{text}}}')
             return True
-        except queue.Full:  # The relay has stopped reading, and its keepalive waits behind our write.
-            self.socket.socket.shutdown(sockets.SHUT_RDWR)
+        except queue.Full:
             return False
 
     def _run(self):
@@ -109,6 +118,10 @@ class Relay:
             outgoing, self.socket = self.outgoing, socket
             while self.socket is socket and not self.stopped.is_set():
                 try:
-                    socket.send(outgoing.get(timeout=0.2))
+                    text = outgoing.get(timeout=0.2)
+                    self.writing = time.monotonic()
+                    socket.send(text)
                 except (queue.Empty, ConnectionClosed):
                     pass
+                finally:
+                    self.writing = None

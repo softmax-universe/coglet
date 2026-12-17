@@ -251,3 +251,30 @@ def test_serve_finishes_a_burst_larger_than_its_output_queue(tmp_path):
         surface.close()
         server.close()
     assert [(int(o['id'], 16), o['status']) for o in outcomes] == [(i, 'succeeded') for i in range(300)]
+
+
+def test_serve_keeps_a_slow_peer_that_still_sends_health(tmp_path, monkeypatch):
+    import coglet_surface.transport as transport
+    from test_surface import SURFACE, COGLET, CID
+    client, server = socket.socketpair()
+    now = [0]
+    surface = Surface(SURFACE, {COGLET}, tmp_path / 'ledger', create=True, clock=lambda: now[0], stop=lambda: None)
+    health = encode(WIRE, dict(type='health', body=dict(state='ready', clock=0, pending=0, correlation_id=CID)))
+    client.sendall(frame(encode(WIRE, dict(type='hello_reply', body=dict(
+        selection={'version': '0.1'}, correlation_id=CID)))))
+    original = transport.Output.consume
+
+    def consume(output, count):
+        original(output, count)
+        if surface.state == 'ready':    # The peer takes a second over each frame, with 100 more behind it.
+            while len(output.frames) < 100:
+                output.append(health, surface.revocation)
+            now[0] += 1_000_000
+            client.sendall(frame(health))
+            if now[0] == 10_000_000:
+                surface.disconnect()
+    monkeypatch.setattr(transport.Output, 'consume', consume)
+    with client, server:
+        serve(surface, server.fileno(), server.fileno(), hello_id=CID)
+    surface.close()
+    assert now[0] == 10_000_000

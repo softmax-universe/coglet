@@ -55,7 +55,7 @@ class AideSurface(Surface):
         if unknown := set(allow or ()) - set(operations):
             self.close()
             raise ValueError(f'unknown operations: {sorted(unknown)}')
-        for op in allow or operations:
+        for op in set(allow or operations):
             binding = operations[op]
             self.register(Operation(op, binding['entry'], binding['direction'], binding['input'],
                                     binding.get('output'), (), self._prepare,

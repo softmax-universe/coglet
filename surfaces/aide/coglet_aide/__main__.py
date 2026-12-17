@@ -11,7 +11,7 @@ import sys
 import time
 
 from coglet_surface import ProtocolError, serve
-from coglet_surface.transport import authenticate
+from coglet_surface.transport import UnixListener
 
 from .relay import Relay, bootstrap, log
 from .surface import AideSurface
@@ -38,7 +38,7 @@ def main(argv=None):
             try:
                 with socket.socket(socket.AF_UNIX) as link:
                     link.connect(str(args.socket))
-                    authenticate(link, runtime_uid=os.getuid())
+                    UnixListener.authenticate(link, os.getuid())
                     serve(surface, link.fileno(), link.fileno(), configured=surface.configured, poll=surface.poll)
                 log.warning('the runtime closed the link')
             except (ConnectionError, FileNotFoundError, ProtocolError) as exc:
