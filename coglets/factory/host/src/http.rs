@@ -82,7 +82,9 @@ impl HttpKanban {
             || self.gateway.is_empty()
             || self.assignee.is_empty()
         {
-            return Err(AdapterError::Invalid(
+            // Missing deployment configuration is not a malformed task or proof
+            // of worker failure; retain the outbox for operator configuration.
+            return Err(AdapterError::Conflict(
                 "Board, enrolled gateway bearer, gateway and assignee are required".into(),
             ));
         }
