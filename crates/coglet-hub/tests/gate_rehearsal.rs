@@ -22,6 +22,9 @@ fn corpus(code: &[u8]) -> Episode {
     corpus_with_files(code, json!({}))
 }
 fn corpus_with_files(code: &[u8], files: Value) -> Episode {
+    corpus_with_pool(code, files, 8_388_608, None)
+}
+fn corpus_with_pool(code: &[u8], files: Value, pool: u32, pages: Option<u64>) -> Episode {
     let cases: Value = serde_json::from_str(include_str!(
         "../../../conformance/abi/executable-archive.json"
     ))
@@ -45,6 +48,9 @@ fn corpus_with_files(code: &[u8], files: Value) -> Episode {
     if code.len() > 100_000 {
         manifest["budgets"]["memory_pages"] = json!(256);
         manifest["budgets"]["compute"] = json!(100_000_000);
+    }
+    if let Some(pages) = pages {
+        manifest["budgets"]["memory_pages"] = json!(pages);
     }
     let mut setup = json!({"manifest":manifest});
     for k in [
@@ -76,13 +82,8 @@ fn corpus_with_files(code: &[u8], files: Value) -> Episode {
         .unwrap()
         .extend(files.as_object().unwrap().clone());
     let mut runtime = Runtime::from_fixture(&setup).unwrap();
-    let mut engine = NativeEngine::new(
-        code.to_vec(),
-        &setup["manifest"]["budgets"],
-        8_388_608,
-        65_536,
-    )
-    .unwrap();
+    let mut engine =
+        NativeEngine::new(code.to_vec(), &setup["manifest"]["budgets"], pool, 65_536).unwrap();
     for step in 0..3 {
         let mut inputs = json!({});
         for k in [
@@ -385,6 +386,63 @@ fn counterfactual_runs_native_behavior_and_scores_changed_world() {
         &GateFailure::CounterfactualMismatch {
             id: "short-sensor".into()
         }
+    ));
+}
+// Reproduce product-sized module admission: the engine caps module bytes at
+// one quarter of its allocator pool, independently of guest linear memory.
+#[test]
+fn product_sized_replay_preserves_manifest_bounds() {
+    let mut code = wat::parse_str(
+        r#"(module
+        (memory (export "memory") 256 256)
+        (func (export "abi_alloc") (param i32) (result i32) i32.const 8192)
+        (func (export "handle") (param i32 i32 i64 i64 i64) (result i32) i32.const 0))"#,
+    )
+    .unwrap();
+    // A valid custom section models retained product metadata without changing
+    // execution, and deterministically crosses the old 2 MiB admission limit.
+    code.extend_from_slice(&[0, 0x81, 0x80, 0x80, 0x01, 0]);
+    code.resize(code.len() + 2 * 1024 * 1024, 0);
+    let budgets = json!({"compute":100_000_000,"memory_pages":256,"host_bytes":1_000_000,"wall_time_us":5_000_000,"max_events":16,"compute_mode":"wamr-2.4.3-fast-cumulative-v1"});
+    assert_eq!(
+        NativeEngine::new(code.clone(), &budgets, 8_388_608, 65_536)
+            .err()
+            .unwrap(),
+        "MemoryExhausted"
+    );
+    let episode = corpus_with_pool(&code, json!({}), 32 * 1024 * 1024, Some(256));
+    assert!(
+        episode.archive["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r["status"] == "committed")
+    );
+    let gate = Gate::new(vec![episode]).unwrap();
+    let evidence = gate.rehearse(&code, &prediction()).unwrap();
+    assert!(evidence.scorecard().passed(), "{:?}", evidence.scorecard());
+    assert!(matches!(
+        gate.admit_candidate(Candidate {
+            wasm: &code,
+            prediction: Some(&prediction()),
+            rehearsal: Some(&evidence),
+        }),
+        GateVerdict::Approved(_)
+    ));
+
+    // More allocator headroom is not permission to exceed linear-memory limits.
+    let small = wasm("i32.const 0");
+    let episode = corpus_with_pool(&small, json!({}), 32 * 1024 * 1024, Some(2));
+    let gate = Gate::new(vec![episode]).unwrap();
+    let evidence = gate.rehearse(&code, &prediction()).unwrap();
+    assert!(!evidence.scorecard().passed());
+    assert!(matches!(
+        gate.admit_candidate(Candidate {
+            wasm: &code,
+            prediction: Some(&prediction()),
+            rehearsal: Some(&evidence),
+        }),
+        GateVerdict::Rejected(_)
     ));
 }
 #[test]
