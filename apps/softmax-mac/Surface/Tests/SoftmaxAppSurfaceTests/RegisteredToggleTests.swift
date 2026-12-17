@@ -31,7 +31,7 @@ final class RegisteredToggleTests: XCTestCase {
         XCTAssertEqual(switches(try XCTUnwrap(window.contentView)).count, 1)
         XCTAssertEqual(control.accessibilityLabel(), "Launch at login")
         XCTAssertNotNil(control.accessibilityParent())
-        XCTAssertLessThanOrEqual(control.fittingSize.width, 40)
+        XCTAssertLessThanOrEqual(control.fittingSize.width, 54)
         XCTAssertTrue(control.accessibilityPerformPress())
         XCTAssertTrue(enabled, "The native accessibility action must use the same binding as user input")
         control.isEnabled = false

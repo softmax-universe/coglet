@@ -168,7 +168,6 @@ private struct InlineSettingsSwitch: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator($isOn) }
     func makeNSView(context: Context) -> NSSwitch {
         let view = Control()
-        view.controlSize = .mini
         view.target = context.coordinator
         view.action = #selector(Coordinator.changed(_:))
         return view
