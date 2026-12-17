@@ -127,11 +127,17 @@ async fn private_publication_tail_canary_resets_without_bytes_after_revocation()
             .await
             .unwrap();
         let bytes = positive.chunks.concat();
-        assert!(
-            bytes
-                .windows(TAIL_CANARY.len())
-                .any(|w| w == TAIL_CANARY.as_bytes())
-        );
+        // The durable tail is canonical JSONL with hex-encoded payloads, not
+        // raw file contents. Check the actual canary entry after decoding it.
+        let entries: Vec<Value> = std::str::from_utf8(&bytes)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert!(entries.iter().any(|entry| {
+            entry["path"] == "/logs/leak-canary"
+                && hex::decode(entry["hex"].as_str().unwrap()).unwrap() == TAIL_CANARY.as_bytes()
+        }));
         assert!(positive.terminal.get("result").is_some());
         f.wait_idle().await;
         let mut request = tail::tail_request(&f, 903, &f.owner, 0);
