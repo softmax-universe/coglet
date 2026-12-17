@@ -65,6 +65,30 @@ fn event_count(db: &Database) -> i64 {
 }
 
 #[test]
+fn invalid_create_is_terminal_and_redelivers_without_resubmission_after_reopen() {
+    let (root, mut db) = seed();
+    let mut host = FactoryHost::from_adapter(MockAdapter {
+        invalid_keys: vec![KEY.into()],
+        ..MockAdapter::default()
+    });
+    let batch = host.run(&mut db, 10).unwrap();
+    assert_eq!(batch.follow_ups.len(), 1);
+    assert_eq!(batch.follow_ups[0].kind, "task.failed");
+    assert_eq!(batch.follow_ups[0].note, "scripted invalid input");
+    assert_eq!(db.get_outbox(KEY).unwrap().unwrap().state, "failed");
+    assert!(db.get_binding(KEY).unwrap().is_none());
+    assert!(host.dispatcher().adapter.created.is_empty());
+    drop(db);
+    let mut db = Database::open(root.path(), OWNER).unwrap();
+    // A fresh adapter would accept create: durable refusal must prevent that.
+    let mut host = FactoryHost::from_adapter(MockAdapter::default());
+    let replay = host.run(&mut db, 11).unwrap();
+    assert_eq!(replay.follow_ups, batch.follow_ups);
+    assert!(host.dispatcher().adapter.created.is_empty());
+    assert_eq!(event_count(&db), 1);
+}
+
+#[test]
 fn dispatch_retry_same_idempotency_key() {
     let (_root, mut db) = seed();
     let mut host = FactoryHost::from_adapter(MockAdapter {

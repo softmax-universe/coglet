@@ -88,7 +88,7 @@ impl SignedSourceJob {
     }
 }
 fn bad() -> AdapterError {
-    AdapterError::Conflict("invalid signed source disclosure".into())
+    AdapterError::Invalid("invalid signed source disclosure".into())
 }
 fn closed(value: &Value, keys: &[&str]) -> Result<(), AdapterError> {
     let object = value.as_object().ok_or_else(bad)?;
