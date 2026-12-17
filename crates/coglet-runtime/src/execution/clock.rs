@@ -210,6 +210,15 @@ fn sample() -> Result<(String, u64)> {
 pub(crate) struct BrowserClockEpoch(ClockAnchor);
 
 impl RuntimeService {
+    /// The time of the last committed or staged write, which no later write may precede.
+    pub(crate) fn committed_time(&self) -> u64 {
+        self.state
+            .staged_boundary
+            .as_ref()
+            .map_or(self.state.runtime.time, |staged| {
+                staged.runtime.time.max(self.state.runtime.time)
+            })
+    }
     #[cfg(feature = "device")]
     pub(crate) fn browser_clock_epoch(&self) -> Result<BrowserClockEpoch> {
         self.supervised_clock_mapping()?;

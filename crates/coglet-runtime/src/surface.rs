@@ -466,6 +466,20 @@ impl SurfaceSession {
             .as_ref()
             .is_some_and(|catalog| catalog.is_extension_name(name))
     }
+    /// The time of what this link writes while it holds the commit gate. The
+    /// transport sampled its clock before the gate, and another link may have
+    /// written since: a write is never stamped before the one it follows.
+    fn gated_now(&self, sampled: u64) -> Result<u64> {
+        let Some(service) = &self.service else {
+            return Ok(sampled);
+        };
+        Ok(sampled.max(
+            service
+                .lock()
+                .map_err(|_| "runtime service poisoned")?
+                .committed_time(),
+        ))
+    }
     /// Native transport pump. Reconnect automatically reconciles saved IDs.
     pub fn pump_dispatch(&mut self, now: u64) -> Result<()> {
         if !self.negotiated || self.closed || self.input_pending {
@@ -492,6 +506,7 @@ impl SurfaceSession {
             Err(std::sync::TryLockError::WouldBlock) => return Ok(()),
             Err(_) => return Err("surface commit gate poisoned".into()),
         };
+        let now = self.gated_now(now)?;
         // Recovery owns the existing WAL writer outside this mutex. Keep the
         // socket reading valid health instead of trying to publish new durable
         // work from the old committed snapshot. No authority cutoff is renewed.
@@ -525,6 +540,7 @@ impl SurfaceSession {
             Err(std::sync::TryLockError::WouldBlock) => return Ok(()),
             Err(_) => return Err("surface commit gate poisoned".into()),
         };
+        let now = self.gated_now(now)?;
         #[cfg(feature = "native-engine")]
         {
             self.pump_guest_reads(now)?;
@@ -856,6 +872,12 @@ impl SurfaceSession {
         if now < self.runtime_clock {
             return Err("runtime clock rollback".into());
         }
+        // Health holds no gate and writes nothing.
+        let now = if _commit.is_some() {
+            self.gated_now(now)?
+        } else {
+            now
+        };
         if !self.negotiated {
             if kind != "hello" {
                 return Err("hello required".into());

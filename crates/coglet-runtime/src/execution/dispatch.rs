@@ -315,9 +315,6 @@ impl RuntimeService {
     }
     pub(super) fn reject_action(&mut self, action: &Value, now: u64, code: &str) -> Result<()> {
         let mut next = self.state.clone();
-        // The runtime's own verdict, and the pump that asks for it has no retry:
-        // a sample that another link's commit overtook is stamped at that commit.
-        let now = now.max(next.runtime.time);
         let payload = json!({"id":action["id"],"correlation_id":action["correlation_id"],"accepted":false,
             "error":{"code":code,"message":"Runtime dispatch refused","retryable":false}});
         let event = json!({"source":action["coglet"],"kind":"runtime.action_rejected",
@@ -355,13 +352,8 @@ impl RuntimeService {
         if next.runtime.unresolved_attempt.is_some() {
             return Err("terminal receipt deferred until attempt reconciliation".into());
         }
-        if next.runtime.sealed {
-            return Err("cannot materialize terminal in sealed segment".into());
-        }
-        if now < next.runtime.time {
-            // Another link committed after this one sampled the clock. Nothing is
-            // staged yet, so the same bytes can come again under a fresh sample.
-            return Err(crate::surface::OBSERVATION_BACKPRESSURE.into());
+        if next.runtime.sealed || now < next.runtime.time {
+            return Err("cannot materialize terminal in sealed/past segment".into());
         }
         let mut staged = next
             .staged_boundary

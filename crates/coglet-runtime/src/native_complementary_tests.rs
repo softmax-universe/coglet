@@ -187,10 +187,11 @@ fn other_source_accept_and_outcome_are_backpressured_during_native_guest() {
     );
 }
 
-/// Each link samples the clock before it waits for the coordinator, so another
-/// link may commit a later boundary first.
+/// Each link samples its clock before it holds the commit gate, so another
+/// link may write at a later time first. What the late link then writes is
+/// stamped at that write, not before it.
 #[test]
-fn receipt_sampled_before_another_links_commit_is_retried_under_a_fresh_clock() {
+fn receipt_sampled_before_another_links_commit_is_stamped_at_that_commit() {
     let (_dir, service, mut expression, _clock) = fixture_with_subscription(true);
     let observation = observation_session(&service);
     {
@@ -206,33 +207,23 @@ fn receipt_sampled_before_another_links_commit_is_retried_under_a_fresh_clock() 
         locked.state.runtime.time = 60;
     }
     let reject = cbor(&json!({"type":"accept","body":{"id":id,"correlation_id":id,"accepted":false,"error":{"code":"permission_denied","message":"revoked","retryable":false}}})).unwrap();
-    assert_eq!(expression.send(&reject, 0), 1, "a late sample is retryable");
+    assert_eq!(expression.send(&reject, 0), 0);
     assert!(!expression.is_closed());
-    let dispatch = |service: &Arc<Mutex<RuntimeService>>| {
-        serde_json::to_value(&service.lock().unwrap().state.dispatches[&id]).unwrap()
-    };
-    assert!(dispatch(&service)["accept"].is_null(), "nothing was kept");
-    assert_eq!(expression.send(&reject, 60), 0);
-    assert_eq!(dispatch(&service)["accept"]["accepted"], json!(false));
-}
-
-#[test]
-fn rejection_sampled_before_another_links_commit_is_made_at_the_committed_boundary() {
-    let (_dir, service, expression, _clock) = fixture_with_subscription(true);
-    let observation = observation_session(&service);
-    let mut locked = service.lock().unwrap();
-    locked.refresh_execution_source(&expression, 0).unwrap();
-    locked.refresh_execution_source(&observation, 0).unwrap();
-    drop(locked);
-    RuntimeService::run_native(&service, &expression, 0).unwrap();
-    let mut locked = service.lock().unwrap();
-    let action = locked.state.runtime.pending_actions["4".repeat(32).as_str()].clone();
-    locked.state.runtime.time = 60;
-    // The pump has no retry of its own: an error here ends the link.
-    locked
-        .reject_action(&action, 0, "deadline_exceeded")
-        .unwrap();
-    assert_eq!(locked.state.runtime.time, 60);
+    let locked = service.lock().unwrap();
+    let dispatch = serde_json::to_value(&locked.state.dispatches[&id]).unwrap();
+    assert_eq!(dispatch["accept"]["accepted"], json!(false));
+    assert_eq!(dispatch["terminal_at"], json!(60));
+    let staged = locked.state.staged_boundary.as_ref().unwrap();
+    let inbox = hex::decode(&staged.runtime.files.files()["/data/inbox.jsonl"]).unwrap();
+    let last: Value = serde_json::from_slice(
+        inbox
+            .split(|b| *b == b'\n')
+            .rfind(|line| !line.is_empty())
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(last["event"]["kind"], json!("runtime.action_rejected"));
+    assert_eq!(last["event"]["logical_time"], json!(60));
 }
 
 #[test]
