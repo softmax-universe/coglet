@@ -305,9 +305,11 @@ struct SettingsView: View {
                     }
                 }
             }
-            CogletToggle("Toggle mode (press to start, press again to stop)", id: "settings.hotkey.toggle_mode",
-                registry: model.appControls, window: "settings", route: "hotkey", isOn: $model.toggleMode,
-                failure: model.appControlFailure)
+            SettingsRow(title: "Toggle mode", subtitle: "Press to start, press again to stop.") {
+                CogletToggle("Toggle mode (press to start, press again to stop)", id: "settings.hotkey.toggle_mode",
+                    registry: model.appControls, window: "settings", route: "hotkey", showsLabel: false,
+                    isOn: $model.toggleMode, failure: model.appControlFailure)
+            }
         }
         Section {
             VStack(alignment: .leading, spacing: 4) {
