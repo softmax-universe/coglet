@@ -97,6 +97,12 @@ pub(crate) fn initialize(tx: &Transaction<'_>) -> Result<()> {
             prefixes_json TEXT NOT NULL,
             PRIMARY KEY(supervisor, worker)
         );
+        CREATE TABLE IF NOT EXISTS worker_capability_generations(
+            worker TEXT PRIMARY KEY,
+            generation TEXT NOT NULL
+        );
+        INSERT OR IGNORE INTO worker_capability_generations(worker, generation)
+            SELECT worker, generation FROM worker_capabilities;
         CREATE TABLE IF NOT EXISTS hub_mail_routes(
             supervisor TEXT PRIMARY KEY,
             epoch TEXT NOT NULL,
@@ -273,15 +279,27 @@ pub(crate) fn grant_worker_capability_in(
         )
         .optional()?;
 
-    if let Some((owner, old_gen_str)) = existing_for_worker {
-        if owner != cap.supervisor {
-            return Err(Error::Denied);
-        }
-        let old_gen = number(old_gen_str)?;
-        if cap.generation <= old_gen {
-            return Err(Error::Conflict(old_gen));
-        }
-    } else {
+    if existing_for_worker
+        .as_ref()
+        .is_some_and(|(owner, _)| owner != &cap.supervisor)
+    {
+        return Err(Error::Denied);
+    }
+    let previous = tx
+        .query_row(
+            "SELECT generation FROM worker_capability_generations WHERE worker=?1",
+            [&cap.worker],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()?
+        .map(number)
+        .transpose()?;
+    if let Some(generation) = previous
+        && cap.generation <= generation
+    {
+        return Err(Error::Conflict(generation));
+    }
+    if existing_for_worker.is_none() {
         let count: i64 = tx.query_row(
             "SELECT count(*) FROM worker_capabilities WHERE supervisor=?1",
             [&cap.supervisor],
@@ -305,6 +323,11 @@ pub(crate) fn grant_worker_capability_in(
         ],
     )?;
 
+    tx.execute(
+        "INSERT INTO worker_capability_generations(worker,generation) VALUES(?1,?2)
+         ON CONFLICT(worker) DO UPDATE SET generation=excluded.generation",
+        params![cap.worker, cap.generation.to_string()],
+    )?;
     scrub_disallowed_worker_clauses(
         tx,
         &cap.supervisor,

@@ -205,6 +205,86 @@ fn store_enforces_tree_exclusivity_reserved_domains_stalled_worker_fallback_and_
     assert_eq!(store.pending_events(&cog_a).unwrap().len(), 2);
 }
 
+#[test]
+fn revoked_worker_generation_survives_reopen_and_reassignment() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("hub.db");
+    let mut store = Store::open(&path).unwrap();
+    let a = format!("coglet:{}", "1".repeat(64));
+    let b = format!("coglet:{}", "2".repeat(64));
+    let c = format!("coglet:{}", "3".repeat(64));
+    let mut cap = HubWorkerCapability {
+        supervisor: a.clone(),
+        worker: b.clone(),
+        generation: 9,
+        allowed_prefixes: BTreeSet::from(["metrics".to_owned()]),
+    };
+    store.grant_worker_capability(&cap).unwrap();
+    assert!(store.revoke_worker_capability(&a, &b).unwrap());
+    drop(store);
+    let mut store = Store::open(&path).unwrap();
+    for supervisor in [&a, &c] {
+        cap.supervisor = supervisor.clone();
+        for generation in [1, 9] {
+            cap.generation = generation;
+            assert!(matches!(
+                store.grant_worker_capability(&cap),
+                Err(Error::Conflict(9))
+            ));
+        }
+    }
+    cap.generation = 10;
+    store.grant_worker_capability(&cap).unwrap();
+}
+
+#[test]
+fn full_supervisor_can_divert_but_mixed_batch_rolls_back_on_fallback() {
+    let mut store = Store::open(":memory:").unwrap();
+    let a = format!("coglet:{}", "1".repeat(64));
+    let b = format!("coglet:{}", "2".repeat(64));
+    let source = format!("surface:{}", "9".repeat(64));
+    store
+        .grant_worker_capability(&HubWorkerCapability {
+            supervisor: a.clone(),
+            worker: b.clone(),
+            generation: 1,
+            allowed_prefixes: BTreeSet::from(["metrics".to_owned()]),
+        })
+        .unwrap();
+    let revision = store.hub_routing_state(&a).unwrap().1;
+    store
+        .apply_hub_routing_at(
+            &a,
+            &json!({
+                "id": "a".repeat(32), "coglet": a, "capability": "hub.routing",
+                "args": {"base_revision": revision, "mode": "replace", "source": format!(
+                    "receive {{metrics, latency}} -> worker(\"{b}\"); Msg -> self end")},
+                "deadline": 50_000, "correlation_id": "a".repeat(32),
+            }),
+            Some(100),
+        )
+        .unwrap();
+    for offset in (0..256u64).step_by(64) {
+        let events: Vec<_> = (offset..offset + 64)
+            .map(|n| mk_ev(&source, n + 1, "system.ping", json!({})))
+            .collect();
+        store.admit_events("peer", &a, offset, &events).unwrap();
+    }
+    let diverted = mk_ev(&source, 257, "metrics.latency", json!({}));
+    let fallback = mk_ev(&source, 258, "system.ping", json!({}));
+    assert!(matches!(
+        store.admit_events("peer", &a, 256, &[diverted.clone(), fallback]),
+        Err(Error::Full)
+    ));
+    assert!(store.pending_events(&b).unwrap().is_empty());
+    assert_eq!(
+        store.admit_events("peer", &a, 256, &[diverted]).unwrap(),
+        257
+    );
+    assert_eq!(store.pending_events(&a).unwrap().len(), 256);
+    assert_eq!(store.pending_events(&b).unwrap().len(), 1);
+}
+
 #[cfg(unix)]
 mod kernel_and_operator_live_tests {
     use super::*;

@@ -227,14 +227,6 @@ impl Store {
             return Ok((expected, Vec::new()));
         }
         let next = offset.checked_add(events.len() as u64).ok_or(Error::Full)?;
-        let pending: i64 = tx.query_row(
-            "SELECT count(*) FROM events WHERE target=?1",
-            [target],
-            |r| r.get(0),
-        )?;
-        if pending + events.len() as i64 > 256 {
-            return Err(Error::Full);
-        }
         let compiled_route = mail_routing::load_compiled_table(&tx, target)?;
         let mut delivered_targets = Vec::with_capacity(events.len());
         for event in events {
@@ -286,6 +278,16 @@ impl Store {
                 event,
                 seq,
             )?;
+            // Charge capacity to the resolved destination, including fallback.
+            // Any later refusal rolls back the entire batch and its watermarks.
+            let pending: i64 = tx.query_row(
+                "SELECT count(*) FROM events WHERE target=?1",
+                [&deliver_target],
+                |r| r.get(0),
+            )?;
+            if pending >= 256 {
+                return Err(Error::Full);
+            }
             tx.execute(
                 "INSERT INTO events(target,event) VALUES(?1,?2)",
                 params![deliver_target, serde_json::to_string(event)?],
