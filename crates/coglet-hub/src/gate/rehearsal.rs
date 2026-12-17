@@ -147,7 +147,15 @@ fn setup(archive: &Value) -> Result<Value, String> {
     Ok(value)
 }
 fn engine(code: Vec<u8>, setup: &Value) -> Result<NativeEngine, String> {
-    NativeEngine::new(code, &setup["manifest"]["budgets"], 8_388_608, 65_536)
+    // Match the production companion's bounded WAMR allocator pool. This is
+    // separate from guest linear memory: the manifest's memory_pages, compute,
+    // host-byte and wall-time budgets still apply to every fresh instance.
+    NativeEngine::new(
+        code,
+        &setup["manifest"]["budgets"],
+        32 * 1024 * 1024,
+        65_536,
+    )
 }
 fn observation(journal: &Value) -> Value {
     json!({"events":journal["events"], "actions":journal["actions"], "timers":journal["timers"],
