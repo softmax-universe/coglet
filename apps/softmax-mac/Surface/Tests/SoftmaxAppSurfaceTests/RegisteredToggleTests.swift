@@ -34,6 +34,10 @@ final class RegisteredToggleTests: XCTestCase {
         XCTAssertLessThanOrEqual(control.fittingSize.width, 40)
         XCTAssertTrue(control.accessibilityPerformPress())
         XCTAssertTrue(enabled, "The native accessibility action must use the same binding as user input")
+        control.isEnabled = false
+        XCTAssertFalse(control.accessibilityPerformPress())
+        XCTAssertTrue(enabled, "A disabled switch must not change the binding")
+        control.isEnabled = true
         let args = CBORValue.map([
             .init("window", .text("settings")), .init("control", .text("settings.general.login_toggle")),
             .init("verb", .text("toggle")), .init("value", .boolean(false))

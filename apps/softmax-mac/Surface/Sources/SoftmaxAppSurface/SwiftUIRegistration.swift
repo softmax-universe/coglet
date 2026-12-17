@@ -149,6 +149,13 @@ public struct CogletAsyncButton: View {
 @available(macOS 14.0, *)
 @MainActor
 private struct InlineSettingsSwitch: NSViewRepresentable {
+    final class Control: NSSwitch {
+        override func accessibilityPerformPress() -> Bool {
+            guard isEnabled else { return false }
+            performClick(nil)
+            return true
+        }
+    }
     let title: String
     @Binding var isOn: Bool
     @Environment(\.isEnabled) private var enabled
@@ -160,7 +167,8 @@ private struct InlineSettingsSwitch: NSViewRepresentable {
     }
     func makeCoordinator() -> Coordinator { Coordinator($isOn) }
     func makeNSView(context: Context) -> NSSwitch {
-        let view = NSSwitch()
+        let view = Control()
+        view.controlSize = .mini
         view.target = context.coordinator
         view.action = #selector(Coordinator.changed(_:))
         return view

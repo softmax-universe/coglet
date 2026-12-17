@@ -52,7 +52,9 @@ class SettingsTypographyTests(unittest.TestCase):
         self.assertNotIn('.labelsHidden()', toggle)
         self.assertNotIn('.accessibilityAction(.default)', toggle)
         inline = controls.split('private struct InlineSettingsSwitch:', 1)[1].split('public struct CogletToggle:', 1)[0]
-        self.assertIn('NSSwitch()', inline)
+        self.assertIn('Control: NSSwitch', inline)
+        self.assertIn('guard isEnabled else { return false }', inline)
+        self.assertIn('performClick(nil)', inline)
         self.assertIn('view.setAccessibilityLabel(title)', inline)
         self.assertIn('view.isEnabled = enabled', inline)
         self.assertIn('binding.wrappedValue = sender.state == .on', inline)
