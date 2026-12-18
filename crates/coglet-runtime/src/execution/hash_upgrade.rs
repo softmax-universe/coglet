@@ -166,7 +166,7 @@ impl RuntimeService {
             &digest(&cbor(&json!([
                 "git-tree-upgrade",
                 old_id,
-                self.store.records().len()
+                self.store.record_count()
             ]))?)[..32]
         );
         if next
@@ -180,7 +180,7 @@ impl RuntimeService {
         next.completed_segments.push(trace::CompletedSegment {
             initial_setup: next.runtime.initial_setup.clone(),
             trace_id: old_id,
-            end: self.store.records().len(),
+            end: self.store.record_count(),
             successor_trace: Some(next_id),
             code_revision: None,
             hash_upgrade: true,

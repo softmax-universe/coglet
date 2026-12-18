@@ -88,7 +88,7 @@ impl RuntimeService {
     /// Number of durably failed guest attempts. Supervisor status, not a wire message.
     pub fn failed_attempts(&self) -> usize {
         self.store
-            .records()
+            .record_heads()
             .iter()
             .filter(|r| r["status"] == "aborted")
             .count()

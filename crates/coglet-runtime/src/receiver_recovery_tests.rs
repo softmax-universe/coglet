@@ -343,7 +343,7 @@ fn integration_live_and_full_recovery_audit_use_pre_step_snapshot() {
     let after = observer.files.tree_hash().unwrap();
     assert_ne!(before, after, "a no-op cannot detect successor-as-prestate");
     let full =
-        RuntimeService::reconcile_attempt(&original.state, original.records(), &record).unwrap();
+        RuntimeService::reconcile_attempt(&original.state, &original.store, &record).unwrap();
     assert_eq!(original.state.runtime.files.tree_hash().unwrap(), before);
     assert!(original.state.runtime.unresolved_attempt.is_some());
     original.recover_detached_attempt(&record).unwrap();

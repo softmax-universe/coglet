@@ -15,6 +15,8 @@ const MAX_TRANSACTION: usize = 64 * 1024 * 1024;
 #[cfg(test)]
 #[path = "phase_wal_tests.rs"]
 mod phase_tests;
+#[path = "journal_records.rs"]
+pub(crate) mod records;
 #[path = "journal_snapshot.rs"]
 mod snapshot;
 #[cfg(test)]
@@ -61,7 +63,7 @@ pub struct DurableStore {
     // the service has validated its trusted configuration against the prefix.
     initial_state: Option<Value>,
     pending_repair: Option<u64>,
-    journal: Arc<Vec<Value>>,
+    journal: records::Journal,
     raw: Arc<Vec<Option<Vec<u8>>>>,
     db_artifacts_hashes: Arc<Vec<Option<String>>>,
     previous: Value,
@@ -283,7 +285,7 @@ impl DurableStore {
             .map_err(|e| e.to_string())?;
         let mut state = None;
         let mut initial_state = None;
-        let mut journal = Vec::new();
+        let mut journal = records::Journal::default();
         let mut raw_records: Vec<Option<Vec<u8>>> = Vec::new();
         let mut db_artifacts_hashes = Vec::new();
         let mut previous = Value::Null;
@@ -535,7 +537,7 @@ impl DurableStore {
             state: state.map(Arc::new),
             initial_state,
             pending_repair: pending.then_some(complete),
-            journal: Arc::new(journal),
+            journal,
             raw: Arc::new(raw_records),
             db_artifacts_hashes: Arc::new(db_artifacts_hashes),
             previous,
@@ -595,7 +597,7 @@ impl DurableStore {
                 .push((self.logs.highwater(), self.journal.len()));
         }
         if let Some(record) = record {
-            Arc::make_mut(&mut self.journal).push(record.clone());
+            self.journal.push(record.clone());
             Arc::make_mut(&mut self.raw).push(None);
             Arc::make_mut(&mut self.db_artifacts_hashes).push(None);
         }
@@ -749,7 +751,7 @@ impl DurableStore {
             Arc::make_mut(&mut self.private_log_records)
                 .push((self.logs.highwater(), self.journal.len()));
         }
-        Arc::make_mut(&mut self.journal).push(projection);
+        self.journal.push(projection);
         Arc::make_mut(&mut self.raw).push(Some(record.to_vec()));
         Arc::make_mut(&mut self.db_artifacts_hashes).push(artifacts_hash);
         Ok(())
@@ -831,6 +833,7 @@ impl DurableStore {
         self.state = Some(Arc::new(state.clone()));
         mark(&self.phase, Phase::CacheReturn);
         self.previous = Value::String(hash);
+        self.journal.release(); // whole records rebuilt for a reader end here
         self.poisoned = false;
         Ok(())
     }
@@ -840,9 +843,6 @@ impl DurableStore {
     }
     pub(crate) fn is_healthy(&self) -> bool {
         !self.poisoned
-    }
-    pub fn records(&self) -> &[Value] {
-        &self.journal
     }
     /// Exact ABI 0.2 bytes for entry `index` of `records()`, if it is one.
     pub fn database_record_bytes(&self, index: usize) -> Option<&[u8]> {
@@ -858,10 +858,10 @@ impl DurableStore {
 
     /// Standard u32be + deterministic CBOR ABI journal framing.
     pub fn export_journal(&self, mut output: impl Write) -> Result<()> {
-        for (record, exact) in self.journal.iter().zip(self.raw.iter()) {
+        for (index, exact) in self.raw.iter().enumerate() {
             let raw = match exact {
                 Some(exact) => exact.clone(),
-                None => cbor(record)?,
+                None => cbor(&self.journal.record(index).ok_or("missing journal record")?)?,
             };
             let n = u32::try_from(raw.len()).map_err(|_| "journal frame too large")?;
             output

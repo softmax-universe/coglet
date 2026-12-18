@@ -352,7 +352,7 @@ impl RuntimeService {
             }
             state
         };
-        Self::validate_gateway_origin(&state, store.records(), gateway_origin.as_ref())?;
+        Self::validate_gateway_origin(&state, store.record_heads(), gateway_origin.as_ref())?;
         let policy_adopted = state.gateway_origin != gateway_origin;
         state.gateway_origin = gateway_origin.clone();
         // Reconstruct from immutable initial intent order and committed call
@@ -364,7 +364,7 @@ impl RuntimeService {
             .flatten()
             .chain(
                 store
-                    .records()
+                    .record_heads()
                     .iter()
                     .flat_map(|r| r["actions"].as_array().into_iter().flatten()),
             )
@@ -515,6 +515,8 @@ impl RuntimeService {
             #[cfg(feature = "native-engine")]
             app_guest_fault: native_engine::AppGuestFault::default(),
         };
+        // Restore replayed whole records; a served process must not keep them.
+        service.store.release_records();
         let upgrading = legacy_version(&service.state.runtime.manifest["version"])
             && service.state.runtime.unresolved_attempt.is_none();
         if preserve_original {

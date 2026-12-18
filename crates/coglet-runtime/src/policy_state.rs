@@ -410,7 +410,7 @@ impl RuntimeService {
             .as_ref()
             .ok_or("unavailable: not installed")?;
         managed.validate_code_history(&self.state.completed_segments)?;
-        managed.policy_validate(&self.state, self.store.records())?;
+        managed.policy_validate(&self.state, self.store.record_heads())?;
         let applied = &managed
             .policy
             .as_ref()
@@ -713,7 +713,7 @@ mod tests {
             .unwrap()["journal"]
             .clone();
         let full =
-            RuntimeService::reconcile_attempt(&service.state, service.records(), &journal).unwrap();
+            RuntimeService::reconcile_attempt(&service.state, &service.store, &journal).unwrap();
         service.recover_detached_attempt(&journal).unwrap();
         assert_eq!(
             serde_json::to_value(&service.state).unwrap(),

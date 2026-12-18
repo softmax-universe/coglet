@@ -340,7 +340,8 @@ impl RuntimeService {
         state
             .runtime
             .records
-            .last()
+            .heads()
+            .next_back()
             .and_then(|r| r["step"].as_u64())
             .unwrap_or(0)
     }
@@ -349,7 +350,7 @@ impl RuntimeService {
         // Router status/receipt steps span code revisions; ABI record steps
         // remain trace-local and restart at zero for each separately pinned code.
         self.store
-            .records()
+            .record_heads()
             .iter()
             .filter(|r| r.get("step").is_some())
             .count()
@@ -392,7 +393,7 @@ impl RuntimeService {
     pub fn managed_status(&self) -> Value {
         let last = self
             .store
-            .records()
+            .record_heads()
             .iter()
             .rev()
             .find(|r| r.get("step").is_some());
