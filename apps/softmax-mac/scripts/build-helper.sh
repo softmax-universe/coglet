@@ -41,10 +41,25 @@ esac
 # helper its own output directory by default, unless a sequential CI prebuild
 # opts into a shared target directory via SOFTMAX_SHARED_CARGO_TARGET_DIR=1.
 if [[ "${SOFTMAX_SHARED_CARGO_TARGET_DIR:-0}" == "1" ]]; then
-  export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$target_dir}"
+  helper_target_dir="${CARGO_TARGET_DIR:-$target_dir}"
 else
-  export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$target_dir}/softmax-helpers/$binary"
+  helper_target_dir="${CARGO_TARGET_DIR:-$target_dir}/softmax-helpers/$binary"
 fi
+# Xcode runs this script once per app target (Softmax and SoftmaxProofApp) in
+# parallel with the same per-helper target dir. Cargo can leave the uplifted
+# binary missing/non-executable for a sibling that validates right after its own
+# build ("arch: ... isn't executable"). Serialize whole invocations per target
+# dir with a flock the kernel drops on process exit (re-exec keeps the fd).
+if [[ "${SOFTMAX_HELPER_LOCK_HELD:-}" != "$helper_target_dir" ]]; then
+  mkdir -p "$(dirname "$helper_target_dir")"
+  export SOFTMAX_HELPER_LOCK_HELD="$helper_target_dir"
+  exec python3 -c 'import fcntl, os, sys
+fd = os.open(sys.argv[1], os.O_RDWR | os.O_CREAT, 0o644)
+fcntl.flock(fd, fcntl.LOCK_EX)
+os.set_inheritable(fd, True)
+os.execv(sys.argv[2], sys.argv[2:])' "$helper_target_dir.lock" /usr/bin/env bash "$0" "$@"
+fi
+export CARGO_TARGET_DIR="$helper_target_dir"
 export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-14.0}"
 # shellcheck source=helper-build-common.sh
 source "$script_dir/helper-build-common.sh"
