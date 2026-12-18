@@ -63,6 +63,9 @@ jobs:
       - name: Install dependency auditor
         if: steps.paths.outputs.run == 'true' && steps.machete-cache.outputs.cache-hit != 'true'
         run: cargo install cargo-machete --version 0.9.1 --locked --force
+      - name: Restore content-hashed mtimes for Sticky Disk Cargo reuse
+        if: steps.paths.outputs.run == 'true'
+        run: python3 scripts/ci/restore_mtimes.py target/.ci-mtime-cache.json
       - name: Format and unused dependency audit
         if: steps.paths.outputs.run == 'true'
         run: |
