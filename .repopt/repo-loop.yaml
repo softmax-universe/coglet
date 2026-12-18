@@ -176,7 +176,6 @@ approvals:
   auto_approve_limits:
     max_cost_p90_usd: 15.0
     max_slices: 2
-    max_wall_minutes_p90: 90
     max_subsystems: 2
   max_discovery_overhead_pct: 20
   protected_paths: ["AGENTS.md", "OPTIMIZE.md", ".repopt/repo-loop.yaml", "spec/"]
