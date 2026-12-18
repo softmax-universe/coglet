@@ -352,9 +352,13 @@ impl RuntimeService {
         if next.runtime.unresolved_attempt.is_some() {
             return Err("terminal receipt deferred until attempt reconciliation".into());
         }
-        if next.runtime.sealed || now < next.runtime.time {
-            return Err("cannot materialize terminal in sealed/past segment".into());
+        if next.runtime.sealed {
+            return Err("cannot materialize terminal in sealed segment".into());
         }
+        // The caller sampled its clock before it took the service lock, and
+        // another link may have written since: stamp this write here, under
+        // the lock that orders it, no earlier than the write it follows.
+        let now = now.max(next.runtime.time);
         let mut staged = next
             .staged_boundary
             .take()
@@ -594,6 +598,8 @@ impl RuntimeService {
         body: &Value,
         now: u64,
     ) -> Result<()> {
+        // Stamped under the service lock; see `stage_inbox`.
+        let now = now.max(self.state.runtime.time);
         #[cfg(feature = "device")]
         if self.record_receiver_action_accept(session, body, now)? {
             return Ok(());
@@ -676,6 +682,8 @@ impl RuntimeService {
         event: &Value,
         now: u64,
     ) -> Result<bool> {
+        // Stamped under the service lock; see `stage_inbox`.
+        let now = now.max(self.state.runtime.time);
         #[cfg(feature = "device")]
         if let Some(changed) = self.record_receiver_action_outcome(session, event, now)? {
             return Ok(changed);

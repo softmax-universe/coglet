@@ -116,9 +116,11 @@ impl RuntimeService {
                 changes: Vec::new(),
                 runtime: next.runtime.clone(),
             });
-        if staged.runtime.sealed || now < staged.runtime.time {
-            return Err("cannot materialize heard in sealed/past segment".into());
+        if staged.runtime.sealed {
+            return Err("cannot materialize heard in sealed segment".into());
         }
+        // A read sampled before another link's write is not in the past: this
+        // write carries no time of its own, and follows that one under the lock.
         let before = staged.runtime.files.files().get(heard::PATH).cloned();
         let archive = heard::decode(before.as_deref())?;
         let superseded = !current_snapshot
