@@ -40,7 +40,8 @@ class RelayStandIn:
         except ConnectionClosed:
             pass
         finally:
-            self.bound.clear()
+            if self.backend is socket:
+                self.bound.clear()
 
     def deliver(self, app, message):
         self.backend.send(json.dumps({'frontend_id': app, 'trace_context': {'traceparent': 'x'},

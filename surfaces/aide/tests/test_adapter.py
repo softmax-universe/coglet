@@ -149,6 +149,7 @@ def test_an_app_that_leaves_ends_its_calls(runtime, app):
 
 def test_a_lost_relay_closes_every_app_and_is_dialled_again(runtime, relay, app):
     action = runtime.act('aide.act', app=app.id, params_json='{}')
+    relay.bound.clear()  # or the wait below may see the connection that is closing
     relay.backend.close()
     assert runtime.outcome(action)['error']['code'] == 'unavailable'
     assert runtime.event('aide.closed') == {'app': app.id}

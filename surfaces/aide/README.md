@@ -65,9 +65,8 @@ uv run --project surfaces/aide coglet-aide --socket RUN/link/control --binding B
 `WORKSPACE.json` is the file Softmax writes into a workspace: `{workspace_id, credential, platform_url}`. The
 file is read again for each connection, so the credential can be rotated. Both processes run as one user.
 
-The coglet may use every operation unless `--allow` (repeatable) names the only ones it may. Allow all that its
-manifest requires or subscribes to, or the runtime never runs it while apps still see a cogent. The manifest itself
-is no limit.
+The coglet may use every operation unless `--allow` (repeatable) names the only ones it may; its manifest is no
+limit. Allow all that the manifest requires or subscribes to, or the runtime never runs it while apps see a cogent.
 
 The adapter is in the workspace only while the runtime is connected, so apps see the cogent as absent
 during a restart and say `hello` again afterwards. Remove a stale control socket before restarting `cogletd`.
@@ -75,8 +74,7 @@ during a restart and say `hello` again afterwards. Remove a stale control socket
 ## Limits
 
 - **One permission for all of an app's actuators.** `--allow` covers `aide.act`, not single actuators.
-- **The workspace's owner only.** A bootstrap with `frontend_bindings`, which tell several people's connections
-  apart, is refused.
+- **The workspace's owner only.** A bootstrap with `frontend_bindings` (several people's connections) is refused.
 - **100,000 actions per ledger.** The SDK never discards a receipt. At the limit the link closes, and the adapter
   needs a new ledger and identity.
 - **No lifecycle socket.** Sleep, wake and the inference lease are still the workspace harness's.
