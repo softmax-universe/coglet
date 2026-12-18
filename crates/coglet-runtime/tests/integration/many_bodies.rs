@@ -995,14 +995,20 @@ fn long_lived_composition_retains_bounded_journals_below_the_wal_limit() {
     let before = c.memory(&cog(43)).unwrap().to_vec();
     assert_eq!(before.len(), 2 * CYCLES);
     assert_eq!(c.journals().len(), 256, "exercise oldest-summary eviction");
-    assert!(c.journals().iter().all(|r| r["journal"]["after"].is_null()));
+    assert!(c.journals().iter().all(|r| {
+        r["journal"].get("input_files").is_none()
+            && r["journal"].get("output_files").is_none()
+            && r["journal"].get("failure").is_none()
+            && r["journal"].get("logs").is_none()
+    }));
+    let summaries = c.journals().to_vec();
     let wal = std::fs::metadata(&path).unwrap().len();
     assert!(wal < 64 * 1024 * 1024, "WAL grew to {wal} bytes");
     drop(c);
     // Recovery from the bounded WAL reproduces the same shared memory.
     let reopened = coglet_runtime::many_bodies::Composition::open(&path, config, setups).unwrap();
     assert_eq!(reopened.memory(&cog(43)).unwrap(), before);
-    assert!(reopened.journals().len() <= 256);
+    assert_eq!(reopened.journals(), summaries);
     assert!(reopened.next_target().is_none());
     eprintln!("long-lived WAL bytes after {CYCLES} rounds: {wal}");
 }

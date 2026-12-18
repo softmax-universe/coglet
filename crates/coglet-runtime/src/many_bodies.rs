@@ -111,12 +111,13 @@ fn compact_journal(record: &Value) -> Value {
         "output_hash",
         "record_hash",
         "status",
-        "failure",
     ] {
         if !j[k].is_null() {
             out.insert(k.into(), j[k].clone());
         }
     }
+    // Failure messages and profile details are guest-controlled and unbounded:
+    // status plus the fixed hash chain is the retained audit trail.
     for k in ["events", "actions", "timers", "llm_requests"] {
         if let Some(n) = j[k]
             .as_array()
