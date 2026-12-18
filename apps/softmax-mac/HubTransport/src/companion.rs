@@ -35,14 +35,19 @@ async fn reply(
     };
     // Subscribe before submitting: the companion cannot race its first chunk.
     let mut request = client.get(format!("{base}/api/stream?turn_id={turn_id}"));
-    if version >= 2 { request = request.header("x-softmax-conversation-version", "2"); }
-    let mut stream = request.send()
-        .await?
-        .error_for_status()?;
+    if version >= 2 {
+        request = request.header("x-softmax-conversation-version", "2");
+    }
+    let mut stream = request.send().await?.error_for_status()?;
     if !stream.status().is_success() {
         return Err("companion stream status".into());
     }
-    let pcm = version >= 2 && stream.headers().get("x-softmax-tts").and_then(|v| v.to_str().ok()) == Some("pcm");
+    let pcm = version >= 2
+        && stream
+            .headers()
+            .get("x-softmax-tts")
+            .and_then(|v| v.to_str().ok())
+            == Some("pcm");
     let response = client
         .post(format!("{base}/api/chat"))
         .json(&json!({"text":text,"turn_id":turn_id,"source":source}))
@@ -73,7 +78,9 @@ async fn reply(
             // SSE data lines contain one complete private-protocol JSON event.
             if let Some(data) = line.strip_prefix("data:") {
                 let event: Message = serde_json::from_str(data.trim())?;
-                if !event.valid() { return Err("invalid companion output".into()); }
+                if !event.valid() {
+                    return Err("invalid companion output".into());
+                }
                 let end = match &event {
                     Message::SpeechReply {
                         turn_id: id,
@@ -85,18 +92,35 @@ async fn reply(
                         *final_chunk
                     }
                     Message::FaceMood { turn_id: id, .. } if id == turn_id => false,
-                    Message::TurnDone { turn_id: id } if id == turn_id && version >= 2 && next > 0 => true,
+                    Message::TurnDone { turn_id: id }
+                        if id == turn_id && version >= 2 && next > 0 =>
+                    {
+                        true
+                    }
                     _ => return Err("uncorrelated companion output".into()),
                 };
                 let streamed = if pcm {
-                    if let Message::SpeechReply { turn_id, text, chunk, final_chunk } = &event {
-                        stream_tts(client, base, turn_id, text, *chunk, *final_chunk, output).await?
-                    } else { false }
-                } else { false };
-                if !streamed { output
-                    .send(event)
-                    .await
-                    .map_err(|_| "conversation retired")?; }
+                    if let Message::SpeechReply {
+                        turn_id,
+                        text,
+                        chunk,
+                        final_chunk,
+                    } = &event
+                    {
+                        stream_tts(client, base, turn_id, text, *chunk, *final_chunk, output)
+                            .await?
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                };
+                if !streamed {
+                    output
+                        .send(event)
+                        .await
+                        .map_err(|_| "conversation retired")?;
+                }
                 if end {
                     return Ok(());
                 }
@@ -189,22 +213,44 @@ fn base64(bytes: &[u8]) -> String {
             | u32::from(*part.get(2).unwrap_or(&0));
         out.push(ALPHABET[((n >> 18) & 63) as usize] as char);
         out.push(ALPHABET[((n >> 12) & 63) as usize] as char);
-        out.push(if part.len() > 1 { ALPHABET[((n >> 6) & 63) as usize] as char } else { '=' });
-        out.push(if part.len() > 2 { ALPHABET[(n & 63) as usize] as char } else { '=' });
+        out.push(if part.len() > 1 {
+            ALPHABET[((n >> 6) & 63) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if part.len() > 2 {
+            ALPHABET[(n & 63) as usize] as char
+        } else {
+            '='
+        });
     }
     out
 }
 
 /// Returns false only before publishing any PCM; partial streams must fail closed.
 async fn stream_tts(
-    client: &reqwest::Client, base: &str, turn: &str, text: &str,
-    chunk: u32, final_chunk: bool, output: &tokio::sync::mpsc::Sender<Message>,
+    client: &reqwest::Client,
+    base: &str,
+    turn: &str,
+    text: &str,
+    chunk: u32,
+    final_chunk: bool,
+    output: &tokio::sync::mpsc::Sender<Message>,
 ) -> Result<bool> {
-    let mut response = client.post(format!("{base}/api/voice/tts"))
-        .json(&json!({"text": text, "format": "pcm"})).send().await?;
+    let mut response = client
+        .post(format!("{base}/api/voice/tts"))
+        .json(&json!({"text": text, "format": "pcm"}))
+        .send()
+        .await?;
     if response.status() != reqwest::StatusCode::OK
-        || response.headers().get("content-type").and_then(|v| v.to_str().ok())
-            .and_then(|v| v.split(';').next()).map(str::trim) != Some("audio/pcm") {
+        || response
+            .headers()
+            .get("content-type")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.split(';').next())
+            .map(str::trim)
+            != Some("audio/pcm")
+    {
         return Ok(false);
     }
     let mut pending = Vec::new();
@@ -212,21 +258,47 @@ async fn stream_tts(
     let mut seq = 0u32;
     while let Some(bytes) = response.chunk().await? {
         total += bytes.len();
-        if total > 2_000_000 { return Err("companion audio limit".into()); }
+        if total > 2_000_000 {
+            return Err("companion audio limit".into());
+        }
         pending.extend_from_slice(&bytes);
         while pending.len() >= 2400 {
             let size = pending.len().min(4800) & !1;
             let pcm = base64(&pending[..size]);
             pending.drain(..size);
-            if seq >= 4095 { return Err("companion audio sequence limit".into()); }
-            output.send(Message::SpeechAudio { turn_id: turn.into(), chunk, seq, pcm,
-                final_audio: false, final_chunk: false }).await.map_err(|_| "conversation retired")?;
+            if seq >= 4095 {
+                return Err("companion audio sequence limit".into());
+            }
+            output
+                .send(Message::SpeechAudio {
+                    turn_id: turn.into(),
+                    chunk,
+                    seq,
+                    pcm,
+                    final_audio: false,
+                    final_chunk: false,
+                })
+                .await
+                .map_err(|_| "conversation retired")?;
             seq += 1;
         }
     }
-    if total == 0 { return Ok(false); }
-    if total % 2 != 0 { return Err("odd companion PCM".into()); }
-    output.send(Message::SpeechAudio { turn_id: turn.into(), chunk, seq, pcm: base64(&pending),
-        final_audio: true, final_chunk }).await.map_err(|_| "conversation retired")?;
+    if total == 0 {
+        return Ok(false);
+    }
+    if total % 2 != 0 {
+        return Err("odd companion PCM".into());
+    }
+    output
+        .send(Message::SpeechAudio {
+            turn_id: turn.into(),
+            chunk,
+            seq,
+            pcm: base64(&pending),
+            final_audio: true,
+            final_chunk,
+        })
+        .await
+        .map_err(|_| "conversation retired")?;
     Ok(true)
 }

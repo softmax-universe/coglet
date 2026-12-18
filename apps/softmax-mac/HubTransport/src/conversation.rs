@@ -45,7 +45,9 @@ pub enum Message {
         final_audio: bool,
         final_chunk: bool,
     },
-    TurnDone { turn_id: String },
+    TurnDone {
+        turn_id: String,
+    },
     FaceMood {
         turn_id: String,
         name: String,
@@ -74,13 +76,25 @@ impl Message {
             Self::Hello { versions } => !versions.is_empty() && versions.len() <= 8,
             Self::Selected { version } => matches!(*version, VERSION_V1 | VERSION_V2),
             Self::TurnDone { turn_id } => id(turn_id),
-            Self::SpeechAudio { turn_id, chunk, seq, pcm, final_audio, final_chunk } => {
-                id(turn_id) && *chunk < 64 && *seq < 4096 && pcm.len() <= 6400
+            Self::SpeechAudio {
+                turn_id,
+                chunk,
+                seq,
+                pcm,
+                final_audio,
+                final_chunk,
+            } => {
+                id(turn_id)
+                    && *chunk < 64
+                    && *seq < 4096
+                    && pcm.len() <= 6400
                     && pcm.len() % 4 == 0
-                    && pcm.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='))
+                    && pcm
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='))
                     && (!pcm.is_empty() || (*seq > 0 && *final_audio))
                     && (!final_chunk || *final_audio)
-            },
+            }
             Self::ConversationTurn { text, turn_id, .. } => {
                 id(turn_id) && !text.trim().is_empty() && text.len() <= 4096
             }
@@ -152,7 +166,11 @@ impl Conversation {
     pub async fn connect(endpoint: &Endpoint, addr: EndpointAddr) -> Result<Self> {
         Self::connect_offering(endpoint, addr, &[VERSION_V1]).await
     }
-    pub async fn connect_offering(endpoint: &Endpoint, addr: EndpointAddr, versions: &[u32]) -> Result<Self> {
+    pub async fn connect_offering(
+        endpoint: &Endpoint,
+        addr: EndpointAddr,
+        versions: &[u32],
+    ) -> Result<Self> {
         tokio::time::timeout(std::time::Duration::from_secs(3), async {
             let connection = endpoint.connect(addr, ALPN).await?;
             let (mut send, mut recv) = connection.open_bi().await?;
@@ -170,7 +188,14 @@ impl Conversation {
             let (tx, events) = tokio::sync::mpsc::channel(16);
             let reader = tokio::spawn(async move {
                 while let Ok(event) = read(&mut recv).await {
-                    if version < VERSION_V2 && matches!(event, Message::SpeechAudio { .. } | Message::TurnDone { .. }) { break; }
+                    if version < VERSION_V2
+                        && matches!(
+                            event,
+                            Message::SpeechAudio { .. } | Message::TurnDone { .. }
+                        )
+                    {
+                        break;
+                    }
                     if tx.send(event).await.is_err() {
                         break;
                     }
@@ -226,5 +251,6 @@ pub async fn accept_versioned(
         };
         write(&mut send, &Message::Selected { version }).await?;
         Ok((send, recv, version))
-    }).await?
+    })
+    .await?
 }

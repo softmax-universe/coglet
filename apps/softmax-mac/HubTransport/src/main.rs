@@ -85,7 +85,9 @@ async fn run() -> Result<()> {
             (Err(_), Some(invite)) => connect_link(&device, addr.clone(), Some(invite)).await,
             (other, _) => other,
         };
-        let mut conversation = Conversation::connect_offering(&device, addr, &conversation::OFFER).await.ok();
+        let mut conversation = Conversation::connect_offering(&device, addr, &conversation::OFFER)
+            .await
+            .ok();
         let link = result.ok();
         if link.is_none() && conversation.is_none() {
             emit(json!({"state":"offline"})).await?;

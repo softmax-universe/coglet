@@ -249,25 +249,76 @@ async fn v2_negotiation_audio_and_v1_fence() {
     for version in [1, 2] {
         let router = endpoint().await;
         let device = endpoint().await;
-        let server = router.clone(); let pin = device.id();
+        let server = router.clone();
+        let pin = device.id();
         let serving = tokio::spawn(async move {
             let c = server.accept().await.unwrap().await.unwrap();
-            let (mut send, mut recv, selected) = conversation::accept_versioned(&c, pin).await.unwrap();
+            let (mut send, mut recv, selected) =
+                conversation::accept_versioned(&c, pin).await.unwrap();
             assert_eq!(selected, version);
             conversation::read(&mut recv).await.unwrap();
-            conversation::write(&mut send, &Message::SpeechAudio { turn_id: "audio".into(), chunk: 0, seq: 0, pcm: "AAA=".into(), final_audio: true, final_chunk: false }).await.unwrap();
-            conversation::write(&mut send, &Message::TurnDone { turn_id: "audio".into() }).await.unwrap();
+            conversation::write(
+                &mut send,
+                &Message::SpeechAudio {
+                    turn_id: "audio".into(),
+                    chunk: 0,
+                    seq: 0,
+                    pcm: "AAA=".into(),
+                    final_audio: true,
+                    final_chunk: false,
+                },
+            )
+            .await
+            .unwrap();
+            conversation::write(
+                &mut send,
+                &Message::TurnDone {
+                    turn_id: "audio".into(),
+                },
+            )
+            .await
+            .unwrap();
             tokio::time::sleep(Duration::from_millis(100)).await;
         });
-        let mut c = Conversation::connect_offering(&device, router.addr(), if version == 1 { &[1] } else { &conversation::OFFER }).await.unwrap();
+        let mut c = Conversation::connect_offering(
+            &device,
+            router.addr(),
+            if version == 1 {
+                &[1]
+            } else {
+                &conversation::OFFER
+            },
+        )
+        .await
+        .unwrap();
         assert_eq!(c.version, version);
-        conversation::write(&mut c.send, &Message::ConversationTurn { turn_id: "audio".into(), text: "hi".into(), source: Source::Text }).await.unwrap();
-        if version == 1 { assert_eq!(c.next().await, None); }
-        else {
-            assert!(matches!(c.next().await, Some(Message::SpeechAudio { seq: 0, .. })));
-            assert_eq!(c.next().await, Some(Message::TurnDone { turn_id: "audio".into() }));
+        conversation::write(
+            &mut c.send,
+            &Message::ConversationTurn {
+                turn_id: "audio".into(),
+                text: "hi".into(),
+                source: Source::Text,
+            },
+        )
+        .await
+        .unwrap();
+        if version == 1 {
+            assert_eq!(c.next().await, None);
+        } else {
+            assert!(matches!(
+                c.next().await,
+                Some(Message::SpeechAudio { seq: 0, .. })
+            ));
+            assert_eq!(
+                c.next().await,
+                Some(Message::TurnDone {
+                    turn_id: "audio".into()
+                })
+            );
         }
-        serving.await.unwrap(); device.close().await; router.close().await;
+        serving.await.unwrap();
+        device.close().await;
+        router.close().await;
     }
 }
 
