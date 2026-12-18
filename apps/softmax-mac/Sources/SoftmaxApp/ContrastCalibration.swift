@@ -14,7 +14,7 @@ struct ContrastCalibrationView: View {
             Text("Microphone authorization is unavailable. Check System Settings → Privacy & Security → Microphone and restart Softmax.")
                 .font(.system(size: SoftmaxDesignTokens.fontBody))
                 .foregroundStyle(danger).accessibilityIdentifier("production-body-danger")
-            Text("Appearance").font(.system(size: SoftmaxDesignTokens.fontBody)).foregroundStyle(.primary).accessibilityIdentifier("native-body-primary")
+            Text("Appearance").font(.body).foregroundStyle(.primary).accessibilityIdentifier("native-body-primary")
             Form {
                 Section("Grouped row text") {
                     SettingsRow(title: "Launch at login", subtitle: "Start Softmax when you sign in.") {
