@@ -10,6 +10,8 @@ public enum FaceAudioError: Error {
 // also makes a control-thread discard safe while the render consumer is in flight.
 final class PCMQueue: @unchecked Sendable {
     let raw: OpaquePointer
+    /// Set once by the owner before the graph starts; invoked from the capture thread.
+    nonisolated(unsafe) var onWrite: (@Sendable () -> Void)?
     init(capacity: Int) throws {
         guard let raw = fa_create(capacity) else { throw FaceAudioError.allocation }
         self.raw = raw

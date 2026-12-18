@@ -20,4 +20,6 @@ void fa_gain(FARing *r, float gain);
 void fa_measure(FARing *r, const int16_t *samples, size_t count);
 void fa_fail(FARing *r);
 bool fa_failed(FARing *r);
+// Clears the failure latch so a stopped, reused graph can capture again.
+void fa_clear_failed(FARing *r);
 #endif

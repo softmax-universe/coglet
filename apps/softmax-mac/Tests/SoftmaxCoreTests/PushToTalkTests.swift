@@ -91,6 +91,19 @@ final class PushToTalkTests: XCTestCase, @unchecked Sendable {
         keys.send(.press); ptt.shutdown(); keys.send(.release)
         XCTAssertEqual(audio.stops, 2); XCTAssertEqual(ptt.state, .idle)
     }
+    func testListeningSurfaceShowsBeforeCaptureStartsAndFailureStaysSynchronous() async {
+        let (ptt, keys, audio, _) = fixture()
+        var order: [String] = []
+        ptt.willStartCapture = { order.append("show:\(audio.starts)") }
+        ptt.onMilestone = { order.append("\($0)") }
+        keys.send(.press)
+        XCTAssertEqual(order.first, "keyDown")
+        XCTAssertEqual(order[1], "show:0")   // before AVAudioEngine.start()
+        XCTAssertEqual(ptt.state, .listening)
+        keys.send(.cancelled)
+        audio.fail = true; keys.send(.release); keys.send(.press)
+        XCTAssertEqual(ptt.state, .error)
+    }
     func testCaptureFailureAndCancellation() async {
         let (ptt, keys, audio, _) = fixture()
         audio.fail = true; keys.send(.press)

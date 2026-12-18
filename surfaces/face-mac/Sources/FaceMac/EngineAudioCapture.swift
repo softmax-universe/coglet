@@ -12,6 +12,11 @@ import FaceAudioKit
     func startCapture() throws
     func stopCapture()
     func readCapture(maximumFrames: Int) -> [Int16]
+    /// Registers a main-actor wakeup invoked when capture PCM is queued.
+    func observeCapture(_ handler: (@MainActor () -> Void)?)
+}
+extension CapturePCMSource {
+    func observeCapture(_ handler: (@MainActor () -> Void)?) {}
 }
 #if os(macOS)
 extension FaceAudioKit: CapturePCMSource {}
@@ -48,9 +53,12 @@ extension FaceAudioKit: CapturePCMSource {}
         try source.startCapture()
         startedAt = now(); generation = source.graphGeneration
         if automaticPolling {
+            // Frames are pushed by the capture queue; the slower poll only
+            // detects graph failure/rebuild when no frames arrive.
+            source.observeCapture { [weak self] in self?.poll() }
             poller = Task { [weak self] in
                 while !Task.isCancelled {
-                    try? await Task.sleep(for: .milliseconds(20))
+                    try? await Task.sleep(for: .milliseconds(50))
                     guard !Task.isCancelled, self != nil else { return }
                     self?.poll()
                 }
@@ -63,7 +71,7 @@ extension FaceAudioKit: CapturePCMSource {}
         // silently stitch a different microphone into the same utterance.
         guard source.isRunning, !source.captureFailed, source.graphGeneration == generation else {
             captureFailed = true; source.stopCapture(); self.generation = nil
-            poller?.cancel(); poller = nil; captured = []; return
+            poller?.cancel(); poller = nil; source.observeCapture(nil); captured = []; return
         }
         while sampleCount < 24_000 * 120 {
             let samples = source.readCapture(maximumFrames: min(24_000, 24_000 * 120 - sampleCount))
@@ -75,6 +83,7 @@ extension FaceAudioKit: CapturePCMSource {}
     }
     public func stop() -> [PCMFrame] {
         poller?.cancel(); poller = nil
+        source.observeCapture(nil)
         poll() // Drain the final queued frames before FaceAudioKit discards its queue.
         source.stopCapture(); generation = nil
         let result = captured; captured = []

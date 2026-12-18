@@ -41,6 +41,9 @@ public struct Utterance: Sendable, Equatable {
     public var permissionProvider: (() -> PermissionSnapshot)?
     public var stopPlayback: (() -> Void)?
     public var playStartSound: (() -> Void)?
+    /// Fired synchronously on key-down, before the (possibly slow) capture
+    /// start, so the UI can show the listening surface without waiting on audio.
+    public var willStartCapture: (() -> Void)?
     /// Monotonic latency milestones (key_down/capture_start/key_up) for diagnostics.
     public var onMilestone: ((TurnTimingRecorder.Milestone) -> Void)?
     /// Live frames from the one existing capture owner, only while this press is
@@ -129,6 +132,7 @@ public struct Utterance: Sendable, Equatable {
             if wasSpeaking {
                 output.yield(.bargeIn(timestamp: now()))
             }
+            willStartCapture?()
             captureOpenedAt = now(); liveForwarded = false
             do { try audio.start() }
             catch {

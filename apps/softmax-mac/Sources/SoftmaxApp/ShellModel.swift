@@ -204,6 +204,8 @@ final class ShellModel: ObservableObject {
             || cues.isPlaying || drawingCues.isPlaying
     }
     var onTalkChange: (() -> Void)?
+    /// Option/PTT key-down, before capture starts: show Babybear immediately.
+    var onTalkWillStart: (() -> Void)?
     var routePermissions: (() -> Void)?
     var routeConnections: (() -> Void)?
     @Published private(set) var conversationTurns: [String] = []
@@ -277,6 +279,7 @@ final class ShellModel: ObservableObject {
             self?.realtimeVoice?.interrupt()
             self?.runtime.cancelOutput(); self?.stopFacePlayback?(); self?.stopFacePlayback = nil
         }
+        ptt.willStartCapture = { [weak self] in self?.onTalkWillStart?() }
         ptt.playStartSound = { [weak self] in if self?.startSound == true { self?.cues.play(.start) } }
         ptt.onChange = { [weak self] in
             guard let self else { return }

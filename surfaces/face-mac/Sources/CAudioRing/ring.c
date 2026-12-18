@@ -98,3 +98,4 @@ void fa_measure(FARing *r, const int16_t *samples, size_t count) {
 }
 void fa_fail(FARing *r) { atomic_store(&r->failed, true); }
 bool fa_failed(FARing *r) { return atomic_load(&r->failed); }
+void fa_clear_failed(FARing *r) { atomic_store(&r->failed, false); }
