@@ -7,6 +7,7 @@ import CoreGraphics
 import ServiceManagement
 import SoftmaxCore
 import FaceMac
+import BabybearFace
 import Combine
 import SoftmaxRuntime
 import SoftmaxAppSurface
@@ -139,6 +140,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         model.onTalkWillStart = { [weak self] in
             guard let self else { return }
+            // Frame 0 must render `.listening`, not `.idle`, even while the cold
+            // first-press audio engine start blocks the main thread.
+            model.faceHost.primeListening()
             showFace()
             // Commit the panel to the window server now; audio start may block.
             CATransaction.flush()
