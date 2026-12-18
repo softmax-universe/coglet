@@ -307,7 +307,6 @@ def is_skip_safe(suite: str, path: str) -> bool:
         ))
 
     if suite == "python":
-        # The AIDE adapter is Python, and its native check runs a compiled guest.
         if path.startswith("surfaces/aide/"):
             return False
         # Runs sdk/surface-python, sim, surfaces/aide and tools/visualizer (which builds cogletd).
