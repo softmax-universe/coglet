@@ -16,14 +16,14 @@ enum MCPNativeControlCensus {
 
     // Only the actual default-off/empty-inventory presentation is qualified by
     // these route censuses. This does not approve installed/busy/enabled states.
-    static func expectedDefault(owner: String, route: String) -> [Node] {
-        guard owner == "settings", route == "connectedapps" else { return [] }
+    static func expectedDefault(owner: String, route: String, expanded: Bool = false) -> [Node] {
+        guard owner == "settings", route == "connectedapps", expanded else { return [] }
         return [Node(id: "settings.coglets.mcp.check_installed", role: "button", enabled: true),
                 Node(id: "settings.coglets.mcp.disable", role: "button", enabled: false)]
     }
 
     static func expectedChecked(runtimeRunning: Bool) -> [Node] {
-        expectedDefault(owner: "settings", route: "connectedapps") +
+        expectedDefault(owner: "settings", route: "connectedapps", expanded: true) +
             [Node(id: "settings.coglets.mcp.review_enable", role: "button", enabled: runtimeRunning)]
     }
 

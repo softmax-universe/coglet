@@ -188,10 +188,7 @@ struct AdvancedDisclosure<Content: View>: View {
         } label: {
             HStack {
                 Text(title).modifier(SettingsRowText())
-                Spacer()
-                StatusPill(title: pill, tone: tone)
-            }
-            .coglet(id: id, registry: registry, window: "settings", route: "connectedapps",
+                    .coglet(id: id, registry: registry, window: "settings", route: "connectedapps",
                 role: "disclosure", label: title, verbs: ["toggle"], value: {
                     .map([.init("kind", .text("boolean")), .init("value", .boolean(expanded))])
                 }, failure: failure, invoke: { args in
@@ -200,6 +197,9 @@ struct AdvancedDisclosure<Content: View>: View {
                           case .boolean(let value) = field.value else { throw ControlRegistryFailure.unsupported }
                     expanded = value
                 })
+                Spacer()
+                StatusPill(title: pill, tone: tone)
+            }
         }
     }
 }

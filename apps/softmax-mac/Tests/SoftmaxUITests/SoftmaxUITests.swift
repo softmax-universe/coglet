@@ -95,6 +95,9 @@ final class SoftmaxUITests: XCTestCase {
         let settings = app.windows["Softmax Settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 20), "Open Settings in the installed app")
         settings.buttons["settings.tab.connections"].click()
+        let mcpDisclosure = settings.descendants(matching: .any)["settings.connections.mcp_disclosure"]
+        reveal(mcpDisclosure, in: settings.scrollViews.firstMatch)
+        mcpDisclosure.click()
         let check = settings.buttons["settings.coglets.mcp.check_installed"]
         let review = settings.buttons["settings.coglets.mcp.review_enable"]
         let disable = settings.buttons["settings.coglets.mcp.disable"]
@@ -864,6 +867,9 @@ final class SoftmaxUITests: XCTestCase {
             let general = XCTAttachment(screenshot: settings.screenshot())
             general.name = "\(appearance)-largest-general-scrolled"; general.lifetime = .keepAlways; add(general)
             settings.buttons["settings.tab.connections"].click()
+            let disclosure = settings.descendants(matching: .any)["settings.connections.mcp_disclosure"]
+            reveal(disclosure, in: settings.scrollViews.firstMatch)
+            disclosure.click()
             let check = settings.buttons["settings.coglets.mcp.check_installed"]
             reveal(check, in: settings.scrollViews.firstMatch)
             XCTAssertTrue(check.exists)

@@ -31,6 +31,15 @@ class ScreenAwarenessSettingsTests(unittest.TestCase):
         adapter = (APP / "Screen/ScreenCaptureAdapter.swift").read_text()
         self.assertIn("didSet { if oldValue != captureEnabled { publishCaptureEnabled() } }", adapter)
 
+    def test_local_switch_keeps_remote_boundary_and_native_press(self):
+        surface = (APP.parent.parent / "Surface/Sources/SoftmaxAppSurface/SwiftUIRegistration.swift").read_text()
+        for name in ("ScreenAwarenessSettings.swift", "Automation/MacOSAutomationSettings.swift"):
+            view = (APP / name).read_text()
+            self.assertIn("LocalSettingsSwitch(", view)
+            self.assertIn("localOnlySetting(", view)
+        self.assertIn("public struct LocalSettingsSwitch", surface)
+        self.assertIn("override func accessibilityPerformPress()", surface)
+
     def test_overlay_team_readback_requests_signing_information(self):
         source = (APP / "Overlay/OverlayWorkerSupervisor.swift").read_text()
         self.assertIn("SecCodeCopySigningInformation(staticCode, SecCSFlags(rawValue: kSecCSSigningInformation), &info)", source)

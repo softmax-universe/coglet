@@ -20,7 +20,7 @@ struct ScreenAwarenessSettings: View {
         Group {
             SettingsRow(title: "Allow on-demand screen capture",
                 subtitle: "Softmax and its overlays are excluded. Turning this off clears cached frames.") {
-                Toggle("Allow on-demand screen capture", isOn: Binding(
+                LocalSettingsSwitch("Allow on-demand screen capture", isOn: Binding(
                     get: { observedEnabled },
                     set: { change($0) }))
                     .labelsHidden()
