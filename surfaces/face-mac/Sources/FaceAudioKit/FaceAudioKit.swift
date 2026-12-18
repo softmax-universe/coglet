@@ -1,5 +1,6 @@
 import AVFoundation
 import CAudioRing
+import os
 
 public struct AudioConfiguration: Equatable, Sendable {
     public var inputUID: String?
@@ -15,6 +16,36 @@ public struct AudioConfiguration: Equatable, Sendable {
     func start(configuration: AudioConfiguration, capture: PCMQueue, playback: PCMQueue,
                changed: @escaping @MainActor @Sendable () -> Void) throws
     func stop()
+    /// True when a started graph can be paused and resumed without rebuilding
+    /// AVAudioEngine/VoiceProcessingIO. Defaults to false (always rebuild).
+    var canResume: Bool { get }
+    /// Stops all hardware I/O but keeps the prepared graph for resume().
+    func pause()
+    func resume() throws
+}
+extension DuplexEngine {
+    var canResume: Bool { false }
+    func pause() { stop() }
+    func resume() throws { throw FaceAudioError.aecUnavailable }
+}
+
+/// Coalesces capture-thread writes into one main-actor wakeup so the capture
+/// consumer reacts to queued PCM immediately instead of on a polling interval.
+final class CaptureSignal: @unchecked Sendable {
+    private let pending = OSAllocatedUnfairLock(initialState: false)
+    private let handler: @MainActor @Sendable () -> Void
+    init(_ handler: @escaping @MainActor @Sendable () -> Void) { self.handler = handler }
+    func fire() {
+        let first = pending.withLock { flag -> Bool in
+            if flag { return false }
+            flag = true; return true
+        }
+        guard first else { return }
+        Task { @MainActor [self] in
+            pending.withLock { $0 = false }
+            handler()
+        }
+    }
 }
 
 /// Public calls are serialized on the main actor; audio callbacks never enter it.
@@ -34,6 +65,10 @@ public struct AudioConfiguration: Equatable, Sendable {
     private var playback: PCMQueue?
     private var engine: (any DuplexEngine)?
     private var completedFrames: UInt64 = 0
+    private var playedBaseline: UInt64 = 0
+    /// A stopped (no hardware I/O) graph kept for the next press.
+    private var parked: (engine: any DuplexEngine, capture: PCMQueue, playback: PCMQueue)?
+    private var captureHandler: (@MainActor () -> Void)?
     private let factory: () -> any DuplexEngine
     private let permission: () -> Bool
 
@@ -45,21 +80,48 @@ public struct AudioConfiguration: Equatable, Sendable {
          permission: @escaping () -> Bool) {
         self.configuration = configuration; self.factory = factory; self.permission = permission
     }
+    /// Called on the main actor soon after capture PCM is queued (coalesced).
+    public func observeCapture(_ handler: (@MainActor () -> Void)?) { captureHandler = handler }
+    public var hasParkedGraph: Bool { parked != nil }
+    /// Tears down any parked graph (route/AEC change, shutdown).
+    public func releaseParkedGraph() {
+        guard let parked else { return }
+        self.parked = nil
+        parked.engine.stop()
+    }
     public func startCapture() throws {
         guard !isRunning else { return }
         guard permission() else { throw FaceAudioError.permissionDenied }
+        if let reuse = parked {
+            parked = nil
+            fa_clear_failed(reuse.capture.raw)
+            reuse.capture.flush(); reuse.playback.flush()
+            graphGeneration &+= 1
+            do {
+                try reuse.engine.resume()
+                capture = reuse.capture; playback = reuse.playback; engine = reuse.engine
+                playedBaseline = fa_played(reuse.playback.raw)
+                isRunning = true; lastError = nil
+                return
+            } catch { reuse.engine.stop() }
+        }
         let input = try PCMQueue(capacity: 24000 * 4)
         let output = try PCMQueue(capacity: 24000 * 30)
+        let signal = CaptureSignal { [weak self] in self?.captureHandler?() }
+        input.onWrite = { signal.fire() }
         let graph = factory()
         graphGeneration &+= 1
-        let generation = graphGeneration
         do {
-            try graph.start(configuration: configuration, capture: input, playback: output) { [weak self] in
-                guard let self, self.isRunning, generation == self.graphGeneration else { return }
-                self.stopCapture()
+            try graph.start(configuration: configuration, capture: input, playback: output) { [weak self, weak graph] in
+                guard let self, let graph else { return }
+                // A route/format change while parked invalidates the prepared graph.
+                if let parked = self.parked, (parked.engine as AnyObject) === graph { self.releaseParkedGraph(); return }
+                guard self.isRunning, let live = self.engine, (live as AnyObject) === graph else { return }
+                self.stopCapture(); self.releaseParkedGraph()
                 do { try self.startCapture() } catch { self.lastError = error }
             }
             capture = input; playback = output; engine = graph
+            playedBaseline = 0
             isRunning = true; lastError = nil
         } catch { graph.stop(); lastError = error; throw error }
     }
@@ -67,8 +129,13 @@ public struct AudioConfiguration: Equatable, Sendable {
     public func stopCapture() {
         graphGeneration &+= 1
         playback?.flush()
-        engine?.stop()
-        if let playback { completedFrames += fa_played(playback.raw) }
+        if let playback { completedFrames += fa_played(playback.raw) - playedBaseline }
+        // Park a resumable graph (hardware I/O paused, mic closed) so the next
+        // press skips AVAudioEngine/VoiceProcessingIO construction.
+        if let engine, let capture, let playback, engine.canResume {
+            engine.pause()
+            parked = (engine, capture, playback)
+        } else { engine?.stop() }
         engine = nil; capture = nil; playback = nil; isRunning = false
         vad = EnergyVAD()
         if speaking { speaking = false; onVoiceActivity?(false) }
@@ -76,7 +143,7 @@ public struct AudioConfiguration: Equatable, Sendable {
     /// Changing a route/AEC setting rebuilds the graph and drops queued audio.
     public func selectDevices(_ configuration: AudioConfiguration) throws {
         let restart = isRunning
-        stopCapture(); self.configuration = configuration
+        stopCapture(); releaseParkedGraph(); self.configuration = configuration
         if restart { try startCapture() }
     }
     public func enqueuePlayback(_ samples: [Int16]) throws {
@@ -87,7 +154,7 @@ public struct AudioConfiguration: Equatable, Sendable {
     /// Frames actually handed to the output graph (silence/underruns excluded),
     /// not a hardware acoustic timestamp. Monotonic over graph rebuilds/flushes.
     public var renderedPlaybackFrames: UInt64 {
-        completedFrames + (playback.map { fa_played($0.raw) } ?? 0)
+        completedFrames + (playback.map { fa_played($0.raw) - playedBaseline } ?? 0)
     }
     public var playbackPosition: TimeInterval {
         Double(renderedPlaybackFrames) / 24000
@@ -117,7 +184,7 @@ private final class CapturePath: @unchecked Sendable {
         do {
             let samples = try converter.convert(buffer)
             fa_measure(queue.raw, samples.baseAddress, samples.count)
-            if !queue.write(samples) { fa_fail(queue.raw) }
+            if queue.write(samples) { queue.onWrite?() } else { fa_fail(queue.raw) }
         } catch { fa_fail(queue.raw) }
     }
 }
@@ -194,6 +261,11 @@ private final class GraphLifetime: @unchecked Sendable {
                                                           object: engine, queue: nil) { _ in
             Task { @MainActor in changed() }
         }
+        started = true
     }
-    func stop() { lifetime.stop() }
+    private var started = false
+    var canResume: Bool { started && lifetime.tapped }
+    func pause() { engine.pause() }
+    func resume() throws { try engine.start() }
+    func stop() { started = false; lifetime.stop() }
 }

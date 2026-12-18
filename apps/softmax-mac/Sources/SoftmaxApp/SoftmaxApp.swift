@@ -136,6 +136,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self?.orbOverlay.setVisible(enabled)
             self?.invalidateAppControlSnapshots()
         }
+        model.onTalkWillStart = { [weak self] in
+            guard let self else { return }
+            showFace()
+            // Commit the panel to the window server now; audio start may block.
+            CATransaction.flush()
+        }
         model.onTalkChange = { [weak self] in
             guard let self else { return }
             let listening = model.talkState == .listening
@@ -157,6 +163,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             Task { @MainActor [weak self] in await self?.model.recoverPermissionsOnLaunch() }
         }
         if ProcessInfo.processInfo.arguments.contains("--show-face") { showFace() }
+        if !model.testing { prewarmFace() }
         #if SOFTMAX_TEST_HOST
         startWireProof()
         #endif
@@ -319,6 +326,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         onboardingWindow?.makeKeyAndOrderFront(nil)
         updateActivationPolicy()
         invalidateAppControlSnapshots()
+    }
+
+    /// Allocates the hidden face panel and compiles the BearClay Metal shader
+    /// once at launch. Never opens the microphone or shows the panel.
+    private func prewarmFace() {
+        _ = face
+        _ = ClayRenderer.shared
     }
 
     func showFace() {

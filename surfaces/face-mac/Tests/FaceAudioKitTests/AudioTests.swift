@@ -195,3 +195,47 @@ import Dispatch
     let denied = FaceAudioKit(factory: { FakeEngine() }, permission: { false })
     #expect(throws: (any Error).self) { try denied.startCapture() }
 }
+
+@MainActor final class ResumableEngine: DuplexEngine {
+    var starts = 0, pauses = 0, resumes = 0, stops = 0
+    var micOpen = false
+    var capture: PCMQueue?
+    var canResume: Bool { true }
+    func start(configuration: AudioConfiguration, capture: PCMQueue, playback: PCMQueue,
+               changed: @escaping @MainActor @Sendable () -> Void) throws {
+        starts += 1; micOpen = true; self.capture = capture
+    }
+    func pause() { pauses += 1; micOpen = false }
+    func resume() throws { resumes += 1; micOpen = true }
+    func stop() { stops += 1; micOpen = false }
+}
+
+@Test @MainActor func stoppedCaptureParksGraphWithMicClosedAndResumesWithoutRebuild() throws {
+    var builds = 0
+    let engine = ResumableEngine()
+    let kit = FaceAudioKit(factory: { builds += 1; return engine }, permission: { true })
+    try kit.startCapture()
+    #expect(engine.micOpen)
+    kit.stopCapture()
+    #expect(!engine.micOpen && engine.pauses == 1 && engine.stops == 0 && kit.hasParkedGraph)
+    let generation = kit.graphGeneration
+    try kit.startCapture()
+    #expect(builds == 1 && engine.starts == 1 && engine.resumes == 1 && engine.micOpen)
+    #expect(kit.graphGeneration > generation && kit.isRunning)
+    kit.stopCapture(); kit.releaseParkedGraph()
+    #expect(engine.stops == 1 && !kit.hasParkedGraph)
+}
+
+@Test @MainActor func captureWriteNotifiesObserverWithoutPolling() async throws {
+    let engine = ResumableEngine()
+    let kit = FaceAudioKit(factory: { engine }, permission: { true })
+    var wakeups = 0
+    kit.observeCapture { wakeups += 1 }
+    try kit.startCapture()
+    let queue = try #require(engine.capture)
+    queue.onWrite?()
+    queue.onWrite?()
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(wakeups >= 1)
+    kit.stopCapture(); kit.releaseParkedGraph()
+}
