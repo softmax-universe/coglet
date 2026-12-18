@@ -314,6 +314,8 @@ impl RuntimeService {
         Ok(None)
     }
     pub(super) fn reject_action(&mut self, action: &Value, now: u64, code: &str) -> Result<()> {
+        // Stamped under the service lock; see `stage_inbox`.
+        let now = now.max(self.state.runtime.time);
         let mut next = self.state.clone();
         let payload = json!({"id":action["id"],"correlation_id":action["correlation_id"],"accepted":false,
             "error":{"code":code,"message":"Runtime dispatch refused","retryable":false}});
@@ -598,14 +600,14 @@ impl RuntimeService {
         body: &Value,
         now: u64,
     ) -> Result<()> {
-        // Stamped under the service lock; see `stage_inbox`.
-        let now = now.max(self.state.runtime.time);
         #[cfg(feature = "device")]
         if self.record_receiver_action_accept(session, body, now)? {
             return Ok(());
         }
         let now = if body["accepted"] == false {
-            session.native_receive_now(self, now)?
+            // Only a rejection writes a time. Stamped under the service lock;
+            // see `stage_inbox`.
+            session.native_receive_now(self, now.max(self.state.runtime.time))?
         } else {
             now
         };

@@ -290,6 +290,8 @@ impl RuntimeService {
         if declined {
             return self.commit_dispatch(next);
         }
+        // Stamped under the service lock; see `stage_inbox`.
+        let now = now.max(next.runtime.time);
         let event = json!({"source":intent["coglet"],"kind":"runtime.action_rejected",
             "seq":next.runtime.next_source_seq,"logical_time":now,
             "correlation_id":intent["correlation_id"],

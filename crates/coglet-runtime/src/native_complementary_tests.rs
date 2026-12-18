@@ -243,6 +243,110 @@ fn pump_sampled_before_another_links_commit_steps_at_the_committed_boundary() {
     assert_eq!(locked.records()[0]["logical_time"], 60);
 }
 
+/// A pump's refusal of an expired action is a write like any other.
+#[test]
+fn pump_rejection_sampled_before_another_links_commit_is_stamped_at_that_commit() {
+    let (_dir, service, expression, _clock) = fixture_with_subscription(true);
+    let observation = observation_session(&service);
+    {
+        let mut locked = service.lock().unwrap();
+        locked.refresh_execution_source(&expression, 0).unwrap();
+        locked.refresh_execution_source(&observation, 0).unwrap();
+    }
+    RuntimeService::run_native(&service, &expression, 0).unwrap();
+    let mut locked = service.lock().unwrap();
+    locked.state.runtime.time = 60_000_000;
+    locked
+        .next_dispatch(&expression, &Default::default(), 55_000_000)
+        .unwrap();
+    assert_eq!(locked.state.runtime.time, 60_000_000);
+    let staged = locked.state.staged_boundary.as_ref().unwrap();
+    assert_eq!(staged.runtime.time, 60_000_000);
+    let inbox = hex::decode(&staged.runtime.files.files()["/data/inbox.jsonl"]).unwrap();
+    let rows: Vec<Value> = inbox
+        .split(|b| *b == b'\n')
+        .filter(|line| !line.is_empty())
+        .map(|line| serde_json::from_slice(line).unwrap())
+        .collect();
+    assert!(!rows.is_empty());
+    for row in rows {
+        assert_eq!(row["event"]["kind"], json!("runtime.action_rejected"));
+        assert_eq!(row["event"]["logical_time"], json!(60_000_000));
+    }
+}
+
+#[test]
+fn outcome_sampled_before_another_links_commit_is_stamped_at_that_commit() {
+    let (_dir, service, expression, _clock) = fixture_with_subscription(true);
+    let observation = observation_session(&service);
+    {
+        let mut locked = service.lock().unwrap();
+        locked.refresh_execution_source(&expression, 0).unwrap();
+        locked.refresh_execution_source(&observation, 0).unwrap();
+    }
+    RuntimeService::run_native(&service, &expression, 0).unwrap();
+    let id = "4".repeat(32);
+    let mut locked = service.lock().unwrap();
+    locked.prepare_dispatch(&expression, &id, 0).unwrap();
+    let accept = json!({"id":id,"correlation_id":id,"accepted":true});
+    locked
+        .record_surface_accept(&expression, &accept, 0)
+        .unwrap();
+    locked.state.runtime.time = 60;
+    let outcome = json!({"source":expression.surface(),"kind":"action.outcome","seq":1,"logical_time":1000,
+        "correlation_id":id,"payload":{"id":id,"correlation_id":id,"status":"succeeded","result":{}}});
+    locked
+        .record_surface_outcome(&expression, &outcome, 0)
+        .unwrap();
+    let dispatch = serde_json::to_value(&locked.state.dispatches[&id]).unwrap();
+    assert_eq!(dispatch["terminal_at"], json!(60));
+    assert_eq!(locked.state.runtime.time, 60);
+}
+
+/// Staging and timer delivery stamp on their own, whatever their caller did.
+#[test]
+fn staged_row_and_due_timer_never_move_the_committed_time_back() {
+    let (_dir, service, expression, _clock) = fixture_with_subscription(true);
+    let observation = observation_session(&service);
+    {
+        let mut locked = service.lock().unwrap();
+        locked.refresh_execution_source(&expression, 0).unwrap();
+        locked.refresh_execution_source(&observation, 0).unwrap();
+    }
+    RuntimeService::run_native(&service, &expression, 0).unwrap();
+    let id = "4".repeat(32);
+    let mut locked = service.lock().unwrap();
+    locked.prepare_dispatch(&expression, &id, 0).unwrap();
+    locked.state.runtime.time = 60;
+    let coglet = locked.state.runtime.manifest["id"].clone();
+    let mut next = locked.state.clone();
+    let event = json!({"source":coglet,"kind":"runtime.action_rejected","seq":next.runtime.next_source_seq,
+        "logical_time":60,"correlation_id":id,"payload":{"id":id,"correlation_id":id,"accepted":false,
+        "error":{"code":"deadline_exceeded","message":"Runtime dispatch refused","retryable":false}}});
+    RuntimeService::stage_terminal(&mut next, event, 55).unwrap();
+    assert_eq!(next.runtime.time, 60);
+    assert_eq!(next.staged_boundary.as_ref().unwrap().runtime.time, 60);
+    let wake = next.router.events().last().unwrap().clone();
+    assert_eq!(wake["kind"], json!("runtime.inbox"));
+    assert_eq!(wake["logical_time"], json!(60));
+
+    let timer = "6".repeat(32);
+    locked
+        .state
+        .runtime
+        .pending_timers
+        .insert(timer.clone(), json!({"id":timer,"at":10}));
+    locked.queue_due_timers_inner(55, &|| Ok(())).unwrap();
+    assert_eq!(locked.state.runtime.time, 60);
+    let wake = locked
+        .state
+        .router
+        .events()
+        .find(|event| event["kind"] == "runtime.timer")
+        .unwrap();
+    assert_eq!(wake["logical_time"], json!(60));
+}
+
 #[test]
 fn disconnect_and_drop_revoke_cached_complementary_sources_immediately() {
     let (_dir, service, expression, _clock) = fixture_with_subscription(true);
