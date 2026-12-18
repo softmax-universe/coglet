@@ -89,6 +89,73 @@ fn admitted_cloud_session_does_not_echo_provider_transcript_and_failed_open_keep
     }
 }
 
+fn start_with_route(seq: u64, n: u32, route: Option<Value>) -> Event {
+    let mut e = event("speech.start", seq, n, 0, "");
+    if let Some(route) = route {
+        e.payload.insert("route".into(), route);
+    }
+    e
+}
+
+#[test]
+fn user_selected_cloud_route_is_admitted_without_reinitializing_wal() {
+    // One host (one WAL) whose installed realtime.json says openai_realtime.
+    let mut h = Memory::default();
+    h.files.insert(
+        "/code/face/realtime.json".into(),
+        br#"{"route":"openai_realtime"}"#.to_vec(),
+    );
+    let routes = |h: &Memory| -> Vec<String> {
+        h.actions
+            .iter()
+            .filter(|a| a.capability == "speech.session_open")
+            .map(|a| a.args["route"].as_text().unwrap().to_string())
+            .collect()
+    };
+    // No route (old WAL / replay fixture): realtime.json default.
+    run(&mut h, 1, &[start_with_route(1, 1, None)]).unwrap();
+    // User switches to Gemini Live, then back, with the same host state.
+    let gemini = Value::Text("gemini_live".into());
+    run(&mut h, 2, &[start_with_route(2, 2, Some(gemini))]).unwrap();
+    let openai = Value::Text("openai_realtime".into());
+    run(&mut h, 3, &[start_with_route(3, 3, Some(openai))]).unwrap();
+    assert_eq!(
+        routes(&h),
+        ["openai_realtime", "gemini_live", "openai_realtime"]
+    );
+    // A host whose default is gemini_live admits an explicit openai_realtime too.
+    let mut g = Memory::default();
+    g.files.insert(
+        "/code/face/realtime.json".into(),
+        br#"{"route":"gemini_live"}"#.to_vec(),
+    );
+    run(&mut g, 1, &[start_with_route(1, 1, None)]).unwrap();
+    let openai = Value::Text("openai_realtime".into());
+    run(&mut g, 2, &[start_with_route(2, 2, Some(openai))]).unwrap();
+    assert_eq!(routes(&g), ["gemini_live", "openai_realtime"]);
+}
+
+#[test]
+fn invalid_requested_cloud_route_is_rejected_and_no_realtime_json_opens_nothing() {
+    let mut h = Memory::default();
+    h.files.insert(
+        "/code/face/realtime.json".into(),
+        br#"{"route":"openai_realtime"}"#.to_vec(),
+    );
+    for bad in [Value::Text("local".into()), Value::Integer(1.into())] {
+        assert_eq!(
+            run(&mut h, 1, &[start_with_route(1, 1, Some(bad))]),
+            Err(HostError::InvalidArgument)
+        );
+        assert!(h.actions.is_empty());
+    }
+    // Without realtime.json cloud realtime stays disabled even if a route is requested.
+    let mut none = Memory::default();
+    let gemini = Value::Text("gemini_live".into());
+    run(&mut none, 1, &[start_with_route(1, 1, Some(gemini))]).unwrap();
+    assert!(none.actions.is_empty());
+}
+
 #[test]
 fn source_sequence_zero_is_a_valid_first_capture() {
     let mut h = Memory::default();

@@ -632,13 +632,17 @@ func DecodeSpeechRoute(raw []byte) (SpeechRoute, error) {
 type SpeechStart struct {
 	Utterance  CommonCorrelationId
 	PositionMs CommonUint64
+	Route      *string
 }
 
 // ToValue returns the generic CBOR value model of the record.
 func (v SpeechStart) ToValue() map[string]any {
-	m := make(map[string]any, 2)
+	m := make(map[string]any, 3)
 	m["utterance"] = v.Utterance
 	m["position_ms"] = v.PositionMs
+	if v.Route != nil {
+		m["route"] = *v.Route
+	}
 	return m
 }
 
@@ -654,6 +658,13 @@ func asSpeechStart(x any) (SpeechStart, error) {
 	}
 	if out.PositionMs, err = asCommonUint64(m["position_ms"]); err != nil {
 		return out, err
+	}
+	if raw, ok := m["route"]; ok {
+		t, err := codec.AsString(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Route = &t
 	}
 	return out, nil
 }

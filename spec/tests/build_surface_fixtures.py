@@ -24,8 +24,9 @@ def ref(name):
     return {'$ref': ('common.schema.json#/$defs/' if name in COMMON else '#/$defs/') + name}
 
 
-def record(**fields):
-    return {'type': 'object', 'properties': fields, 'required': list(fields),
+def record(optional=(), **fields):
+    return {'type': 'object', 'properties': fields,
+            'required': [k for k in fields if k not in optional],
             'additionalProperties': False}
 
 
@@ -60,7 +61,9 @@ def cddl(schema):
     if kind == 'object':
         if 'properties' not in schema:
             return '{* (' + cddl(schema['propertyNames']) + ') => (' + cddl(schema['additionalProperties']) + ')}'
-        return '{' + ', '.join(json.dumps(k) + ': (' + cddl(v) + ')' for k, v in schema['properties'].items()) + '}'
+        required = set(schema['required'])
+        return '{' + ', '.join(('' if k in required else '? ') + json.dumps(k) + ': (' + cddl(v) + ')'
+                               for k, v in schema['properties'].items()) + '}'
     if kind == 'array':
         return '[* (' + cddl(schema['items']) + ')]'
     if kind == 'integer':
@@ -110,7 +113,9 @@ wire = {'hello': 'hello', 'hello_reply': 'hello-reply', 'capabilities': 'capabil
 surface['surface-message'] = alternatives(*(record(type=enum(k), body=ref(v)) for k, v in wire.items()))
 
 speech = {
-    'speech-start': record(utterance=rid, position_ms=u),
+    # `route` is the user-selected cloud voice route at utterance start. Optional so
+    # existing WALs and replay fixtures (which never carry it) stay byte-compatible.
+    'speech-start': record(optional=('route',), utterance=rid, position_ms=u, route=text(1,256)),
     'speech-partial': record(utterance=rid, revision=integer(1, 2**64-1), text=text()),
     'speech-end': record(utterance=rid, revision=integer(1, 2**64-1), text=text(), position_ms=u),
     'speech-position': record(stream=rid, chunk=u, item=rid, played_ms=u, position_ms=u, state=enum('playing','ducked','stopped','finished')),
@@ -242,6 +247,10 @@ def outputs():
                 cases.append({'name':'read-reply-error-'+str(valid),'type':'read-reply','valid':valid,'value':value,
                               **({'cbor_hex':encode(value).hex()} if valid else {})})
         if name == 'speech':
+            value=dict(values[name]['speech-start'], route='gemini_live')
+            cases.append({'name':'speech-start-with-route','type':'speech-start','valid':True,'value':value,'cbor_hex':encode(value).hex()})
+            cases.append({'name':'speech-start-empty-route','type':'speech-start','valid':False,
+                          'value':dict(values[name]['speech-start'], route='')})
             value={'session':cid,'call':cid,'ok':False,'value':err}
             cases.append({'name':'tool-result-error','type':'tool-result','valid':True,'value':value,'cbor_hex':encode(value).hex()})
             for rule,field,badval in [('speech-partial','revision',0),('speak-chunk','text',''),
