@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 EVAL_PATH = REPO_ROOT / ".repopt" / "steering_eval.py"
@@ -73,6 +74,29 @@ class RepoptSteeringEvalTest(unittest.TestCase):
             self.assertEqual(with_debt["observations"][0]["outcome"], "pass")
             self.assertEqual(with_debt["observations"][1]["outcome"], "pass")
             self.assertEqual(with_debt["observations"][2]["outcome"], "fail")
+
+    def test_broken_quarantine_module_marks_instrumentation_unverified_and_fails_probe(self) -> None:
+        mod = _load_eval()
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "ci").mkdir(parents=True)
+            (root / "scripts" / "ci").mkdir(parents=True)
+            (root / ".repopt").mkdir(parents=True)
+            (root / "docs" / "specs" / "active").mkdir(parents=True)
+            (root / "ci" / "quarantine.toml").write_text("", encoding="utf-8")
+            (root / "scripts" / "ci" / "quarantine.py").write_text(
+                "def load(path):\n    raise RuntimeError('corrupt loader')\n",
+                encoding="utf-8",
+            )
+            res = mod.evaluate_repo(root, today=datetime.date(2026, 12, 18))
+            self.assertFalse(res["negative_control_verified"])
+            self.assertFalse(res["quarantine_valid"])
+            self.assertFalse(res["observations"][0]["instrumentation_verified"])
+            self.assertFalse(res["observations"][2]["instrumentation_verified"])
+            self.assertEqual(res["observations"][0]["outcome"], "fail")
+            self.assertEqual(res["observations"][2]["outcome"], "fail")
+            with unittest.mock.patch.object(mod, "ROOT", root):
+                self.assertEqual(mod.main(["--probe-metric"]), 1)
 
 
 if __name__ == "__main__":

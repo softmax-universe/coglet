@@ -26,54 +26,64 @@ REQUIRED_SPEC_SECTIONS = (
 )
 
 
-def _load_quarantine_module():
-    spec = importlib.util.spec_from_file_location("coglet_ci_quarantine", QUARANTINE_SCRIPT)
+def _load_quarantine_module(script_path: Path = QUARANTINE_SCRIPT):
+    spec = importlib.util.spec_from_file_location("coglet_ci_quarantine", script_path)
     if spec is None or spec.loader is None:
-        raise RuntimeError(f"Unable to load {QUARANTINE_SCRIPT}")
+        raise RuntimeError(f"Unable to load {script_path}")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
 
 
 def verify_negative_control(qmod) -> bool:
-    with tempfile.TemporaryDirectory() as td:
-        bad_card = Path(td) / "bad_card.toml"
-        bad_card.write_text(
-            '[[rust]]\nid = "foo::bar"\ncard = "not_a_card"\nsince = 2026-12-01\nreason = "flaky"\n',
-            encoding="utf-8",
-        )
-        rejected = False
-        try:
-            qmod.load(bad_card)
-        except ValueError:
-            rejected = True
-        if not rejected:
-            return False
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            bad_card = Path(td) / "bad_card.toml"
+            bad_card.write_text(
+                '[[rust]]\nid = "foo::bar"\ncard = "not_a_card"\nsince = 2026-12-01\nreason = "flaky"\n',
+                encoding="utf-8",
+            )
+            rejected = False
+            try:
+                qmod.load(bad_card)
+            except ValueError:
+                rejected = True
+            if not rejected:
+                return False
 
-        debt_file = Path(td) / "debt.toml"
-        debt_file.write_text(
-            '[[rust]]\nid = "suite::flaky_case"\ncard = "t_0123456789abcdef"\nsince = 2026-11-01\nreason = "race"\n',
-            encoding="utf-8",
-        )
-        parsed = qmod.load(debt_file)
-        total = sum(len(parsed[k]) for k in qmod.KINDS)
-        stale = qmod.expired(parsed, datetime.date(2026, 12, 18))
-        debt = total + 3 * len(stale)
-        return total == 1 and len(stale) == 1 and debt == 4
+            debt_file = Path(td) / "debt.toml"
+            debt_file.write_text(
+                '[[rust]]\nid = "suite::flaky_case"\ncard = "t_0123456789abcdef"\nsince = 2026-11-01\nreason = "race"\n',
+                encoding="utf-8",
+            )
+            parsed = qmod.load(debt_file)
+            total = sum(len(parsed[k]) for k in qmod.KINDS)
+            stale = qmod.expired(parsed, datetime.date(2026, 12, 18))
+            debt = total + 3 * len(stale)
+            return total == 1 and len(stale) == 1 and debt == 4
+    except Exception:
+        return False
 
 
 def evaluate_repo(root: Path = ROOT, *, today: datetime.date | None = None) -> dict[str, Any]:
     today = today or datetime.date.today()
-    qmod = _load_quarantine_module()
-    neg_ok = verify_negative_control(qmod)
+    q_script = root / "scripts" / "ci" / "quarantine.py"
+    qmod = None
+    neg_ok = False
+    q_err = ""
+    try:
+        qmod = _load_quarantine_module(q_script if q_script.is_file() else QUARANTINE_SCRIPT)
+        neg_ok = verify_negative_control(qmod)
+    except Exception as exc:
+        q_err = f"quarantine_module_error: {exc}"
+        neg_ok = False
 
     q_file = root / "ci" / "quarantine.toml"
     t0_ok = False
     total_quarantined = 0
     expired_entries: list[tuple[str, dict[str, Any]]] = []
     quarantined_ids: list[str] = []
-    q_err = ""
-    if q_file.is_file():
+    if qmod is not None and q_file.is_file():
         try:
             q_data = qmod.load(q_file)
             total_quarantined = sum(len(q_data[k]) for k in qmod.KINDS)
@@ -81,7 +91,7 @@ def evaluate_repo(root: Path = ROOT, *, today: datetime.date | None = None) -> d
             for k in qmod.KINDS:
                 for entry in q_data[k]:
                     quarantined_ids.append(f"{k}:{entry['id']}({entry['card']})")
-            t0_ok = len(expired_entries) == 0
+            t0_ok = neg_ok and len(expired_entries) == 0
         except Exception as exc:
             q_err = str(exc)
             t0_ok = False
@@ -129,11 +139,11 @@ def evaluate_repo(root: Path = ROOT, *, today: datetime.date | None = None) -> d
             "kind": "transition",
             "transition": 0,
             "outcome": "pass" if t0_ok else "fail",
-            "instrumentation_verified": True,
+            "instrumentation_verified": neg_ok,
             "evidence": (
                 f"Transition 0 passed: ci/quarantine.toml valid with 0 expired entries ({total_quarantined} active)"
                 if t0_ok
-                else f"Transition 0 failed: expired={len(expired_entries)} err={q_err or 'missing_or_expired'}"
+                else f"Transition 0 failed: neg_ok={neg_ok} expired={len(expired_entries)} err={q_err or 'missing_or_expired'}"
             ),
         },
         {
@@ -155,7 +165,7 @@ def evaluate_repo(root: Path = ROOT, *, today: datetime.date | None = None) -> d
             "kind": "transition",
             "transition": 2,
             "outcome": "pass" if t2_ok else "fail",
-            "instrumentation_verified": True,
+            "instrumentation_verified": neg_ok,
             "evidence": (
                 "Transition 2 passed: 0 quarantined tests in ci/quarantine.toml"
                 if t2_ok
@@ -179,7 +189,7 @@ def evaluate_repo(root: Path = ROOT, *, today: datetime.date | None = None) -> d
         "passed": passed,
         "debt_score": debt_score,
         "negative_control_verified": neg_ok,
-        "quarantine_valid": q_file.is_file() and not q_err,
+        "quarantine_valid": neg_ok and q_file.is_file() and not q_err,
         "observations": observations,
     }
 
