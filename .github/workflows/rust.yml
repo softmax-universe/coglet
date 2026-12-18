@@ -73,7 +73,7 @@ jobs:
           pid_machete=$!
           wait "$pid_fmt"
           wait "$pid_machete"
-      - name: Fast workspace clippy and unit tests
+      - name: Fast workspace clippy and unit tests (parallel)
         if: steps.paths.outputs.run == 'true'
         env:
           CARGO_PROFILE_DEV_OPT_LEVEL: "0"
@@ -81,5 +81,9 @@ jobs:
           COGLET_NEXTEST_FILTER: "not ((package(coglet-runtime) & (test(/clock_process_tests/) | test(/code_recovery::tests/) | test(/browser_guest_wasi_tests/) | test(/manage_tail_tests/) | test(/delta_wal_torn_tail/))) | (package(coglet-hub) & (test(/routine_owner_lifetime_churn/) | test(/completed_inbox_store_positive_pending_release/))))"
         run: |
           set -euo pipefail
-          cargo clippy --workspace --lib --bins --locked -- -D warnings
-          scripts/ci/cargo-test --workspace --exclude coglet-transform --exclude coglet-factory --exclude coglet-memory-runner --lib --bins --locked
+          CARGO_TARGET_DIR="$PWD/target/clippy" cargo clippy --workspace --lib --bins --locked -- -D warnings &
+          pid_clippy=$!
+          scripts/ci/cargo-test --workspace --exclude coglet-transform --exclude coglet-factory --exclude coglet-memory-runner --lib --bins --locked &
+          pid_test=$!
+          wait "$pid_clippy"
+          wait "$pid_test"
