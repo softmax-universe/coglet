@@ -248,7 +248,7 @@ class DiagnosticWrapperTests(unittest.TestCase):
             seal.assert_called_once_with(out,check.RUNTIME_FILES);self.assertFalse(check.diagnostics_dir(out).exists())
 
 class WorkflowDiagnosticTests(unittest.TestCase):
-    text=(Path(__file__).resolve().parents[2]/".github/workflows/rust.yml").read_text()
+    text=(Path(__file__).resolve().parents[2]/".github/workflows/rust-deep.yml").read_text()
     def steps(self):
         return [b for b in re.split(r"\n      - ",self.text) if "r3-diagnostics-" in b]
     def test_diagnostic_uploads_are_separate_always_and_correct(self):
