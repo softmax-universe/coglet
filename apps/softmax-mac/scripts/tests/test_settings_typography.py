@@ -15,8 +15,8 @@ def luminance(rgb):
 
 class SettingsTypographyTests(unittest.TestCase):
     def test_secondary_ink_aa_on_surface_and_footer_background(self):
-        pairs = [((166, 173, 200), (26, 29, 43)),
-                 ((166, 173, 200), (17, 19, 28)),
+        pairs = [((232, 235, 245), (26, 29, 43)),
+                 ((232, 235, 245), (17, 19, 28)),
                  ((82, 88, 107), (255, 255, 255)),
                  ((82, 88, 107), (247, 248, 252))]
         for ink, surface in pairs:
@@ -24,7 +24,7 @@ class SettingsTypographyTests(unittest.TestCase):
             with self.subTest(ink=ink, surface=surface):
                 self.assertGreaterEqual((b + .05) / (a + .05), 4.5)
         source = (APP / 'SettingsRowText.swift').read_text()
-        for channels in ('166/255', '173/255', '200/255', '82/255', '88/255', '107/255'):
+        for channels in ('232/255', '235/255', '245/255', '82/255', '88/255', '107/255'):
             self.assertIn(channels, source)
 
     def test_compact_leaf_typography_and_reusable_inline_row(self):
@@ -35,7 +35,7 @@ class SettingsTypographyTests(unittest.TestCase):
         row = source.split('struct SettingsRow<', 1)[1].split('struct SettingsSectionFooter', 1)[0]
         for component in ('HStack', 'VStack', 'Text(title)', 'Text(subtitle)', 'control()'):
             self.assertIn(component, row)
-        self.assertIn('static let secondaryWeight: Font.Weight = .medium', source)
+        self.assertIn('static let secondaryWeight: Font.Weight = .semibold', source)
         self.assertIn('weight: SettingsTypography.secondaryWeight', row)
         self.assertNotIn('weight: .regular', source)
         self.assertIn('weight: .medium', row)
@@ -61,10 +61,10 @@ class SettingsTypographyTests(unittest.TestCase):
         self.assertIn('performAccessibilityAudit(for: .contrast)', calibration_test)
         self.assertIn('return false', calibration_test)
 
-    def test_permission_labels_keep_native_label_typography(self):
+    def test_permission_labels_use_pixel_aligned_body_text(self):
         source = (APP / 'PermissionsSettings.swift').read_text()
         for label in ('Microphone', 'Input Monitoring', 'Accessibility', 'Screen Recording'):
-            self.assertIn(f'LabeledContent("{label}")', source)
+            self.assertIn(f'Text("{label}").modifier(SettingsBodyText())', source)
         self.assertNotIn('Text("Accessibility").modifier(SettingsRowText())', source)
 
     def test_inline_switches_omit_detached_labels_and_keep_accessible_press(self):

@@ -25,7 +25,9 @@ struct MacOSAutomationSettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("macOS automation").modifier(SettingsRowText()).softmaxFont(SoftmaxDesignTokens.fontBody, weight: .semibold)
-            Toggle("Supervised Drive", isOn: $drive)
+            Toggle(isOn: $drive) {
+                Text("Supervised Drive").modifier(SettingsBodyText())
+            }
                 .onChange(of: drive) { _, enabled in policy.stepEnabled = enabled }
                 .nativeAutomationSetting(id: "settings.connectedapps.macos.supervised_drive", registry: registry,
                     role: "toggle", label: "Supervised Drive", verbs: ["toggle"], failure: failure)
@@ -33,7 +35,9 @@ struct MacOSAutomationSettings: View {
                 Text("Bring the target app to the front before requesting a step. Each step asks for approval. Press Escape to stop.").modifier(SettingsRowText())
                     .softmaxFont(SoftmaxDesignTokens.fontBody, weight: .medium)
             }
-            Toggle("Allow Finder window counts by name", isOn: $finder)
+            Toggle(isOn: $finder) {
+                Text("Allow Finder window counts by name").modifier(SettingsBodyText())
+            }
                 .onChange(of: finder) { _, enabled in policy.templateEnabled = enabled }
                 .nativeAutomationSetting(id: "settings.connectedapps.macos.finder_window_counts", registry: registry,
                     role: "toggle", label: "Allow Finder window counts by name", verbs: ["toggle"], failure: failure)

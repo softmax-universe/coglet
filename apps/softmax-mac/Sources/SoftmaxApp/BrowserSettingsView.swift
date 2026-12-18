@@ -42,9 +42,14 @@ struct BrowserSettingsView: View {
                 let entry = service.trust.entry(for: kind)
                 let reason = service.unavailableReason(kind)
                 VStack(alignment: .leading, spacing: 4) {
-                    Toggle(entry?.displayName ?? kind.rawValue, isOn: Binding(
+                    Toggle(isOn: Binding(
                         get: { service.enabled.contains(kind) },
-                        set: { $0 ? service.enable(kind) : service.disable(kind) }))
+                        set: { $0 ? service.enable(kind) : service.disable(kind) })) {
+                            Text(entry?.displayName ?? kind.rawValue)
+                                .modifier(SettingsBodyText())
+                                // Unavailable browsers keep a disabled control but legible (>=4.5:1) label.
+                                .environment(\.isEnabled, true)
+                        }
                         .disabled(reason != nil && !service.enabled.contains(kind))
                         .nativeBrowserSetting(id: "settings.connectedapps.browser.\(kind.rawValue)",
                             registry: registry, role: "toggle", label: entry?.displayName ?? kind.rawValue,
