@@ -50,14 +50,16 @@ fi
 # binary missing/non-executable for a sibling that validates right after its own
 # build ("arch: ... isn't executable"). Serialize whole invocations per target
 # dir with a flock the kernel drops on process exit (re-exec keeps the fd).
+# Resolve aliases (including trailing slashes and symlinks) before locking.
+mkdir -p "$helper_target_dir"
+helper_target_dir="$(cd "$helper_target_dir" && pwd -P)"
 if [[ "${SOFTMAX_HELPER_LOCK_HELD:-}" != "$helper_target_dir" ]]; then
-  mkdir -p "$(dirname "$helper_target_dir")"
   export SOFTMAX_HELPER_LOCK_HELD="$helper_target_dir"
   exec python3 -c 'import fcntl, os, sys
 fd = os.open(sys.argv[1], os.O_RDWR | os.O_CREAT, 0o644)
 fcntl.flock(fd, fcntl.LOCK_EX)
 os.set_inheritable(fd, True)
-os.execv(sys.argv[2], sys.argv[2:])' "$helper_target_dir.lock" /usr/bin/env bash "$0" "$@"
+os.execv(sys.argv[2], sys.argv[2:])' "$helper_target_dir/.softmax-helper.lock" /usr/bin/env bash "$0" "$@"
 fi
 export CARGO_TARGET_DIR="$helper_target_dir"
 export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-14.0}"
