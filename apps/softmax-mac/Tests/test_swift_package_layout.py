@@ -93,7 +93,10 @@ class SwiftPackageLayoutTests(unittest.TestCase):
             self.assertIn("package: SoftmaxCore\n        product: " + product, project)
 
     def test_ci_and_helper_do_not_resolve_removed_packages(self):
-        workflow = (REPO / ".github/workflows/softmax-mac.yml").read_text()
+        workflow = "\n".join(
+            (REPO / ".github/workflows" / name).read_text()
+            for name in ("softmax-mac.yml", "softmax-mac-deep.yml")
+        )
         self.assertNotRegex(workflow, r'--package-path apps/softmax-mac/(?:Runtime|Surface|MCPHost)\b')
         self.assertNotIn("SWIFT_RUNTIME_SCRATCH_PATH", workflow)
         helper = (APP / "scripts/build-mcp-helper.sh").read_text()
