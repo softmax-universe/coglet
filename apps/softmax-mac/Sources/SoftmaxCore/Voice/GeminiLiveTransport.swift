@@ -5,7 +5,7 @@ import FoundationNetworking
 
 /// Google Gemini Live (`BidiGenerateContentConstrained`) speech-to-speech with
 /// an ephemeral auth token. 16 kHz PCM16 in, 24 kHz PCM16 out. Push-to-talk
-/// uses explicit activityStart/activityEnd (automatic VAD disabled).
+/// gates microphone audio locally; audioStreamEnd flushes each turn with server VAD enabled.
 @MainActor public final class GeminiLiveTransport {
     public static let inputRate = 16_000
     public static let outputRate = 24_000
@@ -40,7 +40,6 @@ import FoundationNetworking
             "generationConfig": ["responseModalities": ["AUDIO"]],
             "systemInstruction": ["parts": [["text": instructions]]],
             "tools": [["functionDeclarations": FaceToolSchema.declarations()]],
-            "realtimeInputConfig": ["automaticActivityDetection": ["disabled": true]],
             "inputAudioTranscription": [:] as [String: Any],
             "outputAudioTranscription": [:] as [String: Any]
         ] as [String: Any]])
@@ -49,14 +48,13 @@ import FoundationNetworking
     public func beginTurn(positionMs: Int, utterance: String? = nil) -> SpeechSessionEvent {
         let id = utterance ?? ids.next()
         tracker.start(id)
-        send(["realtimeInput": ["activityStart": [:] as [String: Any]]])
         return .start(utterance: id, positionMs: positionMs)
     }
     public func appendAudio(_ pcm16: Data) {
         guard !pcm16.isEmpty else { return }
         send(["realtimeInput": ["audio": ["data": pcm16.base64EncodedString(), "mimeType": "audio/pcm;rate=\(Self.inputRate)"]]])
     }
-    public func commitTurn() { send(["realtimeInput": ["activityEnd": [:] as [String: Any]]]) }
+    public func commitTurn() { send(["realtimeInput": ["audioStreamEnd": true]]) }
 
     /// On-demand JPEG frame on the same session (S2). Returns false (and sends
     /// nothing) unless screen perception has been explicitly granted.
@@ -66,7 +64,7 @@ import FoundationNetworking
         return true
     }
 
-    /// Barge-in: Gemini has no item truncation; starting new activity cancels
+    /// Barge-in: Gemini has no item truncation; server VAD on new audio interrupts
     /// generation. The heard position is still reported exactly.
     public func bargeIn(utterance: String, stream: String) -> SpeechSessionEvent? {
         guard ledger.isPlaying, let native = ledger.nativeItem else { return nil }

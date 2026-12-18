@@ -97,6 +97,11 @@ import FoundationNetworking
                 let completion = openCompletion; openCompletion = nil; admittedSession = nil; completion?(false)
                 onRoute?(route, decision.reason); onWarmFailed?(); finishPendingLocally(); return
             }
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.timeZone = .current
+            formatter.dateFormat = "yyyy-MM-dd HH:mm:ss ZZZZZ"
+            let localTime = "Current local date/time at session start: \(formatter.string(from: Date())) (\(TimeZone.current.identifier)). Use this timezone for temporal questions."
             if let nativeFactory {
                 settingUp = true
                 let id = NativeIDs().next()
@@ -108,7 +113,7 @@ import FoundationNetworking
                     else { gemini = GeminiLiveTransport(session: id, browserOnly: true) }
                     // Authenticated startup precedes the first observation.
                     if let utteranceID, turn != nil { onEvent?(.start(utterance: utteranceID, positionMs: 0)) }
-                    media.enqueue(.setup(model: token.model, instructions: "You are Softmax. Tools propose bounded browser work, not proof of success. Report only verified results."))
+                    media.enqueue(.setup(model: token.model, instructions: "You are Softmax. Tools propose bounded browser work, not proof of success. Report only verified results. \(localTime)"))
                 } catch {
                     guard generation == current, !Task.isCancelled else { return }
                     failed(reason: "native_browser_start_refused")
@@ -133,7 +138,7 @@ import FoundationNetworking
             }, { [weak self] in
                 guard let self, generation == current else { return }; failed(reason: "connection_lost")
             })
-            let instructions = "You are Softmax. Speak briefly. Tools propose work, not proof of success. Report only verified results. Never claim an app action happened merely because work started."
+            let instructions = "You are Softmax. Speak briefly. Tools propose work, not proof of success. Report only verified results. Never claim an app action happened merely because work started. \(localTime)"
             openai?.attach(socket, instructions: instructions, voice: nil)
             gemini?.attach(socket, model: token.model, instructions: instructions)
             deadline = Task { [weak self] in
