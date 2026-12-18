@@ -39,6 +39,7 @@ final class SoftmaxStatusMenuTests: XCTestCase {
                 XCTAssertEqual(owner.statusItem.autosaveName, "SoftmaxStatus")
                 XCTAssertEqual(defaults.dictionaryRepresentation() as NSDictionary, before as NSDictionary)
                 owner.removeSnapshotStatusItem()
+                XCTAssertEqual(defaults.dictionaryRepresentation() as NSDictionary, before as NSDictionary)
             }
         }
     }
