@@ -7,6 +7,7 @@ import CoreGraphics
 import ServiceManagement
 import SoftmaxCore
 import FaceMac
+import BabybearFace
 import Combine
 import SoftmaxRuntime
 import SoftmaxAppSurface
