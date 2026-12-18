@@ -12,7 +12,7 @@ extension ShellModel {
     func deliverConversation(_ text: String, source: ConversationSource, generation: UInt64) async throws {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.utf8.count <= 4096 else { throw HubError.unavailable }
         guard let connection = hubConnection, connection.destination != .unknown else { throw HubError.unavailable }
-        if connection.destination == .remote {
+        if connection.conversationDestination == .remote {
             cancelHubConversation()
             let id = UUID().uuidString.lowercased()
             faceHost.hubConversation.begin(id)

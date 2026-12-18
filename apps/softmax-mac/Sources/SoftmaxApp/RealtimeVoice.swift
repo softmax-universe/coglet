@@ -39,6 +39,7 @@ import SoftmaxCore
             shell?.activeVoiceRoute = route; shell?.voiceRouteReason = reason
         }
         session.onReady = { [weak self] in self?.warm.connected() }
+        session.onWarmFailed = { [weak self] in self?.warm.warmFailed() }
         // Monotonic actual milestones; the line holds only names and ms offsets.
         session.onTiming = { [weak shell] line in shell?.voiceTimingDiagnostics = line }
         shell.ptt.onMilestone = { [weak self] milestone in self?.session.mark(milestone) }
@@ -106,6 +107,12 @@ import SoftmaxCore
     func interrupt() {
         localTask?.cancel(); shell?.recognizer.cancel()
         if session.isTurnActive { session.interrupt() }
+    }
+    /// The hub's token broker is only usable once connected; the launch-time
+    /// pre-warm races its handshake, so warm again as soon as it connects.
+    func hubConnected() {
+        guard enabled, session.manager.preferred == .openaiRealtime || session.manager.preferred == .geminiLive else { return }
+        warm.userActive()
     }
     func hubDisconnected() {
         guard session.manager.preferred == .openaiRealtime || session.manager.preferred == .geminiLive else { return }

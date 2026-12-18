@@ -46,6 +46,15 @@ public final class HubConnection {
     public var changed: (() -> Void)?
     public var onConversation: ((HubConversationEvent) -> Void)?
     public var conversationSupported: Bool { state == .connected && (link as? any ConversationHubLink)?.conversationSupported == true }
+    /// Where a typed/fallback transcript goes. Enrollment alone makes the
+    /// destination `.remote`, but a connected hub that does not speak the
+    /// conversation protocol (e.g. a Router 2.2 `coglet-hub`: token broker and
+    /// work peering only) executes locally. While a conversation companion is
+    /// offline the destination stays `.remote`, so its turns fail closed and are
+    /// never run locally or replayed.
+    public var conversationDestination: HubDestination {
+        destination == .remote && state == .connected && !conversationSupported ? .local : destination
+    }
     public func conversationTurn(text: String, turnID: String, source: ConversationSource) throws {
         guard conversationSupported, let transport = link as? any ConversationHubLink else { throw HubError.unavailable }
         try transport.conversationTurn(text: text, turnID: turnID, source: source)

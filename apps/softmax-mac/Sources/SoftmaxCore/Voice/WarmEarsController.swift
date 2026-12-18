@@ -41,6 +41,10 @@ import Foundation
         connect()
     }
     public func connected() { if state == .warming { state = .warm } }
+    /// Pre-warm could not obtain a session (e.g. no token yet). Nothing was
+    /// connected, so return to cold without a teardown; a later activity or hub
+    /// connection re-warms. Never touches an in-use turn.
+    public func warmFailed() { if state == .warming { state = .cold } }
     /// PTT press: the session is handed to the turn; PushToTalk opens the mic.
     public func turnBegan() { lastActivity = now(); state = .inUse }
     public func turnEnded() { lastActivity = now(); if state == .inUse { state = .warm } }

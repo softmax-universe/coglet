@@ -87,6 +87,7 @@ final class ShellModel: ObservableObject {
     lazy var faceHost = FaceHost(shell: self)
     let recognizer = LocalSpeechInput()
     var realtimeVoice: AppRealtimeVoice?
+    var hubWasConnected = false
     var realtimeEventDelivery: Task<Void, Never>?
     @Published var activeVoiceRoute: VoiceRoute = .localMac
     @Published var voiceRouteReason: String?
@@ -132,7 +133,12 @@ final class ShellModel: ObservableObject {
             connection.changed = { [weak self, weak connection] in
                 self?.objectWillChange.send()
                 if connection?.state != .connected {
+                    self?.hubWasConnected = false
                     self?.cancelHubConversation(); self?.realtimeVoice?.hubDisconnected()
+                } else if self?.hubWasConnected == false {
+                    // Transition only: cloud voice prewarm needs the hub's token broker.
+                    self?.hubWasConnected = true
+                    self?.realtimeVoice?.hubConnected()
                 }
             }
             hubConnection = connection
@@ -214,7 +220,7 @@ final class ShellModel: ObservableObject {
     var routerConnected: Bool { hubConnection?.state == .connected }
     var canSendText: Bool {
         guard routerConnected, !sendingText else { return false }
-        if hubConnection?.destination == .remote {
+        if hubConnection?.conversationDestination == .remote {
             return hubConnection?.conversationSupported == true
         }
         return runtime.canSubmitTranscript
@@ -228,7 +234,7 @@ final class ShellModel: ObservableObject {
         do {
             try await deliverConversation(text, source: .text, generation: runtime.generation)
         } catch {
-            textSendError = hubConnection?.destination == .remote
+            textSendError = hubConnection?.conversationDestination == .remote
                 ? "Message not sent — check router connection and conversation support."
                 : "Message not sent — check Runtime & logs in Settings."
             return false

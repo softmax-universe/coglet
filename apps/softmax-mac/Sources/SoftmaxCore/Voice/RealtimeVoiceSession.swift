@@ -16,6 +16,9 @@ import FoundationNetworking
     public var onRoute: ((VoiceRoute, String?) -> Void)?
     public var onFallback: ((Utterance) -> Void)?
     public var onReady: (() -> Void)?
+    /// A pre-warm obtained no token (hub not yet connected, offline, invalid): the
+    /// owner must return WarmEars to cold so the next activity/hub-connect re-warms.
+    public var onWarmFailed: (() -> Void)?
     public var onTurnFinished: (() -> Void)?
     /// Redacted one-line milestone diagnostics (names and millisecond offsets only).
     public var onTiming: ((String) -> Void)?
@@ -92,7 +95,7 @@ import FoundationNetworking
             connecting = nil; route = decision.route
             guard let token = decision.token else {
                 let completion = openCompletion; openCompletion = nil; admittedSession = nil; completion?(false)
-                onRoute?(route, decision.reason); finishPendingLocally(); return
+                onRoute?(route, decision.reason); onWarmFailed?(); finishPendingLocally(); return
             }
             if let nativeFactory {
                 settingUp = true

@@ -225,7 +225,7 @@ struct ConversationView: View {
                                 model.routeConnections?()
                             }
                     }
-                } else if model.hubConnection?.destination != .remote && !model.runtime.canSubmitTranscript {
+                } else if model.hubConnection?.conversationDestination != .remote && !model.runtime.canSubmitTranscript {
                     CogletButton("Runtime unavailable — Open Settings…", id: "chat.runtime_settings",
                         registry: model.appControls, window: "chat", route: "chat",
                         failure: model.appControlFailure) { model.routeConnections?() }
