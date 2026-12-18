@@ -5,6 +5,7 @@ import datetime
 import importlib.util
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -48,6 +49,8 @@ class RepoptSteeringEvalTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             (root / "ci").mkdir(parents=True)
+            (root / "scripts" / "ci").mkdir(parents=True)
+            shutil.copy2(REPO_ROOT / "scripts" / "ci" / "quarantine.py", root / "scripts" / "ci" / "quarantine.py")
             (root / ".repopt").mkdir(parents=True)
             (root / "docs" / "specs" / "active").mkdir(parents=True)
             quiz_lines = [
@@ -95,6 +98,15 @@ class RepoptSteeringEvalTest(unittest.TestCase):
             self.assertFalse(res["observations"][2]["instrumentation_verified"])
             self.assertEqual(res["observations"][0]["outcome"], "fail")
             self.assertEqual(res["observations"][2]["outcome"], "fail")
+            with unittest.mock.patch.object(mod, "ROOT", root):
+                self.assertEqual(mod.main(["--probe-metric"]), 1)
+
+            # Missing scripts/ci/quarantine.py must also fail closed rather than falling back to REPO_ROOT.
+            (root / "scripts" / "ci" / "quarantine.py").unlink()
+            missing_res = mod.evaluate_repo(root, today=datetime.date(2026, 12, 18))
+            self.assertFalse(missing_res["negative_control_verified"])
+            self.assertFalse(missing_res["quarantine_valid"])
+            self.assertFalse(missing_res["observations"][0]["instrumentation_verified"])
             with unittest.mock.patch.object(mod, "ROOT", root):
                 self.assertEqual(mod.main(["--probe-metric"]), 1)
 

@@ -71,12 +71,15 @@ def evaluate_repo(root: Path = ROOT, *, today: datetime.date | None = None) -> d
     qmod = None
     neg_ok = False
     q_err = ""
-    try:
-        qmod = _load_quarantine_module(q_script if q_script.is_file() else QUARANTINE_SCRIPT)
-        neg_ok = verify_negative_control(qmod)
-    except Exception as exc:
-        q_err = f"quarantine_module_error: {exc}"
-        neg_ok = False
+    if not q_script.is_file():
+        q_err = f"quarantine_module_missing: {q_script}"
+    else:
+        try:
+            qmod = _load_quarantine_module(q_script)
+            neg_ok = verify_negative_control(qmod)
+        except Exception as exc:
+            q_err = f"quarantine_module_error: {exc}"
+            neg_ok = False
 
     q_file = root / "ci" / "quarantine.toml"
     t0_ok = False
@@ -116,7 +119,11 @@ def evaluate_repo(root: Path = ROOT, *, today: datetime.date | None = None) -> d
         for sp in sorted(specs_dir.glob("*.md")):
             if sp.name == "README.md":
                 continue
-            txt = sp.read_text(encoding="utf-8")
+            try:
+                txt = sp.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                bad_specs.append(sp.name)
+                continue
             if any(sec not in txt for sec in REQUIRED_SPEC_SECTIONS):
                 bad_specs.append(sp.name)
     t1_ok = quiz_ok and not bad_specs
