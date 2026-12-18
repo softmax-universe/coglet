@@ -11,6 +11,11 @@
         },
         "position_ms": {
           "$ref": "common.schema.json#/$defs/uint64"
+        },
+        "route": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
         }
       },
       "required": [

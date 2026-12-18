@@ -56,6 +56,24 @@ import FoundationNetworking
         XCTAssertFalse(voice.workResult(call: "old", status: "succeeded", value: ["summary": "stale"]))
     }
 
+    func testUserSwitchingCloudRouteIsAdmittedWithoutRebuildingSession() async {
+        // speech.start now carries the user-selected route, so the runtime's
+        // session-open names whichever cloud provider is currently preferred.
+        for (from, to) in [(VoiceRoute.openaiRealtime, VoiceRoute.geminiLive), (.geminiLive, .openaiRealtime)] {
+            let h = SessionSocketHarness(), voice = session(h, route: from)
+            voice.requiresSessionAdmission = true
+            voice.begin(operation: 1); await settle(h)
+            h.receive?("{\"type\":\"session.updated\"}")
+            voice.submit(utterance())
+            voice.manager.preferred = to
+            var staleAccepted = true, accepted = false
+            voice.openSpeechSession(id: String(repeating: "c", count: 32), route: from.rawValue) { staleAccepted = $0 }
+            XCTAssertFalse(staleAccepted)
+            voice.openSpeechSession(id: String(repeating: "c", count: 32), route: to.rawValue) { accepted = $0 }
+            XCTAssertTrue(accepted)
+        }
+    }
+
     func testWarmDoesNotSendInputAndWaitsForProviderReady() async {
         let h = SessionSocketHarness()
         let voice = session(h)

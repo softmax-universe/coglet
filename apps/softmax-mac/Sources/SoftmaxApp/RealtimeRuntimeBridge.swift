@@ -17,7 +17,7 @@ import SoftmaxRuntime
             await previous?.value
             guard let self, let voice, voice.session.incarnation == sessionGeneration,
                   runtime.generation == generation else { return }
-            let accepted = await runtime.submitSpeechObservation(kind: event.kind, payload: event.runtimePayload, providerGeneration: sessionGeneration.uuidString, generation: generation)
+            let accepted = await runtime.submitSpeechObservation(kind: event.kind, payload: event.runtimePayload(preferredRoute: voice.session.manager.preferred), providerGeneration: sessionGeneration.uuidString, generation: generation)
             guard voice.session.incarnation == sessionGeneration, runtime.generation == generation else { return }
             if accepted { paceRealtimeOverlay(event) }
             if !accepted, case .toolCall(_, let call, _, _) = event {
@@ -88,10 +88,20 @@ import SoftmaxRuntime
 }
 
 extension SpeechSessionEvent {
-    var runtimePayload: CBORValue {
+    var runtimePayload: CBORValue { runtimePayload(preferredRoute: nil) }
+
+    /// `speech.start` carries the user-selected cloud route (Settings > Voice & Shortcuts)
+    /// so the installed Face runtime admits that route instead of the static
+    /// `/code/face/realtime.json` default. Non-cloud routes omit the field.
+    func runtimePayload(preferredRoute: VoiceRoute?) -> CBORValue {
         func n(_ value: Int) -> CBORValue { .unsigned(UInt64(max(0, value))) }
         switch self {
-        case .start(let id, let position): return .record([("utterance", .text(id)), ("position_ms", n(position))])
+        case .start(let id, let position):
+            var fields: [(String, CBORValue)] = [("utterance", .text(id)), ("position_ms", n(position))]
+            if let route = preferredRoute, route == .openaiRealtime || route == .geminiLive {
+                fields.append(("route", .text(route.rawValue)))
+            }
+            return .record(fields)
         case .partial(let id, let revision, let text):
             return .record([("utterance", .text(id)), ("revision", n(revision)), ("text", .text(text))])
         case .end(let id, let revision, let text, let position):

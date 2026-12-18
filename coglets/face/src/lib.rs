@@ -582,7 +582,22 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 if state.room_cfg.is_some() {
                     state.room.addressed = Some(false);
                 }
-                if let Some(route) = realtime_route.filter(|_| state.room_cfg.is_none()) {
+                // The native surface reports the user-selected cloud route on
+                // `speech.start`; admit it instead of the static realtime.json
+                // default. Absent route (old WALs/fixtures) keeps the default.
+                let requested = match event.payload.get("route") {
+                    None => None,
+                    Some(Value::Text(route))
+                        if matches!(route.as_str(), "openai_realtime" | "gemini_live") =>
+                    {
+                        Some(route)
+                    }
+                    Some(_) => return Err(HostError::InvalidArgument),
+                };
+                if let Some(route) = realtime_route
+                    .map(|default| requested.unwrap_or(default))
+                    .filter(|_| state.room_cfg.is_none())
+                {
                     let id = ctx.next_id()?;
                     let session = ctx.next_id()?;
                     capture.open_action = Some(id.clone());

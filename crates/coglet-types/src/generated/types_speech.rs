@@ -202,6 +202,8 @@ impl SpeechRoute {
 pub struct SpeechStart {
     pub utterance: CommonCorrelationId,
     pub position_ms: CommonUint64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route: Option<String>,
 }
 impl SpeechStart {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -414,6 +416,8 @@ impl SpeechSpeechRoute {
 pub struct SpeechSpeechStart {
     pub utterance: CommonCorrelationId,
     pub position_ms: CommonUint64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route: Option<String>,
 }
 impl SpeechSpeechStart {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
