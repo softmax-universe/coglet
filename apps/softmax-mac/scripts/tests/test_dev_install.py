@@ -101,6 +101,62 @@ class InstallTests(unittest.TestCase):
                 original.verify(self.source)
 
 
+class StopInstalledTests(unittest.TestCase):
+    app = Path('/Applications/Softmax.app')
+    main = '/Applications/Softmax.app/Contents/MacOS/Softmax'
+    helper = '/Applications/Softmax.app/Contents/Helpers/cogletd'
+
+    def setUp(self):
+        self.events = []
+        self.alive = {10: self.main, 11: self.helper}
+        original = load('install-dev')
+        self.mod = original
+        patch.object(original.time, 'sleep', lambda _: None).start()
+        patch.object(original, 'installed_process_paths', lambda app: dict(self.alive)).start()
+        patch.object(original.os, 'kill', self.kill).start()
+        self.addCleanup(patch.stopall)
+
+    def kill(self, pid, sig):
+        self.events.append(('kill', pid))
+        self.alive.pop(pid, None)
+
+    def test_clean_quit_precedes_and_avoids_sigterm(self):
+        def quit_app(app):
+            self.events.append(('quit', str(app)))
+            self.alive.clear()
+        with patch.object(self.mod, 'request_quit', quit_app):
+            self.mod.stop_installed(self.app)
+        self.assertEqual(self.events, [('quit', str(self.app))])
+
+    def test_no_quit_request_when_main_app_not_running(self):
+        self.alive = {11: self.helper}
+        with patch.object(self.mod, 'request_quit') as quit_app:
+            self.mod.stop_installed(self.app)
+        quit_app.assert_not_called()
+        self.assertEqual(self.events, [('kill', 11)])
+
+    def test_fallback_sigterm_terminates_main_before_helpers(self):
+        with patch.object(self.mod, 'request_quit') as quit_app, \
+                patch.object(self.mod, 'GRACEFUL_QUIT_WAIT', 0):
+            self.mod.stop_installed(self.app)
+        quit_app.assert_called_once_with(self.app)
+        self.assertEqual(self.events, [('kill', 10), ('kill', 11)])
+
+    def test_unstoppable_process_raises(self):
+        with patch.object(self.mod.os, 'kill', lambda pid, sig: None), patch.object(self.mod, 'request_quit'), patch.object(self.mod, 'GRACEFUL_QUIT_WAIT', 0), \
+                patch.object(self.mod.time, 'monotonic', side_effect=[0, 1, 100, 200, 300, 400, 500]):
+            with self.assertRaises(RuntimeError):
+                self.mod.stop_installed(self.app)
+
+    def test_request_quit_uses_bounded_osascript_and_swallows_failure(self):
+        with patch.object(self.mod.subprocess, 'run', side_effect=subprocess.TimeoutExpired('osascript', 5)) as run:
+            self.mod.request_quit(self.app)
+        args, kwargs = run.call_args
+        self.assertEqual(args[0][0], 'osascript')
+        self.assertEqual(args[0][-1], str(self.app))
+        self.assertEqual(kwargs['timeout'], self.mod.QUIT_REQUEST_TIMEOUT)
+
+
 class VersionTests(unittest.TestCase):
     def test_versions(self):
         spec = (HERE.parent / 'project.yml').read_text()
