@@ -54,6 +54,7 @@ class SettingsTypographyTests(unittest.TestCase):
         calibration = (APP / 'ContrastCalibration.swift').read_text()
         self.assertIn('subtitle: "Press to start, press again to stop."', calibration)
         self.assertIn('.preferredColorScheme(scheme)', calibration)
+        self.assertIn('Text("Appearance").font(.body).foregroundStyle(.primary).accessibilityIdentifier("native-body-primary")', calibration)
         ui_test = (ROOT / 'Tests/SoftmaxUITests/SoftmaxUITests.swift').read_text()
         calibration_test = ui_test.split('func testContrastCalibration()', 1)[1].split('func testFacePanel', 1)[0]
         self.assertIn('for appearance in ["Light", "Dark"]', calibration_test)
