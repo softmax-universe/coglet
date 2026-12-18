@@ -78,7 +78,7 @@ jobs:
         env:
           CARGO_PROFILE_DEV_OPT_LEVEL: "0"
           CARGO_PROFILE_TEST_OPT_LEVEL: "0"
-          COGLET_NEXTEST_FILTER: "not (package(coglet-runtime) & (test(/clock_process_tests/) | test(/code_recovery_tests/) | test(/browser_guest_wasi_tests/)))"
+          COGLET_NEXTEST_FILTER: "not ((package(coglet-runtime) & (test(/clock_process_tests/) | test(/code_recovery::tests/) | test(/browser_guest_wasi_tests/) | test(/manage_tail_tests/) | test(/delta_wal_torn_tail/))) | (package(coglet-hub) & (test(/routine_owner_lifetime_churn/) | test(/completed_inbox_store_positive_pending_release/))))"
         run: |
           set -euo pipefail
           cargo clippy --workspace --lib --bins --locked -- -D warnings

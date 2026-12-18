@@ -74,7 +74,7 @@ jobs:
           ) &
           p4=$!
           (
-            python3 -c 'import jsonschema' 2>/dev/null || pip install --quiet jsonschema==4.23.0
+            pip install --quiet --break-system-packages jsonschema==4.23.0
             python3 examples/cogent-speaker-builder/check.py
           ) &
           p5=$!

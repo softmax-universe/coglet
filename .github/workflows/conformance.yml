@@ -100,7 +100,9 @@ jobs:
         if: steps.paths.outputs.run == 'true'
         run: |
           set -euo pipefail
-          uv pip install --system -r spec/tests/requirements.txt
+          uv venv "$RUNNER_TEMP/conf-venv"
+          uv pip install --python "$RUNNER_TEMP/conf-venv/bin/python" -r spec/tests/requirements.txt
+          export PATH="$RUNNER_TEMP/conf-venv/bin:$PATH"
           codegen/run --check &
           p1=$!
           python3 scripts/ci/python-tests.py --fast &
