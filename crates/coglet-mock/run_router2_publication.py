@@ -42,7 +42,7 @@ def run(evidence_dir):
     messages = out / "build-messages.jsonl"
     with messages.open("wb") as log, (out / "build.log").open("wb") as errors:
         subprocess.run(["cargo", "test", "--locked", "-p", "coglet-hub", "--features",
-                        "r3-qualification", "--test", "promotion", "--no-run",
+                        "optimizer-operator", "--test", "promotion", "--no-run",
                         "--message-format=json"], cwd=ROOT, env=env, stdout=log,
                        stderr=errors, check=True)
     selected = [m["executable"] for line in messages.read_text().splitlines()

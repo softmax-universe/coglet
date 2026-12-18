@@ -141,13 +141,22 @@ latency through the router, check-in behaviour, and replay of a recorded run.
 
 ## Acceptance Criteria
 
-- [ ] `DecisionModelCoglet` plays a scripted pixels-only test game through a
+- [x] `DecisionModelCoglet` plays a scripted pixels-only test game through a
       mock `decide.step` backend; replay of the recorded journal reaches the same
       state hash with no backend calls.
-- [ ] Stale frames are dropped, never queued: with a backend slower than the
+      (`decision_stream::decision_plays_scripted_game_replays_same_hash`)
+- [x] Stale frames are dropped, never queued: with a backend slower than the
       frame rate, actions always refer to the newest frame.
-- [ ] `decision.stop` releases all held inputs within one step (test).
-- [ ] Absent coglet: progress reports are held for check-in; `stuck` reports and
+      (`decision_stream::stale_frames_dropped_never_queued`,
+      `slow_backend_actions_always_name_newest_frame`,
+      `newest_frame_in_same_batch_invalidates_older_reply`)
+- [x] `decision.stop` releases all held inputs within one step (test).
+      (`decision_stream::decision_stop_releases_held_inputs`,
+      `stop_releases_inputs_held_across_steps_in_one_wake`)
+- [x] Absent coglet: progress reports are held for check-in; `stuck` reports and
       `attention.request` are delivered per ADR-0036 rules.
+      (`decision_stream::reports_held_for_check_in_and_stuck_requests_bypass_mock_router`
+      drives the ADR-0036 presence oracle; `absent_coglet_reports_stage_and_only_stuck_or_help_escalate`
+      covers the stage/escalate matrix. Mock router only, not native serving-router qualification.)
 - [ ] Spike report with measured p50/p99 step latency for a real backend
       (Lumine 2 on one H100) through the router.

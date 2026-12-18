@@ -48,12 +48,20 @@ class PathClassificationTests(unittest.TestCase):
                 with self.subTest(suite=suite, path=path):
                     self.assertTrue(ci_paths.needs_suite(suite, [path]))
 
-    def test_softmax_mac_skips_non_mac_suites_but_keeps_conformance(self):
-        paths = ["apps/softmax-mac/Sources/App.swift", "apps/softmax-mac/Tests/AppTests.swift"]
-        for suite in ("rust", "apple-check", "go", "python", "swift-codegen"):
+    def test_softmax_mac_skips_non_mac_suites_and_pure_ui_skips_conformance(self):
+        ui_paths = ["apps/softmax-mac/Sources/App.swift", "apps/softmax-mac/Tests/AppTests.swift"]
+        for suite in ("rust", "apple-check", "go", "python", "swift-codegen", "conformance"):
             with self.subTest(suite=suite):
-                self.assertFalse(ci_paths.needs_suite(suite, paths))
-        self.assertTrue(ci_paths.needs_suite("conformance", paths))
+                self.assertFalse(ci_paths.needs_suite(suite, ui_paths))
+        # Conformance inputs under apps/softmax-mac/ remain fail-closed.
+        for path in (
+            "apps/softmax-mac/Surface/catalog.v1.json",
+            "apps/softmax-mac/Resources/Catalogs/default.catalog.v1.json",
+            "apps/softmax-mac/tools/runtime-config.schema.json",
+            "apps/softmax-mac/scripts/tests/test_browser_work_provisioning.py",
+        ):
+            with self.subTest(conformance_input=path):
+                self.assertTrue(ci_paths.needs_suite("conformance", [path]))
 
     def test_standalone_rust_sources_cannot_skip_recursive_dependency_audit(self):
         for prefix in (
@@ -233,15 +241,14 @@ class PathClassificationTests(unittest.TestCase):
             self.assertTrue(ci_paths.should_run("flightdeck", "workflow_dispatch", repo, base, docs))
 
     def test_stability_conformance_call_keeps_a_distinct_concurrency_group(self):
-        conformance = (ROOT / ".github/workflows/conformance.yml").read_text()
+        conformance = (ROOT / ".github/workflows/conformance-deep.yml").read_text()
         stability = (ROOT / ".github/workflows/stability.yml").read_text()
-        self.assertIn("group: conformance-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}", conformance)
-        self.assertIn("uses: ./.github/workflows/conformance.yml", stability)
+        self.assertIn("group: conformance-deep-${{ github.workflow }}-${{ github.event_name }}-", conformance)
+        self.assertIn("uses: ./.github/workflows/conformance-deep.yml", stability)
         self.assertIn("stability-repeats:", stability)
 
     def test_coglet_mac_workflows_cancel_stale_prs_and_preserve_main(self):
         for prefix, name in (
-            ("wamr-platforms", "wamr-platforms.yml"),
             ("swift", "swift.yml"),
             ("surface-readiness", "surface-readiness.yml"),
         ):
@@ -264,23 +271,21 @@ class PathClassificationTests(unittest.TestCase):
 
     def test_wamr_paths_cover_builders_fixtures_and_release_workflow(self):
         workflow = (ROOT / ".github/workflows/wamr-platforms.yml").read_text()
-        triggers = workflow.split("  pull_request:\n", 1)[1].split("  workflow_dispatch:", 1)[0]
-        pr, push = triggers.split("  push:\n")
-        for paths in (pr, push):
-            for path in (
-                ".github/workflows/apple-runtime-release.yml",
-                "scripts/build-ios-runtime-xcframework.sh",
-                "scripts/build-runtime-xcframework.sh",
-                "scripts/ci/*armv7_dependencies.py",
-                "crates/coglet-engine-wamr/**",
-                "crates/coglet-worker-control/**",
-                "coglets/factory/**",
-                "conformance/abi-1.2/**",
-                "rust-toolchain.toml",
-            ):
-                self.assertIn(f"      - '{path}'\n", paths)
-            self.assertTrue(paths.rstrip().endswith("'!**/*.md'"))
-        self.assertNotIn("'Cargo.lock'", pr)
+        self.assertNotIn("  pull_request:\n", workflow)
+        push = workflow.split("  push:\n", 1)[1].split("  workflow_dispatch:", 1)[0]
+        for path in (
+            ".github/workflows/apple-runtime-release.yml",
+            "scripts/build-ios-runtime-xcframework.sh",
+            "scripts/build-runtime-xcframework.sh",
+            "scripts/ci/*armv7_dependencies.py",
+            "crates/coglet-engine-wamr/**",
+            "crates/coglet-worker-control/**",
+            "coglets/factory/**",
+            "conformance/abi-1.2/**",
+            "rust-toolchain.toml",
+        ):
+            self.assertIn(f"      - '{path}'\n", push)
+        self.assertTrue(push.rstrip().endswith("'!**/*.md'"))
         self.assertIn("'Cargo.lock'", push)
 
     def test_softmax_mac_ci_files_skip_unrelated_linux_suites(self):

@@ -192,10 +192,15 @@ class SuiteTreeHashDeterminismTests(unittest.TestCase):
         self.assertEqual(cth.compute_suite_tree_hash(self.repo, "rust", "HEAD"), h_rust_0)
         self.assertEqual(cth.compute_suite_tree_hash(self.repo, "conformance", "HEAD"), h_conf_0)
 
-        # apps/softmax-mac/ edit skips rust, but changes conformance (Surface fixtures live there).
+        # Pure Mac UI edit skips both rust and conformance; Surface fixture invalidates conformance.
         self._write("apps/softmax-mac/Sources/App.swift", "struct App { let v = 2 }\n")
         self.git("add", ".")
         self.git("commit", "-m", "mac app")
+        self.assertEqual(cth.compute_suite_tree_hash(self.repo, "rust", "HEAD"), h_rust_0)
+        self.assertEqual(cth.compute_suite_tree_hash(self.repo, "conformance", "HEAD"), h_conf_0)
+        self._write("apps/softmax-mac/Surface/catalog.v1.json", "{\"v\": 2}\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "mac surface catalog")
         self.assertEqual(cth.compute_suite_tree_hash(self.repo, "rust", "HEAD"), h_rust_0)
         h_conf_mac = cth.compute_suite_tree_hash(self.repo, "conformance", "HEAD")
         self.assertNotEqual(h_conf_mac, h_conf_0)
@@ -454,7 +459,7 @@ class SuiteReuseVerificationTests(unittest.TestCase):
                 self.assertEqual(ok, expected)
 
     def test_rust_inline_attestation_writer_matches_ci_tree_hash_schema(self):
-        rust_wf = (ROOT / ".github/workflows/rust.yml").read_text()
+        rust_wf = (ROOT / ".github/workflows/rust-deep.yml").read_text()
         block = rust_wf.split("- name: Record verified Rust CI input tree\n", 1)[1]
         shell = block.split("        run: |\n", 1)[1].split("\n      - ", 1)[0]
         script = "\n".join(line[10:] for line in shell.splitlines())
@@ -483,7 +488,7 @@ class SuiteReuseVerificationTests(unittest.TestCase):
             self.assertEqual(inline_file.read_text(), cli_file.read_text())
 
     def test_conformance_gate_shell_enforces_merge_group_invariants(self):
-        conf_wf = (ROOT / ".github/workflows/conformance.yml").read_text()
+        conf_wf = (ROOT / ".github/workflows/conformance-deep.yml").read_text()
         block = conf_wf.split("- name: Require path classification and verify reuse invariants\n", 1)[1]
         shell = block.split("        run: |\n", 1)[1].split("\n      - ", 1)[0]
         raw_script = "\n".join(line[10:] for line in shell.splitlines())

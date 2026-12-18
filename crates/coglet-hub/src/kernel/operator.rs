@@ -80,6 +80,17 @@ fn apply_configuration(
             )?;
             Ok(Value::Null)
         }
+        Some("worker.capability.grant") => {
+            let cap: crate::mail_routing::HubWorkerCapability = serde_json::from_value(p.clone())?;
+            crate::mail_routing::grant_worker_capability_in(tx, &cap)?;
+            Ok(Value::Null)
+        }
+        Some("worker.capability.revoke") => {
+            let sup = p["supervisor"].as_str().ok_or(Error::Invalid)?;
+            let wrk = p["worker"].as_str().ok_or(Error::Invalid)?;
+            let removed = crate::mail_routing::revoke_worker_capability_in(tx, sup, wrk)?;
+            Ok(json!({ "removed": removed }))
+        }
         Some("grant.provision") => {
             let peer = node(p, "peer")?;
             let g = grant(p)?;
@@ -110,18 +121,25 @@ fn apply_configuration(
             Ok(Value::Null)
         }
         Some("grant.revoke") => {
+            let method = p["method"].as_str().ok_or(Error::Invalid)?;
+            let target = p["target"].as_str();
             Authority::revoke_grant_in(
                 tx,
                 node(p, "peer")?,
-                p["method"].as_str().ok_or(Error::Invalid)?,
-                p["target"].as_str(),
+                method,
+                target,
                 p["generation"].as_u64().ok_or(Error::Invalid)?,
             )?;
+            if method == "hub.events"
+                && let Some(coglet) = target
+            {
+                crate::mail_routing::revoke_all_for_coglet_in(tx, coglet)?;
+            }
             crate::operator::private::attach_purge_authority_in(
                 tx,
                 &node(p, "peer")?.to_string(),
-                p["target"].as_str(),
-                p["method"].as_str(),
+                target,
+                Some(method),
             )?;
             Ok(Value::Null)
         }

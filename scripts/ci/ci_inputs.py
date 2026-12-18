@@ -341,14 +341,20 @@ def is_skip_safe(suite: str, path: str) -> bool:
 
     if suite == "conformance":
         # Conformance touches spec/, codegen/, conformance/, Rust/Go/Python SDKs,
-        # crates/, and apps/softmax-mac/Surface/ fixtures. Skip only pure docs,
-        # standalone surface apps, release scripts, deploy manifests, and JS skills.
+        # crates/, apps/softmax-mac/Surface/, apps/softmax-mac/Resources/Catalogs/,
+        # apps/softmax-mac/tools/runtime-config.schema.json, and provisioning tests.
+        # Skip pure docs, standalone surface apps, release/deploy/skills, and pure
+        # Mac UI/test directories outside those conformance inputs.
         return path.startswith((
             "surfaces/",
             "deploy/",
             "release/",
             "spikes/",
             "skills/",
+            "apps/softmax-mac/Sources/",
+            "apps/softmax-mac/Tests/",
+            "apps/softmax-mac/UITests/",
+            "apps/softmax-mac/DesignSnapshots/",
         ))
 
     raise ValueError(f"Unknown CI suite: {suite}")
@@ -383,6 +389,62 @@ def changed_paths_from_git(repo: Path, base_sha: str, head_sha: str, *, three_do
     return [p for p in raw.split("\0") if p]
 
 
+def changed_paths_from_github_api(
+    base_sha: str,
+    head_sha: str,
+    *,
+    repo_slug: str | None = None,
+    token: str | None = None,
+    api_base: str | None = None,
+) -> list[str] | None:
+    """Fetch changed paths via GitHub Compare API (works for pull_request and merge_group under contents: read)."""
+    if not HEX_OID_RE.fullmatch(base_sha) or not HEX_OID_RE.fullmatch(head_sha):
+        return None
+    slug = repo_slug if repo_slug is not None else os.environ.get("GITHUB_REPOSITORY", "")
+    tok = token if token is not None else os.environ.get("GITHUB_TOKEN", "")
+    base_url = (api_base or os.environ.get("GITHUB_API_URL") or "https://api.github.com").rstrip("/")
+    if not slug or not tok or "/" not in slug:
+        return None
+    url = f"{base_url}/repos/{slug}/compare/{base_sha}...{head_sha}"
+    req = urllib.request.Request(
+        url,
+        headers={
+            "Authorization": f"Bearer {tok}",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+    except Exception:
+        return None
+    files = payload.get("files")
+    if not isinstance(files, list) or len(files) >= 300:
+        # GitHub Compare API caps `files` at 300 entries; fail closed on truncation.
+        return None
+    paths: list[str] = []
+    for entry in files:
+        if not isinstance(entry, dict):
+            return None
+        name = entry.get("filename")
+        if name:
+            paths.append(name)
+        prev = entry.get("previous_filename")
+        if prev:
+            paths.append(prev)
+    return paths
+
+
+def changed_paths(repo: Path, base_sha: str, head_sha: str, *, three_dot: bool = True) -> list[str] | None:
+    paths = changed_paths_from_git(repo, base_sha, head_sha, three_dot=three_dot)
+    if paths is not None:
+        return paths
+    if three_dot:
+        return changed_paths_from_github_api(base_sha, head_sha)
+    return None
+
+
 def should_run(
     suite: str,
     event: str,
@@ -395,7 +457,7 @@ def should_run(
     push_diff = suite == "flightdeck" and event == "push"
     if not push_diff and event not in ("pull_request", "merge_group"):
         return True
-    paths = changed_paths_from_git(repo, base_sha, head_sha, three_dot=not push_diff)
+    paths = changed_paths(repo, base_sha, head_sha, three_dot=not push_diff)
     if paths is None:
         return True
     return needs_suite(suite, paths)

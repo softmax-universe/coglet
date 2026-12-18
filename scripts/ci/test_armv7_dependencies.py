@@ -89,7 +89,7 @@ class ProvisionTests(unittest.TestCase):
         self.assertIn('sudo python3 scripts/ci/install_armv7_dependencies.py', arm)
         self.assertIn('run: bash tests/wamr-platforms/test-armv7.sh', arm)
         self.assertIn('cargo test --locked -p coglet-engine-wamr --target armv7-unknown-linux-gnueabihf -- --test-threads=1', arm)
-        self.assertEqual(workflow.count("'scripts/ci/*armv7_dependencies.py'"), 2)
+        self.assertEqual(workflow.count("'scripts/ci/*armv7_dependencies.py'"), 1)
 
 
 if __name__ == '__main__':

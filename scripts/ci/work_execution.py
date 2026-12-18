@@ -18,7 +18,7 @@ def main():
         subprocess.run(["bash", str(ROOT / "coglets/fast-loop-work/build-guests.sh"), str(guests)],
                        cwd=ROOT, env={**os.environ, "CARGO_TARGET_DIR": target}, check=True)
         subprocess.run(["cargo", "test", "--locked", "-p", "coglet-hub", "--features",
-                        "optimizer-operator", "--test", "gate_rehearsal"], cwd=ROOT,
+                        "qualification-test-support", "--test", "gate_rehearsal"], cwd=ROOT,
                        env={**os.environ, "COGLET_ROLE_GUESTS": str(guests)}, check=True)
         env = {**os.environ, "RUST_TEST_THREADS": "1",
                "COGLET_WORK_JOIN_WASM": str(guests / "fast-loop-ask.wasm")}

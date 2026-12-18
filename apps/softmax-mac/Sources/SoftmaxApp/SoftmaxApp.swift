@@ -118,8 +118,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             if event.keyCode == 53 { SettingsArrowCapture.exportBeforeEscape() }
             #endif
             let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
-            if modifiers == .command && event.charactersIgnoringModifiers == "k" {
-                self.showCommands(); return nil
+            if modifiers == .command, let key = event.charactersIgnoringModifiers?.lowercased() {
+                if key == "k" { self.showCommands(); return nil }
+                if key == "q" { self.quit(); return nil }
+                if key == "," { self.showSettings(); return nil }
             }
             // Type-ahead belongs only to the key Settings window and must never
             // steal input from an editor or observe another application's keys.
@@ -264,8 +266,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                                     view: SettingsView(model: model))
             settingsWindow?.identifier = NSUserInterfaceItemIdentifier("softmax.settings")
         }
-        NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.makeKeyAndOrderFront(nil)
+        updateActivationPolicy()
         invalidateAppControlSnapshots()
     }
 
@@ -282,6 +284,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         Task { @MainActor [weak self, weak closing] in
             guard let self, let closing, !closing.isVisible else { return }
+            self.updateActivationPolicy()
             self.invalidateAppControlSnapshots()
         }
     }
@@ -319,8 +322,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     self?.onboardingWindow?.close()
                 }))
         onboardingWindow?.identifier = NSUserInterfaceItemIdentifier("softmax.onboarding")
-        NSApp.activate(ignoringOtherApps: true)
         onboardingWindow?.makeKeyAndOrderFront(nil)
+        updateActivationPolicy()
         invalidateAppControlSnapshots()
     }
 
@@ -355,8 +358,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             aboutWindow = window(title: "About Softmax", size: NSSize(width: 420, height: 420), view: AboutView(model: model))
             aboutWindow?.identifier = NSUserInterfaceItemIdentifier("softmax.about")
         }
-        NSApp.activate(ignoringOtherApps: true)
         aboutWindow?.makeKeyAndOrderFront(nil)
+        updateActivationPolicy()
         invalidateAppControlSnapshots()
     }
 
@@ -379,6 +382,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             MainActor.assumeIsolated { NSApp.terminate(nil) }
         }
     }
+
+    private func updateActivationPolicy() {
+        guard !model.testing else { return }
+        let hasProductWindow = [settingsWindow, onboardingWindow, aboutWindow].contains { $0?.isVisible == true }
+        let policy: NSApplication.ActivationPolicy = hasProductWindow ? .regular : .accessory
+        if NSApp.activationPolicy() != policy {
+            NSApp.setActivationPolicy(policy)
+        }
+        if policy == .regular {
+            installMainMenu()
+            NSApp.activate(ignoringOtherApps: true)
+        }
+    }
+
+    private func installMainMenu() {
+        guard NSApp.mainMenu?.item(withTitle: "Softmax") == nil else { return }
+        let mainMenu = NSMenu()
+
+        let appMenuItem = NSMenuItem(title: "Softmax", action: nil, keyEquivalent: "")
+        let appMenu = NSMenu(title: "Softmax")
+        let aboutItem = NSMenuItem(title: "About Softmax", action: #selector(openAboutMenuItem), keyEquivalent: "")
+        aboutItem.target = self
+        let settingsItem = NSMenuItem(title: "Settings…", action: #selector(openSettingsMenuItem), keyEquivalent: ",")
+        settingsItem.target = self
+        let quitItem = NSMenuItem(title: "Quit Softmax", action: #selector(quitMenuItem), keyEquivalent: "q")
+        quitItem.target = self
+        appMenu.addItem(aboutItem)
+        appMenu.addItem(.separator())
+        appMenu.addItem(settingsItem)
+        appMenu.addItem(.separator())
+        appMenu.addItem(quitItem)
+        appMenuItem.submenu = appMenu
+        mainMenu.addItem(appMenuItem)
+
+        let fileMenuItem = NSMenuItem(title: "File", action: nil, keyEquivalent: "")
+        let fileMenu = NSMenu(title: "File")
+        fileMenu.addItem(NSMenuItem(title: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))
+        fileMenuItem.submenu = fileMenu
+        mainMenu.addItem(fileMenuItem)
+
+        let editMenuItem = NSMenuItem(title: "Edit", action: nil, keyEquivalent: "")
+        let editMenu = NSMenu(title: "Edit")
+        editMenu.addItem(NSMenuItem(title: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x"))
+        editMenu.addItem(NSMenuItem(title: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c"))
+        editMenu.addItem(NSMenuItem(title: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v"))
+        editMenu.addItem(NSMenuItem(title: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"))
+        editMenuItem.submenu = editMenu
+        mainMenu.addItem(editMenuItem)
+
+        NSApp.mainMenu = mainMenu
+    }
+
+    @objc private func quitMenuItem() { quit() }
+    @objc private func openAboutMenuItem() { showAbout() }
+    @objc private func openSettingsMenuItem() { showSettings() }
 
     // Product native dispatch; the runtime actor owns transport, SDK admission
     // and durable sequencing. These closures neither grant authority nor run a guest.

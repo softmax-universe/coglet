@@ -425,7 +425,7 @@ def run_inventory(target, log, expected, *, exact=False, ignored=False, env=None
         expected = {target + "::" + name for name in expected}
         target = "promotion"
         exact = True
-    built = subprocess.run(["cargo", "test", "--locked", "-p", "coglet-hub", "--features", "r3-qualification", "--test", target, "--no-run", "--message-format=json"], cwd=ROOT, capture_output=True, text=True)
+    built = subprocess.run(["cargo", "test", "--locked", "-p", "coglet-hub", "--features", "qualification-test-support", "--test", target, "--no-run", "--message-format=json"], cwd=ROOT, capture_output=True, text=True)
     print(built.stderr, flush=True)
     built.check_returncode()
     bins = [m["executable"] for line in built.stdout.splitlines()

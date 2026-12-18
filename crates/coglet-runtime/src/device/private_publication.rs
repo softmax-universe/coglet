@@ -56,13 +56,13 @@ mod revalidation_custody_tests;
 pub(super) struct Registry {
     cancel: watch::Sender<u64>,
     active: AtomicUsize,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "integration-test-support"))]
     pending: AtomicUsize,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "integration-test-support"))]
     polls: AtomicUsize,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "integration-test-support"))]
     acknowledged: AtomicUsize,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "integration-test-support"))]
     tail_poll_hook: std::sync::Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     idle: Notify,
 }
@@ -77,13 +77,13 @@ pub(super) fn new_registries(targets: &BTreeMap<String, TargetPin>) -> Registrie
                 Arc::new(Registry {
                     cancel: watch::channel(0).0,
                     active: AtomicUsize::new(0),
-                    #[cfg(test)]
+                    #[cfg(any(test, feature = "integration-test-support"))]
                     pending: AtomicUsize::new(0),
-                    #[cfg(test)]
+                    #[cfg(any(test, feature = "integration-test-support"))]
                     polls: AtomicUsize::new(0),
-                    #[cfg(test)]
+                    #[cfg(any(test, feature = "integration-test-support"))]
                     acknowledged: AtomicUsize::new(0),
-                    #[cfg(test)]
+                    #[cfg(any(test, feature = "integration-test-support"))]
                     tail_poll_hook: std::sync::Mutex::new(None),
                     idle: Notify::new(),
                 }),
@@ -262,7 +262,7 @@ impl ReplyPublication for ReadPublication {
             return Err(PublicationRefused);
         }
         let binding = self.binding.as_ref().ok_or(PublicationRefused)?;
-        #[cfg(test)]
+        #[cfg(any(test, feature = "integration-test-support"))]
         if matches!(binding.selector, PrivateSelector::Tail) {
             // Test-local scheduling barrier in the ACTUAL transport-owned
             // blocking worker, before any checks/locks/write poll. It cannot
@@ -277,7 +277,7 @@ impl ReplyPublication for ReadPublication {
                 if *self.refused.borrow() || self.seen.has_changed().unwrap_or(true) {
                     return Err("permission_denied".into());
                 }
-                #[cfg(test)]
+                #[cfg(any(test, feature = "integration-test-support"))]
                 self.registry.polls.fetch_add(1, Ordering::SeqCst);
                 poll().map_err(|_| "permission_denied".into())
             })
@@ -287,11 +287,11 @@ impl ReplyPublication for ReadPublication {
     }
 
     fn pending(&self) {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "integration-test-support"))]
         self.registry.pending.fetch_add(1, Ordering::SeqCst);
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "integration-test-support"))]
     fn acknowledged(&self) {
         self.registry.acknowledged.fetch_add(1, Ordering::SeqCst);
     }
@@ -414,7 +414,7 @@ impl DeviceHandler {
         self.resume_receiver()?;
         Ok(self)
     }
-    #[cfg(test)]
+    #[cfg(any(test, feature = "integration-test-support"))]
     pub(super) fn test_private_acknowledged(&self, target: &str) -> usize {
         self.inner
             .private_publications
@@ -424,7 +424,7 @@ impl DeviceHandler {
             .load(Ordering::SeqCst)
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "integration-test-support"))]
     pub(super) fn test_tail_poll_hook(
         &self,
         target: &str,
@@ -754,7 +754,7 @@ impl DeviceHandler {
         .map_err(|_| "unavailable".to_owned())
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "integration-test-support"))]
     pub(crate) fn private_publication_polls(&self, target: &str) -> (usize, usize) {
         let r = &self.inner.private_publications[target];
         (
@@ -764,7 +764,7 @@ impl DeviceHandler {
     }
 
     /// Registered, not yet released private transports (test/diagnostic).
-    #[cfg(test)]
+    #[cfg(any(test, feature = "integration-test-support"))]
     pub(crate) fn active_private_publications(&self, target: &str) -> usize {
         self.inner
             .private_publications

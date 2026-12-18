@@ -511,7 +511,7 @@ impl AuroraWorker {
     }
 }
 fn invalid() -> AdapterError {
-    AdapterError::Conflict("invalid source-only worker contract".into())
+    AdapterError::Invalid("invalid source-only worker contract".into())
 }
 fn closed(v: &Value, keys: &[&str]) -> Result<(), AdapterError> {
     let o = v.as_object().ok_or_else(invalid)?;

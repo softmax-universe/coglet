@@ -320,6 +320,7 @@ impl RuntimeService {
                 guest_read_preparations: BTreeMap::new(),
                 runtime: configured.clone(),
                 router: Router::with_contract_profile(queue_capacity, catalog.contract_profile())?,
+                mail_router: None,
                 completed_segments: Vec::new(),
                 clock_anchor: None,
                 dispatch_order: Vec::new(),
@@ -500,7 +501,7 @@ impl RuntimeService {
             manage_executing: false,
             #[cfg(feature = "device")]
             receiver_record_cache: std::sync::Mutex::new(None),
-            #[cfg(test)]
+            #[cfg(any(test, feature = "integration-test-support"))]
             test_clock_sample: None,
             state,
             store,

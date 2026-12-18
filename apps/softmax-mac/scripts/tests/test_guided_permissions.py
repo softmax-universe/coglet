@@ -28,7 +28,8 @@ class GuidedPermissionsTests(unittest.TestCase):
         self.assertIn("GuidedPermissionPlan.next(granted: granted(model), skipped: skipped)", source)
         self.assertIn("NSApp.activate(ignoringOtherApps: true)", source)
         self.assertIn(".nonactivatingPanel", source)
-        for text in ('Button("Skip")', 'Button("Stop")'):
+        for text in ('Button("Skip")', 'Button("Stop")', 'Button("Reveal in Finder")',
+                     'step.supportsDragToSettings', 'NSItemProvider(object: Bundle.main.bundleURL as NSURL)'):
             self.assertIn(text, source)
         for forbidden in ("setCaptureEnabled", "requestUserOptInPermission", "stepEnabled", "templateEnabled"):
             self.assertNotIn(forbidden, source)

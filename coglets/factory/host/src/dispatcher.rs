@@ -168,16 +168,19 @@ impl<A: HermesAdapter> Dispatcher<A> {
                 db.record_outbox_state(&row.intent_id, row.version, OutboxState::Uncertain)?;
                 Ok(None)
             }
-            Err(AdapterError::Failed(note)) => Ok(Some(self.finish(
-                db,
-                row,
-                &task_id,
-                OutboxState::Failed,
-                "task.failed",
-                &note,
-                None,
-                now,
-            )?)),
+            // Invalid create input is a permanent local refusal, not uncertain remote work.
+            Err(AdapterError::Invalid(note) | AdapterError::Failed(note)) => {
+                Ok(Some(self.finish(
+                    db,
+                    row,
+                    &task_id,
+                    OutboxState::Failed,
+                    "task.failed",
+                    &note,
+                    None,
+                    now,
+                )?))
+            }
             Err(AdapterError::Conflict(note)) => Err(note),
         }
     }
@@ -205,7 +208,11 @@ impl<A: HermesAdapter> Dispatcher<A> {
         {
             Ok(lease) => lease,
             Err(AdapterError::Uncertain) => return Ok(()),
-            Err(AdapterError::Failed(note) | AdapterError::Conflict(note)) => return Err(note),
+            Err(
+                AdapterError::Invalid(note)
+                | AdapterError::Failed(note)
+                | AdapterError::Conflict(note),
+            ) => return Err(note),
         };
         db.set_binding_phase(&row.intent_id, "claimed", &claimed.token)?;
         self.persist_local_lease(db, task_id, &claimed.token, attempt, claimed.until as i64)
@@ -284,7 +291,11 @@ impl<A: HermesAdapter> Dispatcher<A> {
                     }
                     Ok(None) => {}
                     Err(AdapterError::Uncertain) => continue,
-                    Err(AdapterError::Failed(note) | AdapterError::Conflict(note)) => {
+                    Err(
+                        AdapterError::Invalid(note)
+                        | AdapterError::Failed(note)
+                        | AdapterError::Conflict(note),
+                    ) => {
                         return Err(note);
                     }
                 }
@@ -311,7 +322,11 @@ impl<A: HermesAdapter> Dispatcher<A> {
                     }
                     Ok(None) => {}
                     Err(AdapterError::Uncertain) => continue,
-                    Err(AdapterError::Failed(note) | AdapterError::Conflict(note)) => {
+                    Err(
+                        AdapterError::Invalid(note)
+                        | AdapterError::Failed(note)
+                        | AdapterError::Conflict(note),
+                    ) => {
                         return Err(note);
                     }
                 }
@@ -327,7 +342,11 @@ impl<A: HermesAdapter> Dispatcher<A> {
                 ) {
                     Ok(lease) => lease,
                     Err(AdapterError::Uncertain) => continue,
-                    Err(AdapterError::Failed(note) | AdapterError::Conflict(note)) => {
+                    Err(
+                        AdapterError::Invalid(note)
+                        | AdapterError::Failed(note)
+                        | AdapterError::Conflict(note),
+                    ) => {
                         return Err(note);
                     }
                 };
@@ -352,7 +371,11 @@ impl<A: HermesAdapter> Dispatcher<A> {
                 let remote = match self.adapter.create(&spec) {
                     Ok(remote) => remote,
                     Err(AdapterError::Uncertain) => continue,
-                    Err(AdapterError::Failed(note) | AdapterError::Conflict(note)) => {
+                    Err(
+                        AdapterError::Invalid(note)
+                        | AdapterError::Failed(note)
+                        | AdapterError::Conflict(note),
+                    ) => {
                         return Err(note);
                     }
                 };
@@ -523,7 +546,11 @@ impl<A: HermesAdapter> Dispatcher<A> {
                     }
                     match self.adapter.retry(&remote) {
                         Ok(()) | Err(AdapterError::Uncertain) => {}
-                        Err(AdapterError::Failed(note) | AdapterError::Conflict(note)) => {
+                        Err(
+                            AdapterError::Invalid(note)
+                            | AdapterError::Failed(note)
+                            | AdapterError::Conflict(note),
+                        ) => {
                             return Err(note);
                         }
                     }
@@ -591,7 +618,11 @@ impl<A: HermesAdapter> Dispatcher<A> {
                 Ok(Some(report)) => report,
                 Ok(None) => continue,
                 Err(AdapterError::Uncertain) => continue,
-                Err(AdapterError::Failed(note) | AdapterError::Conflict(note)) => {
+                Err(
+                    AdapterError::Invalid(note)
+                    | AdapterError::Failed(note)
+                    | AdapterError::Conflict(note),
+                ) => {
                     return Err(note);
                 }
             };

@@ -22,7 +22,14 @@ def leaves(suite):
             yield item
 
 
-def select(tests, held, only=False):
+FAST_SKIP_SUBSTRINGS = (
+    'test_rust_helper_and_keyword_fields_roundtrip',
+    'test_go.',
+    'test_swift.',
+)
+
+
+def select(tests, held, only=False, fast=False):
     tests = list(tests)
     missing = held - {test.id() for test in tests}
     if missing:
@@ -38,6 +45,10 @@ def select(tests, held, only=False):
                 def skip(reason='quarantined (ci/quarantine.toml)'):
                     raise unittest.SkipTest(reason)
                 setattr(test, test._testMethodName, skip)
+            elif fast and any(tok in test.id() for tok in FAST_SKIP_SUBSTRINGS):
+                def skip_fast(reason='external compiler roundtrip (covered by conformance-deep/go/swift-codegen)'):
+                    raise unittest.SkipTest(reason)
+                setattr(test, test._testMethodName, skip_fast)
             selected.addTest(test)
     return selected
 
@@ -45,11 +56,12 @@ def select(tests, held, only=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--only-quarantined', action='store_true')
+    parser.add_argument('--fast', action='store_true')
     args = parser.parse_args()
     held = {entry['id'] for entry in load()['python']}
     suite = unittest.defaultTestLoader.discover(str(ROOT / 'codegen'))
     try:
-        suite = select(leaves(suite), held, args.only_quarantined)
+        suite = select(leaves(suite), held, args.only_quarantined, fast=args.fast)
     except ValueError as error:
         parser.error(str(error))
     result = unittest.TextTestRunner(verbosity=2).run(suite)

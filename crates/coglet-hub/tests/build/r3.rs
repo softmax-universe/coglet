@@ -7,7 +7,7 @@ use super::*;
 mod operator;
 use coglet_hub::build::R3Profile;
 use coglet_transform::qualification::test_fixtures::evidence_with_tools;
-#[cfg(feature = "r3-qualification")]
+#[cfg(feature = "optimizer-operator")]
 #[path = "r3_live.rs"]
 mod live;
 

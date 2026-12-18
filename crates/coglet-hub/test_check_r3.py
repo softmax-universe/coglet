@@ -248,7 +248,7 @@ class DiagnosticWrapperTests(unittest.TestCase):
             seal.assert_called_once_with(out,check.RUNTIME_FILES);self.assertFalse(check.diagnostics_dir(out).exists())
 
 class WorkflowDiagnosticTests(unittest.TestCase):
-    text=(Path(__file__).resolve().parents[2]/".github/workflows/rust.yml").read_text()
+    text=(Path(__file__).resolve().parents[2]/".github/workflows/rust-deep.yml").read_text()
     def steps(self):
         return [b for b in re.split(r"\n      - ",self.text) if "r3-diagnostics-" in b]
     def test_diagnostic_uploads_are_separate_always_and_correct(self):
@@ -376,7 +376,7 @@ class OperatorInventoryTests(unittest.TestCase):
         import tomllib
         manifest=tomllib.loads(Path(__file__).with_name("Cargo.toml").read_text())
         self.assertEqual(manifest["features"]["default"], [])
-        self.assertIn("optimizer-operator", manifest["features"]["r3-qualification"])
+        self.assertNotIn("r3-qualification", manifest["features"])
         self.assertIn("coglet-runtime/native-engine", manifest["features"]["optimizer-operator"])
         self.assertNotIn("coglet-gate", manifest["dependencies"])
 
@@ -406,7 +406,7 @@ class OperatorInventoryTests(unittest.TestCase):
                 with self.assertRaises(AssertionError):
                     check.run_inventory("operator_saga", p/"operator-installed.log", check.INSTALLED_TESTS, exact=True)
                 self.assertEqual(run.call_count, 1)
-                self.assertIn("r3-qualification", run.call_args.args[0])
+                self.assertIn("qualification-test-support", run.call_args.args[0])
 
     def test_multiple_exact_selectors_are_all_executed_and_counted(self):
         with tempfile.TemporaryDirectory() as d:

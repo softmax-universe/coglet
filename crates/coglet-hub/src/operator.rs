@@ -108,6 +108,20 @@ fn validate_params(op: &str, p: &Value) -> Result<()> {
         }
         return Ok(());
     }
+    if op == "worker.capability.grant" {
+        let cap: crate::mail_routing::HubWorkerCapability = serde_json::from_value(p.clone())?;
+        return cap.validate();
+    }
+    if op == "worker.capability.revoke" {
+        closed(p, &["supervisor", "worker"])?;
+        if !valid("coglet-id", &p["supervisor"])
+            || !valid("coglet-id", &p["worker"])
+            || p["supervisor"] == p["worker"]
+        {
+            return Err(Error::Invalid);
+        }
+        return Ok(());
+    }
     let fields: &[&str] = match op {
         "deploy" | "push" => &[
             "device",

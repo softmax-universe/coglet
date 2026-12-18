@@ -19,6 +19,7 @@ pub mod ids;
 pub mod influence;
 pub mod last_seen;
 pub mod memory_view_projection;
+pub mod narrator_diary;
 pub mod noul_screen;
 pub mod paired_choice_eval;
 pub mod prefix_compaction;
@@ -38,9 +39,11 @@ pub mod store;
 pub mod surface;
 #[doc(hidden)]
 pub mod testing;
+pub mod think_hygiene;
 pub mod tool_overhead;
 pub mod transport;
 pub mod unbidden_recall;
+pub mod watch_expr;
 pub mod weighted_score;
 
 pub use backend::{ActionRequest, Backend, BackendHealth, Native, ReadSnapshot, Sink};

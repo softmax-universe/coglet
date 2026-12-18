@@ -69,10 +69,6 @@ func DefaultLastSeenOutputLimits() LastSeenOutputLimits {
 }
 
 type lastSeenKey struct{ reader, thing string }
-type lastSeenRow struct {
-	state  string
-	seenMS uint64
-}
 
 // LastSeenTable is a bounded caller-owned per-reader observation table, not an
 // authority, ranking store, capability, or persistence/transport integration.
@@ -80,7 +76,7 @@ type lastSeenRow struct {
 // must serialize access and supply recorded logical time; no wall clock is read.
 // All readers share one nondecreasing clock. Equal timestamps are permitted.
 type LastSeenTable struct {
-	rows  map[lastSeenKey]lastSeenRow
+	rows  map[lastSeenKey]string
 	nowMS uint64
 }
 
@@ -115,7 +111,7 @@ func (t *LastSeenTable) ObserveBatch(observations []LastSeenObservation, limits 
 	if len(observations) == 0 {
 		return nil, nil
 	}
-	candidate := LastSeenTable{nowMS: t.nowMS, rows: make(map[lastSeenKey]lastSeenRow, len(t.rows))}
+	candidate := LastSeenTable{nowMS: t.nowMS, rows: make(map[lastSeenKey]string, len(t.rows))}
 	for key, row := range t.rows {
 		candidate.rows[key] = row
 	}
@@ -192,15 +188,15 @@ func (t *LastSeenTable) Look(reader, thing string, state *string, nowMS uint64) 
 			return nil, nil
 		}
 		delete(t.rows, key)
-		return &LastSeenDiff{Thing: thing, Was: prior.state}, nil
+		return &LastSeenDiff{Thing: thing, Was: prior}, nil
 	}
 	next := *state
 	if t.rows == nil {
-		t.rows = make(map[lastSeenKey]lastSeenRow)
+		t.rows = make(map[lastSeenKey]string)
 	}
-	t.rows[key] = lastSeenRow{state: next, seenMS: nowMS}
-	if !exists || prior.state == next {
+	t.rows[key] = next
+	if !exists || prior == next {
 		return nil, nil
 	}
-	return &LastSeenDiff{Thing: thing, Was: prior.state, Now: &next}, nil
+	return &LastSeenDiff{Thing: thing, Was: prior, Now: &next}, nil
 }

@@ -90,6 +90,16 @@ else:
         self.assertTrue(any(' -verify_arch x86_64' in line for line in lines))
         self.assertEqual(verify_binary(self.destination), EXPECTED)
 
+    def test_browser_outputs_are_isolated_from_other_cargo_builds(self):
+        result = self.run_build()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        target_root = Path(self.env['CARGO_TARGET_DIR'])
+        for target in ('aarch64-apple-darwin', 'x86_64-apple-darwin'):
+            binary = (target_root / 'softmax-helpers/browser-installed-host' /
+                      target / 'release/browser-installed-host')
+            self.assertTrue(binary.is_file())
+            self.assertFalse((target_root / target).exists())
+
     def test_host_only_dev_debug_still_checks_features(self):
         self.env.update(COGLET_HELPER_HOST_ONLY='1', COGLET_HELPER_DEV_DEBUG='1')
         result = self.run_build()
@@ -167,7 +177,7 @@ else:
         project = (APP / 'project.yml').read_text()
         self.assertIn('scripts/build-helper.sh" browser', project)
         self.assertIn('$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/coglet-browser-host', project)
-        workflow = (APP.parents[1] / '.github/workflows/softmax-mac.yml').read_text()
+        workflow = (APP.parents[1] / '.github/workflows/softmax-mac-deep.yml').read_text()
         native, hosted = workflow.split('  macos-snapshots:', 1)
         self.assertIn('browser_helper="$app/Contents/Helpers/coglet-browser-host"', native)
         self.assertIn('python3 scripts/browser_host_features.py "$browser_helper"', native)

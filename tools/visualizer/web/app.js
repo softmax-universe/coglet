@@ -5,7 +5,63 @@ history.replaceState(null, '', location.pathname);
 const decode = hex => new TextDecoder('utf-8', {fatal: true}).decode(Uint8Array.from(hex.match(/../g) || [], b => parseInt(b, 16)));
 let snapshot = {records: []}, selected = null, pinned = null, signature = '';
 let simulation = null, simulationRaw = null, originalActions = [], worldIndex = 0, generation = 0, offline = false;
-let nativeReport = null;
+let nativeReport = null, baseline = null;
+const DIFF_FILES = 64, DIFF_TEXT_BYTES = 1024, DIFF_HEX_BYTES = 32;
+function resetComparison() {
+  baseline = null;
+  q('#pin-baseline').disabled = true;
+  q('#clear-baseline').disabled = true;
+  q('[data-testid=diff-baseline]').textContent = 'No baseline pinned.';
+  q('[data-testid=diff-status]').textContent = 'Pin a step, then select another step in the same coglet and trace.';
+  q('[data-testid=data-diff]').replaceChildren();
+}
+function fileSummary(hex) {
+  if (hex === undefined) return 'Absent';
+  const bytes = hex.length / 2;
+  if (bytes <= DIFF_TEXT_BYTES) {
+    try {
+      const text = decode(hex);
+      if (!/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(text)) return `${bytes} bytes · UTF-8 text\n${text}`;
+    } catch { /* binary */ }
+  }
+  return `${bytes} bytes · ${bytes > DIFF_TEXT_BYTES ? 'large file; text omitted' : 'binary'} · hex prefix ${hex.slice(0, DIFF_HEX_BYTES * 2)}${bytes > DIFF_HEX_BYTES ? '…' : ''}`;
+}
+function drawComparison(record) {
+  const panel = q('[data-testid=data-diff]'); panel.replaceChildren();
+  if (baseline) {
+    const retained = snapshot.records.filter(r => key(r) === key(baseline));
+    if (retained.length !== 1 || baseline.coglet !== record.coglet ||
+        retained[0].record_hash !== baseline.record_hash ||
+        JSON.stringify(retained[0].output_files) !== JSON.stringify(baseline.output_files)) resetComparison();
+  }
+  q('#pin-baseline').disabled = false;
+  q('#clear-baseline').disabled = !baseline;
+  q('#pin-baseline').onclick = () => { baseline = record; drawComparison(record); };
+  q('#clear-baseline').onclick = () => { resetComparison(); drawComparison(record); };
+  if (!baseline) return;
+  const before = baseline;
+  q('[data-testid=diff-baseline]').textContent = `Baseline: ${before.coglet} · trace ${before.trace_id} · step ${before.step}`;
+  if (before.trace_id !== record.trace_id) {
+    q('[data-testid=diff-status]').textContent = 'Comparison unavailable: select a step in the same coglet and trace as the baseline.';
+    return;
+  }
+  const a = before.output_files, b = record.output_files;
+  const paths = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter(p => p.startsWith('/data/')).sort();
+  const counts = {added: 0, removed: 0, changed: 0, unchanged: 0};
+  for (const path of paths) {
+    const status = a[path] === undefined ? 'added' : b[path] === undefined ? 'removed' : a[path] === b[path] ? 'unchanged' : 'changed';
+    counts[status]++;
+    if (panel.childElementCount >= DIFF_FILES) continue;
+    const row = document.createElement('div'); row.className = 'diff-file';
+    row.dataset.change = status; panel.append(row);
+    line(row, `${status} · ${path.slice(0, 240)}${path.length > 240 ? '…' : ''}`, 'h3');
+    line(row, `Baseline\n${fileSummary(a[path])}`);
+    line(row, `Selected step ${record.step}\n${fileSummary(b[path])}`);
+  }
+  q('[data-testid=diff-status]').textContent = `Recorded bytes · baseline step ${before.step} → selected step ${record.step}: ` +
+    Object.entries(counts).map(([name, count]) => `${count} ${name}`).join(', ') +
+    (paths.length > DIFF_FILES ? `. Showing first ${DIFF_FILES} of ${paths.length} files; remaining details omitted.` : '.');
+}
 function clearNative(message = 'No current native replay.') {
   nativeReport = null;
   q('#native-controls').hidden = true;
@@ -148,7 +204,8 @@ q('#run-what-if').onclick = () => {
 const key = r => `${r.coglet}/${r.trace_id}/${r.step}`;
 function line(parent, text, tag = 'pre') { const node = document.createElement(tag); node.textContent = text; parent.append(node); return node; }
 function button(parent, label, action) { const node = line(parent, label, 'button'); node.type = 'button'; node.onclick = action; return node; }
-function clearDetail() {
+function clearDetail(resetBaseline = true) {
+  if (resetBaseline) resetComparison();
   for (const name of ['files', 'events', 'hash', 'world', 'inbox', 'surfaces', 'timeline']) q(`[data-testid=${name}]`).replaceChildren();
   q('#step').textContent = '';
 }
@@ -164,12 +221,13 @@ function draw() {
     node.setAttribute('aria-pressed', String(selected === id));
   }
   if (!matches.length) line(nav, ids.length ? 'No matching coglets' : 'No exported coglets yet', 'p');
-  clearDetail();
+  clearDetail(false);
   const records = data.records.filter(r => r.coglet === selected);
   if (pinned && !records.some(r => key(r) === pinned)) pinned = null;
   const record = records.find(r => key(r) === pinned) || records.at(-1);
   q('[data-testid=mode]').textContent = offline ? (pinned ? `Recorded guest history · step ${record.step}` : 'Recorded guest archive · latest step') : (pinned ? `History · step ${record.step}` : 'Following latest export');
-  if (!record) { q('#provenance').textContent = 'Waiting for a complete exported record. Runtime readiness is unknown.'; return; }
+  if (!record) { resetComparison(); q('#provenance').textContent = 'Waiting for a complete exported record. Runtime readiness is unknown.'; return; }
+  drawComparison(record);
   q('#step').textContent = `Step ${record.step} · ${record.status}`;
   q('#provenance').textContent = `Trace ${record.trace_id} · logical time ${record.logical_time} · ${nativeReport ? 'independently re-executed native state' : 'exported record; not independent replay verification'}`;
   q('[data-testid=hash]').textContent = record.output_hash;
@@ -246,6 +304,6 @@ document.addEventListener('keydown', event => {
   else if (document.activeElement.closest('[data-testid=coglets]') && ['ArrowDown', 'ArrowUp'].includes(event.key)) {
     event.preventDefault(); const nodes = [...q('[data-testid=coglets]').querySelectorAll('button')];
     nodes[(nodes.indexOf(document.activeElement) + (event.key === 'ArrowDown' ? 1 : nodes.length - 1)) % nodes.length]?.focus();
-  } else if (!editing && event.key.length === 1 && !event.ctrlKey && !event.metaKey && !q('dialog').open) { q('#filter').focus(); }
+  } else if (!editing && event.key.length === 1 && !event.ctrlKey && !event.metaKey && !document.activeElement.closest('button') && !q('dialog').open) { q('#filter').focus(); }
 });
 poll();

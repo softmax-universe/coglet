@@ -62,6 +62,8 @@ class DevSigningTests(unittest.TestCase):
         self.assertEqual(len(signing), 4)
         self.assertTrue(all('--sign '+self.identity in line for line in signing))
         self.assertIn('SoftmaxCore.framework', signing[0])
+        self.assertIn('--entitlements', signing[1])
+        self.assertIn('release.entitlements', signing[1])
         self.assertTrue(signing[1].endswith('Softmax.app'))
 
     def test_bundled_hub_helper_is_signed_before_outer_app(self):

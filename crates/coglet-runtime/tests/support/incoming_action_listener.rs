@@ -1,9 +1,7 @@
 //! Alternate real reference listener around the same production router policy.
 use super::*;
-#[allow(dead_code)]
-#[path = "../../../coglet-mock/examples/support/router2_backend.rs"]
-mod backend;
 pub(super) use backend::{Backend, Reference};
+use coglet_mock::router2_backend as backend;
 
 pub(super) async fn attach_reference(
     hub: &Backend,

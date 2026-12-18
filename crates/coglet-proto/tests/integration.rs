@@ -51,6 +51,8 @@ mod quarantine;
 mod quarantine_cancel;
 #[path = "integration/quarantine_sweep.rs"]
 mod quarantine_sweep;
+#[path = "integration/retained_renewal.rs"]
+mod retained_renewal;
 #[path = "integration/saturation_iroh.rs"]
 mod saturation_iroh;
 #[path = "integration/scheduler.rs"]

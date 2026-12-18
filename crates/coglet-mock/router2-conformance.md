@@ -52,7 +52,7 @@ receipt recovery, saturation/crash and build/replay coverage are still required.
 
 Local observer/gate controls:
 
-    cargo test --locked -p coglet-mock --features test-controls --example router2_conformance_peer
+    cargo test --locked -p coglet-mock --features test-controls --example router2_mock_peer
     python3 -m unittest discover -s crates/coglet-mock/tests -p 'test_router2*.py'
 
 No full acceptance, final exact-head approval, CI qualification or merge is
@@ -96,8 +96,8 @@ saturation/crash, qualified build/replay, CI, exact-head review and merge remain
 
 Additional narrow checks:
 
-    cargo test --locked -p coglet-runtime --example router2_peer
-    cargo clippy --locked -p coglet-runtime --example router2_peer -- -D warnings
+    cargo test --locked -p coglet-mock --features test-controls --example router2_peer
+    cargo clippy --locked -p coglet-mock --features test-controls --example router2_peer -- -D warnings
     cargo clippy --locked -p coglet-mock --all-targets --features test-controls -- -D warnings
 
 
@@ -196,8 +196,8 @@ saturation/crash, qualified build/replay, CI, exact-head review and merge remain
 
 Additional narrow checks:
 
-    cargo test --locked -p coglet-runtime --example router2_peer
-    cargo clippy --locked -p coglet-runtime --example router2_peer -- -D warnings
+    cargo test --locked -p coglet-mock --features test-controls --example router2_peer
+    cargo clippy --locked -p coglet-mock --features test-controls --example router2_peer -- -D warnings
 
 ## Current manage.read / manage.write / hub.status tranche
 
@@ -266,8 +266,8 @@ independent original-WAL oracle requires exactly that valid operation, receipt,
 audit and staged change, and no side effect from any rejected request. These
 are not native guest, sender-policy or daemon-crash qualification.
 
-    cargo test --locked -j2 -p coglet-runtime --example router2_peer
-    cargo clippy --locked -j2 -p coglet-runtime --example router2_peer -- -D warnings
+    cargo test --locked -j2 -p coglet-mock --features test-controls --example router2_peer
+    cargo clippy --locked -j2 -p coglet-mock --features test-controls --example router2_peer -- -D warnings
 
 
 ## Installed signed-patch CAS and retained custody
@@ -310,8 +310,8 @@ cuts, wrong generations/setup/traces and corrupt/partial/reordered WAL. The sour
 SQL is opened read-only and original WAL is checked unchanged after controls.
 
     python3 crates/coglet-runtime/tools/generate_router2_installed_cases.py
-    cargo test --locked -p coglet-runtime --example router2_peer
-    cargo clippy --locked -p coglet-runtime --example router2_peer -- -D warnings
+    cargo test --locked -p coglet-mock --features test-controls --example router2_peer
+    cargo clippy --locked -p coglet-mock --features test-controls --example router2_peer -- -D warnings
 
 This remains a partial integration gate (exit 2 while any manifest entry is
 pending), not the full both-backend zero-skipped acceptance or final ship review.
@@ -361,8 +361,8 @@ SUPPLEMENTAL: current policy validation returns retryable `unavailable`, whereas
 the original `start-missing-capability` acceptance requires `permission_denied`.
 The legacy identity stays pending; passing this control cannot hide that gap.
 
-    cargo test --locked -p coglet-runtime --features native-engine --example router2_peer
-    cargo clippy --locked -p coglet-runtime --features native-engine --example router2_peer -- -D warnings
+    cargo test --locked -p coglet-mock --features test-controls,native-engine --example router2_peer
+    cargo clippy --locked -p coglet-mock --features test-controls,native-engine --example router2_peer -- -D warnings
 ## Native active-boundary inbox cancellation
 
 `native-inbox-boundary-queued` replaces the original `inbox-boundary-queued`
@@ -449,7 +449,7 @@ after the old connection's actual `serve`/detach/disconnect path; a stale token
 cannot remove the replacement. The watch retains only the last completed local
 teardown, not an unbounded history or a runtime-effect receipt.
 
-    cargo test --test device --locked -p coglet-runtime  -- router2_service::
+    cargo test --test device --locked -p coglet-mock --features test-controls  -- router2_service::
 
 This is adapter and observation proof only. It does not qualify a build, signed
 publication, installed activation, native guest execution, blocking-worker

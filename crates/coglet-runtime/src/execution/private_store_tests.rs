@@ -23,7 +23,11 @@ const STORES: [&str; 13] = [
     "messaging.chat_receipt",
     "messaging.chat_cursor",
 ];
-#[cfg(all(feature = "private-ownership-foundation", feature = "native-engine"))]
+#[cfg(all(
+    test,
+    feature = "private-ownership-foundation",
+    feature = "native-engine"
+))]
 #[path = "../private_store_database_tests.rs"]
 mod database;
 #[path = "../media_private_tests.rs"]

@@ -502,8 +502,9 @@ private final class HelperExitRelay: @unchecked Sendable {
         do {
             try refreshAppSurface()
             await refreshExtensionSurfaces()
+            guard !isTerminating, state == .running, !busy, generation == expected else { return false }
             let received = try await executor.transcript(text, generation: expected, outputEpoch: outputEpoch)
-            guard generation == expected else { return false }
+            guard !isTerminating, state == .running, generation == expected else { return false }
             deliver(received.actions)
             return received.accepted
         } catch {

@@ -156,7 +156,8 @@ pub struct Capsule {
     pub digest: String,
 }
 impl Capsule {
-    fn compute_digest(&self) -> Result<String> {
+    /// Content identity; also lets tests forge a validly-digested capsule.
+    pub fn compute_digest(&self) -> Result<String> {
         digest(
             "capsule-v1",
             &(

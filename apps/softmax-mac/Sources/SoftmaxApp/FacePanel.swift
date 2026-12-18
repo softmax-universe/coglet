@@ -26,6 +26,7 @@ final class FaceHost: ObservableObject {
     private var demoStart = 0.0
     private let playback: FacePlaybackSession
     private let runtimeSpeech: RuntimeSpeechPlayback
+    let hubConversation: HubConversationPlayback
     private weak var shell: ShellModel?
     init(shell: ShellModel, driver: any FaceDriver = LocalFaceDriver()) {
         self.shell = shell; self.driver = driver
@@ -33,6 +34,7 @@ final class FaceHost: ObservableObject {
         speech = FaceSpeechSink(device: observedPlayback)
         playback = FacePlaybackSession(ptt: shell.ptt, speech: speech)
         runtimeSpeech = RuntimeSpeechPlayback(session: playback, synthesis: AppleSpeechSynthesis())
+        hubConversation = HubConversationPlayback(speech: runtimeSpeech, driver: driver)
         driver.onChange = { [weak self] in self?.revision &+= 1 }
         speech.onChange = { [weak self] in
             guard let self, self.speech.active else { return }
@@ -48,7 +50,11 @@ final class FaceHost: ObservableObject {
             shell?.realtimeVoice?.session.playbackEnded(cancelled: cancelled)
             runtimeResult?(cancelled)
         }
-        runtimeSpeech.willBegin = { [weak self] in self?.stopDemo() }
+        runtimeSpeech.willBegin = { [weak self] in
+            // A mood may precede its first speech chunk. Only demo teardown
+            // resets expression; ordinary playback must preserve that mood.
+            if let self, self.demo { self.stopDemo() }
+        }
     }
     func perform(_ action: RuntimeAction, completion: @escaping (String?) -> Void) {
         switch action.capability {
@@ -127,7 +133,7 @@ final class FaceHost: ObservableObject {
             }
         }
     }
-    func cancel() { shell?.runtime.cancelOutput(); shell?.ptt.cancel(); stopRuntimeOutput(); stopDemo() }
+    func cancel() { shell?.cancelHubConversation(); shell?.runtime.cancelOutput(); shell?.ptt.cancel(); stopRuntimeOutput(); stopDemo() }
 }
 
 @MainActor

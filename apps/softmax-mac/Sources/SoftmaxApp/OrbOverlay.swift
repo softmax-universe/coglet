@@ -46,7 +46,7 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
             model.faceHost.setOrbVisible(false)
             chat?.orderOut(nil)
             model.faceHost.setConversationVisible(false)
-            model.ptt.cancel()
+            model.cancelHubConversation(); model.ptt.cancel()
             onChange?()
             return
         }
@@ -132,7 +132,7 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
             catch { model.appControlFailure(.exhausted) }
             chat?.orderOut(nil)
             model.faceHost.setConversationVisible(false)
-            model.ptt.cancel()
+            model.cancelHubConversation(); model.ptt.cancel()
             onChange?()
         } else { showChat(voice: false) }
     }
@@ -175,7 +175,7 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         model.faceHost.setConversationVisible(false)
-        model.ptt.cancel()
+        model.cancelHubConversation(); model.ptt.cancel()
         do { try chatControls.invalidate() }
         catch { model.appControlFailure(.exhausted) }
         Task { @MainActor [weak self] in self?.onChange?() }
@@ -225,7 +225,7 @@ struct ConversationView: View {
                                 model.routeConnections?()
                             }
                     }
-                } else if !model.runtime.canSubmitTranscript {
+                } else if model.hubConnection?.destination != .remote && !model.runtime.canSubmitTranscript {
                     CogletButton("Runtime unavailable — Open Settings…", id: "chat.runtime_settings",
                         registry: model.appControls, window: "chat", route: "chat",
                         failure: model.appControlFailure) { model.routeConnections?() }

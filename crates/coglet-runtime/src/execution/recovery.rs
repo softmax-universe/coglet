@@ -405,6 +405,9 @@ impl RuntimeService {
         recovered.next_source_seq = recovered.next_source_seq.max(state.runtime.next_source_seq);
         recovered.time = recovered.time.max(state.runtime.time);
         recovered.retained_blobs = state.runtime.retained_blobs.clone();
+        // Mailboxes and acknowledgement offsets are WAL host custody, not
+        // derived guest files/journal state. Preserve the committed snapshot;
+        // recovery consumes only the exact reserved supervisor router prefix.
         let mut next = state.clone();
         Self::retain_work_origins(&mut next, record)?;
         next.runtime = recovered;

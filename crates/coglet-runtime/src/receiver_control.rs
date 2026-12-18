@@ -257,7 +257,10 @@ impl RuntimeService {
         self.commit_receiver(next)
     }
 
-    #[cfg(all(test, feature = "private-ownership-foundation"))]
+    #[cfg(all(
+        any(test, feature = "integration-test-support"),
+        feature = "private-ownership-foundation"
+    ))]
     pub(crate) fn test_private_step_admit(&mut self, request: &Value) {
         let mut pause = request.clone();
         pause["method"] = json!("manage.pause");

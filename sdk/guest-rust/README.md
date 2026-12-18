@@ -117,6 +117,43 @@ guest code usable natively without touching an ambient host `/data`. Ordinary
 provider replies and commit/outbox durability remain runtime/application duties.
 No synchronous surface-read or network API is exposed by this SDK.
 
+## Caller-owned attention context (no host dependency)
+
+`attention_context::AttentionContext` is an opt-in pure helper, not live-router
+integration. Supply already-authorized system/presence text, recent events and
+explicitly recorded notes; it never calls a model, retrieves memory, injects a
+prompt, writes an archive, or defines `attention.note` wire/manifest fields.
+
+`apply(logical_us, &Operation)` accepts monotonic caller logical microseconds.
+Recent events expire only beyond the inclusive age limit and evict oldest-first
+to fit count, UTF-8 bytes and supplied tokens. Each successful note append clears
+all recent events and returns displaced notes oldest-first in `evicted_notes`;
+archival is an explicit caller decision. Retain original events in your journal
+if needed. This utility does not attest that archival succeeded.
+
+Each fragment is nonempty and at most 8192 UTF-8 bytes and 8192 positive supplied
+tokens. `Limits` validates positive finite tier bounds (32768 bytes/tokens,
+256 events, 32 notes, at most one hour recent age). Tokens include caller-supplied
+separators; no tokenizer is hidden. `context()` concatenates system, presence,
+oldest-to-newest notes, then events verbatim, with a hard 81920-byte/token ceiling.
+Event and note IDs are independent positive strictly increasing u64 sequences;
+high-water marks reject duplicates even after eviction. Note ranges are inclusive
+and must satisfy `from_us <= through_us <= logical_us`. Every refusal preserves
+state, time, expiry and borrowed inputs. Replay the initial configuration plus
+successful operations to reproduce context and returned archival candidates.
+
+Executable usage and adversarial qualification:
+
+```sh
+cargo run --locked -p coglet-guest-rust --example attention_context
+cargo test --locked -p coglet-guest-rust --test attention_context
+cargo build --locked -p coglet-guest-rust --target wasm32-wasip1
+```
+
+No persistence across guest instantiations is automatic: the caller must explicitly
+retain/replay its authorized operations through the existing application lifecycle.
+This bounded utility does not close the broader two-timescale router idea (#342).
+
 ## Local legal-menu decisions (no host dependency)
 
 `decision` is an optional-to-use, always available local utility, including with
@@ -275,6 +312,44 @@ cargo build --locked -p coglet-guest-rust --lib --target wasm32-wasip1
 See [the example](examples/tool_deferral.rs) for complete-empty versus absent
 history and explicit expansion. These are offline presentation/replay tests, not
 runtime/provider execution or cache-hit qualification.
+
+## Caller-owned reader-perspective values
+
+`reader_perspective::render` takes a reader ID, explicit reader-local `Name`
+bindings, structured `Segment` values, and an inclusive output-byte budget.
+Only `Subject` is substituted: self becomes `You` at output start or after
+exactly `. `, `! `, `? `, otherwise `you`; another subject needs a supplied
+name or the entire render refuses with `Error::MissingName`. `Text` and
+`QuotedLiteral` copy bytes unchanged, even braces, quotes and backslashes.
+There is no prose find/replace, quote parsing, escaping or name inference.
+
+This pure opt-in helper has no `Context`/host access, store, grants, runtime
+hooks, provider calls or automatic prompt insertion. The caller must select
+already-witnessed, authorized records and reader-specific names independently;
+rendering is not membership or authorization. No IDs or bindings become durable.
+The [runnable two-reader example](examples/reader_perspective.rs) uses explicit
+caller-owned witnessed membership and asserts both outputs and missing-name
+refusal. This is only a bounded SDK phase of the memory idea, not full recall,
+sharing or forgetting acceptance.
+
+Exact UTF-8 identity bytes are used without case folding/normalization. The
+inclusive hard bounds are 128 bytes per ID, 256 per name, 256 bindings, 1024
+segments, 16384 input bytes (sum of segment payloads, including subject IDs),
+and 65536 rendered bytes. Binding input is separately bounded by its count and
+field sizes. Empty display names and the same name for different IDs are legal;
+duplicate binding IDs refuse even when unused or identical. Input strings are
+Rust `str`: decode external bytes strictly with `str::from_utf8`, not lossily.
+`output_limit` may lower the ceiling to zero but cannot raise it. All errors
+return no output and mutate nothing; no truncation occurs. The module docs
+specify validation precedence. Swift's byte bounds, opaque aliases and self
+capitalization rule are retained; this structured API deliberately does not
+claim parity with the adapter's text scanner or unknown-ID fallback.
+
+```sh
+cargo run --locked -p coglet-guest-rust --example reader_perspective
+cargo test --locked -p coglet-guest-rust --test reader_perspective
+cargo build --locked -p coglet-guest-rust --lib --target wasm32-wasip1
+```
 
 ## Build and test
 

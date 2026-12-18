@@ -9,10 +9,11 @@ mod runtime_history;
 mod runtime_setup;
 mod runtime_step;
 mod service_delivery;
+mod service_mail;
 mod service_open;
 mod service_restore;
-#[cfg(all(test, feature = "device"))]
-mod transcript_export_chain_tests;
+#[cfg(all(feature = "integration-test-support", feature = "device"))]
+pub mod transcript_export_chain_tests;
 
 use crate::guest_read;
 use crate::{DurableStore, Router, TrustedExtensionCatalog};
@@ -121,10 +122,13 @@ mod heard_deadline_tests;
 mod live_heard;
 mod local_slow_route;
 mod managed;
-#[cfg(all(test, feature = "private-ownership-foundation"))]
+#[cfg(all(
+    any(test, feature = "integration-test-support"),
+    feature = "private-ownership-foundation"
+))]
 mod private_admission_tests;
 mod private_read;
-#[cfg(all(test, feature = "device"))]
+#[cfg(all(any(test, feature = "integration-test-support"), feature = "device"))]
 mod private_store_tests;
 pub(crate) use managed::CodeRevision;
 pub(crate) use managed::ReceiptScope;
@@ -132,11 +136,17 @@ pub(crate) use managed::ReceiptScope;
 pub(crate) use managed::StartRecovery;
 #[cfg(feature = "private-ownership-foundation")]
 pub use managed::{PrivateState, PrivateStatus};
-#[cfg(all(test, feature = "private-ownership-foundation"))]
+#[cfg(all(
+    any(test, feature = "integration-test-support"),
+    feature = "private-ownership-foundation"
+))]
 pub(crate) use private_admission_tests::{seed_classified_heard, seed_classified_history};
 #[cfg(feature = "private-ownership-foundation")]
 pub(crate) use private_read::PrivateStamp;
-#[cfg(all(test, feature = "private-ownership-foundation"))]
+#[cfg(all(
+    any(test, feature = "integration-test-support"),
+    feature = "private-ownership-foundation"
+))]
 pub(crate) use private_store_tests::publication_seed::{seed_store_history, store_catalog_pin};
 #[cfg(feature = "native-engine")]
 mod detached;
@@ -299,6 +309,8 @@ struct ServiceState {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     guest_read_preparations: BTreeMap<String, Value>,
     router: Router,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mail_router: Option<crate::mail_routing::CogletMailRouter>,
     #[serde(default)]
     completed_segments: Vec<trace::CompletedSegment>,
     #[serde(default)]
@@ -427,7 +439,7 @@ pub struct RuntimeService {
     manage_executing: bool,
     #[cfg(feature = "device")]
     receiver_record_cache: std::sync::Mutex<Option<receiver::RecordReadCache>>,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "integration-test-support"))]
     test_clock_sample: Option<clock::TestClockSample>,
     #[cfg(all(test, feature = "native-engine"))]
     pub(crate) test_native_prepared: Option<Box<dyn FnOnce() + Send>>,

@@ -41,8 +41,8 @@ def load(name, relative):
 
 class WorkflowCustody(unittest.TestCase):
     def setUp(self):
-        self.text = (ROOT / ".github/workflows/rust.yml").read_text()
-        self.steps = artifact_steps(self.text.split("\n  rust:\n", 1)[0])
+        self.text = (ROOT / ".github/workflows/rust-deep.yml").read_text()
+        self.steps = artifact_steps(self.text.split("\n  rust-deep:\n", 1)[0])
         self.uploads = [s for s in self.steps if "uses: actions/upload" in s]
         self.downloads = [s for s in self.steps if "uses: actions/download" in s]
 
@@ -53,7 +53,7 @@ class WorkflowCustody(unittest.TestCase):
                     "r3-runtime-aarch64", "r3-diagnostics-aarch64",
                     "memory-native", "private-foundation", "m3-handoff",
                     "reference-coglets-wasm", "simulator-native-diagnostics",
-                    "runtime-surface02", "visualizer-native-proof"]
+                    "runtime-surface02", "visualizer-native-proof", "visualizer-browser-proof"]
         self.assertEqual(uploads, [name + SUFFIX for name in expected])
         self.assertEqual([field(s, "pattern" if "pattern:" in s else "name")
                           for s in self.downloads],

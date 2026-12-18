@@ -40,14 +40,18 @@ impl DiskStore {
     pub fn open(path: impl AsRef<Path>) -> io::Result<Self> {
         let root = path.as_ref().to_path_buf();
         // Parent must exist: establish durable directory entries bottom-up.
-        if !root.exists() {
-            fs::create_dir(&root)?;
-            sync_dir(
-                root.parent()
-                    .filter(|p| !p.as_os_str().is_empty())
-                    .unwrap_or(Path::new(".")),
-            )?;
+        // Another cooperating opener may create root first. It may not yet have
+        // synced the parent, so every opener establishes that durability itself.
+        match fs::create_dir(&root) {
+            Ok(()) => (),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists && root.is_dir() => (),
+            Err(e) => return Err(e),
         }
+        sync_dir(
+            root.parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or(Path::new(".")),
+        )?;
         for name in ["blobs", "trees"] {
             match fs::create_dir(root.join(name)) {
                 Ok(()) => (),

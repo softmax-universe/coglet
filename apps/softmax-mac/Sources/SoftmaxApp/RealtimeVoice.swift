@@ -136,15 +136,19 @@ import SoftmaxCore
                 guard session.route != .text else { throw HubError.unavailable }
                 let text = try await shell.recognizer.transcribe(utterance)
                 guard !Task.isCancelled, shell.ptt.operationID == utterance.operationID, shell.ptt.state == .thinking else { return }
-                await shell.runtime.submitTranscript(text, generation: generation)
-                if shell.runtime.state == .error { shell.recordVoiceTurnFailed(shell.runtime.errorMessage ?? "Local runtime error") }
-                else { shell.recordVoiceTurnDelivered() }
+                try await shell.deliverConversation(text, source: .voice, generation: generation)
+                shell.recordVoiceTurnDelivered()
                 shell.finishSpeechInput(operation: utterance.operationID)
             } catch {
                 guard !Task.isCancelled, shell.ptt.operationID == utterance.operationID else { return }
-                shell.activeVoiceRoute = .text
-                shell.voiceRouteReason = "local_speech_unavailable"
-                shell.recordVoiceTurnFailed("Speech unavailable. Use typed input; no audio was uploaded by the local fallback.")
+                if shell.hubConnection?.pairing != nil {
+                    shell.voiceRouteReason = "router_conversation_unavailable"
+                    shell.recordVoiceTurnFailed("Could not deliver this turn to the paired router. Check its connection and conversation support.")
+                } else {
+                    shell.activeVoiceRoute = .text
+                    shell.voiceRouteReason = "local_speech_unavailable"
+                    shell.recordVoiceTurnFailed("Speech unavailable. Use typed input; no audio was uploaded by the local fallback.")
+                }
                 shell.finishSpeechInput(operation: utterance.operationID)
             }
             warm.turnEnded()

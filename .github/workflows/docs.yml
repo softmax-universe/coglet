@@ -1,4 +1,7 @@
 name: docs
+# Fast (<60s) required PR + merge_group gate for repo hygiene, offline tests,
+# markdown links, and path-gated CI self-tests.
+# Playwright Chromium docs-site & Flightdeck browser smoke tests run in docs-browser.yml.
 on:
   push:
     branches: [main]
@@ -11,46 +14,53 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   docs:
-    runs-on: blacksmith-2vcpu-ubuntu-2404
-    timeout-minutes: 15
+    runs-on: blacksmith-8vcpu-ubuntu-2404
+    timeout-minutes: 3
     steps:
+      - name: Record job start time for <60s CI budget
+        run: echo "CI_JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
-      - name: Enforce source file LOC ratchet
+          fetch-depth: 1
+      - name: Fetch LOC base commit (shallow)
         env:
           LOC_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         run: |
-          python3 -m unittest discover -s scripts/ci -p test_check_file_loc.py -v
-          python3 scripts/ci/check_file_loc.py --base "$LOC_BASE"
-      - name: Enforce crate layering and control-message authorities
-        run: |
-          python3 scripts/check_structure.py
-          python3 -m unittest discover -s scripts/ci -p test_check_structure.py -v
-      - name: Test checkout, architecture spine, and Work socket readiness
-        run: |
-          python3 -m unittest discover -s deploy/cogletd -p test_work_wait.py -v
-          python3 -m unittest discover -s scripts -p test_check_checkout.py -v
-          python3 -m unittest discover -s scripts -p test_check_architecture_spine.py -v
-      - name: Verify Linux request-time Realtime broker accessor
-        run: python3 -m unittest discover -s scripts -p test_realtime_broker_bridge.py -v
-      - name: Check reference Cogent manifest and frozen wakes
-        run: pip install jsonschema==4.23.0 && python3 examples/cogent-speaker-builder/check.py
-      - name: Validate Softmax Mac design assets
-        run: python3 scripts/check-assets.py
+          set -euo pipefail
+          if [[ -n "$LOC_BASE" && "$LOC_BASE" != "0000000000000000000000000000000000000000" ]]; then
+            git fetch --depth=1 --filter=blob:none origin "$LOC_BASE" || true
+          fi
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Run generic Factory sandbox runtime tests
-        run: node --test sdk/factory-runtime/test/*.test.mjs
-      - name: Run generic Observer and Coach offline tests
-        run: node --test tools/observer/test/*.test.mjs
-      - name: Run all offline report tests
-        run: python3 -B -m unittest discover -s tools/offline -v
-      - name: Run Cogent strategy skill tests
-        if: hashFiles('skills/**/*.mjs', 'skills/**/*.js') != ''
+      - name: Run structure, LOC, asset, Python, and Node checks in parallel
+        env:
+          LOC_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         run: |
-          python3 - <<'PY'
+          set -euo pipefail
+          (
+            python3 -m unittest discover -s scripts/ci -p test_check_file_loc.py -v
+            python3 scripts/ci/check_file_loc.py --base "$LOC_BASE"
+            python3 scripts/check_structure.py
+            python3 -m unittest discover -s scripts/ci -p test_check_structure.py -v
+          ) &
+          p1=$!
+          (
+            python3 -m unittest discover -s deploy/cogletd -p test_work_wait.py -v
+            python3 -m unittest discover -s scripts -p test_check_checkout.py -v
+            python3 -m unittest discover -s scripts -p test_check_architecture_spine.py -v
+            python3 -m unittest discover -s scripts -p test_realtime_broker_bridge.py -v
+            python3 scripts/check-assets.py
+          ) &
+          p2=$!
+          (
+            python3 -B -m unittest discover -s tools/offline -v
+          ) &
+          p3=$!
+          (
+            node --test sdk/factory-runtime/test/*.test.mjs
+            node --test tools/observer/test/*.test.mjs
+            python3 - <<'PY'
           import pathlib, subprocess, sys
           root = pathlib.Path("skills")
           files = sorted(
@@ -63,46 +73,61 @@ jobs:
           if files:
               sys.exit(subprocess.call(["node", "--test", *files]))
           PY
-      # Scan repository docs before npm installs dependency READMEs with
-      # package-internal links to files omitted from the published packages.
+          ) &
+          p4=$!
+          (
+            pip install --quiet --break-system-packages jsonschema==4.23.0
+            python3 examples/cogent-speaker-builder/check.py
+          ) &
+          p5=$!
+          wait "$p1" "$p2" "$p3" "$p4" "$p5"
       - uses: lycheeverse/lychee-action@v2
         with:
           args: --offline --include-fragments --no-progress './**/*.md'
           fail: true
-      - name: Smoke test GitHub Pages links, assets and browser render
-        run: |
-          npm ci --ignore-scripts --prefix scripts/ci/docs-site
-          npx --prefix scripts/ci/docs-site playwright install --with-deps chromium
-          npm test --prefix scripts/ci/docs-site
-          node scripts/ci/docs-site/regression.mjs
-      - name: Classify Flightdeck test inputs
-        id: flightdeck
+      - name: Classify CI meta self-test trigger
+        id: ci-meta
         env:
           EVENT_NAME: ${{ github.event_name }}
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
-          MERGE_BASE: ${{ github.event.merge_group.base_sha }}
-          MERGE_HEAD: ${{ github.event.merge_group.head_sha }}
-          PUSH_BASE: ${{ github.event.before }}
-          PUSH_HEAD: ${{ github.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "push" ]]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          run="$(python3 - <<'PY'
+          import os, sys
+          from pathlib import Path
+          sys.path.insert(0, "scripts/ci")
+          from ci_inputs import changed_paths
+          paths = changed_paths(Path.cwd(), os.environ.get("BASE_SHA", ""), os.environ.get("HEAD_SHA", ""), three_dot=True)
+          if paths is None:
+              print("true")
+          else:
+              triggers = (".github/", "scripts/ci/", "ci/", "apps/softmax-mac/scripts/", "apps/softmax-mac/project.yml")
+              print("true" if any(p.startswith(triggers) or p == "apps/softmax-mac/project.yml" for p in paths) else "false")
+          PY
+          )"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+      - name: Run CI contract self-tests (when CI/packaging files change or on push to main)
+        if: steps.ci-meta.outputs.run == 'true'
         run: |
           set -euo pipefail
           python3 scripts/ci/test_ci_paths.py -v
-          case "$EVENT_NAME" in
-            pull_request) export BASE_SHA="$PR_BASE" HEAD_SHA="$PR_HEAD" ;;
-            merge_group) export BASE_SHA="$MERGE_BASE" HEAD_SHA="$MERGE_HEAD" ;;
-            push) export BASE_SHA="$PUSH_BASE" HEAD_SHA="$PUSH_HEAD" ;;
-          esac
-          run="$(python3 scripts/ci/ci_paths.py flightdeck)"
-          case "$run" in
-            true|false) echo "run=$run" >> "$GITHUB_OUTPUT" ;;
-            *) echo "Invalid Flightdeck classification" >&2; exit 1 ;;
-          esac
-      - name: Test reusable Flightdeck inspector
-        if: steps.flightdeck.outputs.run == 'true'
-        working-directory: surfaces/flightdeck-ui
-        run: |
-          npm ci --ignore-scripts
-          npm test
-          npx playwright install --with-deps chromium
-          npm run test:browser
+          python3 scripts/ci/test_ci_inputs.py -v
+          python3 scripts/ci/test_workflow_concurrency.py -v
+          python3 scripts/ci/test_quarantine.py -v
+          python3 scripts/ci/test_python_quarantine.py -v
+          python3 scripts/ci/test_rust_artifacts.py -v
+          python3 scripts/ci/test_rust_parallel.py -v
+          python3 scripts/ci/test_recall_qualification.py -v
+          python3 scripts/ci/test_native_workspace.py -v
+          python3 scripts/ci/test_private_foundation.py -v
+          python3 -m unittest discover -s scripts/ci -p 'test_softmax_mac*.py' -v
+          python3 scripts/ci/test_ci_budget.py -v
+          python3 apps/softmax-mac/Tests/test_mcp_packaging.py -v
+      - name: Enforce <60s CI budget
+        run: python3 scripts/ci/check_ci_budget.py --job docs --budget 60

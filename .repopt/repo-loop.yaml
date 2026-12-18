@@ -8,9 +8,9 @@ merge_mode: merge_queue
 merge_command: "gh pr merge {pr} --merge"
 
 concurrency:
-  min: 2
-  default: 8
-  max: 12
+  # Always uncapped: red main holds non-fix merges, not builders.
+  # Clear stray CP caps via PATCH /v1/lanes/<lane>/policy (throttle.mode elastic, cap fields null).
+  max_concurrent_runs: null
 
 # Named directory touch-sets used by the Repo Manager to serialize overlapping
 # cards via card_dependencies while running orthogonal subsystems in parallel.
@@ -176,7 +176,6 @@ approvals:
   auto_approve_limits:
     max_cost_p90_usd: 15.0
     max_slices: 2
-    max_wall_minutes_p90: 90
     max_subsystems: 2
   max_discovery_overhead_pct: 20
   protected_paths: ["AGENTS.md", "OPTIMIZE.md", ".repopt/repo-loop.yaml", "spec/"]

@@ -120,7 +120,7 @@ async fn terminal_step_fin_method_check(revoke_step: bool) {
     let (_send, mut recv) = hold_request(&f, Hold::Fin, request.clone()).await;
     let polls = f.gate.polled.load(Ordering::SeqCst);
     let mut db = rusqlite::Connection::open(authority_path(&f)).unwrap();
-    coglet_hub::sqlite::busy_timeout(&db, Duration::from_secs(5)).unwrap();
+    coglet_common::sqlite::busy_timeout(&db, Duration::from_secs(5)).unwrap();
     let tx = db.transaction().unwrap();
     Authority::revoke_grant_in(
         &tx,

@@ -52,9 +52,14 @@ impl State {
             params![peer.to_string(), target, offset.to_string()],
             |r| r.get(0),
         )?;
-        let next = self
-            .store
-            .admit_events(&peer.to_string(), target, offset, events)?;
+        let (next, delivered_targets) = self.store.admit_events_with_targets(
+            &peer.to_string(),
+            target,
+            offset,
+            events,
+            (self.clock)(),
+            true,
+        )?;
         // Payload-free turn receipt after authenticated durable admission,
         // before any downstream observation/memory/model work. Event retries
         // keep their original correlation and do not emit a second receipt.
@@ -70,11 +75,11 @@ impl State {
         }
         // Non-consuming, payload-free observation AFTER durable admission.
         // Cursor retries do not create new traffic. Disabled by default.
-        if self.console_targets.contains(target)
-            && next > *self.console_cursors.get(target).unwrap_or(&0)
-        {
-            for e in events {
-                self.console_events.push_back(json!({"source":e["source"],"target":target,"kind":e["kind"],"seq":e["seq"].to_string(),"correlation_id":e["correlation_id"]}));
+        if !delivered_targets.is_empty() && next > *self.console_cursors.get(target).unwrap_or(&0) {
+            for (e, actual_target) in events.iter().zip(delivered_targets.iter()) {
+                if self.console_targets.contains(actual_target.as_str()) {
+                    self.console_events.push_back(json!({"source":e["source"],"target":actual_target,"kind":e["kind"],"seq":e["seq"].to_string(),"correlation_id":e["correlation_id"]}));
+                }
             }
             while self.console_events.len() > 128 {
                 self.console_events.pop_front();

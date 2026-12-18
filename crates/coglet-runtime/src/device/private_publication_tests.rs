@@ -18,8 +18,9 @@ use std::time::Duration;
 
 #[path = "../private_metadata_tests.rs"]
 mod metadata;
+#[cfg(feature = "integration-test-support")]
 #[path = "../sole_store_publication_tests.rs"]
-mod sole_store;
+pub mod sole_store;
 #[path = "../private_tail_wire_tests.rs"]
 mod tail;
 
@@ -251,7 +252,9 @@ fn forward(
 
 struct Fixture {
     connection: iroh::endpoint::Connection,
+    #[cfg(feature = "integration-test-support")]
     device_connection: iroh::endpoint::Connection,
+    #[cfg(feature = "integration-test-support")]
     proxy: Option<std::net::SocketAddr>,
     _root: tempfile::TempDir,
     hub: Endpoint,
@@ -433,6 +436,7 @@ async fn fixture_tail_composed(
     };
     let connection = device.connect(target, ALPN).await.unwrap();
     let hub_connection = accepted.await.unwrap();
+    #[cfg(feature = "integration-test-support")]
     let device_connection = connection.clone();
     let hub_session = Session::with_clock(
         hub_connection.clone(),
@@ -534,6 +538,8 @@ async fn fixture_tail_composed(
         };
         let script = json!({"calls":[],"writes":{
             "/data/derived-private":hex::encode("private-derived"),
+            "/data/leak-canary":hex::encode("SYNTHETIC-REPLY-SECRET-726db3"),
+            "/logs/leak-canary":hex::encode("SYNTHETIC-TAIL-SECRET-1b2d77"),
             "/logs/derived-private":hex::encode(if big_log { "x".repeat(40000) } else { "private-log".into() })},
             "termination":"committed","usage":{"compute":10,"memory_pages":1,"wall_time_us":20,"host_bytes":0}});
         if non_speech {
@@ -615,7 +621,9 @@ async fn fixture_tail_composed(
     );
     Fixture {
         connection: hub_connection,
+        #[cfg(feature = "integration-test-support")]
         device_connection,
+        #[cfg(feature = "integration-test-support")]
         proxy: *pinned.0.lock().unwrap(),
         _root: root,
         hub,
@@ -655,6 +663,7 @@ async fn finished<T>(task: tokio::task::JoinHandle<T>) -> T {
 }
 
 // Included behavior groups retain fully qualified test names and share fixtures.
+include!("private_publication_tests/leak_canaries.rs");
 include!("private_publication_tests/publication.rs");
 include!("private_publication_tests/prepare.rs");
 include!("private_publication_tests/revalidation.rs");

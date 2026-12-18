@@ -26,8 +26,11 @@ mod manage_patch_receiver;
 pub use installed_patch_basis::{InstalledManifestAdmission, InstalledPatchBasis};
 #[cfg(feature = "private-ownership-foundation")]
 mod private_publication;
-#[cfg(all(test, feature = "private-ownership-foundation"))]
-mod private_publication_tests;
+#[cfg(all(
+    any(test, feature = "integration-test-support"),
+    feature = "private-ownership-foundation"
+))]
+pub mod private_publication_tests;
 #[cfg(feature = "private-ownership-foundation")]
 mod private_transfer;
 mod producer_ops;

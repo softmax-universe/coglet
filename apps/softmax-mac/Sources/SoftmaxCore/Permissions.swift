@@ -92,6 +92,9 @@ public enum GuidedPermission: Int, CaseIterable, Sendable {
 
     /// macOS often only applies these toggles to a freshly launched process.
     public var mayNeedRelaunch: Bool { self == .inputMonitoring || self == .screenRecording }
+
+    /// List-based System Settings panes accept dropping the .app bundle directly.
+    public var supportsDragToSettings: Bool { self != .microphone }
 }
 
 public enum GuidedPermissionPlan {
