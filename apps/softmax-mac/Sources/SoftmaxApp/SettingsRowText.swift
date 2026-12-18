@@ -183,12 +183,21 @@ struct AdvancedDisclosure<Content: View>: View {
     @State private var expanded = false
     @ViewBuilder var content: () -> Content
     var body: some View {
-        DisclosureGroup(isExpanded: $expanded) {
-            content()
-        } label: {
-            HStack {
-                Text(title).modifier(SettingsRowText())
-                    .coglet(id: id, registry: registry, window: "settings", route: "connectedapps",
+        // Same button pattern as RuntimeSettings: a native Button carries the
+        // click action for the AX audit, and its identifier is unique.
+        VStack(alignment: .leading, spacing: 12) {
+            Button {
+                expanded.toggle()
+            } label: {
+                HStack {
+                    Label(title, systemImage: expanded ? "chevron.down" : "chevron.right")
+                    Spacer()
+                    StatusPill(title: pill, tone: tone)
+                }
+            }
+            .buttonStyle(.borderless)
+            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+            .coglet(id: id, registry: registry, window: "settings", route: "connectedapps",
                 role: "disclosure", label: title, verbs: ["toggle"], value: {
                     .map([.init("kind", .text("boolean")), .init("value", .boolean(expanded))])
                 }, failure: failure, invoke: { args in
@@ -197,9 +206,7 @@ struct AdvancedDisclosure<Content: View>: View {
                           case .boolean(let value) = field.value else { throw ControlRegistryFailure.unsupported }
                     expanded = value
                 })
-                Spacer()
-                StatusPill(title: pill, tone: tone)
-            }
+            if expanded { content() }
         }
     }
 }

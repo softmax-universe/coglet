@@ -39,7 +39,7 @@ final class SoftmaxUITests: XCTestCase {
     /// not an exclusion list: every actual node still reaches the old comparator.
     func testMCPNativeOnlyCensusRejectsBoundaryAndMembershipMutations() {
         typealias Node = MCPNativeControlCensus.Node
-        let native = MCPNativeControlCensus.expectedDefault(owner: "settings", route: "connectedapps")
+        let native = MCPNativeControlCensus.expectedDefault(owner: "settings", route: "connectedapps", expanded: true)
         let check = "settings.coglets.mcp.check_installed"
         let disable = "settings.coglets.mcp.disable"
         let ordinary = Node(id: "settings.coglets.restart_runtime", role: "button", enabled: true)
@@ -95,7 +95,7 @@ final class SoftmaxUITests: XCTestCase {
         let settings = app.windows["Softmax Settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 20), "Open Settings in the installed app")
         settings.buttons["settings.tab.connections"].click()
-        let mcpDisclosure = settings.descendants(matching: .any)["settings.connections.mcp_disclosure"]
+        let mcpDisclosure = settings.buttons["settings.connections.mcp_disclosure"]
         reveal(mcpDisclosure, in: settings.scrollViews.firstMatch)
         mcpDisclosure.click()
         let check = settings.buttons["settings.coglets.mcp.check_installed"]
@@ -867,7 +867,7 @@ final class SoftmaxUITests: XCTestCase {
             let general = XCTAttachment(screenshot: settings.screenshot())
             general.name = "\(appearance)-largest-general-scrolled"; general.lifetime = .keepAlways; add(general)
             settings.buttons["settings.tab.connections"].click()
-            let disclosure = settings.descendants(matching: .any)["settings.connections.mcp_disclosure"]
+            let disclosure = settings.buttons["settings.connections.mcp_disclosure"]
             reveal(disclosure, in: settings.scrollViews.firstMatch)
             disclosure.click()
             let check = settings.buttons["settings.coglets.mcp.check_installed"]
