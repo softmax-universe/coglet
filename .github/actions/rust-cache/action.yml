@@ -1,5 +1,5 @@
 name: Rust cache
-description: Restore the job-specific Rust cache on Linux or macOS; optionally pin the Linux toolchain and enable mold
+description: Restore the job-specific Rust cache (or Blacksmith Sticky Disk) on Linux or macOS; optionally pin the Linux toolchain, enable cached mold, and install cached cargo-nextest
 inputs:
   key:
     description: Job-specific Rust cache key
@@ -17,6 +17,14 @@ inputs:
     description: 'On Linux x86_64, pin RUSTUP_TOOLCHAIN to the repo channel and link with mold when available'
     required: false
     default: "false"
+  use-sticky-disk:
+    description: 'Use Blacksmith Sticky Disks instead of Swatinem/rust-cache (Blacksmith Linux runners only)'
+    required: false
+    default: "false"
+  install-nextest:
+    description: 'Install/cache cargo-nextest binary on Linux runners'
+    required: false
+    default: "false"
 runs:
   using: composite
   steps:
@@ -29,17 +37,76 @@ runs:
       run: |
         channel=$(python3 -c 'import tomllib; print(tomllib.load(open("rust-toolchain.toml", "rb"))["toolchain"]["channel"])')
         echo "RUSTUP_TOOLCHAIN=${channel}-x86_64-unknown-linux-gnu" >>"$GITHUB_ENV"
+    - name: Cache fast Linux linker (mold)
+      if: inputs.use-mold == 'true'
+      id: mold-cache
+      uses: actions/cache@v4
+      with:
+        path: ~/.local/mold
+        key: mold-2.40.4-${{ runner.os }}-${{ runner.arch }}
     - name: Enable fast Linux linker (mold)
       if: inputs.use-mold == 'true'
       shell: bash
       run: |
-        if ! command -v mold >/dev/null 2>&1; then
-          sudo apt-get update -qq && sudo apt-get install -y -qq mold || true
+        set -euo pipefail
+        if [[ ! -x "$HOME/.local/mold/bin/mold" ]]; then
+          if ! command -v mold >/dev/null 2>&1; then
+            mkdir -p "$HOME/.local/mold"
+            curl -fsSL "https://github.com/rui314/mold/releases/download/v2.40.4/mold-2.40.4-x86_64-linux.tar.gz" \
+              | tar -xz -C "$HOME/.local/mold" --strip-components=1 || (
+                sudo apt-get update -qq && sudo apt-get install -y -qq mold || true
+              )
+          fi
+        fi
+        if [[ -x "$HOME/.local/mold/bin/mold" ]]; then
+          echo "$HOME/.local/mold/bin" >>"$GITHUB_PATH"
+          export PATH="$HOME/.local/mold/bin:$PATH"
         fi
         if command -v mold >/dev/null 2>&1; then
           echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS=-C link-arg=-fuse-ld=mold" >>"$GITHUB_ENV"
         fi
+    - name: Cache cargo-nextest
+      if: inputs.install-nextest == 'true' && runner.os == 'Linux'
+      id: nextest-cache
+      uses: actions/cache@v4
+      with:
+        path: ~/.cargo/bin/cargo-nextest
+        key: cargo-nextest-0.9.95-${{ runner.os }}-${{ runner.arch }}
+    - name: Install cargo-nextest
+      if: inputs.install-nextest == 'true' && runner.os == 'Linux' && steps.nextest-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        mkdir -p "$HOME/.cargo/bin"
+        arch_url="linux"
+        if [[ "$(uname -m)" == "aarch64" ]]; then
+          arch_url="linux-arm"
+        fi
+        curl -LsSf "https://get.nexte.st/0.9.95/${arch_url}" | tar zxf - -C "$HOME/.cargo/bin"
+        echo "$HOME/.cargo/bin" >>"$GITHUB_PATH"
+    - name: Mount Cargo registry Sticky Disk
+      if: inputs.use-sticky-disk == 'true'
+      uses: useblacksmith/stickydisk@v1
+      with:
+        key: ${{ github.repository }}-cargo-registry-${{ runner.os }}-${{ runner.arch }}
+        path: ~/.cargo/registry
+        commit: on-change
+    - name: Mount Cargo git Sticky Disk
+      if: inputs.use-sticky-disk == 'true'
+      uses: useblacksmith/stickydisk@v1
+      with:
+        key: ${{ github.repository }}-cargo-git-${{ runner.os }}-${{ runner.arch }}
+        path: ~/.cargo/git
+        commit: on-change
+    - name: Mount Cargo target Sticky Disk
+      if: inputs.use-sticky-disk == 'true'
+      uses: useblacksmith/stickydisk@v1
+      with:
+        key: ${{ github.repository }}-target-${{ inputs.shared-key || inputs.key || github.job }}-${{ runner.os }}-${{ runner.arch }}
+        path: ./target
+        commit: on-change
     - uses: Swatinem/rust-cache@v2
+      if: inputs.use-sticky-disk != 'true'
       with:
         key: ${{ inputs.key }}
         shared-key: ${{ inputs.shared-key }}

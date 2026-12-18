@@ -192,10 +192,15 @@ class SuiteTreeHashDeterminismTests(unittest.TestCase):
         self.assertEqual(cth.compute_suite_tree_hash(self.repo, "rust", "HEAD"), h_rust_0)
         self.assertEqual(cth.compute_suite_tree_hash(self.repo, "conformance", "HEAD"), h_conf_0)
 
-        # apps/softmax-mac/ edit skips rust, but changes conformance (Surface fixtures live there).
+        # Pure Mac UI edit skips both rust and conformance; Surface fixture invalidates conformance.
         self._write("apps/softmax-mac/Sources/App.swift", "struct App { let v = 2 }\n")
         self.git("add", ".")
         self.git("commit", "-m", "mac app")
+        self.assertEqual(cth.compute_suite_tree_hash(self.repo, "rust", "HEAD"), h_rust_0)
+        self.assertEqual(cth.compute_suite_tree_hash(self.repo, "conformance", "HEAD"), h_conf_0)
+        self._write("apps/softmax-mac/Surface/catalog.v1.json", "{\"v\": 2}\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "mac surface catalog")
         self.assertEqual(cth.compute_suite_tree_hash(self.repo, "rust", "HEAD"), h_rust_0)
         h_conf_mac = cth.compute_suite_tree_hash(self.repo, "conformance", "HEAD")
         self.assertNotEqual(h_conf_mac, h_conf_0)

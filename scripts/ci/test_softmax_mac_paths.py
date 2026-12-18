@@ -128,8 +128,8 @@ class MacPathsTests(unittest.TestCase):
 
     def test_gate_shell_fails_closed_and_accepts_only_legitimate_skip(self):
         import os
-        workflow = (ROOT / '.github/workflows/softmax-mac.yml').read_text()
-        gate = workflow.split('  softmax-mac-gate:', 1)[1].split('  macos-swift-packages:', 1)[0]
+        workflow = (ROOT / '.github/workflows/softmax-mac-deep.yml').read_text()
+        gate = workflow.split('  softmax-mac-deep-gate:', 1)[1].split('  macos-swift-packages:', 1)[0]
         script = gate.split('        run: |\n', 1)[1].split('      - uses:', 1)[0]
         script = '\n'.join(line[10:] for line in script.splitlines())
         for paths, selected, ui_app, reuse, event, build, snapshots, expected in [
@@ -190,19 +190,21 @@ class MacPathsTests(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0)
 
     def test_workflow_runs_on_main_and_merge_group_without_path_filter(self):
-        workflow = (ROOT / '.github/workflows/softmax-mac.yml').read_text()
+        fast_wf = (ROOT / '.github/workflows/softmax-mac.yml').read_text()
+        fast_triggers = fast_wf.split('permissions:', 1)[0]
+        self.assertIn('  merge_group:', fast_triggers)
+        self.assertIn('  pull_request:', fast_triggers)
+        self.assertNotIn('paths:', fast_triggers)
+        self.assertIn('softmax_mac_paths.py --from-env', fast_wf)
+
+        workflow = (ROOT / '.github/workflows/softmax-mac-deep.yml').read_text()
         triggers = workflow.split('permissions:', 1)[0]
-        self.assertIn('  merge_group:', triggers)
         self.assertIn('branches: [main]', triggers)
         self.assertNotIn('feat/', triggers)
         self.assertNotIn('paths:', triggers)
         self.assertIn('actions: read', workflow)
         self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}", workflow)
         self.assertIn('build=true', workflow)
-        self.assertIn('"$EVENT_NAME" == pull_request || "$EVENT_NAME" == merge_group', workflow)
-        self.assertIn('github.event.merge_group.base_sha', workflow)
-        self.assertIn('github.event.merge_group.head_sha', workflow)
-        self.assertIn('-n "$BASE_SHA" && -n "$HEAD_SHA"', workflow)
         self.assertIn('needs: changes', workflow)
         self.assertIn(
             "if: needs.changes.outputs.macos == 'true' && needs.changes.outputs.reuse_verified != 'true'",
@@ -269,7 +271,7 @@ class MacPathsTests(unittest.TestCase):
         self.assertEqual(bad_flag.returncode, 2)
 
     def test_native_jobs_install_targets_for_repo_pinned_toolchain(self):
-        workflow = (ROOT / '.github/workflows/softmax-mac.yml').read_text()
+        workflow = (ROOT / '.github/workflows/softmax-mac-deep.yml').read_text()
         for name in ('macos-swift-packages', 'macos-runtime-conformance', 'macos-app-release'):
             job = re.split(r'\n  [a-z][\w-]*:', workflow.split(f'  {name}:\n', 1)[1], maxsplit=1)[0]
             with self.subTest(job=name):
@@ -283,7 +285,7 @@ class MacPathsTests(unittest.TestCase):
                 self.assertIn("'wasm32-wasip1 aarch64-apple-darwin'", job)
 
     def test_hosted_ui_runs_independently_and_keeps_qualification(self):
-        workflow = (ROOT / '.github/workflows/softmax-mac.yml').read_text()
+        workflow = (ROOT / '.github/workflows/softmax-mac-deep.yml').read_text()
         upstream, snapshots = workflow.split('  macos-snapshots:\n', 1)
         self.assertIn('needs: [changes]\n', snapshots)
         self.assertNotIn('needs.macos.', snapshots)
@@ -296,7 +298,8 @@ class MacPathsTests(unittest.TestCase):
         self.assertIn('xcodebuild test -project Softmax.xcodeproj -scheme Softmax', snapshots)
         self.assertEqual(snapshots.count('-only-testing:SoftmaxUITests'), 1)
         self.assertIn("COGLET_HELPER_HOST_ONLY: '1'", snapshots)
-        self.assertNotIn('SOFTMAX_CI_PREBUILT_HELPER_DIR', snapshots)
+        self.assertIn("SOFTMAX_SHARED_CARGO_TARGET_DIR: '1'", snapshots)
+        self.assertIn("COGLET_HELPER_DEV_DEBUG: '1'", snapshots)
         self.assertIn('dtolnay/rust-toolchain@stable', snapshots)
         self.assertIn('uses: ./.github/actions/rust-cache', snapshots)
         self.assertIn('cargo build --locked -p coglet-mock --example app_surface_peer', snapshots)
@@ -308,7 +311,7 @@ class MacPathsTests(unittest.TestCase):
         self.assertIn('scripts/check-design-snapshots.py --actual build/DesignSnapshots', snapshots)
 
     def test_workflows_use_blacksmith_12vcpu_macos_27_and_ui_app_gates(self):
-        workflow = (ROOT / '.github/workflows/softmax-mac.yml').read_text()
+        workflow = (ROOT / '.github/workflows/softmax-mac-deep.yml').read_text()
         release_wf = (ROOT / '.github/workflows/softmax-mac-release.yml').read_text()
         macos_job = workflow.split('  macos-swift-packages:\n', 1)[1].split('  macos-snapshots:\n', 1)[0]
         snapshots_job = workflow.split('  macos-snapshots:\n', 1)[1]
@@ -334,7 +337,7 @@ class MacPathsTests(unittest.TestCase):
 
 
     def test_hosted_ui_caches_derived_data_and_swiftpm_without_caching_evidence(self):
-        workflow = (ROOT / '.github/workflows/softmax-mac.yml').read_text()
+        workflow = (ROOT / '.github/workflows/softmax-mac-deep.yml').read_text()
         snapshots = workflow.split('  macos-snapshots:\n', 1)[1]
         cache = snapshots.split('      - name: Cache hosted GUI DerivedData and SwiftPM\n', 1)[1].split('      - uses: dtolnay/', 1)[0]
         self.assertIn('apps/softmax-mac/build/Build', cache)

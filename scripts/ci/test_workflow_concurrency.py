@@ -10,7 +10,8 @@ import re
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-WORKFLOWS = ("rust.yml", "conformance.yml", "softmax-mac.yml")
+WORKFLOWS = ("rust-deep.yml", "conformance-deep.yml", "softmax-mac-deep.yml")
+FAST_WORKFLOWS = ("rust.yml", "conformance.yml", "softmax-mac.yml")
 
 
 def expression(source, context):
@@ -52,7 +53,7 @@ class WorkflowConcurrencyTests(unittest.TestCase):
                 self.assertFalse(other[1])
 
     def test_pr_updates_cancel_only_the_same_pr(self):
-        for name in WORKFLOWS:
+        for name in (*WORKFLOWS, *FAST_WORKFLOWS):
             with self.subTest(workflow=name):
                 first = concurrency(name, "pull_request", pr=123)
                 self.assertEqual(first, concurrency(name, "pull_request", sha="b" * 40, pr=123))
@@ -61,7 +62,7 @@ class WorkflowConcurrencyTests(unittest.TestCase):
 
     def test_event_and_workflow_domains_never_collide(self):
         groups = []
-        for name in WORKFLOWS:
+        for name in (*WORKFLOWS, *FAST_WORKFLOWS):
             # Same SHA intentionally: event scoping must protect queue evidence
             # even when dispatch or push happens to qualify the identical commit.
             for event in ("push", "pull_request", "merge_group", "workflow_dispatch"):
@@ -74,7 +75,7 @@ class WorkflowConcurrencyTests(unittest.TestCase):
         self.assertEqual(len(groups), len(set(groups)))
 
     def test_reusable_stability_is_isolated_from_required_workflows(self):
-        for name in ("rust.yml", "conformance.yml"):
+        for name in ("rust-deep.yml", "conformance-deep.yml"):
             required = concurrency(name, "push")
             stability = concurrency(name, "push", workflow="stability")
             self.assertNotEqual(required[0], stability[0])

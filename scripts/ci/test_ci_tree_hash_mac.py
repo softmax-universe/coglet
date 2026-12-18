@@ -80,10 +80,10 @@ class MacShardValidationTests(unittest.TestCase):
                     self.assertFalse(self.verify(bad))
 
     def test_workflow_attests_only_after_all_shards_and_snapshot_success(self):
-        workflow = (ROOT / ".github/workflows/softmax-mac.yml").read_text()
+        workflow = (ROOT / ".github/workflows/softmax-mac-deep.yml").read_text()
         import re
         jobs = dict(re.findall(r"^  ([\w-]+):\n(.*?)(?=^  [\w-]+:\n|\Z)", workflow, re.M | re.S))
-        gate = jobs["softmax-mac-gate"]
+        gate = jobs["softmax-mac-deep-gate"]
         for name in ("changes", "macos-snapshots", *th.REQUIRED_MAC_SHARDS):
             self.assertIn(name, gate.split("    steps:")[0])
         self.assertLess(gate.index("Require path selection and selected native build"),

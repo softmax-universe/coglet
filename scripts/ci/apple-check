@@ -6,9 +6,13 @@
 # dependencies that crate does not use. Default features and lib/bin targets
 # only: Apple-only code behind other features or in tests is still covered by the
 # macOS jobs on the coglet Mac minis.
-#   scripts/ci/apple-check [aarch64-apple-darwin|x86_64-apple-darwin]
+#   scripts/ci/apple-check [aarch64-apple-darwin|x86_64-apple-darwin] [--fast]
 set -euo pipefail
 target=${1:-aarch64-apple-darwin}
+fast_mode=0
+if [[ "${2:-}" == "--fast" ]]; then
+  fast_mode=1
+fi
 case "$target" in
   aarch64-apple-darwin) zig_target=aarch64-macos ;;
   x86_64-apple-darwin) zig_target=x86_64-macos ;;
@@ -55,6 +59,21 @@ for name in "${!EXCLUDE[@]}"; do
 done
 mapfile -t crate_list <<< "$crates"
 
+if [[ "$fast_mode" == "1" ]]; then
+  exclude_args=()
+  for name in "${!EXCLUDE[@]}"; do
+    exclude_args+=(--exclude "$name")
+  done
+  echo "::group::cargo check --workspace (fast mode) --target $target"
+  if cargo check --locked --workspace "${exclude_args[@]}" --target "$target" < /dev/null; then
+    echo "::endgroup::"
+    expected=$(( ${#crate_list[@]} - ${#EXCLUDE[@]} ))
+    echo "apple-check: unified workspace check passed ($expected crates) for $target (${#EXCLUDE[@]} excluded)"
+    exit 0
+  fi
+  echo "::endgroup::"
+  echo "::warning::apple-check --fast unified check failed (likely feature unification); falling back to per-crate check"
+fi
 failed=()
 checked=0
 for crate in "${crate_list[@]}"; do

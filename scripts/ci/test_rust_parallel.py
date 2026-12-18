@@ -11,12 +11,12 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def jobs():
     return dict(re.findall(r"^  ([\w-]+):\n((?:^ {4}.*\n|^\n)*)",
-                           (ROOT / '.github/workflows/rust.yml').read_text().split('\njobs:\n', 1)[1], re.M))
+                           (ROOT / '.github/workflows/rust-deep.yml').read_text().split('\njobs:\n', 1)[1], re.M))
 
 
 class ParallelQualification(unittest.TestCase):
     def test_current_source_has_no_legacy_generation_waivers(self):
-        workflow = (ROOT / '.github/workflows/rust.yml').read_text()
+        workflow = (ROOT / '.github/workflows/rust-deep.yml').read_text()
         self.assertNotIn('rust_source.py', workflow)
         self.assertNotIn('-boundary', workflow)
         self.assertNotRegex(workflow, r'outputs\.(?!recall-required)[\w-]+-required')
@@ -41,23 +41,23 @@ class ParallelQualification(unittest.TestCase):
 
     def test_exact_source_and_independent_runner_dag(self):
         workflow = jobs()
-        self.assertEqual(set(workflow), {'source', 'transform-native', 'transform-publication', 'transform-runtime-x86', 'transform-runtime-arm', 'r3-aggregate', 'factory', 'memory', 'rust-core', 'rust-runtime', 'rust-e2e', 'rust-visualizer', 'rust'})
+        self.assertEqual(set(workflow), {'source', 'transform-native', 'transform-publication', 'transform-runtime-x86', 'transform-runtime-arm', 'r3-aggregate', 'factory', 'memory', 'rust-core', 'rust-runtime', 'rust-e2e', 'rust-visualizer', 'apple-check-per-crate', 'rust-deep'})
         self.assertIn('    needs: [source]\n', workflow['factory'])
         self.assertIn('    needs: [source]\n', workflow['memory'])
         self.assertIn('    needs: [source]\n', workflow['rust-core'])
         self.assertIn('    needs: [source]\n', workflow['rust-runtime'])
         self.assertIn('    needs: [source]\n', workflow['rust-e2e'])
         self.assertIn('    needs: [source, transform-native, transform-publication, transform-runtime-x86, transform-runtime-arm]\n', workflow['r3-aggregate'])
-        for name in ('factory', 'memory', 'r3-aggregate', 'rust-core', 'rust-runtime', 'rust-e2e', 'rust-visualizer'):
+        for name in ('factory', 'memory', 'r3-aggregate', 'rust-core', 'rust-runtime', 'rust-e2e', 'rust-visualizer', 'apple-check-per-crate'):
             job = workflow[name]
             self.assertIn('    runs-on: blacksmith-16vcpu-ubuntu-2404\n', job)
             self.assertEqual(job.count('uses: actions/checkout@v4'), 1)
             self.assertIn('ref: ${{ needs.source.outputs.sha }}', job)
             self.assertNotIn('continue-on-error', job)
         self.assertIn('    needs: [source]\n', workflow['rust-visualizer'])
-        aggregate = workflow['rust']
-        self.assertIn('    needs: [source, transform-native, transform-publication, transform-runtime-x86, transform-runtime-arm, r3-aggregate, rust-core, rust-runtime, rust-e2e, rust-visualizer, factory, memory]\n', aggregate)
-        self.assertIn('    if: always()\n', aggregate)
+        aggregate = workflow['rust-deep']
+        self.assertIn('    needs: [source, transform-native, transform-publication, transform-runtime-x86, transform-runtime-arm, r3-aggregate, rust-core, rust-runtime, rust-e2e, rust-visualizer, factory, memory, apple-check-per-crate]\n', aggregate)
+        self.assertIn("    if: always() && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci'))\n", aggregate)
         # Gate job stays cheap: only a scripts/ci sparse checkout to invoke the
         # shared attestation writer (no full tree, no cargo).
         self.assertEqual(aggregate.count('uses: actions/checkout@v4'), 1)
@@ -65,7 +65,7 @@ class ParallelQualification(unittest.TestCase):
         self.assertIn('python3 scripts/ci/ci_tree_hash.py write-attestation', aggregate)
 
     def test_required_aggregate_executes_and_rejects_every_non_success(self):
-        aggregate = jobs()['rust']
+        aggregate = jobs()['rust-deep']
         shell = aggregate.split('        run: |\n', 1)[1].split('\n      - ', 1)[0]
         dependencies = ('source', 'transform-native', 'transform-publication', 'transform-runtime-x86', 'transform-runtime-arm', 'r3-aggregate', 'rust-core', 'rust-runtime', 'rust-e2e', 'rust-visualizer', 'factory', 'memory')
         legs = ('transform-native', 'transform-publication', 'transform-runtime-x86', 'transform-runtime-arm', 'r3-aggregate', 'rust-core', 'rust-runtime', 'rust-e2e', 'rust-visualizer', 'factory', 'memory')
@@ -174,7 +174,6 @@ class ParallelQualification(unittest.TestCase):
         for command in (
             'cargo fmt --all -- --check',
             'cargo clippy --workspace --all-targets --locked -- -D warnings',
-            'cargo build --workspace --locked',
             'scripts/ci/cargo-test --workspace --exclude coglet-transform --exclude coglet-factory --exclude coglet-memory-runner --locked',
         ):
             with self.subTest(job='rust-core', command=command):

@@ -1,10 +1,8 @@
 name: apple-check
-# Required. Type-checks the workspace for macOS on Linux (scripts/ci/apple-check),
-# so Apple-only breaks fail a PR in minutes without waiting for a macOS runner.
-# The macOS jobs (swift, WAMR platforms) run on Blacksmith hosted Macs (pilot).
+# Required. Fast (<60s) workspace type-check for macOS on Linux (scripts/ci/apple-check --fast),
+# so Apple-only breaks fail a PR in seconds without waiting for a macOS runner.
+# Per-crate feature-isolation checks run post-merge in rust-deep.yml.
 on:
-  push:
-    branches: [main]
   pull_request:
   merge_group:
 permissions:
@@ -15,26 +13,51 @@ concurrency:
 jobs:
   apple-check:
     runs-on: blacksmith-16vcpu-ubuntu-2404
-    timeout-minutes: 25
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          fetch-depth: 1
       - name: Classify changed paths
         id: paths
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           echo "run=$(python3 scripts/ci/ci_paths.py apple-check)" >> "$GITHUB_OUTPUT"
+      - name: Mount rustup Sticky Disk
+        if: steps.paths.outputs.run == 'true'
+        uses: useblacksmith/stickydisk@v1
+        with:
+          key: ${{ github.repository }}-rustup-v1-${{ runner.os }}-${{ runner.arch }}
+          path: ~/.rustup
+          commit: on-change
       - name: Install pinned toolchain
         if: steps.paths.outputs.run == 'true'
         run: rustup show active-toolchain
       - uses: ./.github/actions/rust-cache
         if: steps.paths.outputs.run == 'true'
         with:
-          key: apple-check
-      - name: Type-check every workspace crate for aarch64-apple-darwin
+          use-sticky-disk: true
+          key: apple-check-v1
+      - name: Cache ziglang wheel
         if: steps.paths.outputs.run == 'true'
-        run: scripts/ci/apple-check aarch64-apple-darwin
+        id: zig-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/ziglang-venv
+          key: ziglang-0.13.0-${{ runner.os }}-${{ runner.arch }}
+      - name: Prepare cached ziglang
+        if: steps.paths.outputs.run == 'true'
+        run: |
+          set -euo pipefail
+          if [[ ! -x "$HOME/.local/ziglang-venv/bin/python3" ]]; then
+            python3 -m venv "$HOME/.local/ziglang-venv"
+            "$HOME/.local/ziglang-venv/bin/pip" install --quiet 'ziglang==0.13.0'
+          fi
+          echo "$HOME/.local/ziglang-venv/bin" >> "$GITHUB_PATH"
+      - name: Type-check workspace crates for aarch64-apple-darwin (fast unified mode)
+        if: steps.paths.outputs.run == 'true'
+        run: scripts/ci/apple-check aarch64-apple-darwin --fast

@@ -76,7 +76,7 @@ class RecallQualificationTests(unittest.TestCase):
 
     def test_workflow_publishes_validated_decision_and_keeps_all_commands(self):
         root = Path(__file__).resolve().parents[2]
-        workflow = (root / '.github/workflows/rust.yml').read_text()
+        workflow = (root / '.github/workflows/rust-deep.yml').read_text()
         self.assertIn('recall_required="$(python3 scripts/ci/recall_qualification.py)"', workflow)
         self.assertIn('echo "recall-required=$recall_required"', workflow)
         self.assertIn('recall-required: ${{ steps.select.outputs.recall-required }}', workflow)
