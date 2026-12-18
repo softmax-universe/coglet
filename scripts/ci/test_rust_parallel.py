@@ -209,6 +209,13 @@ class ParallelQualification(unittest.TestCase):
         self.assertIn('name: visualizer-native-proof-', workflow['rust-visualizer'])
         self.assertNotIn('visualizer/check-native.sh', e2e)
 
+    def test_core_builds_production_transform_tools_before_workspace_tests(self):
+        core = jobs()['rust-core']
+        build = 'cargo build --locked -p coglet-transform --bins'
+        self.assertIn(build, core)
+        self.assertLess(core.index(build), core.index('scripts/ci/cargo-test --workspace'))
+        self.assertNotIn('--features test-fixtures', core)
+
     def test_linux_setup_uses_separate_cache_keys(self):
         workflow = jobs()
         keys = set()
