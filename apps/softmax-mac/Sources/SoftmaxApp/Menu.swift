@@ -65,7 +65,9 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
 
     private let model: ShellModel
     private let dismissOverlay: () -> Void
-    private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    private static let statusAutosaveName = "SoftmaxStatus"
+    private static let positionKey = "NSStatusItem Preferred Position \(statusAutosaveName)"
+    let statusItem: NSStatusItem
     private let menu = NSMenu()
     private var commands: [Command] = []
     private var mounts: [ControlRegistry.Mount] = []
@@ -78,10 +80,18 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
 
     init(model: ShellModel, summonCoglet: @escaping () -> Void,
          settings: @escaping () -> Void, about: @escaping () -> Void, quit: @escaping () -> Void,
-         searchCommands: @escaping () -> Void, dismissOverlay: @escaping () -> Void) {
+         searchCommands: @escaping () -> Void, dismissOverlay: @escaping () -> Void,
+         defaults: UserDefaults = .standard) {
         self.model = model
         self.dismissOverlay = dismissOverlay
+        // Seed before AppKit creates the item, but preserve subsequent Command-drag placement.
+        if !model.testing && defaults.object(forKey: Self.positionKey) == nil {
+            defaults.set(0, forKey: Self.positionKey)
+        }
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         super.init()
+        statusItem.autosaveName = Self.statusAutosaveName
+        statusItem.isVisible = true
         menu.delegate = self
         menu.autoenablesItems = false
 
