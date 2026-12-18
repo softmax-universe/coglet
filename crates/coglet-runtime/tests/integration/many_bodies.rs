@@ -914,3 +914,60 @@ fn full_ingress_preserves_dispatch_receipt_and_isolated_drain_progress() {
     );
     assert!(c.memory(&cog(26)).is_err());
 }
+#[test]
+fn long_lived_composition_retains_bounded_journals_below_the_wal_limit() {
+    // Each runtime record carries full file snapshots (hundreds of KiB). The
+    // composition used to retain every one, so sequential builds across two
+    // bodies exhausted the 64 MiB materialized-state budget with
+    // `resource_exhausted: materialized WAL state too large`.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("long.wal");
+    let mut c = connected(&path);
+    let mut active = ActiveBodies::new();
+    for n in 6..=7 {
+        let gate = coglet_runtime::OutputGate::new_closed();
+        gate.enable().unwrap();
+        c.bind_output(&body(n), gate).unwrap();
+    }
+    let mut steps = 0usize;
+    for round in 0..CYCLES {
+        c.submit(vec![
+            parcel(&format!("long-a-{round}"), 0),
+            parcel(&format!("long-b-{round}"), 1),
+        ])
+        .unwrap();
+        pump(&mut c);
+        publish_all(&mut c, &mut active);
+        let issued: Vec<_> = c
+            .commands()
+            .iter()
+            .filter(|c| {
+                active
+                    .get(&c.body)
+                    .is_some_and(|a| a.action["id"] == c.action["id"])
+            })
+            .cloned()
+            .collect();
+        assert_eq!(issued.len(), 2, "round {round}");
+        for cmd in &issued {
+            acknowledge(&mut c, cmd, Outcome::Completed, &mut active);
+        }
+        pump(&mut c);
+        steps += 1;
+        assert!(c.journals().len() <= 256);
+    }
+    assert_eq!(steps, CYCLES);
+    let before = c.memory(&cog(3)).unwrap().to_vec();
+    assert_eq!(before.len(), 2 * CYCLES);
+    let wal = std::fs::metadata(&path).unwrap().len();
+    drop(c);
+    // Recovery from the bounded WAL reproduces the same shared memory and
+    // accepts further builds on both bodies.
+    let reopened = connected(&path);
+    assert_eq!(reopened.memory(&cog(3)).unwrap(), before);
+    assert!(reopened.journals().len() <= 256);
+    assert!(reopened.next_target().is_none());
+    eprintln!("long-lived WAL bytes after {CYCLES} rounds: {wal}");
+}
+// Stays under MAX_PARCELS / 2 bodies so only WAL retention is exercised.
+const CYCLES: usize = 63;
