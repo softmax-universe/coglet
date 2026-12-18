@@ -6,6 +6,7 @@ name: Softmax Mac
 # in softmax-mac-deep.yml on push to main, schedule, workflow_dispatch, and `mac-ci`/`full-ci` PRs.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   merge_group:
 permissions:
   contents: read
@@ -38,7 +39,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.macos == 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: blacksmith-12vcpu-macos-27
-    timeout-minutes: 30
+    timeout-minutes: 20
     env:
       MACOSX_DEPLOYMENT_TARGET: '14.0'
     steps:

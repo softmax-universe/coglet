@@ -79,8 +79,13 @@ weaken security, required tests, independent review, or merge-queue gates.
   30–50 minutes on post-merge `push` to `main` CI (`repo-manager`'s
   main-health merge hold already guards `main`), so downstream dependent cards fan out
   immediately.
+- Optimize CI cost per landed change alongside time to green. Count PR updates,
+  merge groups, main runs, retries and cancelled work. Default to at most 8 Linux
+  vCPUs, 8 matrix entries and 15 minutes per job. Use measured cold builds or
+  platform requirements to justify exceptions. Keep the fast Linux budget checks.
 - **Required invariant — latest-main CI without cross-event cancellation.** In
-  Rust, conformance and Softmax Mac, a newer `push` to `main` may cancel the
+  Rust, conformance, Softmax Mac, Swift, WAMR platforms and surface readiness,
+  a newer matching `push` to `main` may cancel the
   superseded main run, never PR or merge-group evidence. Keep all eight required
   contexts, exact-head/queue gates, and newest-main native acceptance; cancelled
   runs are not successful qualification or reusable evidence. Dispatches remain

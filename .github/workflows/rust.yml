@@ -4,6 +4,7 @@ name: rust
 # on push to main, schedule, workflow_dispatch, and PRs labeled `full-ci`.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   merge_group:
 permissions:
   contents: read
@@ -13,7 +14,7 @@ concurrency:
 jobs:
   rust:
     timeout-minutes: 3
-    runs-on: blacksmith-32vcpu-ubuntu-2404
+    runs-on: ${{ github.event.pull_request.draft && 'blacksmith-2vcpu-ubuntu-2404' || 'blacksmith-8vcpu-ubuntu-2404' }}
     steps:
       - name: Record job start time for <60s CI budget
         run: echo "CI_JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"

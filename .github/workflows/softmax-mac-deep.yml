@@ -168,7 +168,7 @@ jobs:
     # surface-readiness.yml, and wamr-platforms.yml).
     runs-on: blacksmith-12vcpu-macos-27
     # Cold-cache main pushes build universal arm64+x86_64 helpers + xcframework.
-    timeout-minutes: 120
+    timeout-minutes: 20
     env:
       # Keep Cargo C/ObjC dependency fingerprints consistent across standalone
       # builds, qualify_apple_guest, and xcodebuild helper scripts (project.yml).
@@ -298,7 +298,7 @@ jobs:
     # surface-readiness.yml, and wamr-platforms.yml).
     runs-on: blacksmith-12vcpu-macos-27
     # Cold-cache main pushes build universal arm64+x86_64 helpers + xcframework.
-    timeout-minutes: 120
+    timeout-minutes: 45
     env:
       # Keep Cargo C/ObjC dependency fingerprints consistent across standalone
       # builds, qualify_apple_guest, and xcodebuild helper scripts (project.yml).
@@ -468,7 +468,7 @@ jobs:
     # surface-readiness.yml, and wamr-platforms.yml).
     runs-on: blacksmith-12vcpu-macos-27
     # Cold-cache main pushes build universal arm64+x86_64 helpers + xcframework.
-    timeout-minutes: 120
+    timeout-minutes: 45
     env:
       # Keep Cargo C/ObjC dependency fingerprints consistent across standalone
       # builds, qualify_apple_guest, and xcodebuild helper scripts (project.yml).

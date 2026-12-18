@@ -10,7 +10,8 @@ import re
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-WORKFLOWS = ("rust-deep.yml", "conformance-deep.yml", "softmax-mac-deep.yml")
+WORKFLOWS = ("rust-deep.yml", "conformance-deep.yml", "softmax-mac-deep.yml",
+             "swift.yml", "surface-readiness.yml", "wamr-platforms.yml")
 FAST_WORKFLOWS = ("rust.yml", "conformance.yml", "softmax-mac.yml")
 
 
@@ -65,10 +66,10 @@ class WorkflowConcurrencyTests(unittest.TestCase):
         for name in (*WORKFLOWS, *FAST_WORKFLOWS):
             # Same SHA intentionally: event scoping must protect queue evidence
             # even when dispatch or push happens to qualify the identical commit.
-            for event in ("push", "pull_request", "merge_group", "workflow_dispatch"):
+            for event in ("push", "pull_request", "merge_group", "workflow_dispatch", "schedule"):
                 group, cancel = concurrency(name, event, pr=123 if event == "pull_request" else "")
                 groups.append(group)
-                if event in ("merge_group", "workflow_dispatch"):
+                if event in ("merge_group", "workflow_dispatch", "schedule"):
                     self.assertFalse(cancel)
             mq = concurrency(name, "merge_group")
             self.assertNotEqual(mq[0], concurrency(name, "merge_group", sha="b" * 40)[0])

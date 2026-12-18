@@ -4,6 +4,7 @@ name: surface-readiness
 # nightly, and on demand.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     # Keep Cargo.lock on main pushes only so unrelated Rust dependency bumps
     # don't queue self-hosted Mac mini swift-startup-budget runs on PRs.
     paths:
@@ -51,12 +52,12 @@ on:
 permissions:
   contents: read
 concurrency:
-  # macOS runners are the scarcest CI resource (org-wide concurrency cap). A new
-  # head on a PR cancels that PR's older run; pushes, schedules, and dispatches never cancel.
-  group: surface-readiness-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # Only push/main shares a branch slot; PRs stay event-isolated.
+  group: surface-readiness-${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref || github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
 jobs:
   changes:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 5
     outputs:
@@ -162,7 +163,7 @@ jobs:
   startup-budget:
     needs: changes
     if: needs.changes.outputs.rust == 'true'
-    runs-on: blacksmith-16vcpu-ubuntu-2404
+    runs-on: blacksmith-8vcpu-ubuntu-2404
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4

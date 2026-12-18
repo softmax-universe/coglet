@@ -147,7 +147,7 @@ jobs:
     needs: [source]
     timeout-minutes: 45
     if: needs.source.outputs.run-rust == 'true' && needs.source.outputs.reuse-verified != 'true'
-    runs-on: blacksmith-16vcpu-ubuntu-2404
+    runs-on: blacksmith-8vcpu-ubuntu-2404
     permissions:
       contents: read
       actions: read
@@ -181,9 +181,9 @@ jobs:
           if-no-files-found: warn
   transform-runtime-x86:
     needs: [source, transform-publication]
-    timeout-minutes: 45
+    timeout-minutes: 15
     if: needs.source.outputs.run-rust == 'true' && needs.source.outputs.reuse-verified != 'true'
-    runs-on: blacksmith-16vcpu-ubuntu-2404
+    runs-on: blacksmith-8vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@v4
         with:
@@ -258,7 +258,7 @@ jobs:
     if: needs.source.outputs.run-rust == 'true' && needs.source.outputs.reuse-verified != 'true'
     # Independent runner/private target: preserve the entire owned qualification
     # while removing its serial cost from the core critical path.
-    runs-on: blacksmith-16vcpu-ubuntu-2404
+    runs-on: blacksmith-8vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@v4
         with:
@@ -282,7 +282,7 @@ jobs:
     if: needs.source.outputs.run-rust == 'true' && needs.source.outputs.reuse-verified != 'true'
     # Independent runner/private target: preserve the standalone compiled-memory
     # qualification while removing its serial cost from the rust-core critical path.
-    runs-on: blacksmith-16vcpu-ubuntu-2404
+    runs-on: blacksmith-8vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@v4
         with:
@@ -326,9 +326,9 @@ jobs:
 
   r3-aggregate:
     needs: [source, transform-native, transform-publication, transform-runtime-x86, transform-runtime-arm]
-    timeout-minutes: 30
+    timeout-minutes: 15
     if: always() && needs.source.outputs.run-rust == 'true' && needs.source.outputs.reuse-verified != 'true'
-    runs-on: blacksmith-16vcpu-ubuntu-2404
+    runs-on: blacksmith-8vcpu-ubuntu-2404
     steps:
       - name: Source selection and both native architecture legs are mandatory
         run: |
@@ -372,7 +372,7 @@ jobs:
     needs: [source]
     timeout-minutes: 45
     if: needs.source.outputs.run-rust == 'true' && needs.source.outputs.reuse-verified != 'true'
-    runs-on: blacksmith-16vcpu-ubuntu-2404
+    runs-on: blacksmith-8vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@v4
         with:
@@ -416,7 +416,7 @@ jobs:
     # Independent runner/private target: preserve the post-workspace foundation,
     # daemon lifecycle, native M3 handoff/restore, AOT fail-closed, and duplex-audio
     # qualification while removing its serial cost from the rust-core critical path.
-    runs-on: blacksmith-16vcpu-ubuntu-2404
+    runs-on: blacksmith-8vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@v4
         with:
@@ -502,7 +502,7 @@ jobs:
     needs: [source]
     timeout-minutes: 45
     if: needs.source.outputs.run-rust == 'true' && needs.source.outputs.reuse-verified != 'true'
-    runs-on: blacksmith-16vcpu-ubuntu-2404
+    runs-on: blacksmith-8vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@v4
         with:
@@ -573,9 +573,9 @@ jobs:
 
   rust-visualizer:
     needs: [source]
-    timeout-minutes: 45
+    timeout-minutes: 20
     if: needs.source.outputs.run-rust == 'true' && needs.source.outputs.reuse-verified != 'true'
-    runs-on: blacksmith-16vcpu-ubuntu-2404
+    runs-on: blacksmith-8vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@v4
         with:
@@ -614,9 +614,9 @@ jobs:
 
   apple-check-per-crate:
     needs: [source]
-    timeout-minutes: 25
+    timeout-minutes: 15
     if: needs.source.outputs.run-rust == 'true' && needs.source.outputs.reuse-verified != 'true'
-    runs-on: blacksmith-16vcpu-ubuntu-2404
+    runs-on: blacksmith-8vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@v4
         with:

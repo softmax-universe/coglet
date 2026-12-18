@@ -44,10 +44,9 @@ on:
 permissions:
   contents: read
 concurrency:
-  # macOS runners are the scarcest CI resource (org-wide concurrency cap). A new
-  # head on a PR cancels that PR's older run; pushes and dispatches never cancel.
-  group: wamr-platforms-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # Only push/main shares a branch slot; PRs stay event-isolated.
+  group: wamr-platforms-${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref || github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
 jobs:
   # Preserve the required context and fail closed on every bounded platform job.
   apple:
@@ -184,7 +183,7 @@ jobs:
           path: ${{ runner.temp }}/ios-runtime
           if-no-files-found: error
   armv7-qemu:
-    runs-on: blacksmith-16vcpu-ubuntu-2404
+    runs-on: blacksmith-8vcpu-ubuntu-2404
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4

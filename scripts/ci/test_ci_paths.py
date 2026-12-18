@@ -253,25 +253,10 @@ class PathClassificationTests(unittest.TestCase):
         self.assertIn("uses: ./.github/workflows/conformance-deep.yml", stability)
         self.assertIn("stability-repeats:", stability)
 
-    def test_coglet_mac_workflows_cancel_stale_prs_and_preserve_main(self):
-        for prefix, name in (
-            ("swift", "swift.yml"),
-            ("surface-readiness", "surface-readiness.yml"),
-        ):
-            text = (ROOT / ".github/workflows" / name).read_text()
-            self.assertIn(
-                f"group: {prefix}-${{{{ github.workflow }}}}-${{{{ github.event.pull_request.number || github.sha }}}}",
-                text,
-                name,
-            )
-            self.assertIn(
-                "cancel-in-progress: ${{ github.event_name == 'pull_request' }}",
-                text,
-                name,
-            )
-            self.assertIn("'!**/*.md'", text, name)
+    def test_coglet_mac_workflows_exclude_unrelated_changes(self):
         for name in ("swift.yml", "surface-readiness.yml"):
             text = (ROOT / ".github/workflows" / name).read_text()
+            self.assertIn("'!**/*.md'", text, name)
             self.assertNotIn("'conformance/**'", text, name)
             self.assertNotIn("'spec/**'", text, name)
 
