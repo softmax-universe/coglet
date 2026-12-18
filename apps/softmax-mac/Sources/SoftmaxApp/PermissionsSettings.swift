@@ -22,12 +22,14 @@ struct PermissionsSettings: View {
             .disabled(model.requestingSettingsPermissions)
             .nativePermissionButton("settings.permissions.grant_all", label: "Grant All Permissions", model: model)
 
-            LabeledContent("Microphone") {
+            LabeledContent {
                 Text(model.permissions.microphone.displayLabel)
                 CogletButton("Microphone Settings", id: "settings.privacy.microphone_settings",
                     registry: model.appControls, window: "settings", route: "privacy", sensitive: true,
                     adapterSynchronous: false,
                     failure: model.appControlFailure) { model.openPrivacy("Privacy_Microphone") }
+            } label: {
+                Text("Microphone").modifier(SettingsBodyText())
             }
             if let guidance = model.permissions.microphone.microphoneGuidance {
                 Text(guidance).modifier(SettingsRowText()).fixedSize(horizontal: false, vertical: true)
@@ -38,11 +40,13 @@ struct PermissionsSettings: View {
                     failure: model.appControlFailure) { context in try await model.requestMicrophone(context: context) }
                     .disabled(model.requestingSettingsPermissions)
             }
-            LabeledContent("Input Monitoring") {
+            LabeledContent {
                 Text(model.permissions.inputMonitoring.displayLabel)
                 Button("Input Monitoring Settings") { model.openPrivacy("Privacy_ListenEvent") }
                     .nativePermissionButton("settings.connectedapps.macos.input_monitoring_settings",
                         label: "Input Monitoring Settings", model: model)
+            } label: {
+                Text("Input Monitoring").modifier(SettingsBodyText())
             }
             LabeledContent {
                 Text((PermissionStatus(rawValue: model.settingsConsent.accessibility) ?? .unknown).displayLabel)
@@ -50,15 +54,15 @@ struct PermissionsSettings: View {
                     .nativePermissionButton("settings.connectedapps.macos.accessibility_settings",
                         label: "Accessibility Settings", model: model)
             } label: {
-                // Form's native label style overrides inherited typography and ink.
-                // Use the same explicit leaf treatment as the audited row copy.
-                Text("Accessibility").modifier(SettingsRowText())
+                Text("Accessibility").modifier(SettingsBodyText())
             }
-            LabeledContent("Screen Recording") {
+            LabeledContent {
                 Text((PermissionStatus(rawValue: model.settingsConsent.screenRecording) ?? .unknown).displayLabel)
                 Button("Screen Recording Settings") { model.openPrivacy("Privacy_ScreenCapture") }
                     .nativePermissionButton("settings.permissions.screen_recording_settings",
                         label: "Screen Recording Settings", model: model)
+            } label: {
+                Text("Screen Recording").modifier(SettingsBodyText())
             }
 
             ForEach(GuidedPermission.allCases, id: \.rawValue) { permission in

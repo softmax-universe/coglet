@@ -1,6 +1,9 @@
 #if canImport(SwiftUI)
 import CogletTypes
 import SwiftUI
+#if canImport(AppKit)
+import AppKit
+#endif
 
 /// Stable registration attached to the actual mounted SwiftUI control. Failure
 /// leaves the control unregistered (and therefore adapter-inaccessible); the
@@ -141,6 +144,46 @@ public struct CogletAsyncButton: View {
     }
 }
 
+#if canImport(AppKit)
+/// A single native AX element, without SwiftUI's detached label/action node.
+@available(macOS 14.0, *)
+@MainActor
+private struct InlineSettingsSwitch: NSViewRepresentable {
+    final class Control: NSSwitch {
+        override func accessibilityPerformPress() -> Bool {
+            guard isEnabled else { return false }
+            performClick(nil)
+            return true
+        }
+    }
+    let title: String
+    @Binding var isOn: Bool
+    @Environment(\.isEnabled) private var enabled
+
+    final class Coordinator: NSObject {
+        var binding: Binding<Bool>
+        init(_ binding: Binding<Bool>) { self.binding = binding }
+        @objc func changed(_ sender: NSSwitch) { binding.wrappedValue = sender.state == .on }
+    }
+    func makeCoordinator() -> Coordinator { Coordinator($isOn) }
+    func makeNSView(context: Context) -> NSSwitch {
+        let view = Control()
+        view.target = context.coordinator
+        view.action = #selector(Coordinator.changed(_:))
+        return view
+    }
+    func updateNSView(_ view: NSSwitch, context: Context) {
+        context.coordinator.binding = $isOn
+        view.state = isOn ? .on : .off
+        view.isEnabled = enabled
+        view.setAccessibilityLabel(title)
+    }
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSSwitch, context: Context) -> CGSize? {
+        nsView.fittingSize
+    }
+}
+#endif
+
 @available(macOS 14.0, *)
 @MainActor
 public struct CogletToggle: View {
@@ -150,25 +193,43 @@ public struct CogletToggle: View {
     private let window: String
     private let route: String
     private let sensitive: Bool
+    private let adapterSynchronous: Bool
+    private let showsLabel: Bool
     @Binding private var isOn: Bool
     private let failure: (ControlRegistryFailure) -> Void
     public init(_ title: String, id: String, registry: ControlRegistry, window: String, route: String,
-                sensitive: Bool = false, isOn: Binding<Bool>,
+                sensitive: Bool = false, adapterSynchronous: Bool = true, showsLabel: Bool = true, isOn: Binding<Bool>,
                 failure: @escaping (ControlRegistryFailure) -> Void) {
         self.title = title; self.id = id; self.registry = registry; self.window = window; self.route = route
-        self.sensitive = sensitive; self._isOn = isOn; self.failure = failure
+        self.sensitive = sensitive; self.adapterSynchronous = adapterSynchronous
+        self.showsLabel = showsLabel
+        self._isOn = isOn; self.failure = failure
+    }
+    @ViewBuilder private var nativeToggle: some View {
+        #if canImport(AppKit)
+        if !showsLabel {
+            InlineSettingsSwitch(title: title, isOn: $isOn)
+                .fixedSize()
+        } else {
+            Toggle(title, isOn: $isOn)
+        }
+        #else
+        Toggle(title, isOn: $isOn)
+        #endif
     }
     public var body: some View {
-        Toggle(title, isOn: $isOn).coglet(id: id, registry: registry, window: window, route: route,
-            role: "toggle", label: title, sensitive: sensitive, verbs: ["toggle"],
-            value: { .map([.init("kind", .text("boolean")), .init("value", .boolean(isOn))]) },
-            failure: failure, invoke: { args in
-                guard case .map(let fields) = args,
-                      let field = fields.first(where: { $0.key == "value" }), case .boolean(let newValue) = field.value else {
-                    throw ControlRegistryFailure.unsupported
-                }
-                isOn = newValue
-            })
+        nativeToggle
+            .coglet(id: id, registry: registry, window: window, route: route,
+                role: "toggle", label: title, sensitive: sensitive, verbs: ["toggle"],
+                value: { .map([.init("kind", .text("boolean")), .init("value", .boolean(isOn))]) },
+                failure: failure, invoke: { args in
+                    guard adapterSynchronous else { throw ControlRegistryFailure.unavailable }
+                    guard case .map(let fields) = args,
+                          let field = fields.first(where: { $0.key == "value" }), case .boolean(let newValue) = field.value else {
+                        throw ControlRegistryFailure.unsupported
+                    }
+                    isOn = newValue
+                })
     }
 }
 #endif

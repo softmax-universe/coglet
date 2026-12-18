@@ -139,7 +139,7 @@ class SettingsSafety:
         resources = {r for f in grants for e in body(f)['entries'] for r in e['resources']}
         require(('softmax.app_sensitive_control' in resources) is sensitive_resource, 'sensitive authority inferred')
         protected = {
-            'general': ['settings.general.login_enable', 'settings.general.login_disable', 'settings.general.login_settings'],
+            'general': ['settings.general.login_toggle'],
             'privacy': ['settings.privacy.microphone_settings', 'settings.permissions.grant_all',
                             'settings.connectedapps.macos.input_monitoring_settings',
                             'settings.connectedapps.macos.accessibility_settings'],
@@ -149,8 +149,19 @@ class SettingsSafety:
                 row = self.navigate(route, control)
                 require(row['sensitive'] is True, 'protected target is ordinary')
                 args = dict(window='settings', control=control, verb='press')
+                if control.endswith('.login_toggle'):
+                    require(row['role'] == 'toggle', 'login mutation is not a toggle')
+                    args.update(verb='toggle', value=True)
                 self.action('invoke', args, 'permission_denied')
                 self.action('invoke_sensitive', args, 'unavailable' if sensitive_resource else 'permission_denied')
+            if route == 'general':
+                approval = next((row for row in self.controls('settings')
+                                 if row['id'] == 'settings.general.login_settings'), None)
+                if approval is not None:
+                    require(approval['sensitive'] is True, 'approval handoff is ordinary')
+                    args = dict(window='settings', control=approval['id'], verb='press')
+                    self.action('invoke', args, 'permission_denied')
+                    self.action('invoke_sensitive', args, 'unavailable' if sensitive_resource else 'permission_denied')
         disclosure = 'settings.connections.runtime_diagnostics'
         self.navigate('connectedapps', disclosure)
         require(not any(row['id'] == 'restartRuntime' for row in self.controls('settings')),

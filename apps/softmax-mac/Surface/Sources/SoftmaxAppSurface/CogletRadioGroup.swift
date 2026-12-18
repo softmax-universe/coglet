@@ -23,16 +23,20 @@ public struct CogletRadioGroup: NSViewRepresentable {
     private let choices: [Choice]
     private let fontSize: CGFloat
     private let sensitive: Bool
+    private let choiceHelp: ((String) -> String)?
+    private let rowContent: ((String) -> AnyView)?
     @Binding private var selection: String
     private let failure: (ControlRegistryFailure) -> Void
     @Environment(\.isEnabled) private var enabled
 
     public init(_ title: String, id: String, registry: ControlRegistry, window: String, route: String,
                 choices: [Choice], selection: Binding<String>, fontSize: CGFloat = 14, sensitive: Bool = false,
+                rowContent: ((String) -> AnyView)? = nil, choiceHelp: ((String) -> String)? = nil,
                 failure: @escaping (ControlRegistryFailure) -> Void) {
         self.title = title; self.id = id; self.registry = registry; self.window = window; self.route = route
         self.choices = choices; self._selection = selection; self.failure = failure
         self.fontSize = fontSize; self.sensitive = sensitive
+        self.rowContent = rowContent; self.choiceHelp = choiceHelp
     }
     public func makeNSView(context: Context) -> NativeView {
         let view = NativeView(frame: .zero)
@@ -41,7 +45,8 @@ public struct CogletRadioGroup: NSViewRepresentable {
     }
     public func updateNSView(_ view: NativeView, context: Context) {
         view.configure(title: title, id: id, registry: registry, window: window, route: route,
-            choices: choices, selection: $selection, enabled: enabled, fontSize: fontSize, sensitive: sensitive, failure: failure)
+            choices: choices, selection: $selection, enabled: enabled, fontSize: fontSize, sensitive: sensitive,
+            rowContent: rowContent, choiceHelp: choiceHelp, failure: failure)
     }
     public static func dismantleNSView(_ view: NativeView, coordinator: ()) { view.dismantle() }
 
@@ -53,6 +58,7 @@ public struct CogletRadioGroup: NSViewRepresentable {
             let title: String, id: String, window: String, route: String
             let choices: [Choice]
             let sensitive: Bool
+            let decorated: Bool
         }
         private var identity: Identity?
         private var registry: ControlRegistry?
@@ -68,6 +74,7 @@ public struct CogletRadioGroup: NSViewRepresentable {
         private var childMounts: [ControlRegistry.Mount] = []
         private var observedFocus: String?
         private(set) var buttons: [NSButton] = []
+        private var rowHosts: [NSHostingView<AnyView>] = []
 
         public override init(frame frameRect: NSRect) {
             super.init(frame: frameRect)
@@ -83,8 +90,10 @@ public struct CogletRadioGroup: NSViewRepresentable {
 
         func configure(title: String, id: String, registry: ControlRegistry, window: String, route: String,
                        choices: [Choice], selection: Binding<String>, enabled: Bool, fontSize: CGFloat = 14, sensitive: Bool = false,
+                       rowContent: ((String) -> AnyView)? = nil, choiceHelp: ((String) -> String)? = nil,
                        failure: @escaping (ControlRegistryFailure) -> Void) {
-            let next = Identity(title: title, id: id, window: window, route: route, choices: choices, sensitive: sensitive)
+            let next = Identity(title: title, id: id, window: window, route: route, choices: choices,
+                                sensitive: sensitive, decorated: rowContent != nil)
             let replaced = identity != next || self.registry !== registry
             if replaced { retire() }
             self.identity = next; self.registry = registry; self.selection = selection
@@ -92,8 +101,8 @@ public struct CogletRadioGroup: NSViewRepresentable {
             // A fresh SwiftUI update can explicitly reopen the same native view.
             if self.window?.isVisible == true { closed = false }
             if replaced || buttons.isEmpty {
-                for button in buttons { removeArrangedSubview(button); button.removeFromSuperview() }
-                buttons = []
+                for row in arrangedSubviews { removeArrangedSubview(row); row.removeFromSuperview() }
+                buttons = []; rowHosts = []
                 setAccessibilityIdentifier(id)
                 setAccessibilityLabel(title)
                 do {
@@ -111,21 +120,40 @@ public struct CogletRadioGroup: NSViewRepresentable {
                         }
                     }
                     for choice in choices {
-                        let button = RadioButton(title: choice.label, target: self, action: #selector(choose(_:)))
+                        let button = RadioButton(title: rowContent == nil ? choice.label : "", target: self, action: #selector(choose(_:)))
                         button.setButtonType(.radio)
                         button.setAccessibilityIdentifier(choice.id)
                         button.setAccessibilityLabel(choice.label)
                         button.owner = self
                         buttons.append(button)
-                        addArrangedSubview(button)
+                        if let rowContent {
+                            let host = NSHostingView(rootView: AnyView(rowContent(choice.value).accessibilityHidden(true)))
+                            let row = NSStackView(views: [button, host])
+                            row.orientation = .horizontal
+                            row.spacing = 12
+                            host.addGestureRecognizer(NSClickGestureRecognizer(target: self, action: #selector(chooseRow(_:))))
+                            rowHosts.append(host)
+                            addArrangedSubview(row)
+                            row.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
+                        } else {
+                            addArrangedSubview(button)
+                        }
                     }
                 } catch { report(error) }
+                // The group owns the native radios directly. Row stacks and hosting
+                // views are layout, and the radio carries the visible row's help text.
                 setAccessibilityChildren(buttons)
             }
             // Presentation changes retain native controls, focus and mounts.
             let pointSize = fontSize.isFinite && fontSize > 0 ? fontSize : 14
             let font = NSFont.systemFont(ofSize: pointSize)
-            for button in buttons where button.font != font { button.font = font }
+            for (index, button) in buttons.enumerated() {
+                if button.font != font { button.font = font }
+                button.setAccessibilityHelp(choiceHelp?(choices[index].value))
+                if let rowContent {
+                    rowHosts[index].rootView = AnyView(rowContent(choices[index].value).accessibilityHidden(true))
+                }
+            }
             refreshButtons()
             synchronizePresentation()
             emitValues()
@@ -294,6 +322,12 @@ public struct CogletRadioGroup: NSViewRepresentable {
             emitValues()
             observeFocus()
         }
+        @objc private func chooseRow(_ sender: NSClickGestureRecognizer) {
+            guard let index = rowHosts.firstIndex(where: { $0 === sender.view }) else { return }
+            guard canPress(buttons[index], in: window) else { return }
+            _ = window?.makeFirstResponder(buttons[index])
+            buttons[index].performClick(nil)
+        }
         private func emitValues() {
             guard let registry, let parentMount else { return }
             do {
@@ -339,6 +373,10 @@ private final class RadioButton: NSButton {
     // The NSButton owns this complete semantic control. Its AppKit cell is
     // implementation detail, not a second independently actionable radio.
     override func accessibilityChildren() -> [Any]? { [] }
+    override func accessibilityParent() -> Any? {
+        if let owner { return owner }
+        return super.accessibilityParent()
+    }
     override func accessibilityValue() -> Any? { NSNumber(value: state == .on ? 1 : 0) }
     override var acceptsFirstResponder: Bool { isEnabled }
     override func performClick(_ sender: Any?) {

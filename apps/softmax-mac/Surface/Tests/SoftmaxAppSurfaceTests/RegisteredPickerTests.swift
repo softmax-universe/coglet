@@ -42,7 +42,7 @@ final class RegisteredPickerTests: XCTestCase {
                                 selection: appearanceBinding, choice: choice.value, sensitive: sensitive, failure: failure)
                     }
                 }
-                .pickerStyle(.radioGroup)
+                .pickerStyle(.segmented)
                 .cogletPickerSelection(id: pickerID, registry: registry, window: "settings", route: route,
                     label: "Appearance", selection: appearanceBinding, choices: appearance, sensitive: sensitive, failure: failure)
                 Picker("Text size", selection: sizeBinding) {
@@ -53,7 +53,7 @@ final class RegisteredPickerTests: XCTestCase {
                                 selection: sizeBinding, choice: choice.value, failure: failure)
                     }
                 }
-                .pickerStyle(.radioGroup)
+                .pickerStyle(.segmented)
                 .cogletPickerSelection(id: sizeID, registry: registry, window: "settings", route: route,
                     label: "Text size", selection: sizeBinding, choices: sizes, failure: failure)
             }

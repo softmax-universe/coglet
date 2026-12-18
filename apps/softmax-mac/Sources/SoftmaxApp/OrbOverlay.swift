@@ -137,6 +137,12 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
         } else { showChat(voice: false) }
     }
 
+    func orderConversationBehind(_ settings: NSWindow) {
+        guard let chat, chat.isVisible else { return }
+        chat.level = settings.level
+        chat.order(.below, relativeTo: settings.windowNumber)
+    }
+
     func showChat(voice _: Bool, activate: Bool = true) {
         // All entry paths converge on one presentation and one control route.
         // `voice` remains an internal caller hint, never a separate mode.
@@ -147,7 +153,6 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
             panel.title = "Softmax Conversation"
             panel.delegate = self
             panel.identifier = NSUserInterfaceItemIdentifier("softmax.chat")
-            panel.level = .floating
             panel.hidesOnDeactivate = false
             panel.isReleasedWhenClosed = false
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
@@ -157,6 +162,7 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
             chat = panel
         }
         positionChat()
+        chat?.level = .floating
         if activate { NSApp.activate(ignoringOtherApps: true) }
         model.faceHost.updateFromShell()
         model.faceHost.setConversationVisible(true)
