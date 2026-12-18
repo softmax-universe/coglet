@@ -177,7 +177,7 @@ else:
         project = (APP / 'project.yml').read_text()
         self.assertIn('scripts/build-helper.sh" browser', project)
         self.assertIn('$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/coglet-browser-host', project)
-        workflow = (APP.parents[1] / '.github/workflows/softmax-mac.yml').read_text()
+        workflow = (APP.parents[1] / '.github/workflows/softmax-mac-deep.yml').read_text()
         native, hosted = workflow.split('  macos-snapshots:', 1)
         self.assertIn('browser_helper="$app/Contents/Helpers/coglet-browser-host"', native)
         self.assertIn('python3 scripts/browser_host_features.py "$browser_helper"', native)
