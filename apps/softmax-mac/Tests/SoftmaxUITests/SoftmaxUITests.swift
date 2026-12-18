@@ -39,7 +39,7 @@ final class SoftmaxUITests: XCTestCase {
     /// not an exclusion list: every actual node still reaches the old comparator.
     func testMCPNativeOnlyCensusRejectsBoundaryAndMembershipMutations() {
         typealias Node = MCPNativeControlCensus.Node
-        let native = MCPNativeControlCensus.expectedDefault(owner: "settings", route: "connectedapps")
+        let native = MCPNativeControlCensus.expectedDefault(owner: "settings", route: "connectedapps", expanded: true)
         let check = "settings.coglets.mcp.check_installed"
         let disable = "settings.coglets.mcp.disable"
         let ordinary = Node(id: "settings.coglets.restart_runtime", role: "button", enabled: true)
@@ -95,6 +95,9 @@ final class SoftmaxUITests: XCTestCase {
         let settings = app.windows["Softmax Settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 20), "Open Settings in the installed app")
         settings.buttons["settings.tab.connections"].click()
+        let mcpDisclosure = settings.buttons["settings.connections.mcp_disclosure"]
+        reveal(mcpDisclosure, in: settings.scrollViews.firstMatch)
+        mcpDisclosure.click()
         let check = settings.buttons["settings.coglets.mcp.check_installed"]
         let review = settings.buttons["settings.coglets.mcp.review_enable"]
         let disable = settings.buttons["settings.coglets.mcp.disable"]
@@ -351,7 +354,8 @@ final class SoftmaxUITests: XCTestCase {
         add(permissionsImage)
         XCTAssertTrue(settings.buttons["settings.connectedapps.macos.accessibility_settings"].exists)
         XCTAssertTrue(settings.buttons["settings.connectedapps.macos.input_monitoring_settings"].exists)
-        XCTAssertEqual(settings.buttons.matching(NSPredicate(format: "label == %@", "Input Monitoring Settings")).count, 1)
+        XCTAssertTrue(settings.buttons["Grant Missing Permissions"].exists)
+        XCTAssertFalse(settings.buttons["Grant All Permissions"].exists)
 
         settings.buttons["settings.tab.connections"].click()
         XCTAssertFalse(grant.exists)
@@ -738,7 +742,8 @@ final class SoftmaxUITests: XCTestCase {
         XCTAssertTrue(settings.buttons["settings.tab.permissions"].exists)
         XCTAssertFalse(settings.buttons["General"].exists)
         settings.typeKey(.return, modifierFlags: [])
-        XCTAssertTrue(settings.buttons["Microphone Settings"].exists)
+        XCTAssertTrue(settings.buttons["settings.privacy.microphone_settings"].exists
+            || settings.buttons["settings.audio.allow_microphone"].exists)
         settings.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(settings.buttons["General"].exists)
     }
@@ -792,13 +797,10 @@ final class SoftmaxUITests: XCTestCase {
             reveal(toggle, in: scroll)
             XCTAssertTrue(toggle.exists, id)
         }
-        // AppKit exposes SwiftUI Text as value, not necessarily label. Predicate
-        // values also avoid XCTest's 128-character identifier-subscript limit.
-        let warning = settings.staticTexts.matching(NSPredicate(format: "value == %@ OR label == %@",
-            "Shortcuts are unavailable until their immutable workflow effects can be reviewed. Existing name allowlists do not authorize execution.",
-            "Shortcuts are unavailable until their immutable workflow effects can be reviewed. Existing name allowlists do not authorize execution.")).firstMatch
-        reveal(warning, in: scroll)
-        XCTAssertTrue(warning.exists, "The full immutable-workflow warning must be exposed by native accessibility")
+        // Internal workflow-review audit prose is not part of the primary view.
+        let warning = settings.staticTexts.matching(NSPredicate(format: "value CONTAINS %@ OR label CONTAINS %@",
+            "immutable workflow effects", "immutable workflow effects")).firstMatch
+        XCTAssertFalse(warning.exists, "Security-audit prose must not appear in the primary automation view")
         let image = XCTAttachment(screenshot: settings.screenshot())
         image.name = attachmentName; image.lifetime = .keepAlways; add(image)
         // Visibility only: never enable automation or request OS permissions.
@@ -870,6 +872,9 @@ final class SoftmaxUITests: XCTestCase {
             let general = XCTAttachment(screenshot: settings.screenshot())
             general.name = "\(appearance)-largest-general-scrolled"; general.lifetime = .keepAlways; add(general)
             settings.buttons["settings.tab.connections"].click()
+            let disclosure = settings.buttons["settings.connections.mcp_disclosure"]
+            reveal(disclosure, in: settings.scrollViews.firstMatch)
+            disclosure.click()
             let check = settings.buttons["settings.coglets.mcp.check_installed"]
             reveal(check, in: settings.scrollViews.firstMatch)
             XCTAssertTrue(check.exists)
@@ -967,7 +972,7 @@ final class SoftmaxUITests: XCTestCase {
             XCTAssertTrue(filtered.exists)
             XCTAssertTrue(scroll.frame.contains(filtered.frame), "Filtering from the bottom must reveal the first match")
             palette.typeKey(.return, modifierFlags: [])
-            XCTAssertTrue(app.windows["Softmax Settings"].buttons["Grant All Permissions"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.windows["Softmax Settings"].buttons["settings.permissions.grant_all"].waitForExistence(timeout: 5))
             let settingsSearch = app.windows["Softmax Settings"].textFields["Search settings"]
             XCTAssertTrue(settingsSearch.exists)
             XCTAssertEqual(settingsSearch.frame.height, expectedSearchHeight, accuracy: 0.5,

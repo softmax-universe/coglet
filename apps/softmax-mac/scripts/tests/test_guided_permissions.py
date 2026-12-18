@@ -12,8 +12,8 @@ class GuidedPermissionsTests(unittest.TestCase):
             self.assertNotIn("permissions.microphone.rawValue", source)
             self.assertNotIn("permissions.inputMonitoring.rawValue", source)
         source = (APP / "PermissionsSettings.swift").read_text()
-        self.assertIn("PermissionStatus(rawValue: model.settingsConsent.accessibility)", source)
-        self.assertIn("PermissionStatus(rawValue: model.settingsConsent.screenRecording)", source)
+        # Status derives from the live guided-permission set, never raw strings.
+        self.assertIn("model.guidedPermissions.granted(model)", source)
         self.assertNotIn('Text(model.settingsConsent.', source)
 
     def test_guided_poll_and_focus_refresh_are_bounded_to_user_setup(self):
@@ -70,27 +70,30 @@ class GuidedPermissionsTests(unittest.TestCase):
         source = (APP.parent.parent / "Tests/SoftmaxUITests/SoftmaxUITests.swift").read_text()
         command_test = source.split("func testCommandSelectionStaysVisible", 1)[1].split("func testSettingsFocusedSearch", 1)[0]
         self.assertNotIn('buttons["Refresh Permissions"]', command_test)
-        self.assertIn('buttons["Grant All Permissions"]', command_test)
+        self.assertIn('buttons["settings.permissions.grant_all"]', command_test)
 
     def test_permissions_body_uses_native_form_rows(self):
         source = (APP / "ScreenAwarenessSettings.swift").read_text()
         self.assertIn("Group {", source)
         self.assertNotIn("VStack", source)
         self.assertNotIn("SettingsRowText()", source)
-        self.assertIn(".modifier(SettingsBodyText())", source)
+        self.assertIn("SettingsRow(", source)
         self.assertIn(".softmaxFont(SoftmaxDesignTokens.fontBody)", source)
         self.assertNotIn(".foregroundStyle(.primary)", source)
         body = (APP / "SettingsRowText.swift").read_text().split("struct SettingsBodyText", 1)[1]
         self.assertIn(".font(.system(size: SoftmaxDesignTokens.fontBody * scale, weight: .medium))", body)
         self.assertNotIn(".semibold", body)
         self.assertNotIn(".background(", body)
-        # Each policy statement is a readable native body row, not one dense paragraph.
-        self.assertIn('Text("Allow on-demand screen capture until the runtime session ends.")', source)
-        self.assertIn('Text("Softmax and its overlays are excluded. Disabling clears cached frames.")', source)
-        self.assertIn('Text("After restarting the runtime or relaunching Softmax, enable again here.")', source)
+        # One live-state switch replaces the paired enable/disable buttons.
+        self.assertIn('"Allow on-demand screen capture"', source)
+        self.assertIn("captureEnabledUpdates()", source)
+        self.assertNotIn("Enable Screen Awareness", source)
+        self.assertNotIn("Disable Screen Awareness", source)
         self.assertNotIn(".listRowBackground", body)
         permissions = (APP / "PermissionsSettings.swift").read_text()
-        self.assertIn("Text(guidance).modifier(SettingsRowText())", permissions)
+        self.assertIn("Grant Missing Permissions", permissions)
+        self.assertIn("SettingsSectionFooter(GuidedPermissionPlan.relaunchNote)", permissions)
+        self.assertNotIn('Section("Voice privacy")', permissions)
 
     def test_relaunch_note_is_concise_and_names_restart_permissions(self):
         source = (APP.parent / "SoftmaxCore/Permissions.swift").read_text()

@@ -18,9 +18,32 @@ struct HubSettings: View {
     @State private var pairing = false
     @State private var confirmSignOut = false
     @State private var identityExpanded = false
+    @ViewBuilder private var hubPrimaryAction: some View {
+        if model.hubConnection?.pairing != nil {
+            if model.hubConnection?.state != .connected {
+                CogletAsyncButton("Reconnect router", id: "\(idPrefix).reconnect", registry: model.appControls, window: window,
+                    route: route, failure: model.appControlFailure,
+                    userFailure: { model.message = "Could not complete router reconnection." }) { context in
+                        guard let connection = model.hubConnection else { throw ControlRegistryFailure.unavailable }
+                        try await connection.reconnectOnce(authorized: { if let context { try context.perform {} } })
+                    }
+            }
+        } else {
+            CogletButton("Pair router…", id: "\(idPrefix).pair", registry: model.appControls, window: window,
+                    route: route, sensitive: true, failure: model.appControlFailure) { model.configureHub(); pairing = true }
+                .disabled(model.hubConnection?.state == .connecting)
+        }
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: SoftmaxDesignTokens.spacing[2]) {
-            Text(model.hubStatus).fontWeight(.semibold).accessibilityIdentifier("hub.status").modifier(SettingsRowText())
+            SettingsRow(title: "Router", subtitle: model.hubConnection?.pairing == nil
+                ? "Pair this device using a code or QR image from your router. You can finish setup without pairing." : nil) {
+                HStack(spacing: 10) {
+                    StatusPill(title: model.hubStatus, tone: model.hubConnection?.state == .connected ? .good : .neutral)
+                        .accessibilityIdentifier("hub.status")
+                    hubPrimaryAction
+                }
+            }
             #if SOFTMAX_TEST_HOST
             if showsDevelopmentWarning {
                 Text("Development identity — local unencrypted file, separate from production Keychain. Use only test routers.").modifier(SettingsRowText())
@@ -53,21 +76,6 @@ struct HubSettings: View {
             }
             if let error = model.hubConnection?.errorMessage {
                 Text(error).modifier(SoftmaxErrorText())
-            }
-            if model.hubConnection?.pairing != nil {
-                if model.hubConnection?.state != .connected {
-                    CogletAsyncButton("Reconnect router", id: "\(idPrefix).reconnect", registry: model.appControls, window: window,
-                        route: route, failure: model.appControlFailure,
-                        userFailure: { model.message = "Could not complete router reconnection." }) { context in
-                            guard let connection = model.hubConnection else { throw ControlRegistryFailure.unavailable }
-                            try await connection.reconnectOnce(authorized: { if let context { try context.perform {} } })
-                        }
-                }
-            } else {
-                Text("Pair this device using a code or QR image from your router. You can finish setup without pairing.").modifier(SettingsRowText())
-                CogletButton("Pair router…", id: "\(idPrefix).pair", registry: model.appControls, window: window,
-                        route: route, sensitive: true, failure: model.appControlFailure) { model.configureHub(); pairing = true }
-                    .disabled(model.hubConnection?.state == .connecting)
             }
             if model.hubConnection?.canSignOut == true {
                 CogletButton("Sign out…", id: "\(idPrefix).sign_out", registry: model.appControls, window: window,

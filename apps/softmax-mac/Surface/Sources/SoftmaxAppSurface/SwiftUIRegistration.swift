@@ -182,6 +182,20 @@ private struct InlineSettingsSwitch: NSViewRepresentable {
         nsView.fittingSize
     }
 }
+/// Native switch presentation without remote invocation registration. Callers
+/// retain their localOnlySetting boundary; accessibility presses are local UI.
+@available(macOS 14.0, *)
+@MainActor
+public struct LocalSettingsSwitch: View {
+    let title: String
+    @Binding var isOn: Bool
+    public init(_ title: String, isOn: Binding<Bool>) {
+        self.title = title; self._isOn = isOn
+    }
+    public var body: some View {
+        InlineSettingsSwitch(title: title, isOn: $isOn).fixedSize()
+    }
+}
 #endif
 
 @available(macOS 14.0, *)

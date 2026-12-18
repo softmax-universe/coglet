@@ -34,7 +34,7 @@ struct BrowserSettingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Browsers").modifier(SettingsRowText()).fontWeight(.semibold)
-            Text("Softmax can drive tabs in your signed-in Chromium browser through its extension. Native Messaging host manifests are installed only when you enable a browser here. Every submit, purchase, upload or similar action asks you first, every time.").modifier(SettingsRowText())
+            Text("Softmax can drive tabs in a Chromium browser you turn on here. Every submit, purchase or upload still asks you first.").modifier(SettingsRowText())
                 // Match Audio's medium body copy: regular strokes at 1× can
                 // fail the native contrast audit even with opaque token ink.
                 .softmaxFont(SoftmaxDesignTokens.fontBody, weight: .medium)
@@ -60,10 +60,11 @@ struct BrowserSettingsView: View {
                     if service.connectedBrowser == kind { Text("Connected").foregroundStyle(.secondary) }
                 }
             }
-            Text("Allowed sites (default: none)").modifier(SettingsRowText()).fontWeight(.semibold)
+            Text("Allowed sites (none by default)").modifier(SettingsRowText()).fontWeight(.semibold)
             ForEach(allowed, id: \.self) { item in
                 HStack {
                     Text(verbatim: item)
+                    Spacer()
                     Button("Remove") { service.store.removeAllowedOrigin(item); allowed = service.store.allowedOrigins }
                         .nativeBrowserSetting(id: browserOriginRemovalID(item), registry: registry,
                             role: "button", label: "Remove allowed site", verbs: ["press"], failure: failure)
@@ -80,9 +81,12 @@ struct BrowserSettingsView: View {
                 }.nativeBrowserSetting(id: "settings.connectedapps.origin.add", registry: registry,
                     role: "button", label: "Allow site", verbs: ["press"], failure: failure)
             }
-            Button("Stop browser control now") { service.kill(reason: "user_toolbar_stop") }
-                .nativeBrowserSetting(id: "settings.connectedapps.stop", registry: registry,
-                    role: "button", label: "Stop browser control now", verbs: ["press"], failure: failure)
+            // Only offered while a browser is actually connected.
+            if service.connectedBrowser != nil {
+                Button("Stop browser control now") { service.kill(reason: "user_toolbar_stop") }
+                    .nativeBrowserSetting(id: "settings.connectedapps.stop", registry: registry,
+                        role: "button", label: "Stop browser control now", verbs: ["press"], failure: failure)
+            }
             if let message = service.message { Text(message).foregroundStyle(.secondary).textSelection(.enabled) }
         }
         // Nested browser policy copy uses the same explicit body size and opaque

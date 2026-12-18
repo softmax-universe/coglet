@@ -1,4 +1,5 @@
 import SwiftUI
+import SoftmaxAppSurface
 
 private struct GroupedSettingsTextKey: EnvironmentKey {
     static let defaultValue = false
@@ -103,17 +104,33 @@ struct SettingsSectionFooter: View {
 }
 
 struct StatusPill: View {
+    /// Tone is a leading dot only; label ink stays the audited secondary ink.
+    enum Tone { case neutral, good, attention }
     let title: String
+    var tone: Tone = .neutral
     @Environment(\.colorScheme) private var scheme
     @Environment(\.softmaxTextScale) private var scale
     var body: some View {
-        Text(title)
-            .font(.system(size: SettingsTypography.subtitleSize * scale, weight: .medium))
-            .foregroundStyle(SettingsTypography.secondaryInk(scheme))
-            .modifier(SettingsTextPixelAlignment())
+        HStack(spacing: 5) {
+            if tone != .neutral {
+                Circle().fill(dot).frame(width: 7, height: 7).accessibilityHidden(true)
+            }
+            Text(title)
+                .font(.system(size: SettingsTypography.subtitleSize * scale, weight: .medium))
+                .foregroundStyle(SettingsTypography.secondaryInk(scheme))
+                .modifier(SettingsTextPixelAlignment())
+        }
             .padding(.horizontal, 8).padding(.vertical, 3)
             .background(scheme == .dark ? SoftmaxDesignTokens.Dark.background : SoftmaxDesignTokens.Light.background,
                         in: Capsule())
+    }
+
+    private var dot: Color {
+        switch tone {
+        case .good: Color(.sRGB, red: 0.13, green: 0.62, blue: 0.30, opacity: 1)
+        case .attention: Color(.sRGB, red: 0.90, green: 0.60, blue: 0.05, opacity: 1)
+        case .neutral: .clear
+        }
     }
 }
 
@@ -152,6 +169,44 @@ struct SettingsBodyText: ViewModifier {
                 .modifier(SettingsTextPixelAlignment())
         } else {
             content
+        }
+    }
+}
+/// Collapsed-by-default developer disclosure with a trailing status pill.
+struct AdvancedDisclosure<Content: View>: View {
+    let title: String
+    let pill: String
+    var tone: StatusPill.Tone = .neutral
+    let id: String
+    let registry: ControlRegistry
+    let failure: (ControlRegistryFailure) -> Void
+    @State private var expanded = false
+    @ViewBuilder var content: () -> Content
+    var body: some View {
+        // Same button pattern as RuntimeSettings: a native Button carries the
+        // click action for the AX audit, and its identifier is unique.
+        VStack(alignment: .leading, spacing: 12) {
+            Button {
+                expanded.toggle()
+            } label: {
+                HStack {
+                    Label(title, systemImage: expanded ? "chevron.down" : "chevron.right")
+                    Spacer()
+                    StatusPill(title: pill, tone: tone)
+                }
+            }
+            .buttonStyle(.borderless)
+            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+            .coglet(id: id, registry: registry, window: "settings", route: "connectedapps",
+                role: "disclosure", label: title, verbs: ["toggle"], value: {
+                    .map([.init("kind", .text("boolean")), .init("value", .boolean(expanded))])
+                }, failure: failure, invoke: { args in
+                    guard case .map(let fields) = args,
+                          let field = fields.first(where: { $0.key == "value" }),
+                          case .boolean(let value) = field.value else { throw ControlRegistryFailure.unsupported }
+                    expanded = value
+                })
+            if expanded { content() }
         }
     }
 }
