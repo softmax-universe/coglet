@@ -185,7 +185,8 @@ jobs:
         run: cargo clippy --locked --manifest-path conformance/iroh-driver/Cargo.toml --all-targets -- -D warnings
       - name: Test iroh driver
         if: steps.paths.outputs.run == 'true'
-        run: scripts/ci/cargo-test --locked --manifest-path conformance/iroh-driver/Cargo.toml
+        # Binary-only crate: an explicit target filter skips `cargo test --doc`, which errors without a lib target.
+        run: scripts/ci/cargo-test --locked --manifest-path conformance/iroh-driver/Cargo.toml --bins --tests
       - name: Harness self-test
         if: steps.paths.outputs.run == 'true'
         run: conformance/run --self-test --junit target/conformance-self-test.xml
