@@ -286,7 +286,7 @@ async fn stream_tts(
     if total == 0 {
         return Ok(false);
     }
-    if total % 2 != 0 {
+    if !total.is_multiple_of(2) {
         return Err("odd companion PCM".into());
     }
     output
