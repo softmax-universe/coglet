@@ -12,6 +12,18 @@ concurrency:
   # Clear stray CP caps via PATCH /v1/lanes/<lane>/policy (throttle.mode elastic, cap fields null).
   max_concurrent_runs: null
 
+manager:
+  checkout_path: "/home/ubuntu/code/coglet"
+  worktree_path: "/home/ubuntu/code/_wt/coglet-rm"
+
+steering:
+  mode: observe
+  objective: coglet.quarantine-and-hygiene.v1
+  evaluator: quarantine_and_hygiene_v1
+  max_open_hypotheses: 1
+  max_inconclusive_attempts: 2
+  refresh_command: "python3 .repopt/steering_eval.py --json"
+
 # Named directory touch-sets used by the Repo Manager to serialize overlapping
 # cards via card_dependencies while running orthogonal subsystems in parallel.
 subsystems:
@@ -46,6 +58,7 @@ verification:
   surface_planner: "python3 scripts/ci/test_ci_paths.py -v"
 
 self_assessment:
+  probe_contract: "v2"
   cadence_minutes: 120
   require_measurable_delta: true
   probes:
@@ -59,12 +72,16 @@ self_assessment:
       direction: pass_required
     - id: active_specs_contract_lint
       description: "Verify active specs in docs/specs/active/ declare all 5 required sections"
-      command: "python3 -c 'import pathlib,sys; req=(\"1. Problem\",\"2. Black-Box\",\"3. Executable\",\"4. Subsystem\",\"5. Decomposition\"); bad=[str(p) for p in pathlib.Path(\"docs/specs/active\").glob(\"*.md\") if any(r not in p.read_text() for r in req)]; sys.exit(\"Missing sections: \"+\",\".join(bad) if bad else 0)'"
+      command: "python3 -c 'import pathlib,sys; req=(\"1. Problem\",\"2. Black-Box\",\"3. Executable\",\"4. Subsystem\",\"5. Decomposition\"); bad=[str(p) for p in pathlib.Path(\"docs/specs/active\").glob(\"*.md\") if p.name!=\"README.md\" and any(r not in p.read_text() for r in req)]; sys.exit(\"Missing sections: \"+\",\".join(bad) if bad else 0)'"
       direction: pass_required
-    - id: pop_quiz_and_ideas_count
-      description: "Count .repopt/pop-quiz.jsonl operational invariants plus shipped ideas in docs/ideas/*.md"
-      command: "python3 -c 'import json,pathlib,re; rows=[json.loads(l) for l in pathlib.Path(\".repopt/pop-quiz.jsonl\").read_text().splitlines() if l.strip()]; assert len(rows)>=8 and all(r.get(\"id\") and r.get(\"question\") and r.get(\"answer_rubric\") for r in rows); shipped=sum(1 for p in pathlib.Path(\"docs/ideas\").glob(\"*.md\") if p.name!=\"README.md\" and re.search(r\"(?m)^status:\\s*shipped\\b\",p.read_text())); print(f\"METRIC={len(rows)+shipped}\")'"
-      direction: higher_is_better
+    - id: pop_quiz_contract_lint
+      description: "Verify .repopt/pop-quiz.jsonl defines >= 8 valid operational invariant questions and rubrics"
+      command: "python3 -c 'import json,pathlib,sys; rows=[json.loads(l) for l in pathlib.Path(\".repopt/pop-quiz.jsonl\").read_text().splitlines() if l.strip()]; ok=len(rows)>=8 and all(r.get(\"id\") and r.get(\"question\") and r.get(\"answer_rubric\") for r in rows); sys.exit(0 if ok else \"Invalid pop-quiz.jsonl\")'"
+      direction: pass_required
+    - id: quarantine_debt_count
+      description: "Measure active + 3*expired CI quarantine debt entries in ci/quarantine.toml (0 = zero quarantined flaky tests)"
+      command: "python3 .repopt/steering_eval.py --probe-metric"
+      direction: lower_is_better
 
 spine_services:
   - coglet-hub.service
@@ -178,7 +195,7 @@ approvals:
     max_slices: 2
     max_subsystems: 2
   max_discovery_overhead_pct: 20
-  protected_paths: ["AGENTS.md", "OPTIMIZE.md", ".repopt/repo-loop.yaml", "spec/"]
+  protected_paths: ["AGENTS.md", "OPTIMIZE.md", ".repopt/repo-loop.yaml", ".repopt/steering_eval.py", "scripts/ci/quarantine.py", "spec/"]
 
 pipeline:
   acceptance_default: "python3 scripts/check_structure.py && python3 scripts/ci/quarantine.py check"
