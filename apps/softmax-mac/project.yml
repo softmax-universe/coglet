@@ -1,6 +1,7 @@
 name: Softmax
 options:
-  minimumXcodeGenVersion: 2.42.0
+  # Xcode 16 / Swift 6 project generation baseline (correct object version 77).
+  minimumXcodeGenVersion: 2.44.1
   deploymentTarget:
     macOS: '14.0'
 settings:

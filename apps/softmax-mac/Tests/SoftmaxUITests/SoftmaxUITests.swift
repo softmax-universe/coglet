@@ -667,7 +667,9 @@ final class SoftmaxUITests: XCTestCase {
             print("AX onboarding chapter \(step):\n\(app.debugDescription)")
             try app.performAccessibilityAudit { issue in
                 print("AX audit issue: \(issue.detailedDescription); element: \(String(describing: issue.element))")
-                return self.isSystemChrome(issue)
+                let ignored = self.isSystemChrome(issue)
+                if !ignored { self.recordContrastFailure(issue) }
+                return ignored
             }
             let image = XCTAttachment(screenshot: onboarding.screenshot())
             image.name = "\(appearance)-onboarding-step-\(step)"; image.lifetime = .keepAlways; add(image)
@@ -693,7 +695,9 @@ final class SoftmaxUITests: XCTestCase {
             print("AX settings \(section):\n\(app.debugDescription)")
             try app.performAccessibilityAudit { issue in
                 print("AX audit issue: \(issue.detailedDescription); element: \(String(describing: issue.element))")
-                return self.isSystemChrome(issue)
+                let ignored = self.isSystemChrome(issue)
+                if !ignored { self.recordContrastFailure(issue) }
+                return ignored
             }
             let image = XCTAttachment(screenshot: settings.screenshot())
             image.name = "\(appearance)-settings-\(section)"; image.lifetime = .keepAlways; add(image)
@@ -715,6 +719,7 @@ final class SoftmaxUITests: XCTestCase {
                     print("AX audit skipped outside-viewport contrast sample")
                     return true
                 }
+                self.recordContrastFailure(issue)
                 return false
             }
         }
@@ -1146,6 +1151,24 @@ final class SoftmaxUITests: XCTestCase {
         XCTAssertTrue(product.hotkey, "Immediate focused search Down must select Hotkey")
     }
 
+    /// CI's macos-latest 1x audit remains authoritative. Preserve local Mini
+    /// display geometry in xcresult activities AND failure text, not stdout only.
+    @MainActor
+    private func recordContrastFailure(_ issue: XCUIAccessibilityAuditIssue) {
+        guard issue.auditType == .contrast else { return }
+        let screens = NSScreen.screens.enumerated().map { index, screen in
+            "screen[\(index)] bounds=\(screen.frame) visibleBounds=\(screen.visibleFrame) backingScaleFactor=\(screen.backingScaleFactor)"
+        }.joined(separator: "; ")
+        let details = "\(issue.detailedDescription); identifier=\(issue.element?.identifier ?? "nil"); frame=\(String(describing: issue.element?.frame)); NSScreen.screens: \(screens)"
+        XCTContext.runActivity(named: "Contrast failure and display scale") { activity in
+            let attachment = XCTAttachment(string: details)
+            attachment.name = "contrast-display-diagnostics"
+            attachment.lifetime = .keepAlways
+            activity.add(attachment)
+            XCTFail(details)
+        }
+    }
+
     @MainActor
     func testContrastCalibration() throws {
         for appearance in ["Light", "Dark"] {
@@ -1163,7 +1186,7 @@ final class SoftmaxUITests: XCTestCase {
             let image = XCTAttachment(screenshot: window.screenshot())
             image.name = "\(appearance)-contrast-calibration"; image.lifetime = .keepAlways; add(image)
             try app.performAccessibilityAudit(for: .contrast) { issue in
-                print("CALIBRATION \(appearance): \(issue.detailedDescription); identifier=\(issue.element?.identifier ?? "nil"); frame=\(String(describing: issue.element?.frame))")
+                self.recordContrastFailure(issue)
                 return false
             }
         }

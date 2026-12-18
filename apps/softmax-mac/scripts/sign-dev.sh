@@ -26,6 +26,10 @@ if [[ "$identity" != '-' ]]; then
   }
   printf '%s\n' "$identity" > "$pin"
 else
+  if [[ "${SOFTMAX_REQUIRE_DEV_IDENTITY:-0}" == 1 ]]; then
+    printf 'A stable development signing identity is required; refusing ad-hoc signing. Set SOFTMAX_DEV_SIGNING_IDENTITY to an available 40-character SHA-1 fingerprint.\n' >&2
+    exit 1
+  fi
   printf 'WARNING: ad-hoc fallback; microphone grants may NOT survive rebuilds. Set SOFTMAX_DEV_SIGNING_IDENTITY to a stable keychain certificate fingerprint.\n' >&2
 fi
 # Share the code inventory and signature readback with the release pipeline.

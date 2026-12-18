@@ -27,6 +27,16 @@ Do not commit the generated `.xcodeproj`. Local FaceMac resolves from
 The raw Xcode build is unsigned. For normal development use **`bash scripts/build-dev.sh`**
 instead: build, sign embedded frameworks, sign the app, then verify its signature.
 Stable permission grants and launch-at-login behavior require a consistently signed app.
+To replace `/Applications/Softmax.app`, opt in with `bash scripts/build-dev.sh --install`.
+This requires XcodeGen 2.44.1+ and a stable development signing identity (no ad-hoc
+fallback). Set `SOFTMAX_DEV_SIGNING_IDENTITY` to an available certificate's SHA-1
+fingerprint when automatic selection is ambiguous. The installer verifies a `ditto`
+staged `.next` bundle, gracefully stops only executables inside the installed app
+(including bundled helpers), and swaps via `.prev` with rollback on rename or
+post-install verification failure. It never merges app directories or force-kills
+processes. Stale `.next`/`.prev` directories are preserved for inspection/recovery;
+resolve them before retrying. No installation or process termination happens without
+`--install`. Headless regressions: `python3 -m unittest discover -s scripts/tests -p test_dev_install.py -v`.
 CI deliberately builds unsigned: its ZIP is not a distributable release.
 Developer ID signing, notarization, DMG and Sparkle remain release work. Local
 audio capture and global push-to-talk are implemented here. Local runtime hosting
