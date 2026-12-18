@@ -400,6 +400,10 @@ jobs:
         run: cargo machete
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # CLI/Hub integration tests execute these production tools from target/debug.
+      # Clippy checks them but does not emit runnable binaries.
+      - name: Build transform tools for workspace integration tests
+        run: cargo build --locked -p coglet-transform --bins
       - name: cargo test --workspace (quarantined tests skipped; see ci/quarantine.toml)
         run: scripts/ci/cargo-test --workspace --exclude coglet-transform --exclude coglet-factory --exclude coglet-memory-runner --locked
 
