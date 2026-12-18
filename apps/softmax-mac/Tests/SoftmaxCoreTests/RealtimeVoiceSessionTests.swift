@@ -74,6 +74,25 @@ import FoundationNetworking
         }
     }
 
+    func testSetupIncludesLocalDateTimeAndTimezoneForBothCloudRoutes() async {
+        for route in [VoiceRoute.openaiRealtime, .geminiLive] {
+            let h = SessionSocketHarness(), voice = session(h, route: route)
+            voice.warm(); await settle(h)
+            let setup = h.socket.sent.first!
+            let instructions: String?
+            if route == .geminiLive {
+                let body = setup["setup"] as? [String: Any]
+                let system = body?["systemInstruction"] as? [String: Any]
+                instructions = (system?["parts"] as? [[String: Any]])?.first?["text"] as? String
+            } else {
+                instructions = (setup["session"] as? [String: Any])?["instructions"] as? String
+            }
+            XCTAssertTrue(instructions?.contains(TimeZone.current.identifier) == true)
+            XCTAssertTrue(instructions?.contains("Current local date/time at session start:") == true)
+            voice.close()
+        }
+    }
+
     func testWarmDoesNotSendInputAndWaitsForProviderReady() async {
         let h = SessionSocketHarness()
         let voice = session(h)
@@ -198,7 +217,7 @@ import FoundationNetworking
             for frame in all[3..<7] { voice.liveFrame(frame, operation: 1) }
             let beforeRelease = appended(h).count
             XCTAssertFalse(h.socket.sent.contains { ["input_audio_buffer.commit", "response.create"].contains($0["type"] as? String ?? "") })
-            XCTAssertNil(h.socket.sent.first { ($0["realtimeInput"] as? [String: Any])?["activityEnd"] != nil })
+            XCTAssertNil(h.socket.sent.first { ($0["realtimeInput"] as? [String: Any])?["audioStreamEnd"] != nil })
             // Release: authoritative utterance contains every captured frame, including live ones.
             voice.submit(Utterance(operationID: 1, frames: all, startedAt: 100, endedAt: 100.2))
             var reference = RealtimePCMEncoder(rate: route == .geminiLive ? 16_000 : 24_000)
@@ -206,7 +225,7 @@ import FoundationNetworking
             XCTAssertEqual(appended(h), expected, "\(route): no duplicate, dropped or reordered audio")
             XCTAssertGreaterThan(appended(h).count, beforeRelease)
             let commits = h.socket.sent.filter {
-                $0["type"] as? String == "input_audio_buffer.commit" || ($0["realtimeInput"] as? [String: Any])?["activityEnd"] != nil
+                $0["type"] as? String == "input_audio_buffer.commit" || ($0["realtimeInput"] as? [String: Any])?["audioStreamEnd"] != nil
             }
             XCTAssertEqual(commits.count, 1)
             voice.submit(Utterance(operationID: 1, frames: all, startedAt: 100, endedAt: 100.2))

@@ -75,13 +75,13 @@ impl NativeBrowserMediaCommand {
                     vec![
                         json!({"setup":{"model":model,"generationConfig":{"responseModalities":["AUDIO"]},
                         "systemInstruction":{"parts":[{"text":instructions}]},"tools":[{"functionDeclarations":[tool]}],
-                        "realtimeInputConfig":{"automaticActivityDetection":{"disabled":true}},
                         "inputAudioTranscription":{},"outputAudioTranscription":{}}}),
                     ]
                 }
             }
             Self::Begin {} if openai => vec![json!({"type":"input_audio_buffer.clear"})],
-            Self::Begin {} => vec![json!({"realtimeInput":{"activityStart":{}}})],
+            // Constrained Gemini sessions retain server VAD; explicit activity closes them.
+            Self::Begin {} => vec![],
             Self::Audio { pcm16 } => {
                 let bytes = STANDARD.decode(pcm16).map_err(|_| "invalid_argument")?;
                 if bytes.is_empty()
@@ -103,9 +103,9 @@ impl NativeBrowserMediaCommand {
                 json!({"type":"input_audio_buffer.commit"}),
                 json!({"type":"response.create"}),
             ],
-            Self::Commit {} => vec![json!({"realtimeInput":{"activityEnd":{}}})],
+            Self::Commit {} => vec![json!({"realtimeInput":{"audioStreamEnd":true}})],
             Self::Cancel {} if openai => vec![json!({"type":"response.cancel"})],
-            Self::Cancel {} => vec![json!({"realtimeInput":{"activityStart":{}}})],
+            Self::Cancel {} => vec![],
             Self::Truncate { item, played_ms } if openai => {
                 if item.is_empty()
                     || item.len() > 256
@@ -161,7 +161,12 @@ mod tests {
                     pcm16: STANDARD.encode([0, 0]),
                 },
             ] {
-                assert!(!cmd.envelopes(provider).unwrap().is_empty());
+                let local_only = provider == "gemini"
+                    && matches!(
+                        cmd,
+                        NativeBrowserMediaCommand::Begin {} | NativeBrowserMediaCommand::Cancel {}
+                    );
+                assert_eq!(cmd.envelopes(provider).unwrap().is_empty(), local_only);
             }
         }
     }
@@ -224,12 +229,43 @@ mod tests {
                 values.push(serde_json::from_slice::<Value>(&bytes).unwrap());
                 wire = &wire[header + 4 + len..];
             }
-            assert_eq!(values.len(), if provider == "openai" { 6 } else { 5 });
+            assert_eq!(values.len(), if provider == "openai" { 6 } else { 3 });
             for value in values {
                 assert_ne!(value["type"], "conversation.item.create");
                 assert!(value.get("toolResponse").is_none());
                 assert!(value.get("clientContent").is_none());
             }
+        }
+    }
+    #[test]
+    fn gemini_constrained_turns_use_server_vad_and_audio_stream_end() {
+        let setup = NativeBrowserMediaCommand::Setup {
+            model: "m".into(),
+            instructions: "brief".into(),
+            voice: None,
+        }
+        .envelopes("gemini")
+        .unwrap();
+        assert!(setup[0]["setup"].get("realtimeInputConfig").is_none());
+        for _ in 0..2 {
+            assert!(
+                NativeBrowserMediaCommand::Begin {}
+                    .envelopes("gemini")
+                    .unwrap()
+                    .is_empty()
+            );
+            assert!(
+                NativeBrowserMediaCommand::Cancel {}
+                    .envelopes("gemini")
+                    .unwrap()
+                    .is_empty()
+            );
+            assert_eq!(
+                NativeBrowserMediaCommand::Commit {}
+                    .envelopes("gemini")
+                    .unwrap(),
+                vec![json!({"realtimeInput":{"audioStreamEnd":true}})]
+            );
         }
     }
     #[test]

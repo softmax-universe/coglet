@@ -111,9 +111,11 @@ final class SpeechSessionProviderTests: XCTestCase, @unchecked Sendable {
         t.attach(socket, model: "gemini-live-2.5-flash-preview", instructions: "brief")
         let setup = socket.sent[0]["setup"] as! [String: Any]
         XCTAssertEqual(setup["model"] as? String, "models/gemini-live-2.5-flash-preview")
+        XCTAssertNil(setup["realtimeInputConfig"], "constrained sessions retain server VAD")
         guard case .start(let utterance, _) = t.beginTurn(positionMs: 5) else { return XCTFail() }
+        XCTAssertEqual(socket.sent.count, 1, "begin is local, not explicit activity control")
         t.appendAudio(Data([0, 1])); t.commitTurn()
-        XCTAssertNotNil((socket.sent.last!["realtimeInput"] as? [String: Any])?["activityEnd"])
+        XCTAssertEqual((socket.sent.last!["realtimeInput"] as? [String: Any])?["audioStreamEnd"] as? Bool, true)
 
         let p = t.receive(json(["serverContent": ["inputTranscription": ["text": "what's"]]]))
         let p2 = t.receive(json(["serverContent": ["inputTranscription": ["text": " up"]]]))
