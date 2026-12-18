@@ -248,7 +248,7 @@ class FoundationInventoryTests(unittest.TestCase):
                     checker.main()
                 run.assert_not_called()
             self.assertFalse((root / "manifest.json").exists())
-        rust_yml = (checker.ROOT / ".github" / "workflows" / "rust.yml").read_text()
+        rust_yml = (checker.ROOT / ".github" / "workflows" / "rust-deep.yml").read_text()
         rust_runtime_section = rust_yml.split("\n  rust-runtime:\n", 1)[1].split("\n  rust-e2e:\n", 1)[0]
         self.assertIn("python3 scripts/ci/check_private_foundation.py", rust_runtime_section)
         rust_runtime_timeout_minutes = int(

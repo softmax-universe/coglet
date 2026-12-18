@@ -88,6 +88,15 @@ def rust_args(quarantine, only=False):
     return ['--exact', *[arg for ident in ids for arg in ('--skip', ident)]]
 
 
+def nextest_filter(quarantine):
+    """Nextest filterset excluding quarantined Rust tests. Emits `all()` when empty."""
+    ids = [entry['id'] for entry in quarantine['rust']]
+    if not ids:
+        return 'all()'
+    expr = ' | '.join(f'test(={ident})' for ident in ids)
+    return f'not ({expr})'
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--file', type=Path, default=DEFAULT)
@@ -97,6 +106,7 @@ def main(argv=None):
     check.add_argument('--today', type=datetime.date.fromisoformat, default=datetime.date.today())
     args_cmd = commands.add_parser('rust-args')
     args_cmd.add_argument('--only', action='store_true')
+    commands.add_parser('nextest-filter')
     unmatched_cmd = commands.add_parser('rust-unmatched')
     unmatched_cmd.add_argument('--listing', type=Path, required=True)
     args = parser.parse_args(argv)
@@ -110,6 +120,9 @@ def main(argv=None):
         return 1
     if args.command == 'rust-args':
         print('\n'.join(rust_args(quarantine, args.only)))  # one argument per line
+        return 0
+    if args.command == 'nextest-filter':
+        print(nextest_filter(quarantine))
         return 0
     if args.command == 'rust-unmatched':
         missing = rust_unmatched(quarantine, args.listing.read_text())

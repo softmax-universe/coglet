@@ -74,11 +74,11 @@ fn native_mapping_accounts_for_launch_delay_and_refuses_reboot_rollback_and_stal
     s.runtime_continuous_at_sample_us = Some(sample - 100_000);
     let c = Clocks::new(&s).unwrap();
     assert!(c.now().work.logical_us.unwrap() >= s.runtime_epoch_at_start_us + 100_000);
-    let old_sample = sample - 61_000_000;
     let expired = Clocks {
+        lifetime: Duration::from_secs(1),
         native: Some(NativeEpoch {
             boot: epoch.boot,
-            continuous: old_sample,
+            continuous: sample.saturating_sub(2_000_000),
         }),
         ..c
     };

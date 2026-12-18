@@ -38,8 +38,13 @@ esac
 # Xcode runs helper phases concurrently. The hub, browser and router binaries
 # share a Cargo package but use different feature sets; Cargo may prune another
 # invocation's top-level outputs after releasing its build lock. Give each
-# helper its own output directory through validation and lipo packaging.
-export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$target_dir}/softmax-helpers/$binary"
+# helper its own output directory by default, unless a sequential CI prebuild
+# opts into a shared target directory via SOFTMAX_SHARED_CARGO_TARGET_DIR=1.
+if [[ "${SOFTMAX_SHARED_CARGO_TARGET_DIR:-0}" == "1" ]]; then
+  export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$target_dir}"
+else
+  export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$target_dir}/softmax-helpers/$binary"
+fi
 export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-14.0}"
 # shellcheck source=helper-build-common.sh
 source "$script_dir/helper-build-common.sh"

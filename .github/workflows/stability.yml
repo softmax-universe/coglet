@@ -71,7 +71,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    uses: ./.github/workflows/conformance.yml
+    uses: ./.github/workflows/conformance-deep.yml
     with:
       # workflow_dispatch can preserve numeric inputs as strings; workflow_call
       # strictly validates the callee's number type before creating any jobs.
