@@ -95,6 +95,15 @@ final class FaceHost: ObservableObject {
         shell?.runtime.cancelOutput(); demo = true; demoStart = ProcessInfo.processInfo.systemUptime
     }
     func stopDemo() { demo = false; driver.reset() }
+    /// Option key-down: show `.listening` on the first rendered frame, before
+    /// audio start completes. A failed start fires onTalkChange ->
+    /// updateFromShell(), which resets the driver to `.idle` with voiceStatus.
+    func primeListening() {
+        if demo { stopDemo() }
+        guard !speech.active else { return }
+        voiceStatus = nil
+        driver.setState(.listening(level: 0))
+    }
     func updateFromShell() {
         guard let shell else { return }
         switch shell.talkState {
