@@ -51,7 +51,8 @@ final class RuntimeSpeechPlaybackTests: XCTestCase {
         device.renderedFrames = 144_000
         for _ in 0..<100 where device.scheduled < 16 { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertEqual(device.scheduled, 16)
-        device.renderedFrames = 384_000; device.callbacks.last?()
+        device.renderedFrames = 384_000
+        for callback in device.callbacks { callback() }
         XCTAssertTrue(completed)
         player.stop()
     }
