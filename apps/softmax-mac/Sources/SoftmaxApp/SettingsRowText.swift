@@ -18,13 +18,13 @@ enum SettingsTypography {
     // Fractional (13.5 pt) and 12 pt text failed the native contrast audit in CI
     // run 50184809661 even with 7:1+ ink. Whole 13/14 pt sizes passed the
     // isolated raster matrix (see native-verification); never exempt the audit.
-    static let secondaryWeight: Font.Weight = .medium
+    static let secondaryWeight: Font.Weight = .semibold
     // Shared with the native calibration: a short substitute does not exercise
     // the multiline footer that the full Settings audit actually samples.
     static let voicePrivacyNotice = "Default system input uses voice processing and echo cancellation. Selecting a cloud voice permits sending push-to-talk audio to that provider. Provider keys stay on the hub. A failed cloud route falls back to on-device speech or text, never another cloud provider."
     static func secondaryInk(_ scheme: ColorScheme) -> Color {
         scheme == .dark
-            ? Color(.sRGB, red: 166/255, green: 173/255, blue: 200/255, opacity: 1)
+            ? Color(.sRGB, red: 232/255, green: 235/255, blue: 245/255, opacity: 1)
             : Color(.sRGB, red: 82/255, green: 88/255, blue: 107/255, opacity: 1)
     }
 }
@@ -149,6 +149,7 @@ struct SettingsBodyText: ViewModifier {
             content
                 .font(.system(size: SoftmaxDesignTokens.fontBody * scale, weight: .medium))
                 .foregroundColor(scheme == .dark ? SoftmaxDesignTokens.Dark.ink : SoftmaxDesignTokens.Light.ink)
+                .modifier(SettingsTextPixelAlignment())
         } else {
             content
         }
