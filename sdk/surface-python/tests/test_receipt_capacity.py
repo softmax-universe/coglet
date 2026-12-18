@@ -125,3 +125,15 @@ def test_default_bound_and_validation(tmp_path):
     for bad in (0, -1, True, 1.5, None):
         with pytest.raises(ValueError, match='max_receipts'):
             Surface(SURFACE, {COGLET}, tmp_path / 'x.db', create=True, stop=lambda: None, max_receipts=bad)
+
+
+def test_retained_receipts_are_not_read_again_on_every_tick(tmp_path):
+    surface, _ = capped(tmp_path, 10, deferred=True)
+    fill(surface)
+    read = []
+    surface.db.set_trace_callback(lambda sql: 'FROM actions' in sql and read.append(sql))
+    assert [aid for _, aid, _ in surface._pending()] == [cid(1)]
+    surface.tick()
+    assert read == []
+    surface.db.set_trace_callback(None)
+    surface.close()

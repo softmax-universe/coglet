@@ -256,6 +256,9 @@ def is_skip_safe(suite: str, path: str) -> bool:
         return True
 
     if suite == "rust":
+        # The AIDE adapter is Python, and its native check runs a compiled guest.
+        if path.startswith("surfaces/aide/"):
+            return False
         # Standalone non-Rust product/SDK trees outside the Cargo workspace.
         return path.startswith((
             "apps/softmax-mac/",
@@ -304,7 +307,9 @@ def is_skip_safe(suite: str, path: str) -> bool:
         ))
 
     if suite == "python":
-        # Runs sdk/surface-python, sim, and tools/visualizer (which builds cogletd).
+        if path.startswith("surfaces/aide/"):
+            return False
+        # Runs sdk/surface-python, sim, surfaces/aide and tools/visualizer (which builds cogletd).
         return path.startswith((
             "apps/softmax-mac/",
             "surfaces/",

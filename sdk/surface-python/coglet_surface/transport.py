@@ -140,6 +140,11 @@ class UnixListener:
 
     def accept(self):
         peer, _ = self.socket.accept()
+        return self.authenticate(peer, self.uid, self.pid)
+
+    @staticmethod
+    def authenticate(peer, runtime_uid, runtime_pid=None):
+        """Check a connected peer's kernel credentials, on either end of the link. Closes a wrong one."""
         try:
             if sys.platform.startswith('linux'):
                 pid, uid, _ = struct.unpack('3i', peer.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
@@ -165,7 +170,7 @@ class UnixListener:
                 uid, pid = native_uid.value, None
             else:
                 raise PermissionError('OS peer credentials unavailable')
-            if uid != self.uid or (self.pid is not None and pid != self.pid):
+            if uid != runtime_uid or (runtime_pid is not None and pid != runtime_pid):
                 raise PermissionError('unauthenticated runtime peer')
             return peer
         except BaseException:
@@ -190,6 +195,9 @@ def serve(surface, read_fd, write_fd, *, hello_id=None, configured=None, poll=No
     pending = Output()
     pending.append(surface.open(hello_id), surface.revocation)
     parser = Frames()
+    # Read, but waiting for room to write what they cause. Reading goes on meanwhile: a runtime
+    # that is blocked writing to us does not read what we write to it.
+    received = deque()
     was_ready = False
     blocked_since = None
     # Borrow socket descriptors only; stdio/pipe adapters still use read EOF.
@@ -217,6 +225,7 @@ def serve(surface, read_fd, write_fd, *, hello_id=None, configured=None, poll=No
         while True:
             if ended():
                 return
+            surface.backlog = len(pending.frames)
             if poll:
                 poll()
             if ended():
@@ -232,7 +241,7 @@ def serve(surface, read_fd, write_fd, *, hello_id=None, configured=None, poll=No
                     raise ProtocolError('blocked peer output')
             else:
                 blocked_since = None
-            readable, writable, _ = select.select([read_fd], [write_fd] if pending else [], [], .01)
+            readable, writable, _ = select.select([read_fd] if len(received) < 4096 else [], [write_fd] if pending else [], [], .01)
             if writable:
                 if ended():
                     return
@@ -251,14 +260,18 @@ def serve(surface, read_fd, write_fd, *, hello_id=None, configured=None, poll=No
                 if not data:
                     parser.eof()
                     return
-                for raw in parser.feed(data):
-                    if ended():
-                        return
-                    surface.receive(raw)
-                    if surface.state == 'ready' and not was_ready:
-                        was_ready = True
-                        if configured:
-                            configured()
+                frames = parser.feed(data)
+                if frames:  # The peer is alive, even if its health has to wait its turn below.
+                    surface.last_received = surface.now()
+                received.extend(frames)
+            while received and len(pending.frames) + len(surface.queue) < 64:
+                if ended():
+                    return
+                surface.receive(received.popleft())
+                if surface.state == 'ready' and not was_ready:
+                    was_ready = True
+                    if configured:
+                        configured()
     finally:
         try:
             surface.disconnect()

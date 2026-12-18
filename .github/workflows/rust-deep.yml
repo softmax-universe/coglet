@@ -542,6 +542,8 @@ jobs:
           bash tests/m1/run.sh
       - name: Sandbox worlds through cogletd and independent WAMR replay
         run: bash sim/check-native.sh
+      - name: An AIDE 2 app and a compiled coglet through cogletd
+        run: bash surfaces/aide/check-native.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
