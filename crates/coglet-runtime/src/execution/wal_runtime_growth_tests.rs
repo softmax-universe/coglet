@@ -80,3 +80,90 @@ fn receiver_runtime_250_steps_with_multimegabyte_code() {
     let reopened = RuntimeService::open(&path, &setup, 512).unwrap();
     assert_eq!(reopened.records().len(), 250);
 }
+
+// Measurement for the staged-inbox amplification issue; prints, asserts nothing
+// about the limit. Run with `-- --ignored --nocapture staged_inbox_rows`.
+#[test]
+#[ignore = "measurement: staged inbox rows cost the whole inbox file per row"]
+fn staged_inbox_rows_materialized_cost() {
+    let cases: Value =
+        serde_json::from_str(include_str!("../../../../conformance/abi/cases.json")).unwrap();
+    let setup = cases
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "no-effects")
+        .unwrap()["steps"][0]["send"]
+        .clone();
+    let hub = format!("hub:{}", "1".repeat(64));
+    let now = setup["inputs"]["logical_time"].as_u64().unwrap();
+    let size = |service: &RuntimeService| {
+        crate::cbor_size(&serde_json::to_value(&service.state).unwrap()).unwrap()
+    };
+    // Stage `rows` 60 KiB messages with no step in between; stop at a refusal.
+    let stage = |service: &mut RuntimeService, first: u64, rows: u64| -> u64 {
+        for row in first..first + rows {
+            let event = json!({"source":hub,"kind":"test.message","seq":row,"logical_time":now,
+                "payload":{"text":"x".repeat(60 * 1024)},"correlation_id":format!("{row:032x}")});
+            let mut next = service.state.clone();
+            RuntimeService::stage_inbox(
+                &mut next,
+                event,
+                now,
+                "hub.inbox",
+                &hub,
+                &json!(format!("{row:032x}")),
+            )
+            .unwrap();
+            let value = serde_json::to_value(&next).unwrap();
+            if let Err(error) = service.store.commit(&value, None) {
+                println!("  row {} refused: {error}", row - first + 1);
+                return row - first;
+            }
+            service.state = next;
+        }
+        rows
+    };
+    let step = |service: &mut RuntimeService| {
+        service
+            .run_next(
+                &setup["inputs"],
+                &mut MockEngine::new(setup["guest_script"].clone()),
+            )
+            .map(|result| result.map(|r| r["journal"]["status"].clone()))
+    };
+    for (prior, rows) in [
+        (0u64, 8u64),
+        (0, 16),
+        (0, 18),
+        (0, 19),
+        (0, 40),
+        (16, 4),
+        (16, 7),
+        (16, 40),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state.wal");
+        let mut service = RuntimeService::open(&path, &setup, 512).unwrap();
+        if prior > 0 {
+            assert_eq!(stage(&mut service, 0, prior), prior);
+            step(&mut service).unwrap().unwrap();
+        }
+        let inbox = service
+            .state
+            .runtime
+            .files
+            .files()
+            .get("/data/inbox.jsonl")
+            .map_or(0, |hex| hex.len() / 2);
+        let wal = std::fs::metadata(&path).unwrap().len();
+        println!("committed inbox {inbox} bytes, staging {rows} rows:");
+        let staged = stage(&mut service, prior, rows);
+        println!(
+            "  staged {staged}: state={} wal+={}",
+            size(&service),
+            std::fs::metadata(&path).unwrap().len() - wal
+        );
+        println!("  next step: {:?}", step(&mut service));
+    }
+}
