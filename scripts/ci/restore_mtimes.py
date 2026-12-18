@@ -62,6 +62,25 @@ def main(argv: list[str]) -> int:
                 pass
         new[rel] = [digest, st.st_mtime]
 
+    # Also restore parent directory mtimes to max(child mtimes) bottom-up so
+    # `cargo:rerun-if-changed=<dir>` (e.g. coglet-engine-wamr/build.rs `native`)
+    # does not trigger a full C/workspace rebuild on every fresh checkout.
+    dir_mtimes: dict[Path, float] = {}
+    for rel, entry in new.items():
+        mt = float(entry[1])
+        parent = Path(rel).parent
+        while parent != Path(".") and str(parent):
+            prev_mt = dir_mtimes.get(parent)
+            if prev_mt is None or mt > prev_mt:
+                dir_mtimes[parent] = mt
+            parent = parent.parent
+    for d in sorted(dir_mtimes, key=lambda x: len(x.parts), reverse=True):
+        try:
+            mt = dir_mtimes[d]
+            os.utime(d, (mt, mt))
+        except OSError:
+            pass
+
     try:
         cache_path.parent.mkdir(parents=True, exist_ok=True)
         tmp = cache_path.with_suffix(".tmp")
