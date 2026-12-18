@@ -25,24 +25,18 @@ struct MacOSAutomationSettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("macOS automation").modifier(SettingsRowText()).softmaxFont(SoftmaxDesignTokens.fontBody, weight: .semibold)
-            Toggle(isOn: $drive) {
-                Text("Supervised Drive").modifier(SettingsBodyText())
+            SettingsRow(title: "Supervised Drive", subtitle: "Step through another app with approval; Escape stops.") {
+                Toggle("Supervised Drive", isOn: $drive).labelsHidden().toggleStyle(.switch)
+                    .onChange(of: drive) { _, enabled in policy.stepEnabled = enabled }
+                    .nativeAutomationSetting(id: "settings.connectedapps.macos.supervised_drive", registry: registry,
+                        role: "toggle", label: "Supervised Drive", verbs: ["toggle"], failure: failure)
             }
-                .onChange(of: drive) { _, enabled in policy.stepEnabled = enabled }
-                .nativeAutomationSetting(id: "settings.connectedapps.macos.supervised_drive", registry: registry,
-                    role: "toggle", label: "Supervised Drive", verbs: ["toggle"], failure: failure)
-            if drive {
-                Text("Bring the target app to the front before requesting a step. Each step asks for approval. Press Escape to stop.").modifier(SettingsRowText())
-                    .softmaxFont(SoftmaxDesignTokens.fontBody, weight: .medium)
+            SettingsRow(title: "Finder window counts", subtitle: "Allow reading window counts by name.") {
+                Toggle("Allow Finder window counts by name", isOn: $finder).labelsHidden().toggleStyle(.switch)
+                    .onChange(of: finder) { _, enabled in policy.templateEnabled = enabled }
+                    .nativeAutomationSetting(id: "settings.connectedapps.macos.finder_window_counts", registry: registry,
+                        role: "toggle", label: "Allow Finder window counts by name", verbs: ["toggle"], failure: failure)
             }
-            Toggle(isOn: $finder) {
-                Text("Allow Finder window counts by name").modifier(SettingsBodyText())
-            }
-                .onChange(of: finder) { _, enabled in policy.templateEnabled = enabled }
-                .nativeAutomationSetting(id: "settings.connectedapps.macos.finder_window_counts", registry: registry,
-                    role: "toggle", label: "Allow Finder window counts by name", verbs: ["toggle"], failure: failure)
-            Text("Shortcuts are unavailable until their immutable workflow effects can be reviewed. Existing name allowlists do not authorize execution.").modifier(SettingsRowText())
-                .softmaxFont(SoftmaxDesignTokens.fontBody, weight: .medium)
         }
         // Use opaque token ink for the native contrast audit of the policy copy.
         .softmaxFont(SoftmaxDesignTokens.fontBody)

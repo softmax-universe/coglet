@@ -64,9 +64,9 @@ class SettingsTypographyTests(unittest.TestCase):
 
     def test_permission_labels_use_pixel_aligned_body_text(self):
         source = (APP / 'PermissionsSettings.swift').read_text()
-        for label in ('Microphone', 'Input Monitoring', 'Accessibility', 'Screen Recording'):
-            self.assertIn(f'Text("{label}").modifier(SettingsBodyText())', source)
-        self.assertNotIn('Text("Accessibility").modifier(SettingsRowText())', source)
+        # Titles flow through SettingsRow (pixel-aligned body text) from the guided plan.
+        self.assertIn('SettingsRow(title: permission.title, subtitle: subtitle(permission))', source)
+        self.assertNotIn('.modifier(SettingsRowText())', source)
 
     def test_inline_switches_omit_detached_labels_and_keep_accessible_press(self):
         controls = (ROOT / 'Surface/Sources/SoftmaxAppSurface/SwiftUIRegistration.swift').read_text()

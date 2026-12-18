@@ -16,7 +16,12 @@ struct RuntimeSettings: View {
             Button {
                 expanded.toggle()
             } label: {
-                Label("Runtime & logs", systemImage: expanded ? "chevron.down" : "chevron.right")
+                HStack {
+                    Label("Runtime & logs", systemImage: expanded ? "chevron.down" : "chevron.right")
+                    Spacer()
+                    StatusPill(title: host.state == .running ? "Running" : "Stopped",
+                               tone: host.state == .running ? .good : .neutral)
+                }
             }
             .buttonStyle(.borderless)
             .accessibilityValue(expanded ? "Expanded" : "Collapsed")

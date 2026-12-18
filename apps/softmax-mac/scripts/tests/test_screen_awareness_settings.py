@@ -21,11 +21,15 @@ class ScreenAwarenessSettingsTests(unittest.TestCase):
         self.assertIn("await adapter.requestUserOptInPermission()", view)
         self.assertIn("await adapter.setCaptureEnabled(false)", view)
         self.assertNotIn("UserDefaults", view)
-        self.assertEqual(view.count("guard permitsPermissionRequests"), 2)
+        self.assertEqual(view.count("guard permitsPermissionRequests"), 1)
         self.assertLess(view.index("guard permitsPermissionRequests"), view.index("requestUserOptInPermission()"))
         self.assertNotIn(".task {", view)
-        self.assertIn("until the runtime session ends", view)
-        self.assertIn("After restarting the runtime or relaunching Softmax, enable again here.", view)
+        # Switch state is observed from the adapter, so teardown flips it off.
+        self.assertIn("captureEnabledUpdates()", view)
+        self.assertIn(".task(id: ObjectIdentifier(adapter))", view)
+        self.assertIn("Allow on-demand screen capture", view)
+        adapter = (APP / "Screen/ScreenCaptureAdapter.swift").read_text()
+        self.assertIn("didSet { if oldValue != captureEnabled { publishCaptureEnabled() } }", adapter)
 
     def test_overlay_team_readback_requests_signing_information(self):
         source = (APP / "Overlay/OverlayWorkerSupervisor.swift").read_text()

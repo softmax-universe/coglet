@@ -36,7 +36,10 @@ public actor ScreenCaptureAdapter {
     private let clock: any ScreenMonotonicClock
     private let privateWindowPolicy: PrivateWindowPolicy
 
-    private var captureEnabled: Bool
+    private var captureEnabled: Bool {
+        didSet { if oldValue != captureEnabled { publishCaptureEnabled() } }
+    }
+    private var captureObservers: [UUID: AsyncStream<Bool>.Continuation] = [:]
     private var observedTCCGranted: Bool
     private var revocationGeneration: UInt64 = 0
     private var captureTimestampsByCoglet: [String: [UInt64]] = [:]
@@ -75,6 +78,26 @@ public actor ScreenCaptureAdapter {
 
     public func isCaptureEnabled() -> Bool {
         captureEnabled
+    }
+
+    /// Live capture-policy state for UI: yields the current value immediately, then
+    /// every change (including runtime teardown / session close). Read-only; it
+    /// cannot enable capture.
+    public func captureEnabledUpdates() -> AsyncStream<Bool> {
+        let id = UUID()
+        let (stream, continuation) = AsyncStream<Bool>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        captureObservers[id] = continuation
+        continuation.yield(captureEnabled)
+        continuation.onTermination = { [weak self] _ in
+            Task { await self?.removeCaptureObserver(id) }
+        }
+        return stream
+    }
+
+    private func removeCaptureObserver(_ id: UUID) { captureObservers[id] = nil }
+
+    private func publishCaptureEnabled() {
+        for continuation in captureObservers.values { continuation.yield(captureEnabled) }
     }
 
     /// Explicit user opt-in entry point (e.g. enabling Screen awareness in Settings).

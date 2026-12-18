@@ -368,15 +368,12 @@ struct SettingsView: View {
             HubSettings(model: model)
         }
         Section("Connected Apps") {
-            Text("Choose which apps Softmax may connect to. Nothing is connected until you turn it on here, and every submit, purchase, upload or similar action still asks you first.").modifier(SettingsRowText())
             BrowserSettingsView(service: model.browserService, registry: model.appControls, failure: model.appControlFailure)
-            BrowserWorkSettingsView(shell: model)
+        }
+        Section("macOS automation") {
             MacOSAutomationSettings(registry: model.appControls, failure: model.appControlFailure)
         }
-        Section("MCP") {
-            MCPSettings(owner: model.mcpSettings)
-        }
-        Section("Advanced") {
+        Section("Advanced & Developer") {
             RuntimeSettings(host: model.runtime, openLogs: model.openRuntimeLogs, restart: {
                 #if SOFTMAX_TEST_HOST
                 // Isolated UI proofs never start the installed runtime.
@@ -386,7 +383,23 @@ struct SettingsView: View {
                 model.ptt.cancel(); model.recognizer.cancel()
                 Task { await model.runtime.restart() }
             }, registry: model.appControls, failure: model.appControlFailure)
+            AdvancedDisclosure(title: "Local MCP servers", pill: model.mcpSettings.enabled ? "Active" : "Off",
+                tone: model.mcpSettings.enabled ? .good : .neutral, id: "settings.connections.mcp_disclosure",
+                registry: model.appControls, failure: model.appControlFailure) {
+                MCPSettings(owner: model.mcpSettings)
+            }
+            AdvancedDisclosure(title: "Signed browser-work session", pill: browserWorkPill.0,
+                tone: browserWorkPill.1, id: "settings.connections.browser_work_disclosure",
+                registry: model.appControls, failure: model.appControlFailure) {
+                BrowserWorkSettingsView(shell: model)
+            }
         }
+    }
+
+    private var browserWorkPill: (String, StatusPill.Tone) {
+        guard let owner = model.realtimeVoice?.browserWork else { return ("Off", .neutral) }
+        if owner.busy { return ("Running", .good) }
+        return owner.selected ? ("Selected", .neutral) : ("Off", .neutral)
     }
 }
 
