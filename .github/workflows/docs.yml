@@ -15,8 +15,10 @@ concurrency:
 jobs:
   docs:
     runs-on: blacksmith-8vcpu-ubuntu-2404
-    timeout-minutes: 15
+    timeout-minutes: 3
     steps:
+      - name: Record job start time for <60s CI budget
+        run: echo "CI_JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
@@ -125,4 +127,7 @@ jobs:
           python3 scripts/ci/test_native_workspace.py -v
           python3 scripts/ci/test_private_foundation.py -v
           python3 -m unittest discover -s scripts/ci -p 'test_softmax_mac*.py' -v
+          python3 scripts/ci/test_ci_budget.py -v
           python3 apps/softmax-mac/Tests/test_mcp_packaging.py -v
+      - name: Enforce <60s CI budget
+        run: python3 scripts/ci/check_ci_budget.py --job docs --budget 60

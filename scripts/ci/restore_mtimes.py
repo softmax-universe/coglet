@@ -38,6 +38,7 @@ def main(argv: list[str]) -> int:
 
     new: dict[str, list] = {}
     restored = 0
+    lock_restored = False
     for rel in files:
         p = Path(rel)
         if p.is_symlink() or not p.is_file():
@@ -54,6 +55,8 @@ def main(argv: list[str]) -> int:
                 os.utime(p, (mtime, mtime))
                 new[rel] = [digest, mtime]
                 restored += 1
+                if rel == "Cargo.lock":
+                    lock_restored = True
                 continue
             except OSError:
                 pass
@@ -66,7 +69,15 @@ def main(argv: list[str]) -> int:
         tmp.replace(cache_path)
     except OSError:
         pass
-    print(f"restore_mtimes: restored {restored}/{len(new)} tracked files ({cache_path})")
+    is_cold = "0" if (restored > 0 and lock_restored) else "1"
+    gh_env = os.environ.get("GITHUB_ENV")
+    if gh_env:
+        try:
+            with open(gh_env, "a", encoding="utf-8") as fh:
+                fh.write(f"CI_CACHE_IS_COLD={is_cold}\n")
+        except OSError:
+            pass
+    print(f"restore_mtimes: restored {restored}/{len(new)} tracked files ({cache_path}, cold={is_cold})")
     return 0
 
 

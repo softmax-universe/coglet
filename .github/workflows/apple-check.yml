@@ -13,8 +13,10 @@ concurrency:
 jobs:
   apple-check:
     runs-on: blacksmith-16vcpu-ubuntu-2404
-    timeout-minutes: 15
+    timeout-minutes: 3
     steps:
+      - name: Record job start time for <60s CI budget
+        run: echo "CI_JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
@@ -64,3 +66,5 @@ jobs:
       - name: Type-check workspace crates for aarch64-apple-darwin (fast unified mode)
         if: steps.paths.outputs.run == 'true'
         run: scripts/ci/apple-check aarch64-apple-darwin --fast
+      - name: Enforce <60s CI budget
+        run: python3 scripts/ci/check_ci_budget.py --job apple-check --budget 60 --cold-budget 120 --is-cold "${CI_CACHE_IS_COLD:-0}"

@@ -15,8 +15,10 @@ concurrency:
 jobs:
   python:
     runs-on: blacksmith-8vcpu-ubuntu-2404
-    timeout-minutes: 15
+    timeout-minutes: 3
     steps:
+      - name: Record job start time for <60s CI budget
+        run: echo "CI_JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
@@ -43,3 +45,5 @@ jobs:
           p2=$!
           wait "$p1"
           wait "$p2"
+      - name: Enforce <60s CI budget
+        run: python3 scripts/ci/check_ci_budget.py --job python --budget 60
