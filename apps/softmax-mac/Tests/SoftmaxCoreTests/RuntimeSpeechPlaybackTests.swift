@@ -32,6 +32,29 @@ import FaceMac
     func stop() -> [PCMFrame] { [] }
 }
 final class RuntimeSpeechPlaybackTests: XCTestCase {
+    @MainActor func testStreamingBackpressureBeyondTwelveSecondsDrainsAndRestartsFeeder() async throws {
+        let ptt = PushToTalk(keys: BridgeKeys(), audio: BridgeCapture())
+        let device = BridgeTestDevice()
+        let player = RuntimeSpeechPlayback(session: FacePlaybackSession(ptt: ptt, speech: FaceSpeechSink(device: device)), synthesis: BridgeTestSynthesis())
+        let second = PCMFrame(samples: Array(repeating: 0.1, count: 24_000), sampleRate: 24_000, timestamp: 0)
+        var completed = false
+        player.enqueueAudio(frames: Array(repeating: second, count: 14), stream: "long", chunk: 0, seq: 0, finalAudio: false, final: false) { _ in completed = true }
+        XCTAssertEqual(device.scheduled, 10)
+        // Keep native capacity full beyond the old ten-second retry deadline.
+        try await Task.sleep(for: .milliseconds(12_100))
+        XCTAssertFalse(completed)
+        device.renderedFrames = 96_000
+        for _ in 0..<100 where device.scheduled < 14 { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(device.scheduled, 14)
+        try await Task.sleep(for: .milliseconds(50)) // exhausted feeder must be cleared
+        player.enqueueAudio(frames: Array(repeating: second, count: 2), stream: "long", chunk: 0, seq: 1, finalAudio: true, final: true) { XCTFail($0 ?? "unexpected continuation callback") }
+        device.renderedFrames = 144_000
+        for _ in 0..<100 where device.scheduled < 16 { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(device.scheduled, 16)
+        device.renderedFrames = 384_000; device.callbacks.last?()
+        XCTAssertTrue(completed)
+        player.stop()
+    }
     @MainActor func testNewCaptureInStreamGapFencesDelayedChunk() throws {
         let keys = BridgeKeys(); let ptt = PushToTalk(keys: keys, audio: BridgeCapture())
         ptt.permissions = .init(microphone: .granted, inputMonitoring: .granted); ptt.start()
@@ -105,15 +128,15 @@ final class RuntimeSpeechPlaybackTests: XCTestCase {
         player.enqueue(text: "gap", stream: "a", chunk: 1, final: false) { results.append($0) }
         XCTAssertEqual(results, ["conflict"])
         results = []
-        for chunk in 0..<16 { player.enqueue(text: "chunk", stream: "a", chunk: UInt64(chunk), final: false) { results.append($0) } }
+        for chunk in 0..<64 { player.enqueue(text: "chunk", stream: "a", chunk: UInt64(chunk), final: false) { results.append($0) } }
         XCTAssertEqual(synth.completions.count, 1)
-        player.enqueue(text: "full", stream: "a", chunk: 16, final: false) { results.append($0) }
+        player.enqueue(text: "full", stream: "a", chunk: 64, final: false) { results.append($0) }
         XCTAssertEqual(results, ["resource_exhausted"])
         synth.completions[0](.failure(LocalSpeechSynthesisError.unavailable))
-        XCTAssertEqual(results.count, 17)
+        XCTAssertEqual(results.count, 65)
         XCTAssertEqual(results[1], "unavailable")
-        XCTAssertEqual(results.dropFirst(2).compactMap { $0 }, Array(repeating: "cancelled", count: 15))
-        player.enqueue(text: "reuse", stream: "a", chunk: 16, final: true) { results.append($0) }
+        XCTAssertEqual(results.dropFirst(2).compactMap { $0 }, Array(repeating: "cancelled", count: 63))
+        player.enqueue(text: "reuse", stream: "a", chunk: 64, final: true) { results.append($0) }
         XCTAssertEqual(results.last!, "conflict")
     }
     @MainActor func testNativeQueueBackpressureRetainsUnscheduledPCM() async throws {

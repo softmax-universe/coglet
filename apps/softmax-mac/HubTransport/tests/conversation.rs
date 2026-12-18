@@ -244,3 +244,101 @@ async fn bridge_command_pairing_and_real_http_companion_roundtrip() {
         http.await.unwrap(); drop(connection); device.close().await; child.kill().await.unwrap();
     }).await.unwrap();
 }
+#[tokio::test]
+async fn v2_negotiation_audio_and_v1_fence() {
+    for version in [1, 2] {
+        let router = endpoint().await;
+        let device = endpoint().await;
+        let server = router.clone(); let pin = device.id();
+        let serving = tokio::spawn(async move {
+            let c = server.accept().await.unwrap().await.unwrap();
+            let (mut send, mut recv, selected) = conversation::accept_versioned(&c, pin).await.unwrap();
+            assert_eq!(selected, version);
+            conversation::read(&mut recv).await.unwrap();
+            conversation::write(&mut send, &Message::SpeechAudio { turn_id: "audio".into(), chunk: 0, seq: 0, pcm: "AAA=".into(), final_audio: true, final_chunk: false }).await.unwrap();
+            conversation::write(&mut send, &Message::TurnDone { turn_id: "audio".into() }).await.unwrap();
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        });
+        let mut c = Conversation::connect_offering(&device, router.addr(), if version == 1 { &[1] } else { &conversation::OFFER }).await.unwrap();
+        assert_eq!(c.version, version);
+        conversation::write(&mut c.send, &Message::ConversationTurn { turn_id: "audio".into(), text: "hi".into(), source: Source::Text }).await.unwrap();
+        if version == 1 { assert_eq!(c.next().await, None); }
+        else {
+            assert!(matches!(c.next().await, Some(Message::SpeechAudio { seq: 0, .. })));
+            assert_eq!(c.next().await, Some(Message::TurnDone { turn_id: "audio".into() }));
+        }
+        serving.await.unwrap(); device.close().await; router.close().await;
+    }
+}
+
+#[tokio::test]
+async fn pcm_streams_before_eof_and_falls_back_without_replay() {
+    use tokio::io::AsyncReadExt;
+    tokio::time::timeout(Duration::from_secs(20), async {
+        // Header gating, 503, wrong MIME and empty EOF retain text synthesis.
+        for mode in ["pcm", "503", "mime", "empty", "no-header", "odd", "truncated"] {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let base = format!("http://{}", listener.local_addr().unwrap());
+            let (release, until_audio) = tokio::sync::oneshot::channel();
+            let http = tokio::spawn(async move {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut head = Vec::new();
+                while !head.ends_with(b"\r\n\r\n") { head.push(stream.read_u8().await.unwrap()); }
+                assert!(String::from_utf8(head).unwrap().contains("x-softmax-conversation-version: 2"));
+                let header = if mode == "no-header" { "" } else { "x-softmax-tts: pcm\r\n" };
+                stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n{header}Connection: close\r\n\r\n").as_bytes()).await.unwrap();
+                let (mut chat, _) = listener.accept().await.unwrap();
+                let mut head = Vec::new();
+                while !head.ends_with(b"\r\n\r\n") { head.push(chat.read_u8().await.unwrap()); }
+                let head = String::from_utf8(head).unwrap();
+                let n: usize = head.lines().find_map(|l| l.to_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse().unwrap())).unwrap();
+                chat.read_exact(&mut vec![0; n]).await.unwrap();
+                chat.write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n").await.unwrap();
+                let speech = Message::SpeechReply { turn_id: "pcm".into(), text: "answer".into(), chunk: 0, final_chunk: false };
+                stream.write_all(format!("data: {}\n\n", serde_json::to_string(&speech).unwrap()).as_bytes()).await.unwrap();
+                if mode != "no-header" {
+                    let (mut tts, _) = listener.accept().await.unwrap();
+                    let mut head = Vec::new();
+                    while !head.ends_with(b"\r\n\r\n") { head.push(tts.read_u8().await.unwrap()); }
+                    let head = String::from_utf8(head).unwrap();
+                    assert!(head.starts_with("POST /api/voice/tts "));
+                    let n: usize = head.lines().find_map(|l| l.to_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse().unwrap())).unwrap();
+                    let mut body = vec![0; n]; tts.read_exact(&mut body).await.unwrap();
+                    assert_eq!(serde_json::from_slice::<Value>(&body).unwrap(), json!({"text":"answer","format":"pcm"}));
+                    let status = if mode == "503" { "503 Unavailable" } else { "200 OK" };
+                    let mime = if mode == "mime" { "audio/wav" } else { "audio/pcm" };
+                    tts.write_all(format!("HTTP/1.1 {status}\r\nContent-Type: {mime}\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n").as_bytes()).await.unwrap();
+                    if matches!(mode, "pcm" | "odd" | "truncated") {
+                        tts.write_all(b"960\r\n").await.unwrap();
+                        tts.write_all(&vec![0; 2400]).await.unwrap();
+                        tts.write_all(b"\r\n").await.unwrap();
+                        // EOF is impossible until the peer observes the first slice.
+                        until_audio.await.unwrap();
+                        if mode == "odd" { tts.write_all(b"1\r\nx\r\n").await.unwrap(); }
+                    }
+                    if mode != "truncated" { tts.write_all(b"0\r\n\r\n").await.ok(); }
+                }
+                stream.write_all(b"data: {\"type\":\"turn_done\",\"turn_id\":\"pcm\"}\n\n").await.ok();
+            });
+            let router = endpoint().await; let device = endpoint().await;
+            let server = router.clone(); let pin = device.id();
+            let serving = tokio::spawn(async move {
+                let c = server.accept().await.unwrap().await.unwrap();
+                companion::serve(c, pin, &base).await.ok();
+            });
+            let mut c = Conversation::connect_offering(&device, router.addr(), &conversation::OFFER).await.unwrap();
+            conversation::write(&mut c.send, &Message::ConversationTurn { turn_id: "pcm".into(), text: "question".into(), source: Source::Text }).await.unwrap();
+            if matches!(mode, "pcm" | "odd" | "truncated") {
+                let Some(Message::SpeechAudio { pcm, seq: 0, final_audio: false, final_chunk: false, .. }) = c.next().await else { panic!("missing pre-EOF audio for {mode}") };
+                assert_eq!(pcm, "A".repeat(3200)); release.send(()).unwrap();
+                if mode == "pcm" { assert!(matches!(c.next().await, Some(Message::SpeechAudio { seq: 1, final_audio: true, .. }))); }
+                else { assert!(matches!(c.next().await, Some(Message::ConversationError { .. }))); }
+            } else {
+                drop(release);
+                assert!(matches!(c.next().await, Some(Message::SpeechReply { .. })));
+            }
+            if !matches!(mode, "odd" | "truncated") { assert!(matches!(c.next().await, Some(Message::TurnDone { .. }))); }
+            http.await.unwrap(); drop(c); serving.abort(); device.close().await; router.close().await;
+        }
+    }).await.unwrap();
+}

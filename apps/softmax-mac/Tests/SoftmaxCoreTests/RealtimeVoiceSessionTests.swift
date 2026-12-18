@@ -41,6 +41,29 @@ import FoundationNetworking
         XCTFail("provider setup did not install its deterministic socket callback")
     }
 
+    func testLocalFallbackCancelsAdmissionDeadlineWhileHeldAndAfterRelease() async throws {
+        let harness = SessionSocketHarness()
+        let voice = RealtimeVoiceSession(manager: RealtimeSessionManager(preferred: .openaiRealtime,
+            tokens: FakeTokens(result: .failure(URLError(.notConnectedToInternet)))), sockets: harness.make)
+        voice.requiresSessionAdmission = true
+        var reasons: [String] = [], fallbacks = 0, warmFailed = false
+        voice.onRoute = { _, reason in if let reason { reasons.append(reason) } }
+        voice.onWarmFailed = { warmFailed = true }
+        voice.onFallback = { _ in fallbacks += 1 }
+        voice.begin(operation: 1)
+        voice.liveFrame(frames()[0], operation: 1)
+        for _ in 0..<1000 where !warmFailed { await Task.yield() }
+        XCTAssertTrue(warmFailed)
+        XCTAssertEqual(harness.requests, 0)
+        // Remain held past admission timeout: local/companion routing must not be retired.
+        try await Task.sleep(for: .milliseconds(10_100))
+        XCTAssertFalse(reasons.contains("session_admission_unavailable"))
+        voice.submit(utterance())
+        XCTAssertEqual(fallbacks, 1)
+        XCTAssertFalse(reasons.contains("session_admission_unavailable"))
+        voice.close()
+    }
+
     func testReadyProviderCannotReceiveAudioUntilSDKAdmittedSessionOpen() async {
         let h = SessionSocketHarness(), voice = session(h)
         voice.requiresSessionAdmission = true

@@ -94,6 +94,8 @@ import FoundationNetworking
             guard generation == current, !Task.isCancelled else { return }
             connecting = nil; route = decision.route
             guard let token = decision.token else {
+                admissionDeadline?.cancel(); admissionDeadline = nil
+                liveStopped = true; liveBuffer = []
                 let completion = openCompletion; openCompletion = nil; admittedSession = nil; completion?(false)
                 onRoute?(route, decision.reason); onWarmFailed?(); finishPendingLocally(); return
             }
@@ -363,6 +365,7 @@ import FoundationNetworking
         else if hadSubmitted { onTurnFinished?() }
     }
     private func finishPendingLocally() {
+        admissionDeadline?.cancel(); admissionDeadline = nil
         guard let pending else { return }; self.pending = nil; turn = nil
         onFallback?(pending)
     }

@@ -8,7 +8,10 @@ use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 pub const ALPN: &[u8] = b"softmax/conversation/1";
-pub const VERSION: u32 = 1;
+pub const VERSION_V1: u32 = 1;
+pub const VERSION_V2: u32 = 2;
+pub const VERSION: u32 = VERSION_V1;
+pub const OFFER: [u32; 2] = [VERSION_V1, VERSION_V2];
 pub const MAX_FRAME: usize = 16384;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -34,6 +37,15 @@ pub enum Message {
         chunk: u32,
         final_chunk: bool,
     },
+    SpeechAudio {
+        turn_id: String,
+        chunk: u32,
+        seq: u32,
+        pcm: String,
+        final_audio: bool,
+        final_chunk: bool,
+    },
+    TurnDone { turn_id: String },
     FaceMood {
         turn_id: String,
         name: String,
@@ -60,7 +72,15 @@ impl Message {
         };
         match self {
             Self::Hello { versions } => !versions.is_empty() && versions.len() <= 8,
-            Self::Selected { version } => *version == VERSION,
+            Self::Selected { version } => matches!(*version, VERSION_V1 | VERSION_V2),
+            Self::TurnDone { turn_id } => id(turn_id),
+            Self::SpeechAudio { turn_id, chunk, seq, pcm, final_audio, final_chunk } => {
+                id(turn_id) && *chunk < 64 && *seq < 4096 && pcm.len() <= 6400
+                    && pcm.len() % 4 == 0
+                    && pcm.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='))
+                    && (!pcm.is_empty() || (*seq > 0 && *final_audio))
+                    && (!final_chunk || *final_audio)
+            },
             Self::ConversationTurn { text, turn_id, .. } => {
                 id(turn_id) && !text.trim().is_empty() && text.len() <= 4096
             }
@@ -116,6 +136,7 @@ pub async fn write<W: tokio::io::AsyncWrite + Unpin>(w: &mut W, message: &Messag
 }
 
 pub struct Conversation {
+    pub version: u32,
     pub connection: Connection,
     pub send: SendStream,
     events: tokio::sync::mpsc::Receiver<Message>,
@@ -129,28 +150,34 @@ impl Drop for Conversation {
 }
 impl Conversation {
     pub async fn connect(endpoint: &Endpoint, addr: EndpointAddr) -> Result<Self> {
+        Self::connect_offering(endpoint, addr, &[VERSION_V1]).await
+    }
+    pub async fn connect_offering(endpoint: &Endpoint, addr: EndpointAddr, versions: &[u32]) -> Result<Self> {
         tokio::time::timeout(std::time::Duration::from_secs(3), async {
             let connection = endpoint.connect(addr, ALPN).await?;
             let (mut send, mut recv) = connection.open_bi().await?;
             write(
                 &mut send,
                 &Message::Hello {
-                    versions: vec![VERSION],
+                    versions: versions.to_vec(),
                 },
             )
             .await?;
-            if read(&mut recv).await? != (Message::Selected { version: VERSION }) {
-                return Err("conversation negotiation refused".into());
-            }
+            let version = match read(&mut recv).await? {
+                Message::Selected { version } if versions.contains(&version) => version,
+                _ => return Err("conversation negotiation refused".into()),
+            };
             let (tx, events) = tokio::sync::mpsc::channel(16);
             let reader = tokio::spawn(async move {
                 while let Ok(event) = read(&mut recv).await {
+                    if version < VERSION_V2 && matches!(event, Message::SpeechAudio { .. } | Message::TurnDone { .. }) { break; }
                     if tx.send(event).await.is_err() {
                         break;
                     }
                 }
             });
             Ok(Self {
+                version,
                 connection,
                 send,
                 events,
@@ -181,4 +208,23 @@ pub async fn accept(
         Ok((send, recv))
     })
     .await?
+}
+/// Versioned companion endpoint, retaining the same authenticated peer fence.
+pub async fn accept_versioned(
+    connection: &Connection,
+    device: iroh::EndpointId,
+) -> Result<(SendStream, RecvStream, u32)> {
+    if connection.remote_id() != device {
+        return Err("unpaired conversation peer".into());
+    }
+    tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        let (mut send, mut recv) = connection.accept_bi().await?;
+        let version = match read(&mut recv).await? {
+            Message::Hello { versions } if versions.contains(&VERSION_V2) => VERSION_V2,
+            Message::Hello { versions } if versions.contains(&VERSION_V1) => VERSION_V1,
+            _ => return Err("conversation negotiation refused".into()),
+        };
+        write(&mut send, &Message::Selected { version }).await?;
+        Ok((send, recv, version))
+    }).await?
 }

@@ -8,7 +8,8 @@ import Glibc
 /// Bundled real-iroh transport. Secrets only cross anonymous pipes.
 @MainActor
 public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink {
-    public private(set) var conversationSupported = false
+    public private(set) var conversationVersion = 0
+    public var conversationSupported: Bool { (1...2).contains(conversationVersion) }
     public var onConversation: ((HubConversationEvent) -> Void)?
     private var activeTurn: String?
     private let executable: URL
@@ -108,6 +109,20 @@ public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink
                       let chunk = object["chunk"] as? UInt64, chunk < 64,
                       let final = object["final_chunk"] as? Bool else { failConversation(); return }
                 onConversation?(.speech(turn: turn, text: text, chunk: chunk, final: final))
+            case "speech_audio":
+                guard conversationVersion >= 2,
+                      let chunk = object["chunk"] as? UInt64, chunk < 64,
+                      let seq = object["seq"] as? UInt64, seq < 4096,
+                      let finalAudio = object["final_audio"] as? Bool,
+                      let finalChunk = object["final_chunk"] as? Bool, (!finalChunk || finalAudio),
+                      let encoded = object["pcm"] as? String, encoded.utf8.count <= 6400,
+                      let data = Data(base64Encoded: encoded), data.count <= 4800, data.count % 2 == 0,
+                      !data.isEmpty || (seq > 0 && finalAudio) else { failConversation(); return }
+                let frames = RealtimePCMEncoder.decode(data, rate: 24_000)
+                onConversation?(.audio(turn: turn, frames: frames, chunk: chunk, seq: seq, finalAudio: finalAudio, final: finalChunk))
+            case "turn_done":
+                guard conversationVersion >= 2 else { failConversation(); return }
+                activeTurn = nil; onConversation?(.turnDone(turn: turn))
             case "face_mood":
                 guard let name = object["name"] as? String, name.utf8.count <= 64,
                       let intensity = object["intensity"] as? Int, (0...1000).contains(intensity),
@@ -122,12 +137,14 @@ public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink
         case "ready":
             guard let device = object["device"] as? String, HubPairing.isHex(device) else { deliver(.failed, generation: current); return }
             event = .ready(device: device)
-        case "connected": conversationSupported = object["conversation_version"] as? Int == 1; event = .connected
+        case "connected":
+            let version = object["conversation_version"] as? Int ?? 0
+            conversationVersion = (1...2).contains(version) ? version : 0; event = .connected
         case "offline": event = .offline
         default: event = .failed
         }
         if case .offline = event {
-            conversationSupported = false; failConversation()
+            conversationVersion = 0; failConversation()
             for id in Array(tokenRequests.keys) { finishToken(id: id, result: .failure(HubError.unavailable)) }
         }
         deliver(event, generation: current)
@@ -190,10 +207,10 @@ public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink
         try send(["type": "conversation_cancel", "turn_id": turnID])
     }
     /// Close only the current QUIC connection; retain endpoint identity for recovery.
-    public func disconnect() throws { conversationSupported = false; failConversation(); try send([:]) }
+    public func disconnect() throws { conversationVersion = 0; failConversation(); try send([:]) }
     public func stop() {
         generation &+= 1
-        conversationSupported = false; failConversation()
+        conversationVersion = 0; failConversation()
         for id in Array(tokenRequests.keys) { finishToken(id: id, result: .failure(HubError.unavailable)) }
         callback = nil; reader?.cancel(); reader = nil
         try? input?.close(); input = nil

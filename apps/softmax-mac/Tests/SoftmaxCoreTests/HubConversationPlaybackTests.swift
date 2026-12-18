@@ -14,6 +14,64 @@ import FaceMac
     func stop() -> [PCMFrame] { [] }
 }
 final class HubConversationPlaybackTests: XCTestCase {
+    @MainActor func testStreamingMixedFallbackAndTurnDoneUseOneQueue() {
+        let ptt = PushToTalk(keys: ConversationKeys(), audio: ConversationCapture())
+        let synth = BridgeTestSynthesis(), device = BridgeTestDevice()
+        let player = RuntimeSpeechPlayback(session: FacePlaybackSession(ptt: ptt, speech: FaceSpeechSink(device: device)), synthesis: synth)
+        let conversation = HubConversationPlayback(speech: player, driver: LocalFaceDriver())
+        var failures = 0; conversation.onFailure = { failures += 1 }
+        let frame = PCMFrame(samples: [0.1], sampleRate: 24_000, timestamp: 0)
+        conversation.begin("pcm")
+        conversation.receive(.audio(turn: "pcm", frames: [frame], chunk: 0, seq: 0, finalAudio: false, final: false))
+        XCTAssertEqual(device.scheduled, 1, "plays before EOF")
+        device.renderedFrames = 1; device.callbacks[0]()
+        conversation.receive(.audio(turn: "pcm", frames: [], chunk: 0, seq: 1, finalAudio: true, final: false))
+        conversation.receive(.speech(turn: "pcm", text: "fallback", chunk: 1, final: false))
+        conversation.receive(.audio(turn: "pcm", frames: [frame], chunk: 2, seq: 0, finalAudio: true, final: false))
+        conversation.receive(.turnDone(turn: "pcm"))
+        XCTAssertEqual(synth.completions.count, 1)
+        synth.completions[0](.success([frame]))
+        device.renderedFrames += 1; device.callbacks[1]()
+        XCTAssertEqual(device.scheduled, 3)
+        device.renderedFrames += 1; device.callbacks[2]()
+        XCTAssertEqual(failures, 0)
+        conversation.begin("successor")
+        conversation.receive(.speech(turn: "successor", text: "new", chunk: 0, final: true))
+        XCTAssertEqual(synth.completions.count, 2)
+        conversation.stop()
+    }
+    @MainActor func testMidChunkStopResetsSequenceAndFinalContinuationClosesStream() {
+        let ptt = PushToTalk(keys: ConversationKeys(), audio: ConversationCapture())
+        let synth = BridgeTestSynthesis(), device = BridgeTestDevice()
+        let player = RuntimeSpeechPlayback(session: FacePlaybackSession(ptt: ptt, speech: FaceSpeechSink(device: device)), synthesis: synth)
+        let conversation = HubConversationPlayback(speech: player, driver: LocalFaceDriver())
+        var failures = 0; conversation.onFailure = { failures += 1 }
+        let frame = PCMFrame(samples: [0.1], sampleRate: 24_000, timestamp: 0)
+        conversation.begin("old")
+        conversation.receive(.audio(turn: "old", frames: [frame], chunk: 0, seq: 0, finalAudio: false, final: false))
+        conversation.stop(); conversation.begin("new")
+        conversation.receive(.audio(turn: "new", frames: [frame], chunk: 0, seq: 0, finalAudio: false, final: false))
+        conversation.receive(.audio(turn: "new", frames: [], chunk: 0, seq: 1, finalAudio: true, final: true))
+        device.renderedFrames = 1; device.callbacks[1]()
+        var error: String?
+        player.enqueue(text: "independent successor", stream: "third", chunk: 0, final: true) { error = $0 }
+        XCTAssertNil(error); XCTAssertEqual(synth.completions.count, 1)
+        XCTAssertEqual(failures, 0)
+        conversation.stop()
+    }
+    @MainActor func testTurnDoneAndTextFenceUnclosedAudio() {
+        for endWithText in [true, false] {
+            let ptt = PushToTalk(keys: ConversationKeys(), audio: ConversationCapture())
+            let player = RuntimeSpeechPlayback(session: FacePlaybackSession(ptt: ptt, speech: FaceSpeechSink(device: BridgeTestDevice())), synthesis: BridgeTestSynthesis())
+            let conversation = HubConversationPlayback(speech: player, driver: LocalFaceDriver())
+            var failures = 0; conversation.onFailure = { failures += 1 }
+            conversation.begin("open")
+            conversation.receive(.audio(turn: "open", frames: [PCMFrame(samples: [0], sampleRate: 24_000, timestamp: 0)], chunk: 0, seq: 0, finalAudio: false, final: false))
+            if endWithText { conversation.receive(.speech(turn: "open", text: "bad", chunk: 1, final: true)) }
+            else { conversation.receive(.turnDone(turn: "open")) }
+            XCTAssertEqual(failures, 1); XCTAssertNil(conversation.turn)
+        }
+    }
     @MainActor func testFullBurstDrainsOneAtATimeAndCancellationDiscardsBuffer() {
         let ptt = PushToTalk(keys: ConversationKeys(), audio: ConversationCapture())
         let synth = BridgeTestSynthesis(), device = BridgeTestDevice()

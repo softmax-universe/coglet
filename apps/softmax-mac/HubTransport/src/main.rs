@@ -4,7 +4,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use softmax_hub_link::{
     Result, connect_link,
-    conversation::{Conversation, Message, write},
+    conversation::{self, Conversation, Message, write},
     endpoint,
 };
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -85,14 +85,14 @@ async fn run() -> Result<()> {
             (Err(_), Some(invite)) => connect_link(&device, addr.clone(), Some(invite)).await,
             (other, _) => other,
         };
-        let mut conversation = Conversation::connect(&device, addr).await.ok();
+        let mut conversation = Conversation::connect_offering(&device, addr, &conversation::OFFER).await.ok();
         let link = result.ok();
         if link.is_none() && conversation.is_none() {
             emit(json!({"state":"offline"})).await?;
             continue;
         }
         emit(
-            json!({"state":"connected", "conversation_version": conversation.as_ref().map(|_| 1)}),
+            json!({"state":"connected", "conversation_version": conversation.as_ref().map(|c| c.version)}),
         )
         .await?;
         let mut active: Option<String> = None;
@@ -107,12 +107,12 @@ async fn run() -> Result<()> {
                 } => {
                     let Some(event) = event else { break; };
                     let id = match &event {
-                        Message::SpeechReply { turn_id, .. } | Message::FaceMood { turn_id, .. } | Message::ConversationError { turn_id } => turn_id,
+                        Message::SpeechAudio { turn_id, .. } | Message::TurnDone { turn_id } | Message::SpeechReply { turn_id, .. } | Message::FaceMood { turn_id, .. } | Message::ConversationError { turn_id } => turn_id,
                         _ => break,
                     };
                     if active.as_ref() == Some(id) {
                         emit(serde_json::to_value(&event)?).await?;
-                        if matches!(event, Message::ConversationError { .. }) { active = None; }
+                        if matches!(event, Message::ConversationError { .. } | Message::TurnDone { .. }) { active = None; }
                     }
                 },
                 command = incoming.recv() => {
