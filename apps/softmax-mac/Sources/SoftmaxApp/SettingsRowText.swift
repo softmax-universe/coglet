@@ -13,10 +13,11 @@ extension EnvironmentValues {
 /// Opaque secondary ink, shared by row subtitles and section footers. Both
 /// colors exceed WCAG AA on the corresponding Settings surface at 1x.
 enum SettingsTypography {
-    static let labelSize: CGFloat = 13.5
-    static let subtitleSize: CGFloat = 12
-    // 12 pt regular is raster-sensitive in the native contrast audit even at
-    // 7:1 (see native-verification); medium weight passes the same pixels.
+    static let labelSize: CGFloat = 14
+    static let subtitleSize: CGFloat = 13
+    // Fractional (13.5 pt) and 12 pt text failed the native contrast audit in CI
+    // run 50184809661 even with 7:1+ ink. Whole 13/14 pt sizes passed the
+    // isolated raster matrix (see native-verification); never exempt the audit.
     static let secondaryWeight: Font.Weight = .medium
     // Shared with the native calibration: a short substitute does not exercise
     // the multiline footer that the full Settings audit actually samples.

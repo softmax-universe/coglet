@@ -30,8 +30,8 @@ class SettingsTypographyTests(unittest.TestCase):
     def test_compact_leaf_typography_and_reusable_inline_row(self):
         source = (APP / 'SettingsRowText.swift').read_text()
         self.assertNotIn('18 * scale', source)
-        self.assertIn('labelSize: CGFloat = 13.5', source)
-        self.assertIn('subtitleSize: CGFloat = 12', source)
+        self.assertIn('labelSize: CGFloat = 14', source)
+        self.assertIn('subtitleSize: CGFloat = 13', source)
         row = source.split('struct SettingsRow<', 1)[1].split('struct SettingsSectionFooter', 1)[0]
         for component in ('HStack', 'VStack', 'Text(title)', 'Text(subtitle)', 'control()'):
             self.assertIn(component, row)
