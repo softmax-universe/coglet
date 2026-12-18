@@ -7,6 +7,58 @@ import XCTest
 
 final class SoftmaxStatusMenuTests: XCTestCase {
     @MainActor
+    func testStatusItemAutosavesAndSeedsFirstRunPosition() throws {
+        try withPositionDefaults { defaults in
+            let owner = makeStatusMenu(testing: false, defaults: defaults)
+            defer { owner.removeSnapshotStatusItem() }
+            XCTAssertEqual(owner.statusItem.autosaveName, "SoftmaxStatus")
+            XCTAssertTrue(owner.statusItem.isVisible)
+            XCTAssertEqual(defaults.object(forKey: "NSStatusItem Preferred Position SoftmaxStatus") as? Int, 0)
+        }
+    }
+
+    @MainActor
+    func testStatusItemPreservesUserSavedPosition() throws {
+        try withPositionDefaults { defaults in
+            let key = "NSStatusItem Preferred Position SoftmaxStatus"
+            defaults.set(420, forKey: key)
+            let owner = makeStatusMenu(testing: false, defaults: defaults)
+            defer { owner.removeSnapshotStatusItem() }
+            XCTAssertEqual(defaults.object(forKey: key) as? Int, 420)
+        }
+    }
+
+    @MainActor
+    func testTestingStatusItemDoesNotMutatePositionDefaults() throws {
+        try withPositionDefaults { defaults in
+            let key = "NSStatusItem Preferred Position SoftmaxStatus"
+            for position in [nil, 420] as [Int?] {
+                defaults.set(position, forKey: key)
+                let before = defaults.dictionaryRepresentation()
+                let owner = makeStatusMenu(testing: true, defaults: defaults)
+                XCTAssertEqual(owner.statusItem.autosaveName, "SoftmaxStatus")
+                XCTAssertEqual(defaults.dictionaryRepresentation() as NSDictionary, before as NSDictionary)
+                owner.removeSnapshotStatusItem()
+            }
+        }
+    }
+
+    @MainActor
+    private func makeStatusMenu(testing: Bool, defaults: UserDefaults) -> SoftmaxStatusMenu {
+        SoftmaxStatusMenu(model: ShellModel(testing: testing), summonCoglet: {},
+            settings: {}, about: {}, quit: {}, searchCommands: {}, dismissOverlay: {}, defaults: defaults)
+    }
+
+    @MainActor
+    private func withPositionDefaults(_ test: (UserDefaults) -> Void) throws {
+        let suite = "SoftmaxStatusMenuTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        test(defaults)
+    }
+
+
+    @MainActor
     func testReopenSummonsOnlyWhenNoWindowsAreVisibleOutsideTesting() {
         for testing in [false, true] {
             let delegate = AppDelegate(model: ShellModel(testing: testing))
