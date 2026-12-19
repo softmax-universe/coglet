@@ -8,10 +8,10 @@ use std::path::PathBuf;
 
 const FAMILIES: [(&str, usize); 5] = [
     ("screen", 5),
-    ("overlay", 12),
+    ("overlay", 13),
     ("browser", 11), // ADR-0049: browser.eval is not a permitted operation.
     ("mcp", 5),
-    ("macos", 4),
+    ("macos", 5),
 ];
 
 fn dir() -> PathBuf {
