@@ -2,7 +2,13 @@ import Foundation
 import FaceMac
 
 public enum ConversationSource: String, Sendable { case voice, text }
+public struct HubPresenceBadge: Equatable, Sendable {
+    public let symbol: String
+    public let label: String
+    public init(symbol: String, label: String) { self.symbol = symbol; self.label = label }
+}
 public enum HubConversationEvent: Sendable {
+    case presenceUpdate(revision: UInt64, activeApp: String, badge: HubPresenceBadge?)
     case speech(turn: String, text: String, chunk: UInt64, final: Bool)
     /// Conversation v2: streamed 24 kHz mono PCM for one speech chunk (`seq` is contiguous from 0).
     case audio(turn: String, chunk: UInt64, seq: UInt64, frames: [PCMFrame], finalAudio: Bool, final: Bool)
@@ -15,6 +21,23 @@ public enum HubConversationEvent: Sendable {
     var onConversation: ((HubConversationEvent) -> Void)? { get set }
     func conversationTurn(text: String, turnID: String, source: ConversationSource) throws
     func conversationCancel(turnID: String) throws
+    func foregroundChanged(_ snapshot: ForegroundSnapshot) throws
+    func conversationTurn(text: String, turnID: String, source: ConversationSource, focusSeq: UInt64?) throws
+}
+public extension ConversationHubLink {
+    func foregroundChanged(_ snapshot: ForegroundSnapshot) throws {}
+    func conversationTurn(text: String, turnID: String, source: ConversationSource, focusSeq: UInt64?) throws {
+        try conversationTurn(text: text, turnID: turnID, source: source)
+    }
+}
+public struct ForegroundSnapshot: Equatable, Sendable {
+    public let seq: UInt64
+    public let appBundleID: String
+    public let appName: String
+    public let executableName: String
+    public init(seq: UInt64, appBundleID: String, appName: String, executableName: String) {
+        self.seq = seq; self.appBundleID = appBundleID; self.appName = appName; self.executableName = executableName
+    }
 }
 
 /// Correlates output with the current turn (user-initiated or hub-initiated "proactive");
@@ -70,6 +93,7 @@ public enum HubConversationEvent: Sendable {
     }
     public func receive(_ event: HubConversationEvent) {
         switch event {
+        case .presenceUpdate: return
         case .speech(let id, let text, let chunk, let end):
             guard admit(id, opening: chunk == 0) else { return }
             guard !final, openAudioChunk == nil, chunk == next, chunk < 64, !text.isEmpty, text.utf8.count <= 4096 else { fail(); return }
