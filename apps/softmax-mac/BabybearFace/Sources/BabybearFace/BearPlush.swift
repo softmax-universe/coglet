@@ -116,9 +116,13 @@ extension BearFaceRig {
     private static func drawClayForeheadBadge(_ h: GraphicsContext, _ s: BearShot,
                                               _ badge: BearForeheadBadge, tint: BearForm.Tint? = nil) {
         var stage = h
-        if let tint { addTint(&stage, tint) }
+        if let tint { addTint(&stage, tint, clay: true) }
         if s.paw > 0.01 {
-            let paw = ellipse(s.fxx(s.pawX), 112 - 30 * s.paw + s.pawY, 32, 26)
+            // Invert BearClay.metal's toLocal yaw (orthographic camera, z = -0.75).
+            let sx = max(s.scaleX, 0.2)
+            let x = cos(s.yaw) * s.pawX - 75 * sin(s.yaw) / sx
+            let rx = hypot(32 * cos(s.yaw), 26 * sin(s.yaw) / sx)
+            let paw = ellipse(x, 112 - 30 * s.paw + s.pawY, rx, 26)
             stage.clip(to: paw, options: .inverse)
         }
         drawForeheadBadge(stage, s, badge)
@@ -174,13 +178,14 @@ extension BearFaceRig {
     }
 
     /// The form's tint (the board's CSS filter) as GraphicsContext filters.
-    static func addTint(_ g: inout GraphicsContext, _ t: BearForm.Tint) {
+    static func addTint(_ g: inout GraphicsContext, _ t: BearForm.Tint, clay: Bool = false) {
         if t.isIdentity { return }
         if t.grayscale != 0 { g.addFilter(.grayscale(t.grayscale)) }
         if t.saturate != 1 { g.addFilter(.saturation(t.saturate)) }
         if t.hue != 0 { g.addFilter(.hueRotation(.degrees(t.hue))) }
         if t.contrast != 1 { g.addFilter(.contrast(t.contrast)) }
-        if t.brightness < 1 { g.addFilter(.colorMultiply(Color(white: t.brightness))) }
+        if clay { g.addFilter(.brightness(t.brightness - 1)) }
+        else if t.brightness < 1 { g.addFilter(.colorMultiply(Color(white: t.brightness))) }
         else if t.brightness > 1 { g.addFilter(.brightness(t.brightness - 1)) }
     }
 

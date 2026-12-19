@@ -82,11 +82,19 @@ final class BabybearFaceTests: XCTestCase {
             let context = try XCTUnwrap(CGContext(data: buffer.baseAddress, width: 360, height: 360,
                 bitsPerComponent: 8, bytesPerRow: 360 * 4, space: CGColorSpaceCreateDeviceRGB(),
                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-            // Normalize row order so region assertions use top-left design coordinates.
-            context.translateBy(x: 0, y: 360); context.scaleBy(x: 1, y: -1)
+            // CGImage rows already use the rendered image's top-left order.
             context.draw(image, in: CGRect(x: 0, y: 0, width: 360, height: 360))
         }
         return bytes
+    }
+
+    @MainActor
+    func testRasterRowConvention() throws {
+        let image = try badgeRaster(Canvas { context, _ in
+            context.fill(Path(CGRect(x: 160, y: 110, width: 40, height: 40)), with: .color(.white))
+        })
+        XCTAssertGreaterThan(image[(130 * 360 + 180) * 4 + 3], 0)
+        XCTAssertEqual(image[(230 * 360 + 180) * 4 + 3], 0)
     }
 
     private func foreheadDelta(_ a: [UInt8], _ b: [UInt8]) -> Int {
