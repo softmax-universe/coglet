@@ -1,6 +1,7 @@
 import XCTest
 import SwiftUI
 import CoreGraphics
+import AppKit
 @testable import BabybearFace
 
 final class BabybearFaceTests: XCTestCase {
@@ -72,16 +73,19 @@ final class BabybearFaceTests: XCTestCase {
 
     @MainActor
     private func badgeRaster<V: View>(_ view: V) throws -> [UInt8] {
+        _ = NSApplication.shared
         let renderer = ImageRenderer(content: view.frame(width: 360, height: 360))
         renderer.scale = 1
         let image = try XCTUnwrap(renderer.cgImage)
         var bytes = [UInt8](repeating: 0, count: 360 * 360 * 4)
-        let context = try XCTUnwrap(CGContext(data: &bytes, width: 360, height: 360,
-            bitsPerComponent: 8, bytesPerRow: 360 * 4, space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-        // Normalize row order so region assertions use top-left design coordinates.
-        context.translateBy(x: 0, y: 360); context.scaleBy(x: 1, y: -1)
-        context.draw(image, in: CGRect(x: 0, y: 0, width: 360, height: 360))
+        try bytes.withUnsafeMutableBytes { buffer in
+            let context = try XCTUnwrap(CGContext(data: buffer.baseAddress, width: 360, height: 360,
+                bitsPerComponent: 8, bytesPerRow: 360 * 4, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            // Normalize row order so region assertions use top-left design coordinates.
+            context.translateBy(x: 0, y: 360); context.scaleBy(x: 1, y: -1)
+            context.draw(image, in: CGRect(x: 0, y: 0, width: 360, height: 360))
+        }
         return bytes
     }
 
