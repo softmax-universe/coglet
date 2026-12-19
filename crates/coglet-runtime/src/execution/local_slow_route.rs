@@ -106,6 +106,8 @@ impl RuntimeService {
         if let Some(scope) = forwarded {
             slow.attach_task_scope(scope)?;
         }
+        // Stamped under the service lock; see `stage_inbox`.
+        let now = now.max(self.state.runtime.time);
         let mut origin = self.state.clone();
         let terminal = json!({"source":action["coglet"],"kind":"action.outcome",
             "seq":source.next_source_seq,"logical_time":now,"correlation_id":action["correlation_id"],

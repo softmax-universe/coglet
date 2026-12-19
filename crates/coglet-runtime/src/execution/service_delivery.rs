@@ -371,9 +371,8 @@ impl RuntimeService {
         if self.state.runtime.unresolved_attempt.is_some() {
             return Err("timers deferred until attempt reconciliation".into());
         }
-        if now < self.state.runtime.time {
-            return Err("runtime clock rollback".into());
-        }
+        // Stamped under the service lock; see `stage_inbox`.
+        let now = now.max(self.state.runtime.time);
         let mut next = self.state.clone();
         let mut due: Vec<_> = next
             .runtime
