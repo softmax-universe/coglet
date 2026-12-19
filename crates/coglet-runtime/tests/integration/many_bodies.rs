@@ -914,3 +914,103 @@ fn full_ingress_preserves_dispatch_receipt_and_isolated_drain_progress() {
     );
     assert!(c.memory(&cog(26)).is_err());
 }
+#[test]
+fn long_lived_composition_retains_bounded_journals_below_the_wal_limit() {
+    // Each runtime record carries full file snapshots (hundreds of KiB). The
+    // composition used to retain every one, so sequential builds across two
+    // bodies exhausted the 64 MiB materialized-state budget with
+    // `resource_exhausted: materialized WAL state too large`.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("long.wal");
+    // Independent installed identities avoid the process-lifetime body/WAL
+    // ownership fence used by the other composition tests. A realistic static
+    // guest file makes the old full-record accumulation exceed 65 MB without
+    // changing MAX_PARCELS or any live assignment/replay fences.
+    let mut installation = json!({"config": config(), "setups": {
+        cog(1): dispatcher().initial,
+        cog(6): worker(6).initial,
+        cog(7): worker(7).initial,
+    }})
+    .to_string();
+    for n in 1..=7 {
+        installation = installation.replace(&cog(n), &cog(n + 40));
+        installation = installation.replace(&body(n), &body(n + 40));
+    }
+    let mut installation: Value = serde_json::from_str(&installation).unwrap();
+    for setup in installation["setups"].as_object_mut().unwrap().values_mut() {
+        for (path, bytes) in setup["initial_files"].as_object_mut().unwrap() {
+            if path.ends_with(".json") {
+                let mut raw =
+                    String::from_utf8(hex::decode(bytes.as_str().unwrap()).unwrap()).unwrap();
+                for n in 1..=7 {
+                    raw = raw.replace(&cog(n), &cog(n + 40));
+                    raw = raw.replace(&body(n), &body(n + 40));
+                }
+                *bytes = json!(hex::encode(raw));
+            }
+        }
+        setup["initial_files"]["/code/static.bin"] = json!("ab".repeat(256 * 1024));
+    }
+    let config: coglet_runtime::many_bodies::Config =
+        serde_json::from_value(installation["config"].clone()).unwrap();
+    let setups: std::collections::BTreeMap<String, Value> =
+        serde_json::from_value(installation["setups"].clone()).unwrap();
+    let mut c =
+        coglet_runtime::many_bodies::Composition::open(&path, config.clone(), setups.clone())
+            .unwrap();
+    let mut active = ActiveBodies::new();
+    for n in 46..=47 {
+        let gate = coglet_runtime::OutputGate::new_closed();
+        gate.enable().unwrap();
+        c.bind_output(&body(n), gate).unwrap();
+    }
+    let mut steps = 0usize;
+    for round in 0..CYCLES {
+        c.submit(vec![
+            parcel(&format!("long-a-{round}"), 0),
+            parcel(&format!("long-b-{round}"), 1),
+        ])
+        .unwrap();
+        pump(&mut c);
+        publish_all(&mut c, &mut active);
+        let issued: Vec<_> = c
+            .commands()
+            .iter()
+            .filter(|c| {
+                active
+                    .get(&c.body)
+                    .is_some_and(|a| a.action["id"] == c.action["id"])
+            })
+            .cloned()
+            .collect();
+        assert_eq!(issued.len(), 2, "round {round}");
+        for cmd in &issued {
+            acknowledge(&mut c, cmd, Outcome::Completed, &mut active);
+        }
+        pump(&mut c);
+        steps += 1;
+        assert!(c.journals().len() <= 256);
+    }
+    assert_eq!(steps, CYCLES);
+    let before = c.memory(&cog(43)).unwrap().to_vec();
+    assert_eq!(before.len(), 2 * CYCLES);
+    assert_eq!(c.journals().len(), 256, "exercise oldest-summary eviction");
+    assert!(c.journals().iter().all(|r| {
+        r["journal"].get("input_files").is_none()
+            && r["journal"].get("output_files").is_none()
+            && r["journal"].get("failure").is_none()
+            && r["journal"].get("logs").is_none()
+    }));
+    let summaries = c.journals().to_vec();
+    let wal = std::fs::metadata(&path).unwrap().len();
+    assert!(wal < 64 * 1024 * 1024, "WAL grew to {wal} bytes");
+    drop(c);
+    // Recovery from the bounded WAL reproduces the same shared memory.
+    let reopened = coglet_runtime::many_bodies::Composition::open(&path, config, setups).unwrap();
+    assert_eq!(reopened.memory(&cog(43)).unwrap(), before);
+    assert_eq!(reopened.journals(), summaries);
+    assert!(reopened.next_target().is_none());
+    eprintln!("long-lived WAL bytes after {CYCLES} rounds: {wal}");
+}
+// Stays under MAX_PARCELS / 2 bodies so only WAL retention is exercised.
+const CYCLES: usize = 40;

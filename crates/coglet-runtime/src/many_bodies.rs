@@ -87,6 +87,49 @@ struct State {
 // Keep this in the same transactional inbox so routing never commits partially.
 const INTERNAL_INBOX_LIMIT: usize = MAX_PARCELS + MAX_WORKERS;
 
+// The composition WAL retains a bounded, compacted audit trail of runtime
+// records. Full records (snapshots, events, actions) are never retained here:
+// each Member's Runtime already owns its live ABI chain/state, and the WAL
+// frame must stay far below the materialized-state limit however many wakes a
+// long-lived composition processes. Oldest summaries are evicted first.
+const JOURNAL_RETENTION: usize = 256;
+
+/// Reduce a runtime step result to a fixed-shape summary (hash chain links,
+/// status and counts); idempotent so legacy full records compact on reopen.
+fn compact_journal(record: &Value) -> Value {
+    let j = &record["journal"];
+    let mut out = serde_json::Map::new();
+    for k in [
+        "version",
+        "trace_id",
+        "coglet",
+        "step",
+        "logical_time",
+        "previous",
+        "before_hash",
+        "input_hash",
+        "output_hash",
+        "record_hash",
+        "status",
+    ] {
+        if !j[k].is_null() {
+            out.insert(k.into(), j[k].clone());
+        }
+    }
+    // Failure messages and profile details are guest-controlled and unbounded:
+    // status plus the fixed hash chain is the retained audit trail.
+    for k in ["events", "actions", "timers", "llm_requests"] {
+        if let Some(n) = j[k]
+            .as_array()
+            .map(Vec::len)
+            .or_else(|| j[format!("{k}_len")].as_u64().map(|n| n as usize))
+        {
+            out.insert(format!("{k}_len"), json!(n));
+        }
+    }
+    json!({"state_hash":record["state_hash"],"record_hash":record["record_hash"],"journal":out})
+}
+
 // Immutable process-lifetime body-to-WAL bindings complement the adapter gate.
 // Dropping an unresolved owner permits only the SAME WAL to recover, never a
 // competing composition. Cross-process custody remains the supervisor's job.
@@ -201,6 +244,10 @@ impl Composition {
             if state.config != config || state.setups != setups {
                 return Err("composition installation changed".into());
             }
+            let mut state = state;
+            let excess = state.journals.len().saturating_sub(JOURNAL_RETENTION);
+            state.journals.drain(..excess);
+            state.journals = state.journals.iter().map(compact_journal).collect();
             state
         } else {
             let state = State {
@@ -307,7 +354,11 @@ impl Composition {
         }
         // Each guest retains its ABI chain; the outer WAL is the composition's
         // atomic transaction, including routing and memory effects.
-        next.journals.push(record);
+        next.journals.push(compact_journal(&record));
+        if next.journals.len() > JOURNAL_RETENTION {
+            let excess = next.journals.len() - JOURNAL_RETENTION;
+            next.journals.drain(..excess);
+        }
         self.commit(next)?;
         Ok(true)
     }
@@ -557,6 +608,8 @@ impl Composition {
         }
         Ok(&self.state.memory)
     }
+    /// Bounded compacted summaries (newest last) of the most recent runtime
+    /// records; see `JOURNAL_RETENTION`. Full records are not retained.
     pub fn journals(&self) -> &[Value] {
         &self.state.journals
     }
