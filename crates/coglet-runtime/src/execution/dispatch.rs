@@ -350,6 +350,9 @@ impl RuntimeService {
         actor: &str,
         original_id: &Value,
     ) -> Result<()> {
+        let original = next;
+        let mut candidate = original.clone();
+        let next = &mut candidate;
         Self::check_work_event(next, &event)?;
         if next.runtime.unresolved_attempt.is_some() {
             return Err("terminal receipt deferred until attempt reconciliation".into());
@@ -387,6 +390,8 @@ impl RuntimeService {
         next.runtime.time = now;
         staged.changes.push(change);
         next.staged_boundary = Some(staged);
+        inbox_admission::check(next, method)?;
+        *original = candidate;
         Ok(())
     }
     pub(crate) fn surface_epoch(&self, surface: &str) -> u64 {

@@ -4,6 +4,9 @@
 //! their private access. Focused child modules implement construction, recovery,
 //! delivery, and deterministic runtime transitions without changing this API.
 
+mod inbox_admission;
+#[cfg(test)]
+mod inbox_admission_tests;
 mod record_history;
 mod runtime_history;
 mod runtime_setup;
