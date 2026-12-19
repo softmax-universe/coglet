@@ -363,7 +363,7 @@ public struct ClayBearStill: View {
                 Image(decorative: img, scale: 1).resizable().interpolation(.high).aspectRatio(1, contentMode: .fit)
                     .modifier(ClaySceneStage(plan: plan))
             }
-            ClayChrome(layer: .front, pose: pose, key: 0, plan: plan)
+            ClayChrome(layer: .front, pose: pose, key: BearShot(pose).overlayKey &+ (plan?.key ?? 0), plan: plan)
         }
         .aspectRatio(1, contentMode: .fit)
     }

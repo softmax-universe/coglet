@@ -113,6 +113,8 @@ public extension EnvironmentValues {
 /// oops, disconnected, happy, ...); unknown names fall back per `_fallbacks`, else idle. `mouthLevel` (0...1) drives
 /// the mouth while speaking (nil = the rig's procedural talk noise). Changing `expression` blends over 0.22 s.
 public struct BearFaceView: View {
+    public var badge: BearForeheadBadge? = nil
+    @Environment(\.bearForeheadBadge) private var environmentBadge
     @Environment(\.floatingFace) private var floating
     public var expression: String
     public var intensity: Double = 1
@@ -144,7 +146,8 @@ public struct BearFaceView: View {
 
     public init(expression: String, mouthLevel: Double? = nil, renderer: BearRenderer = .automatic,
                 beat: BearBeat? = nil, pokeable: Bool = false, scene: BearScene? = nil, sceneLOD: BearSceneLOD = .full,
-                intensity: Double = 1) {
+                intensity: Double = 1, badge: BearForeheadBadge? = nil) {
+        self.badge = badge
         self.intensity = intensity
         self.expression = expression; self.mouthLevel = mouthLevel; self.renderer = renderer
         self.beat = beat; self.pokeable = pokeable; self.scene = scene; self.sceneLOD = sceneLOD
@@ -224,7 +227,11 @@ public struct BearFaceView: View {
     @ViewBuilder func face(_ kind: BearRenderer, now: Double) -> some View {
         let frame = BearFacePresentation.strength(player.frame(expression, now: now, level: mouthLevel), intensity: intensity,
                                                    library: .shared, time: now, mouthLevel: mouthLevel)
-        let p = FloatingBearStyle.pose(BearFacePresentation.pose(frame), mode: floating)
+        let p: BearPose = {
+            var pose = FloatingBearStyle.pose(BearFacePresentation.pose(frame), mode: floating)
+            pose.badge = badge ?? environmentBadge
+            return pose
+        }()
         switch kind {
         #if canImport(Metal) && canImport(MetalKit) && !os(watchOS)
         case .clay: ClayBearView(pose: p, backdrop: floating == nil)
@@ -271,6 +278,8 @@ public struct BearPlushFace: View, Equatable {
 
 /// A single still frame of `expression` at `time` seconds into it (for previews, snapshots, wrist-down and tests).
 public struct BearFaceFrame: View {
+    public var badge: BearForeheadBadge? = nil
+    @Environment(\.bearForeheadBadge) private var environmentBadge
     @Environment(\.floatingFace) private var floating
     public var expression: String
     public var time: Double
@@ -286,7 +295,8 @@ public struct BearFaceFrame: View {
 
     public init(expression: String, time: Double, mouthLevel: Double? = nil, library: BearLibrary = .shared,
                 renderer: BearRenderer = .plush, scene: BearScene? = nil, sceneLOD: BearSceneLOD = .full,
-                sceneAges: [String: BearTaskAge] = [:], intensity: Double = 1) {
+                sceneAges: [String: BearTaskAge] = [:], intensity: Double = 1, badge: BearForeheadBadge? = nil) {
+        self.badge = badge
         self.intensity = intensity
         self.sceneAges = sceneAges
         self.expression = expression; self.time = time; self.mouthLevel = mouthLevel; self.library = library
@@ -296,7 +306,11 @@ public struct BearFaceFrame: View {
     public var body: some View {
         let frame = BearFacePresentation.strength(BearFaceRig.pose(library.resolve(expression), time, mouthLevel),
                                                    intensity: intensity, library: library, time: time, mouthLevel: mouthLevel)
-        let pose = FloatingBearStyle.pose(BearFacePresentation.pose(frame), mode: floating)
+        let pose: BearPose = {
+            var pose = FloatingBearStyle.pose(BearFacePresentation.pose(frame), mode: floating)
+            pose.badge = badge ?? environmentBadge
+            return pose
+        }()
         GeometryReader { geo in
             let side = min(geo.size.width, geo.size.height)
             Group {

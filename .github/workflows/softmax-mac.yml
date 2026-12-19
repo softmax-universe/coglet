@@ -42,7 +42,7 @@ jobs:
         with:
           fetch-depth: 1
       - name: Compile the app package and test surface controls, provisioning and voice sessions
-        run: swift test --package-path apps/softmax-mac --filter 'SoftmaxAppSurfaceTests|RealtimeVoiceSessionTests'
+        run: swift test --package-path apps/softmax-mac --filter 'SoftmaxAppSurfaceTests|RealtimeVoiceSessionTests|BabybearFaceTests'
 
   softmax-mac-gate:
     if: always()

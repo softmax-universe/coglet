@@ -4,7 +4,15 @@ import SwiftUI
 
 /// One frame's parameters (BearFace.DEFAULTS plus the pose()-computed t/time/dur). Pose v2 (design §1) adds the
 /// sq/yaw/earDrop/glow/paw channels; shared channels keep the v1 units (rot and ears in degrees, gaze in px).
+public struct BearForeheadBadge: Equatable, Hashable, Sendable {
+    public var symbol: String
+    public var label: String
+    public init(symbol: String, label: String = "") { self.symbol = symbol; self.label = label }
+    public static let minecraft = BearForeheadBadge(symbol: "M", label: "Minecraft")
+}
+
 public struct BearPose {
+    public var badge: BearForeheadBadge? = nil
     public init() {}
     public var hx = 0.0, hy = 0.0, rot = 0.0, sx = 1.0, sy = 1.0, earL = 0.0, earR = 0.0
     public var eyeL = "open", eyeR = "open"

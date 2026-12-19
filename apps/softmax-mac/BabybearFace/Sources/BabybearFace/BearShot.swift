@@ -17,6 +17,8 @@ public struct BearShot: Equatable {
     public var blush = 0.35, glow = 0.0, paw = 0.0, pawX = 62.0, pawY = 0.0
     public var time = 0.0, t = 0.0, dur = 1.0, fx: [String] = []
 
+    public var badge: BearForeheadBadge? = nil
+
     public init() {}
 
     public init(_ p: BearPose) {
@@ -28,7 +30,7 @@ public struct BearShot: Equatable {
         browOp = p.browOp; browRot = p.browAng * .pi / 180; browL = p.browY + p.browLY; browR = p.browY + p.browRY
         mouth = p.mouth; mx = p.mx; mOpen = max(0, p.mOpen); mSmile = p.mSmile; mWide = max(0.2, p.mWide); tongue = p.tongue
         blush = p.blush; glow = max(0, min(1, p.glow)); paw = max(0, min(1, p.paw)); pawX = p.pawX; pawY = p.pawY
-        time = p.time; t = p.t; dur = p.dur; fx = p.fx
+        time = p.time; t = p.t; dur = p.dur; fx = p.fx; badge = p.badge
     }
 
     /// Feature x after yaw: features slide toward the turned side and the far side compresses.
@@ -49,7 +51,7 @@ public struct BearShot: Equatable {
         var h = Hasher()
         BearShot.q(&h, [hx, hy, rot, yaw, scaleX, scaleY, earL, earR, earDrop, openL, openR, eyeSize, gx, gy, sparkle, lid,
                         lidAng, browOp, browRot, browL, browR, mx, mOpen, mSmile, mWide, tongue, blush, glow, paw, pawX, pawY, p.ringOp])
-        h.combine(eyeL); h.combine(eyeR); h.combine(mouth); h.combine(p.ringHex); h.combine(fx)
+        h.combine(eyeL); h.combine(eyeR); h.combine(mouth); h.combine(p.ringHex); h.combine(fx); h.combine(badge)
         if timeDriven { BearShot.q(&h, [time], 60) }
         return h.finalize()
     }
@@ -64,8 +66,11 @@ public struct BearShot: Equatable {
     /// The Clay fx overlay.
     public var overlayKey: Int {
         var h = Hasher()
-        h.combine(fx)
-        if !fx.isEmpty { BearShot.q(&h, [time], 60); BearShot.q(&h, [hx, hy, rot, scaleX, scaleY, paw, glow, gx, mx, t], 100) }
+        h.combine(fx); h.combine(badge)
+        if !fx.isEmpty || badge != nil {
+            BearShot.q(&h, [time], 60)
+            BearShot.q(&h, [hx, hy, rot, yaw, scaleX, scaleY, paw, pawX, pawY, glow, gx, mx, t], 100)
+        }
         return h.finalize()
     }
 
