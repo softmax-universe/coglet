@@ -154,10 +154,13 @@ impl Host for TransactionHost<'_> {
             let ptr = u32::try_from(args[0]).map_err(|_| coglet_engine::Error::InvalidPointer)?;
             let len = u32::try_from(args[1]).map_err(|_| coglet_engine::Error::InvalidPointer)?;
             let raw = memory.read(ptr, len)?;
-            let result = self
-                .host
-                .import(name, &raw)
-                .map_err(coglet_engine::Error::Trap)?;
+            let result = self.host.import(name, &raw).map_err(|error| {
+                if error == "resource_exhausted: host call diagnostics" {
+                    coglet_engine::Error::HostBytesExhausted
+                } else {
+                    coglet_engine::Error::Trap(error)
+                }
+            })?;
             if name == "log" && result == 0 {
                 self.wasi
                     .sync_events_log(&self.host.files)
@@ -324,6 +327,44 @@ mod tests {
         );
         let engine = NativeEngine::new(code, &budgets, 8_388_608, 65_536).unwrap();
         (engine, inputs, host)
+    }
+
+    #[test]
+    fn rejected_zero_byte_imports_abort_with_bounded_diagnostics() {
+        let (_, mut inputs, _) = pin_fixture();
+        let code = wat::parse_str(
+            "(module
+                (import \"coglet_v0\" \"log\" (func $log (param i32 i32) (result i32)))
+                (memory (export \"memory\") 1 2)
+                (func (export \"abi_alloc\") (param i32) (result i32) i32.const 0)
+                (func (export \"handle\") (param i32 i32 i64 i64 i64) (result i32)
+                    (loop $again i32.const 0 i32.const 0 call $log drop br $again)
+                    i32.const 0))",
+        )
+        .unwrap();
+        inputs["budgets"]["host_bytes"] = json!(128);
+        let mut host = StepHost::new(
+            crate::Snapshot::new(std::collections::BTreeMap::from([(
+                "/code/bin/step.wasm".into(),
+                hex::encode(&code),
+            )]))
+            .unwrap(),
+            Default::default(),
+            &inputs,
+            crate::ContractProfile::Surface01,
+        );
+        let mut engine = NativeEngine::new(code, &inputs["budgets"], 8_388_608, 65_536).unwrap();
+        engine.admit(&inputs, &host).unwrap();
+        let report = engine.execute(&inputs, &mut host).unwrap();
+        assert_eq!(report.failure.unwrap()["kind"], "host_bytes");
+        assert!(!host.calls.is_empty());
+        let bytes: usize = host
+            .calls
+            .iter()
+            .map(|call| crate::cbor_size(call).unwrap())
+            .sum();
+        assert!(bytes <= 4 * 128);
+        assert!(host.calls.iter().all(|call| call["result"] == 1));
     }
 
     #[test]

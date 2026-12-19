@@ -28,7 +28,21 @@ fn stage(state: &mut ServiceState, n: u64) -> Result<()> {
     )
 }
 
-fn burst(receiver: bool) {
+struct RejectedCalls;
+impl Engine for RejectedCalls {
+    fn execute(&mut self, _: &Value, host: &mut StepHost) -> Result<EngineReport> {
+        while host.import("log", &[]).is_ok() {}
+        Ok(EngineReport {
+            usage: json!({"compute":1,"memory_pages":1,"host_bytes":0,"wall_time_us":1}),
+            failure: Some(
+                json!({"kind":"host_bytes","error":{"code":"resource_exhausted",
+                "message":"host call diagnostics","retryable":false}}),
+            ),
+        })
+    }
+}
+
+fn burst(receiver: bool, rejected: bool) {
     let mut setup = setup();
     setup["manifest"]["budgets"]["max_events"] = json!(512);
     let dir = tempfile::tempdir().unwrap();
@@ -60,14 +74,23 @@ fn burst(receiver: bool) {
         .unwrap();
     let mut context = setup["inputs"].clone();
     context["budgets"]["max_events"] = json!(512);
-    let result = service
-        .run_next(
+    let result = if rejected {
+        service.run_next(&context, &mut RejectedCalls)
+    } else {
+        service.run_next(
             &context,
             &mut MockEngine::new(setup["guest_script"].clone()),
         )
-        .unwrap()
-        .unwrap();
-    assert_eq!(result["journal"]["status"], "committed");
+    }
+    .unwrap()
+    .unwrap();
+    assert_eq!(
+        result["journal"]["status"],
+        if rejected { "aborted" } else { "committed" }
+    );
+    if rejected {
+        assert!(!result["journal"]["calls"].as_array().unwrap().is_empty());
+    }
     assert_eq!(
         result["journal"]["events"].as_array().unwrap().len(),
         accepted
@@ -87,14 +110,19 @@ fn burst(receiver: bool) {
 
 #[test]
 fn staged_inbox_capacity_leaves_next_step_committable() {
-    burst(false);
+    burst(false, false);
 }
 
 #[cfg(feature = "device")]
 #[test]
 fn receiver_inbox_capacity_leaves_next_step_committable() {
-    burst(true);
+    burst(true, false);
 }
+#[test]
+fn rejected_zero_byte_calls_at_capacity_leave_no_unresolved_attempt() {
+    burst(false, true);
+}
+
 #[test]
 fn pending_surface_outcome_consumes_reserved_capacity() {
     let mut setup = setup();

@@ -858,7 +858,9 @@ impl RuntimeService {
         }
         staged.changes.push(change);
         next.staged_boundary = Some(staged);
-        inbox_admission::check(next, method)?;
+        if method == "hub.inbox" {
+            inbox_admission::check(next, method).map_err(|_| "resource_exhausted")?;
+        }
         *original = candidate;
         Ok(())
     }

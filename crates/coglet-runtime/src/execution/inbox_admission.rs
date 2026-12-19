@@ -31,12 +31,13 @@ pub(super) fn check(state: &ServiceState, method: &str) -> Result<()> {
     // Both full file trees and the complete boundary survive record_delta's
     // materialized-size check. Host output can occur in calls, effects and the
     // hex-encoded output tree (JSON escaping expands a byte by at most six).
+    // StepHost separately caps all call diagnostics at four host budgets.
     let record = files
         .saturating_mul(2)
         .saturating_add(boundary)
         .saturating_add(router)
         .saturating_add(manifest)
-        .saturating_add(host.saturating_mul(32))
+        .saturating_add(host.saturating_mul(36))
         .saturating_add(ENVELOPE);
     let mut entry = entry;
     let mut record = record;
