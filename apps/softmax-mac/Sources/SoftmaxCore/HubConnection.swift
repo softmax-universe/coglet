@@ -39,12 +39,8 @@ public final class HubConnection {
     public private(set) var state: HubConnectionState = .offline
     public private(set) var deviceID: String?
     public private(set) var pairing: HubPairing?
-    public private(set) var destination: HubDestination = .unknown
-    public private(set) var errorMessage: String?
-    /// Shared projection of the Settings sign-out action's visibility.
-    public var canSignOut: Bool { deviceID != nil || pairing != nil || errorMessage != nil }
     public var expectsLocalManagedHub = false
-    private var localManagedPairing: HubPairing?
+    public private(set) var localManagedPairing: HubPairing?
     public var isLocalManaged: Bool {
         pairing == nil && pending == nil && reconnectCommand == nil && (localManagedPairing != nil || expectsLocalManagedHub)
     }
@@ -57,6 +53,10 @@ public final class HubConnection {
         }
         changed?()
     }
+    public private(set) var destination: HubDestination = .unknown
+    public private(set) var errorMessage: String?
+    /// Shared projection of the Settings sign-out action's visibility.
+    public var canSignOut: Bool { deviceID != nil || pairing != nil || errorMessage != nil }
     public var changed: (() -> Void)?
     public var onConversation: ((HubConversationEvent) -> Void)?
     public var conversationSupported: Bool { state == .connected && (link as? any ConversationHubLink)?.conversationSupported == true }
@@ -69,12 +69,12 @@ public final class HubConnection {
     public var conversationDestination: HubDestination {
         destination == .remote && state == .connected && !conversationSupported ? .local : destination
     }
+    public func foregroundChanged(_ snapshot: ForegroundSnapshot) {
+        try? (link as? any ConversationHubLink)?.foregroundChanged(snapshot)
+    }
     public func conversationTurn(text: String, turnID: String, source: ConversationSource, focusSeq: UInt64? = nil) throws {
         guard conversationSupported, let transport = link as? any ConversationHubLink else { throw HubError.unavailable }
         try transport.conversationTurn(text: text, turnID: turnID, source: source, focusSeq: focusSeq)
-    }
-    public func foregroundChanged(_ snapshot: HubForegroundSnapshot) {
-        try? (link as? any ConversationHubLink)?.foregroundChanged(snapshot)
     }
     public func conversationCancel(turnID: String) { try? (link as? any ConversationHubLink)?.conversationCancel(turnID: turnID) }
 
@@ -276,9 +276,9 @@ public final class HubConnection {
             do {
                 if !isLocalManaged {
                     try account.store.saveHub(target.withoutInvite)
-                    pairing = target.withoutInvite; pending = nil
+                    pairing = target.withoutInvite
                 }
-                destination = .remote
+                pending = nil; destination = .remote
                 state = .connected; attempts = 0; errorMessage = nil
             } catch {
                 // Keep the pending invitation only in memory for ambiguous-success recovery.

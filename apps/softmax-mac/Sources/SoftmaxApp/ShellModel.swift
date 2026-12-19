@@ -87,6 +87,15 @@ final class ShellModel: ObservableObject {
     lazy var faceHost = FaceHost(shell: self)
     let recognizer = LocalSpeechInput()
     var realtimeVoice: AppRealtimeVoice?
+    let foregroundObserver = ForegroundAppObserver()
+    var localHubSupervisor: CogentHubSupervisor?
+    var computerBridge: ComputerDomainBridge?
+    var runtimeRouteTask: Task<Void, Never>?
+    var reconciledDestination: HubDestination?
+    lazy var computerScreenOwner = ScreenSurfaceOwner(adapter: screenAdapter)
+    let computerOverlayOwnerID = "computer-domain"
+
+    var pttFocusSeq: UInt64?
     var hubWasConnected = false
     var realtimeEventDelivery: Task<Void, Never>?
     @Published var activeVoiceRoute: VoiceRoute = .localMac
@@ -108,10 +117,6 @@ final class ShellModel: ObservableObject {
         case .text: "Text only"
         }
     }
-    var cogentHubSupervisor: CogentHubSupervisor?
-    let foregroundObserver = ForegroundAppObserver()
-    var pttFocusSeq: UInt64?
-    var runtimeReconcile: Task<Void, Never>?
     @Published private(set) var hubConnection: HubConnection?
     var hubStatus: String {
         switch hubConnection?.state ?? .offline {
@@ -134,13 +139,15 @@ final class ShellModel: ObservableObject {
             let connection = HubConnection(account: HubAccount(store: store),
                                            link: ProcessHubLink(executable: helper))
             connection.onConversation = { [weak self] event in
-                if case .presenceUpdate(_, _, let badge) = event { self?.faceHost.presenceBadge = badge }
-                else { self?.faceHost.hubConversation.receive(event) }
-             }
+            guard let self else { return }
+            if case .presenceUpdate(_, _, let badge) = event {
+                faceHost.presenceBadge = badge.map { .init(symbol: $0.symbol, label: $0.label) }
+            } else { faceHost.hubConversation.receive(event) }
+        }
             connection.changed = { [weak self, weak connection] in
                 self?.objectWillChange.send()
-                self?.restartLocalManagedHub()
-                self?.reconcileConversationRuntime()
+                self?.reconcileHubRuntime(force: true)
+                self?.startLocalHubIfReady()
                 if connection?.state != .connected {
                     self?.faceHost.presenceBadge = nil
                     self?.hubWasConnected = false
@@ -151,25 +158,34 @@ final class ShellModel: ObservableObject {
                     self?.realtimeVoice?.hubConnected()
                 }
             }
-            hubConnection = connection
-            var manageLocalHub = true
-            #if DEBUG
             let environment = ProcessInfo.processInfo.environment
-            manageLocalHub = environment["SOFTMAX_DEVELOPMENT_HUB_DIRECTORY"] == nil || environment["SOFTMAX_LOCAL_COGENT_HUB_ROOT"] != nil
+            var manageLocal = true
+            #if DEBUG
+            manageLocal = environment["SOFTMAX_DEVELOPMENT_HUB_DIRECTORY"] == nil
+                || environment["SOFTMAX_LOCAL_COGENT_HUB_ROOT"] != nil
             #endif
-            if manageLocalHub {
-                connection.expectsLocalManagedHub = true
-                let root = ProcessInfo.processInfo.environment["SOFTMAX_LOCAL_COGENT_HUB_ROOT"].map { URL(fileURLWithPath: $0) }
+            connection.expectsLocalManagedHub = manageLocal
+            if manageLocal {
+                let root = environment["SOFTMAX_LOCAL_COGENT_HUB_ROOT"].map { URL(fileURLWithPath: $0) }
                     ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Softmax/hub")
-                let supervisor = CogentHubSupervisor(root: root)
-                supervisor.pairingChanged = { [weak connection] in connection?.setLocalManagedPairing($0) }
-                cogentHubSupervisor = supervisor
+                let supervisor = CogentHubSupervisor(executable: Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/coglet-hub"), root: root)
+                supervisor.paired = { [weak self, weak connection] pairing in
+                    connection?.setLocalManagedPairing(pairing)
+                    if pairing == nil { self?.computerBridge?.stop() }
+                    self?.reconcileHubRuntime(force: true)
+                }
+                localHubSupervisor = supervisor
+                computerBridge = ComputerDomainBridge { [weak self] call in
+                    guard let self else { return ["error": "Unavailable"] }
+                    return await self.performComputerCall(call)
+                }
             }
-            foregroundObserver.changed = { [weak connection] in connection?.foregroundChanged($0) }
-            foregroundObserver.start()
+            hubConnection = connection
         }
         hubConnection?.start()
-        restartLocalManagedHub()
+        startLocalHubIfReady()
+        foregroundObserver.changed = { [weak self] in self?.hubConnection?.foregroundChanged($0) }
+        foregroundObserver.start()
         if let snapshot = foregroundObserver.snapshot { hubConnection?.foregroundChanged(snapshot) }
     }
     #if SOFTMAX_TEST_HOST
@@ -179,9 +195,11 @@ final class ShellModel: ObservableObject {
     func installWireProofHubFixture(_ connection: HubConnection) throws {
         guard testing, runtime.state == .stopped, hubConnection == nil else { throw HubError.unavailable }
         connection.onConversation = { [weak self] event in
-                if case .presenceUpdate(_, _, let badge) = event { self?.faceHost.presenceBadge = badge }
-                else { self?.faceHost.hubConversation.receive(event) }
-             }
+            guard let self else { return }
+            if case .presenceUpdate(_, _, let badge) = event {
+                faceHost.presenceBadge = badge.map { .init(symbol: $0.symbol, label: $0.label) }
+            } else { faceHost.hubConversation.receive(event) }
+        }
         connection.changed = { [weak self] in self?.objectWillChange.send() }
         hubConnection = connection
     }
@@ -317,9 +335,10 @@ final class ShellModel: ObservableObject {
             self?.realtimeVoice?.interrupt()
             self?.runtime.cancelOutput(); self?.stopFacePlayback?(); self?.stopFacePlayback = nil
         }
-        ptt.willStartCapture = { [weak self] in            self?.foregroundObserver.refresh()
+        ptt.willStartCapture = { [weak self] in
             self?.pttFocusSeq = self?.foregroundObserver.snapshot?.seq
-            self?.onTalkWillStart?() }
+            self?.onTalkWillStart?()
+        }
         ptt.playStartSound = { [weak self] in if self?.startSound == true { self?.cues.play(.start) } }
         ptt.onChange = { [weak self] in
             guard let self else { return }

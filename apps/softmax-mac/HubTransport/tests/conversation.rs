@@ -43,7 +43,7 @@ async fn helper_roundtrip_voice_text_chunks_mood_cancel_disconnect_no_replay() {
                 let connection = loop {
                     if let Ok(connection) = server.accept().await.unwrap().await { break connection; }
                 };
-                let (mut send, mut recv, _) = conversation::accept_versioned(&connection, device).await.unwrap();
+                let (mut send, mut recv, _) = conversation::accept_versioned_with(&connection, device, &conversation::OFFER_V3).await.unwrap();
                 let turn = conversation::read(&mut recv).await.unwrap();
                 let id = format!("turn-{round}");
                 assert_eq!(turn, Message::ConversationTurn { text: "hello".into(), turn_id: id.clone(), source: if round == 0 { Source::Voice } else { Source::Text }, focus_seq: None });

@@ -89,6 +89,12 @@ public final class OverlayCardStore {
         cardOrder.compactMap { cardsByID[$0] }
     }
 
+    private var images: [String: CGImage] = [:]
+    func setImage(_ image: CGImage, id: String, canvas: OverlayCanvasView) {
+        images[id] = image
+        if let card = cardsByID[id] { mountCardView(card, on: canvas) }
+    }
+
     public var count: Int {
         cardsByID.count
     }
@@ -158,6 +164,7 @@ public final class OverlayCardStore {
             cardOrder.append(id)
         }
         cardsByID[id] = state
+        images[id] = nil
         canvasByCardIDLookup = windowManager
 
         if let canvas {
@@ -204,6 +211,7 @@ public final class OverlayCardStore {
     public func removeCard(id: String) -> Bool {
         guard let removed = cardsByID.removeValue(forKey: id) else { return false }
         cardOrder.removeAll { $0 == id }
+        images[id] = nil
         unmountCardView(id: id, displayID: removed.displayID)
         return true
     }
@@ -219,6 +227,7 @@ public final class OverlayCardStore {
             hostedViews.removeValue(forKey: id)
         }
         cardsByID.removeAll()
+        images.removeAll()
         cardOrder.removeAll()
         for displayID in affectedDisplays {
             canvasByCardIDLookup?.setInteractiveCardCount(0, for: displayID)
@@ -260,6 +269,7 @@ public final class OverlayCardStore {
     private func makeSwiftUIView(for card: OverlayCardState) -> OverlayCardView {
         OverlayCardView(
             card: card,
+            image: images[card.id],
             onDragDelta: { [weak self] delta in
                 self?.moveCard(id: card.id, delta: delta)
             },
@@ -282,6 +292,7 @@ public final class OverlayCardStore {
 /// Floating, draggable Markdown/artifact overlay card with up to 4 interactive buttons.
 public struct OverlayCardView: View {
     public let card: OverlayCardState
+    public let image: CGImage?
     public let onDragDelta: (CGSize) -> Void
     public let onTogglePin: () -> Void
     public let onClose: () -> Void
@@ -292,12 +303,14 @@ public struct OverlayCardView: View {
 
     public init(
         card: OverlayCardState,
+        image: CGImage? = nil,
         onDragDelta: @escaping (CGSize) -> Void = { _ in },
         onTogglePin: @escaping () -> Void = {},
         onClose: @escaping () -> Void = {},
         onButtonClick: @escaping (String) -> Void = { _ in }
     ) {
         self.card = card
+        self.image = image
         self.onDragDelta = onDragDelta
         self.onTogglePin = onTogglePin
         self.onClose = onClose
@@ -309,8 +322,11 @@ public struct OverlayCardView: View {
             header
             Divider()
             ScrollView {
-                markdownBody
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let image {
+                    OverlayImageCardView(image: image, caption: card.markdown)
+                } else {
+                    markdownBody.frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
             if !card.actions.isEmpty {
                 actionBar

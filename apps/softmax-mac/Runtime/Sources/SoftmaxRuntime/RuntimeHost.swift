@@ -475,11 +475,6 @@ private final class HelperExitRelay: @unchecked Sendable {
         }
         await stop()
     }
-    /// Suspend local composition before giving its surfaces to the remote conversation bridge.
-    public func stopForConversationHandoff() async {
-        while busy && !isTerminating { try? await Task.sleep(for: .milliseconds(25)) }
-        await stop()
-    }
     public func stop() async {
         detachAppSurface() // even while an asynchronous boot still owns `busy`
         guard !busy else { return }; busy = true; defer { busy = false }

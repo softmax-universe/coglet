@@ -113,10 +113,11 @@ private struct HubSignOutSheet: View {
                         guard context == nil else { throw ControlRegistryFailure.unsupported }
                         let command = {
                             guard let connection = model.hubConnection else { throw HubError.unavailable }
-                            model.faceHost.presenceBadge = nil
+                            model.localHubSupervisor?.stop()
+                            model.computerBridge?.stop()
                             try connection.signOutOnce()
-                            if !model.testing { model.restartLocalManagedHub() }
                             dismiss()
+                            if !model.testing { model.configureHub() }
                         }
                         do { if let context { try context.perform(command) } else { try command() } }
                         catch {

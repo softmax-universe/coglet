@@ -36,9 +36,7 @@ import SoftmaxCore
         session.requiresSessionAdmission = true
         browserWork = BrowserWorkSettingsOwner(shell: shell, session: session)
         session.onRoute = { [weak shell] route, reason in
-            if route == .localMac, shell?.hubConnection?.conversationDestination == .remote {
-                shell?.activeVoiceRoute = .localMac; shell?.voiceRouteReason = "conversation_hub"
-            } else { shell?.activeVoiceRoute = route; shell?.voiceRouteReason = reason }
+            shell?.activeVoiceRoute = route; shell?.voiceRouteReason = reason
         }
         session.onReady = { [weak self] in self?.warm.connected() }
         session.onWarmFailed = { [weak self] in self?.warm.warmFailed() }

@@ -2,97 +2,141 @@ import Foundation
 import Darwin
 import SoftmaxCore
 
-/// Owns only the bundled loopback hub; invitations and child output never enter logs.
+/// Owns only the bundled loopback hub. Invitations and child output are never logged.
 @MainActor final class CogentHubSupervisor {
+    private let executable: URL
     let root: URL
-    private let helper: URL
-    private var process: Process?
+    private var child: Process?
     private var reader: Task<Void, Never>?
     private var retry: Task<Void, Never>?
-    private var device: String?
-    private var attempts = 0
     private var generation: UInt64 = 0
-    var pairingChanged: ((HubPairing?) -> Void)?
+    private var failures = 0
+    private var transitioning = false
+    private var device: String?
+    private var face: String?
+    var paired: ((HubPairing?) -> Void)?
 
-    init(root: URL, helper: URL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/coglet-hub")) {
-        self.root = root; self.helper = helper
+    init(executable: URL, root: URL) { self.executable = executable; self.root = root }
+
+    func start(device: String, face: String) {
+        guard HubPairing.isHex(device), face.hasPrefix("coglet:"), HubPairing.isHex(String(face.dropFirst(7))) else { return }
+        guard !transitioning else { return }
+        guard self.device != device || self.face != face || (child == nil && retry == nil) else { return }
+        transitioning = true
+        defer { transitioning = false }
+        stop()
+        self.device = device; self.face = face
+        launch()
     }
-    func start(device: String) {
-        guard self.device != device || process == nil else { return }
-        stop(); self.device = device; launch()
-    }
-    func stop() {
-        generation &+= 1; device = nil
-        retry?.cancel(); retry = nil; reader?.cancel(); reader = nil
-        let child = process; process = nil; child?.terminationHandler = nil
-        if child?.isRunning == true { child?.terminate() }
-        pairingChanged?(nil)
-    }
+
     private func launch() {
-        guard let device, process == nil else { return }
+        guard let device, let face else { return }
         generation &+= 1
-        let epoch = generation
+        let current = generation
         do {
-            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-            let attrs = try FileManager.default.attributesOfItem(atPath: root.path)
-            guard (attrs[.ownerAccountID] as? NSNumber)?.uint32Value == geteuid(),
-                  (attrs[.posixPermissions] as? NSNumber)?.intValue == 0o700,
-                  root.path.utf8.count + "/domains.sock".utf8.count < 104 else { throw HubError.unavailable }
+            let fm = FileManager.default
+            guard root.appendingPathComponent("domains.sock").path.utf8.count < 104 else { throw HubError.unavailable }
+            try fm.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            var info = stat()
+            guard lstat(root.path, &info) == 0, info.st_uid == geteuid(),
+                  info.st_mode & S_IFMT == S_IFDIR, info.st_mode & 0o777 == 0o700 else { throw HubError.unavailable }
             let config: [String: Any] = ["bind_loopback": true,
                 "peers": [["device": device, "grants": ["conversation"]]],
-                "app_presence": ["paired_device": device, "face_coglet": "coglet:" + String(repeating: "c", count: 64),
-                                 "openai_scope": "user/openai-bb-phone", "model": "gpt-5.4"]]
+                "app_presence": ["paired_device": device, "face_coglet": face,
+                    "openai_scope": "user/openai-bb-phone", "model": "gpt-5.4"]]
             let url = root.appendingPathComponent("config.json")
-            try JSONSerialization.data(withJSONObject: config).write(to: url, options: .atomic)
-            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
-            let child = Process(), output = Pipe()
-            child.executableURL = helper; child.arguments = ["serve", root.path, url.path]
-            child.standardOutput = output; child.standardError = FileHandle.nullDevice
-            child.terminationHandler = { [weak self] _ in Task { @MainActor in self?.exited(epoch: epoch) } }
-            process = child
-            try child.run()
+            try JSONSerialization.data(withJSONObject: config).write(to: url, options: [.atomic])
+            guard chmod(url.path, 0o600) == 0 else { throw HubError.unavailable }
+            let process = Process(), output = Pipe()
+            process.executableURL = executable
+            process.arguments = ["serve", root.path, url.path]
+            process.environment = Self.childEnvironment(ProcessInfo.processInfo.environment, home: fm.homeDirectoryForCurrentUser)
+            process.standardOutput = output
+            process.standardError = FileHandle.nullDevice
+            process.standardInput = FileHandle.nullDevice
+            // No offline credential in argv, files, or diagnostics. The bundled hub
+            // resolves the configured broker scope in its inherited host environment.
+            process.terminationHandler = { [weak self] _ in
+                Task { @MainActor in self?.exited(current) }
+            }
+            try process.run()
+            child = process
+            let handle = output.fileHandleForReading
             reader = Task { [weak self] in
-                do {
+                let data = await Task.detached { () -> Data? in
                     var line = Data()
-                    for try await byte in output.fileHandleForReading.bytes {
-                        if byte == 10 { break }
-                        guard line.count < 65_536 else { throw HubError.unavailable }
+                    while line.count <= 16384 {
+                        guard let byte = try? handle.read(upToCount: 1), !byte.isEmpty else { return nil }
+                        if byte[0] == 10 { return line }
                         line.append(byte)
                     }
-                    guard let self, self.generation == epoch,
-                          let object = try JSONSerialization.jsonObject(with: line) as? [String: Any],
-                          let hub = object["hub"] as? String,
-                          let addresses = object["direct_addresses"] as? [String],
-                          let invite = (object["invites"] as? [String: String])?[device],
-                          !addresses.isEmpty,
-                          addresses.allSatisfy({ address in
-                              guard address.hasPrefix("127.0.0.1:"), let port = UInt16(address.dropFirst(10)) else { return false }
-                              return port > 0
-                          }) else { throw HubError.unavailable }
-                    let encoded = try JSONSerialization.data(withJSONObject: ["name": "This Mac", "hub": hub,
-                        "addresses": addresses, "device": device, "invite": invite])
-                    let pairing = try HubPairing.parse(String(decoding: encoded, as: UTF8.self))
-                    self.attempts = 0; self.pairingChanged?(pairing)
-                } catch {
-                    guard let self, self.generation == epoch else { return }
-                    if child.isRunning { child.terminate() }
+                    return nil
+                }.value
+                guard let self, self.generation == current, !Task.isCancelled else { return }
+                guard let data, let pairing = try? Self.bootstrap(data, device: device) else {
+                    self.child?.terminate(); return
                 }
+                self.retry?.cancel(); self.retry = nil
+                self.reader = nil; self.failures = 0; self.paired?(pairing)
             }
-        } catch { process = nil; schedule(epoch: epoch) }
+            retry = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(15))
+                guard !Task.isCancelled, let self, self.generation == current, self.reader != nil else { return }
+                self.child?.terminate()
+            }
+        } catch { schedule(current) }
     }
-    private func exited(epoch: UInt64) {
-        guard generation == epoch else { return }
-        process = nil; reader?.cancel(); reader = nil; pairingChanged?(nil)
-        schedule(epoch: epoch)
+
+    /// Finder inherits launchd's system-only PATH; retain caller fixture precedence.
+    static func childEnvironment(_ inherited: [String: String], home: URL) -> [String: String] {
+        var environment = inherited
+        let system = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"]
+        var paths = (inherited["PATH"] ?? system.joined(separator: ":")).split(separator: ":", omittingEmptySubsequences: true).map(String.init)
+        if paths.isEmpty { paths = system }
+        let tools = [home.appendingPathComponent(".local/bin").path, "/opt/homebrew/bin", "/usr/local/bin"].filter { !paths.contains($0) }
+        let insertion = paths.firstIndex(where: { system.contains($0) }) ?? paths.endIndex
+        paths.insert(contentsOf: tools, at: insertion)
+        environment["PATH"] = paths.joined(separator: ":")
+        return environment
     }
-    private func schedule(epoch: UInt64) {
-        guard device != nil, generation == epoch else { return }
-        let delay = min(30.0, pow(2.0, Double(min(attempts, 5))))
-        attempts += 1
+
+    static func bootstrap(_ data: Data, device: String) throws -> HubPairing {
+        guard data.count <= 16384,
+              let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let hub = object["hub"] as? String, HubPairing.isHex(hub),
+              let addresses = object["direct_addresses"] as? [String], !addresses.isEmpty,
+              addresses.allSatisfy({ address in
+                  guard address.hasPrefix("127.0.0.1:"), let port = UInt16(address.dropFirst(10)) else { return false }
+                  return port > 0
+              }),
+              let invites = object["invites"] as? [String: String], let invite = invites[device], HubPairing.isHex(invite)
+        else { throw HubError.unavailable }
+        let envelope: [String: Any] = ["name": "This Mac", "hub": hub, "addresses": addresses, "invite": invite, "device": device]
+        return try HubPairing.parse(String(decoding: JSONSerialization.data(withJSONObject: envelope), as: UTF8.self))
+    }
+    private func exited(_ current: UInt64) {
+        guard generation == current else { return }
+        reader?.cancel(); reader = nil; child = nil
+        schedule(current); paired?(nil)
+    }
+    private func schedule(_ current: UInt64) {
+        retry?.cancel()
+        let delay = min(30.0, pow(2.0, Double(min(failures, 5))))
+        failures = min(failures + 1, 6)
         retry = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(delay)) } catch { return }
-            guard let self, self.generation == epoch, !Task.isCancelled else { return }
+            guard let self, self.generation == current, !Task.isCancelled else { return }
             self.launch()
         }
+    }
+    func stop() {
+        let wasTransitioning = transitioning
+        transitioning = true
+        defer { transitioning = wasTransitioning }
+        generation &+= 1
+        retry?.cancel(); retry = nil; reader?.cancel(); reader = nil
+        child?.terminationHandler = nil
+        if child?.isRunning == true { child?.terminate() }
+        child = nil; device = nil; face = nil; paired?(nil)
     }
 }

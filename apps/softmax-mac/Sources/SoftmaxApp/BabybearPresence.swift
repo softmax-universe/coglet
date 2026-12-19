@@ -54,9 +54,9 @@ struct BabybearPresence: View {
             mode: state.mode, level: state.level, renderer: freezeMotion ? .plush : .automatic,
             still: freezeMotion || reduceMotion ? 0.5 : nil, bars: 5)
         bear.intensity = state.intensity
+        bear.badge = host.presenceBadge
         return bear
             .environment(\.faceSceneVisible, visible)
-            .environment(\.bearForeheadBadge, host.presenceBadge.map { BearForeheadBadge(symbol: $0.symbol, label: $0.label) })
             .overlay(alignment: .bottom) {
                 if let status = host.voiceStatus {
                     Text(status).font(.caption2).multilineTextAlignment(.center)
@@ -64,6 +64,6 @@ struct BabybearPresence: View {
                 }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Babybear, \(host.presenceBadge.map { "present in \($0.label), " } ?? "")\(host.voiceStatus ?? host.driver.state.label)")
+            .accessibilityLabel(host.presenceBadge.map { "Babybear, present in \($0.label), \(host.voiceStatus ?? host.driver.state.label)" } ?? "Babybear, \(host.voiceStatus ?? host.driver.state.label)")
     }
 }

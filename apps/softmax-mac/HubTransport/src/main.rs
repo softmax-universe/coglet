@@ -71,7 +71,9 @@ async fn run() -> Result<()> {
         let command = command?;
         if command["type"] == "foreground_changed" {
             if let Ok(message @ Message::ForegroundChanged { .. }) = serde_json::from_value::<Message>(command)
-                && message.valid() { foreground = Some(message); }
+                && message.valid() {
+                foreground = Some(message);
+            }
             continue;
         }
         // Turns are never queued across an offline interval.
@@ -103,8 +105,8 @@ async fn run() -> Result<()> {
         if let Some(c) = &mut conversation
             && c.version >= 3
             && let Some(snapshot) = &foreground {
-                write(&mut c.send, snapshot).await?;
-            }
+            write(&mut c.send, snapshot).await?;
+        }
         emit(
             json!({"state":"connected", "conversation_version": conversation.as_ref().map(|c| c.version)}),
         )
@@ -165,10 +167,10 @@ async fn run() -> Result<()> {
                         let message = serde_json::from_value::<Message>(command);
                         match message {
                             Ok(message @ Message::ForegroundChanged { .. }) if message.valid() => {
-                                foreground = Some(message.clone());
                                 if let Some(c) = &mut conversation && c.version >= 3 {
                                     write(&mut c.send, &message).await?;
                                 }
+                                foreground = Some(message);
                             },
                             Ok(message @ Message::ConversationTurn { .. }) if message.valid() && conversation.is_some() => {
                                 if let Message::ConversationTurn { turn_id, .. } = &message
