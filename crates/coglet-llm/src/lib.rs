@@ -12,6 +12,7 @@ use std::{collections::BTreeMap, path::Path};
 pub mod adapter_switch;
 #[cfg(unix)]
 pub mod broker_secrets;
+pub mod computer;
 pub mod decide;
 pub mod delivery;
 pub mod driver;

@@ -58,6 +58,10 @@ struct Config {
     /// Optional fixed IPv4 UDP port for `iroh::Endpoint`; absent = ephemeral `:0`.
     #[serde(default)]
     bind_port: Option<u16>,
+    #[serde(default)]
+    bind_loopback: bool,
+    #[serde(default)]
+    app_presence: Option<coglet_hub::app_presence::Settings>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -383,7 +387,8 @@ fn pin_work(
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().collect();
-    if args.len() < 3
+    if (args.get(1).is_some_and(|s| s == "serve") && !(args.len() == 4 || (args.len() == 6 && args[4] == "--secret-fd")))
+        || args.len() < 3
         || !matches!(
             args[1].as_str(),
             "identity"
@@ -401,8 +406,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         || (matches!(args[1].as_str(), "identity" | "coglet-identity") && args.len() != 3)
         || (matches!(
             args[1].as_str(),
-            "serve"
-                | "register-coglet"
+            "register-coglet"
                 | "preview-coglet-registration"
                 | "rotate-coglet-delegation"
                 | "pin-work"
@@ -530,21 +534,38 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(provisioning) = &config.operator {
         provisioning.validate(service_uid)?;
     }
+    if let Some(settings) = &config.app_presence { settings.validate()?; }
+    let secret_fd = if args.len() == 6 { Some(args[5].parse::<i32>()?) } else { None };
+    if secret_fd.is_some() && config.app_presence.is_none() { return Err("--secret-fd requires app_presence".into()); }
+    let secret_fallback = if let Some(fd) = secret_fd {
+        Some(tokio::task::spawn_blocking(move || coglet_hub::app_presence::secrets::read_fd(fd)).await?.map_err(|_| "secret descriptor unavailable")?)
+    } else { None };
     let mut alpns = vec![ALPN.to_vec()];
+    if config.app_presence.is_some() {
+        alpns.push(coglet_proto::conversation::ALPN.to_vec());
+    }
     if config.peering.is_some() {
         alpns.push(coglet_proto::peering::PEERING_ALPN.to_vec());
     }
     let mut builder = Endpoint::builder(presets::Minimal)
         .secret_key(key.clone())
         .alpns(alpns);
-    if let Some(port) = config.bind_port {
+    if config.app_presence.is_some() {
+        builder = builder.transport_config(coglet_proto::conversation::conversation_transport_config().map_err(|e| e.to_string())?);
+    }
+    if config.bind_loopback {
+        builder = builder.clear_ip_transports().bind_addr(std::net::SocketAddrV4::new(
+            std::net::Ipv4Addr::LOCALHOST, config.bind_port.unwrap_or(0),
+        ))?;
+    } else if let Some(port) = config.bind_port {
         builder = builder.bind_addr(std::net::SocketAddrV4::new(
             std::net::Ipv4Addr::UNSPECIFIED,
             port,
         ))?;
     }
     let endpoint = builder.bind().await?;
-    let kernel = Kernel::open(
+    let presence_clock = coglet_hub::app_presence::clock::resume(root)?;
+    let kernel = Kernel::open_with_presence_clock(
         root,
         endpoint.id(),
         Arc::new(|| {
@@ -553,6 +574,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .ok()
                 .map(|d| d.as_secs())
         }),
+        presence_clock.clone(),
     )?;
     let kernel = match config.realtime {
         Some(settings) => kernel.with_realtime(Arc::new(settings.build()?)),
@@ -607,6 +629,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             service
         }
     });
+    let app_runtime = if let Some(settings) = config.app_presence {
+        Some(coglet_hub::app_presence::runtime::Runtime::start(root, &state_lock, kernel.clone(), &endpoint,
+            settings, presence_clock, secret_fallback).await?)
+    } else { None };
     let socket = coglet_hub::operator::socket::OperatorSocket::bind_locked(&state_lock).await?;
     // Connect + negotiate BEFORE readiness; any failure refuses startup. The
     // supervised loop is dropped (never restarted) when its task ends.
@@ -695,12 +721,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             incoming=endpoint.accept()=> {
                 let Some(incoming)=incoming else {break};
                 let Ok(permit)=limit.clone().try_acquire_owned() else {drop(incoming);continue};
-                let kernel=kernel.clone(); let local=endpoint.id(); let service=service.clone(); let peering=peering.clone();
+                let kernel=kernel.clone(); let local=endpoint.id(); let service=service.clone(); let peering=peering.clone(); let face=app_runtime.as_ref().map(|r| r.face.clone());
                 tasks.spawn(async move {
                     let _permit=permit;
                     if let Ok(Ok(connection))=tokio::time::timeout(Duration::from_secs(10),incoming).await {
                         if connection.alpn() == coglet_proto::peering::PEERING_ALPN {
                             if let Some(peering) = peering { peering.serve(connection).await; }
+                            return;
+                        }
+                        if connection.alpn() == coglet_proto::conversation::ALPN {
+                            if let Some(face) = face { face.serve_connection(connection).await; }
                             return;
                         }
                         if let Ok(session)=Session::new(connection,local,Role::Hub) {
@@ -730,6 +760,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = operator_stop.send(());
     operator_task.await??;
     tasks.shutdown().await;
+    if let Some(runtime) = app_runtime { runtime.shutdown().await; }
     if let Some(task) = console_task {
         task.abort();
         let _ = task.await;
