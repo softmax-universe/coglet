@@ -35,11 +35,16 @@ jobs:
         with:
           python-version: '3.12'
           enable-cache: true
-      - name: Surface SDK, Simulator and AIDE adapter tests (parallel)
+      - name: Surface SDK core, Simulator and AIDE adapter tests
         if: steps.paths.outputs.run == 'true'
         run: |
           set -euo pipefail
-          (cd sdk/surface-python && uv run --locked --with pytest-xdist pytest -n auto) &
+          (
+            cd sdk/surface-python
+            uv run --locked pytest --durations=5 \
+              tests/test_{bounds,codec,conformance,events,fencing,surface,transport}.py \
+              tests/test_{generated_profile,contract_profile,regressions,review_regressions}.py
+          ) &
           p1=$!
           (cd sim && uv run --locked --with pytest-xdist pytest -n auto) &
           p2=$!

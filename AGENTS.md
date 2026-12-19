@@ -94,6 +94,11 @@ weaken security, required tests, independent review, or merge-queue gates.
   recovery and operational surfaces. Run `scripts/ci/apple-check` on Linux for
   Apple portability changes. For Mac app changes, build the app and run the
   affected Swift tests locally, including native fixtures for RuntimeHost.
+- For Python SDK or replay changes, run `cd sdk/surface-python && uv run --locked pytest`
+  locally. This includes the CLI and replay suites. The automatic Python job
+  covers core SDK contracts, transport, fencing and regressions, plus Simulator
+  and AIDE. Run the affected suites in `sim` and `surfaces/aide` with the same
+  pytest command before pushing.
 - For SDK changes run `go test ./...` from `sdk/surface-go` or
   `swift test --package-path sdk/surface-swift` from the repository root.
   The Go deep workflow runs all module and emitter tests. The Swift workflow
