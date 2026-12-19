@@ -1,10 +1,8 @@
 name: swift
-# Runs on Blacksmith hosted Macs (blacksmith-12vcpu-macos-27) only when something
-# it tests changes. The Linux swift-codegen and apple-check jobs cover every PR.
 on:
   push:
     branches: [main]
-    paths: &swift_paths
+    paths:
       - 'sdk/surface-swift/**'
       - 'surfaces/face-mac/**'
       - 'coglets/face/**'
@@ -38,18 +36,16 @@ on:
       - 'crates/coglet-engine-wamr/**'
       - '.github/workflows/swift.yml'
       - '!**/*.md'
-  pull_request:
-    paths: *swift_paths
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  # macOS runners are the scarcest CI resource (org-wide concurrency cap). A new
-  # head on a PR cancels that PR's older run; pushes and dispatches never cancel.
-  group: swift-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # Only push/main shares a branch slot; PRs stay event-isolated.
+  group: swift-${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref || github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
 jobs:
   swift:
-    runs-on: blacksmith-12vcpu-macos-27
+    runs-on: macos-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4

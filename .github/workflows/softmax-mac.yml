@@ -1,11 +1,7 @@
 name: Softmax Mac
-# Option B PR + merge_group gate:
-# - Non-Mac PRs skip in ~15-20s via shallow checkout + Compare API (zero macOS runner boot).
-# - Mac-touching PRs run fast `macos-swift-packages` on blacksmith-12vcpu-macos-27 (~2-4m).
-# Full runtime-conformance, universal app-release, and GUI snapshot matrix run post-merge
-# in softmax-mac-deep.yml on push to main, schedule, workflow_dispatch, and `mac-ci`/`full-ci` PRs.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   merge_group:
 permissions:
   contents: read
@@ -14,7 +10,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   changes:
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
       macos: ${{ steps.paths.outputs.macos }}
@@ -37,125 +33,21 @@ jobs:
   macos-swift-packages:
     needs: changes
     if: needs.changes.outputs.macos == 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
-    runs-on: blacksmith-12vcpu-macos-27
-    timeout-minutes: 30
+    runs-on: macos-latest
+    timeout-minutes: 15
     env:
       MACOSX_DEPLOYMENT_TARGET: '14.0'
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
-      - uses: astral-sh/setup-uv@v6
-        with:
-          enable-cache: true
-      - name: Detect Swift/Xcode toolchain and compilation cache support
-        id: toolchain
-        run: |
-          set -euo pipefail
-          swift_ver="$(swift --version)"
-          xcode_ver="$(xcodebuild -version)"
-          hash="$(printf '%s\n%s\n' "$swift_ver" "$xcode_ver" | shasum -a 256 | awk '{print substr($1,1,16)}')"
-          echo "swift_xcode_hash=$hash" >> "$GITHUB_OUTPUT"
-          native_bs=0
-          if swift test --help 2>&1 | grep -q -- '--build-system'; then native_bs=1; fi
-          cas_enabled=0
-          if swiftc -help-hidden 2>&1 | grep -q -- '-cache-compile-job'; then cas_enabled=1; fi
-          {
-            echo "SWIFT_NATIVE_BUILD_SYSTEM=$native_bs"
-            echo "SWIFT_CAS_ENABLED=$cas_enabled"
-            echo "SWIFT_CAS_PATH=$RUNNER_TEMP/swift-cas"
-            echo "SWIFT_SCRATCH_PATH=$RUNNER_TEMP/swift-scratch"
-          } >> "$GITHUB_ENV"
-      - name: Cache Ruby gems
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/softmax-product-gems
-          key: macos-swift-packages-gems-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('spec/tests/Gemfile*') }}
-      - name: Cache Swift compilation CAS and Xcode packages
-        uses: actions/cache@v4
-        with:
-          path: |
-            ${{ runner.temp }}/swift-cas
-            apps/softmax-mac/build/CompilationCache.noindex
-            apps/softmax-mac/build/SourcePackages
-          key: macos-swift-packages-swift-cas-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-${{ hashFiles('sdk/surface-swift/**', 'surfaces/face-mac/**', 'apps/softmax-mac/project.yml', 'apps/softmax-mac/**/Package.swift', 'apps/softmax-mac/Surface/catalog.v1.json') }}-${{ hashFiles('apps/softmax-mac/Sources/**', 'apps/softmax-mac/Runtime/Sources/**', 'apps/softmax-mac/Surface/Sources/**') }}
-          restore-keys: |
-            macos-swift-packages-swift-cas-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-${{ hashFiles('sdk/surface-swift/**', 'surfaces/face-mac/**', 'apps/softmax-mac/project.yml', 'apps/softmax-mac/**/Package.swift', 'apps/softmax-mac/Surface/catalog.v1.json') }}-
-            macos-swift-packages-swift-cas-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.swift_xcode_hash }}-
-      - name: Install targets for repository Rust toolchain
-        run: rustup target add wasm32-wasip1 aarch64-apple-darwin
-      - uses: ./.github/actions/rust-cache
-        with:
-          shared-key: macos-swift-packages-v1
-          workspaces: . -> target
-      - name: Build real hub helper and mock launcher
-        run: |
-          set -euo pipefail
-          cargo build --locked -p softmax-hub-link
-          cargo build --locked -p coglet-mock --example hub --example app_surface_peer
-          cargo test --locked -p coglet-mock --example app_surface_peer
-      - name: Product app catalog differential and native registry tests
-        env:
-          BUNDLE_GEMFILE: ${{ github.workspace }}/spec/tests/Gemfile
-          BUNDLE_PATH: ${{ runner.temp }}/softmax-product-gems
-        run: |
-          set -euo pipefail
-          bundle check || bundle install --jobs 4
-          uv run --python 3.12 --with-requirements apps/softmax-mac/Surface/requirements.txt python apps/softmax-mac/Surface/generate.py --check
-          uv run --python 3.12 --with-requirements apps/softmax-mac/Surface/requirements.txt python apps/softmax-mac/Surface/test_surface.py
-          swift_args=(--scratch-path "$SWIFT_SCRATCH_PATH")
-          if [[ "$SWIFT_NATIVE_BUILD_SYSTEM" == "1" ]]; then swift_args=(--build-system native "${swift_args[@]}"); fi
-          if [[ "$SWIFT_CAS_ENABLED" == "1" ]]; then
-            swift_args+=(-Xswiftc -explicit-module-build -Xswiftc -cache-compile-job -Xswiftc -cas-path -Xswiftc "$SWIFT_CAS_PATH")
-          fi
-          swift test --package-path apps/softmax-mac "${swift_args[@]}" --filter SoftmaxAppSurfaceTests
-      - name: MCPAdapterTests (policy, local stdio, managed sessions)
-        run: |
-          set -euo pipefail
-          uv python install --managed-python 3.12
-          SOFTMAX_MCP_TEST_PYTHON="$(uv python find --managed-python --no-project --resolve-links 3.12)"
-          export SOFTMAX_MCP_TEST_PYTHON
-          chmod go-w "$SOFTMAX_MCP_TEST_PYTHON"
-          swift_args=(--scratch-path "$SWIFT_SCRATCH_PATH")
-          if [[ "$SWIFT_NATIVE_BUILD_SYSTEM" == "1" ]]; then swift_args=(--build-system native "${swift_args[@]}"); fi
-          if [[ "$SWIFT_CAS_ENABLED" == "1" ]]; then
-            swift_args+=(-Xswiftc -explicit-module-build -Xswiftc -cache-compile-job -Xswiftc -cas-path -Xswiftc "$SWIFT_CAS_PATH")
-          fi
-          swift test --package-path apps/softmax-mac "${swift_args[@]}" --filter MCPAdapterTests
-          python3 apps/softmax-mac/MCPHost/Tests/test_native_auth_peer.py -v
-      - name: Hub account and portable core tests
-        env:
-          FACE_SNAPSHOT_OUTPUT: ${{ github.workspace }}/apps/softmax-mac/build
-        run: |
-          set -euo pipefail
-          swift_args=(--scratch-path "$SWIFT_SCRATCH_PATH")
-          if [[ "$SWIFT_NATIVE_BUILD_SYSTEM" == "1" ]]; then swift_args=(--build-system native "${swift_args[@]}"); fi
-          if [[ "$SWIFT_CAS_ENABLED" == "1" ]]; then
-            swift_args+=(-Xswiftc -explicit-module-build -Xswiftc -cache-compile-job -Xswiftc -cas-path -Xswiftc "$SWIFT_CAS_PATH")
-          fi
-          swift test --package-path apps/softmax-mac "${swift_args[@]}" --filter 'Hub(Connection|EnrollmentCommand|Keychain)Tests'
-          swift test --package-path apps/softmax-mac "${swift_args[@]}" --skip 'RuntimeHostTests|MCPAdapterTests|SoftmaxAppSurfaceTests'
-      - name: Compile Softmax Xcode app and UI test targets (host-only debug)
-        working-directory: apps/softmax-mac
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: '1'
-          HOMEBREW_NO_INSTALL_CLEANUP: '1'
-          SOFTMAX_SHARED_CARGO_TARGET_DIR: '1'
-          COGLET_HELPER_HOST_ONLY: '1'
-          SOFTMAX_HUB_HELPER_HOST_ONLY: '1'
-          COGLET_HELPER_DEV_DEBUG: '1'
-        run: |
-          set -euo pipefail
-          brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
-          xcodegen generate
-          xcodebuild build-for-testing -project Softmax.xcodeproj -scheme Softmax \
-            -destination 'platform=macOS' -derivedDataPath "$RUNNER_TEMP/softmax-xcode-build" \
-            -enableCodeCoverage NO CODE_SIGNING_ALLOWED=NO
+      - name: Compile the app package and test surface controls, provisioning and voice sessions
+        run: swift test --package-path apps/softmax-mac --filter 'SoftmaxAppSurfaceTests|RealtimeVoiceSessionTests'
 
   softmax-mac-gate:
     if: always()
     needs: [changes, macos-swift-packages]
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Verify Mac gate result

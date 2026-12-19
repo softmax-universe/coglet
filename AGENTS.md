@@ -79,14 +79,44 @@ weaken security, required tests, independent review, or merge-queue gates.
   30–50 minutes on post-merge `push` to `main` CI (`repo-manager`'s
   main-health merge hold already guards `main`), so downstream dependent cards fan out
   immediately.
-- **Required invariant — latest-main CI without cross-event cancellation.** In
-  Rust, conformance and Softmax Mac, a newer `push` to `main` may cancel the
-  superseded main run, never PR or merge-group evidence. Keep all eight required
-  contexts, exact-head/queue gates, and newest-main native acceptance; cancelled
-  runs are not successful qualification or reusable evidence. Dispatches remain
-  SHA-scoped. This is not permission for manual run cancellation, test skips,
-  queue-setting changes, or lane-cap changes (lanes stay uncapped,
-  `max_concurrent_runs: null`; red main holds non-fix merges, not builders).
+- **Local-first verification, small core CI.** Follow
+  [convention-factory CI guidance](https://github.com/softmax-universe/convention-factory/blob/main/ci/fast-ci-architecture.md#local-first-verification).
+  Run affected tests locally before pushing and include the results in the PR.
+  Keep all eight required PR and queue contexts. Their scope is workspace
+  hygiene, wire and filesystem behavior, Apple cross-compilation, generated
+  contracts, Python and Go SDKs, Swift code generation and selected Mac tests.
+  Run browser tests locally in headless mode. For the browser extension, run
+  `npm ci && npx playwright install chromium && npm run test:chromium` in
+  `apps/browser-extension`.
+- Run `cargo clippy --workspace --all-targets --locked -- -D warnings` and
+  `scripts/ci/cargo-test --locked -p <changed-crate>` for Rust changes.
+  For runtime changes, include the integration target covering database
+  recovery and operational surfaces. Run `scripts/ci/apple-check` on Linux for
+  Apple portability changes. For Mac app changes, build the app and run the
+  affected Swift tests locally, including native fixtures for RuntimeHost.
+- For SDK changes run `go test ./...` from `sdk/surface-go` or
+  `swift test --package-path sdk/surface-swift` from the repository root.
+  The Go deep workflow runs all module and emitter tests. The Swift workflow
+  runs the full Swift SDK tests on matching main pushes and on demand.
+- Dispatch individual deep workflows for cross-platform checks. Adding
+  `full-ci` to a ready PR requests Rust, conformance, Go, browser and Mac
+  workflows with their path selectors. Use `mac-ci` for Mac alone. Label runs
+  cover the head at request time. Dispatch `stability` or `surface-readiness`
+  for repeated stress tests. A green core check does not qualify a release or
+  a cross-architecture publication.
+- Optimize CI cost per landed change alongside time to green. Count PR updates,
+  merge groups, main runs, retries and cancelled work. Prefer standard hosted
+  runners for recurring jobs. Default to at most 8 Linux vCPUs, 8 matrix entries
+  and 15 minutes per job. Use measured cold builds or platform requirements
+  to justify exceptions. Keep the fast Linux budget checks.
+- **Required invariant — latest-main CI without cross-event cancellation.**
+  In Softmax Mac, Swift and WAMR platforms, a newer matching `push` to `main`
+  may cancel the superseded main run, never PR or merge-group evidence.
+  Preserve exact-head and queue checks and newest-main native acceptance.
+  Cancelled runs provide no qualification or reusable evidence. Dispatches remain
+  SHA-scoped. This does not authorize manual run cancellation, queue-setting
+  changes or lane-cap changes (lanes stay uncapped, `max_concurrent_runs: null`).
+  Red main holds non-fix merges, not builders.
 - A test that fails a required check and passes on rerun goes in `ci/quarantine.toml`
   with an owner card (docs/ci-quarantine.md). Repeated stress runs belong in the
   non-required `stability` workflow, never in a required job.

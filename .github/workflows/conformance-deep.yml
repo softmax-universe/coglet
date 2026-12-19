@@ -1,7 +1,5 @@
 name: conformance-deep
 on:
-  push:
-    branches: [main]
   pull_request:
     types: [labeled]
   workflow_dispatch:
@@ -16,12 +14,11 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  # Only push/main shares a branch slot; PRs and stability runs stay event-isolated.
-  group: conformance-deep-${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref || github.event.pull_request.number || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+  group: conformance-deep-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.label.name }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   changes:
-    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci')
+    if: github.event_name != 'pull_request' || github.event.label.name == 'full-ci'
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 10
     outputs:
@@ -67,10 +64,10 @@ jobs:
             echo "reuse-verified=$reuse_verified"
           } >> "$GITHUB_OUTPUT"
   conformance-deep:
-    if: always() && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci'))
+    if: always() && (github.event_name != 'pull_request' || github.event.label.name == 'full-ci')
     needs: [changes]
     timeout-minutes: 45
-    runs-on: blacksmith-16vcpu-ubuntu-2404
+    runs-on: blacksmith-8vcpu-ubuntu-2404
     steps:
       - name: Require path classification and verify reuse invariants
         id: paths
@@ -81,7 +78,8 @@ jobs:
           if [ '${{ github.event_name }}' = 'pull_request' ] && [ '${{ github.event.pull_request.draft }}' = 'true' ]; then
             execute=false
           else
-          case "${{ needs.changes.outputs.conformance }}:${reuse:-false}" in
+          selected='${{ needs.changes.outputs.conformance }}'
+          case "$selected:${reuse:-false}" in
             true:false)
               execute=true
               ;;

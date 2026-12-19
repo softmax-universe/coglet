@@ -310,13 +310,12 @@ class MacPathsTests(unittest.TestCase):
         self.assertIn('--design-snapshots', snapshots)
         self.assertIn('scripts/check-design-snapshots.py --actual build/DesignSnapshots', snapshots)
 
-    def test_workflows_use_blacksmith_12vcpu_macos_27_and_ui_app_gates(self):
+    def test_hosted_mac_qualification_and_release_runner_boundaries(self):
         workflow = (ROOT / '.github/workflows/softmax-mac-deep.yml').read_text()
         release_wf = (ROOT / '.github/workflows/softmax-mac-release.yml').read_text()
         macos_job = workflow.split('  macos-swift-packages:\n', 1)[1].split('  macos-snapshots:\n', 1)[0]
         snapshots_job = workflow.split('  macos-snapshots:\n', 1)[1]
-        self.assertIn('runs-on: blacksmith-12vcpu-macos-27', macos_job)
-        self.assertNotIn('runs-on: macos-latest', macos_job)
+        self.assertIn('runs-on: macos-latest', macos_job)
         self.assertIn('runs-on: macos-latest', snapshots_job)
         self.assertIn('timeout-minutes: 75', snapshots_job)
         snapshots_timeout = int(

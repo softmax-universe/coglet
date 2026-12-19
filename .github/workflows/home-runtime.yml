@@ -2,6 +2,7 @@ name: Home production runtime
 on:
   workflow_dispatch:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths: ['.github/workflows/home-runtime.yml', 'crates/coglet-hub/tests/integration/home_peering_daemon.rs']
 permissions:
   contents: read
@@ -10,7 +11,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   macos-home-production:
-    runs-on: blacksmith-12vcpu-macos-27
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: macos-latest
     timeout-minutes: 35
     env:
       MACOSX_DEPLOYMENT_TARGET: '14.0'

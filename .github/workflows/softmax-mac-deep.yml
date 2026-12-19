@@ -10,12 +10,12 @@ permissions:
   actions: read
 concurrency:
   # Only push/main shares a branch slot; PRs stay event-isolated.
-  group: softmax-mac-deep-${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref || github.event.pull_request.number || github.sha }}
+  group: softmax-mac-deep-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.label.name }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref || github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
 jobs:
   changes:
-    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'mac-ci') || contains(github.event.pull_request.labels.*.name, 'full-ci')
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    if: github.event_name != 'pull_request' || github.event.label.name == 'mac-ci' || github.event.label.name == 'full-ci'
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
       macos: ${{ steps.paths.outputs.macos }}
@@ -80,9 +80,9 @@ jobs:
   # Stable required status: a legitimate Rust-only skip or verified merge_group
   # tree-hash reuse succeeds, while classifier or native build failures fail closed.
   softmax-mac-deep-gate:
-    if: always() && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'mac-ci') || contains(github.event.pull_request.labels.*.name, 'full-ci'))
+    if: always() && (github.event_name != 'pull_request' || github.event.label.name == 'mac-ci' || github.event.label.name == 'full-ci')
     needs: [changes, macos-swift-packages, macos-runtime-conformance, macos-app-release, macos-snapshots]
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - name: Require path selection and selected native build
@@ -164,11 +164,9 @@ jobs:
     # A skipped job reports success without reserving a macOS runner. Classifier
     # failures fail the workflow; non-PR events always build the merged tree.
     if: needs.changes.outputs.macos == 'true' && needs.changes.outputs.reuse_verified != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
-    # Blacksmith 12-vCPU Apple Silicon macOS runner (aligned with swift.yml,
-    # surface-readiness.yml, and wamr-platforms.yml).
-    runs-on: blacksmith-12vcpu-macos-27
+    runs-on: macos-latest
     # Cold-cache main pushes build universal arm64+x86_64 helpers + xcframework.
-    timeout-minutes: 120
+    timeout-minutes: 20
     env:
       # Keep Cargo C/ObjC dependency fingerprints consistent across standalone
       # builds, qualify_apple_guest, and xcodebuild helper scripts (project.yml).
@@ -250,7 +248,8 @@ jobs:
           # /usr/bin/python3 is an Xcode shim that injects SDK environment keys.
           # Exercise the actual interpreter with an exact explicit environment.
           uv python install --managed-python 3.12
-          export SOFTMAX_MCP_TEST_PYTHON="$(uv python find --managed-python --no-project --resolve-links 3.12)"
+          SOFTMAX_MCP_TEST_PYTHON="$(uv python find --managed-python --no-project --resolve-links 3.12)"
+          export SOFTMAX_MCP_TEST_PYTHON
           # uv distributions can ship 0775 binaries; provision this CI-owned
           # interpreter as non-group-writable before applying production pins.
           chmod go-w "$SOFTMAX_MCP_TEST_PYTHON"
@@ -294,11 +293,9 @@ jobs:
     # A skipped job reports success without reserving a macOS runner. Classifier
     # failures fail the workflow; non-PR events always build the merged tree.
     if: needs.changes.outputs.macos == 'true' && needs.changes.outputs.reuse_verified != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
-    # Blacksmith 12-vCPU Apple Silicon macOS runner (aligned with swift.yml,
-    # surface-readiness.yml, and wamr-platforms.yml).
-    runs-on: blacksmith-12vcpu-macos-27
+    runs-on: macos-latest
     # Cold-cache main pushes build universal arm64+x86_64 helpers + xcframework.
-    timeout-minutes: 120
+    timeout-minutes: 45
     env:
       # Keep Cargo C/ObjC dependency fingerprints consistent across standalone
       # builds, qualify_apple_guest, and xcodebuild helper scripts (project.yml).
@@ -464,11 +461,9 @@ jobs:
     # A skipped job reports success without reserving a macOS runner. Classifier
     # failures fail the workflow; non-PR events always build the merged tree.
     if: needs.changes.outputs.macos == 'true' && needs.changes.outputs.reuse_verified != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
-    # Blacksmith 12-vCPU Apple Silicon macOS runner (aligned with swift.yml,
-    # surface-readiness.yml, and wamr-platforms.yml).
-    runs-on: blacksmith-12vcpu-macos-27
+    runs-on: macos-latest
     # Cold-cache main pushes build universal arm64+x86_64 helpers + xcframework.
-    timeout-minutes: 120
+    timeout-minutes: 45
     env:
       # Keep Cargo C/ObjC dependency fingerprints consistent across standalone
       # builds, qualify_apple_guest, and xcodebuild helper scripts (project.yml).
@@ -630,8 +625,6 @@ jobs:
       && needs.changes.outputs.ui_app == 'true'
       && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     # Hosted unlocked GUI session is required for XCUITest and reviewed PNGs.
-    # Build independently of macos: same-run artifact downloads serialize the
-    # critical path even when the hosted and Blacksmith toolchains differ.
     runs-on: macos-latest
     # Cold hosted builds plus the full AX/contrast matrix exceeded 50 minutes.
     # Allow cache seeding to finish without skipping any qualification.

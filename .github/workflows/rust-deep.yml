@@ -1,7 +1,5 @@
 name: rust-deep
 on:
-  push:
-    branches: [main]
   pull_request:
     types: [labeled]
   workflow_dispatch:
@@ -10,12 +8,11 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  # Only push/main shares a branch slot; PRs stay event-isolated.
-  group: rust-deep-${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref || github.event.pull_request.number || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+  group: rust-deep-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.label.name }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   source:
-    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci')
+    if: github.event_name != 'pull_request' || github.event.label.name == 'full-ci'
     timeout-minutes: 10
     runs-on: blacksmith-2vcpu-ubuntu-2404
     outputs:
@@ -68,7 +65,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           echo "Rust qualification source: $SELECTED_SHA (exact-head); recall-required=$recall_required" >> "$GITHUB_STEP_SUMMARY"
           if [[ "$recall_required" == false ]]; then
-            echo "Recall NOT QUALIFIED on pre-recall PR source; mandatory on merge_group" >> "$GITHUB_STEP_SUMMARY"
+            echo "This PR predates recall. Qualify the integrated guest before release." >> "$GITHUB_STEP_SUMMARY"
           fi
       - name: Compute Rust tree hash and check merge_group reuse
         id: reuse
@@ -147,7 +144,7 @@ jobs:
     needs: [source]
     timeout-minutes: 45
     if: needs.source.outputs.run-rust == 'true' && needs.source.outputs.reuse-verified != 'true'
-    runs-on: blacksmith-16vcpu-ubuntu-2404
+    runs-on: blacksmith-8vcpu-ubuntu-2404
     permissions:
       contents: read
       actions: read
@@ -181,9 +178,9 @@ jobs:
           if-no-files-found: warn
   transform-runtime-x86:
     needs: [source, transform-publication]
-    timeout-minutes: 45
+    timeout-minutes: 15
     if: needs.source.outputs.run-rust == 'true' && needs.source.outputs.reuse-verified != 'true'
-    runs-on: blacksmith-16vcpu-ubuntu-2404
+    runs-on: blacksmith-8vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@v4
         with:
@@ -258,7 +255,7 @@ jobs:
     if: needs.source.outputs.run-rust == 'true' && needs.source.outputs.reuse-verified != 'true'
     # Independent runner/private target: preserve the entire owned qualification
     # while removing its serial cost from the core critical path.
-    runs-on: blacksmith-16vcpu-ubuntu-2404
+    runs-on: blacksmith-8vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@v4
         with:
@@ -282,7 +279,7 @@ jobs:
     if: needs.source.outputs.run-rust == 'true' && needs.source.outputs.reuse-verified != 'true'
     # Independent runner/private target: preserve the standalone compiled-memory
     # qualification while removing its serial cost from the rust-core critical path.
-    runs-on: blacksmith-16vcpu-ubuntu-2404
+    runs-on: blacksmith-8vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@v4
         with:
@@ -326,9 +323,9 @@ jobs:
 
   r3-aggregate:
     needs: [source, transform-native, transform-publication, transform-runtime-x86, transform-runtime-arm]
-    timeout-minutes: 30
+    timeout-minutes: 15
     if: always() && needs.source.outputs.run-rust == 'true' && needs.source.outputs.reuse-verified != 'true'
-    runs-on: blacksmith-16vcpu-ubuntu-2404
+    runs-on: blacksmith-8vcpu-ubuntu-2404
     steps:
       - name: Source selection and both native architecture legs are mandatory
         run: |
@@ -372,7 +369,7 @@ jobs:
     needs: [source]
     timeout-minutes: 45
     if: needs.source.outputs.run-rust == 'true' && needs.source.outputs.reuse-verified != 'true'
-    runs-on: blacksmith-16vcpu-ubuntu-2404
+    runs-on: blacksmith-8vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@v4
         with:
@@ -416,7 +413,7 @@ jobs:
     # Independent runner/private target: preserve the post-workspace foundation,
     # daemon lifecycle, native M3 handoff/restore, AOT fail-closed, and duplex-audio
     # qualification while removing its serial cost from the rust-core critical path.
-    runs-on: blacksmith-16vcpu-ubuntu-2404
+    runs-on: blacksmith-8vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@v4
         with:
@@ -502,7 +499,7 @@ jobs:
     needs: [source]
     timeout-minutes: 45
     if: needs.source.outputs.run-rust == 'true' && needs.source.outputs.reuse-verified != 'true'
-    runs-on: blacksmith-16vcpu-ubuntu-2404
+    runs-on: blacksmith-8vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@v4
         with:
@@ -573,9 +570,9 @@ jobs:
 
   rust-visualizer:
     needs: [source]
-    timeout-minutes: 45
+    timeout-minutes: 20
     if: needs.source.outputs.run-rust == 'true' && needs.source.outputs.reuse-verified != 'true'
-    runs-on: blacksmith-16vcpu-ubuntu-2404
+    runs-on: blacksmith-8vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@v4
         with:
@@ -614,9 +611,9 @@ jobs:
 
   apple-check-per-crate:
     needs: [source]
-    timeout-minutes: 25
+    timeout-minutes: 15
     if: needs.source.outputs.run-rust == 'true' && needs.source.outputs.reuse-verified != 'true'
-    runs-on: blacksmith-16vcpu-ubuntu-2404
+    runs-on: blacksmith-8vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@v4
         with:
@@ -633,7 +630,7 @@ jobs:
     timeout-minutes: 10
     # Preserve the deep qualification gate; fail closed on any unexpected skip/cancel/failure.
     needs: [source, transform-native, transform-publication, transform-runtime-x86, transform-runtime-arm, r3-aggregate, rust-core, rust-runtime, rust-e2e, rust-visualizer, factory, memory, apple-check-per-crate]
-    if: always() && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci'))
+    if: always() && (github.event_name != 'pull_request' || github.event.label.name == 'full-ci')
     runs-on: blacksmith-2vcpu-ubuntu-2404
     steps:
       - name: All selected exact-source qualification legs are mandatory
@@ -647,7 +644,8 @@ jobs:
             *) exit 1 ;;
           esac
           reuse='${{ needs.source.outputs.reuse-verified }}'
-          case "${{ needs.source.outputs.run-rust }}:${reuse:-false}" in
+          selected='${{ needs.source.outputs.run-rust }}'
+          case "$selected:${reuse:-false}" in
             true:false)
               test '${{ needs.transform-native.result }}' = 'success'
               test '${{ needs.transform-publication.result }}' = 'success'
