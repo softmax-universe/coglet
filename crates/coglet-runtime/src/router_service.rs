@@ -26,6 +26,25 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReconnectConfig {
+    #[serde(default = "default_initial_backoff_ms")]
+    initial_backoff_ms: u64,
+    #[serde(default = "default_max_backoff_ms")]
+    max_backoff_ms: u64,
+    #[serde(default)]
+    max_attempts: Option<u32>,
+}
+
+fn default_initial_backoff_ms() -> u64 {
+    250
+}
+
+fn default_max_backoff_ms() -> u64 {
+    10_000
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FileConfig {
@@ -65,6 +84,8 @@ struct FileConfig {
     work_barrier: Option<crate::WorkBarrierProfile>,
     #[serde(default)]
     work_executor: Option<Value>,
+    #[serde(default)]
+    reconnect: Option<ReconnectConfig>,
 }
 
 /// Upper-layer owner of Store/peer composition; runtime never depends on Hub.
@@ -179,6 +200,16 @@ async fn run_async_bytes(
             "original browser receiver requires retained stdin identity without enrollment".into(),
         );
     }
+    if config.home_peering.is_some() && config.reconnect.is_some() {
+        return Err("reconnect cannot be combined with home_peering".into());
+    }
+    if let Some(reconnect) = &config.reconnect
+        && (reconnect.initial_backoff_ms == 0
+            || reconnect.max_backoff_ms < reconnect.initial_backoff_ms
+            || reconnect.max_backoff_ms > 300_000)
+    {
+        return Err("invalid reconnect backoff bounds".into());
+    }
     let hub = config.hub.parse().map_err(|e| format!("{e}"))?;
     let device = config.device.parse().map_err(|e| format!("{e}"))?;
     let key = identity::load(config.identity_path.as_deref(), config.identity_stdin)?;
@@ -212,6 +243,7 @@ async fn run_async_bytes(
         settings.verify(&authority, device)?;
     }
     let home_authority = authority.clone();
+    let has_kill_switch = config.kill_switch.is_some();
     let device_config = DeviceConfig {
         hub,
         device,
@@ -297,100 +329,197 @@ async fn run_async_bytes(
     if config.home_peering.is_some() {
         alpns.push(coglet_proto::peering::PEERING_ALPN.to_vec());
     }
-    let endpoint = Endpoint::builder(presets::Minimal)
-        .secret_key(key)
-        .alpns(alpns)
-        .bind()
-        .await
-        .map_err(|e| e.to_string())?;
-    if endpoint.id() != device {
-        return Err("bound endpoint does not match pinned device".into());
-    }
-    let connection = tokio::time::timeout(
-        Duration::from_secs(15),
-        endpoint.connect(EndpointAddr::new(hub).with_ip_addr(config.hub_addr), ALPN),
-    )
-    .await
-    .map_err(|_| "hub connect timed out".to_owned())?
-    .map_err(|e| e.to_string())?;
-    let session =
-        Session::new(connection, endpoint.id(), Role::Device).map_err(|e| e.to_string())?;
-    enroll(&session, config.invite.as_deref()).await?;
-    let _transcript_export = handler.bind_transcript_export(&session, config.transcript_export)?;
-    if let Some(available_bytes) = home_storage {
-        let uptime = u64::try_from(started.elapsed().as_millis()).map_err(|_| "uptime overflow")?;
-        let reply = session
-            .request(json!({"method":"hub.health","target":null,
-            "correlation_id":hex::encode(&SecretKey::generate().to_bytes()[..16]),"timeout_ms":5000,
-            "params":{"device":device.to_string(),"uptime_ms":uptime,"queue_depth":0,
-                "available_bytes":available_bytes,"coglets":[]}}))
-            .await
-            .map_err(|_| "Home health transport failed")?;
-        if reply["type"] != "reply" || !reply["result"].is_object() {
-            return Err("Home health refused".into());
+    let reconnect = config.reconnect.clone();
+    let mut home_peering = config.home_peering;
+    let mut pending_invite = config.invite.clone();
+    let mut ambiguous_invite_commit = false;
+    let mut backoff_ms = reconnect
+        .as_ref()
+        .map(|r| r.initial_backoff_ms)
+        .unwrap_or(0);
+    let mut attempts: u32 = 0;
+
+    let final_result = loop {
+        if has_kill_switch
+            && handler.require_kill_clear().err().as_deref() == Some("permission_denied")
+        {
+            break Err("kill switch latched".into());
         }
+        let endpoint = Endpoint::builder(presets::Minimal)
+            .secret_key(key.clone())
+            .alpns(alpns.clone())
+            .bind()
+            .await
+            .map_err(|e| e.to_string())?;
+        if endpoint.id() != device {
+            endpoint.close().await;
+            break Err("bound endpoint does not match pinned device".into());
+        }
+        let connect_result = tokio::time::timeout(
+            Duration::from_secs(15),
+            endpoint.connect(EndpointAddr::new(hub).with_ip_addr(config.hub_addr), ALPN),
+        )
+        .await;
+        let connection = match connect_result {
+            Ok(Ok(conn)) => conn,
+            Ok(Err(e)) => {
+                endpoint.close().await;
+                let err = e.to_string();
+                let Some(cfg) = &reconnect else {
+                    break Err(err);
+                };
+                let Some(delay) = next_reconnect_delay(cfg, &mut attempts, &mut backoff_ms) else {
+                    break Err(err);
+                };
+                tokio::time::sleep(delay).await;
+                continue;
+            }
+            Err(_) => {
+                endpoint.close().await;
+                let err = "hub connect timed out".to_owned();
+                let Some(cfg) = &reconnect else {
+                    break Err(err);
+                };
+                let Some(delay) = next_reconnect_delay(cfg, &mut attempts, &mut backoff_ms) else {
+                    break Err(err);
+                };
+                tokio::time::sleep(delay).await;
+                continue;
+            }
+        };
+        let session =
+            Session::new(connection, endpoint.id(), Role::Device).map_err(|e| e.to_string())?;
+        let enroll_result = if ambiguous_invite_commit && pending_invite.is_some() {
+            match enroll(&session, None).await {
+                Ok(()) => Ok(()),
+                Err(err @ EnrollError::Transient { .. }) => Err(err),
+                Err(EnrollError::Refused(_)) => {
+                    ambiguous_invite_commit = false;
+                    enroll(&session, pending_invite.as_deref()).await
+                }
+            }
+        } else {
+            enroll(&session, pending_invite.as_deref()).await
+        };
+        if let Err(err) = enroll_result {
+            endpoint.close().await;
+            match err {
+                EnrollError::Transient {
+                    message,
+                    ambiguous_commit,
+                } => {
+                    if ambiguous_commit && pending_invite.is_some() {
+                        ambiguous_invite_commit = true;
+                    }
+                    let Some(cfg) = &reconnect else {
+                        break Err(message);
+                    };
+                    let Some(delay) = next_reconnect_delay(cfg, &mut attempts, &mut backoff_ms)
+                    else {
+                        break Err(message);
+                    };
+                    tokio::time::sleep(delay).await;
+                    continue;
+                }
+                EnrollError::Refused(msg) => break Err(msg),
+            }
+        }
+        pending_invite = None;
+        ambiguous_invite_commit = false;
+        if let Some(cfg) = &reconnect {
+            backoff_ms = cfg.initial_backoff_ms;
+            attempts = 0;
+        }
+        let _transcript_export =
+            handler.bind_transcript_export(&session, config.transcript_export.clone())?;
+        if let Some(available_bytes) = home_storage {
+            let uptime =
+                u64::try_from(started.elapsed().as_millis()).map_err(|_| "uptime overflow")?;
+            let reply = session
+                .request(json!({"method":"hub.health","target":null,
+                "correlation_id":hex::encode(&SecretKey::generate().to_bytes()[..16]),"timeout_ms":5000,
+                "params":{"device":device.to_string(),"uptime_ms":uptime,"queue_depth":0,
+                    "available_bytes":available_bytes,"coglets":[]}}))
+                .await
+                .map_err(|_| "Home health transport failed")?;
+            if reply["type"] != "reply" || !reply["result"].is_object() {
+                endpoint.close().await;
+                break Err("Home health refused".into());
+            }
+            println!(
+                "{}",
+                json!({"home_health":"ok","device":device.to_string()})
+            );
+        }
+        // Readiness is `unavailable` until this point and again once serve ends.
+        let _serving = handler.begin_serving(&session)?;
         println!(
             "{}",
-            json!({"home_health":"ok","device":device.to_string()})
+            json!({"device":device.to_string(),"hub":hub.to_string()})
         );
-    }
-    // Readiness is `unavailable` until this point and again once serve ends.
-    let _serving = handler.begin_serving(&session)?;
-    println!(
-        "{}",
-        json!({"device":device.to_string(),"hub":hub.to_string()})
-    );
-    let relay_handler = handler.clone();
-    let relay_session = session.clone();
-    let relay = async move {
-        loop {
-            if let Err(error) = relay_handler
-                .relay_action_outcomes_once(&relay_session)
-                .await
-            {
-                eprintln!(
-                    "incoming action outcome relay: {}",
-                    error.split(':').next().unwrap_or("unavailable")
-                );
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-    };
-    let composed_handler = handler.clone();
-    let (stop_composition, stopped) = tokio::sync::oneshot::channel();
-    let composed = async {
-        match &composition {
-            Some(owner) => {
-                owner
-                    .run_connected(composed_handler, session.clone(), stopped)
+        let relay_handler = handler.clone();
+        let relay_session = session.clone();
+        let relay = async move {
+            loop {
+                if let Err(error) = relay_handler
+                    .relay_action_outcomes_once(&relay_session)
                     .await
+                {
+                    eprintln!(
+                        "incoming action outcome relay: {}",
+                        error.split(':').next().unwrap_or("unavailable")
+                    );
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
             }
-            None => std::future::pending().await,
+        };
+        let composed_handler = handler.clone();
+        let (stop_composition, stopped) = tokio::sync::oneshot::channel();
+        let composed = async {
+            match &composition {
+                Some(owner) => {
+                    owner
+                        .run_connected(composed_handler, session.clone(), stopped)
+                        .await
+                }
+                None => std::future::pending().await,
+            }
+        };
+        let serve = session.clone().serve(Arc::new(handler.clone()));
+        let peering = async {
+            match home_peering.take() {
+                Some(settings) => settings.run(endpoint.clone(), home_authority.clone()).await,
+                None => std::future::pending().await,
+            }
+        };
+        tokio::pin!(composed);
+        let (result, composition_ended) = tokio::select! {
+            result = serve => (result.map_err(|e| e.to_string()), false),
+            result = &mut composed => (result.and(Err("installed Work owner ended".into())), true),
+            () = relay => unreachable!(),
+            result = peering => (result.and(Err("Home peering ended".into())), false),
+        };
+        // Serving ended: invalidate the sample BEFORE any potentially slow drain.
+        drop(_serving);
+        drop(_transcript_export);
+        let _ = stop_composition.send(());
+        if composition.is_some() && !composition_ended {
+            let _ = composed.await;
         }
-    };
-    let serve = session.clone().serve(Arc::new(handler));
-    let peering = async {
-        match config.home_peering {
-            Some(settings) => settings.run(endpoint.clone(), home_authority).await,
-            None => std::future::pending().await,
+        endpoint.close().await;
+        let Some(cfg) = &reconnect else {
+            break result;
+        };
+        if composition_ended {
+            break result;
         }
+        let Some(delay) = next_reconnect_delay(cfg, &mut attempts, &mut backoff_ms) else {
+            break result;
+        };
+        tokio::time::sleep(delay).await;
     };
-    tokio::pin!(composed);
-    let (result, composition_ended) = tokio::select! {
-        result = serve => (result.map_err(|e| e.to_string()), false),
-        result = &mut composed => (result.and(Err("installed Work owner ended".into())), true),
-        () = relay => unreachable!(),
-        result = peering => (result.and(Err("Home peering ended".into())), false),
-    };
-    // Serving ended: invalidate the sample BEFORE any potentially slow drain.
-    drop(_serving);
     drop(readiness_worker);
-    let _ = stop_composition.send(());
-    if composition.is_some() && !composition_ended {
-        let _ = composed.await;
-    }
-    endpoint.close().await;
-    result
+    final_result
 }
 
 /// Explicit operator provisioning, never performed by ordinary service startup.
@@ -419,9 +548,32 @@ pub fn pin_home(path: &str, revoke: bool) -> Result<(), String> {
     .map_err(|e| e.to_string())
 }
 
-async fn enroll(session: &Session, invite: Option<&str>) -> Result<(), String> {
+#[derive(Debug)]
+enum EnrollError {
+    Transient {
+        message: String,
+        ambiguous_commit: bool,
+    },
+    Refused(String),
+}
+
+fn next_reconnect_delay(
+    cfg: &ReconnectConfig,
+    attempts: &mut u32,
+    backoff_ms: &mut u64,
+) -> Option<Duration> {
+    *attempts = attempts.saturating_add(1);
+    if cfg.max_attempts.is_some_and(|max| *attempts >= max) {
+        return None;
+    }
+    let delay = Duration::from_millis(*backoff_ms);
+    *backoff_ms = backoff_ms.saturating_mul(2).min(cfg.max_backoff_ms);
+    Some(delay)
+}
+
+async fn enroll(session: &Session, invite: Option<&str>) -> Result<(), EnrollError> {
     if let Some(invite) = invite {
-        crate::validate("hub-secret", &json!(invite))?;
+        crate::validate("hub-secret", &json!(invite)).map_err(EnrollError::Refused)?;
     }
     let id = hex::encode(&SecretKey::generate().to_bytes()[..16]);
     let reply = session
@@ -430,14 +582,24 @@ async fn enroll(session: &Session, invite: Option<&str>) -> Result<(), String> {
             "params":{"offer":{"versions":["2.0"]},"invite":invite}}),
         )
         .await
-        .map_err(|_| "enrollment transport failed (details redacted)".to_owned())?;
+        .map_err(|_| EnrollError::Transient {
+            message: "enrollment transport failed (details redacted)".to_owned(),
+            ambiguous_commit: true,
+        })?;
     if reply["type"] != "reply" {
-        return Err(
-            "enrollment refused (use null invite to recover a lost committed success)".into(),
-        );
+        let message = "enrollment refused (use null invite to recover a lost committed success)";
+        if reply["error"]["retryable"].as_bool() == Some(true) {
+            return Err(EnrollError::Transient {
+                message: message.into(),
+                ambiguous_commit: false,
+            });
+        }
+        return Err(EnrollError::Refused(message.into()));
     }
     if reply["result"]["hub"] != session.peer().to_string() {
-        return Err("enrollment hub binding mismatch".into());
+        return Err(EnrollError::Refused(
+            "enrollment hub binding mismatch".into(),
+        ));
     }
     Ok(())
 }
@@ -468,16 +630,4 @@ fn storage_available(path: &Path) -> Result<u64, String> {
 }
 
 #[cfg(test)]
-mod composition_tests {
-    use super::*;
-    #[test]
-    fn installed_work_rejects_unjoined_producer_output_lease() {
-        for profile in [json!({}), json!([]), json!("profile")] {
-            assert!(!work_profile_shape(
-                &json!({"work_executor":{},"profile":profile})
-            ));
-        }
-        assert!(work_profile_shape(&json!({"profile":{}})));
-        assert!(work_profile_shape(&json!({"work_executor":{}})));
-    }
-}
+mod composition_tests;

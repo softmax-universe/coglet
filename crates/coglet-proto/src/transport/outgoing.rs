@@ -52,6 +52,11 @@ impl Session {
         self.role
     }
 
+    /// Close the underlying QUIC connection (e.g. on peer revocation).
+    pub fn close(&self, code: u32, reason: &[u8]) {
+        self.connection.close(code.into(), reason);
+    }
+
     /// Public connection identifier, NOT an authorization grant or secret.
     /// Uses TLS exporter secrets; stable across clones, fresh on reconnect.
     /// The constructor's local ID must be the actual owning endpoint's ID.
@@ -412,6 +417,8 @@ impl Session {
             "presence.get" | "presence.set" => "presence-state",
             "presence.request" | "presence.changed" | "presence.check_in" => "hub-empty",
             "hub.health" => "hub-empty",
+            "device.register" => "device-register-result",
+            "device.command" => "device-command-result",
             crate::realtime::METHOD => "hub-realtime-token-result",
             _ => "hub-mutation-receipt",
         };

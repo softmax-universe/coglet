@@ -565,6 +565,7 @@ mod kernel_and_operator_live_tests {
             }
             OperatorReply::Rejected(err) => panic!("operator grant rejected: {err}"),
             OperatorReply::Observation { .. } => panic!("unexpected observation reply"),
+            OperatorReply::Async(_) => panic!("unexpected async reply"),
         }
 
         // Cross-cogent grant to `stranger_id` is denied.

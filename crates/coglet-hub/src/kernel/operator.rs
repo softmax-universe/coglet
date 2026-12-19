@@ -204,12 +204,13 @@ impl Kernel {
         peer: PeerIdentity,
         request: Request,
         provisioning: Provisioning,
+        allow_dynamic: bool,
     ) -> Result<Value> {
         let boundary = self.boundary.clone();
         let changed = self.changed.clone();
         self.work(move |s| {
             let _fence = boundary.lock().map_err(|_| Error::Denied)?;
-            if !provisioning.permits(peer, &request) {
+            if !provisioning.permits_with_dynamic(peer, &request, allow_dynamic) {
                 return Err(Error::Denied);
             }
             let admitted = s.store.operator_admit(peer, &request)?;
