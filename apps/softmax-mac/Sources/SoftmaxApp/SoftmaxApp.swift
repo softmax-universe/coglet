@@ -147,7 +147,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             // Commit the panel to the window server now; audio start may block.
             CATransaction.flush()
         }
-        model.onProactiveFaceActivity = { [weak self] in if !model.testing { self?.showFace() } }
+        model.onProactiveFaceActivity = { [weak self] in
+            guard let self else { return }
+            if !model.testing { showFace() }
+        }
         model.onTalkChange = { [weak self] in
             guard let self else { return }
             let listening = model.talkState == .listening
