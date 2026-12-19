@@ -9,10 +9,11 @@ import Glibc
 /// Bundled real-iroh transport. Secrets only cross anonymous pipes.
 @MainActor
 public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink {
-    public var conversationSupported: Bool { (1...2).contains(conversationVersion) }
+    public var conversationSupported: Bool { (1...3).contains(conversationVersion) }
     public var onConversation: ((HubConversationEvent) -> Void)?
     private var activeTurn: String?
     private var conversationVersion = 0
+    private var latestForeground: ForegroundSnapshot?
     private var retiredTurns: [String] = []
     private func retireTurn(_ id: String) {
         guard !retiredTurns.contains(id) else { return }
@@ -94,7 +95,11 @@ public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink
             } catch { /* Input and parse errors must not disclose secrets. */ }
             await self?.deliver(.failed, generation: current)
         }
-        do { try send(["key": key.map { String(format: "%02x", $0) }.joined()]) }
+        do {
+            try send(["key": key.map { String(format: "%02x", $0) }.joined()])
+            // Seed every helper generation before ready can trigger connect/turns.
+            if let latestForeground { try foregroundChanged(latestForeground) }
+        }
         catch { stop(); throw HubError.unavailable }
     }
     private func deliverLine(_ data: Data, generation current: UInt64) {
@@ -106,6 +111,22 @@ public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink
             guard let pending = tokenRequests[id] else { return }
             let token = try? RealtimeTokenReceipt.decode(response, route: pending.route)
             finishToken(id: id, result: token.map(Result.success) ?? .failure(HubError.unavailable))
+            return
+        }
+        if object["type"] as? String == "presence_update" {
+            guard conversationVersion >= 3,
+                  let revision = object["revision"] as? UInt64,
+                  let activeApp = object["active_app"] as? String, activeApp.utf8.count <= 256 else { return }
+            var badge: HubPresenceBadge?
+            if let value = object["badge"], !(value is NSNull) {
+                guard let fields = value as? [String: Any],
+                      let symbol = fields["symbol"] as? String, (1...2).contains(symbol.utf8.count),
+                      symbol.utf8.allSatisfy({ (65...90).contains($0) || (48...57).contains($0) }),
+                      let label = fields["label"] as? String, (1...64).contains(label.count),
+                      label.unicodeScalars.allSatisfy({ $0 == " " || (!CharacterSet.controlCharacters.contains($0) && !CharacterSet.whitespacesAndNewlines.contains($0)) }) else { return }
+                badge = HubPresenceBadge(symbol: symbol, label: label)
+            }
+            onConversation?(.presenceUpdate(revision: revision, activeApp: activeApp, badge: badge))
             return
         }
         if let type = object["type"] as? String {
@@ -167,7 +188,7 @@ public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink
         case "ready":
             guard let device = object["device"] as? String, HubPairing.isHex(device) else { deliver(.failed, generation: current); return }
             event = .ready(device: device)
-        case "connected": conversationVersion = (object["conversation_version"] as? Int).flatMap { (1...2).contains($0) ? $0 : nil } ?? 0; event = .connected
+        case "connected": conversationVersion = (object["conversation_version"] as? Int).flatMap { (1...3).contains($0) ? $0 : nil } ?? 0; event = .connected
         case "offline": event = .offline
         default: event = .failed
         }
@@ -221,12 +242,23 @@ public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink
         let old = activeTurn; activeTurn = nil
         if let old { onConversation?(.failed(turn: old)) }
     }
+    public func foregroundChanged(_ snapshot: ForegroundSnapshot) throws {
+        latestForeground = snapshot
+        try send(["type": "foreground_changed", "seq": snapshot.seq,
+                  "app_bundle_id": snapshot.appBundleID, "app_name": snapshot.appName,
+                  "executable_name": snapshot.executableName])
+    }
     public func conversationTurn(text: String, turnID: String, source: ConversationSource) throws {
+        try conversationTurn(text: text, turnID: turnID, source: source, focusSeq: nil)
+    }
+    public func conversationTurn(text: String, turnID: String, source: ConversationSource, focusSeq: UInt64?) throws {
         guard conversationSupported, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               text.utf8.count <= 4096, UUID(uuidString: turnID) != nil else { throw HubError.unavailable }
         if let old = activeTurn { try conversationCancel(turnID: old) }
         activeTurn = turnID
-        do { try send(["type": "conversation_turn", "text": text, "turn_id": turnID, "source": source.rawValue]) }
+        var command: [String: Any] = ["type": "conversation_turn", "text": text, "turn_id": turnID, "source": source.rawValue]
+        if conversationVersion >= 3, let focusSeq { command["focus_seq"] = focusSeq }
+        do { try send(command) }
         catch { failConversation(); throw error }
     }
     public func conversationCancel(turnID: String) throws {

@@ -39,6 +39,20 @@ public final class HubConnection {
     public private(set) var state: HubConnectionState = .offline
     public private(set) var deviceID: String?
     public private(set) var pairing: HubPairing?
+    public var expectsLocalManagedHub = false
+    public private(set) var localManagedPairing: HubPairing?
+    public var isLocalManaged: Bool {
+        pairing == nil && pending == nil && reconnectCommand == nil && (localManagedPairing != nil || expectsLocalManagedHub)
+    }
+    public func setLocalManagedPairing(_ value: HubPairing?) {
+        let targetChanged = localManagedPairing != value
+        localManagedPairing = value
+        if isLocalManaged {
+            destination = .remote
+            if ready && (state == .offline || targetChanged) { retryNow() }
+        }
+        changed?()
+    }
     public private(set) var destination: HubDestination = .unknown
     public private(set) var errorMessage: String?
     /// Shared projection of the Settings sign-out action's visibility.
@@ -55,9 +69,12 @@ public final class HubConnection {
     public var conversationDestination: HubDestination {
         destination == .remote && state == .connected && !conversationSupported ? .local : destination
     }
-    public func conversationTurn(text: String, turnID: String, source: ConversationSource) throws {
+    public func foregroundChanged(_ snapshot: ForegroundSnapshot) {
+        try? (link as? any ConversationHubLink)?.foregroundChanged(snapshot)
+    }
+    public func conversationTurn(text: String, turnID: String, source: ConversationSource, focusSeq: UInt64? = nil) throws {
         guard conversationSupported, let transport = link as? any ConversationHubLink else { throw HubError.unavailable }
-        try transport.conversationTurn(text: text, turnID: turnID, source: source)
+        try transport.conversationTurn(text: text, turnID: turnID, source: source, focusSeq: focusSeq)
     }
     public func conversationCancel(turnID: String) { try? (link as? any ConversationHubLink)?.conversationCancel(turnID: turnID) }
 
@@ -90,7 +107,7 @@ public final class HubConnection {
         do {
             destination = pairing == nil ? .unknown : .remote
             pairing = try account.store.loadHub()?.withoutInvite
-            destination = pairing == nil ? .local : .remote
+            destination = pairing == nil && !isLocalManaged ? .local : .remote
             let key = try account.identity()
             running = true
             try link.start(key: key) { [weak self] event in
@@ -141,7 +158,7 @@ public final class HubConnection {
             // A failed process needs a new generation; a connecting one must finish startup.
             return
         }
-        guard let target = pending ?? pairing else { return }
+        guard let target = pending ?? pairing ?? localManagedPairing else { return }
         try? connect(target)
     }
     /// One explicit user/adapter reconnect, bound to a fresh helper generation.
@@ -255,10 +272,13 @@ public final class HubConnection {
             deviceID = device; ready = true
             retryNow()
         case .connected:
-            guard let target = pending ?? pairing else { return }
+            guard let target = pending ?? pairing ?? localManagedPairing else { return }
             do {
-                try account.store.saveHub(target.withoutInvite)
-                pairing = target.withoutInvite; pending = nil; destination = .remote
+                if !isLocalManaged {
+                    try account.store.saveHub(target.withoutInvite)
+                    pairing = target.withoutInvite
+                }
+                pending = nil; destination = .remote
                 state = .connected; attempts = 0; errorMessage = nil
             } catch {
                 // Keep the pending invitation only in memory for ambiguous-success recovery.
@@ -282,7 +302,7 @@ public final class HubConnection {
     private func scheduleRetry(restart: Bool = false) {
         retry?.cancel()
         // The local pairing channel must also recover before enrollment.
-        guard restart || pending != nil || pairing != nil else { return }
+        guard restart || pending != nil || pairing != nil || localManagedPairing != nil else { return }
         let delay = min(30.0, pow(2.0, Double(min(attempts, 5))) * Double.random(in: 0.8...1.2))
         attempts = min(attempts + 1, 6)
         let current = generation
@@ -300,7 +320,7 @@ public final class HubConnection {
     public func signOutOnce() throws {
         if let id = reconnectCommand?.id { finishReconnect(id: id, error: CancellationError()) }
         retry?.cancel(); retry = nil
-        stopLink(); pending = nil; state = .offline
+        stopLink(); pending = nil; localManagedPairing = nil; state = .offline
         // Keep deviceID until cleanup succeeds so the UI's Sign out stays reachable for retry.
         do { try account.signOut(); pairing = nil; destination = .local; deviceID = nil; errorMessage = nil }
         catch {
