@@ -169,7 +169,7 @@ pub fn encode_base64(bytes: &[u8]) -> String {
 /// Strict RFC 4648 decode: canonical padding only, no whitespace, zero trailing bits.
 pub fn decode_base64(text: &str) -> Option<Vec<u8>> {
     let b = text.as_bytes();
-    if b.len() % 4 != 0 {
+    if !b.len().is_multiple_of(4) {
         return None;
     }
     let val = |c: u8| -> Option<u32> {

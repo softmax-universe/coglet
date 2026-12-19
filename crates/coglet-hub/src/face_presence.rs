@@ -140,21 +140,19 @@ fn uuid_v4() -> String {
 mod backend;
 pub use backend::{KernelPresenceBackend, StorePresenceBackend};
 
+/// Blocking secret lookup used by platform TTS.
+pub type SecretResolver = Arc<dyn Fn(&str) -> coglet_llm::Result<String> + Send + Sync>;
+
 /// Platform TTS wiring. `secrets` is resolved on a blocking thread.
 #[derive(Clone)]
 pub struct FaceTts {
     pub synthesizer: Arc<PcmSynthesizer>,
-    pub secrets: Arc<dyn Fn(&str) -> coglet_llm::Result<String> + Send + Sync>,
+    pub secrets: SecretResolver,
 }
 impl FaceTts {
-    pub fn new(
-        config: PcmSynthesizerConfig,
-        secrets: Arc<dyn Fn(&str) -> coglet_llm::Result<String> + Send + Sync>,
-    ) -> Result<Self> {
+    pub fn new(config: PcmSynthesizerConfig, secrets: SecretResolver) -> Result<Self> {
         Ok(Self {
-            synthesizer: Arc::new(
-                PcmSynthesizer::new(config).map_err(|e| FacePresenceError::Setup(e))?,
-            ),
+            synthesizer: Arc::new(PcmSynthesizer::new(config).map_err(FacePresenceError::Setup)?),
             secrets,
         })
     }
@@ -306,10 +304,10 @@ impl FacePresenceService {
                     }
                 }
                 Message::ConversationCancel { turn_id } => {
-                    if let Ok(turns) = sh.turns.lock() {
-                        if let Some(turn) = turns.get(&turn_id) {
-                            turn.cancel.send_replace(true);
-                        }
+                    if let Ok(turns) = sh.turns.lock()
+                        && let Some(turn) = turns.get(&turn_id)
+                    {
+                        turn.cancel.send_replace(true);
                     }
                     let _ = sh.inbound.send(FaceInbound::Cancel { turn_id }).await;
                 }
@@ -481,10 +479,10 @@ impl FaceHandle {
         let Some((_, writer)) = self.session().filter(|_| self.is_face_present()) else {
             return Ok(false);
         };
-        if let Ok(mut t) = self.shared.turns.lock() {
-            if let Some(turn) = t.remove(turn_id) {
-                turn.cancel.send_replace(true);
-            }
+        if let Ok(mut t) = self.shared.turns.lock()
+            && let Some(turn) = t.remove(turn_id)
+        {
+            turn.cancel.send_replace(true);
         }
         send(
             &writer,

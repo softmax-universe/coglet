@@ -160,7 +160,7 @@ async fn presence_follows_connection_and_probe_streams_pcm() {
             } => {
                 assert_eq!(chunk, 0);
                 let bytes = decode_base64(&b64).unwrap();
-                assert!(bytes.len() % 2 == 0 && bytes.len() <= 4800);
+                assert!(bytes.len().is_multiple_of(2) && bytes.len() <= 4800);
                 pcm += bytes.len();
                 seqs.push(seq);
                 last_final = final_audio && final_chunk;

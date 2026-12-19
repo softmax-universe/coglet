@@ -150,12 +150,11 @@ async fn run() -> Result<()> {
                         let message = serde_json::from_value::<Message>(command);
                         match message {
                             Ok(message @ Message::ConversationTurn { .. }) if message.valid() && conversation.is_some() => {
-                                if let Message::ConversationTurn { turn_id, .. } = &message {
-                                    if let Some(old) = active.replace(turn_id.clone()) {
+                                if let Message::ConversationTurn { turn_id, .. } = &message
+                                    && let Some(old) = active.replace(turn_id.clone()) {
                                         retire(&mut retired, old.clone());
                                         write(&mut conversation.as_mut().unwrap().send, &Message::ConversationCancel { turn_id: old }).await?;
                                     }
-                                }
                                 write(&mut conversation.as_mut().unwrap().send, &message).await?;
                             },
                             Ok(message @ Message::ConversationCancel { .. }) if message.valid() => {
