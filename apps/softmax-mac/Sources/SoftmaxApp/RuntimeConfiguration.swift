@@ -15,7 +15,7 @@ extension ShellModel {
             if performRealtimeAction(action) { return }
             faceHost.perform(action) { [weak self] error in self?.runtime.complete(action, error: error) }
         }
-        Task { await runtime.start() }
+        reconcileHubRuntime()
         speechDelivery = Task { [weak self] in
             guard let self else { return }
             for await input in ptt.speechInput {

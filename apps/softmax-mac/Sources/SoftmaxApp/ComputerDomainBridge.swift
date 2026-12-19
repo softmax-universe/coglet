@@ -1,0 +1,145 @@
+import Foundation
+import Darwin
+
+/// A single bounded request lane. Shutdown wakes blocked reads; each reconnect registers anew.
+final class ComputerDomainBridge: @unchecked Sendable {
+    typealias Handler = @MainActor ([String: Any]) async -> [String: Any]
+    private let lock = NSLock()
+    private var descriptor: Int32 = -1
+    private var epoch: UInt64 = 0
+    private var worker: Task<Void, Never>?
+    private let handler: Handler
+    init(handler: @escaping Handler) { self.handler = handler }
+    func start(root: URL, device: String) {
+        stop()
+        lock.lock(); epoch &+= 1; let ticket = epoch; lock.unlock()
+        worker = Task.detached { [weak self] in
+            var delay: UInt64 = 1
+            while !Task.isCancelled {
+                guard let self, self.current(ticket) else { return }
+                do { try await self.session(root: root, device: device, ticket: ticket); delay = 1 }
+                catch { }
+                self.disconnect(ticket)
+                do { try await Task.sleep(nanoseconds: delay * 1_000_000_000) } catch { return }
+                delay = min(30, delay * 2)
+            }
+        }
+    }
+    func stop() {
+        lock.lock(); epoch &+= 1; let fd = descriptor; descriptor = -1; lock.unlock()
+        if fd >= 0 { shutdown(fd, SHUT_RDWR) }
+        worker?.cancel(); worker = nil
+    }
+    private func current(_ ticket: UInt64) -> Bool { lock.lock(); defer { lock.unlock() }; return epoch == ticket }
+    private func disconnect(_ ticket: UInt64) {
+        lock.lock(); defer { lock.unlock() }
+        if epoch == ticket { descriptor = -1 }
+    }
+    private func install(_ fd: Int32, ticket: UInt64) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard epoch == ticket else { return false }
+        descriptor = fd; return true
+    }
+    private func session(root: URL, device: String, ticket: UInt64) async throws {
+        var info = stat()
+        guard lstat(root.path, &info) == 0, info.st_uid == geteuid(), info.st_mode & S_IFMT == S_IFDIR,
+              info.st_mode & 0o777 == 0o700 else { throw WireError.invalid }
+        let path = root.appendingPathComponent("domains.sock").path
+        guard path.utf8.count < 104 else { throw WireError.invalid }
+        var socketInfo = stat()
+        guard lstat(path, &socketInfo) == 0, socketInfo.st_uid == geteuid(), socketInfo.st_mode & S_IFMT == S_IFSOCK else { throw WireError.invalid }
+        let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
+        guard fd >= 0 else { throw WireError.invalid }
+        defer { disconnect(ticket); close(fd) }
+        guard install(fd, ticket: ticket) else { throw WireError.invalid }
+        var noSignal: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &noSignal, socklen_t(MemoryLayout<Int32>.size))
+        var timeout = timeval(tv_sec: 20, tv_usec: 0)
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+        var address = sockaddr_un(); address.sun_family = sa_family_t(AF_UNIX)
+        address.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)
+        withUnsafeMutableBytes(of: &address.sun_path) { buffer in
+            buffer.initializeMemory(as: UInt8.self, repeating: 0)
+            _ = path.utf8.withContiguousStorageIfAvailable { buffer.copyBytes(from: $0) }
+        }
+        let connected = withUnsafePointer(to: &address) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+        }
+        guard connected == 0 else { throw WireError.invalid }
+        try Self.write(["kind": "register", "domain": "computer", "device": device,
+                        "match_rules": [], "catalog": Self.catalog], fd: fd)
+        let ack = try Self.read(fd: fd)
+        guard ack["kind"] as? String == "registered", ack["domain"] as? String == "computer" else { throw WireError.invalid }
+        while current(ticket), !Task.isCancelled {
+            let call = try Self.read(fd: fd)
+            guard call["kind"] as? String == "tool_call", let id = call["id"] as? String,
+                  id.utf8.count == 32, id.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
+                  call["arguments"] is [String: Any] else { throw WireError.invalid }
+            let result = await handler(call)
+            guard current(ticket), !Task.isCancelled else { return }
+            try Self.write(["kind": "tool_result", "id": id, "result": result], fd: fd)
+        }
+    }
+    enum WireError: Error { case invalid }
+    static let maximumFrame = 1_048_576
+    static func read(fd: Int32) throws -> [String: Any] {
+        let header = try exact(fd, count: 4)
+        let length = header.reduce(0) { ($0 << 8) | Int($1) }
+        guard (1...maximumFrame).contains(length) else { throw WireError.invalid }
+        let data = try exact(fd, count: length)
+        guard String(data: data, encoding: .utf8) != nil,
+              let value = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw WireError.invalid }
+        return value
+    }
+    private static func exact(_ fd: Int32, count: Int) throws -> Data {
+        var data = Data(count: count)
+        try data.withUnsafeMutableBytes { bytes in
+            var offset = 0
+            while offset < count {
+                let n = Darwin.read(fd, bytes.baseAddress!.advanced(by: offset), count - offset)
+                if n < 0 && errno == EINTR { continue }
+                guard n > 0 else { throw WireError.invalid }
+                offset += n
+            }
+        }
+        return data
+    }
+    static func write(_ object: [String: Any], fd: Int32) throws {
+        let body = try JSONSerialization.data(withJSONObject: object)
+        guard (1...maximumFrame).contains(body.count) else { throw WireError.invalid }
+        let size = UInt32(body.count)
+        var frame = Data([UInt8(size >> 24), UInt8((size >> 16) & 255), UInt8((size >> 8) & 255), UInt8(size & 255)])
+        frame.append(body)
+        try frame.withUnsafeBytes { bytes in
+            var offset = 0
+            while offset < bytes.count {
+                let n = Darwin.write(fd, bytes.baseAddress!.advanced(by: offset), bytes.count - offset)
+                if n < 0 && errno == EINTR { continue }
+                guard n > 0 else { throw WireError.invalid }
+                offset += n
+            }
+        }
+    }
+    static let catalog: [[String: Any]] = [
+        tool("screen.active_window", "Read metadata for the user-enabled current window", [:]),
+        tool("overlay.card", "Show a text card", ["id": text, "title": text, "markdown": text,
+            "display_id": display, "x_milli": coordinate, "y_milli": coordinate, "pinnable": boolean],
+            required: ["id", "title", "markdown", "display_id", "x_milli", "y_milli", "pinnable"]),
+        tool("overlay.image", "Show a local image or PDF from a user folder", ["id": text, "title": text,
+            "path": text, "caption": text, "display_id": display, "pinnable": boolean,
+            "anchor": ["type": "object", "properties": ["id": text, "display_id": display,
+                "x_milli": coordinate, "y_milli": coordinate,
+                "duration_ms": ["type": "integer", "minimum": 500, "maximum": 30000]],
+                "required": ["id", "display_id", "x_milli", "y_milli", "duration_ms"], "additionalProperties": false]],
+            required: ["id", "title", "path", "anchor"]),
+        tool("overlay.clear", "Clear computer overlays", ["id": text]),
+        tool("macos.open_file", "Open or reveal a safe local document", ["path": text, "reveal_in_finder": boolean], required: ["path"])
+    ]
+    private static let coordinate: [String: Any] = ["type": "integer", "minimum": 0, "maximum": 10000]
+    private static let display: [String: Any] = ["type": "integer", "minimum": 0]
+    private static let boolean: [String: Any] = ["type": "boolean"]
+    private static let text: [String: Any] = ["type": "string", "maxLength": 1024]
+    private static func tool(_ name: String, _ description: String, _ properties: [String: Any], required: [String] = []) -> [String: Any] {
+        ["name": name, "description": description, "parameters": ["type": "object", "properties": properties, "required": required, "additionalProperties": false]]
+    }
+}

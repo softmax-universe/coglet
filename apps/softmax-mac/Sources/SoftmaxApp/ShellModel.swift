@@ -87,6 +87,15 @@ final class ShellModel: ObservableObject {
     lazy var faceHost = FaceHost(shell: self)
     let recognizer = LocalSpeechInput()
     var realtimeVoice: AppRealtimeVoice?
+    let foregroundObserver = ForegroundAppObserver()
+    var localHubSupervisor: CogentHubSupervisor?
+    var computerBridge: ComputerDomainBridge?
+    var runtimeRouteTask: Task<Void, Never>?
+    var reconciledDestination: HubDestination?
+    lazy var computerScreenOwner = ScreenSurfaceOwner(adapter: screenAdapter)
+    let computerOverlayOwnerID = "computer-domain"
+
+    var pttFocusSeq: UInt64?
     var hubWasConnected = false
     var realtimeEventDelivery: Task<Void, Never>?
     @Published var activeVoiceRoute: VoiceRoute = .localMac
@@ -129,10 +138,18 @@ final class ShellModel: ObservableObject {
             #endif
             let connection = HubConnection(account: HubAccount(store: store),
                                            link: ProcessHubLink(executable: helper))
-            connection.onConversation = { [weak self] event in self?.faceHost.hubConversation.receive(event) }
+            connection.onConversation = { [weak self] event in
+            guard let self else { return }
+            if case .presenceUpdate(_, _, let badge) = event {
+                faceHost.presenceBadge = badge.map { .init(symbol: $0.symbol, label: $0.label) }
+            } else { faceHost.hubConversation.receive(event) }
+        }
             connection.changed = { [weak self, weak connection] in
                 self?.objectWillChange.send()
+                self?.reconcileHubRuntime(force: true)
+                self?.startLocalHubIfReady()
                 if connection?.state != .connected {
+                    self?.faceHost.presenceBadge = nil
                     self?.hubWasConnected = false
                     self?.cancelHubConversation(); self?.realtimeVoice?.hubDisconnected()
                 } else if self?.hubWasConnected == false {
@@ -141,9 +158,35 @@ final class ShellModel: ObservableObject {
                     self?.realtimeVoice?.hubConnected()
                 }
             }
+            let environment = ProcessInfo.processInfo.environment
+            var manageLocal = true
+            #if DEBUG
+            manageLocal = environment["SOFTMAX_DEVELOPMENT_HUB_DIRECTORY"] == nil
+                || environment["SOFTMAX_LOCAL_COGENT_HUB_ROOT"] != nil
+            #endif
+            connection.expectsLocalManagedHub = manageLocal
+            if manageLocal {
+                let root = environment["SOFTMAX_LOCAL_COGENT_HUB_ROOT"].map { URL(fileURLWithPath: $0) }
+                    ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Softmax/hub")
+                let supervisor = CogentHubSupervisor(executable: Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/coglet-hub"), root: root)
+                supervisor.paired = { [weak self, weak connection] pairing in
+                    connection?.setLocalManagedPairing(pairing)
+                    if pairing == nil { self?.computerBridge?.stop() }
+                    self?.reconcileHubRuntime(force: true)
+                }
+                localHubSupervisor = supervisor
+                computerBridge = ComputerDomainBridge { [weak self] call in
+                    guard let self else { return ["error": "Unavailable"] }
+                    return await self.performComputerCall(call)
+                }
+            }
             hubConnection = connection
         }
         hubConnection?.start()
+        startLocalHubIfReady()
+        foregroundObserver.changed = { [weak self] in self?.hubConnection?.foregroundChanged($0) }
+        foregroundObserver.start()
+        if let snapshot = foregroundObserver.snapshot { hubConnection?.foregroundChanged(snapshot) }
     }
     #if SOFTMAX_TEST_HOST
     /// Isolated wire-proof seam only: the sole non-production writer of
@@ -151,7 +194,12 @@ final class ShellModel: ObservableObject {
     /// the UI-testing launch with a stopped runtime (no production override).
     func installWireProofHubFixture(_ connection: HubConnection) throws {
         guard testing, runtime.state == .stopped, hubConnection == nil else { throw HubError.unavailable }
-        connection.onConversation = { [weak self] event in self?.faceHost.hubConversation.receive(event) }
+        connection.onConversation = { [weak self] event in
+            guard let self else { return }
+            if case .presenceUpdate(_, _, let badge) = event {
+                faceHost.presenceBadge = badge.map { .init(symbol: $0.symbol, label: $0.label) }
+            } else { faceHost.hubConversation.receive(event) }
+        }
         connection.changed = { [weak self] in self?.objectWillChange.send() }
         hubConnection = connection
     }
@@ -287,7 +335,10 @@ final class ShellModel: ObservableObject {
             self?.realtimeVoice?.interrupt()
             self?.runtime.cancelOutput(); self?.stopFacePlayback?(); self?.stopFacePlayback = nil
         }
-        ptt.willStartCapture = { [weak self] in self?.onTalkWillStart?() }
+        ptt.willStartCapture = { [weak self] in
+            self?.pttFocusSeq = self?.foregroundObserver.snapshot?.seq
+            self?.onTalkWillStart?()
+        }
         ptt.playStartSound = { [weak self] in if self?.startSound == true { self?.cues.play(.start) } }
         ptt.onChange = { [weak self] in
             guard let self else { return }

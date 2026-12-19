@@ -148,7 +148,7 @@ import SoftmaxCore
                 shell.finishSpeechInput(operation: utterance.operationID)
             } catch {
                 guard !Task.isCancelled, shell.ptt.operationID == utterance.operationID else { return }
-                if shell.hubConnection?.pairing != nil {
+                if shell.hubConnection?.conversationDestination == .remote {
                     shell.voiceRouteReason = "router_conversation_unavailable"
                     shell.recordVoiceTurnFailed("Could not deliver this turn to the paired router. Check its connection and conversation support.")
                 } else {

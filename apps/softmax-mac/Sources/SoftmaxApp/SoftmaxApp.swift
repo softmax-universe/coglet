@@ -256,6 +256,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if let commandMonitor { NSEvent.removeMonitor(commandMonitor) }
         model.realtimeVoice?.close()
         model.hubConnection?.stop()
+        model.computerBridge?.stop()
+        model.localHubSupervisor?.stop()
+        model.foregroundObserver.stop()
         model.shutdownOverlayIfInitialized()
         model.shutdownBrowserIfInitialized()
         face.hide(); model.ptt.shutdown()
