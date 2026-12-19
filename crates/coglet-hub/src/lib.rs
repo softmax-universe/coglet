@@ -36,6 +36,8 @@ pub mod peering;
 pub mod peering_service;
 pub mod presence;
 pub mod private_rows;
+#[cfg(unix)]
+pub mod proxy;
 pub mod realtime;
 pub mod runtime_entry;
 #[cfg(all(test, unix))]
