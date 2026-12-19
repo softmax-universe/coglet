@@ -244,3 +244,180 @@ fn inherited_secret_and_mock_computer_tool_execution() {
     assert_eq!(result, "Finder is active.");
     server.join().unwrap();
 }
+
+#[tokio::test]
+async fn domains_opt_into_authoritative_presence_stream() {
+    use coglet_hub::{
+        app_presence::{Settings, runtime::Runtime, socket},
+        face_presence::DEFAULT_ATTENTION_COGLET_ID,
+        operator::socket::StateLock,
+    };
+    use coglet_proto::conversation::{self, Conversation, Message, VERSION_V3};
+    use iroh::{Endpoint, endpoint::presets};
+    use serde_json::{Value, json};
+    use std::{os::unix::fs::PermissionsExt, time::Duration};
+    use tokio::{net::UnixStream, sync::mpsc, time::timeout};
+
+    async fn next(stream: &mut UnixStream) -> Value {
+        timeout(Duration::from_secs(5), socket::read(stream))
+            .await
+            .unwrap()
+            .unwrap()
+    }
+    async fn presence(stream: &mut UnixStream, face: bool, app: &str, members: &[String]) -> Value {
+        timeout(Duration::from_secs(5), async {
+            loop {
+                let frame = socket::read(stream).await.unwrap();
+                assert_eq!(frame["kind"], "presence");
+                if frame["face_present"] == face && frame["active_app"] == app {
+                    assert_eq!(frame["present"], json!(members));
+                    assert_eq!(frame["limit"], 2);
+                    assert_eq!(frame["attention"], DEFAULT_ATTENTION_COGLET_ID);
+                    assert!(frame["revision"].is_u64());
+                    return frame;
+                }
+            }
+        })
+        .await
+        .unwrap()
+    }
+    async fn foreground(c: &mut Conversation, seq: u64, bundle: &str) {
+        conversation::write(
+            &mut c.send,
+            &Message::ForegroundChanged {
+                seq,
+                app_bundle_id: bundle.into(),
+                app_name: bundle.into(),
+                executable_name: bundle.into(),
+                process_tag: None,
+            },
+        )
+        .await
+        .unwrap();
+    }
+
+    // Keep the socket path short even in deeply nested worker checkouts.
+    let root = tempfile::Builder::new()
+        .prefix("presence-")
+        .tempdir_in(".")
+        .unwrap();
+    std::fs::set_permissions(root.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    let lock = StateLock::acquire(root.path()).unwrap();
+    let hub = Endpoint::builder(presets::Minimal)
+        .alpns(vec![conversation::ALPN.to_vec()])
+        .clear_ip_transports()
+        .bind_addr("127.0.0.1:0".parse::<std::net::SocketAddr>().unwrap())
+        .unwrap()
+        .bind()
+        .await
+        .unwrap();
+    let device = Endpoint::builder(presets::Minimal)
+        .clear_ip_transports()
+        .bind_addr("127.0.0.1:0".parse::<std::net::SocketAddr>().unwrap())
+        .unwrap()
+        .bind()
+        .await
+        .unwrap();
+    let sample = clock::resume(root.path()).unwrap();
+    let kernel = Kernel::open_with_presence_clock(
+        root.path(),
+        hub.id(),
+        Arc::new(|| Some(1)),
+        sample.clone(),
+    )
+    .unwrap();
+    let face = format!("coglet:{}", SecretKey::generate().public());
+    let runtime = Runtime::start(
+        root.path(),
+        &lock,
+        kernel,
+        &hub,
+        Settings {
+            paired_device: device.id().to_string(),
+            face_coglet: face.clone(),
+            openai_scope: "openai.inference".into(),
+            model: "gpt-5.4".into(),
+        },
+        sample,
+        None,
+    )
+    .await
+    .unwrap();
+    let mut computer = UnixStream::connect(root.path().join("domains.sock"))
+        .await
+        .unwrap();
+    socket::write(&mut computer, &json!({"kind":"register", "domain":"computer", "device":hub.id().to_string(), "match_rules":[]})).await.unwrap();
+    assert_eq!(
+        next(&mut computer).await,
+        json!({"kind":"registered", "domain":"computer"})
+    );
+    // A persistent reader catches any unsolicited bytes, including initial or
+    // transient frames; no timeout ever cancels an in-progress framed read.
+    let (tx, mut unexpected) = mpsc::unbounded_channel();
+    let computer_reader = tokio::spawn(async move {
+        while let Ok(frame) = socket::read(&mut computer).await {
+            tx.send(frame).unwrap();
+        }
+    });
+    let mut minecraft = UnixStream::connect(root.path().join("domains.sock"))
+        .await
+        .unwrap();
+    socket::write(&mut minecraft, &json!({"kind":"register", "domain":"minecraft", "device":hub.id().to_string(), "match_rules":[{"app_bundle_id":"net.minecraft"}], "subscribe_presence":true})).await.unwrap();
+    assert_eq!(
+        next(&mut minecraft).await,
+        json!({"kind":"registered", "domain":"minecraft"})
+    );
+    // The very next frame is the authoritative initial state, not a later push.
+    let initial = next(&mut minecraft).await;
+    assert_eq!(initial["kind"], "presence");
+    assert_eq!(initial["cogent"], format!("hub:{}", hub.id()));
+    assert_eq!(initial["attention"], DEFAULT_ATTENTION_COGLET_ID);
+    assert_eq!(initial["limit"], 2);
+    assert_eq!(initial["face_present"], false);
+    assert_eq!(initial["active_app"], "computer");
+    assert_eq!(initial["present"], json!([]));
+    assert!(initial["revision"].is_u64());
+
+    let service = runtime.face.clone();
+    let accept = tokio::spawn(async move {
+        service
+            .serve_connection(hub.accept().await.unwrap().await.unwrap())
+            .await;
+    });
+    let addr = iroh::EndpointAddr::from_parts(
+        runtime.face.handle().pairing().hub.parse().unwrap(),
+        runtime
+            .face
+            .handle()
+            .pairing()
+            .addresses
+            .iter()
+            .map(|a| iroh::TransportAddr::Ip(a.parse().unwrap())),
+    );
+    let mut c = Conversation::connect_offering(&device, addr, &[VERSION_V3])
+        .await
+        .unwrap();
+    let desktop = vec![face.clone(), AppPresenceBackend::domain_id("computer")];
+    let game = vec![face, AppPresenceBackend::domain_id("minecraft")];
+    let attached = presence(&mut minecraft, true, "computer", &desktop).await;
+    assert!(attached["revision"].as_u64().unwrap() > initial["revision"].as_u64().unwrap());
+    foreground(&mut c, 1, "net.minecraft").await;
+    let focused = presence(&mut minecraft, true, "minecraft", &game).await;
+    assert!(focused["revision"].as_u64().unwrap() > attached["revision"].as_u64().unwrap());
+    foreground(&mut c, 2, "com.apple.finder").await;
+    let unfocused = presence(&mut minecraft, true, "computer", &desktop).await;
+    assert!(unfocused["revision"].as_u64().unwrap() > focused["revision"].as_u64().unwrap());
+    c.connection.close(0u32.into(), b"test disconnect");
+    let detached = presence(&mut minecraft, false, "computer", &[]).await;
+    assert!(detached["revision"].as_u64().unwrap() > unfocused["revision"].as_u64().unwrap());
+    assert!(
+        timeout(Duration::from_millis(200), unexpected.recv())
+            .await
+            .is_err(),
+        "legacy computer received an unsolicited frame"
+    );
+    computer_reader.abort();
+    accept.await.unwrap();
+    runtime.shutdown().await;
+    device.close().await;
+}
