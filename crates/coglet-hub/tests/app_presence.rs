@@ -1,0 +1,103 @@
+use coglet_hub::{Kernel, app_presence::{AppPresenceBackend, MatchRule, clock}, face_presence::PresenceBackend};
+use iroh::SecretKey;
+use std::sync::Arc;
+
+#[tokio::test]
+async fn rapid_foreground_drains_and_stale_focus_fails_closed() {
+    let root = tempfile::tempdir().unwrap();
+    let host = SecretKey::generate().public();
+    let sample = clock::resume(root.path()).unwrap();
+    let kernel = Kernel::open_with_presence_clock(root.path(),host,Arc::new(||Some(1)),sample.clone()).unwrap();
+    let backend = AppPresenceBackend::new(kernel.clone(), &format!("coglet:{}",SecretKey::generate().public()),sample).unwrap();
+    backend.init_or_upsert_face(host).await.unwrap();
+    backend.connect_domain("computer".into(),host,vec![]).await.unwrap();
+    backend.connect_domain("minecraft".into(),host,vec![MatchRule {app_bundle_id:"net.minecraft".into()}]).await.unwrap();
+    backend.set_face_present(true,"test attach").await.unwrap();
+    for seq in 1..=180 {
+        backend.foreground(seq,if seq % 2 == 0 {"net.minecraft"}else{"com.apple.finder"}.into()).await.unwrap();
+        assert!(kernel.presence_pending_outbox().await.unwrap().is_empty());
+        assert_eq!(backend.route(Some(seq)).unwrap(), if seq % 2 == 0 {"minecraft"}else{"computer"});
+        assert_eq!(backend.focus().badge.is_some(),seq % 2 == 0);
+    }
+    assert!(backend.route(Some(1)).is_err());
+    backend.disconnect_domain("minecraft").await.unwrap();
+    assert_eq!(backend.route(Some(180)).unwrap_err(),"Minecraft disconnected");
+    assert_eq!(backend.route(None).unwrap(),"computer");
+}
+
+#[test]
+fn durable_clock_resumes_epoch_and_last_sample() {
+    let root = tempfile::tempdir().unwrap();
+    let host = SecretKey::generate().public();
+    let sample = clock::resume(root.path()).unwrap();
+    let first = sample().unwrap();
+    let kernel = Kernel::open_with_presence_clock(root.path(),host,Arc::new(||Some(1)),sample).unwrap();
+    drop(kernel);
+    let db = rusqlite::Connection::open(root.path().join("kernel.db")).unwrap();
+    db.execute("UPDATE presence_clock SET last_ms='9000' WHERE id=1",[]).unwrap();
+    let next = clock::resume(root.path()).unwrap()().unwrap();
+    assert_eq!(first.epoch,next.epoch);
+    assert!(next.ms >= 9000);
+    let kernel = Kernel::open_with_presence_clock(root.path(),host,Arc::new(||Some(1)),clock::resume(root.path()).unwrap()).unwrap();
+    drop(kernel);
+}
+#[tokio::test]
+async fn absent_proactive_is_held_then_checked_in() {
+    let root=tempfile::tempdir().unwrap();
+    let host=SecretKey::generate().public();
+    let sample=clock::resume(root.path()).unwrap();
+    let kernel=Kernel::open_with_presence_clock(root.path(),host,Arc::new(||Some(1)),sample.clone()).unwrap();
+    let backend=AppPresenceBackend::new(kernel.clone(),&format!("coglet:{}",SecretKey::generate().public()),sample).unwrap();
+    backend.init_or_upsert_face(host).await.unwrap();
+    backend.connect_domain("minecraft".into(),host,vec![MatchRule {app_bundle_id:"net.minecraft".into()}]).await.unwrap();
+    backend.set_face_present(true,"attach").await.unwrap();
+    let event=serde_json::json!({"source":AppPresenceBackend::domain_id("minecraft"),"kind":"minecraft.update","seq":1,"logical_time":1,"payload":{"text":"Ready"},"correlation_id":"a".repeat(32)});
+    backend.proactive("minecraft",event).await.unwrap();
+    let db=rusqlite::Connection::open(root.path().join("kernel.db")).unwrap();
+    let held:i64=db.query_row("SELECT count(*) FROM presence_holds",[],|r|r.get(0)).unwrap();
+    assert_eq!(held,1);
+    backend.foreground(1,"net.minecraft".into()).await.unwrap();
+    let held:i64=db.query_row("SELECT count(*) FROM presence_holds",[],|r|r.get(0)).unwrap();
+    assert_eq!(held,0);
+    assert!(kernel.presence_pending_outbox().await.unwrap().is_empty());
+}
+#[test]
+fn inherited_secret_and_mock_computer_tool_execution() {
+    use std::{io::{Read, Write}, net::TcpListener, os::fd::IntoRawFd};
+    use serde_json::json;
+    let (mut producer,consumer)=std::os::unix::net::UnixStream::pair().unwrap();
+    producer.write_all(b"offline-fixture-key").unwrap();
+    drop(producer);
+    let key=coglet_hub::app_presence::secrets::read_fd(consumer.into_raw_fd()).unwrap();
+    let listener=TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint=format!("http://{}/",listener.local_addr().unwrap());
+    let server=std::thread::spawn(move || {
+        for tool in [true,false] {
+            let (mut stream,_)=listener.accept().unwrap();
+            stream.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+            let mut raw=Vec::new();
+            let header=loop {
+                let mut b=[0]; stream.read_exact(&mut b).unwrap(); raw.push(b[0]);
+                if raw.ends_with(b"\r\n\r\n") {break String::from_utf8(raw.clone()).unwrap();}
+                assert!(raw.len()<8192);
+            };
+            assert!(header.to_lowercase().contains("authorization: bearer offline-fixture-key"));
+            let len=header.lines().find_map(|l|l.to_lowercase().strip_prefix("content-length: ").and_then(|n|n.parse::<usize>().ok())).unwrap();
+            let mut body=vec![0;len]; stream.read_exact(&mut body).unwrap();
+            let request:serde_json::Value=serde_json::from_slice(&body).unwrap();
+            assert_eq!(request["model"],"gpt-5.4");
+            let message=if tool {json!({"role":"assistant","content":null,"tool_calls":[{"id":"call-1","type":"function","function":{"name":"screen_active_window","arguments":"{}"}}]})}
+                else {assert_eq!(request["messages"][3]["role"],"tool");json!({"role":"assistant","content":"Finder is active."})};
+            let body=json!({"choices":[{"message":message}]}).to_string();
+            write!(stream,"HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{}",body.len(),body).unwrap();
+        }
+    });
+    let planner=coglet_llm::computer::Planner::with_endpoint("gpt-5.4".into(),endpoint).unwrap();
+    let mut executions=0;
+    let result=planner.run(&key,"Which window is active?",&[json!({"name":"screen.active_window","parameters":{"type":"object"}})],|cap,args| {
+        assert_eq!(cap,"screen.active_window"); assert_eq!(args,json!({})); executions+=1;
+        Ok(json!({"app":"Finder"}))
+    }).unwrap();
+    assert_eq!(executions,1); assert_eq!(result,"Finder is active.");
+    server.join().unwrap();
+}
