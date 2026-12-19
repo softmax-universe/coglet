@@ -13,6 +13,19 @@ public struct HubPairing: Codable, Equatable, Sendable {
     public static func isHex(_ value: String) -> Bool {
         value.utf8.count == 64 && value.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
     }
+    public static let defaultFaceCogletID = "coglet:" + String(repeating: "c", count: 64)
+    public static func configuredFaceCogletID(in runtimeDirectory: URL) -> String {
+        guard let data = try? Data(contentsOf: runtimeDirectory.appendingPathComponent("runtime.json")),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let setup = object["setup"] as? [String: Any],
+              let manifest = setup["manifest"] as? [String: Any],
+              let face = manifest["id"] as? String,
+              face.hasPrefix("coglet:"),
+              isHex(String(face.dropFirst(7))) else {
+            return defaultFaceCogletID
+        }
+        return face
+    }
     public static func parse(_ text: String) throws -> HubPairing {
         guard text.utf8.count <= 16384, let data = text.data(using: .utf8),
               let p = try? JSONDecoder().decode(HubPairing.self, from: data),

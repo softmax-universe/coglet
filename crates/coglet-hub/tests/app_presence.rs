@@ -502,6 +502,40 @@ async fn domains_opt_into_authoritative_presence_stream() {
     foreground(&mut c, 1, "net.minecraft").await;
     let focused = presence(&mut minecraft, true, "minecraft", &game).await;
     assert!(focused["revision"].as_u64().unwrap() > attached["revision"].as_u64().unwrap());
+    let proactive = json!({
+        "kind": "proactive",
+        "event": {
+            "kind": "minecraft.update", "seq": 1, "logical_time": 1,
+            "correlation_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "payload": {"kind": "speech", "text": "Build complete!", "final_chunk": true}
+        }
+    });
+    socket::write(&mut minecraft, &proactive).await.unwrap();
+    let mut spoke = false;
+    loop {
+        match timeout(Duration::from_secs(5), c.next())
+            .await
+            .unwrap()
+            .unwrap()
+        {
+            Message::SpeechReply { text, .. } => {
+                assert_eq!(text, "Build complete!");
+                spoke = true;
+            }
+            Message::SpeechAudio { .. } => spoke = true,
+            Message::TurnDone { .. } => break,
+            Message::PresenceUpdate { .. } => continue,
+            other => panic!("unexpected proactive response: {other:?}"),
+        }
+    }
+    assert!(spoke);
+    let db = rusqlite::Connection::open(root_path.join("kernel.db")).unwrap();
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM presence_holds", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
     foreground(&mut c, 2, "com.apple.finder").await;
     let unfocused = presence(&mut minecraft, true, "computer", &desktop).await;
     assert!(unfocused["revision"].as_u64().unwrap() > focused["revision"].as_u64().unwrap());

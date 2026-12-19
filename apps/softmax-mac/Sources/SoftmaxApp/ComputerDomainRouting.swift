@@ -8,12 +8,11 @@ import CoreFoundation
 extension ShellModel {
     func startLocalHubIfReady() {
         guard !testing, !runtime.isTerminating, let connection = hubConnection,
-              connection.isLocalManaged, let device = connection.deviceID,
-              let data = try? Data(contentsOf: runtime.directory.appendingPathComponent("runtime.json")),
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let setup = object["setup"] as? [String: Any],
-              let manifest = setup["manifest"] as? [String: Any], let face = manifest["id"] as? String else { return }
-        localHubSupervisor?.start(device: device, face: face)
+              connection.isLocalManaged, let device = connection.deviceID else { return }
+        localHubSupervisor?.start(
+            device: device,
+            face: HubPairing.configuredFaceCogletID(in: runtime.directory)
+        )
     }
 
     /// Serialize ownership transitions: no local runtime and computer overlays coexist.
