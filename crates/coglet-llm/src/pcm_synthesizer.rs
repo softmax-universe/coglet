@@ -50,6 +50,9 @@ impl PcmSynthesizerConfig {
     }
 }
 
+/// Pending request; resolves once at least one complete sample arrived.
+pub type PcmRequest = std::pin::Pin<Box<dyn Future<Output = Result<PcmAudioStream>> + Send + 'static>>;
+
 pub struct PcmSynthesizer {
     config: PcmSynthesizerConfig,
     endpoint: Url,
@@ -120,7 +123,7 @@ impl PcmSynthesizer {
         &self,
         secrets: &mut impl SecretStore,
         text: &str,
-    ) -> Result<impl Future<Output = Result<PcmAudioStream>> + Send + 'static> {
+    ) -> Result<PcmRequest> {
         if text.trim().is_empty() || text.len() > MAX_TTS_TEXT_BYTES {
             return Err("invalid tts text".into());
         }
@@ -147,7 +150,7 @@ impl PcmSynthesizer {
             .header(AUTHORIZATION, bearer)
             .json(&body);
         let first = self.config.first_sample_timeout;
-        Ok(async move {
+        Ok(Box::pin(async move {
             tokio::time::timeout(first, async move {
                 let response = request.send().await.map_err(|_| "tts transport failed")?;
                 if !response.status().is_success() {
@@ -173,7 +176,7 @@ impl PcmSynthesizer {
             })
             .await
             .map_err(|_| "tts first sample timeout".to_owned())?
-        })
+        }))
     }
 }
 

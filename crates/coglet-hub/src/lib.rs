@@ -17,6 +17,7 @@ pub use browser::{
 };
 pub mod browser;
 pub mod build;
+pub mod face_presence;
 #[cfg(feature = "optimizer-operator")]
 pub mod gate;
 pub mod gateway_worker;
