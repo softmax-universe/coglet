@@ -21,8 +21,6 @@ mod kernel;
 mod m1_authority_matrix;
 #[path = "integration/m1_synthesis.rs"]
 mod m1_synthesis;
-#[path = "integration/mini_hub.rs"]
-mod mini_hub;
 #[path = "integration/mcp_gateway.rs"]
 mod mcp_gateway;
 #[path = "integration/mcp_gateway_authority.rs"]
@@ -37,6 +35,8 @@ mod mcp_gateway_issuance;
 mod mcp_gateway_process;
 #[path = "integration/mcp_gateway_streaming.rs"]
 mod mcp_gateway_streaming;
+#[path = "integration/mini_hub.rs"]
+mod mini_hub;
 #[path = "integration/observation_startup.rs"]
 mod observation_startup;
 #[path = "integration/peer_pin_cli.rs"]

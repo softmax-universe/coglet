@@ -9,6 +9,41 @@ pub struct AuthorizedPeer {
     pub name: String,
 }
 
+pub(crate) fn connection_grant(method: &str) -> Option<(&'static str, &'static str)> {
+    match method {
+        "hub.health" => Some(("health_grants", "health")),
+        "device.register" => Some(("device_grants", "device")),
+        coglet_proto::realtime::METHOD => Some(("realtime_grants", "realtime")),
+        _ => None,
+    }
+}
+
+pub(crate) fn load_revoked(db: &Connection) -> Result<DispatchFence> {
+    let mut fence = DispatchFence::default();
+    let mut stmt = db.prepare("SELECT peer FROM revoked_peers")?;
+    let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+    for row in rows {
+        if let Ok(peer) = row?.parse() {
+            fence.revoked.insert(peer);
+        }
+    }
+    Ok(fence)
+}
+
+pub(crate) fn revoke_in(tx: &Transaction<'_>, peer: EndpointId) -> Result<()> {
+    let peer_str = peer.to_string();
+    tx.execute("DELETE FROM devices WHERE peer=?1", params![&peer_str])?;
+    tx.execute(
+        "DELETE FROM device_grants WHERE peer=?1",
+        params![&peer_str],
+    )?;
+    tx.execute(
+        "INSERT OR IGNORE INTO revoked_peers(peer) VALUES(?1)",
+        params![&peer_str],
+    )?;
+    Ok(())
+}
+
 pub(crate) fn initialize(db: &Connection) -> Result<()> {
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS devices(
@@ -141,6 +176,10 @@ impl State {
 }
 
 impl Kernel {
+    pub fn subscribe_changes(&self) -> tokio::sync::watch::Receiver<u64> {
+        self.changed.subscribe()
+    }
+
     pub async fn set_peer_policy(
         &self,
         peer: EndpointId,

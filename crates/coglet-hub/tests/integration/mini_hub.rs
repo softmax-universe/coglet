@@ -88,11 +88,7 @@ async fn device_register_dispatch_list_and_revoke_lifecycle() -> Result<(), Erro
         .bind()
         .await?;
     let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
-    let kernel = Kernel::open(
-        root.path(),
-        hub_ep.id(),
-        Arc::new(move || Some(now + 1)),
-    )?;
+    let kernel = Kernel::open(root.path(), hub_ep.id(), Arc::new(move || Some(now + 1)))?;
     let uid = unsafe { libc::geteuid() };
     let provisioning = Provisioning {
         uid,
@@ -267,7 +263,8 @@ async fn device_register_dispatch_list_and_revoke_lifecycle() -> Result<(), Erro
     assert_eq!(dispatch_resp["result"]["data"]["echo_command"], "pod.ping");
 
     let db = rusqlite::Connection::open(root.path().join("kernel.db"))?;
-    let persisted_ops: i64 = db.query_row("SELECT COUNT(*) FROM operator_operations", [], |r| r.get(0))?;
+    let persisted_ops: i64 =
+        db.query_row("SELECT COUNT(*) FROM operator_operations", [], |r| r.get(0))?;
     assert_eq!(persisted_ops, 0);
 
     // Expired grants on already-enrolled peers are skipped cleanly without failing.
@@ -348,7 +345,10 @@ async fn device_register_dispatch_list_and_revoke_lifecycle() -> Result<(), Erro
     )
     .await?;
     assert_eq!(denied_dispatch["receipt"]["state"], "failed");
-    assert_eq!(denied_dispatch["receipt"]["error"]["code"], "permission_denied");
+    assert_eq!(
+        denied_dispatch["receipt"]["error"]["code"],
+        "permission_denied"
+    );
     assert!(denied_dispatch["error"].is_null());
 
     let _ = stop_tx.send(());
@@ -534,8 +534,8 @@ async fn coglet_hub_binary_emits_ticket_and_enforces_alpn_proxy_roles() -> Resul
     q_send.write_all(b"ping").await?;
     q_send.finish()?;
 
-    let (mut u_stream, _) = tokio::time::timeout(Duration::from_secs(5), video_listener.accept())
-        .await??;
+    let (mut u_stream, _) =
+        tokio::time::timeout(Duration::from_secs(5), video_listener.accept()).await??;
     let frame_len = u_stream.read_u32().await? as usize;
     let mut frame = vec![0u8; frame_len];
     u_stream.read_exact(&mut frame).await?;
@@ -559,16 +559,15 @@ async fn coglet_hub_binary_emits_ticket_and_enforces_alpn_proxy_roles() -> Resul
         .await?;
     let (mut idle_send, _idle_recv) = idle_conn.open_bi().await?;
     idle_send.write_all(b"h").await?;
-    let (mut idle_unix, _) = tokio::time::timeout(Duration::from_secs(5), video_listener.accept())
-        .await??;
+    let (mut idle_unix, _) =
+        tokio::time::timeout(Duration::from_secs(5), video_listener.accept()).await??;
     let idle_len = idle_unix.read_u32().await? as usize;
     let mut idle_frame = vec![0u8; idle_len];
     idle_unix.read_exact(&mut idle_frame).await?;
     let mut first = [0u8; 1];
     idle_unix.read_exact(&mut first).await?;
     idle_conn.close(0u32.into(), b"abrupt drop");
-    let eof = tokio::time::timeout(Duration::from_secs(2), idle_unix.read(&mut first))
-        .await??;
+    let eof = tokio::time::timeout(Duration::from_secs(2), idle_unix.read(&mut first)).await??;
     assert_eq!(eof, 0);
 
     // Same pod peer is refused on babybear/browser/1.

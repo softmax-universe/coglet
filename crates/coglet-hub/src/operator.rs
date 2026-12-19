@@ -152,7 +152,9 @@ fn validate_params(op: &str, p: &Value) -> Result<()> {
             p["store"].as_str(),
             Some("mail" | "health" | "location" | "person")
         );
-        let id_ok = p["id"].as_str().is_some_and(|s| !s.is_empty() && s.len() <= 512);
+        let id_ok = p["id"]
+            .as_str()
+            .is_some_and(|s| !s.is_empty() && s.len() <= 512);
         if !store_ok || !id_ok {
             return Err(Error::Invalid);
         }
@@ -164,7 +166,9 @@ fn validate_params(op: &str, p: &Value) -> Result<()> {
             p["store"].as_str(),
             Some("mail" | "health" | "location" | "person")
         );
-        let id_ok = p["id"].as_str().is_some_and(|s| !s.is_empty() && s.len() <= 512);
+        let id_ok = p["id"]
+            .as_str()
+            .is_some_and(|s| !s.is_empty() && s.len() <= 512);
         let val_ok = p["value"].as_str().is_some_and(|s| s.len() <= 524_288);
         if !store_ok || !id_ok || !val_ok {
             return Err(Error::Invalid);

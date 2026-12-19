@@ -299,7 +299,10 @@ impl Service {
             allow_dynamic_enrollment: false,
         }
     }
-    pub fn with_private_rows(mut self, private_rows: Arc<crate::private_rows::PrivateRows>) -> Self {
+    pub fn with_private_rows(
+        mut self,
+        private_rows: Arc<crate::private_rows::PrivateRows>,
+    ) -> Self {
         self.private_rows = Some(private_rows);
         self
     }
@@ -527,7 +530,13 @@ impl Service {
         })
     }
 
-    fn non_persisted_failed(id: &Value, op: &Value, code: &str, message: &str, retryable: bool) -> Value {
+    fn non_persisted_failed(
+        id: &Value,
+        op: &Value,
+        code: &str,
+        message: &str,
+        retryable: bool,
+    ) -> Value {
         json!({
             "version": "local-1",
             "operation_id": id,
@@ -581,9 +590,19 @@ impl Service {
                         obj.insert("connected".to_owned(), json!(is_live));
                     }
                 }
-                Ok(Self::non_persisted_applied(&id, &op, json!({ "devices": devices })))
+                Ok(Self::non_persisted_applied(
+                    &id,
+                    &op,
+                    json!({ "devices": devices }),
+                ))
             }
-            Err(e) => Ok(Self::non_persisted_failed(&id, &op, "unavailable", &e.to_string(), true)),
+            Err(e) => Ok(Self::non_persisted_failed(
+                &id,
+                &op,
+                "unavailable",
+                &e.to_string(),
+                true,
+            )),
         }
     }
 
@@ -595,7 +614,13 @@ impl Service {
     ) -> io::Result<Value> {
         let p = &req["params"];
         let Ok(peer) = p["peer"].as_str().unwrap_or_default().parse() else {
-            return Ok(Self::non_persisted_failed(&id, &op, "invalid_argument", "invalid peer", false));
+            return Ok(Self::non_persisted_failed(
+                &id,
+                &op,
+                "invalid_argument",
+                "invalid peer",
+                false,
+            ));
         };
         let role = p["role"].as_str().map(str::to_owned);
         let node_id = p["node_id"].as_str().map(str::to_owned);
@@ -604,8 +629,18 @@ impl Service {
             .set_peer_policy(peer, role, node_id, browser_allowed)
             .await
         {
-            Ok(()) => Ok(Self::non_persisted_applied(&id, &op, json!({"peer": peer.to_string()}))),
-            Err(e) => Ok(Self::non_persisted_failed(&id, &op, "invalid_argument", &e.to_string(), false)),
+            Ok(()) => Ok(Self::non_persisted_applied(
+                &id,
+                &op,
+                json!({"peer": peer.to_string()}),
+            )),
+            Err(e) => Ok(Self::non_persisted_failed(
+                &id,
+                &op,
+                "invalid_argument",
+                &e.to_string(),
+                false,
+            )),
         }
     }
 
@@ -648,7 +683,13 @@ impl Service {
             .await;
         match outcome {
             Ok(Ok(val)) => Ok(Self::non_persisted_applied(&id, &op, val)),
-            Ok(Err(e)) => Ok(Self::non_persisted_failed(&id, &op, "unavailable", &e.to_string(), false)),
+            Ok(Err(e)) => Ok(Self::non_persisted_failed(
+                &id,
+                &op,
+                "unavailable",
+                &e.to_string(),
+                false,
+            )),
             Err(_) => Ok(Self::non_persisted_failed(
                 &id,
                 &op,
@@ -669,7 +710,13 @@ impl Service {
         let p = &req["params"];
         let peer_str = p["peer"].as_str().unwrap_or_default().to_owned();
         let Ok(target_peer) = peer_str.parse::<iroh::EndpointId>() else {
-            return Ok(Self::non_persisted_failed(&id, &op, "invalid_argument", "invalid peer", false));
+            return Ok(Self::non_persisted_failed(
+                &id,
+                &op,
+                "invalid_argument",
+                "invalid peer",
+                false,
+            ));
         };
         if !super::valid_current("device-command-name", &p["command"])
             || !super::valid("profile-map", &p["args"])
@@ -697,7 +744,13 @@ impl Service {
                 .map(|(_, sess)| sess.clone())
         });
         let Some(session) = session else {
-            return Ok(Self::non_persisted_failed(&id, &op, "unavailable", "peer not connected", true));
+            return Ok(Self::non_persisted_failed(
+                &id,
+                &op,
+                "unavailable",
+                "peer not connected",
+                true,
+            ));
         };
         let corr = hex::encode(&iroh::SecretKey::generate().to_bytes()[..16]);
         let timeout_ms = req["timeout_ms"].as_u64().unwrap_or(5000).clamp(1, 300_000);
@@ -712,9 +765,11 @@ impl Service {
             }
         });
         match session.request(cmd_req).await {
-            Ok(reply) if reply["type"] == "reply" => {
-                Ok(Self::non_persisted_applied(&id, &op, reply["result"].clone()))
-            }
+            Ok(reply) if reply["type"] == "reply" => Ok(Self::non_persisted_applied(
+                &id,
+                &op,
+                reply["result"].clone(),
+            )),
             Ok(reply) => {
                 let err = &reply["error"];
                 Ok(Self::non_persisted_failed(
@@ -827,7 +882,12 @@ impl Handler for Service {
             }
             match self
                 .kernel
-                .operator_configuration(peer, request, provisioning.clone(), self.allow_dynamic_enrollment)
+                .operator_configuration(
+                    peer,
+                    request,
+                    provisioning.clone(),
+                    self.allow_dynamic_enrollment,
+                )
                 .await
             {
                 Ok(response) => Ok(Reply::Admitted(tokio::sync::watch::channel(response).1)),
