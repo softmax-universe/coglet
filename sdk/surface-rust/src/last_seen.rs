@@ -36,6 +36,78 @@ pub struct Diff {
     pub now: Option<String>,
 }
 
+/// Maximum observations and emitted diffs in one batch.
+pub const MAX_LAST_SEEN_BATCH: usize = 256;
+/// Maximum sum of reader, thing, was and present now UTF-8 bytes in batch output.
+/// This excludes struct overhead and any later formatting or escaping.
+pub const MAX_LAST_SEEN_OUTPUT_BYTES: usize =
+    MAX_LAST_SEEN_BATCH * (2 * MAX_ID_BYTES + 2 * MAX_STATE_BYTES);
+
+/// One explicit observation. `None` is absent; `Some("")` is present and empty.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Observation<'a> {
+    pub reader: &'a str,
+    pub thing: &'a str,
+    pub now: Option<&'a str>,
+    pub sequence: u64,
+}
+
+/// A detached change labelled with the reader who observed it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReaderDiff {
+    pub reader: String,
+    pub diff: Diff,
+}
+
+/// Inclusive output bounds. Zero allows only silent results; values above the
+/// hard maxima are invalid. The default uses the hard maxima.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct OutputLimits {
+    pub diffs: usize,
+    pub text_bytes: usize,
+}
+
+impl Default for OutputLimits {
+    fn default() -> Self {
+        Self {
+            diffs: MAX_LAST_SEEN_BATCH,
+            text_bytes: MAX_LAST_SEEN_OUTPUT_BYTES,
+        }
+    }
+}
+
+/// Batch refusal; no rows, sequence or partial output are committed on error.
+/// Kept separate from the single-observation error to preserve that API.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BatchError {
+    BatchTooLarge,
+    InvalidOutputLimits,
+    DuplicatePair,
+    Observation(Error),
+    OutputLimit,
+}
+
+impl fmt::Display for BatchError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::BatchTooLarge => f.write_str("last seen: batch limit exceeded"),
+            Self::InvalidOutputLimits => f.write_str("last seen: invalid output limits"),
+            Self::DuplicatePair => f.write_str("last seen: duplicate reader/thing pair"),
+            Self::Observation(error) => error.fmt(f),
+            Self::OutputLimit => f.write_str("last seen: output limit exceeded"),
+        }
+    }
+}
+
+impl std::error::Error for BatchError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Observation(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
 /// A retained present observation, containing only caller-supplied data.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LastSeenRow {
@@ -124,6 +196,72 @@ impl LastSeenTable {
                 sequence: *sequence,
             })
             .collect()
+    }
+
+    /// Atomically apply at most 256 explicit observations in input order.
+    /// Each exact-byte `(reader, thing)` pair may occur only once per batch;
+    /// different readers may observe the same thing. Only changes emit diffs,
+    /// labelled with their reader, in input order. Omission never means absence.
+    ///
+    /// Uses `look`'s strictly increasing global sequence and row limits, including
+    /// intermediate capacity checks. Every successful observation consumes its
+    /// sequence, even when silent. An empty batch consumes nothing (but still
+    /// validates output limits). `u64::MAX` is terminal, without wrapping.
+    ///
+    /// A bounded table copy is committed only after all input and output checks.
+    /// Errors return no partial diffs and preserve rows and sequence. Output byte
+    /// limits count reader + thing + was + present now bytes, not formatting.
+    pub fn observe_batch(
+        &mut self,
+        observations: &[Observation<'_>],
+        limits: OutputLimits,
+    ) -> Result<Vec<ReaderDiff>, BatchError> {
+        if observations.len() > MAX_LAST_SEEN_BATCH {
+            return Err(BatchError::BatchTooLarge);
+        }
+        if limits.diffs > MAX_LAST_SEEN_BATCH || limits.text_bytes > MAX_LAST_SEEN_OUTPUT_BYTES {
+            return Err(BatchError::InvalidOutputLimits);
+        }
+        if observations.is_empty() {
+            return Ok(Vec::new());
+        }
+        // Borrow keys: even invalid oversized input is never copied here.
+        let mut pairs = std::collections::BTreeSet::new();
+        for observation in observations {
+            if !pairs.insert((observation.reader, observation.thing)) {
+                return Err(BatchError::DuplicatePair);
+            }
+        }
+        let mut staged = self.clone();
+        let mut output = Vec::new();
+        let mut text_bytes = 0;
+        for observation in observations {
+            if let Some(diff) = staged
+                .look(
+                    observation.reader,
+                    observation.thing,
+                    observation.now,
+                    observation.sequence,
+                )
+                .map_err(BatchError::Observation)?
+            {
+                // At most 256 diffs, each with validated IDs/states: this sum
+                // cannot overflow usize, including on 32-bit targets.
+                text_bytes += observation.reader.len()
+                    + diff.thing.len()
+                    + diff.was.len()
+                    + diff.now.as_ref().map_or(0, String::len);
+                if output.len() >= limits.diffs || text_bytes > limits.text_bytes {
+                    return Err(BatchError::OutputLimit);
+                }
+                output.push(ReaderDiff {
+                    reader: observation.reader.to_owned(),
+                    diff,
+                });
+            }
+        }
+        *self = staged;
+        Ok(output)
     }
 
     /// Record one explicit observation. All validation precedes any mutation.
