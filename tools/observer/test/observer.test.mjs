@@ -33,23 +33,41 @@ test('JSONL strict replay, live partial rows, and private scorecard artifacts', 
   assert.equal(JSON.parse(await readFile(join(dir,'scorecard.json'))).schema, 'coglet-episode-scorecard/v1');
   assert.match(await readFile(join(dir,'scorecard.md'),'utf8'), /S8 UI/);
 });
-test('loopback live SSE with generic topology, usage, trace and audit hook', async t => {
+test('loopback live SSE with generic topology, usage, trace and audit hook', {timeout:10000}, async t => {
   const episode = await fixture();
   const dir = await mkdtemp(join(tmpdir(), 'observer-live-'));
   t.after(() => rm(dir,{recursive:true,force:true}));
   const usage = join(dir,'usage.jsonl'), trace = join(dir,'trace.jsonl');
   await writeFile(usage, JSON.stringify(episode.usage[0])+'\n');
   await writeFile(trace, JSON.stringify({id:'trace',type:'trace.action',data:{phase:'result',ok:true}})+'\n');
+  const frames = Buffer.from([
+    'event: snapshot\ndata: '+JSON.stringify(episode.initial)+'\n\n',
+    ...episode.events.map(event => 'event: '+event.type+'\ndata: '+JSON.stringify(event)+'\n\n'),
+  ].join(''));
   const server = createServer((req,res) => {
     res.writeHead(200, {'content-type':'text/event-stream'});
-    res.write('event: snapshot\ndata: '+JSON.stringify(episode.initial)+'\n\n');
-    for (const event of episode.events) res.write('event: '+event.type+'\ndata: '+JSON.stringify(event)+'\n\n');
+    res.write(frames);
   });
   t.after(() => {server.closeAllConnections(); server.close();});
   server.listen(0,'127.0.0.1'); await once(server,'listening');
-  let clock = 0;
+  const durationMs = episode.endedAt - episode.startedAt;
+  t.mock.timers.enable({apis:['setTimeout', 'Date'], now:episode.startedAt});
+  const fetchHTTP = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', async (...args) => {
+    const response = await fetchHTTP(...args);
+    const body = response.body;
+    async function* observedStream() {
+      let received = 0;
+      for await (const chunk of body) {
+        yield chunk;
+        received += chunk.byteLength;
+        if (received === frames.length) t.mock.timers.tick(durationMs);
+      }
+    }
+    return {ok:response.ok, headers:response.headers, body:observedStream()};
+  });
   const result = await observeLive({url:`http://127.0.0.1:${server.address().port}/events`,
-    durationMs:100, now:() => (clock++ ? 1000 : 0), usageFile:usage,traceFile:trace,
+    durationMs, usageFile:usage,traceFile:trace,
     inspect: async () => episode.ui, out:dir});
   assert.equal(result.card.status, 'pass');
   assert.equal(result.card.coverage.events, 4);

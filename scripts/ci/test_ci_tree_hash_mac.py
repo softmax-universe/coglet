@@ -91,7 +91,7 @@ class MacShardValidationTests(unittest.TestCase):
         for name, required in th.REQUIRED_MAC_SHARDS.items():
             job = jobs[name]
             self.assertIn("needs: changes", job)
-            self.assertIn("runs-on: blacksmith-12vcpu-macos-27", job)
+            self.assertIn("runs-on: macos-latest", job)
             for step in required:
                 self.assertIn("name: " + step, job)
             self.assertNotIn(th.ATTESTATION_STEP_NAME, job)

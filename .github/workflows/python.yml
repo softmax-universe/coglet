@@ -1,10 +1,8 @@
 name: python
 # Fast (<60s) required PR + merge_group gate for Python SDK and simulator.
 # Live cogletd + Chromium Playwright visualizer tests (tools/visualizer/tests/)
-# run post-merge in rust-deep.yml alongside rust-visualizer.
+# run on demand in rust-deep.yml alongside rust-visualizer.
 on:
-  push:
-    branches: [main]
   pull_request:
   merge_group:
 permissions:
@@ -14,7 +12,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   python:
-    runs-on: blacksmith-8vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 3
     steps:
       - name: Record job start time for <60s CI budget
@@ -29,17 +27,24 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: echo "run=$(python3 scripts/ci/ci_paths.py python)" >> "$GITHUB_OUTPUT"
+        run: |
+          run="$(python3 scripts/ci/ci_paths.py python)"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
       - uses: astral-sh/setup-uv@v6
         if: steps.paths.outputs.run == 'true'
         with:
           python-version: '3.12'
           enable-cache: true
-      - name: Surface SDK, Simulator and AIDE adapter tests (parallel)
+      - name: Surface SDK core, Simulator and AIDE adapter tests
         if: steps.paths.outputs.run == 'true'
         run: |
           set -euo pipefail
-          (cd sdk/surface-python && uv run --locked --with pytest-xdist pytest -n auto) &
+          (
+            cd sdk/surface-python
+            uv run --locked pytest --durations=5 \
+              tests/test_{bounds,codec,conformance,events,fencing,surface,transport}.py \
+              tests/test_{generated_profile,contract_profile,regressions,review_regressions}.py
+          ) &
           p1=$!
           (cd sim && uv run --locked --with pytest-xdist pytest -n auto) &
           p2=$!

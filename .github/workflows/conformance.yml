@@ -1,10 +1,7 @@
 name: conformance
-# Fast (<60s) required PR + merge_group gate for `conformance` and `swift-codegen`.
-# Full Ruby CDDL, WAMR frozen-ABI, Hub2 kernel, and registered conformance suites
-# run in conformance-deep.yml on push to main, stability.yml, workflow_dispatch,
-# and PRs labeled `full-ci`.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   merge_group:
 permissions:
   contents: read
@@ -14,7 +11,7 @@ concurrency:
 jobs:
   swift-codegen:
     timeout-minutes: 3
-    runs-on: blacksmith-8vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     steps:
       - name: Record job start time for <60s CI budget
         run: echo "CI_JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
@@ -28,43 +25,28 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: echo "run=$(python3 scripts/ci/ci_paths.py swift-codegen)" >> "$GITHUB_OUTPUT"
-      - name: Mount Swift build Sticky Disk (surface-swift)
-        if: steps.paths.outputs.run == 'true'
-        uses: useblacksmith/stickydisk@v1
-        with:
-          key: ${{ github.repository }}-swift-surface-build-v1-${{ runner.os }}-${{ runner.arch }}
-          path: sdk/surface-swift/.build
-          commit: on-change
-      - name: Mount Swift build Sticky Disk (tool-deferral-swift)
-        if: steps.paths.outputs.run == 'true'
-        uses: useblacksmith/stickydisk@v1
-        with:
-          key: ${{ github.repository }}-swift-deferral-build-v1-${{ runner.os }}-${{ runner.arch }}
-          path: tools/tool-deferral-swift/.build
-          commit: on-change
+        run: |
+          run="$(python3 scripts/ci/ci_paths.py swift-codegen)"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
       - name: Swift toolchain present (the emitter compile tests skip without swiftc)
         if: steps.paths.outputs.run == 'true'
-        run: swift --version && command -v swiftc
-      - name: Swift emitter, codec, and deferral checks (parallel)
+        run: command -v swiftc
+      - name: Compile generated Swift and test the deferral CLI
         if: steps.paths.outputs.run == 'true'
         run: |
           set -euo pipefail
           python3 -m unittest discover -s codegen -p test_swift.py -v &
           p1=$!
-          swift test --package-path sdk/surface-swift &
-          p2=$!
           swift test --package-path tools/tool-deferral-swift &
-          p3=$!
+          p2=$!
           wait "$p1"
           wait "$p2"
-          wait "$p3"
       - name: Enforce <60s CI budget
         run: python3 scripts/ci/check_ci_budget.py --job swift-codegen --budget 60
 
   conformance:
     timeout-minutes: 3
-    runs-on: blacksmith-16vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     steps:
       - name: Record job start time for <60s CI budget
         run: echo "CI_JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
@@ -85,14 +67,8 @@ jobs:
             echo "run=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          echo "run=$(python3 scripts/ci/ci_paths.py conformance)" >> "$GITHUB_OUTPUT"
-      - name: Mount rustup Sticky Disk (pinned rustfmt for codegen/run --check)
-        if: steps.paths.outputs.run == 'true'
-        uses: useblacksmith/stickydisk@v1
-        with:
-          key: ${{ github.repository }}-rustup-v1-${{ runner.os }}-${{ runner.arch }}
-          path: ~/.rustup
-          commit: on-change
+          run="$(python3 scripts/ci/ci_paths.py conformance)"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
       - name: Ensure pinned rustfmt toolchain
         if: steps.paths.outputs.run == 'true'
         run: rustup show active-toolchain

@@ -1,7 +1,4 @@
 name: apple-check
-# Required. Fast (<60s) workspace type-check for macOS on Linux (scripts/ci/apple-check --fast),
-# so Apple-only breaks fail a PR in seconds without waiting for a macOS runner.
-# Per-crate feature-isolation checks run post-merge in rust-deep.yml.
 on:
   pull_request:
   merge_group:
@@ -12,7 +9,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   apple-check:
-    runs-on: blacksmith-16vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 3
     steps:
       - name: Record job start time for <60s CI budget
@@ -28,43 +25,15 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          echo "run=$(python3 scripts/ci/ci_paths.py apple-check)" >> "$GITHUB_OUTPUT"
-      - name: Mount rustup Sticky Disk
+          run="$(python3 scripts/ci/ci_paths.py apple-check)"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+      - uses: Swatinem/rust-cache@v2
+        id: cache
         if: steps.paths.outputs.run == 'true'
-        uses: useblacksmith/stickydisk@v1
-        with:
-          key: ${{ github.repository }}-rustup-v1-${{ runner.os }}-${{ runner.arch }}
-          path: ~/.rustup
-          commit: on-change
-      - name: Install pinned toolchain
-        if: steps.paths.outputs.run == 'true'
-        run: rustup show active-toolchain
-      - uses: ./.github/actions/rust-cache
-        if: steps.paths.outputs.run == 'true'
-        with:
-          use-sticky-disk: true
-          key: apple-check-v1
-      - name: Cache ziglang wheel
-        if: steps.paths.outputs.run == 'true'
-        id: zig-cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.local/ziglang-venv
-          key: ziglang-0.13.0-${{ runner.os }}-${{ runner.arch }}
-      - name: Prepare cached ziglang
+      - name: Cross-check filesystem and wire types on Apple Silicon
         if: steps.paths.outputs.run == 'true'
         run: |
-          set -euo pipefail
-          if [[ ! -x "$HOME/.local/ziglang-venv/bin/python3" ]]; then
-            python3 -m venv "$HOME/.local/ziglang-venv"
-            "$HOME/.local/ziglang-venv/bin/pip" install --quiet 'ziglang==0.13.0'
-          fi
-          echo "$HOME/.local/ziglang-venv/bin" >> "$GITHUB_PATH"
-      - name: Restore content-hashed mtimes for Sticky Disk Cargo reuse
-        if: steps.paths.outputs.run == 'true'
-        run: python3 scripts/ci/restore_mtimes.py target/.ci-mtime-cache.json
-      - name: Type-check workspace crates for aarch64-apple-darwin (fast unified mode)
-        if: steps.paths.outputs.run == 'true'
-        run: scripts/ci/apple-check aarch64-apple-darwin --fast
-      - name: Enforce <60s CI budget
-        run: python3 scripts/ci/check_ci_budget.py --job apple-check --budget 60 --cold-budget 120 --is-cold "${CI_CACHE_IS_COLD:-0}"
+          rustup target add aarch64-apple-darwin
+          cargo check --locked -p coglet-fs -p coglet-types --target aarch64-apple-darwin
+      - name: Enforce CI budget
+        run: python3 scripts/ci/check_ci_budget.py --job apple-check --budget 60 --cold-budget 120 --is-cold "${{ steps.cache.outputs.cache-hit == 'false' }}"

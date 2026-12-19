@@ -14,6 +14,4 @@ cargo run --quiet --locked -p coglet-runtime --features native-engine \
 # does not qualify that latency; never relax/rescale its deadline for a pass.
 export COGLET_ECHO_SMOKE_WASM="$ROOT/target/m1-guests/wasm32-unknown-unknown/release/coglet_echo.wasm"
 cargo test --release --locked -p coglet-hub --features optimizer-operator --test m1 -- --ignored --test-threads=1 --nocapture
-COGLET_ECHO_SMOKE_WASM="$ROOT/target/m1-guests/wasm32-unknown-unknown/release/coglet_echo.wasm" \
-  cargo test --release --locked -p coglet-runtime --features native-engine \
-  --test native native_operational::socket_compiled_echo_timer_wake_starts_executes_and_stops -- --ignored --nocapture --test-threads=1
+bash tests/m1/native-echo.sh
