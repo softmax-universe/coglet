@@ -841,6 +841,11 @@ impl DurableStore {
     pub fn state(&self) -> Option<&Value> {
         self.state.as_deref()
     }
+
+    /// Retain the exact durable prefix cheaply across a fallible publication.
+    pub(crate) fn saved_state(&self) -> Option<Arc<Value>> {
+        self.state.clone()
+    }
     pub(crate) fn is_healthy(&self) -> bool {
         !self.poisoned
     }

@@ -172,6 +172,74 @@ impl Snapshot {
         ))
     }
 
+    /// Change one host-owned path without revalidating immutable file contents.
+    /// This is validation, not authorization; callers must authorize the mutation.
+    pub(crate) fn with_path(&self, path: &str, after: Option<&str>) -> Result<Self> {
+        if !valid_path(path) {
+            return Err(format!("invalid path: {path:?}"));
+        }
+        if reserved_collision(path)
+            && !matches!(
+                path,
+                "/data/inbox.jsonl"
+                    | "/data/runtime/heard.cbor"
+                    | "/logs/events.jsonl"
+                    | coglet_types::work_clock::PROJECTION_PATH
+            )
+        {
+            return Err("file/directory collision with reserved host file".into());
+        }
+        if let Some(bytes) = after {
+            if !valid_hex(bytes) {
+                return Err("snapshot requires lowercase even-length hex".into());
+            }
+            let mut prefix = path;
+            while let Some((parent, _)) = prefix.rsplit_once('/') {
+                if self.0.contains_key(parent) {
+                    return Err("file/directory collision".into());
+                }
+                prefix = parent;
+            }
+            let prefix = format!("{path}/");
+            if self
+                .0
+                .range(prefix.clone()..)
+                .next()
+                .is_some_and(|(p, _)| p.starts_with(&prefix))
+            {
+                return Err("file/directory collision".into());
+            }
+        }
+        if path == crate::heard::PATH {
+            crate::heard::decode(after)?;
+        }
+        if path == coglet_types::work_clock::PROJECTION_PATH
+            && let Some(encoded) = after
+            && (encoded.len() > coglet_types::work_clock::MAX_PROJECTION_BYTES * 2
+                || coglet_types::work_clock::RequestClocks::decode(&decode_hex(encoded)?).is_none())
+        {
+            return Err("invalid initial Work projection".into());
+        }
+        let mut next = Self(
+            self.0.clone(),
+            std::sync::OnceLock::new(),
+            self.2,
+            self.3.clone(),
+            #[cfg(feature = "native-engine")]
+            std::sync::OnceLock::new(),
+        );
+        let files = std::sync::Arc::make_mut(&mut next.0);
+        if let Some(bytes) = after {
+            files.insert(path.into(), bytes.into());
+        } else {
+            files.remove(path);
+        }
+        if path == "/data/inbox.jsonl" {
+            next.3 = Default::default();
+        }
+        Ok(next)
+    }
+
     #[cfg(all(test, feature = "native-engine"))]
     pub(crate) fn from_fs(decoded: coglet_fs::Snapshot) -> Result<Self> {
         let snapshot = Self::new(decoded.export())?;
@@ -295,6 +363,10 @@ impl Snapshot {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "filesystem_incremental_tests.rs"]
+mod incremental_tests;
 
 #[cfg(test)]
 mod tests {

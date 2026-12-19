@@ -8,6 +8,8 @@ mod inbox_admission;
 #[cfg(test)]
 mod inbox_admission_tests;
 mod record_history;
+#[cfg(test)]
+mod rollback_tests;
 mod runtime_history;
 mod runtime_setup;
 mod runtime_step;

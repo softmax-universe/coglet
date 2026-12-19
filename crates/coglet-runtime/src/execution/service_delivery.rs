@@ -314,12 +314,37 @@ impl RuntimeService {
         };
         let result = next.runtime.step(&inputs, &mut attempt);
         let entered = attempt.entered;
+        let saved = entered.as_ref().and_then(|_| self.store.saved_state());
+        let committed: Result<Value> = (|| {
+            let result = result?;
+            Self::consume_attempt(&mut next, &events, &result, &self.state.runtime.files)?;
+            let logs = Self::take_step_logs(&mut next.runtime)?;
+            self.store.commit_with_logs(
+                &serde_json::to_value(&next).map_err(|e| e.to_string())?,
+                Some(&result["journal"]),
+                &logs,
+            )?;
+            Ok(result)
+        })();
+        if committed.is_err() {
+            self.restore_failed_attempt(entered, saved.as_deref())?;
+        }
+        let result = committed?;
+        self.state = next;
+        Ok(Some(result))
+    }
+
+    /// Durable engine entry publishes begin counters to the WAL. Restore them
+    /// on *any* later error, retaining the fence even if commit itself failed.
+    pub(super) fn restore_failed_attempt(
+        &mut self,
+        entered: Option<Value>,
+        saved: Option<&Value>,
+    ) -> Result<()> {
         if let Some(inputs) = entered {
-            // Preserve durable begin counters even on post-entry/write failure.
-            if let Some(saved) = self.store.state() {
+            if let Some(saved) = saved {
                 self.state = serde_json::from_value(saved.clone()).map_err(|e| e.to_string())?;
             }
-            // Also retain the fence on post-engine validation/commit failures.
             self.state.runtime.unresolved_attempt = Some(inputs);
             self.state.fenced_staged_prefix = Some(
                 self.state
@@ -328,16 +353,7 @@ impl RuntimeService {
                     .map_or(0, |s| s.changes.len()),
             );
         }
-        let result = result?;
-        Self::consume_attempt(&mut next, &events, &result, &self.state.runtime.files)?;
-        let logs = Self::take_step_logs(&mut next.runtime)?;
-        self.store.commit_with_logs(
-            &serde_json::to_value(&next).map_err(|e| e.to_string())?,
-            Some(&result["journal"]),
-            &logs,
-        )?;
-        self.state = next;
-        Ok(Some(result))
+        Ok(())
     }
 
     /// The committed step's ordered appends, taken out of the runtime so they
