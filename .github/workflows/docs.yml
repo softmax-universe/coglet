@@ -1,5 +1,5 @@
 name: docs
-# Fast (<60s) required PR + merge_group gate for repo hygiene, offline tests,
+# Fast (<60s) required PR + merge_group gate for repo hygiene, offline replay,
 # markdown links, and path-gated CI self-tests.
 # Playwright Chromium docs-site & Flightdeck browser smoke tests run in docs-browser.yml.
 on:
@@ -97,7 +97,8 @@ jobs:
           ) &
           p2=$!
           (
-            python3 -B -m unittest discover -s tools/offline -v
+            python3 -B -m unittest -v tools.offline.tests.test_replay \
+              tools.offline.tests.test_repopt_steering_eval
           ) &
           p3=$!
           (

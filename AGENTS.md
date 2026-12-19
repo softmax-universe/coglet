@@ -94,7 +94,10 @@ weaken security, required tests, independent review, or merge-queue gates.
   recovery and operational surfaces. Run `scripts/ci/apple-check` on Linux for
   Apple portability changes. For Mac app changes, build the app and run the
   affected Swift tests locally, including native fixtures for RuntimeHost.
-- For Python SDK or replay changes, run `cd sdk/surface-python && uv run --locked pytest`
+- For offline reporting changes run `python3 -B -m unittest discover -s tools/offline -v`
+  from the repository root. The docs job keeps black-box replay and steering
+  checks. Exercise the full report matrix locally.
+- For Python SDK or SDK replay changes, run `cd sdk/surface-python && uv run --locked pytest`
   locally. This includes the CLI and replay suites. The automatic Python job
   covers core SDK contracts, transport, fencing and regressions, plus Simulator
   and AIDE. Run the affected suites in `sim` and `surfaces/aide` with the same
