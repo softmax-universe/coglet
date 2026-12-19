@@ -1,5 +1,5 @@
 name: Rust cache
-description: Restore the job-specific Rust cache (or Blacksmith Sticky Disk) on Linux or macOS; optionally pin the Linux toolchain, enable cached mold, and install cached cargo-nextest
+description: Restore the job-specific Rust cache on Linux or macOS; optionally pin the Linux toolchain, enable cached mold, and install cached cargo-nextest
 inputs:
   key:
     description: Job-specific Rust cache key
@@ -15,10 +15,6 @@ inputs:
     default: "."
   use-mold:
     description: 'On Linux x86_64, pin RUSTUP_TOOLCHAIN to the repo channel and link with mold when available'
-    required: false
-    default: "false"
-  use-sticky-disk:
-    description: 'Use Blacksmith Sticky Disks instead of Swatinem/rust-cache (Blacksmith Linux runners only)'
     required: false
     default: "false"
   install-nextest:
@@ -84,29 +80,7 @@ runs:
         fi
         curl -LsSf "https://get.nexte.st/0.9.95/${arch_url}" | tar zxf - -C "$HOME/.cargo/bin"
         echo "$HOME/.cargo/bin" >>"$GITHUB_PATH"
-    - name: Mount Cargo registry Sticky Disk
-      if: inputs.use-sticky-disk == 'true'
-      uses: useblacksmith/stickydisk@v1
-      with:
-        key: ${{ github.repository }}-cargo-registry-${{ runner.os }}-${{ runner.arch }}
-        path: ~/.cargo/registry
-        commit: on-change
-    - name: Mount Cargo git Sticky Disk
-      if: inputs.use-sticky-disk == 'true'
-      uses: useblacksmith/stickydisk@v1
-      with:
-        key: ${{ github.repository }}-cargo-git-${{ runner.os }}-${{ runner.arch }}
-        path: ~/.cargo/git
-        commit: on-change
-    - name: Mount Cargo target Sticky Disk
-      if: inputs.use-sticky-disk == 'true'
-      uses: useblacksmith/stickydisk@v1
-      with:
-        key: ${{ github.repository }}-target-${{ inputs.shared-key || inputs.key || github.job }}-${{ runner.os }}-${{ runner.arch }}
-        path: ./target
-        commit: on-change
     - uses: Swatinem/rust-cache@v2
-      if: inputs.use-sticky-disk != 'true'
       with:
         key: ${{ inputs.key }}
         shared-key: ${{ inputs.shared-key }}

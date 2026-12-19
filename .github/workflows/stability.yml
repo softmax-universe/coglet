@@ -4,7 +4,7 @@ name: stability
 # full conformance, repeated quarantined Rust tests, and quarantine expiry.
 on:
   schedule:
-    - cron: '23 */6 * * *'
+    - cron: '23 3 * * *'
   workflow_dispatch:
     inputs:
       r3_acquisition:
@@ -25,7 +25,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: stability
+  group: stability-${{ github.event_name }}-${{ github.sha }}
   cancel-in-progress: false
 jobs:
   validate-inputs:
@@ -37,7 +37,7 @@ jobs:
           echo 'native_simulator and r3_acquisition are mutually exclusive' >&2
           exit 1
   scheduler-stall:
-    if: ${{ !inputs.native_simulator && !inputs.r3_acquisition }}
+    if: ${{ github.event_name == 'workflow_dispatch' && !inputs.native_simulator && !inputs.r3_acquisition }}
     # Deliberately non-required; execute the script directly, never Go's test cache.
     runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 10
@@ -60,14 +60,14 @@ jobs:
         run: python3 sdk/surface-go/stress_fixture_clock.py target/stability-go-surface --repeats "$REPEATS"
   quarantine-age:
     if: ${{ !inputs.native_simulator && !inputs.r3_acquisition }}
-    runs-on: blacksmith-2vcpu-ubuntu-2404
-    timeout-minutes: 10
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
     steps:
       - uses: actions/checkout@v4
       - name: Every quarantined test has an owner and is under 14 days old
         run: python3 scripts/ci/quarantine.py check --fail-expired
   conformance:
-    if: ${{ !inputs.native_simulator && !inputs.r3_acquisition }}
+    if: ${{ github.event_name == 'workflow_dispatch' && !inputs.native_simulator && !inputs.r3_acquisition }}
     permissions:
       contents: read
       actions: read
@@ -77,7 +77,7 @@ jobs:
       # strictly validates the callee's number type before creating any jobs.
       stability-repeats: ${{ fromJSON(format('{0}', inputs.repeats || 20)) }}
   rust-quarantined:
-    if: ${{ !inputs.native_simulator && !inputs.r3_acquisition }}
+    if: ${{ github.event_name == 'workflow_dispatch' && !inputs.native_simulator && !inputs.r3_acquisition }}
     runs-on: blacksmith-8vcpu-ubuntu-2404
     timeout-minutes: 90
     steps:

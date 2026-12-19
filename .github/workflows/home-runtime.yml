@@ -12,7 +12,7 @@ concurrency:
 jobs:
   macos-home-production:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    runs-on: blacksmith-12vcpu-macos-27
+    runs-on: macos-latest
     timeout-minutes: 35
     env:
       MACOSX_DEPLOYMENT_TARGET: '14.0'

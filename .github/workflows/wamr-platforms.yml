@@ -52,7 +52,7 @@ jobs:
   apple:
     if: always()
     needs: [apple-runtime, apple-build, apple-factory, ios-runtime, armv7-qemu]
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
@@ -66,11 +66,11 @@ jobs:
           NEEDS_JSON: ${{ toJSON(needs) }}
         run: python3 crates/coglet-runtime/tools/apple-native-gate.py
   apple-runtime:
-    # Blacksmith hosted Mac (pilot; was coglet Mac minis). The iroh fault test binds loopback only, so the
+    # The iroh fault test binds loopback only, so the
     # macOS application firewall does not affect it.
     # Also runs the release C ABI smoke (formerly apple-release-smoke): it reuses the
     # production echo guest built below and the same host, saving a runner boot and cache round-trip.
-    runs-on: blacksmith-12vcpu-macos-27
+    runs-on: macos-latest
     timeout-minutes: 40
     env:
       IPHONEOS_DEPLOYMENT_TARGET: '15.0'
@@ -114,7 +114,7 @@ jobs:
   # The combined job exhausted 25m during x86 compilation (46911223867),
   # leaving the iOS link probe unreached. Preserve both commands and the cap.
   apple-build:
-    runs-on: blacksmith-12vcpu-macos-27
+    runs-on: macos-latest
     timeout-minutes: 25
     env:
       IPHONEOS_DEPLOYMENT_TARGET: '15.0'
@@ -142,7 +142,7 @@ jobs:
       fail-fast: false
       matrix:
         shard: [0, 1, 2, 3, 4]
-    runs-on: blacksmith-12vcpu-macos-27
+    runs-on: macos-latest
     timeout-minutes: 25
     env:
       MACOSX_DEPLOYMENT_TARGET: '14.0'
@@ -159,7 +159,7 @@ jobs:
       - name: Execute exhaustive Factory native partition
         run: python3 crates/coglet-runtime/tools/apple-native-tests.py factory --shard ${{ matrix.shard }}
   ios-runtime:
-    runs-on: blacksmith-12vcpu-macos-27
+    runs-on: macos-latest
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -183,7 +183,7 @@ jobs:
           path: ${{ runner.temp }}/ios-runtime
           if-no-files-found: error
   armv7-qemu:
-    runs-on: blacksmith-8vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4

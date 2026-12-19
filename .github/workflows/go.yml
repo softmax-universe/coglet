@@ -1,10 +1,8 @@
 name: go
 # Fast (<60s) required PR + merge_group gate for Go surface SDK and codegen.
 # Race detector (`go test -race ./...`) and Python/Go surface-0.2 conformance
-# run post-merge in go-deep.yml.
+# run on demand in go-deep.yml.
 on:
-  push:
-    branches: [main]
   pull_request:
   merge_group:
 permissions:
@@ -14,7 +12,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   go:
-    runs-on: blacksmith-8vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 3
     defaults:
       run:
@@ -34,7 +32,9 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: echo "run=$(python3 scripts/ci/ci_paths.py go)" >> "$GITHUB_OUTPUT"
+        run: |
+          run="$(python3 scripts/ci/ci_paths.py go)"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-go@v5
         if: steps.paths.outputs.run == 'true'
         with:

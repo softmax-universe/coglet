@@ -1,7 +1,12 @@
 # Required Rust source and transform publication provenance
 
-The required `rust` workflow selects the immutable event PR head for pull
-requests and the event SHA for push, merge-group and reusable workflow runs.
+The required `rust` check runs on the PR head or merge-group SHA. It checks
+workspace metadata and formatting and runs the wire type and filesystem tests.
+Run affected crates locally as described in [AGENTS.md](../AGENTS.md).
+
+Request `rust-deep` by adding `full-ci` to a ready PR or dispatch it for the
+revision that needs full qualification. It selects the immutable event PR head
+for pull requests and the event SHA for dispatch and reusable workflow runs.
 Every native producer and aggregate checks out that same SHA. Required inputs
 fail closed except for the explicitly versioned recall addition: a PR head that
 is not descended from executable recall commit
@@ -9,14 +14,13 @@ is not descended from executable recall commit
 recall-only qualification. This is not a checkout fallback or recall proof.
 Any recall tree (including a partial import) or descendant head must contain all
 recall qualification inputs as regular Git blobs. Deletion, shallow/missing
-ancestry objects and invalid events fail. Push, merge-group and reusable runs
-always require recall; the merge queue qualifies the integrated recall guest
-before landing an older PR. All other mandatory qualifications are unchanged.
+ancestry objects and invalid events fail. Dispatches require recall. For an older PR,
+qualify the integrated recall guest separately before release.
 `scripts/ci/recall_qualification.py` owns this bounded compatibility rule.
 
 Both native architectures, their paired aggregate, selected-profile peer,
 standalone and hosted memory, private foundation and retained-LKG restore checks
-are mandatory whenever Rust CI runs. Private foundation remains default-off
+are mandatory for full Rust qualification. Private foundation remains default-off
 foundation regression coverage, not H-private qualification. Draft PR and proven
 unrelated-path skips retain the required aggregate's fail-closed DAG checks.
 

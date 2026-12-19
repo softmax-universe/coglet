@@ -57,7 +57,7 @@ class ParallelQualification(unittest.TestCase):
         self.assertIn('    needs: [source]\n', workflow['rust-visualizer'])
         aggregate = workflow['rust-deep']
         self.assertIn('    needs: [source, transform-native, transform-publication, transform-runtime-x86, transform-runtime-arm, r3-aggregate, rust-core, rust-runtime, rust-e2e, rust-visualizer, factory, memory, apple-check-per-crate]\n', aggregate)
-        self.assertIn("    if: always() && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci'))\n", aggregate)
+        self.assertIn("    if: always() && (github.event_name != 'pull_request' || github.event.label.name == 'full-ci')\n", aggregate)
         # Gate job stays cheap: only a scripts/ci sparse checkout to invoke the
         # shared attestation writer (no full tree, no cargo).
         self.assertEqual(aggregate.count('uses: actions/checkout@v4'), 1)

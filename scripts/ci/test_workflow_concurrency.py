@@ -10,9 +10,9 @@ import re
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-WORKFLOWS = ("rust-deep.yml", "conformance-deep.yml", "softmax-mac-deep.yml",
-             "swift.yml", "surface-readiness.yml", "wamr-platforms.yml")
-FAST_WORKFLOWS = ("rust.yml", "conformance.yml", "softmax-mac.yml")
+MAIN_WORKFLOWS = ("softmax-mac-deep.yml", "swift.yml", "wamr-platforms.yml")
+PR_WORKFLOWS = ("rust.yml", "conformance.yml", "softmax-mac.yml", "softmax-mac-deep.yml",
+                "rust-deep.yml", "conformance-deep.yml", "go-deep.yml", "docs-browser.yml")
 
 
 def expression(source, context):
@@ -26,11 +26,11 @@ def expression(source, context):
     return eval(compile(tree, "<concurrency>", "eval"), {"__builtins__": {}})
 
 
-def concurrency(name, event, sha="a" * 40, ref="refs/heads/main", pr: str | int = "", workflow=None):
+def concurrency(name, event, sha="a" * 40, ref="refs/heads/main", pr: str | int = "", workflow=None, label=""):
     text = (ROOT / ".github/workflows" / name).read_text()
     block = text.split("\nconcurrency:\n", 1)[1].split("\njobs:", 1)[0]
     context = {"github.workflow": workflow or name, "github.event_name": event,
-               "github.ref": ref, "github.sha": sha,
+               "github.ref": ref, "github.event.label.name": label, "github.sha": sha,
                "github.event.pull_request.number": pr}
     match = re.search(r"^  group: (.+)$", block, re.M)
     assert match is not None
@@ -44,7 +44,7 @@ def concurrency(name, event, sha="a" * 40, ref="refs/heads/main", pr: str | int 
 
 class WorkflowConcurrencyTests(unittest.TestCase):
     def test_main_pushes_supersede_only_main_pushes(self):
-        for name in WORKFLOWS:
+        for name in MAIN_WORKFLOWS:
             with self.subTest(workflow=name):
                 first = concurrency(name, "push")
                 self.assertEqual(first, concurrency(name, "push", sha="b" * 40))
@@ -54,7 +54,7 @@ class WorkflowConcurrencyTests(unittest.TestCase):
                 self.assertFalse(other[1])
 
     def test_pr_updates_cancel_only_the_same_pr(self):
-        for name in (*WORKFLOWS, *FAST_WORKFLOWS):
+        for name in PR_WORKFLOWS:
             with self.subTest(workflow=name):
                 first = concurrency(name, "pull_request", pr=123)
                 self.assertEqual(first, concurrency(name, "pull_request", sha="b" * 40, pr=123))
@@ -63,7 +63,7 @@ class WorkflowConcurrencyTests(unittest.TestCase):
 
     def test_event_and_workflow_domains_never_collide(self):
         groups = []
-        for name in (*WORKFLOWS, *FAST_WORKFLOWS):
+        for name in sorted(set(PR_WORKFLOWS + MAIN_WORKFLOWS)):
             # Same SHA intentionally: event scoping must protect queue evidence
             # even when dispatch or push happens to qualify the identical commit.
             for event in ("push", "pull_request", "merge_group", "workflow_dispatch", "schedule"):
@@ -75,10 +75,18 @@ class WorkflowConcurrencyTests(unittest.TestCase):
             self.assertNotEqual(mq[0], concurrency(name, "merge_group", sha="b" * 40)[0])
         self.assertEqual(len(groups), len(set(groups)))
 
+    def test_unrelated_label_cannot_cancel_explicit_qualification(self):
+        for name in ("rust-deep.yml", "conformance-deep.yml", "softmax-mac-deep.yml",
+                     "go-deep.yml", "docs-browser.yml"):
+            with self.subTest(workflow=name):
+                requested = concurrency(name, "pull_request", pr=7, label="full-ci")
+                unrelated = concurrency(name, "pull_request", pr=7, label="docs")
+                self.assertNotEqual(requested[0], unrelated[0])
+
     def test_reusable_stability_is_isolated_from_required_workflows(self):
         for name in ("rust-deep.yml", "conformance-deep.yml"):
-            required = concurrency(name, "push")
-            stability = concurrency(name, "push", workflow="stability")
+            required = concurrency(name, "workflow_dispatch")
+            stability = concurrency(name, "workflow_dispatch", workflow="stability")
             self.assertNotEqual(required[0], stability[0])
 
 

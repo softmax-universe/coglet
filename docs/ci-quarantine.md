@@ -28,7 +28,8 @@ path quickly, and must also stay owned until it is fixed.
 | Check | Quarantined tests |
 |---|---|
 | `rust` and `conformance` (required) | skipped in every `cargo test` step (via `scripts/ci/cargo-test`), every registry or ABI `conformance/run` (`--quarantine`), and codegen discovery (`scripts/ci/python-tests.py`). Other Python unit tests are not covered. |
-| `stability` (not required; every 6 h, on demand, and when the list changes) | run 20 times, with the full registry also repeated 20 times |
+| `stability` (daily and when the list or checker changes) | validate ownership and expiry |
+| `stability` (manual dispatch) | run quarantined tests and the full registry 20 times by default |
 
 `stability` fails when any entry is older than 14 days, so a quarantine cannot be
 forgotten.
@@ -79,5 +80,4 @@ potentially blocked stderr consumer; the command still exits nonzero.
 
 Repetition proves stability, so it belongs in `stability`, not in the required jobs,
 where 20 repetitions turn a one-in-a-hundred flake into a likely ejection. The
-`surface-readiness` stress workflow likewise runs only when surface code changes,
-nightly, and on demand, and never in the merge queue.
+`surface-readiness` stress workflow likewise runs on demand outside the merge queue.

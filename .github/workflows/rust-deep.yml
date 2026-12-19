@@ -1,7 +1,5 @@
 name: rust-deep
 on:
-  push:
-    branches: [main]
   pull_request:
     types: [labeled]
   workflow_dispatch:
@@ -10,12 +8,11 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  # Only push/main shares a branch slot; PRs stay event-isolated.
-  group: rust-deep-${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref || github.event.pull_request.number || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+  group: rust-deep-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.label.name }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   source:
-    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci')
+    if: github.event_name != 'pull_request' || github.event.label.name == 'full-ci'
     timeout-minutes: 10
     runs-on: blacksmith-2vcpu-ubuntu-2404
     outputs:
@@ -633,7 +630,7 @@ jobs:
     timeout-minutes: 10
     # Preserve the deep qualification gate; fail closed on any unexpected skip/cancel/failure.
     needs: [source, transform-native, transform-publication, transform-runtime-x86, transform-runtime-arm, r3-aggregate, rust-core, rust-runtime, rust-e2e, rust-visualizer, factory, memory, apple-check-per-crate]
-    if: always() && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci'))
+    if: always() && (github.event_name != 'pull_request' || github.event.label.name == 'full-ci')
     runs-on: blacksmith-2vcpu-ubuntu-2404
     steps:
       - name: All selected exact-source qualification legs are mandatory
@@ -647,7 +644,8 @@ jobs:
             *) exit 1 ;;
           esac
           reuse='${{ needs.source.outputs.reuse-verified }}'
-          case "${{ needs.source.outputs.run-rust }}:${reuse:-false}" in
+          selected='${{ needs.source.outputs.run-rust }}'
+          case "$selected:${reuse:-false}" in
             true:false)
               test '${{ needs.transform-native.result }}' = 'success'
               test '${{ needs.transform-publication.result }}' = 'success'

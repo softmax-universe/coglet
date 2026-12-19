@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   docs:
-    runs-on: blacksmith-8vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     timeout-minutes: 3
     steps:
       - name: Record job start time for <60s CI budget
@@ -80,7 +80,9 @@ jobs:
             python3 examples/cogent-speaker-builder/check.py
           ) &
           p5=$!
-          wait "$p1" "$p2" "$p3" "$p4" "$p5"
+          for pid in "$p1" "$p2" "$p3" "$p4" "$p5"; do
+            wait "$pid"
+          done
       - uses: lycheeverse/lychee-action@v2
         with:
           args: --offline --include-fragments --no-progress './**/*.md'
