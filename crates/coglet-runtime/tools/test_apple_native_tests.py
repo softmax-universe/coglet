@@ -29,8 +29,8 @@ def validate_workflow(workflow):
     assert set(jobs["apple"]["needs"]) == gate.REQUIRED
     assert jobs["apple"]["if"] == "always()"
     assert set(jobs) == gate.REQUIRED | {"apple"}
-    for name in ("apple-build", "apple-factory"):
-        assert jobs[name]["timeout-minutes"] == 25
+    assert jobs["apple-build"]["timeout-minutes"] == 30
+    assert jobs["apple-factory"]["timeout-minutes"] == 25
     assert jobs["apple-runtime"]["timeout-minutes"] == 40
     assert jobs["ios-runtime"]["timeout-minutes"] == 40
     assert jobs["armv7-qemu"]["timeout-minutes"] == 15
@@ -45,10 +45,13 @@ def validate_workflow(workflow):
             assert not step.get("continue-on-error", False)
     commands = "\n".join(step.get("run", "") for step in jobs["apple-runtime"]["steps"])
     for expected in ("apple-native-tests.py runtime", "--features aot",
-                     "qualify_apple_guest", "native_operational::compiled_echo_timer_wake_starts_executes_and_stops",
-                     "cargo test --locked -p coglet-engine-wamr -p coglet-runtime -- --test-threads=1"):
+                     "qualify_apple_guest", "--release --locked -p coglet-runtime --features native-engine -- native_operational::",
+                     "bash tests/m1/native-echo.sh"):
         assert expected in commands
     cross = "\n".join(step.get("run", "") for step in jobs["apple-build"]["steps"])
+    assert "cargo check --locked -p coglet-proto --target aarch64-apple-darwin" in cross
+    assert "bundle_envelope::unsupported_platform_refuses_validator_execution -- --exact" in cross
+    assert "cargo test --locked -p coglet-engine-wamr -p coglet-runtime -- --test-threads=1" in cross
     assert "cargo build --locked -p coglet-engine-wamr -p coglet-runtime --features coglet-runtime/native-engine --target x86_64-apple-darwin" in cross
     assert "bash crates/coglet-runtime/tools/apple-link-probe.sh" in cross
     assert "--target x86_64-apple-darwin" not in commands
@@ -194,7 +197,7 @@ class Partitions(unittest.TestCase):
                      lambda w: w["jobs"]["apple"]["needs"].remove("apple-build"),
                      lambda w: w["jobs"]["apple-build"]["steps"].pop(),
                      lambda w: w["jobs"]["apple-build"]["steps"].pop(-2),
-                     lambda w: w["jobs"]["apple-build"].update({"timeout-minutes": 30}),
+                     lambda w: w["jobs"]["apple-build"].update({"timeout-minutes": 35}),
                      lambda w: w["jobs"]["apple"].update({"if": "success()"}),
                      lambda w: w["jobs"]["apple-factory"]["strategy"]["matrix"].update({"shard": [0, 1]}),
                      lambda w: w["jobs"]["apple-factory"].update({"continue-on-error": True}),

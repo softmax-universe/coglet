@@ -66,10 +66,7 @@ jobs:
           NEEDS_JSON: ${{ toJSON(needs) }}
         run: python3 crates/coglet-runtime/tools/apple-native-gate.py
   apple-runtime:
-    # The iroh fault test binds loopback only, so the
-    # macOS application firewall does not affect it.
-    # Also runs the release C ABI smoke (formerly apple-release-smoke): it reuses the
-    # production echo guest built below and the same host, saving a runner boot and cache round-trip.
+    # Release tests also use a debug guest transform. Keep both native builds on one host.
     runs-on: macos-latest
     timeout-minutes: 40
     env:
@@ -80,20 +77,13 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/rust-cache
         with:
-          key: apple-apple-runtime
+          # The five dependent shards can restore these Rust dependencies.
+          shared-key: apple-native
       - name: Assert native arm64 host and install targets
         run: |
           test "$(uname -m)" = arm64
           rustup show active-toolchain
-          rustup target add aarch64-apple-ios x86_64-apple-darwin wasm32-wasip1 wasm32-unknown-unknown
-      - name: Check Darwin proto and prove validator refuses unsupported execution
-        run: |
-          cargo check --locked -p coglet-proto --target aarch64-apple-darwin
-          cargo test --test integration --locked -p coglet-proto  bundle_envelope::unsupported_platform_refuses_validator_execution -- --exact
-      - name: Build and test default engine/runtime (no ignored tests)
-        run: |
-          cargo build --locked -p coglet-engine-wamr -p coglet-runtime
-          cargo test --locked -p coglet-engine-wamr -p coglet-runtime -- --test-threads=1
+          rustup target add wasm32-wasip1 wasm32-unknown-unknown
       - name: Build and test native WAMR runtime (C ABI start/stop and real Wasm)
         run: |
           cargo build --locked -p coglet-runtime --features native-engine
@@ -102,20 +92,18 @@ jobs:
           cargo test --locked -p coglet-engine-wamr --no-default-features --features aot
       - name: Compile production echo without ambient WASI imports
         run: |
-          rustup target add wasm32-unknown-unknown
           CARGO_PROFILE_RELEASE_LTO=true CARGO_PROFILE_RELEASE_OPT_LEVEL=z cargo rustc --locked --manifest-path coglets/echo/Cargo.toml --lib --release --target wasm32-unknown-unknown -- -C strip=symbols -C link-arg=--max-memory=16777216
           cargo run --quiet --locked -p coglet-runtime --features native-engine --example qualify_apple_guest -- coglets/echo/target/wasm32-unknown-unknown/release/coglet_echo.wasm
       - name: Release C ABI and socket production echo timer-wake smoke (no surface echo roundtrip)
-        # The socket control barrier qualifies release latency, as in tests/m1/run.sh.
+        env:
+          COGLET_ECHO_SMOKE_WASM: ${{ github.workspace }}/coglets/echo/target/wasm32-unknown-unknown/release/coglet_echo.wasm
         run: |
-          cargo test --test native --release --locked -p coglet-runtime --features native-engine  -- native_operational:: --test-threads=1
-          COGLET_ECHO_SMOKE_WASM="$PWD/coglets/echo/target/wasm32-unknown-unknown/release/coglet_echo.wasm" cargo test --test native --release --locked -p coglet-runtime --features native-engine  native_operational::compiled_echo_timer_wake_starts_executes_and_stops -- --ignored --test-threads=1
-  # Compile/link qualification is independent of executing the arm64 suites.
-  # The combined job exhausted 25m during x86 compilation (46911223867),
-  # leaving the iOS link probe unreached. Preserve both commands and the cap.
+          cargo test --test native --release --locked -p coglet-runtime --features native-engine -- native_operational:: --test-threads=1
+          bash tests/m1/native-echo.sh
+  # Cold hosted Macs take about 17 minutes for the default suite and six for cross-builds.
   apple-build:
     runs-on: macos-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     env:
       IPHONEOS_DEPLOYMENT_TARGET: '15.0'
       MACOSX_DEPLOYMENT_TARGET: '14.0'
@@ -128,7 +116,15 @@ jobs:
         run: |
           test "$(uname -m)" = arm64
           rustup show active-toolchain
-          rustup target add aarch64-apple-ios x86_64-apple-darwin
+          rustup target add aarch64-apple-ios x86_64-apple-darwin wasm32-wasip1
+      - name: Check Darwin proto and prove validator refuses unsupported execution
+        run: |
+          cargo check --locked -p coglet-proto --target aarch64-apple-darwin
+          cargo test --test integration --locked -p coglet-proto bundle_envelope::unsupported_platform_refuses_validator_execution -- --exact
+      - name: Build and test default engine/runtime (no ignored tests)
+        run: |
+          cargo build --locked -p coglet-engine-wamr -p coglet-runtime
+          cargo test --locked -p coglet-engine-wamr -p coglet-runtime -- --test-threads=1
       - name: Cross-build x86_64 Darwin (not an execution claim)
         run: cargo build --locked -p coglet-engine-wamr -p coglet-runtime --features coglet-runtime/native-engine --target x86_64-apple-darwin
       - name: iOS interpreter archive and SDK link probe (not a device run)
@@ -150,7 +146,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/rust-cache
         with:
-          key: apple-apple-factory
+          shared-key: apple-native
       - name: Assert native arm64 host and install Factory target
         run: |
           test "$(uname -m)" = arm64
