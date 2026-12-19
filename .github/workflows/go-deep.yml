@@ -25,7 +25,9 @@ jobs:
         with:
           go-version-file: sdk/surface-go/go.mod
           cache: false
-      - run: test -z "$(gofmt -l .)"
+      - run: |
+          unformatted="$(gofmt -l .)"
+          test -z "$unformatted"
       - run: go build ./...
       - run: go vet ./...
       - run: go test -race ./...

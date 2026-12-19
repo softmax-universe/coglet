@@ -33,8 +33,36 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Run structure, LOC, asset, Python, and Node checks in parallel
+      - name: Classify CI meta self-test trigger
+        id: ci-meta
         env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "push" ]]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          run="$(python3 - <<'PY'
+          import os, sys
+          from pathlib import Path
+          sys.path.insert(0, "scripts/ci")
+          from ci_inputs import changed_paths
+          paths = changed_paths(Path.cwd(), os.environ.get("BASE_SHA", ""), os.environ.get("HEAD_SHA", ""), three_dot=True)
+          if paths is None:
+              print("true")
+          else:
+              triggers = (".github/", "scripts/ci/", "ci/", "apps/softmax-mac/scripts/", "apps/softmax-mac/project.yml")
+              print("true" if any(p.startswith(triggers) or p == "apps/softmax-mac/project.yml" for p in paths) else "false")
+          PY
+          )"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+      - name: Run repository checks and selected CI contracts in parallel
+        env:
+          RUN_CI_TESTS: ${{ steps.ci-meta.outputs.run }}
           LOC_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         run: |
           set -euo pipefail
@@ -43,6 +71,21 @@ jobs:
             python3 scripts/ci/check_file_loc.py --base "$LOC_BASE"
             python3 scripts/check_structure.py
             python3 -m unittest discover -s scripts/ci -p test_check_structure.py -v
+            if [[ "$RUN_CI_TESTS" == true ]]; then
+              python3 scripts/ci/test_ci_paths.py -v
+              python3 scripts/ci/test_ci_inputs.py -v
+              python3 scripts/ci/test_workflow_concurrency.py -v
+              python3 scripts/ci/test_quarantine.py -v
+              python3 scripts/ci/test_python_quarantine.py -v
+              python3 scripts/ci/test_rust_artifacts.py -v
+              python3 scripts/ci/test_rust_parallel.py -v
+              python3 scripts/ci/test_recall_qualification.py -v
+              python3 scripts/ci/test_native_workspace.py -v
+              python3 scripts/ci/test_private_foundation.py -v
+              python3 -m unittest discover -s scripts/ci -p 'test_softmax_mac*.py' -v
+              python3 scripts/ci/test_ci_budget.py -v
+              python3 apps/softmax-mac/Tests/test_mcp_packaging.py -v
+            fi
           ) &
           p1=$!
           (
@@ -87,49 +130,5 @@ jobs:
         with:
           args: --offline --include-fragments --no-progress './**/*.md'
           fail: true
-      - name: Classify CI meta self-test trigger
-        id: ci-meta
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          if [[ "$EVENT_NAME" == "push" ]]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          run="$(python3 - <<'PY'
-          import os, sys
-          from pathlib import Path
-          sys.path.insert(0, "scripts/ci")
-          from ci_inputs import changed_paths
-          paths = changed_paths(Path.cwd(), os.environ.get("BASE_SHA", ""), os.environ.get("HEAD_SHA", ""), three_dot=True)
-          if paths is None:
-              print("true")
-          else:
-              triggers = (".github/", "scripts/ci/", "ci/", "apps/softmax-mac/scripts/", "apps/softmax-mac/project.yml")
-              print("true" if any(p.startswith(triggers) or p == "apps/softmax-mac/project.yml" for p in paths) else "false")
-          PY
-          )"
-          echo "run=$run" >> "$GITHUB_OUTPUT"
-      - name: Run CI contract self-tests (when CI/packaging files change or on push to main)
-        if: steps.ci-meta.outputs.run == 'true'
-        run: |
-          set -euo pipefail
-          python3 scripts/ci/test_ci_paths.py -v
-          python3 scripts/ci/test_ci_inputs.py -v
-          python3 scripts/ci/test_workflow_concurrency.py -v
-          python3 scripts/ci/test_quarantine.py -v
-          python3 scripts/ci/test_python_quarantine.py -v
-          python3 scripts/ci/test_rust_artifacts.py -v
-          python3 scripts/ci/test_rust_parallel.py -v
-          python3 scripts/ci/test_recall_qualification.py -v
-          python3 scripts/ci/test_native_workspace.py -v
-          python3 scripts/ci/test_private_foundation.py -v
-          python3 -m unittest discover -s scripts/ci -p 'test_softmax_mac*.py' -v
-          python3 scripts/ci/test_ci_budget.py -v
-          python3 apps/softmax-mac/Tests/test_mcp_packaging.py -v
       - name: Enforce <60s CI budget
         run: python3 scripts/ci/check_ci_budget.py --job docs --budget 60

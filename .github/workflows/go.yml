@@ -40,17 +40,21 @@ jobs:
         with:
           go-version-file: sdk/surface-go/go.mod
           cache: false
-      - name: Go format, vet, unit tests, and emitter regressions (parallel)
+      - name: Vet the SDK and exercise wire codecs and generated types
         if: steps.paths.outputs.run == 'true'
-        working-directory: .
         run: |
-          set -euo pipefail
-          (cd sdk/surface-go && test -z "$(gofmt -l .)" && go vet ./... && go test ./...) &
-          p1=$!
-          python3 -m unittest discover -s codegen -p test_go.py -v &
-          p2=$!
-          wait "$p1"
-          wait "$p2"
+          unformatted="$(gofmt -l .)"
+          test -z "$unformatted"
+          go vet ./...
+          go test ./codec ./types ./cmd/conformance
+      - name: Check committed Go output and emitter edge cases
+        if: steps.paths.outputs.run == 'true'
+        working-directory: codegen
+        run: |
+          python3 -m unittest -v \
+            test_go.GoEmitterTests.test_deterministic_domain_files_and_committed_output_current \
+            test_go.GoEmitterTests.test_keywords_and_sanitized_names \
+            test_go.GoEmitterTests.test_ambiguity_fails_closed
       - name: Enforce <60s CI budget
         working-directory: .
         run: python3 scripts/ci/check_ci_budget.py --job go --budget 60

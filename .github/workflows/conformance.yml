@@ -30,20 +30,17 @@ jobs:
           echo "run=$run" >> "$GITHUB_OUTPUT"
       - name: Swift toolchain present (the emitter compile tests skip without swiftc)
         if: steps.paths.outputs.run == 'true'
-        run: swift --version && command -v swiftc
-      - name: Swift emitter, codec, and deferral checks (parallel)
+        run: command -v swiftc
+      - name: Compile generated Swift and test the deferral CLI
         if: steps.paths.outputs.run == 'true'
         run: |
           set -euo pipefail
           python3 -m unittest discover -s codegen -p test_swift.py -v &
           p1=$!
-          swift test --package-path sdk/surface-swift &
-          p2=$!
           swift test --package-path tools/tool-deferral-swift &
-          p3=$!
+          p2=$!
           wait "$p1"
           wait "$p2"
-          wait "$p3"
       - name: Enforce <60s CI budget
         run: python3 scripts/ci/check_ci_budget.py --job swift-codegen --budget 60
 

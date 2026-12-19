@@ -65,7 +65,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           echo "Rust qualification source: $SELECTED_SHA (exact-head); recall-required=$recall_required" >> "$GITHUB_STEP_SUMMARY"
           if [[ "$recall_required" == false ]]; then
-            echo "Recall NOT QUALIFIED on pre-recall PR source; mandatory on merge_group" >> "$GITHUB_STEP_SUMMARY"
+            echo "This PR predates recall. Qualify the integrated guest before release." >> "$GITHUB_STEP_SUMMARY"
           fi
       - name: Compute Rust tree hash and check merge_group reuse
         id: reuse

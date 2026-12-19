@@ -80,7 +80,7 @@ weaken security, required tests, independent review, or merge-queue gates.
   main-health merge hold already guards `main`), so downstream dependent cards fan out
   immediately.
 - **Local-first verification, small core CI.** Follow
-  [convention-factory CI guidance](https://github.com/softmax-universe/convention-factory/blob/main/ci/fast-ci-architecture.md).
+  [convention-factory CI guidance](https://github.com/softmax-universe/convention-factory/blob/main/ci/fast-ci-architecture.md#local-first-verification).
   Run affected tests locally before pushing and include the results in the PR.
   Keep all eight required PR and queue contexts. Their scope is workspace
   hygiene, wire and filesystem behavior, Apple cross-compilation, generated
@@ -94,6 +94,10 @@ weaken security, required tests, independent review, or merge-queue gates.
   recovery and operational surfaces. Run `scripts/ci/apple-check` on Linux for
   Apple portability changes. For Mac app changes, build the app and run the
   affected Swift tests locally, including native fixtures for RuntimeHost.
+- For SDK changes run `go test ./...` from `sdk/surface-go` or
+  `swift test --package-path sdk/surface-swift` from the repository root.
+  The Go deep workflow runs all module and emitter tests. The Swift workflow
+  runs the full Swift SDK tests on matching main pushes and on demand.
 - Dispatch individual deep workflows for cross-platform checks. Adding
   `full-ci` to a ready PR requests Rust, conformance, Go, browser and Mac
   workflows with their path selectors. Use `mac-ci` for Mac alone. Label runs
