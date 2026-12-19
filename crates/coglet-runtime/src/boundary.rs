@@ -199,16 +199,7 @@ pub(crate) fn apply_with_profile(
         }
         _ => return Err("unsupported or forbidden boundary mutation".into()),
     }
-    let mut next = files.files().clone();
-    if let Some(after) = change["after"].as_str() {
-        next.insert(path.into(), after.into());
-    } else {
-        next.remove(path);
-    }
-    let mut next = Snapshot::new(next)?;
-    if path != "/data/inbox.jsonl" {
-        next.3 = files.3.clone();
-    }
+    let next = files.with_path(path, change["after"].as_str())?;
     if matches!(
         method,
         "hub.inbox" | "runtime.receipt" | crate::guest_read::REPLY

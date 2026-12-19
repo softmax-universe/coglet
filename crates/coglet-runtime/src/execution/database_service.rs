@@ -477,57 +477,51 @@ impl RuntimeService {
         };
         let result = next.runtime.step(&inputs, &mut attempt);
         let entered = attempt.entered;
-        if let Some(inputs) = entered {
-            if let Some(saved) = self.store.state() {
-                self.state = serde_json::from_value(saved.clone()).map_err(|e| e.to_string())?;
+        let saved = entered.as_ref().and_then(|_| self.store.saved_state());
+        let committed: Result<Value> = (|| {
+            let result = result?;
+            Self::consume_attempt(&mut next, &events, &result, &self.state.runtime.files)?;
+            let logs = Self::take_step_logs(&mut next.runtime)?;
+            let state = serde_json::to_value(&next).map_err(|e| e.to_string())?;
+            let Some(raw) = result["record_raw"].as_str() else {
+                // No database call happened: ordinary ABI commit of a 0.1 record.
+                drop(adapter);
+                check()?;
+                self.store
+                    .commit_with_logs(&state, Some(&result["journal"]), &logs)?;
+                return Ok(result);
+            };
+            let raw = hex::decode(raw).map_err(|e| e.to_string())?;
+            if result["journal"]["status"] == "aborted" {
+                // The unit was rolled back inside the adapter; an aborted attempt has
+                // no marker and nothing to prepare. Persist it with the same exact
+                // bytes through the WAL. An abort exposes no log entries.
+                drop(adapter);
+                check()?;
+                self.store.commit_database(&state, &raw)?;
+                return Ok(result);
             }
-            self.state.runtime.unresolved_attempt = Some(inputs);
-            self.state.fenced_staged_prefix = Some(
-                self.state
-                    .staged_boundary
-                    .as_ref()
-                    .map_or(0, |s| s.changes.len()),
-            );
+            let unit = adapter.unit.take().ok_or("missing database unit")?;
+            let mut prepared = state;
+            if !logs.is_empty() {
+                prepared["log_stream"] =
+                    Value::String(String::from_utf8(logs.bytes).map_err(|e| e.to_string())?);
+            }
+            let decision = Decision {
+                record: raw,
+                artifacts: cbor(&prepared)?,
+            };
+            let mut journal = WalJournal {
+                store: &mut self.store,
+                gate,
+            };
+            unit.complete(&decision, &mut journal)?;
+            Ok(result)
+        })();
+        if committed.is_err() {
+            self.restore_failed_attempt(entered, saved.as_deref())?;
         }
-        let result = result?;
-        Self::consume_attempt(&mut next, &events, &result, &self.state.runtime.files)?;
-        let logs = Self::take_step_logs(&mut next.runtime)?;
-        let state = serde_json::to_value(&next).map_err(|e| e.to_string())?;
-        let Some(raw) = result["record_raw"].as_str() else {
-            // No database call happened: ordinary ABI commit of a 0.1 record.
-            drop(adapter);
-            check()?;
-            self.store
-                .commit_with_logs(&state, Some(&result["journal"]), &logs)?;
-            self.state = next;
-            return Ok(Some(result));
-        };
-        let raw = hex::decode(raw).map_err(|e| e.to_string())?;
-        if result["journal"]["status"] == "aborted" {
-            // The unit was rolled back inside the adapter; an aborted attempt has
-            // no marker and nothing to prepare. Persist it with the same exact
-            // bytes through the WAL. An abort exposes no log entries.
-            drop(adapter);
-            check()?;
-            self.store.commit_database(&state, &raw)?;
-            self.state = next;
-            return Ok(Some(result));
-        }
-        let unit = adapter.unit.take().ok_or("missing database unit")?;
-        let mut prepared = state;
-        if !logs.is_empty() {
-            prepared["log_stream"] =
-                Value::String(String::from_utf8(logs.bytes).map_err(|e| e.to_string())?);
-        }
-        let decision = Decision {
-            record: raw,
-            artifacts: cbor(&prepared)?,
-        };
-        let mut journal = WalJournal {
-            store: &mut self.store,
-            gate,
-        };
-        unit.complete(&decision, &mut journal)?;
+        let result = committed?;
         self.state = next;
         Ok(Some(result))
     }
