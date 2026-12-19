@@ -1,7 +1,7 @@
 ---
 id: erlang-mail-routing-and-worker-capabilities
 kind: spec
-status: proposed
+status: implemented
 created: 2026-12-14
 origin: human:emmett
 subsystems: [rust_runtime]

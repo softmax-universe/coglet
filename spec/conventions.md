@@ -113,8 +113,8 @@ Softmax-Universe/cogarch's conceptual two-cable stdin/stdout boundaries and
 jacketing/unjacketing map to Coglet's `Event.kind` / `Action.capability` prefix
 routing and `manage.patch`. The current runtime [`Router`](../crates/coglet-runtime/src/router.rs)
 is a FIFO event queue; `ErlangMailTable` describes the
-[proposed routing design](../docs/specs/proposed/2026-12-14-erlang-mail-routing-and-worker-capabilities.md),
-not a shipped primitive. These are conceptual message and patch boundaries,
+[implemented routing design](../docs/specs/implemented/2026-12-14-erlang-mail-routing-and-worker-capabilities.md),
+with runtime and hub routing implementations. These are conceptual message and patch boundaries,
 not extra POSIX file descriptors (fd 2/3) or virtual filesystem routing mounts.
 The guest WASI filesystem remains strictly `/code`, `/data` and `/logs`, with
 descriptor assignments and standard-stream behavior
