@@ -16,8 +16,10 @@ impl PresenceOutboxDispatcher {
             if let Some(held) = entry.request["params"]["held"].as_array()
                 && !held.is_empty()
                 && !summarized
-                && let Some(face) = &face
             {
+                let Some(face) = &face else {
+                    continue;
+                };
                 let turn = hex::encode(crate::face_presence::random16());
                 let summary = format!(
                     "While you were away, {} update{} arrived.",
@@ -27,7 +29,9 @@ impl PresenceOutboxDispatcher {
                 if !face.speak(&turn, &summary, true).await? {
                     continue;
                 }
-                face.finish_turn(&turn).await?;
+                if !face.finish_turn(&turn).await? {
+                    continue;
+                }
                 summarized = true;
             }
             kernel.presence_ack_outbox(entry.id).await?;

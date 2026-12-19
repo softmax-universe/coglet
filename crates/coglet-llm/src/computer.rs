@@ -37,6 +37,18 @@ impl Planner {
         key: &str,
         text: &str,
         catalog: &[Value],
+        execute: impl FnMut(&str, Value) -> Result<Value>,
+    ) -> Result<String> {
+        self.run_while(key, text, catalog, || true, execute)
+    }
+    /// Cancellation/deadline is checked before every provider request and tool
+    /// side effect, including when the blocking worker outlives its async owner.
+    pub fn run_while(
+        &self,
+        key: &str,
+        text: &str,
+        catalog: &[Value],
+        active: impl Fn() -> bool,
         mut execute: impl FnMut(&str, Value) -> Result<Value>,
     ) -> Result<String> {
         if text.len() > 16_384 || catalog.len() > CAPABILITIES.len() {
@@ -68,6 +80,9 @@ impl Planner {
         ];
         let mut calls = 0;
         for _ in 0..5 {
+            if !active() {
+                return Err("planner cancelled".into());
+            }
             let response=self.client.post(&self.endpoint).bearer_auth(key)
                 .json(&json!({"model":self.model,"messages":messages,"tools":tools,"max_completion_tokens":512}))
                 .send().map_err(|_|"planner transport failed")?;
@@ -119,6 +134,9 @@ impl Planner {
                     serde_json::from_str(raw).map_err(|_| "invalid tool arguments")?;
                 if !args.is_object() {
                     return Err("invalid tool arguments".into());
+                }
+                if !active() {
+                    return Err("planner cancelled".into());
                 }
                 let result = execute(cap, args)?;
                 let encoded = serde_json::to_string(&result).map_err(|_| "invalid tool result")?;

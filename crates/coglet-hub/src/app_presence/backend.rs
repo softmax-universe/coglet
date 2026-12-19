@@ -223,7 +223,7 @@ impl AppPresenceBackend {
     async fn transition(&self, reason: &str) -> Result<FacePresenceSnapshot> {
         // Replay retained notifications before producing more, including recovery.
         super::PresenceOutboxDispatcher::drain(&self.kernel, &self.cogent, self.handle()).await?;
-        let (desired, focus) = {
+        let desired = {
             let l = self.local.lock().unwrap();
             let f = focus(&l);
             let mut desired = vec![];
@@ -233,7 +233,7 @@ impl AppPresenceBackend {
                     desired.push(domain.id.clone());
                 }
             }
-            (desired, f)
+            desired
         };
         let (cogent, face, reason, sample) = (
             self.cogent.clone(),
@@ -241,6 +241,7 @@ impl AppPresenceBackend {
             reason.to_owned(),
             (self.sample)(),
         );
+        let status = Some(domain_status());
         let snap = self.store(move |s| {
             let old = s.presence_get(&json!({"cogent":cogent}), &cogent, None)?;
             let present: Vec<String> = serde_json::from_value(old["present"].clone())?;
@@ -254,7 +255,7 @@ impl AppPresenceBackend {
             // capacity is independent of foreground-event frequency.
             for id in &add {
                 if s.presence_hold_counts(&cogent, id)?.0 > 0 {
-                    s.presence_check_in(&cogent, id, Some(&domain_status(&focus.active_app)), sample.as_ref())?;
+                    s.presence_check_in(&cogent, id, status.as_ref(), sample.as_ref())?;
                 }
             }
             let v = s.presence_get(&json!({"cogent":cogent}), &cogent, None)?;
@@ -278,7 +279,7 @@ impl AppPresenceBackend {
             self.cogent.clone(),
             self.attention.clone(),
             Self::domain_id(domain),
-            turn.to_owned(),
+            crate::hash::sha256_hex(turn.as_bytes())[..32].to_owned(),
         );
         self.store(move |s| {
             if end {
@@ -291,11 +292,11 @@ impl AppPresenceBackend {
     }
     pub async fn proactive(&self, domain: &str, event: serde_json::Value) -> Result<()> {
         let _writer = self.writer.lock().await;
-        let (cogent, attention, sender, domain, sample) = (
+        let status = Some(domain_status());
+        let (cogent, attention, sender, sample) = (
             self.cogent.clone(),
             self.attention.clone(),
             Self::domain_id(domain),
-            domain.to_owned(),
             (self.sample)(),
         );
         self.store(move |s| {
@@ -303,19 +304,33 @@ impl AppPresenceBackend {
             let object = event.as_object_mut().ok_or(Error::Invalid)?;
             object.insert("source".into(), json!(sender));
             let delivery = json!({"id":hex::encode(crate::face_presence::random16()),"sender":sender,"event":event});
-            s.presence_route_message(&cogent,&sender,&attention,delivery,|_| Some(domain_status(&domain)),sample.as_ref())?;
+            s.presence_route_message(&cogent,&sender,&attention,delivery,|_| status.clone(),sample.as_ref())?;
             Ok(())
         }).await?;
+        super::PresenceOutboxDispatcher::drain(&self.kernel, &self.cogent, self.handle()).await
+    }
+    /// Retry durable sends and check-ins independently of foreground activity.
+    pub async fn tick(&self) -> Result<()> {
+        let _writer = self.writer.lock().await;
+        super::PresenceOutboxDispatcher::drain(&self.kernel, &self.cogent, self.handle()).await?;
+        let (cogent, sample, status) =
+            (self.cogent.clone(), (self.sample)(), Some(domain_status()));
+        self.store(move |s| {
+            for id in s.presence_due_check_ins(&cogent, sample.as_ref())? {
+                s.presence_check_in(&cogent, &id, status.as_ref(), sample.as_ref())?;
+            }
+            Ok(())
+        })
+        .await?;
         super::PresenceOutboxDispatcher::drain(&self.kernel, &self.cogent, self.handle()).await
     }
     fn handle(&self) -> Option<FaceHandle> {
         self.local.lock().unwrap().handle.clone()
     }
 }
-// hub-status is a closed normative wire map; an arbitrary {domain: ...}
-// object is rejected by presence_check_in. Domain identity is already carried
-// by the check-in's canonical coglet field.
-fn domain_status(_domain: &str) -> serde_json::Value {
+// Domain adapters have no Wasm tree/generation. Use the bounded hub-status
+// wire shape, not Kernel::status() (an aggregate operator report).
+fn domain_status() -> serde_json::Value {
     json!({"state":"running","live_tree":null,"generation":null,"step":0,"pending":0,"error":null})
 }
 fn display(name: &str) -> String {

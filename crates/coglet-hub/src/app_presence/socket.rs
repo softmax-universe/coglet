@@ -100,8 +100,13 @@ impl Drop for DomainSocket {
 }
 /// All frames use u32 big-endian length + UTF-8 JSON, bounded before allocation.
 pub async fn read(stream: &mut (impl tokio::io::AsyncRead + Unpin)) -> io::Result<Value> {
+    // An idle registered domain is healthy. Bound partial frames, not the
+    // interval between frames; Computer commonly has nothing to send for hours.
+    let first = stream.read_u8().await?;
     tokio::time::timeout(Duration::from_secs(60), async {
-        let size = stream.read_u32().await? as usize;
+        let mut prefix = [first, 0, 0, 0];
+        stream.read_exact(&mut prefix[1..]).await?;
+        let size = u32::from_be_bytes(prefix) as usize;
         if size == 0 || size > MAX_FRAME {
             return Err(io::Error::other("invalid domain frame size"));
         }

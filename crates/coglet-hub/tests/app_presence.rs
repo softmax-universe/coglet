@@ -131,7 +131,29 @@ async fn absent_proactive_is_held_then_checked_in() {
         .query_row("SELECT count(*) FROM presence_holds", [], |r| r.get(0))
         .unwrap();
     assert_eq!(held, 0);
-    assert!(kernel.presence_pending_outbox().await.unwrap().is_empty());
+    // Without a live Face the check-in must survive foreground changes and
+    // cadence retries, rather than acknowledging an unheard summary.
+    let pending = kernel.presence_pending_outbox().await.unwrap();
+    assert!(pending.iter().any(|e| {
+        e.request["params"]["held"]
+            .as_array()
+            .is_some_and(|h| !h.is_empty())
+    }));
+    backend.tick().await.unwrap();
+    assert_eq!(
+        kernel.presence_pending_outbox().await.unwrap().len(),
+        pending.len()
+    );
+    // Wire turn IDs are opaque strings; durable attention uses a canonical
+    // correlation ID and must accept the same ID at start and end.
+    backend
+        .attention_call("minecraft", "face-turn-not-hex", false)
+        .await
+        .unwrap();
+    backend
+        .attention_call("minecraft", "face-turn-not-hex", true)
+        .await
+        .unwrap();
 }
 #[test]
 fn inherited_secret_and_mock_computer_tool_execution() {
@@ -192,6 +214,18 @@ fn inherited_secret_and_mock_computer_tool_execution() {
         }
     });
     let planner = coglet_llm::computer::Planner::with_endpoint("gpt-5.4".into(), endpoint).unwrap();
+    // A cancelled blocking worker must not initiate a provider request or tool.
+    assert!(
+        planner
+            .run_while(
+                &key,
+                "cancelled",
+                &[],
+                || false,
+                |_, _| { panic!("cancelled turn executed a tool") }
+            )
+            .is_err()
+    );
     let mut executions = 0;
     let result = planner
         .run(
