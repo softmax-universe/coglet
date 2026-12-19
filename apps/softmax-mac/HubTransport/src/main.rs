@@ -66,8 +66,14 @@ async fn run() -> Result<()> {
             }
         }
     });
+    let mut foreground: Option<Message> = None;
     while let Some(command) = incoming.recv().await {
         let command = command?;
+        if command["type"] == "foreground_changed" {
+            if let Ok(message @ Message::ForegroundChanged { .. }) = serde_json::from_value::<Message>(command)
+                && message.valid() { foreground = Some(message); }
+            continue;
+        }
         // Turns are never queued across an offline interval.
         if command.get("type").is_some() {
             continue;
@@ -86,7 +92,7 @@ async fn run() -> Result<()> {
             (Err(_), Some(invite)) => connect_link(&device, addr.clone(), Some(invite)).await,
             (other, _) => other,
         };
-        let mut conversation = Conversation::connect_offering(&device, addr, &conversation::OFFER)
+        let mut conversation = Conversation::connect_offering(&device, addr, &conversation::OFFER_V3)
             .await
             .ok();
         let link = result.ok();
@@ -94,6 +100,11 @@ async fn run() -> Result<()> {
             emit(json!({"state":"offline"})).await?;
             continue;
         }
+        if let Some(c) = &mut conversation
+            && c.version >= 3
+            && let Some(snapshot) = &foreground {
+                write(&mut c.send, snapshot).await?;
+            }
         emit(
             json!({"state":"connected", "conversation_version": conversation.as_ref().map(|c| c.version)}),
         )
@@ -117,6 +128,10 @@ async fn run() -> Result<()> {
                     match &mut conversation { Some(c) => c.next().await, None => std::future::pending().await }
                 } => {
                     let Some(event) = event else { break; };
+                    if matches!(&event, Message::PresenceUpdate { .. }) {
+                        emit(serde_json::to_value(&event)?).await?;
+                        continue;
+                    }
                     let id = match &event {
                         Message::SpeechReply { turn_id, .. } | Message::FaceMood { turn_id, .. } | Message::ConversationError { turn_id }
                         | Message::SpeechAudio { turn_id, .. } | Message::TurnDone { turn_id } => turn_id,
@@ -149,6 +164,12 @@ async fn run() -> Result<()> {
                     if command.get("type").is_some() {
                         let message = serde_json::from_value::<Message>(command);
                         match message {
+                            Ok(message @ Message::ForegroundChanged { .. }) if message.valid() => {
+                                foreground = Some(message.clone());
+                                if let Some(c) = &mut conversation && c.version >= 3 {
+                                    write(&mut c.send, &message).await?;
+                                }
+                            },
                             Ok(message @ Message::ConversationTurn { .. }) if message.valid() && conversation.is_some() => {
                                 if let Message::ConversationTurn { turn_id, .. } = &message
                                     && let Some(old) = active.replace(turn_id.clone()) {

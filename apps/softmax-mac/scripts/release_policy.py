@@ -100,6 +100,8 @@ OUTER_ENTITLEMENTS = {
     'com.apple.security.network.server': True,
 }
 HELPER_IDENTIFIERS = {
+    'coglet-hub': 'com.softmax.coglet-hub',
+    'softmax-hub-link': 'com.softmax.hub-link',
     'cogletd': 'cogletd',
     'coglet-router-receiver': 'com.softmax.coglet-router-receiver',
     'coglet-browser-host': 'com.softmax.coglet-browser-host',

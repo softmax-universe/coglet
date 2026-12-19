@@ -31,7 +31,7 @@ struct HubSettings: View {
         } else {
             CogletButton("Pair router…", id: "\(idPrefix).pair", registry: model.appControls, window: window,
                     route: route, sensitive: true, failure: model.appControlFailure) { model.configureHub(); pairing = true }
-                .disabled(model.hubConnection?.state == .connecting)
+                .disabled(model.hubConnection?.state == .connecting && model.hubConnection?.isLocalManaged != true)
         }
     }
     var body: some View {
@@ -77,7 +77,7 @@ struct HubSettings: View {
             if let error = model.hubConnection?.errorMessage {
                 Text(error).modifier(SoftmaxErrorText())
             }
-            if model.hubConnection?.canSignOut == true {
+            if let connection = model.hubConnection, connection.canSignOut && !connection.isLocalManaged {
                 CogletButton("Sign out…", id: "\(idPrefix).sign_out", registry: model.appControls, window: window,
                         route: route, sensitive: true, failure: model.appControlFailure) { confirmSignOut = true }
             }
@@ -113,7 +113,9 @@ private struct HubSignOutSheet: View {
                         guard context == nil else { throw ControlRegistryFailure.unsupported }
                         let command = {
                             guard let connection = model.hubConnection else { throw HubError.unavailable }
+                            model.faceHost.presenceBadge = nil
                             try connection.signOutOnce()
+                            if !model.testing { model.restartLocalManagedHub() }
                             dismiss()
                         }
                         do { if let context { try context.perform(command) } else { try command() } }

@@ -108,6 +108,10 @@ final class ShellModel: ObservableObject {
         case .text: "Text only"
         }
     }
+    var cogentHubSupervisor: CogentHubSupervisor?
+    let foregroundObserver = ForegroundAppObserver()
+    var pttFocusSeq: UInt64?
+    var runtimeReconcile: Task<Void, Never>?
     @Published private(set) var hubConnection: HubConnection?
     var hubStatus: String {
         switch hubConnection?.state ?? .offline {
@@ -129,10 +133,16 @@ final class ShellModel: ObservableObject {
             #endif
             let connection = HubConnection(account: HubAccount(store: store),
                                            link: ProcessHubLink(executable: helper))
-            connection.onConversation = { [weak self] event in self?.faceHost.hubConversation.receive(event) }
+            connection.onConversation = { [weak self] event in
+                if case .presenceUpdate(_, _, let badge) = event { self?.faceHost.presenceBadge = badge }
+                else { self?.faceHost.hubConversation.receive(event) }
+             }
             connection.changed = { [weak self, weak connection] in
                 self?.objectWillChange.send()
+                self?.restartLocalManagedHub()
+                self?.reconcileConversationRuntime()
                 if connection?.state != .connected {
+                    self?.faceHost.presenceBadge = nil
                     self?.hubWasConnected = false
                     self?.cancelHubConversation(); self?.realtimeVoice?.hubDisconnected()
                 } else if self?.hubWasConnected == false {
@@ -142,8 +152,25 @@ final class ShellModel: ObservableObject {
                 }
             }
             hubConnection = connection
+            var manageLocalHub = true
+            #if DEBUG
+            let environment = ProcessInfo.processInfo.environment
+            manageLocalHub = environment["SOFTMAX_DEVELOPMENT_HUB_DIRECTORY"] == nil || environment["SOFTMAX_LOCAL_COGENT_HUB_ROOT"] != nil
+            #endif
+            if manageLocalHub {
+                connection.expectsLocalManagedHub = true
+                let root = ProcessInfo.processInfo.environment["SOFTMAX_LOCAL_COGENT_HUB_ROOT"].map { URL(fileURLWithPath: $0) }
+                    ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Softmax/hub")
+                let supervisor = CogentHubSupervisor(root: root)
+                supervisor.pairingChanged = { [weak connection] in connection?.setLocalManagedPairing($0) }
+                cogentHubSupervisor = supervisor
+            }
+            foregroundObserver.changed = { [weak connection] in connection?.foregroundChanged($0) }
+            foregroundObserver.start()
         }
         hubConnection?.start()
+        restartLocalManagedHub()
+        if let snapshot = foregroundObserver.snapshot { hubConnection?.foregroundChanged(snapshot) }
     }
     #if SOFTMAX_TEST_HOST
     /// Isolated wire-proof seam only: the sole non-production writer of
@@ -151,7 +178,10 @@ final class ShellModel: ObservableObject {
     /// the UI-testing launch with a stopped runtime (no production override).
     func installWireProofHubFixture(_ connection: HubConnection) throws {
         guard testing, runtime.state == .stopped, hubConnection == nil else { throw HubError.unavailable }
-        connection.onConversation = { [weak self] event in self?.faceHost.hubConversation.receive(event) }
+        connection.onConversation = { [weak self] event in
+                if case .presenceUpdate(_, _, let badge) = event { self?.faceHost.presenceBadge = badge }
+                else { self?.faceHost.hubConversation.receive(event) }
+             }
         connection.changed = { [weak self] in self?.objectWillChange.send() }
         hubConnection = connection
     }
@@ -287,7 +317,9 @@ final class ShellModel: ObservableObject {
             self?.realtimeVoice?.interrupt()
             self?.runtime.cancelOutput(); self?.stopFacePlayback?(); self?.stopFacePlayback = nil
         }
-        ptt.willStartCapture = { [weak self] in self?.onTalkWillStart?() }
+        ptt.willStartCapture = { [weak self] in            self?.foregroundObserver.refresh()
+            self?.pttFocusSeq = self?.foregroundObserver.snapshot?.seq
+            self?.onTalkWillStart?() }
         ptt.playStartSound = { [weak self] in if self?.startSound == true { self?.cues.play(.start) } }
         ptt.onChange = { [weak self] in
             guard let self else { return }

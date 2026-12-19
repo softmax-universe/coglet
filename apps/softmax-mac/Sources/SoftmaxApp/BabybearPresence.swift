@@ -56,6 +56,7 @@ struct BabybearPresence: View {
         bear.intensity = state.intensity
         return bear
             .environment(\.faceSceneVisible, visible)
+            .environment(\.bearForeheadBadge, host.presenceBadge.map { BearForeheadBadge(symbol: $0.symbol, label: $0.label) })
             .overlay(alignment: .bottom) {
                 if let status = host.voiceStatus {
                     Text(status).font(.caption2).multilineTextAlignment(.center)
@@ -63,6 +64,6 @@ struct BabybearPresence: View {
                 }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Babybear, \(host.voiceStatus ?? host.driver.state.label)")
+            .accessibilityLabel("Babybear, \(host.presenceBadge.map { "present in \($0.label), " } ?? "")\(host.voiceStatus ?? host.driver.state.label)")
     }
 }

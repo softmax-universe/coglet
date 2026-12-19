@@ -16,7 +16,7 @@ extension ShellModel {
             cancelHubConversation()
             let id = UUID().uuidString.lowercased()
             faceHost.hubConversation.begin(id)
-            do { try connection.conversationTurn(text: text, turnID: id, source: source) }
+            do { try connection.conversationTurn(text: text, turnID: id, source: source, focusSeq: source == .ptt ? pttFocusSeq : nil) }
             catch { faceHost.hubConversation.stop(); throw error }
         } else {
             guard await runtime.submitTranscript(text, generation: generation) else { throw HubError.unavailable }

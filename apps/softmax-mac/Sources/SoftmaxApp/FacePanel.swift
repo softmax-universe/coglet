@@ -13,6 +13,7 @@ final class FaceHost: ObservableObject {
     let speech: FaceSpeechSink
     let observedPlayback: ObservedFacePlayback
     private var realtimeToken: UUID?
+    @Published var presenceBadge: HubPresenceBadge?
     @Published var revision = 0
     @Published var compact = false
     @Published var demo = false

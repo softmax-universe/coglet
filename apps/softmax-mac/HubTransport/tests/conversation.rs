@@ -61,7 +61,7 @@ async fn helper_roundtrip_voice_text_chunks_mood_cancel_disconnect_no_replay() {
         for round in 0..2 {
             input.write_all(format!("{pairing}\n").as_bytes()).await.unwrap();
             let connected = event(&mut lines).await;
-            assert_eq!(connected["state"], "connected"); assert_eq!(connected["conversation_version"], 2);
+            assert_eq!(connected["state"], "connected"); assert_eq!(connected["conversation_version"], 3);
             let id = format!("turn-{round}");
             input.write_all(format!("{}\n", json!({"type":"conversation_turn","text":"hello","turn_id":id,"source":if round == 0 { "voice" } else { "text" }})).as_bytes()).await.unwrap();
             let mood = event(&mut lines).await;

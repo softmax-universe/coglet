@@ -36,7 +36,9 @@ import SoftmaxCore
         session.requiresSessionAdmission = true
         browserWork = BrowserWorkSettingsOwner(shell: shell, session: session)
         session.onRoute = { [weak shell] route, reason in
-            shell?.activeVoiceRoute = route; shell?.voiceRouteReason = reason
+            if route == .localMac, shell?.hubConnection?.conversationDestination == .remote {
+                shell?.activeVoiceRoute = .localMac; shell?.voiceRouteReason = "conversation_hub"
+            } else { shell?.activeVoiceRoute = route; shell?.voiceRouteReason = reason }
         }
         session.onReady = { [weak self] in self?.warm.connected() }
         session.onWarmFailed = { [weak self] in self?.warm.warmFailed() }
@@ -148,7 +150,7 @@ import SoftmaxCore
                 shell.finishSpeechInput(operation: utterance.operationID)
             } catch {
                 guard !Task.isCancelled, shell.ptt.operationID == utterance.operationID else { return }
-                if shell.hubConnection?.pairing != nil {
+                if shell.hubConnection?.conversationDestination == .remote {
                     shell.voiceRouteReason = "router_conversation_unavailable"
                     shell.recordVoiceTurnFailed("Could not deliver this turn to the paired router. Check its connection and conversation support.")
                 } else {
