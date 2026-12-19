@@ -46,7 +46,7 @@ async fn helper_roundtrip_voice_text_chunks_mood_cancel_disconnect_no_replay() {
                 let (mut send, mut recv, _) = conversation::accept_versioned(&connection, device).await.unwrap();
                 let turn = conversation::read(&mut recv).await.unwrap();
                 let id = format!("turn-{round}");
-                assert_eq!(turn, Message::ConversationTurn { text: "hello".into(), turn_id: id.clone(), source: if round == 0 { Source::Voice } else { Source::Text } });
+                assert_eq!(turn, Message::ConversationTurn { text: "hello".into(), turn_id: id.clone(), source: if round == 0 { Source::Voice } else { Source::Text }, focus_seq: None });
                 conversation::write(&mut send, &Message::FaceMood { turn_id:id.clone(), name:"happy".into(), intensity:800, duration_ms:1000 }).await.unwrap();
                 for chunk in 0..2 {
                     conversation::write(&mut send, &Message::SpeechReply { turn_id:id.clone(), text:"hello back".into(), chunk, final_chunk:chunk == 1 }).await.unwrap();

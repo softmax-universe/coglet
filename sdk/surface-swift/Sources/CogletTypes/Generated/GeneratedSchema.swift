@@ -4,14 +4,15 @@ import Foundation
 internal enum GeneratedSchema {
     static let rules: [Swift.String: SchemaNode] = {
         var rules: [Swift.String: SchemaNode] = [:]
-        rules.reserveCapacity(383)
+        rules.reserveCapacity(389)
         registerRules_Types_abi(into: &rules)
         registerRules_Types_browser(into: &rules)
         registerRules_Types_common(into: &rules)
         registerRules_Types_expression(into: &rules)
         registerRules_Types_macos(into: &rules)
         registerRules_Types_mcp(into: &rules)
-        registerRules_Types_overlay(into: &rules)
+        registerRules_Types_overlay_1(into: &rules)
+        registerRules_Types_overlay_2(into: &rules)
         registerRules_Types_screen(into: &rules)
         registerRules_Types_speech(into: &rules)
         registerRules_Types_surface(into: &rules)

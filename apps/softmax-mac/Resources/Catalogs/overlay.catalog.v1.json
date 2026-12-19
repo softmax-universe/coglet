@@ -70,6 +70,16 @@
       ],
       "single_owner": true
     },
+    "overlay.image": {
+      "direction": "action",
+      "entry": "overlay.control",
+      "input": "https://softmax.com/schemas/overlay/v1#overlay-image",
+      "output": "https://softmax.com/schemas/overlay/v1#overlay-empty",
+      "resources": [
+        "overlay.surface"
+      ],
+      "single_owner": true
+    },
     "overlay.pause": {
       "direction": "action",
       "entry": "overlay.control",
@@ -652,6 +662,97 @@
       ],
       "op": "intersection"
     },
+    "overlay-image": {
+      "fields": [
+        {
+          "name": "id",
+          "optional": false,
+          "type": {
+            "name": "overlay-id",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "display_id",
+          "optional": true,
+          "type": {
+            "name": "overlay-display-id",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "anchor",
+          "optional": false,
+          "type": {
+            "name": "overlay-point",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "title",
+          "optional": false,
+          "type": {
+            "items": [
+              {
+                "name": "tstr",
+                "op": "primitive"
+              },
+              {
+                "max": 128,
+                "min": 1,
+                "op": "size"
+              }
+            ],
+            "op": "intersection"
+          }
+        },
+        {
+          "name": "path",
+          "optional": false,
+          "type": {
+            "items": [
+              {
+                "name": "tstr",
+                "op": "primitive"
+              },
+              {
+                "max": 1024,
+                "min": 1,
+                "op": "size"
+              }
+            ],
+            "op": "intersection"
+          }
+        },
+        {
+          "name": "caption",
+          "optional": true,
+          "type": {
+            "items": [
+              {
+                "name": "tstr",
+                "op": "primitive"
+              },
+              {
+                "max": 512,
+                "min": 1,
+                "op": "size"
+              }
+            ],
+            "op": "intersection"
+          }
+        },
+        {
+          "name": "pinnable",
+          "optional": true,
+          "type": {
+            "name": "bool",
+            "op": "primitive"
+          }
+        }
+      ],
+      "op": "record"
+    },
     "overlay-item": {
       "fields": [
         {
@@ -1204,6 +1305,7 @@
     "https://softmax.com/schemas/overlay/v1#overlay-empty": "overlay-empty",
     "https://softmax.com/schemas/overlay/v1#overlay-figure": "overlay-figure",
     "https://softmax.com/schemas/overlay/v1#overlay-highlight": "overlay-highlight",
+    "https://softmax.com/schemas/overlay/v1#overlay-image": "overlay-image",
     "https://softmax.com/schemas/overlay/v1#overlay-parts-result": "overlay-parts-result",
     "https://softmax.com/schemas/overlay/v1#overlay-point": "overlay-point",
     "https://softmax.com/schemas/overlay/v1#overlay-sketch": "overlay-sketch",

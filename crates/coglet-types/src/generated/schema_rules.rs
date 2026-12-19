@@ -1830,7 +1830,7 @@ pub(crate) const SCHEMA_RULES: &[(&str, &str)] = &[
     ),
     (
         "macos",
-        "{\"items\":[{\"name\":\"macos::macos-empty\",\"op\":\"ref\"},{\"name\":\"macos::macos-apps-result\",\"op\":\"ref\"},{\"name\":\"macos::macos-script\",\"op\":\"ref\"},{\"name\":\"macos::macos-script-result\",\"op\":\"ref\"},{\"name\":\"macos::macos-step-args\",\"op\":\"ref\"},{\"name\":\"macos::macos-interrupted\",\"op\":\"ref\"}],\"op\":\"union\"}",
+        "{\"items\":[{\"name\":\"macos::macos-empty\",\"op\":\"ref\"},{\"name\":\"macos::macos-apps-result\",\"op\":\"ref\"},{\"name\":\"macos::macos-script\",\"op\":\"ref\"},{\"name\":\"macos::macos-script-result\",\"op\":\"ref\"},{\"name\":\"macos::macos-open-file\",\"op\":\"ref\"},{\"name\":\"macos::macos-open-file-result\",\"op\":\"ref\"},{\"name\":\"macos::macos-step-args\",\"op\":\"ref\"},{\"name\":\"macos::macos-interrupted\",\"op\":\"ref\"}],\"op\":\"union\"}",
     ),
     (
         "macos-app",
@@ -1851,6 +1851,14 @@ pub(crate) const SCHEMA_RULES: &[(&str, &str)] = &[
     ),
     ("macos-milli", "{\"max\":10000,\"min\":0,\"op\":\"range\"}"),
     (
+        "macos-open-file",
+        "{\"fields\":[{\"name\":\"path\",\"optional\":true,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":1024,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"query\",\"optional\":true,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":256,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"scope\",\"optional\":true,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"desktop\"},{\"op\":\"literal\",\"value\":\"documents\"},{\"op\":\"literal\",\"value\":\"downloads\"},{\"op\":\"literal\",\"value\":\"pictures\"},{\"op\":\"literal\",\"value\":\"all_allowed\"}],\"op\":\"union\"}},{\"name\":\"reveal_in_finder\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}}],\"op\":\"record\"}",
+    ),
+    (
+        "macos-open-file-result",
+        "{\"fields\":[{\"name\":\"opened\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}},{\"name\":\"display_path\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":512,\"min\":0,\"op\":\"size\"}],\"op\":\"intersection\"}}],\"op\":\"record\"}",
+    ),
+    (
         "macos-script",
         "{\"items\":[{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"applescript\"}},{\"name\":\"target_bundle_id\",\"optional\":false,\"type\":{\"name\":\"macos::macos-bundle-id\",\"op\":\"ref\"}},{\"name\":\"template_id\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":128,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"args\",\"optional\":true,\"type\":{\"name\":\"macos::macos-script-args\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"shortcut\"}},{\"name\":\"shortcut_name\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":256,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"args\",\"optional\":true,\"type\":{\"name\":\"macos::macos-script-args\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"}",
     ),
@@ -1868,7 +1876,7 @@ pub(crate) const SCHEMA_RULES: &[(&str, &str)] = &[
     ),
     (
         "macos::macos",
-        "{\"items\":[{\"name\":\"macos::macos-empty\",\"op\":\"ref\"},{\"name\":\"macos::macos-apps-result\",\"op\":\"ref\"},{\"name\":\"macos::macos-script\",\"op\":\"ref\"},{\"name\":\"macos::macos-script-result\",\"op\":\"ref\"},{\"name\":\"macos::macos-step-args\",\"op\":\"ref\"},{\"name\":\"macos::macos-interrupted\",\"op\":\"ref\"}],\"op\":\"union\"}",
+        "{\"items\":[{\"name\":\"macos::macos-empty\",\"op\":\"ref\"},{\"name\":\"macos::macos-apps-result\",\"op\":\"ref\"},{\"name\":\"macos::macos-script\",\"op\":\"ref\"},{\"name\":\"macos::macos-script-result\",\"op\":\"ref\"},{\"name\":\"macos::macos-open-file\",\"op\":\"ref\"},{\"name\":\"macos::macos-open-file-result\",\"op\":\"ref\"},{\"name\":\"macos::macos-step-args\",\"op\":\"ref\"},{\"name\":\"macos::macos-interrupted\",\"op\":\"ref\"}],\"op\":\"union\"}",
     ),
     (
         "macos::macos-app",
@@ -1890,6 +1898,14 @@ pub(crate) const SCHEMA_RULES: &[(&str, &str)] = &[
     (
         "macos::macos-milli",
         "{\"max\":10000,\"min\":0,\"op\":\"range\"}",
+    ),
+    (
+        "macos::macos-open-file",
+        "{\"fields\":[{\"name\":\"path\",\"optional\":true,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":1024,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"query\",\"optional\":true,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":256,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"scope\",\"optional\":true,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"desktop\"},{\"op\":\"literal\",\"value\":\"documents\"},{\"op\":\"literal\",\"value\":\"downloads\"},{\"op\":\"literal\",\"value\":\"pictures\"},{\"op\":\"literal\",\"value\":\"all_allowed\"}],\"op\":\"union\"}},{\"name\":\"reveal_in_finder\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}}],\"op\":\"record\"}",
+    ),
+    (
+        "macos::macos-open-file-result",
+        "{\"fields\":[{\"name\":\"opened\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}},{\"name\":\"display_path\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":512,\"min\":0,\"op\":\"size\"}],\"op\":\"intersection\"}}],\"op\":\"record\"}",
     ),
     (
         "macos::macos-script",
@@ -2148,7 +2164,7 @@ pub(crate) const SCHEMA_RULES: &[(&str, &str)] = &[
     ),
     (
         "overlay",
-        "{\"items\":[{\"name\":\"overlay::overlay-empty\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-state-result\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-point\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-highlight\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-card\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-sketch\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-figure\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-parts-result\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-edit\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-target\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-action\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-dismissed\",\"op\":\"ref\"}],\"op\":\"union\"}",
+        "{\"items\":[{\"name\":\"overlay::overlay-empty\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-state-result\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-point\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-highlight\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-card\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-image\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-sketch\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-figure\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-parts-result\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-edit\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-target\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-action\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-dismissed\",\"op\":\"ref\"}],\"op\":\"union\"}",
     ),
     (
         "overlay-action",
@@ -2198,6 +2214,10 @@ pub(crate) const SCHEMA_RULES: &[(&str, &str)] = &[
     (
         "overlay-id",
         "{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":64,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}",
+    ),
+    (
+        "overlay-image",
+        "{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-id\",\"op\":\"ref\"}},{\"name\":\"display_id\",\"optional\":true,\"type\":{\"name\":\"overlay::overlay-display-id\",\"op\":\"ref\"}},{\"name\":\"anchor\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-point\",\"op\":\"ref\"}},{\"name\":\"title\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":128,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"path\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":1024,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"caption\",\"optional\":true,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":512,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"pinnable\",\"optional\":true,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}}],\"op\":\"record\"}",
     ),
     (
         "overlay-item",
@@ -2265,7 +2285,7 @@ pub(crate) const SCHEMA_RULES: &[(&str, &str)] = &[
     ),
     (
         "overlay::overlay",
-        "{\"items\":[{\"name\":\"overlay::overlay-empty\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-state-result\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-point\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-highlight\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-card\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-sketch\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-figure\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-parts-result\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-edit\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-target\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-action\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-dismissed\",\"op\":\"ref\"}],\"op\":\"union\"}",
+        "{\"items\":[{\"name\":\"overlay::overlay-empty\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-state-result\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-point\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-highlight\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-card\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-image\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-sketch\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-figure\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-parts-result\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-edit\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-target\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-action\",\"op\":\"ref\"},{\"name\":\"overlay::overlay-dismissed\",\"op\":\"ref\"}],\"op\":\"union\"}",
     ),
     (
         "overlay::overlay-action",
@@ -2318,6 +2338,10 @@ pub(crate) const SCHEMA_RULES: &[(&str, &str)] = &[
     (
         "overlay::overlay-id",
         "{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":64,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}",
+    ),
+    (
+        "overlay::overlay-image",
+        "{\"fields\":[{\"name\":\"id\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-id\",\"op\":\"ref\"}},{\"name\":\"display_id\",\"optional\":true,\"type\":{\"name\":\"overlay::overlay-display-id\",\"op\":\"ref\"}},{\"name\":\"anchor\",\"optional\":false,\"type\":{\"name\":\"overlay::overlay-point\",\"op\":\"ref\"}},{\"name\":\"title\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":128,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"path\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":1024,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"caption\",\"optional\":true,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":512,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"pinnable\",\"optional\":true,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}}],\"op\":\"record\"}",
     ),
     (
         "overlay::overlay-item",

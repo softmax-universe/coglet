@@ -171,6 +171,29 @@ pub type OverlayId = String;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
+pub struct OverlayImage {
+    pub id: OverlayOverlayId,
+    pub anchor: OverlayOverlayPoint,
+    pub title: String,
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_id: Option<OverlayOverlayDisplayId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caption: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pinnable: Option<bool>,
+}
+impl OverlayImage {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("overlay-image", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("overlay-image", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
 pub struct OverlayItem {
     pub id: OverlayOverlayId,
     pub kind: OverlayOverlayKind,
@@ -507,6 +530,29 @@ impl OverlayOverlayHighlight {
     }
 }
 pub type OverlayOverlayId = String;
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct OverlayOverlayImage {
+    pub id: OverlayOverlayId,
+    pub anchor: OverlayOverlayPoint,
+    pub title: String,
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_id: Option<OverlayOverlayDisplayId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caption: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pinnable: Option<bool>,
+}
+impl OverlayOverlayImage {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("overlay::overlay-image", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("overlay::overlay-image", raw)
+    }
+}
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]

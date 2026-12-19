@@ -9,9 +9,17 @@ public struct AppSurfaceProvisioning {
     public static let screenCatalogPin = "8ccf3072cf5cefb5e4836099801bd73493a0c627f597bbe87fa21fa7b8c7ddf5"
     /// Immutable rc9 catalog: retain its ledger identity; only unchanged native schemas are admitted.
     public static let legacyOverlayCatalogPin = "bcc43a4e883b6e06a93bfc09d65d6af365bbd2b5b8464ecaab78f452168f079f"
-    public static let overlayCatalogPin = "54e9877093c91e48ef34493db1945b784b0a3b264c2f6d91506e0299ad4191ef"
+    /// Qualified v1 overlay catalog (before `overlay.image`): same native schemas as the current catalog.
+    public static let v1OverlayCatalogPin = "54e9877093c91e48ef34493db1945b784b0a3b264c2f6d91506e0299ad4191ef"
+    /// Current overlay catalog: adds `overlay.image` (projects as `kind = "card"`).
+    public static let overlayCatalogPin = "03ad1dc2a9ebe0b21d9ff3fa1a2ddd23202b853844887b751e1f85f5fb18f313"
     public static let mcpCatalogPin = "614cc845aaafee6d6b881b8b5738d5e4174dc91987a0e347a10dd458f57dbfc1"
-    public static let macOSCatalogPin = "1fc426b99e81c2c0ebf61f7afd5ef838de75a7fbc6dd7466b176719953529024"
+    /// Qualified macOS catalog (before `macos.open_file`).
+    public static let legacyMacOSCatalogPin = "1fc426b99e81c2c0ebf61f7afd5ef838de75a7fbc6dd7466b176719953529024"
+    /// Current macOS catalog: adds `macos.open_file`.
+    public static let macOSCatalogPin = "627bc1025fb6689685fa2b997fdb9d327c9193e141248b6061c5e982d29c4174"
+    static let overlayFamilyPins: Set<String> = [overlayCatalogPin, v1OverlayCatalogPin, legacyOverlayCatalogPin]
+    static let macOSFamilyPins: Set<String> = [macOSCatalogPin, legacyMacOSCatalogPin]
     public let faceWork: FaceWorkProvisioning?
     public let profile: SurfaceContractProfile
     public let catalog: TrustedExtensionCatalog?
@@ -50,7 +58,7 @@ public struct AppSurfaceProvisioning {
         } else {
             rawCatalogRecords = []
         }
-        var allowedPins: Set<String> = [Self.catalogPin, FaceWorkProvisioning.catalogPin, Self.screenCatalogPin, Self.overlayCatalogPin, Self.legacyOverlayCatalogPin, Self.mcpCatalogPin, Self.macOSCatalogPin]
+        var allowedPins: Set<String> = [Self.catalogPin, FaceWorkProvisioning.catalogPin, Self.screenCatalogPin, Self.overlayCatalogPin, Self.v1OverlayCatalogPin, Self.legacyOverlayCatalogPin, Self.mcpCatalogPin, Self.macOSCatalogPin, Self.legacyMacOSCatalogPin]
         if faceWork?.browser != nil {
             guard profile == .surface02 else { throw AppSurfaceFailure.permissionDenied }
             allowedPins.formUnion([FaceWorkProvisioning.browserIntentPin, FaceWorkProvisioning.browserCatalogPin])
@@ -61,11 +69,11 @@ public struct AppSurfaceProvisioning {
             guard Set(record.keys) == ["json", "sha256"],
                   let json = record["json"] as? String, let pin = record["sha256"] as? String,
                   allowedPins.contains(pin), !loadedPins.contains(pin),
-                  (pin != Self.mcpCatalogPin && pin != Self.macOSCatalogPin) || profile == .surface02 else {
+                  (pin != Self.mcpCatalogPin && !Self.macOSFamilyPins.contains(pin)) || profile == .surface02 else {
                 throw AppSurfaceFailure.permissionDenied
             }
             if let workPin = faceWork?.catalogSHA256, rawCatalogRecords.count == 1, pin != workPin,
-               !([Self.catalogPin, Self.screenCatalogPin, Self.overlayCatalogPin, Self.legacyOverlayCatalogPin, Self.mcpCatalogPin, Self.macOSCatalogPin].contains(pin)) {
+               !([Self.catalogPin, Self.screenCatalogPin, Self.overlayCatalogPin, Self.v1OverlayCatalogPin, Self.legacyOverlayCatalogPin, Self.mcpCatalogPin, Self.macOSCatalogPin, Self.legacyMacOSCatalogPin].contains(pin)) {
                 throw AppSurfaceFailure.permissionDenied
             }
             let parsed = try TrustedExtensionCatalog(json: Array(json.utf8), sha256: pin, contractProfile: profile)
@@ -109,18 +117,22 @@ public struct AppSurfaceProvisioning {
         // Do not translate, reinterpret, or grant those operations. Keeping the
         // original bytes (including unused types) preserves combined catalog/WAL
         // identity. A manifest asking for either changed operation fails closed.
-        guard !(loadedPins.contains(Self.overlayCatalogPin) && loadedPins.contains(Self.legacyOverlayCatalogPin)) else {
+        guard loadedPins.intersection(Self.overlayFamilyPins).count <= 1,
+              loadedPins.intersection(Self.macOSFamilyPins).count <= 1 else {
             throw AppSurfaceFailure.permissionDenied
         }
         let legacyOverlay = loadedPins.contains(Self.legacyOverlayCatalogPin)
-        let overlay: Set<String> = (loadedPins.contains(Self.overlayCatalogPin) || legacyOverlay)
+        let currentOverlay = loadedPins.contains(Self.overlayCatalogPin)
+        let overlay: Set<String> = !loadedPins.intersection(Self.overlayFamilyPins).isEmpty
             ? ["overlay.state", "overlay.point", "overlay.highlight", "overlay.card",
                "overlay.sketch", "overlay.figure", "overlay.edit",
                "overlay.pause", "overlay.resume", "overlay.clear",
                "overlay.action", "overlay.dismissed"] : []
-        let macOS: Set<String> = loadedPins.contains(Self.macOSCatalogPin)
+        var macOS: Set<String> = !loadedPins.intersection(Self.macOSFamilyPins).isEmpty
             ? ["macos.apps", "macos.script", "macos.step", "macos.interrupted"] : []
-        let qualifiedOverlay = legacyOverlay ? overlay.subtracting(["overlay.figure", "overlay.edit"]) : overlay
+        if loadedPins.contains(Self.macOSCatalogPin) { macOS.insert("macos.open_file") }
+        var qualifiedOverlay = legacyOverlay ? overlay.subtracting(["overlay.figure", "overlay.edit"]) : overlay
+        if currentOverlay { qualifiedOverlay.insert("overlay.image") }
         let permitted = foundation.union(intent).union(screen).union(qualifiedOverlay).union(macOS)
         let available = builtins + (catalog?.operations.filter { permitted.contains($0.name) } ?? [])
         // Hub and runtime observations are not adapter capabilities.
