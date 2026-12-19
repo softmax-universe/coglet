@@ -120,7 +120,7 @@ final class ComputerDomainBridge: @unchecked Sendable {
             }
         }
     }
-    static let catalog: [[String: Any]] = [
+    nonisolated(unsafe) static let catalog: [[String: Any]] = [
         tool("screen.active_window", "Read metadata for the user-enabled current window", [:]),
         tool("overlay.card", "Show a text card", ["id": text, "title": text, "markdown": text,
             "display_id": display, "x_milli": coordinate, "y_milli": coordinate, "pinnable": boolean],
@@ -135,10 +135,10 @@ final class ComputerDomainBridge: @unchecked Sendable {
         tool("overlay.clear", "Clear computer overlays", ["id": text]),
         tool("macos.open_file", "Open or reveal a safe local document", ["path": text, "reveal_in_finder": boolean], required: ["path"])
     ]
-    private static let coordinate: [String: Any] = ["type": "integer", "minimum": 0, "maximum": 10000]
-    private static let display: [String: Any] = ["type": "integer", "minimum": 0]
-    private static let boolean: [String: Any] = ["type": "boolean"]
-    private static let text: [String: Any] = ["type": "string", "maxLength": 1024]
+    private nonisolated(unsafe) static let coordinate: [String: Any] = ["type": "integer", "minimum": 0, "maximum": 10000]
+    private nonisolated(unsafe) static let display: [String: Any] = ["type": "integer", "minimum": 0]
+    private nonisolated(unsafe) static let boolean: [String: Any] = ["type": "boolean"]
+    private nonisolated(unsafe) static let text: [String: Any] = ["type": "string", "maxLength": 1024]
     private static func tool(_ name: String, _ description: String, _ properties: [String: Any], required: [String] = []) -> [String: Any] {
         ["name": name, "description": description, "parameters": ["type": "object", "properties": properties, "required": required, "additionalProperties": false]]
     }
