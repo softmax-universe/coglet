@@ -654,6 +654,62 @@ pub(crate) const SCHEMA_RULES: &[(&str, &str)] = &[
         "{\"fields\":[{\"name\":\"version\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"1.1\"}},{\"name\":\"trace_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"coglet\",\"optional\":false,\"type\":{\"name\":\"common::coglet-id\",\"op\":\"ref\"}},{\"name\":\"initial_effect_ids\",\"optional\":false,\"type\":{\"name\":\"abi::effect-ledger\",\"op\":\"ref\"}},{\"name\":\"initial_actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::action\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"initial_inbox_wakes\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::uint64\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"initial_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"initial_files\",\"optional\":false,\"type\":{\"name\":\"abi::snapshot\",\"op\":\"ref\"}},{\"name\":\"code_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"manifest_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"final_hash\",\"optional\":false,\"type\":{\"name\":\"abi::hash\",\"op\":\"ref\"}},{\"name\":\"trailing_boundary\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"database::db-boundary-record\",\"op\":\"ref\"},{\"op\":\"literal\",\"value\":null}],\"op\":\"union\"}},{\"name\":\"initial_timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::timer-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"initial_llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::llm-request\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"records\",\"optional\":false,\"type\":{\"item\":{\"name\":\"database::db-step-record\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"blobs\",\"optional\":false,\"type\":{\"item\":{\"name\":\"abi::hex\",\"op\":\"ref\"},\"min\":0,\"op\":\"map\"}},{\"name\":\"initial_db_revision\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}},{\"name\":\"final_db_revision\",\"optional\":false,\"type\":{\"name\":\"common::uint64\",\"op\":\"ref\"}}],\"op\":\"record\"}",
     ),
     (
+        "device-capabilities",
+        "{\"item\":{\"name\":\"hub::device-capability\",\"op\":\"ref\"},\"max\":64,\"min\":0,\"op\":\"array\"}",
+    ),
+    (
+        "device-capability",
+        "{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[a-zA-Z0-9_.:-]{1,64}$\"}],\"op\":\"intersection\"}",
+    ),
+    (
+        "device-command-name",
+        "{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[a-zA-Z0-9_.:-]{1,128}$\"}],\"op\":\"intersection\"}",
+    ),
+    (
+        "device-command-params",
+        "{\"fields\":[{\"name\":\"command\",\"optional\":false,\"type\":{\"name\":\"hub::device-command-name\",\"op\":\"ref\"}},{\"name\":\"args\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}}],\"op\":\"record\"}",
+    ),
+    (
+        "device-command-request",
+        "{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::device-command-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::device-command-params\",\"op\":\"ref\"}}],\"op\":\"record\"}",
+    ),
+    (
+        "device-command-request-method",
+        "{\"op\":\"literal\",\"value\":\"device.command\"}",
+    ),
+    (
+        "device-command-result",
+        "{\"fields\":[{\"name\":\"ok\",\"optional\":false,\"type\":{\"name\":\"hub::hub-bool\",\"op\":\"ref\"}},{\"name\":\"data\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"hub::hub-maybe-error\",\"op\":\"ref\"}}],\"op\":\"record\"}",
+    ),
+    (
+        "device-name",
+        "{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":128,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}",
+    ),
+    (
+        "device-node-id",
+        "{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[a-zA-Z0-9_.:-]{1,128}$\"}],\"op\":\"intersection\"}",
+    ),
+    (
+        "device-register-params",
+        "{\"fields\":[{\"name\":\"node_id\",\"optional\":false,\"type\":{\"name\":\"hub::device-node-id\",\"op\":\"ref\"}},{\"name\":\"role\",\"optional\":false,\"type\":{\"name\":\"hub::device-role\",\"op\":\"ref\"}},{\"name\":\"name\",\"optional\":false,\"type\":{\"name\":\"hub::device-name\",\"op\":\"ref\"}},{\"name\":\"capabilities\",\"optional\":false,\"type\":{\"name\":\"hub::device-capabilities\",\"op\":\"ref\"}},{\"name\":\"metadata\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}}],\"op\":\"record\"}",
+    ),
+    (
+        "device-register-request",
+        "{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::device-register-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::device-register-params\",\"op\":\"ref\"}}],\"op\":\"record\"}",
+    ),
+    (
+        "device-register-request-method",
+        "{\"op\":\"literal\",\"value\":\"device.register\"}",
+    ),
+    (
+        "device-register-result",
+        "{\"fields\":[{\"name\":\"node_id\",\"optional\":false,\"type\":{\"name\":\"hub::device-node-id\",\"op\":\"ref\"}},{\"name\":\"role\",\"optional\":false,\"type\":{\"name\":\"hub::device-role\",\"op\":\"ref\"}},{\"name\":\"name\",\"optional\":false,\"type\":{\"name\":\"hub::device-name\",\"op\":\"ref\"}}],\"op\":\"record\"}",
+    ),
+    (
+        "device-role",
+        "{\"items\":[{\"op\":\"literal\",\"value\":\"pod\"},{\"op\":\"literal\",\"value\":\"client\"},{\"op\":\"literal\",\"value\":\"hub\"}],\"op\":\"union\"}",
+    ),
+    (
         "effect-ledger",
         "{\"fields\":[{\"name\":\"actions\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"timers\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}},{\"name\":\"llm_requests\",\"optional\":false,\"type\":{\"item\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"},\"min\":0,\"op\":\"array\"}}],\"op\":\"record\"}",
     ),
@@ -1065,7 +1121,7 @@ pub(crate) const SCHEMA_RULES: &[(&str, &str)] = &[
     ),
     (
         "hub-method",
-        "{\"items\":[{\"op\":\"literal\",\"value\":\"hub.enroll\"},{\"op\":\"literal\",\"value\":\"hub.install\"},{\"op\":\"literal\",\"value\":\"hub.start\"},{\"op\":\"literal\",\"value\":\"hub.stop\"},{\"op\":\"literal\",\"value\":\"hub.status\"},{\"op\":\"literal\",\"value\":\"manage.patch\"},{\"op\":\"literal\",\"value\":\"manage.tail_log\"},{\"op\":\"literal\",\"value\":\"hub.events\"},{\"op\":\"literal\",\"value\":\"hub.actions\"},{\"op\":\"literal\",\"value\":\"manage.read\"},{\"op\":\"literal\",\"value\":\"manage.write\"},{\"op\":\"literal\",\"value\":\"manage.pause\"},{\"op\":\"literal\",\"value\":\"manage.step\"},{\"op\":\"literal\",\"value\":\"hub.inbox\"},{\"op\":\"literal\",\"value\":\"hub.health\"},{\"op\":\"literal\",\"value\":\"hub.receipt\"},{\"op\":\"literal\",\"value\":\"hub.cancel\"},{\"op\":\"literal\",\"value\":\"presence.get\"},{\"op\":\"literal\",\"value\":\"presence.set\"},{\"op\":\"literal\",\"value\":\"presence.request\"},{\"op\":\"literal\",\"value\":\"presence.changed\"},{\"op\":\"literal\",\"value\":\"presence.check_in\"},{\"op\":\"literal\",\"value\":\"hub.realtime_token\"}],\"op\":\"union\"}",
+        "{\"items\":[{\"op\":\"literal\",\"value\":\"hub.enroll\"},{\"op\":\"literal\",\"value\":\"hub.install\"},{\"op\":\"literal\",\"value\":\"hub.start\"},{\"op\":\"literal\",\"value\":\"hub.stop\"},{\"op\":\"literal\",\"value\":\"hub.status\"},{\"op\":\"literal\",\"value\":\"manage.patch\"},{\"op\":\"literal\",\"value\":\"manage.tail_log\"},{\"op\":\"literal\",\"value\":\"hub.events\"},{\"op\":\"literal\",\"value\":\"hub.actions\"},{\"op\":\"literal\",\"value\":\"manage.read\"},{\"op\":\"literal\",\"value\":\"manage.write\"},{\"op\":\"literal\",\"value\":\"manage.pause\"},{\"op\":\"literal\",\"value\":\"manage.step\"},{\"op\":\"literal\",\"value\":\"hub.inbox\"},{\"op\":\"literal\",\"value\":\"hub.health\"},{\"op\":\"literal\",\"value\":\"hub.receipt\"},{\"op\":\"literal\",\"value\":\"hub.cancel\"},{\"op\":\"literal\",\"value\":\"presence.get\"},{\"op\":\"literal\",\"value\":\"presence.set\"},{\"op\":\"literal\",\"value\":\"presence.request\"},{\"op\":\"literal\",\"value\":\"presence.changed\"},{\"op\":\"literal\",\"value\":\"presence.check_in\"},{\"op\":\"literal\",\"value\":\"hub.realtime_token\"},{\"op\":\"literal\",\"value\":\"device.register\"},{\"op\":\"literal\",\"value\":\"device.command\"}],\"op\":\"union\"}",
     ),
     (
         "hub-methods",
@@ -1160,11 +1216,11 @@ pub(crate) const SCHEMA_RULES: &[(&str, &str)] = &[
     ),
     (
         "hub-request",
-        "{\"items\":[{\"name\":\"hub::hub-enroll-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-install-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-start-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-stop-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-status-request\",\"op\":\"ref\"},{\"name\":\"hub::manage-patch-request\",\"op\":\"ref\"},{\"name\":\"hub::manage-tail_log-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-events-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-actions-request\",\"op\":\"ref\"},{\"name\":\"hub::manage-read-request\",\"op\":\"ref\"},{\"name\":\"hub::manage-write-request\",\"op\":\"ref\"},{\"name\":\"hub::manage-pause-request\",\"op\":\"ref\"},{\"name\":\"hub::manage-step-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-inbox-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-health-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-receipt-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-cancel-request\",\"op\":\"ref\"},{\"name\":\"hub::presence-get-request\",\"op\":\"ref\"},{\"name\":\"hub::presence-set-request\",\"op\":\"ref\"},{\"name\":\"hub::presence-request-request\",\"op\":\"ref\"},{\"name\":\"hub::presence-changed-request\",\"op\":\"ref\"},{\"name\":\"hub::presence-check_in-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-realtime_token-request\",\"op\":\"ref\"}],\"op\":\"union\"}",
+        "{\"items\":[{\"name\":\"hub::hub-enroll-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-install-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-start-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-stop-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-status-request\",\"op\":\"ref\"},{\"name\":\"hub::manage-patch-request\",\"op\":\"ref\"},{\"name\":\"hub::manage-tail_log-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-events-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-actions-request\",\"op\":\"ref\"},{\"name\":\"hub::manage-read-request\",\"op\":\"ref\"},{\"name\":\"hub::manage-write-request\",\"op\":\"ref\"},{\"name\":\"hub::manage-pause-request\",\"op\":\"ref\"},{\"name\":\"hub::manage-step-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-inbox-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-health-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-receipt-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-cancel-request\",\"op\":\"ref\"},{\"name\":\"hub::presence-get-request\",\"op\":\"ref\"},{\"name\":\"hub::presence-set-request\",\"op\":\"ref\"},{\"name\":\"hub::presence-request-request\",\"op\":\"ref\"},{\"name\":\"hub::presence-changed-request\",\"op\":\"ref\"},{\"name\":\"hub::presence-check_in-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-realtime_token-request\",\"op\":\"ref\"},{\"name\":\"hub::device-register-request\",\"op\":\"ref\"},{\"name\":\"hub::device-command-request\",\"op\":\"ref\"}],\"op\":\"union\"}",
     ),
     (
         "hub-result",
-        "{\"items\":[{\"name\":\"hub::hub-enroll-result\",\"op\":\"ref\"},{\"name\":\"hub::hub-mutation-receipt\",\"op\":\"ref\"},{\"name\":\"hub::hub-status\",\"op\":\"ref\"},{\"name\":\"common::action-accept\",\"op\":\"ref\"},{\"name\":\"hub::hub-read-result\",\"op\":\"ref\"},{\"name\":\"hub::hub-events-result\",\"op\":\"ref\"},{\"name\":\"hub::hub-step-result\",\"op\":\"ref\"},{\"name\":\"hub::hub-empty\",\"op\":\"ref\"},{\"name\":\"hub::presence-state\",\"op\":\"ref\"},{\"name\":\"hub::hub-realtime-token-result\",\"op\":\"ref\"}],\"op\":\"union\"}",
+        "{\"items\":[{\"name\":\"hub::hub-enroll-result\",\"op\":\"ref\"},{\"name\":\"hub::hub-mutation-receipt\",\"op\":\"ref\"},{\"name\":\"hub::hub-status\",\"op\":\"ref\"},{\"name\":\"common::action-accept\",\"op\":\"ref\"},{\"name\":\"hub::hub-read-result\",\"op\":\"ref\"},{\"name\":\"hub::hub-events-result\",\"op\":\"ref\"},{\"name\":\"hub::hub-step-result\",\"op\":\"ref\"},{\"name\":\"hub::hub-empty\",\"op\":\"ref\"},{\"name\":\"hub::presence-state\",\"op\":\"ref\"},{\"name\":\"hub::hub-realtime-token-result\",\"op\":\"ref\"},{\"name\":\"hub::device-register-result\",\"op\":\"ref\"},{\"name\":\"hub::device-command-result\",\"op\":\"ref\"}],\"op\":\"union\"}",
     ),
     (
         "hub-secret",
@@ -1239,6 +1295,62 @@ pub(crate) const SCHEMA_RULES: &[(&str, &str)] = &[
     (
         "hub-write-path",
         "{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^/data/[a-zA-Z0-9_./-]{1,512}$\"}],\"op\":\"intersection\"}",
+    ),
+    (
+        "hub::device-capabilities",
+        "{\"item\":{\"name\":\"hub::device-capability\",\"op\":\"ref\"},\"max\":64,\"min\":0,\"op\":\"array\"}",
+    ),
+    (
+        "hub::device-capability",
+        "{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[a-zA-Z0-9_.:-]{1,64}$\"}],\"op\":\"intersection\"}",
+    ),
+    (
+        "hub::device-command-name",
+        "{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[a-zA-Z0-9_.:-]{1,128}$\"}],\"op\":\"intersection\"}",
+    ),
+    (
+        "hub::device-command-params",
+        "{\"fields\":[{\"name\":\"command\",\"optional\":false,\"type\":{\"name\":\"hub::device-command-name\",\"op\":\"ref\"}},{\"name\":\"args\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}}],\"op\":\"record\"}",
+    ),
+    (
+        "hub::device-command-request",
+        "{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::device-command-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::device-command-params\",\"op\":\"ref\"}}],\"op\":\"record\"}",
+    ),
+    (
+        "hub::device-command-request-method",
+        "{\"op\":\"literal\",\"value\":\"device.command\"}",
+    ),
+    (
+        "hub::device-command-result",
+        "{\"fields\":[{\"name\":\"ok\",\"optional\":false,\"type\":{\"name\":\"hub::hub-bool\",\"op\":\"ref\"}},{\"name\":\"data\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}},{\"name\":\"error\",\"optional\":false,\"type\":{\"name\":\"hub::hub-maybe-error\",\"op\":\"ref\"}}],\"op\":\"record\"}",
+    ),
+    (
+        "hub::device-name",
+        "{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":128,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}",
+    ),
+    (
+        "hub::device-node-id",
+        "{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"op\":\"regexp\",\"pattern\":\"^[a-zA-Z0-9_.:-]{1,128}$\"}],\"op\":\"intersection\"}",
+    ),
+    (
+        "hub::device-register-params",
+        "{\"fields\":[{\"name\":\"node_id\",\"optional\":false,\"type\":{\"name\":\"hub::device-node-id\",\"op\":\"ref\"}},{\"name\":\"role\",\"optional\":false,\"type\":{\"name\":\"hub::device-role\",\"op\":\"ref\"}},{\"name\":\"name\",\"optional\":false,\"type\":{\"name\":\"hub::device-name\",\"op\":\"ref\"}},{\"name\":\"capabilities\",\"optional\":false,\"type\":{\"name\":\"hub::device-capabilities\",\"op\":\"ref\"}},{\"name\":\"metadata\",\"optional\":false,\"type\":{\"name\":\"common::profile-map\",\"op\":\"ref\"}}],\"op\":\"record\"}",
+    ),
+    (
+        "hub::device-register-request",
+        "{\"fields\":[{\"name\":\"method\",\"optional\":false,\"type\":{\"name\":\"hub::device-register-request-method\",\"op\":\"ref\"}},{\"name\":\"target\",\"optional\":false,\"type\":{\"name\":\"hub::hub-null\",\"op\":\"ref\"}},{\"name\":\"correlation_id\",\"optional\":false,\"type\":{\"name\":\"common::correlation-id\",\"op\":\"ref\"}},{\"name\":\"timeout_ms\",\"optional\":false,\"type\":{\"name\":\"hub::hub-timeout\",\"op\":\"ref\"}},{\"name\":\"params\",\"optional\":false,\"type\":{\"name\":\"hub::device-register-params\",\"op\":\"ref\"}}],\"op\":\"record\"}",
+    ),
+    (
+        "hub::device-register-request-method",
+        "{\"op\":\"literal\",\"value\":\"device.register\"}",
+    ),
+    (
+        "hub::device-register-result",
+        "{\"fields\":[{\"name\":\"node_id\",\"optional\":false,\"type\":{\"name\":\"hub::device-node-id\",\"op\":\"ref\"}},{\"name\":\"role\",\"optional\":false,\"type\":{\"name\":\"hub::device-role\",\"op\":\"ref\"}},{\"name\":\"name\",\"optional\":false,\"type\":{\"name\":\"hub::device-name\",\"op\":\"ref\"}}],\"op\":\"record\"}",
+    ),
+    (
+        "hub::device-role",
+        "{\"items\":[{\"op\":\"literal\",\"value\":\"pod\"},{\"op\":\"literal\",\"value\":\"client\"},{\"op\":\"literal\",\"value\":\"hub\"}],\"op\":\"union\"}",
     ),
     (
         "hub::hub-actions-params",
@@ -1443,7 +1555,7 @@ pub(crate) const SCHEMA_RULES: &[(&str, &str)] = &[
     ),
     (
         "hub::hub-method",
-        "{\"items\":[{\"op\":\"literal\",\"value\":\"hub.enroll\"},{\"op\":\"literal\",\"value\":\"hub.install\"},{\"op\":\"literal\",\"value\":\"hub.start\"},{\"op\":\"literal\",\"value\":\"hub.stop\"},{\"op\":\"literal\",\"value\":\"hub.status\"},{\"op\":\"literal\",\"value\":\"manage.patch\"},{\"op\":\"literal\",\"value\":\"manage.tail_log\"},{\"op\":\"literal\",\"value\":\"hub.events\"},{\"op\":\"literal\",\"value\":\"hub.actions\"},{\"op\":\"literal\",\"value\":\"manage.read\"},{\"op\":\"literal\",\"value\":\"manage.write\"},{\"op\":\"literal\",\"value\":\"manage.pause\"},{\"op\":\"literal\",\"value\":\"manage.step\"},{\"op\":\"literal\",\"value\":\"hub.inbox\"},{\"op\":\"literal\",\"value\":\"hub.health\"},{\"op\":\"literal\",\"value\":\"hub.receipt\"},{\"op\":\"literal\",\"value\":\"hub.cancel\"},{\"op\":\"literal\",\"value\":\"presence.get\"},{\"op\":\"literal\",\"value\":\"presence.set\"},{\"op\":\"literal\",\"value\":\"presence.request\"},{\"op\":\"literal\",\"value\":\"presence.changed\"},{\"op\":\"literal\",\"value\":\"presence.check_in\"},{\"op\":\"literal\",\"value\":\"hub.realtime_token\"}],\"op\":\"union\"}",
+        "{\"items\":[{\"op\":\"literal\",\"value\":\"hub.enroll\"},{\"op\":\"literal\",\"value\":\"hub.install\"},{\"op\":\"literal\",\"value\":\"hub.start\"},{\"op\":\"literal\",\"value\":\"hub.stop\"},{\"op\":\"literal\",\"value\":\"hub.status\"},{\"op\":\"literal\",\"value\":\"manage.patch\"},{\"op\":\"literal\",\"value\":\"manage.tail_log\"},{\"op\":\"literal\",\"value\":\"hub.events\"},{\"op\":\"literal\",\"value\":\"hub.actions\"},{\"op\":\"literal\",\"value\":\"manage.read\"},{\"op\":\"literal\",\"value\":\"manage.write\"},{\"op\":\"literal\",\"value\":\"manage.pause\"},{\"op\":\"literal\",\"value\":\"manage.step\"},{\"op\":\"literal\",\"value\":\"hub.inbox\"},{\"op\":\"literal\",\"value\":\"hub.health\"},{\"op\":\"literal\",\"value\":\"hub.receipt\"},{\"op\":\"literal\",\"value\":\"hub.cancel\"},{\"op\":\"literal\",\"value\":\"presence.get\"},{\"op\":\"literal\",\"value\":\"presence.set\"},{\"op\":\"literal\",\"value\":\"presence.request\"},{\"op\":\"literal\",\"value\":\"presence.changed\"},{\"op\":\"literal\",\"value\":\"presence.check_in\"},{\"op\":\"literal\",\"value\":\"hub.realtime_token\"},{\"op\":\"literal\",\"value\":\"device.register\"},{\"op\":\"literal\",\"value\":\"device.command\"}],\"op\":\"union\"}",
     ),
     (
         "hub::hub-methods",
@@ -1541,11 +1653,11 @@ pub(crate) const SCHEMA_RULES: &[(&str, &str)] = &[
     ),
     (
         "hub::hub-request",
-        "{\"items\":[{\"name\":\"hub::hub-enroll-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-install-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-start-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-stop-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-status-request\",\"op\":\"ref\"},{\"name\":\"hub::manage-patch-request\",\"op\":\"ref\"},{\"name\":\"hub::manage-tail_log-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-events-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-actions-request\",\"op\":\"ref\"},{\"name\":\"hub::manage-read-request\",\"op\":\"ref\"},{\"name\":\"hub::manage-write-request\",\"op\":\"ref\"},{\"name\":\"hub::manage-pause-request\",\"op\":\"ref\"},{\"name\":\"hub::manage-step-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-inbox-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-health-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-receipt-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-cancel-request\",\"op\":\"ref\"},{\"name\":\"hub::presence-get-request\",\"op\":\"ref\"},{\"name\":\"hub::presence-set-request\",\"op\":\"ref\"},{\"name\":\"hub::presence-request-request\",\"op\":\"ref\"},{\"name\":\"hub::presence-changed-request\",\"op\":\"ref\"},{\"name\":\"hub::presence-check_in-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-realtime_token-request\",\"op\":\"ref\"}],\"op\":\"union\"}",
+        "{\"items\":[{\"name\":\"hub::hub-enroll-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-install-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-start-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-stop-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-status-request\",\"op\":\"ref\"},{\"name\":\"hub::manage-patch-request\",\"op\":\"ref\"},{\"name\":\"hub::manage-tail_log-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-events-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-actions-request\",\"op\":\"ref\"},{\"name\":\"hub::manage-read-request\",\"op\":\"ref\"},{\"name\":\"hub::manage-write-request\",\"op\":\"ref\"},{\"name\":\"hub::manage-pause-request\",\"op\":\"ref\"},{\"name\":\"hub::manage-step-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-inbox-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-health-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-receipt-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-cancel-request\",\"op\":\"ref\"},{\"name\":\"hub::presence-get-request\",\"op\":\"ref\"},{\"name\":\"hub::presence-set-request\",\"op\":\"ref\"},{\"name\":\"hub::presence-request-request\",\"op\":\"ref\"},{\"name\":\"hub::presence-changed-request\",\"op\":\"ref\"},{\"name\":\"hub::presence-check_in-request\",\"op\":\"ref\"},{\"name\":\"hub::hub-realtime_token-request\",\"op\":\"ref\"},{\"name\":\"hub::device-register-request\",\"op\":\"ref\"},{\"name\":\"hub::device-command-request\",\"op\":\"ref\"}],\"op\":\"union\"}",
     ),
     (
         "hub::hub-result",
-        "{\"items\":[{\"name\":\"hub::hub-enroll-result\",\"op\":\"ref\"},{\"name\":\"hub::hub-mutation-receipt\",\"op\":\"ref\"},{\"name\":\"hub::hub-status\",\"op\":\"ref\"},{\"name\":\"common::action-accept\",\"op\":\"ref\"},{\"name\":\"hub::hub-read-result\",\"op\":\"ref\"},{\"name\":\"hub::hub-events-result\",\"op\":\"ref\"},{\"name\":\"hub::hub-step-result\",\"op\":\"ref\"},{\"name\":\"hub::hub-empty\",\"op\":\"ref\"},{\"name\":\"hub::presence-state\",\"op\":\"ref\"},{\"name\":\"hub::hub-realtime-token-result\",\"op\":\"ref\"}],\"op\":\"union\"}",
+        "{\"items\":[{\"name\":\"hub::hub-enroll-result\",\"op\":\"ref\"},{\"name\":\"hub::hub-mutation-receipt\",\"op\":\"ref\"},{\"name\":\"hub::hub-status\",\"op\":\"ref\"},{\"name\":\"common::action-accept\",\"op\":\"ref\"},{\"name\":\"hub::hub-read-result\",\"op\":\"ref\"},{\"name\":\"hub::hub-events-result\",\"op\":\"ref\"},{\"name\":\"hub::hub-step-result\",\"op\":\"ref\"},{\"name\":\"hub::hub-empty\",\"op\":\"ref\"},{\"name\":\"hub::presence-state\",\"op\":\"ref\"},{\"name\":\"hub::hub-realtime-token-result\",\"op\":\"ref\"},{\"name\":\"hub::device-register-result\",\"op\":\"ref\"},{\"name\":\"hub::device-command-result\",\"op\":\"ref\"}],\"op\":\"union\"}",
     ),
     (
         "hub::hub-secret",

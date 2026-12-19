@@ -43,6 +43,11 @@ params = {
     "grant.revoke": {k: v for k, v in grant.items() if k != "expires_unix_s"},
     "enrollment.window": {"duration_ms": 30000},
     "enrollment.invite": {"window_id": ID, "expected_device": NODE, "secret_sha256": "e" * 64, "ttl_ms": 1000, "grants": [grant]},
+    "device.dispatch": {"peer": NODE, "command": "audio.play", "args": {}},
+    "device.list": {},
+    "peer.policy.set": {"peer": NODE, "role": "pod", "node_id": "echo-1", "browser_allowed": False},
+    "private_row.get": {"store": "mail", "id": "m-1"},
+    "private_row.put": {"store": "mail", "id": "m-1", "value": "{}"},
 }
 if "--memory-only" in sys.argv:
     # Explicit finite new-operation gate, NOT the historical full ADR-0018 gate.
@@ -50,7 +55,7 @@ if "--memory-only" in sys.argv:
 for op, value in params.items():
     request = {"version": "local-1", "operation_id": ID, "op": op, "timeout_ms": 1000, "params": value}
     check(request, True)
-    for field, replacement in [("actor", TARGET), ("op", "hub.deploy"), ("operation_id", ID + "\n"), ("params", {}), ("timeout_ms", 0)]:
+    for field, replacement in [("actor", TARGET), ("op", "hub.deploy"), ("operation_id", ID + "\n"), ("params", {"unexpected": True} if op == "device.list" else {}), ("timeout_ms", 0)]:
         bad = copy.deepcopy(request)
         bad[field] = replacement
         check(bad, False)
@@ -69,8 +74,20 @@ for op, value in params.items():
                 result = {"state": "stopped", "live_tree": None, "generation": 0, "step": 0, "pending": 0, "error": None}
             elif op in ["enrollment.window", "enrollment.invite"]:
                 result = ID
+            elif op == "device.dispatch":
+                result = {"ok": True, "data": {}}
+            elif op == "device.list":
+                result = {"devices": [{"peer": NODE}]}
+            elif op == "peer.policy.set":
+                result = {"peer": NODE}
+            elif op == "private_row.get":
+                result = {"value": "{}"}
+            elif op == "private_row.put":
+                result = {"ok": True}
         response = {"version": "local-1", "operation_id": ID, "op": op, "receipt": receipt, "result": result, "error": None}
         check(response, True)
+        if op == "device.dispatch":
+            continue
         bad = copy.deepcopy(response)
         bad["result"] = {"unrecognized": True}
         check(bad, False)

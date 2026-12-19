@@ -20,6 +20,11 @@ pub enum Reply {
         ready: watch::Receiver<bool>,
         disclose: Pin<Box<dyn Future<Output = io::Result<Value>> + Send>>,
     },
+    /// Non-persisted async operation (e.g. device.dispatch, device.list, private_row.*).
+    Async {
+        future: Pin<Box<dyn Future<Output = io::Result<Value>> + Send>>,
+        timeout_response: Value,
+    },
 }
 impl Reply {
     pub async fn response(self, deadline: Instant) -> io::Result<Value> {
@@ -59,6 +64,13 @@ impl Reply {
                 let _ = tokio::time::timeout_at(deadline, wait).await;
                 disclose.await
             }
+            Self::Async {
+                future,
+                timeout_response,
+            } => match tokio::time::timeout_at(deadline, future).await {
+                Ok(result) => result,
+                Err(_) => Ok(timeout_response),
+            },
         }
     }
 }

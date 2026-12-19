@@ -2730,6 +2730,179 @@
     }
   },
   {
+    "name": "device-role",
+    "type": "device-role",
+    "valid": true,
+    "value": "pod",
+    "cbor_hex": "63706f64"
+  },
+  {
+    "name": "device-node-id",
+    "type": "device-node-id",
+    "valid": true,
+    "value": "mini",
+    "cbor_hex": "646d696e69"
+  },
+  {
+    "name": "device-capability",
+    "type": "device-capability",
+    "valid": true,
+    "value": "voice.play",
+    "cbor_hex": "6a766f6963652e706c6179"
+  },
+  {
+    "name": "device-name",
+    "type": "device-name",
+    "valid": true,
+    "value": "Mac Mini",
+    "cbor_hex": "684d6163204d696e69"
+  },
+  {
+    "name": "device-capabilities",
+    "type": "device-capabilities",
+    "valid": true,
+    "value": [
+      "voice.play"
+    ],
+    "cbor_hex": "816a766f6963652e706c6179"
+  },
+  {
+    "name": "device-register-params",
+    "type": "device-register-params",
+    "valid": true,
+    "value": {
+      "node_id": "mini",
+      "role": "pod",
+      "name": "Mac Mini",
+      "capabilities": [
+        "voice.play"
+      ],
+      "metadata": {}
+    },
+    "cbor_hex": "a5646e616d65684d6163204d696e6964726f6c6563706f64676e6f64655f6964646d696e69686d65746164617461a06c6361706162696c6974696573816a766f6963652e706c6179"
+  },
+  {
+    "name": "device-register-params-unknown",
+    "type": "device-register-params",
+    "valid": false,
+    "value": {
+      "node_id": "mini",
+      "role": "pod",
+      "name": "Mac Mini",
+      "capabilities": [
+        "voice.play"
+      ],
+      "metadata": {},
+      "unknown": true
+    }
+  },
+  {
+    "name": "device-register-params-missing-node_id",
+    "type": "device-register-params",
+    "valid": false,
+    "value": {
+      "role": "pod",
+      "name": "Mac Mini",
+      "capabilities": [
+        "voice.play"
+      ],
+      "metadata": {}
+    }
+  },
+  {
+    "name": "device-register-params-missing-role",
+    "type": "device-register-params",
+    "valid": false,
+    "value": {
+      "node_id": "mini",
+      "name": "Mac Mini",
+      "capabilities": [
+        "voice.play"
+      ],
+      "metadata": {}
+    }
+  },
+  {
+    "name": "device-register-params-missing-name",
+    "type": "device-register-params",
+    "valid": false,
+    "value": {
+      "node_id": "mini",
+      "role": "pod",
+      "capabilities": [
+        "voice.play"
+      ],
+      "metadata": {}
+    }
+  },
+  {
+    "name": "device-register-params-missing-capabilities",
+    "type": "device-register-params",
+    "valid": false,
+    "value": {
+      "node_id": "mini",
+      "role": "pod",
+      "name": "Mac Mini",
+      "metadata": {}
+    }
+  },
+  {
+    "name": "device-register-params-missing-metadata",
+    "type": "device-register-params",
+    "valid": false,
+    "value": {
+      "node_id": "mini",
+      "role": "pod",
+      "name": "Mac Mini",
+      "capabilities": [
+        "voice.play"
+      ]
+    }
+  },
+  {
+    "name": "device-command-name",
+    "type": "device-command-name",
+    "valid": true,
+    "value": "pod.ping",
+    "cbor_hex": "68706f642e70696e67"
+  },
+  {
+    "name": "device-command-params",
+    "type": "device-command-params",
+    "valid": true,
+    "value": {
+      "command": "pod.ping",
+      "args": {}
+    },
+    "cbor_hex": "a26461726773a067636f6d6d616e6468706f642e70696e67"
+  },
+  {
+    "name": "device-command-params-unknown",
+    "type": "device-command-params",
+    "valid": false,
+    "value": {
+      "command": "pod.ping",
+      "args": {},
+      "unknown": true
+    }
+  },
+  {
+    "name": "device-command-params-missing-command",
+    "type": "device-command-params",
+    "valid": false,
+    "value": {
+      "args": {}
+    }
+  },
+  {
+    "name": "device-command-params-missing-args",
+    "type": "device-command-params",
+    "valid": false,
+    "value": {
+      "command": "pod.ping"
+    }
+  },
+  {
     "name": "hub-context",
     "type": "hub-context",
     "valid": true,
@@ -6320,6 +6493,248 @@
     }
   },
   {
+    "name": "device-register-request-method",
+    "type": "device-register-request-method",
+    "valid": true,
+    "value": "device.register",
+    "cbor_hex": "6f6465766963652e7265676973746572"
+  },
+  {
+    "name": "device-register-request",
+    "type": "device-register-request",
+    "valid": true,
+    "value": {
+      "method": "device.register",
+      "target": null,
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "node_id": "mini",
+        "role": "pod",
+        "name": "Mac Mini",
+        "capabilities": [
+          "voice.play"
+        ],
+        "metadata": {}
+      }
+    },
+    "cbor_hex": "a5666d6574686f646f6465766963652e726567697374657266706172616d73a5646e616d65684d6163204d696e6964726f6c6563706f64676e6f64655f6964646d696e69686d65746164617461a06c6361706162696c6974696573816a766f6963652e706c617966746172676574f66a74696d656f75745f6d73016e636f7272656c6174696f6e5f696478206363636363636363636363636363636363636363636363636363636363636363"
+  },
+  {
+    "name": "device-register-request-unknown",
+    "type": "device-register-request",
+    "valid": false,
+    "value": {
+      "method": "device.register",
+      "target": null,
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "node_id": "mini",
+        "role": "pod",
+        "name": "Mac Mini",
+        "capabilities": [
+          "voice.play"
+        ],
+        "metadata": {}
+      },
+      "unknown": true
+    }
+  },
+  {
+    "name": "device-register-request-missing-method",
+    "type": "device-register-request",
+    "valid": false,
+    "value": {
+      "target": null,
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "node_id": "mini",
+        "role": "pod",
+        "name": "Mac Mini",
+        "capabilities": [
+          "voice.play"
+        ],
+        "metadata": {}
+      }
+    }
+  },
+  {
+    "name": "device-register-request-missing-target",
+    "type": "device-register-request",
+    "valid": false,
+    "value": {
+      "method": "device.register",
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "node_id": "mini",
+        "role": "pod",
+        "name": "Mac Mini",
+        "capabilities": [
+          "voice.play"
+        ],
+        "metadata": {}
+      }
+    }
+  },
+  {
+    "name": "device-register-request-missing-correlation_id",
+    "type": "device-register-request",
+    "valid": false,
+    "value": {
+      "method": "device.register",
+      "target": null,
+      "timeout_ms": 1,
+      "params": {
+        "node_id": "mini",
+        "role": "pod",
+        "name": "Mac Mini",
+        "capabilities": [
+          "voice.play"
+        ],
+        "metadata": {}
+      }
+    }
+  },
+  {
+    "name": "device-register-request-missing-timeout_ms",
+    "type": "device-register-request",
+    "valid": false,
+    "value": {
+      "method": "device.register",
+      "target": null,
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "params": {
+        "node_id": "mini",
+        "role": "pod",
+        "name": "Mac Mini",
+        "capabilities": [
+          "voice.play"
+        ],
+        "metadata": {}
+      }
+    }
+  },
+  {
+    "name": "device-register-request-missing-params",
+    "type": "device-register-request",
+    "valid": false,
+    "value": {
+      "method": "device.register",
+      "target": null,
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1
+    }
+  },
+  {
+    "name": "device-command-request-method",
+    "type": "device-command-request-method",
+    "valid": true,
+    "value": "device.command",
+    "cbor_hex": "6e6465766963652e636f6d6d616e64"
+  },
+  {
+    "name": "device-command-request",
+    "type": "device-command-request",
+    "valid": true,
+    "value": {
+      "method": "device.command",
+      "target": null,
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "command": "pod.ping",
+        "args": {}
+      }
+    },
+    "cbor_hex": "a5666d6574686f646e6465766963652e636f6d6d616e6466706172616d73a26461726773a067636f6d6d616e6468706f642e70696e6766746172676574f66a74696d656f75745f6d73016e636f7272656c6174696f6e5f696478206363636363636363636363636363636363636363636363636363636363636363"
+  },
+  {
+    "name": "device-command-request-unknown",
+    "type": "device-command-request",
+    "valid": false,
+    "value": {
+      "method": "device.command",
+      "target": null,
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "command": "pod.ping",
+        "args": {}
+      },
+      "unknown": true
+    }
+  },
+  {
+    "name": "device-command-request-missing-method",
+    "type": "device-command-request",
+    "valid": false,
+    "value": {
+      "target": null,
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "command": "pod.ping",
+        "args": {}
+      }
+    }
+  },
+  {
+    "name": "device-command-request-missing-target",
+    "type": "device-command-request",
+    "valid": false,
+    "value": {
+      "method": "device.command",
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "command": "pod.ping",
+        "args": {}
+      }
+    }
+  },
+  {
+    "name": "device-command-request-missing-correlation_id",
+    "type": "device-command-request",
+    "valid": false,
+    "value": {
+      "method": "device.command",
+      "target": null,
+      "timeout_ms": 1,
+      "params": {
+        "command": "pod.ping",
+        "args": {}
+      }
+    }
+  },
+  {
+    "name": "device-command-request-missing-timeout_ms",
+    "type": "device-command-request",
+    "valid": false,
+    "value": {
+      "method": "device.command",
+      "target": null,
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "params": {
+        "command": "pod.ping",
+        "args": {}
+      }
+    }
+  },
+  {
+    "name": "device-command-request-missing-params",
+    "type": "device-command-request",
+    "valid": false,
+    "value": {
+      "method": "device.command",
+      "target": null,
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1
+    }
+  },
+  {
     "name": "hub-request",
     "type": "hub-request",
     "valid": true,
@@ -6550,6 +6965,120 @@
         "step": null,
         "error": null
       }
+    }
+  },
+  {
+    "name": "device-register-result",
+    "type": "device-register-result",
+    "valid": true,
+    "value": {
+      "node_id": "mini",
+      "role": "pod",
+      "name": "Mac Mini"
+    },
+    "cbor_hex": "a3646e616d65684d6163204d696e6964726f6c6563706f64676e6f64655f6964646d696e69"
+  },
+  {
+    "name": "device-register-result-unknown",
+    "type": "device-register-result",
+    "valid": false,
+    "value": {
+      "node_id": "mini",
+      "role": "pod",
+      "name": "Mac Mini",
+      "unknown": true
+    }
+  },
+  {
+    "name": "device-register-result-missing-node_id",
+    "type": "device-register-result",
+    "valid": false,
+    "value": {
+      "role": "pod",
+      "name": "Mac Mini"
+    }
+  },
+  {
+    "name": "device-register-result-missing-role",
+    "type": "device-register-result",
+    "valid": false,
+    "value": {
+      "node_id": "mini",
+      "name": "Mac Mini"
+    }
+  },
+  {
+    "name": "device-register-result-missing-name",
+    "type": "device-register-result",
+    "valid": false,
+    "value": {
+      "node_id": "mini",
+      "role": "pod"
+    }
+  },
+  {
+    "name": "device-command-result",
+    "type": "device-command-result",
+    "valid": true,
+    "value": {
+      "ok": true,
+      "data": {},
+      "error": {
+        "code": "conflict",
+        "message": "Conflict",
+        "retryable": false
+      }
+    },
+    "cbor_hex": "a3626f6bf56464617461a0656572726f72a364636f646568636f6e666c696374676d65737361676568436f6e666c69637469726574727961626c65f4"
+  },
+  {
+    "name": "device-command-result-unknown",
+    "type": "device-command-result",
+    "valid": false,
+    "value": {
+      "ok": true,
+      "data": {},
+      "error": {
+        "code": "conflict",
+        "message": "Conflict",
+        "retryable": false
+      },
+      "unknown": true
+    }
+  },
+  {
+    "name": "device-command-result-missing-ok",
+    "type": "device-command-result",
+    "valid": false,
+    "value": {
+      "data": {},
+      "error": {
+        "code": "conflict",
+        "message": "Conflict",
+        "retryable": false
+      }
+    }
+  },
+  {
+    "name": "device-command-result-missing-data",
+    "type": "device-command-result",
+    "valid": false,
+    "value": {
+      "ok": true,
+      "error": {
+        "code": "conflict",
+        "message": "Conflict",
+        "retryable": false
+      }
+    }
+  },
+  {
+    "name": "device-command-result-missing-error",
+    "type": "device-command-result",
+    "valid": false,
+    "value": {
+      "ok": true,
+      "data": {}
     }
   },
   {
@@ -7059,37 +7588,37 @@
     "cbor_hex": "a5666d6574686f646a6875622e656e726f6c6c66706172616d73a2656f66666572a16876657273696f6e738163322e3066696e7669746578403131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313166746172676574f66a74696d656f75745f6d73016e636f7272656c6174696f6e5f696478206363636363636363636363636363636363636363636363636363636363636363"
   },
   {
-    "name": "negative-483",
+    "name": "negative-526",
     "type": "hub-timeout",
     "valid": false,
     "value": 0
   },
   {
-    "name": "negative-484",
+    "name": "negative-527",
     "type": "hub-timeout",
     "valid": false,
     "value": 300001
   },
   {
-    "name": "negative-485",
+    "name": "negative-528",
     "type": "hub-chunk-hex",
     "valid": false,
     "value": "a"
   },
   {
-    "name": "negative-486",
+    "name": "negative-529",
     "type": "hub-signature",
     "valid": false,
     "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
   },
   {
-    "name": "negative-487",
+    "name": "negative-530",
     "type": "hub-write-path",
     "valid": false,
     "value": "/code/main"
   },
   {
-    "name": "negative-488",
+    "name": "negative-531",
     "type": "hub-receipt-applied",
     "valid": false,
     "value": {
@@ -7100,7 +7629,7 @@
     }
   },
   {
-    "name": "negative-489",
+    "name": "negative-532",
     "type": "hub-event-batch",
     "valid": false,
     "value": [
@@ -7794,6 +8323,45 @@
     "type": "hub-realtime-url",
     "valid": false,
     "value": "wss://api.openai.com/v1/realtime?model=gpt-realtime\n"
+  },
+  {
+    "name": "device-node-id-end-control-0",
+    "type": "device-node-id",
+    "valid": true,
+    "value": "mini",
+    "cbor_hex": "646d696e69"
+  },
+  {
+    "name": "device-node-id-final-lf-0",
+    "type": "device-node-id",
+    "valid": false,
+    "value": "mini\n"
+  },
+  {
+    "name": "device-capability-end-control-0",
+    "type": "device-capability",
+    "valid": true,
+    "value": "voice.play",
+    "cbor_hex": "6a766f6963652e706c6179"
+  },
+  {
+    "name": "device-capability-final-lf-0",
+    "type": "device-capability",
+    "valid": false,
+    "value": "voice.play\n"
+  },
+  {
+    "name": "device-command-name-end-control-0",
+    "type": "device-command-name",
+    "valid": true,
+    "value": "pod.ping",
+    "cbor_hex": "68706f642e70696e67"
+  },
+  {
+    "name": "device-command-name-final-lf-0",
+    "type": "device-command-name",
+    "valid": false,
+    "value": "pod.ping\n"
   },
   {
     "name": "manage-log-path-end-control-0",
@@ -8731,6 +9299,222 @@
       "correlation_id": "cccccccccccccccccccccccccccccccc",
       "offset": 0,
       "hex": "00\n"
+    }
+  },
+  {
+    "name": "device-node-id-nested-0-True-device-register-request",
+    "type": "device-register-request",
+    "valid": true,
+    "value": {
+      "method": "device.register",
+      "target": null,
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "node_id": "mini",
+        "role": "pod",
+        "name": "Mac Mini",
+        "capabilities": [
+          "voice.play"
+        ],
+        "metadata": {}
+      }
+    },
+    "cbor_hex": "a5666d6574686f646f6465766963652e726567697374657266706172616d73a5646e616d65684d6163204d696e6964726f6c6563706f64676e6f64655f6964646d696e69686d65746164617461a06c6361706162696c6974696573816a766f6963652e706c617966746172676574f66a74696d656f75745f6d73016e636f7272656c6174696f6e5f696478206363636363636363636363636363636363636363636363636363636363636363"
+  },
+  {
+    "name": "device-node-id-nested-0-True-hub-frame",
+    "type": "hub-frame",
+    "valid": true,
+    "value": {
+      "method": "device.register",
+      "target": null,
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "node_id": "mini",
+        "role": "pod",
+        "name": "Mac Mini",
+        "capabilities": [
+          "voice.play"
+        ],
+        "metadata": {}
+      }
+    },
+    "cbor_hex": "a5666d6574686f646f6465766963652e726567697374657266706172616d73a5646e616d65684d6163204d696e6964726f6c6563706f64676e6f64655f6964646d696e69686d65746164617461a06c6361706162696c6974696573816a766f6963652e706c617966746172676574f66a74696d656f75745f6d73016e636f7272656c6174696f6e5f696478206363636363636363636363636363636363636363636363636363636363636363"
+  },
+  {
+    "name": "device-node-id-nested-0-True-hub-request",
+    "type": "hub-request",
+    "valid": true,
+    "value": {
+      "method": "device.register",
+      "target": null,
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "node_id": "mini",
+        "role": "pod",
+        "name": "Mac Mini",
+        "capabilities": [
+          "voice.play"
+        ],
+        "metadata": {}
+      }
+    },
+    "cbor_hex": "a5666d6574686f646f6465766963652e726567697374657266706172616d73a5646e616d65684d6163204d696e6964726f6c6563706f64676e6f64655f6964646d696e69686d65746164617461a06c6361706162696c6974696573816a766f6963652e706c617966746172676574f66a74696d656f75745f6d73016e636f7272656c6174696f6e5f696478206363636363636363636363636363636363636363636363636363636363636363"
+  },
+  {
+    "name": "device-node-id-nested-0-False-device-register-request",
+    "type": "device-register-request",
+    "valid": false,
+    "value": {
+      "method": "device.register",
+      "target": null,
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "node_id": "mini\n",
+        "role": "pod",
+        "name": "Mac Mini",
+        "capabilities": [
+          "voice.play"
+        ],
+        "metadata": {}
+      }
+    }
+  },
+  {
+    "name": "device-node-id-nested-0-False-hub-frame",
+    "type": "hub-frame",
+    "valid": false,
+    "value": {
+      "method": "device.register",
+      "target": null,
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "node_id": "mini\n",
+        "role": "pod",
+        "name": "Mac Mini",
+        "capabilities": [
+          "voice.play"
+        ],
+        "metadata": {}
+      }
+    }
+  },
+  {
+    "name": "device-node-id-nested-0-False-hub-request",
+    "type": "hub-request",
+    "valid": false,
+    "value": {
+      "method": "device.register",
+      "target": null,
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "node_id": "mini\n",
+        "role": "pod",
+        "name": "Mac Mini",
+        "capabilities": [
+          "voice.play"
+        ],
+        "metadata": {}
+      }
+    }
+  },
+  {
+    "name": "device-command-name-nested-0-True-device-command-request",
+    "type": "device-command-request",
+    "valid": true,
+    "value": {
+      "method": "device.command",
+      "target": null,
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "command": "pod.ping",
+        "args": {}
+      }
+    },
+    "cbor_hex": "a5666d6574686f646e6465766963652e636f6d6d616e6466706172616d73a26461726773a067636f6d6d616e6468706f642e70696e6766746172676574f66a74696d656f75745f6d73016e636f7272656c6174696f6e5f696478206363636363636363636363636363636363636363636363636363636363636363"
+  },
+  {
+    "name": "device-command-name-nested-0-True-hub-frame",
+    "type": "hub-frame",
+    "valid": true,
+    "value": {
+      "method": "device.command",
+      "target": null,
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "command": "pod.ping",
+        "args": {}
+      }
+    },
+    "cbor_hex": "a5666d6574686f646e6465766963652e636f6d6d616e6466706172616d73a26461726773a067636f6d6d616e6468706f642e70696e6766746172676574f66a74696d656f75745f6d73016e636f7272656c6174696f6e5f696478206363636363636363636363636363636363636363636363636363636363636363"
+  },
+  {
+    "name": "device-command-name-nested-0-True-hub-request",
+    "type": "hub-request",
+    "valid": true,
+    "value": {
+      "method": "device.command",
+      "target": null,
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "command": "pod.ping",
+        "args": {}
+      }
+    },
+    "cbor_hex": "a5666d6574686f646e6465766963652e636f6d6d616e6466706172616d73a26461726773a067636f6d6d616e6468706f642e70696e6766746172676574f66a74696d656f75745f6d73016e636f7272656c6174696f6e5f696478206363636363636363636363636363636363636363636363636363636363636363"
+  },
+  {
+    "name": "device-command-name-nested-0-False-device-command-request",
+    "type": "device-command-request",
+    "valid": false,
+    "value": {
+      "method": "device.command",
+      "target": null,
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "command": "pod.ping\n",
+        "args": {}
+      }
+    }
+  },
+  {
+    "name": "device-command-name-nested-0-False-hub-frame",
+    "type": "hub-frame",
+    "valid": false,
+    "value": {
+      "method": "device.command",
+      "target": null,
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "command": "pod.ping\n",
+        "args": {}
+      }
+    }
+  },
+  {
+    "name": "device-command-name-nested-0-False-hub-request",
+    "type": "hub-request",
+    "valid": false,
+    "value": {
+      "method": "device.command",
+      "target": null,
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "command": "pod.ping\n",
+        "args": {}
+      }
     }
   },
   {
@@ -10719,19 +11503,19 @@
     }
   },
   {
-    "name": "presence-bounds-715",
+    "name": "presence-bounds-776",
     "type": "presence-limit",
     "valid": false,
     "value": 256
   },
   {
-    "name": "presence-bounds-716",
+    "name": "presence-bounds-777",
     "type": "presence-limit",
     "valid": false,
     "value": -1
   },
   {
-    "name": "presence-bounds-717",
+    "name": "presence-bounds-778",
     "type": "presence-coglets",
     "valid": false,
     "value": [
@@ -10994,7 +11778,7 @@
     ]
   },
   {
-    "name": "presence-bounds-718",
+    "name": "presence-bounds-779",
     "type": "presence-held",
     "valid": false,
     "value": [
@@ -11781,13 +12565,13 @@
     ]
   },
   {
-    "name": "presence-bounds-719",
+    "name": "presence-bounds-780",
     "type": "presence-reason",
     "valid": false,
     "value": ""
   },
   {
-    "name": "presence-bounds-720",
+    "name": "presence-bounds-781",
     "type": "presence-urgency",
     "valid": false,
     "value": "urgent"
@@ -12052,7 +12836,7 @@
     "cbor_hex": "a36474797065657265706c7966726573756c74a56375726c78337773733a2f2f6170692e6f70656e61692e636f6d2f76312f7265616c74696d653f6d6f64656c3d6770742d7265616c74696d65656d6f64656c6c6770742d7265616c74696d6565726f7574656f6f70656e61695f7265616c74696d6565746f6b656e6f657068656d6572616c2d746f6b656e6a657870697265735f6174006e636f7272656c6174696f6e5f696478206363636363636363636363636363636363636363636363636363636363636363"
   },
   {
-    "name": "hub-realtime-token-result-bad-738",
+    "name": "hub-realtime-token-result-bad-799",
     "type": "hub-realtime-token-result",
     "valid": false,
     "value": {
@@ -12064,7 +12848,7 @@
     }
   },
   {
-    "name": "hub-realtime-token-result-bad-739",
+    "name": "hub-realtime-token-result-bad-800",
     "type": "hub-realtime-token-result",
     "valid": false,
     "value": {
@@ -12076,7 +12860,7 @@
     }
   },
   {
-    "name": "hub-realtime-token-result-bad-740",
+    "name": "hub-realtime-token-result-bad-801",
     "type": "hub-realtime-token-result",
     "valid": false,
     "value": {
@@ -12088,7 +12872,7 @@
     }
   },
   {
-    "name": "hub-realtime-token-result-bad-741",
+    "name": "hub-realtime-token-result-bad-802",
     "type": "hub-realtime-token-result",
     "valid": false,
     "value": {
@@ -12100,7 +12884,7 @@
     }
   },
   {
-    "name": "hub-realtime-token-result-bad-742",
+    "name": "hub-realtime-token-result-bad-803",
     "type": "hub-realtime-token-result",
     "valid": false,
     "value": {
@@ -12112,7 +12896,7 @@
     }
   },
   {
-    "name": "hub-realtime-token-result-bad-743",
+    "name": "hub-realtime-token-result-bad-804",
     "type": "hub-realtime-token-result",
     "valid": false,
     "value": {
@@ -12124,7 +12908,7 @@
     }
   },
   {
-    "name": "hub-realtime-token-result-bad-744",
+    "name": "hub-realtime-token-result-bad-805",
     "type": "hub-realtime-token-result",
     "valid": false,
     "value": {
@@ -12136,7 +12920,7 @@
     }
   },
   {
-    "name": "hub-realtime-token-result-bad-745",
+    "name": "hub-realtime-token-result-bad-806",
     "type": "hub-realtime-token-result",
     "valid": false,
     "value": {

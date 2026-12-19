@@ -472,6 +472,17 @@ impl Authority {
         Ok(())
     }
 
+    /// True when `peer` currently exists in `proto_peers`.
+    pub fn is_enrolled(&self, peer: EndpointId) -> Result<bool> {
+        let state = self.0.lock().map_err(|_| AuthorityError::Storage)?;
+        let exists: bool = state.db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM proto_peers WHERE peer=?1)",
+            [peer.to_string()],
+            |r| r.get(0),
+        )?;
+        Ok(exists)
+    }
+
     /// Existing sessions are not a cached capability: their next check fails.
     pub fn revoke_peer(&self, peer: EndpointId) -> Result<()> {
         let mut state = self.0.lock().map_err(|_| AuthorityError::Storage)?;

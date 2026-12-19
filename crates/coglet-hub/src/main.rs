@@ -25,6 +25,76 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+#[derive(Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum DiscoveryMode {
+    #[default]
+    Minimal,
+    N0,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AlpnProxyConfig {
+    alpn: String,
+    socket: PathBuf,
+    allowed_roles: Vec<String>,
+    #[serde(default)]
+    require_browser_allowed: bool,
+    #[serde(default = "default_preamble_type")]
+    preamble_type: u8,
+}
+
+fn default_preamble_type() -> u8 {
+    32
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PrivateRowConfig {
+    name: String,
+    db_path: PathBuf,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PresenceMemberConfig {
+    coglet: String,
+    device: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PresenceGrantConfig {
+    actor: String,
+    #[serde(default)]
+    ticket: Option<String>,
+    permission: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PresenceScopeConfig {
+    peer: String,
+    actor: String,
+    #[serde(default)]
+    ticket: Option<String>,
+    grant: Grant,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PresenceStartupConfig {
+    attention: String,
+    owner_actor: String,
+    #[serde(default)]
+    members: Vec<PresenceMemberConfig>,
+    #[serde(default)]
+    grants: Vec<PresenceGrantConfig>,
+    #[serde(default)]
+    scopes: Vec<PresenceScopeConfig>,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Config {
@@ -58,16 +128,36 @@ struct Config {
     /// Optional fixed IPv4 UDP port for `iroh::Endpoint`; absent = ephemeral `:0`.
     #[serde(default)]
     bind_port: Option<u16>,
-    #[serde(default)]
+        #[serde(default)]
     bind_loopback: bool,
     #[serde(default)]
     app_presence: Option<coglet_hub::app_presence::Settings>,
+    #[serde(default)]
+    discovery: DiscoveryMode,
+    #[serde(default)]
+    ticket_path: Option<PathBuf>,
+    #[serde(default)]
+    alpn_proxies: Vec<AlpnProxyConfig>,
+    #[serde(default)]
+    private_rows: Vec<PrivateRowConfig>,
+    #[serde(default)]
+    presence: Option<PresenceStartupConfig>,
+    #[serde(default)]
+    allow_dynamic_enrollment: bool,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Peer {
     device: String,
     grants: Vec<Grant>,
+    #[serde(default)]
+    pre_enroll: bool,
+    #[serde(default)]
+    role: Option<String>,
+    #[serde(default)]
+    node_id: Option<String>,
+    #[serde(default)]
+    browser_allowed: bool,
 }
 fn identity(root: &Path) -> Result<(SecretKey, StateLock), Box<dyn std::error::Error>> {
     use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
@@ -555,6 +645,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         None
     };
+    if let Some(ticket_path) = &config.ticket_path
+        && !ticket_path.is_absolute()
+    {
+        return Err("ticket_path must be absolute".into());
+    }
     let mut alpns = vec![ALPN.to_vec()];
     if config.app_presence.is_some() {
         alpns.push(coglet_proto::conversation::ALPN.to_vec());
@@ -562,9 +657,40 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if config.peering.is_some() {
         alpns.push(coglet_proto::peering::PEERING_ALPN.to_vec());
     }
-    let mut builder = Endpoint::builder(presets::Minimal)
-        .secret_key(key.clone())
-        .alpns(alpns);
+    let mut proxy_alpns = std::collections::HashSet::new();
+    for proxy in &config.alpn_proxies {
+        let alpn_bytes = proxy.alpn.as_bytes();
+        if alpn_bytes.is_empty()
+            || alpn_bytes == ALPN
+            || alpn_bytes == coglet_proto::peering::PEERING_ALPN
+            || !proxy_alpns.insert(alpn_bytes.to_vec())
+            || !proxy.socket.is_absolute()
+            || proxy.allowed_roles.is_empty()
+            || proxy
+                .allowed_roles
+                .iter()
+                .any(|r| !matches!(r.as_str(), "pod" | "client" | "hub"))
+        {
+            return Err("invalid alpn_proxies entry".into());
+        }
+        alpns.push(alpn_bytes.to_vec());
+    }
+    let private_rows = if config.private_rows.is_empty() {
+        None
+    } else {
+        Some(Arc::new(coglet_hub::private_rows::PrivateRows::open(
+            config
+                .private_rows
+                .iter()
+                .map(|r| (r.name.clone(), r.db_path.clone())),
+        )?))
+    };
+    let mut builder = match config.discovery {
+        DiscoveryMode::Minimal => Endpoint::builder(presets::Minimal),
+        DiscoveryMode::N0 => Endpoint::builder(presets::N0),
+    }
+    .secret_key(key.clone())
+    .alpns(alpns);
     if config.app_presence.is_some() {
         builder = builder.transport_config(
             coglet_proto::conversation::conversation_transport_config()
@@ -585,6 +711,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         ))?;
     }
     let endpoint = builder.bind().await?;
+    if config.discovery == DiscoveryMode::N0 {
+        let _ = tokio::time::timeout(Duration::from_secs(15), endpoint.online()).await;
+    }
+    let ticket = iroh_tickets::endpoint::EndpointTicket::new(endpoint.addr()).to_string();
+    if let Some(ticket_path) = &config.ticket_path {
+        use std::os::unix::fs::OpenOptionsExt;
+        if let Some(parent) = ticket_path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let pending = ticket_path.with_extension("ticket.pending");
+        let mut f = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&pending)?;
+        f.write_all(ticket.as_bytes())?;
+        f.sync_all()?;
+        fs::rename(pending, ticket_path)?;
+    }
     let presence_clock = coglet_hub::app_presence::clock::resume(root)?;
     let kernel = Kernel::open_with_presence_clock(
         root,
@@ -618,17 +764,83 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if !config.peers.is_empty() {
         kernel.open_window(Duration::from_secs(60)).await?;
     }
+    let now_s = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .map(|d| d.as_secs());
     for peer in config.peers {
         let id = peer.device.parse()?;
-        let invite = kernel
-            .invite(id, Duration::from_secs(60), peer.grants)
-            .await?;
-        invites.insert(peer.device, invite);
+        if peer.role.is_some() || peer.node_id.is_some() || peer.browser_allowed {
+            kernel
+                .set_peer_policy(id, peer.role, peer.node_id, peer.browser_allowed)
+                .await?;
+        }
+        let active_grants: Vec<_> = peer
+            .grants
+            .into_iter()
+            .filter(|g| match (g.expires, now_s) {
+                (0, _) => true,
+                (exp, Some(now)) if exp <= now => {
+                    eprintln!(
+                        "ignoring expired startup grant method={} peer={}",
+                        g.method, peer.device
+                    );
+                    false
+                }
+                _ => true,
+            })
+            .collect();
+        if peer.pre_enroll {
+            kernel.pre_enroll(id, active_grants).await?;
+        } else if !kernel
+            .sync_enrolled_peer_grants(id, active_grants.clone())
+            .await?
+        {
+            let invite = kernel
+                .invite(id, Duration::from_secs(60), active_grants)
+                .await?;
+            invites.insert(peer.device, invite);
+        }
     }
     for coglet in config.coglets {
         kernel.register(coglet).await?;
     }
-    let service = match config.operator {
+    if let Some(presence) = config.presence {
+        let members = presence
+            .members
+            .into_iter()
+            .map(|m| coglet_hub::presence::PresenceMember {
+                coglet: m.coglet,
+                device: m.device,
+            })
+            .collect();
+        match kernel
+            .presence_init_cogent(
+                presence.attention,
+                presence.owner_actor,
+                members,
+                coglet_hub::presence::PresenceConfig::default(),
+            )
+            .await
+        {
+            Ok(_) | Err(coglet_hub::Error::Conflict(_)) => {}
+            Err(e) => return Err(e.into()),
+        }
+        for g in presence.grants {
+            kernel
+                .presence_grant(g.actor, g.ticket, g.permission)
+                .await?;
+        }
+        for s in presence.scopes {
+            let peer = s.peer.parse()?;
+            let scope = coglet_proto::authority::Scope {
+                actor: s.actor,
+                ticket: s.ticket,
+            };
+            kernel.provision_presence_scope(peer, scope, s.grant).await?;
+        }
+    }
+    let mut service = match config.operator {
         Some(p) => coglet_hub::operator::service::Service::new(kernel.clone(), service_uid, p)?
             .with_executor(coglet_hub::kernel::saga::Executor {
                 key,
@@ -636,6 +848,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }),
         None => coglet_hub::operator::service::Service::unprovisioned(kernel.clone()),
     };
+    if let Some(rows) = private_rows {
+        service = service.with_private_rows(rows);
+    }
+    if config.allow_dynamic_enrollment {
+        service = service.with_dynamic_enrollment(true);
+    }
     // Registrations must exist before exact scope provisioning. Complete policy
     // replacement/retirement BEFORE exposing the socket. Service admission
     // terminalizes unfinished prior-epoch observations before any dispatch.
@@ -691,7 +909,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // private file. Invite values never enter tracing, errors or the audit store.
     println!(
         "{}",
-        json!({"hub":endpoint.id().to_string(),"address":format!("{:?}",endpoint.addr()),"direct_addresses":endpoint.addr().ip_addrs().map(|a| a.to_string()).collect::<Vec<_>>(),"invites":invites})
+        json!({
+            "hub": endpoint.id().to_string(),
+            "address": format!("{:?}", endpoint.addr()),
+            "direct_addresses": endpoint.addr().ip_addrs().map(|a| a.to_string()).collect::<Vec<_>>(),
+            "ticket": ticket,
+            "invites": invites
+        })
     );
     std::io::stdout().flush()?;
     let gateway_stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -706,6 +930,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         })
     });
     let limit = Arc::new(tokio::sync::Semaphore::new(128));
+    let alpn_proxies = Arc::new(config.alpn_proxies);
     let mut tasks = tokio::task::JoinSet::new();
     let console_path = root.join("console.json");
     // Retire an earlier export even when this startup disables the exporter.
@@ -755,6 +980,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let Some(incoming)=incoming else {break};
                 let Ok(permit)=limit.clone().try_acquire_owned() else {drop(incoming);continue};
                 let kernel=kernel.clone(); let local=endpoint.id(); let service=service.clone(); let peering=peering.clone(); let face=app_runtime.as_ref().map(|r| r.face.clone());
+                let alpn_proxies = alpn_proxies.clone();
                 tasks.spawn(async move {
                     let _permit=permit;
                     if let Ok(Ok(connection))=tokio::time::timeout(Duration::from_secs(10),incoming).await {
@@ -764,6 +990,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         }
                         if connection.alpn() == coglet_proto::conversation::ALPN {
                             if let Some(face) = face { face.serve_connection(connection).await; }
+                            return;
+                        }
+                        if let Some(proxy) = alpn_proxies.iter().find(|p| p.alpn.as_bytes() == connection.alpn()) {
+                            proxy_alpn_connection(connection, &kernel, proxy).await;
                             return;
                         }
                         if let Ok(session)=Session::new(connection,local,Role::Hub) {
@@ -807,6 +1037,91 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("gateway worker stopped; operator reconciliation required".into());
     }
     Ok(())
+}
+
+async fn proxy_alpn_connection(
+    connection: iroh::endpoint::Connection,
+    kernel: &Kernel,
+    proxy: &AlpnProxyConfig,
+) {
+    use tokio::io::AsyncWriteExt;
+    let peer = connection.remote_id();
+    let Ok(authorized) = kernel
+        .authorize_alpn_proxy(peer, &proxy.allowed_roles, proxy.require_browser_allowed)
+        .await
+    else {
+        connection.close(2u32.into(), b"unauthorized");
+        return;
+    };
+    connection.set_max_concurrent_bi_streams(1u32.into());
+    connection.set_max_concurrent_uni_streams(0u32.into());
+    let Ok(Ok((mut q_send, mut q_recv))) =
+        tokio::time::timeout(Duration::from_secs(15), connection.accept_bi()).await
+    else {
+        connection.close(2u32.into(), b"stream timeout");
+        return;
+    };
+    let Ok(Ok(mut unix)) =
+        tokio::time::timeout(Duration::from_secs(3), tokio::net::UnixStream::connect(&proxy.socket)).await
+    else {
+        connection.close(4u32.into(), b"upstream unavailable");
+        return;
+    };
+    let Ok(meta) = serde_json::to_vec(&json!({
+        "node": authorized.node_id,
+        "role": authorized.role,
+        "name": authorized.name,
+    })) else {
+        connection.close(2u32.into(), b"internal error");
+        return;
+    };
+    let Ok(frame_len) = u32::try_from(1 + meta.len()) else {
+        connection.close(2u32.into(), b"internal error");
+        return;
+    };
+    let mut preamble = Vec::with_capacity(5 + meta.len());
+    preamble.extend_from_slice(&frame_len.to_be_bytes());
+    preamble.push(proxy.preamble_type);
+    preamble.extend_from_slice(&meta);
+    if unix.write_all(&preamble).await.is_err() || unix.flush().await.is_err() {
+        connection.close(4u32.into(), b"upstream unavailable");
+        return;
+    }
+    let (mut u_read, mut u_write) = unix.into_split();
+    let up = async {
+        let _ = tokio::io::copy(&mut q_recv, &mut u_write).await;
+        let _ = u_write.shutdown().await;
+    };
+    let down = async {
+        let _ = tokio::io::copy(&mut u_read, &mut q_send).await;
+        let _ = q_send.finish();
+        let _ = tokio::time::timeout(Duration::from_secs(2), q_send.stopped()).await;
+    };
+    let pipe = async {
+        tokio::join!(up, down);
+    };
+    let mut changes = kernel.subscribe_changes();
+    tokio::select! {
+        _ = pipe => {}
+        _ = connection.closed() => {}
+        _ = async {
+            loop {
+                tokio::select! {
+                    res = changes.changed() => {
+                        if res.is_err() || kernel.is_peer_revoked(peer) {
+                            break;
+                        }
+                    }
+                    _ = tokio::time::sleep(Duration::from_secs(1)) => {
+                        if kernel.is_peer_revoked(peer) || !kernel.is_peer_enrolled(peer).await.unwrap_or(false) {
+                            break;
+                        }
+                    }
+                }
+            }
+            connection.close(2u32.into(), b"peer revoked");
+        } => {}
+    }
 }
 
 #[cfg(test)]

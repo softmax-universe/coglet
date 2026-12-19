@@ -66,7 +66,44 @@
     "receipt": {"$ref": "../../../spec/messages/hub.schema.json#/$defs/hub-mutation-receipt"},
     "status": {"$ref": "../../../spec/messages/hub.schema.json#/$defs/hub-status"},
     "local-ref": {"type": "string", "pattern": "^[a-zA-Z0-9_-]{1,64}(?![\\s\\S])"},
-    "op": {"enum": ["deploy", "push", "stop", "status", "grant.provision", "grant.revoke", "enrollment.window", "enrollment.invite", "memory.source.bind", "memory.grant.provision", "memory.grant.revoke"]},
+    "op": {"enum": ["deploy", "push", "stop", "status", "grant.provision", "grant.revoke", "enrollment.window", "enrollment.invite", "memory.source.bind", "memory.grant.provision", "memory.grant.revoke", "device.dispatch", "device.list", "peer.policy.set", "private_row.get", "private_row.put"]},
+    "private-store": {"enum": ["mail", "health", "location", "person"]},
+    "device-dispatch-params": {
+      "type": "object", "additionalProperties": false,
+      "required": ["peer", "command", "args"],
+      "properties": {
+        "peer": {"$ref": "#/$defs/node"},
+        "command": {"$ref": "../../../spec/messages/hub.schema.json#/$defs/device-command-name"},
+        "args": {"$ref": "../../../spec/messages/common.schema.json#/$defs/profile-map"}
+      }
+    },
+    "peer-policy-params": {
+      "type": "object", "additionalProperties": false,
+      "required": ["peer", "role", "node_id", "browser_allowed"],
+      "properties": {
+        "peer": {"$ref": "#/$defs/node"},
+        "role": {"oneOf": [{"enum": ["pod", "client", "hub"]}, {"type": "null"}]},
+        "node_id": {"oneOf": [{"$ref": "../../../spec/messages/hub.schema.json#/$defs/device-node-id"}, {"type": "null"}]},
+        "browser_allowed": {"type": "boolean"}
+      }
+    },
+    "private-row-get-params": {
+      "type": "object", "additionalProperties": false,
+      "required": ["store", "id"],
+      "properties": {
+        "store": {"$ref": "#/$defs/private-store"},
+        "id": {"type": "string", "minLength": 1, "maxLength": 512}
+      }
+    },
+    "private-row-put-params": {
+      "type": "object", "additionalProperties": false,
+      "required": ["store", "id", "value"],
+      "properties": {
+        "store": {"$ref": "#/$defs/private-store"},
+        "id": {"type": "string", "minLength": 1, "maxLength": 512},
+        "value": {"type": "string"}
+      }
+    },
     "memory-ref": {"type":"string", "pattern":"^[A-Za-z0-9._:-]{1,128}(?![\\s\\S])"},
     "memory-purpose": {"oneOf":[
       {"type":"object","additionalProperties":false,"required":["kind"],"properties":{"kind":{"const":"query"}}},
@@ -143,7 +180,12 @@
         {"properties": {"op": {"const": "enrollment.invite"}, "params": {"$ref": "#/$defs/invite"}}},
         {"properties":{"op":{"const":"memory.source.bind"},"params":{"$ref":"#/$defs/memory-source"}}},
         {"properties":{"op":{"const":"memory.grant.provision"},"params":{"$ref":"#/$defs/memory-grant"}}},
-        {"properties":{"op":{"const":"memory.grant.revoke"},"params":{"allOf":[{"$ref":"#/$defs/memory-grant"},{"properties":{"expires_unix_s":{"const":0}}}]}}}
+        {"properties":{"op":{"const":"memory.grant.revoke"},"params":{"allOf":[{"$ref":"#/$defs/memory-grant"},{"properties":{"expires_unix_s":{"const":0}}}]}}},
+        {"properties":{"op":{"const":"device.dispatch"},"params":{"$ref":"#/$defs/device-dispatch-params"}}},
+        {"properties":{"op":{"const":"device.list"},"params":{"type":"object","additionalProperties":false}}},
+        {"properties":{"op":{"const":"peer.policy.set"},"params":{"$ref":"#/$defs/peer-policy-params"}}},
+        {"properties":{"op":{"const":"private_row.get"},"params":{"$ref":"#/$defs/private-row-get-params"}}},
+        {"properties":{"op":{"const":"private_row.put"},"params":{"$ref":"#/$defs/private-row-put-params"}}}
       ]
     },
     "response": {
@@ -163,6 +205,11 @@
             "oneOf": [
               {"properties": {"op": {"const": "status"}, "result": {"$ref": "#/$defs/status"}}},
               {"properties": {"op": {"enum": ["enrollment.window", "enrollment.invite"]}, "result": {"$ref": "#/$defs/id"}}},
+              {"properties": {"op": {"const": "device.dispatch"}, "result": {"type": "object"}}},
+              {"properties": {"op": {"const": "device.list"}, "result": {"type": "object", "additionalProperties": false, "required": ["devices"], "properties": {"devices": {"type": "array", "items": {"type": "object"}}}}}},
+              {"properties": {"op": {"const": "peer.policy.set"}, "result": {"type": "object", "additionalProperties": false, "required": ["peer"], "properties": {"peer": {"$ref": "#/$defs/node"}}}}},
+              {"properties": {"op": {"const": "private_row.get"}, "result": {"type": "object", "additionalProperties": false, "required": ["value"], "properties": {"value": {"oneOf": [{"type": "string"}, {"type": "null"}]}}}}},
+              {"properties": {"op": {"const": "private_row.put"}, "result": {"type": "object", "additionalProperties": false, "required": ["ok"], "properties": {"ok": {"type": "boolean"}}}}},
               {"properties": {"op": {"enum": ["deploy", "push", "stop", "grant.provision", "grant.revoke", "memory.source.bind", "memory.grant.provision", "memory.grant.revoke"]}, "result": {"type": "null"}}}
             ]
           },

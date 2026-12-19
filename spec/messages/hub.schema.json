@@ -196,7 +196,9 @@
         "presence.request",
         "presence.changed",
         "presence.check_in",
-        "hub.realtime_token"
+        "hub.realtime_token",
+        "device.register",
+        "device.command"
       ]
     },
     "hub-methods": {
@@ -973,6 +975,81 @@
         "status",
         "held",
         "dropped"
+      ],
+      "additionalProperties": false
+    },
+    "device-role": {
+      "enum": [
+        "pod",
+        "client",
+        "hub"
+      ]
+    },
+    "device-node-id": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9_.:-]{1,128}(?![\\s\\S])"
+    },
+    "device-capability": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9_.:-]{1,64}(?![\\s\\S])"
+    },
+    "device-name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "device-capabilities": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/device-capability"
+      },
+      "maxItems": 64
+    },
+    "device-register-params": {
+      "type": "object",
+      "properties": {
+        "node_id": {
+          "$ref": "#/$defs/device-node-id"
+        },
+        "role": {
+          "$ref": "#/$defs/device-role"
+        },
+        "name": {
+          "$ref": "#/$defs/device-name"
+        },
+        "capabilities": {
+          "$ref": "#/$defs/device-capabilities"
+        },
+        "metadata": {
+          "$ref": "common.schema.json#/$defs/profile-map"
+        }
+      },
+      "required": [
+        "node_id",
+        "role",
+        "name",
+        "capabilities",
+        "metadata"
+      ],
+      "additionalProperties": false
+    },
+    "device-command-name": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9_.:-]{1,128}(?![\\s\\S])"
+    },
+    "device-command-params": {
+      "type": "object",
+      "properties": {
+        "command": {
+          "$ref": "#/$defs/device-command-name"
+        },
+        "args": {
+          "$ref": "common.schema.json#/$defs/profile-map"
+        }
+      },
+      "required": [
+        "command",
+        "args"
       ],
       "additionalProperties": false
     },
@@ -1818,6 +1895,72 @@
       ],
       "additionalProperties": false
     },
+    "device-register-request-method": {
+      "enum": [
+        "device.register"
+      ]
+    },
+    "device-register-request": {
+      "type": "object",
+      "properties": {
+        "method": {
+          "$ref": "#/$defs/device-register-request-method"
+        },
+        "target": {
+          "$ref": "#/$defs/hub-null"
+        },
+        "correlation_id": {
+          "$ref": "common.schema.json#/$defs/correlation-id"
+        },
+        "timeout_ms": {
+          "$ref": "#/$defs/hub-timeout"
+        },
+        "params": {
+          "$ref": "#/$defs/device-register-params"
+        }
+      },
+      "required": [
+        "method",
+        "target",
+        "correlation_id",
+        "timeout_ms",
+        "params"
+      ],
+      "additionalProperties": false
+    },
+    "device-command-request-method": {
+      "enum": [
+        "device.command"
+      ]
+    },
+    "device-command-request": {
+      "type": "object",
+      "properties": {
+        "method": {
+          "$ref": "#/$defs/device-command-request-method"
+        },
+        "target": {
+          "$ref": "#/$defs/hub-null"
+        },
+        "correlation_id": {
+          "$ref": "common.schema.json#/$defs/correlation-id"
+        },
+        "timeout_ms": {
+          "$ref": "#/$defs/hub-timeout"
+        },
+        "params": {
+          "$ref": "#/$defs/device-command-params"
+        }
+      },
+      "required": [
+        "method",
+        "target",
+        "correlation_id",
+        "timeout_ms",
+        "params"
+      ],
+      "additionalProperties": false
+    },
     "hub-request": {
       "anyOf": [
         {
@@ -1888,6 +2031,12 @@
         },
         {
           "$ref": "#/$defs/hub-realtime_token-request"
+        },
+        {
+          "$ref": "#/$defs/device-register-request"
+        },
+        {
+          "$ref": "#/$defs/device-command-request"
         }
       ]
     },
@@ -1967,6 +2116,46 @@
       ],
       "additionalProperties": false
     },
+    "device-register-result": {
+      "type": "object",
+      "properties": {
+        "node_id": {
+          "$ref": "#/$defs/device-node-id"
+        },
+        "role": {
+          "$ref": "#/$defs/device-role"
+        },
+        "name": {
+          "$ref": "#/$defs/device-name"
+        }
+      },
+      "required": [
+        "node_id",
+        "role",
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "device-command-result": {
+      "type": "object",
+      "properties": {
+        "ok": {
+          "$ref": "#/$defs/hub-bool"
+        },
+        "data": {
+          "$ref": "common.schema.json#/$defs/profile-map"
+        },
+        "error": {
+          "$ref": "#/$defs/hub-maybe-error"
+        }
+      },
+      "required": [
+        "ok",
+        "data",
+        "error"
+      ],
+      "additionalProperties": false
+    },
     "hub-result": {
       "anyOf": [
         {
@@ -1998,6 +2187,12 @@
         },
         {
           "$ref": "#/$defs/hub-realtime-token-result"
+        },
+        {
+          "$ref": "#/$defs/device-register-result"
+        },
+        {
+          "$ref": "#/$defs/device-command-result"
         }
       ]
     },

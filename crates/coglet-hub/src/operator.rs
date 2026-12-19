@@ -122,6 +122,55 @@ fn validate_params(op: &str, p: &Value) -> Result<()> {
         }
         return Ok(());
     }
+    if op == "device.list" {
+        return closed(p, &[]);
+    }
+    if op == "device.dispatch" {
+        closed(p, &["peer", "command", "args"])?;
+        if !valid("node-id", &p["peer"])
+            || !valid_current("device-command-name", &p["command"])
+            || !valid_current("profile-map", &p["args"])
+        {
+            return Err(Error::Invalid);
+        }
+        return Ok(());
+    }
+    if op == "peer.policy.set" {
+        closed(p, &["peer", "role", "node_id", "browser_allowed"])?;
+        if !valid("node-id", &p["peer"])
+            || (!p["role"].is_null() && !valid_current("device-role", &p["role"]))
+            || (!p["node_id"].is_null() && !valid_current("device-node-id", &p["node_id"]))
+            || !p["browser_allowed"].is_boolean()
+        {
+            return Err(Error::Invalid);
+        }
+        return Ok(());
+    }
+    if op == "private_row.get" {
+        closed(p, &["store", "id"])?;
+        let store_ok = matches!(
+            p["store"].as_str(),
+            Some("mail" | "health" | "location" | "person")
+        );
+        let id_ok = p["id"].as_str().is_some_and(|s| !s.is_empty() && s.len() <= 512);
+        if !store_ok || !id_ok {
+            return Err(Error::Invalid);
+        }
+        return Ok(());
+    }
+    if op == "private_row.put" {
+        closed(p, &["store", "id", "value"])?;
+        let store_ok = matches!(
+            p["store"].as_str(),
+            Some("mail" | "health" | "location" | "person")
+        );
+        let id_ok = p["id"].as_str().is_some_and(|s| !s.is_empty() && s.len() <= 512);
+        let val_ok = p["value"].as_str().is_some_and(|s| s.len() <= 524_288);
+        if !store_ok || !id_ok || !val_ok {
+            return Err(Error::Invalid);
+        }
+        return Ok(());
+    }
     let fields: &[&str] = match op {
         "deploy" | "push" => &[
             "device",
@@ -184,7 +233,7 @@ fn validate_params(op: &str, p: &Value) -> Result<()> {
     Ok(())
 }
 
-fn valid(rule: &str, value: &Value) -> bool {
+pub(crate) fn valid(rule: &str, value: &Value) -> bool {
     coglet_proto::wire::encode(value).is_ok_and(|bytes| {
         coglet_types::decode_profile(&bytes).is_ok_and(|v| coglet_types::validate(rule, &v).is_ok())
     })
