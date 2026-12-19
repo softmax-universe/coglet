@@ -1,5 +1,5 @@
 ---
-status: idea
+status: shipped
 priority: medium
 issue: 330
 source: softmax-universe/aide-harness
@@ -29,16 +29,26 @@ Debugging a live Coglet hub or reproducing an incident currently requires ad-hoc
 2. **Deny-by-default secret exclusions:** Centralize secret/credential path exclusions in one tested allow/deny list (device private keys, bootstrap tokens, provider auth files) and verify with an automated test that exported archives never contain secret material.
 3. **`coglet hub replica <archive>`:** Unpack an export into an isolated local directory wired to mock/offline provider boundaries so engineers and worker agents can inspect or replay live hub state safely.
 
+## Evidence & Outcome
+
+Implemented by `crates/coglet-cli/src/hub_export.rs` and the CLI commands in
+`crates/coglet-cli/src/main.rs`. The black-box suite
+`crates/coglet-cli/tests/hub_export.rs` covers active-writer snapshots, secret
+exclusions, offline inspect/replay, compressed/plain equivalence and malformed
+archive cleanup. Replicas remain offline; unknown/private database schemas are
+refused rather than certified safe to disclose. The shipped archive uses a
+framed format (optionally zstd), not the originally suggested tar container.
+
 ## Acceptance Criteria
 
 - [x] Exporting a hub under active write load completes without blocking writes or producing a corrupt SQLite file.
 - [x] Secret-exclusion tests assert that device keys, tokens, and auth files are absent from the archive and listed in `MANIFEST.json`.
 - [x] An offline local replica passes `coglet inspect` / native replay checks; it is never activated.
 
-## Compression remainder (#330)
+## Shipped compression (#330)
 
 `coglet hub export --config CONFIG --output NEW_ARCHIVE` remains plain by default.
-Add `--zstd` to stream the exact same inner framed format through one zstd frame
+Use `--zstd` to stream the exact same inner framed format through one zstd frame
 with a checksum; this is not tar. `coglet hub replica ARCHIVE --root NEW_ROOT`
 auto-detects that wrapper without relying on a filename extension. Archive digest
 and byte count describe the published outer bytes; manifest/file digests continue

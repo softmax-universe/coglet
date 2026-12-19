@@ -1,4 +1,4 @@
-//! FSF-2 acceptance (docs/specs/active/2026-12-09-fast-slow-factory-and-memory-coglets.md
+//! FSF-2 acceptance (docs/specs/implemented/2026-12-09-fast-slow-factory-and-memory-coglets.md
 //! sections 2.4 and 3): incremental world data, coworld isolation, capability-gated
 //! skill retrieval, data-only skills and a synchronous local cache. Deterministic and
 //! offline: the guest runs over an in-memory overlay host, with no network or clock.

@@ -1,5 +1,5 @@
 ---
-status: active
+status: implemented
 owner: coglet
 created: 2026-12-09
 related:
@@ -23,7 +23,7 @@ Target: installed reflex dispatch completes in `<50ms` without an LLM turn or
 remote-memory dependency; at most one mission and one body lease are active;
 progress comes from action receipts; Factory has zero live mutation or self-apply
 authority; every user-facing surface projects the same mission. These are
-acceptance targets, not a claim that the FSF slices have shipped.
+acceptance targets verified by the FSF-1..5 integration suites in §3.
 
 ## 2. Black-Box Behavioral Contract & Edge Cases
 
@@ -85,7 +85,7 @@ Memory Coglets provide one uniform persistence, scoping (`coworld` / `general`),
 
 ### 2.4 Observable Acceptance Scenarios
 
-Required invariants (future slice acceptance):
+Required invariants (implemented slice acceptance):
 
 - **FSF-1 routing/custody:** Submit an installed `stop` reflex, a novel multi-step
   intent and a hazard observation through the live guest entry point. The installed
@@ -147,20 +147,19 @@ Run these **existing documentation gates** from the repository root:
 repopt doctor . --run-probes --quiz --notes-warn-only
 python3 scripts/check_structure.py
 python3 scripts/check-assets.py
-lychee --offline --include-fragments --no-progress docs/specs/active/2026-12-09-fast-slow-factory-and-memory-coglets.md
+lychee --offline --include-fragments --no-progress docs/specs/implemented/2026-12-09-fast-slow-factory-and-memory-coglets.md
 ```
 
 Doctor must pass all probes, including `active_specs_contract_lint`; none may be
 waived. These checks validate repository/document structure, not implementation
 of the behavioral scenarios above.
 
-**Future executable acceptance, not implemented/passing evidence:** the existing
-FSF owners must add the following named integration-test targets in their owned
-directories. Each target must execute assertions for its corresponding scenarios
-in §2.4 through public entry points (not just private helpers), and exit nonzero
-on violation. The commands deliberately select explicit test targets: a missing
-target must fail, never count a zero-test filtered run as proof. Target names here
-are acceptance names to implement, not assertions that those files already exist.
+**Implemented executable acceptance:** the following integration-test targets
+exercise the corresponding scenarios in §2.4 through public entry points.
+All six targets (including the separate Factory suite) passed on
+`baf9a97a85a1a1d83d5044e07623312300f3fbe2` before this closeout. Explicit targets
+ensure a missing suite fails rather than counting a zero-test filtered run as proof.
+These offline checks do not certify product-specific real-Mac/voice deployment.
 
 ```sh
 # FSF-1: routing, <50ms/zero-LLM local dispatch, lease preemption and escalation
@@ -169,7 +168,7 @@ cargo test --locked -p coglet-fast-loop-reference --test fsf_routing_preemption
 cargo test --locked --manifest-path coglets/memory/Cargo.toml --test fsf_world_skill_memory
 # FSF-3: reconciliation + receipt progress, then Factory patch-only isolation
 cargo test --locked --manifest-path coglets/fast-loop-work/Cargo.toml --test fsf_mission_progress
-cargo test --locked --manifest-path coglets/factory/Cargo.toml --test fsf_patch_only
+bash scripts/check_m3_world.sh cargo test --locked --manifest-path coglets/factory/Cargo.toml --test fsf_patch_only
 # FSF-4: shared stream, per-surface output, housekeeping and barge-in isolation
 cargo test --locked --manifest-path coglets/face/Cargo.toml --test fsf_surface_projection
 # FSF-5: surprise, set-aside/rollback, watchdog and bounded attribution integration
@@ -178,7 +177,7 @@ cargo test --locked -p coglet-fast-loop-reference --test fsf_safety_controls
 
 Each implementation PR must record actual test names, nonzero test counts and
 results for its exact head. Passing the documentation gates does not satisfy
-these future tests, and existing unrelated counter/memory tests are not substitutes.
+these integration tests, and unrelated counter/memory tests are not substitutes.
 
 ## 4. Subsystem Touch-Set
 
