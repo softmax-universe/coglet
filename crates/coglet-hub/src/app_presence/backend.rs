@@ -309,14 +309,57 @@ impl AppPresenceBackend {
             Self::domain_id(domain),
             (self.sample)(),
         );
-        self.store(move |s| {
+        let outcome = self.store(move |s| {
             let mut event = event;
             let object = event.as_object_mut().ok_or(Error::Invalid)?;
             object.insert("source".into(), json!(sender));
             let delivery = json!({"id":hex::encode(crate::face_presence::random16()),"sender":sender,"event":event});
-            s.presence_route_message(&cogent,&sender,&attention,delivery,|_| status.clone(),sample.as_ref())?;
-            Ok(())
+            s.presence_route_message(&cogent,&sender,&attention,delivery,|_| status.clone(),sample.as_ref())
         }).await?;
+        if let crate::presence::MessageRouteOutcome::DeliveredImmediately(delivery) = outcome {
+            if let Some(face) = self.handle() {
+                let payload = &delivery["event"]["payload"];
+                let turn = hex::encode(crate::face_presence::random16());
+                let kind = payload["kind"].as_str();
+                if (kind == Some("speech")
+                    || (payload.get("kind").is_none_or(serde_json::Value::is_null)
+                        && payload["text"].is_string()))
+                    && let Some(text) = payload["text"]
+                        .as_str()
+                        .filter(|s| !s.trim().is_empty() && s.len() <= 4096)
+                {
+                    if face.speak(&turn, text, true).await.unwrap_or(false) {
+                        let _ = face.finish_turn(&turn).await;
+                    }
+                } else if kind == Some("mood") {
+                    let mood = &payload["mood"];
+                    if let (Some(name), Some(intensity), Some(duration_ms)) = (
+                        mood["name"].as_str(),
+                        mood["intensity"]
+                            .as_u64()
+                            .and_then(|v| u32::try_from(v).ok()),
+                        mood["duration_ms"]
+                            .as_u64()
+                            .and_then(|v| u32::try_from(v).ok()),
+                    ) {
+                        if face
+                            .mood(
+                                &turn,
+                                coglet_proto::conversation::Mood {
+                                    name: name.into(),
+                                    intensity,
+                                    duration_ms,
+                                },
+                            )
+                            .await
+                            .unwrap_or(false)
+                        {
+                            let _ = face.finish_turn(&turn).await;
+                        }
+                    }
+                }
+            }
+        }
         super::PresenceOutboxDispatcher::drain(&self.kernel, &self.cogent, self.handle()).await
     }
     /// Retry durable sends and check-ins independently of foreground activity.

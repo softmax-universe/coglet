@@ -3,6 +3,26 @@ import XCTest
 
 @MainActor
 final class HubConnectionTests: XCTestCase {
+    func testConfiguredFaceCogletIDFallsBackWhenRuntimeIsAbsentOrInvalid() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        XCTAssertEqual(HubPairing.configuredFaceCogletID(in: directory), HubPairing.defaultFaceCogletID)
+        try Data(#"{"setup":{"manifest":{"id":"coglet:not-hex"}}}"#.utf8)
+            .write(to: directory.appendingPathComponent("runtime.json"))
+        XCTAssertEqual(HubPairing.configuredFaceCogletID(in: directory), HubPairing.defaultFaceCogletID)
+    }
+
+    func testConfiguredFaceCogletIDReadsValidRuntimeManifest() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let face = "coglet:" + String(repeating: "a", count: 64)
+        let runtime = "{\"setup\":{\"manifest\":{\"id\":\"\(face)\"}}}"
+        try Data(runtime.utf8).write(to: directory.appendingPathComponent("runtime.json"))
+        XCTAssertEqual(HubPairing.configuredFaceCogletID(in: directory), face)
+    }
+
     func testStartupDestinationSurvivesIdentityFailureAndRefusesUnknownStorage() throws {
         let store = MemoryHubStore(), link = FakeHubLink()
         store.hub = try HubPairing.parse(#"{"name":"Stored router","hub":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","addresses":["127.0.0.1:1234"]}"#)
