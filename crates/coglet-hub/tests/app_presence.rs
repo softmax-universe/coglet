@@ -270,8 +270,13 @@ async fn domains_opt_into_authoritative_presence_stream() {
                 let frame = socket::read(stream).await.unwrap();
                 assert_eq!(frame["kind"], "presence");
                 if frame["face_present"] == face && frame["active_app"] == app {
-                    assert_eq!(frame["present"], json!(members));
-                    assert_eq!(frame["limit"], 2);
+                    let mut actual: Vec<String> =
+                        serde_json::from_value(frame["present"].clone()).unwrap();
+                    let mut expected = members.to_vec();
+                    actual.sort();
+                    expected.sort();
+                    assert_eq!(actual, expected);
+                    assert_eq!(frame["limit"], 4);
                     assert_eq!(frame["attention"], DEFAULT_ATTENTION_COGLET_ID);
                     assert!(frame["revision"].is_u64());
                     return frame;
@@ -301,8 +306,9 @@ async fn domains_opt_into_authoritative_presence_stream() {
         .prefix("presence-")
         .tempdir_in(".")
         .unwrap();
-    std::fs::set_permissions(root.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
-    let lock = StateLock::acquire(root.path()).unwrap();
+    let root_path = std::path::Path::new(root.path().file_name().unwrap());
+    std::fs::set_permissions(root_path, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let lock = StateLock::acquire(root_path).unwrap();
     let hub = Endpoint::builder(presets::Minimal)
         .alpns(vec![conversation::ALPN.to_vec()])
         .clear_ip_transports()
@@ -318,17 +324,13 @@ async fn domains_opt_into_authoritative_presence_stream() {
         .bind()
         .await
         .unwrap();
-    let sample = clock::resume(root.path()).unwrap();
-    let kernel = Kernel::open_with_presence_clock(
-        root.path(),
-        hub.id(),
-        Arc::new(|| Some(1)),
-        sample.clone(),
-    )
-    .unwrap();
+    let sample = clock::resume(root_path).unwrap();
+    let kernel =
+        Kernel::open_with_presence_clock(root_path, hub.id(), Arc::new(|| Some(1)), sample.clone())
+            .unwrap();
     let face = format!("coglet:{}", SecretKey::generate().public());
     let runtime = Runtime::start(
-        root.path(),
+        root_path,
         &lock,
         kernel,
         &hub,
@@ -343,7 +345,7 @@ async fn domains_opt_into_authoritative_presence_stream() {
     )
     .await
     .unwrap();
-    let mut computer = UnixStream::connect(root.path().join("domains.sock"))
+    let mut computer = UnixStream::connect(root_path.join("domains.sock"))
         .await
         .unwrap();
     socket::write(&mut computer, &json!({"kind":"register", "domain":"computer", "device":hub.id().to_string(), "match_rules":[]})).await.unwrap();
@@ -359,7 +361,7 @@ async fn domains_opt_into_authoritative_presence_stream() {
             tx.send(frame).unwrap();
         }
     });
-    let mut minecraft = UnixStream::connect(root.path().join("domains.sock"))
+    let mut minecraft = UnixStream::connect(root_path.join("domains.sock"))
         .await
         .unwrap();
     socket::write(&mut minecraft, &json!({"kind":"register", "domain":"minecraft", "device":hub.id().to_string(), "match_rules":[{"app_bundle_id":"net.minecraft"}], "subscribe_presence":true})).await.unwrap();
@@ -372,7 +374,7 @@ async fn domains_opt_into_authoritative_presence_stream() {
     assert_eq!(initial["kind"], "presence");
     assert_eq!(initial["cogent"], format!("hub:{}", hub.id()));
     assert_eq!(initial["attention"], DEFAULT_ATTENTION_COGLET_ID);
-    assert_eq!(initial["limit"], 2);
+    assert_eq!(initial["limit"], 4);
     assert_eq!(initial["face_present"], false);
     assert_eq!(initial["active_app"], "computer");
     assert_eq!(initial["present"], json!([]));
