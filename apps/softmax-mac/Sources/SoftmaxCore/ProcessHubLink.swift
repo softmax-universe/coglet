@@ -13,6 +13,7 @@ public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink
     public var onConversation: ((HubConversationEvent) -> Void)?
     private var activeTurn: String?
     private var conversationVersion = 0
+    private var latestForeground: ForegroundSnapshot?
     private var retiredTurns: [String] = []
     private func retireTurn(_ id: String) {
         guard !retiredTurns.contains(id) else { return }
@@ -94,7 +95,11 @@ public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink
             } catch { /* Input and parse errors must not disclose secrets. */ }
             await self?.deliver(.failed, generation: current)
         }
-        do { try send(["key": key.map { String(format: "%02x", $0) }.joined()]) }
+        do {
+            try send(["key": key.map { String(format: "%02x", $0) }.joined()])
+            // Seed every helper generation before ready can trigger connect/turns.
+            if let latestForeground { try foregroundChanged(latestForeground) }
+        }
         catch { stop(); throw HubError.unavailable }
     }
     private func deliverLine(_ data: Data, generation current: UInt64) {
@@ -238,6 +243,7 @@ public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink
         if let old { onConversation?(.failed(turn: old)) }
     }
     public func foregroundChanged(_ snapshot: ForegroundSnapshot) throws {
+        latestForeground = snapshot
         try send(["type": "foreground_changed", "seq": snapshot.seq,
                   "app_bundle_id": snapshot.appBundleID, "app_name": snapshot.appName,
                   "executable_name": snapshot.executableName])

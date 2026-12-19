@@ -3,6 +3,54 @@ import XCTest
 @testable import SoftmaxCore
 
 final class HubConversationLinkTests: XCTestCase {
+    @MainActor func testForegroundSnapshotReplaysBeforeConnectAfterHelperRestart() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let helper = directory.appendingPathComponent("helper")
+        let trace = directory.appendingPathComponent("trace")
+        let script = """
+        #!/bin/sh
+        read -r key
+        echo '{"state":"ready","device":"\(String(repeating: "a", count: 64))"}'
+        while IFS= read -r command; do
+            printf '%s\\n' "$command" >> '\(trace.path)'
+            case "$command" in
+                *'"hub"'*) echo '{"state":"connected","conversation_version":3}' ;;
+            esac
+        done
+        """
+        try Data(script.utf8).write(to: helper)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
+        let link = ProcessHubLink(executable: helper)
+        defer { link.stop() }
+        let snapshot = ForegroundSnapshot(seq: 42, appBundleID: "com.mojang.minecraft",
+                                          appName: "Minecraft", executableName: "java")
+        // Startup observation may precede helper readiness; still retain it.
+        XCTAssertThrowsError(try link.foregroundChanged(snapshot))
+        for generation in 0..<2 {
+            let ready = expectation(description: "ready \(generation)")
+            let connected = expectation(description: "connected \(generation)")
+            try link.start(key: Data(repeating: 3, count: 32)) { event in
+                switch event { case .ready: ready.fulfill(); case .connected: connected.fulfill(); default: break }
+            }
+            await fulfillment(of: [ready], timeout: 3)
+            try link.connect(HubPairing(name: "fixture", hub: String(repeating: "b", count: 64), addresses: ["127.0.0.1:1"]))
+            await fulfillment(of: [connected], timeout: 3)
+            link.stop()
+        }
+        let commands = try String(contentsOf: trace, encoding: .utf8).split(separator: "\n").map {
+            try JSONSerialization.jsonObject(with: Data($0.utf8)) as! [String: Any]
+        }
+        XCTAssertEqual(commands.count, 4)
+        guard commands.count == 4 else { return }
+        for index in [0, 2] {
+            XCTAssertEqual(commands[index]["type"] as? String, "foreground_changed")
+            XCTAssertEqual(commands[index]["seq"] as? Int, 42)
+            XCTAssertNotNil(commands[index + 1]["hub"], "snapshot must precede every generation's connect")
+        }
+    }
+
     @MainActor func testPipeNegotiationCorrelatesRepliesAndCancelDiscardsLateOutput() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

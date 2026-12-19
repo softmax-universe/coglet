@@ -135,7 +135,7 @@ final class ComputerDomainBridge: @unchecked Sendable {
                 "required": ["id", "display_id", "x_milli", "y_milli", "duration_ms"], "additionalProperties": false]],
             required: ["id", "title", "path", "anchor"]),
         tool("overlay.clear", "Clear computer overlays", ["id": text]),
-        tool("macos.open_file", "Open or reveal a safe local document", ["path": text, "reveal_in_finder": boolean], required: ["path"])
+        tool("macos.open_file", "Open or reveal a safe local document", ["path": text, "reveal_in_finder": boolean], required: ["path", "reveal_in_finder"])
     ]
     private nonisolated(unsafe) static let coordinate: [String: Any] = ["type": "integer", "minimum": 0, "maximum": 10000]
     private nonisolated(unsafe) static let display: [String: Any] = ["type": "integer", "minimum": 0]
