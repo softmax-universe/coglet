@@ -13,7 +13,9 @@ fn is_ascii_uuid(s: &str) -> bool {
 
 fn same_node_id(expected: &str, actual: &str) -> bool {
     expected == actual
-        || (is_ascii_uuid(expected) && is_ascii_uuid(actual) && expected.eq_ignore_ascii_case(actual))
+        || (is_ascii_uuid(expected)
+            && is_ascii_uuid(actual)
+            && expected.eq_ignore_ascii_case(actual))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

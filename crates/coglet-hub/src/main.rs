@@ -108,7 +108,7 @@ struct Config {
     /// Optional fixed IPv4 UDP port for `iroh::Endpoint`; absent = ephemeral `:0`.
     #[serde(default)]
     bind_port: Option<u16>,
-        #[serde(default)]
+    #[serde(default)]
     bind_loopback: bool,
     #[serde(default)]
     app_presence: Option<coglet_hub::app_presence::Settings>,

@@ -604,10 +604,20 @@ async fn peer_policy_matches_uuid_case_insensitively_only_for_uuids() -> Result<
     let lower_uuid = "04b64fe4-f0e7-4ad7-8a4e-da01f77b9cf2";
     let upper_uuid = "04B64FE4-F0E7-4AD7-8A4E-DA01F77B9CF2";
     kernel
-        .set_peer_policy(dev_ep.id(), Some("pod".into()), Some(lower_uuid.into()), false)
+        .set_peer_policy(
+            dev_ep.id(),
+            Some("pod".into()),
+            Some(lower_uuid.into()),
+            false,
+        )
         .await?;
     kernel
-        .set_peer_policy(non_uuid_ep.id(), Some("pod".into()), Some("Pod-A".into()), false)
+        .set_peer_policy(
+            non_uuid_ep.id(),
+            Some("pod".into()),
+            Some("Pod-A".into()),
+            false,
+        )
         .await?;
     let grant = vec![Grant {
         method: "device.register".into(),
@@ -630,7 +640,8 @@ async fn peer_policy_matches_uuid_case_insensitively_only_for_uuids() -> Result<
             grants: vec![],
         },
     )?);
-    let hub_addr = EndpointAddr::new(hub_ep.id()).with_ip_addr(*hub_ep.bound_sockets().first().unwrap());
+    let hub_addr =
+        EndpointAddr::new(hub_ep.id()).with_ip_addr(*hub_ep.bound_sockets().first().unwrap());
     let accept_task = tokio::spawn({
         let kernel = kernel.clone();
         let service = service.clone();
