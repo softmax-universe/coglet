@@ -1,0 +1,339 @@
+/**
+ * Generic Cogent & Coglet Observability model:
+ * fail-closed validation, recursive dotted addressing, flow-isolation predicates,
+ * deterministic hierarchical auto-layout, and multi-select telemetry rollups.
+ */
+
+export const VALID_STREAMS = Object.freeze(['data', 'policy', 'patches', 'exceptions']);
+export const TIME_RANGES = Object.freeze(['5m', '1h', '6h', '24h']);
+export const STREAM_COLORS = Object.freeze({
+  data: { stroke: '#67c6e8', pulse: '#82dfb0', marker: 'cyan' },
+  policy: { stroke: '#efb15c', pulse: '#efb15c', marker: 'amber' },
+  patches: { stroke: '#6d28d9', pulse: '#8b46ff', marker: 'patch' },
+  exceptions: { stroke: '#ef3b46', pulse: '#ff5964', marker: 'exception' },
+});
+
+const HEX_COLOR = /^#[0-9a-fA-F]{3,8}$/;
+const VALID_KINDS = new Set(['cogent', 'group', 'coglet', 'leaf', 'external', 'substrate']);
+
+export function safeHexColor(color, fallback = '#82dfb0') {
+  return typeof color === 'string' && HEX_COLOR.test(color) ? color : fallback;
+}
+
+export function fmtRate(v, unit) {
+  if (v === null || v === undefined || !Number.isFinite(v)) return '—';
+  if (unit === 'tok/m') return v >= 1000 ? `${(v / 1000).toFixed(1)}k tok/m` : `${Math.round(v)} tok/m`;
+  if (unit === 'runs/m') return `${v % 1 === 0 ? v : v.toFixed(1)} runs/m`;
+  if (unit === 'ms') return `${v.toFixed(1)} ms`;
+  return unit ? `${v} ${unit}` : String(v);
+}
+
+function assertFinite(n, label) {
+  if (typeof n !== 'number' || !Number.isFinite(n)) throw new Error(`${label} must be finite`);
+}
+
+function normalizeIoContract(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const list = (arr, keys) => (Array.isArray(arr) ? arr.filter(x => x && typeof x === 'object').map(x => {
+    const out = {};
+    for (const k of keys) out[k] = typeof x[k] === 'string' ? x[k] : '';
+    return out;
+  }) : []);
+  return {
+    envelope: typeof raw.envelope === 'string' ? raw.envelope : '',
+    requests: list(raw.requests, ['name', 'from', 'schema']),
+    responses: list(raw.responses, ['name', 'to', 'schema']),
+    alarms: list(raw.alarms, ['name', 'target', 'trigger', 'schema']),
+  };
+}
+
+function normalizeTelemetry(raw) {
+  if (!raw || typeof raw !== 'object') return { metrics: [], events: [], logs: [] };
+  const metrics = Array.isArray(raw.metrics) ? raw.metrics.filter(m => m && typeof m === 'object' && typeof m.key === 'string').map(m => {
+    const windows = {};
+    if (m.windows && typeof m.windows === 'object') {
+      for (const r of TIME_RANGES) {
+        if (Array.isArray(m.windows[r])) {
+          windows[r] = m.windows[r].map(pt => ({
+            t: typeof pt?.t === 'string' ? pt.t : '',
+            v: pt?.v === null || pt?.v === undefined ? null : (Number.isFinite(pt.v) ? pt.v : null),
+          }));
+        }
+      }
+    }
+    return {
+      key: m.key,
+      label: typeof m.label === 'string' ? m.label : m.key,
+      shortLabel: typeof m.shortLabel === 'string' ? m.shortLabel : (m.label || m.key),
+      unit: typeof m.unit === 'string' ? m.unit : '',
+      color: safeHexColor(m.color),
+      windows,
+    };
+  }) : [];
+  const events = Array.isArray(raw.events) ? raw.events.filter(e => e && typeof e === 'object').map(e => ({
+    ts: typeof e.ts === 'string' ? e.ts : '',
+    ageMin: Number.isFinite(e.ageMin) ? e.ageMin : 0,
+    kind: typeof e.kind === 'string' ? e.kind : 'signal',
+    type: typeof e.type === 'string' ? e.type : 'event',
+    source: typeof e.source === 'string' ? e.source : '',
+    summary: typeof e.summary === 'string' ? e.summary : '',
+    payload: typeof e.payload === 'string' ? e.payload : '',
+  })) : [];
+  const logs = Array.isArray(raw.logs) ? raw.logs.filter(l => l && typeof l === 'object').map(l => ({
+    ts: typeof l.ts === 'string' ? l.ts : '',
+    ageMin: Number.isFinite(l.ageMin) ? l.ageMin : 0,
+    level: typeof l.level === 'string' ? l.level : 'INFO',
+    source: typeof l.source === 'string' ? l.source : '',
+    msg: typeof l.msg === 'string' ? l.msg : '',
+    fields: typeof l.fields === 'string' ? l.fields : '',
+  })) : [];
+  return { metrics, events, logs };
+}
+
+/** Validate, normalize, index, and lay out an ObservabilitySnapshot. */
+export function normalizeSnapshot(raw) {
+  if (!raw || typeof raw !== 'object') throw new Error('Snapshot must be an object');
+  if (typeof raw.scope !== 'string' || !raw.scope.trim()) throw new Error('Snapshot requires non-empty scope');
+  if (!raw.root || typeof raw.root !== 'object') throw new Error('Snapshot requires root node');
+
+  const nodes = new Map();
+  const childrenMap = new Map();
+  const parentMap = new Map();
+  const visiting = new Set();
+
+  function walkNode(n, parentId, parentAddr, depth, fallbackKind) {
+    if (!n || typeof n !== 'object') throw new Error('Node must be an object');
+    if (typeof n.id !== 'string' || !n.id.trim()) throw new Error('Node requires non-empty string id');
+    if (visiting.has(n.id)) throw new Error(`Cycle detected at node ${n.id}`);
+    if (nodes.has(n.id)) throw new Error(`Duplicate node id: ${n.id}`);
+    visiting.add(n.id);
+
+    const kind = VALID_KINDS.has(n.kind) ? n.kind : fallbackKind;
+    const label = typeof n.label === 'string' && n.label.trim() ? n.label.trim() : n.id;
+    const segment = typeof n.segment === 'string' && n.segment.trim() ? n.segment.trim() : label.replace(/\s+/g, '');
+    const address = parentAddr ? `${parentAddr}.${segment}` : segment;
+    const load = n.load && typeof n.load === 'object' ? {
+      tokensPerMin: Number.isFinite(n.load.tokensPerMin) ? n.load.tokensPerMin : null,
+      runsPerMin: Number.isFinite(n.load.runsPerMin) ? n.load.runsPerMin : null,
+      maxTokens: Number.isFinite(n.load.maxTokens) && n.load.maxTokens > 0 ? n.load.maxTokens : 35000,
+      maxRuns: Number.isFinite(n.load.maxRuns) && n.load.maxRuns > 0 ? n.load.maxRuns : 60,
+    } : null;
+
+    const record = {
+      id: n.id, kind, label, segment, address, depth, parentId,
+      status: typeof n.status === 'string' ? n.status : 'unknown',
+      subtitle: typeof n.subtitle === 'string' ? n.subtitle : '',
+      description: typeof n.description === 'string' ? n.description : '',
+      load,
+      ioContract: normalizeIoContract(n.ioContract),
+      telemetry: normalizeTelemetry(n.telemetry),
+      x: 0, y: 0, w: 0, h: 0,
+    };
+    nodes.set(n.id, record);
+    parentMap.set(n.id, parentId);
+    const kids = [];
+    if (Array.isArray(n.children)) {
+      for (const ch of n.children) {
+        kids.push(walkNode(ch, n.id, address, depth + 1, depth === 0 ? 'coglet' : depth === 1 ? 'group' : 'coglet').id);
+      }
+    }
+    childrenMap.set(n.id, kids);
+    visiting.delete(n.id);
+    return record;
+  }
+
+  const root = walkNode(raw.root, null, '', 0, 'cogent');
+  const externals = (Array.isArray(raw.externals) ? raw.externals : []).map(n => walkNode(n, null, 'External', 1, 'external'));
+  const substrates = (Array.isArray(raw.substrates) ? raw.substrates : []).map(n => walkNode(n, null, 'Substrate', 1, 'substrate'));
+
+  const edges = [];
+  const edgeIds = new Set();
+  for (const e of (Array.isArray(raw.edges) ? raw.edges : [])) {
+    if (!e || typeof e !== 'object') throw new Error('Edge must be an object');
+    const id = typeof e.id === 'string' && e.id ? e.id : `edge-${edges.length}`;
+    if (edgeIds.has(id)) throw new Error(`Duplicate edge id: ${id}`);
+    edgeIds.add(id);
+    if (!nodes.has(e.source) || !nodes.has(e.target)) throw new Error(`Dangling edge endpoint on ${id}`);
+    const stream = VALID_STREAMS.includes(e.stream) ? e.stream : 'data';
+    const srcNode = nodes.get(e.source);
+    const dstNode = nodes.get(e.target);
+    const inferredTier = Math.max(srcNode.depth, dstNode.depth) >= 4 ? 2
+      : Math.max(srcNode.depth, dstNode.depth) >= 2 ? 1 : 0;
+    const tier = Number.isInteger(e.tier) && e.tier >= 0 && e.tier <= 2 ? e.tier : inferredTier;
+    if (e.weight !== undefined) assertFinite(e.weight, `edge ${id} weight`);
+    edges.push({
+      id, source: e.source, target: e.target, stream,
+      label: typeof e.label === 'string' ? e.label : '',
+      active: Boolean(e.active), tier,
+    });
+  }
+
+  const layout = computeLayout(root, externals, substrates, nodes, childrenMap);
+  return {
+    scope: raw.scope.trim(),
+    brand: typeof raw.brand === 'string' && raw.brand.trim() ? raw.brand.trim() : root.label,
+    live: raw.live !== false,
+    rootId: root.id,
+    externals: externals.map(n => n.id),
+    substrates: substrates.map(n => n.id),
+    nodes, childrenMap, parentMap, edges,
+    worldW: layout.worldW, worldH: layout.worldH,
+  };
+}
+
+/** Deterministic hierarchical auto-layout for arbitrary-depth Cogent trees. */
+function computeLayout(root, externals, substrates, nodes, childrenMap) {
+  const LEAF_W = 248, LEAF_H = 96, SUB_W = 114, SUB_H = 34, PAD = 18, GAP = 14, HDR = 40;
+
+  function measure(id) {
+    const n = nodes.get(id);
+    const kids = childrenMap.get(id) || [];
+    if (!kids.length) {
+      n.w = n.depth >= 4 ? SUB_W : LEAF_W;
+      n.h = n.depth >= 4 ? SUB_H : LEAF_H;
+      return;
+    }
+    // Coglet with internal leaf subparts fits inside a compact card (cross-fades at LOD2)
+    const allLeaves = kids.every(k => (childrenMap.get(k) || []).length === 0);
+    if (n.kind === 'coglet' && n.depth >= 3 && allLeaves) {
+      const cols = Math.min(3, Math.max(1, Math.ceil(Math.sqrt(kids.length))));
+      const rows = Math.ceil(kids.length / cols);
+      n.w = Math.max(LEAF_W, cols * SUB_W + (cols - 1) * 8 + 20);
+      n.h = Math.max(LEAF_H, HDR + rows * SUB_H + (rows - 1) * 8 + 14);
+      n._lod2Container = true;
+      return;
+    }
+    for (const k of kids) measure(k);
+    const cols = n.depth === 0 ? Math.min(3, Math.max(1, Math.ceil(Math.sqrt(kids.length))))
+      : n.kind === 'group' ? Math.min(5, kids.length) : 1;
+    let totalH = HDR + PAD, maxRowW = 0;
+    for (let i = 0; i < kids.length; i += cols) {
+      const row = kids.slice(i, i + cols);
+      const rowW = row.reduce((s, k) => s + nodes.get(k).w, 0) + (row.length - 1) * GAP;
+      const rowH = Math.max(...row.map(k => nodes.get(k).h));
+      maxRowW = Math.max(maxRowW, rowW);
+      totalH += rowH + (i + cols < kids.length ? GAP : 0);
+    }
+    n.w = Math.max(LEAF_W + PAD * 2, maxRowW + PAD * 2);
+    n.h = totalH + PAD;
+  }
+
+  function place(id, x, y) {
+    const n = nodes.get(id);
+    n.x = x; n.y = y;
+    const kids = childrenMap.get(id) || [];
+    if (!kids.length) return;
+    if (n._lod2Container) {
+      const cols = Math.min(3, Math.max(1, Math.ceil(Math.sqrt(kids.length))));
+      const cellW = (n.w - 20 - (cols - 1) * 8) / cols;
+      const rows = Math.ceil(kids.length / cols);
+      const cellH = (n.h - HDR - 16 - (rows - 1) * 8) / rows;
+      kids.forEach((k, idx) => {
+        const kn = nodes.get(k);
+        kn.w = cellW; kn.h = cellH;
+        kn.x = x + 10 + (idx % cols) * (cellW + 8);
+        kn.y = y + HDR + 4 + Math.floor(idx / cols) * (cellH + 8);
+      });
+      return;
+    }
+    const cols = n.depth === 0 ? Math.min(3, Math.max(1, Math.ceil(Math.sqrt(kids.length))))
+      : n.kind === 'group' ? Math.min(5, kids.length) : 1;
+    let cy = y + HDR + PAD / 2;
+    for (let i = 0; i < kids.length; i += cols) {
+      const row = kids.slice(i, i + cols);
+      const rowW = row.reduce((s, k) => s + nodes.get(k).w, 0) + (row.length - 1) * GAP;
+      const rowH = Math.max(...row.map(k => nodes.get(k).h));
+      let cx = x + (n.w - rowW) / 2;
+      for (const k of row) {
+        place(k, cx, cy);
+        cx += nodes.get(k).w + GAP;
+      }
+      cy += rowH + GAP;
+    }
+  }
+
+  measure(root.id);
+  const SIDE_W = 240, SIDE_H = 88, SIDE_GAP = 28, MARGIN = 60, COL_GAP = 140;
+  const hasExt = externals.length > 0;
+  const hasSub = substrates.length > 0;
+  const rootX = MARGIN + (hasExt ? SIDE_W + COL_GAP : 0);
+  const sideTotalH = Math.max(externals.length, substrates.length) * (SIDE_H + SIDE_GAP);
+  const worldH = Math.max(root.h, sideTotalH) + MARGIN * 2;
+  const rootY = (worldH - root.h) / 2;
+  place(root.id, rootX, rootY);
+
+  const placeColumn = (list, colX) => {
+    const colH = list.length * SIDE_H + Math.max(0, list.length - 1) * SIDE_GAP;
+    let cy = (worldH - colH) / 2;
+    for (const n of list) { n.x = colX; n.y = cy; n.w = SIDE_W; n.h = SIDE_H; cy += SIDE_H + SIDE_GAP; }
+  };
+  if (hasExt) placeColumn(externals, MARGIN);
+  if (hasSub) placeColumn(substrates, rootX + root.w + COL_GAP);
+
+  const worldW = rootX + root.w + (hasSub ? COL_GAP + SIDE_W : 0) + MARGIN;
+  return { worldW, worldH };
+}
+
+export function belongsTo(model, endpointId, ancestorId) {
+  let cur = endpointId;
+  while (cur) {
+    if (cur === ancestorId) return true;
+    cur = model.parentMap.get(cur) || null;
+  }
+  return false;
+}
+
+export function deepestSelectedOwner(model, endpointId, selectedIds) {
+  let cur = endpointId;
+  while (cur) {
+    if (selectedIds.has(cur)) return cur;
+    cur = model.parentMap.get(cur) || null;
+  }
+  return null;
+}
+
+/** True iff edge should be visible given current selection set. */
+export function edgeMatchesSelection(model, edge, selectedIds, zoom = 1) {
+  if (selectedIds.size === 0) return true;
+  if (selectedIds.size === 1) {
+    const [sel] = selectedIds;
+    const sIn = belongsTo(model, edge.source, sel);
+    const dIn = belongsTo(model, edge.target, sel);
+    if (sIn !== dIn) return true;
+    return sIn && dIn && zoom >= 1.8 && model.nodes.get(sel)?.kind === 'coglet';
+  }
+  const oSrc = deepestSelectedOwner(model, edge.source, selectedIds);
+  const oDst = deepestSelectedOwner(model, edge.target, selectedIds);
+  return oSrc !== null && oDst !== null && oSrc !== oDst;
+}
+
+/** Combine standard { metrics, events, logs } across multi-selected nodes. */
+export function aggregateTelemetry(selectedNodes) {
+  if (selectedNodes.length === 1) return selectedNodes[0].telemetry;
+  const byKey = new Map();
+  for (const n of selectedNodes) {
+    for (const m of n.telemetry.metrics) {
+      if (!byKey.has(m.key)) byKey.set(m.key, { meta: m, list: [] });
+      byKey.get(m.key).list.push(m);
+    }
+  }
+  const metrics = [];
+  for (const [key, { meta, list }] of byKey) {
+    const isMax = /latency|p95|p99/i.test(key);
+    const windows = {};
+    for (const r of TIME_RANGES) {
+      const series = list.map(m => m.windows[r]).filter(Array.isArray);
+      if (!series.length) continue;
+      const len = Math.min(...series.map(s => s.length));
+      windows[r] = Array.from({ length: len }, (_, i) => {
+        const vals = series.map(s => s[i]?.v).filter(v => v !== null && v !== undefined);
+        const v = !vals.length ? null : isMax ? Math.max(...vals) : +(vals.reduce((a, b) => a + b, 0)).toFixed(2);
+        return { t: series[0][i]?.t || '', v };
+      });
+    }
+    metrics.push({ ...meta, label: `${isMax ? 'Max' : 'Combined'} ${meta.label}`, windows });
+  }
+  const events = selectedNodes.flatMap(n => n.telemetry.events).sort((a, b) => a.ageMin - b.ageMin).slice(0, 20);
+  const logs = selectedNodes.flatMap(n => n.telemetry.logs).sort((a, b) => a.ageMin - b.ageMin).slice(0, 24);
+  return { metrics, events, logs };
+}

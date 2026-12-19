@@ -1,0 +1,399 @@
+/**
+ * Floating side panel & Find dialog:
+ * - Minimized-by-default <details> I/O Contract & Schemas (IN / RESP / ALARM)
+ * - Standard Metrics (Sparklines <-> hover-crosshair Graph across 5m|1h|6h|24h)
+ * - Filterable Events (All|Signals|Exceptions|Patches) & Logs (WARN only + text)
+ * Zero innerHTML for data — DOM nodes + textContent only.
+ */
+
+import { TIME_RANGES, aggregateTelemetry, fmtRate, safeHexColor } from './model.mjs';
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const el = (tag, attrs = {}, text) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') n.className = v;
+    else n.setAttribute(k, String(v));
+  }
+  if (text !== undefined) n.textContent = text;
+  return n;
+};
+const sEl = (tag, attrs = {}, text) => {
+  const n = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v));
+  if (text !== undefined) n.textContent = text;
+  return n;
+};
+
+export function createPanel(rootEl, callbacks) {
+  const state = {
+    metricMode: 'sparklines',
+    timeRange: '1h',
+    selectedMetricKey: null,
+    eventFilter: 'all',
+    logWarnOnly: false,
+    logQuery: '',
+    ioOpen: false,
+    lastModel: null,
+    lastSelectedIds: new Set(),
+  };
+
+  const aside = el('aside', { class: 'obs-panel', hidden: '', 'aria-label': 'Coglet telemetry and details' });
+  const header = el('div', { class: 'sp-header' });
+  const eyebrow = el('div', { class: 'sp-eyebrow' });
+  const addrEl = el('span', { class: 'sp-address' });
+  const closeBtn = el('button', { type: 'button', class: 'sp-close', 'aria-label': 'Close details panel' }, '×');
+  closeBtn.addEventListener('click', () => callbacks.onClearSelection());
+  eyebrow.append(addrEl, closeBtn);
+  const titleEl = el('h2');
+  const descEl = el('p', { class: 'sp-sub' });
+  const actionsEl = el('div', { class: 'sp-actions' });
+  header.append(eyebrow, titleEl, descEl, actionsEl);
+
+  const toolbar = el('div', { class: 'telemetry-bar' });
+  const modeGroup = el('div', { class: 'obs-pill-group', role: 'group', 'aria-label': 'Metrics view' });
+  const modeBtns = ['sparklines', 'graph'].map(m => {
+    const b = el('button', { type: 'button', 'data-mview': m, class: m === 'sparklines' ? 'active' : '' }, m === 'sparklines' ? 'Sparklines' : 'Graph');
+    b.addEventListener('click', () => { state.metricMode = m; syncToolbar(); rerender(); });
+    modeGroup.append(b);
+    return b;
+  });
+  const rangeGroup = el('div', { class: 'obs-pill-group', role: 'group', 'aria-label': 'Time range' });
+  const rangeBtns = TIME_RANGES.map(r => {
+    const b = el('button', { type: 'button', 'data-range': r, class: r === state.timeRange ? 'active' : '' }, r);
+    b.addEventListener('click', () => { state.timeRange = r; syncToolbar(); rerender(); });
+    rangeGroup.append(b);
+    return b;
+  });
+  toolbar.append(modeGroup, rangeGroup);
+
+  const body = el('div', { class: 'sp-body' });
+  aside.append(header, toolbar, body);
+  rootEl.append(aside);
+
+  // Container-scoped Find dialog
+  const searchDlg = el('dialog', { class: 'obs-search', 'aria-label': 'Find Coglet or group' });
+  const searchInput = el('input', { type: 'search', class: 'obs-search-input', placeholder: 'Search dotted address, Coglet name, or role…' });
+  const searchResults = el('div', { class: 'obs-search-results' });
+  searchDlg.append(searchInput, searchResults);
+  rootEl.append(searchDlg);
+
+  function syncToolbar() {
+    modeBtns.forEach(b => b.classList.toggle('active', b.dataset.mview === state.metricMode));
+    rangeBtns.forEach(b => b.classList.toggle('active', b.dataset.range === state.timeRange));
+  }
+
+  function renderIoContract(node) {
+    const io = node.ioContract;
+    const sec = el('section', { class: 'sp-section' });
+    const details = el('details', { class: 'io-contract' });
+    if (state.ioOpen) details.open = true;
+    details.addEventListener('toggle', () => { state.ioOpen = details.open; });
+
+    const reqs = io?.requests || [];
+    const resps = io?.responses || [];
+    const alarms = io?.alarms || [];
+    const sum = el('summary');
+    const left = el('span', { class: 'io-sum-left' });
+    left.append(el('span', { class: 'io-caret' }, '▸'), document.createTextNode(' I/O Contract & Schemas'));
+    sum.append(left, el('span', { class: 'io-sum-counts' }, `${reqs.length} in · ${resps.length} resp · ${alarms.length} alarms`));
+    details.append(sum);
+
+    const wrap = el('div', { class: 'io-body' });
+    if (!io || (!reqs.length && !resps.length && !alarms.length && !io.envelope)) {
+      wrap.append(el('div', { class: 'obs-empty' }, 'No I/O contract schemas declared for this Coglet.'));
+    } else {
+      if (io.envelope) wrap.append(el('div', { class: 'io-envelope' }, io.envelope));
+      const addGroup = (title, tag, tagCls, items, peerPrefix, peerKey, hasTrigger = false) => {
+        if (!items.length) return;
+        const g = el('div');
+        g.append(el('div', { class: 'io-group-title' }, `${title} (${items.length})`));
+        for (const item of items) {
+          const card = el('div', { class: 'io-card' });
+          const head = el('div', { class: 'io-card-head' });
+          head.append(el('span', { class: `io-tag ${tagCls}` }, tag), el('span', { class: 'io-name' }, item.name));
+          if (item[peerKey]) head.append(el('span', { class: 'io-peer' }, `${peerPrefix} ${item[peerKey]}`));
+          card.append(head);
+          if (hasTrigger && item.trigger) card.append(el('div', { class: 'io-trigger' }, `when ${item.trigger}`));
+          if (item.schema) card.append(el('pre', { class: 'io-struct' }, item.schema));
+          g.append(card);
+        }
+        wrap.append(g);
+      };
+      addGroup('Incoming Requests & Handled Events', 'IN', 'in', reqs, '←', 'from');
+      addGroup('Response Format & Outbound I/O', 'RESP', 'out', resps, '→', 'to');
+      addGroup('Alarms & Exceptions Generated', 'ALARM', 'alarm', alarms, '→', 'target', true);
+    }
+    details.append(wrap);
+    sec.append(details);
+    return sec;
+  }
+
+  function renderMetrics(telemetry) {
+    const sec = el('section', { class: 'sp-section' });
+    const head = el('div', { class: 'sp-section-head' });
+    head.append(el('h3', {}, `Metrics (last ${state.timeRange.toUpperCase()})`), el('span', { class: 'ev-ts' }, 'coglet.metrics'));
+    sec.append(head);
+    if (!telemetry.metrics.length) {
+      sec.append(el('div', { class: 'obs-empty' }, 'No metrics reported.'));
+      return sec;
+    }
+
+    if (state.metricMode === 'sparklines') {
+      const grid = el('div', { class: 'metric-grid' });
+      for (const m of telemetry.metrics) {
+        const pts = m.windows[state.timeRange] || [];
+        const nums = pts.map(p => p.v).filter(v => v !== null);
+        const latest = nums.length ? nums[nums.length - 1] : null;
+        const peak = nums.length ? Math.max(...nums) : null;
+        const color = safeHexColor(m.color);
+        const card = el('div', { class: `metric-card${state.selectedMetricKey === m.key ? ' active-metric' : ''}` });
+        const top = el('div', { class: 'm-top' });
+        top.append(el('span', {}, m.shortLabel), el('span', {}, peak === null ? 'pk —' : `pk ${fmtRate(peak, '')}`));
+        const val = el('span', { class: 'm-val' }, fmtRate(latest, m.unit));
+        val.style.color = color;
+        card.append(top, val, sparklineSvg(pts, color));
+        card.addEventListener('click', () => { state.selectedMetricKey = m.key; state.metricMode = 'graph'; syncToolbar(); rerender(); });
+        grid.append(card);
+      }
+      sec.append(grid);
+      return sec;
+    }
+
+    // Interactive hover-crosshair Time-Series Graph
+    const active = telemetry.metrics.find(m => m.key === state.selectedMetricKey) || telemetry.metrics[0];
+    state.selectedMetricKey = active.key;
+    const panel = el('div', { class: 'graph-panel' });
+    const tabs = el('div', { class: 'graph-series-tabs' });
+    for (const m of telemetry.metrics) {
+      const b = el('button', { type: 'button', class: m.key === active.key ? 'active' : '' }, m.shortLabel);
+      b.addEventListener('click', () => { state.selectedMetricKey = m.key; rerender(); });
+      tabs.append(b);
+    }
+    const pts = active.windows[state.timeRange] || [];
+    const nums = pts.map(p => p.v).filter(v => v !== null);
+    const readout = el('div', { class: 'graph-readout' });
+    const rLabel = el('span', {}, active.label);
+    const rVal = el('span', {}, nums.length ? fmtRate(nums[nums.length - 1], active.unit) : 'No samples');
+    readout.append(rLabel, rVal);
+    panel.append(tabs, readout, interactiveGraph(pts, safeHexColor(active.color), active.unit, (pt) => {
+      rVal.textContent = pt ? `${pt.t} · ${fmtRate(pt.v, active.unit)}` : (nums.length ? fmtRate(nums[nums.length - 1], active.unit) : 'No samples');
+    }));
+    sec.append(panel);
+    return sec;
+  }
+
+  function renderEvents(telemetry) {
+    const sec = el('section', { class: 'sp-section' });
+    const head = el('div', { class: 'sp-section-head' });
+    const pills = el('div', { class: 'obs-pill-group' });
+    const filters = [['all', 'All'], ['signal', 'Signals'], ['exception', 'Exceptions'], ['patch', 'Patches']];
+    for (const [k, lbl] of filters) {
+      const b = el('button', { type: 'button', class: state.eventFilter === k ? 'active' : '' }, lbl);
+      b.addEventListener('click', () => { state.eventFilter = k; rerender(); });
+      pills.append(b);
+    }
+    const rangeMaxMin = { '5m': 5, '1h': 60, '6h': 360, '24h': 1440 }[state.timeRange] ?? 60;
+    const filtered = telemetry.events.filter(e => e.ageMin <= rangeMaxMin && (state.eventFilter === 'all'
+      || (state.eventFilter === 'signal' && (e.kind === 'signal' || e.kind === 'policy' || e.kind === 'lifecycle'))
+      || e.kind === state.eventFilter));
+    head.append(el('h3', {}, `Events (${filtered.length})`), pills);
+    sec.append(head);
+    if (!filtered.length) { sec.append(el('div', { class: 'obs-empty' }, 'No matching events.')); return sec; }
+    const list = el('div', { class: 'event-list' });
+    for (const ev of filtered) {
+      const row = el('div', { class: 'event-row' });
+      const eh = el('div', { class: 'event-head' });
+      const kindCls = ['signal', 'policy', 'exception', 'patch', 'lifecycle'].includes(ev.kind) ? ev.kind : 'signal';
+      eh.append(el('span', { class: `ev-badge ${kindCls}` }, ev.kind), el('span', { class: 'ev-type' }, ev.type), el('span', { class: 'ev-ts' }, ev.ts));
+      row.append(eh);
+      if (ev.summary) row.append(el('div', { class: 'ev-summary' }, ev.summary));
+      if (ev.payload) row.append(el('div', { class: 'ev-payload' }, ev.payload));
+      list.append(row);
+    }
+    sec.append(list);
+    return sec;
+  }
+
+  function renderLogs(telemetry) {
+    const sec = el('section', { class: 'sp-section' });
+    sec.append(el('div', { class: 'sp-section-head' }, '').appendChild(el('h3', {}, 'Logs')).parentNode);
+    const row = el('div', { class: 'log-filter-row' });
+    const inp = el('input', { type: 'search', class: 'log-filter-input', placeholder: 'Filter logs…', value: state.logQuery });
+    const warnBtn = el('button', { type: 'button', class: `btn-outline${state.logWarnOnly ? ' active' : ''}` }, 'WARN only');
+    const list = el('div', { class: 'log-list' });
+    const drawLogs = () => {
+      list.replaceChildren();
+      const q = state.logQuery.trim().toLowerCase();
+      const rows = telemetry.logs.filter(l => (!state.logWarnOnly || l.level === 'WARN' || l.level === 'ERROR')
+        && (!q || `${l.source} ${l.msg} ${l.fields}`.toLowerCase().includes(q)));
+      if (!rows.length) { list.append(el('div', { class: 'obs-empty' }, 'No matching logs.')); return; }
+      for (const l of rows) {
+        const item = el('div', { class: 'log-entry' });
+        item.append(el('span', { class: 'ev-ts' }, `${l.ts} `), el('span', { class: `log-lvl-${l.level}` }, `${l.level} `),
+          el('span', {}, `[${l.source}] ${l.msg}${l.fields ? ` · ${l.fields}` : ''}`));
+        list.append(item);
+      }
+    };
+    inp.addEventListener('input', () => { state.logQuery = inp.value; drawLogs(); });
+    warnBtn.addEventListener('click', () => { state.logWarnOnly = !state.logWarnOnly; warnBtn.classList.toggle('active', state.logWarnOnly); drawLogs(); });
+    row.append(inp, warnBtn);
+    sec.append(row, list);
+    drawLogs();
+    return sec;
+  }
+
+  function rerender() {
+    if (state.lastModel) render(state.lastModel, state.lastSelectedIds);
+  }
+
+  function render(model, selectedIds) {
+    state.lastModel = model;
+    state.lastSelectedIds = new Set(selectedIds);
+    if (!model || selectedIds.size === 0) { aside.hidden = true; return; }
+    aside.hidden = false;
+    const selNodes = [...selectedIds].map(id => model.nodes.get(id)).filter(Boolean);
+    if (!selNodes.length) { aside.hidden = true; return; }
+
+    actionsEl.replaceChildren();
+    body.replaceChildren();
+    const isMulti = selNodes.length >= 2;
+    if (!isMulti) {
+      const n = selNodes[0];
+      addrEl.textContent = n.address;
+      titleEl.textContent = n.label;
+      descEl.textContent = n.description || n.subtitle || `${n.kind} · ${n.status}`;
+      const zoomBtn = el('button', { type: 'button' }, 'Zoom Inside ↗');
+      zoomBtn.addEventListener('click', () => callbacks.onZoomToNode(n.id));
+      actionsEl.append(zoomBtn);
+      if (n.parentId && model.nodes.has(n.parentId)) {
+        const parent = model.nodes.get(n.parentId);
+        const upBtn = el('button', { type: 'button' }, `Up to ${parent.label} ↖`);
+        upBtn.addEventListener('click', () => callbacks.onSelectSingle(parent.id));
+        actionsEl.append(upBtn);
+      }
+      body.append(renderIoContract(n));
+    } else {
+      addrEl.textContent = `${selNodes.length} selected nodes`;
+      titleEl.textContent = 'Multi-Select Flow Isolation';
+      descEl.textContent = 'Showing direct data flow strictly between selected nodes.';
+      const sec = el('section', { class: 'sp-section' });
+      const pills = el('div', { class: 'multi-pill-list' });
+      for (const n of selNodes) {
+        const pill = el('div', { class: 'multi-pill' });
+        const rm = el('button', { type: 'button', 'aria-label': `Remove ${n.label}` }, '×');
+        rm.addEventListener('click', () => callbacks.onToggleMulti(n.id));
+        pill.append(el('span', {}, n.address), rm);
+        pills.append(pill);
+      }
+      sec.append(pills);
+      body.append(sec);
+    }
+
+    const telemetry = aggregateTelemetry(selNodes);
+    body.append(renderMetrics(telemetry), renderEvents(telemetry), renderLogs(telemetry));
+
+    // Connected peers (+ button adds peer into multi-select)
+    const peerIds = new Set();
+    for (const e of model.edges) {
+      if (selectedIds.has(e.source) && !selectedIds.has(e.target)) peerIds.add(e.target);
+      if (selectedIds.has(e.target) && !selectedIds.has(e.source)) peerIds.add(e.source);
+    }
+    if (peerIds.size) {
+      const pSec = el('section', { class: 'sp-section' });
+      pSec.append(el('div', { class: 'sp-section-head' }).appendChild(el('h3', {}, `Connected Peers (${peerIds.size})`)).parentNode);
+      const list = el('div', { class: 'peer-list' });
+      for (const pid of [...peerIds].slice(0, 8)) {
+        const pn = model.nodes.get(pid);
+        if (!pn) continue;
+        const row = el('div', { class: 'peer-row' });
+        const addBtn = el('button', { type: 'button', class: 'btn-outline', 'data-add-peer': pid, title: 'Add to multi-select' }, '+');
+        addBtn.addEventListener('click', () => callbacks.onToggleMulti(pid));
+        row.append(el('span', {}, pn.address), addBtn);
+        list.append(row);
+      }
+      pSec.append(list);
+      body.append(pSec);
+    }
+  }
+
+  function renderSearchList() {
+    searchResults.replaceChildren();
+    if (!state.lastModel) return;
+    const q = searchInput.value.trim().toLowerCase();
+    const matches = [...state.lastModel.nodes.values()].filter(n => !q
+      || `${n.address} ${n.label} ${n.description}`.toLowerCase().includes(q)).slice(0, 20);
+    for (const n of matches) {
+      const btn = el('button', { type: 'button', class: 'obs-search-item' });
+      btn.append(el('span', {}, n.label), el('span', { class: 'ev-ts' }, n.address));
+      btn.addEventListener('click', () => { searchDlg.close(); callbacks.onFocusAndSelect(n.id); });
+      searchResults.append(btn);
+    }
+  }
+  searchInput.addEventListener('input', renderSearchList);
+  searchInput.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { searchResults.querySelector('button')?.click(); }
+  });
+
+  return {
+    render,
+    openSearch(model) {
+      state.lastModel = model;
+      searchInput.value = '';
+      renderSearchList();
+      if (!searchDlg.open) searchDlg.showModal();
+      searchInput.focus();
+    },
+    closeSearch() { if (searchDlg.open) searchDlg.close(); },
+    resetState() { if (searchDlg.open) searchDlg.close(); state.ioOpen = false; state.selectedMetricKey = null; state.eventFilter = 'all'; state.logWarnOnly = false; state.logQuery = ''; },
+    destroy() { if (searchDlg.open) searchDlg.close(); aside.remove(); searchDlg.remove(); },
+  };
+}
+
+function sparklineSvg(pts, color) {
+  const svg = sEl('svg', { class: 'spark', viewBox: '0 0 120 26', preserveAspectRatio: 'none' });
+  const nums = pts.map(p => p.v).filter(v => v !== null);
+  if (nums.length < 2) return svg;
+  const lo = Math.min(...nums), hi = Math.max(...nums), span = hi - lo || 1;
+  let d = '';
+  pts.forEach((p, i) => {
+    if (p.v === null) return;
+    const x = (i / Math.max(1, pts.length - 1)) * 118 + 1;
+    const y = 24 - ((p.v - lo) / span) * 20;
+    d += `${d && pts[i - 1]?.v !== null ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`;
+  });
+  if (d) svg.append(sEl('path', { d, fill: 'none', stroke: color, 'stroke-width': 1.6 }));
+  return svg;
+}
+
+function interactiveGraph(pts, color, unit, onHover) {
+  const wrap = el('div', { class: 'graph-svg-wrap' });
+  const svg = sEl('svg', { viewBox: '0 0 340 132', preserveAspectRatio: 'none' });
+  const nums = pts.map(p => p.v).filter(v => v !== null);
+  if (nums.length >= 2) {
+    const lo = Math.min(...nums), hi = Math.max(...nums), span = hi - lo || 1;
+    let d = '';
+    const coords = pts.map((p, i) => p.v === null ? null : ({
+      x: 12 + (i / Math.max(1, pts.length - 1)) * 316,
+      y: 116 - ((p.v - lo) / span) * 96,
+      pt: p,
+    }));
+    coords.forEach((c, i) => { if (c) d += `${d && coords[i - 1] ? 'L' : 'M'}${c.x.toFixed(1)} ${c.y.toFixed(1)}`; });
+    svg.append(sEl('path', { d, fill: 'none', stroke: color, 'stroke-width': 2 }));
+    const cross = sEl('line', { x1: 0, y1: 8, x2: 0, y2: 122, stroke: '#526a76', 'stroke-dasharray': '3 3', display: 'none' });
+    const dot = sEl('circle', { r: 3.5, fill: color, display: 'none' });
+    svg.append(cross, dot);
+    svg.addEventListener('pointermove', e => {
+      const rect = svg.getBoundingClientRect();
+      const idx = Math.max(0, Math.min(pts.length - 1, Math.round(((e.clientX - rect.left) / Math.max(1, rect.width)) * (pts.length - 1))));
+      const c = coords[idx];
+      if (!c) { cross.setAttribute('display', 'none'); dot.setAttribute('display', 'none'); onHover(null); return; }
+      cross.setAttribute('x1', c.x); cross.setAttribute('x2', c.x); cross.setAttribute('display', '');
+      dot.setAttribute('cx', c.x); dot.setAttribute('cy', c.y); dot.setAttribute('display', '');
+      onHover(c.pt);
+    });
+    svg.addEventListener('pointerleave', () => { cross.setAttribute('display', 'none'); dot.setAttribute('display', 'none'); onHover(null); });
+  }
+  wrap.append(svg);
+  return wrap;
+}
