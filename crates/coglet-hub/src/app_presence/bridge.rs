@@ -1,5 +1,6 @@
 //! Multiplexed request/reply bridge. Connection removal precedes presence removal.
 use super::{AppPresenceBackend, MatchRule, socket};
+use crate::face_presence::FacePresenceSnapshot;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
@@ -21,6 +22,20 @@ struct Register {
     match_rules: Vec<MatchRule>,
     #[serde(default)]
     catalog: Vec<Value>,
+    #[serde(default)]
+    subscribe_presence: bool,
+}
+fn presence_frame(s: &FacePresenceSnapshot, active_app: &str) -> Value {
+    json!({
+        "kind": "presence",
+        "cogent": s.cogent,
+        "attention": s.attention,
+        "present": s.present,
+        "limit": s.limit,
+        "revision": s.revision,
+        "face_present": s.face_present,
+        "active_app": active_app,
+    })
 }
 struct Peer {
     generation: u64,
@@ -153,9 +168,15 @@ impl Bridge {
                 .unwrap()
                 .insert(reg.domain.clone(), peer.clone());
         }
+        let mut presence = self.backend.subscribe_app_presence();
         let result=async {
             socket::write(&mut stream,&json!({"kind":"registered","domain":reg.domain})).await.map_err(|_|"registration failed")?;
             let (mut reader,mut writer)=stream.into_split();
+            if reg.subscribe_presence {
+                let (snap, active_app) = presence.borrow_and_update().clone();
+                socket::write(&mut writer, &presence_frame(&snap, &active_app))
+                    .await.map_err(|_| "presence write failed")?;
+            }
             let (incoming, mut messages)=mpsc::channel(32);
             // A single persistent reader owns framing: selecting an outbound
             // write must never cancel read_exact half-way through a frame.
@@ -168,6 +189,11 @@ impl Bridge {
             });
             let _reader=AbortOnDrop(reader_task);
             loop {tokio::select! {
+                Ok(()) = presence.changed(), if reg.subscribe_presence => {
+                    let (snap, active_app) = presence.borrow_and_update().clone();
+                    socket::write(&mut writer, &presence_frame(&snap, &active_app))
+                        .await.map_err(|_| "presence write failed")?;
+                }
                 outbound=rx.recv()=>{socket::write(&mut writer,&outbound.ok_or("bridge closed")?).await.map_err(|_|"domain write failed")?;},
                 inbound=messages.recv()=>{
                     let value=inbound.ok_or("domain closed")?.map_err(|_|"domain read failed")?;

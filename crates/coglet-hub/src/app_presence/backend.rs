@@ -62,6 +62,7 @@ pub struct AppPresenceBackend {
     local: Arc<Mutex<Local>>,
     writer: tokio::sync::Mutex<()>,
     tx: watch::Sender<FacePresenceSnapshot>,
+    app_tx: watch::Sender<(FacePresenceSnapshot, String)>,
     sample: Arc<dyn Fn() -> Option<MonotonicSample> + Send + Sync>,
 }
 impl AppPresenceBackend {
@@ -95,9 +96,14 @@ impl AppPresenceBackend {
                 handle: None,
             })),
             writer: tokio::sync::Mutex::new(()),
+            app_tx: watch::channel((snap.clone(), "computer".into())).0,
             tx: watch::channel(snap).0,
             sample,
         })
+    }
+    /// Snapshot and focus from the same completed, serialized transition.
+    pub fn subscribe_app_presence(&self) -> watch::Receiver<(FacePresenceSnapshot, String)> {
+        self.app_tx.subscribe()
     }
     pub fn cogent_id(&self) -> &str {
         &self.cogent
@@ -264,6 +270,10 @@ impl AppPresenceBackend {
                 face_present: present.contains(&face), present, limit: v["limit"].as_u64().ok_or(Error::Invalid)? as u8,
                 revision: v["revision"].as_u64().ok_or(Error::Invalid)? })
         }).await?;
+        // The writer remains held: foreground/domain state cannot move ahead
+        // between this committed snapshot and its matching focus publication.
+        self.app_tx
+            .send_replace((snap.clone(), self.focus().active_app));
         self.tx.send_replace(snap.clone());
         if let Some(handle) = self.handle() {
             let f = self.focus();
