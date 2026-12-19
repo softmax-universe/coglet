@@ -15,10 +15,10 @@ pub use browser::supervisor as browser_supervisor;
 pub use browser::{
     installed_owner as browser_installed_owner, installed_router as browser_installed_router,
 };
+pub mod app_presence;
 pub mod browser;
 pub mod build;
 pub mod face_presence;
-pub mod app_presence;
 #[cfg(feature = "optimizer-operator")]
 pub mod gate;
 pub mod gateway_worker;

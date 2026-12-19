@@ -1,9 +1,15 @@
 //! Face host and domain worker lifetimes are subordinate to the serve process.
-use super::{Settings, AppPresenceBackend, bridge::Bridge, socket::DomainSocket};
-use crate::{Kernel, operator::socket::StateLock, face_presence::{ FacePresenceService, FacePairing, FaceInbound, FaceHandle, FaceTts, SecretResolver}};
+use super::{AppPresenceBackend, Settings, bridge::Bridge, socket::DomainSocket};
+use crate::{
+    Kernel,
+    face_presence::{
+        FaceHandle, FaceInbound, FacePairing, FacePresenceService, FaceTts, SecretResolver,
+    },
+    operator::socket::StateLock,
+};
 use coglet_proto::conversation::OFFER_V3;
-use std::{path::Path, sync::Arc};
 use serde_json::json;
+use std::{path::Path, sync::Arc};
 use tokio::sync::oneshot;
 
 pub struct Runtime {
@@ -12,94 +18,204 @@ pub struct Runtime {
     tasks: Vec<tokio::task::JoinHandle<()>>,
 }
 impl Runtime {
-    pub async fn start(root:&Path, lock:&StateLock, kernel:Kernel, endpoint:&iroh::Endpoint, settings:Settings,
-        sample:Arc<dyn Fn()->Option<crate::presence::MonotonicSample>+Send+Sync>, fallback:Option<String>) -> Result<Self,Box<dyn std::error::Error>> {
+    pub async fn start(
+        root: &Path,
+        lock: &StateLock,
+        kernel: Kernel,
+        endpoint: &iroh::Endpoint,
+        settings: Settings,
+        sample: Arc<dyn Fn() -> Option<crate::presence::MonotonicSample> + Send + Sync>,
+        fallback: Option<String>,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
         settings.validate()?;
-        let resolver=super::secrets::resolver(&settings.openai_scope,fallback).map_err(|_|"secret resolver setup failed")?;
-        let tts=FaceTts::new(coglet_llm::pcm_synthesizer::PcmSynthesizerConfig::new("https://api.openai.com/v1/audio/speech","openai"),resolver.clone())?;
-        let backend=Arc::new(AppPresenceBackend::new(kernel,&settings.face_coglet,sample)?);
-        let device=settings.paired_device.parse()?;
-        let pairing=FacePairing {hub:endpoint.id().to_string(),device:settings.paired_device,addresses:endpoint.addr().ip_addrs().map(|a|a.to_string()).collect()};
-        let (face,mut inbound)=FacePresenceService::start_with_versions(backend.clone(),device,pairing,Some(tts),&OFFER_V3).await?;
+        let resolver = super::secrets::resolver(&settings.openai_scope, fallback)
+            .map_err(|_| "secret resolver setup failed")?;
+        let tts = FaceTts::new(
+            coglet_llm::pcm_synthesizer::PcmSynthesizerConfig::new(
+                "https://api.openai.com/v1/audio/speech",
+                "openai",
+            ),
+            resolver.clone(),
+        )?;
+        let backend = Arc::new(AppPresenceBackend::new(
+            kernel,
+            &settings.face_coglet,
+            sample,
+        )?);
+        let device = settings.paired_device.parse()?;
+        let pairing = FacePairing {
+            hub: endpoint.id().to_string(),
+            device: settings.paired_device,
+            addresses: endpoint.addr().ip_addrs().map(|a| a.to_string()).collect(),
+        };
+        let (face, mut inbound) = FacePresenceService::start_with_versions(
+            backend.clone(),
+            device,
+            pairing,
+            Some(tts),
+            &OFFER_V3,
+        )
+        .await?;
         backend.set_handle(face.handle());
-        let bridge=Bridge::new(backend.clone());
-        let socket=DomainSocket::bind(root,lock).await?;
-        let (stop,stopping)=oneshot::channel();
-        let domain_task=tokio::spawn(bridge.clone().serve(socket,stopping));
-        let handle=face.handle();
-        let host=tokio::spawn(async move {
-            let mut turns=tokio::task::JoinSet::new();
-            loop {tokio::select! {
-                Some(_)=turns.join_next(),if !turns.is_empty()=>{},
-                event=inbound.recv()=>match event {
-                    Some(FaceInbound::ForegroundChanged {seq,app_bundle_id:bundle_id,..})=>{let _=backend.foreground(seq,bundle_id).await;},
-                    Some(FaceInbound::Turn {text,turn_id,focus_seq,..})=>{
-                        if turns.len()>=8 {let _=handle.fail_turn(&turn_id).await;continue;}
-                        let target=backend.route(focus_seq);
-                        let (backend,bridge,handle,resolver,model)=(backend.clone(),bridge.clone(),handle.clone(),resolver.clone(),settings.model.clone());
-                        turns.spawn(async move {
-                            let target=match target {
-                                Ok(target)=>target,
-                                Err(reason)=>{let _=handle.speak(&turn_id,&reason,true).await;let _=handle.fail_turn(&turn_id).await;return;}
-                            };
-                            if backend.attention_call(&target,&turn_id,false).await.is_err() {let _=handle.fail_turn(&turn_id).await;return;}
-                            let result=tokio::time::timeout(std::time::Duration::from_secs(120),
-                                run_turn(&bridge,&handle,&resolver,&model,&target,&turn_id,&text)).await;
-                            let _=backend.attention_call(&target,&turn_id,true).await;
-                            if !matches!(result,Ok(Ok(()))) {let _=handle.fail_turn(&turn_id).await;}
-                        });
-                    },
-                    Some(FaceInbound::Cancel {..})=>{}, // FaceHandle cancellation stops emitted speech.
-                    None=>break,
+        let bridge = Bridge::new(backend.clone());
+        let socket = DomainSocket::bind(root, lock).await?;
+        let (stop, stopping) = oneshot::channel();
+        let domain_task = tokio::spawn(bridge.clone().serve(socket, stopping));
+        let handle = face.handle();
+        let host = tokio::spawn(async move {
+            let mut turns = tokio::task::JoinSet::new();
+            loop {
+                tokio::select! {
+                    Some(_)=turns.join_next(),if !turns.is_empty()=>{},
+                    event=inbound.recv()=>match event {
+                        Some(FaceInbound::ForegroundChanged {seq,app_bundle_id:bundle_id,..})=>{let _=backend.foreground(seq,bundle_id).await;},
+                        Some(FaceInbound::Turn {text,turn_id,focus_seq,..})=>{
+                            if turns.len()>=8 {let _=handle.fail_turn(&turn_id).await;continue;}
+                            let target=backend.route(focus_seq);
+                            let (backend,bridge,handle,resolver,model)=(backend.clone(),bridge.clone(),handle.clone(),resolver.clone(),settings.model.clone());
+                            turns.spawn(async move {
+                                let target=match target {
+                                    Ok(target)=>target,
+                                    Err(reason)=>{let _=handle.speak(&turn_id,&reason,true).await;let _=handle.fail_turn(&turn_id).await;return;}
+                                };
+                                if backend.attention_call(&target,&turn_id,false).await.is_err() {let _=handle.fail_turn(&turn_id).await;return;}
+                                let result=tokio::time::timeout(std::time::Duration::from_secs(120),
+                                    run_turn(&bridge,&handle,&resolver,&model,&target,&turn_id,&text)).await;
+                                let _=backend.attention_call(&target,&turn_id,true).await;
+                                if !matches!(result,Ok(Ok(()))) {let _=handle.fail_turn(&turn_id).await;}
+                            });
+                        },
+                        Some(FaceInbound::Cancel {..})=>{}, // FaceHandle cancellation stops emitted speech.
+                        None=>break,
+                    }
                 }
-            }}
+            }
             turns.shutdown().await;
         });
-        Ok(Self {face,stop:Some(stop),tasks:vec![domain_task,host]})
+        Ok(Self {
+            face,
+            stop: Some(stop),
+            tasks: vec![domain_task, host],
+        })
     }
     pub async fn shutdown(mut self) {
-        if let Some(stop)=self.stop.take(){let _=stop.send(());}
+        if let Some(stop) = self.stop.take() {
+            let _ = stop.send(());
+        }
         // Domain serve owns the socket and cleans connected presence before exit.
-        if !self.tasks.is_empty() {let first=self.tasks.remove(0);let _=first.await;}
-        for task in self.tasks.drain(..){task.abort();let _=task.await;}
+        if !self.tasks.is_empty() {
+            let first = self.tasks.remove(0);
+            let _ = first.await;
+        }
+        for task in self.tasks.drain(..) {
+            task.abort();
+            let _ = task.await;
+        }
     }
 }
-impl Drop for Runtime {fn drop(&mut self){if let Some(stop)=self.stop.take(){let _=stop.send(());}for task in &self.tasks {task.abort();}}}
-async fn run_turn(bridge:&Arc<Bridge>,face:&FaceHandle,secrets:&SecretResolver,model:&str,target:&str,turn:&str,text:&str)->Result<(),String> {
-    if target=="computer" {
-        let catalog=bridge.catalog()?;
-        let (bridge,secrets,model,text)=(bridge.clone(),secrets.clone(),model.to_owned(),text.to_owned());
-        let runtime=tokio::runtime::Handle::current();
-        let result=tokio::task::spawn_blocking(move || {
-            let key=secrets("openai").map_err(|_|"planner credential unavailable")?;
-            let planner=coglet_llm::computer::Planner::new(model).map_err(|_|"planner unavailable")?;
-            planner.run(&key,&text,&catalog,|cap,args| {
-                runtime.block_on(async {
-                    let mut reply=bridge.request("computer",json!({"kind":"tool_call","capability":cap,"arguments":args})).await?;
-                    let value=reply.next().await?;
-                    if value["kind"]!="tool_result" {return Err("invalid tool reply".to_owned());}
-                    Ok(value["result"].clone())
-                }).map_err(|_|"Computer tool failed".into())
-            }).map_err(|_|"Computer planner failed".to_owned())
-        }).await.map_err(|_|"planner worker failed")??;
-        face.speak(turn,&result,true).await.map_err(|_|"speech failed")?;
+impl Drop for Runtime {
+    fn drop(&mut self) {
+        if let Some(stop) = self.stop.take() {
+            let _ = stop.send(());
+        }
+        for task in &self.tasks {
+            task.abort();
+        }
+    }
+}
+async fn run_turn(
+    bridge: &Arc<Bridge>,
+    face: &FaceHandle,
+    secrets: &SecretResolver,
+    model: &str,
+    target: &str,
+    turn: &str,
+    text: &str,
+) -> Result<(), String> {
+    if target == "computer" {
+        let catalog = bridge.catalog()?;
+        let (bridge, secrets, model, text) = (
+            bridge.clone(),
+            secrets.clone(),
+            model.to_owned(),
+            text.to_owned(),
+        );
+        let runtime = tokio::runtime::Handle::current();
+        let result = tokio::task::spawn_blocking(move || {
+            let key = secrets("openai").map_err(|_| "planner credential unavailable")?;
+            let planner =
+                coglet_llm::computer::Planner::new(model).map_err(|_| "planner unavailable")?;
+            planner
+                .run(&key, &text, &catalog, |cap, args| {
+                    runtime
+                        .block_on(async {
+                            let mut reply = bridge
+                                .request(
+                                    "computer",
+                                    json!({"kind":"tool_call","capability":cap,"arguments":args}),
+                                )
+                                .await?;
+                            let value = reply.next().await?;
+                            if value["kind"] != "tool_result" {
+                                return Err("invalid tool reply".to_owned());
+                            }
+                            Ok(value["result"].clone())
+                        })
+                        .map_err(|_| "Computer tool failed".into())
+                })
+                .map_err(|_| "Computer planner failed".to_owned())
+        })
+        .await
+        .map_err(|_| "planner worker failed")??;
+        face.speak(turn, &result, true)
+            .await
+            .map_err(|_| "speech failed")?;
     } else {
-        let mut reply=bridge.request(target,json!({"kind":"conversation_turn","turn_id":turn,"text":text})).await?;
-        let mut done=false;
+        let mut reply = bridge
+            .request(
+                target,
+                json!({"kind":"conversation_turn","turn_id":turn,"text":text}),
+            )
+            .await?;
+        let mut done = false;
         for _ in 0..64 {
-            let value=reply.next().await?;
+            let value = reply.next().await?;
             match value["kind"].as_str() {
-                Some("speech")=>{
-                    let text=value["text"].as_str().filter(|s|s.len()<=4096).ok_or("invalid speech")?;
-                    face.speak(turn,text,value["final_chunk"].as_bool().unwrap_or(false)).await.map_err(|_|"speech failed")?;
-                },
-                Some("mood")=>{let m=&value["mood"]; let mood=coglet_proto::conversation::Mood {name:m["name"].as_str().ok_or("invalid mood")?.into(),intensity:u32::try_from(m["intensity"].as_u64().ok_or("invalid mood")?).map_err(|_|"invalid mood")?,duration_ms:u32::try_from(m["duration_ms"].as_u64().ok_or("invalid mood")?).map_err(|_|"invalid mood")?};face.mood(turn,mood).await.map_err(|_|"mood failed")?;},
-                Some("done")=>{done=true;break;},
-                _=>return Err("invalid domain turn reply".into()),
+                Some("speech") => {
+                    let text = value["text"]
+                        .as_str()
+                        .filter(|s| s.len() <= 4096)
+                        .ok_or("invalid speech")?;
+                    face.speak(turn, text, value["final_chunk"].as_bool().unwrap_or(false))
+                        .await
+                        .map_err(|_| "speech failed")?;
+                }
+                Some("mood") => {
+                    let m = &value["mood"];
+                    let mood = coglet_proto::conversation::Mood {
+                        name: m["name"].as_str().ok_or("invalid mood")?.into(),
+                        intensity: u32::try_from(m["intensity"].as_u64().ok_or("invalid mood")?)
+                            .map_err(|_| "invalid mood")?,
+                        duration_ms: u32::try_from(
+                            m["duration_ms"].as_u64().ok_or("invalid mood")?,
+                        )
+                        .map_err(|_| "invalid mood")?,
+                    };
+                    face.mood(turn, mood).await.map_err(|_| "mood failed")?;
+                }
+                Some("done") => {
+                    done = true;
+                    break;
+                }
+                _ => return Err("invalid domain turn reply".into()),
             }
         }
-        if !done {return Err("domain reply budget exceeded".into());}
+        if !done {
+            return Err("domain reply budget exceeded".into());
+        }
     }
-    face.finish_turn(turn).await.map_err(|_|"speech completion failed")?;
+    face.finish_turn(turn)
+        .await
+        .map_err(|_| "speech completion failed")?;
     Ok(())
 }
