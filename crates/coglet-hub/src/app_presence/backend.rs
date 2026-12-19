@@ -1,0 +1,434 @@
+//! One serialized writer for Face, foreground, and domain lifecycle changes.
+use crate::{
+    Error, Kernel, Store,
+    face_presence::{FaceHandle, FacePresenceError, FacePresenceSnapshot, PresenceBackend},
+    presence::{MonotonicSample, PresenceConfig, PresenceMember},
+};
+use coglet_proto::conversation::PresenceBadge;
+use iroh::EndpointId;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use std::{
+    collections::{BTreeMap, VecDeque},
+    future::Future,
+    pin::Pin,
+    sync::{Arc, Mutex},
+};
+use tokio::sync::watch;
+
+type Result<T> = crate::face_presence::Result<T>;
+type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct MatchRule {
+    pub app_bundle_id: String,
+}
+impl MatchRule {
+    pub fn valid(&self) -> bool {
+        !self.app_bundle_id.trim().is_empty()
+            && self.app_bundle_id.len() <= 256
+            && !self.app_bundle_id.contains(['*', '?'])
+            && !self
+                .app_bundle_id
+                .to_ascii_lowercase()
+                .starts_with("com.softmax.")
+    }
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Focus {
+    pub active_app: String,
+    pub badge: Option<PresenceBadge>,
+}
+struct Domain {
+    id: String,
+    rules: Vec<MatchRule>,
+}
+struct Local {
+    face_present: bool,
+    foreground: String,
+    domains: BTreeMap<String, Domain>,
+    ring: VecDeque<(u64, String)>,
+    handle: Option<FaceHandle>,
+}
+/// All methods serialize mutations with `writer`, then enter the shared Kernel
+/// blocking executor. No independent SQLite connection races presence revisions.
+pub struct AppPresenceBackend {
+    kernel: Kernel,
+    cogent: String,
+    attention: String,
+    face: String,
+    host: EndpointId,
+    local: Arc<Mutex<Local>>,
+    writer: tokio::sync::Mutex<()>,
+    tx: watch::Sender<FacePresenceSnapshot>,
+    sample: Arc<dyn Fn() -> Option<MonotonicSample> + Send + Sync>,
+}
+impl AppPresenceBackend {
+    pub fn new(
+        kernel: Kernel,
+        face: &str,
+        sample: Arc<dyn Fn() -> Option<MonotonicSample> + Send + Sync>,
+    ) -> Result<Self> {
+        let host = kernel.state.lock().map_err(|_| Error::Denied)?.hub;
+        let cogent = format!("hub:{host}");
+        let attention = crate::face_presence::DEFAULT_ATTENTION_COGLET_ID.to_owned();
+        let snap = FacePresenceSnapshot {
+            cogent: cogent.clone(),
+            attention: attention.clone(),
+            present: vec![],
+            limit: 2,
+            revision: 0,
+            face_present: false,
+        };
+        Ok(Self {
+            kernel,
+            cogent,
+            attention,
+            face: face.into(),
+            host,
+            local: Arc::new(Mutex::new(Local {
+                face_present: false,
+                foreground: String::new(),
+                domains: BTreeMap::new(),
+                ring: VecDeque::with_capacity(64),
+                handle: None,
+            })),
+            writer: tokio::sync::Mutex::new(()),
+            tx: watch::channel(snap).0,
+            sample,
+        })
+    }
+    pub fn cogent_id(&self) -> &str {
+        &self.cogent
+    }
+    pub fn domain_id(name: &str) -> String {
+        format!(
+            "coglet:{}",
+            crate::hash::sha256_hex(format!("app-domain:{name}").as_bytes())
+        )
+    }
+    pub fn set_handle(&self, handle: FaceHandle) {
+        self.local.lock().unwrap().handle = Some(handle);
+    }
+    pub fn focus(&self) -> Focus {
+        let l = self.local.lock().unwrap();
+        focus(&l)
+    }
+    /// A pinned sequence never falls back to today's desktop. Disconnected
+    /// domains remain represented in the ring precisely to refuse stale turns.
+    pub fn route(&self, seq: Option<u64>) -> std::result::Result<String, String> {
+        let l = self.local.lock().unwrap();
+        let target = match seq {
+            Some(seq) => l
+                .ring
+                .iter()
+                .find(|(s, _)| *s == seq)
+                .map(|(_, d)| d.clone())
+                .ok_or_else(|| "Unknown foreground sequence".to_owned())?,
+            None => focus(&l).active_app,
+        };
+        if !l.domains.contains_key(&target) {
+            return Err(format!("{} disconnected", display(&target)));
+        }
+        Ok(target)
+    }
+    /// Reset on a new Face session so sequence numbers cannot alias an old PTT.
+    pub fn reset_session(&self) {
+        self.local.lock().unwrap().ring.clear();
+    }
+    pub async fn foreground(&self, seq: u64, bundle: String) -> Result<()> {
+        let _writer = self.writer.lock().await;
+        {
+            let mut l = self.local.lock().unwrap();
+            if l.ring.back().is_some_and(|(old, _)| seq <= *old) {
+                return Err(Error::Invalid.into());
+            }
+            if !bundle.to_ascii_lowercase().starts_with("com.softmax.") {
+                l.foreground = bundle;
+            }
+            let target = focus(&l).active_app;
+            if l.ring.len() == 64 {
+                l.ring.pop_front();
+            }
+            l.ring.push_back((seq, target));
+        }
+        self.transition("foreground changed").await?;
+        Ok(())
+    }
+    pub async fn connect_domain(
+        &self,
+        name: String,
+        device: EndpointId,
+        rules: Vec<MatchRule>,
+    ) -> Result<()> {
+        if name.is_empty()
+            || name.len() > 64
+            || !name
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+            || matches!(name.as_str(), "face" | "attention")
+            || rules.len() > 32
+            || (name != "computer" && rules.is_empty())
+            || rules.iter().any(|r| !r.valid())
+        {
+            return Err(Error::Invalid.into());
+        }
+        let _writer = self.writer.lock().await;
+        if self.local.lock().unwrap().domains.contains_key(&name) {
+            return Err(Error::Conflict(0).into());
+        }
+        let id = Self::domain_id(&name);
+        let (cogent, id2) = (self.cogent.clone(), id.clone());
+        self.store(move |s| s.presence_upsert_member(&cogent, &id2, &device.to_string()))
+            .await?;
+        self.local
+            .lock()
+            .unwrap()
+            .domains
+            .insert(name.clone(), Domain { id, rules });
+        if let Err(e) = self.transition("domain connected").await {
+            self.local.lock().unwrap().domains.remove(&name);
+            return Err(e);
+        }
+        Ok(())
+    }
+    pub async fn disconnect_domain(&self, name: &str) -> Result<()> {
+        let _writer = self.writer.lock().await;
+        self.local.lock().unwrap().domains.remove(name);
+        self.transition("domain disconnected").await?;
+        Ok(())
+    }
+    async fn store<T: Send + 'static>(
+        &self,
+        f: impl FnOnce(&mut Store) -> crate::Result<T> + Send + 'static,
+    ) -> Result<T> {
+        let permit = self
+            .kernel
+            .blocking
+            .clone()
+            .acquire_owned()
+            .await
+            .map_err(|_| FacePresenceError::Closed)?;
+        let state = self.kernel.state.clone();
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            let mut s = state.lock().map_err(|_| Error::Denied)?;
+            f(&mut s.store)
+        })
+        .await
+        .map_err(|_| FacePresenceError::Closed)?
+        .map_err(Into::into)
+    }
+    async fn transition(&self, reason: &str) -> Result<FacePresenceSnapshot> {
+        // Replay retained notifications before producing more, including recovery.
+        super::PresenceOutboxDispatcher::drain(&self.kernel, &self.cogent, self.handle()).await?;
+        let desired = {
+            let l = self.local.lock().unwrap();
+            let f = focus(&l);
+            let mut desired = vec![];
+            if l.face_present {
+                desired.push(self.face.clone());
+                if let Some(domain) = l.domains.get(&f.active_app) {
+                    desired.push(domain.id.clone());
+                }
+            }
+            desired
+        };
+        let (cogent, face, reason, sample) = (
+            self.cogent.clone(),
+            self.face.clone(),
+            reason.to_owned(),
+            (self.sample)(),
+        );
+        let status = Some(domain_status());
+        let snap = self.store(move |s| {
+            let old = s.presence_get(&json!({"cogent":cogent}), &cogent, None)?;
+            let present: Vec<String> = serde_json::from_value(old["present"].clone())?;
+            let add: Vec<_> = desired.iter().filter(|x| !present.contains(x)).cloned().collect();
+            let remove: Vec<_> = present.iter().filter(|x| !desired.contains(x)).cloned().collect();
+            if !add.is_empty() || !remove.is_empty() {
+                s.presence_set(&hex::encode(crate::face_presence::random16()),
+                    &json!({"cogent":cogent,"base":old["revision"],"add":add,"remove":remove,"reason":reason}), &cogent, None)?;
+            }
+            // Drain changed fanout before check-in fanout so bounded outbox
+            // capacity is independent of foreground-event frequency.
+            for id in &add {
+                if s.presence_hold_counts(&cogent, id)?.0 > 0 {
+                    s.presence_check_in(&cogent, id, status.as_ref(), sample.as_ref())?;
+                }
+            }
+            let v = s.presence_get(&json!({"cogent":cogent}), &cogent, None)?;
+            let present: Vec<String> = serde_json::from_value(v["present"].clone())?;
+            Ok(FacePresenceSnapshot { cogent, attention: v["attention"].as_str().ok_or(Error::Invalid)?.into(),
+                face_present: present.contains(&face), present, limit: v["limit"].as_u64().ok_or(Error::Invalid)? as u8,
+                revision: v["revision"].as_u64().ok_or(Error::Invalid)? })
+        }).await?;
+        self.tx.send_replace(snap.clone());
+        if let Some(handle) = self.handle() {
+            let f = self.focus();
+            handle
+                .send_presence_update(snap.revision, &f.active_app, f.badge)
+                .await?;
+        }
+        super::PresenceOutboxDispatcher::drain(&self.kernel, &self.cogent, self.handle()).await?;
+        Ok(snap)
+    }
+    pub async fn attention_call(&self, domain: &str, turn: &str, end: bool) -> Result<()> {
+        let (cogent, attention, sender, turn) = (
+            self.cogent.clone(),
+            self.attention.clone(),
+            Self::domain_id(domain),
+            crate::hash::sha256_hex(turn.as_bytes())[..32].to_owned(),
+        );
+        self.store(move |s| {
+            if end {
+                s.presence_end_attention_call(&cogent, &attention, &sender, &turn)
+            } else {
+                s.presence_record_attention_call(&cogent, &sender, &turn)
+            }
+        })
+        .await
+    }
+    pub async fn proactive(&self, domain: &str, event: serde_json::Value) -> Result<()> {
+        let _writer = self.writer.lock().await;
+        let status = Some(domain_status());
+        let (cogent, attention, sender, sample) = (
+            self.cogent.clone(),
+            self.attention.clone(),
+            Self::domain_id(domain),
+            (self.sample)(),
+        );
+        self.store(move |s| {
+            let mut event = event;
+            let object = event.as_object_mut().ok_or(Error::Invalid)?;
+            object.insert("source".into(), json!(sender));
+            let delivery = json!({"id":hex::encode(crate::face_presence::random16()),"sender":sender,"event":event});
+            s.presence_route_message(&cogent,&sender,&attention,delivery,|_| status.clone(),sample.as_ref())?;
+            Ok(())
+        }).await?;
+        super::PresenceOutboxDispatcher::drain(&self.kernel, &self.cogent, self.handle()).await
+    }
+    /// Retry durable sends and check-ins independently of foreground activity.
+    pub async fn tick(&self) -> Result<()> {
+        let _writer = self.writer.lock().await;
+        super::PresenceOutboxDispatcher::drain(&self.kernel, &self.cogent, self.handle()).await?;
+        let (cogent, sample, status) =
+            (self.cogent.clone(), (self.sample)(), Some(domain_status()));
+        self.store(move |s| {
+            for id in s.presence_due_check_ins(&cogent, sample.as_ref())? {
+                s.presence_check_in(&cogent, &id, status.as_ref(), sample.as_ref())?;
+            }
+            Ok(())
+        })
+        .await?;
+        super::PresenceOutboxDispatcher::drain(&self.kernel, &self.cogent, self.handle()).await
+    }
+    fn handle(&self) -> Option<FaceHandle> {
+        self.local.lock().unwrap().handle.clone()
+    }
+}
+// Domain adapters have no Wasm tree/generation. Use the bounded hub-status
+// wire shape, not Kernel::status() (an aggregate operator report).
+fn domain_status() -> serde_json::Value {
+    json!({"state":"running","live_tree":null,"generation":null,"step":0,"pending":0,"error":null})
+}
+fn display(name: &str) -> String {
+    if name == "minecraft" {
+        "Minecraft".into()
+    } else {
+        name.into()
+    }
+}
+fn focus(l: &Local) -> Focus {
+    let name = l
+        .domains
+        .iter()
+        .find(|(name, d)| {
+            name.as_str() != "computer" && d.rules.iter().any(|r| r.app_bundle_id == l.foreground)
+        })
+        .map(|(name, _)| name.as_str())
+        .unwrap_or("computer");
+    Focus {
+        active_app: name.into(),
+        badge: if name == "minecraft" {
+            Some(PresenceBadge {
+                symbol: "M".into(),
+                label: "Minecraft".into(),
+            })
+        } else {
+            None
+        },
+    }
+}
+impl PresenceBackend for AppPresenceBackend {
+    fn init_or_upsert_face(
+        &self,
+        device: EndpointId,
+    ) -> BoxFuture<'_, Result<FacePresenceSnapshot>> {
+        Box::pin(async move {
+            let _writer = self.writer.lock().await;
+            let (cogent, attention, face, host) = (
+                self.cogent.clone(),
+                self.attention.clone(),
+                self.face.clone(),
+                self.host.to_string(),
+            );
+            self.store(move |s| {
+                let members = [
+                    PresenceMember {
+                        coglet: attention.clone(),
+                        device: host.clone(),
+                    },
+                    PresenceMember {
+                        coglet: face.clone(),
+                        device: device.to_string(),
+                    },
+                    PresenceMember {
+                        coglet: Self::domain_id("computer"),
+                        device: host.clone(),
+                    },
+                ];
+                match s.presence_init_cogent(
+                    &cogent,
+                    &attention,
+                    &cogent,
+                    &members,
+                    PresenceConfig::default(),
+                ) {
+                    Ok(_) | Err(Error::Conflict(_)) => (),
+                    Err(e) => return Err(e),
+                }
+                s.presence_upsert_member(&cogent, &face, &device.to_string())?;
+                Ok(())
+            })
+            .await?;
+            self.local.lock().unwrap().face_present = false;
+            self.transition("startup stale presence cleared").await
+        })
+    }
+    fn set_face_present(
+        &self,
+        present: bool,
+        reason: &str,
+    ) -> BoxFuture<'_, Result<FacePresenceSnapshot>> {
+        let reason = reason.to_owned();
+        Box::pin(async move {
+            let _writer = self.writer.lock().await;
+            {
+                let mut l = self.local.lock().unwrap();
+                if present {
+                    l.ring.clear();
+                }
+                l.face_present = present;
+            }
+            self.transition(&reason).await
+        })
+    }
+    fn get_snapshot(&self) -> FacePresenceSnapshot {
+        self.tx.borrow().clone()
+    }
+    fn subscribe(&self) -> watch::Receiver<FacePresenceSnapshot> {
+        self.tx.subscribe()
+    }
+}

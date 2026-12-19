@@ -281,21 +281,22 @@ impl FacePresenceService {
                     connection: connection.clone(),
                 })
             });
-            match previous {
-                // Supersession keeps `face_present`; the old cleanup is fenced off.
-                Some(old) => old.connection.close(2u32.into(), b"superseded"),
-                None => match sh.backend.set_face_present(true, "face connected").await {
-                    Ok(snap) => {
-                        let _ = sh.changed.send(snap);
+            // Re-attach is a new focus-sequence session even when presence
+            // remains true. The old cleanup is generation fenced below.
+            if let Some(old) = previous {
+                old.connection.close(2u32.into(), b"superseded");
+            }
+            match sh.backend.set_face_present(true, "face connected").await {
+                Ok(snap) => {
+                    let _ = sh.changed.send(snap);
+                }
+                Err(_) => {
+                    if let Ok(mut s) = sh.session.lock() {
+                        *s = None;
                     }
-                    Err(_) => {
-                        if let Ok(mut s) = sh.session.lock() {
-                            *s = None;
-                        }
-                        connection.close(3u32.into(), b"presence unavailable");
-                        return;
-                    }
-                },
+                    connection.close(3u32.into(), b"presence unavailable");
+                    return;
+                }
             }
         }
         // Replay while still holding no lock: the channel is fresh, so this cannot block.
