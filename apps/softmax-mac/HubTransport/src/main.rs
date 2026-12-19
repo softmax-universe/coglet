@@ -70,8 +70,10 @@ async fn run() -> Result<()> {
     while let Some(command) = incoming.recv().await {
         let command = command?;
         if command["type"] == "foreground_changed" {
-            if let Ok(message @ Message::ForegroundChanged { .. }) = serde_json::from_value::<Message>(command)
-                && message.valid() {
+            if let Ok(message @ Message::ForegroundChanged { .. }) =
+                serde_json::from_value::<Message>(command)
+                && message.valid()
+            {
                 foreground = Some(message);
             }
             continue;
@@ -94,9 +96,10 @@ async fn run() -> Result<()> {
             (Err(_), Some(invite)) => connect_link(&device, addr.clone(), Some(invite)).await,
             (other, _) => other,
         };
-        let mut conversation = Conversation::connect_offering(&device, addr, &conversation::OFFER_V3)
-            .await
-            .ok();
+        let mut conversation =
+            Conversation::connect_offering(&device, addr, &conversation::OFFER_V3)
+                .await
+                .ok();
         let link = result.ok();
         if link.is_none() && conversation.is_none() {
             emit(json!({"state":"offline"})).await?;
@@ -104,7 +107,8 @@ async fn run() -> Result<()> {
         }
         if let Some(c) = &mut conversation
             && c.version >= 3
-            && let Some(snapshot) = &foreground {
+            && let Some(snapshot) = &foreground
+        {
             write(&mut c.send, snapshot).await?;
         }
         emit(
