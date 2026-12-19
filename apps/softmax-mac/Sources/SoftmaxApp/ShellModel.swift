@@ -176,8 +176,8 @@ final class ShellModel: ObservableObject {
                 }
                 localHubSupervisor = supervisor
                 computerBridge = ComputerDomainBridge { [weak self] call in
-                    guard let self else { return ["error": "Unavailable"] }
-                    return await self.performComputerCall(call)
+                    guard let self else { return .init(value: ["error": "Unavailable"]) }
+                    return .init(value: await self.performComputerCall(call.value))
                 }
             }
             hubConnection = connection

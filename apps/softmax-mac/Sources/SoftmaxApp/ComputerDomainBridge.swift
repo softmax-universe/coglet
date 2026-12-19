@@ -3,7 +3,9 @@ import Darwin
 
 /// A single bounded request lane. Shutdown wakes blocked reads; each reconnect registers anew.
 final class ComputerDomainBridge: @unchecked Sendable {
-    typealias Handler = @MainActor ([String: Any]) async -> [String: Any]
+    /// Wire objects are plain JSON values built and consumed on one lane at a time.
+    struct Payload: @unchecked Sendable { let value: [String: Any] }
+    typealias Handler = @MainActor @Sendable (Payload) async -> Payload
     private let lock = NSLock()
     private var descriptor: Int32 = -1
     private var epoch: UInt64 = 0
@@ -75,7 +77,7 @@ final class ComputerDomainBridge: @unchecked Sendable {
             guard call["kind"] as? String == "tool_call", let id = call["id"] as? String,
                   id.utf8.count == 32, id.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
                   call["arguments"] is [String: Any] else { throw WireError.invalid }
-            let result = await handler(call)
+            let result = await handler(Payload(value: call)).value
             guard current(ticket), !Task.isCancelled else { return }
             try Self.write(["kind": "tool_result", "id": id, "result": result], fd: fd)
         }
