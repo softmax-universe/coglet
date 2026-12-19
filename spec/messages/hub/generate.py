@@ -108,7 +108,8 @@ methods = ['hub.enroll', 'hub.install', 'hub.start', 'hub.stop', 'hub.status',
            'manage.read', 'manage.write', 'manage.pause', 'manage.step',
            'hub.inbox', 'hub.health', 'hub.receipt', 'hub.cancel',
            'presence.get', 'presence.set', 'presence.request',
-           'presence.changed', 'presence.check_in', 'hub.realtime_token']
+           'presence.changed', 'presence.check_in', 'hub.realtime_token',
+           'device.register', 'device.command']
 enum('hub-method', methods)
 array('hub-methods', 'hub-method', 17)  # Preserve the existing delegation list bound.
 enum('hub-purpose-delegation', ['delegation'])
@@ -187,18 +188,28 @@ obj('hub-realtime-token-result', {'route': 'hub-realtime-route', 'token': 'hub-r
 array('presence-held', 'hub-inbox-delivery', 64)
 obj('presence-check-in-params', {'cogent': 'hub-id', 'coglet': 'coglet-id',
     'status': 'hub-status', 'held': 'presence-held', 'dropped': 'uint64'})
+enum('device-role', ['pod', 'client', 'hub'])
+text('device-node-id', '^[a-zA-Z0-9_.:-]{1,128}$', 'mini')
+text('device-capability', '^[a-zA-Z0-9_.:-]{1,64}$', 'voice.play')
+add('device-name', 'tstr .size (1..128)', {'type': 'string', 'minLength': 1, 'maxLength': 128}, 'Mac Mini')
+array('device-capabilities', 'device-capability', 64)
+obj('device-register-params', {'node_id': 'device-node-id', 'role': 'device-role',
+    'name': 'device-name', 'capabilities': 'device-capabilities', 'metadata': 'profile-map'})
+text('device-command-name', '^[a-zA-Z0-9_.:-]{1,128}$', 'pod.ping')
+obj('device-command-params', {'command': 'device-command-name', 'args': 'profile-map'})
 params = ['hub-enroll-params', 'hub-install-params', 'hub-empty', 'hub-empty', 'hub-empty',
           'manage-patch-params', 'manage-tail-log-params', 'hub-events-params', 'hub-actions-params',
           'hub-read-params', 'hub-write-params', 'hub-empty', 'hub-empty', 'hub-inbox-params',
           'hub-health-params', 'hub-operation-params', 'hub-operation-params',
           'presence-get-params', 'presence-set-params', 'presence-request-params',
-          'presence-state', 'presence-check-in-params', 'hub-realtime-token-params']
+          'presence-state', 'presence-check-in-params', 'hub-realtime-token-params',
+          'device-register-params', 'device-command-params']
 requests = []
 obj('hub-context', {'actor': 'source-id', 'ticket': 'correlation-id'}, optional=['ticket'])
 for method, p in zip(methods, params):
     name = method.replace('.', '-') + '-request'
     m = enum(name + '-method', [method])
-    target = 'hub-null' if method in ['hub.enroll', 'hub.health', 'hub.realtime_token'] or method.startswith('presence.') else 'coglet-id'
+    target = 'hub-null' if method in ['hub.enroll', 'hub.health', 'hub.realtime_token', 'device.register', 'device.command'] or method.startswith('presence.') else 'coglet-id'
     fields = {'method': m, 'target': target, 'correlation_id': 'correlation-id',
               'timeout_ms': 'hub-timeout', 'params': p}
     if method.startswith('presence.') or method in ['hub.install', 'hub.start', 'hub.stop', 'hub.status', 'manage.patch', 'manage.tail_log', 'manage.read', 'hub.actions', 'manage.pause', 'manage.step', 'hub.receipt', 'hub.cancel']:
@@ -211,8 +222,11 @@ obj('hub-read-result', {'step': 'uint64', 'snapshot_hash': 'hub-hash', 'text': '
                        'next_offset': 'uint64', 'eof': 'hub-bool'})
 obj('hub-events-result', {'next_offset': 'uint64'})
 obj('hub-step-result', {'receipt': 'hub-mutation-receipt', 'step': 'uint64'})
+obj('device-register-result', {'node_id': 'device-node-id', 'role': 'device-role', 'name': 'device-name'})
+obj('device-command-result', {'ok': 'hub-bool', 'data': 'profile-map', 'error': 'hub-maybe-error'})
 results = ['hub-enroll-result', 'hub-mutation-receipt', 'hub-status', 'action-accept',
-           'hub-read-result', 'hub-events-result', 'hub-step-result', 'hub-empty', 'presence-state', 'hub-realtime-token-result']
+           'hub-read-result', 'hub-events-result', 'hub-step-result', 'hub-empty', 'presence-state',
+           'hub-realtime-token-result', 'device-register-result', 'device-command-result']
 union('hub-result', results)
 obj('hub-success', {'type': enum('hub-success-type', ['reply']), 'correlation_id': 'correlation-id', 'result': 'hub-result'})
 obj('hub-failure', {'type': enum('hub-failure-type', ['error']), 'correlation_id': 'correlation-id', 'error': 'error'})
@@ -280,6 +294,8 @@ nested_patterns = [
     ('hub-path', 'manage-read-request', ('params', 'path')),
     ('hub-write-path', 'manage-write-request', ('params', 'path')),
     ('hub-chunk-hex', 'hub-chunk', ('hex',)),
+    ('device-node-id', 'device-register-request', ('params', 'node_id')),
+    ('device-command-name', 'device-command-request', ('params', 'command')),
 ]
 for pattern_rule, request_rule, path in nested_patterns:
     samples = [EX[pattern_rule]]

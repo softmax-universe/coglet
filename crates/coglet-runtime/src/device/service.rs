@@ -234,7 +234,7 @@ impl DeviceHandler {
         }
     }
 
-    pub(super) fn require_kill_clear(&self) -> Result<()> {
+    pub(crate) fn require_kill_clear(&self) -> Result<()> {
         let Some(path) = &self.inner.config.kill_switch else {
             return Err("unavailable".into());
         };

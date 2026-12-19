@@ -20,6 +20,8 @@ mod actions;
 mod browser_work;
 #[cfg(unix)]
 pub mod console;
+pub mod devices;
+pub use devices::AuthorizedPeer;
 #[cfg(unix)]
 mod observe;
 #[cfg(unix)]
@@ -112,6 +114,7 @@ pub struct Kernel {
 pub(crate) fn connection_grant(method: &str) -> Option<(&'static str, &'static str)> {
     match method {
         "hub.health" => Some(("health_grants", "health")),
+        "device.register" => Some(("device_grants", "device")),
         coglet_proto::realtime::METHOD => Some(("realtime_grants", "realtime")),
         _ => None,
     }
@@ -378,6 +381,7 @@ impl State {
                 }
                 Ok(json!({}))
             }
+            "device.register" => self.register_device(peer, request),
             _ => Err(Error::Denied),
         }
     }
@@ -440,6 +444,17 @@ impl Kernel {
         let store = Store::open(root.as_ref().join("kernel.db"))?;
         store.db.execute_batch("CREATE TABLE IF NOT EXISTS registry(target TEXT PRIMARY KEY, config TEXT NOT NULL); CREATE TABLE IF NOT EXISTS ended_tickets(actor TEXT, ticket TEXT, PRIMARY KEY(actor,ticket)); CREATE TABLE IF NOT EXISTS provisioning(target TEXT PRIMARY KEY, config TEXT NOT NULL); CREATE TABLE IF NOT EXISTS health_grants(peer TEXT PRIMARY KEY, generation TEXT NOT NULL); CREATE TABLE IF NOT EXISTS realtime_grants(peer TEXT PRIMARY KEY, generation TEXT NOT NULL); CREATE TABLE IF NOT EXISTS presence_peer_grants(peer TEXT NOT NULL, method TEXT NOT NULL, generation TEXT NOT NULL, PRIMARY KEY(peer,method)); CREATE TABLE IF NOT EXISTS health(peer TEXT PRIMARY KEY, metadata TEXT NOT NULL); CREATE TABLE IF NOT EXISTS deliveries(target TEXT, id TEXT, intent TEXT NOT NULL, request TEXT NOT NULL, attempted INTEGER NOT NULL DEFAULT 0, reply TEXT, PRIMARY KEY(target,id));")?;
         let authority = Authority::open(root.as_ref().join("kernel.db"))?;
+        devices::initialize(&store.db)?;
+        let mut initial_fence = DispatchFence::default();
+        {
+            let mut stmt = store.db.prepare("SELECT peer FROM revoked_peers")?;
+            let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+            for row in rows {
+                if let Ok(peer) = row?.parse() {
+                    initial_fence.revoked.insert(peer);
+                }
+            }
+        }
         #[cfg(unix)]
         sender::initialize(&store.db)?;
         let turns = Arc::new(turn::Telemetry::default());
@@ -469,7 +484,7 @@ impl Kernel {
             control_dispatch: Arc::new(Semaphore::new(2)),
             #[cfg(unix)]
             probation: Arc::new(Semaphore::new(8)),
-            boundary: Arc::new(Mutex::new(DispatchFence::default())),
+            boundary: Arc::new(Mutex::new(initial_fence)),
             changed: tokio::sync::watch::channel(0).0,
             realtime: None,
             realtime_gate: Default::default(),
@@ -617,6 +632,10 @@ impl Kernel {
         .await
         .map_err(|_| Error::Denied)?
     }
+    pub fn subscribe_changes(&self) -> tokio::sync::watch::Receiver<u64> {
+        self.changed.subscribe()
+    }
+
     pub async fn revoke_peer(&self, peer: EndpointId) -> Result<()> {
         let boundary = self.boundary.clone();
         let changed = self.changed.clone();
@@ -629,6 +648,9 @@ impl Kernel {
                 let tx = s.store.db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
                 Authority::revoke_peer_in(&tx, peer)?;
                 tx.execute("DELETE FROM presence_peer_grants WHERE peer=?1", params![peer.to_string()])?;
+                tx.execute("DELETE FROM devices WHERE peer=?1", params![peer.to_string()])?;
+                tx.execute("DELETE FROM device_grants WHERE peer=?1", params![peer.to_string()])?;
+                tx.execute("INSERT OR IGNORE INTO revoked_peers(peer) VALUES(?1)", params![peer.to_string()])?;
                 crate::mail_routing::revoke_all_for_peer_in(&tx, &peer.to_string())?;
                 crate::operator::private::attach_purge_authority_in(&tx, &peer.to_string(), None, None)?;
                 audit(&tx, json!({"method":"operator.revoke_peer","peer":peer.to_string(),"outcome":"applied"}))?;

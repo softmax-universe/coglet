@@ -215,4 +215,24 @@ impl Authority {
         )?;
         Ok(())
     }
+
+    /// Idempotently pre-enroll an operator-configured peer and its grants inside
+    /// the caller's single SQLite transaction. Existing peers are preserved and
+    /// grants are updated via `configure_grant_in`.
+    pub fn pre_enroll_in(
+        tx: &Transaction<'_>,
+        peer: EndpointId,
+        grants: &[Grant],
+        trusted_unix: Option<u64>,
+    ) -> Result<()> {
+        let grants = canonical_grants(grants.to_vec(), trusted_unix)?;
+        tx.execute(
+            "INSERT OR IGNORE INTO proto_peers(peer) VALUES(?1)",
+            [peer.to_string()],
+        )?;
+        for grant in &grants {
+            Self::configure_grant_in(tx, peer, grant, trusted_unix)?;
+        }
+        Ok(())
+    }
 }
