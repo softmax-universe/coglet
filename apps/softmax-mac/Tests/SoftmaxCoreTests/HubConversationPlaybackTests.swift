@@ -30,8 +30,9 @@ final class HubConversationPlaybackTests: XCTestCase {
             device.renderedFrames = Int64(chunk + 1); device.callbacks[chunk]()
         }
         XCTAssertEqual(device.scheduled, 64); XCTAssertEqual(failures, 0)
+        XCTAssertNil(conversation.turn, "a drained final chunk returns the conversation to idle")
         conversation.receive(.speech(turn: "burst", text: "replay", chunk: 0, final: true))
-        XCTAssertEqual(failures, 1); XCTAssertEqual(synth.completions.count, 64)
+        XCTAssertEqual(failures, 0); XCTAssertEqual(synth.completions.count, 64, "retired turns never replay")
         conversation.begin("cancel")
         for chunk in 0..<64 { conversation.receive(.speech(turn: "cancel", text: "discard", chunk: UInt64(chunk), final: chunk == 63)) }
         conversation.stop(); conversation.begin("replacement")
@@ -85,5 +86,31 @@ final class HubConversationPlaybackTests: XCTestCase {
         XCTAssertEqual(failed, 1); XCTAssertNil(conversation.turn)
         conversation.receive(.failed(turn: "new"))
         XCTAssertEqual(failed, 1)
+    }
+    @MainActor func testProactiveTurnAdoptsWhenIdleAndIsRejectedWhileBusy() throws {
+        let ptt = PushToTalk(keys: ConversationKeys(), audio: ConversationCapture())
+        let synth = BridgeTestSynthesis(), device = BridgeTestDevice(), driver = LocalFaceDriver()
+        let player = RuntimeSpeechPlayback(session: FacePlaybackSession(ptt: ptt, speech: FaceSpeechSink(device: device)), synthesis: synth)
+        let conversation = HubConversationPlayback(speech: player, driver: driver)
+        var rejected: [String] = [], began = 0, allow = false
+        conversation.allowProactive = { allow }
+        conversation.onProactiveRejected = { rejected.append($0) }
+        conversation.onProactiveBegin = { began += 1 }
+        conversation.receive(.mood(turn: "p1", name: "happy", intensity: 500, durationMS: 500))
+        XCTAssertEqual(rejected, ["p1"]); XCTAssertNil(conversation.turn); XCTAssertEqual(began, 0)
+        allow = true
+        conversation.receive(.mood(turn: "p1", name: "happy", intensity: 500, durationMS: 500))
+        XCTAssertNil(conversation.turn, "a retired turn id is never re-adopted")
+        conversation.receive(.mood(turn: "p2", name: "happy", intensity: 500, durationMS: 500))
+        XCTAssertEqual(conversation.turn, "p2"); XCTAssertEqual(began, 1)
+        // Mood-only proactive turn: TurnDone closes it immediately.
+        conversation.receive(.turnDone(turn: "p2"))
+        XCTAssertNil(conversation.turn)
+        // A turn still draining audio rejects another proactive opener.
+        conversation.begin("user")
+        conversation.receive(.speech(turn: "user", text: "hi", chunk: 0, final: true))
+        conversation.receive(.mood(turn: "p3", name: "happy", intensity: 500, durationMS: 500))
+        XCTAssertEqual(rejected, ["p1", "p3"]); XCTAssertEqual(conversation.turn, "user")
+        conversation.stop()
     }
 }

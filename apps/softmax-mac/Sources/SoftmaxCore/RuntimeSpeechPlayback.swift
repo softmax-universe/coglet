@@ -8,7 +8,12 @@ import FaceMac
         let key = UUID()
         let text: String
         let stream: String
-        let final: Bool
+        let chunk: UInt64
+        var final: Bool
+        /// Streamed PCM chunk: frames accumulate until `audioComplete`; no synthesis.
+        var audio = false
+        var pcm: [PCMFrame] = []
+        var audioComplete = false
         let deadline: UInt64
         let complete: (String?) -> Void
     }
@@ -28,6 +33,8 @@ import FaceMac
     private var expiry: Task<Void, Never>?
     private var idleSince: TimeInterval?
     public var willBegin: (() -> Void)?
+    /// A final item finished playing (or `closeStream` found the stream already drained).
+    public var onStreamDrained: ((String) -> Void)?
     public init(session: FacePlaybackSession, synthesis: any LocalSpeechSynthesis,
                 now: @escaping () -> UInt64 = { DispatchTime.now().uptimeNanoseconds / 1000 }) {
         self.session = session; self.synthesis = synthesis; self.now = now
@@ -39,9 +46,11 @@ import FaceMac
             if cancelled {
                 item.complete("cancelled"); stop()
             } else {
-                if item.final { activeStream = nil }
+                if item.final { activeStream = nil; idleSince = nil }
                 else { idleSince = ProcessInfo.processInfo.systemUptime }
-                item.complete(nil); startNext()
+                item.complete(nil)
+                if item.final { onStreamDrained?(item.stream) }
+                startNext()
             }
         }
     }
@@ -50,15 +59,74 @@ import FaceMac
         guard now() < deadline else { completion("deadline_exceeded"); return }
         if let idleSince, ProcessInfo.processInfo.systemUptime - idleSince >= 60 { stop() }
         guard !text.isEmpty, text.utf8.count <= 4096 else { completion("invalid_argument"); return }
-        guard queue.count + (current == nil ? 0 : 1) < 16 else { completion("resource_exhausted"); return }
+        guard queue.count + (current == nil ? 0 : 1) < 64 else { completion("resource_exhausted"); return }
         guard streams[stream] != nil || streams.count < 4096 else { completion("resource_exhausted"); return }
         var state = streams[stream] ?? Stream()
         guard !state.closed, state.next == chunk, chunk < 64,
               activeStream == nil || activeStream == stream else { completion("conflict"); return }
         state.next += 1; state.closed = final; streams[stream] = state
         activeStream = stream; idleSince = nil
-        queue.append(Item(text: text, stream: stream, final: final, deadline: deadline, complete: completion))
+        queue.append(Item(text: text, stream: stream, chunk: chunk, final: final, deadline: deadline, complete: completion))
         startNext()
+    }
+    /// Streamed neural-TTS audio. `seq == 0` opens chunk `chunk`; later `seq`s append frames to
+    /// the same playback token. `final` (stream end) requires `finalAudio`.
+    public func enqueueAudio(stream: String, chunk: UInt64, seq: UInt64, frames newFrames: [PCMFrame],
+                             finalAudio: Bool, final: Bool, deadline: UInt64 = .max,
+                             completion: @escaping (String?) -> Void) {
+        guard (!final || finalAudio), seq == 0 ? !newFrames.isEmpty : (!newFrames.isEmpty || finalAudio) else {
+            completion("invalid_argument"); return
+        }
+        guard now() < deadline else { completion("deadline_exceeded"); return }
+        if seq == 0 {
+            if let idleSince, ProcessInfo.processInfo.systemUptime - idleSince >= 60 { stop() }
+            guard queue.count + (current == nil ? 0 : 1) < 64 else { completion("resource_exhausted"); return }
+            guard streams[stream] != nil || streams.count < 4096 else { completion("resource_exhausted"); return }
+            var state = streams[stream] ?? Stream()
+            guard !state.closed, state.next == chunk, chunk < 64,
+                  activeStream == nil || activeStream == stream else { completion("conflict"); return }
+            state.next += 1; state.closed = final; streams[stream] = state
+            activeStream = stream; idleSince = nil
+            var item = Item(text: "", stream: stream, chunk: chunk, final: final, deadline: deadline, complete: completion)
+            item.audio = true; item.pcm = newFrames; item.audioComplete = finalAudio
+            queue.append(item)
+            startNext()
+            return
+        }
+        guard streams[stream]?.closed != true || (current?.stream == stream && current?.chunk == chunk && current?.audioComplete == false)
+                || queue.contains(where: { $0.stream == stream && $0.chunk == chunk && $0.audio && !$0.audioComplete }) else {
+            completion("conflict"); return
+        }
+        if var cur = current, cur.audio, cur.stream == stream, cur.chunk == chunk, !cur.audioComplete {
+            guard frames.count + newFrames.count <= 8192 else { completion("resource_exhausted"); return }
+            frames.append(contentsOf: newFrames)
+            cur.audioComplete = finalAudio
+            if final { cur.final = true; streams[stream]?.closed = true }
+            current = cur
+            completion(nil)
+            feed(); ensureFeeding(for: cur)
+        } else if let idx = queue.firstIndex(where: { $0.stream == stream && $0.chunk == chunk && $0.audio && !$0.audioComplete }) {
+            guard queue[idx].pcm.count + newFrames.count <= 8192 else { completion("resource_exhausted"); return }
+            queue[idx].pcm.append(contentsOf: newFrames)
+            queue[idx].audioComplete = finalAudio
+            if final { queue[idx].final = true; streams[stream]?.closed = true }
+            completion(nil)
+        } else { completion("conflict") }
+    }
+    /// The stream will receive no more chunks. If everything already played, report it drained
+    /// immediately so the next (proactive) turn is not locked out.
+    public func closeStream(_ stream: String) {
+        streams[stream]?.closed = true
+        if let idx = queue.lastIndex(where: { $0.stream == stream }) {
+            queue[idx].final = true
+            if queue[idx].audio { queue[idx].audioComplete = true }
+        } else if current?.stream == stream {
+            current?.final = true
+            if current?.audio == true, current?.audioComplete == false { current?.audioComplete = true; feed() }
+        } else if activeStream == stream {
+            activeStream = nil; idleSince = nil
+            onStreamDrained?(stream)
+        }
     }
     public func stop() {
         let old = current; let waiting = queue
@@ -87,6 +155,12 @@ import FaceMac
                 }
             }
         }
+        if item.audio {
+            frames = item.pcm; offset = 0
+            feed()
+            ensureFeeding(for: item)
+            return
+        }
         let cancel = synthesis.synthesize(item.text) { [weak self] result in
             guard let self, current?.key == item.key else { return }
             switch result {
@@ -96,19 +170,26 @@ import FaceMac
                       pcm.reduce(0, { $0 + $1.samples.count }) <= 1_920_000 else { fail("resource_exhausted"); return }
                 frames = pcm; offset = 0
                 feed()
-                guard current?.key == item.key, offset < frames.count else { return }
-                feeding = Task { [weak self] in
-                    while !Task.isCancelled {
-                        try? await Task.sleep(for: .milliseconds(20))
-                        guard !Task.isCancelled, let self, self.current?.key == item.key else { return }
-                        self.session.speech.tick(); self.feed()
-                        if self.offset >= self.frames.count { return }
-                    }
-                }
+                ensureFeeding(for: item)
             }
         }
         // A synchronous failure/completion cannot leave a stale cancellation.
         if current?.key == item.key { cancelSynthesis = cancel }
+    }
+    /// Keep retrying unscheduled PCM after native drain (capacity bursts > 10 s).
+    private func ensureFeeding(for item: Item) {
+        guard feeding == nil, current?.key == item.key else { return }
+        guard offset < frames.count || (current?.audio == true && current?.audioComplete == false) else { return }
+        feeding = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(20))
+                guard !Task.isCancelled, let self, self.current?.key == item.key else { return }
+                self.session.speech.tick(); self.feed()
+                if self.offset >= self.frames.count, self.current?.audio != true || self.current?.audioComplete == true {
+                    self.feeding = nil; return
+                }
+            }
+        }
     }
     private func feed() {
         guard let current, let token else { return }
@@ -118,6 +199,8 @@ import FaceMac
             catch FacePlaybackError.capacity { return } // retry unchanged PCM after native drain
             catch { fail("unavailable"); return }
         }
+        // A streamed chunk finishes its sink token only once all of its audio arrived.
+        if current.audio && !current.audioComplete { return }
         do { try session.speech.finish(token: token) }
         catch { fail("unavailable") }
     }

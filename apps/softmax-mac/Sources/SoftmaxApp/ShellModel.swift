@@ -210,6 +210,8 @@ final class ShellModel: ObservableObject {
             || cues.isPlaying || drawingCues.isPlaying
     }
     var onTalkChange: (() -> Void)?
+    /// A hub-initiated (proactive) Face turn began: surface Babybear even when closed.
+    var onProactiveFaceActivity: (() -> Void)?
     /// Option/PTT key-down, before capture starts: show Babybear immediately.
     var onTalkWillStart: (() -> Void)?
     var routePermissions: (() -> Void)?
