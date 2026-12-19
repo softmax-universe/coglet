@@ -63,6 +63,67 @@ extension BearFaceRig {
         g.fill(ellipse(180 + s.hx * 0.5, 318, 96 * (1 - s.hy * 0.004), 12), with: .color(.black.opacity(0.35)))
     }
 
+    /// Fixed vector monograms: no platform font lookup or rasterizer enters the frame.
+    private static let badgeGlyphs: [String: [[CGPoint]]] = [
+        "A": [[P(0, 16), P(6, 0), P(12, 16)], [P(3, 9), P(9, 9)]],
+        "B": [[P(0, 16), P(0, 0), P(8, 0), P(12, 4), P(8, 8), P(0, 8)], [P(8, 8), P(12, 12), P(8, 16), P(0, 16)]],
+        "C": [[P(12, 1), P(3, 0), P(0, 4), P(0, 12), P(3, 16), P(12, 15)]],
+        "D": [[P(0, 16), P(0, 0), P(7, 0), P(12, 5), P(12, 11), P(7, 16), P(0, 16)]],
+        "E": [[P(12, 0), P(0, 0), P(0, 16), P(12, 16)], [P(0, 8), P(9, 8)]],
+        "F": [[P(12, 0), P(0, 0), P(0, 16)], [P(0, 8), P(9, 8)]],
+        "G": [[P(12, 2), P(3, 0), P(0, 4), P(0, 12), P(3, 16), P(12, 16), P(12, 8), P(7, 8)]],
+        "H": [[P(0, 0), P(0, 16)], [P(12, 0), P(12, 16)], [P(0, 8), P(12, 8)]],
+        "I": [[P(2, 0), P(10, 0)], [P(6, 0), P(6, 16)], [P(2, 16), P(10, 16)]],
+        "J": [[P(0, 0), P(12, 0), P(12, 12), P(9, 16), P(3, 16), P(0, 12)]],
+        "K": [[P(0, 0), P(0, 16)], [P(12, 0), P(0, 8), P(12, 16)]],
+        "L": [[P(0, 0), P(0, 16), P(12, 16)]],
+        "M": [[P(0, 16), P(0, 0), P(6, 8), P(12, 0), P(12, 16)]],
+        "N": [[P(0, 16), P(0, 0), P(12, 16), P(12, 0)]],
+        "O": [[P(3, 0), P(9, 0), P(12, 4), P(12, 12), P(9, 16), P(3, 16), P(0, 12), P(0, 4), P(3, 0)]],
+        "P": [[P(0, 16), P(0, 0), P(9, 0), P(12, 4), P(9, 8), P(0, 8)]],
+        "Q": [[P(3, 0), P(9, 0), P(12, 4), P(12, 12), P(9, 16), P(3, 16), P(0, 12), P(0, 4), P(3, 0)], [P(7, 11), P(13, 17)]],
+        "R": [[P(0, 16), P(0, 0), P(9, 0), P(12, 4), P(9, 8), P(0, 8)], [P(7, 8), P(12, 16)]],
+        "S": [[P(12, 1), P(3, 0), P(0, 4), P(3, 8), P(9, 8), P(12, 12), P(9, 16), P(0, 15)]],
+        "T": [[P(0, 0), P(12, 0)], [P(6, 0), P(6, 16)]],
+        "U": [[P(0, 0), P(0, 12), P(3, 16), P(9, 16), P(12, 12), P(12, 0)]],
+        "V": [[P(0, 0), P(6, 16), P(12, 0)]],
+        "W": [[P(0, 0), P(2, 16), P(6, 8), P(10, 16), P(12, 0)]],
+        "X": [[P(0, 0), P(12, 16)], [P(12, 0), P(0, 16)]],
+        "Y": [[P(0, 0), P(6, 8), P(12, 0)], [P(6, 8), P(6, 16)]],
+        "Z": [[P(0, 0), P(12, 0), P(0, 16), P(12, 16)]],
+    ]
+
+    /// `h` is already translated, rotated and scaled into the head's design space.
+    static func drawForeheadBadge(_ h: GraphicsContext, _ s: BearShot, _ badge: BearForeheadBadge) {
+        var g = h
+        g.translateBy(x: s.fxx(0), y: -62)
+        let disc = circle(0, 0, 18)
+        g.fill(disc, with: .color(c(0x181224, 0.88)))
+        g.stroke(disc, with: .color(c(0xf4f2f8)), lineWidth: 2.5)
+        guard let strokes = badgeGlyphs[badge.symbol] else { return }
+        var glyph = Path()
+        for points in strokes {
+            guard let first = points.first else { continue }
+            glyph.move(to: CGPoint(x: first.x - 6, y: first.y - 8))
+            for point in points.dropFirst() { glyph.addLine(to: CGPoint(x: point.x - 6, y: point.y - 8)) }
+        }
+        g.stroke(glyph, with: .color(c(0xf4f2f8)),
+                 style: StrokeStyle(lineWidth: 3.2, lineCap: .round, lineJoin: .round))
+    }
+
+    /// Conservative head-space projection of the Metal paw ellipsoid (32 x 26 design units).
+    /// Clip only the badge, not the pre-existing FX or props. Nil badges never enter this path.
+    private static func drawClayForeheadBadge(_ h: GraphicsContext, _ s: BearShot,
+                                              _ badge: BearForeheadBadge, tint: BearForm.Tint? = nil) {
+        var stage = h
+        if let tint { addTint(&stage, tint) }
+        if s.paw > 0.01 {
+            let paw = ellipse(s.fxx(s.pawX), 112 - 30 * s.paw + s.pawY, 32, 26)
+            stage.clip(to: paw, options: .inverse)
+        }
+        drawForeheadBadge(stage, s, badge)
+    }
+
     // MARK: - Plush frame
 
     /// Draws one Plush frame into `g`, with the 360x360 design space scaled to `size` points.
@@ -81,6 +142,7 @@ extension BearFaceRig {
             plushEar(h, s, -1); plushEar(h, s, 1)
             plushHead(h, s, ring: p.ring)
             plushFeatures(h, s)
+            if let badge = s.badge { drawForeheadBadge(h, s, badge) }
             for f in s.fx where !screenFX.contains(f) && localFX.contains(f) { v1Local(f, h, p) }
             plushPaw(h, s)
             drawFX2(g, s, p)
@@ -101,6 +163,7 @@ extension BearFaceRig {
         plushEar(h, s, -1); plushEar(h, s, 1)
         plushHead(h, s, ring: p.ring)
         plushFeatures(h, s)
+        if let badge = s.badge { drawForeheadBadge(h, s, badge) }
         h.drawBear(plan.frontOps())
         for f in s.fx where !screenFX.contains(f) && localFX.contains(f) { v1Local(f, h, p) }
         plushPaw(h, s)
@@ -132,6 +195,7 @@ extension BearFaceRig {
             h.translateBy(x: plushGeom.cx + s.hx, y: plushGeom.cy + s.hy)
             h.rotate(by: .radians(s.rot))
             h.scaleBy(x: s.scaleX, y: s.scaleY)
+            if let badge = s.badge { drawClayForeheadBadge(h, s, badge, tint: plan.form.tint) }
             h.drawBear(plan.frontOps())
             for f in s.fx where !screenFX.contains(f) && localFX.contains(f) { v1Local(f, h, p) }
             drawFX2(stage, s, p)
@@ -140,11 +204,12 @@ extension BearFaceRig {
             g.drawBear(plan.flagOps())
             return
         }
-        if s.fx.contains(where: { !screenFX.contains($0) && localFX.contains($0) }) {
+        if s.badge != nil || s.fx.contains(where: { !screenFX.contains($0) && localFX.contains($0) }) {
             var h = g
             h.translateBy(x: plushGeom.cx + s.hx, y: plushGeom.cy + s.hy)
             h.rotate(by: .radians(s.rot))
             h.scaleBy(x: s.scaleX, y: s.scaleY)
+            if let badge = s.badge { drawClayForeheadBadge(h, s, badge) }
             for f in s.fx where !screenFX.contains(f) && localFX.contains(f) { v1Local(f, h, p) }
         }
         drawFX2(g, s, p)

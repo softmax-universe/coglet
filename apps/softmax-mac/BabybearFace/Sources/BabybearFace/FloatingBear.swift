@@ -3,8 +3,14 @@ import SwiftUI
 public enum FloatingBearMode: String { case quiet, mic, think, reply, dead }
 
 
+private struct BearForeheadBadgeKey: EnvironmentKey { static let defaultValue: BearForeheadBadge? = nil }
+
 private struct FloatingFaceKey: EnvironmentKey { static let defaultValue: FloatingBearMode? = nil }
 extension EnvironmentValues {
+    public var bearForeheadBadge: BearForeheadBadge? {
+        get { self[BearForeheadBadgeKey.self] }
+        set { self[BearForeheadBadgeKey.self] = newValue }
+    }
     public var floatingFace: FloatingBearMode? {
         get { self[FloatingFaceKey.self] }
         set { self[FloatingFaceKey.self] = newValue }
@@ -113,6 +119,7 @@ private struct FloatingClock<Content: View>: View {
 }
 
 public struct FloatingBear: View {
+    public var badge: BearForeheadBadge? = nil
     public var expression: String
     public var intensity: Double = 1
     public var mouth: Double?
@@ -128,7 +135,8 @@ public struct FloatingBear: View {
     public init(expression: String, mouth: Double? = nil, beat: BearBeat? = nil, mode: FloatingBearMode,
                 level: Double = 0, renderer: BearRenderer = .automatic, still: Double? = nil,
                 library: BearLibrary = .shared, bars: Int = 0,
-                scene: BearScene? = nil, sceneLOD: BearSceneLOD = .full) {
+                scene: BearScene? = nil, sceneLOD: BearSceneLOD = .full, badge: BearForeheadBadge? = nil) {
+        self.badge = badge
         self.expression = expression; self.mouth = mouth; self.beat = beat; self.mode = mode; self.level = level
         self.renderer = renderer; self.still = still; self.library = library; self.bars = bars
         self.scene = scene; self.sceneLOD = sceneLOD
@@ -156,10 +164,10 @@ public struct FloatingBear: View {
     @ViewBuilder private var face: some View {
         if let still {
             BearFaceFrame(expression: beat?.name ?? expression, time: still, mouthLevel: mouth, library: library,
-                          renderer: renderer, scene: scene, sceneLOD: sceneLOD, intensity: intensity)
+                          renderer: renderer, scene: scene, sceneLOD: sceneLOD, intensity: intensity, badge: badge)
         } else {
             BearFaceView(expression: expression, mouthLevel: mouth, renderer: renderer, beat: beat,
-                         pokeable: false, scene: scene, sceneLOD: sceneLOD, intensity: intensity)
+                         pokeable: false, scene: scene, sceneLOD: sceneLOD, intensity: intensity, badge: badge)
         }
     }
 }
