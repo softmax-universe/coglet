@@ -120,8 +120,9 @@ impl Message {
                     && *seq < 4096
                     && pcm.len() <= 6400
                     && pcm.len() % 4 == 0
-                    && decode_base64_pcm_len(pcm)
-                        .is_some_and(|n| n <= MAX_AUDIO_BYTES && n % 2 == 0 && (n > 0 || (*seq > 0 && *final_audio)))
+                    && decode_base64_pcm_len(pcm).is_some_and(|n| {
+                        n <= MAX_AUDIO_BYTES && n % 2 == 0 && (n > 0 || (*seq > 0 && *final_audio))
+                    })
                     && (!*final_chunk || *final_audio)
             }
             Self::FaceMood {
@@ -151,8 +152,16 @@ pub fn encode_base64(bytes: &[u8]) -> String {
             | u32::from(*chunk.get(2).unwrap_or(&0));
         out.push(B64[(n >> 18) as usize & 63] as char);
         out.push(B64[(n >> 12) as usize & 63] as char);
-        out.push(if chunk.len() > 1 { B64[(n >> 6) as usize & 63] as char } else { '=' });
-        out.push(if chunk.len() > 2 { B64[n as usize & 63] as char } else { '=' });
+        out.push(if chunk.len() > 1 {
+            B64[(n >> 6) as usize & 63] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            B64[n as usize & 63] as char
+        } else {
+            '='
+        });
     }
     out
 }
@@ -277,7 +286,13 @@ impl Conversation {
         tokio::time::timeout(Duration::from_secs(3), async {
             let connection = endpoint.connect(addr, ALPN).await?;
             let (mut send, mut recv) = connection.open_bi().await?;
-            write(&mut send, &Message::Hello { versions: offer.clone() }).await?;
+            write(
+                &mut send,
+                &Message::Hello {
+                    versions: offer.clone(),
+                },
+            )
+            .await?;
             let version = match read(&mut recv).await? {
                 Message::Selected { version } if offer.contains(&version) => version,
                 _ => return Err("conversation negotiation refused".into()),
@@ -387,9 +402,17 @@ mod tests {
         assert!(!audio(0, &[], true, true).valid(), "empty seq 0");
         assert!(audio(1, &[], true, true).valid(), "empty terminator");
         assert!(!audio(1, &[], false, false).valid());
-        assert!(!audio(1, &[0; 2], false, true).valid(), "final_chunk needs final_audio");
+        assert!(
+            !audio(1, &[0; 2], false, true).valid(),
+            "final_chunk needs final_audio"
+        );
         assert!(!audio(4096, &[0; 2], false, false).valid());
-        assert!(Message::TurnDone { turn_id: "t".into() }.valid());
+        assert!(
+            Message::TurnDone {
+                turn_id: "t".into()
+            }
+            .valid()
+        );
         assert!(!Message::TurnDone { turn_id: "".into() }.valid());
         assert!(Message::Selected { version: 2 }.valid());
         assert!(!Message::Selected { version: 3 }.valid());

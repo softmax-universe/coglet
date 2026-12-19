@@ -7,7 +7,7 @@
 //! generation-fenced sessions) -> [`FacePresenceHost`] (standalone loopback QUIC
 //! endpoint). A `Kernel` host mounts `conversation::ALPN` on its own endpoint and
 //! calls [`FacePresenceService::serve_connection`].
-use crate::{Error, Kernel, Store, presence::PresenceConfig, presence::PresenceMember};
+use crate::{Error, Store};
 use coglet_llm::pcm_synthesizer::{PcmSynthesizer, PcmSynthesizerConfig};
 use coglet_proto::conversation::{
     self, Message, Mood, Source, VERSION_V2, conversation_transport_config, encode_base64,
@@ -16,7 +16,6 @@ use iroh::{
     Endpoint, EndpointId, SecretKey,
     endpoint::{Connection, presets},
 };
-use serde_json::json;
 use std::{
     collections::HashMap,
     future::Future,
@@ -118,7 +117,7 @@ pub trait PresenceBackend: Send + Sync {
     fn subscribe(&self) -> watch::Receiver<FacePresenceSnapshot>;
 }
 
-fn random16() -> [u8; 16] {
+pub(super) fn random16() -> [u8; 16] {
     let mut out = [0u8; 16];
     out.copy_from_slice(&SecretKey::generate().to_bytes()[..16]);
     out
@@ -138,265 +137,8 @@ fn uuid_v4() -> String {
     )
 }
 
-/// Store-level logic shared by both backends; always runs inside a blocking task.
-struct Core {
-    cogent: String,
-    attention: String,
-    face: String,
-    drain_local_outbox: bool,
-    tx: watch::Sender<FacePresenceSnapshot>,
-}
-impl Core {
-    fn new(cogent: String, face: String, drain_local_outbox: bool) -> Self {
-        let attention = DEFAULT_ATTENTION_COGLET_ID.to_owned();
-        let initial = FacePresenceSnapshot {
-            cogent: cogent.clone(),
-            attention: attention.clone(),
-            present: Vec::new(),
-            limit: 0,
-            revision: 0,
-            face_present: false,
-        };
-        Self {
-            cogent,
-            attention,
-            face,
-            drain_local_outbox,
-            tx: watch::channel(initial).0,
-        }
-    }
-    fn read(&self, store: &Store) -> std::result::Result<FacePresenceSnapshot, Error> {
-        let v = store.presence_get(&json!({"cogent": self.cogent}), &self.cogent, None)?;
-        let present: Vec<String> = v["present"]
-            .as_array()
-            .ok_or(Error::Invalid)?
-            .iter()
-            .filter_map(|x| x.as_str().map(str::to_owned))
-            .collect();
-        Ok(FacePresenceSnapshot {
-            cogent: self.cogent.clone(),
-            attention: v["attention"].as_str().ok_or(Error::Invalid)?.to_owned(),
-            face_present: present.contains(&self.face),
-            present,
-            limit: u8::try_from(v["limit"].as_u64().ok_or(Error::Invalid)?)
-                .map_err(|_| Error::Invalid)?,
-            revision: v["revision"].as_u64().ok_or(Error::Invalid)?,
-        })
-    }
-    fn drain(&self, store: &mut Store) -> std::result::Result<(), Error> {
-        if self.drain_local_outbox {
-            for entry in store.presence_pending_outbox(&self.cogent)? {
-                store.presence_ack_outbox(&entry.id)?;
-            }
-        }
-        Ok(())
-    }
-    fn init(
-        &self,
-        store: &mut Store,
-        device: EndpointId,
-    ) -> std::result::Result<FacePresenceSnapshot, Error> {
-        let device = device.to_string();
-        let members = [
-            PresenceMember {
-                coglet: self.attention.clone(),
-                device: store_device_of_attention(&self.cogent),
-            },
-            PresenceMember {
-                coglet: self.face.clone(),
-                device: device.clone(),
-            },
-        ];
-        match store.presence_init_cogent(
-            &self.cogent,
-            &self.attention,
-            &self.cogent,
-            &members,
-            PresenceConfig::default(),
-        ) {
-            Ok(_) => {}
-            Err(Error::Conflict(_)) => {
-                store.presence_upsert_member(&self.cogent, &self.face, &device)?;
-                store.presence_grant(&self.cogent, &self.cogent, None, "presence.get")?;
-                store.presence_grant(&self.cogent, &self.cogent, None, "presence.set")?;
-            }
-            Err(e) => return Err(e),
-        }
-        self.drain(store)?;
-        // No live session exists yet: a leftover entry is stale.
-        if self.read(store)?.face_present {
-            return self.transition(store, false, "stale face cleared");
-        }
-        let snap = self.read(store)?;
-        self.tx.send_replace(snap.clone());
-        Ok(snap)
-    }
-    fn transition(
-        &self,
-        store: &mut Store,
-        present: bool,
-        reason: &str,
-    ) -> std::result::Result<FacePresenceSnapshot, Error> {
-        self.drain(store)?;
-        let mut last = Error::Invalid;
-        for _ in 0..4 {
-            let current = self.read(store)?;
-            if current.face_present == present {
-                self.tx.send_replace(current.clone());
-                return Ok(current);
-            }
-            let (add, remove) = if present {
-                (vec![self.face.clone()], vec![])
-            } else {
-                (vec![], vec![self.face.clone()])
-            };
-            let correlation = hex::encode(random16());
-            match store.presence_set(
-                &correlation,
-                &json!({"cogent": self.cogent, "base": current.revision,
-                        "add": add, "remove": remove, "reason": reason}),
-                &self.cogent,
-                None,
-            ) {
-                Ok(_) => {
-                    self.drain(store)?;
-                    let snap = self.read(store)?;
-                    self.tx.send_replace(snap.clone());
-                    return Ok(snap);
-                }
-                Err(e @ Error::Conflict(_)) => last = e,
-                Err(e) => return Err(e),
-            }
-        }
-        Err(last)
-    }
-}
-/// Standalone hosts own the attention coglet's device identity: itself.
-fn store_device_of_attention(cogent: &str) -> String {
-    cogent.trim_start_matches("hub:").to_owned()
-}
-
-/// Standalone `Store` backend: no router outbox dispatcher exists, so every
-/// transition drains and acknowledges its own local outbox.
-pub struct StorePresenceBackend {
-    core: Arc<Core>,
-    store: Arc<Mutex<Store>>,
-}
-impl StorePresenceBackend {
-    pub fn new(store: Store, host: EndpointId, face_coglet: &str) -> Self {
-        Self {
-            core: Arc::new(Core::new(format!("hub:{host}"), face_coglet.to_owned(), true)),
-            store: Arc::new(Mutex::new(store)),
-        }
-    }
-}
-impl PresenceBackend for StorePresenceBackend {
-    fn init_or_upsert_face(
-        &self,
-        paired_device: EndpointId,
-    ) -> BoxFuture<'_, Result<FacePresenceSnapshot>> {
-        let (core, store) = (self.core.clone(), self.store.clone());
-        Box::pin(async move {
-            blocking(move || {
-                let mut s = store.lock().map_err(|_| Error::Denied)?;
-                core.init(&mut s, paired_device)
-            })
-            .await
-        })
-    }
-    fn set_face_present(
-        &self,
-        present: bool,
-        reason: &str,
-    ) -> BoxFuture<'_, Result<FacePresenceSnapshot>> {
-        let (core, store, reason) = (self.core.clone(), self.store.clone(), reason.to_owned());
-        Box::pin(async move {
-            blocking(move || {
-                let mut s = store.lock().map_err(|_| Error::Denied)?;
-                core.transition(&mut s, present, &reason)
-            })
-            .await
-        })
-    }
-    fn get_snapshot(&self) -> FacePresenceSnapshot {
-        self.core.tx.borrow().clone()
-    }
-    fn subscribe(&self) -> watch::Receiver<FacePresenceSnapshot> {
-        self.core.tx.subscribe()
-    }
-}
-
-/// Shared `Kernel` backend: leaves `presence_outbox` for the router's dispatcher so
-/// `presence.check_in`, `presence.request` and remote `presence.changed` still flow.
-pub struct KernelPresenceBackend {
-    core: Arc<Core>,
-    kernel: Kernel,
-}
-impl KernelPresenceBackend {
-    pub fn new(kernel: Kernel, face_coglet: &str) -> Result<Self> {
-        let hub = kernel
-            .state
-            .lock()
-            .map_err(|_| FacePresenceError::Presence(Error::Denied))?
-            .hub;
-        Ok(Self {
-            core: Arc::new(Core::new(format!("hub:{hub}"), face_coglet.to_owned(), false)),
-            kernel,
-        })
-    }
-    pub fn cogent_id(&self) -> &str {
-        &self.core.cogent
-    }
-    async fn run<T: Send + 'static>(
-        &self,
-        f: impl FnOnce(&Core, &mut Store) -> std::result::Result<T, Error> + Send + 'static,
-    ) -> Result<T> {
-        let permit = self
-            .kernel
-            .blocking
-            .clone()
-            .acquire_owned()
-            .await
-            .map_err(|_| FacePresenceError::Closed)?;
-        let (core, state) = (self.core.clone(), self.kernel.state.clone());
-        blocking(move || {
-            let _permit = permit;
-            let mut s = state.lock().map_err(|_| Error::Denied)?;
-            f(&core, &mut s.store)
-        })
-        .await
-    }
-}
-impl PresenceBackend for KernelPresenceBackend {
-    fn init_or_upsert_face(
-        &self,
-        paired_device: EndpointId,
-    ) -> BoxFuture<'_, Result<FacePresenceSnapshot>> {
-        Box::pin(self.run(move |c, s| c.init(s, paired_device)))
-    }
-    fn set_face_present(
-        &self,
-        present: bool,
-        reason: &str,
-    ) -> BoxFuture<'_, Result<FacePresenceSnapshot>> {
-        let reason = reason.to_owned();
-        Box::pin(self.run(move |c, s| c.transition(s, present, &reason)))
-    }
-    fn get_snapshot(&self) -> FacePresenceSnapshot {
-        self.core.tx.borrow().clone()
-    }
-    fn subscribe(&self) -> watch::Receiver<FacePresenceSnapshot> {
-        self.core.tx.subscribe()
-    }
-}
-async fn blocking<T: Send + 'static>(
-    f: impl FnOnce() -> std::result::Result<T, Error> + Send + 'static,
-) -> Result<T> {
-    tokio::task::spawn_blocking(f)
-        .await
-        .map_err(|_| FacePresenceError::Closed)?
-        .map_err(Into::into)
-}
+mod backend;
+pub use backend::{KernelPresenceBackend, StorePresenceBackend};
 
 /// Platform TTS wiring. `secrets` is resolved on a blocking thread.
 #[derive(Clone)]
@@ -591,7 +333,11 @@ impl FacePresenceService {
                 }
                 turns.clear();
             }
-            if let Ok(snap) = sh.backend.set_face_present(false, "face disconnected").await {
+            if let Ok(snap) = sh
+                .backend
+                .set_face_present(false, "face disconnected")
+                .await
+            {
                 let _ = sh.changed.send(snap);
             }
         }
@@ -653,7 +399,18 @@ impl FaceHandle {
         let mut stats = AudioStats::default();
         let spoke = match (&self.shared.tts, version >= VERSION_V2) {
             (Some(tts), true) => {
-                match stream_audio(tts, &writer, turn_id, chunk, text, final_chunk, &mut cancel, &mut stats).await {
+                match stream_audio(
+                    tts,
+                    &writer,
+                    turn_id,
+                    chunk,
+                    text,
+                    final_chunk,
+                    &mut cancel,
+                    &mut stats,
+                )
+                .await
+                {
                     Ok(done) => done,
                     // Only a failure before the first audio frame may fall back.
                     Err(e) if stats.frames == 0 => {
@@ -709,7 +466,13 @@ impl FaceHandle {
             .and_then(|mut t| t.remove(turn_id))
             .is_some_and(|t| t.chunks_emitted > 0 || t.mood_emitted);
         if spoke {
-            send(&writer, Message::TurnDone { turn_id: turn_id.to_owned() }).await?;
+            send(
+                &writer,
+                Message::TurnDone {
+                    turn_id: turn_id.to_owned(),
+                },
+            )
+            .await?;
         }
         Ok(spoke)
     }
@@ -723,7 +486,13 @@ impl FaceHandle {
                 turn.cancel.send_replace(true);
             }
         }
-        send(&writer, Message::ConversationError { turn_id: turn_id.to_owned() }).await?;
+        send(
+            &writer,
+            Message::ConversationError {
+                turn_id: turn_id.to_owned(),
+            },
+        )
+        .await?;
         Ok(true)
     }
 
@@ -740,7 +509,18 @@ impl FaceHandle {
         let mut fallback_text = true;
         let result: Result<()> = async {
             if let (Some(tts), true) = (&self.shared.tts, version >= VERSION_V2) {
-                match stream_audio(tts, &writer, &turn_id, 0, text, true, &mut cancel, &mut stats).await {
+                match stream_audio(
+                    tts,
+                    &writer,
+                    &turn_id,
+                    0,
+                    text,
+                    true,
+                    &mut cancel,
+                    &mut stats,
+                )
+                .await
+                {
                     Ok(_) => {
                         fallback_text = false;
                         return Ok(());
@@ -754,7 +534,13 @@ impl FaceHandle {
         .await;
         let outcome = async {
             result?;
-            send(&writer, Message::TurnDone { turn_id: turn_id.clone() }).await?;
+            send(
+                &writer,
+                Message::TurnDone {
+                    turn_id: turn_id.clone(),
+                },
+            )
+            .await?;
             // A busy device rejects the proactive turn with an immediate cancel.
             match tokio::time::timeout(PROBE_REJECTION_WINDOW, cancel.wait_for(|c| *c)).await {
                 Ok(_) => Err(FacePresenceError::Busy),
@@ -783,7 +569,10 @@ struct AudioStats {
     bytes: usize,
 }
 async fn send(writer: &mpsc::Sender<Message>, message: Message) -> Result<()> {
-    writer.send(message).await.map_err(|_| FacePresenceError::Closed)
+    writer
+        .send(message)
+        .await
+        .map_err(|_| FacePresenceError::Closed)
 }
 async fn send_text(
     writer: &mpsc::Sender<Message>,
@@ -822,12 +611,11 @@ async fn stream_audio(
     let secrets = tts.secrets.clone();
     let owned = text.to_owned();
     // Credential lookup may block on broker IPC.
-    let request = tokio::task::spawn_blocking(move || {
-        synth.request(&mut |name: &str| secrets(name), &owned)
-    })
-    .await
-    .map_err(|_| FacePresenceError::Closed)?
-    .map_err(FacePresenceError::Speech)?;
+    let request =
+        tokio::task::spawn_blocking(move || synth.request(&mut |name: &str| secrets(name), &owned))
+            .await
+            .map_err(|_| FacePresenceError::Closed)?
+            .map_err(FacePresenceError::Speech)?;
     let mut stream = tokio::select! {
         r = request => r.map_err(FacePresenceError::Speech)?,
         _ = cancel.wait_for(|c| *c) => return Ok(false),
@@ -844,7 +632,11 @@ async fn stream_audio(
     let mut buf: Vec<u8> = Vec::new();
     let mut eof = false;
     while !eof {
-        let want = if seq == 0 { COALESCE_MAX } else { COALESCE_MAX - buf.len() };
+        let want = if seq == 0 {
+            COALESCE_MAX
+        } else {
+            COALESCE_MAX - buf.len()
+        };
         let read = stream.next_chunk(want.max(2));
         let next = if buf.is_empty() {
             tokio::select! {
@@ -905,7 +697,9 @@ impl FacePresenceHost {
     pub async fn bind(config: FacePresenceConfig) -> Result<Self> {
         let setup = |e: &dyn std::fmt::Display| FacePresenceError::Setup(e.to_string());
         if !config.bind_addr.ip().is_loopback() {
-            return Err(FacePresenceError::Setup("bind address must be loopback".into()));
+            return Err(FacePresenceError::Setup(
+                "bind address must be loopback".into(),
+            ));
         }
         let endpoint = Endpoint::builder(presets::Minimal)
             .secret_key(config.secret_key)
@@ -1002,7 +796,9 @@ pub fn load_or_create_identity(path: &Path) -> Result<SecretKey> {
     match fs::symlink_metadata(path) {
         Ok(_) => {
             if !private(path).map_err(|e| setup(&e))? {
-                return Err(FacePresenceError::Setup("identity must be a private regular file".into()));
+                return Err(FacePresenceError::Setup(
+                    "identity must be a private regular file".into(),
+                ));
             }
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -1025,7 +821,9 @@ pub fn load_or_create_identity(path: &Path) -> Result<SecretKey> {
         Err(e) => return Err(setup(&e)),
     }
     if !private(path).map_err(|e| setup(&e))? {
-        return Err(FacePresenceError::Setup("identity must be a private regular file".into()));
+        return Err(FacePresenceError::Setup(
+            "identity must be a private regular file".into(),
+        ));
     }
     let bytes: [u8; 32] = hex::decode(fs::read_to_string(path).map_err(|e| setup(&e))?.trim())
         .map_err(|e| setup(&e))?

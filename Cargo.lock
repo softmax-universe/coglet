@@ -3801,8 +3801,6 @@ dependencies = [
  "coglet-proto",
  "hex",
  "iroh",
- "reqwest",
- "rustls",
  "serde",
  "serde_json",
  "tempfile",

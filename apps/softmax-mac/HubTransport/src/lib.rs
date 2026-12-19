@@ -9,13 +9,13 @@ use iroh::{
 };
 use serde_json::json;
 use std::time::Duration;
-pub mod companion;
 pub mod conversation;
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 pub async fn endpoint(key: SecretKey) -> Result<Endpoint> {
     Ok(Endpoint::builder(presets::N0)
         .secret_key(key)
+        .transport_config(coglet_proto::conversation::conversation_transport_config()?)
         .bind()
         .await?)
 }

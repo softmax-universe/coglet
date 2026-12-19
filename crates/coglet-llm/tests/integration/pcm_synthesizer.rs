@@ -36,7 +36,11 @@ async fn fixture(
         let text = String::from_utf8(head.clone()).unwrap();
         let len: usize = text
             .lines()
-            .find_map(|l| l.to_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse().unwrap()))
+            .find_map(|l| {
+                l.to_lowercase()
+                    .strip_prefix("content-length:")
+                    .map(|v| v.trim().parse().unwrap())
+            })
             .unwrap_or(0);
         let mut body = vec![0; len];
         s.read_exact(&mut body).await.unwrap();
@@ -46,7 +50,9 @@ async fn fixture(
             .await;
         for (bytes, delay) in pieces {
             tokio::time::sleep(delay).await;
-            let _ = s.write_all(format!("{:x}\r\n", bytes.len()).as_bytes()).await;
+            let _ = s
+                .write_all(format!("{:x}\r\n", bytes.len()).as_bytes())
+                .await;
             let _ = s.write_all(&bytes).await;
             let _ = s.write_all(b"\r\n").await;
             let _ = s.flush().await;
@@ -69,7 +75,11 @@ async fn streams_aligned_chunks_and_sends_exact_request() {
     ];
     let (endpoint, request) = fixture(200, pieces, false).await;
     let synth = PcmSynthesizer::new(config(endpoint)).unwrap();
-    let mut stream = synth.request(&mut key, "hello there").unwrap().await.unwrap();
+    let mut stream = synth
+        .request(&mut key, "hello there")
+        .unwrap()
+        .await
+        .unwrap();
     let mut all = Vec::new();
     while let Some(chunk) = stream.next_chunk(4).await.unwrap() {
         assert!(!chunk.is_empty() && chunk.len() % 2 == 0 && chunk.len() <= 4);
@@ -79,7 +89,13 @@ async fn streams_aligned_chunks_and_sends_exact_request() {
     let request = request.await.unwrap();
     assert!(request.starts_with("POST /v1/audio/speech HTTP/1.1"));
     assert!(request.contains("Bearer PRIVATE-FIXTURE-KEY"));
-    for field in ["\"model\":\"gpt-4o-mini-tts\"", "\"input\":\"hello there\"", "\"voice\":\"coral\"", "\"response_format\":\"pcm\"", "\"speed\":1.15"] {
+    for field in [
+        "\"model\":\"gpt-4o-mini-tts\"",
+        "\"input\":\"hello there\"",
+        "\"voice\":\"coral\"",
+        "\"response_format\":\"pcm\"",
+        "\"speed\":1.15",
+    ] {
         assert!(request.contains(field), "missing {field}: {request}");
     }
 }
@@ -96,7 +112,12 @@ async fn trailing_odd_byte_at_eof_is_an_error() {
 #[tokio::test]
 async fn refusals_are_redacted_single_attempts() {
     for status in [302, 401, 403, 429, 500] {
-        let (endpoint, _) = fixture(status, vec![(b"PRIVATE-FIXTURE-KEY".to_vec(), Duration::ZERO)], false).await;
+        let (endpoint, _) = fixture(
+            status,
+            vec![(b"PRIVATE-FIXTURE-KEY".to_vec(), Duration::ZERO)],
+            false,
+        )
+        .await;
         let synth = PcmSynthesizer::new(config(endpoint)).unwrap();
         let err = match synth.request(&mut key, "x").unwrap().await {
             Err(e) => e,
@@ -113,13 +134,21 @@ async fn first_sample_timeout_and_empty_stream_fail() {
     assert!(synth.request(&mut key, "x").unwrap().await.is_err());
     let (endpoint, _) = fixture(200, vec![(vec![1], Duration::ZERO)], false).await;
     let synth = PcmSynthesizer::new(config(endpoint)).unwrap();
-    assert!(synth.request(&mut key, "x").unwrap().await.is_err(), "one byte is not a sample");
+    assert!(
+        synth.request(&mut key, "x").unwrap().await.is_err(),
+        "one byte is not a sample"
+    );
 }
 
 #[tokio::test]
 async fn stream_ceiling_is_enforced() {
     let big = vec![0u8; MAX_PCM_STREAM_BYTES / 2 + 2];
-    let (endpoint, _) = fixture(200, vec![(big.clone(), Duration::ZERO), (big, Duration::ZERO)], false).await;
+    let (endpoint, _) = fixture(
+        200,
+        vec![(big.clone(), Duration::ZERO), (big, Duration::ZERO)],
+        false,
+    )
+    .await;
     let synth = PcmSynthesizer::new(config(endpoint)).unwrap();
     let mut stream = synth.request(&mut key, "x").unwrap().await.unwrap();
     let mut failed = false;
@@ -145,7 +174,11 @@ async fn invalid_input_never_touches_the_network_or_secret() {
         Ok("k".to_owned())
     };
     assert!(synth.request(&mut spy, "   ").is_err());
-    assert!(synth.request(&mut spy, &"a".repeat(MAX_TTS_TEXT_BYTES + 1)).is_err());
+    assert!(
+        synth
+            .request(&mut spy, &"a".repeat(MAX_TTS_TEXT_BYTES + 1))
+            .is_err()
+    );
     assert!(!asked);
     for url in [
         "http://localhost:80/x",

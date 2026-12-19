@@ -51,7 +51,8 @@ impl PcmSynthesizerConfig {
 }
 
 /// Pending request; resolves once at least one complete sample arrived.
-pub type PcmRequest = std::pin::Pin<Box<dyn Future<Output = Result<PcmAudioStream>> + Send + 'static>>;
+pub type PcmRequest =
+    std::pin::Pin<Box<dyn Future<Output = Result<PcmAudioStream>> + Send + 'static>>;
 
 pub struct PcmSynthesizer {
     config: PcmSynthesizerConfig,
@@ -119,11 +120,7 @@ impl PcmSynthesizer {
     /// Validate input and resolve the credential synchronously, then return the
     /// request future. The future resolves once at least one complete sample arrived.
     /// A timeout may already have incurred spend: callers must not blindly retry.
-    pub fn request(
-        &self,
-        secrets: &mut impl SecretStore,
-        text: &str,
-    ) -> Result<PcmRequest> {
+    pub fn request(&self, secrets: &mut impl SecretStore, text: &str) -> Result<PcmRequest> {
         if text.trim().is_empty() || text.len() > MAX_TTS_TEXT_BYTES {
             return Err("invalid tts text".into());
         }

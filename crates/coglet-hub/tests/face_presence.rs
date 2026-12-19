@@ -1,6 +1,8 @@
 use coglet_hub::face_presence::*;
 use coglet_llm::pcm_synthesizer::PcmSynthesizerConfig;
-use coglet_proto::conversation::{self, Conversation, Message, Mood, Source, VERSION_V2, decode_base64};
+use coglet_proto::conversation::{
+    self, Conversation, Message, Mood, Source, VERSION_V2, decode_base64,
+};
 use iroh::{Endpoint, SecretKey, endpoint::presets};
 use std::{sync::Arc, time::Duration};
 use tokio::{
@@ -28,7 +30,9 @@ async fn tts_server(total: usize) -> String {
     let url = format!("http://{}/v1/audio/speech", listener.local_addr().unwrap());
     tokio::spawn(async move {
         loop {
-            let Ok((mut s, _)) = listener.accept().await else { return };
+            let Ok((mut s, _)) = listener.accept().await else {
+                return;
+            };
             tokio::spawn(async move {
                 // Drain the request (headers + small JSON body).
                 let mut sink = [0u8; 4096];
@@ -58,7 +62,11 @@ fn tts(url: String) -> FaceTts {
     FaceTts::new(c, Arc::new(|_| Ok("FIXTURE-KEY".to_owned()))).unwrap()
 }
 
-async fn host(dir: &std::path::Path, paired: iroh::EndpointId, tts: Option<FaceTts>) -> FacePresenceHost {
+async fn host(
+    dir: &std::path::Path,
+    paired: iroh::EndpointId,
+    tts: Option<FaceTts>,
+) -> FacePresenceHost {
     FacePresenceHost::bind(FacePresenceConfig {
         secret_key: load_or_create_identity(&dir.join("identity")).unwrap(),
         bind_addr: "127.0.0.1:0".parse().unwrap(),
@@ -74,9 +82,14 @@ async fn host(dir: &std::path::Path, paired: iroh::EndpointId, tts: Option<FaceT
 async fn connect(ep: &Endpoint, host: &FacePresenceHost, offer: &[u32]) -> Conversation {
     let addr = iroh::EndpointAddr::from_parts(
         host.endpoint().id(),
-        host.endpoint().addr().ip_addrs().map(|a| iroh::TransportAddr::Ip(*a)),
+        host.endpoint()
+            .addr()
+            .ip_addrs()
+            .map(|a| iroh::TransportAddr::Ip(*a)),
     );
-    Conversation::connect_offering(ep, addr, offer).await.unwrap()
+    Conversation::connect_offering(ep, addr, offer)
+        .await
+        .unwrap()
 }
 async fn wait_present(h: &FaceHandle, want: bool) {
     for _ in 0..100 {
@@ -95,7 +108,10 @@ async fn identity_is_private_and_stable() {
     let a = load_or_create_identity(&dir.path().join("id")).unwrap();
     let b = load_or_create_identity(&dir.path().join("id")).unwrap();
     assert_eq!(a.public(), b.public());
-    let mode = std::fs::metadata(dir.path().join("id")).unwrap().permissions().mode();
+    let mode = std::fs::metadata(dir.path().join("id"))
+        .unwrap()
+        .permissions()
+        .mode();
     assert_eq!(mode & 0o777, 0o600);
 }
 
@@ -103,7 +119,12 @@ async fn identity_is_private_and_stable() {
 async fn presence_follows_connection_and_probe_streams_pcm() {
     let dir = tempfile::tempdir().unwrap();
     let (dev, key) = device().await;
-    let host = host(dir.path(), key.public(), Some(tts(tts_server(12_000).await))).await;
+    let host = host(
+        dir.path(),
+        key.public(),
+        Some(tts(tts_server(12_000).await)),
+    )
+    .await;
     let handle = host.handle();
     assert!(!handle.is_face_present());
     assert!(matches!(
@@ -124,8 +145,19 @@ async fn presence_follows_connection_and_probe_streams_pcm() {
     });
     let (mut pcm, mut seqs, mut last_final) = (0usize, vec![], false);
     let turn = loop {
-        match tokio::time::timeout(Duration::from_secs(5), conv.next()).await.unwrap().unwrap() {
-            Message::SpeechAudio { turn_id, chunk, seq, pcm: b64, final_audio, final_chunk } => {
+        match tokio::time::timeout(Duration::from_secs(5), conv.next())
+            .await
+            .unwrap()
+            .unwrap()
+        {
+            Message::SpeechAudio {
+                turn_id,
+                chunk,
+                seq,
+                pcm: b64,
+                final_audio,
+                final_chunk,
+            } => {
                 assert_eq!(chunk, 0);
                 let bytes = decode_base64(&b64).unwrap();
                 assert!(bytes.len() % 2 == 0 && bytes.len() <= 4800);
@@ -150,7 +182,11 @@ async fn presence_follows_connection_and_probe_streams_pcm() {
     // Inbound turn reaches the host runtime.
     conversation::write(
         &mut conv.send,
-        &Message::ConversationTurn { text: "hi".into(), turn_id: "11111111-1111-4111-8111-111111111111".into(), source: Source::Text },
+        &Message::ConversationTurn {
+            text: "hi".into(),
+            turn_id: "11111111-1111-4111-8111-111111111111".into(),
+            source: Source::Text,
+        },
     )
     .await
     .unwrap();
@@ -173,21 +209,43 @@ async fn busy_device_rejects_probe_and_v1_falls_back_to_text() {
     let h = handle.clone();
     let probe = tokio::spawn(async move { h.probe_tts("hi v1").await });
     let id = match conv.next().await.unwrap() {
-        Message::SpeechReply { turn_id, text, final_chunk, .. } => {
+        Message::SpeechReply {
+            turn_id,
+            text,
+            final_chunk,
+            ..
+        } => {
             assert_eq!(text, "hi v1");
             assert!(final_chunk);
             turn_id
         }
         other => panic!("{other:?}"),
     };
-    assert!(matches!(conv.next().await.unwrap(), Message::TurnDone { .. }));
+    assert!(matches!(
+        conv.next().await.unwrap(),
+        Message::TurnDone { .. }
+    ));
     // Busy client cancels immediately after TurnDone.
-    conversation::write(&mut conv.send, &Message::ConversationCancel { turn_id: id }).await.unwrap();
+    conversation::write(&mut conv.send, &Message::ConversationCancel { turn_id: id })
+        .await
+        .unwrap();
     assert!(matches!(probe.await.unwrap(), Err(FacePresenceError::Busy)));
 
     // Speak/mood/finish for a normal turn.
     let tid = "22222222-2222-4222-8222-222222222222";
-    assert!(handle.mood(tid, Mood { name: "happy".into(), intensity: 500, duration_ms: 500 }).await.unwrap());
+    assert!(
+        handle
+            .mood(
+                tid,
+                Mood {
+                    name: "happy".into(),
+                    intensity: 500,
+                    duration_ms: 500
+                }
+            )
+            .await
+            .unwrap()
+    );
     assert!(handle.speak(tid, "ok", true).await.unwrap());
     assert!(handle.finish_turn(tid).await.unwrap());
     let mut kinds = vec![];
@@ -215,7 +273,10 @@ async fn reconnect_supersedes_without_clearing_presence() {
     wait_present(&handle, true).await;
     let second = connect(&dev, &host, &conversation::OFFER).await;
     tokio::time::sleep(Duration::from_millis(500)).await;
-    assert!(handle.is_face_present(), "old session cleanup must be fenced");
+    assert!(
+        handle.is_face_present(),
+        "old session cleanup must be fenced"
+    );
     drop(first);
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert!(handle.is_face_present());
@@ -239,7 +300,10 @@ async fn unpaired_device_is_refused() {
     let host = host(dir.path(), paired.public(), None).await;
     let addr = iroh::EndpointAddr::from_parts(
         host.endpoint().id(),
-        host.endpoint().addr().ip_addrs().map(|a| iroh::TransportAddr::Ip(*a)),
+        host.endpoint()
+            .addr()
+            .ip_addrs()
+            .map(|a| iroh::TransportAddr::Ip(*a)),
     );
     let _ = Conversation::connect_offering(&stranger, addr, &conversation::OFFER).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
