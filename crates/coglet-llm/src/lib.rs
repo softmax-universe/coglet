@@ -19,6 +19,7 @@ pub mod early_exit;
 pub mod http;
 pub mod inference_lease;
 mod policies;
+pub mod pcm_synthesizer;
 pub mod pool_http;
 pub mod realtime_token;
 pub mod recovery;
