@@ -39,7 +39,7 @@ def fake_publication(p, index):
     for name in ("operator_saga", "operator_saga.build.jsonl"):
         (root / name).write_text("synthetic parser control only")
     for control in check.M3_SEAM_TESTS | check.M3_ROLLBACK_TESTS | check.M3_REMAINING_TESTS:
-        (root / f"{control}.log").write_text(report({control}))
+        (root / f"{control}.log").write_text(report({f"operator_saga::{control}"}))
     for world, gate in check.M3_TESTS.items():
         target = root / world; target.mkdir()
         (target / pin).write_bytes(blob)
@@ -49,7 +49,7 @@ def fake_publication(p, index):
             dict.fromkeys(("request_sha256", "report_sha256", "archive_sha256"), pin)}}))
         for name in (("applied.json", "patch.json") if world == "gridbot" else ("rejected.json",)):
             (target / name).write_text("synthetic parser control only")
-        (root / f"{gate}.log").write_text(report({gate}))
+        (root / f"{gate}.log").write_text(report({f"operator_saga::{gate}"}))
     for mode in range(1, 5):
         target = root / f"rollback-{mode}"; target.mkdir()
         for name in ("stable", "threshold", "final", "native-A", "native-B"):
