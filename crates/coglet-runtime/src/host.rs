@@ -24,9 +24,13 @@ pub struct StepHost {
     grants: Value,
     host_limit: u64,
     host_used: u64,
-    diagnostic_bytes: u64,
+    pub(crate) diagnostic_bytes: u64,
     pub(crate) contract_profile: ContractProfile,
 }
+/// Retained call diagnostics are bounded independently of the (much larger)
+/// host-boundary transfer budget so aborted records stay WAL-admissible.
+pub(crate) const MAX_CALL_DIAGNOSTIC_BYTES: u64 = 4 * 1024 * 1024;
+
 impl StepHost {
     pub(crate) fn new(
         files: Snapshot,
@@ -150,7 +154,16 @@ impl StepHost {
         let next = self
             .diagnostic_bytes
             .saturating_add(crate::cbor_size(&call)? as u64);
-        if next > self.host_limit.saturating_mul(4) {
+        // The retained calls array adds a CBOR header (<= 9 bytes) to the row
+        // bytes, so a capped guest reserves it. Guests with host_bytes <= 1 MiB
+        // keep the historical 4 * host_bytes cap unchanged.
+        let cap = self.host_limit.saturating_mul(4);
+        let cap = if cap > MAX_CALL_DIAGNOSTIC_BYTES {
+            MAX_CALL_DIAGNOSTIC_BYTES - 9
+        } else {
+            cap
+        };
+        if next > cap {
             return Err("resource_exhausted: host call diagnostics".into());
         }
         self.diagnostic_bytes = next;

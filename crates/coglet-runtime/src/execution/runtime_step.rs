@@ -214,6 +214,21 @@ impl Runtime {
                 }
             }
         }
+        if !database_version(&inputs["version"])
+            && report.failure.is_none()
+            && inbox_admission::step_host_growth(&input, &host)?
+                > inbox_admission::MAX_HOST_RECORD_RESERVE
+        {
+            host.log_stream.clear();
+            report.failure = Some(json!({
+                "kind": "host_bytes",
+                "error": {
+                    "code": "resource_exhausted",
+                    "message": "step materialized output exceeds WAL record reserve",
+                    "retryable": false
+                }
+            }));
+        }
         let committed = report.failure.is_none();
         let output = if committed {
             host.files.clone()

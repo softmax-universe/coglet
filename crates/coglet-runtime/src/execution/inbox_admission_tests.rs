@@ -1,3 +1,4 @@
+use super::inbox_admission::cbor_files_size;
 use super::*;
 
 fn setup() -> Value {
@@ -42,9 +43,52 @@ impl Engine for RejectedCalls {
     }
 }
 
+struct OversizedWrite;
+impl Engine for OversizedWrite {
+    fn execute(&mut self, _: &Value, host: &mut StepHost) -> Result<EngineReport> {
+        host.guest_write("/data/oversized", &vec![0xa5; 9 * 1024 * 1024])?;
+        Ok(EngineReport {
+            usage: json!({"compute":1,"memory_pages":1,"host_bytes":0,"wall_time_us":1}),
+            failure: None,
+        })
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Mode {
+    Commit,
+    Rejected,
+    Oversized,
+}
+
 fn burst(receiver: bool, rejected: bool) {
+    let mode = if rejected {
+        Mode::Rejected
+    } else {
+        Mode::Commit
+    };
+    burst_with(receiver, mode, 65_536, 0);
+}
+
+fn burst_with(receiver: bool, mode: Mode, host_bytes: u64, wasm_hex_len: usize) {
+    let rejected = mode == Mode::Rejected;
     let mut setup = setup();
     setup["manifest"]["budgets"]["max_events"] = json!(512);
+    setup["manifest"]["budgets"]["host_bytes"] = json!(host_bytes);
+    if wasm_hex_len > 0 {
+        let wasm_hex = "ab".repeat(wasm_hex_len / 2);
+        let raw = hex::decode(
+            setup["initial_files"]["/code/build/provenance.cbor"]
+                .as_str()
+                .unwrap(),
+        )
+        .unwrap();
+        let mut provenance = crate::profile_codec::decode_build_record(&raw).unwrap();
+        provenance["rewritten_sha256"] = json!(digest(&hex::decode(&wasm_hex).unwrap()));
+        setup["initial_files"]["/code/build/provenance.cbor"] =
+            json!(hex::encode(cbor(&provenance).unwrap()));
+        setup["initial_files"]["/code/bin/step.wasm"] = json!(wasm_hex);
+    }
     let dir = tempfile::tempdir().unwrap();
     let mut service = RuntimeService::open(&dir.path().join("state.wal"), &setup, 512).unwrap();
     let mut accepted = 0;
@@ -74,8 +118,11 @@ fn burst(receiver: bool, rejected: bool) {
         .unwrap();
     let mut context = setup["inputs"].clone();
     context["budgets"]["max_events"] = json!(512);
+    context["budgets"]["host_bytes"] = json!(host_bytes);
     let result = if rejected {
         service.run_next(&context, &mut RejectedCalls)
+    } else if mode == Mode::Oversized {
+        service.run_next(&context, &mut OversizedWrite)
     } else {
         service.run_next(
             &context,
@@ -86,10 +133,20 @@ fn burst(receiver: bool, rejected: bool) {
     .unwrap();
     assert_eq!(
         result["journal"]["status"],
-        if rejected { "aborted" } else { "committed" }
+        if mode == Mode::Commit {
+            "committed"
+        } else {
+            "aborted"
+        }
     );
     if rejected {
-        assert!(!result["journal"]["calls"].as_array().unwrap().is_empty());
+        let calls = &result["journal"]["calls"];
+        assert!(!calls.as_array().unwrap().is_empty());
+        assert!(crate::cbor_size(calls).unwrap() <= 4 * 1024 * 1024);
+    }
+    if mode == Mode::Oversized {
+        assert_eq!(result["journal"]["failure"]["kind"], "host_bytes");
+        assert!(result["journal"]["output_files"] == result["journal"]["input_files"]);
     }
     assert_eq!(
         result["journal"]["events"].as_array().unwrap().len(),
@@ -223,4 +280,48 @@ fn pending_surface_outcome_consumes_reserved_capacity() {
     );
     assert!(service.state.runtime.pending_actions.is_empty());
     assert!(service.state.runtime.unresolved_attempt.is_none());
+}
+
+#[test]
+fn cbor_files_size_matches_cbor_encoding_at_header_thresholds() {
+    for len in [0usize, 23, 24, 255, 256, 65_535, 65_536] {
+        let files = BTreeMap::from([("k".repeat(len.max(1)), "0".repeat(len))]);
+        assert_eq!(
+            cbor_files_size(&files),
+            crate::cbor_size(&json!(files)).unwrap(),
+            "{len}"
+        );
+    }
+    let many: BTreeMap<String, String> = (0..24).map(|n| (format!("/{n}"), "00".into())).collect();
+    assert_eq!(
+        cbor_files_size(&many),
+        crate::cbor_size(&json!(many)).unwrap()
+    );
+    assert_eq!(
+        cbor_files_size(&BTreeMap::new()),
+        crate::cbor_size(&json!({})).unwrap()
+    );
+}
+
+const WASM_3_MIB: usize = 3 * 1024 * 1024;
+
+#[test]
+fn large_host_bytes_guest_admits_staged_inbox_and_commits() {
+    burst_with(false, Mode::Commit, 16_000_000, WASM_3_MIB);
+}
+
+#[cfg(feature = "device")]
+#[test]
+fn large_host_bytes_guest_admits_receiver_inbox_and_commits() {
+    burst_with(true, Mode::Commit, 16_000_000, WASM_3_MIB);
+}
+
+#[test]
+fn large_host_bytes_rejected_calls_are_bounded_and_abort_cleanly() {
+    burst_with(false, Mode::Rejected, 16_000_000, WASM_3_MIB);
+}
+
+#[test]
+fn oversized_step_output_aborts_deterministically_at_capacity() {
+    burst_with(false, Mode::Oversized, 64_000_000, WASM_3_MIB);
 }
