@@ -22,6 +22,14 @@
       "resources": [],
       "single_owner": true
     },
+    "macos.open_file": {
+      "direction": "action",
+      "entry": "macos.automation",
+      "input": "https://softmax.com/schemas/macos/v1#macos-open-file",
+      "output": "https://softmax.com/schemas/macos/v1#macos-open-file-result",
+      "resources": [],
+      "single_owner": true
+    },
     "macos.script": {
       "direction": "action",
       "entry": "macos.automation",
@@ -184,6 +192,115 @@
       "max": 10000,
       "min": 0,
       "op": "range"
+    },
+    "macos-open-file": {
+      "fields": [
+        {
+          "name": "path",
+          "optional": true,
+          "type": {
+            "items": [
+              {
+                "name": "tstr",
+                "op": "primitive"
+              },
+              {
+                "max": 1024,
+                "min": 1,
+                "op": "size"
+              }
+            ],
+            "op": "intersection"
+          }
+        },
+        {
+          "name": "query",
+          "optional": true,
+          "type": {
+            "items": [
+              {
+                "name": "tstr",
+                "op": "primitive"
+              },
+              {
+                "max": 256,
+                "min": 1,
+                "op": "size"
+              }
+            ],
+            "op": "intersection"
+          }
+        },
+        {
+          "name": "scope",
+          "optional": true,
+          "type": {
+            "items": [
+              {
+                "op": "literal",
+                "value": "desktop"
+              },
+              {
+                "op": "literal",
+                "value": "documents"
+              },
+              {
+                "op": "literal",
+                "value": "downloads"
+              },
+              {
+                "op": "literal",
+                "value": "pictures"
+              },
+              {
+                "op": "literal",
+                "value": "all_allowed"
+              }
+            ],
+            "op": "union"
+          }
+        },
+        {
+          "name": "reveal_in_finder",
+          "optional": false,
+          "type": {
+            "name": "bool",
+            "op": "primitive"
+          }
+        }
+      ],
+      "op": "record"
+    },
+    "macos-open-file-result": {
+      "fields": [
+        {
+          "name": "opened",
+          "optional": false,
+          "type": {
+            "name": "bool",
+            "op": "primitive"
+          }
+        },
+        {
+          "name": "display_path",
+          "optional": false,
+          "type": {
+            "items": [
+              {
+                "name": "tstr",
+                "op": "primitive"
+              },
+              {
+                "max": 512,
+                "min": 0,
+                "op": "size"
+              }
+            ],
+            "op": "intersection"
+          }
+        }
+      ],
+      "op": "record"
     },
     "macos-script": {
       "items": [
@@ -685,6 +802,8 @@
     "https://softmax.com/schemas/macos/v1#macos-apps-result": "macos-apps-result",
     "https://softmax.com/schemas/macos/v1#macos-empty": "macos-empty",
     "https://softmax.com/schemas/macos/v1#macos-interrupted": "macos-interrupted",
+    "https://softmax.com/schemas/macos/v1#macos-open-file": "macos-open-file",
+    "https://softmax.com/schemas/macos/v1#macos-open-file-result": "macos-open-file-result",
     "https://softmax.com/schemas/macos/v1#macos-script": "macos-script",
     "https://softmax.com/schemas/macos/v1#macos-script-result": "macos-script-result",
     "https://softmax.com/schemas/macos/v1#macos-step-args": "macos-step-args"

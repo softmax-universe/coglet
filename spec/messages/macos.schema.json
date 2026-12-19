@@ -15,6 +15,12 @@
           "$ref": "#/$defs/macos-script-result"
         },
         {
+          "$ref": "#/$defs/macos-open-file"
+        },
+        {
+          "$ref": "#/$defs/macos-open-file-result"
+        },
+        {
           "$ref": "#/$defs/macos-step-args"
         },
         {
@@ -135,6 +141,86 @@
       "maximum": 10000,
       "minimum": 0,
       "type": "integer"
+    },
+    "macos-open-file": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "allOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxLength": 1024,
+              "minLength": 1,
+              "type": "string"
+            }
+          ]
+        },
+        "query": {
+          "allOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            }
+          ]
+        },
+        "reveal_in_finder": {
+          "type": "boolean"
+        },
+        "scope": {
+          "anyOf": [
+            {
+              "const": "desktop"
+            },
+            {
+              "const": "documents"
+            },
+            {
+              "const": "downloads"
+            },
+            {
+              "const": "pictures"
+            },
+            {
+              "const": "all_allowed"
+            }
+          ]
+        }
+      },
+      "required": [
+        "reveal_in_finder"
+      ],
+      "type": "object"
+    },
+    "macos-open-file-result": {
+      "additionalProperties": false,
+      "properties": {
+        "display_path": {
+          "allOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxLength": 512,
+              "minLength": 0,
+              "type": "string"
+            }
+          ]
+        },
+        "opened": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "opened",
+        "display_path"
+      ],
+      "type": "object"
     },
     "macos-script": {
       "anyOf": [

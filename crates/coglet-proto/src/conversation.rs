@@ -3,6 +3,9 @@
 //! v1 carries text replies and moods. v2 additionally carries streamed 24 kHz
 //! mono `s16le` PCM (`SpeechAudio`) and an explicit `TurnDone` terminator, so a
 //! hub may speak proactively without the device having opened the turn.
+//! v3 adds app-presence frames: the device reports `ForegroundChanged` and a
+//! turn may carry the `focus_seq` it was spoken under; the hub answers with
+//! `PresenceUpdate`. v1/v2 peers never see these frames.
 use iroh::{
     Endpoint, EndpointAddr,
     endpoint::{Connection, QuicTransportConfig, RecvStream, SendStream},
@@ -16,10 +19,13 @@ pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + S
 pub const ALPN: &[u8] = b"softmax/conversation/1";
 pub const VERSION_V1: u32 = 1;
 pub const VERSION_V2: u32 = 2;
+pub const VERSION_V3: u32 = 3;
 /// Backwards-compatible alias for the original text-only version.
 pub const VERSION: u32 = VERSION_V1;
 /// Versions a current device offers, lowest first.
 pub const OFFER: [u32; 2] = [VERSION_V1, VERSION_V2];
+/// Versions a v3-capable peer offers, lowest first.
+pub const OFFER_V3: [u32; 3] = [VERSION_V1, VERSION_V2, VERSION_V3];
 pub const MAX_FRAME: usize = 16 * 1024;
 /// Maximum raw PCM bytes per `SpeechAudio` frame (100 ms @ 24 kHz s16le mono).
 pub const MAX_AUDIO_BYTES: usize = 4800;
@@ -37,6 +43,9 @@ pub enum Message {
         text: String,
         turn_id: String,
         source: Source,
+        /// v3: latest `ForegroundChanged.seq` the device had observed.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        focus_seq: Option<u64>,
     },
     ConversationCancel {
         turn_id: String,
@@ -69,6 +78,45 @@ pub enum Message {
     ConversationError {
         turn_id: String,
     },
+    /// v3, device -> hub: the frontmost application changed.
+    ForegroundChanged {
+        seq: u64,
+        app_bundle_id: String,
+        app_name: String,
+        executable_name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        process_tag: Option<String>,
+    },
+    /// v3, hub -> device: which app the cogent is present in, with an optional badge.
+    PresenceUpdate {
+        revision: u64,
+        active_app: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        badge: Option<PresenceBadge>,
+    },
+}
+/// Short badge the device draws next to the face.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PresenceBadge {
+    /// 1-2 ASCII uppercase alphanumerics.
+    pub symbol: String,
+    /// 1-64 graphic or space characters.
+    pub label: String,
+}
+impl PresenceBadge {
+    pub fn valid(&self) -> bool {
+        (1..=2).contains(&self.symbol.len())
+            && self
+                .symbol
+                .bytes()
+                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+            && (1..=64).contains(&self.label.chars().count())
+            && self
+                .label
+                .chars()
+                .all(|c| c == ' ' || (!c.is_control() && !c.is_whitespace()))
+    }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -94,9 +142,41 @@ impl Message {
         };
         match self {
             Self::Hello { versions } => !versions.is_empty() && versions.len() <= 8,
-            Self::Selected { version } => matches!(*version, VERSION_V1 | VERSION_V2),
-            Self::ConversationTurn { text, turn_id, .. } => {
-                id(turn_id) && !text.trim().is_empty() && text.len() <= 4096
+            Self::Selected { version } => matches!(*version, VERSION_V1 | VERSION_V2 | VERSION_V3),
+            Self::ForegroundChanged {
+                seq,
+                app_bundle_id,
+                app_name,
+                executable_name,
+                process_tag,
+            } => {
+                let field =
+                    |s: &str| !s.is_empty() && s.len() <= 256 && !s.chars().any(char::is_control);
+                *seq > 0
+                    && field(app_bundle_id)
+                    && field(app_name)
+                    && field(executable_name)
+                    && process_tag.as_deref().is_none_or(field)
+            }
+            Self::PresenceUpdate {
+                active_app, badge, ..
+            } => {
+                (1..=64).contains(&active_app.len())
+                    && active_app
+                        .bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"-_".contains(&b))
+                    && badge.as_ref().is_none_or(PresenceBadge::valid)
+            }
+            Self::ConversationTurn {
+                text,
+                turn_id,
+                focus_seq,
+                ..
+            } => {
+                focus_seq.is_none_or(|n| n > 0)
+                    && id(turn_id)
+                    && !text.trim().is_empty()
+                    && text.len() <= 4096
             }
             Self::ConversationCancel { turn_id }
             | Self::ConversationError { turn_id }
@@ -262,7 +342,7 @@ pub fn conversation_transport_config() -> Result<QuicTransportConfig> {
 pub struct Conversation {
     pub connection: Connection,
     pub send: SendStream,
-    /// Negotiated version (1 or 2).
+    /// Negotiated version (1, 2 or 3).
     pub version: u32,
     events: tokio::sync::mpsc::Receiver<Message>,
     reader: tokio::task::JoinHandle<()>,
@@ -338,7 +418,16 @@ pub async fn accept_versioned(
     connection: &Connection,
     device: iroh::EndpointId,
 ) -> Result<(SendStream, RecvStream, u32)> {
-    accept_inner(connection, device, &OFFER).await
+    accept_versioned_with(connection, device, &OFFER).await
+}
+/// Like [`accept_versioned`] but selects the highest version in `supported_versions`
+/// that the peer also offers.
+pub async fn accept_versioned_with(
+    connection: &Connection,
+    device: iroh::EndpointId,
+    supported_versions: &[u32],
+) -> Result<(SendStream, RecvStream, u32)> {
+    accept_inner(connection, device, supported_versions).await
 }
 async fn accept_inner(
     connection: &Connection,
@@ -415,7 +504,121 @@ mod tests {
         );
         assert!(!Message::TurnDone { turn_id: "".into() }.valid());
         assert!(Message::Selected { version: 2 }.valid());
-        assert!(!Message::Selected { version: 3 }.valid());
+        assert!(Message::Selected { version: 3 }.valid());
+        assert!(!Message::Selected { version: 4 }.valid());
+        assert_eq!(OFFER, [VERSION_V1, VERSION_V2], "v3 stays opt-in");
+        assert_eq!(OFFER_V3, [VERSION_V1, VERSION_V2, VERSION_V3]);
+    }
+
+    fn fg(seq: u64) -> Message {
+        Message::ForegroundChanged {
+            seq,
+            app_bundle_id: "com.apple.Safari".into(),
+            app_name: "Safari".into(),
+            executable_name: "Safari".into(),
+            process_tag: None,
+        }
+    }
+
+    #[test]
+    fn v3_turn_is_wire_compatible_with_v1_v2() {
+        let legacy = br#"{"type":"conversation_turn","text":"hi","turn_id":"t","source":"voice"}"#;
+        let m: Message = serde_json::from_slice(legacy).unwrap();
+        assert!(matches!(
+            &m,
+            Message::ConversationTurn {
+                focus_seq: None,
+                ..
+            }
+        ));
+        assert!(m.valid());
+        assert_eq!(serde_json::to_vec(&m).unwrap(), legacy);
+        let with = Message::ConversationTurn {
+            text: "hi".into(),
+            turn_id: "t".into(),
+            source: Source::Text,
+            focus_seq: Some(7),
+        };
+        let json = serde_json::to_string(&with).unwrap();
+        assert!(json.contains("\"focus_seq\":7"));
+        assert_eq!(serde_json::from_str::<Message>(&json).unwrap(), with);
+        assert!(with.valid());
+        assert!(
+            !Message::ConversationTurn {
+                text: "hi".into(),
+                turn_id: "t".into(),
+                source: Source::Text,
+                focus_seq: Some(0),
+            }
+            .valid()
+        );
+    }
+
+    #[test]
+    fn foreground_changed_validation() {
+        assert!(fg(1).valid());
+        assert!(!fg(0).valid());
+        let m = fg(u64::MAX);
+        assert!(m.valid());
+        let json = serde_json::to_string(&m).unwrap();
+        assert!(!json.contains("process_tag"));
+        assert_eq!(serde_json::from_str::<Message>(&json).unwrap(), m);
+        let long = |n| Message::ForegroundChanged {
+            seq: 1,
+            app_bundle_id: "a".repeat(n),
+            app_name: "n".into(),
+            executable_name: "e".into(),
+            process_tag: Some("t".repeat(n)),
+        };
+        assert!(long(256).valid());
+        assert!(!long(257).valid());
+        assert!(
+            !Message::ForegroundChanged {
+                seq: 1,
+                app_bundle_id: String::new(),
+                app_name: "n".into(),
+                executable_name: "e".into(),
+                process_tag: None,
+            }
+            .valid()
+        );
+    }
+
+    #[test]
+    fn presence_update_validation() {
+        let update = |app: &str, badge: Option<PresenceBadge>| Message::PresenceUpdate {
+            revision: 3,
+            active_app: app.into(),
+            badge,
+        };
+        let badge = |symbol: &str, label: &str| {
+            Some(PresenceBadge {
+                symbol: symbol.into(),
+                label: label.into(),
+            })
+        };
+        assert!(update("safari", None).valid());
+        assert!(update("a-b_9", badge("S1", "Safari tab")).valid());
+        assert!(update(&"a".repeat(64), None).valid());
+        assert!(!update(&"a".repeat(65), None).valid());
+        assert!(!update("", None).valid());
+        assert!(!update("Safari", None).valid());
+        assert!(!update("a b", None).valid());
+        assert!(!update("a", badge("", "x")).valid());
+        assert!(!update("a", badge("ABC", "x")).valid());
+        assert!(!update("a", badge("a", "x")).valid());
+        assert!(!update("a", badge("A", "")).valid());
+        assert!(!update("a", badge("A", &"x".repeat(65))).valid());
+        assert!(update("a", badge("A", &"é".repeat(64))).valid());
+        assert!(!update("a", badge("A", "tab\there")).valid());
+        let json = serde_json::to_string(&update("a", None)).unwrap();
+        assert!(!json.contains("badge"));
+        assert!(
+            serde_json::from_str::<Message>(
+                r#"{"type":"presence_update","revision":1,"active_app":"a","badge":{"symbol":"A","label":"x","extra":1}}"#
+            )
+            .is_err()
+        );
     }
 
     #[test]

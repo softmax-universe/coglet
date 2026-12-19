@@ -64,6 +64,41 @@ pub type MacosMilli = u64;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
+pub struct MacosOpenFile {
+    pub reveal_in_finder: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub query: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
+}
+impl MacosOpenFile {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("macos-open-file", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("macos-open-file", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct MacosOpenFileResult {
+    pub opened: bool,
+    pub display_path: String,
+}
+impl MacosOpenFileResult {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("macos-open-file-result", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("macos-open-file-result", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
 pub struct MacosScript1 {
     pub kind: String,
     pub target_bundle_id: MacosMacosBundleId,
@@ -284,6 +319,41 @@ impl MacosMacosInterrupted {
     }
 }
 pub type MacosMacosMilli = u64;
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct MacosMacosOpenFile {
+    pub reveal_in_finder: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub query: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
+}
+impl MacosMacosOpenFile {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("macos::macos-open-file", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("macos::macos-open-file", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct MacosMacosOpenFileResult {
+    pub opened: bool,
+    pub display_path: String,
+}
+impl MacosMacosOpenFileResult {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("macos::macos-open-file-result", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("macos::macos-open-file-result", raw)
+    }
+}
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]

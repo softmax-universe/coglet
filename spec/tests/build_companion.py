@@ -51,6 +51,7 @@ BINDINGS = {
             'overlay.point': ('overlay.control', 'action', 'overlay-point', 'overlay-empty', ['overlay.surface']),
             'overlay.highlight': ('overlay.control', 'action', 'overlay-highlight', 'overlay-empty', ['overlay.surface']),
             'overlay.card': ('overlay.control', 'action', 'overlay-card', 'overlay-empty', ['overlay.surface']),
+            'overlay.image': ('overlay.control', 'action', 'overlay-image', 'overlay-empty', ['overlay.surface']),
             'overlay.sketch': ('overlay.control', 'action', 'overlay-sketch', 'overlay-parts-result', ['overlay.surface']),
             'overlay.figure': ('overlay.control', 'action', 'overlay-figure', 'overlay-parts-result', ['overlay.surface']),
             'overlay.edit': ('overlay.control', 'action', 'overlay-edit', 'overlay-empty', ['overlay.surface']),
@@ -93,6 +94,7 @@ BINDINGS = {
         'operations': {
             'macos.apps': ('macos.automation', 'read', 'macos-empty', 'macos-apps-result', []),
             'macos.script': ('macos.automation', 'action', 'macos-script', 'macos-script-result', []),
+            'macos.open_file': ('macos.automation', 'action', 'macos-open-file', 'macos-open-file-result', []),
             'macos.step': ('macos.step', 'action', 'macos-step-args', 'macos-empty', ['macos.gui']),
             'macos.interrupted': ('macos.step', 'event', 'macos-interrupted', None, []),
         },

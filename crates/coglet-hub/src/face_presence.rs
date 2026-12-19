@@ -10,7 +10,8 @@
 use crate::{Error, Store};
 use coglet_llm::pcm_synthesizer::{PcmSynthesizer, PcmSynthesizerConfig};
 use coglet_proto::conversation::{
-    self, Message, Mood, Source, VERSION_V2, conversation_transport_config, encode_base64,
+    self, Message, Mood, PresenceBadge, Source, VERSION_V2, VERSION_V3,
+    conversation_transport_config, encode_base64,
 };
 use iroh::{
     Endpoint, EndpointId, SecretKey,
@@ -92,6 +93,16 @@ pub enum FaceInbound {
         turn_id: String,
         text: String,
         source: Source,
+        /// v3: latest foreground `seq` the device had observed for this turn.
+        focus_seq: Option<u64>,
+    },
+    /// v3: the device's frontmost application changed.
+    ForegroundChanged {
+        seq: u64,
+        app_bundle_id: String,
+        app_name: String,
+        executable_name: String,
+        process_tag: Option<String>,
     },
     Cancel {
         turn_id: String,
@@ -176,6 +187,10 @@ struct Shared {
     pairing: FacePairing,
     tts: Option<FaceTts>,
     session: Mutex<Option<Session>>,
+    /// Versions offered during the handshake.
+    versions: &'static [u32],
+    /// Latest `PresenceUpdate`, replayed to every v3 session that attaches.
+    presence: Mutex<Option<Message>>,
     generation: AtomicU64,
     transition: tokio::sync::Mutex<()>,
     turns: Mutex<HashMap<String, Turn>>,
@@ -202,6 +217,17 @@ impl FacePresenceService {
         pairing: FacePairing,
         tts: Option<FaceTts>,
     ) -> Result<(Self, mpsc::Receiver<FaceInbound>)> {
+        Self::start_with_versions(backend, paired_device, pairing, tts, &conversation::OFFER).await
+    }
+    /// Like [`start`](Self::start) but accepts the given conversation versions
+    /// (e.g. `&conversation::OFFER_V3` to enable app-presence frames).
+    pub async fn start_with_versions(
+        backend: Arc<dyn PresenceBackend>,
+        paired_device: EndpointId,
+        pairing: FacePairing,
+        tts: Option<FaceTts>,
+        versions: &'static [u32],
+    ) -> Result<(Self, mpsc::Receiver<FaceInbound>)> {
         backend.init_or_upsert_face(paired_device).await?;
         let (inbound, rx) = mpsc::channel(32);
         let service = Self {
@@ -211,6 +237,8 @@ impl FacePresenceService {
                 pairing,
                 tts,
                 session: Mutex::new(None),
+                versions,
+                presence: Mutex::new(None),
                 generation: AtomicU64::new(0),
                 transition: tokio::sync::Mutex::new(()),
                 turns: Mutex::new(HashMap::new()),
@@ -234,12 +262,13 @@ impl FacePresenceService {
     pub async fn serve_connection(&self, connection: Connection) {
         let sh = &self.shared;
         let Ok((mut send, mut recv, version)) =
-            conversation::accept_versioned(&connection, sh.device).await
+            conversation::accept_versioned_with(&connection, sh.device, sh.versions).await
         else {
             connection.close(1u32.into(), b"refused");
             return;
         };
         let (writer, mut outbound) = mpsc::channel::<Message>(64);
+        let replay = writer.clone();
         let generation;
         {
             let _t = sh.transition.lock().await;
@@ -269,6 +298,13 @@ impl FacePresenceService {
                 },
             }
         }
+        // Replay while still holding no lock: the channel is fresh, so this cannot block.
+        if version >= VERSION_V3
+            && let Some(update) = sh.presence.lock().ok().and_then(|p| p.clone())
+        {
+            let _ = replay.try_send(update);
+        }
+        drop(replay);
         let writer_connection = connection.clone();
         let writer_task = tokio::spawn(async move {
             while let Some(message) = outbound.recv().await {
@@ -289,6 +325,7 @@ impl FacePresenceService {
                     text,
                     turn_id,
                     source,
+                    focus_seq,
                 } => {
                     if sh
                         .inbound
@@ -296,6 +333,7 @@ impl FacePresenceService {
                             turn_id,
                             text,
                             source,
+                            focus_seq,
                         })
                         .await
                         .is_err()
@@ -310,6 +348,28 @@ impl FacePresenceService {
                         turn.cancel.send_replace(true);
                     }
                     let _ = sh.inbound.send(FaceInbound::Cancel { turn_id }).await;
+                }
+                Message::ForegroundChanged {
+                    seq,
+                    app_bundle_id,
+                    app_name,
+                    executable_name,
+                    process_tag,
+                } if version >= VERSION_V3 => {
+                    if sh
+                        .inbound
+                        .send(FaceInbound::ForegroundChanged {
+                            seq,
+                            app_bundle_id,
+                            app_name,
+                            executable_name,
+                            process_tag,
+                        })
+                        .await
+                        .is_err()
+                    {
+                        break;
+                    }
                 }
                 _ => break,
             }
@@ -428,6 +488,40 @@ impl FaceHandle {
             self.with_turn(turn_id, |t| t.chunks_emitted += 1);
         }
         Ok(spoke)
+    }
+
+    /// Tell a v3 face which app the cogent is present in. The latest update is
+    /// remembered and replayed when a v3 session attaches. `Ok(false)` when no v3
+    /// session is live (nothing is sent to v1/v2 faces).
+    pub async fn send_presence_update(
+        &self,
+        revision: u64,
+        active_app: &str,
+        badge: Option<PresenceBadge>,
+    ) -> Result<bool> {
+        let update = Message::PresenceUpdate {
+            revision,
+            active_app: active_app.to_owned(),
+            badge,
+        };
+        if !update.valid() {
+            return Err(FacePresenceError::Speech("invalid presence update".into()));
+        }
+        if let Ok(mut latest) = self.shared.presence.lock() {
+            if matches!(&*latest, Some(Message::PresenceUpdate { revision: old, .. }) if *old > revision)
+            {
+                return Ok(false);
+            }
+            *latest = Some(update.clone());
+        }
+        let Some((version, writer)) = self.session().filter(|_| self.is_face_present()) else {
+            return Ok(false);
+        };
+        if version < VERSION_V3 {
+            return Ok(false);
+        }
+        send(&writer, update).await?;
+        Ok(true)
     }
 
     pub async fn mood(&self, turn_id: &str, mood: Mood) -> Result<bool> {
@@ -693,6 +787,13 @@ pub struct FacePresenceHost {
 }
 impl FacePresenceHost {
     pub async fn bind(config: FacePresenceConfig) -> Result<Self> {
+        Self::bind_with_versions(config, &conversation::OFFER).await
+    }
+    /// Like [`bind`](Self::bind), accepting the given conversation versions.
+    pub async fn bind_with_versions(
+        config: FacePresenceConfig,
+        versions: &'static [u32],
+    ) -> Result<Self> {
         let setup = |e: &dyn std::fmt::Display| FacePresenceError::Setup(e.to_string());
         if !config.bind_addr.ip().is_loopback() {
             return Err(FacePresenceError::Setup(
@@ -721,9 +822,14 @@ impl FacePresenceHost {
             device: config.paired_device.to_string(),
             addresses: endpoint.addr().ip_addrs().map(|a| a.to_string()).collect(),
         };
-        let (service, inbound) =
-            FacePresenceService::start(backend, config.paired_device, pairing.clone(), config.tts)
-                .await?;
+        let (service, inbound) = FacePresenceService::start_with_versions(
+            backend,
+            config.paired_device,
+            pairing.clone(),
+            config.tts,
+            versions,
+        )
+        .await?;
         let accept = {
             let (endpoint, service) = (endpoint.clone(), service.clone());
             let limit = Arc::new(tokio::sync::Semaphore::new(8));

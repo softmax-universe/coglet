@@ -609,6 +609,94 @@ func asOverlayId(x any) (OverlayId, error) {
 	return codec.AsString(x)
 }
 
+// OverlayImage is CDDL rule 'overlay-image'. Optional fields are pointers; nil means absent.
+type OverlayImage struct {
+	Id        OverlayOverlayId
+	DisplayId *OverlayOverlayDisplayId
+	Anchor    OverlayOverlayPoint
+	Title     string
+	Path      string
+	Caption   *string
+	Pinnable  *bool
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v OverlayImage) ToValue() map[string]any {
+	m := make(map[string]any, 7)
+	m["id"] = v.Id
+	if v.DisplayId != nil {
+		m["display_id"] = *v.DisplayId
+	}
+	m["anchor"] = v.Anchor
+	m["title"] = v.Title
+	m["path"] = v.Path
+	if v.Caption != nil {
+		m["caption"] = *v.Caption
+	}
+	if v.Pinnable != nil {
+		m["pinnable"] = *v.Pinnable
+	}
+	return m
+}
+
+func asOverlayImage(x any) (OverlayImage, error) {
+	var out OverlayImage
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Id, err = asOverlayOverlayId(m["id"]); err != nil {
+		return out, err
+	}
+	if raw, ok := m["display_id"]; ok {
+		t, err := asOverlayOverlayDisplayId(raw)
+		if err != nil {
+			return out, err
+		}
+		out.DisplayId = &t
+	}
+	if out.Anchor, err = asOverlayOverlayPoint(m["anchor"]); err != nil {
+		return out, err
+	}
+	if out.Title, err = codec.AsString(m["title"]); err != nil {
+		return out, err
+	}
+	if out.Path, err = codec.AsString(m["path"]); err != nil {
+		return out, err
+	}
+	if raw, ok := m["caption"]; ok {
+		t, err := codec.AsString(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Caption = &t
+	}
+	if raw, ok := m["pinnable"]; ok {
+		t, err := codec.AsBool(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Pinnable = &t
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v OverlayImage) ToCBOR() ([]byte, error) {
+	return schema.Encode("overlay-image", v)
+}
+
+// DecodeOverlayImage strictly decodes and validates a overlay-image item.
+func DecodeOverlayImage(raw []byte) (OverlayImage, error) {
+	var zero OverlayImage
+	v, err := schema.Decode("overlay-image", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asOverlayImage(v)
+}
+
 // OverlayItem is CDDL rule 'overlay-item'. Optional fields are pointers; nil means absent.
 type OverlayItem struct {
 	Id        OverlayOverlayId
@@ -1310,6 +1398,13 @@ type OverlayOverlayId = OverlayId
 
 func asOverlayOverlayId(x any) (OverlayOverlayId, error) {
 	return asOverlayId(x)
+}
+
+// OverlayOverlayImage is CDDL rule 'overlay::overlay-image'; constraints are enforced by Encode/Decode.
+type OverlayOverlayImage = OverlayImage
+
+func asOverlayOverlayImage(x any) (OverlayOverlayImage, error) {
+	return asOverlayImage(x)
 }
 
 // OverlayOverlayItem is CDDL rule 'overlay::overlay-item'; constraints are enforced by Encode/Decode.

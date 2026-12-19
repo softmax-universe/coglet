@@ -18,6 +18,9 @@
           "$ref": "#/$defs/overlay-card"
         },
         {
+          "$ref": "#/$defs/overlay-image"
+        },
+        {
           "$ref": "#/$defs/overlay-sketch"
         },
         {
@@ -402,6 +405,66 @@
           "type": "string"
         }
       ]
+    },
+    "overlay-image": {
+      "additionalProperties": false,
+      "properties": {
+        "anchor": {
+          "$ref": "#/$defs/overlay-point"
+        },
+        "caption": {
+          "allOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            }
+          ]
+        },
+        "display_id": {
+          "$ref": "#/$defs/overlay-display-id"
+        },
+        "id": {
+          "$ref": "#/$defs/overlay-id"
+        },
+        "path": {
+          "allOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxLength": 1024,
+              "minLength": 1,
+              "type": "string"
+            }
+          ]
+        },
+        "pinnable": {
+          "type": "boolean"
+        },
+        "title": {
+          "allOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "anchor",
+        "title",
+        "path"
+      ],
+      "type": "object"
     },
     "overlay-item": {
       "additionalProperties": false,

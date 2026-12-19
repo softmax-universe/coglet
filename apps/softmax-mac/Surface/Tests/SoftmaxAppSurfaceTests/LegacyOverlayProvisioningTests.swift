@@ -20,6 +20,9 @@ final class LegacyOverlayProvisioningTests: XCTestCase {
     private var surface: URL {
         URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     }
+    private func fixture(_ name: String) throws -> String {
+        try String(contentsOf: surface.appendingPathComponent("Tests/SoftmaxAppSurfaceTests/Fixtures/" + name), encoding: .utf8)
+    }
     private func catalog(legacy: Bool) throws -> String {
         let path = legacy ? surface.appendingPathComponent("Tests/SoftmaxAppSurfaceTests/Fixtures/overlay.rc9.catalog.v1.json")
             : surface.deletingLastPathComponent().appendingPathComponent("Resources/Catalogs/overlay.catalog.v1.json")
@@ -53,18 +56,61 @@ final class LegacyOverlayProvisioningTests: XCTestCase {
         }
     }
 
+    func testV1OverlayAndLegacyMacOSPinsRemainQualifiedAndMutuallyExclusive() throws {
+        let overlayPins = [AppSurfaceProvisioning.legacyOverlayCatalogPin, AppSurfaceProvisioning.v1OverlayCatalogPin, AppSurfaceProvisioning.overlayCatalogPin]
+        XCTAssertEqual(Set(overlayPins).count, 3)
+        let overlayJSON = [try fixture("overlay.rc9.catalog.v1.json"), try fixture("overlay.v1.catalog.v1.json"), try catalog(legacy: false)]
+        for (pin, json) in zip(overlayPins, overlayJSON) {
+            let p = try AppSurfaceProvisioning(configuration: config([["json": json, "sha256": pin]], names: ["overlay.clear"]))
+            XCTAssertEqual(p.catalog?.pin, pin)
+            if pin != AppSurfaceProvisioning.overlayCatalogPin {
+                XCTAssertThrowsError(try AppSurfaceProvisioning(configuration: config([["json": json, "sha256": pin]], names: ["overlay.image"])))
+            }
+        }
+        let macPins = [AppSurfaceProvisioning.legacyMacOSCatalogPin, AppSurfaceProvisioning.macOSCatalogPin]
+        let macJSON = [try fixture("macos.legacy.catalog.v1.json"),
+                       try String(contentsOf: surface.deletingLastPathComponent().appendingPathComponent("Resources/Catalogs/macos.catalog.v1.json"), encoding: .utf8)]
+        for (pin, json) in zip(macPins, macJSON) {
+            let p = try AppSurfaceProvisioning(configuration: config([["json": json, "sha256": pin]], names: ["macos.apps"]))
+            XCTAssertEqual(p.catalog?.pin, pin)
+            // Every macOS pin requires surface-0.2.
+            let surface01: [String: Any] = ["setup": ["manifest": ["subscriptions": [], "required_capabilities": [], "exclusive_outputs": []]],
+                                            "trusted_extension_catalogs": [["json": json, "sha256": pin]]]
+            XCTAssertThrowsError(try AppSurfaceProvisioning(configuration: JSONSerialization.data(withJSONObject: surface01)))
+        }
+        XCTAssertThrowsError(try AppSurfaceProvisioning(configuration: config([["json": macJSON[0], "sha256": macPins[0]], ["json": macJSON[1], "sha256": macPins[1]]], names: [])))
+        for pair in [[0, 1], [0, 2], [1, 2]] {
+            let records = pair.map { ["json": overlayJSON[$0], "sha256": overlayPins[$0]] }
+            XCTAssertThrowsError(try AppSurfaceProvisioning(configuration: config(records, names: [])))
+        }
+        // New operations are only admitted by their own current catalog.
+        XCTAssertTrue(try AppSurfaceProvisioning(configuration: config([["json": overlayJSON[2], "sha256": overlayPins[2]]], names: ["overlay.image"])).operationNames.contains("overlay.image"))
+        XCTAssertThrowsError(try AppSurfaceProvisioning(configuration: config([["json": macJSON[0], "sha256": macPins[0]]], names: ["macos.open_file"])))
+        XCTAssertTrue(try AppSurfaceProvisioning(configuration: config([["json": macJSON[1], "sha256": macPins[1]]], names: ["macos.open_file"])).operationNames.contains("macos.open_file"))
+    }
+
     // Every admitted operation's full transitive schema graph must be equal,
     // not just its operation name or top-level schema URI.
     func testQualifiedNativeSchemasAreSemanticallyIdentical() throws {
-        let old = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(catalog(legacy: true).utf8)) as? [String: Any])
+        for fixtureName in ["overlay.rc9.catalog.v1.json", "overlay.v1.catalog.v1.json"] {
+            try assertQualifiedSubset(legacy: fixture(fixtureName))
+        }
+    }
+
+    private func assertQualifiedSubset(legacy: String) throws {
+        let old = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(legacy.utf8)) as? [String: Any])
         let new = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(catalog(legacy: false).utf8)) as? [String: Any])
         let oldRules = try XCTUnwrap(old["rules"] as? [String: Any])
-        for key in ["schemas", "entries"] {
-            XCTAssertTrue(NSDictionary(dictionary: try XCTUnwrap(old[key] as? [String: Any]))
-                .isEqual(to: try XCTUnwrap(new[key] as? [String: Any])), key)
-        }
+        // Legacy schema URI -> target pairs must be an exact subset of the current ones;
+        // the only addition is #overlay-image. Entries are unchanged.
+        let oldSchemas = try XCTUnwrap(old["schemas"] as? [String: String])
+        let newSchemas = try XCTUnwrap(new["schemas"] as? [String: String])
+        for (uri, target) in oldSchemas { XCTAssertEqual(newSchemas[uri], target, uri) }
+        XCTAssertEqual(Set(newSchemas.keys).subtracting(oldSchemas.keys), ["https://softmax.com/schemas/overlay/v1#overlay-image"])
+        XCTAssertTrue(NSDictionary(dictionary: try XCTUnwrap(old["entries"] as? [String: Any]))
+            .isEqual(to: try XCTUnwrap(new["entries"] as? [String: Any])), "entries")
         let newRules = try XCTUnwrap(new["rules"] as? [String: Any])
-        let schemas = try XCTUnwrap(old["schemas"] as? [String: String])
+        let schemas = oldSchemas
         let operations = try XCTUnwrap(old["operations"] as? [String: [String: Any]])
         let currentOperations = try XCTUnwrap(new["operations"] as? [String: [String: Any]])
         var visited = Set<String>()
@@ -88,8 +134,11 @@ final class LegacyOverlayProvisioningTests: XCTestCase {
         }
         XCTAssertGreaterThan(visited.count, 10)
         XCTAssertFalse(visited.contains("overlay-figure-part"))
-        XCTAssertFalse(NSDictionary(dictionary: try XCTUnwrap(oldRules["overlay-figure-part"] as? [String: Any]))
-            .isEqual(to: try XCTUnwrap(newRules["overlay-figure-part"] as? [String: Any])))
+        // Only rc9 differs in figure parts; they must never be admitted from it.
+        if legacy.contains("recipe_json") {
+            XCTAssertFalse(NSDictionary(dictionary: try XCTUnwrap(oldRules["overlay-figure-part"] as? [String: Any]))
+                .isEqual(to: try XCTUnwrap(newRules["overlay-figure-part"] as? [String: Any])))
+        }
     }
 
     func testTamperMismatchedPinsAndMixedVersionsFailClosed() throws {

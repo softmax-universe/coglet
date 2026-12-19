@@ -1,7 +1,7 @@
 use coglet_hub::face_presence::*;
 use coglet_llm::pcm_synthesizer::PcmSynthesizerConfig;
 use coglet_proto::conversation::{
-    self, Conversation, Message, Mood, Source, VERSION_V2, decode_base64,
+    self, Conversation, Message, Mood, PresenceBadge, Source, VERSION_V2, VERSION_V3, decode_base64,
 };
 use iroh::{Endpoint, SecretKey, endpoint::presets};
 use std::{sync::Arc, time::Duration};
@@ -186,6 +186,7 @@ async fn presence_follows_connection_and_probe_streams_pcm() {
             text: "hi".into(),
             turn_id: "11111111-1111-4111-8111-111111111111".into(),
             source: Source::Text,
+            focus_seq: None,
         },
     )
     .await
@@ -308,5 +309,147 @@ async fn unpaired_device_is_refused() {
     let _ = Conversation::connect_offering(&stranger, addr, &conversation::OFFER).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(!host.handle().is_face_present());
+    host.close().await;
+}
+
+#[tokio::test]
+async fn v3_foreground_forwarded_and_presence_replayed_only_to_v3() {
+    let dir = tempfile::tempdir().unwrap();
+    let (dev, key) = device().await;
+    let mut host = FacePresenceHost::bind_with_versions(
+        FacePresenceConfig {
+            secret_key: load_or_create_identity(&dir.path().join("identity")).unwrap(),
+            bind_addr: "127.0.0.1:0".parse().unwrap(),
+            paired_device: key.public(),
+            store_path: dir.path().join("presence.db"),
+            face_coglet: DEFAULT_FACE_COGLET_ID.to_owned(),
+            tts: None,
+        },
+        &conversation::OFFER_V3,
+    )
+    .await
+    .unwrap();
+    let mut inbound = host.take_inbound().unwrap();
+    let handle = host.handle();
+    let badge = || {
+        Some(PresenceBadge {
+            symbol: "SF".into(),
+            label: "Safari".into(),
+        })
+    };
+    // No face yet: remembered, not delivered.
+    assert!(
+        !handle
+            .send_presence_update(1, "safari", badge())
+            .await
+            .unwrap()
+    );
+    assert!(
+        handle
+            .send_presence_update(2, "bad app", None)
+            .await
+            .is_err()
+    );
+
+    // A v2 session never sees v3 frames and a v2 peer cannot send them.
+    let mut v2 = connect(&dev, &host, &conversation::OFFER).await;
+    assert_eq!(v2.version, VERSION_V2);
+    wait_present(&handle, true).await;
+    assert!(
+        !handle
+            .send_presence_update(2, "safari", badge())
+            .await
+            .unwrap()
+    );
+    conversation::write(
+        &mut v2.send,
+        &Message::ForegroundChanged {
+            seq: 1,
+            app_bundle_id: "a".into(),
+            app_name: "a".into(),
+            executable_name: "a".into(),
+            process_tag: None,
+        },
+    )
+    .await
+    .unwrap();
+    drop(v2);
+    wait_present(&handle, false).await;
+
+    // A v3 session gets the latest update replayed on attach.
+    let mut v3 = connect(&dev, &host, &conversation::OFFER_V3).await;
+    assert_eq!(v3.version, VERSION_V3);
+    let replay = tokio::time::timeout(Duration::from_secs(5), v3.next())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        replay,
+        Message::PresenceUpdate {
+            revision: 2,
+            active_app: "safari".into(),
+            badge: badge()
+        }
+    );
+    // Stale revisions never regress the remembered update.
+    assert!(!handle.send_presence_update(1, "old", None).await.unwrap());
+    assert!(handle.send_presence_update(3, "notes", None).await.unwrap());
+    assert!(matches!(
+        v3.next().await.unwrap(),
+        Message::PresenceUpdate { revision: 3, .. }
+    ));
+
+    conversation::write(
+        &mut v3.send,
+        &Message::ForegroundChanged {
+            seq: 9,
+            app_bundle_id: "com.apple.Notes".into(),
+            app_name: "Notes".into(),
+            executable_name: "Notes".into(),
+            process_tag: Some("t".into()),
+        },
+    )
+    .await
+    .unwrap();
+    conversation::write(
+        &mut v3.send,
+        &Message::ConversationTurn {
+            text: "hi".into(),
+            turn_id: "33333333-3333-4333-8333-333333333333".into(),
+            source: Source::Text,
+            focus_seq: Some(9),
+        },
+    )
+    .await
+    .unwrap();
+    match tokio::time::timeout(Duration::from_secs(5), inbound.recv())
+        .await
+        .unwrap()
+        .unwrap()
+    {
+        FaceInbound::ForegroundChanged {
+            seq,
+            app_name,
+            process_tag,
+            ..
+        } => {
+            assert_eq!(
+                (seq, app_name.as_str(), process_tag.as_deref()),
+                (9, "Notes", Some("t"))
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(matches!(
+        inbound.recv().await.unwrap(),
+        FaceInbound::Turn {
+            focus_seq: Some(9),
+            ..
+        }
+    ));
+    assert!(
+        handle.is_face_present(),
+        "foreground frame must not disconnect"
+    );
     host.close().await;
 }
