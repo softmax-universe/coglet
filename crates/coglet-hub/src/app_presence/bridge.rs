@@ -1,6 +1,6 @@
 //! Multiplexed request/reply bridge. Connection removal precedes presence removal.
 use super::{AppPresenceBackend, MatchRule, socket};
-use crate::face_presence::{FacePresenceSnapshot, PresenceBackend};
+use crate::face_presence::FacePresenceSnapshot;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
@@ -168,13 +168,13 @@ impl Bridge {
                 .unwrap()
                 .insert(reg.domain.clone(), peer.clone());
         }
-        let mut presence = self.backend.subscribe();
+        let mut presence = self.backend.subscribe_app_presence();
         let result=async {
             socket::write(&mut stream,&json!({"kind":"registered","domain":reg.domain})).await.map_err(|_|"registration failed")?;
             let (mut reader,mut writer)=stream.into_split();
             if reg.subscribe_presence {
-                let snap = presence.borrow_and_update().clone();
-                socket::write(&mut writer, &presence_frame(&snap, &self.backend.focus().active_app))
+                let (snap, active_app) = presence.borrow_and_update().clone();
+                socket::write(&mut writer, &presence_frame(&snap, &active_app))
                     .await.map_err(|_| "presence write failed")?;
             }
             let (incoming, mut messages)=mpsc::channel(32);
@@ -190,8 +190,8 @@ impl Bridge {
             let _reader=AbortOnDrop(reader_task);
             loop {tokio::select! {
                 Ok(()) = presence.changed(), if reg.subscribe_presence => {
-                    let snap = presence.borrow_and_update().clone();
-                    socket::write(&mut writer, &presence_frame(&snap, &self.backend.focus().active_app))
+                    let (snap, active_app) = presence.borrow_and_update().clone();
+                    socket::write(&mut writer, &presence_frame(&snap, &active_app))
                         .await.map_err(|_| "presence write failed")?;
                 }
                 outbound=rx.recv()=>{socket::write(&mut writer,&outbound.ok_or("bridge closed")?).await.map_err(|_|"domain write failed")?;},

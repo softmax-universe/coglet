@@ -69,6 +69,102 @@ async fn rapid_foreground_drains_and_stale_focus_fails_closed() {
     assert_eq!(backend.route(None).unwrap(), "computer");
 }
 
+// Pause a transition after focus mutates but before SQLite commits. Readers
+// must retain the old matching pair rather than combine old presence/new focus.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn app_presence_publication_keeps_focus_with_committed_snapshot() {
+    use std::sync::{
+        Barrier,
+        atomic::{AtomicBool, Ordering},
+    };
+    let root = tempfile::tempdir().unwrap();
+    let host = SecretKey::generate().public();
+    let sample = clock::resume(root.path()).unwrap();
+    let kernel =
+        Kernel::open_with_presence_clock(root.path(), host, Arc::new(|| Some(1)), sample.clone())
+            .unwrap();
+    let paused = Arc::new(AtomicBool::new(false));
+    let entered = Arc::new(Barrier::new(2));
+    let release = Arc::new(Barrier::new(2));
+    let gate = {
+        let (paused, entered, release) = (paused.clone(), entered.clone(), release.clone());
+        Arc::new(move || {
+            if paused.swap(false, Ordering::SeqCst) {
+                entered.wait();
+                release.wait();
+            }
+            sample()
+        })
+    };
+    let face = format!("coglet:{}", SecretKey::generate().public());
+    let backend = Arc::new(AppPresenceBackend::new(kernel, &face, gate).unwrap());
+    backend.init_or_upsert_face(host).await.unwrap();
+    backend
+        .connect_domain("computer".into(), host, vec![])
+        .await
+        .unwrap();
+    backend
+        .connect_domain(
+            "minecraft".into(),
+            host,
+            vec![MatchRule {
+                app_bundle_id: "net.minecraft".into(),
+            }],
+        )
+        .await
+        .unwrap();
+    backend.set_face_present(true, "attach").await.unwrap();
+    let mut published = backend.subscribe_app_presence();
+    let before = published.borrow_and_update().clone();
+    assert_eq!(before.1, "computer");
+    paused.store(true, Ordering::SeqCst);
+    let writer = {
+        let backend = backend.clone();
+        tokio::spawn(async move {
+            backend.foreground(1, "net.minecraft".into()).await.unwrap();
+        })
+    };
+    tokio::task::spawn_blocking(move || entered.wait())
+        .await
+        .unwrap();
+    let pending_focus = backend.focus().active_app;
+    let during = published.borrow().clone();
+    let changed_early = published.has_changed().unwrap();
+    // Always release the writer before asserting, including on regression.
+    release.wait();
+    writer.await.unwrap();
+    assert_eq!(pending_focus, "minecraft");
+    assert_eq!(during, before);
+    assert!(!changed_early);
+    published.changed().await.unwrap();
+    let (snapshot, app) = published.borrow_and_update().clone();
+    assert_eq!(app, "minecraft");
+    assert!(snapshot.revision > before.0.revision);
+    assert!(
+        snapshot
+            .present
+            .contains(&AppPresenceBackend::domain_id(&app))
+    );
+    assert!(
+        !snapshot
+            .present
+            .contains(&AppPresenceBackend::domain_id("computer"))
+    );
+    backend.set_face_present(false, "detach").await.unwrap();
+    let (absent, app) = published.borrow_and_update().clone();
+    assert!(!absent.face_present);
+    assert!(absent.present.is_empty());
+    assert_eq!(app, "minecraft");
+    backend
+        .foreground(2, "com.apple.finder".into())
+        .await
+        .unwrap();
+    let (absent, app) = published.borrow_and_update().clone();
+    assert!(!absent.face_present);
+    assert!(absent.present.is_empty());
+    assert_eq!(app, "computer");
+}
+
 #[test]
 fn durable_clock_resumes_epoch_and_last_sample() {
     let root = tempfile::tempdir().unwrap();
