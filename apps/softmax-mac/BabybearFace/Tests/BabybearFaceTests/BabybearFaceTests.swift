@@ -142,6 +142,21 @@ final class BabybearFaceTests: XCTestCase {
     }
 
     @MainActor
+    func testClayTintMatchesAdditiveBrightness() throws {
+        var tint = BearForm.Tint(); tint.brightness = 0.7
+        let filtered = try badgeRaster(Canvas { context, _ in
+            var stage = context
+            BearFaceRig.addTint(&stage, tint, clay: true)
+            stage.fill(Path(CGRect(x: 160, y: 110, width: 40, height: 40)), with: .color(.gray))
+        })
+        let reference = try badgeRaster(Canvas { context, _ in
+            var stage = context; stage.addFilter(.brightness(-0.3))
+            stage.fill(Path(CGRect(x: 160, y: 110, width: 40, height: 40)), with: .color(.gray))
+        })
+        XCTAssertEqual(filtered, reference)
+    }
+
+    @MainActor
     func testClayBadgeIsClippedByRaisedPaw() throws {
         var pose = BearPose(); pose.badge = .minecraft
         func overlay(_ pose: BearPose) -> some View {
@@ -154,5 +169,12 @@ final class BabybearFaceTests: XCTestCase {
         let empty = try badgeRaster(overlay(pose))
         XCTAssertGreaterThan(foreheadDelta(visible, empty), 300)
         XCTAssertEqual(hidden, empty)
+        // A yawed paw centered to the left of the medallion hides only that side.
+        pose.badge = .minecraft; pose.yaw = 0.4; pose.pawX = 31
+        let partial = try badgeRaster(overlay(pose))
+        pose.paw = 0
+        let unoccluded = try badgeRaster(overlay(pose))
+        XCTAssertNotEqual(partial, unoccluded)
+        XCTAssertNotEqual(partial, empty)
     }
 }
