@@ -24,6 +24,7 @@ pub struct StepHost {
     grants: Value,
     host_limit: u64,
     host_used: u64,
+    diagnostic_bytes: u64,
     pub(crate) contract_profile: ContractProfile,
 }
 impl StepHost {
@@ -49,6 +50,7 @@ impl StepHost {
             grants: inputs["grants"].clone(),
             host_limit: inputs["budgets"]["host_bytes"].as_u64().unwrap(),
             host_used: 0,
+            diagnostic_bytes: 0,
             contract_profile,
         }
     }
@@ -137,8 +139,23 @@ impl StepHost {
             json!({"op":op,"argument_hex":hex::encode(raw),"result":1})
         };
         self.contract_profile.validate("call", &call)?;
-        self.calls.push(call);
+        self.record_call(call)?;
         Ok(result)
+    }
+
+    // Diagnostics survive abort, including rejected and zero-byte calls. Bound
+    // their actual materialized CBOR, not just copied argument bytes. Exceeding
+    // the limit aborts the attempt so no effects from this call can commit.
+    fn record_call(&mut self, call: Value) -> Result<()> {
+        let next = self
+            .diagnostic_bytes
+            .saturating_add(crate::cbor_size(&call)? as u64);
+        if next > self.host_limit.saturating_mul(4) {
+            return Err("resource_exhausted: host call diagnostics".into());
+        }
+        self.diagnostic_bytes = next;
+        self.calls.push(call);
+        Ok(())
     }
 
     fn stage_read(&mut self, raw: &[u8]) -> Result<i32> {
@@ -147,7 +164,7 @@ impl StepHost {
             return Err("read import outside guest-read-1.2".into());
         };
         let Ok(request) = Request::decode(raw) else {
-            self.calls.push(json!({"op":"read","result":1}));
+            self.record_call(json!({"op":"read","result":1}))?;
             return Ok(1);
         };
         let source = context.sources.get(&request.surface).filter(|source| {
@@ -182,7 +199,7 @@ impl StepHost {
             0
         };
         if result == 1 {
-            self.calls.push(json!({"op":"read","result":1}));
+            self.record_call(json!({"op":"read","result":1}))?;
             return Ok(1);
         }
         let raw = hex::encode(raw);
@@ -200,8 +217,7 @@ impl StepHost {
                 },
             );
         }
-        self.calls
-            .push(json!({"op":"read","argument_hex":raw,"result":result}));
+        self.record_call(json!({"op":"read","argument_hex":raw,"result":result}))?;
         Ok(result)
     }
 

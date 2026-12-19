@@ -785,6 +785,9 @@ impl RuntimeService {
         if next.runtime.sealed {
             return Err("unavailable".into());
         }
+        let original = next;
+        let mut candidate = original.clone();
+        let next = &mut candidate;
         let mut staged = next
             .staged_boundary
             .take()
@@ -855,6 +858,10 @@ impl RuntimeService {
         }
         staged.changes.push(change);
         next.staged_boundary = Some(staged);
+        if method == "hub.inbox" {
+            inbox_admission::check(next, method).map_err(|_| "resource_exhausted")?;
+        }
+        *original = candidate;
         Ok(())
     }
 

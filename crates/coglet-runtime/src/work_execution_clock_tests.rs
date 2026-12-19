@@ -28,6 +28,8 @@ impl Pair {
         hook_time: Option<u64>,
         code: Option<Vec<u8>>,
     ) -> Self {
+        #[cfg(not(feature = "native-engine"))]
+        let _ = &code;
         let f = Fixture::new(origin, 1_000_000);
         let mut setup = f.setup.clone();
         setup["manifest"]["id"] = f.action["args"]["executor"].clone();
