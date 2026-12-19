@@ -1,0 +1,13 @@
+[package]
+name = "context-trim"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+coglet-common = { path = "../../crates/coglet-common" }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
