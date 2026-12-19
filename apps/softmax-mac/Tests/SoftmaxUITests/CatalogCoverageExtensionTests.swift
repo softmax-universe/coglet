@@ -536,7 +536,7 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         }
         let status = candidates.firstMatch
         try assertStatusMenuRoute(XCTUnwrap(try freshProbe("menu-before-open")).probe, open: false)
-        let ids = ["menu.summon_coglet", "menu.commands",
+        let ids = ["menu.summon_coglet", "menu.commands", "menu.console",
             "menu.settings", "menu.permissions", "menu.about", "menu.quit"]
         let expecting = Dictionary(uniqueKeysWithValues: ids.map {
             ($0, (role: "button", verbs: ["press"], sensitive: $0 == "menu.quit"))
@@ -607,7 +607,7 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         let search = palette.textFields["Search commands and settings"]
         let command = { (id: String) in "command_palette.command." + id }
         let rows = ["settings-General", "settings-Hotkey", "settings-Privacy", "settings-Connectedapps",
-                    "summon-coglet", "about"]
+                    "console", "summon-coglet", "about"]
         try captureCoverage(scope: palette, owner: "command_palette", route: "commands", tag: "default",
             sentinel: search, anchors: ["command_palette.search"] + rows.map(command),
             expecting: ["command_palette.search": (role: "text_field", verbs: ["type_text"], sensitive: false),

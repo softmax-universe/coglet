@@ -423,6 +423,9 @@ final class ShellModel: ObservableObject {
         browserServiceStorage = service
         return service
     }
+    /// Non-initializing read-only browser bridge state for Observability Console.
+    var browserBridgeActive: Bool { browserServiceStorage != nil }
+    var browserBridgeStatusLabel: String { browserServiceStorage != nil ? "initialized" : "idle" }
     func startBrowserBridgeIfEnabled() { if !testing { browserService.resumeIfEnabled() } }
     /// Runtime Kill / app Kill: cancels every in-flight browser action and revokes consent state.
     func killBrowserIfInitialized() { browserServiceStorage?.kill() }

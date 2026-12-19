@@ -27,6 +27,7 @@ HEX_OID_RE = re.compile(r"^[0-9a-f]{40}([0-9a-f]{24})?$")
 PREFIXES = (
     "apps/softmax-mac/",
     "surfaces/face-mac/",
+    "surfaces/observability-ui/",
     "sdk/surface-swift/",
     "sdk/surface-python/",  # executable behavioral mock in the common app wire proof
     "crates/coglet-runtime/include/",

@@ -120,6 +120,26 @@ targets:
         basedOnDependencyAnalysis: false
         outputFiles:
           - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/coglet-hub
+      - name: Bundle observability-ui runtime assets
+        script: |
+          set -euo pipefail
+          DST="$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Resources/observability-ui"
+          mkdir -p "$DST"
+          for f in index.mjs model.mjs canvas.mjs panel.mjs styles.css; do
+            cp "$SRCROOT/../../surfaces/observability-ui/$f" "$DST/$f"
+          done
+        inputFiles:
+          - $(SRCROOT)/../../surfaces/observability-ui/index.mjs
+          - $(SRCROOT)/../../surfaces/observability-ui/model.mjs
+          - $(SRCROOT)/../../surfaces/observability-ui/canvas.mjs
+          - $(SRCROOT)/../../surfaces/observability-ui/panel.mjs
+          - $(SRCROOT)/../../surfaces/observability-ui/styles.css
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/observability-ui/index.mjs
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/observability-ui/model.mjs
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/observability-ui/canvas.mjs
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/observability-ui/panel.mjs
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/observability-ui/styles.css
     settings:
       base:
         PRODUCT_NAME: Softmax

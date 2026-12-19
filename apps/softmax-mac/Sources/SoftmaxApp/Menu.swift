@@ -81,6 +81,7 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
     init(model: ShellModel, summonCoglet: @escaping () -> Void,
          settings: @escaping () -> Void, about: @escaping () -> Void, quit: @escaping () -> Void,
          searchCommands: @escaping () -> Void, dismissOverlay: @escaping () -> Void,
+         openConsole: @escaping () -> Void = {},
          defaults: UserDefaults = .standard) {
         self.model = model
         self.dismissOverlay = dismissOverlay
@@ -110,6 +111,7 @@ final class SoftmaxStatusMenu: NSObject, NSMenuDelegate {
             }
         add("Summon Cogent", id: "menu.summon_coglet", action: summonCoglet)
         add("Commands…", id: "menu.commands", key: "k", registryLabel: "Commands… ⌘K", action: searchCommands)
+        add("Console…", id: "menu.console", action: openConsole)
         add("Settings…", id: "menu.settings", key: ",", action: settings)
         add("About Softmax", id: "menu.about", action: about)
         add("Quit Softmax", id: "menu.quit", key: "q", sensitive: true, adapterSynchronous: false, action: quit)
