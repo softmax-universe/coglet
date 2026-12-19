@@ -2,6 +2,20 @@
 use super::*;
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 
+fn is_ascii_uuid(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == 36
+        && b.iter().enumerate().all(|(i, &c)| match i {
+            8 | 13 | 18 | 23 => c == b'-',
+            _ => c.is_ascii_hexdigit(),
+        })
+}
+
+fn same_node_id(expected: &str, actual: &str) -> bool {
+    expected == actual
+        || (is_ascii_uuid(expected) && is_ascii_uuid(actual) && expected.eq_ignore_ascii_case(actual))
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AuthorizedPeer {
     pub node_id: String,
@@ -139,7 +153,7 @@ impl State {
                 return Err(Error::Denied);
             }
             if let Some(expected) = expected_node
-                && expected != node_id
+                && !same_node_id(&expected, node_id)
             {
                 return Err(Error::Denied);
             }
@@ -370,7 +384,7 @@ impl Kernel {
                         return Err(Error::Denied);
                     }
                     if let Some(expected) = expected_node
-                        && &node_id != expected
+                        && !same_node_id(expected, &node_id)
                     {
                         return Err(Error::Denied);
                     }

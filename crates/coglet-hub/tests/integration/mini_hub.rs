@@ -581,3 +581,109 @@ async fn coglet_hub_binary_emits_ticket_and_enforces_alpn_proxy_roles() -> Resul
     drop(child);
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn peer_policy_matches_uuid_case_insensitively_only_for_uuids() -> Result<(), Error> {
+    let root = tempfile::tempdir()?;
+    std::fs::set_permissions(root.path(), std::fs::Permissions::from_mode(0o700))?;
+    let hub_ep = Endpoint::builder(presets::Minimal)
+        .alpns(vec![ALPN.to_vec()])
+        .bind_addr("127.0.0.1:0".parse::<std::net::SocketAddr>()?)?
+        .bind()
+        .await?;
+    let dev_ep = Endpoint::builder(presets::Minimal)
+        .bind_addr("127.0.0.1:0".parse::<std::net::SocketAddr>()?)?
+        .bind()
+        .await?;
+    let non_uuid_ep = Endpoint::builder(presets::Minimal)
+        .bind_addr("127.0.0.1:0".parse::<std::net::SocketAddr>()?)?
+        .bind()
+        .await?;
+    let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+    let kernel = Kernel::open(root.path(), hub_ep.id(), Arc::new(move || Some(now + 1)))?;
+    let lower_uuid = "04b64fe4-f0e7-4ad7-8a4e-da01f77b9cf2";
+    let upper_uuid = "04B64FE4-F0E7-4AD7-8A4E-DA01F77B9CF2";
+    kernel
+        .set_peer_policy(dev_ep.id(), Some("pod".into()), Some(lower_uuid.into()), false)
+        .await?;
+    kernel
+        .set_peer_policy(non_uuid_ep.id(), Some("pod".into()), Some("Pod-A".into()), false)
+        .await?;
+    let grant = vec![Grant {
+        method: "device.register".into(),
+        target: None,
+        generation: 1,
+        expires: now + 3600,
+    }];
+    assert!(kernel.pre_enroll(dev_ep.id(), grant.clone()).await?);
+    assert!(kernel.pre_enroll(non_uuid_ep.id(), grant).await?);
+
+    let service = Arc::new(Service::new(
+        kernel.clone(),
+        unsafe { libc::geteuid() },
+        Provisioning {
+            uid: unsafe { libc::geteuid() },
+            actor: format!("hub:{}", hub_ep.id()),
+            operations: vec!["device.list".into()],
+            max_window_ms: 60_000,
+            memory_sources: vec![],
+            grants: vec![],
+        },
+    )?);
+    let hub_addr = EndpointAddr::new(hub_ep.id()).with_ip_addr(*hub_ep.bound_sockets().first().unwrap());
+    let accept_task = tokio::spawn({
+        let kernel = kernel.clone();
+        let service = service.clone();
+        let hub_ep = hub_ep.clone();
+        let hub_id = hub_ep.id();
+        async move {
+            for _ in 0..2 {
+                let incoming = hub_ep.accept().await.unwrap();
+                let conn = incoming.await.unwrap();
+                let session = Session::new(conn, hub_id, Role::Hub).unwrap();
+                let token = kernel.transport_connected(session.peer()).await.unwrap();
+                let s = service.clone();
+                tokio::spawn(async move {
+                    let _ = session.clone().serve(s.connection(session, token)).await;
+                });
+            }
+        }
+    });
+
+    for (ep, nid, expect_ok) in [(&dev_ep, upper_uuid, true), (&non_uuid_ep, "pod-a", false)] {
+        let conn = ep.connect(hub_addr.clone(), ALPN).await?;
+        let sess = Session::new(conn, ep.id(), Role::Device)?;
+        let _srv = tokio::spawn(sess.clone().serve(Arc::new(EchoCommandHandler)));
+        let enroll = sess
+            .request(json!({
+                "method": "hub.enroll", "target": null, "correlation_id": "11".repeat(16),
+                "timeout_ms": 2000, "params": {"offer": {"versions": ["2.0"]}, "invite": null}
+            }))
+            .await?;
+        assert_eq!(enroll["type"], "reply");
+        let reg = sess
+            .request(json!({
+                "method": "device.register", "target": null, "correlation_id": "12".repeat(16),
+                "timeout_ms": 2000,
+                "params": {"node_id": nid, "role": "pod", "name": "TestPod", "capabilities": [], "metadata": {}}
+            }))
+            .await?;
+        if expect_ok {
+            assert_eq!(reg["type"], "reply");
+            assert_eq!(reg["result"]["node_id"], upper_uuid);
+            let auth = kernel
+                .authorize_alpn_proxy(ep.id(), &["pod".into()], false)
+                .await?;
+            assert_eq!(auth.node_id, upper_uuid);
+        } else {
+            assert_eq!(reg["type"], "error");
+            assert_eq!(reg["error"]["code"], "permission_denied");
+        }
+    }
+
+    accept_task.abort();
+    dev_ep.close().await;
+    non_uuid_ep.close().await;
+    hub_ep.close().await;
+    Ok(())
+}
