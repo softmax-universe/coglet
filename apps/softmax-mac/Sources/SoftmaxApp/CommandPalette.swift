@@ -12,11 +12,12 @@ struct SoftmaxCommand: Identifiable {
     let keywords: String
     let action: () -> Void
     static func catalog(settings: @escaping (SettingsTab) -> Void, summonCoglet: @escaping () -> Void,
-                        about: @escaping () -> Void) -> [Self] {
+                        about: @escaping () -> Void, openConsole: @escaping () -> Void = {}) -> [Self] {
         SettingsTab.allCases.map { tab in
             // Route tokens keep punctuation in display titles out of control IDs.
             Self(id: "settings-\(tab.route.capitalized)", title: "Settings → \(tab.rawValue)", keywords: tab.keywords, action: { settings(tab) })
         } + [
+            Self(id: "console", title: "Console…", keywords: "console observatory coglet graph telemetry logs metrics", action: openConsole),
             Self(id: "summon-coglet", title: "Summon Cogent", keywords: "cogent coglet companion expression conversation message chat voice talk speech", action: summonCoglet),
             Self(id: "about", title: "About Softmax", keywords: "version licences licenses support source", action: about)
         ]

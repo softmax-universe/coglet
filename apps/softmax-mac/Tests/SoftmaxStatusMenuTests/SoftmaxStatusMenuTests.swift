@@ -81,15 +81,30 @@ final class SoftmaxStatusMenuTests: XCTestCase {
             owner.menuNeedsUpdate(menu)
             XCTAssertEqual(menu.items.map { $0.identifier?.rawValue }, [
                 "menu.summon_coglet", "menu.separator.menu.commands",
-                "menu.commands", "menu.settings", "menu.about", "menu.separator.menu.quit", "menu.quit"
+                "menu.commands", "menu.console", "menu.settings", "menu.about", "menu.separator.menu.quit", "menu.quit"
             ])
             XCTAssertEqual(menu.items.filter { !$0.isSeparatorItem }.map(\.title),
-                ["Summon Cogent", "Commands…", "Settings…", "About Softmax", "Quit Softmax"])
+                ["Summon Cogent", "Commands…", "Console…", "Settings…", "About Softmax", "Quit Softmax"])
             XCTAssertTrue(menu.items.filter { !$0.isSeparatorItem }.allSatisfy(\.isEnabled))
             XCTAssertFalse(menu.items.contains { $0.identifier?.rawValue.hasPrefix("menu.info.") == true })
             owner.menuWillOpen(menu)
-            XCTAssertEqual(model.appControls.registrationInventory().filter { $0.window == "menu_bar" }.count, 5)
+            XCTAssertEqual(model.appControls.registrationInventory().filter { $0.window == "menu_bar" }.count, 6)
         }
+    }
+
+    @MainActor
+    func testConsoleSnapshotBuilderProducesValidJSONWithoutInitializingLazySubsystems() throws {
+        let model = ShellModel(testing: true)
+        XCTAssertFalse(model.browserBridgeActive)
+        let jsonText = try XCTUnwrap(ConsoleSnapshotBuilder.jsonString(model: model))
+        XCTAssertFalse(model.browserBridgeActive, "Console snapshot must not lazily instantiate BrowserBridgeService")
+        let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(jsonText.utf8)) as? [String: Any])
+        XCTAssertEqual(obj["brand"] as? String, "Softmax")
+        XCTAssertEqual(obj["scope"] as? String, "softmax-mac/0")
+        XCTAssertNotNil(obj["root"] as? [String: Any])
+        XCTAssertNotNil(obj["externals"] as? [[String: Any]])
+        XCTAssertNotNil(obj["substrates"] as? [[String: Any]])
+        XCTAssertNotNil(obj["edges"] as? [[String: Any]])
     }
 
     @MainActor

@@ -58,6 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var settingsWindow: NSWindow?
     private var onboardingWindow: NSWindow?
     private var aboutWindow: NSWindow?
+    private var consoleController: ConsoleWindowController?
     private var nativeWindowControls: [String: NativeWindowControlRegistration] = [:]
     private lazy var face = FacePanelController(shell: model)
     private let talkHUD = TalkHUD()
@@ -109,7 +110,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         statusMenu = SoftmaxStatusMenu(model: model, summonCoglet: { [weak self] in self?.summonCoglet() },
             settings: { [weak self] in self?.showSettings() }, about: { [weak self] in self?.showAbout() },
             quit: { [weak self] in self?.quit() }, searchCommands: { [weak self] in self?.showCommands() },
-            dismissOverlay: { [weak self] in self?.dismissOverlay() })
+            dismissOverlay: { [weak self] in self?.dismissOverlay() },
+            openConsole: { [weak self] in self?.showConsole() })
         commandMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, !self.model.menuBarOpen else { return event }
             #if SOFTMAX_TEST_HOST
@@ -374,8 +376,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         commands.show(commands: SoftmaxCommand.catalog(
             settings: { [weak self] in self?.showSettings(tab: $0) },
             summonCoglet: { [weak self] in self?.showConversation() },
-            about: { [weak self] in self?.showAbout() }), model: model)
+            about: { [weak self] in self?.showAbout() },
+            openConsole: { [weak self] in self?.showConsole() }), model: model)
         invalidateAppControlSnapshots()
+    }
+
+    func showConsole() {
+        if consoleController == nil {
+            consoleController = ConsoleWindowController(model: model) { [weak self] in
+                self?.updateActivationPolicy()
+                self?.invalidateAppControlSnapshots()
+            }
+        }
+        consoleController?.show()
     }
 
     func showAbout() {
@@ -410,7 +423,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func updateActivationPolicy() {
         guard !model.testing else { return }
-        let hasProductWindow = [settingsWindow, onboardingWindow, aboutWindow].contains { $0?.isVisible == true }
+        let hasProductWindow = [settingsWindow, onboardingWindow, aboutWindow, consoleController?.window].contains { $0?.isVisible == true }
         let policy: NSApplication.ActivationPolicy = hasProductWindow ? .regular : .accessory
         if NSApp.activationPolicy() != policy {
             NSApp.setActivationPolicy(policy)
