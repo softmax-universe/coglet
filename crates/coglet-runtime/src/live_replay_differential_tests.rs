@@ -130,7 +130,7 @@ fn scenario(prefix: &[&str], last: &str, boundary: bool) -> Scenario {
 
 impl Scenario {
     fn both(&self, state: &ServiceState, record: &Value) -> (Result<Value>, Result<Value>) {
-        let wal = self.service.store.records();
+        let wal = &self.service.store;
         let run = |live| {
             RuntimeService::reconcile_attempt_inner(state, wal, record, live)
                 .map(|s| serde_json::to_value(&s).unwrap())

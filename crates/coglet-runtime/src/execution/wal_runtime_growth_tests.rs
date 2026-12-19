@@ -1,7 +1,6 @@
 use super::*;
 
-#[test]
-fn receiver_runtime_250_steps_with_multimegabyte_code() {
+fn large_code_setup(code_bytes: usize) -> Value {
     let cases: Value =
         serde_json::from_str(include_str!("../../../../conformance/abi/cases.json")).unwrap();
     let mut setup = cases
@@ -11,7 +10,7 @@ fn receiver_runtime_250_steps_with_multimegabyte_code() {
         .find(|c| c["name"] == "no-effects")
         .unwrap()["steps"][0]["send"]
         .clone();
-    setup["initial_files"]["/code/bin/step.wasm"] = json!("ab".repeat(2 * 1024 * 1024));
+    setup["initial_files"]["/code/bin/step.wasm"] = json!("ab".repeat(code_bytes));
     let mut provenance = crate::profile_codec::decode_build_record(
         &hex::decode(
             setup["initial_files"]["/code/build/provenance.cbor"]
@@ -31,6 +30,12 @@ fn receiver_runtime_250_steps_with_multimegabyte_code() {
     ));
     setup["initial_files"]["/code/build/provenance.cbor"] =
         json!(hex::encode(cbor(&provenance).unwrap()));
+    setup
+}
+
+#[test]
+fn receiver_runtime_250_steps_with_multimegabyte_code() {
+    let setup = large_code_setup(2 * 1024 * 1024);
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("state.wal");
     let mut service = RuntimeService::open(&path, &setup, 512).unwrap();
@@ -79,4 +84,96 @@ fn receiver_runtime_250_steps_with_multimegabyte_code() {
     drop(service);
     let reopened = RuntimeService::open(&path, &setup, 512).unwrap();
     assert_eq!(reopened.records().len(), 250);
+}
+
+/// Issue #1231: every record names the whole file tree twice. Retained
+/// history must hold each distinct file once, never rebuild whole records on
+/// the live step paths, and still serve exactly the records the WAL holds.
+#[test]
+fn live_steps_retain_each_distinct_file_once_and_never_rebuild_history() {
+    let rebuilds = || crate::journal::records::REBUILDS.with(|count| count.get());
+    let setup = large_code_setup(1024 * 1024);
+    let code = setup["initial_files"]["/code/bin/step.wasm"]
+        .as_str()
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.wal");
+    let mut service = RuntimeService::open(&path, &setup, 512).unwrap();
+    let event = |step: u64| {
+        let mut event = setup["inputs"]["events"][0].clone();
+        event["seq"] = json!(step);
+        event["correlation_id"] = json!(format!("{step:032x}"));
+        event
+    };
+    let compact = |service: &RuntimeService, step: u64| {
+        assert!(!service.store.records_rebuilt(), "store, step {step}");
+        assert_eq!(service.store.record_count() as u64, step + 1);
+    };
+    let mut results = Vec::new();
+    let before = rebuilds();
+    for step in 0..8 {
+        service.enqueue(event(step)).unwrap();
+        let engine = &mut MockEngine::new(setup["guest_script"].clone());
+        let result = service.run_next(&setup["inputs"], engine).unwrap().unwrap();
+        results.push(result["journal"].clone());
+        compact(&service, step);
+    }
+    // The detached worker reconciles on its validated live prefix.
+    #[cfg(feature = "native-engine")]
+    let mut service = {
+        let shared = std::sync::Arc::new(std::sync::Mutex::new(service));
+        for step in 8..16 {
+            let mut locked = shared.lock().unwrap();
+            locked.enqueue(event(step)).unwrap();
+            let run = locked.prepare_detached(&setup["inputs"]).unwrap().unwrap();
+            drop(locked);
+            let engine = &mut MockEngine::new(setup["guest_script"].clone());
+            RuntimeService::execute_detached(&shared, run, engine, &|f| f(), &|_, _| Ok(()))
+                .unwrap();
+            let mut locked = shared.lock().unwrap();
+            locked.detached_execution = false; // the scheduler's own release
+            results.push(locked.store.record(step as usize).unwrap());
+            compact(&locked, step);
+        }
+        let Ok(service) = std::sync::Arc::try_unwrap(shared) else {
+            panic!("detached worker kept the service");
+        };
+        service.into_inner().unwrap()
+    };
+    let steps = results.len();
+    // Counted where a slice is rebuilt, so a rebuild inside a step shows too.
+    assert_eq!(rebuilds(), before, "a live step rebuilt whole history");
+    for record in &results {
+        assert_eq!(record["input_files"]["/code/bin/step.wasm"], code);
+        assert_eq!(record["output_files"]["/code/bin/step.wasm"], code);
+    }
+    // 2 * steps snapshots of at least `code` bytes each, held in two histories.
+    let mut seen = Vec::new();
+    let stored = service.store.unshared_bytes(&mut seen);
+    let live = service.state.runtime.records.unshared_bytes(&mut seen);
+    println!("{steps} steps: store retains {stored} file bytes, runtime {live}");
+    assert!(stored < code.len() * 3 / 2, "store retains {stored}");
+    assert!(live < code.len() * 3 / 2, "runtime retains {live}");
+    // Whole records remain available on request, until the next commit.
+    assert_eq!(service.records(), results);
+    assert_eq!(service.state.runtime.records(), results);
+    assert!(service.store.records_rebuilt());
+    assert_eq!(rebuilds(), before + 2);
+    // Exports rebuild record by record and leave nothing behind either.
+    let trace_id = setup["inputs"]["trace_id"].clone();
+    let exported = service.state.runtime.export_trace(&trace_id).unwrap();
+    assert_eq!(exported["records"], json!(results));
+    assert_eq!(rebuilds(), before + 2);
+    service.enqueue(event(steps as u64)).unwrap();
+    assert!(!service.store.records_rebuilt());
+    drop(service);
+    // A reopened service validates by replay, keeps nothing it rebuilt for
+    // that, and its runtime history shares the store's files outright.
+    let reopened = RuntimeService::open(&path, &setup, 512).unwrap();
+    assert!(!reopened.store.records_rebuilt());
+    let mut seen = Vec::new();
+    assert!(reopened.store.unshared_bytes(&mut seen) < code.len() * 3 / 2);
+    assert_eq!(reopened.state.runtime.records.unshared_bytes(&mut seen), 0);
+    assert_eq!(reopened.records(), results);
+    assert_eq!(reopened.state.runtime.records(), results);
 }

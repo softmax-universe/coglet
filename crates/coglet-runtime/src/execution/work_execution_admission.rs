@@ -274,7 +274,7 @@ impl RuntimeService {
         if self.state.router.entries().any(|(_, e)| seen(e))
             || self
                 .store
-                .records()
+                .record_heads()
                 .iter()
                 .any(|r| r["events"].as_array().is_some_and(|es| es.iter().any(seen)))
             || crate::boundary::inbox_shared(

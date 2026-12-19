@@ -30,8 +30,8 @@ impl RuntimeService {
     ) -> Result<ServiceState> {
         let mut state: ServiceState =
             serde_json::from_value(saved.clone()).map_err(|e| e.to_string())?;
-        Self::validate_work_origins(&state, store.records())?;
-        Self::validate_work_admissions(&state, Some(store.records()))?;
+        Self::validate_work_origins(&state, store.record_heads())?;
+        Self::validate_work_admissions(&state, Some(store.record_heads()))?;
         if state.work_retirements.len() > 256 {
             return Err("Work retirement custody full".into());
         }
@@ -93,7 +93,7 @@ impl RuntimeService {
             root["manifest"]["version"] = stored_root["manifest"]["version"].clone();
         }
         let offset = Self::validate_segments(&state, &root, store.records())?;
-        state.runtime.records = store.records()[offset..].to_vec().into();
+        state.runtime.records = record_history::RecordHistory::adopt(store.record_rows(offset));
         let code_files = |runtime: &Runtime| {
             runtime
                 .files
@@ -162,12 +162,12 @@ impl RuntimeService {
                 return Err("invalid private guest read preparation".into());
             }
         }
-        Self::validate_source_reservations(&state, configured, store.records())?;
+        Self::validate_source_reservations(&state, configured, store.record_heads())?;
         Self::validate_queued_wakes(&state)?;
         Self::validate_private_events(&state)?;
         Self::attempted_ordinals(&state)?;
         if let Some(managed) = &state.managed {
-            managed.policy_validate(&state, store.records())?;
+            managed.policy_validate(&state, store.record_heads())?;
         }
         Self::check_work_inputs(
             &state,

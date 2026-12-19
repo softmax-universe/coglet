@@ -171,7 +171,7 @@ impl RuntimeService {
         }
         let mut actions = self
             .store
-            .records()
+            .record_heads()
             .iter()
             .flat_map(|r| r["actions"].as_array().into_iter().flatten())
             .filter(|a| a["capability"] == "intent.request" && a["args"]["request"] == request);
@@ -193,7 +193,7 @@ impl RuntimeService {
         }
         let mut actions = self
             .store
-            .records()
+            .record_heads()
             .iter()
             .flat_map(|r| r["actions"].as_array().into_iter().flatten())
             .filter(|a| a["id"] == id);
@@ -237,7 +237,7 @@ impl RuntimeService {
         // action ID must not make a previously unique request ambiguous.
         let mut emitted = self
             .store
-            .records()
+            .record_heads()
             .iter()
             .flat_map(|r| r["actions"].as_array().into_iter().flatten())
             .filter(|a| {

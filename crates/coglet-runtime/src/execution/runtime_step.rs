@@ -122,7 +122,7 @@ impl Runtime {
                         )
                         .is_some_and(|d| timer["at"] == d.local_deadline)
                 {
-                    for record in self.records.iter().filter(|r| {
+                    for record in self.records.heads().filter(|r| {
                         r["status"] == "committed"
                             && r["timers"] == json!([timer])
                             && r["events"].as_array().is_some_and(|es| {

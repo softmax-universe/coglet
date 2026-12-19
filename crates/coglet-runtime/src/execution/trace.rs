@@ -260,7 +260,7 @@ impl RuntimeService {
                 .trace_id
                 .clone()
                 .ok_or("missing predecessor trace ID")?,
-            end: self.store.records().len(),
+            end: self.store.record_count(),
             successor_trace: Some(trace_id.clone()),
             code_revision: None,
             hash_upgrade: false,
@@ -292,7 +292,7 @@ impl RuntimeService {
                 continue;
             };
             let record = store
-                .records()
+                .record_heads()
                 .get(index)
                 .ok_or("missing WAL record for exact database bytes")?;
             if record.get("step").is_none() {
@@ -439,7 +439,7 @@ impl RuntimeService {
             &mut self.state.runtime,
             &self.store,
             offset,
-            self.store.records().len(),
+            self.store.record_count(),
         )?;
         self.state.runtime.export_trace(trace_id)
     }
@@ -712,13 +712,16 @@ impl Runtime {
             return Err("unresolved attempt prevents complete export".into());
         }
         if database_version(&self.manifest["version"])
-            || self.records.iter().any(|r| database_version(&r["version"]))
+            || self
+                .records
+                .heads()
+                .any(|r| database_version(&r["version"]))
         {
             return self.export_database_trace(trace_id);
         }
         if self
             .records
-            .iter()
+            .heads()
             .any(|r| r["version"] != self.manifest["version"])
         {
             return Err("ABI 0.2 database trace export is not implemented".into());
@@ -732,7 +735,7 @@ impl Runtime {
         }
         if self
             .records
-            .iter()
+            .heads()
             .any(|r| r["version"] != self.manifest["version"])
         {
             return Err("ABI 0.2 archive export refuses mixed ABI record versions".into());
@@ -750,7 +753,9 @@ impl Runtime {
         blobs.insert(code_hash.clone(), json!(code));
         blobs.insert(manifest_hash.clone(), json!(hex::encode(manifest)));
         let mut records = Vec::new();
-        for record in self.records.iter().filter(|r| r.get("step").is_some()) {
+        // Whole records are rebuilt one at a time, never retained by the export.
+        for record in self.records.whole().filter(|r| r.get("step").is_some()) {
+            let record = &record;
             let raw = exact_database_record_bytes(&blobs, record, self.contract_profile).map_err(
                 |_| "ABI 0.2 database trace export requires exact record bytes".to_string(),
             )?;
@@ -762,11 +767,8 @@ impl Runtime {
             blobs.insert(digest(&raw), json!(hex::encode(raw)));
             records.push(projection);
         }
-        let trailing = self
-            .records
-            .last()
-            .filter(|r| r.get("step").is_none())
-            .cloned();
+        let trailing = self.records.whole().next_back();
+        let trailing = trailing.filter(|r| r.get("step").is_none());
         if trailing
             .as_ref()
             .is_some_and(|r| r["version"] != self.manifest["version"])
@@ -820,17 +822,10 @@ impl Runtime {
         let mut blobs = self.retained_blobs.clone();
         blobs.insert(code_hash.clone(), json!(code));
         blobs.insert(manifest_hash.clone(), json!(hex::encode(manifest)));
-        let records: Vec<_> = self
-            .records
-            .iter()
-            .filter(|r| r.get("step").is_some())
-            .cloned()
-            .collect();
-        let trailing = self
-            .records
-            .last()
-            .filter(|r| r.get("step").is_none())
-            .cloned();
+        let whole = self.records.whole();
+        let records: Vec<_> = whole.filter(|r| r.get("step").is_some()).collect();
+        let trailing = self.records.whole().next_back();
+        let trailing = trailing.filter(|r| r.get("step").is_none());
         let mut trace = json!({"version":self.manifest["version"],"trace_id":trace_id,"coglet":self.manifest["id"],
             "initial_hash":initial.files.tree_hash()?,"code_hash":code_hash,"manifest_hash":manifest_hash,
             "final_hash":self.files.tree_hash()?,"records":records,"trailing_boundary":trailing,"blobs":blobs});

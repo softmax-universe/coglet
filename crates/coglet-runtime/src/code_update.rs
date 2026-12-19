@@ -348,7 +348,7 @@ impl RuntimeService {
             final_read_attempts: next.guest_read_attempts.clone(),
             initial_setup: next.runtime.initial_setup.clone(),
             trace_id: old_trace,
-            end: self.store.records().len() + usize::from(boundary.is_some()),
+            end: self.store.record_count() + usize::from(boundary.is_some()),
             successor_trace: Some(trace),
             code_revision: Some(revision.clone()),
         });
@@ -392,7 +392,7 @@ impl RuntimeService {
             revision,
             &next.runtime,
             &receipt,
-            self.store.records().len() + usize::from(boundary.is_some()),
+            self.store.record_count() + usize::from(boundary.is_some()),
         )?;
         managed.validate_code_history(&next.completed_segments)?;
         #[cfg(feature = "native-engine")]

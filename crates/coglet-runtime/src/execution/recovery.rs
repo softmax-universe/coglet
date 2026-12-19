@@ -73,7 +73,7 @@ impl RuntimeService {
             mark(&phase, Phase::ReconcileEnter);
             let result = Self::reconcile_attempt_inner(
                 &basis,
-                store.records(),
+                &store,
                 record,
                 basis.contract_profile == crate::ContractProfile::Surface01,
             );
@@ -251,7 +251,7 @@ impl RuntimeService {
         if !self.store.is_healthy() {
             return Err("WAL must be reopened before attempt reconciliation".into());
         }
-        let next = Self::reconcile_attempt(&self.state, self.store.records(), record)?;
+        let next = Self::reconcile_attempt(&self.state, &self.store, record)?;
         self.publish_recovered_attempt(next, record, logs)
     }
 
@@ -296,7 +296,7 @@ impl RuntimeService {
         }
         let phase = self.store.phase_sink();
         mark(&phase, Phase::ReconcileEnter);
-        let result = Self::reconcile_attempt_inner(&self.state, self.store.records(), record, true);
+        let result = Self::reconcile_attempt_inner(&self.state, &self.store, record, true);
         let next = crate::phase_evidence::returned(&phase, Phase::ReconcileReturn, result)?;
         self.publish_recovered_attempt_current(next, record, logs, recheck)
     }
@@ -336,12 +336,12 @@ impl RuntimeService {
     }
 
     /// Pure host-state transition for an authenticated attempt observation:
-    /// `journal` is the complete WAL record list. Shared by ABI 0.1 recovery and
+    /// `journal` holds the complete WAL record list. Shared by ABI 0.1 recovery and
     /// by the ABI 0.2 journal collaborator so both derive state identically. The
     /// record may be a 0.2 projection, never an unvalidated external value.
     pub(super) fn reconcile_attempt(
         state: &ServiceState,
-        journal: &[Value],
+        journal: &DurableStore,
         record: &Value,
     ) -> Result<ServiceState> {
         if state.runtime.unresolved_attempt.as_ref().is_some_and(|i| {
@@ -359,7 +359,7 @@ impl RuntimeService {
 
     fn reconcile_attempt_inner(
         state: &ServiceState,
-        journal: &[Value],
+        journal: &DurableStore,
         record: &Value,
         live_prefix: bool,
     ) -> Result<ServiceState> {
@@ -398,7 +398,11 @@ impl RuntimeService {
             state.runtime.observed_successor(record)?
         } else {
             let offset = state.completed_segments.last().map_or(0, |s| s.end);
-            let mut records = journal[offset..].to_vec();
+            if offset > journal.record_count() {
+                return Err("completed segment cutoff exceeds the journal".into());
+            }
+            // Only this replay needs whole records; none is retained after it.
+            let mut records = journal.records_from(offset);
             records.push(record.clone());
             Runtime::reconstruct(&state.runtime.initial_setup, &records)?
         };
@@ -434,7 +438,9 @@ impl RuntimeService {
         Self::receiver_finish_step(&mut next, &json!({"journal":record}), &state.runtime.files)?;
         Self::finish_pending_stops(
             &mut next,
-            journal.iter().filter(|r| r.get("step").is_some()).count() as u64,
+            (journal.record_heads().iter())
+                .filter(|r| r.get("step").is_some())
+                .count() as u64,
         )?;
         Ok(next)
     }

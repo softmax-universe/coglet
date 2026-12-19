@@ -158,7 +158,7 @@ impl RuntimeService {
         let mut counts = BTreeMap::<u64, usize>::new();
         for step in self
             .store
-            .records()
+            .record_heads()
             .iter()
             .filter_map(|r| r["step"].as_u64())
         {
@@ -169,7 +169,7 @@ impl RuntimeService {
             if next <= end || next > self.store.log_highwater() {
                 return Err(deny());
             }
-            let record = self.store.records().get(index).ok_or_else(deny)?;
+            let record = self.store.record_heads().get(index).ok_or_else(deny)?;
             let step = record["step"].as_u64().ok_or_else(deny)?;
             // A boundary/legacy append has no step custody. Do not borrow a
             // later snapshot's provenance, even when its file bytes match.
@@ -210,13 +210,13 @@ impl RuntimeService {
         {
             return Err(deny());
         }
-        let record = self.store.records().last().ok_or_else(deny)?;
+        let record = self.store.record_heads().last().ok_or_else(deny)?;
         let step = record["step"].as_u64().ok_or_else(deny)?;
         if record["status"] != "committed"
             || self.state.runtime.trace_id.as_ref() != record.get("trace_id")
             || self
                 .store
-                .records()
+                .record_heads()
                 .iter()
                 .filter(|r| r["step"].as_u64() == Some(step))
                 .count()
@@ -255,7 +255,7 @@ impl RuntimeService {
             // the first numeric match, so ambiguity MUST NOT use newer custody.
             if self
                 .store
-                .records()
+                .record_heads()
                 .iter()
                 .filter(|r| r["step"].as_u64() == Some(step))
                 .count()
@@ -287,13 +287,13 @@ impl RuntimeService {
         {
             return Err(deny());
         }
-        let record = self.store.records().last().ok_or_else(deny)?;
+        let record = self.store.record_heads().last().ok_or_else(deny)?;
         let step = record["step"].as_u64().ok_or_else(deny)?;
         if record["status"] != "committed"
             || self.state.runtime.trace_id.as_ref() != record.get("trace_id")
             || self
                 .store
-                .records()
+                .record_heads()
                 .iter()
                 .filter(|r| r["step"].as_u64() == Some(step))
                 .count()
@@ -314,7 +314,9 @@ impl RuntimeService {
             .files()
             .get(path)
             .ok_or_else(deny)?;
-        if record["output_files"].get(path).and_then(Value::as_str) != Some(current.as_str()) {
+        let output = self.store.last_snapshots();
+        let output = output.and_then(|s| s.file("output_files", path));
+        if output.and_then(Value::as_str) != Some(current.as_str()) {
             return Err(deny());
         }
         self.private_sources_authorized(actor, provenance)
@@ -334,7 +336,7 @@ impl RuntimeService {
                 .any(|p| p.tainted || !p.sources.is_empty())
             || self
                 .store
-                .records()
+                .record_heads()
                 .iter()
                 .any(Self::record_has_private_content)
             || self
@@ -383,12 +385,12 @@ impl RuntimeService {
     ) {
         // Every journal includes full input/output file snapshots. Carry all
         // earlier dependencies, even when this turn only receives a timer.
-        let mut entry = if let Some(previous) = self.store.records().last() {
+        let mut entry = if let Some(previous) = self.store.record_heads().last() {
             previous["step"]
                 .as_u64()
                 .filter(|step| {
                     self.store
-                        .records()
+                        .record_heads()
                         .iter()
                         .filter(|r| r["step"].as_u64() == Some(*step))
                         .count()
@@ -436,18 +438,17 @@ impl RuntimeService {
                 }
             } else if self
                 .store
-                .records()
-                .last()
-                .and_then(|r| r["output_files"].get(path))
+                .last_snapshots()
+                .and_then(|s| s.file("output_files", path))
                 .and_then(Value::as_str)
                 != Some(file.as_str())
             {
                 entry.tainted = true;
             }
         }
-        if let Some(previous) = self.store.records().last() {
-            if let Some(files) = previous["output_files"].as_object() {
-                entry.tainted |= files.iter().any(|(path, value)| {
+        if let Some(previous) = self.store.last_snapshots() {
+            if let Some(mut files) = previous.files("output_files") {
+                entry.tainted |= files.any(|(path, value)| {
                     !path.starts_with("/code/")
                         && path != heard::PATH
                         && self

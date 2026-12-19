@@ -198,7 +198,7 @@ impl WalJournal<'_, '_> {
     /// Exact record AND artifact receipt must match. Legacy committed records
     /// without a receipt cannot establish identical artifacts; fail closed.
     fn already(&self, id: &StepId, record: &[u8], artifacts_hash: Option<&str>) -> Result<bool> {
-        for (index, existing) in self.store.records().iter().enumerate().rev() {
+        for (index, existing) in self.store.record_heads().iter().enumerate().rev() {
             if existing.get("step") == Some(&json!(id.step))
                 && existing["trace_id"] == id.trace_id
                 && existing["coglet"] == id.coglet
@@ -283,8 +283,7 @@ impl Journal for WalJournal<'_, '_> {
                 .private_step_provenance
                 .insert(completed_step, provenance.clone());
         }
-        let mut derived =
-            RuntimeService::reconcile_attempt(&current, self.store.records(), &projection)?;
+        let mut derived = RuntimeService::reconcile_attempt(&current, self.store, &projection)?;
         Self::retain_later_boundary(&current, &mut derived)?;
         let mut prepared = state.runtime.clone();
         prepared.next_source_seq = prepared
@@ -317,8 +316,7 @@ impl Journal for WalJournal<'_, '_> {
         // for any durable ABI abort: the fenced attempt input in the WAL plus
         // the recorded observation, with wakes consumed and boundary kept.
         let current = self.current()?;
-        let mut next =
-            RuntimeService::reconcile_attempt(&current, self.store.records(), &projection)?;
+        let mut next = RuntimeService::reconcile_attempt(&current, self.store, &projection)?;
         Self::retain_later_boundary(&current, &mut next)?;
         self.store.commit_database(
             &serde_json::to_value(&next).map_err(|e| e.to_string())?,
@@ -548,7 +546,7 @@ impl RuntimeService {
         self.verify_database(db).map_err(|e| e.to_string())?;
         Self::validate_gateway_origin(
             &self.state,
-            self.store.records(),
+            self.store.record_heads(),
             self.gateway_origin.as_ref(),
         )?;
         let result = {
@@ -574,10 +572,13 @@ impl RuntimeService {
                 &saved,
                 &self.catalog,
                 &self.state.supervisor_reads,
-            )?;
+            );
+            // Restore replayed whole records; keep none, whatever it decided.
+            self.store.release_records();
+            let restored = restored?;
             Self::validate_gateway_origin(
                 &restored,
-                self.store.records(),
+                self.store.record_heads(),
                 self.gateway_origin.as_ref(),
             )?;
             self.state = restored;

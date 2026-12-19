@@ -464,7 +464,7 @@ impl RuntimeService {
             validate("hub-oid", &live_commit)?;
         }
         // An existing legacy execution cannot be retroactively called an install.
-        if !self.store.records().is_empty()
+        if self.store.record_count() != 0
             || self.state.runtime.unresolved_attempt.is_some()
             || self.state.staged_boundary.is_some()
             || !self.state.router.is_empty()

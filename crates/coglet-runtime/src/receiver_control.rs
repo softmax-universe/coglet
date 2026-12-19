@@ -145,16 +145,13 @@ impl RuntimeService {
             .private_completion
             .as_ref()
             .ok_or_else(|| "permission_denied".to_owned())?;
-        let mut records = self
-            .store
-            .records()
-            .iter()
-            .filter(|r| r["step"].as_u64() == Some(step));
-        let record = records
-            .next()
+        let mut records = (self.store.record_heads().iter().enumerate())
+            .filter(|(_, r)| r["step"].as_u64() == Some(step));
+        let record = (records.next())
+            .and_then(|(index, _)| self.store.record(index))
             .ok_or_else(|| "permission_denied".to_owned())?;
         if records.next().is_some()
-            || digest(&serde_json::to_vec(record).map_err(|_| "permission_denied".to_owned())?)
+            || digest(&serde_json::to_vec(&record).map_err(|_| "permission_denied".to_owned())?)
                 != *hash
         {
             return Err("permission_denied".to_owned());

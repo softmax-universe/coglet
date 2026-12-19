@@ -1,45 +1,69 @@
 //! Immutable journal payloads shared across speculative runtime candidates.
+//! Rows hold a record's head and its shared file snapshots (see
+//! `journal_records.rs`), so a step retains the files it changed, not the tree.
 //! The public contiguous Value slice is materialized only on explicit access.
+use crate::journal::records::Snapshots;
 use serde_json::Value;
 use std::sync::{Arc, OnceLock};
 
 #[derive(Clone, Default)]
 pub(super) struct RecordHistory {
-    rows: Arc<Vec<Arc<Value>>>,
+    rows: Arc<Vec<Arc<(Value, Snapshots)>>>,
     contiguous: Arc<OnceLock<Vec<Value>>>,
 }
 
 impl From<Vec<Value>> for RecordHistory {
-    fn from(rows: Vec<Value>) -> Self {
-        Self {
-            rows: Arc::new(rows.into_iter().map(Arc::new).collect()),
-            contiguous: Default::default(),
+    fn from(records: Vec<Value>) -> Self {
+        let mut history = Self::default();
+        for record in records {
+            history.push(record);
         }
+        history
     }
 }
 
 impl RecordHistory {
-    pub(super) fn push(&mut self, record: Value) {
+    /// Adopt rows of the durable store, sharing its file snapshots.
+    pub(super) fn adopt(rows: impl Iterator<Item = (Value, Snapshots)>) -> Self {
+        Self {
+            rows: Arc::new(rows.map(Arc::new).collect()),
+            contiguous: Default::default(),
+        }
+    }
+
+    pub(super) fn push(&mut self, mut record: Value) {
         // Cloning a candidate copies pointers, never retained snapshot payloads.
-        Arc::make_mut(&mut self.rows).push(Arc::new(record));
+        let snapshots = Snapshots::take(&mut record, self.rows.last().map(|row| &row.1));
+        Arc::make_mut(&mut self.rows).push(Arc::new((record, snapshots)));
         self.contiguous = Default::default();
     }
 
-    pub(super) fn iter(&self) -> impl DoubleEndedIterator<Item = &Value> {
-        self.rows.iter().map(Arc::as_ref)
+    /// Every record without its `input_files` and `output_files`.
+    pub(super) fn heads(&self) -> impl DoubleEndedIterator<Item = &Value> {
+        self.rows.iter().map(|row| &row.0)
     }
 
-    pub(super) fn last(&self) -> Option<&Value> {
-        self.rows.last().map(Arc::as_ref)
+    /// Every whole record, rebuilt one at a time and not retained.
+    pub(super) fn whole(&self) -> impl DoubleEndedIterator<Item = Value> + '_ {
+        self.rows.iter().map(|row| row.1.restore(&row.0))
     }
 
     pub(super) fn is_empty(&self) -> bool {
         self.rows.is_empty()
     }
 
+    #[cfg(test)]
+    pub(super) fn unshared_bytes(&self, seen: &mut Vec<*const Value>) -> usize {
+        let rows = self.rows.iter();
+        rows.map(|row| row.1.unshared_bytes(seen)).sum()
+    }
+
     pub(super) fn as_slice(&self) -> &[Value] {
-        self.contiguous
-            .get_or_init(|| self.iter().cloned().collect())
+        self.contiguous.get_or_init(|| {
+            #[cfg(test)]
+            crate::journal::records::REBUILDS.with(|count| count.set(count.get() + 1));
+            self.whole().collect()
+        })
     }
 }
 
@@ -55,8 +79,8 @@ mod tests {
         let original_slice = original.as_slice();
         candidate.push(json!({"step": 1}));
         assert!(Arc::ptr_eq(&original.rows[0], &candidate.rows[0]));
-        assert_eq!(original.iter().count(), 1);
-        assert_eq!(candidate.iter().count(), 2);
+        assert_eq!(original.heads().count(), 1);
+        assert_eq!(candidate.heads().count(), 2);
         assert_eq!(original_slice.len(), 1);
         assert_eq!(candidate.as_slice()[0], original_slice[0]);
         assert_eq!(candidate.as_slice()[1], json!({"step": 1}));

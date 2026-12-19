@@ -484,7 +484,7 @@ impl crate::RuntimeService {
         self.guard_gateway_trace(&json!(config.trace_id))?;
         Self::validate_gateway_origin(
             &self.state,
-            self.store.records(),
+            self.store.record_heads(),
             self.gateway_origin.as_ref(),
         )?;
         if self.detached_execution {

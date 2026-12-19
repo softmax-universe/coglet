@@ -382,7 +382,7 @@ impl RuntimeService {
         // empty cache. Bind to the journal index (steps can repeat after cuts).
         let (index, record) = self
             .store
-            .records()
+            .record_heads()
             .iter()
             .enumerate()
             .find(|(_, r)| r["step"].as_u64() == Some(step))
@@ -398,7 +398,8 @@ impl RuntimeService {
             return Ok(cached.bytes.clone());
         }
         *cache = None;
-        let bytes = std::sync::Arc::new(serde_json::to_vec(record).map_err(|e| e.to_string())?);
+        let record = self.store.record(index).ok_or("not_found")?;
+        let bytes = std::sync::Arc::new(serde_json::to_vec(&record).map_err(|e| e.to_string())?);
         if bytes.capacity() <= RECORD_READ_CACHE_BYTES {
             *cache = Some(RecordReadCache {
                 index,

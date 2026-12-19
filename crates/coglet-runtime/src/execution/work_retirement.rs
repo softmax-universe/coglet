@@ -174,7 +174,7 @@ impl RuntimeService {
             return Err("receiver custody prevents unentered Work retirement".into());
         }
         if !self.store.is_healthy()
-            || !self.store.records().is_empty()
+            || self.store.record_count() != 0
             || self.state.runtime.step != 0
             || self.state.runtime.unresolved_attempt.is_some()
             || self.state.runtime.sealed
