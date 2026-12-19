@@ -65,7 +65,7 @@ struct Liveness {
     accepted: Option<Duration>,
     sessions: std::collections::BTreeSet<u64>,
 }
-struct State {
+pub(crate) struct State {
     browser_work: Option<crate::work_router::browser_remote::BrowserRemote>,
     realtime_replies: Vec<realtime_publication::Binding>,
     elapsed: Arc<dyn Fn() -> Duration + Send + Sync>,
@@ -76,9 +76,9 @@ struct State {
     console_targets: std::collections::BTreeSet<String>,
     console_events: std::collections::VecDeque<Value>,
     console_cursors: std::collections::BTreeMap<String, u64>,
-    store: Store,
+    pub(crate) store: Store,
     authority: Authority,
-    hub: EndpointId,
+    pub(crate) hub: EndpointId,
     clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
     /// Random per-open identity of this monotonic clock (ADR-0047). A restart
     /// can never prove an older deadline, so unfinished observations fail.
@@ -93,8 +93,8 @@ struct DispatchFence {
 #[derive(Clone)]
 pub struct Kernel {
     turns: Arc<turn::Telemetry>,
-    state: Arc<Mutex<State>>,
-    blocking: Arc<Semaphore>,
+    pub(crate) state: Arc<Mutex<State>>,
+    pub(crate) blocking: Arc<Semaphore>,
     control: Arc<Semaphore>,
     dispatch: Arc<Semaphore>,
     #[cfg(unix)]

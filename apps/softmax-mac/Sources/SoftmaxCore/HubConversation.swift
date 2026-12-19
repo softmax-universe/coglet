@@ -4,6 +4,9 @@ import FaceMac
 public enum ConversationSource: String, Sendable { case voice, text }
 public enum HubConversationEvent: Sendable {
     case speech(turn: String, text: String, chunk: UInt64, final: Bool)
+    /// Conversation v2: streamed 24 kHz mono PCM for one speech chunk (`seq` is contiguous from 0).
+    case audio(turn: String, chunk: UInt64, seq: UInt64, frames: [PCMFrame], finalAudio: Bool, final: Bool)
+    case turnDone(turn: String)
     case mood(turn: String, name: String, intensity: Int, durationMS: Int)
     case failed(turn: String)
 }
@@ -14,43 +17,92 @@ public enum HubConversationEvent: Sendable {
     func conversationCancel(turnID: String) throws
 }
 
-/// Correlates output with the current explicit turn; disconnect/cancel retire it
-/// before stopping playback, so delayed synthesis/native callbacks cannot revive it.
+/// Correlates output with the current turn (user-initiated or hub-initiated "proactive");
+/// disconnect/cancel retire it before stopping playback, so delayed synthesis/native
+/// callbacks cannot revive it. `turn` returns to nil after every completed turn.
 @MainActor public final class HubConversationPlayback {
     private let speech: RuntimeSpeechPlayback
     private let driver: any FaceDriver
     public private(set) var turn: String?
     private var next: UInt64 = 0
     private var final = false
-    private var pending: [(text: String, chunk: UInt64, final: Bool)] = []
-    private var playing = false
+    private var openAudioChunk: UInt64?
+    private var expectedSeq: UInt64 = 0
+    private var retiredTurns: [String] = []
     public var onFailure: (() -> Void)?
+    /// Whether a hub-initiated turn may start now (idle, not onboarding/listening/speaking).
+    public var allowProactive: (() -> Bool)?
+    public var onProactiveRejected: ((String) -> Void)?
+    public var onProactiveBegin: (() -> Void)?
     public init(speech: RuntimeSpeechPlayback, driver: any FaceDriver) {
         self.speech = speech; self.driver = driver
+        speech.onStreamDrained = { [weak self] stream in
+            guard let self, self.turn == stream, self.final else { return }
+            self.retireCurrentTurn()
+        }
     }
-    public func begin(_ id: String) { stop(); turn = id; next = 0; final = false }
-    public func stop() { turn = nil; pending = []; playing = false; speech.stop(); driver.reset() }
+    public func begin(_ id: String) { stop(); turn = id; resetTurn() }
+    public func stop() {
+        if let turn { retire(turn) }
+        turn = nil; resetTurn(); speech.stop(); driver.reset()
+    }
+    private func resetTurn() { next = 0; final = false; openAudioChunk = nil; expectedSeq = 0 }
+    private func retire(_ id: String) {
+        guard !retiredTurns.contains(id) else { return }
+        if retiredTurns.count == 16 { retiredTurns.removeFirst() }
+        retiredTurns.append(id)
+    }
+    private func retireCurrentTurn() {
+        if let turn { retire(turn) }
+        turn = nil; resetTurn()
+    }
+    /// A frame for another id may only open a proactive turn, and only when idle.
+    private func admit(_ id: String, opening: Bool) -> Bool {
+        if id == turn { return true }
+        guard opening, !retiredTurns.contains(id) else { return false }
+        // The network turn can finish seconds before playback drains: `turn` stays set until then.
+        if turn != nil || allowProactive?() == false {
+            retire(id); onProactiveRejected?(id); return false
+        }
+        turn = id; resetTurn()
+        onProactiveBegin?()
+        return true
+    }
     public func receive(_ event: HubConversationEvent) {
         switch event {
         case .speech(let id, let text, let chunk, let end):
-            guard id == turn else { return }
-            guard !final, chunk == next, chunk < 64, !text.isEmpty, text.utf8.count <= 4096 else { fail(); return }
+            guard admit(id, opening: chunk == 0) else { return }
+            guard !final, openAudioChunk == nil, chunk == next, chunk < 64, !text.isEmpty, text.utf8.count <= 4096 else { fail(); return }
             next += 1; final = end
-            pending.append((text, chunk, end)); feed()
+            speech.enqueue(text: text, stream: id, chunk: chunk, final: end) { [weak self] error in
+                guard let self, self.turn == id, error != nil else { return }
+                self.fail()
+            }
+        case .audio(let id, let chunk, let seq, let frames, let finalAudio, let end):
+            guard admit(id, opening: chunk == 0 && seq == 0) else { return }
+            if seq == 0 {
+                guard !final, openAudioChunk == nil, chunk == next, chunk < 64 else { fail(); return }
+                next += 1; openAudioChunk = chunk; expectedSeq = 1
+            } else {
+                guard openAudioChunk == chunk, seq == expectedSeq else { fail(); return }
+                expectedSeq += 1
+            }
+            if finalAudio { openAudioChunk = nil }
+            if end { final = true }
+            speech.enqueueAudio(stream: id, chunk: chunk, seq: seq, frames: frames, finalAudio: finalAudio, final: end) { [weak self] error in
+                guard let self, self.turn == id, error != nil else { return }
+                self.fail()
+            }
         case .mood(let id, let name, let intensity, let duration):
-            guard id == turn else { return }
+            guard admit(id, opening: true) else { return }
             do { try driver.setExpression(name, intensity: intensity, durationMS: duration) }
             catch { fail() }
+        case .turnDone(let id):
+            guard id == turn else { return }
+            if next == 0 { speech.closeStream(id); retireCurrentTurn(); return }
+            final = true
+            speech.closeStream(id) // may drain immediately -> onStreamDrained
         case .failed(let id): if id == turn { fail() }
-        }
-    }
-    private func feed() {
-        guard !playing, let id = turn, !pending.isEmpty else { return }
-        let item = pending.removeFirst(); playing = true
-        speech.enqueue(text: item.text, stream: id, chunk: item.chunk, final: item.final) { [weak self] error in
-            guard let self, self.turn == id else { return }
-            self.playing = false
-            if error != nil { self.fail() } else { self.feed() }
         }
     }
     private func fail() { stop(); onFailure?() }

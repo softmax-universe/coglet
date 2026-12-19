@@ -1,4 +1,5 @@
 import Foundation
+import FaceMac
 #if canImport(Darwin)
 import Darwin
 #else
@@ -8,9 +9,16 @@ import Glibc
 /// Bundled real-iroh transport. Secrets only cross anonymous pipes.
 @MainActor
 public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink {
-    public private(set) var conversationSupported = false
+    public var conversationSupported: Bool { (1...2).contains(conversationVersion) }
     public var onConversation: ((HubConversationEvent) -> Void)?
     private var activeTurn: String?
+    private var conversationVersion = 0
+    private var retiredTurns: [String] = []
+    private func retireTurn(_ id: String) {
+        guard !retiredTurns.contains(id) else { return }
+        if retiredTurns.count == 16 { retiredTurns.removeFirst() }
+        retiredTurns.append(id)
+    }
     private let executable: URL
     private var process: Process?
     private var input: FileHandle?
@@ -101,13 +109,49 @@ public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink
             return
         }
         if let type = object["type"] as? String {
-            guard let turn = object["turn_id"] as? String, turn == activeTurn else { return }
+            guard let turn = object["turn_id"] as? String else { return }
+            let opening: Bool
+            switch type {
+            case "speech_audio": opening = (object["chunk"] as? UInt64) == 0 && (object["seq"] as? UInt64) == 0
+            case "speech_reply": opening = (object["chunk"] as? UInt64) == 0
+            case "face_mood": opening = true
+            default: opening = false
+            }
+            // Hub-initiated (proactive) turns open on v2 when nothing is active.
+            if activeTurn == nil, conversationVersion >= 2, opening, !retiredTurns.contains(turn) { activeTurn = turn }
+            guard turn == activeTurn else { return }
+            var terminal = false
             switch type {
             case "speech_reply":
                 guard let text = object["text"] as? String, !text.isEmpty, text.utf8.count <= 4096,
                       let chunk = object["chunk"] as? UInt64, chunk < 64,
                       let final = object["final_chunk"] as? Bool else { failConversation(); return }
                 onConversation?(.speech(turn: turn, text: text, chunk: chunk, final: final))
+                terminal = final && conversationVersion >= 2
+            case "speech_audio":
+                guard conversationVersion >= 2,
+                      let chunk = object["chunk"] as? UInt64, chunk < 64,
+                      let seq = object["seq"] as? UInt64, seq < 4096,
+                      let b64 = object["pcm"] as? String, b64.utf8.count <= 6400,
+                      let data = Data(base64Encoded: b64), data.count <= 4800, data.count % 2 == 0,
+                      let finalAudio = object["final_audio"] as? Bool,
+                      let final = object["final_chunk"] as? Bool, !final || finalAudio,
+                      !data.isEmpty || (seq > 0 && finalAudio) else { failConversation(); return }
+                var samples = [Float](); samples.reserveCapacity(data.count / 2)
+                data.withUnsafeBytes { raw in
+                    for i in stride(from: 0, to: data.count, by: 2) {
+                        let v = Int16(littleEndian: raw.loadUnaligned(fromByteOffset: i, as: Int16.self))
+                        samples.append(Float(v) / 32768)
+                    }
+                }
+                let frames = samples.isEmpty ? [] : [PCMFrame(samples: samples, sampleRate: 24000, timestamp: 0)]
+                onConversation?(.audio(turn: turn, chunk: chunk, seq: seq, frames: frames, finalAudio: finalAudio, final: final))
+                terminal = finalAudio && final
+            case "turn_done":
+                guard conversationVersion >= 2 else { failConversation(); return }
+                onConversation?(.turnDone(turn: turn)); terminal = true
+            case "conversation_error":
+                failConversation(); return
             case "face_mood":
                 guard let name = object["name"] as? String, name.utf8.count <= 64,
                       let intensity = object["intensity"] as? Int, (0...1000).contains(intensity),
@@ -115,6 +159,7 @@ public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink
                 onConversation?(.mood(turn: turn, name: name, intensity: intensity, durationMS: duration))
             default: failConversation()
             }
+            if terminal, activeTurn == turn { retireTurn(turn); activeTurn = nil }
             return
         }
         let event: HubLinkEvent
@@ -122,12 +167,12 @@ public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink
         case "ready":
             guard let device = object["device"] as? String, HubPairing.isHex(device) else { deliver(.failed, generation: current); return }
             event = .ready(device: device)
-        case "connected": conversationSupported = object["conversation_version"] as? Int == 1; event = .connected
+        case "connected": conversationVersion = (object["conversation_version"] as? Int).flatMap { (1...2).contains($0) ? $0 : nil } ?? 0; event = .connected
         case "offline": event = .offline
         default: event = .failed
         }
         if case .offline = event {
-            conversationSupported = false; failConversation()
+            conversationVersion = 0; failConversation()
             for id in Array(tokenRequests.keys) { finishToken(id: id, result: .failure(HubError.unavailable)) }
         }
         deliver(event, generation: current)
@@ -185,15 +230,23 @@ public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink
         catch { failConversation(); throw error }
     }
     public func conversationCancel(turnID: String) throws {
+        // v2: the helper always forwards a cancel, so rejecting or barging in on a proactive turn
+        // aborts upstream TTS even when the turn was never user-initiated.
+        if conversationSupported, UUID(uuidString: turnID) != nil {
+            retireTurn(turnID)
+            if activeTurn == turnID { activeTurn = nil }
+            try send(["type": "conversation_cancel", "turn_id": turnID])
+            return
+        }
         guard activeTurn == turnID else { return }
         activeTurn = nil
         try send(["type": "conversation_cancel", "turn_id": turnID])
     }
     /// Close only the current QUIC connection; retain endpoint identity for recovery.
-    public func disconnect() throws { conversationSupported = false; failConversation(); try send([:]) }
+    public func disconnect() throws { conversationVersion = 0; failConversation(); try send([:]) }
     public func stop() {
         generation &+= 1
-        conversationSupported = false; failConversation()
+        conversationVersion = 0; failConversation()
         for id in Array(tokenRequests.keys) { finishToken(id: id, result: .failure(HubError.unavailable)) }
         callback = nil; reader?.cancel(); reader = nil
         try? input?.close(); input = nil

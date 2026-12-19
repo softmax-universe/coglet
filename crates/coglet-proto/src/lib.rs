@@ -2,6 +2,7 @@
 //! Session selects current message versions; the ALPN is not a message version.
 pub mod authority;
 mod browser_poll_wire;
+pub mod conversation;
 pub mod git_metadata;
 mod historical_artifact;
 pub mod manage_admit;

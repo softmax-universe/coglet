@@ -4,9 +4,10 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use softmax_hub_link::{
     Result, connect_link,
-    conversation::{Conversation, Message, write},
+    conversation::{self, Conversation, Message, write},
     endpoint,
 };
+use std::collections::VecDeque;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 #[derive(Deserialize)]
@@ -85,17 +86,27 @@ async fn run() -> Result<()> {
             (Err(_), Some(invite)) => connect_link(&device, addr.clone(), Some(invite)).await,
             (other, _) => other,
         };
-        let mut conversation = Conversation::connect(&device, addr).await.ok();
+        let mut conversation = Conversation::connect_offering(&device, addr, &conversation::OFFER)
+            .await
+            .ok();
         let link = result.ok();
         if link.is_none() && conversation.is_none() {
             emit(json!({"state":"offline"})).await?;
             continue;
         }
         emit(
-            json!({"state":"connected", "conversation_version": conversation.as_ref().map(|_| 1)}),
+            json!({"state":"connected", "conversation_version": conversation.as_ref().map(|c| c.version)}),
         )
         .await?;
         let mut active: Option<String> = None;
+        // Recently finished/cancelled turns; late frames for them are dropped.
+        let mut retired: VecDeque<String> = VecDeque::new();
+        let retire = |retired: &mut VecDeque<String>, id: String| {
+            if retired.len() == 16 {
+                retired.pop_front();
+            }
+            retired.push_back(id);
+        };
         let mut eof = false;
         loop {
             tokio::select! {
@@ -107,12 +118,29 @@ async fn run() -> Result<()> {
                 } => {
                     let Some(event) = event else { break; };
                     let id = match &event {
-                        Message::SpeechReply { turn_id, .. } | Message::FaceMood { turn_id, .. } | Message::ConversationError { turn_id } => turn_id,
+                        Message::SpeechReply { turn_id, .. } | Message::FaceMood { turn_id, .. } | Message::ConversationError { turn_id }
+                        | Message::SpeechAudio { turn_id, .. } | Message::TurnDone { turn_id } => turn_id,
                         _ => break,
                     };
+                    // A proactive (hub-initiated) turn opens with its first frame.
+                    let opening = matches!(&event,
+                        Message::SpeechAudio { chunk: 0, seq: 0, .. }
+                        | Message::SpeechReply { chunk: 0, .. }
+                        | Message::FaceMood { .. });
+                    if active.is_none() && opening && !retired.contains(id) {
+                        active = Some(id.clone());
+                    }
                     if active.as_ref() == Some(id) {
                         emit(serde_json::to_value(&event)?).await?;
-                        if matches!(event, Message::ConversationError { .. }) { active = None; }
+                        let terminal = matches!(&event,
+                            Message::TurnDone { .. }
+                            | Message::ConversationError { .. }
+                            | Message::SpeechReply { final_chunk: true, .. }
+                            | Message::SpeechAudio { final_audio: true, final_chunk: true, .. });
+                        if terminal {
+                            retire(&mut retired, id.clone());
+                            active = None;
+                        }
                     }
                 },
                 command = incoming.recv() => {
@@ -122,16 +150,19 @@ async fn run() -> Result<()> {
                         let message = serde_json::from_value::<Message>(command);
                         match message {
                             Ok(message @ Message::ConversationTurn { .. }) if message.valid() && conversation.is_some() => {
-                                if let Some(old) = active.take() {
-                                    write(&mut conversation.as_mut().unwrap().send, &Message::ConversationCancel { turn_id: old }).await?;
-                                }
-                                if let Message::ConversationTurn { turn_id, .. } = &message { active = Some(turn_id.clone()); }
+                                if let Message::ConversationTurn { turn_id, .. } = &message
+                                    && let Some(old) = active.replace(turn_id.clone()) {
+                                        retire(&mut retired, old.clone());
+                                        write(&mut conversation.as_mut().unwrap().send, &Message::ConversationCancel { turn_id: old }).await?;
+                                    }
                                 write(&mut conversation.as_mut().unwrap().send, &message).await?;
                             },
                             Ok(message @ Message::ConversationCancel { .. }) if message.valid() => {
-                                if let Message::ConversationCancel { turn_id } = &message
-                                    && active.as_ref() == Some(turn_id) {
-                                    active = None;
+                                if let Message::ConversationCancel { turn_id } = &message {
+                                    retire(&mut retired, turn_id.clone());
+                                    if active.as_ref() == Some(turn_id) { active = None; }
+                                    // Always forwarded: rejecting or barging in on a proactive
+                                    // turn must abort upstream TTS.
                                     if let Some(c) = &mut conversation { write(&mut c.send, &message).await?; }
                                 }
                             },

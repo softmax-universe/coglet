@@ -93,6 +93,41 @@ impl Store {
         Ok(snapshot)
     }
 
+    /// Trusted-local upsert of one member's hosting device plus its own
+    /// `presence.request` grant (idempotent; never inferred from a transport peer).
+    pub fn presence_upsert_member(
+        &mut self,
+        cogent: &str,
+        coglet: &str,
+        device: &str,
+    ) -> Result<()> {
+        if !valid("hub-id", &json!(cogent))
+            || !valid("coglet-id", &json!(coglet))
+            || !valid("node-id", &json!(device))
+        {
+            return Err(Error::Invalid);
+        }
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let _ = load_state(&tx, cogent)?;
+        tx.execute(
+            "INSERT INTO presence_members(cogent, coglet, device) VALUES(?1, ?2, ?3)
+             ON CONFLICT(cogent, coglet) DO UPDATE SET device=excluded.device",
+            params![cogent, coglet, device],
+        )?;
+        tx.execute(
+            "INSERT OR IGNORE INTO presence_grants(cogent, actor, ticket, permission) VALUES(?1, ?2, '', 'presence.request')",
+            params![cogent, coglet],
+        )?;
+        audit(
+            &tx,
+            json!({"method":"operator.presence.upsert_member","cogent":cogent,"coglet":coglet,"outcome":"upserted"}),
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Trusted-local operator grant provisioning for a cogent presence scope.
     pub fn presence_grant(
         &mut self,

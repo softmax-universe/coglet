@@ -4,7 +4,7 @@ import FoundationNetworking
 #endif
 @testable import SoftmaxCore
 
-/// A hub link that can also report conversation support (like softmax-conversation-bridge).
+/// A hub link that can also report conversation support (like the helper process).
 @MainActor
 private final class ConversationFakeLink: ConversationHubLink {
     var callback: ((HubLinkEvent) -> Void)?

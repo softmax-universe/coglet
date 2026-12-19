@@ -23,6 +23,7 @@ httparse = "1.10"
 # SDK-less check); ring is already required and supported by those targets.
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "multipart", "rustls-no-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tokio = { version = "1", features = ["time"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
@@ -30,3 +31,4 @@ libc = "0.2"
 [dev-dependencies]
 coglet-runtime = { path = "../coglet-runtime" }
 hex = "0.4"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util", "time"] }

@@ -7,6 +7,8 @@ mod delivery;
 mod driver;
 #[path = "integration/http_pool_codec.rs"]
 mod http_pool_codec;
+#[path = "integration/pcm_synthesizer.rs"]
+mod pcm_synthesizer;
 #[path = "integration/policies.rs"]
 mod policies;
 #[path = "integration/pool_http.rs"]

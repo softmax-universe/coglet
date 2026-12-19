@@ -105,15 +105,15 @@ final class RuntimeSpeechPlaybackTests: XCTestCase {
         player.enqueue(text: "gap", stream: "a", chunk: 1, final: false) { results.append($0) }
         XCTAssertEqual(results, ["conflict"])
         results = []
-        for chunk in 0..<16 { player.enqueue(text: "chunk", stream: "a", chunk: UInt64(chunk), final: false) { results.append($0) } }
+        for chunk in 0..<64 { player.enqueue(text: "chunk", stream: "a", chunk: UInt64(chunk), final: false) { results.append($0) } }
         XCTAssertEqual(synth.completions.count, 1)
-        player.enqueue(text: "full", stream: "a", chunk: 16, final: false) { results.append($0) }
+        player.enqueue(text: "full", stream: "a", chunk: 64, final: false) { results.append($0) }
         XCTAssertEqual(results, ["resource_exhausted"])
         synth.completions[0](.failure(LocalSpeechSynthesisError.unavailable))
-        XCTAssertEqual(results.count, 17)
+        XCTAssertEqual(results.count, 65)
         XCTAssertEqual(results[1], "unavailable")
-        XCTAssertEqual(results.dropFirst(2).compactMap { $0 }, Array(repeating: "cancelled", count: 15))
-        player.enqueue(text: "reuse", stream: "a", chunk: 16, final: true) { results.append($0) }
+        XCTAssertEqual(results.dropFirst(2).compactMap { $0 }, Array(repeating: "cancelled", count: 63))
+        player.enqueue(text: "reuse", stream: "a", chunk: 64, final: true) { results.append($0) }
         XCTAssertEqual(results.last!, "conflict")
     }
     @MainActor func testNativeQueueBackpressureRetainsUnscheduledPCM() async throws {

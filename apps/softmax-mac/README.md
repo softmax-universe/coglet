@@ -381,7 +381,7 @@ The normative contract is `spec/capabilities/browser-mcp-macos.md` section 1.
 - `BrowserBridgeProtocolTests` covers the above with injected code-signing verifiers. Real
   Security.framework validation needs a signed build and is a release gate.
 
-### Paired conversations and local companion bridge
+### Paired conversations and platform Face Presence
 
 Final on-device ASR and conversation **Send** go to the paired router when one
 is saved. Only confirmed unpaired input uses the app's local runtime; unreadable
@@ -418,32 +418,27 @@ connection loss are discarded. Reconnection negotiates afresh and never replays.
 Routers serving only frozen Router 2.0/2.2 still enroll and mint supported tokens,
 but do not advertise conversation support. No frozen protocol version changes.
 
-For a companion exposing HTTP, start the thin bridge on the **same machine** as
-the app and HTTP companion (substitute the device identity shown in Settings):
+Version 2 (`hello.versions` `[1,2]`; the host selects the greatest) adds streamed
+speech: `speech_audio` (`turn_id`, `chunk`, `seq`, base64 24 kHz mono `s16le`
+`pcm` of at most 4800 decoded even bytes, `final_audio`, `final_chunk`) and
+`turn_done` (`turn_id`). Version 1 peers get `speech_reply` text only. The
+canonical wire, Base64 codec and 1 s keep-alive / 4 s idle QUIC config are
+`coglet_proto::conversation`; `softmax-hub-link` re-exports them.
 
-```sh
-cargo run --locked -p softmax-hub-link --bin softmax-conversation-bridge -- \
-  DEVICE_ID http://127.0.0.1:8080
-```
-
-Stdout is a valid `HubPairing` JSON object to paste into Settings. The bridge
-binds numeric loopback, pins exactly `DEVICE_ID`, and generates an ephemeral
-router key: restart requires replacing the saved pairing. It has no invite,
-provider key, general router authority or persistent conversation history.
-This command is the companion bridge, not a new `coglet-hub` wire method.
-
-The companion HTTP contract is GET `/api/stream?turn_id=ID` (SSE; flush response
-headers immediately, returning 2xx), then POST `/api/chat` with JSON
-`{"text":"...","turn_id":"ID","source":"text"}` (or `voice`), returning 2xx.
-Each SSE `data:` line contains one complete `speech_reply` or `face_mood` JSON
-message above. End with a final speech chunk. The bridge validates correlation,
-chunk order, frame/aggregate bounds and a 60-second timeout. Cancellation drops
-the pending HTTP requests/subscription; backend computation already accepted by
-`/api/chat` may continue but its output is discarded. HTTP errors/early EOF become
-`conversation_error`. Only numeric loopback HTTP origins are allowed; no DNS,
-proxy, redirects, automatic retries or remote provider forwarding.
+The hub side is `coglet_hub::face_presence`: `FacePresenceService` serves the one
+paired device on any caller-owned iroh endpoint, and `FacePresenceHost` is the
+standalone loopback host. While the app's conversation stream is live the Face
+is a durable `presence` member (`face_present`); an abrupt app kill evicts it in
+about 4 s. A hub runtime then calls `speak`/`mood`/`finish_turn`/`fail_turn` for
+proactive turns, or `probe_tts` for a platform TTS probe (`409 CONFLICT` when
+the app is busy). Speech streams from `coglet_llm::pcm_synthesizer`
+(`gpt-4o-mini-tts`, 24 kHz `s16le` PCM) with the key resolved through the
+broker secret store; unconfigured or failing-before-first-audio TTS falls back
+to `speech_reply`. The app plays proactive turns only when idle (not onboarding,
+listening, thinking or speaking) and otherwise cancels them. There is no HTTP
+companion bridge; the old `softmax-conversation-bridge` was removed.
 
 Targeted checks: `cargo test --locked -p softmax-hub-link --tests` and
 `swift test --package-path apps/softmax-mac --filter HubConversation`
-(on macOS). The Rust tests exercise real QUIC/helper pipes and the bridge command
-against a real HTTP/SSE fixture, including version/pin refusal and no replay.
+(on macOS), plus `cargo test --locked -p coglet-hub --test face_presence`. The Rust
+tests exercise real QUIC/helper pipes, including version/pin refusal and no replay.

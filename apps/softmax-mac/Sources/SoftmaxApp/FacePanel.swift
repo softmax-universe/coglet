@@ -50,6 +50,16 @@ final class FaceHost: ObservableObject {
             shell?.realtimeVoice?.session.playbackEnded(cancelled: cancelled)
             runtimeResult?(cancelled)
         }
+        // Proactive (hub-initiated) speech never clobbers onboarding, mic capture, local STT,
+        // Realtime/Live sessions or local runtime speech.
+        hubConversation.allowProactive = { [weak self, weak shell] in
+            guard let self, let shell else { return false }
+            return shell.state != .onboarding && shell.ptt.state == .idle && !self.speech.active
+                && self.realtimeToken == nil && shell.realtimeVoice?.session.isTurnActive != true
+        }
+        hubConversation.onProactiveRejected = { [weak shell] id in shell?.hubConnection?.conversationCancel(turnID: id) }
+        hubConversation.onProactiveBegin = { [weak shell] in shell?.onProactiveFaceActivity?() }
+        hubConversation.onFailure = { [weak shell] in shell?.recordVoiceTurnFailed("Router conversation stopped.") }
         runtimeSpeech.willBegin = { [weak self] in
             // A mood may precede its first speech chunk. Only demo teardown
             // resets expression; ordinary playback must preserve that mood.

@@ -147,10 +147,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             // Commit the panel to the window server now; audio start may block.
             CATransaction.flush()
         }
+        model.onProactiveFaceActivity = { [weak self] in if !model.testing { self?.showFace() } }
         model.onTalkChange = { [weak self] in
             guard let self else { return }
             let listening = model.talkState == .listening
-            if listening && !wasListening { showFace() }
+            if (listening && !wasListening) || (!model.testing && model.talkState == .speaking && !model.faceHost.visible) { showFace() }
             // Babybear owns voice presentation. PTT must never open the text
             // drawer or a second listening window, even for a brief key press.
             model.faceHost.updateFromShell()

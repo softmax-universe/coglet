@@ -18,6 +18,7 @@ pub mod driver;
 pub mod early_exit;
 pub mod http;
 pub mod inference_lease;
+pub mod pcm_synthesizer;
 mod policies;
 pub mod pool_http;
 pub mod realtime_token;

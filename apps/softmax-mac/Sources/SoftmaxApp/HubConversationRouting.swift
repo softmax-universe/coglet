@@ -16,7 +16,6 @@ extension ShellModel {
             cancelHubConversation()
             let id = UUID().uuidString.lowercased()
             faceHost.hubConversation.begin(id)
-            faceHost.hubConversation.onFailure = { [weak self] in self?.recordVoiceTurnFailed("Router conversation stopped.") }
             do { try connection.conversationTurn(text: text, turnID: id, source: source) }
             catch { faceHost.hubConversation.stop(); throw error }
         } else {
