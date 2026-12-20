@@ -12,8 +12,12 @@ final class ComputerDomainBridge: @unchecked Sendable {
     private var activeTarget: (rootPath: String, device: String)?
     private var worker: Task<Void, Never>?
     private let handler: Handler
+    private let registrationTimeout: TimeInterval
     @MainActor var onRegistrationChanged: (@MainActor @Sendable (Bool) -> Void)?
-    init(handler: @escaping Handler) { self.handler = handler }
+    init(registrationTimeout: TimeInterval = 2, handler: @escaping Handler) {
+        self.registrationTimeout = registrationTimeout
+        self.handler = handler
+    }
 
     @MainActor
     func start(root: URL, device: String) {
@@ -101,7 +105,7 @@ final class ComputerDomainBridge: @unchecked Sendable {
         guard connected == 0 else { throw WireError.invalid }
         try Self.write(["kind": "register", "domain": "computer", "device": device,
                         "match_rules": [], "catalog": Self.catalog], fd: fd)
-        let ack = try Self.read(fd: fd)
+        let ack = try Self.read(fd: fd, deadline: Date().addingTimeInterval(registrationTimeout))
         guard ack["kind"] as? String == "registered", ack["domain"] as? String == "computer" else { throw WireError.invalid }
         await publishRegistration(true, ticket: ticket)
         do {
@@ -110,29 +114,43 @@ final class ComputerDomainBridge: @unchecked Sendable {
                 guard call["kind"] as? String == "tool_call", let id = call["id"] as? String,
                       id.utf8.count == 32, id.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
                       call["arguments"] is [String: Any] else { throw WireError.invalid }
-                let result = await handler(Payload(value: call)).value
+                guard let payload = await dispatch(Payload(value: call), ticket: ticket) else { return true }
+                let result = payload.value
                 guard current(ticket), !Task.isCancelled else { return true }
                 try Self.write(["kind": "tool_result", "id": id, "result": result], fd: fd)
             }
         } catch { /* A registered session ended; reset the retry delay. */ }
         return true
     }
+    @MainActor
+    private func dispatch(_ call: Payload, ticket: UInt64) async -> Payload? {
+        guard current(ticket), !Task.isCancelled else { return nil }
+        return await handler(call)
+    }
     enum WireError: Error { case invalid }
     static let maximumFrame = 1_048_576
-    static func read(fd: Int32) throws -> [String: Any] {
-        let header = try exact(fd, count: 4)
+    static func read(fd: Int32, deadline: Date? = nil) throws -> [String: Any] {
+        let header = try exact(fd, count: 4, deadline: deadline)
         let length = header.reduce(0) { ($0 << 8) | Int($1) }
         guard (1...maximumFrame).contains(length) else { throw WireError.invalid }
-        let data = try exact(fd, count: length)
+        let data = try exact(fd, count: length, deadline: deadline)
         guard String(data: data, encoding: .utf8) != nil,
               let value = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw WireError.invalid }
         return value
     }
-    private static func exact(_ fd: Int32, count: Int) throws -> Data {
+    private static func exact(_ fd: Int32, count: Int, deadline: Date?) throws -> Data {
         var data = Data(count: count)
         try data.withUnsafeMutableBytes { bytes in
             var offset = 0
             while offset < count {
+                if let deadline {
+                    let remaining = deadline.timeIntervalSinceNow
+                    guard remaining > 0 else { throw WireError.invalid }
+                    var ready = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+                    let result = Darwin.poll(&ready, 1, Int32(min(remaining * 1000 + 1, Double(Int32.max))))
+                    if result < 0 && errno == EINTR { continue }
+                    guard result > 0 else { throw WireError.invalid }
+                }
                 let n = Darwin.read(fd, bytes.baseAddress!.advanced(by: offset), count - offset)
                 if n < 0 && errno == EINTR { continue }
                 guard n > 0 else { throw WireError.invalid }

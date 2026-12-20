@@ -233,6 +233,23 @@ final class ConversationTests: XCTestCase {
     }
 
     @MainActor
+    func testComputerBridgeRetriesWhenRegistrationAcknowledgementIsWithheld() async throws {
+        let server = try ComputerTestSocket()
+        defer { server.close() }
+        let bridge = ComputerDomainBridge(registrationTimeout: 0.1) { _ in .init(value: [:]) }
+        var registered = false
+        bridge.onRegistrationChanged = { registered = $0 }
+        defer { bridge.stop() }
+        bridge.start(root: server.root, device: "first")
+        let stalled = try await server.acceptRegistration(device: "first", acknowledge: false)
+        defer { Darwin.close(stalled) }
+        XCTAssertFalse(registered)
+        let recovered = try await server.acceptRegistration(device: "first")
+        defer { Darwin.close(recovered) }
+        try await waitForRegistration { registered }
+    }
+
+    @MainActor
     private func waitForRegistration(_ ready: () -> Bool) async throws {
         for _ in 0..<200 {
             if ready() { return }
@@ -322,19 +339,28 @@ private final class ComputerTestSocket {
         Darwin.close(listener)
         try? FileManager.default.removeItem(at: root)
     }
-    func acceptRegistration(device: String) async throws -> Int32 {
+    func acceptRegistration(device: String, acknowledge: Bool = true) async throws -> Int32 {
         for _ in 0..<200 {
             let peer = Darwin.accept(listener, nil, nil)
             if peer >= 0 {
-                var timeout = timeval(tv_sec: 1, tv_usec: 0)
-                setsockopt(peer, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
-                var noSignal: Int32 = 1
-                setsockopt(peer, SOL_SOCKET, SO_NOSIGPIPE, &noSignal, socklen_t(MemoryLayout<Int32>.size))
                 do {
-                    let register = try ComputerDomainBridge.read(fd: peer)
-                    XCTAssertEqual(register["kind"] as? String, "register")
-                    XCTAssertEqual(register["device"] as? String, device)
-                    try ComputerDomainBridge.write(["kind": "registered", "domain": "computer"], fd: peer)
+                    try await Task.detached {
+                        let flags = fcntl(peer, F_GETFL)
+                        var timeout = timeval(tv_sec: 1, tv_usec: 0)
+                        var noSignal: Int32 = 1
+                        guard flags >= 0, fcntl(peer, F_SETFL, flags & ~O_NONBLOCK) == 0,
+                              setsockopt(peer, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size)) == 0,
+                              setsockopt(peer, SOL_SOCKET, SO_SNDTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size)) == 0,
+                              setsockopt(peer, SOL_SOCKET, SO_NOSIGPIPE, &noSignal, socklen_t(MemoryLayout<Int32>.size)) == 0 else {
+                            throw ComputerDomainBridge.WireError.invalid
+                        }
+                        let register = try ComputerDomainBridge.read(fd: peer)
+                        XCTAssertEqual(register["kind"] as? String, "register")
+                        XCTAssertEqual(register["device"] as? String, device)
+                        if acknowledge {
+                            try ComputerDomainBridge.write(["kind": "registered", "domain": "computer"], fd: peer)
+                        }
+                    }.value
                     return peer
                 } catch { Darwin.close(peer); throw error }
             }
