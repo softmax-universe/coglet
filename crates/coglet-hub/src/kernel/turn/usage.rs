@@ -32,11 +32,11 @@ impl TokenWindow {
             self.samples.pop_front();
         }
     }
-    /// `None` until a provider usage sample was ever recorded; afterwards the
-    /// sum of tokens inside the trailing minute (an honest zero when idle).
-    pub(super) fn per_minute(&mut self, now: Duration, ever: bool) -> Option<u64> {
+    /// Sum of provider tokens inside the trailing minute (an honest zero when
+    /// idle). A target with no window at all is `null` to the caller instead.
+    pub(super) fn per_minute(&mut self, now: Duration) -> u64 {
         self.prune(now);
-        ever.then(|| self.samples.iter().map(|(_, t)| *t).sum())
+        self.samples.iter().map(|(_, t)| *t).fold(0, u64::saturating_add)
     }
 }
 
