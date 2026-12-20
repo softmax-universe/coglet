@@ -6,26 +6,26 @@ use super::{super::*, Settings};
 const ACTOR: &str = "surface:1111111111111111111111111111111111111111111111111111111111111111";
 const PRIVATE: &str = "private-payload-marker-7f3a";
 
-fn coglet() -> (iroh::SecretKey, String) {
+pub(super) fn coglet() -> (iroh::SecretKey, String) {
     let key = iroh::SecretKey::generate();
     let id = format!("coglet:{}", key.public());
     (key, id)
 }
-fn settings(targets: Vec<String>) -> Settings {
+pub(super) fn settings(targets: Vec<String>) -> Settings {
     Settings {
         actor: ACTOR.into(),
         targets,
     }
 }
 
-struct Fixture {
+pub(super) struct Fixture {
     _dir: tempfile::TempDir,
-    hub: iroh::EndpointId,
-    peer: iroh::EndpointId,
-    kernel: Kernel,
+    pub(super) hub: iroh::EndpointId,
+    pub(super) peer: iroh::EndpointId,
+    pub(super) kernel: Kernel,
 }
 impl Fixture {
-    async fn new() -> Self {
+    pub(super) async fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let hub = iroh::SecretKey::generate().public();
         let peer = iroh::SecretKey::generate().public();
@@ -40,7 +40,7 @@ impl Fixture {
     /// Enroll the fixture's peer and register `key`'s coglet, allowed to emit
     /// `speech.end` from `ACTOR`. Call at most once per fixture: a second call
     /// would re-enroll the same peer with a fresh invite.
-    async fn register(&self, key: &iroh::SecretKey, target: &str) {
+    pub(super) async fn register(&self, key: &iroh::SecretKey, target: &str) {
         self.kernel
             .open_window(Duration::from_secs(60))
             .await
