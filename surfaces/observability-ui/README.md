@@ -27,6 +27,21 @@ Open `example.html` via any static server (`python3 -m http.server 8080` inside 
 - **Layout navigation**: Drag a card or `location` runtime container at least 4 CSS pixels to move it (including descendants); wires reroute once per animation frame. Drag empty space to pan. The sub-HUD offers `Reset Layout` after a move and a full-width, flush-left `Tree View`. Same-scope updates preserve manual offsets; a scope change clears them.
 - **Lifecycle & security**: Host apps own transport, auth, and redaction. Changing `scope` resets selection, panel state, and camera fit; same-scope `update()` preserves camera, selection, stream filters, and accordion/filter state. `destroy()` tears down all observers, `rAF` handles, and window listeners.
 
+## Live router export adapter
+
+`console-adapter.mjs` exports `consoleToSnapshot(raw, { nowSec })`, a pure, read-only mapping from a parsed
+router `console.json` (see `tools/console/LIVE.md`) to an `ObservabilitySnapshot`. It performs no fetch, socket,
+timer or DOM work; the host owns transport/auth and passes its own receipt time. It throws on a stale (> 8 s),
+future, `error`, wrong-version or malformed export so the host clears the view rather than showing old data as
+live. A new producer `session` yields a new `scope`. The hub node carries rolled-up `tok/m`, `CPU` and `RSS`
+(`process.cpu_pct`, `process.rss_bytes`); coglets carry `usage.tokens_per_min`. Absent values stay `null` and
+render as `—`, never `0`; metrics show a single honest `now` sample, not invented history.
+
+```js
+import { consoleToSnapshot } from './console-adapter.mjs';
+ui.update(consoleToSnapshot(await hostFetchConsoleJson())); // host-owned transport
+```
+
 ## Tests
 
 ```sh
