@@ -46,9 +46,12 @@ def make_server(topology, port=8765, allow_hosts=(), live_export=None, coglet_cl
     tail_slot = threading.BoundedSemaphore(1)
 
     class Handler(BaseHTTPRequestHandler):
-        def do_GET(self):
+        def host_ok(self):
             hosts = self.headers.get_all('Host', [])
-            if len(hosts) != 1 or hosts[0] not in aliases | {f'127.0.0.1:{server.server_port}', f'localhost:{server.server_port}'}:
+            return len(hosts) == 1 and hosts[0] in aliases | {f'127.0.0.1:{server.server_port}', f'localhost:{server.server_port}'}
+
+        def do_GET(self):
+            if not self.host_ok():
                 return self.respond(403, b'Loopback Host required', 'text/plain')
             if self.path == '/live':
                 if live is None:
@@ -83,13 +86,11 @@ def make_server(topology, port=8765, allow_hosts=(), live_export=None, coglet_cl
         def do_POST(self):
             if tail is None:
                 return self.send_error(501, 'Unsupported method')
-            hosts = self.headers.get_all('Host', [])
             auth = self.headers.get_all('Authorization', [])
-            if (len(hosts)!=1 or hosts[0] not in aliases | {f'127.0.0.1:{server.server_port}',f'localhost:{server.server_port}'}
-                    or self.headers.get_all('Origin', []) != ['http://'+hosts[0]]
+            if (not self.host_ok() or self.headers.get_all('Origin', []) != ['http://'+self.headers['Host']]
                     or len(auth)!=1 or not secrets.compare_digest(auth[0],'Bearer '+token)):
                 return self.respond(403,b'Origin and live capability required','text/plain')
-            if self.path != '/tail' or tail is None or live is None:
+            if self.path != '/tail':
                 return self.respond(404,b'Not found','text/plain')
             lengths = self.headers.get_all('Content-Length', [])
             if self.headers.get('Transfer-Encoding') or len(lengths)!=1 or not re.fullmatch(r'[1-9][0-9]{0,2}',lengths[0]) or int(lengths[0])>512:
@@ -104,11 +105,10 @@ def make_server(topology, port=8765, allow_hosts=(), live_export=None, coglet_cl
                 with lock:
                     snapshot=live.snapshot()
                 target=request['target']
-                node=next((n for n in snapshot['topology']['nodes'] if n['id']==target and n['kind']=='coglet'),None)
-                if node is None:
+                nodes=snapshot['topology']['nodes']
+                if not any(n['id']==target and n['kind']=='coglet' for n in nodes):
                     raise ValueError('Target outside selected live scope')
-                runtime=next(n for n in snapshot['topology']['nodes'] if n['kind']=='runtime' and target in n['children'])
-                device=next(n['id'] for n in snapshot['topology']['nodes'] if n['kind']=='device' and runtime['id'] in n['children'])
+                device=next(d['id'] for d in nodes if d['kind']=='device' for r in nodes if r['id'] in d['children'] and target in r['children'])
                 result=tail.read(target,device,request['from_offset'])
                 with lock:
                     current=live.snapshot()
