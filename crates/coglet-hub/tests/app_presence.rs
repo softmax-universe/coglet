@@ -368,7 +368,7 @@ async fn domains_opt_into_authoritative_presence_stream() {
     use iroh::{Endpoint, endpoint::presets};
     use serde_json::{Value, json};
     use std::{os::unix::fs::PermissionsExt, time::Duration};
-    use tokio::{net::UnixStream, sync::mpsc, time::timeout};
+    use tokio::{io::AsyncWriteExt, net::UnixStream, sync::mpsc, time::timeout};
 
     async fn next(stream: &mut UnixStream) -> Value {
         timeout(Duration::from_secs(5), socket::read(stream))
@@ -459,6 +459,17 @@ async fn domains_opt_into_authoritative_presence_stream() {
     )
     .await
     .unwrap();
+    // Aborted probes must be isolated from the listener. In particular, the
+    // peer may close before macOS can retrieve LOCAL_PEERCRED.
+    for _ in 0..16 {
+        let mut probe = UnixStream::connect(root_path.join("domains.sock"))
+            .await
+            .unwrap();
+        probe.shutdown().await.unwrap();
+        drop(probe);
+    }
+    assert!(root_path.join("domains.sock").exists());
+
     let mut computer = UnixStream::connect(root_path.join("domains.sock"))
         .await
         .unwrap();
