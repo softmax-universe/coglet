@@ -7,6 +7,7 @@
 import { createCanvas } from './canvas.mjs';
 import { normalizeSnapshot } from './model.mjs';
 import { createPanel, renderDescriptors, viewDescriptors } from './panel.mjs';
+import { createTree } from './tree.mjs';
 
 let instanceSeq = 0;
 
@@ -84,7 +85,7 @@ export function createObservabilityUI(container, options = {}) {
   const statusbar = document.createElement('footer');
   statusbar.className = 'obs-statusbar';
   const statusLeft = document.createElement('span');
-  statusLeft.textContent = 'Scroll / pinch: zoom · Drag: pan · Click: toggle card & in/out flow · Shift-click / Shift-drag: multi-select';
+  statusLeft.textContent = 'Scroll / pinch: zoom · Drag card: move · Drag background: pan · Click: toggle card & in/out flow · Shift-click / Shift-drag: multi-select';
   const statusRight = document.createElement('span');
   statusbar.append(statusLeft, statusRight);
 
@@ -113,6 +114,17 @@ export function createObservabilityUI(container, options = {}) {
       }
     },
   });
+  const tree = createTree(rootEl, (id, multi) => multi ? canvas.toggleMulti(id) : canvas.selectSingle(id));
+  const treeBtn = Object.assign(document.createElement('button'), { type: 'button', className: 'obs-tree-toggle btn-outline', textContent: 'Tree View' });
+  treeBtn.setAttribute('aria-pressed', 'false');
+  treeBtn.addEventListener('click', () => {
+    const show = tree.element.hidden;
+    tree.element.hidden = !show;
+    rootEl.classList.toggle('tree-view', show);
+    treeBtn.textContent = show ? 'Canvas View' : 'Tree View';
+    treeBtn.setAttribute('aria-pressed', String(show));
+  });
+  rootEl.querySelector('.obs-hud-top').append(treeBtn);
   rootEl.append(statusbar);
 
   fitBtn.addEventListener('click', () => canvas.fitWholePicture(true));
@@ -162,10 +174,12 @@ export function createObservabilityUI(container, options = {}) {
         currentScope = next.scope;
         brandTitle.textContent = next.brand.toUpperCase();
         canvas.setModel(next, isNewScope);
+        tree.render(next);
       } catch (err) {
         currentModel = null;
         currentScope = null;
         canvas.clear();
+        tree.render(null);
         panel.resetState();
         panel.render(null, new Set());
         statusRight.textContent = 'Invalid snapshot';
@@ -177,6 +191,7 @@ export function createObservabilityUI(container, options = {}) {
     destroy() {
       window.removeEventListener('keydown', onKeyDown);
       canvas.destroy();
+      tree.destroy();
       panel.destroy();
       rootEl.remove();
     },

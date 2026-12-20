@@ -98,6 +98,20 @@
 .obs-selectable { cursor: pointer; }
 
 /* Wires: hidden/inactive flows use display: none (zero offscreen @keyframes) */
+.wire-label { pointer-events: none; }
+.obs-reset-layout, .obs-tree-toggle { pointer-events: auto; flex: none; background: #0d151b; }
+.obs-reset-layout[hidden] { display: none; }
+.obs-hud-top { flex-wrap: wrap; }
+.obs-tree {
+  position: absolute; inset: 92px 0 30px; overflow: auto; padding: 12px;
+  background: #080d11; z-index: 20; text-align: left;
+}
+.obs-tree[hidden] { display: none; }
+.obs-tree-branch { width: 100%; margin: 0; }
+.obs-tree-children { padding-left: 22px; border-left: 1px solid var(--line); }
+.obs-tree-row { display: block; width: 100%; text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.obs-tree-row:hover { background: #13222b; }
+.tree-view .obs-viewport, .tree-view .obs-minimap { visibility: hidden; }
 .wire-base { fill: none; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
 .wire-flow { fill: none; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; display: none; }
 @keyframes obsDashFlow { to { stroke-dashoffset: -48; } }

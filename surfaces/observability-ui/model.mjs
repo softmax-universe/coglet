@@ -14,7 +14,7 @@ export const STREAM_COLORS = Object.freeze({
 });
 
 const HEX_COLOR = /^#[0-9a-fA-F]{3,8}$/;
-const VALID_KINDS = new Set(['cogent', 'group', 'coglet', 'leaf', 'external', 'substrate']);
+const VALID_KINDS = new Set(['cogent', 'group', 'coglet', 'leaf', 'external', 'substrate', 'location']);
 
 export function safeHexColor(color, fallback = '#82dfb0') {
   return typeof color === 'string' && HEX_COLOR.test(color) ? color : fallback;
@@ -202,7 +202,7 @@ export function normalizeSnapshot(raw) {
 
 /** Deterministic hierarchical auto-layout for arbitrary-depth Cogent trees. */
 function computeLayout(root, externals, substrates, nodes, childrenMap) {
-  const LEAF_W = 248, LEAF_H = 96, SUB_W = 114, SUB_H = 34, PAD = 18, GAP = 14, HDR = 40;
+  const LEAF_W = 248, LEAF_H = 96, SUB_W = 114, SUB_H = 34, PAD = 44, GAP = 88, HDR = 48;
 
   function measure(id) {
     const n = nodes.get(id);
@@ -217,8 +217,8 @@ function computeLayout(root, externals, substrates, nodes, childrenMap) {
     if (n.kind === 'coglet' && n.depth >= 3 && allLeaves) {
       const cols = Math.min(3, Math.max(1, Math.ceil(Math.sqrt(kids.length))));
       const rows = Math.ceil(kids.length / cols);
-      n.w = Math.max(LEAF_W, cols * SUB_W + (cols - 1) * 8 + 20);
-      n.h = Math.max(LEAF_H, HDR + rows * SUB_H + (rows - 1) * 8 + 14);
+      n.w = Math.max(LEAF_W, cols * SUB_W + (cols - 1) * 28 + 20);
+      n.h = Math.max(LEAF_H, HDR + rows * SUB_H + (rows - 1) * 28 + 14);
       n._lod2Container = true;
       return;
     }
@@ -244,14 +244,14 @@ function computeLayout(root, externals, substrates, nodes, childrenMap) {
     if (!kids.length) return;
     if (n._lod2Container) {
       const cols = Math.min(3, Math.max(1, Math.ceil(Math.sqrt(kids.length))));
-      const cellW = (n.w - 20 - (cols - 1) * 8) / cols;
+      const cellW = (n.w - 20 - (cols - 1) * 28) / cols;
       const rows = Math.ceil(kids.length / cols);
-      const cellH = (n.h - HDR - 16 - (rows - 1) * 8) / rows;
+      const cellH = (n.h - HDR - 16 - (rows - 1) * 28) / rows;
       kids.forEach((k, idx) => {
         const kn = nodes.get(k);
         kn.w = cellW; kn.h = cellH;
-        kn.x = x + 10 + (idx % cols) * (cellW + 8);
-        kn.y = y + HDR + 4 + Math.floor(idx / cols) * (cellH + 8);
+        kn.x = x + 10 + (idx % cols) * (cellW + 28);
+        kn.y = y + HDR + 4 + Math.floor(idx / cols) * (cellH + 28);
       });
       return;
     }
@@ -272,7 +272,7 @@ function computeLayout(root, externals, substrates, nodes, childrenMap) {
   }
 
   measure(root.id);
-  const SIDE_W = 240, SIDE_H = 88, SIDE_GAP = 28, MARGIN = 60, COL_GAP = 140;
+  const SIDE_W = 240, SIDE_H = 88, SIDE_GAP = 76, MARGIN = 80, COL_GAP = 240;
   const hasExt = externals.length > 0;
   const hasSub = substrates.length > 0;
   const rootX = MARGIN + (hasExt ? SIDE_W + COL_GAP : 0);

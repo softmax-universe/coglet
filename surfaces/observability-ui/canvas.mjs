@@ -6,6 +6,7 @@
  * - Click-to-toggle IN/OUT flow isolation, Shift/Cmd-click & Shift-drag marquee multi-select
  */
 
+import { createPortPlan, createRoutingContext, routeEdge, placeEdgeLabel } from './routing.mjs';
 import { STREAM_COLORS, belongsTo, edgeMatchesSelection, fmtRate } from './model.mjs';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -23,16 +24,6 @@ const sEl = (tag, attrs = {}, text) => {
 const statusDotColor = (s) => ({
   healthy: '#82dfb0', running: '#82dfb0', attention: '#efb15c', error: '#ef3b46', idle: '#67c6e8',
 }[s] || '#7d96a3');
-
-function orthCurve(x1, y1, x2, y2) {
-  const dx = Math.abs(x2 - x1), dy = Math.abs(y2 - y1);
-  if (dx >= dy) {
-    const mx = (x1 + x2) / 2;
-    return `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${mx.toFixed(1)} ${y1.toFixed(1)}, ${mx.toFixed(1)} ${y2.toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}`;
-  }
-  const my = (y1 + y2) / 2;
-  return `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${x1.toFixed(1)} ${my.toFixed(1)}, ${x2.toFixed(1)} ${my.toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}`;
-}
 
 export function createCanvas(rootEl, instId, callbacks) {
   const viewport = document.createElement('main');
@@ -75,7 +66,9 @@ export function createCanvas(rootEl, instId, callbacks) {
   selClearBtn.textContent = 'Clear';
   selClearBtn.addEventListener('click', () => clearSelection());
   selPill.append(selPillText, selClearBtn);
-  hudTop.append(crumbsEl, selPill);
+  const resetBtn = Object.assign(document.createElement('button'), { type: 'button', className: 'obs-reset-layout btn-outline', textContent: 'Reset Layout', hidden: true });
+  resetBtn.addEventListener('click', () => resetLayout());
+  hudTop.append(crumbsEl, selPill, resetBtn);
 
   const minimapCard = document.createElement('div');
   minimapCard.className = 'obs-minimap';
@@ -93,9 +86,88 @@ export function createCanvas(rootEl, instId, callbacks) {
   let rafId = 0, animRafId = 0, interactTimer = 0;
   let lastT1 = -1, lastT2 = -1, lastZoomPct = -1, lastFlowTier = -1, lastBreadcrumbId = '';
   let minimapRect = null;
+  let routingContext = null;
+  let portPlan = new Map(), scenePositions = new Map(), defaultPositions = new Map();
+  const offsets = new Map();
+  let nodeRaf = 0, pendingMove = null;
+
+  function rerouteWires(changed = null) {
+    const occupied = [];
+    for (const item of refs.wireItems) {
+      const route = !changed || changed.has(item.edge.id) ? routeEdge(model, item.edge, portPlan.get(item.edge.id), routingContext) : item.route;
+      if (route !== item.route) {
+        item.base.setAttribute('d', route.d); item.flow.setAttribute('d', route.d);
+        item.route = route;
+      }
+      const box = placeEdgeLabel(model, item.edge, route.points, occupied, routingContext);
+      if (box) {
+        item.label.setAttribute('transform', `translate(${box.x.toFixed(1)} ${box.y.toFixed(1)})`);
+        item.label.firstChild.setAttribute('width', box.w);
+      }
+    }
+  }
+
+  function moveNode(id, dx, dy) {
+    const moved = new Set();
+    for (const n of model.nodes.values()) {
+      if (!belongsTo(model, n.id, id)) continue;
+      moved.add(n.id);
+      n.x += dx; n.y += dy;
+      const old = offsets.get(n.id) || { x: 0, y: 0 };
+      offsets.set(n.id, { x: old.x + dx, y: old.y + dy });
+    }
+    for (const nid of moved) {
+      const g = refs.nodeGroups.get(nid);
+      const n = model.nodes.get(nid);
+      const parent = model.nodes.get(n.parentId), parentStart = scenePositions.get(n.parentId);
+      const px = parent ? parent.x - parentStart.x : 0, py = parent ? parent.y - parentStart.y : 0;
+      g.setAttribute('transform', `translate(${(n.x - px).toFixed(1)} ${(n.y - py).toFixed(1)})`);
+      const mini = refs.minimapNodes.get(nid);
+      if (mini) { mini.setAttribute('x', n.x); mini.setAttribute('y', n.y); }
+    }
+    routingContext.refresh(moved);
+    const nextPorts = createPortPlan(model), changed = new Set(), movedNodes = [...moved].map(id => model.nodes.get(id));
+    for (const item of refs.wireItems) {
+      const e = item.edge;
+      if (moved.has(e.source) || moved.has(e.target) || nextPorts.get(e.id).some((p, i) => { const old = portPlan.get(e.id)[i]; return p.side !== old.side || p.slot !== old.slot || p.count !== old.count; })) {
+        changed.add(e.id); continue;
+      }
+      // Non-incident routes only need rebuilding if a moved obstacle intersects their corridor.
+      if (item.route && item.route.points.some((p, i, pts) => i && movedNodes.some(n => {
+        const a = pts[i - 1];
+        return Math.max(a.x, p.x) >= n.x && Math.min(a.x, p.x) <= n.x + n.w && Math.max(a.y, p.y) >= n.y && Math.min(a.y, p.y) <= n.y + n.h;
+      }))) changed.add(e.id);
+    }
+    portPlan = nextPorts;
+    rerouteWires(changed);
+    // Culling bounds include detached descendants, not just the unchanged parent card.
+    for (const entry of [...refs.lod1Bounds, ...refs.lod2Bounds]) {
+      const nodes = entry.nodes;
+      const x = Math.min(...nodes.map(n => n.x)), y = Math.min(...nodes.map(n => n.y));
+      entry.box = { x, y, w: Math.max(...nodes.map(n => n.x + n.w)) - x, h: Math.max(...nodes.map(n => n.y + n.h)) - y };
+    }
+    applyCamera();
+    resetBtn.hidden = false;
+  }
+
+  function flushNodeMove() {
+    if (!pendingMove) return;
+    const { id, dx, dy } = pendingMove; pendingMove = null;
+    moveNode(id, dx, dy);
+  }
+
+  function resetLayout() {
+    cancelDrag();
+    offsets.clear();
+    for (const [id, pos] of defaultPositions) Object.assign(model.nodes.get(id), pos);
+    buildScene(model);
+    resetBtn.hidden = true;
+    applyCamera(); syncSelection();
+  }
 
   const refs = {
     nodeGroups: new Map(),
+    minimapNodes: new Map(),
     wireItems: [],
     lod0Summaries: [],
     lod1Interiors: [],
@@ -220,14 +292,16 @@ export function createCanvas(rootEl, instId, callbacks) {
     let visible = 0;
 
     for (const item of refs.wireItems) {
-      const { edge, base, flow, baseOpacity, strokeWidth } = item;
+      const { edge, base, flow, label, baseOpacity, strokeWidth } = item;
       if (!activeStreams.has(edge.stream)) {
         base.classList.add('wire-hidden');
+        label.classList.add('wire-hidden');
         flow.classList.remove('flow-on');
         continue;
       }
       if (!hasSel) {
         base.classList.remove('wire-hidden');
+        label.classList.remove('wire-hidden');
         base.setAttribute('opacity', String(baseOpacity));
         base.setAttribute('stroke-width', String(strokeWidth));
         const anim = edge.active && (edge.tier === curTier || (curTier === 1 && edge.tier === 0));
@@ -240,6 +314,7 @@ export function createCanvas(rootEl, instId, callbacks) {
         visible++;
         peerIds.add(edge.source); peerIds.add(edge.target);
         base.classList.remove('wire-hidden');
+        label.classList.remove('wire-hidden');
         base.setAttribute('opacity', '0.96');
         base.setAttribute('stroke-width', (strokeWidth * 1.25).toFixed(2));
         const anim = edge.tier <= curTier + 1;
@@ -247,6 +322,7 @@ export function createCanvas(rootEl, instId, callbacks) {
         if (anim) flow.setAttribute('opacity', '0.95');
       } else {
         base.classList.add('wire-hidden');
+        label.classList.add('wire-hidden');
         flow.classList.remove('flow-on');
       }
     }
@@ -317,6 +393,9 @@ export function createCanvas(rootEl, instId, callbacks) {
 
   function buildScene(nextModel) {
     model = nextModel;
+    scenePositions = new Map([...model.nodes].map(([id, n]) => [id, { x: n.x, y: n.y }]));
+    portPlan = createPortPlan(model);
+    routingContext = createRoutingContext(model);
     worldRoot.replaceChildren();
     refs.nodeGroups.clear();
     refs.wireItems = [];
@@ -326,7 +405,8 @@ export function createCanvas(rootEl, instId, callbacks) {
 
     const nodesLayer = sEl('g');
     const wiresLayer = sEl('g');
-    worldRoot.append(nodesLayer, wiresLayer);
+    const labelsLayer = sEl('g');
+    worldRoot.append(nodesLayer, wiresLayer, labelsLayer);
 
     const bindBox = (g, n) => {
       g.classList.add('node-box', 'obs-selectable');
@@ -394,7 +474,7 @@ export function createCanvas(rootEl, instId, callbacks) {
         const lod1 = sEl('g', { transform: `translate(${(-n.x).toFixed(1)} ${(-n.y).toFixed(1)})` });
         for (const k of kids) drawNode(k, lod1);
         refs.lod1Interiors.push(lod1);
-        refs.lod1Bounds.push({ box: n, el: lod1 });
+        refs.lod1Bounds.push({ id: n.id, nodes: [...model.nodes.values()].filter(v => belongsTo(model, v.id, n.id)), box: n, el: lod1 });
         g.append(lod0, lod1);
       } else if (n._lod2Container && kids.length > 0) {
         // Coglet with internal leaf subparts: LOD1 compact face cross-fading into LOD2 grid
@@ -416,7 +496,7 @@ export function createCanvas(rootEl, instId, callbacks) {
         const lod2 = sEl('g', { transform: `translate(${(-n.x).toFixed(1)} ${(-n.y).toFixed(1)})` });
         for (const k of kids) drawNode(k, lod2);
         refs.lod2Interiors.push(lod2);
-        refs.lod2Bounds.push({ box: n, el: lod2 });
+        refs.lod2Bounds.push({ id: n.id, nodes: [...model.nodes.values()].filter(v => belongsTo(model, v.id, n.id)), box: n, el: lod2 });
         g.append(compact, lod2);
       } else {
         if (n.subtitle && !kids.length) {
@@ -450,13 +530,7 @@ export function createCanvas(rootEl, instId, callbacks) {
 
     // Draw typed wires
     for (const edge of model.edges) {
-      const a = model.nodes.get(edge.source), b = model.nodes.get(edge.target);
-      const ax = a.x + a.w / 2, ay = a.y + a.h / 2, bx = b.x + b.w / 2, by = b.y + b.h / 2;
-      const sx = Math.abs(bx - ax) >= Math.abs(by - ay) ? (bx >= ax ? a.x + a.w : a.x) : ax;
-      const sy = Math.abs(bx - ax) >= Math.abs(by - ay) ? ay : (by >= ay ? a.y + a.h : a.y);
-      const tx = Math.abs(bx - ax) >= Math.abs(by - ay) ? (bx >= ax ? b.x : b.x + b.w) : bx;
-      const ty = Math.abs(bx - ax) >= Math.abs(by - ay) ? by : (by >= ay ? b.y : b.y + b.h);
-      const d = orthCurve(sx, sy, tx, ty);
+      const d = ''; // Filled by the single routing/label pass below.
       const sc = STREAM_COLORS[edge.stream] || STREAM_COLORS.data;
       const sw = edge.tier === 0 ? 1.8 : 1.3;
       const baseOp = edge.stream === 'exceptions' ? 0.85 : edge.stream === 'patches' ? 0.78 : 0.45;
@@ -468,19 +542,29 @@ export function createCanvas(rootEl, instId, callbacks) {
       const flow = sEl('path', {
         class: 'wire-flow', d, stroke: sc.pulse, 'stroke-width': sw + 0.7, 'stroke-dasharray': '6 42',
       });
-      wiresLayer.append(base, flow);
-      refs.wireItems.push({ edge, base, flow, baseOpacity: baseOp, strokeWidth: sw });
+      const label = sEl('g', { class: 'wire-label', 'data-edge-id': edge.id });
+      if (edge.label) label.append(
+        sEl('rect', { width: 36, height: 18, rx: 3, fill: '#091219', stroke: sc.stroke, 'stroke-width': 0.6 }),
+        sEl('text', { x: 6, y: 12.5, 'font-size': 10, 'font-family': 'monospace', fill: sc.stroke }, edge.label),
+      );
+      base.dataset.edgeId = edge.id;
+      wiresLayer.append(base, flow); labelsLayer.append(label);
+      refs.wireItems.push({ edge, base, flow, label, baseOpacity: baseOp, strokeWidth: sw });
     }
+
+    rerouteWires();
 
     // Build minimap
     minimapSvg.setAttribute('viewBox', `0 0 ${model.worldW} ${model.worldH}`);
     minimapSvg.replaceChildren();
+    refs.minimapNodes.clear();
     for (const n of model.nodes.values()) {
       if (n.depth > 1) continue;
-      minimapSvg.append(sEl('rect', {
+      const mini = sEl('rect', {
         x: n.x, y: n.y, width: n.w, height: n.h, rx: 14,
         fill: n.depth === 0 ? '#0d1922' : '#182b36', stroke: '#35505e', 'stroke-width': 8,
-      }));
+      });
+      refs.minimapNodes.set(n.id, mini); minimapSvg.append(mini);
     }
     minimapRect = sEl('rect', { fill: 'rgba(130,223,176,0.12)', stroke: '#82dfb0', 'stroke-width': 12 });
     minimapSvg.append(minimapRect);
@@ -493,7 +577,7 @@ export function createCanvas(rootEl, instId, callbacks) {
   }
 
   // Pointer pan, cursor-anchored wheel zoom, and Shift-drag marquee (0 getBoundingClientRect calls!)
-  // Pointer capture is deferred until >3px drag so clicks/dblclicks/Shift-clicks reach node cards.
+  // Pointer capture is deferred until a 4px drag so clicks/dblclicks/Shift-clicks reach node cards.
   let drag = null;
   let suppressClick = false;
   const onWheel = (e) => {
@@ -509,26 +593,46 @@ export function createCanvas(rootEl, instId, callbacks) {
     cam.z = nextZ;
     scheduleCameraFrame();
   };
+  function cancelDrag() {
+    if (nodeRaf) { cancelAnimationFrame(nodeRaf); nodeRaf = 0; }
+    pendingMove = null;
+    if (drag?.captured && viewport.hasPointerCapture?.(drag.pointerId)) viewport.releasePointerCapture(drag.pointerId);
+    drag = null;
+    viewport.classList.remove('panning', 'marqueeing');
+    marqueeEl.style.display = 'none';
+  }
   const onPointerDown = (e) => {
-    if (e.button !== 0 || !model) return;
+    if (e.button !== 0 || !model || drag) return;
+    if (animRafId) { cancelAnimationFrame(animRafId); animRafId = 0; }
+    const nodeId = e.target.closest?.('.node-box')?.dataset.nodeId;
     drag = {
-      mode: e.shiftKey ? 'marquee' : 'pan',
+      mode: e.shiftKey ? 'marquee' : nodeId ? 'node' : 'pan',
+      nodeId, appliedX: 0, appliedY: 0,
       pointerId: e.pointerId,
       x0: e.clientX, y0: e.clientY, cx: cam.x, cy: cam.y,
       moved: false, captured: false,
     };
   };
   const onPointerMove = (e) => {
-    if (!drag) return;
+    if (!drag || e.pointerId !== drag.pointerId) return;
     const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
     if (!drag.moved) {
-      if (Math.abs(dx) + Math.abs(dy) <= 3) return;
+      if (Math.hypot(dx, dy) < 4) return;
       drag.moved = true;
       drag.captured = true;
       viewport.setPointerCapture?.(drag.pointerId);
       viewport.classList.add(drag.mode === 'marquee' ? 'marqueeing' : 'panning');
     }
-    if (drag.mode === 'pan') {
+    if (drag.mode === 'node') {
+      markInteracting();
+      const x = dx / cam.z, y = dy / cam.z;
+      pendingMove = { id: drag.nodeId, dx: x - drag.appliedX, dy: y - drag.appliedY };
+      if (!nodeRaf) nodeRaf = requestAnimationFrame(() => {
+        nodeRaf = 0;
+        if (pendingMove && drag) { drag.appliedX += pendingMove.dx; drag.appliedY += pendingMove.dy; }
+        flushNodeMove();
+      });
+    } else if (drag.mode === 'pan') {
       markInteracting();
       cam.x = drag.cx + dx; cam.y = drag.cy + dy;
       scheduleCameraFrame();
@@ -541,15 +645,18 @@ export function createCanvas(rootEl, instId, callbacks) {
     }
   };
   const onPointerUp = (e) => {
-    if (!drag) return;
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    if (nodeRaf) { cancelAnimationFrame(nodeRaf); nodeRaf = 0; }
+    flushNodeMove();
     const prev = drag; drag = null;
     if (prev.captured) viewport.releasePointerCapture?.(prev.pointerId);
     viewport.classList.remove('panning', 'marqueeing');
+    marqueeEl.style.display = 'none';
     if (prev.moved) {
       suppressClick = true;
       setTimeout(() => { suppressClick = false; }, 0);
     }
-    if (prev.mode === 'marquee' && prev.moved) {
+    if (e.type !== 'pointercancel' && prev.mode === 'marquee' && prev.moved) {
       marqueeEl.style.display = 'none';
       const x0 = (Math.min(prev.x0, e.clientX) - vp.left - cam.x) / cam.z;
       const y0 = (Math.min(prev.y0, e.clientY) - vp.top - cam.y) / cam.z;
@@ -597,7 +704,15 @@ export function createCanvas(rootEl, instId, callbacks) {
 
   return {
     setModel(nextModel, isNewScope) {
+      cancelDrag();
       refreshViewportRect();
+      if (isNewScope) offsets.clear();
+      defaultPositions = new Map([...nextModel.nodes].map(([id, n]) => [id, { x: n.x, y: n.y }]));
+      for (const id of offsets.keys()) if (!nextModel.nodes.has(id)) offsets.delete(id);
+      for (const [id, delta] of offsets) {
+        const n = nextModel.nodes.get(id); n.x += delta.x; n.y += delta.y;
+      }
+      resetBtn.hidden = offsets.size === 0;
       buildScene(nextModel);
       if (isNewScope) {
         selectedIds.clear();
@@ -623,7 +738,9 @@ export function createCanvas(rootEl, instId, callbacks) {
     clearSelection,
     focusAndSelect(id) { selectedIds = new Set([id]); syncSelection(); zoomToNode(id); },
     getCamera: () => ({ ...cam }),
+    resetLayout,
     clear() {
+      cancelDrag(); offsets.clear(); resetBtn.hidden = true;
       if (animRafId) { cancelAnimationFrame(animRafId); animRafId = 0; }
       model = null;
       selectedIds.clear();
@@ -636,6 +753,7 @@ export function createCanvas(rootEl, instId, callbacks) {
       minimapRect = null;
     },
     destroy() {
+      cancelDrag();
       if (rafId) cancelAnimationFrame(rafId);
       if (animRafId) cancelAnimationFrame(animRafId);
       if (interactTimer) clearTimeout(interactTimer);
