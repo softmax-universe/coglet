@@ -268,8 +268,21 @@ struct BubbleView: View {
             case nil: Color.clear.frame(width: 1, height: 1)
             }
         }
+        .background(GeometryReader { geometry in
+            Color.clear.preference(key: BubbleSizeKey.self, value: geometry.size)
+        })
+        .onPreferenceChange(BubbleSizeKey.self) { _ in
+            // Hosting auto-sizing is disabled. Reposition after every content-size
+            // change (multiline drafts, errors, text scale), not just route changes.
+            DispatchQueue.main.async { resize() }
+        }
         .onChange(of: state.presentation) { _ in DispatchQueue.main.async { resize() } }
     }
+}
+
+private struct BubbleSizeKey: PreferenceKey {
+    static let defaultValue = CGSize.zero
+    static func reduce(value: inout CGSize, nextValue: () -> CGSize) { value = nextValue() }
 }
 
 private struct BabybearHaloView: View {

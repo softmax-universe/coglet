@@ -148,6 +148,22 @@ final class PushToTalkTests: XCTestCase, @unchecked Sendable {
         ptt.toggleUICapture()
         XCTAssertNotEqual(ptt.state, .listening)
     }
+    func testUICaptureMicrophoneRevocationCancelsAndDiscards() async {
+        let (ptt, _, audio, _) = fixture()
+        defer { ptt.shutdown() }
+        ptt.toggleUICapture()
+        let operation = ptt.operationID
+        ptt.permissions = .init(microphone: .granted, inputMonitoring: .denied)
+        XCTAssertEqual(ptt.state, .listening)
+        XCTAssertEqual(audio.stops, 0)
+        ptt.permissionProvider = { .init(microphone: .denied, inputMonitoring: .denied) }
+        ptt.tick()
+        XCTAssertEqual(ptt.state, .idle)
+        XCTAssertEqual(audio.stops, 1)
+        XCTAssertGreaterThan(ptt.operationID, operation)
+        ptt.toggleUICapture()
+        XCTAssertEqual(audio.starts, 1, "revoked UI capture cannot restart")
+    }
     private func fixture() -> (PushToTalk, FakeKeys, FakeAudio, FakeClock) {
         let keys = FakeKeys(); let audio = FakeAudio(); let clock = FakeClock()
         let ptt = PushToTalk(keys: keys, audio: audio, now: { clock.time })

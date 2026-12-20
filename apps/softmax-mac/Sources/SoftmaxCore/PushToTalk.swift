@@ -30,7 +30,12 @@ public struct Utterance: Sendable, Equatable {
     private let now: () -> TimeInterval
     public var mode: TalkMode = .hold { didSet { cancel() } }
     public var permissions = PermissionSnapshot(microphone: .unknown, inputMonitoring: .unknown) {
-        didSet { if !permissions.canUseGlobalPushToTalk && !uiCaptureActive { cancel() } }
+        didSet {
+            // UI capture bypasses only Input Monitoring, never microphone permission.
+            if permissions.microphone != .granted || (!uiCaptureActive && !permissions.canUseGlobalPushToTalk) {
+                cancel()
+            }
+        }
     }
     public private(set) var state: AppState = .idle
     public private(set) var operationID: UInt64 = 0

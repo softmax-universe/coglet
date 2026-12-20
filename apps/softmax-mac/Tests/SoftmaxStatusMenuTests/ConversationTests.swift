@@ -152,6 +152,39 @@ final class ConversationTests: XCTestCase {
     }
 
     @MainActor
+    func testBubblePanelResizesForMultilineDraftAndSendError() async throws {
+        let model = ShellModel(testing: true)
+        let overlay = OrbOverlay(model: model)
+        overlay.conversationAnchor = { CGRect(x: 400, y: 300, width: 68, height: 68) }
+        overlay.showChat(voice: false, typing: true, activate: false)
+        defer { overlay.dismissChat() }
+        let panel = try XCTUnwrap(NSApp.windows.first { $0.identifier?.rawValue == "softmax.chat" && $0.isVisible })
+        func settle() async throws {
+            for _ in 0..<20 { try await Task.sleep(for: .milliseconds(10)) }
+        }
+        func editor(in view: NSView) -> NSTextView? {
+            if let text = view as? NSTextView { return text }
+            return view.subviews.lazy.compactMap { editor(in: $0) }.first
+        }
+        try await settle()
+        let initial = panel.frame.height
+        let text = try XCTUnwrap(editor(in: try XCTUnwrap(panel.contentView)))
+        text.string = "First line\nSecond line\nThird line"
+        text.delegate?.textDidChange?(Notification(name: NSText.didChangeNotification, object: text))
+        try await settle()
+        XCTAssertGreaterThan(panel.frame.height, initial, "multiline draft grows the native panel")
+        let multiline = panel.frame.height
+        model.textSendError = "Unable to send. Try again."
+        try await settle()
+        XCTAssertGreaterThan(panel.frame.height, multiline, "send errors must not clip the composer")
+        model.textSendError = nil
+        text.string = ""
+        text.delegate?.textDidChange?(Notification(name: NSText.didChangeNotification, object: text))
+        try await settle()
+        XCTAssertEqual(panel.frame.height, initial, accuracy: 1, "clearing content shrinks the panel")
+    }
+
+    @MainActor
     func testOfflineTextRefusesWithoutShowingTurn() async {
         let model = ShellModel(testing: true)
         XCTAssertFalse(model.routerConnected)
