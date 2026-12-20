@@ -21,6 +21,7 @@ impl Default for Telemetry {
             latency: Mutex::new(TurnLatency::default()),
             events: tokio::sync::broadcast::channel(128).0,
             tokens: Mutex::new(Default::default()),
+            process: Mutex::new(Default::default()),
             started: Instant::now(),
         }
     }
