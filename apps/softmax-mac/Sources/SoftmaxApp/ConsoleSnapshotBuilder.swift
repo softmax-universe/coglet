@@ -7,7 +7,8 @@ import SoftmaxRuntime
 /// Never fabricates metrics or triggers lazy subsystem initialization.
 @MainActor
 enum ConsoleSnapshotBuilder {
-    static func build(model: ShellModel) -> [String: Any] {
+    static func build(model: ShellModel, inspection: ConsoleInspectionAuthority = .none,
+                      patches: [String: [ConsolePatchRecord]] = [:]) -> [String: Any] {
         let runtime = model.runtime
         let runtimeStatus = mapRuntimeState(runtime.state)
         let scope = "softmax-mac/\(runtime.generation)"
