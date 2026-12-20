@@ -54,15 +54,18 @@ private final class ConsoleSchemeHandler: NSObject, WKURLSchemeHandler {
     // The host re-validates every query and returns a bounded array or a generic failure.
     const inspect = window.webkit?.messageHandlers?.softmaxInspect;
     const options = { brand: 'Softmax' };
+    let importedMode = false;
+    let lastLive = null;
     if (inspect) {
       options.onQueryMemories = async (address, query) => {
-        try { return await inspect.postMessage({ kind: 'queryMemories', address, query: String(query ?? '') }); }
+        // Imported JSON is untrusted data: never let it drive a live memory query.
+        // Queries are bound to the live snapshot scope (which embeds the runtime generation).
+        if (importedMode || !lastLive || typeof lastLive.scope !== 'string') throw new Error('memory query failed');
+        try { return await inspect.postMessage({ kind: 'queryMemories', address, query: String(query ?? ''), scope: lastLive.scope }); }
         catch { throw new Error('memory query failed'); }
       };
     }
     const ui = createObservabilityUI(document.getElementById('app'), options);
-    let importedMode = false;
-    let lastLive = null;
     const importBtn = document.getElementById('import-btn');
     const liveBtn = document.getElementById('live-btn');
     const importFile = document.getElementById('import-file');
@@ -180,6 +183,8 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
     /// Patch history already fetched under the provider's own authority, by node address.
     private var patchHistory: [String: [ConsolePatchRecord]] = [:]
     private var patchRefresh: Task<Void, Never>?
+    /// Runtime generation the cached `patchHistory` was fetched under.
+    private var patchHistoryScope: String?
 
     init(model: ShellModel, onVisibilityChanged: @escaping () -> Void) {
         self.model = model
@@ -209,13 +214,46 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
         }
         let authority = inspectionAuthority
         let provider = inspectionProvider
+        let scope = ConsoleSnapshotBuilder.scope(model: model)
         let body = message.body
-        Task { @MainActor in
-            switch await ConsoleInspectionBridge.handle(body: body, authority: authority, provider: provider) {
+        Task { @MainActor [weak self] in
+            let result = await ConsoleInspectionBridge.handle(body: body, authority: authority,
+                                                              provider: provider, currentScope: scope)
+            // ADR-0048: authority is rechecked at publication, not just at request time. The
+            // Console may have closed, the authority/provider/generation may have changed
+            // while the provider was awaited; nothing computed under the old state is published.
+            guard let self, self.isReplyStillAuthorized(authority: authority, provider: provider, scope: scope) else {
+                replyHandler(nil, ConsoleInspectionFailure.unavailable.rawValue)
+                return
+            }
+            switch result {
             case .success(let records): replyHandler(records, nil)
             case .failure(let failure): replyHandler(nil, failure.rawValue)
             }
         }
+    }
+
+    /// Publication-time recheck shared by every reply path.
+    func isReplyStillAuthorized(authority: ConsoleInspectionAuthority,
+                                provider: (any ConsoleInspectionProvider)?, scope: String) -> Bool {
+        Self.replyStillAuthorized(
+            windowVisible: window?.isVisible == true,
+            capturedAuthority: authority, currentAuthority: inspectionAuthority,
+            capturedProvider: provider, currentProvider: inspectionProvider,
+            capturedScope: scope, currentScope: ConsoleSnapshotBuilder.scope(model: model))
+    }
+
+    /// Pure decision so the recheck is unit-testable without a live WKWebView.
+    static func replyStillAuthorized(windowVisible: Bool,
+                                     capturedAuthority: ConsoleInspectionAuthority,
+                                     currentAuthority: ConsoleInspectionAuthority,
+                                     capturedProvider: (any ConsoleInspectionProvider)?,
+                                     currentProvider: (any ConsoleInspectionProvider)?,
+                                     capturedScope: String, currentScope: String) -> Bool {
+        guard windowVisible, capturedAuthority == currentAuthority,
+              capturedScope == currentScope,
+              let capturedProvider, let currentProvider, capturedProvider === currentProvider else { return false }
+        return true
     }
 
     /// Re-fetch patch history for inspectable nodes. Runs only on authority/provider
@@ -229,6 +267,7 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
             return
         }
         let addresses = authority.nodes.filter { $0.value.patchHistory }.keys.sorted()
+        let fetchedScope = ConsoleSnapshotBuilder.scope(model: model)
         patchRefresh = Task { @MainActor [weak self] in
             var fetched: [String: [ConsolePatchRecord]] = [:]
             for address in addresses {
@@ -236,8 +275,11 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
                 // A refusal or error shows as an empty history, never as stale bytes.
                 fetched[address] = (try? await provider.patchHistory(address: address)) ?? []
             }
-            guard !Task.isCancelled, let self, self.inspectionAuthority == authority else { return }
+            guard !Task.isCancelled, let self, self.inspectionAuthority == authority,
+                  self.inspectionProvider === provider, self.window?.isVisible == true,
+                  ConsoleSnapshotBuilder.scope(model: self.model) == fetchedScope else { return }
             self.patchHistory = fetched
+            self.patchHistoryScope = fetchedScope
             self.pushSnapshot()
         }
     }
@@ -297,6 +339,19 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
     }
 
     private func pushSnapshot() {
+        // `inspectionProvider` is weak: if the owner went away, `didSet` never fires. Drop any
+        // cached private history here instead of projecting it without a live authority holder.
+        if inspectionProvider == nil, !patchHistory.isEmpty {
+            patchRefresh?.cancel()
+            patchRefresh = nil
+            patchHistory = [:]
+            patchHistoryScope = nil
+        } else if let cached = patchHistoryScope, cached != ConsoleSnapshotBuilder.scope(model: model) {
+            // History fetched under an older runtime generation is not projected under a newer one.
+            patchHistory = [:]
+            patchHistoryScope = nil
+            refreshPatchHistory()
+        }
         guard isPageLoaded, let webView, window?.isVisible == true,
               let json = ConsoleSnapshotBuilder.jsonString(model: model, inspection: inspectionAuthority,
                                                            patches: patchHistory) else { return }
@@ -310,6 +365,7 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
         patchRefresh?.cancel()
         patchRefresh = nil
         patchHistory = [:]
+        patchHistoryScope = nil
         guard let closing = notification.object as? NSWindow, closing === window else { return }
         SoftmaxWindowExclusionRegistry.shared.unregister(closing)
         Task { @MainActor [weak self, weak closing] in

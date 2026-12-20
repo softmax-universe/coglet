@@ -75,8 +75,10 @@ is `onQueryMemories`, posted to the native `softmaxInspect`
 `WKScriptMessageHandlerWithReply` (`ConsoleInspectionBridge.swift`); it exists
 only when that handler is present. The host accepts a message only from the
 visible Console's main frame on `softmax-console://app`, requires the exact keys
-`{kind:"queryMemories",address,query}` (no actor/owner/scope/path selectors, no
-write kind), bounds request (8 KiB) and reply (50 records, clipped fields), and
+`{kind:"queryMemories",address,query,scope}` where `scope` is the live snapshot
+scope (it embeds the runtime generation; stale, imported or missing scopes fail
+`unavailable`, and the page never sends queries while showing imported JSON; there
+are no actor/owner/path selectors and no write kind), bounds request (8 KiB) and reply (50 records, clipped fields), and
 only serves addresses it published in `ConsoleInspectionAuthority`. Patch
 history is read-only: the host fetches it from its `ConsoleInspectionProvider`
 when the Console is shown or authority changes (never on the snapshot poll) and
@@ -85,7 +87,10 @@ never prefilled (`telemetry.memories` is `[]` for granted nodes, absent otherwis
 and are fetched only on an explicit query. The provider, not the page or the
 bridge, owns the ADR-0047 (`local-2` read-only observation) and ADR-0048
 (sole-Store actor/owner/scope/generation, full dependency-union) authorization,
-rechecked at call time; with no provider every request fails closed with a
+rechecked at call time and again at reply time (the Console must still be visible
+and the authority, provider and generation unchanged, else the reply is
+`unavailable`); cached patch history is dropped when the provider goes away;
+with no provider every request fails closed with a
 generic code and absence is indistinguishable from denial. No production provider
 is installed by this change.
 

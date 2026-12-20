@@ -40,7 +40,7 @@ enum ConsoleInspectionFailure: String, Error, Equatable, Sendable {
 
 /// A validated inspection request. Built only via `ConsoleInspectionBridge.parse`.
 enum ConsoleInspectionCommand: Equatable, Sendable {
-    case queryMemories(address: String, query: String)
+    case queryMemories(address: String, query: String, scope: String)
 }
 
 /// One patch-history entry as the UI renders it (`{ id, ts, summary, author, status, diff }`).
@@ -96,15 +96,19 @@ enum ConsoleInspectionBridge {
     // MARK: Parsing
 
     /// Parses the body of one script message. `body` is untrusted `WKScriptMessage.body`.
-    static func parse(_ body: Any, authority: ConsoleInspectionAuthority)
+    /// `currentScope` is the host's live snapshot scope (embeds the runtime generation). A request
+    /// must echo it; a stale or imported-snapshot scope is `unavailable`, never forwarded.
+    static func parse(_ body: Any, authority: ConsoleInspectionAuthority, currentScope: String?)
         -> Result<ConsoleInspectionCommand, ConsoleInspectionFailure> {
         guard let dict = body as? [String: Any],
               dict["kind"] as? String == "queryMemories",
-              Set(dict.keys) == ["kind", "address", "query"],
+              Set(dict.keys) == ["kind", "address", "query", "scope"],
               let address = dict["address"] as? String, validToken(address, max: ConsoleInspectionLimits.maxAddressLength),
+              let scope = dict["scope"] as? String, validToken(scope, max: ConsoleInspectionLimits.maxAddressLength),
               let query = dict["query"] as? String, validQuery(query) else { return .failure(.malformed) }
         guard authority.nodes[address]?.memoryQuery == true else { return .failure(.unauthorized) }
-        return .success(.queryMemories(address: address, query: query))
+        guard let currentScope, scope == currentScope else { return .failure(.unavailable) }
+        return .success(.queryMemories(address: address, query: query, scope: scope))
     }
 
     private static func validToken(_ value: String, max: Int) -> Bool {
@@ -126,19 +130,20 @@ enum ConsoleInspectionBridge {
     static func handle(
         body: Any,
         authority: ConsoleInspectionAuthority,
-        provider: (any ConsoleInspectionProvider)?
+        provider: (any ConsoleInspectionProvider)?,
+        currentScope: String?
     ) async -> Result<[[String: String]], ConsoleInspectionFailure> {
         guard JSONSerialization.isValidJSONObject(body),
               let data = try? JSONSerialization.data(withJSONObject: body),
               data.count <= ConsoleInspectionLimits.maxMessageBytes else { return .failure(.malformed) }
         let command: ConsoleInspectionCommand
-        switch parse(body, authority: authority) {
+        switch parse(body, authority: authority, currentScope: currentScope) {
         case .failure(let failure): return .failure(failure)
         case .success(let parsed): command = parsed
         }
         guard let provider else { return .failure(.unavailable) }
         switch command {
-        case .queryMemories(let address, let query):
+        case .queryMemories(let address, let query, _):
             do {
                 let records = try await provider.queryMemories(address: address, query: query)
                 return .success(memoryJSON(records))
@@ -183,6 +188,32 @@ enum ConsoleInspectionBridge {
         return String(out)
     }
 
+    // MARK: Address derivation
+
+    /// Mirrors `surfaces/observability-ui/model.mjs` exactly so host and page agree on addresses:
+    ///   label   = n.label.trim() if non-empty else n.id
+    ///   segment = n.segment.trim() if non-empty else label.replace(/\s+/g, '')
+    /// JS `\s` and `trim()` use the same Unicode White_Space + line-terminator (+ BOM) set.
+    static func nodeSegment(_ node: [String: Any]) -> String {
+        let id = (node["id"] as? String) ?? ""
+        let trimmedLabel = jsTrim((node["label"] as? String) ?? "")
+        let label = trimmedLabel.isEmpty ? id : trimmedLabel
+        let trimmedSegment = jsTrim((node["segment"] as? String) ?? "")
+        if !trimmedSegment.isEmpty { return trimmedSegment }
+        return String(String.UnicodeScalarView(label.unicodeScalars.filter { !isJSWhitespace($0) }))
+    }
+
+    private static func isJSWhitespace(_ scalar: Unicode.Scalar) -> Bool {
+        scalar.properties.isWhitespace || scalar == "\u{FEFF}"
+    }
+
+    private static func jsTrim(_ value: String) -> String {
+        var scalars = Substring(value).unicodeScalars
+        while let first = scalars.first, isJSWhitespace(first) { scalars.removeFirst() }
+        while let last = scalars.last, isJSWhitespace(last) { scalars.removeLast() }
+        return String(String.UnicodeScalarView(scalars))
+    }
+
     // MARK: Snapshot projection
 
     /// Adds host-supplied `telemetry.patches` to authorized nodes (by dotted
@@ -194,9 +225,7 @@ enum ConsoleInspectionBridge {
                          patches: [String: [ConsolePatchRecord]]) -> [String: Any] {
         func visit(_ node: [String: Any], parentAddress: String?) -> [String: Any] {
             var out = node
-            let label = (node["label"] as? String) ?? (node["id"] as? String) ?? ""
-            let rawSegment = (node["segment"] as? String) ?? label.replacingOccurrences(of: " ", with: "")
-            let segment = rawSegment.trimmingCharacters(in: .whitespacesAndNewlines)
+            let segment = nodeSegment(node)
             let address = parentAddress.map { "\($0).\(segment)" } ?? segment
             if authority.nodes[address]?.patchHistory == true, let records = patches[address] {
                 var telemetry = (out["telemetry"] as? [String: Any]) ?? [:]

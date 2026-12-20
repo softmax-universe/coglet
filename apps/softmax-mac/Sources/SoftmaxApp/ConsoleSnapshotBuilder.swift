@@ -7,11 +7,14 @@ import SoftmaxRuntime
 /// Never fabricates metrics or triggers lazy subsystem initialization.
 @MainActor
 enum ConsoleSnapshotBuilder {
+    /// Live snapshot scope; embeds the runtime generation so queries can be bound to it.
+    static func scope(model: ShellModel) -> String { "softmax-mac/\(model.runtime.generation)" }
+
     static func build(model: ShellModel, inspection: ConsoleInspectionAuthority = .none,
                       patches: [String: [ConsolePatchRecord]] = [:]) -> [String: Any] {
         let runtime = model.runtime
         let runtimeStatus = mapRuntimeState(runtime.state)
-        let scope = "softmax-mac/\(runtime.generation)"
+        let scope = Self.scope(model: model)
 
         let runtimeChildren = buildRuntimeChildren(runtime: runtime)
         let surfaceChildren = buildSurfaceChildren(model: model)
