@@ -1,6 +1,6 @@
 import CogletTypes
 import Foundation
-import SoftmaxRuntime
+@testable import SoftmaxRuntime
 import XCTest
 @testable import Softmax
 
