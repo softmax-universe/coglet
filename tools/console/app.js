@@ -91,7 +91,7 @@ let cancelComponentDrag=null;
 function nodeView(n) {
   const p=presenceOf(data,n.id), g=s('g',{class:`node ${p}`,transform:`translate(${n.position.x} ${n.position.y})`,tabindex:0,role:'button','aria-label':n.label,'data-node':n.id,'data-presence':p});
   const visual=n.visual ?? 'card';
-  if(p!=='absent') {g.append(s('rect',{class:'halo',x:-7,y:-8,width:184,height:112,rx:11}),s('text',{class:'presence-label',x:0,y:-15},({present:'PRESENT',attention:'ATTENTION',aggregate:'PRESENT · DESCENDANTS',unknown:'? PRESENCE UNKNOWN'})[p]));}
+  if(p!=='absent') {g.append(s('rect',{class:'halo',x:-7,y:-8,width:184,height:112,rx:11}),s('text',{class:'presence-label',x:0,y:-15},presenceLabel(p)));}
   g.dataset.kind=n.kind;
   if(n.kind==='runtime') {
     // A hosting frame and occupied slots, not an executable or I/O panel.
