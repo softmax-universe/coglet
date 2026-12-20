@@ -1,4 +1,5 @@
 import {parseTopology, presenceOf, MAX_BYTES} from './model.js';
+import {applyActivity, appendTail, presenceLabel} from './live_logic.js';
 const $ = s => document.querySelector(s);
 const plane=$('#plane'), viewport=$('#viewport');
 const W=700,H=490;
@@ -58,8 +59,7 @@ async function readTail(node){
     if(!response.ok)throw Error('Log tail unavailable or not disclosed');
     const result=await response.json();if(generation!==epoch || !liveMode || session!==liveSession)return;
     if(result.target!==node.id || result.session!==session)throw Error('Log source changed; request again');
-    const bytes=Uint8Array.from(result.hex.match(/../g)??[],b=>parseInt(b,16));
-    liveLogs.set(node.id,{text:((previous?.text??'')+new TextDecoder().decode(bytes)).slice(-2048),offset:result.next_offset});
+    liveLogs.set(node.id,{text:appendTail(previous?.text,result.hex),offset:result.next_offset});
   }catch(error){if(generation===epoch && liveMode){liveLogs.delete(node.id);status(error.message,true);}}
   finally{tailBusy=false;if(generation===epoch && liveMode && selected===node.id && !$('#inspector').hidden)inspect(index.get(node.id));}
 }
@@ -91,7 +91,7 @@ let cancelComponentDrag=null;
 function nodeView(n) {
   const p=presenceOf(data,n.id), g=s('g',{class:`node ${p}`,transform:`translate(${n.position.x} ${n.position.y})`,tabindex:0,role:'button','aria-label':n.label,'data-node':n.id,'data-presence':p});
   const visual=n.visual ?? 'card';
-  if(p!=='absent') {g.append(s('rect',{class:'halo',x:-7,y:-8,width:184,height:112,rx:11}),s('text',{class:'presence-label',x:0,y:-15},({present:'PRESENT',attention:'ATTENTION',aggregate:'PRESENT · DESCENDANTS',unknown:'? PRESENCE UNKNOWN'})[p]));}
+  if(p!=='absent') {g.append(s('rect',{class:'halo',x:-7,y:-8,width:184,height:112,rx:11}),s('text',{class:'presence-label',x:0,y:-15},presenceLabel(p)));}
   g.dataset.kind=n.kind;
   if(n.kind==='runtime') {
     // A hosting frame and occupied slots, not an executable or I/O panel.
@@ -273,10 +273,7 @@ function followLive(){
       const d=parseTopology(JSON.stringify(snapshot.topology));
       if(liveSession!==snapshot.session){clear();seenEvents.clear();activity.clear();liveSession=snapshot.session;}
       const now=performance.now();
-      for(const e of snapshot.events){const key=JSON.stringify([e.source,e.target,e.seq,e.correlation_id]);if(!seenEvents.has(key)){seenEvents.add(key);activity.set(e.source+'|'+e.target,now);}}
-      while(seenEvents.size>2048)seenEvents.delete(seenEvents.values().next().value);
-      for(const [key,at] of activity)if(now-at>1800)activity.delete(key);
-      for(const e of d.edges)e.flow=now-(activity.get(e.source+'|'+e.target)??-Infinity)<1800?'active':'idle';
+      applyActivity(d.edges,snapshot.events,seenEvents,activity,now);
       const provenance=`LIVE · router ${snapshot.hub.slice(0,12)} · published ${snapshot.published_at} · presence ${snapshot.presence_revision??'unknown'}`;
       const same=data && data.nodes.map(n=>n.id).join('|')===d.nodes.map(n=>n.id).join('|');
       // Do not replace canonical node objects underneath an active gesture.

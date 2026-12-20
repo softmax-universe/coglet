@@ -202,6 +202,10 @@ class ServerTests(unittest.TestCase):
         finally:
             server.shutdown();server.server_close();thread.join()
 
+    def test_live_logic_module_is_served_and_imported_by_app(self):
+        self.assertEqual(self.get('/live_logic.js'),(BASE/'live_logic.js').read_bytes())
+        self.assertIn(b"from './live_logic.js'",self.get('/app.js'))
+
     def test_exact_allowlist_no_private_reads_host_check_or_upload_writes(self):
         before=self.source.read_bytes()
         for path in ['/schema.py','/fixtures/demo.json','/../schema.py','/%2e%2e/schema.py','/topology?file=/etc/passwd','/etc/passwd']:
