@@ -368,6 +368,25 @@ def is_skip_safe(suite: str, path: str) -> bool:
 
 SUITES = ("rust", "apple-check", "go", "python", "swift-codegen", "conformance", "flightdeck")
 
+# docs.yml runs the tools/console Python unit tests (a fast-test leg) only when
+# one of these inputs changes. Missing diff evidence fails closed (run).
+CONSOLE_PREFIXES = ("tools/console/",)
+CONSOLE_FILES = frozenset({
+    ".github/workflows/docs.yml",
+    "scripts/ci/ci_inputs.py",
+    "scripts/ci/ci_paths.py",
+    "scripts/ci/test_ci_paths.py",
+})
+
+
+def needs_console_tests(paths: list[str] | None) -> bool:
+    if paths is None:
+        return True
+    cleaned = [p for p in paths if p]
+    if not cleaned:
+        return True
+    return any(p in CONSOLE_FILES or p.startswith(CONSOLE_PREFIXES) for p in cleaned)
+
 
 def needs_suite(suite: str, paths: list[str]) -> bool:
     if suite not in SUITES:
