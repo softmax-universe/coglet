@@ -48,7 +48,8 @@ created: 2026-12-11
 
 - `crates/coglet-runtime/src/session_taint.rs`: host-owned session taint gate with `observe`/`enforce` and journal audit (`cargo test --locked -p coglet-runtime --test session_taint`).
 - `crates/coglet-runtime/src/intercept.rs`: per-interceptor `InterceptMode` (`Pipeline::push_with_mode`). An `observe` refusal is audited as `intercept.observed`/`would_deny` and the call proceeds; `enforce` blocks the same call. Static grants (the adapter allowlist) are not `observable` and are refused in observe mode; a failed audit still denies (`cargo test --locked -p coglet-runtime --test intercept_modes`).
-- Still open: embedding `praxis-policy` (crate evaluation), in-transit redaction/response filtering, signed hash-chained audit, production dispatch attachment. Audit events are unsigned.
+- `crates/coglet-runtime/src/intercept_chain.rs`: `ChainedTrace<S: TraceSink>` hash-chains the audit trail (`record_hash = sha256(prev_hash || canonical serde_json of the record)`, genesis prev = 32 zero bytes) and `verify_chain` detects a modified, dropped or reordered record. The hash lives in the wrapper, so `TraceRecord`'s serialized shape and `Pipeline`/`MemoryTrace` behavior are unchanged; an inner sink error still denies with `DenyKind::Audit`. This is tamper-evident, not authenticated: there are no keys, so anyone able to rewrite the whole trail can recompute it, and tail truncation is only detectable against an externally retained head hash (`cargo test --locked -p coglet-runtime --test intercept_chain`).
+- Still open: embedding `praxis-policy` (crate evaluation), in-transit redaction/response filtering, *signing* the audit chain head (chaining is done; audit events are still unsigned), production dispatch attachment.
 
 ## Acceptance Criteria
 
