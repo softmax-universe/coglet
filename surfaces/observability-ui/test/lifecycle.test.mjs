@@ -251,7 +251,7 @@ test('a scope change resets panel state; the same scope preserves it', () => {
 
     // Same scope: ioOpen survives the model refresh and the drawer re-renders open.
     ui.update(createDemoSnapshot('scope/one'));
-    assert.equal(rootEl.querySelector('.obs-panel .io-contract').open, true,
+    assert.equal(rootEl.querySelector('.obs-panel').querySelector('.io-contract').open, true,
       'same-scope update must not reset panel state');
 
     // New scope: panel.resetState() runs (ioOpen -> false) and selection is cleared.
