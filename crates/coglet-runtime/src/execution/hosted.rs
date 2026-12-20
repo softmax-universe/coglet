@@ -109,6 +109,13 @@ impl RuntimeService {
         if crate::cbor(&event["payload"])?.len() > 262_144 {
             return Err("event payload exceeds encoded byte limit".into());
         }
+        // Parity with the surface path: the same UTF-8 transcript text bound.
+        if event["payload"]["text"]
+            .as_str()
+            .is_some_and(|s| s.len() > 16_384)
+        {
+            return Err("speech transcript exceeds UTF-8 byte limit".into());
+        }
         // The selected read must also be a catalog read; no grant is consulted
         // or created, the catalog binding alone decides what is admissible.
         self.catalog.selected_read(kind, &event["payload"])?;
