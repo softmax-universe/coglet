@@ -167,7 +167,7 @@ def main():
 
                 for scheme in ('dark', 'light'):
                     page.emulate_media(color_scheme=scheme)
-                    page.evaluate('document.querySelector(".obs-root").dataset.theme = arguments[0]' if False else f'document.querySelector(".obs-root").dataset.theme = "{scheme}"')
+                    page.evaluate(f'document.querySelector(".obs-root").dataset.theme = "{scheme}"')
                     s = sample()
                     assert s['contrast'] >= 4.5, (scheme, s)
                     assert (s['bg'] < 0.05) if scheme == 'dark' else (s['bg'] > 0.8), (scheme, s)
