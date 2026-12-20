@@ -102,7 +102,7 @@ fn process_rss_bytes() -> Option<u64> {
 mod tests {
     use super::*;
     #[test]
-    fn rate_is_unknown_until_sampled_then_counts_only_the_trailing_minute() {
+    fn rate_counts_only_the_trailing_minute() {
         let mut w = TokenWindow::default();
         w.record(Duration::from_secs(10), 100);
         w.record(Duration::from_secs(40), 50);
