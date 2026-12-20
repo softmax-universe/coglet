@@ -423,7 +423,9 @@ final class ShellModel: ObservableObject {
         // Render the real controls in tests without reading/writing the person's
         // policy or ever installing a manifest / starting a socket.
         let service: BrowserBridgeService
-        if testing {
+        if testing || headlessRoomHost {
+            // UI-testing and headless adapter-host shells must never construct the
+            // user's persistent browser policy or a connection-capable bridge.
             let name = "com.softmax.browser.settings-preview.\(UUID().uuidString)"
             let defaults = UserDefaults(suiteName: name)!
             defaults.removePersistentDomain(forName: name)
