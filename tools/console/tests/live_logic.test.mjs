@@ -166,7 +166,7 @@ test('appendTail window is per-call and chains across successive tails', () => {
   for (let i = 0; i < 5; i++) text = appendTail(text, hex(String(i).repeat(1000)));
   assert.equal(text.length, LOG_WINDOW);
   assert.ok(text.endsWith('4'.repeat(1000)));
-  assert.ok(text.startsWith('3'.repeat(1048)));
+  assert.equal(text, '2'.repeat(48) + '3'.repeat(1000) + '4'.repeat(1000));
 });
 
 test('presence labels cover every visible state; absent has no badge', () => {
