@@ -792,7 +792,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     static func canonicalAppRoute(_ window: String, _ route: String) -> String {
         if window == "settings" { return SettingsTab(route: route)?.route ?? route }
-        if window == "chat", route == "voice" { return "chat" }
         return route
     }
 
@@ -813,7 +812,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case "onboarding":
             guard (0...2).contains(model.onboardingStep) else { return nil }
             return ["welcome", "permissions", "hub"][model.onboardingStep]
-        case "chat": return "chat"
+        case "chat": return orbOverlay.bubble.presentation == .halo ? "voice" : "chat"
         case "command_palette": return "commands"
         case "keyboard_shortcuts": return "shortcuts"
         case "face", "orb", "hud", "about", "main": return window
