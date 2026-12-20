@@ -370,8 +370,10 @@ SUITES = ("rust", "apple-check", "go", "python", "swift-codegen", "conformance",
 
 # docs.yml runs the tools/console Python unit tests (a fast-test leg) only when
 # one of these inputs changes. Missing diff evidence fails closed (run).
-CONSOLE_PREFIXES = ("tools/console/",)
+CONSOLE_PREFIXES = ("tools/console/", "surfaces/observability-ui/")
 CONSOLE_FILES = frozenset({
+    "apps/softmax-mac/project.yml",
+    "apps/softmax-mac/Sources/SoftmaxApp/ConsoleWindow.swift",
     ".github/workflows/docs.yml",
     "scripts/ci/ci_inputs.py",
     "scripts/ci/ci_paths.py",
