@@ -16,12 +16,8 @@ if [ ! -x $T/bin/rustc ]; then
   $LD /tmp/rb/rustup-init -y --profile minimal --default-toolchain 1.100.0-x86_64-unknown-linux-gnu --no-modify-path >/dev/null 2>&1
 fi
 LLD=$T/lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld
-cat > /tmp/bin/cc <<EOF
-#!/bin/bash
-args=()
-for a in "\$@"; do case "\$a" in -m64|-fuse-ld=*|-B*|-Wl,--as-needed|-nodefaultlibs|-pie|-no-pie|-static-pie) ;; -Wl,*) IFS=, read -ra p <<< "\${a#-Wl,}"; args+=("\${p[@]}");; *) args+=("\$a");; esac; done
-exec $LD --library-path $LP $LLD -flavor gnu -dynamic-linker $LD -L$G/lib -L$Z -L$GC -L$GCC2 $G/lib/Scrt1.o $G/lib/crti.o "\${args[@]}" -lc $G/lib/crtn.o
-EOF
+export CC_LD=$LD CC_LP=$LP CC_LLD=$LLD CC_LIBS="-L$G/lib -L$Z -L$GC -L$GCC2" CC_PRE="$G/lib/Scrt1.o $G/lib/crti.o" CC_POST="$G/lib/crtn.o"
+cp $SRC/.scratch-cc.sh /tmp/bin/cc
 printf '#!/bin/sh\nexec %s --library-path %s %s/bin/rustc "$@"\n' $LD $LP $T > /tmp/bin/rustc
 printf '#!/bin/sh\nexec %s --library-path %s %s/bin/cargo "$@"\n' $LD $LP $T > /tmp/bin/cargo
 chmod +x /tmp/bin/cc /tmp/bin/rustc /tmp/bin/cargo
