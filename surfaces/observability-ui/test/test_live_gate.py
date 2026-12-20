@@ -50,7 +50,7 @@ BOOT = """async () => {
     window.__ui.update(s);
   };
   mountLive();
-}""" %% {'now': NOW_JS}
+}""".replace('__NOW__', NOW_JS)
 
 
 def node(page, key):
