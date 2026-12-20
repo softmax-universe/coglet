@@ -249,6 +249,9 @@ public struct CogletRadioGroup: NSViewRepresentable {
                             self?.isVisible(in: native) == true && button?.isHiddenOrHasHiddenAncestor == false
                         }, focus: { [weak self, weak button, weak native] in
                             guard let self, let button, let native, self.canPress(button, in: native) else { return false }
+                            for window in NSApp.windows where window !== native && window.isVisible {
+                                _ = window.makeFirstResponder(nil)
+                            }
                             return native.makeFirstResponder(button)
                         }, focused: { [weak button, weak native] in
                             guard let button, let native else { return false }

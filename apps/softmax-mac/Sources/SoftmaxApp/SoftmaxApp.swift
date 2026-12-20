@@ -145,7 +145,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             // Frame 0 must render `.listening`, not `.idle`, even while the cold
             // first-press audio engine start blocks the main thread.
             model.faceHost.primeListening()
-            showFace()
+            if !orbOverlay.isOrbAnchoredBubbleVisible { showFace() }
             // Commit the panel to the window server now; audio start may block.
             CATransaction.flush()
         }
@@ -156,7 +156,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.onTalkChange = { [weak self] in
             guard let self else { return }
             let listening = model.talkState == .listening
-            if (listening && !wasListening) || (!model.testing && model.talkState == .speaking && !model.faceHost.visible) { showFace() }
+            if !orbOverlay.isOrbAnchoredBubbleVisible && ((listening && !wasListening) || (!model.testing && model.talkState == .speaking && !model.faceHost.visible)) { showFace() }
             // Babybear owns voice presentation. PTT must never open the text
             // drawer or a second listening window, even for a brief key press.
             model.faceHost.updateFromShell()
@@ -355,6 +355,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func showFace() {
+        face.onEscape = { [weak self] in self?.orbOverlay.dismissVisibleBubble() ?? false }
         face.onHide = { [weak self] in self?.orbOverlay.hideChat() }
         face.onOpenConversation = { [weak self] in self?.orbOverlay.showChat(voice: false) }
         orbOverlay.conversationAnchor = { [weak self] in
@@ -530,7 +531,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                         throw AppSurfaceFailure.unsupported
                     }
                     self.model.onboardingStep = index
-                case "chat": self.showFace(); self.orbOverlay.showChat(voice: route == "voice")
+                case "chat":
+                    // Keep an `.orb` anchor: only summon the face when the orb is not the anchor.
+                    if !self.model.orbEnabled { self.showFace() }
+                    self.orbOverlay.showChat(voice: route == "voice", typing: route == "chat")
                 default:
                     guard self.appRoute(window) == route else { throw AppSurfaceFailure.unsupported }
                 }
@@ -745,7 +749,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     },
                     presentationFixtureEnabled: presentationEnabled,
                     faceState: self.model.faceHost.driver.state.label,
-                    faceLevel: BabybearPresentation(driver: self.model.faceHost.driver).level,
+                    faceLevel: BabybearPresentation(driver: self.model.faceHost.driver, routerInjured: self.model.faceHost.routerInjured).level,
                     faceStatus: self.model.faceHost.voiceStatus,
                     snapshot: try? Data(CogletTypes.CBORCodec.encodeProfile(self.appSnapshot())),
                     unqualifiedModal: self.hasUnqualifiedAppModal)
@@ -788,7 +792,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     static func canonicalAppRoute(_ window: String, _ route: String) -> String {
         if window == "settings" { return SettingsTab(route: route)?.route ?? route }
-        if window == "chat", route == "voice" { return "chat" }
         return route
     }
 
@@ -809,7 +812,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case "onboarding":
             guard (0...2).contains(model.onboardingStep) else { return nil }
             return ["welcome", "permissions", "hub"][model.onboardingStep]
-        case "chat": return "chat"
+        case "chat": return orbOverlay.bubble.presentation == .halo ? "voice" : "chat"
         case "command_palette": return "commands"
         case "keyboard_shortcuts": return "shortcuts"
         case "face", "orb", "hud", "about", "main": return window

@@ -17,13 +17,24 @@ public enum OrbGeometry {
     public static let size: CGFloat = 68
     public static let margin: CGFloat = 16
 
-    public static func chatFrame(orb: CGRect, in screen: CGRect) -> CGRect {
-        let width = min(408, screen.width)
-        let height = min(548, screen.height)
-        let beside = orb.midX < screen.midX ? orb.maxX + 12 : orb.minX - width - 12
-        return CGRect(x: min(max(beside, screen.minX), screen.maxX - width),
-                      y: min(max(orb.midY - height / 2, screen.minY), screen.maxY - height),
-                      width: width, height: height)
+    public static let overheadGap: CGFloat = 8
+
+    /// Frame for a bubble of `size` centered over `anchor` (Babybear), `gap` above its top edge.
+    /// Clamped to `visibleFrame`; flips `gap` below the anchor when there is no room above.
+    public static func overheadFrame(anchor: CGRect, size: CGSize, in visibleFrame: CGRect,
+                                     gap: CGFloat = overheadGap) -> CGRect {
+        let width = min(max(size.width, 0), visibleFrame.width)
+        let height = min(max(size.height, 0), visibleFrame.height)
+        let x = min(max(anchor.midX - width / 2, visibleFrame.minX), visibleFrame.maxX - width)
+        var y = anchor.maxY + gap
+        if y + height > visibleFrame.maxY { y = anchor.minY - gap - height }
+        y = min(max(y, visibleFrame.minY), visibleFrame.maxY - height)
+        return CGRect(x: x, y: y, width: width, height: height)
+    }
+
+    public static func chatFrame(orb: CGRect, size: CGSize = CGSize(width: 320, height: 96),
+                                 in screen: CGRect) -> CGRect {
+        overheadFrame(anchor: orb, size: size, in: screen)
     }
 
     public static func snapped(_ origin: CGPoint, in visibleFrame: CGRect) -> CGPoint {

@@ -19,6 +19,8 @@ final class FaceHost: ObservableObject {
     @Published var compact = false
     @Published var demo = false
     @Published private(set) var voiceStatus: String?
+    /// No working router: Babybear renders injured (head-wrap + dazed eyes) until it connects.
+    @Published private(set) var routerInjured = false
     /// True only while the Face panel is on screen; hidden panels keep their hosting view.
     @Published private(set) var visible = false
     private var timer: Timer?
@@ -37,6 +39,7 @@ final class FaceHost: ObservableObject {
         playback = FacePlaybackSession(ptt: shell.ptt, speech: speech)
         runtimeSpeech = RuntimeSpeechPlayback(session: playback, synthesis: AppleSpeechSynthesis())
         hubConversation = HubConversationPlayback(speech: runtimeSpeech, driver: driver)
+        routerInjured = shell.shouldShowRouterInjured
         driver.onChange = { [weak self] in self?.revision &+= 1 }
         speech.onChange = { [weak self] in
             guard let self, self.speech.active else { return }
@@ -118,6 +121,7 @@ final class FaceHost: ObservableObject {
     }
     func updateFromShell() {
         guard let shell else { return }
+        if routerInjured != shell.shouldShowRouterInjured { routerInjured = shell.shouldShowRouterInjured }
         switch shell.talkState {
         case .error: voiceStatus = "Audio stopped · check Settings"
         case .offline: voiceStatus = "Hub disconnected · check Settings"
@@ -212,7 +216,10 @@ final class FacePanelController: NSObject, NSWindowDelegate {
         onChange?()
         guard localEscape == nil else { return }
         localEscape = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            if event.keyCode == 53 { self?.hide(); return nil }; return event
+            if event.keyCode == 53 {
+                if self?.onEscape?() != true { self?.hide() }
+                return nil
+            }; return event
         }
         // Requires an existing keyboard-observation grant; never requests one.
         // Escape dismisses this transient Face while another app keeps focus.
@@ -220,6 +227,7 @@ final class FacePanelController: NSObject, NSWindowDelegate {
             if event.keyCode == 53 { Task { @MainActor in self?.hide() } }
         }
     }
+    var onEscape: (() -> Bool)?
     var onHide: (() -> Void)?
     func hide() {
         do { try control?.invalidate(); control = nil }

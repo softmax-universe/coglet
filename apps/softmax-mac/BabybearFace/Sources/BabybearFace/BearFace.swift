@@ -6,7 +6,7 @@ import SwiftUI
 // Same 360x360 design space, palette, deterministic noise and expressions.json replay as the JS.
 public enum BearFaceRig {
     public static let headCX = 180.0, headCY = 192.0, headK = 0.8
-    public static let localFX: Set<String> = ["tear", "streams", "bubble", "blushlines", "sweat", "tongueout", "antenna", "book", "popsicle"]
+    public static let localFX: Set<String> = ["tear", "streams", "bubble", "blushlines", "sweat", "tongueout", "antenna", "book", "popsicle", "headwrap"]
 
     // Deterministic hash noise so every port produces the same blink/talk timing.
     public static func hash(_ n: Double) -> Double { let s = sin(n * 127.1 + 311.7) * 43758.5453; return s - floor(s) }

@@ -148,8 +148,8 @@ final class SoftmaxStatusMenuTests: XCTestCase {
     }
 
     @MainActor
-    func testVoiceRouteAliasCanonicalizesToUnifiedConversation() {
-        XCTAssertEqual(AppDelegate.canonicalAppRoute("chat", "voice"), "chat")
+    func testVoiceRoutePreservesHaloPresentation() {
+        XCTAssertEqual(AppDelegate.canonicalAppRoute("chat", "voice"), "voice")
         XCTAssertEqual(AppDelegate.canonicalAppRoute("chat", "chat"), "chat")
         XCTAssertEqual(AppDelegate.canonicalAppRoute("face", "face"), "face")
     }

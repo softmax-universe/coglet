@@ -84,7 +84,8 @@ struct SettingsView: View {
                         route: model.selectedTab.route, role: "text_field", label: "Search settings",
                         verbs: ["type_text"], value: {
                             .map([.init("kind", .text("text")), .init("value", .text(query))])
-                        }, focus: { searchFocused = true; return true }, focused: { searchFocused },
+                        }, focus: { NativeControlFocus.clearOtherWindows(); searchFocused = true; return true },
+                        focused: { NativeControlFocus.isFocused("settings.search") },
                         focusSettles: true,
                         failure: model.appControlFailure, invoke: { args in
                             guard case .map(let fields) = args,
@@ -381,7 +382,7 @@ struct SettingsView: View {
                 #endif
                 model.mcpSettings.shutdown()
                 model.ptt.cancel(); model.recognizer.cancel()
-                Task { await model.runtime.restart() }
+                Task { await model.runtime.restart(); model.faceHost.updateFromShell() }
             }, registry: model.appControls, failure: model.appControlFailure)
             AdvancedDisclosure(title: "Local MCP servers", pill: model.mcpSettings.enabled ? "Active" : "Off",
                 tone: model.mcpSettings.enabled ? .good : .neutral, id: "settings.connections.mcp_disclosure",

@@ -94,7 +94,7 @@ enum BearFacePresentation {
     static func pose(_ base: BearPose) -> BearPose {
         var pose = base
         // BB-1524: keep facial expression, not the symbols floating around it.
-        pose.fx = pose.fx.filter { ["tear", "streams", "blushlines", "tongueout"].contains($0) }
+        pose.fx = pose.fx.filter { ["tear", "streams", "blushlines", "tongueout", "headwrap"].contains($0) }
         return pose
     }
 }

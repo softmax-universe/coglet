@@ -146,6 +146,7 @@ final class ShellModel: ObservableObject {
         }
             connection.changed = { [weak self, weak connection] in
                 self?.objectWillChange.send()
+                self?.faceHost.updateFromShell()
                 self?.reconcileHubRuntime(force: true)
                 self?.startLocalHubIfReady()
                 if connection?.state != .connected {
@@ -171,13 +172,16 @@ final class ShellModel: ObservableObject {
                 let supervisor = CogentHubSupervisor(executable: Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/coglet-hub"), root: root)
                 supervisor.paired = { [weak self, weak connection] pairing in
                     connection?.setLocalManagedPairing(pairing)
-                    if pairing == nil { self?.computerBridge?.stop() }
+                    if pairing == nil { self?.computerBridge?.stop(); self?.setComputerDomainConnected(false) }
                     self?.reconcileHubRuntime(force: true)
                 }
                 localHubSupervisor = supervisor
                 computerBridge = ComputerDomainBridge { [weak self] call in
                     guard let self else { return .init(value: ["error": "Unavailable"]) }
                     return .init(value: await self.performComputerCall(call.value))
+                }
+                computerBridge?.onConnectionChange = { [weak self] connected in
+                    Task { @MainActor in self?.setComputerDomainConnected(connected) }
                 }
             }
             hubConnection = connection
@@ -200,8 +204,9 @@ final class ShellModel: ObservableObject {
                 faceHost.presenceBadge = badge.map { .init(symbol: $0.symbol, label: $0.label) }
             } else { faceHost.hubConversation.receive(event) }
         }
-        connection.changed = { [weak self] in self?.objectWillChange.send() }
+        connection.changed = { [weak self] in self?.objectWillChange.send(); self?.faceHost.updateFromShell() }
         hubConnection = connection
+        faceHost.updateFromShell()
     }
     #endif
     var runtimeSubscription: AnyCancellable?
@@ -268,8 +273,24 @@ final class ShellModel: ObservableObject {
     @Published private(set) var sendingText = false
     @Published private(set) var textSendError: String?
     var routerConnected: Bool { hubConnection?.state == .connected }
+    /// True while the Computer-domain bridge holds a registered session with the local hub.
+    @Published private(set) var computerDomainConnected = false
+    func setComputerDomainConnected(_ connected: Bool) {
+        guard computerDomainConnected != connected else { return }
+        computerDomainConnected = connected
+        faceHost.updateFromShell()
+    }
+    /// A router the user can actually converse through (companion domains are never gated on the bridge).
+    var hasWorkingRouter: Bool { routerConnected }
+    /// Babybear renders injured (head-wrap, dazed eyes, `.dead` ring) when there is no working router,
+    /// or when a local-managed hub routes to the remote Computer domain that has not registered yet.
+    var shouldShowRouterInjured: Bool {
+        if !hasWorkingRouter { return true }
+        return !testing && hubConnection?.isLocalManaged == true
+            && hubConnection?.conversationDestination == .remote && !computerDomainConnected
+    }
     var canSendText: Bool {
-        guard routerConnected, !sendingText else { return false }
+        guard hasWorkingRouter, !sendingText else { return false }
         if hubConnection?.conversationDestination == .remote {
             return hubConnection?.conversationSupported == true
         }

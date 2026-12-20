@@ -12,7 +12,7 @@ struct BabybearPresentation {
     let mouth: Double
     let intensity: Double
 
-    @MainActor init(driver: any FaceDriver) {
+    @MainActor init(driver: any FaceDriver, routerInjured: Bool = false) {
         let parameters = driver.parameters(reduceMotion: true)
         var expression = driver.state.label.lowercased()
         switch driver.expression {
@@ -20,9 +20,11 @@ struct BabybearPresentation {
         case .concerned: expression = "sad"
         default: expression = driver.expression.rawValue
         }
-        self.expression = expression
+        // Offline Babybear is visibly injured; connecting heals it straight back to "idle".
+        let injured = routerInjured && driver.state == .idle
+        self.expression = injured ? "disconnected" : expression
         switch driver.state {
-        case .idle: mode = .quiet; level = 0; mouth = 0
+        case .idle: mode = injured ? .dead : .quiet; level = 0; mouth = 0
         case .thinking: mode = .think; level = 0; mouth = 0
         case .listening(let input): mode = .mic; level = FloatingBearStyle.level(input); mouth = 0
         case .speaking(let output):
@@ -49,7 +51,7 @@ struct BabybearPresence: View {
     var visible: Bool
 
     var body: some View {
-        let state = BabybearPresentation(driver: host.driver)
+        let state = BabybearPresentation(driver: host.driver, routerInjured: host.routerInjured)
         var bear = FloatingBear(expression: state.expression, mouth: state.mouth,
             mode: state.mode, level: state.level, renderer: freezeMotion ? .plush : .automatic,
             still: freezeMotion || reduceMotion ? 0.5 : nil, bars: 5)

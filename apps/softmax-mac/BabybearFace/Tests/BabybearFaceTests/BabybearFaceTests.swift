@@ -14,6 +14,12 @@ final class BabybearFaceTests: XCTestCase {
         XCTAssertFalse(library.beats.isEmpty)
     }
 
+    func testDisconnectedFaceWearsHeadwrapLocalFX() {
+        XCTAssertTrue(BearFaceRig.localFX.contains("headwrap"))
+        let disconnected = BearLibrary.shared.resolve("disconnected")
+        XCTAssertTrue(disconnected.fx.contains("headwrap"))
+    }
+
     func testAudioDrivesMouthWithoutProceduralSpeech() {
         let speaking = BearLibrary.shared.resolve("speaking")
         let quiet = BearFaceRig.pose(speaking, 0.5, 0)
@@ -106,6 +112,18 @@ final class BabybearFaceTests: XCTestCase {
         return changed
     }
 
+    private func assertRasterEqual(_ a: [UInt8], _ b: [UInt8], file: StaticString = #filePath, line: UInt = #line) {
+        let differences = zip(a, b).enumerated().filter { $0.element.0 != $0.element.1 }
+        let maximum = differences.map { abs(Int($0.element.0) - Int($0.element.1)) }.max() ?? 0
+        let samples = differences.prefix(8).map { "\($0.offset):\($0.element.0)->\($0.element.1)" }.joined(separator: ", ")
+        // ImageRenderer/Metal can round the same gradient one 8-bit level differently.
+        // Preserve exact geometry/coverage and reject any larger color variation.
+        XCTAssertEqual(a.count, b.count, file: file, line: line)
+        XCTAssertTrue(stride(from: 3, to: min(a.count, b.count), by: 4).allSatisfy { a[$0] == b[$0] },
+            "Raster alpha coverage changed", file: file, line: line)
+        XCTAssertLessThanOrEqual(maximum, 1, "Raster differs in \(differences.count) channels: \(samples)", file: file, line: line)
+    }
+
     @MainActor
     func testBadgePlushAndClayForeheadPixelsAreDeterministic() throws {
         let plain = BearPose()
@@ -116,14 +134,14 @@ final class BabybearFaceTests: XCTestCase {
         let a = try badgeRaster(plush(plain))
         let b = try badgeRaster(plush(marked))
         XCTAssertGreaterThan(foreheadDelta(a, b), 300)
-        XCTAssertEqual(b, try badgeRaster(plush(marked)))
+        assertRasterEqual(b, try badgeRaster(plush(marked)))
         var cleared = marked; cleared.badge = nil
-        XCTAssertEqual(a, try badgeRaster(plush(cleared)))
+        assertRasterEqual(a, try badgeRaster(plush(cleared)))
         let clayA = try badgeRaster(ClayBearStill(pose: plain))
         let clayB = try badgeRaster(ClayBearStill(pose: marked))
         XCTAssertGreaterThan(foreheadDelta(clayA, clayB), 300)
-        XCTAssertEqual(clayB, try badgeRaster(ClayBearStill(pose: marked)))
-        XCTAssertEqual(clayA, try badgeRaster(ClayBearStill(pose: cleared)))
+        assertRasterEqual(clayB, try badgeRaster(ClayBearStill(pose: marked)))
+        assertRasterEqual(clayA, try badgeRaster(ClayBearStill(pose: cleared)))
     }
 
     @MainActor

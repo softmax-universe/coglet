@@ -71,7 +71,8 @@ private struct PaletteSearchRegistration: ViewModifier {
             content.coglet(id: "command_palette.search", registry: model.appControls, window: "command_palette",
                 route: "commands", role: "text_field", label: "Search commands and settings", verbs: ["type_text"],
                 value: { .map([.init("kind", .text("text")), .init("value", .text(query))]) },
-                focus: { focus(); return true }, focused: focused,
+                focus: { NativeControlFocus.clearOtherWindows(); focus(); return true },
+                focused: { NativeControlFocus.isFocused("command_palette.search") },
                 failure: model.appControlFailure, invoke: { args in
                     guard case .map(let fields) = args,
                           let value = fields.first(where: { $0.key == "value" }), case .text(let text) = value.value else {

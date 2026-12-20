@@ -30,7 +30,12 @@ public struct Utterance: Sendable, Equatable {
     private let now: () -> TimeInterval
     public var mode: TalkMode = .hold { didSet { cancel() } }
     public var permissions = PermissionSnapshot(microphone: .unknown, inputMonitoring: .unknown) {
-        didSet { if !permissions.canUseGlobalPushToTalk { cancel() } }
+        didSet {
+            // UI capture bypasses only Input Monitoring, never microphone permission.
+            if permissions.microphone != .granted || (!uiCaptureActive && !permissions.canUseGlobalPushToTalk) {
+                cancel()
+            }
+        }
     }
     public private(set) var state: AppState = .idle
     public private(set) var operationID: UInt64 = 0
@@ -53,6 +58,8 @@ public struct Utterance: Sendable, Equatable {
     private var captureOpenedAt: TimeInterval = 0
     private var startedAt: TimeInterval?
     private var keyDown = false
+    /// True while a capture was started from on-screen UI (no Input Monitoring needed).
+    private var uiCaptureActive = false
     private var enabled = false
     private var timer: Task<Void, Never>?
 
@@ -122,32 +129,44 @@ public struct Utterance: Sendable, Equatable {
             guard startedAt == nil else { return }
             guard permissions.canUseGlobalPushToTalk else { routeToPermissions?(); return }
             guard state != .onboarding else { routeToPermissions?(); return }
-            let pressTime = timestamp ?? now()
-            operationID &+= 1
-            onMilestone?(.keyDown)
-            let wasSpeaking = state == .speaking
-            // A new capture also fences replies pending synthesis or between
-            // chunks. Only actual speaking emits a barge-in MESSAGE.
-            stopPlayback?()
-            if wasSpeaking {
-                output.yield(.bargeIn(timestamp: now()))
-            }
-            willStartCapture?()
-            captureOpenedAt = now(); liveForwarded = false
-            do { try audio.start() }
-            catch {
-                _ = audio.stop(); state = .error; onChange?(); return
-            }
-            startedAt = pressTime; elapsed = 0; state = .listening
-            onMilestone?(.captureStart)
-            playStartSound?(); onChange?()
-            timer?.cancel()
-            timer = Task { [weak self] in
-                while !Task.isCancelled {
-                    try? await Task.sleep(for: .milliseconds(50))
-                    guard !Task.isCancelled, self != nil else { return }
-                    self?.tick()
-                }
+            beginCapture(at: timestamp ?? now())
+        }
+    }
+    /// Toggle capture from on-screen UI (Talk button). Needs only the microphone grant, never
+    /// Input Monitoring, so it works when the global push-to-talk key is unavailable.
+    public func toggleUICapture(at timestamp: TimeInterval? = nil) {
+        if let permissionProvider { permissions = permissionProvider() }
+        if startedAt != nil { finish(at: timestamp); return }
+        guard permissions.microphone == .granted, state != .onboarding else { routeToPermissions?(); return }
+        uiCaptureActive = true
+        beginCapture(at: timestamp ?? now())
+        if startedAt == nil { uiCaptureActive = false }
+    }
+    private func beginCapture(at pressTime: TimeInterval) {
+        operationID &+= 1
+        onMilestone?(.keyDown)
+        let wasSpeaking = state == .speaking
+        // A new capture also fences replies pending synthesis or between
+        // chunks. Only actual speaking emits a barge-in MESSAGE.
+        stopPlayback?()
+        if wasSpeaking {
+            output.yield(.bargeIn(timestamp: now()))
+        }
+        willStartCapture?()
+        captureOpenedAt = now(); liveForwarded = false
+        do { try audio.start() }
+        catch {
+            _ = audio.stop(); state = .error; onChange?(); return
+        }
+        startedAt = pressTime; elapsed = 0; state = .listening
+        onMilestone?(.captureStart)
+        playStartSound?(); onChange?()
+        timer?.cancel()
+        timer = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(50))
+                guard !Task.isCancelled, self != nil else { return }
+                self?.tick()
             }
         }
     }
@@ -164,12 +183,12 @@ public struct Utterance: Sendable, Equatable {
         timer?.cancel(); timer = nil
         if startedAt != nil { _ = audio.stop() }
         if state == .listening || state == .thinking || wasSpeaking { state = .idle }
-        startedAt = nil; elapsed = 0; keyDown = false; onChange?()
+        startedAt = nil; elapsed = 0; keyDown = false; uiCaptureActive = false; onChange?()
         if wasSpeaking { stopPlayback?() }
     }
     private func finish(at timestamp: TimeInterval? = nil) {
         guard let start = startedAt else { return }
-        timer?.cancel(); timer = nil; startedAt = nil
+        timer?.cancel(); timer = nil; startedAt = nil; uiCaptureActive = false
         let end = min(timestamp ?? now(), start + 120)
         onMilestone?(.keyUp)
         let captured = audio.stop()
