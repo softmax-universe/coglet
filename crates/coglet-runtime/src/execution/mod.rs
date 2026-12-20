@@ -76,7 +76,7 @@ mod work_guest_wasi_tests;
 pub(crate) use clock::BrowserClockEpoch;
 #[cfg(unix)]
 pub(crate) use clock::continuous_micros;
-pub use clock::{RuntimeClockObservation, supervisor_clock_sample};
+pub use clock::{ClockMode, RuntimeClockObservation, supervisor_clock_sample};
 
 #[cfg(test)]
 mod log_stream_tests;
@@ -446,6 +446,10 @@ pub struct RuntimeService {
     receiver_record_cache: std::sync::Mutex<Option<receiver::RecordReadCache>>,
     #[cfg(any(test, feature = "integration-test-support"))]
     test_clock_sample: Option<clock::TestClockSample>,
+    #[cfg(any(test, feature = "integration-test-support"))]
+    test_wall_sample: Option<clock::WallSample>,
+    /// Opt-in hosted continuity; never restored from a WAL. Default is Device.
+    clock_mode: clock::ClockMode,
     #[cfg(all(test, feature = "native-engine"))]
     pub(crate) test_native_prepared: Option<Box<dyn FnOnce() + Send>>,
     pub(crate) catalog: std::sync::Arc<crate::TrustedExtensionCatalog>,

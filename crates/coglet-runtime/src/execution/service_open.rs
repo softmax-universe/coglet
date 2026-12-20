@@ -503,6 +503,9 @@ impl RuntimeService {
             receiver_record_cache: std::sync::Mutex::new(None),
             #[cfg(any(test, feature = "integration-test-support"))]
             test_clock_sample: None,
+            #[cfg(any(test, feature = "integration-test-support"))]
+            test_wall_sample: None,
+            clock_mode: clock::ClockMode::default(),
             state,
             store,
             catalog,

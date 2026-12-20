@@ -2,6 +2,10 @@
 //! Linux BOOTTIME and Apple continuous time include suspension and downtime.
 //! Kernel boot identities change across reboot and fail closed; civil-clock
 //! guesses never renew retention.
+//!
+//! `ClockMode::WallAnchored` is an explicit hosted opt-in for boxes that move or
+//! reboot: runtime time then advances by the wall-clock delta across a boot
+//! change, never decreasing. The default `ClockMode::Device` is unchanged.
 use crate::{Result, RuntimeService};
 use serde::{Deserialize, Serialize};
 
@@ -24,12 +28,39 @@ pub fn supervisor_clock_sample() -> Result<(String, u64)> {
 #[cfg(any(test, feature = "integration-test-support"))]
 pub(super) type TestClockSample = std::sync::Arc<dyn Fn() -> Result<(String, u64)> + Send + Sync>;
 
+/// How runtime time survives a boot identity change. Never serialized or
+/// restored: hosts choose it per open, and `Device` is the default.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ClockMode {
+    /// boot_id (or iOS process epoch) continuity; a new boot fails closed.
+    #[default]
+    Device,
+    /// Hosted: across a boot change, advance by the wall-clock delta since the
+    /// anchor's wall sample. Wall rollback is clamped (time never decreases).
+    WallAnchored,
+}
+
+/// Wall-clock microseconds since the Unix epoch.
+#[cfg(any(test, feature = "integration-test-support"))]
+pub(crate) type WallSample = std::sync::Arc<dyn Fn() -> Result<u64> + Send + Sync>;
+
+fn wall_now() -> Result<u64> {
+    let d = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|_| "wall clock before Unix epoch")?;
+    u64::try_from(d.as_micros()).map_err(|_| "wall clock overflow".into())
+}
+
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ClockAnchor {
     boot: String,
     boot_micros: u64,
     runtime_micros: u64,
+    /// Present only for anchors written under `WallAnchored`; absent (and not
+    /// serialized) otherwise, so default WAL bytes are unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    wall_micros: Option<u64>,
 }
 /// Read-only observation of an actual retained runtime epoch, not clock
 /// configuration or execution permission. No public constructor/deserializer:
@@ -66,12 +97,29 @@ impl ClockAnchor {
         if boot != self.boot {
             return Err("runtime clock continuity unavailable after reboot".into());
         }
+        self.at_same_boot(micros)
+    }
+    fn at_same_boot(&self, micros: u64) -> Result<u64> {
         self.runtime_micros
             .checked_add(
                 micros
                     .checked_sub(self.boot_micros)
                     .ok_or("boot clock rollback")?,
             )
+            .ok_or_else(|| "runtime clock overflow".into())
+    }
+    /// Hosted mapping. Same boot: exact boot delta. New boot: the wall delta
+    /// since the anchor, clamped at zero on wall rollback. Anchors without a
+    /// wall sample (device-written) can never cross a boot change.
+    fn at_wall(&self, boot: &str, micros: u64, wall: u64) -> Result<u64> {
+        if boot == self.boot {
+            return self.at_same_boot(micros);
+        }
+        let anchored = self
+            .wall_micros
+            .ok_or("runtime clock continuity unavailable after reboot")?;
+        self.runtime_micros
+            .checked_add(wall.saturating_sub(anchored))
             .ok_or_else(|| "runtime clock overflow".into())
     }
 }
@@ -230,7 +278,7 @@ impl RuntimeService {
             return Err("runtime requires WAL recovery".into());
         }
         let (boot, micros) = self.clock_sample()?;
-        let now = epoch.0.at(&boot, micros)?;
+        let now = self.anchor_now(&epoch.0, &boot, micros)?;
         if now < self.state.runtime.time {
             return Err("browser shared clock is behind durable runtime".into());
         }
@@ -281,7 +329,7 @@ impl RuntimeService {
             .as_ref()
             .ok_or("runtime clock mapping missing")?;
         let (boot, micros) = self.clock_sample()?;
-        let logical = anchor.at(&boot, micros)?;
+        let logical = self.anchor_now(anchor, &boot, micros)?;
         if logical < self.state.runtime.time {
             return Err("supervised clock is behind durable runtime".into());
         }
@@ -324,7 +372,7 @@ impl RuntimeService {
             .as_ref()
             .ok_or("unavailable: policy supervisor clock mapping missing")?;
         let (boot, micros) = self.clock_sample()?;
-        let logical = anchor.at(&boot, micros)?;
+        let logical = self.anchor_now(anchor, &boot, micros)?;
         if logical < self.state.runtime.time {
             return Err("unavailable: policy clock behind runtime boundary".into());
         }
@@ -348,11 +396,35 @@ impl RuntimeService {
             return Err("runtime requires WAL recovery".into());
         }
         let (boot, micros) = self.clock_sample()?;
-        let now = anchor.at(&boot, micros)?;
+        let now = self.anchor_now(anchor, &boot, micros)?;
         if now < entry || now < self.state.runtime.time {
             return Err("read publication clock rollback".into());
         }
         Ok(now)
+    }
+
+    /// Opt into hosted wall-anchored continuity. Must be chosen before the
+    /// first supervised clock use; it is not persisted and never changes an
+    /// anchor written under another mode.
+    pub fn set_clock_mode(&mut self, mode: ClockMode) {
+        self.clock_mode = mode;
+    }
+
+    fn wall_sample(&self) -> Result<u64> {
+        #[cfg(any(test, feature = "integration-test-support"))]
+        if let Some(wall) = &self.test_wall_sample {
+            return wall();
+        }
+        wall_now()
+    }
+
+    /// Map a sample through the anchor under the configured mode.
+    fn anchor_now(&self, anchor: &ClockAnchor, boot: &str, micros: u64) -> Result<u64> {
+        match self.clock_mode {
+            ClockMode::Device => anchor.at(boot, micros),
+            ClockMode::WallAnchored if boot == anchor.boot => anchor.at(boot, micros),
+            ClockMode::WallAnchored => anchor.at_wall(boot, micros, self.wall_sample()?),
+        }
     }
 
     fn clock_sample(&self) -> Result<(String, u64)> {
@@ -392,15 +464,22 @@ impl RuntimeService {
     // Keep the recovery policy identical across OS samplers. Tests inject only
     // the kernel sample, never bypass WAL reopen/dispatch validation.
     fn supervised_at(&mut self, boot: String, micros: u64) -> Result<u64> {
+        let hosted = self.clock_mode == ClockMode::WallAnchored;
         if self.state.clock_anchor.is_none() {
             if !self.state.dispatches.is_empty() {
                 return Err("existing dispatches have no supervised clock anchor".into());
             }
+            let wall_micros = if hosted {
+                Some(self.wall_sample()?)
+            } else {
+                None
+            };
             let mut next = self.state.clone();
             next.clock_anchor = Some(ClockAnchor {
                 boot: boot.clone(),
                 boot_micros: micros,
                 runtime_micros: next.runtime.time,
+                wall_micros,
             });
             self.store.commit(
                 &serde_json::to_value(&next).map_err(|e| e.to_string())?,
@@ -408,14 +487,27 @@ impl RuntimeService {
             )?;
             self.state = next;
         }
-        let now = self
-            .state
-            .clock_anchor
-            .as_ref()
-            .unwrap()
-            .at(&boot, micros)?;
+        let anchor = self.state.clock_anchor.as_ref().unwrap();
+        let now = self.anchor_now(anchor, &boot, micros)?;
         if now < self.state.runtime.time {
             return Err("supervised clock is behind durable runtime".into());
+        }
+        // Hosted reboot: durably rebase onto the new boot so later boot-delta
+        // arithmetic (and a further reboot) continues from this point and can
+        // never move backwards. Rebase only ever raises runtime_micros.
+        if hosted && boot != anchor.boot {
+            let mut next = self.state.clone();
+            next.clock_anchor = Some(ClockAnchor {
+                boot,
+                boot_micros: micros,
+                runtime_micros: now,
+                wall_micros: Some(self.wall_sample()?),
+            });
+            self.store.commit(
+                &serde_json::to_value(&next).map_err(|e| e.to_string())?,
+                None,
+            )?;
+            self.state = next;
         }
         Ok(now)
     }
@@ -607,12 +699,119 @@ mod tests {
         drop(service);
         std::fs::remove_dir_all(dir).unwrap();
     }
+    fn wall_service(path: &std::path::Path, setup: &Value, mode: ClockMode) -> RuntimeService {
+        let mut s = RuntimeService::open(path, setup, 128).unwrap();
+        s.set_clock_mode(mode);
+        s
+    }
+    fn set_wall(s: &mut RuntimeService, wall: &std::sync::Arc<std::sync::atomic::AtomicU64>) {
+        let wall = wall.clone();
+        s.test_wall_sample = Some(std::sync::Arc::new(move || {
+            Ok(wall.load(std::sync::atomic::Ordering::SeqCst))
+        }));
+    }
+    #[test]
+    fn wall_anchored_reboot_advances_by_wall_delta_and_stays_monotonic() {
+        use std::sync::{
+            Arc,
+            atomic::{AtomicU64, Ordering},
+        };
+        let (dir, setup) = fixture("wall-reboot");
+        let path = dir.join("wal");
+        let wall = Arc::new(AtomicU64::new(1_000_000_000));
+        let mut s = wall_service(&path, &setup, ClockMode::WallAnchored);
+        set_wall(&mut s, &wall);
+        let first = s.supervised_at("boot-a".into(), 100).unwrap();
+        wall.store(1_000_000_000 + 5_000_000, Ordering::SeqCst);
+        // Box moved: new boot, tiny boot counter; wall delta is the elapsed time.
+        let second = s.supervised_at("boot-b".into(), 7).unwrap();
+        assert_eq!(second, first + 5_000_000);
+        drop(s);
+        // Recovered on yet another box: continues from the rebased anchor.
+        let mut s = wall_service(&path, &setup, ClockMode::WallAnchored);
+        wall.store(1_000_000_000 + 8_000_000, Ordering::SeqCst);
+        set_wall(&mut s, &wall);
+        assert_eq!(
+            s.supervised_at("boot-b".into(), 7 + 1_000_000).unwrap(),
+            second + 1_000_000
+        );
+        assert_eq!(
+            s.supervised_at("boot-c".into(), 3).unwrap(),
+            second + 3_000_000
+        );
+        drop(s);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn wall_anchored_clamps_wall_rollback_never_decreasing() {
+        use std::sync::{
+            Arc,
+            atomic::{AtomicU64, Ordering},
+        };
+        let (dir, setup) = fixture("wall-rollback");
+        let path = dir.join("wal");
+        let wall = Arc::new(AtomicU64::new(9_000_000));
+        let mut s = wall_service(&path, &setup, ClockMode::WallAnchored);
+        set_wall(&mut s, &wall);
+        let first = s.supervised_at("boot-a".into(), 100).unwrap();
+        wall.store(1_000_000, Ordering::SeqCst); // wall jumped far backwards
+        assert_eq!(s.supervised_at("boot-b".into(), 5).unwrap(), first);
+        // Subsequent same-boot time still advances from the clamped point.
+        assert_eq!(s.supervised_at("boot-b".into(), 15).unwrap(), first + 10);
+        drop(s);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn default_mode_still_refuses_reboot_and_keeps_anchor_bytes() {
+        let (dir, setup) = fixture("default-refuse");
+        let path = dir.join("wal");
+        let mut s = RuntimeService::open(&path, &setup, 128).unwrap();
+        s.supervised_at("boot-a".into(), 100).unwrap();
+        assert!(
+            s.supervised_at("boot-b".into(), 200)
+                .unwrap_err()
+                .contains("reboot")
+        );
+        let anchor = serde_json::to_value(&s.state.clock_anchor).unwrap();
+        assert!(
+            anchor.get("wall_micros").is_none(),
+            "default anchor bytes unchanged"
+        );
+        drop(s);
+        // A device-written anchor cannot be carried across boots by opting in later.
+        let mut s = wall_service(&path, &setup, ClockMode::WallAnchored);
+        assert!(
+            s.supervised_at("boot-b".into(), 200)
+                .unwrap_err()
+                .contains("reboot")
+        );
+        drop(s);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn wall_anchor_math_is_deterministic_and_overflow_safe() {
+        let a = ClockAnchor {
+            boot: "a".into(),
+            boot_micros: 100,
+            runtime_micros: 40,
+            wall_micros: Some(1_000),
+        };
+        assert_eq!(a.at_wall("a", 110, 0).unwrap(), 50);
+        assert_eq!(a.at_wall("b", 0, 1_500).unwrap(), 540);
+        assert_eq!(a.at_wall("b", 0, 10).unwrap(), 40);
+        let a = ClockAnchor {
+            runtime_micros: u64::MAX,
+            ..a
+        };
+        assert!(a.at_wall("b", 0, 2_000).is_err());
+    }
     #[test]
     fn clock_accounts_for_downtime_and_refuses_reboot_rollback_overflow() {
         let a = ClockAnchor {
             boot: "boot-a".into(),
             boot_micros: 100,
             runtime_micros: 40,
+            wall_micros: None,
         };
         assert_eq!(a.at("boot-a", 110).unwrap(), 50);
         assert_eq!(a.at("boot-a", 1_000_100).unwrap(), 1_000_040);
