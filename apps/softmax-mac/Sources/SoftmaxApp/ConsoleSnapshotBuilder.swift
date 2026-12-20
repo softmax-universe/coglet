@@ -110,8 +110,9 @@ enum ConsoleSnapshotBuilder {
         ]
     }
 
-    static func jsonString(model: ShellModel) -> String? {
-        let payload = build(model: model)
+    static func jsonString(model: ShellModel, inspection: ConsoleInspectionAuthority = .none,
+                           patches: [String: [ConsolePatchRecord]] = [:]) -> String? {
+        let payload = build(model: model, inspection: inspection, patches: patches)
         guard JSONSerialization.isValidJSONObject(payload),
               let data = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]),
               let text = String(data: data, encoding: .utf8) else {
