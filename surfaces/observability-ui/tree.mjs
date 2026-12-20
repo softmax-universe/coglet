@@ -18,7 +18,11 @@ export function createTree(rootEl, onSelect) {
   // Guarded so headless/stub DOMs without querySelectorAll still render (no keyboard nav there).
   const rows = () => (typeof pane.querySelectorAll === 'function' ? [...pane.querySelectorAll('.obs-tree-row')] : []);
   const branchOf = (row) => row.parentElement;
-  const childrenOf = (row) => branchOf(row).querySelector(':scope > .obs-tree-children');
+  const childrenOf = (row) => {
+    const branch = branchOf(row);
+    if (!branch || !branch.children) return null;
+    return [...branch.children].find(c => c.classList && c.classList.contains('obs-tree-children')) || null;
+  };
   const isExpandable = (row) => !!childrenOf(row);
   const isExpanded = (row) => row.getAttribute('aria-expanded') === 'true';
   const isVisible = (row) => {
