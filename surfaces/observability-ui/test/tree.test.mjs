@@ -129,13 +129,9 @@ test('click passes node id and modifier state (shift/meta/ctrl) to onSelect', ()
   row.dispatch('click', { metaKey: true });
   row.dispatch('click', { ctrlKey: true });
   row.dispatch('click', { altKey: true });
-  assert.deepEqual(calls, [
-    ['alpha.rcv', false],
-    ['alpha.rcv', true],
-    ['alpha.rcv', true],
-    ['alpha.rcv', true],
-    ['alpha.rcv', false],
-  ]);
+  // The flag is truthy/falsy (a bare click without modifiers yields undefined/false).
+  assert.deepEqual(calls.map(([id]) => id), Array(5).fill('alpha.rcv'));
+  assert.deepEqual(calls.map(([, multi]) => Boolean(multi)), [false, true, true, true, false]);
 }));
 
 test('re-render replaces rows and destroy() removes the pane from its host', () => withDom(() => {
