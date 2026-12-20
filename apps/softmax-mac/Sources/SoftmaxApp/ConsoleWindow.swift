@@ -305,6 +305,10 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
     func windowWillClose(_ notification: Notification) {
         observation?.cancel()
         observation = nil
+        // Closing the Console drops fetched private history; it is re-fetched on show().
+        patchRefresh?.cancel()
+        patchRefresh = nil
+        patchHistory = [:]
         guard let closing = notification.object as? NSWindow, closing === window else { return }
         SoftmaxWindowExclusionRegistry.shared.unregister(closing)
         Task { @MainActor [weak self, weak closing] in
