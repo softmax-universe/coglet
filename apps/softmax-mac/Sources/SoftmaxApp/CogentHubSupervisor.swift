@@ -43,10 +43,9 @@ import SoftmaxCore
             var info = stat()
             guard lstat(root.path, &info) == 0, info.st_uid == geteuid(),
                   info.st_mode & S_IFMT == S_IFDIR, info.st_mode & 0o777 == 0o700 else { throw HubError.unavailable }
-            let config: [String: Any] = ["bind_loopback": true,
-                "peers": [["device": device, "grants": [] as [Any]]],
-                "app_presence": ["paired_device": device, "face_coglet": face,
-                    "openai_scope": "user/openai-bb-phone", "model": "gpt-5.4"]]
+            let config = Self.hubConfiguration(device: device, face: face,
+                environment: Self.childEnvironment(ProcessInfo.processInfo.environment, home: fm.homeDirectoryForCurrentUser),
+                home: fm.homeDirectoryForCurrentUser)
             let url = root.appendingPathComponent("config.json")
             try JSONSerialization.data(withJSONObject: config).write(to: url, options: [.atomic])
             guard chmod(url.path, 0o600) == 0 else { throw HubError.unavailable }
@@ -103,6 +102,8 @@ import SoftmaxCore
         let insertion = paths.firstIndex(where: { system.contains($0) }) ?? paths.endIndex
         paths.insert(contentsOf: tools, at: insertion)
         environment["PATH"] = paths.joined(separator: ":")
+        // LaunchServices/Finder launches may omit HOME; the broker resolves ~/.config/token-broker from it.
+        environment["HOME"] = inherited["HOME"] ?? home.path
         return environment
     }
 
@@ -150,5 +151,45 @@ import SoftmaxCore
         if child?.isRunning == true { child?.terminate() }
         try? lifeline?.close(); lifeline = nil
         child = nil; device = nil; face = nil; paired?(nil)
+    }
+
+    /// Hub configuration. Realtime transcription is provisioned only when the host-only
+    /// `token-broker` and a safe `python3` exist; provider keys never enter this file.
+    static func hubConfiguration(device: String, face: String, environment: [String: String], home: URL,
+                                 isExecutable: (String) -> Bool = FileManager.default.isExecutableFile(atPath:),
+                                 pathExists: (String) -> Bool = FileManager.default.fileExists(atPath:)) -> [String: Any] {
+        var brokerCandidates: [String] = []
+        if let override = environment["TOKEN_BROKER_BIN"], !override.isEmpty { brokerCandidates.append(override) }
+        brokerCandidates += [home.appendingPathComponent(".local/bin/token-broker").path,
+                             "/opt/homebrew/bin/token-broker", "/usr/local/bin/token-broker"]
+        var pythonCandidates = ["/opt/homebrew/bin/python3", "/usr/local/bin/python3",
+                                "/Library/Developer/CommandLineTools/usr/bin/python3",
+                                "/Applications/Xcode.app/Contents/Developer/usr/bin/python3"]
+        // /usr/bin/python3 is a shim that opens the interactive Command Line Tools installer
+        // when no developer tools are present; never probe it in that case.
+        if pathExists("/Library/Developer/CommandLineTools") || pathExists("/Applications/Xcode.app") {
+            pythonCandidates.append("/usr/bin/python3")
+        }
+        var config: [String: Any] = ["bind_loopback": true,
+            "app_presence": ["paired_device": device, "face_coglet": face,
+                "openai_scope": "user/openai-bb-phone", "model": "gpt-5.4"]]
+        guard let broker = brokerCandidates.first(where: isExecutable),
+              let python = pythonCandidates.first(where: isExecutable) else {
+            config["peers"] = [["device": device, "grants": [] as [Any]]]
+            return config
+        }
+        config["peers"] = [["device": device, "grants": [
+            ["method": "hub.realtime_token", "target": NSNull(), "expires": 4_102_444_800, "generation": 1]]]]
+        config["realtime"] = [
+            "broker": ["executable": broker, "python_executable": python, "timeout_secs": 5,
+                       "secrets": ["openai": "openai_realtime", "gemini": "gemini_live"]],
+            "routes": [
+                ["route": "openai_realtime", "intent": "transcription",
+                 "endpoint": "https://api.openai.com/v1/realtime/client_secrets",
+                 "model": "gpt-4o-transcribe", "secret_name": "openai", "ttl_secs": 300, "timeout_secs": 5],
+                ["route": "gemini_live", "intent": "transcription",
+                 "endpoint": "https://generativelanguage.googleapis.com/v1beta/auth_tokens",
+                 "model": "gemini-transcribe-live-1", "secret_name": "gemini", "ttl_secs": 300, "timeout_secs": 5]]]
+        return config
     }
 }

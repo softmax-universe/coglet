@@ -55,6 +55,9 @@ import Foundation
         if microphone?.isOpen == true { micOpenDuringPrewarm += 1 }
         if now() - lastActivity >= ttl { teardown(.idle) }
     }
+    /// The provider socket closed by itself (idle retirement). Returns to cold without
+    /// a teardown callback (the session already closed); an in-use turn is untouched.
+    public func socketClosed() { if state == .warming || state == .warm { state = .cold } }
     public func systemWillSleep() { teardown(.sleep) }
     public func networkLost() { teardown(.network) }
     public func close() { teardown(.closed) }

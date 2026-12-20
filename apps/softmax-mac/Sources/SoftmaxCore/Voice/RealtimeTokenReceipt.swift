@@ -14,11 +14,17 @@ public enum RealtimeTokenReceipt {
               c.port == nil || c.port == 443 else { return nil }
         switch route {
         case .openaiRealtime:
-            guard c.host == "api.openai.com", c.path == "/v1/realtime",
-                  (c.queryItems ?? []).allSatisfy({ $0.name == "model" }) else { return nil }
+            guard c.host == "api.openai.com", c.path == "/v1/realtime" else { return nil }
+            let items = c.queryItems
+            let accepted = c.query == nil
+                || items == [URLQueryItem(name: "intent", value: "transcription")]
+                || (items?.count == 1 && items?[0].name == "model" && !(items?[0].value ?? "").isEmpty)
+            guard accepted else { return nil }
         case .geminiLive:
             guard c.host == "generativelanguage.googleapis.com",
-                  c.path == "/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained",
+                  ["v1alpha", "v1beta"].contains(where: {
+                      c.path == "/ws/google.ai.generativelanguage.\($0).GenerativeService.BidiGenerateContentConstrained"
+                  }),
                   c.query == nil else { return nil }
         default: return nil
         }

@@ -104,6 +104,8 @@ public struct ProviderOutput: Equatable, Sendable {
     public var ready = false
     public var outputFinished = false
     public var failed = false
+    /// Final transcript of a transcription-only turn (no model response follows).
+    public var completedTranscript: String?
     public init() {}
 }
 

@@ -11,31 +11,83 @@ SOURCE = APP / 'Sources/SoftmaxApp/CogentHubSupervisor.swift'
 
 
 class HubChildEnvironmentTests(unittest.TestCase):
-    def test_config_has_empty_grants(self):
+    @staticmethod
+    def _configuration_source():
         source = SOURCE.read_text()
-        start = source.index('            let config: [String: Any] = ')
-        end = source.index('\n            let url = ', start)
-        config = source[start:end]
-        self.assertIn('"grants": [] as [Any]', config)
-        self.assertNotIn('"conversation"', config)
+        start = source.index('    static func hubConfiguration(')
+        end = source.rindex('}')  # the supervisor's closing brace
+        return source, source[start:end]
 
-    @unittest.skipUnless(shutil.which('swift'), 'Swift toolchain not installed')
-    def test_actual_swift_config_serialization(self):
-        source = SOURCE.read_text()
-        start = source.index('            let config: [String: Any] = ')
-        end = source.index('\n            let url = ', start)
-        program = ('import Foundation\nlet device = "fixture-device"\n'
-                   'let face = "coglet:fixture-face"\n' + source[start:end] +
-                   '\nlet data = try JSONSerialization.data(withJSONObject: config)\n'
-                   'print(String(decoding: data, as: UTF8.self))\n')
+    def test_configuration_anchors(self):
+        source, _ = self._configuration_source()
+        launch = source[source.index('func launch('):source.index('static func childEnvironment(')]
+        self.assertIn('process.environment = Self.childEnvironment(ProcessInfo.processInfo.environment, '
+                      'home: fm.homeDirectoryForCurrentUser)', launch)
+        self.assertIn('Self.hubConfiguration(', launch)
+        self.assertLess(source.index('func stop('), source.index('static func hubConfiguration('))
+        self.assertLess(source.index('static func childEnvironment('), source.index('static func bootstrap('))
+        self.assertLess(source.index('static func bootstrap('), source.index('private func exited('))
+        self.assertNotIn('"conversation"', source)
+        # Provider keys are never written into the hub configuration.
+        self.assertNotIn('api_key', source)
+
+    def _run_configuration(self, body):
+        _, function = self._configuration_source()
+        program = 'import Foundation\nstruct Supervisor {\n' + function + '\n}\n' + body
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'config.swift'
             path.write_text(program)
             result = subprocess.run(['swift', str(path)], check=True,
-                                    capture_output=True, text=True, timeout=90)
-        config = json.loads(result.stdout)
-        self.assertEqual(config['peers'], [{'device': 'fixture-device', 'grants': []}])
-        self.assertEqual(config['app_presence']['paired_device'], 'fixture-device')
+                                    capture_output=True, text=True, timeout=120)
+        return [json.loads(line) for line in result.stdout.splitlines() if line.startswith('{')]
+
+    @unittest.skipUnless(shutil.which('swift'), 'Swift toolchain not installed')
+    def test_actual_swift_configuration(self):
+        body = r'''
+let home = URL(fileURLWithPath: "/Users/test")
+func show(_ config: [String: Any]) {
+    let data = try! JSONSerialization.data(withJSONObject: config, options: [.sortedKeys])
+    print(String(decoding: data, as: UTF8.self))
+}
+func make(_ env: [String: String], _ executable: Set<String>, _ exists: Set<String>) -> [String: Any] {
+    Supervisor.hubConfiguration(device: "fixture-device", face: "coglet:fixture-face", environment: env, home: home,
+                                isExecutable: { executable.contains($0) }, pathExists: { exists.contains($0) })
+}
+// 0: nothing installed.  1: broker only.  2: broker + python only through unsafe /usr/bin shim.
+show(make([:], [], []))
+show(make([:], ["/opt/homebrew/bin/token-broker"], []))
+show(make([:], ["/opt/homebrew/bin/token-broker", "/usr/bin/python3"], []))
+// 3: /usr/bin/python3 accepted with developer tools. 4: Homebrew python and TOKEN_BROKER_BIN win.
+show(make([:], ["/usr/local/bin/token-broker", "/usr/bin/python3"], ["/Library/Developer/CommandLineTools"]))
+show(make(["TOKEN_BROKER_BIN": "/custom/token-broker"],
+          ["/custom/token-broker", "/opt/homebrew/bin/token-broker", "/opt/homebrew/bin/python3", "/usr/bin/python3"],
+          ["/Applications/Xcode.app"]))
+'''
+        configs = self._run_configuration(body)
+        self.assertEqual(len(configs), 5)
+        for config in configs[:3]:
+            self.assertEqual(config['peers'], [{'device': 'fixture-device', 'grants': []}])
+            self.assertNotIn('realtime', config)
+            self.assertNotIn('conversation', config)
+            self.assertEqual(config['app_presence']['paired_device'], 'fixture-device')
+        for config in configs[3:]:
+            self.assertEqual(config['peers'], [{'device': 'fixture-device', 'grants': [
+                {'method': 'hub.realtime_token', 'target': None, 'expires': 4102444800, 'generation': 1}]}])
+            realtime = config['realtime']
+            self.assertEqual(realtime['broker']['timeout_secs'], 5)
+            self.assertEqual(realtime['broker']['secrets'], {'openai': 'openai_realtime', 'gemini': 'gemini_live'})
+            routes = {route['route']: route for route in realtime['routes']}
+            self.assertEqual(routes['openai_realtime']['intent'], 'transcription')
+            self.assertEqual(routes['openai_realtime']['endpoint'], 'https://api.openai.com/v1/realtime/client_secrets')
+            self.assertEqual(routes['openai_realtime']['model'], 'gpt-4o-transcribe')
+            self.assertEqual(routes['gemini_live']['secret_name'], 'gemini')
+            self.assertEqual(routes['gemini_live']['endpoint'], 'https://generativelanguage.googleapis.com/v1beta/auth_tokens')
+            self.assertEqual(routes['gemini_live']['ttl_secs'], 300)
+            self.assertNotIn('conversation', config)
+        self.assertEqual(configs[3]['realtime']['broker']['executable'], '/usr/local/bin/token-broker')
+        self.assertEqual(configs[3]['realtime']['broker']['python_executable'], '/usr/bin/python3')
+        self.assertEqual(configs[4]['realtime']['broker']['executable'], '/custom/token-broker')
+        self.assertEqual(configs[4]['realtime']['broker']['python_executable'], '/opt/homebrew/bin/python3')
 
     def test_launch_uses_child_environment_and_overlay_module_is_independent(self):
         source = SOURCE.read_text()
@@ -99,6 +151,9 @@ for input in [["PATH": system], [:], ["PATH": ""]] {
 let fixture = Supervisor.childEnvironment(["PATH": "/fixture:" + system, "KEEP": "yes"], home: home)
 precondition(fixture["PATH"] == "/fixture:" + tools + ":" + system)
 precondition(fixture["KEEP"] == "yes")
+// LaunchServices launches may omit HOME: fall back to the resolved home, never override a real one.
+precondition(Supervisor.childEnvironment([:], home: home)["HOME"] == "/Users/test")
+precondition(Supervisor.childEnvironment(["HOME": "/Users/other"], home: home)["HOME"] == "/Users/other")
 '''
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'environment.swift'

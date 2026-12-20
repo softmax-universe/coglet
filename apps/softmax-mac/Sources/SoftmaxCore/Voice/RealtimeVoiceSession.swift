@@ -20,6 +20,10 @@ import FoundationNetworking
     /// owner must return WarmEars to cold so the next activity/hub-connect re-warms.
     public var onWarmFailed: (() -> Void)?
     public var onTurnFinished: (() -> Void)?
+    /// Transcription-only mode: the provider's final transcript for the operation.
+    public var onTranscript: ((String, UInt64) -> Void)?
+    /// The provider socket was retired or closed by the session itself (not an owner close).
+    public var onSocketClosed: (() -> Void)?
     /// Redacted one-line milestone diagnostics (names and millisecond offsets only).
     public var onTiming: ((String) -> Void)?
     public private(set) var timing: TurnTimingRecorder
@@ -44,6 +48,14 @@ import FoundationNetworking
     private var generation = UUID()
     public var incarnation: UUID { generation }
     private var ready = false
+    /// Streaming ASR only: the provider returns a transcript, never a spoken reply.
+    public var transcriptionOnly = false {
+        didSet { if transcriptionOnly != oldValue { close() } }
+    }
+    public var isReady: Bool { ready }
+    private var committed: Utterance?
+    private var commitDeadline: Task<Void, Never>?
+    private var isIdleWarmSocket: Bool { ready && turn == nil && pending == nil && committed == nil && !submitted }
     public var requiresSessionAdmission = false
     private var admittedSession: String?
     private var openCompletion: ((Bool) -> Void)?
@@ -127,21 +139,22 @@ import FoundationNetworking
             settingUp = true
             let request: URLRequest
             if route == .openaiRealtime {
-                let transport = OpenAIRealtimeTransport(session: NativeIDs().next()); openai = transport
+                let transport = OpenAIRealtimeTransport(session: NativeIDs().next(), transcriptionOnly: transcriptionOnly); openai = transport
                 bridge = FaceWorkBridge(transport: transport)
                 request = OpenAIRealtimeTransport.request(token: token.token, model: token.model, endpoint: endpoint)
             } else {
-                let transport = GeminiLiveTransport(session: NativeIDs().next()); gemini = transport
+                let transport = GeminiLiveTransport(session: NativeIDs().next(), transcriptionOnly: transcriptionOnly); gemini = transport
                 bridge = FaceWorkBridge(transport: transport)
                 request = GeminiLiveTransport.request(token: token.token, endpoint: endpoint)
             }
             let socket = sockets(request, { [weak self] text in
                 guard let self, generation == current else { return }; receive(text)
             }, { [weak self] in
-                guard let self, generation == current else { return }; failed(reason: "connection_lost")
+                guard let self, generation == current else { return }
+                if isIdleWarmSocket { close(); onSocketClosed?() } else { failed(reason: "connection_lost") }
             })
             let instructions = "You are Babybear, a warm, concise spoken desktop companion. Speak briefly. Tools propose work, not proof of success. Report only verified results. Never claim an app action happened merely because work started. \(localTime)"
-            openai?.attach(socket, instructions: instructions, voice: nil)
+            openai?.attach(socket, instructions: instructions, voice: nil, transcriptionModel: token.model)
             gemini?.attach(socket, model: token.model, instructions: instructions)
             deadline = Task { [weak self] in
                 do { try await Task.sleep(for: .seconds(10)) } catch { return }
@@ -152,7 +165,8 @@ import FoundationNetworking
     }
     public func begin(operation: UInt64) {
         // Expired grants/tokens are not reused simply because a socket is warm.
-        if ready && !manager.tokenStillUsable(margin: 0) { close() }
+        if ready && !manager.tokenStillUsable(margin: 15) { close() }
+        commitDeadline?.cancel(); commitDeadline = nil; committed = nil; submitted = false
         turn = operation; pending = nil; began = false; submitted = false; admittedSession = nil
         resetLive()
         utteranceID = NativeIDs().next()
@@ -240,6 +254,7 @@ import FoundationNetworking
            pending.frames.first.map({ abs($0.timestamp - origin) > 1.5 / max($0.sampleRate, 1) }) ?? true {
             failed(reason: "live_audio_misaligned"); return
         }
+        if transcriptionOnly { committed = pending }
         self.pending = nil; submitted = true; liveBuffer = []; beginProviderTurn()
         // Release uploads only the not-yet-uploaded remainder: no duplicate audio.
         var skip = uploadedSamples
@@ -253,6 +268,15 @@ import FoundationNetworking
         }
         openai?.commitTurn(); gemini?.commitTurn()
         nativeMedia?.enqueue(.commit)
+        if transcriptionOnly {
+            let current = generation
+            commitDeadline?.cancel()
+            commitDeadline = Task { [weak self] in
+                do { try await Task.sleep(for: .seconds(6)) } catch { return }
+                guard let self, generation == current, turn != nil, committed != nil else { return }
+                failed(reason: "transcription_timeout")
+            }
+        }
     }
     private func receive(_ text: String) {
         // Do not attribute a previous item's queued audio to a new item.
@@ -271,6 +295,15 @@ import FoundationNetworking
             beginProviderTurn(); flushLive(); sendPending()
         }
         guard turn != nil else { return } // No unsolicited output while prewarming.
+        if transcriptionOnly {
+            for event in output.events { onEvent?(event) }
+            if let transcript = output.completedTranscript, submitted, let activeOp = turn {
+                commitDeadline?.cancel(); commitDeadline = nil
+                turn = nil; committed = nil; began = false; submitted = false
+                onTranscript?(transcript, activeOp)
+            }
+            return
+        }
         for event in output.events {
             if case .toolCall(_, let call, _, _) = event { calls.insert(call) }
             onEvent?(event)
@@ -332,7 +365,23 @@ import FoundationNetworking
         return bridge?.workResult(call: call, status: status, value: value) ?? false
     }
     public func tick() {
-        if ready && !manager.tokenStillUsable(margin: 0) { failed(reason: "token_expired") }
+        guard ready, !manager.tokenStillUsable(margin: 0) else { return }
+        if isIdleWarmSocket { close(); onSocketClosed?() } else { failed(reason: "token_expired") }
+    }
+    /// Abandons the current transcription turn. A warm socket survives short taps that
+    /// never uploaded audio; anything dirty (submitted, Gemini activity open) is retired.
+    public func cancelTurn() {
+        if turn == nil && pending == nil && committed == nil && !began && !submitted && gemini?.activityOpen != true { return }
+        let hadSubmitted = submitted
+        let geminiDirty = gemini?.activityOpen == true
+        admissionDeadline?.cancel(); admissionDeadline = nil
+        commitDeadline?.cancel(); commitDeadline = nil
+        if began && !hadSubmitted { openai?.clearInput() }
+        turn = nil; pending = nil; committed = nil; began = false; submitted = false
+        resetLive()
+        if hadSubmitted || geminiDirty || !ready || !manager.tokenStillUsable(margin: 5) {
+            close(); onSocketClosed?()
+        }
     }
     public func close() {
         // Fence physical publication before asynchronous SDK cleanup.
@@ -340,6 +389,7 @@ import FoundationNetworking
         nativeRetire?(); nativeMedia?.retire(); nativeMedia = nil
         onFence?(generation)
         admissionDeadline?.cancel(); admissionDeadline = nil
+        commitDeadline?.cancel(); commitDeadline = nil; committed = nil; submitted = false
         let completion = openCompletion; openCompletion = nil; admittedSession = nil; completion?(false)
         generation = UUID(); connecting?.cancel(); connecting = nil; deadline?.cancel(); deadline = nil
         ready = false; settingUp = false; turn = nil; pending = nil; began = false; calls.removeAll(); bridge = nil
@@ -350,6 +400,7 @@ import FoundationNetworking
     }
     private func failed(reason: String) {
         let retained = pending, operation = turn, hadSubmitted = submitted
+        let committedTurn = transcriptionOnly ? committed : nil
         close(); route = manager.localSpeechAvailable ? .localMac : .text
         if nativeFactory != nil {
             route = .text; onRoute?(route, reason); onTurnFinished?(); return
@@ -361,12 +412,13 @@ import FoundationNetworking
         onRoute?(route, reason)
         // Only retained, not-yet-submitted PTT audio may be retried locally.
         // Never replay a provider turn that could already have caused work.
-        if let retained { onFallback?(retained) }
+        onSocketClosed?()
+        if let fallback = retained ?? committedTurn { onFallback?(fallback) }
         else if hadSubmitted { onTurnFinished?() }
     }
     private func finishPendingLocally() {
         admissionDeadline?.cancel(); admissionDeadline = nil
-        guard let pending else { return }; self.pending = nil; turn = nil
+        guard let pending else { return }; self.pending = nil; committed = nil; turn = nil
         onFallback?(pending)
     }
 }
