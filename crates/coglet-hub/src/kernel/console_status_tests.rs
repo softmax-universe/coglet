@@ -262,7 +262,7 @@ async fn latest_health_report_replaces_the_previous_status() {
     assert_eq!(r.health(vec![second]).await["type"], "reply");
     assert_eq!(
         r.target0(&target).await["status"],
-        json!({"state":"idle","step":"8","live_tree":false,"generation":"10","pending":0})
+        json!({"state":"paused","step":"8","live_tree":TREE,"generation":"10","pending":0})
     );
 }
 
