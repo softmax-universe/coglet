@@ -36,8 +36,11 @@ import SoftmaxCore
                 manifest.append(contentsOf: keys)
                 try FileManager.default.removeItem(at: path)
             }
-            let expectedCount = conversationOnly ? 8 : 129
-            guard manifest.count == expectedCount, Set(manifest).count == expectedCount else { throw CocoaError(.fileReadCorruptFile) }
+            if conversationOnly {
+                guard manifest.count == 8, Set(manifest).count == 8 else { throw CocoaError(.fileReadCorruptFile) }
+            } else {
+                guard manifest.count == 129, Set(manifest).count == 129 else { throw CocoaError(.fileReadCorruptFile) }
+            }
             try JSONSerialization.data(withJSONObject: manifest.sorted(), options: [.prettyPrinted]).write(to: root.appendingPathComponent("manifest.json"))
             return
         }
