@@ -1,5 +1,5 @@
 ---
-status: idea
+status: in-progress
 priority: medium
 issue: 342
 source: LumineResearch/Lumine2
@@ -82,6 +82,11 @@ The report's main finding: low-level control is no longer the bottleneck;
 - No change to the wire protocol or the Wasm ABI; notes are ordinary outputs.
 - No custom serving engine. Prefix-stable prompts (system + notes first) are
   enough to get good KV-cache reuse from standard providers.
+
+## Shipped so far
+
+- `sdk/surface-rust/src/attention_context.rs` with `recent_tokens`/`notes_max` budgets; `sdk/surface-rust/tests/attention_context.rs` covers bounded prompts over a 2-hour session, a note emptying the recent window, evicted notes reaching memory before drop and frozen-trace replay of exact contexts.
+- Still open: the scripted voice timeline reporting p99 fast-step latency while a note is being written (only late-note event preservation is tested).
 
 ## Acceptance Criteria
 

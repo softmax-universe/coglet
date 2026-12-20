@@ -1,5 +1,5 @@
 ---
-status: idea
+status: in-progress
 priority: high
 issue: 659
 source: rossoctl/context-guru (Apache-2.0)
@@ -40,6 +40,11 @@ ContextGuru demonstrates 15–35% end-to-end API cost reduction by ordering opti
 - Running `context-guru`'s Go HTTP proxy as a mandatory external process in front of local Wasm coglets (port the cache-aware state machine and deterministic trimmers directly into `coglet`'s LLM adapter / prompt assembler).
 - Model-in-the-loop cold sweeps (`xhigh`/`ultrahigh`) inside deterministic guest Wasm steps — any LLM-backed summarization must execute strictly as an explicit, journaled `llm.complete` or out-of-band adapter step so `coglet replay` remains bit-for-bit deterministic.
 - Silently mutating tool-call history in ways that break prompt-cache prefix stability or drop required audit evidence.
+
+## Shipped so far
+
+- `sdk/memory/src/context/pre_expiry.rs` (warm prefix preserved, staged summary activated once at cache expiry or the hard ceiling; `sdk/memory/tests/pre_expiry.rs`) and history-driven tool deferral with token-overhead reporting (`sdk/guest-rust/tests/tool_deferral.rs`, `tool_overhead.rs`).
+- Still open: the deterministic `conservative` trimming ladder (dedup/superseded-run collapsing) with a replay-equal state hash, and `observe`-mode replay of archived traces against candidate configs.
 
 ## Acceptance Criteria
 

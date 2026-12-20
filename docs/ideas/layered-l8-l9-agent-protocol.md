@@ -1,5 +1,5 @@
 ---
-status: shipped
+status: in-progress
 priority: medium
 issue: 662
 source: "A Layered Protocol Architecture for the Internet of Agents (Fleming et al., Cisco Research, NeurIPS 2026 AgenticOS, arXiv:2511.19699)"
@@ -48,8 +48,14 @@ with strict core deterministic CBOR, bounded payloads and offline acceptance tes
 `cargo test --locked -p coglet-proto --test speech_act_envelope`. It does not
 register new frozen router messages, route envelopes, authorize effects or add a
 broker. Router/Presence transport and MCP/A2A bridge integration below remain
-future work; L9 grounding is tracked independently in PR #758. `shipped` here
-records this bounded L8 library slice, not completion of all proposed integration.
+future work; L9 grounding is tracked independently in PR #758. The status is
+`in-progress`: only this bounded L8 library slice (and Face grounding) exists, not
+the proposed integration.
+
+## Shipped so far
+
+- the L8 envelope codec (`crates/coglet-proto/src/speech_act.rs`, `sdk/guest-rust/src/speech_act.rs`; `cargo test --locked -p coglet-proto --test speech_act_envelope`) and Face grounding (`coglets/face/src/grounding.rs`, `coglets/face/tests/grounding.rs`).
+- Still open: Router/Presence routing and MCP/A2A bridge conformance over `iroh` for the three performative families, and the reference App Coglet L9 `IntentReport` round-trip test.
 
 ## Acceptance Criteria
 

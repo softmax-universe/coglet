@@ -1,5 +1,5 @@
 ---
-status: idea
+status: shipped
 priority: medium
 issue: 382
 source: danielsig/ArcDirector (Memory, src/memory/store.ts, src/mind/MindMemory.ts)
@@ -38,7 +38,7 @@ A ranking and decay layer above the index (guest SDK, deterministic), with these
 
 ## Acceptance Criteria
 
-- [ ] Deterministic tests: a record unused for 10 memory-days of an episode has recall chance ≈ 0.5, and one reused weekly stays above 0.75 after a long gap (ArcDirector's stated curve).
-- [ ] Two readers of one pool see the same record in their own person, and a member that leaves keeps only witnessed records.
-- [ ] Replay test: a run that uses embedding-ranked recall replays to the same state digest with the embedding adapter offline.
-- [ ] Last-seen diff is told once and then not again until the state changes.
+- [x] Deterministic tests: a record unused for 10 memory-days of an episode has recall chance ≈ 0.5, and one reused weekly stays above 0.75 after a long gap (ArcDirector's stated curve).
+- [x] Two readers of one pool see the same record in their own person, and a member that leaves keeps only witnessed records.
+- [x] Replay test: a run that uses embedding-ranked recall replays to the same state digest with the embedding adapter offline.
+- [x] Last-seen diff is told once and then not again until the state changes.

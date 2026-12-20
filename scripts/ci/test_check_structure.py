@@ -138,6 +138,31 @@ alias = {{ package = "{target}", path = "../../crates/{target}" }}
         self.package("crates/b", "b", '[dependencies]\na = { path = "../a" }\n')
         self.assertIn("cycle", self.run_guard(1))
 
+    def idea(self, name, status, row_status=None, table=True):
+        ideas = self.root / "docs/ideas"
+        ideas.mkdir(parents=True, exist_ok=True)
+        (ideas / f"{name}.md").write_text(f"---\nstatus: {status}\npriority: low\n---\n\n# T\n")
+        readme = ideas / "README.md"
+        row = f"| [T]({name}.md) | `{row_status or status}` | low | - | x |\n" if table else ""
+        old = readme.read_text() if readme.exists() else "| Idea | Status |\n| --- | --- |\n"
+        readme.write_text(old + row)
+
+    def test_ideas_index_matching_status_passes(self):
+        self.idea("a", "idea")
+        self.idea("b", "in-progress")
+        self.run_guard()
+
+    def test_ideas_index_drift_and_bad_status_fail(self):
+        self.idea("a", "shipped", row_status="idea")
+        self.assertIn("README status 'idea' != frontmatter 'shipped'", self.run_guard(1))
+
+    def test_ideas_index_unknown_status_and_missing_row_fail(self):
+        self.idea("a", "done")
+        self.idea("b", "idea", table=False)
+        out = self.run_guard(1)
+        self.assertIn("not in allowed set", out)
+        self.assertIn("b.md: missing from docs/ideas/README.md table", out)
+
 
 if __name__ == "__main__":
     unittest.main()
