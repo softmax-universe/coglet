@@ -104,8 +104,6 @@ def make_server(topology, port=8765, allow_hosts=(), live_export=None, coglet_cl
                     snapshot=live.snapshot()
                 target=request['target']
                 nodes=snapshot['topology']['nodes']
-                if not any(n['id']==target and n['kind']=='coglet' for n in nodes):
-                    raise ValueError('Target outside selected live scope')
                 device=next(d['id'] for d in nodes if d['kind']=='device' for r in nodes if r['id'] in d['children'] and target in r['children'])
                 result=tail.read(target,device,request['from_offset'])
                 with lock:
