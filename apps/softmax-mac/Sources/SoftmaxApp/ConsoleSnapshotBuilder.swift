@@ -7,10 +7,15 @@ import SoftmaxRuntime
 /// Never fabricates metrics or triggers lazy subsystem initialization.
 @MainActor
 enum ConsoleSnapshotBuilder {
-    static func build(model: ShellModel, authority: ConsoleOperatorAuthority = .none) -> [String: Any] {
+    /// Live snapshot scope; embeds the runtime generation so queries can be bound to it.
+    static func scope(model: ShellModel) -> String { "softmax-mac/\(model.runtime.generation)" }
+
+    static func build(model: ShellModel, authority: ConsoleOperatorAuthority = .none,
+                      inspection: ConsoleInspectionAuthority = .none,
+                      patches: [String: [ConsolePatchRecord]] = [:]) -> [String: Any] {
         let runtime = model.runtime
         let runtimeStatus = mapRuntimeState(runtime.state)
-        let scope = "softmax-mac/\(runtime.generation)"
+        let scope = Self.scope(model: model)
 
         let runtimeChildren = buildRuntimeChildren(runtime: runtime)
         let surfaceChildren = buildSurfaceChildren(model: model)
@@ -97,19 +102,29 @@ enum ConsoleSnapshotBuilder {
             edges.append(edge("e.rt.exc", "softmax.runtime", "ext.operator", "exceptions", "exception.runtime_attention", active: true, tier: 0))
         }
 
+        var annotatedRoot = root
+        if !inspection.nodes.isEmpty {
+            annotatedRoot = ConsoleInspectionBridge.annotate(root: annotatedRoot, authority: inspection, patches: patches)
+        }
+        if !authority.nodes.isEmpty {
+            annotatedRoot = ConsoleOperatorBridge.annotate(root: annotatedRoot, authority: authority)
+        }
+
         return [
             "scope": scope,
             "brand": "Softmax",
             "live": isRunning,
-            "root": authority.nodes.isEmpty ? root : ConsoleOperatorBridge.annotate(root: root, authority: authority),
+            "root": annotatedRoot,
             "externals": externals,
             "substrates": substrates,
             "edges": edges,
         ]
     }
 
-    static func jsonString(model: ShellModel, authority: ConsoleOperatorAuthority = .none) -> String? {
-        let payload = build(model: model, authority: authority)
+    static func jsonString(model: ShellModel, authority: ConsoleOperatorAuthority = .none,
+                           inspection: ConsoleInspectionAuthority = .none,
+                           patches: [String: [ConsolePatchRecord]] = [:]) -> String? {
+        let payload = build(model: model, authority: authority, inspection: inspection, patches: patches)
         guard JSONSerialization.isValidJSONObject(payload),
               let data = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]),
               let text = String(data: data, encoding: .utf8) else {
