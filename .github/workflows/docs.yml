@@ -44,8 +44,19 @@ jobs:
           set -euo pipefail
           if [[ "$EVENT_NAME" == "push" ]]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "console=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          console="$(python3 - <<'PY'
+          import os, sys
+          from pathlib import Path
+          sys.path.insert(0, "scripts/ci")
+          from ci_inputs import changed_paths, needs_console_tests
+          paths = changed_paths(Path.cwd(), os.environ.get("BASE_SHA", ""), os.environ.get("HEAD_SHA", ""), three_dot=True)
+          print("true" if needs_console_tests(paths) else "false")
+          PY
+          )"
+          echo "console=$console" >> "$GITHUB_OUTPUT"
           run="$(python3 - <<'PY'
           import os, sys
           from pathlib import Path
@@ -63,6 +74,7 @@ jobs:
       - name: Run repository checks and selected CI contracts in parallel
         env:
           RUN_CI_TESTS: ${{ steps.ci-meta.outputs.run }}
+          RUN_CONSOLE_TESTS: ${{ steps.ci-meta.outputs.console }}
           LOC_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         run: |
           set -euo pipefail
@@ -94,6 +106,9 @@ jobs:
             python3 -m unittest discover -s scripts -p test_check_architecture_spine.py -v
             python3 -m unittest discover -s scripts -p test_realtime_broker_bridge.py -v
             python3 scripts/check-assets.py
+            if [[ "$RUN_CONSOLE_TESTS" != false ]]; then
+              python3 -m unittest discover -s tools/console/tests -p 'test_*.py' -v
+            fi
           ) &
           p2=$!
           (
