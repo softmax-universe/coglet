@@ -110,11 +110,23 @@ fn settings_validation_bounds() {
     assert!(settings(ids[..16].to_vec()).validate().is_ok());
     assert!(settings(vec![]).validate().is_err());
     assert!(settings(ids.clone()).validate().is_err());
-    assert!(settings(vec![ids[0].clone(), ids[0].clone()]).validate().is_err());
+    assert!(
+        settings(vec![ids[0].clone(), ids[0].clone()])
+            .validate()
+            .is_err()
+    );
     let bare = ids[0].trim_start_matches("coglet:").to_owned();
     assert!(settings(vec![bare]).validate().is_err());
-    assert!(settings(vec![format!("surface:{}", "11".repeat(32))]).validate().is_err());
-    assert!(settings(vec!["coglet:not-a-key".into()]).validate().is_err());
+    assert!(
+        settings(vec![format!("surface:{}", "11".repeat(32))])
+            .validate()
+            .is_err()
+    );
+    assert!(
+        settings(vec!["coglet:not-a-key".into()])
+            .validate()
+            .is_err()
+    );
     for actor in ["", "nonsense", "surface:zz"] {
         let bad = Settings {
             actor: actor.into(),
