@@ -40,11 +40,10 @@ function links() {
 function inspect(node) {
   selected=node.id;
   document.querySelectorAll('[data-node]').forEach(g=>g.classList.toggle('selected',g.dataset.node===node.id));
-  $('#inspector').hidden=false;$('#detail-title').textContent=node.label ?? node.id;
+  $('#inspector').hidden=false;$('#detail-title').textContent=node.label;
   const fields=$('#details');fields.replaceChildren();
-  const owner=data.nodes.find(n=>n.kind==='runtime' && n.children.includes(node.id));
   const captured=liveMode?liveLogs.get(node.id):null;
-  const sections=[['Identity',{id:node.id,kind:node.kind ?? 'edge',physicalRuntime:owner?.id ?? 'unknown',status:node.status ?? 'unknown',connection:node.connection ?? 'unknown',presence:index.has(node.id)?presenceOf(data,node.id):'not applicable'}],['State',node.state ?? 'unknown'],['Metrics',node.metrics ?? 'unknown'],[captured?'Captured log tail · offset '+captured.offset:'Logs',captured?.text ?? node.logs ?? 'unknown'],['File fields',node]];
+  const sections=[['Identity',{id:node.id,kind:node.kind,physicalRuntime:data.nodes.find(n=>n.kind==='runtime' && n.children.includes(node.id))?.id ?? 'unknown',status:node.status ?? 'unknown',connection:node.connection ?? 'unknown',presence:presenceOf(data,node.id)}],['State',node.state ?? 'unknown'],['Metrics',node.metrics ?? 'unknown'],[captured?'Captured log tail · offset '+captured.offset:'Logs',captured?.text ?? node.logs ?? 'unknown'],['File fields',node]];
   for(const [label,value] of sections)fields.append(el('h3',{},label),el('pre',{},typeof value==='string'?value:JSON.stringify(value,null,2)));
   if(liveMode && tailEnabled && node.kind==='coglet'){
     const button=el('button',{id:'read-tail',type:'button'},captured?'Read next log tail':'Read log tail');button.disabled=tailBusy;
