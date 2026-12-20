@@ -57,8 +57,7 @@ class LiveExport:
                 nodes.extend([dict(id=device,kind='device',label=device[:12],children=[runtime],position=dict(x=30+210*(devices[device]%3),y=45+130*(devices[device]//3))),dict(id=runtime,kind='runtime',label='Runtime '+device[:8],children=[],position=dict(x=35,y=60))])
             host = next(n for n in nodes if n['id']==runtime)
             host['children'].append(coglet)
-            state = target.get('status')
-            state = state if isinstance(state,dict) else None
+            state = target.get('status') if isinstance(target.get('status'),dict) else None
             slot = len(host['children'])-1
             nodes.append(dict(id=coglet,kind='coglet',label=coglet[7:19],children=[],position=dict(x=30+210*(slot%3),y=45+130*(slot//3)),status=state['state'] if state and state.get('state') in ('running','stopped') else 'unknown',connection='connected' if target['connected'] else 'disconnected',state=state or 'unknown: fresh health not available',logs='Not requested: use Read log tail (explicit authorized observation)',metrics={}))
             observed = target.get('events')

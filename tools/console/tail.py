@@ -36,8 +36,7 @@ class Tail:
         response = strict(raw)
         if result.returncode or response.get('version')!='local-2' or response.get('operation_id')!=operation_id or response.get('op')!='manage.tail_log' or response.get('receipt',{}).get('state')!='applied':
             raise ValueError('Log tail not disclosed by operator service')
-        value=response.get('result',{})
-        data,end=value.get('hex'),value.get('next_offset')
+        data,end=response.get('result',{}).get('hex'),response.get('result',{}).get('next_offset')
         if not isinstance(data,str) or not re.fullmatch(r'(?:[0-9a-f]{2}){0,65536}',data) or type(end) is not int or not 0<=end<=2**64-1 or end-int(offset)!=len(data)//2:
             raise ValueError('Invalid disclosed tail bytes/cursor')
         return {'hex':data,'next_offset':str(end),'from_offset':offset}
