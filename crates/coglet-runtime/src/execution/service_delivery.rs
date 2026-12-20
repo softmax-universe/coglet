@@ -323,9 +323,11 @@ impl RuntimeService {
             if crate::hash_upgrade::database_version(&inputs["version"]) {
                 // Replay-shaped inputs adopt a supplied projection rather than
                 // a record validated by the ordinary step builder.
-                self.store.commit_with_logs(&state, Some(&result["journal"]), &logs)?;
+                self.store
+                    .commit_with_logs(&state, Some(&result["journal"]), &logs)?;
             } else {
-                self.store.commit_with_logs_validated(&state, Some(&result["journal"]), &logs)?;
+                self.store
+                    .commit_with_logs_validated(&state, Some(&result["journal"]), &logs)?;
             }
             Ok(result)
         })();
