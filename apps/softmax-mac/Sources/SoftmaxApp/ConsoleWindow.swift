@@ -150,6 +150,19 @@ private final class ConsoleSchemeHandler: NSObject, WKURLSchemeHandler {
     }
 }
 
+/// `WKUserContentController` retains its handlers; forward weakly so the window can deallocate.
+@MainActor
+final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandlerWithReply {
+    private weak var target: (any WKScriptMessageHandlerWithReply)?
+    init(_ target: any WKScriptMessageHandlerWithReply) { self.target = target }
+    func userContentController(_ userContentController: WKUserContentController,
+                               didReceive message: WKScriptMessage,
+                               replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void) {
+        guard let target else { replyHandler(nil, ConsoleOperatorFailure.unavailable.rawValue); return }
+        target.userContentController(userContentController, didReceive: message, replyHandler: replyHandler)
+    }
+}
+
 /// Native macOS window hosting `@coglet/observability-ui` over `WKURLSchemeHandler`.
 @MainActor
 final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandlerWithReply {
