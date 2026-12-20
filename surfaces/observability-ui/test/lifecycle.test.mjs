@@ -1,0 +1,323 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createDemoSnapshot } from '../demo-fixture.mjs';
+
+// ---------------------------------------------------------------------------
+// Minimal DOM stub: just enough surface for index/canvas/panel/tree.mjs to
+// construct, update, and tear down under `node --test` (no browser, no jsdom).
+// ---------------------------------------------------------------------------
+
+class StubEvent {
+  constructor(type, init = {}) {
+    this.type = type;
+    this.defaultPrevented = false;
+    this.target = null;
+    Object.assign(this, init);
+  }
+  preventDefault() { this.defaultPrevented = true; }
+  stopPropagation() {}
+}
+
+class StubClassList {
+  constructor(owner) { this.owner = owner; }
+  _set() { return new Set(this.owner.className.split(/\s+/).filter(Boolean)); }
+  _write(set) { this.owner.className = [...set].join(' '); }
+  add(...names) { const s = this._set(); names.forEach(n => s.add(n)); this._write(s); }
+  remove(...names) { const s = this._set(); names.forEach(n => s.delete(n)); this._write(s); }
+  contains(name) { return this._set().has(name); }
+  toggle(name, force) {
+    const s = this._set();
+    const on = force === undefined ? !s.has(name) : !!force;
+    if (on) s.add(name); else s.delete(name);
+    this._write(s);
+    return on;
+  }
+}
+
+class StubNode {
+  constructor() { this.parentNode = null; this.childNodes = []; }
+  get firstChild() { return this.childNodes[0] ?? null; }
+  get children() { return this.childNodes.filter(c => c instanceof StubElement); }
+  get childElementCount() { return this.children.length; }
+  append(...items) {
+    for (const item of items) {
+      const node = typeof item === 'string' ? new StubText(item) : item;
+      node.remove?.();
+      node.parentNode = this;
+      this.childNodes.push(node);
+    }
+  }
+  appendChild(node) { this.append(node); return node; }
+  replaceChildren(...items) {
+    for (const c of this.childNodes) c.parentNode = null;
+    this.childNodes = [];
+    this.append(...items);
+  }
+  remove() {
+    if (!this.parentNode) return;
+    const siblings = this.parentNode.childNodes;
+    const i = siblings.indexOf(this);
+    if (i >= 0) siblings.splice(i, 1);
+    this.parentNode = null;
+  }
+}
+
+class StubText extends StubNode {
+  constructor(text) { super(); this.data = String(text); }
+  get textContent() { return this.data; }
+  set textContent(v) { this.data = String(v); }
+}
+
+class StubElement extends StubNode {
+  constructor(tag, ns = null) {
+    super();
+    this.tagName = tag.toUpperCase();
+    this.localName = tag;
+    this.namespaceURI = ns;
+    this.attrs = new Map();
+    this.listeners = new Map();
+    this.style = {};
+    this.dataset = {};
+    this.className = '';
+    this.classList = new StubClassList(this);
+    this.hidden = false;
+    this.id = '';
+    this.open = false;
+  }
+  get textContent() { return this.childNodes.map(c => c.textContent).join(''); }
+  set textContent(v) { this.replaceChildren(String(v)); }
+  setAttribute(k, v) {
+    const s = String(v);
+    this.attrs.set(k, s);
+    if (k === 'class') this.className = s;
+    else if (k === 'id') this.id = s;
+    else if (k === 'hidden') this.hidden = true;
+  }
+  getAttribute(k) { return this.attrs.has(k) ? this.attrs.get(k) : null; }
+  hasPointerCapture() { return false; }
+  setPointerCapture() {}
+  releasePointerCapture() {}
+  getBoundingClientRect() { return { left: 0, top: 0, right: 1200, bottom: 800, width: 1200, height: 800 }; }
+  addEventListener(type, fn) {
+    if (!this.listeners.has(type)) this.listeners.set(type, []);
+    this.listeners.get(type).push(fn);
+  }
+  removeEventListener(type, fn) {
+    const list = this.listeners.get(type) || [];
+    const i = list.indexOf(fn);
+    if (i >= 0) list.splice(i, 1);
+  }
+  dispatchEvent(ev) {
+    ev.target ??= this;
+    for (const fn of [...(this.listeners.get(ev.type) || [])]) fn(ev);
+    return !ev.defaultPrevented;
+  }
+  click() { this.dispatchEvent(new StubEvent('click')); }
+  focus() {}
+  showModal() { this.open = true; }
+  close() { this.open = false; }
+  closest(sel) {
+    for (let n = this; n instanceof StubElement; n = n.parentNode) if (n._matches(sel)) return n;
+    return null;
+  }
+  _matches(sel) {
+    if (sel.startsWith('.')) return this.classList.contains(sel.slice(1));
+    return this.localName === sel.toLowerCase();
+  }
+  querySelectorAll(sel) {
+    const out = [];
+    const walk = (n) => {
+      for (const c of n.children) { if (c._matches(sel)) out.push(c); walk(c); }
+    };
+    walk(this);
+    return out;
+  }
+  querySelector(sel) { return this.querySelectorAll(sel)[0] ?? null; }
+}
+
+// `instanceof HTMLInputElement` is used by index.mjs's keydown handler.
+class StubInputElement extends StubElement {
+  constructor() { super('input'); this.value = ''; }
+}
+class StubTextAreaElement extends StubElement {
+  constructor() { super('textarea'); this.value = ''; }
+}
+
+function installDom() {
+  const windowListeners = new Map();
+  const win = {
+    addEventListener(type, fn) {
+      if (!windowListeners.has(type)) windowListeners.set(type, new Set());
+      windowListeners.get(type).add(fn);
+    },
+    removeEventListener(type, fn) { windowListeners.get(type)?.delete(fn); },
+    listenerCount: (type) => windowListeners.get(type)?.size ?? 0,
+    fire(type, ev) { for (const fn of [...(windowListeners.get(type) || [])]) fn(ev); },
+  };
+  const doc = {
+    createElement(tag) {
+      if (tag === 'input') return new StubInputElement();
+      if (tag === 'textarea') return new StubTextAreaElement();
+      return new StubElement(tag);
+    },
+    createElementNS: (ns, tag) => new StubElement(tag, ns),
+    createTextNode: (t) => new StubText(t),
+  };
+  const saved = {};
+  const globals = {
+    window: win,
+    document: doc,
+    HTMLInputElement: StubInputElement,
+    HTMLTextAreaElement: StubTextAreaElement,
+    requestAnimationFrame: () => 1,
+    cancelAnimationFrame: () => {},
+  };
+  for (const [k, v] of Object.entries(globals)) {
+    saved[k] = Object.getOwnPropertyDescriptor(globalThis, k);
+    Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
+  }
+  return {
+    win,
+    container: new StubElement('div'),
+    restore() {
+      for (const [k, d] of Object.entries(saved)) {
+        if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k];
+      }
+    },
+  };
+}
+
+// Import after the stub is installed lazily per-test; modules only touch the
+// DOM globals inside createObservabilityUI(), so a static import is safe.
+const { createObservabilityUI } = await import('../index.mjs');
+
+function mount(options) {
+  const env = installDom();
+  const ui = createObservabilityUI(env.container, options);
+  const rootEl = env.container.children[0];
+  return { ...env, ui, rootEl };
+}
+
+const banner = (rootEl) => rootEl.querySelector('.obs-error-banner');
+const statusText = (rootEl) => rootEl.querySelector('.obs-statusbar').children[1].textContent;
+
+test('invalid snapshot shows an alert banner and the next valid snapshot recovers', () => {
+  const env = mount();
+  try {
+    const { ui, rootEl } = env;
+    assert.equal(banner(rootEl), null);
+
+    ui.update({ scope: '   ', root: null });
+    const b = banner(rootEl);
+    assert.ok(b, 'error banner should be rendered');
+    assert.equal(b.getAttribute('role'), 'alert');
+    assert.match(b.textContent, /^Invalid snapshot: /);
+    assert.equal(statusText(rootEl), 'Invalid snapshot');
+
+    // A second invalid snapshot reuses the single banner rather than stacking.
+    ui.update(null);
+    assert.equal(rootEl.querySelectorAll('.obs-error-banner').length, 1);
+
+    ui.update(createDemoSnapshot());
+    assert.equal(banner(rootEl), null, 'banner is removed after a valid snapshot');
+    assert.equal(rootEl.querySelectorAll('.obs-error-banner').length, 0);
+    assert.match(statusText(rootEl), /^Acme \u00b7 \d+ nodes \u00b7 \d+ wires$/);
+    assert.equal(rootEl.querySelector('strong').textContent, 'ACME');
+  } finally {
+    env.ui.destroy();
+    env.restore();
+  }
+});
+
+test('a scope change resets panel state; the same scope preserves it', () => {
+  const env = mount();
+  try {
+    const { ui, rootEl } = env;
+    ui.update(createDemoSnapshot('scope/one'));
+
+    // Select a node so the panel opens, then open the I/O Contract drawer.
+    rootEl.querySelector('[data-node-id="alpha.rcv"]').click();
+    const panelEl = rootEl.querySelector('.obs-panel');
+    assert.equal(panelEl.hidden, false, 'panel opens on selection');
+    const io = panelEl.querySelector('.io-contract');
+    assert.ok(io, 'I/O contract drawer is rendered');
+    io.open = true;
+    io.dispatchEvent(new StubEvent('toggle'));
+
+    // Same scope: ioOpen survives the model refresh and the drawer re-renders open.
+    ui.update(createDemoSnapshot('scope/one'));
+    assert.equal(rootEl.querySelector('.obs-panel .io-contract').open, true,
+      'same-scope update must not reset panel state');
+
+    // New scope: panel.resetState() runs (ioOpen -> false) and selection is cleared.
+    ui.update(createDemoSnapshot('scope/two'));
+    assert.equal(rootEl.querySelector('.obs-panel').hidden, true, 'selection cleared on scope change');
+    rootEl.querySelector('[data-node-id="alpha.rcv"]').click();
+    assert.equal(rootEl.querySelector('.obs-panel .io-contract').open, false,
+      'ioOpen was reset by the scope change');
+  } finally {
+    env.ui.destroy();
+    env.restore();
+  }
+});
+
+test('Tree View toggle flips aria-pressed, label, tree visibility and root class', () => {
+  const env = mount();
+  try {
+    const { ui, rootEl } = env;
+    ui.update(createDemoSnapshot());
+    const btn = rootEl.querySelector('.obs-tree-toggle');
+    const tree = rootEl.querySelector('.obs-tree');
+    assert.ok(btn && tree);
+
+    assert.equal(btn.textContent, 'Tree View');
+    assert.equal(btn.getAttribute('aria-pressed'), 'false');
+    assert.equal(tree.hidden, true);
+    assert.equal(rootEl.classList.contains('tree-view'), false);
+
+    btn.click();
+    assert.equal(btn.textContent, 'Canvas View');
+    assert.equal(btn.getAttribute('aria-pressed'), 'true');
+    assert.equal(tree.hidden, false);
+    assert.equal(rootEl.classList.contains('tree-view'), true);
+    assert.ok(tree.querySelectorAll('.obs-tree-row').length > 0, 'tree rows are rendered');
+
+    btn.click();
+    assert.equal(btn.textContent, 'Tree View');
+    assert.equal(btn.getAttribute('aria-pressed'), 'false');
+    assert.equal(tree.hidden, true);
+    assert.equal(rootEl.classList.contains('tree-view'), false);
+  } finally {
+    env.ui.destroy();
+    env.restore();
+  }
+});
+
+test('destroy() removes the window keydown listener and the root element', () => {
+  const env = mount();
+  try {
+    const { ui, rootEl, win, container } = env;
+    ui.update(createDemoSnapshot());
+    assert.equal(win.listenerCount('keydown'), 1);
+    assert.equal(container.children[0], rootEl);
+
+    // While mounted, Escape reaches the handler (it preventDefaults '/' and 'f').
+    const live = new StubEvent('keydown', { key: 'f', target: new StubElement('div') });
+    win.fire('keydown', live);
+    assert.equal(live.defaultPrevented, true, 'keydown handler is live before destroy');
+
+    ui.destroy();
+    assert.equal(win.listenerCount('keydown'), 0, 'keydown listener removed');
+    assert.equal(rootEl.parentNode, null, 'root element detached from container');
+    assert.equal(container.children.length, 0);
+
+    const after = new StubEvent('keydown', { key: 'f', target: new StubElement('div') });
+    win.fire('keydown', after);
+    assert.equal(after.defaultPrevented, false, 'no handler runs after destroy');
+    // The canvas resize/scroll listeners are released as well.
+    assert.equal(win.listenerCount('resize'), 0);
+    assert.equal(win.listenerCount('scroll'), 0);
+  } finally {
+    env.restore();
+  }
+});
