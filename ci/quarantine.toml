@@ -18,3 +18,9 @@
 # card = "t_0123456789abcdef"
 # since = 2026-11-24
 # reason = "ComputeExhausted instead of DeadlineExceeded on a loaded runner (run 45320071426)"
+
+[[python]]
+id = "test_runner.RunnerTests.test_direct_spawn_command"
+card = "t_b346b84791824154"
+since = 2026-12-20
+reason = "Required conformance run 50598911620 attempt 1 exceeded the 200ms direct-spawn diagnostic threshold; same-tree attempt 2 passed, so retain both outcomes under the card-owned quarantine policy."
