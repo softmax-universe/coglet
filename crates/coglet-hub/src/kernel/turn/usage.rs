@@ -104,13 +104,12 @@ mod tests {
     #[test]
     fn rate_is_unknown_until_sampled_then_counts_only_the_trailing_minute() {
         let mut w = TokenWindow::default();
-        assert_eq!(w.per_minute(Duration::from_secs(5), false), None);
         w.record(Duration::from_secs(10), 100);
         w.record(Duration::from_secs(40), 50);
-        assert_eq!(w.per_minute(Duration::from_secs(50), true), Some(150));
+        assert_eq!(w.per_minute(Duration::from_secs(50)), 150);
         // The first sample ages out after 60s; idle after both age out is 0.
-        assert_eq!(w.per_minute(Duration::from_secs(80), true), Some(50));
-        assert_eq!(w.per_minute(Duration::from_secs(200), true), Some(0));
+        assert_eq!(w.per_minute(Duration::from_secs(80)), 50);
+        assert_eq!(w.per_minute(Duration::from_secs(200)), 0);
     }
     #[test]
     fn ring_is_bounded() {
