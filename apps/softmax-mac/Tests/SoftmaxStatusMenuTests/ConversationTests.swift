@@ -21,13 +21,17 @@ private final class ConversationTestLink: ConversationHubLink {
     var onConversation: ((HubConversationEvent) -> Void)?
     private var event: ((HubLinkEvent) -> Void)?
     private(set) var turns = 0
+    var failTurns = false
     func start(key: Data, event: @escaping (HubLinkEvent) -> Void) throws {
         self.event = event
         event(.ready(device: String(repeating: "b", count: 64)))
     }
     func connect(_ pairing: HubPairing) throws { event?(.connected) }
     func stop() { event = nil }
-    func conversationTurn(text: String, turnID: String, source: ConversationSource) throws { turns += 1 }
+    func conversationTurn(text: String, turnID: String, source: ConversationSource) throws {
+        if failTurns { throw HubError.unavailable }
+        turns += 1
+    }
     func conversationCancel(turnID: String) throws {}
 }
 
@@ -280,7 +284,14 @@ final class ConversationTests: XCTestCase {
 
     @MainActor
     func testBubblePanelResizesForMultilineDraftAndSendError() async throws {
-        let model = ShellModel(testing: true)
+        let link = ConversationTestLink()
+        let connection = HubConnection(account: HubAccount(store: ConversationTestStore()), link: link)
+        connection.setLocalManagedPairing(try HubPairing.parse("""
+            {"name":"Local router","hub":"\(String(repeating: "a", count: 64))","addresses":[]}
+            """))
+        connection.start()
+        defer { connection.stop() }
+        let model = ShellModel(testing: true, testingHubConnection: connection)
         let overlay = OrbOverlay(model: model)
         overlay.conversationAnchor = { CGRect(x: 400, y: 300, width: 68, height: 68) }
         overlay.showChat(voice: false, typing: true, activate: false)
@@ -301,10 +312,16 @@ final class ConversationTests: XCTestCase {
         try await settle()
         XCTAssertGreaterThan(panel.frame.height, initial, "multiline draft grows the native panel")
         let multiline = panel.frame.height
-        model.textSendError = "Unable to send. Try again."
+        link.failTurns = true
+        let failed = await model.submitText("Test failure")
+        XCTAssertFalse(failed)
+        XCTAssertNotNil(model.textSendError)
         try await settle()
         XCTAssertGreaterThan(panel.frame.height, multiline, "send errors must not clip the composer")
-        model.textSendError = nil
+        link.failTurns = false
+        let sent = await model.submitText("Test recovery")
+        XCTAssertTrue(sent)
+        XCTAssertNil(model.textSendError)
         text.string = ""
         text.delegate?.textDidChange?(Notification(name: NSText.didChangeNotification, object: text))
         try await settle()
