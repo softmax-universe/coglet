@@ -40,8 +40,7 @@ class LiveExport:
         hub, targets = value.get('hub'), value.get('targets')
         if not isinstance(hub, str) or not ID.fullmatch(hub) or not isinstance(targets, list) or not 1 <= len(targets) <= 16:
             raise ValueError('Invalid router identity/target bound')
-        session = value.get('session')
-        if not isinstance(session, str) or not ID.fullmatch(session):
+        if not isinstance(value.get('session'), str) or not ID.fullmatch(value['session']):
             raise ValueError('Invalid producer session')
         nodes: list[dict] = [dict(id='world', kind='world', label='Live router', children=[], position=dict(x=0,y=0))]
         devices, seen, events = {}, set(), []
@@ -60,10 +59,9 @@ class LiveExport:
             state = target.get('status') if isinstance(target.get('status'),dict) else None
             slot = len(host['children'])-1
             nodes.append(dict(id=coglet,kind='coglet',label=coglet[7:19],children=[],position=dict(x=30+210*(slot%3),y=45+130*(slot//3)),status=state['state'] if state and state.get('state') in ('running','stopped') else 'unknown',connection='connected' if target['connected'] else 'disconnected',state=state or 'unknown: fresh health not available',logs='Not requested: use Read log tail (explicit authorized observation)',metrics={}))
-            observed = target.get('events')
-            if not isinstance(observed,list) or len(observed)>64:
+            if not isinstance(target.get('events'),list) or len(target['events'])>64:
                 raise ValueError('Invalid event bound')
-            for event in observed:
+            for event in target['events']:
                 if not isinstance(event,dict) or event.get('target') != coglet or not isinstance(event.get('source'),str) or not re.fullmatch(r'(?:surface|coglet|hub):[0-9a-f]{64}',event['source']) or not isinstance(event.get('kind'),str) or len(event['kind'])>256 or not isinstance(event.get('seq'),str) or not re.fullmatch(r'[0-9]{1,20}',event['seq']) or int(event['seq'])>2**64-1 or not isinstance(event.get('correlation_id'),str) or not re.fullmatch(r'[0-9a-f]{32}',event['correlation_id']):
                     raise ValueError('Invalid event metadata')
                 events.append(event)
@@ -81,4 +79,4 @@ class LiveExport:
         nodes.append(dict(id='traffic',kind='assembly',label='Observed traffic',children=traffic,position=dict(x=30,y=320)))
         nodes[0]['children'].append('traffic')
         topology = dict(schemaVersion=1,title='Console · live router '+hub[:12],root='world',nodes=nodes,edges=edges,presence=presence,layout={'regions':[dict(id='live-world',node='world',x=30,y=40),dict(id='live-traffic',node='traffic',x=790,y=40)]+[dict(id='live-'+str(i),node='runtime:'+device,x=30+760*i,y=570) for device,i in devices.items()]})
-        return dict(topology=topology,events=events,session=session,hub=hub,published_at=value['published_at'],presence_revision=str(p.get('revision')) if presence['known'] else None)
+        return dict(topology=topology,events=events,session=value['session'],hub=hub,published_at=value['published_at'],presence_revision=str(p.get('revision')) if presence['known'] else None)
