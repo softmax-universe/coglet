@@ -233,9 +233,14 @@ policy:
   native execution, and refuses a router batch containing a non-catalog event
   before any guest entry, then runs the ordinary durable `run_next`.
   `take_dispatches` and `deliver_outcome` apply the same lifecycle gates
-  (running, not paused, no pending code application, no unresolved attempt,
-  no unjoined Work) and never touch an action ID reserved by the router
-  receiver.
+  (running, no pending code application, no unresolved attempt, no unjoined
+  Work) and never touch an action ID reserved by the router receiver.
+  `take_dispatches` does not refuse a paused runtime (already-committed
+  actions are still persisted and returned); the other three do. Dispatch
+  `prepared_at` and outcome time are clamped to the runtime's logical time.
+  `deliver_outcome` shares the hosted source's `seq` high-water mark with
+  `deliver_event`, so hosts must use event `seq` values above any
+  outcome-consumed value.
 - `take_dispatches` persists each catalog `action` dispatch before returning
   it. A committed action that is not a catalog action, whose args fail the
   pinned input schema, or whose deadline has passed is rejected back to the
