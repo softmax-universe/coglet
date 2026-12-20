@@ -237,8 +237,10 @@ private final class GraphLifetime: @unchecked Sendable {
         try AudioDevices.select(configuration.inputUID, input: true, engine: engine)
         try AudioDevices.select(configuration.outputUID, input: false, engine: engine)
         let input = engine.inputNode
-        try input.setVoiceProcessingEnabled(configuration.echoCancellation)
-        if configuration.echoCancellation && (!input.isVoiceProcessingEnabled || !engine.outputNode.isVoiceProcessingEnabled) {
+        let useAEC = try configuration.echoCancellation && !AudioDevices.usesBluetooth(
+            inputUID: configuration.inputUID, outputUID: configuration.outputUID)
+        try input.setVoiceProcessingEnabled(useAEC)
+        if useAEC && (!input.isVoiceProcessingEnabled || !engine.outputNode.isVoiceProcessingEnabled) {
             throw FaceAudioError.aecUnavailable
         }
         let deviceFormat = input.outputFormat(forBus: 0)
@@ -249,9 +251,10 @@ private final class GraphLifetime: @unchecked Sendable {
         let source = AVAudioSourceNode(format: speechFormat, renderBlock: AudioCallbacks.render(playback: playback))
         engine.attach(source)
         engine.connect(source, to: engine.mainMixerNode, format: speechFormat)
-        if configuration.echoCancellation {
-            engine.connect(engine.mainMixerNode, to: engine.outputNode, format: deviceFormat)
-            guard deviceFormat == engine.outputNode.inputFormat(forBus: 0) else { throw FaceAudioError.aecUnavailable }
+        if useAEC {
+            let outputFormat = engine.outputNode.outputFormat(forBus: 0)
+            engine.connect(engine.mainMixerNode, to: engine.outputNode, format: outputFormat)
+            guard outputFormat == engine.outputNode.inputFormat(forBus: 0) else { throw FaceAudioError.aecUnavailable }
         }
         input.installTap(onBus: 0, bufferSize: 1024, format: deviceFormat, block: tap)
         lifetime.tapped = true

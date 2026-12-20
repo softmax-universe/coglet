@@ -48,6 +48,35 @@ public enum AudioDevices {
                         hasOutput: supports(id, kAudioDevicePropertyScopeOutput))
         }
     }
+    /// Check both selected routes (or their system defaults) before enabling
+    /// VoiceProcessingIO: Bluetooth HFP already isolates playback acoustically
+    /// and cannot reliably share a voice-processing graph with A2DP clients.
+    static func usesBluetooth(inputUID: String?, outputUID: String?) throws -> Bool {
+        func device(_ uid: String?, input: Bool) throws -> AudioDeviceID {
+            if let uid {
+                let scope = input ? kAudioDevicePropertyScopeInput : kAudioDevicePropertyScopeOutput
+                guard let id = try ids().first(where: {
+                    try text($0, kAudioDevicePropertyDeviceUID) == uid && supports($0, scope)
+                }) else { throw FaceAudioError.deviceUnavailable(uid) }
+                return id
+            }
+            var a = address(input ? kAudioHardwarePropertyDefaultInputDevice : kAudioHardwarePropertyDefaultOutputDevice)
+            var id = AudioDeviceID(kAudioObjectUnknown)
+            var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+            try check(AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &a, 0, nil, &size, &id))
+            return id
+        }
+        func isBluetooth(_ id: AudioDeviceID) throws -> Bool {
+            var a = address(kAudioDevicePropertyTransportType)
+            var transport: UInt32 = 0
+            var size = UInt32(MemoryLayout<UInt32>.size)
+            try check(AudioObjectGetPropertyData(id, &a, 0, nil, &size, &transport))
+            return transport == kAudioDeviceTransportTypeBluetooth || transport == kAudioDeviceTransportTypeBluetoothLE
+        }
+        let inputIsBluetooth = try isBluetooth(device(inputUID, input: true))
+        let outputIsBluetooth = try isBluetooth(device(outputUID, input: false))
+        return inputIsBluetooth || outputIsBluetooth
+    }
     // A nil UID keeps the engine's system default. Called before VoiceProcessingIO
     // is enabled, because enabling it can replace the underlying AudioUnit.
     static func select(_ uid: String?, input: Bool, engine: AVAudioEngine) throws {
