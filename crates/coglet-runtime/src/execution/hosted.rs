@@ -178,6 +178,10 @@ impl RuntimeService {
             return Err("runtime requires WAL recovery".into());
         }
         self.require_managed_running()?;
+        if self.code_pending() {
+            return Err("installed code application pending".into());
+        }
+        self.refuse_unjoined_work()?;
         if self.state.runtime.unresolved_attempt.is_some() {
             return Err("new dispatch deferred until attempt reconciliation".into());
         }
@@ -186,6 +190,10 @@ impl RuntimeService {
         let mut out = Vec::new();
         for id in self.state.dispatch_order.clone() {
             if self.state.dispatches.contains_key(&id) {
+                continue;
+            }
+            #[cfg(feature = "device")]
+            if Self::receiver_action_id_reserved(&self.state, &id) {
                 continue;
             }
             let pending = self
