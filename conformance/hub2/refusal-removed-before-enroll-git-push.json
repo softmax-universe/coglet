@@ -1,0 +1,49 @@
+{
+  "name": "refusal-removed-before-enroll-git-push",
+  "peer_role": "device",
+  "fixtures": [
+    "hub2.refusal-removed-before-enroll-git-push"
+  ],
+  "description": "Actual raw QUIC request requires correlated nonretryable invalid_argument for removed method or expired/unverifiable debug alias; original durable state unchanged, same-link canonical control follows. No dispatch or adapter normalization.",
+  "steps": [
+    {
+      "send": {
+        "method": "hub.git.push",
+        "target": "coglet:8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+        "correlation_id": "00000000000000000000000000000001",
+        "timeout_ms": 2000,
+        "params": {
+          "update": {
+            "statement": {
+              "purpose": "hub-ref",
+              "hub": "8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394",
+              "coglet": "coglet:8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+              "generation": 1,
+              "ref": "refs/heads/hub",
+              "old": null,
+              "new": "95cb3f25bdd3ce67390b7fc25e78d2ce59416c4a",
+              "archive_sha256": "550f6d5f3ce3f6732c44170675beb058710065d88d8558fb3b572bf87f94d1a2"
+            },
+            "signer": "8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394",
+            "signature": "d1a39bc4e5d67fb95e463ac11e0315bdfb17717210dd142e88d50582ad6e5a346b904e51a69fe7e359680346e9cb780b03c235a81af303f45ba3f510e2d3c20f"
+          },
+          "size": 939,
+          "sha256": "9adb646bfbc12aa847616a72cc710a93892036f94b374bc388cb9f3f0e9c4028"
+        },
+        "context": {
+          "actor": "hub:8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "error",
+        "correlation_id": "00000000000000000000000000000001",
+        "error.code": "invalid_argument",
+        "error.message": "invalid_argument",
+        "error.retryable": false
+      },
+      "within_ms": 2000
+    }
+  ]
+}

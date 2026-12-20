@@ -1,0 +1,201 @@
+name: WAMR platforms
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.cargo/**'
+      - 'Cargo.toml'
+      - 'rust-toolchain.toml'
+      - 'scripts/ci/*armv7_dependencies.py'
+      - 'tests/wamr-platforms/**'
+      - 'crates/coglet-engine/**'
+      - 'crates/coglet-engine-wamr/**'
+      - 'crates/coglet-worker-control/**'
+      - 'crates/coglet-proto/**'
+      - 'crates/coglet-runtime/**'
+      - 'crates/coglet-db/**'
+      - 'crates/coglet-fs/**'
+      - 'crates/coglet-types/**'
+      - 'crates/coglet-transform/**'
+      - 'crates/coglet-hub/**'
+      - 'crates/coglet-llm/**'
+      - 'crates/coglet-mock/**'
+      - 'crates/coglet-trace/**'
+      - 'coglets/echo/**'
+      - 'coglets/factory/**'
+      - 'sdk/guest-rust/**'
+      - 'sdk/surface-rust/**'
+      - 'tests/m1/**'
+      - 'conformance/abi/**'
+      - 'conformance/abi-1.2/**'
+      - 'spec/catalogs/**'
+      - 'spec/products/babybear/**'
+      - 'spec/fixtures/**'
+      - 'scripts/build-ios-runtime-xcframework.sh'
+      - 'scripts/build-runtime-xcframework.sh'
+      - 'scripts/tests/test_ios_runtime.py'
+      - 'scripts/ci/test_apple_runtime_release.py'
+      - 'release/*_framework.py'
+      - '.github/workflows/apple-runtime-release.yml'
+      - '.github/workflows/wamr-platforms.yml'
+      - 'Cargo.lock'
+      - '!**/*.md'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  # Only push/main shares a branch slot; PRs stay event-isolated.
+  group: wamr-platforms-${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref || github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+jobs:
+  # Preserve the required context and fail closed on every bounded platform job.
+  apple:
+    if: always()
+    needs: [apple-runtime, apple-build, apple-factory, ios-runtime, armv7-qemu]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: false
+      - name: Check partition and dependency regressions
+        run: uv run --no-project --with pyyaml python crates/coglet-runtime/tools/test_apple_native_tests.py
+      - name: Require all platform jobs to succeed
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: python3 crates/coglet-runtime/tools/apple-native-gate.py
+  apple-runtime:
+    # Release tests also use a debug guest transform. Keep both native builds on one host.
+    runs-on: macos-latest
+    timeout-minutes: 40
+    env:
+      IPHONEOS_DEPLOYMENT_TARGET: '15.0'
+      # Pin it: on a host cc-rs would otherwise target the host's own macOS.
+      MACOSX_DEPLOYMENT_TARGET: '14.0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/rust-cache
+        with:
+          # The five dependent shards can restore these Rust dependencies.
+          shared-key: apple-native
+      - name: Assert native arm64 host and install targets
+        run: |
+          test "$(uname -m)" = arm64
+          rustup show active-toolchain
+          rustup target add wasm32-wasip1 wasm32-unknown-unknown
+      - name: Build and test native WAMR runtime (C ABI start/stop and real Wasm)
+        run: |
+          cargo build --locked -p coglet-runtime --features native-engine
+          cargo test --locked -p coglet-engine-wamr -- --test-threads=1
+          python3 crates/coglet-runtime/tools/apple-native-tests.py runtime
+          cargo test --locked -p coglet-engine-wamr --no-default-features --features aot
+      - name: Compile production echo without ambient WASI imports
+        run: |
+          CARGO_PROFILE_RELEASE_LTO=true CARGO_PROFILE_RELEASE_OPT_LEVEL=z cargo rustc --locked --manifest-path coglets/echo/Cargo.toml --lib --release --target wasm32-unknown-unknown -- -C strip=symbols -C link-arg=--max-memory=16777216
+          cargo run --quiet --locked -p coglet-runtime --features native-engine --example qualify_apple_guest -- coglets/echo/target/wasm32-unknown-unknown/release/coglet_echo.wasm
+      - name: Release C ABI and socket production echo timer-wake smoke (no surface echo roundtrip)
+        env:
+          COGLET_ECHO_SMOKE_WASM: ${{ github.workspace }}/coglets/echo/target/wasm32-unknown-unknown/release/coglet_echo.wasm
+        run: |
+          cargo test --test native --release --locked -p coglet-runtime --features native-engine -- native_operational:: --test-threads=1
+          bash tests/m1/native-echo.sh
+  # Cold hosted Macs take about 17 minutes for the default suite and six for cross-builds.
+  apple-build:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      IPHONEOS_DEPLOYMENT_TARGET: '15.0'
+      MACOSX_DEPLOYMENT_TARGET: '14.0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/rust-cache
+        with:
+          key: apple-default-and-cross
+      - name: Assert native arm64 host and install cross targets
+        run: |
+          test "$(uname -m)" = arm64
+          rustup show active-toolchain
+          rustup target add aarch64-apple-ios x86_64-apple-darwin wasm32-wasip1
+      - name: Check Darwin proto and prove validator refuses unsupported execution
+        run: |
+          cargo check --locked -p coglet-proto --target aarch64-apple-darwin
+          cargo test --test integration --locked -p coglet-proto bundle_envelope::unsupported_platform_refuses_validator_execution -- --exact
+      - name: Build and test default engine/runtime (no ignored tests)
+        run: |
+          cargo build --locked -p coglet-engine-wamr -p coglet-runtime
+          cargo test --locked -p coglet-engine-wamr -p coglet-runtime -- --test-threads=1
+      - name: Cross-build x86_64 Darwin (not an execution claim)
+        run: cargo build --locked -p coglet-engine-wamr -p coglet-runtime --features coglet-runtime/native-engine --target x86_64-apple-darwin
+      - name: iOS interpreter archive and SDK link probe (not a device run)
+        run: bash crates/coglet-runtime/tools/apple-link-probe.sh
+  # Main's 19-test inventory overflowed a 25m shard: comparison alone took
+  # 16m11s. Isolate that outlier; split only original shard 0 after its main
+  # run also exceeded the cap. Preserve other memberships and all caps.
+  apple-factory:
+    needs: apple-runtime
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4]
+    runs-on: macos-latest
+    timeout-minutes: 25
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '14.0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/rust-cache
+        with:
+          shared-key: apple-native
+      - name: Assert native arm64 host and install Factory target
+        run: |
+          test "$(uname -m)" = arm64
+          rustup show active-toolchain
+          rustup target add wasm32-wasip1
+      - name: Execute exhaustive Factory native partition
+        run: python3 crates/coglet-runtime/tools/apple-native-tests.py factory --shard ${{ matrix.shard }}
+  ios-runtime:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      # Pilot: ephemeral hosted Mac, so rust-cache is safe here. It was omitted on the
+      # persistent minis because its cleanup of CARGO_HOME/bin deleted their rustup (2026-11-24).
+      - uses: ./.github/actions/rust-cache
+        with:
+          key: apple-ios-runtime
+      - name: Test iOS build admission (not native execution)
+        run: python3 scripts/tests/test_ios_runtime.py
+      - name: Install pinned header generator
+        run: cargo install cbindgen --version 0.29.2 --locked
+      - name: Build interpreter-only iOS device and arm64 simulator xcframework
+        env:
+          COGLET_IOS_XCFRAMEWORK_OUTPUT: ${{ runner.temp }}/ios-runtime
+        run: bash scripts/build-ios-runtime-xcframework.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CogletRuntime-iOS-xcframework
+          path: ${{ runner.temp }}/ios-runtime
+          if-no-files-found: error
+  armv7-qemu:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test bounded ARMv7 provisioning
+        run: python3 -m unittest discover -s scripts/ci -p test_armv7_dependencies.py -v
+      - name: Install ARMv7 dependencies from bounded signed mirrors
+        timeout-minutes: 10
+        run: sudo python3 scripts/ci/install_armv7_dependencies.py
+      - run: rustup toolchain install 1.91.1 --profile minimal && rustup target add --toolchain 1.91.1 armv7-unknown-linux-gnueabihf
+      - run: bash tests/wamr-platforms/test-armv7.sh
+      - name: Qualify real engine crate on ARMv7 QEMU (not native EO1 evidence)
+        run: |
+          rustup target add armv7-unknown-linux-gnueabihf
+          CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER=arm-linux-gnueabihf-gcc CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_RUNNER='qemu-arm -L /usr/arm-linux-gnueabihf' cargo test --locked -p coglet-engine-wamr --target armv7-unknown-linux-gnueabihf -- --test-threads=1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wamr-armv7-measurements
+          path: tests/wamr-platforms/results/

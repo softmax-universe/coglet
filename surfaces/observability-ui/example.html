@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Coglet · Generic Observability UI</title>
+  <link rel="stylesheet" href="./styles.css">
+  <style>
+    html, body, #app { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #080d11; }
+    #import-wrap { position: fixed; left: 204px; bottom: 38px; z-index: 45; }
+    #import-btn { font: 11px ui-monospace, Menlo, monospace; color: #b6cad4; background: #0d151b; border: 1px solid #273943; border-radius: 5px; padding: 4px 8px; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+  <div id="import-wrap">
+    <button id="import-btn" type="button" title="Load a local ObservabilitySnapshot JSON file">Import JSON</button>
+    <input id="import-file" type="file" accept=".json,application/json" hidden>
+  </div>
+  <script type="module">
+    import { createObservabilityUI } from './index.mjs';
+    import { createDemoSnapshot, demoCogletViews } from './demo-fixture.mjs';
+
+    const ui = createObservabilityUI(document.getElementById('app'), { cogletViews: demoCogletViews });
+    ui.update(createDemoSnapshot());
+    window.__obsUI = ui;
+
+    const input = document.getElementById('import-file');
+    document.getElementById('import-btn').addEventListener('click', () => input.click());
+    input.addEventListener('change', async () => {
+      const file = input.files?.[0];
+      input.value = '';
+      if (!file) return;
+      if (file.size > 2 * 1024 * 1024) { ui.update(null); return; }
+      try { ui.update(JSON.parse(await file.text())); }
+      catch { ui.update(null); }
+    });
+  </script>
+</body>
+</html>

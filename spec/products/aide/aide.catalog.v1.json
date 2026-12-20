@@ -1,0 +1,321 @@
+{
+  "entries": {
+    "aide.app": []
+  },
+  "namespace": "aide",
+  "operations": {
+    "aide.act": {
+      "direction": "action",
+      "entry": "aide.app",
+      "input": "https://softmax.com/schemas/aide/v1#aide-message",
+      "output": "https://softmax.com/schemas/aide/v1#aide-answer",
+      "resources": [],
+      "single_owner": true
+    },
+    "aide.chat_message": {
+      "direction": "action",
+      "entry": "aide.app",
+      "input": "https://softmax.com/schemas/aide/v1#aide-message",
+      "output": "https://softmax.com/schemas/aide/v1#aide-empty",
+      "resources": [],
+      "single_owner": true
+    },
+    "aide.chat_state": {
+      "direction": "action",
+      "entry": "aide.app",
+      "input": "https://softmax.com/schemas/aide/v1#aide-message",
+      "output": "https://softmax.com/schemas/aide/v1#aide-empty",
+      "resources": [],
+      "single_owner": true
+    },
+    "aide.closed": {
+      "direction": "event",
+      "entry": "aide.app",
+      "input": "https://softmax.com/schemas/aide/v1#aide-closed",
+      "resources": [],
+      "single_owner": true
+    },
+    "aide.pull": {
+      "direction": "action",
+      "entry": "aide.app",
+      "input": "https://softmax.com/schemas/aide/v1#aide-message",
+      "output": "https://softmax.com/schemas/aide/v1#aide-answer",
+      "resources": [],
+      "single_owner": true
+    },
+    "aide.reply": {
+      "direction": "action",
+      "entry": "aide.app",
+      "input": "https://softmax.com/schemas/aide/v1#aide-reply",
+      "output": "https://softmax.com/schemas/aide/v1#aide-empty",
+      "resources": [],
+      "single_owner": true
+    },
+    "aide.request": {
+      "direction": "event",
+      "entry": "aide.app",
+      "input": "https://softmax.com/schemas/aide/v1#aide-request",
+      "resources": [],
+      "single_owner": true
+    },
+    "aide.sense": {
+      "direction": "event",
+      "entry": "aide.app",
+      "input": "https://softmax.com/schemas/aide/v1#aide-sense",
+      "resources": [],
+      "single_owner": true
+    },
+    "aide.subscribe": {
+      "direction": "action",
+      "entry": "aide.app",
+      "input": "https://softmax.com/schemas/aide/v1#aide-message",
+      "output": "https://softmax.com/schemas/aide/v1#aide-answer",
+      "resources": [],
+      "single_owner": true
+    },
+    "aide.unsubscribe": {
+      "direction": "action",
+      "entry": "aide.app",
+      "input": "https://softmax.com/schemas/aide/v1#aide-message",
+      "output": "https://softmax.com/schemas/aide/v1#aide-answer",
+      "resources": [],
+      "single_owner": true
+    }
+  },
+  "rules": {
+    "aide-answer": {
+      "fields": [
+        {
+          "name": "ok",
+          "optional": false,
+          "type": {
+            "name": "bool",
+            "op": "primitive"
+          }
+        },
+        {
+          "name": "body_json",
+          "optional": false,
+          "type": {
+            "name": "aide-json",
+            "op": "ref"
+          }
+        }
+      ],
+      "op": "record"
+    },
+    "aide-app": {
+      "items": [
+        {
+          "name": "tstr",
+          "op": "primitive"
+        },
+        {
+          "max": 64,
+          "min": 1,
+          "op": "size"
+        }
+      ],
+      "op": "intersection"
+    },
+    "aide-closed": {
+      "fields": [
+        {
+          "name": "app",
+          "optional": false,
+          "type": {
+            "name": "aide-app",
+            "op": "ref"
+          }
+        }
+      ],
+      "op": "record"
+    },
+    "aide-empty": {
+      "fields": [],
+      "op": "record"
+    },
+    "aide-event-json": {
+      "items": [
+        {
+          "name": "tstr",
+          "op": "primitive"
+        },
+        {
+          "max": 261000,
+          "min": 1,
+          "op": "size"
+        }
+      ],
+      "op": "intersection"
+    },
+    "aide-id": {
+      "items": [
+        {
+          "name": "tstr",
+          "op": "primitive"
+        },
+        {
+          "max": 256,
+          "min": 1,
+          "op": "size"
+        }
+      ],
+      "op": "intersection"
+    },
+    "aide-json": {
+      "items": [
+        {
+          "name": "tstr",
+          "op": "primitive"
+        },
+        {
+          "max": 1000000,
+          "min": 1,
+          "op": "size"
+        }
+      ],
+      "op": "intersection"
+    },
+    "aide-message": {
+      "fields": [
+        {
+          "name": "app",
+          "optional": false,
+          "type": {
+            "name": "aide-app",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "params_json",
+          "optional": false,
+          "type": {
+            "name": "aide-json",
+            "op": "ref"
+          }
+        }
+      ],
+      "op": "record"
+    },
+    "aide-method": {
+      "items": [
+        {
+          "name": "tstr",
+          "op": "primitive"
+        },
+        {
+          "max": 64,
+          "min": 1,
+          "op": "size"
+        }
+      ],
+      "op": "intersection"
+    },
+    "aide-reply": {
+      "fields": [
+        {
+          "name": "app",
+          "optional": false,
+          "type": {
+            "name": "aide-app",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "id",
+          "optional": false,
+          "type": {
+            "name": "aide-id",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "ok",
+          "optional": false,
+          "type": {
+            "name": "bool",
+            "op": "primitive"
+          }
+        },
+        {
+          "name": "body_json",
+          "optional": false,
+          "type": {
+            "name": "aide-json",
+            "op": "ref"
+          }
+        }
+      ],
+      "op": "record"
+    },
+    "aide-request": {
+      "fields": [
+        {
+          "name": "app",
+          "optional": false,
+          "type": {
+            "name": "aide-app",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "id",
+          "optional": false,
+          "type": {
+            "name": "aide-id",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "method",
+          "optional": false,
+          "type": {
+            "name": "aide-method",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "params_json",
+          "optional": false,
+          "type": {
+            "name": "aide-event-json",
+            "op": "ref"
+          }
+        }
+      ],
+      "op": "record"
+    },
+    "aide-sense": {
+      "fields": [
+        {
+          "name": "app",
+          "optional": false,
+          "type": {
+            "name": "aide-app",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "params_json",
+          "optional": false,
+          "type": {
+            "name": "aide-event-json",
+            "op": "ref"
+          }
+        }
+      ],
+      "op": "record"
+    }
+  },
+  "schemas": {
+    "https://softmax.com/schemas/aide/v1#aide-answer": "aide-answer",
+    "https://softmax.com/schemas/aide/v1#aide-closed": "aide-closed",
+    "https://softmax.com/schemas/aide/v1#aide-empty": "aide-empty",
+    "https://softmax.com/schemas/aide/v1#aide-message": "aide-message",
+    "https://softmax.com/schemas/aide/v1#aide-reply": "aide-reply",
+    "https://softmax.com/schemas/aide/v1#aide-request": "aide-request",
+    "https://softmax.com/schemas/aide/v1#aide-sense": "aide-sense"
+  },
+  "version": 1
+}

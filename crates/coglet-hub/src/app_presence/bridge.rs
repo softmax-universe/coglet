@@ -1,0 +1,257 @@
+//! Multiplexed request/reply bridge. Connection removal precedes presence removal.
+use super::{AppPresenceBackend, MatchRule, socket};
+use crate::face_presence::FacePresenceSnapshot;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+use tokio::{
+    net::UnixStream,
+    sync::{mpsc, oneshot},
+};
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Register {
+    kind: String,
+    domain: String,
+    device: String,
+    match_rules: Vec<MatchRule>,
+    #[serde(default)]
+    catalog: Vec<Value>,
+    #[serde(default)]
+    subscribe_presence: bool,
+}
+fn presence_frame(s: &FacePresenceSnapshot, active_app: &str) -> Value {
+    json!({
+        "kind": "presence",
+        "cogent": s.cogent,
+        "attention": s.attention,
+        "present": s.present,
+        "limit": s.limit,
+        "revision": s.revision,
+        "face_present": s.face_present,
+        "active_app": active_app,
+    })
+}
+struct Peer {
+    generation: u64,
+    sender: mpsc::Sender<Value>,
+    catalog: Vec<Value>,
+    pending: Mutex<BTreeMap<String, mpsc::Sender<Value>>>,
+}
+pub struct Bridge {
+    backend: Arc<AppPresenceBackend>,
+    peers: Mutex<BTreeMap<String, Arc<Peer>>>,
+    lifecycle: tokio::sync::Mutex<()>,
+    next: std::sync::atomic::AtomicU64,
+}
+impl Bridge {
+    pub fn new(backend: Arc<AppPresenceBackend>) -> Arc<Self> {
+        Arc::new(Self {
+            backend,
+            peers: Mutex::new(BTreeMap::new()),
+            lifecycle: tokio::sync::Mutex::new(()),
+            next: std::sync::atomic::AtomicU64::new(1),
+        })
+    }
+    pub fn catalog(&self) -> Result<Vec<Value>, String> {
+        self.peers
+            .lock()
+            .unwrap()
+            .get("computer")
+            .map(|p| p.catalog.clone())
+            .ok_or_else(|| "Computer disconnected".into())
+    }
+    pub async fn request(&self, domain: &str, mut request: Value) -> Result<Reply, String> {
+        let peer = self
+            .peers
+            .lock()
+            .unwrap()
+            .get(domain)
+            .cloned()
+            .ok_or_else(|| format!("{domain} disconnected"))?;
+        let id = hex::encode(crate::face_presence::random16());
+        request["id"] = json!(id);
+        let (tx, rx) = mpsc::channel(32);
+        peer.pending.lock().unwrap().insert(id.clone(), tx);
+        let reply = Reply {
+            peer: peer.clone(),
+            id,
+            rx,
+        };
+        tokio::time::timeout(Duration::from_secs(5), peer.sender.send(request))
+            .await
+            .map_err(|_| "domain send timed out")?
+            .map_err(|_| "domain disconnected")?;
+        Ok(reply)
+    }
+    pub async fn serve(
+        self: Arc<Self>,
+        socket: socket::DomainSocket,
+        mut stop: oneshot::Receiver<()>,
+    ) {
+        let mut tasks = tokio::task::JoinSet::new();
+        loop {
+            tokio::select! {
+                _=&mut stop=>break,
+                Some(_)=tasks.join_next(),if !tasks.is_empty()=>{},
+                stream=socket.accept(),if tasks.len()<32=>match stream {
+                    Ok(stream)=>{let this=self.clone();tasks.spawn(async move {let _=this.connection(stream).await;});},
+                    Err(_) => {
+                        // Listener-level errors (for example temporary file
+                        // descriptor pressure) must not tear down the socket.
+                        // Back off while still allowing shutdown to win.
+                        tokio::select! {
+                            _ = &mut stop => break,
+                            _ = tokio::time::sleep(Duration::from_millis(50)) => {},
+                        }
+                    },
+                }
+            }
+        }
+        tasks.abort_all();
+        while tasks.join_next().await.is_some() {}
+        let names = self
+            .peers
+            .lock()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect::<Vec<_>>();
+        self.peers.lock().unwrap().clear();
+        for name in names {
+            let _ = self.backend.disconnect_domain(&name).await;
+        }
+    }
+    async fn connection(&self, mut stream: UnixStream) -> Result<(), String> {
+        let raw = tokio::time::timeout(Duration::from_secs(5), socket::read(&mut stream))
+            .await
+            .map_err(|_| "registration timeout")?
+            .map_err(|_| "registration failed")?;
+        let reg: Register = serde_json::from_value(raw).map_err(|_| "invalid registration")?;
+        if reg.kind != "register"
+            || reg.catalog.len() > 5
+            || (reg.domain != "computer" && !reg.catalog.is_empty())
+        {
+            return Err("invalid registration".into());
+        }
+        let mut caps = std::collections::BTreeSet::new();
+        for cap in &reg.catalog {
+            let name = cap["name"].as_str().ok_or("invalid capability")?;
+            if !coglet_llm::computer::CAPABILITIES.contains(&name)
+                || !caps.insert(name)
+                || cap["parameters"]["type"] != "object"
+            {
+                return Err("unsupported capability".into());
+            }
+        }
+        let (tx, mut rx) = mpsc::channel(32);
+        let peer = Arc::new(Peer {
+            generation: self.next.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            sender: tx,
+            catalog: reg.catalog,
+            pending: Mutex::new(BTreeMap::new()),
+        });
+        {
+            let _lifecycle = self.lifecycle.lock().await;
+            if self.peers.lock().unwrap().contains_key(&reg.domain) {
+                let _ =
+                    socket::write(&mut stream, &json!({"kind":"error","code":"Conflict"})).await;
+                return Err("Conflict".into());
+            }
+            self.backend
+                .connect_domain(
+                    reg.domain.clone(),
+                    reg.device.parse().map_err(|_| "invalid device")?,
+                    reg.match_rules,
+                )
+                .await
+                .map_err(|_| "registration rejected")?;
+            self.peers
+                .lock()
+                .unwrap()
+                .insert(reg.domain.clone(), peer.clone());
+        }
+        let mut presence = self.backend.subscribe_app_presence();
+        let result=async {
+            socket::write(&mut stream,&json!({"kind":"registered","domain":reg.domain})).await.map_err(|_|"registration failed")?;
+            let (mut reader,mut writer)=stream.into_split();
+            if reg.subscribe_presence {
+                let (snap, active_app) = presence.borrow_and_update().clone();
+                socket::write(&mut writer, &presence_frame(&snap, &active_app))
+                    .await.map_err(|_| "presence write failed")?;
+            }
+            let (incoming, mut messages)=mpsc::channel(32);
+            // A single persistent reader owns framing: selecting an outbound
+            // write must never cancel read_exact half-way through a frame.
+            let reader_task=tokio::spawn(async move {
+                loop {
+                    let value=socket::read(&mut reader).await;
+                    let failed=value.is_err();
+                    if incoming.send(value).await.is_err() || failed {break;}
+                }
+            });
+            let _reader=AbortOnDrop(reader_task);
+            loop {tokio::select! {
+                Ok(()) = presence.changed(), if reg.subscribe_presence => {
+                    let (snap, active_app) = presence.borrow_and_update().clone();
+                    socket::write(&mut writer, &presence_frame(&snap, &active_app))
+                        .await.map_err(|_| "presence write failed")?;
+                }
+                outbound=rx.recv()=>{socket::write(&mut writer,&outbound.ok_or("bridge closed")?).await.map_err(|_|"domain write failed")?;},
+                inbound=messages.recv()=>{
+                    let value=inbound.ok_or("domain closed")?.map_err(|_|"domain read failed")?;
+                    if value["kind"]=="proactive" && value.get("turn_id").is_none_or(Value::is_null) {
+                        self.backend.proactive(&reg.domain,value["event"].clone()).await.map_err(|_|"invalid proactive event")?;
+                    } else {
+                        let id=value["id"].as_str().ok_or("missing response id")?;
+                        let sender=peer.pending.lock().unwrap().get(id).cloned();
+                        if let Some(sender)=sender {sender.try_send(value).map_err(|_|"domain response overflow")?;}
+                    }
+                }
+            }}
+            #[allow(unreachable_code)] Ok::<(),String>(())
+        }.await;
+        let _lifecycle = self.lifecycle.lock().await;
+        let same = self
+            .peers
+            .lock()
+            .unwrap()
+            .get(&reg.domain)
+            .is_some_and(|p| p.generation == peer.generation);
+        if same {
+            self.peers.lock().unwrap().remove(&reg.domain);
+            peer.pending.lock().unwrap().clear();
+            let _ = self.backend.disconnect_domain(&reg.domain).await;
+        }
+        result
+    }
+}
+struct AbortOnDrop(tokio::task::JoinHandle<()>);
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+pub struct Reply {
+    peer: Arc<Peer>,
+    id: String,
+    rx: mpsc::Receiver<Value>,
+}
+impl Reply {
+    pub async fn next(&mut self) -> Result<Value, String> {
+        tokio::time::timeout(Duration::from_secs(30), self.rx.recv())
+            .await
+            .map_err(|_| "domain reply timeout")?
+            .ok_or_else(|| "domain disconnected".into())
+    }
+}
+impl Drop for Reply {
+    fn drop(&mut self) {
+        self.peer.pending.lock().unwrap().remove(&self.id);
+    }
+}

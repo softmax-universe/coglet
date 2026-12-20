@@ -1,0 +1,141 @@
+{
+  "name": "sender-native-inbox-cancel",
+  "peer_role": "hub",
+  "fixtures": [
+    "hub2.sender-native-inbox-cancel"
+  ],
+  "timeout_ms": 30000,
+  "description": "Production client sender admits actual queued inbox and original-actor cancel on both listeners. A separately mapped/granted actor is locally denied. Original WAL independently proves cancellation, no materialized inbox, immutable original receipt across native completion and receiver reopen. Native hold/lifecycle setup are raw, not lifecycle sender proof.",
+  "steps": [
+    {
+      "send": {
+        "correlation_id": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
+        "method": "hub.inbox",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "params": {
+          "message": {
+            "id": "ffffffffffffffffffffffffffffffff",
+            "sender": "hub:8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394",
+            "event": {
+              "source": "hub:8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394",
+              "kind": "hub.note",
+              "seq": 0,
+              "logical_time": 0,
+              "payload": {
+                "text": "hello\nworld"
+              },
+              "correlation_id": "ffffffffffffffffffffffffffffffff"
+            }
+          },
+          "actor": "hub:8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394"
+        },
+        "timeout_ms": 2000
+      }
+    },
+    {
+      "match": {
+        "correlation_id": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
+        "type": "reply",
+        "result": {
+          "operation_id": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
+          "state": "queued",
+          "step": null,
+          "error": null
+        }
+      },
+      "within_ms": 8000
+    },
+    {
+      "send": {
+        "correlation_id": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
+        "method": "hub.inbox",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "params": {
+          "message": {
+            "id": "ffffffffffffffffffffffffffffffff",
+            "sender": "hub:8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394",
+            "event": {
+              "source": "hub:8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394",
+              "kind": "hub.note",
+              "seq": 0,
+              "logical_time": 0,
+              "payload": {
+                "text": "hello\nworld"
+              },
+              "correlation_id": "ffffffffffffffffffffffffffffffff"
+            }
+          },
+          "actor": "hub:8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394"
+        },
+        "timeout_ms": 2000
+      }
+    },
+    {
+      "match": {
+        "correlation_id": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
+        "type": "reply",
+        "result": {
+          "operation_id": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
+          "state": "queued",
+          "step": null,
+          "error": null
+        }
+      },
+      "within_ms": 8000
+    },
+    {
+      "send": {
+        "correlation_id": "22222222222222222222222222222222",
+        "method": "hub.cancel",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "params": {
+          "operation_id": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f"
+        },
+        "context": {
+          "actor": "hub:8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394"
+        },
+        "timeout_ms": 2000
+      }
+    },
+    {
+      "match": {
+        "correlation_id": "22222222222222222222222222222222",
+        "type": "reply",
+        "result": {
+          "operation_id": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
+          "state": "cancelled",
+          "step": null,
+          "error": null
+        }
+      },
+      "within_ms": 8000
+    },
+    {
+      "send": {
+        "correlation_id": "22222222222222222222222222222222",
+        "method": "hub.cancel",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "params": {
+          "operation_id": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f"
+        },
+        "context": {
+          "actor": "hub:8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394"
+        },
+        "timeout_ms": 2000
+      }
+    },
+    {
+      "match": {
+        "correlation_id": "22222222222222222222222222222222",
+        "type": "reply",
+        "result": {
+          "operation_id": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
+          "state": "cancelled",
+          "step": null,
+          "error": null
+        }
+      },
+      "within_ms": 8000
+    }
+  ]
+}

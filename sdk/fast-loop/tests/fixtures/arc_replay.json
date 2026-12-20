@@ -1,0 +1,16 @@
+{
+  "kit": {
+    "move": {"impact": 100, "args": {"to": "String"}}
+  },
+  "source": "move(\"old\")",
+  "threshold": 500,
+  "fuel": 1000000,
+  "inputs": [
+    {"world": {}, "input": {"kind": "Tick"}},
+    {"world": {}, "input": {"kind": "Arrive", "source": "move(\"new\")"}},
+    {"world": {}, "input": {"kind": "Outcome", "id": 0, "result": {"Ok": null}}},
+    {"world": {}, "input": {"kind": "Tick"}},
+    {"world": {}, "input": {"kind": "Outcome", "id": 1, "result": {"Ok": {"arrived": true}}}},
+    {"world": {"arrived": true}, "input": {"kind": "Tick"}}
+  ]
+}

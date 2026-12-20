@@ -1,0 +1,31 @@
+name: Browser extension
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'apps/browser-extension/**'
+      - '.github/workflows/browser-extension.yml'
+permissions:
+  contents: read
+concurrency:
+  group: browser-extension-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  browser-extension:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: apps/browser-extension/package-lock.json
+      - name: Install locked dependencies
+        working-directory: apps/browser-extension
+        run: npm ci
+      - name: BrowserBridgeProtocolTests (portable DOM and bridge)
+        working-directory: apps/browser-extension
+        run: npm test

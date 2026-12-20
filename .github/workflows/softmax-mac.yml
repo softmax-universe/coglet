@@ -1,0 +1,71 @@
+name: Softmax Mac
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  merge_group:
+permissions:
+  contents: read
+concurrency:
+  group: softmax-mac-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      macos: ${{ steps.paths.outputs.macos }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Classify Mac paths
+        id: paths
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          build="$(python3 scripts/ci/softmax_mac_paths.py --from-env)"
+          echo "macos=$build" >> "$GITHUB_OUTPUT"
+
+  macos-swift-packages:
+    needs: changes
+    if: needs.changes.outputs.macos == 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    runs-on: macos-latest
+    timeout-minutes: 15
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '14.0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Compile the app package and test surface controls, provisioning and voice sessions
+        run: swift test --package-path apps/softmax-mac --filter 'SoftmaxAppSurfaceTests|RealtimeVoiceSessionTests|BabybearFaceTests'
+
+  softmax-mac-gate:
+    if: always()
+    needs: [changes, macos-swift-packages]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify Mac gate result
+        run: |
+          set -euo pipefail
+          test '${{ needs.changes.result }}' = 'success'
+          if [[ '${{ github.event_name }}' == 'pull_request' && '${{ github.event.pull_request.draft }}' == 'true' ]]; then
+            exit 0
+          fi
+          case '${{ needs.changes.outputs.macos }}' in
+            true)
+              test '${{ needs.macos-swift-packages.result }}' = 'success'
+              ;;
+            false)
+              test '${{ needs.macos-swift-packages.result }}' = 'skipped'
+              ;;
+            *)
+              echo "Invalid changes.outputs.macos" >&2
+              exit 1
+              ;;
+          esac

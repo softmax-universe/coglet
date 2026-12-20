@@ -1,0 +1,18 @@
+; Parameters of the two finite hub.browser_work poll operations.
+browser-poll-params = {
+  operation: "poll.begin",
+  body: {owner_lifetime: poll-id, clock: poll-time, poll: poll-key,
+         digest: tstr .regexp "[0-9a-f]{64}"}
+} / {
+  operation: "poll.resolve",
+  body: {owner_lifetime: poll-id, clock: poll-time, poll: poll-key, progress: "pending" / "complete" / "failed"}
+}
+poll-key = {request: poll-id, kind: "effect" / "provider",
+            cursor: poll-id, ordinal: 1..4096}
+poll-id = tstr .regexp "[0-9a-f]{32}"
+poll-time = 1..18446744073709551615
+; Successful results in the correlated hub reply envelope.
+browser-poll-begun = {poll: poll-key, unix: uint, expires: poll-time,
+                      clock: poll-time, deadline: poll-time}
+browser-poll-resolved = {resolved: poll-key}
+browser-poll-refused = {refused: poll-key}
