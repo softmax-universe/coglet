@@ -57,7 +57,9 @@ final class ConversationTests: XCTestCase {
                 "direct_addresses": ["127.0.0.1:4242"], "invites": [device: invite]
             ])
             XCTAssertThrowsError(try CogentHubSupervisor.bootstrap(data, device: device)) { error in
-                XCTAssertEqual(error as? HubError, .unavailable)
+                guard case HubError.unavailable = error else {
+                    return XCTFail("Expected HubError.unavailable, got \(error)")
+                }
             }
         }
     }
