@@ -47,6 +47,20 @@ function normalizeIoContract(raw) {
   };
 }
 
+// Optional lists preserve absence (not authorized / not supplied) versus an empty result.
+const text = value => typeof value === 'string' ? value : '';
+export function normalizeMemories(raw) {
+  return Array.isArray(raw) ? raw.filter(m => m && typeof m === 'object').map(m => ({
+    id: text(m.id), ts: text(m.ts), summary: text(m.summary), content: text(m.content),
+  })) : undefined;
+}
+function normalizePatches(raw) {
+  return Array.isArray(raw) ? raw.filter(p => p && typeof p === 'object').map(p => ({
+    id: text(p.id), ts: text(p.ts), summary: text(p.summary), author: text(p.author),
+    status: text(p.status), diff: text(p.diff),
+  })) : [];
+}
+
 function normalizeTelemetry(raw) {
   if (!raw || typeof raw !== 'object') return { metrics: [], events: [], logs: [] };
   const metrics = Array.isArray(raw.metrics) ? raw.metrics.filter(m => m && typeof m === 'object' && typeof m.key === 'string').map(m => {
@@ -87,7 +101,7 @@ function normalizeTelemetry(raw) {
     msg: typeof l.msg === 'string' ? l.msg : '',
     fields: typeof l.fields === 'string' ? l.fields : '',
   })) : [];
-  return { metrics, events, logs };
+  return { metrics, events, logs, patches: normalizePatches(raw.patches), memories: normalizeMemories(raw.memories) };
 }
 
 /** Validate, normalize, index, and lay out an ObservabilitySnapshot. */
@@ -125,6 +139,11 @@ export function normalizeSnapshot(raw) {
       subtitle: typeof n.subtitle === 'string' ? n.subtitle : '',
       description: typeof n.description === 'string' ? n.description : '',
       load,
+      cogletType: text(n.cogletType),
+      sessions: Array.isArray(n.sessions) ? n.sessions.filter(s => s && typeof s.id === 'string').map(s => ({
+        id: s.id, model: text(s.model), state: text(s.state), startedAt: text(s.startedAt),
+        tokPerMin: Number.isFinite(s.tokPerMin) ? s.tokPerMin : null,
+      })) : [],
       ioContract: normalizeIoContract(n.ioContract),
       telemetry: normalizeTelemetry(n.telemetry),
       x: 0, y: 0, w: 0, h: 0,
@@ -335,5 +354,9 @@ export function aggregateTelemetry(selectedNodes) {
   }
   const events = selectedNodes.flatMap(n => n.telemetry.events).sort((a, b) => a.ageMin - b.ageMin).slice(0, 20);
   const logs = selectedNodes.flatMap(n => n.telemetry.logs).sort((a, b) => a.ageMin - b.ageMin).slice(0, 24);
-  return { metrics, events, logs };
+  return { metrics, events, logs,
+    patches: selectedNodes.flatMap(n => n.telemetry.patches || []),
+    memories: selectedNodes.every(n => n.telemetry.memories !== undefined)
+      ? selectedNodes.flatMap(n => n.telemetry.memories) : undefined,
+  };
 }

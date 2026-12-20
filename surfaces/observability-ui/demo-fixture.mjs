@@ -10,6 +10,8 @@ function mkWindows(base, step) {
 
 function mkTelemetry(addr, tok, runs, lat, extraEv = []) {
   return {
+    patches: [{ id: 'patch-42', ts: '10:47:10Z', summary: 'Tune queue budget', author: 'fixture', status: 'verified', diff: '--- a/config.json\n+++ b/config.json\n@@ -1 +1 @@\n-{"budget":2}\n+{"budget":3}' }],
+    memories: [{ id: 'memory-1', ts: '10:42:00Z', summary: 'Queue policy', content: 'Prefer ready tasks within the current budget.' }],
     metrics: [
       { key: 'tokens_per_min', label: 'Tokens / min', shortLabel: 'Tokens/m', unit: 'tok/m', color: '#efb15c', windows: mkWindows(tok, 1) },
       { key: 'runs_per_min', label: 'Step Runs / min', shortLabel: 'Runs/m', unit: 'runs/m', color: '#67c6e8', windows: mkWindows(runs, 2) },
@@ -55,7 +57,7 @@ function mkDomain(id, seg, status, tok, runs) {
             children: [mkLeaf('wd', 'Watchdog', 'Watchdog'), mkLeaf('sw', 'Swapper', 'Variant Swapper'), mkLeaf('wal', 'Wal', 'Monotonic WAL')],
           },
           {
-            id: `${id}.mgr`, segment: 'Manager', label: 'Manager', kind: 'coglet', status,
+            id: `${id}.mgr`, cogletType: 'merge-queue', segment: 'Manager', label: 'Manager', kind: 'coglet', status,
             description: 'Policy envelopes, horizon forecasting & quota bargaining.',
             load: { tokensPerMin: Math.round(tok * 0.15), runsPerMin: 3.2, maxTokens: 15000, maxRuns: 20 },
             ioContract: {
@@ -95,7 +97,9 @@ function mkDomain(id, seg, status, tok, runs) {
             children: [mkLeaf('val', 'Validator', 'Schema Validator'), mkLeaf('sz', 'Sizer', 'Spec Sizer')],
           },
           {
-            id: `${id}.run`, segment: 'Runner', label: 'Task Runner', kind: 'coglet', status: 'healthy',
+            id: `${id}.run`, cogletType: 'llm-worker',
+            sessions: [{ id: `${id}-session-1`, model: 'fixture-model', state: 'running', tokPerMin: 1200, startedAt: '2026-01-01T10:00:00Z' }],
+            segment: 'Runner', label: 'Task Runner', kind: 'coglet', status: 'healthy',
             description: 'Executes admitted work items with deterministic WAL custody.',
             load: { tokensPerMin: Math.round(tok * 0.6), runsPerMin: +(runs * 0.45).toFixed(1), maxTokens: 30000, maxRuns: 40 },
             telemetry: mkTelemetry(`Acme.${seg}.Pipeline.Runner`, Math.round(tok * 0.6), +(runs * 0.45).toFixed(1), 32.0),
@@ -145,3 +149,23 @@ export function createDemoSnapshot(scope = 'demo/acme/session-1') {
     ],
   };
 }
+
+/** Example producers return data descriptors only, not markup or DOM nodes. */
+export const demoCogletViews = {
+  'merge-queue': {
+    cardBadges: node => [{ type: 'pills', items: ['merge-queue', node.status] }],
+    inspectorSections: node => [
+      { type: 'kv', title: 'Merge queue', items: [['Address', node.address], ['Policy', 'HEADGREEN']] },
+      { type: 'table', columns: ['Queue', 'State'], rows: [['fixture/ready', node.status]] },
+      { type: 'action', id: 'inspect-queue', label: 'Inspect queue' },
+    ],
+  },
+  'llm-worker': {
+    cardBadges: node => [{ type: 'pills', items: ['llm-worker', `${node.sessions.length} sessions`] }],
+    inspectorSections: node => [
+      { type: 'kv', title: 'LLM worker', items: [['Status', node.status]] },
+      { type: 'sparkline', title: 'Fixture throughput', values: [800, 1000, 900, 1200], color: '#67c6e8' },
+      { type: 'table', columns: ['Session', 'Model', 'State'], rows: node.sessions.map(s => [s.id, s.model, s.state]) },
+    ],
+  },
+};

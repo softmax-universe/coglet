@@ -432,6 +432,15 @@ export function createCanvas(rootEl, instId, callbacks) {
         for (const k of kids) drawNode(k, childWrap);
         if (kids.length) g.append(childWrap);
       }
+      const badges = callbacks.renderCardBadges?.(n);
+      if (badges?.childElementCount) {
+        const foreign = sEl('foreignObject', { x: 8, y: 37, width: Math.max(1, n.w - 16), height: 16, class: 'card-badges' });
+        foreign.append(badges);
+        // Match the compact card's LOD visibility when its internals expand.
+        if (n._lod2Container) refs.lod1Compact.push(foreign);
+        else if (n.depth === 1 && kids.length) refs.lod0Summaries.push(foreign);
+        g.append(foreign);
+      }
       parentSvg.append(g);
     }
 

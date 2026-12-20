@@ -6,7 +6,7 @@
 
 import { createCanvas } from './canvas.mjs';
 import { normalizeSnapshot } from './model.mjs';
-import { createPanel } from './panel.mjs';
+import { createPanel, renderDescriptors, viewDescriptors } from './panel.mjs';
 
 let instanceSeq = 0;
 
@@ -15,6 +15,7 @@ export function createObservabilityUI(container, options = {}) {
   const instId = ++instanceSeq;
   const rootEl = document.createElement('div');
   rootEl.className = 'obs-root';
+  rootEl.id = `obs-${instId}`;
   container.replaceChildren(rootEl);
 
   // Minimal non-truncating top bar (no LOD tabs, no -/slider/+ zoom buttons)
@@ -97,9 +98,10 @@ export function createObservabilityUI(container, options = {}) {
     onSelectSingle: (id) => canvas.selectSingle(id),
     onToggleMulti: (id) => canvas.toggleMulti(id),
     onFocusAndSelect: (id) => canvas.focusAndSelect(id),
-  });
+  }, options);
 
   const canvas = createCanvas(rootEl, instId, {
+    renderCardBadges: (node) => renderDescriptors(viewDescriptors(options, node, 'cardBadges'), node, options),
     onZoomChange: (pct) => { zoomOut.textContent = `${pct}%`; },
     onSelectionChange: (selIds, wireCount) => {
       panel.render(currentModel, selIds);

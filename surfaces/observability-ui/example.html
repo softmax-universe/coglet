@@ -19,9 +19,9 @@
   </div>
   <script type="module">
     import { createObservabilityUI } from './index.mjs';
-    import { createDemoSnapshot } from './demo-fixture.mjs';
+    import { createDemoSnapshot, demoCogletViews } from './demo-fixture.mjs';
 
-    const ui = createObservabilityUI(document.getElementById('app'));
+    const ui = createObservabilityUI(document.getElementById('app'), { cogletViews: demoCogletViews });
     ui.update(createDemoSnapshot());
     window.__obsUI = ui;
 
