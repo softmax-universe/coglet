@@ -12,8 +12,13 @@ import { createDemoSnapshot, demoCogletViews } from '../demo-fixture.mjs';
 // for a multi-device Cogent with a hub, two devices, a connected + a faulted + a paused +
 // a health-less coglet. Covers metrics, anomalies, Tree View, location container + drag,
 // Patches / Memories, Send Event, Join Session, scope fencing and the dark/light token
-// contract. The real-Chromium counterpart is test_browser.py::live_gate (needs Playwright,
-// so it is not part of the required node leg). Test-only: no production behavior change.
+// contract. The real-Chromium counterpart is test_live_gate.py (needs Playwright + Chromium, so
+// it is run locally / in the browser workflow, not in the required node leg). Test-only: no
+// production behavior change; where current behavior is surprising it is pinned with a comment.
+//
+// "Multi-device" here means one router hub observing coglets bound to several devices, which is
+// what the live export models; the adapter's output has no wires (edges: []) and no inbound
+// event contract, which several cases below pin explicitly.
 
 class StubEvent {
   constructor(type, init = {}) {
