@@ -2,6 +2,10 @@
 
 **Application-only. Not a runtime protocol spec or a change to `spec/`.**
 Normative validators: `schema.py` (server) and `model.js` (browser imports/exports).
+They are kept in parity by `tests/invalid_corpus.json`, a shared corpus of valid, invalid and raw-text
+cases run against `schema.py` by `tests/test_console.py` (`CorpusParityTests`) and against `model.js`
+by `tests/model.test.mjs` (`node --test tools/console/tests/*.test.mjs`; also run in the `docs` CI job).
+Add a case there whenever either validator changes.
 The shipped, complete example is `fixtures/demo.json`.
 
 ## Envelope
