@@ -285,7 +285,7 @@ class ReleasePolicyTests(unittest.TestCase):
 
     def test_minimal_entitlements(self):
         ent=plistlib.loads((SCRIPTS.parent/'release.entitlements').read_bytes())
-        self.assertEqual(set(ent),{'com.apple.security.device.audio-input','com.apple.security.network.client','com.apple.security.network.server'})
+        self.assertEqual(set(ent),{'com.apple.security.device.audio-input','com.apple.security.device.camera','com.apple.security.automation.apple-events','com.apple.security.network.client','com.apple.security.network.server'})
         self.assertTrue(all(ent.values()))
 
     def test_sparkle_seed_format_and_production_key_pin(self):

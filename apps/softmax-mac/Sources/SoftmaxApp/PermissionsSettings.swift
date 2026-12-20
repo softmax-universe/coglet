@@ -142,6 +142,7 @@ struct PermissionsSettings: View {
     /// permission checklist: upgrades and TCC resets can invalidate old grants.
     /// The same guided plan includes newly added permissions automatically.
     func recoverPermissionsOnLaunch() async {
+        guard !headlessRoomHost else { return }
         await PermissionLaunchRecovery.run(testing: testing, onboardingComplete: machine.state != .onboarding,
             refresh: {
                 self.refreshPermissions()

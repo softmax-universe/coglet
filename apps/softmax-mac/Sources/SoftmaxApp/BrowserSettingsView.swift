@@ -55,7 +55,9 @@ struct BrowserSettingsView: View {
                             registry: registry, role: "toggle", label: entry?.displayName ?? kind.rawValue,
                             verbs: ["toggle"], failure: failure)
                     if let reason, !service.enabled.contains(kind) {
-                        Text(reason).modifier(SettingsRowText())
+                        // Whole-point body text and opaque primary ink keep
+                        // refusal explanations readable in the native 1× audit.
+                        Text(reason).modifier(SettingsBodyText())
                     }
                     if service.connectedBrowser == kind { Text("Connected").foregroundStyle(.secondary) }
                 }

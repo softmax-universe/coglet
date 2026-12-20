@@ -135,7 +135,7 @@ final class ShellModel: ObservableObject {
     /// Startup is independent of microphone permissions and voice lifecycle.
     /// Isolated UI/snapshot runs never instantiate a Keychain store or transport.
     func configureHub() {
-        guard !testing, !runtime.isTerminating else { return }
+        guard !testing, !headlessRoomHost, !runtime.isTerminating else { return }
         if hubConnection == nil {
             let helper = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/softmax-hub-link")
             #if DEBUG
@@ -217,6 +217,17 @@ final class ShellModel: ObservableObject {
     var speechDelivery: Task<Void, Never>?
     func openRuntimeLogs() { NSWorkspace.shared.open(runtime.directory.appendingPathComponent("logs")) }
     let testing: Bool
+    let headlessRoomHost: Bool
+    private(set) var adapterHostSupervisor: AdapterHostSupervisor?
+
+    func configureExternalAdapters() {
+        guard !testing else { return }
+        guard adapterHostSupervisor == nil else { return }
+        let supervisor = AdapterHostSupervisor()
+        supervisor.onChange = { [weak self] in self?.objectWillChange.send() }
+        adapterHostSupervisor = supervisor
+        supervisor.refresh()
+    }
     @Published var machine: AppStateMachine {
         didSet {
             // Runtime owns external speech/hub transitions; keep barge-in in sync.
@@ -339,7 +350,7 @@ final class ShellModel: ObservableObject {
     }
 
     func configureTalk() {
-        guard !testing, !runtime.isTerminating else { return }
+        guard !testing, !headlessRoomHost, !runtime.isTerminating else { return }
         if UserDefaults.standard.object(forKey: "talkKeyCode") != nil {
             keySource.keyCode = UserDefaults.standard.integer(forKey: "talkKeyCode")
             keySource.modifiers = UInt64(UserDefaults.standard.integer(forKey: "talkModifiers"))
@@ -441,7 +452,9 @@ final class ShellModel: ObservableObject {
         // Render the real controls in tests without reading/writing the person's
         // policy or ever installing a manifest / starting a socket.
         let service: BrowserBridgeService
-        if testing {
+        if testing || headlessRoomHost {
+            // UI-testing and headless adapter-host shells must never construct the
+            // user's persistent browser policy or a connection-capable bridge.
             let name = "com.softmax.browser.settings-preview.\(UUID().uuidString)"
             let defaults = UserDefaults(suiteName: name)!
             defaults.removePersistentDomain(forName: name)
@@ -455,7 +468,7 @@ final class ShellModel: ObservableObject {
     /// Non-initializing read-only browser bridge state for Observability Console.
     var browserBridgeActive: Bool { browserServiceStorage != nil }
     var browserBridgeStatusLabel: String { browserServiceStorage != nil ? "initialized" : "idle" }
-    func startBrowserBridgeIfEnabled() { if !testing { browserService.resumeIfEnabled() } }
+    func startBrowserBridgeIfEnabled() { if !testing && !headlessRoomHost { browserService.resumeIfEnabled() } }
     /// Runtime Kill / app Kill: cancels every in-flight browser action and revokes consent state.
     func killBrowserIfInitialized() { browserServiceStorage?.kill() }
     func shutdownBrowserIfInitialized() { browserServiceStorage?.shutdown() }
@@ -466,10 +479,11 @@ final class ShellModel: ObservableObject {
          testingHubConnection: HubConnection? = nil) {
         precondition(testing || testingHubConnection == nil, "Hub fixtures require an isolated testing shell")
         self.testing = testing
+        headlessRoomHost = !testing && (UserDefaults.standard.bool(forKey: "headlessRoomHost") || ProcessInfo.processInfo.arguments.contains("--headless"))
         self.hubConnection = testingHubConnection
         machine = AppStateMachine(onboardingComplete: !testing && UserDefaults.standard.bool(forKey: "onboardingComplete"))
         refreshPermissions()
-        orbEnabled = !testing && orbPreferences.isEnabled
+        orbEnabled = !testing && !headlessRoomHost && orbPreferences.isEnabled
         updateSubscription = updates.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         updates.start { [weak self] in self?.updateAudioIsActive == true }
     }

@@ -16,6 +16,16 @@
     <key>NSDesktopFolderUsageDescription</key><string>Softmax opens files you request in Desktop.</string>
     <key>NSDocumentsFolderUsageDescription</key><string>Softmax opens files you request in Documents.</string>
     <key>NSDownloadsFolderUsageDescription</key><string>Softmax opens files you request in Downloads.</string>
+    <key>NSCameraUsageDescription</key><string>Softmax uses the camera when you enable an adapter that needs video capture.</string>
+    <key>NSLocalNetworkUsageDescription</key><string>Softmax connects to local devices through adapters you enable.</string>
+    <key>NSBluetoothAlwaysUsageDescription</key><string>Softmax connects to Bluetooth devices through adapters you enable.</string>
+    <key>NSAppleEventsUsageDescription</key><string>Softmax automates applications through adapters you enable.</string>
+    <key>NSBonjourServices</key><array>
+        <string>_ssh._tcp</string><string>_rtsp._tcp</string><string>_http._tcp</string>
+        <string>_home-assistant._tcp</string><string>_hap._tcp</string><string>_airplay._tcp</string>
+        <string>_googlecast._tcp</string><string>_ipp._tcp</string>
+    </array>
+    <key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoadsForMedia</key><true/></dict>
     <key>NSPrincipalClass</key><string>NSApplication</string>
     <key>SUFeedURL</key><string>https://github.com/softmax-universe/coglet/releases/download/softmax-mac-updates/appcast.xml</string>
     <key>SUPublicEDKey</key><string>wqqPlN6h4M2gm0N8cRpfGkUQe/bBns+xvxuqgVkyJjo=</string>

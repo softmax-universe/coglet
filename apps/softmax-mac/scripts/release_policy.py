@@ -96,6 +96,8 @@ MACHO = {bytes.fromhex(magic) for magic in (
 JIT = {'com.apple.security.cs.allow-jit': True}
 OUTER_ENTITLEMENTS = {
     'com.apple.security.device.audio-input': True,
+    'com.apple.security.device.camera': True,
+    'com.apple.security.automation.apple-events': True,
     'com.apple.security.network.client': True,
     'com.apple.security.network.server': True,
 }
