@@ -241,7 +241,7 @@ test('tail_enabled === true shows Read log tail, then Read next log tail after a
 
 test('non-coglet nodes never get the read-tail button', async () => {
   const h = await live();
-  h.nodeGroup('hub.runtime').listeners.click[0]({stopPropagation() {}});
+  h.nodeGroup('hub').listeners.click[0]({stopPropagation() {}});
   await h.tick();
   assert.equal(h.text('detail-title'), 'Hub runtime');
   assert.equal(tailButton(h), undefined);
