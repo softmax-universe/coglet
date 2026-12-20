@@ -123,6 +123,16 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
         if chat.frame != frame { chat.setFrame(frame, display: true) }
     }
 
+    var isOrbAnchoredBubbleVisible: Bool {
+        chat?.isVisible == true && conversationAnchor?() == nil && orb?.isVisible == true
+    }
+
+    @discardableResult func dismissVisibleBubble() -> Bool {
+        guard chat?.isVisible == true else { return false }
+        dismissChat()
+        return true
+    }
+
     func hideChat() {
         do { try chatControls.invalidate() }
         catch { model.appControlFailure(.exhausted) }
@@ -283,7 +293,7 @@ private struct BabybearHaloView: View {
     }
 }
 
-private struct BabybearComposerView: View {
+struct BabybearComposerView: View {
     @ObservedObject var model: ShellModel
     let dismiss: () -> Void
     @State private var draft = ""
@@ -326,7 +336,7 @@ private struct BabybearComposerView: View {
             }
         }
         .padding(14)
-        .frame(width: 320 * scale)
+        .frame(width: scale > 1 ? 368 : 320)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .fixedSize(horizontal: true, vertical: true)
     }

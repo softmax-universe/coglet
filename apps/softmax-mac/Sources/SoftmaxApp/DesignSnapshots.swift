@@ -113,8 +113,8 @@ import SoftmaxCore
                     try capture("template-\(state.rawValue)", NSSize(width: 36, height: 36), MenuTemplate(state: state).padding(9).modifier(SoftmaxTheme()))
                 }
                 model.permissions = PermissionSnapshot(microphone: .granted, inputMonitoring: .granted)
-                try capture("conversation", NSSize(width: 408, height: 548), ConversationView(model: model))
-                try capture("conversation-large", NSSize(width: 408, height: 720), ConversationView(model: model).environment(\.softmaxTextScale, 1.6))
+                try capture("conversation", NSSize(width: 320, height: 96), BabybearComposerView(model: model, dismiss: {}))
+                try capture("conversation-large", NSSize(width: 368, height: 128), BabybearComposerView(model: model, dismiss: {}).environment(\.softmaxTextScale, 1.6))
                 let host = FaceHost(shell: model)
                 try capture("face-idle", NSSize(width: 120, height: 120), FacePanelView(host: host, hide: {}, resize: {}))
                 try capture("face-idle-large", NSSize(width: 120, height: 120), FacePanelView(host: host, hide: {}, resize: {}).environment(\.softmaxTextScale, 1.6))

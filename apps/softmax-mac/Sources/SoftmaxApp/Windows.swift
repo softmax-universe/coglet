@@ -84,7 +84,8 @@ struct SettingsView: View {
                         route: model.selectedTab.route, role: "text_field", label: "Search settings",
                         verbs: ["type_text"], value: {
                             .map([.init("kind", .text("text")), .init("value", .text(query))])
-                        }, focus: { searchFocused = true; return true }, focused: { searchFocused },
+                        }, focus: { NativeControlFocus.clearOtherWindows(); searchFocused = true; return true },
+                        focused: { NativeControlFocus.isFocused("settings.search") },
                         focusSettles: true,
                         failure: model.appControlFailure, invoke: { args in
                             guard case .map(let fields) = args,

@@ -145,7 +145,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             // Frame 0 must render `.listening`, not `.idle`, even while the cold
             // first-press audio engine start blocks the main thread.
             model.faceHost.primeListening()
-            showFace()
+            if !orbOverlay.isOrbAnchoredBubbleVisible { showFace() }
             // Commit the panel to the window server now; audio start may block.
             CATransaction.flush()
         }
@@ -156,7 +156,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.onTalkChange = { [weak self] in
             guard let self else { return }
             let listening = model.talkState == .listening
-            if (listening && !wasListening) || (!model.testing && model.talkState == .speaking && !model.faceHost.visible) { showFace() }
+            if !orbOverlay.isOrbAnchoredBubbleVisible && ((listening && !wasListening) || (!model.testing && model.talkState == .speaking && !model.faceHost.visible)) { showFace() }
             // Babybear owns voice presentation. PTT must never open the text
             // drawer or a second listening window, even for a brief key press.
             model.faceHost.updateFromShell()
@@ -355,6 +355,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func showFace() {
+        face.onEscape = { [weak self] in self?.orbOverlay.dismissVisibleBubble() ?? false }
         face.onHide = { [weak self] in self?.orbOverlay.hideChat() }
         face.onOpenConversation = { [weak self] in self?.orbOverlay.showChat(voice: false) }
         orbOverlay.conversationAnchor = { [weak self] in

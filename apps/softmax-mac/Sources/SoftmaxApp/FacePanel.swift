@@ -216,7 +216,10 @@ final class FacePanelController: NSObject, NSWindowDelegate {
         onChange?()
         guard localEscape == nil else { return }
         localEscape = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            if event.keyCode == 53 { self?.hide(); return nil }; return event
+            if event.keyCode == 53 {
+                if self?.onEscape?() != true { self?.hide() }
+                return nil
+            }; return event
         }
         // Requires an existing keyboard-observation grant; never requests one.
         // Escape dismisses this transient Face while another app keeps focus.
@@ -224,6 +227,7 @@ final class FacePanelController: NSObject, NSWindowDelegate {
             if event.keyCode == 53 { Task { @MainActor in self?.hide() } }
         }
     }
+    var onEscape: (() -> Bool)?
     var onHide: (() -> Void)?
     func hide() {
         do { try control?.invalidate(); control = nil }
