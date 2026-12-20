@@ -129,12 +129,18 @@ impl Kernel {
         Ok(changed)
     }
     pub fn turn_stages(&self, target: &str, id: &str, measurements: Measurements) -> Result<bool> {
-        let changed = self
-            .turns
-            .latency
-            .lock()
-            .map_err(|_| Error::Unavailable)?
-            .stages(target, id, measurements);
+        let tokens = measurements.prompt_tokens;
+        let changed = {
+            let mut latency = self.turns.latency.lock().map_err(|_| Error::Unavailable)?;
+            // First provider sample wins, so a token count is charged to the
+            // rolling rate at most once per turn.
+            let fresh = tokens.is_some() && !latency.has_prompt_tokens(target, id);
+            let changed = latency.stages(target, id, measurements);
+            if let (true, true, Some(tokens)) = (changed, fresh, tokens) {
+                self.turns.record_tokens(target, (self.elapsed_clock())(), tokens);
+            }
+            changed
+        };
         if changed {
             let _ = self
                 .turns
