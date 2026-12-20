@@ -433,8 +433,11 @@ final class ShellModel: ObservableObject {
     private let orbPreferences = OrbPreferences()
     private var updateSubscription: AnyCancellable?
 
-    init(testing: Bool = ProcessInfo.processInfo.arguments.contains("--ui-testing")) {
+    init(testing: Bool = ProcessInfo.processInfo.arguments.contains("--ui-testing"),
+         testingHubConnection: HubConnection? = nil) {
+        precondition(testing || testingHubConnection == nil, "Hub fixtures require an isolated testing shell")
         self.testing = testing
+        self.hubConnection = testingHubConnection
         machine = AppStateMachine(onboardingComplete: !testing && UserDefaults.standard.bool(forKey: "onboardingComplete"))
         refreshPermissions()
         orbEnabled = !testing && orbPreferences.isEnabled

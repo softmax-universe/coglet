@@ -49,7 +49,6 @@ final class ConversationTests: XCTestCase {
 
     @MainActor
     func testLocalTranscriptionFailureDoesNotBlameConnectedManagedRouter() async throws {
-        let model = ShellModel(testing: true)
         let link = ConversationTestLink()
         let connection = HubConnection(account: HubAccount(store: ConversationTestStore()), link: link)
         let pairing = try HubPairing.parse("""
@@ -57,7 +56,7 @@ final class ConversationTests: XCTestCase {
             """)
         connection.setLocalManagedPairing(pairing)
         connection.start()
-        try model.installWireProofHubFixture(connection)
+        let model = ShellModel(testing: true, testingHubConnection: connection)
         defer { connection.stop() }
         XCTAssertTrue(connection.isLocalManaged)
         XCTAssertEqual(connection.conversationDestination, .remote)
