@@ -319,7 +319,7 @@ impl RuntimeService {
             let result = result?;
             Self::consume_attempt(&mut next, &events, &result, &self.state.runtime.files)?;
             let logs = Self::take_step_logs(&mut next.runtime)?;
-            self.store.commit_with_logs(
+            self.store.commit_with_logs_validated(
                 &serde_json::to_value(&next).map_err(|e| e.to_string())?,
                 Some(&result["journal"]),
                 &logs,

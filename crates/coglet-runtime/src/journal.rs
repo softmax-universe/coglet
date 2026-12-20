@@ -574,13 +574,38 @@ impl DurableStore {
         record: Option<&Value>,
         delta: &crate::log_stream::Delta,
     ) -> Result<()> {
+        self.commit_with_logs_inner(state, record, delta, true)
+    }
+
+    /// Commit a step whose record was already fully validated by the runtime
+    /// step builder. Keeping this narrow fast path internal avoids validating
+    /// the same large record twice while retaining validation for every other
+    /// journal caller.
+    pub(crate) fn commit_with_logs_validated(
+        &mut self,
+        state: &Value,
+        record: Option<&Value>,
+        delta: &crate::log_stream::Delta,
+    ) -> Result<()> {
+        self.commit_with_logs_inner(state, record, delta, false)
+    }
+
+    fn commit_with_logs_inner(
+        &mut self,
+        state: &Value,
+        record: Option<&Value>,
+        delta: &crate::log_stream::Delta,
+        validate: bool,
+    ) -> Result<()> {
         self.require_writer()?;
         #[cfg(test)]
         if let Some(hook) = &mut self.before_commit {
             hook();
         }
-        if let Some(record) = record {
-            validate_record(record, crate::ContractProfile::from_setup(state)?)?;
+        if validate {
+            if let Some(record) = record {
+                validate_record(record, crate::ContractProfile::from_setup(state)?)?;
+            }
         }
         if !delta.is_empty() && record.is_none() {
             return Err("log stream delta requires a journal record".into());
