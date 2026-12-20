@@ -165,7 +165,7 @@ async fn health_projects_status_with_decimal_string_step_and_generation() {
     assert_eq!(t["connected"], true);
     assert_eq!(
         t["status"],
-        json!({"state":"running","step":"7","live_tree":true,"generation":"9","pending":2}),
+        json!({"state":"running","step":"7","live_tree":TREE,"generation":"9","pending":2}),
         "{t}"
     );
     assert!(t["status"]["step"].is_string() && t["status"]["generation"].is_string());
