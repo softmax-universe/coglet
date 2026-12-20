@@ -32,7 +32,7 @@ function build(ops) {
     const parent = at(doc, path.slice(0, -1));
     const last = path[path.length - 1];
     if (op === 'set') parent[last] = resolve(doc, value);
-    else if (op === 'append') parent.push(resolve(doc, value));
+    else if (op === 'append') parent[last].push(resolve(doc, value));
     else if (op === 'delete') { if (Array.isArray(parent)) parent.splice(last, 1); else delete parent[last]; }
     else assert.fail(`unknown op ${op}`);
   }
