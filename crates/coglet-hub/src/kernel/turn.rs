@@ -32,7 +32,9 @@ impl Telemetry {
         if let Ok(mut all) = self.tokens.lock() {
             // Hard cap on tracked targets; existing targets always keep recording.
             if all.len() < 4096 || all.contains_key(target) {
-                all.entry(target.to_owned()).or_default().record(now, tokens);
+                all.entry(target.to_owned())
+                    .or_default()
+                    .record(now, tokens);
             }
         }
     }
