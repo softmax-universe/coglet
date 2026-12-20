@@ -1,7 +1,0 @@
-100644 cacbb412ddc6a635f5b1d236118e4de305c0b6af 1	crates/coglet-runtime/src/lib.rs
-100644 fcd3b86ed26611b1810151e41c42ec38774774c1 2	crates/coglet-runtime/src/lib.rs
-100644 f28ba96a721f79ac5075d6eb8ddcc7a91356beeb 3	crates/coglet-runtime/src/lib.rs
-
-Auto-merging crates/coglet-runtime/src/execution/mod.rs
-Auto-merging crates/coglet-runtime/src/lib.rs
-CONFLICT (content): Merge conflict in crates/coglet-runtime/src/lib.rs
