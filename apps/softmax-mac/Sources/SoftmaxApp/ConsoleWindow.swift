@@ -256,6 +256,8 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(ConsoleSchemeHandler(), forURLScheme: ConsoleSchemeHandler.scheme)
         config.websiteDataStore = .nonPersistent()
+        config.userContentController.addScriptMessageHandler(WeakInspectMessageHandler(self), contentWorld: .page,
+                                                              name: ConsoleInspectionBridge.handlerName)
 
         let wv = WKWebView(frame: NSRect(x: 0, y: 0, width: 1280, height: 820), configuration: config)
         wv.navigationDelegate = self
