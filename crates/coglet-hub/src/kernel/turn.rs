@@ -374,7 +374,24 @@ mod tests {
         assert!(ack < 250 && reply >= 2000 && ack <= reply && reply <= action);
         assert_eq!(m["prompt_tokens"], 37);
         assert_eq!(m["cached_tokens"], 12);
-        assert!(kernel.admit_turn(&target, id, submitted).unwrap().is_none());
+        // Provider usage feeds the rolling console rate exactly once per turn;
+        // a duplicate stage report and an unseen target stay honest.
+        assert_eq!(kernel.turns.tokens_per_min(&target), Some(37));
+        kernel
+            .turn_stages(
+                &target,
+                id,
+                Measurements {
+                    prompt_tokens: Some(1000),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(kernel.turns.tokens_per_min(&target), Some(37));
+        assert_eq!(kernel.turns.tokens_per_min("coglet:unseen"), None);
+        let process = kernel.turns.process_usage();
+        assert!(process["cpu_pct"].is_null() || process["cpu_pct"].as_f64().unwrap() >= 0.0);
+        assert!(admit_unchanged(&kernel, &target, id, submitted));
         let update = stream.try_recv().unwrap();
         assert_eq!(update["kind"], "turn.latency");
         assert_eq!(update["snapshot"]["rolling"]["prompt_tokens"]["p50"], 37);
