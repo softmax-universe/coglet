@@ -141,6 +141,172 @@ class CorpusParityTests(unittest.TestCase):
                     parse(raw)
 
 
+def nested(depth):
+    """A value whose own nesting adds `depth` container levels."""
+    value = 0
+    for _ in range(depth):
+        value = [value]
+    return value
+
+
+class SchemaBoundaryTests(unittest.TestCase):
+    def assertRefused(self, d, message):
+        with self.assertRaises(ValueError) as c:
+            validate(d)
+        self.assertIn(message, str(c.exception))
+
+    def extra_node(self, id_, kind='coglet'):
+        # Unowned filler node; only used for kinds without a physical-owner rule.
+        return {'id': id_, 'kind': kind, 'label': id_, 'children': [], 'position': {'x': 0, 'y': 0}}
+
+    def test_parse_refuses_duplicate_keys_at_any_level(self):
+        for raw in [b'{"schemaVersion":1,"schemaVersion":1}',
+                    b'{"a":{"b":1,"b":2}}',
+                    b'{"a":[{"b":1,"b":1}]}']:
+            with self.subTest(raw=raw), self.assertRaises(ValueError) as c:
+                parse(raw)
+            self.assertEqual(str(c.exception), 'duplicate JSON key')
+        text = json.dumps(demo())
+        dup = text[:-1] + ',"title":"again"}'
+        with self.assertRaises(ValueError) as c:
+            parse(dup.encode())
+        self.assertEqual(str(c.exception), 'duplicate JSON key')
+
+    def test_parse_max_bytes_exact_and_over_limit(self):
+        compact = json.dumps(demo(), separators=(',', ':')).encode()
+        self.assertLess(len(compact), 1_000_000)
+        exact = compact + b' ' * (1_000_000 - len(compact))
+        self.assertEqual(len(exact), 1_000_000)
+        self.assertEqual(parse(exact)['root'], 'world')
+        over = exact + b' '
+        self.assertEqual(len(over), 1_000_001)
+        with self.assertRaises(ValueError) as c:
+            parse(over)
+        self.assertEqual(str(c.exception), 'file exceeds 1,000,000 bytes')
+
+    def test_depth_limit_24_ok_25_refused(self):
+        # d['extra'] sits at depth 1; nested(n) puts its innermost scalar at depth n + 1.
+        d = demo()
+        d['extra'] = nested(23)
+        validate(d)
+        d = demo()
+        d['extra'] = nested(24)
+        self.assertRefused(d, 'document too deep')
+
+    def test_collection_size_limit_4000_ok_4001_refused(self):
+        d = demo()
+        d['extra'] = [0] * 4000
+        validate(d)
+        d['extra'] = [0] * 4001
+        self.assertRefused(d, 'collection too large')
+        d = demo()
+        d['extra'] = {str(i): 0 for i in range(4000)}
+        validate(d)
+        d['extra'] = {str(i): 0 for i in range(4001)}
+        self.assertRefused(d, 'collection too large')
+
+    def test_string_length_limit_4096_ok_4097_refused(self):
+        d = demo()
+        d['nodes'][0]['label'] = 'x' * 4096
+        validate(d)
+        d['nodes'][0]['label'] = 'x' * 4097
+        self.assertRefused(d, 'text exceeds 4096 characters')
+        d = demo()
+        d['extra'] = ['y' * 4097]
+        self.assertRefused(d, 'text exceeds 4096 characters')
+
+    def test_key_length_limit_128_ok_129_refused(self):
+        d = demo()
+        d['extra'] = {'k' * 128: 1}
+        validate(d)
+        d['extra'] = {'k' * 129: 1}
+        self.assertRefused(d, 'key too long')
+        d = demo()
+        d['nodes'][0]['state'] = {'k' * 129: 1}
+        self.assertRefused(d, 'key too long')
+
+    def test_node_cap_500_ok_501_refused(self):
+        d = demo()
+        # Assemblies need a parent, so hang filler assemblies off the world.
+        world = d['nodes'][0]
+        count = 500 - len(d['nodes'])
+        for i in range(count):
+            d['nodes'].append(self.extra_node(f'fill{i}', 'assembly'))
+            world['children'].append(f'fill{i}')
+        self.assertEqual(len(d['nodes']), 500)
+        validate(d)
+        d['nodes'].append(self.extra_node('fill-over', 'assembly'))
+        world['children'].append('fill-over')
+        self.assertEqual(len(d['nodes']), 501)
+        self.assertRefused(d, 'nodes: expected 1–500 entries')
+        d = demo()
+        d['nodes'] = []
+        self.assertRefused(d, 'nodes: expected 1–500 entries')
+
+    def test_edge_cap_1500_ok_1501_refused(self):
+        d = demo()
+        template = d['edges'][0]
+        d['edges'] = [dict(template, id=f'edge{i}') for i in range(1500)]
+        validate(d)
+        d['edges'].append(dict(template, id='edge-over'))
+        self.assertEqual(len(d['edges']), 1501)
+        self.assertRefused(d, 'edges: expected 0–1500 entries')
+        d = demo()
+        d['edges'] = []
+        validate(d)
+
+    def test_region_cap_100_ok_101_refused(self):
+        d = demo()
+        regions = [{'id': f'r{i}', 'node': 'world', 'x': 0, 'y': 0} for i in range(100)]
+        d['layout']['regions'] = regions
+        validate(d)
+        regions.append({'id': 'r-over', 'node': 'world', 'x': 0, 'y': 0})
+        self.assertRefused(d, 'layout.regions required, max 100')
+
+    def test_bool_is_not_accepted_where_int_or_number_required(self):
+        for change in [lambda d: d.update(schemaVersion=True),
+                       lambda d: d['presence'].update(limit=True),
+                       lambda d: d['nodes'][0]['position'].update(x=True),
+                       lambda d: d['nodes'][0]['position'].update(y=False),
+                       lambda d: d['layout']['regions'][0].update(x=True),
+                       lambda d: d['presence'].update(known=1)]:
+            d = demo()
+            change(d)
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                validate(d)
+        # Floats are numbers for coordinates but not for schemaVersion/limit.
+        d = demo()
+        d['nodes'][0]['position']['x'] = 1.5
+        validate(d)
+        for change in [lambda d: d.update(schemaVersion=1.0),
+                       lambda d: d['presence'].update(limit=4.0)]:
+            d = demo()
+            change(d)
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                validate(d)
+
+    def test_region_parent_missing_and_cycles(self):
+        d = demo()
+        d['layout']['regions'][1]['parent'] = 'nope'
+        self.assertRefused(d, 'region parent missing')
+        d = demo()
+        d['layout']['regions'][0]['parent'] = 'view-world'
+        self.assertRefused(d, 'region parent cycle')
+        d = demo()
+        d['layout']['regions'][0]['parent'] = 'view-factory'
+        self.assertRefused(d, 'region parent cycle')
+        d = demo()
+        d['layout']['regions'][0]['parent'] = None
+        validate(d)
+
+    def test_assembly_without_parent_refused(self):
+        d = demo()
+        d['nodes'].append(self.extra_node('orphan', 'assembly'))
+        self.assertRefused(d, 'assembly needs a parent')
+        d['nodes'][0]['children'].append('orphan')
+        validate(d)
+
+
 class ServerTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory(prefix='console-')
