@@ -15,7 +15,8 @@ from schema import MAX_BYTES, parse
 
 BASE = Path(__file__).resolve().parent
 ASSETS = {'/': ('index.html', 'text/html'), '/app.js': ('app.js', 'text/javascript'),
-          '/model.js': ('model.js', 'text/javascript'), '/style.css': ('style.css', 'text/css')}
+          '/model.js': ('model.js', 'text/javascript'), '/live_logic.js': ('live_logic.js', 'text/javascript'),
+          '/style.css': ('style.css', 'text/css')}
 
 
 def loopback_authority(value):
