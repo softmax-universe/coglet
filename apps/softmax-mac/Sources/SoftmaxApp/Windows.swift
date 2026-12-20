@@ -50,7 +50,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .general: "login startup appearance theme dock orb face text size updates version download install release"
         case .voice: "hotkey audio keyboard hold toggle push to talk input output sound volume cues"
         case .permissions: "privacy security microphone accessibility input monitoring screen recording consent"
-        case .connections: "hub router pairing account enrollment offline coglets runtime logs grants capabilities connected apps browser chromium chrome edge brave arc vivaldi extension allowed sites automation mcp"
+        case .connections: "hub router pairing account enrollment offline coglets runtime logs grants capabilities connected apps browser chromium chrome edge brave arc vivaldi extension allowed sites automation mcp adapters"
         }
     }
 }
@@ -383,6 +383,11 @@ struct SettingsView: View {
                 model.ptt.cancel(); model.recognizer.cancel()
                 Task { await model.runtime.restart() }
             }, registry: model.appControls, failure: model.appControlFailure)
+            AdvancedDisclosure(title: "External Adapters", pill: "Local",
+                id: "settings.connections.adapters_disclosure",
+                registry: model.appControls, failure: model.appControlFailure) {
+                ExternalAdaptersSettings(model: model)
+            }
             AdvancedDisclosure(title: "Local MCP servers", pill: model.mcpSettings.enabled ? "Active" : "Off",
                 tone: model.mcpSettings.enabled ? .good : .neutral, id: "settings.connections.mcp_disclosure",
                 registry: model.appControls, failure: model.appControlFailure) {

@@ -164,17 +164,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             wasListening = listening
             invalidateAppControlSnapshots()
         }
+        model.configureExternalAdapters()
         model.configureHub()
         model.routePermissions = { [weak self] in self?.showSettings(tab: .permissions) }
         model.routeConnections = { [weak self] in self?.showSettings(tab: .connections) }
-        restorePermissionSetup()
-        if model.state == .onboarding { showOnboarding() }
-        else {
-            model.configureTalk()
-            Task { @MainActor [weak self] in await self?.model.recoverPermissionsOnLaunch() }
+        if !model.headlessRoomHost {
+            restorePermissionSetup()
+            if model.state == .onboarding { showOnboarding() }
+            else {
+                model.configureTalk()
+                Task { @MainActor [weak self] in await self?.model.recoverPermissionsOnLaunch() }
+            }
+            if ProcessInfo.processInfo.arguments.contains("--show-face") { showFace() }
+            if !model.testing { prewarmFace() }
         }
-        if ProcessInfo.processInfo.arguments.contains("--show-face") { showFace() }
-        if !model.testing { prewarmFace() }
         #if SOFTMAX_TEST_HOST
         startWireProof()
         #endif
@@ -204,7 +207,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     #endif
 
     func applicationDidBecomeActive(_ notification: Notification) {
-        guard !model.runtime.isTerminating else { return }
+        guard !model.runtime.isTerminating, !model.headlessRoomHost else { return }
         model.refreshPermissions()
         model.realtimeVoice?.activity()
         if !model.testing && model.machine.state != .onboarding && model.permissions.canUseGlobalPushToTalk {
@@ -247,6 +250,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return runtimeTermination.request() == .terminateNow ? .terminateNow : .terminateLater
     }
     func applicationWillTerminate(_ notification: Notification) {
+        model.adapterHostSupervisor?.stopAll()
         model.mcpSettings.shutdown()
         model.runtime.beginTermination()
         browserSurfaceOwner.detach()
@@ -269,7 +273,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.overlayAdapter.dismissFromMenu()
     }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !model.testing && !flag { summonCoglet() }
+        if !model.testing && !model.headlessRoomHost && !flag { summonCoglet() }
         return true
     }
 
