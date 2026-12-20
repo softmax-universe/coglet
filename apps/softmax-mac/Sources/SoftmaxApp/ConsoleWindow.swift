@@ -249,6 +249,7 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
         win.makeKeyAndOrderFront(nil)
         onVisibilityChanged()
         pushSnapshot()
+        refreshPatchHistory()
     }
 
     private func ensureWindow() -> NSWindow {
