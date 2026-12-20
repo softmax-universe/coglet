@@ -256,6 +256,11 @@ class PathClassificationTests(unittest.TestCase):
             "tools/console/tests/test_live_corpus.py",
             ".github/workflows/docs.yml",
             "scripts/ci/ci_inputs.py",
+            # Console bundle-allowlist drift guard inputs.
+            "surfaces/observability-ui/index.mjs",
+            "surfaces/observability-ui/styles.css",
+            "apps/softmax-mac/project.yml",
+            "apps/softmax-mac/Sources/SoftmaxApp/ConsoleWindow.swift",
         ):
             with self.subTest(path=path):
                 self.assertTrue(ci_paths.needs_console_tests(["README.md", path]))
