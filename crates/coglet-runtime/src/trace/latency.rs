@@ -84,6 +84,14 @@ impl TurnLatency {
         slot.get_or_insert(ms);
         true
     }
+    /// True once a retained turn already holds a provider token sample, so a
+    /// caller can tell whether a later `stages` call is the first (winning) one.
+    pub fn has_prompt_tokens(&self, target: &str, id: &str) -> bool {
+        self.turns
+            .iter()
+            .find(|t| t.target == target && t.id == id)
+            .is_some_and(|t| t.measurements.prompt_tokens.is_some())
+    }
     /// Producer-sampled stages. Preflight starts AFTER any prior-turn drain;
     /// token counts come from provider usage, including an explicit zero cache hit.
     /// Missing/unsupported provider usage stays None. First samples win.
