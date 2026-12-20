@@ -307,8 +307,30 @@ async fn usage_tokens_per_min_is_null_until_a_provider_reports_prompt_tokens() {
     assert!(reported);
     let t = r.target0(&target).await;
     assert_eq!(t["usage"]["tokens_per_min"], 1234, "{t}");
-    // A different registered target never inherits another target's tokens.
-    let (kb, other) = coglet();
-    drop(kb);
-    assert!(r.kernel.turn_stages(&other, &id, Default::default()).is_ok());
+    // A turn that was never admitted records nothing (no token charge).
+    let other = coglet().1;
+    let unadmitted = r
+        .kernel
+        .turn_stages(
+            &other,
+            &id,
+            Measurements {
+                prompt_tokens: Some(99),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert!(!unadmitted);
+    // Re-reporting the same turn keeps the first sample (charged at most once).
+    r.kernel
+        .turn_stages(
+            &target,
+            &id,
+            Measurements {
+                prompt_tokens: Some(5000),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(r.target0(&target).await["usage"]["tokens_per_min"], 1234);
 }
