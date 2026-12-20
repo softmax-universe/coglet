@@ -22,7 +22,7 @@ for t in cmake ninja; do [ -x /tmp/.local/bin/$t ] || uv tool install $t >/dev/n
 CM=$(find /tmp/.local/share/uv/tools/cmake -path '*cmake/data/bin/cmake' -type f 2>/dev/null | head -1); NJ=/tmp/.local/share/uv/tools/ninja/bin/ninja
 [ -x /tmp/.local/bin/patchelf ] || uv tool install patchelf >/dev/null 2>&1
 for f in "$CM" "$NJ"; do /tmp/.local/bin/patchelf --set-interpreter $G/lib/ld-linux-x86-64.so.2 --set-rpath $G/lib:$Z/lib:$S/lib "$f" 2>/dev/null; done
-printf '#!/bin/sh\nexec %s "$@"\n' "$CM" > /tmp/w/cmake; printf '#!/bin/sh\nexec %s %s "$@"\n' "$L" "$NJ" > /tmp/w/ninja; chmod +x /tmp/w/cmake /tmp/w/ninja
+printf '#!/bin/sh\nexec %s "$@"\n' "$CM" > /tmp/w/cmake; printf '#!/bin/sh\nexec %s "$@"\n' "$NJ" > /tmp/w/ninja; chmod +x /tmp/w/cmake /tmp/w/ninja
 export PATH=/tmp/w:$PATH
 export CMAKE_GENERATOR=Ninja
 export CC=/tmp/w/cc CXX=/tmp/w/c++ AR=/tmp/w/ar
