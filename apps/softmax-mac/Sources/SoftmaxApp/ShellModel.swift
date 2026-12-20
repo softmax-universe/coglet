@@ -285,10 +285,12 @@ final class ShellModel: ObservableObject {
         faceHost.updateFromShell()
     }
     /// A router the user can actually converse through (companion domains are never gated on the bridge).
-    var hasWorkingRouter: Bool {
+    var hasWorkingRouter: Bool { hasWorkingRouter(hasCompanionPresence: faceHost.presenceBadge != nil) }
+    // FacePanelHost calls this during lazy construction, before faceHost is assigned.
+    func hasWorkingRouter(hasCompanionPresence: Bool) -> Bool {
         guard routerConnected else { return false }
         if hubConnection?.isLocalManaged == true, hubConnection?.conversationDestination == .remote, computerBridge != nil {
-            return computerBridgeRegistered || faceHost.presenceBadge != nil
+            return computerBridgeRegistered || hasCompanionPresence
         }
         return true
     }
