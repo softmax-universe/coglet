@@ -27,6 +27,7 @@ extension ShellModel {
             guard let self, !self.runtime.isTerminating,
                   self.hubConnection?.conversationDestination == destination else { return }
             self.computerBridge?.stop()
+            self.faceHost.updateFromShell()
             try? self.overlayAdapter.releaseExclusiveResource(owner: self.computerOverlayOwnerID, reason: .kill)
             if destination == .local {
                 await self.runtime.start()

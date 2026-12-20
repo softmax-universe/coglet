@@ -246,6 +246,39 @@ extension BearFaceRig {
             let x = cx + p.hx + sin(a) * 165, y = cy + p.hy - cos(a) * 165 + bob
             g.opacity = 0.9
             g.stroke(ellipse(x, y, 46, 11, a), with: .color(C.star), style: StrokeStyle(lineWidth: 7, lineCap: .round, lineJoin: .round))
+        case "headwrap":
+            // Injured (no working router): cream gauze wrapped across the forehead above the dazed eyes,
+            // with a first-aid cross plaster. Head-locked and clipped to the head silhouette.
+            var w = g
+            w.clip(to: ellipse(0, 0, 127, 113))
+            let gauze = Color(red: 0xF5 / 255.0, green: 0xED / 255.0, blue: 0xE0 / 255.0)
+            let gauzeHi = Color(red: 0xFF / 255.0, green: 0xFD / 255.0, blue: 0xF8 / 255.0)
+            let fold = Color(red: 0xD8 / 255.0, green: 0xCB / 255.0, blue: 0xB8 / 255.0)
+            var band = Path()
+            band.move(to: P(-140, -62)); band.addQuadCurve(to: P(140, -62), control: P(0, -92))
+            band.addLine(to: P(140, -34)); band.addQuadCurve(to: P(-140, -34), control: P(0, -62))
+            band.closeSubpath()
+            w.fill(band, with: .color(gauze))
+            var hi = Path()
+            hi.move(to: P(-140, -84)); hi.addQuadCurve(to: P(140, -84), control: P(0, -112))
+            hi.addLine(to: P(140, -60)); hi.addQuadCurve(to: P(-140, -60), control: P(0, -88))
+            hi.closeSubpath()
+            w.fill(hi, with: .color(gauzeHi))
+            for i in 0..<7 {
+                let x = -105 + Double(i) * 35
+                stroke(w, 2, fold) { $0.move(to: P(x - 9, -80 + abs(x) * 0.04)); $0.addLine(to: P(x + 9, -36 + abs(x) * 0.02)) }
+            }
+            stroke(w, 2, fold) { $0.move(to: P(-140, -62)); $0.addQuadCurve(to: P(140, -62), control: P(0, -92)) }
+            stroke(w, 2, fold) { $0.move(to: P(-140, -34)); $0.addQuadCurve(to: P(140, -34), control: P(0, -62)) }
+            // First-aid plaster with a red cross, slightly rotated.
+            var pl = w
+            pl.translateBy(x: 38, y: -60); pl.rotate(by: .radians(0.2))
+            let patch = Path(roundedRect: CGRect(x: -17, y: -13, width: 34, height: 26), cornerRadius: 6)
+            pl.fill(patch, with: .color(Color(red: 1, green: 0xF5 / 255.0, blue: 0xEC / 255.0)))
+            pl.stroke(patch, with: .color(fold), lineWidth: 1.5)
+            let red = Color(red: 0xE8 / 255.0, green: 0x48 / 255.0, blue: 0x55 / 255.0)
+            pl.fill(Path(CGRect(x: -3, y: -9, width: 6, height: 18)), with: .color(red))
+            pl.fill(Path(CGRect(x: -9, y: -3, width: 18, height: 6)), with: .color(red))
         case "tongueout":
             // Tongue flopped out of the corner of the mouth, swinging from its root.
             let a = 0.22 * sin(p.time * 2 * .pi / 2)

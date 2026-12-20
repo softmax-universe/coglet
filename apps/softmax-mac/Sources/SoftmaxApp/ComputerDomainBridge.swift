@@ -11,6 +11,8 @@ final class ComputerDomainBridge: @unchecked Sendable {
     private var epoch: UInt64 = 0
     private var worker: Task<Void, Never>?
     private let handler: Handler
+    /// Fires `true` once the hub acks `registered` and `false` on disconnect/stop. May fire off the main actor.
+    var onConnectionChange: (@Sendable (Bool) -> Void)?
     init(handler: @escaping Handler) { self.handler = handler }
     func start(root: URL, device: String) {
         stop()
@@ -31,11 +33,15 @@ final class ComputerDomainBridge: @unchecked Sendable {
         lock.lock(); epoch &+= 1; let fd = descriptor; descriptor = -1; lock.unlock()
         if fd >= 0 { shutdown(fd, SHUT_RDWR) }
         worker?.cancel(); worker = nil
+        onConnectionChange?(false)
     }
     private func current(_ ticket: UInt64) -> Bool { lock.lock(); defer { lock.unlock() }; return epoch == ticket }
     private func disconnect(_ ticket: UInt64) {
-        lock.lock(); defer { lock.unlock() }
-        if epoch == ticket { descriptor = -1 }
+        lock.lock()
+        let owned = epoch == ticket
+        if owned { descriptor = -1 }
+        lock.unlock()
+        if owned { onConnectionChange?(false) }
     }
     private func install(_ fd: Int32, ticket: UInt64) -> Bool {
         lock.lock(); defer { lock.unlock() }
@@ -72,6 +78,7 @@ final class ComputerDomainBridge: @unchecked Sendable {
                         "match_rules": [], "catalog": Self.catalog], fd: fd)
         let ack = try Self.read(fd: fd)
         guard ack["kind"] as? String == "registered", ack["domain"] as? String == "computer" else { throw WireError.invalid }
+        if current(ticket) { onConnectionChange?(true) }
         while current(ticket), !Task.isCancelled {
             let call = try Self.read(fd: fd)
             guard call["kind"] as? String == "tool_call", let id = call["id"] as? String,

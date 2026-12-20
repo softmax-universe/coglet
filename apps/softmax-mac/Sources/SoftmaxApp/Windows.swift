@@ -381,7 +381,7 @@ struct SettingsView: View {
                 #endif
                 model.mcpSettings.shutdown()
                 model.ptt.cancel(); model.recognizer.cancel()
-                Task { await model.runtime.restart() }
+                Task { await model.runtime.restart(); model.faceHost.updateFromShell() }
             }, registry: model.appControls, failure: model.appControlFailure)
             AdvancedDisclosure(title: "Local MCP servers", pill: model.mcpSettings.enabled ? "Active" : "Off",
                 tone: model.mcpSettings.enabled ? .good : .neutral, id: "settings.connections.mcp_disclosure",

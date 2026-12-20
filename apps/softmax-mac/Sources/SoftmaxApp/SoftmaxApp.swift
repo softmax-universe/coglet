@@ -745,7 +745,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     },
                     presentationFixtureEnabled: presentationEnabled,
                     faceState: self.model.faceHost.driver.state.label,
-                    faceLevel: BabybearPresentation(driver: self.model.faceHost.driver).level,
+                    faceLevel: BabybearPresentation(driver: self.model.faceHost.driver, routerInjured: self.model.faceHost.routerInjured).level,
                     faceStatus: self.model.faceHost.voiceStatus,
                     snapshot: try? Data(CogletTypes.CBORCodec.encodeProfile(self.appSnapshot())),
                     unqualifiedModal: self.hasUnqualifiedAppModal)
