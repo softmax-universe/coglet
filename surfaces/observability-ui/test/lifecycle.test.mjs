@@ -121,6 +121,11 @@ class StubElement extends StubNode {
     return null;
   }
   _matches(sel) {
+    const attr = /^\[data-([a-z-]+)="([^"]*)"\]$/.exec(sel);
+    if (attr) {
+      const key = attr[1].replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+      return this.dataset[key] === attr[2];
+    }
     if (sel.startsWith('.')) return this.classList.contains(sel.slice(1));
     return this.localName === sel.toLowerCase();
   }
