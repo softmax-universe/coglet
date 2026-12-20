@@ -7,16 +7,43 @@ use std::time::Instant;
 pub(super) struct Telemetry {
     pub(super) latency: Mutex<TurnLatency>,
     events: tokio::sync::broadcast::Sender<Value>,
+    /// Provider-reported tokens per target (console `usage`), on a private
+    /// monotonic clock that starts with this router process.
+    tokens: Mutex<std::collections::BTreeMap<String, usage::TokenWindow>>,
+    started: Instant,
 }
 impl Default for Telemetry {
     fn default() -> Self {
         Self {
             latency: Mutex::new(TurnLatency::default()),
             events: tokio::sync::broadcast::channel(128).0,
+            tokens: Mutex::new(Default::default()),
+            started: Instant::now(),
         }
     }
 }
 impl Telemetry {
+    pub(super) fn record_tokens(&self, target: &str, tokens: u64) {
+        let now = self.started.elapsed();
+        if let Ok(mut all) = self.tokens.lock() {
+            // Bounded by the console allowlist plus registered coglets.
+            if all.len() < 4096 || all.contains_key(target) {
+                all.entry(target.to_owned()).or_default().record(now, tokens);
+            }
+        }
+    }
+    /// `None` when this process never saw provider usage for the target.
+    pub(super) fn tokens_per_min(&self, target: &str) -> Option<u64> {
+        let now = self.started.elapsed();
+        self.tokens
+            .lock()
+            .ok()?
+            .get_mut(target)
+            .and_then(|w| w.per_minute(now, true))
+    }
+    pub(super) fn elapsed(&self) -> std::time::Duration {
+        self.started.elapsed()
+    }
     pub(super) fn admit(
         &self,
         target: &str,
