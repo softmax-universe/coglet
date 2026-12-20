@@ -9,7 +9,7 @@ import secrets
 import stat
 import subprocess
 import tempfile
-from live import strict
+from schema import strict
 
 
 class Tail:
