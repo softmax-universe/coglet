@@ -31,7 +31,7 @@ pub struct HostedDispatch {
 /// It is a valid `surface-id` so retained state validates under the ordinary
 /// recovery rules, but it is derived from the coglet and carries no authority.
 /// `SurfaceBinding::new` refuses this exact id for the coglet it is derived
-/// from (see `refuse_hosted_surface`), so no adapter session can ever carry it and
+/// from (see `is_hosted_surface`), so no adapter session can ever carry it and
 /// hosted dispatches/receipts cannot be claimed through the surface path.
 /// `check_receipt_link` compares the authenticated session surface, which is
 /// not attacker-controlled.
@@ -47,13 +47,15 @@ fn hosted_surface(coglet: &str) -> String {
     )
 }
 
-/// Keep the hosted and surface authority paths disjoint: refuse a surface id
-/// equal to the derived hosted identity of any permitted coglet.
-pub(crate) fn refuse_hosted_surface(surface: &str, coglets: &[String]) -> Result<()> {
-    match coglets.iter().any(|c| hosted_surface(c) == surface) {
-        true => Err("permission_denied: surface id reserved for hosted delivery".into()),
-        false => Ok(()),
-    }
+/// True when `surface` is the derived hosted identity of any coglet in
+/// `coglets`. Used to keep the hosted and surface authority paths disjoint.
+pub(crate) fn is_hosted_surface<'a>(
+    surface: &str,
+    coglets: impl IntoIterator<Item = &'a String>,
+) -> bool {
+    coglets
+        .into_iter()
+        .any(|coglet| hosted_surface(coglet) == surface)
 }
 
 impl RuntimeService {
