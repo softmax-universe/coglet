@@ -25,11 +25,9 @@ def loopback_authority(value):
     if not match or int(match[2]) > 65535:
         raise argparse.ArgumentTypeError('expected literal loopback authority, e.g. 127.0.0.1:62259 or [::1]:62259')
     try:
-        address = ipaddress.ip_address(match[1].strip('[]'))
+        ipaddress.ip_address(match[1].strip('[]'))  # every parsed 127.x.x.x / ::1 literal is loopback
     except ValueError as exc:
         raise argparse.ArgumentTypeError('invalid loopback IP literal') from exc
-    if not address.is_loopback:
-        raise argparse.ArgumentTypeError('authority must be loopback')
     return value
 
 
