@@ -94,8 +94,7 @@ fn runtime_service_opens_from_an_in_memory_store() {
     let setup = setup();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("state.wal");
-    let service =
-        RuntimeService::open_with_store(&MemoryStore::new(), &path, &setup, 32).unwrap();
+    let service = RuntimeService::open_with_store(&MemoryStore::new(), &path, &setup, 32).unwrap();
     assert_eq!(service.queued(), 0);
     drop(service);
     // The service committed its bootstrap frame, so the WAL reopens as ordinary.
