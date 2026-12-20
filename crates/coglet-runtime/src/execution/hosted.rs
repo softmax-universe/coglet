@@ -126,18 +126,26 @@ impl RuntimeService {
         engine: &mut impl Engine,
     ) -> Result<Option<Value>> {
         self.require_deliverable()?;
-        // Grants only ever narrow: a step may be granted a catalog action
-        // (which still must pass `take_dispatches`) or a read/event of the
-        // catalog, plus the already-frozen built-in capability names the
-        // manifest itself requires. Anything else is a widening and refused.
+        // Calibrated Work needs joined native execution; direct delivery never
+        // borrows its permit.
+        self.refuse_unjoined_work()?;
+        // Grants only ever narrow. Every grant must be a capability the
+        // manifest itself requires. A catalog operation the manifest did not
+        // require is refused, and so is any reserved runtime or private-store
+        // name, so the host can never widen what the guest may emit.
         let required = self.state.runtime.manifest["required_capabilities"]
             .as_array()
             .ok_or("missing required_capabilities")?;
         for grant in context["grants"].as_array().ok_or("missing grants")? {
             let name = grant.as_str().ok_or("invalid grant")?;
-            if !required.iter().any(|r| r == grant) && !self.catalog.is_extension_operation(name) {
+            if name.starts_with("runtime.")
+                || name == "action.outcome"
+                || name == "llm.reply"
+                || crate::catalog::private_kind(name)
+                || !required.iter().any(|r| r == grant)
+            {
                 return Err(format!(
-                    "permission_denied: hosted step grant {name} is outside the manifest and catalog"
+                    "permission_denied: hosted step grant {name} is outside the manifest's required capabilities"
                 ));
             }
         }
