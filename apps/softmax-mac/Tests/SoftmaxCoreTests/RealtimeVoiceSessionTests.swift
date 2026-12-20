@@ -389,4 +389,76 @@ import FoundationNetworking
         XCTAssertEqual(chunks, all); XCTAssertEqual(all.count, 3200)
         XCTAssertEqual(RealtimePCMEncoder.decode(all).flatMap(\.samples).count, 1600)
     }
+
+    // MARK: Transcription-only mode
+
+    private func readyTranscriptionSession(_ h: SessionSocketHarness) async -> RealtimeVoiceSession {
+        let voice = session(h)
+        voice.transcriptionOnly = true
+        voice.begin(operation: 1); await settle(h)
+        h.receive?("{\"type\":\"session.updated\"}")
+        return voice
+    }
+    func testTranscriptionOnlyDeliversTranscriptWithoutResponse() async {
+        let h = SessionSocketHarness()
+        let voice = await readyTranscriptionSession(h)
+        var transcripts: [(String, UInt64)] = []
+        voice.onTranscript = { transcripts.append(($0, $1)) }
+        var finished = 0
+        voice.onTurnFinished = { finished += 1 }
+        voice.submit(utterance())
+        XCTAssertEqual(h.socket.types.filter { $0 == "input_audio_buffer.commit" }.count, 1)
+        XCTAssertFalse(h.socket.types.contains("response.create"))
+        h.receive?("{\"type\":\"conversation.item.input_audio_transcription.completed\",\"transcript\":\"hello there\"}")
+        XCTAssertEqual(transcripts.count, 1)
+        XCTAssertEqual(transcripts.first?.0, "hello there")
+        XCTAssertEqual(transcripts.first?.1, 1)
+        XCTAssertFalse(voice.isTurnActive)
+        XCTAssertEqual(finished, 0, "transcription-only turns finish through onTranscript")
+        voice.close()
+    }
+    func testTranscriptionOnlyCommittedTurnFallsBackLocallyWhenSocketDrops() async {
+        let h = SessionSocketHarness()
+        let voice = await readyTranscriptionSession(h)
+        var fallbacks = 0, closed = 0
+        voice.onFallback = { _ in fallbacks += 1 }
+        voice.onSocketClosed = { closed += 1 }
+        voice.submit(utterance())
+        h.disconnected?()
+        XCTAssertEqual(fallbacks, 1, "a transcript-only commit has no side effects and may retry locally")
+        XCTAssertEqual(closed, 1)
+        XCTAssertEqual(voice.route, .localMac)
+    }
+    func testIdleWarmSocketRetiresQuietlyWithoutRouteFallback() async {
+        let h = SessionSocketHarness()
+        let voice = session(h)
+        voice.transcriptionOnly = true
+        var closed = 0, routes = 0
+        voice.onSocketClosed = { closed += 1 }
+        voice.onRoute = { _, _ in routes += 1 }
+        voice.warm(); await settle(h)
+        h.receive?("{\"type\":\"session.updated\"}")
+        XCTAssertTrue(voice.isReady)
+        routes = 0
+        h.disconnected?()
+        XCTAssertEqual(closed, 1)
+        XCTAssertEqual(routes, 0, "an idle warm socket closing is not a failover")
+        XCTAssertFalse(voice.isReady)
+    }
+    func testCancelTurnKeepsWarmSocketForShortTapsButRetiresSubmittedTurns() async {
+        let h = SessionSocketHarness()
+        let voice = await readyTranscriptionSession(h)
+        var closed = 0
+        voice.onSocketClosed = { closed += 1 }
+        voice.cancelTurn()
+        XCTAssertFalse(voice.isTurnActive)
+        XCTAssertFalse(h.socket.closed, "a short tap that uploaded nothing keeps the warm socket")
+        XCTAssertEqual(closed, 0)
+        voice.begin(operation: 2)
+        voice.submit(utterance(2))
+        voice.cancelTurn()
+        XCTAssertTrue(h.socket.closed, "a submitted turn is retired")
+        XCTAssertEqual(closed, 1)
+        XCTAssertFalse(voice.isReady)
+    }
 }

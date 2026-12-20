@@ -249,4 +249,69 @@ final class SpeechSessionProviderTests: XCTestCase, @unchecked Sendable {
 
         XCTAssertTrue(FaceWorkBridge.spoken(status: "failed", value: ["code": "x", "message": "app closed"]).contains("app closed"))
     }
+
+    // MARK: Transcription-only streaming ASR
+
+    func testOpenAITranscriptionOnlyConfiguresCommitsAndPadsShortTurns() async {
+        let socket = FakeSocket()
+        let t = OpenAIRealtimeTransport(session: session, ids: ids(), transcriptionOnly: true)
+        t.attach(socket, instructions: "ignored", voice: nil, transcriptionModel: "gpt-4o-transcribe")
+        let update = socket.sent[0]["session"] as? [String: Any]
+        XCTAssertEqual(update?["type"] as? String, "transcription")
+        XCTAssertNil(update?["instructions"])
+        let input = ((update?["audio"] as? [String: Any])?["input"]) as? [String: Any]
+        XCTAssertEqual((input?["transcription"] as? [String: Any])?["model"] as? String, "gpt-4o-transcribe")
+        _ = t.beginTurn(positionMs: 0)
+        t.appendAudio(Data(count: 1000))
+        t.commitTurn()
+        XCTAssertEqual(socket.types.suffix(3), ["input_audio_buffer.append", "input_audio_buffer.append", "input_audio_buffer.commit"])
+        XCTAssertFalse(socket.types.contains("response.create"))
+        let appended = socket.sent.filter { $0["type"] as? String == "input_audio_buffer.append" }
+            .compactMap { ($0["audio"] as? String).flatMap { Data(base64Encoded: $0) }?.count }
+        XCTAssertEqual(appended.reduce(0, +), 4800, "sub-100 ms turns are padded to the provider minimum")
+
+        let done = t.receive(json(["type": "conversation.item.input_audio_transcription.completed", "transcript": "clear history"]))
+        XCTAssertEqual(done.completedTranscript, "clear history")
+        XCTAssertFalse(done.outputFinished)
+        let failed = t.receive(json(["type": "conversation.item.input_audio_transcription.failed"]))
+        XCTAssertTrue(failed.failed)
+    }
+
+    func testGeminiTranscriptionOnlyKeepsSubwordDeltasAndFinalizesOnTurnComplete() async {
+        let socket = FakeSocket()
+        let t = GeminiLiveTransport(session: session, ids: ids(), transcriptionOnly: true)
+        t.attach(socket, model: "gemini-transcribe-live-1", instructions: "ignored")
+        let setup = socket.sent[0]["setup"] as? [String: Any]
+        XCTAssertEqual(setup?["model"] as? String, "models/gemini-transcribe-live-1")
+        XCTAssertNotNil(setup?["inputAudioTranscription"])
+        _ = t.beginTurn(positionMs: 0)
+        XCTAssertEqual(socket.sent.count, 1, "no frames before the first audio upload")
+        XCTAssertFalse(t.activityOpen)
+        t.appendAudio(Data(count: 640))
+        XCTAssertTrue(t.activityOpen)
+        XCTAssertNotNil((socket.sent[1]["realtimeInput"] as? [String: Any])?["activityStart"])
+        for piece in ["Clear", " hist", "ory"] {
+            _ = t.receive(json(["serverContent": ["inputTranscription": ["text": piece]]]))
+        }
+        let gen = t.receive(json(["serverContent": ["generationComplete": true]]))
+        XCTAssertNil(gen.completedTranscript, "generationComplete never finalizes")
+        let done = t.receive(json(["serverContent": ["turnComplete": true]]))
+        XCTAssertEqual(done.completedTranscript, "Clear history")
+        XCTAssertFalse(done.outputFinished)
+        t.commitTurn()
+        XCTAssertNotNil((socket.sent.last?["realtimeInput"] as? [String: Any])?["activityEnd"])
+    }
+
+    func testTokenReceiptAcceptsTranscriptionIntentAndGeminiV1beta() async throws {
+        let now = Date(timeIntervalSince1970: 1000)
+        func receipt(_ url: String, _ route: String) -> [String: Any] {
+            ["route": route, "token": "ephemeral", "expires_at": 1100, "model": "m", "url": url]
+        }
+        XCTAssertNoThrow(try RealtimeTokenReceipt.decode(receipt("wss://api.openai.com/v1/realtime?intent=transcription", "openai_realtime"), route: .openaiRealtime, now: now))
+        XCTAssertThrowsError(try RealtimeTokenReceipt.decode(receipt("wss://api.openai.com/v1/realtime?intent=transcription&x=1", "openai_realtime"), route: .openaiRealtime, now: now))
+        for version in ["v1alpha", "v1beta"] {
+            let url = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.\(version).GenerativeService.BidiGenerateContentConstrained"
+            XCTAssertNoThrow(try RealtimeTokenReceipt.decode(receipt(url, "gemini_live"), route: .geminiLive, now: now))
+        }
+    }
 }
