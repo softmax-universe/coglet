@@ -58,7 +58,9 @@ impl Kernel {
                         }
                     }
                 }
-                targets.push(json!({"coglet":target,"device":registration.device,"connected":connected,"events":events,"status":status,"turn_latency":s.turns.snapshot(target)?}));
+                targets.push(json!({"coglet":target,"device":registration.device,"connected":connected,"events":events,"status":status,"turn_latency":s.turns.snapshot(target)?,
+                    // Provider-reported tokens in the trailing minute; null = never observed.
+                    "usage":{"tokens_per_min":s.turns.tokens_per_min(target)}}));
             }
             let cogent = format!("hub:{}",s.hub);
             // Failure is unknown, never an empty/absent presence claim.
