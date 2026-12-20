@@ -319,11 +319,14 @@ impl RuntimeService {
             let result = result?;
             Self::consume_attempt(&mut next, &events, &result, &self.state.runtime.files)?;
             let logs = Self::take_step_logs(&mut next.runtime)?;
-            self.store.commit_with_logs_validated(
-                &serde_json::to_value(&next).map_err(|e| e.to_string())?,
-                Some(&result["journal"]),
-                &logs,
-            )?;
+            let state = serde_json::to_value(&next).map_err(|e| e.to_string())?;
+            if crate::hash_upgrade::database_version(&inputs["version"]) {
+                // Replay-shaped inputs adopt a supplied projection rather than
+                // a record validated by the ordinary step builder.
+                self.store.commit_with_logs(&state, Some(&result["journal"]), &logs)?;
+            } else {
+                self.store.commit_with_logs_validated(&state, Some(&result["journal"]), &logs)?;
+            }
             Ok(result)
         })();
         if committed.is_err() {
