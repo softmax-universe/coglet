@@ -98,7 +98,7 @@ def make_server(topology, port=8765, allow_hosts=(), live_export=None, coglet_cl
             try:
                 self.connection.settimeout(5)
                 request = strict(self.rfile.read(int(lengths[0])))
-                if not isinstance(request,dict) or set(request)!={'target','from_offset'}:
+                if set(request)!={'target','from_offset'}:
                     raise ValueError('Invalid tail request')
                 with lock:
                     snapshot=live.snapshot()

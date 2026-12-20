@@ -22,8 +22,8 @@ function fit() {
   if(!regions.length)return;
   const left=Math.min(...regions.map(r=>r.x)), top=Math.min(...regions.map(r=>r.y));
   const right=Math.max(...regions.map(r=>r.x+W)),bottom=Math.max(...regions.map(r=>r.y+H));
-  zoom=Math.min(1,(viewport.clientWidth-45)/(right-left),(viewport.clientHeight-45)/(bottom-top));
-  zoom=Math.max(.08,zoom);pan={x:(viewport.clientWidth-(right-left)*zoom)/2-left*zoom,y:(viewport.clientHeight-(bottom-top)*zoom)/2-top*zoom};transform();
+  zoom=Math.max(.08,Math.min(1,(viewport.clientWidth-45)/(right-left),(viewport.clientHeight-45)/(bottom-top)));
+  pan={x:(viewport.clientWidth-(right-left)*zoom)/2-left*zoom,y:(viewport.clientHeight-(bottom-top)*zoom)/2-top*zoom};transform();
 }
 function scaleAt(factor,x=viewport.clientWidth/2,y=viewport.clientHeight/2) {
   const next=Math.max(.08,Math.min(2.5,zoom*factor)),ratio=next/zoom;

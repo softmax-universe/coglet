@@ -45,7 +45,7 @@ class LiveExport:
             raise ValueError('Invalid producer session')
         nodes: list[dict] = [dict(id='world', kind='world', label='Live router', children=[], position=dict(x=0,y=0))]
         devices, seen, events = {}, set(), []
-        for i, target in enumerate(targets):
+        for target in targets:
             coglet, device = target.get('coglet'), target.get('device')
             if not isinstance(coglet, str) or not COGLET.fullmatch(coglet) or coglet in seen or not isinstance(device, str) or not ID.fullmatch(device) or type(target.get('connected')) is not bool:
                 raise ValueError('Invalid target identity/binding')
@@ -59,9 +59,8 @@ class LiveExport:
             host['children'].append(coglet)
             state = target.get('status')
             state = state if isinstance(state,dict) else None
-            lifecycle = state.get('state') if state else None
             slot = len(host['children'])-1
-            nodes.append(dict(id=coglet,kind='coglet',label=coglet[7:19],children=[],position=dict(x=30+210*(slot%3),y=45+130*(slot//3)),status=lifecycle if lifecycle in ('running','stopped') else 'unknown',connection='connected' if target['connected'] else 'disconnected',state=state or 'unknown: fresh health not available',logs='Not requested: use Read log tail (explicit authorized observation)',metrics={}))
+            nodes.append(dict(id=coglet,kind='coglet',label=coglet[7:19],children=[],position=dict(x=30+210*(slot%3),y=45+130*(slot//3)),status=state['state'] if state and state.get('state') in ('running','stopped') else 'unknown',connection='connected' if target['connected'] else 'disconnected',state=state or 'unknown: fresh health not available',logs='Not requested: use Read log tail (explicit authorized observation)',metrics={}))
             observed = target.get('events')
             if not isinstance(observed,list) or len(observed)>64:
                 raise ValueError('Invalid event bound')
