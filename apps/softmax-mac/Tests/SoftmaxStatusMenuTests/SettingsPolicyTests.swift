@@ -71,6 +71,25 @@ final class SettingsPolicyTests: XCTestCase {
     }
 
     @MainActor
+    func testUITestingIgnoresHeadlessPreferenceAndNeverDiscoversAdapters() async {
+        let defaults = UserDefaults.standard
+        let old = defaults.object(forKey: "headlessRoomHost")
+        defer {
+            if let old { defaults.set(old, forKey: "headlessRoomHost") }
+            else { defaults.removeObject(forKey: "headlessRoomHost") }
+        }
+        defaults.set(true, forKey: "headlessRoomHost")
+        let model = ShellModel(testing: true)
+        XCTAssertFalse(model.headlessRoomHost)
+        XCTAssertNil(model.adapterHostSupervisor)
+        model.configureExternalAdapters()
+        XCTAssertNil(model.adapterHostSupervisor)
+        model.configureHub()
+        model.configureTalk()
+        XCTAssertEqual(model.runtime.state, .stopped)
+    }
+
+    @MainActor
     func testMountedLocalOnlyControlsRefuseEvenAuthorizedGuestEffects() throws {
         let registry = ControlRegistry(revision: 0, interactionAllowed: { _ in true }) { _ in "privacy" }
         var effects = 0
