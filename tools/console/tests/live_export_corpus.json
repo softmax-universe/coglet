@@ -1,0 +1,1283 @@
+{
+ "description": "Shared console.json live-export contract corpus. Driven by tools/console/tests/test_live_corpus.py (LiveExport.snapshot over a private temp file, time.time patched to `now`) and surfaces/observability-ui/test/console-adapter-corpus.test.mjs (consoleToSnapshot with opts.nowSec = `now`). `valid` and `invalid` cases are built from `base` by applying `ops` and MUST get the same decision from both consumers. Ops: set/delete/append over `path` (ints index lists). Values: {\"$now\": d} = now+d; {\"$targets\": n} = n distinct valid targets sharing one device; {\"$events\": n} = n valid events for the first target; {\"$clone\": path} = deep copy of the node at path. `known_divergence` cases record where the consumers legitimately differ today: `python` and `js` give each side's actual decision and `reason` says why; both are asserted so a drift in either direction fails. `raw` cases are exact JSON texts (`$NOW` substituted) the Python reader parses from disk; the JS side JSON.parses them as a host would. Freshness window: Python accepts -2 <= now-published_at <= 8; JS accepts published_at-now <= 2 and now-published_at <= 8: the same closed integer window [-2, 8] (the two differ only for fractional host clocks, see freshness_fractional_now).",
+ "now": 1800000000,
+ "base": {
+  "version": 1,
+  "published_at": {
+   "$now": 0
+  },
+  "session": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+  "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "targets": [
+   {
+    "coglet": "coglet:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "device": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "connected": true,
+    "events": []
+   }
+  ]
+ },
+ "valid": [
+  {
+   "name": "baseline",
+   "ops": []
+  },
+  {
+   "name": "fresh-oldest-edge-8s-stale",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "published_at"
+     ],
+     "value": {
+      "$now": -8
+     }
+    }
+   ]
+  },
+  {
+   "name": "fresh-newest-edge-2s-future",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "published_at"
+     ],
+     "value": {
+      "$now": 2
+     }
+    }
+   ]
+  },
+  {
+   "name": "sixteen-targets",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "targets"
+     ],
+     "value": {
+      "$targets": 16
+     }
+    }
+   ]
+  },
+  {
+   "name": "two-targets-share-one-device",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "targets"
+     ],
+     "value": {
+      "$targets": 2
+     }
+    }
+   ]
+  },
+  {
+   "name": "disconnected-target",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "targets",
+      0,
+      "connected"
+     ],
+     "value": false
+    }
+   ]
+  },
+  {
+   "name": "status-running",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "targets",
+      0,
+      "status"
+     ],
+     "value": {
+      "state": "running",
+      "step": "3"
+     }
+    }
+   ]
+  },
+  {
+   "name": "status-null",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "targets",
+      0,
+      "status"
+     ],
+     "value": null
+    }
+   ]
+  },
+  {
+   "name": "unknown-top-level-key-ignored",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "extra"
+     ],
+     "value": 1
+    }
+   ]
+  },
+  {
+   "name": "presence-null",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "presence"
+     ],
+     "value": null
+    }
+   ]
+  },
+  {
+   "name": "target-with-valid-event",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "targets",
+      0,
+      "events"
+     ],
+     "value": [
+      {
+       "source": "surface:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+       "target": "coglet:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+       "seq": "1",
+       "kind": "k",
+       "correlation_id": "11111111111111111111111111111111"
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "invalid": [
+  {
+   "name": "stale-9s",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "published_at"
+     ],
+     "value": {
+      "$now": -9
+     }
+    }
+   ]
+  },
+  {
+   "name": "future-3s",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "published_at"
+     ],
+     "value": {
+      "$now": 3
+     }
+    }
+   ]
+  },
+  {
+   "name": "published-at-missing",
+   "ops": [
+    {
+     "op": "delete",
+     "path": [
+      "published_at"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "published-at-string",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "published_at"
+     ],
+     "value": "1800000000"
+    }
+   ]
+  },
+  {
+   "name": "published-at-null",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "published_at"
+     ],
+     "value": null
+    }
+   ]
+  },
+  {
+   "name": "published-at-bool",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "published_at"
+     ],
+     "value": true
+    }
+   ]
+  },
+  {
+   "name": "published-at-fractional",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "published_at"
+     ],
+     "value": {
+      "$now": 0.5
+     }
+    }
+   ]
+  },
+  {
+   "name": "version-2",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "version"
+     ],
+     "value": 2
+    }
+   ]
+  },
+  {
+   "name": "version-0",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "version"
+     ],
+     "value": 0
+    }
+   ]
+  },
+  {
+   "name": "version-string",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "version"
+     ],
+     "value": "1"
+    }
+   ]
+  },
+  {
+   "name": "version-null",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "version"
+     ],
+     "value": null
+    }
+   ]
+  },
+  {
+   "name": "version-missing",
+   "ops": [
+    {
+     "op": "delete",
+     "path": [
+      "version"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "error-export",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "error"
+     ],
+     "value": "router metadata unavailable"
+    }
+   ]
+  },
+  {
+   "name": "error-export-null-value",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "error"
+     ],
+     "value": null
+    }
+   ]
+  },
+  {
+   "name": "hub-short",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "hub"
+     ],
+     "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   ]
+  },
+  {
+   "name": "hub-long",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "hub"
+     ],
+     "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   ]
+  },
+  {
+   "name": "hub-uppercase",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "hub"
+     ],
+     "value": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    }
+   ]
+  },
+  {
+   "name": "hub-non-hex",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "hub"
+     ],
+     "value": "gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg"
+    }
+   ]
+  },
+  {
+   "name": "hub-trailing-newline",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "hub"
+     ],
+     "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"
+    }
+   ]
+  },
+  {
+   "name": "hub-leading-space",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "hub"
+     ],
+     "value": " aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   ]
+  },
+  {
+   "name": "hub-type-int",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "hub"
+     ],
+     "value": 5
+    }
+   ]
+  },
+  {
+   "name": "hub-type-null",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "hub"
+     ],
+     "value": null
+    }
+   ]
+  },
+  {
+   "name": "hub-empty",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "hub"
+     ],
+     "value": ""
+    }
+   ]
+  },
+  {
+   "name": "hub-missing",
+   "ops": [
+    {
+     "op": "delete",
+     "path": [
+      "hub"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "hub-prefixed",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "hub"
+     ],
+     "value": "hub:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   ]
+  },
+  {
+   "name": "session-short",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "session"
+     ],
+     "value": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+    }
+   ]
+  },
+  {
+   "name": "session-long",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "session"
+     ],
+     "value": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+    }
+   ]
+  },
+  {
+   "name": "session-uppercase",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "session"
+     ],
+     "value": "EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE"
+    }
+   ]
+  },
+  {
+   "name": "session-non-hex",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "session"
+     ],
+     "value": "gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg"
+    }
+   ]
+  },
+  {
+   "name": "session-trailing-newline",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "session"
+     ],
+     "value": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\n"
+    }
+   ]
+  },
+  {
+   "name": "session-leading-space",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "session"
+     ],
+     "value": " eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+    }
+   ]
+  },
+  {
+   "name": "session-type-int",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "session"
+     ],
+     "value": 5
+    }
+   ]
+  },
+  {
+   "name": "session-type-null",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "session"
+     ],
+     "value": null
+    }
+   ]
+  },
+  {
+   "name": "session-empty",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "session"
+     ],
+     "value": ""
+    }
+   ]
+  },
+  {
+   "name": "session-missing",
+   "ops": [
+    {
+     "op": "delete",
+     "path": [
+      "session"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "coglet-short",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "targets",
+      0,
+      "coglet"
+     ],
+     "value": "coglet:ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    }
+   ]
+  },
+  {
+   "name": "coglet-long",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "targets",
+      0,
+      "coglet"
+     ],
+     "value": "coglet:ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    }
+   ]
+  },
+  {
+   "name": "coglet-uppercase",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "targets",
+      0,
+      "coglet"
+     ],
+     "value": "coglet:CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC"
+    }
+   ]
+  },
+  {
+   "name": "coglet-non-hex",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "targets",
+      0,
+      "coglet"
+     ],
+     "value": "coglet:gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg"
+    }
+   ]
+  },
+  {
+   "name": "coglet-trailing-newline",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "targets",
+      0,
+      "coglet"
+     ],
+     "value": "coglet:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\n"
+    }
+   ]
+  },
+  {
+   "name": "coglet-leading-space",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "targets",
+      0,
+      "coglet"
+     ],
+     "value": " coglet:ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    }
+   ]
+  },
+  {
+   "name": "coglet-type-int",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "targets",
+      0,
+      "coglet"
+     ],
+     "value": 5
+    }
+   ]
+  },
+  {
+   "name": "coglet-type-null",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "targets",
+      0,
+      "coglet"
+     ],
+     "value": null
+    }
+   ]
+  },
+  {
+   "name": "coglet-empty",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "targets",
+      0,
+      "coglet"
+     ],
+     "value": ""
+    }
+   ]
+  },
+  {
+   "name": "coglet-missing",
+   "ops": [
+    {
+     "op": "delete",
+     "path": [
+      "targets",
+      0,
+      "coglet"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "coglet-no-prefix",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "targets",
+      0,
+      "coglet"
+     ],
+     "value": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    }
+   ]
+  },
+  {
+   "name": "coglet-wrong-prefix",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "targets",
+      0,
+      "coglet"
+     ],
+     "value": "surface:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    }
+   ]
+  },
+  {
+   "name": "device-short",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "targets",
+      0,
+      "device"
+     ],
+     "value": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+   ]
+  },
+  {
+   "name": "device-long",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "targets",
+      0,
+      "device"
+     ],
+     "value": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+   ]
+  },
+  {
+   "name": "device-uppercase",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "targets",
+      0,
+      "device"
+     ],
+     "value": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
+    }
+   ]
+  },
+  {
+   "name": "device-non-hex",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "targets",
+      0,
+      "device"
+     ],
+     "value": "gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg"
+    }
+   ]
+  },
+  {
+   "name": "device-trailing-newline",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "targets",
+      0,
+      "device"
+     ],
+     "value": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n"
+    }
+   ]
+  },
+  {
+   "name": "device-leading-space",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "targets",
+      0,
+      "device"
+     ],
+     "value": " bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+   ]
+  },
+  {
+   "name": "device-type-int",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "targets",
+      0,
+      "device"
+     ],
+     "value": 5
+    }
+   ]
+  },
+  {
+   "name": "device-type-null",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "targets",
+      0,
+      "device"
+     ],
+     "value": null
+    }
+   ]
+  },
+  {
+   "name": "device-empty",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "targets",
+      0,
+      "device"
+     ],
+     "value": ""
+    }
+   ]
+  },
+  {
+   "name": "device-missing",
+   "ops": [
+    {
+     "op": "delete",
+     "path": [
+      "targets",
+      0,
+      "device"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "targets-missing",
+   "ops": [
+    {
+     "op": "delete",
+     "path": [
+      "targets"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "targets-empty",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "targets"
+     ],
+     "value": []
+    }
+   ]
+  },
+  {
+   "name": "targets-seventeen",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "targets"
+     ],
+     "value": {
+      "$targets": 17
+     }
+    }
+   ]
+  },
+  {
+   "name": "targets-object",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "targets"
+     ],
+     "value": {}
+    }
+   ]
+  },
+  {
+   "name": "targets-null",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "targets"
+     ],
+     "value": null
+    }
+   ]
+  },
+  {
+   "name": "targets-string",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "targets"
+     ],
+     "value": "x"
+    }
+   ]
+  },
+  {
+   "name": "target-null",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "targets",
+      0
+     ],
+     "value": null
+    }
+   ]
+  },
+  {
+   "name": "target-string",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "targets",
+      0
+     ],
+     "value": "x"
+    }
+   ]
+  },
+  {
+   "name": "connected-missing",
+   "ops": [
+    {
+     "op": "delete",
+     "path": [
+      "targets",
+      0,
+      "connected"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "connected-int-1",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "targets",
+      0,
+      "connected"
+     ],
+     "value": 1
+    }
+   ]
+  },
+  {
+   "name": "connected-int-0",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "targets",
+      0,
+      "connected"
+     ],
+     "value": 0
+    }
+   ]
+  },
+  {
+   "name": "connected-string",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "targets",
+      0,
+      "connected"
+     ],
+     "value": "true"
+    }
+   ]
+  },
+  {
+   "name": "connected-null",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "targets",
+      0,
+      "connected"
+     ],
+     "value": null
+    }
+   ]
+  },
+  {
+   "name": "connected-list",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "targets",
+      0,
+      "connected"
+     ],
+     "value": []
+    }
+   ]
+  },
+  {
+   "name": "duplicate-coglet-same-device",
+   "ops": [
+    {
+     "op": "append",
+     "path": [
+      "targets"
+     ],
+     "value": {
+      "$clone": [
+       "targets",
+       0
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "duplicate-coglet-other-device",
+   "ops": [
+    {
+     "op": "append",
+     "path": [
+      "targets"
+     ],
+     "value": {
+      "$clone": [
+       "targets",
+       0
+      ]
+     }
+    },
+    {
+     "op": "set",
+     "path": [
+      "targets",
+      1,
+      "device"
+     ],
+     "value": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+    }
+   ]
+  },
+  {
+   "name": "late-bad-target-after-good-ones",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "targets"
+     ],
+     "value": {
+      "$targets": 3
+     }
+    },
+    {
+     "op": "set",
+     "path": [
+      "targets",
+      2,
+      "coglet"
+     ],
+     "value": "coglet:short"
+    }
+   ]
+  }
+ ],
+ "known_divergence": [
+  {
+   "name": "version-bool-true",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "version"
+     ],
+     "value": true
+    }
+   ],
+   "python": "accept",
+   "js": "reject",
+   "reason": "live.py checks `value.get('version') != 1` and Python `True == 1`, so a boolean version passes; console-adapter.mjs uses strict `raw.version !== 1`. Benign (the router never emits a boolean) but a real contract difference; filed in the card handoff, not fixed here."
+  },
+  {
+   "name": "events-missing",
+   "ops": [
+    {
+     "op": "delete",
+     "path": [
+      "targets",
+      0,
+      "events"
+     ]
+    }
+   ],
+   "python": "reject",
+   "js": "accept",
+   "reason": "LiveExport.project requires `events` to be a list of at most 64 ('Invalid event bound'); consoleToSnapshot treats a missing/non-array `events` as empty."
+  },
+  {
+   "name": "events-not-a-list",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "targets",
+      0,
+      "events"
+     ],
+     "value": "x"
+    }
+   ],
+   "python": "reject",
+   "js": "accept",
+   "reason": "Same as events-missing: the adapter ignores a non-array `events`."
+  },
+  {
+   "name": "events-sixty-five",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "targets",
+      0,
+      "events"
+     ],
+     "value": {
+      "$events": 65
+     }
+    }
+   ],
+   "python": "reject",
+   "js": "accept",
+   "reason": "live.py rejects more than 64 events per target; the adapter silently truncates to the first 64 (`.slice(0, 64)`)."
+  },
+  {
+   "name": "event-metadata-malformed",
+   "ops": [
+    {
+     "op": "set",
+     "path": [
+      "targets",
+      0,
+      "events"
+     ],
+     "value": [
+      {
+       "source": "nope",
+       "target": "nope",
+       "seq": 5,
+       "kind": 5,
+       "correlation_id": 5
+      }
+     ]
+    }
+   ],
+   "python": "reject",
+   "js": "accept",
+   "reason": "live.py validates event source/target/seq/kind/correlation_id; the adapter reads kind/source/seq defensively for display and never rejects on event metadata."
+  }
+ ],
+ "raw": [
+  {
+   "name": "raw-published-at-integral-float",
+   "text": "{\"version\":1,\"published_at\":$NOW.0,\"session\":\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"hub\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"targets\":[{\"coglet\":\"coglet:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"device\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"connected\":true,\"events\":[]}]}",
+   "python": "reject",
+   "js": "accept",
+   "reason": "`$NOW.0` is a float in Python (live.py requires `type(published_at) is int`) but the integer-valued number $NOW in JS (Number.isInteger). JSON-text numeric representation difference; the router emits integer seconds."
+  },
+  {
+   "name": "raw-duplicate-key",
+   "text": "{\"version\":1,\"version\":1}",
+   "python": "reject",
+   "js": "host_parser",
+   "reason": "Python strict() refuses duplicate JSON keys at read time; consoleToSnapshot receives an already-parsed object, so duplicate-key refusal belongs to the host parser. The JS test asserts JSON.parse silently keeps the last key (documented, not adapter behaviour)."
+  }
+ ],
+ "freshness_fractional_now": [
+  {
+   "name": "now-plus-8.5-stale",
+   "now_offset": 8.5,
+   "expect": "reject"
+  },
+  {
+   "name": "now-minus-2.5-future",
+   "now_offset": -2.5,
+   "expect": "reject"
+  },
+  {
+   "name": "now-plus-8-edge",
+   "now_offset": 8,
+   "expect": "accept"
+  },
+  {
+   "name": "now-minus-2-edge",
+   "now_offset": -2,
+   "expect": "accept"
+  }
+ ]
+}

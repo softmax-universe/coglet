@@ -251,6 +251,9 @@ class PathClassificationTests(unittest.TestCase):
             "tools/console/live.py",
             "tools/console/tests/test_console.py",
             "tools/console/tests/test_live.py",
+            # Shared live-export corpus also drives surfaces/observability-ui's adapter test.
+            "tools/console/tests/live_export_corpus.json",
+            "tools/console/tests/test_live_corpus.py",
             ".github/workflows/docs.yml",
             "scripts/ci/ci_inputs.py",
         ):
