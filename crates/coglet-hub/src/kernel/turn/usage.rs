@@ -73,7 +73,7 @@ fn process_cpu_time() -> Option<Duration> {
     let utime: u64 = fields.nth(11)?.parse().ok()?;
     let stime: u64 = fields.next()?.parse().ok()?;
     let ticks = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
-    (ticks > 0).then(|| Duration::from_secs_f64((utime + stime) as f64 / ticks as f64))
+    (ticks > 0).then(|| Duration::from_secs_f64(utime.saturating_add(stime) as f64 / ticks as f64))
 }
 #[cfg(not(target_os = "linux"))]
 fn process_cpu_time() -> Option<Duration> {
