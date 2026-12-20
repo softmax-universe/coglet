@@ -78,6 +78,132 @@ pub fn verify_chain(entries: &[(TraceRecord, String)]) -> Result<(), ChainError>
     Ok(())
 }
 
+/// Domain-separation tag prefixed to every signed chain-head preimage.
+pub const HEAD_DOMAIN: &[u8] = b"coglet.intercept.chain-head.v1";
+
+/// Host-supplied signer for chain heads. The runtime holds no key material:
+/// the host (or broker) owns the key and the algorithm.
+pub trait HeadSigner {
+    /// Sign `message` (the domain-separated preimage) and return the signature.
+    fn sign(&self, message: &[u8]) -> Vec<u8>;
+}
+
+/// Host-supplied verifier counterpart to [`HeadSigner`].
+pub trait HeadVerifier {
+    /// `true` iff `signature` is valid for `message`.
+    fn verify(&self, message: &[u8], signature: &[u8]) -> bool;
+}
+
+/// A chain head bound to the chain length it was signed at.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SignedHead {
+    /// Number of records in the chain when the head was signed.
+    pub chain_len: u64,
+    /// Raw 32-byte head hash.
+    pub head: [u8; 32],
+    /// Host-produced signature over [`head_preimage`].
+    pub signature: Vec<u8>,
+}
+
+/// `coglet.intercept.chain-head.v1 || chain_len_be64 || head`.
+pub fn head_preimage(chain_len: u64, head: &[u8; 32]) -> Vec<u8> {
+    let mut m = Vec::with_capacity(HEAD_DOMAIN.len() + 8 + 32);
+    m.extend_from_slice(HEAD_DOMAIN);
+    m.extend_from_slice(&chain_len.to_be_bytes());
+    m.extend_from_slice(head);
+    m
+}
+
+/// Decode a hex chain hash into its raw 32 bytes (`None` if malformed).
+fn head_bytes(hex_hash: &str) -> Option<[u8; 32]> {
+    hex::decode(hex_hash).ok()?.try_into().ok()
+}
+
+/// Sign `head` as the head of a chain of `chain_len` records.
+pub fn sign_head(chain_len: u64, head: [u8; 32], signer: &dyn HeadSigner) -> SignedHead {
+    let signature = signer.sign(&head_preimage(chain_len, &head));
+    SignedHead {
+        chain_len,
+        head,
+        signature,
+    }
+}
+
+/// Sign the current head of `chain`.
+pub fn sign_chain_head<S: TraceSink>(chain: &ChainedTrace<S>, signer: &dyn HeadSigner) -> SignedHead {
+    // `head` is always a valid 32-byte hex hash for a live ChainedTrace.
+    let head = head_bytes(chain.head()).unwrap_or([0u8; 32]);
+    sign_head(chain.entries().len() as u64, head, signer)
+}
+
+fn check_signature(signed: &SignedHead, verifier: &dyn HeadVerifier) -> bool {
+    verifier.verify(
+        &head_preimage(signed.chain_len, &signed.head),
+        &signed.signature,
+    )
+}
+
+/// Verify `records` hash-link from genesis and that they end exactly at the
+/// signed head with exactly the signed length.
+///
+/// Rejects a bad signature, an altered record or head, truncation after
+/// signing and an older signed head replayed against a longer chain. Use
+/// [`verify_signed_prefix`] to accept a longer chain on purpose.
+pub fn verify_signed_chain(
+    records: &[(TraceRecord, String)],
+    signed: &SignedHead,
+    verifier: &dyn HeadVerifier,
+) -> Result<(), ChainError> {
+    if !check_signature(signed, verifier) {
+        return Err(ChainError { index: 0 });
+    }
+    verify_chain(records)?;
+    if records.len() as u64 != signed.chain_len {
+        return Err(ChainError {
+            index: records.len().min(signed.chain_len as usize),
+        });
+    }
+    let tail = records.last().map_or_else(genesis_hash, |(_, h)| h.clone());
+    if head_bytes(&tail) != Some(signed.head) {
+        return Err(ChainError {
+            index: records.len(),
+        });
+    }
+    Ok(())
+}
+
+/// Like [`verify_signed_chain`], but `records` may extend past the signed
+/// point: the first `signed.chain_len` records must end at the signed head and
+/// the whole of `records` must still be a valid chain. Fails if `records` is
+/// shorter than the signed length.
+pub fn verify_signed_prefix(
+    records: &[(TraceRecord, String)],
+    signed: &SignedHead,
+    verifier: &dyn HeadVerifier,
+) -> Result<(), ChainError> {
+    if !check_signature(signed, verifier) {
+        return Err(ChainError { index: 0 });
+    }
+    verify_chain(records)?;
+    let len = usize::try_from(signed.chain_len).map_err(|_| ChainError {
+        index: records.len(),
+    })?;
+    if records.len() < len {
+        return Err(ChainError {
+            index: records.len(),
+        });
+    }
+    let tail = if len == 0 {
+        genesis_hash()
+    } else {
+        records[len - 1].1.clone()
+    };
+    if head_bytes(&tail) != Some(signed.head) {
+        return Err(ChainError { index: len });
+    }
+    Ok(())
+}
+
 /// A [`TraceSink`] that hash-chains every record accepted by `inner`.
 pub struct ChainedTrace<S: TraceSink> {
     inner: S,
