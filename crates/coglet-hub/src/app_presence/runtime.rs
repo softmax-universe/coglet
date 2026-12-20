@@ -8,7 +8,8 @@ use crate::{
     },
     operator::socket::StateLock,
 };
-use coglet_proto::conversation::OFFER_V3;
+use coglet_llm::computer::TurnModality;
+use coglet_proto::conversation::{OFFER_V3, Source};
 use serde_json::json;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::{
@@ -103,7 +104,11 @@ impl Runtime {
                     },
                     event=inbound.recv()=>match event {
                         Some(FaceInbound::ForegroundChanged {seq,app_bundle_id:bundle_id,..})=>{let _=backend.foreground(seq,bundle_id).await;},
-                        Some(FaceInbound::Turn {text,turn_id,focus_seq,generation,..})=>{
+                        Some(FaceInbound::Turn {text,turn_id,source,focus_seq,generation})=>{
+                            let modality = match source {
+                                Source::Voice => TurnModality::Voice,
+                                Source::Text => TurnModality::Text,
+                            };
                             if generation != handle.generation() || !handle.is_face_present() { continue; }
                             if turns.len()>=8 || cancellations.contains_key(&turn_id) {let _=handle.fail_turn(&turn_id).await;continue;}
                             let (cancel, mut cancelled) = watch::channel(false);
@@ -147,7 +152,7 @@ impl Runtime {
                                     biased;
                                     _=cancelled.wait_for(|v| *v)=>Err(()),
                                     result=tokio::time::timeout(std::time::Duration::from_secs(120),
-                                        run_turn(&bridge,&handle,&resolver,&model,&llm_endpoint,&target,&turn_id,&text,prior,stopped))=>result.map_err(|_| ()),
+                                        run_turn(&bridge,&handle,&resolver,&model,&llm_endpoint,&target,&turn_id,&text,modality,prior,stopped))=>result.map_err(|_| ()),
                                 };
                                 drop(guard);
                                 let completed = match result {
@@ -216,6 +221,7 @@ async fn run_turn(
     target: &str,
     turn: &str,
     text: &str,
+    modality: TurnModality,
     history: Vec<(String, String)>,
     stopped: Arc<AtomicBool>,
 ) -> Result<Option<String>, String> {
@@ -236,9 +242,10 @@ async fn run_turn(
             let planner = coglet_llm::computer::Planner::with_endpoint(model, llm_endpoint)
                 .map_err(|_| "planner unavailable")?;
             planner
-                .run_while_with_history(
+                .run_while_with_modality(
                     &key,
                     &text,
+                    modality,
                     &history,
                     &catalog,
                     || !stopped.load(Ordering::Acquire) && std::time::Instant::now() < deadline,

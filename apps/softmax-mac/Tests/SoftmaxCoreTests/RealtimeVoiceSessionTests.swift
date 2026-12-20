@@ -87,6 +87,7 @@ import FoundationNetworking
             } else {
                 instructions = (setup["session"] as? [String: Any])?["instructions"] as? String
             }
+            XCTAssertTrue(instructions?.contains("Babybear") == true)
             XCTAssertTrue(instructions?.contains(TimeZone.current.identifier) == true)
             XCTAssertTrue(instructions?.contains("Current local date/time at session start:") == true)
             voice.close()
