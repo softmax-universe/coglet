@@ -371,7 +371,8 @@ export function createCanvas(rootEl, instId, callbacks) {
       y: (vp.height - h * z) / 2 - y * z,
       z,
     };
-    if (!animate) { cam = target; applyCamera(); return; }
+    const reduceMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!animate || reduceMotion) { cam = target; applyCamera(); return; }
     const start = { ...cam }, t0 = performance.now(), dur = 260;
     const step = (now) => {
       const u = clamp((now - t0) / dur, 0, 1), e = 1 - (1 - u) ** 3;
@@ -412,7 +413,16 @@ export function createCanvas(rootEl, instId, callbacks) {
     const bindBox = (g, n) => {
       g.classList.add('node-box', 'obs-selectable');
       g.dataset.nodeId = n.id;
+      g.setAttribute('tabindex', '0');
+      g.setAttribute('role', 'button');
+      g.setAttribute('aria-label', n.label || n.id);
       refs.nodeGroups.set(n.id, g);
+      g.addEventListener('keydown', e => {
+        if (e.target !== g || (e.key !== 'Enter' && e.key !== ' ')) return;
+        e.preventDefault();
+        if (e.shiftKey || e.metaKey || e.ctrlKey) toggleMulti(n.id);
+        else selectSingle(n.id);
+      });
       g.addEventListener('click', e => {
         e.stopPropagation();
         if (e.shiftKey || e.metaKey || e.ctrlKey) toggleMulti(n.id);
