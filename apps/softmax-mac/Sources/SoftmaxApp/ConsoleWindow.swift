@@ -280,6 +280,9 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
         }
     }
 
+    /// A hidden Console accepts no operator requests, whatever the page posts.
+    private var acceptsOperatorRequests: Bool { window?.isVisible == true }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         isPageLoaded = true
         pushSnapshot()
