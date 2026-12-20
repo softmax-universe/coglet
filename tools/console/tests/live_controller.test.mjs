@@ -130,7 +130,10 @@ async function live(snapshotOver, opts) {
 
 // ---- (1) first poll installs topology + provenance --------------------------
 test('first /live poll installs the topology and sets LIVE provenance (presence unknown)', async () => {
-  const h = await boot();
+  const h = install();
+  h.byId('live').hidden = true; // seed hidden so the assertion below is not vacuous
+  await import(`../app.js?case=${++caseNo}`);
+  await h.tick();
   assert.equal(h.byId('live').hidden, false);
   assert.equal(h.text('mode'), 'LIVE \u00b7 READ ONLY');
   assert.equal(h.pending('/live').length, 1);
