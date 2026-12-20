@@ -275,6 +275,8 @@ targets:
       - target: SoftmaxApp
       - package: SoftmaxCore
         product: SoftmaxAppSurface
+      - package: SoftmaxCore
+        product: SoftmaxRuntime
       - package: CogletSurfaceSDK
         product: CogletTypes
     settings:
