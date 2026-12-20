@@ -25,11 +25,16 @@ import SoftmaxCore
     private var previous: AppState = .idle
     private var localTask: Task<Void, Never>?
     private var enabled = true
+    private let transcribe: @MainActor (Utterance) async throws -> String
     var isOpen: Bool { shell?.ptt.state == .listening }
     private lazy var warm = WarmEarsController(microphone: self, now: { ProcessInfo.processInfo.systemUptime },
         connect: { [weak self] in self?.session.warm() }, disconnect: { [weak self] _ in self?.session.close() })
-    init(shell: ShellModel) {
+    init(shell: ShellModel, transcribe: (@MainActor (Utterance) async throws -> String)? = nil) {
         self.shell = shell
+        self.transcribe = transcribe ?? { [weak shell] utterance in
+            guard let shell else { throw CancellationError() }
+            return try await shell.recognizer.transcribe(utterance)
+        }
         let manager = RealtimeSessionManager(preferred: shell.preferredVoiceRoute, tokens: AppRealtimeTokens(shell: shell))
         manager.localSpeechAvailable = SFSpeechRecognizer()?.supportsOnDeviceRecognition == true
         session = RealtimeVoiceSession(manager: manager)
@@ -141,7 +146,20 @@ import SoftmaxCore
             let generation = shell.runtime.generation
             do {
                 guard session.route != .text else { throw HubError.unavailable }
-                let text = try await shell.recognizer.transcribe(utterance)
+                let text: String
+                do {
+                    text = try await transcribe(utterance)
+                } catch {
+                    guard !Task.isCancelled, shell.ptt.operationID == utterance.operationID else { return }
+                    // Recognition is local even when its transcript is destined for a router.
+                    // Do not diagnose a delivery failure before delivery has been attempted.
+                    shell.activeVoiceRoute = .text
+                    shell.voiceRouteReason = "local_speech_unavailable"
+                    shell.recordVoiceTurnFailed("Speech unavailable. Use typed input; no audio was uploaded by the local fallback.")
+                    shell.finishSpeechInput(operation: utterance.operationID)
+                    warm.turnEnded()
+                    return
+                }
                 guard !Task.isCancelled, shell.ptt.operationID == utterance.operationID, shell.ptt.state == .thinking else { return }
                 try await shell.deliverConversation(text, source: .voice, generation: generation)
                 shell.recordVoiceTurnDelivered()

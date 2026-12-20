@@ -1,7 +1,33 @@
 import AppKit
 import SwiftUI
 import XCTest
+@testable import SoftmaxCore
 @testable import Softmax
+
+@MainActor
+private final class ConversationTestStore: HubStore {
+    func loadKey() throws -> Data? { Data(repeating: 1, count: 32) }
+    func saveKey(_ value: Data) throws { XCTFail("Unexpected identity write") }
+    func deleteKey() throws { XCTFail("Unexpected identity deletion") }
+    func loadHub() throws -> HubPairing? { nil }
+    func saveHub(_ value: HubPairing?) throws { XCTFail("Managed pairing must not be persisted") }
+}
+
+@MainActor
+private final class ConversationTestLink: ConversationHubLink {
+    let conversationSupported = true
+    var onConversation: ((HubConversationEvent) -> Void)?
+    private var event: ((HubLinkEvent) -> Void)?
+    private(set) var turns = 0
+    func start(key: Data, event: @escaping (HubLinkEvent) -> Void) throws {
+        self.event = event
+        event(.ready(device: String(repeating: "b", count: 64)))
+    }
+    func connect(_ pairing: HubPairing) throws { event?(.connected) }
+    func stop() { event = nil }
+    func conversationTurn(text: String, turnID: String, source: ConversationSource) throws { turns += 1 }
+    func conversationCancel(turnID: String) throws {}
+}
 
 final class ConversationTests: XCTestCase {
     @MainActor
@@ -19,6 +45,51 @@ final class ConversationTests: XCTestCase {
         editor.string = "Changed"
         coordinator.textDidChange(Notification(name: NSText.didChangeNotification, object: editor))
         XCTAssertEqual(text, "Changed")
+    }
+
+    @MainActor
+    func testLocalTranscriptionFailureDoesNotBlameConnectedManagedRouter() async throws {
+        let link = ConversationTestLink()
+        let connection = HubConnection(account: HubAccount(store: ConversationTestStore()), link: link)
+        let pairing = try HubPairing.parse("""
+            {"name":"Local router","hub":"\(String(repeating: "a", count: 64))","addresses":[]}
+            """)
+        connection.setLocalManagedPairing(pairing)
+        connection.start()
+        let model = ShellModel(testing: true, testingHubConnection: connection)
+        defer { connection.stop() }
+        XCTAssertTrue(connection.isLocalManaged)
+        XCTAssertEqual(connection.conversationDestination, .remote)
+        XCTAssertTrue(model.routerConnected)
+        let status = model.hubStatus
+
+        model.preferredVoiceRoute = .localMac
+        enum RecognitionFailure: Error { case noSpeech }
+        var recognitionAttempts = 0
+        let voice = AppRealtimeVoice(shell: model, transcribe: { _ in
+            recognitionAttempts += 1
+            throw RecognitionFailure.noSpeech
+        })
+        defer { voice.close() }
+        voice.session.manager.localSpeechAvailable = true
+        model.ptt.setState(.thinking)
+        let operation = model.ptt.operationID
+        let utterance = Utterance(operationID: operation, frames: [], startedAt: 0, endedAt: 1)
+        XCTAssertEqual(voice.session.route, .localMac)
+        voice.session.onFallback?(utterance)
+        // Wait for the operation's completion, not an arbitrary recognition delay.
+        for _ in 0..<100 where model.ptt.state == .thinking {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(recognitionAttempts, 1)
+        XCTAssertEqual(model.ptt.state, .idle)
+        XCTAssertEqual(model.activeVoiceRoute, .text)
+        XCTAssertEqual(model.voiceRouteReason, "local_speech_unavailable")
+        XCTAssertEqual(model.voiceTurn.failure, "Speech unavailable. Use typed input; no audio was uploaded by the local fallback.")
+        XCTAssertEqual(link.turns, 0)
+        XCTAssertTrue(model.routerConnected)
+        XCTAssertEqual(model.hubStatus, status)
+        XCTAssertNil(connection.errorMessage)
     }
 
     @MainActor
