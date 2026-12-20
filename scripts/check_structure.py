@@ -25,6 +25,7 @@ import tomllib
 ROOT = Path(__file__).resolve().parents[1]
 SKIP_DIRS = {".git", "target", "node_modules", "__pycache__"}
 DEPENDENCY_KINDS = {"dependencies", "build-dependencies", "dev-dependencies"}
+IDEA_STATUSES = {"idea", "proposed", "ready", "in-progress", "passed", "weak-evidence", "rejected", "shipped"}
 # (authority package, canonical directory, token). Opening is read-only and not
 # exclusive: patch/rollback/set-aside -> fast-loop/installer; attestation -> router.
 # Retired optimizer envelopes have no live sealing owner. Keep their tokens
@@ -164,6 +165,39 @@ def inspect(root):
     return findings, packages, edges
 
 
+def check_ideas_index(root):
+    """docs/ideas/*.md frontmatter `status` must be allowed and match the README table."""
+    directory = root / "docs/ideas"
+    readme = directory / "README.md"
+    if not readme.is_file():
+        return []
+    findings = []
+    rows = {}
+    for line in readme.read_text().splitlines():
+        row = re.match(r"\|\s*\[[^\]]*\]\(([^)#\s]+\.md)\)\s*\|\s*`?([^`|]*?)`?\s*\|", line)
+        if row:
+            rows[row.group(1)] = row.group(2).strip()
+    for path in sorted(directory.glob("*.md")):
+        if path.name == "README.md":
+            continue
+        rel = path.relative_to(root).as_posix()
+        head = path.read_text().split("\n---", 1)[0] if path.read_text().startswith("---") else ""
+        found = re.search(r"^status:\s*(\S+)\s*(?:#.*)?$", head, re.M)
+        if not found:
+            findings.append(f"{rel}: missing frontmatter status")
+            continue
+        status = found.group(1).strip("\"'")
+        if status not in IDEA_STATUSES:
+            findings.append(f"{rel}: status {status!r} not in allowed set")
+        if path.name not in rows:
+            findings.append(f"{rel}: missing from docs/ideas/README.md table")
+        elif rows[path.name] != status:
+            findings.append(f"{rel}: README status {rows[path.name]!r} != frontmatter {status!r}")
+    for name in sorted(set(rows) - {p.name for p in directory.glob("*.md")}):
+        findings.append(f"docs/ideas/README.md: row for missing file {name}")
+    return findings
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=ROOT)
@@ -171,6 +205,7 @@ def main():
     args = parser.parse_args()
     try:
         findings, packages, edges = inspect(args.root)
+        findings += check_ideas_index(args.root.resolve())
     except (OSError, ValueError, KeyError, TypeError) as error:
         print(f"structure: {error}", file=sys.stderr)
         return 1
