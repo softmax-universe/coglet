@@ -12,13 +12,18 @@ final class ConsoleSnapshotProjectionTests: XCTestCase {
         InstalledCoglet(id: id, version: version, status: status)
     }
 
+    /// Built from `CBORMapEntry` (CogletTypes) so the test needs no CogletSurface import.
+    private func map(_ entries: [(String, CBORValue)]) -> CBORValue {
+        .map(entries.map { CBORMapEntry($0.0, $0.1) })
+    }
+
     private func action(owner: String, capability: String = "speech.speak_chunk", id: String = "a",
                         epoch: UInt64 = 1, text: String? = nil, final: Bool = false) -> RuntimeAction {
         var args: [(String, CBORValue)] = [("final", .boolean(final))]
         if let text { args.append(("text", .text(text))) }
-        return RuntimeAction(action: .record([
+        return RuntimeAction(action: map([
             ("capability", .text(capability)), ("coglet", .text(owner)), ("id", .text(id)),
-            ("args", .record(args)), ("deadline", .unsigned(1000)),
+            ("args", map(args)), ("deadline", .unsigned(1000)),
         ]), epoch: epoch)
     }
 
@@ -69,6 +74,8 @@ final class ConsoleSnapshotProjectionTests: XCTestCase {
         XCTAssertEqual(node["label"] as? String, String(hex.prefix(12)))
         XCTAssertEqual(node["segment"] as? String, String(hex.prefix(12)))
         XCTAssertEqual(node["id"] as? String, "coglet.coglet:" + hex, "node id keeps the full id")
+        // Characterization of current behavior (not a requirement): short `coglet:` ids keep
+        // the prefix in the label and sanitizeSegment strips ':' from the segment.
         // Boundary: "coglet:" + 12 chars (count 19) is not truncated; 13 chars is.
         let exact = project([coglet("coglet:123456789abc")])[0]
         XCTAssertEqual(exact["label"] as? String, "coglet:123456789abc")

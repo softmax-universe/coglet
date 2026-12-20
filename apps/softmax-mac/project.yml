@@ -285,6 +285,8 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         TEST_HOST: $(BUILT_PRODUCTS_DIR)/Softmax.app/Contents/MacOS/Softmax
         BUNDLE_LOADER: $(TEST_HOST)
+        # @testable import SoftmaxRuntime needs -enable-testing (internal RuntimeAction init).
+        ENABLE_TESTABILITY: YES
   ExtensionSurfaceOwnerTests:
     type: bundle.unit-test
     platform: macOS
