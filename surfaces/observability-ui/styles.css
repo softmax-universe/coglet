@@ -268,3 +268,16 @@ dialog.obs-search::backdrop { background: rgba(4, 8, 12, 0.72); }
   padding: 6px 8px; border-radius: 5px; background: #0c151c; border: 1px solid transparent; text-align: left;
 }
 .obs-search-item:hover { border-color: var(--mint); background: #13232d; }
+/* Opt-in inspector tabs and host interactions stay container-scoped. */
+.obs-root .inspector-tabs { margin: 8px 16px; flex-shrink: 0; }
+.obs-root .telemetry-bar[hidden] { display: none; }
+.obs-root .patch-diff, .obs-root .memories-panel pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.obs-root .send-event { width: 100%; }
+.obs-root .send-event form, .obs-root .memories-panel form { display: grid; gap: 6px; margin: 8px 0; }
+.obs-root .send-event textarea { min-height: 64px; }
+.obs-root .declarative-view table { width: 100%; text-align: left; }
+.obs-root .declarative-view dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; }
+.obs-root .declarative-view dd { margin: 0; overflow-wrap: anywhere; }
+.obs-root .card-badges { pointer-events: none; overflow: hidden; }
+.obs-root .card-badges .sp-section { padding: 0; border: 0; margin: 0; }
+.obs-root .card-badges .multi-pill { font-size: 9px; padding: 1px 4px; }

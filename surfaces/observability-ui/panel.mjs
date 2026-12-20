@@ -6,7 +6,7 @@
  * Zero innerHTML for data — DOM nodes + textContent only.
  */
 
-import { TIME_RANGES, aggregateTelemetry, fmtRate, safeHexColor } from './model.mjs';
+import { TIME_RANGES, aggregateTelemetry, normalizeMemories, fmtRate, safeHexColor } from './model.mjs';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const el = (tag, attrs = {}, text) => {
@@ -25,8 +25,73 @@ const sEl = (tag, attrs = {}, text) => {
   return n;
 };
 
-export function createPanel(rootEl, callbacks) {
+// Host functions may produce data, never DOM. Unknown / malformed descriptors are ignored.
+export function viewDescriptors(options, node, slot) {
+  try {
+    const views = options.cogletViews;
+    if (!views || !Object.hasOwn(views, node.cogletType)) return [];
+    const producer = views[node.cogletType]?.[slot];
+    const descriptors = typeof producer === 'function' ? producer(node) : producer;
+    return Array.isArray(descriptors) ? descriptors : [];
+  } catch { return []; }
+}
+const scalar = v => typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? String(v) : '';
+export function renderDescriptors(descriptors, node, options = {}) {
+  const wrap = el('div', { class: 'coglet-view' });
+  for (const d of descriptors) {
+    if (!d || Object.getPrototypeOf(d) !== Object.prototype
+      || !['kv', 'pills', 'table', 'sparkline', 'action'].includes(d.type)) continue;
+    const section = el('section', { class: 'sp-section declarative-view', 'data-view-type': d.type });
+    if (scalar(d.title)) section.append(el('h3', {}, scalar(d.title)));
+    if (d.type === 'kv') {
+      const dl = el('dl');
+      for (const pair of Array.isArray(d.items) ? d.items : []) {
+        if (!Array.isArray(pair)) continue;
+        dl.append(el('dt', {}, scalar(pair[0])), el('dd', {}, scalar(pair[1])));
+      }
+      section.append(dl);
+    } else if (d.type === 'pills') {
+      for (const item of Array.isArray(d.items) ? d.items : []) section.append(el('span', { class: 'multi-pill' }, scalar(item)));
+    } else if (d.type === 'table') {
+      const table = el('table'), head = el('tr');
+      for (const col of Array.isArray(d.columns) ? d.columns : []) head.append(el('th', { scope: 'col' }, scalar(col)));
+      const thead = el('thead'); thead.append(head); table.append(thead);
+      const tbody = el('tbody');
+      for (const row of Array.isArray(d.rows) ? d.rows : []) {
+        if (!Array.isArray(row)) continue;
+        const tr = el('tr');
+        for (const cell of row) tr.append(el('td', {}, scalar(cell)));
+        tbody.append(tr);
+      }
+      table.append(tbody); section.append(table);
+    } else if (d.type === 'sparkline') {
+      const pts = (Array.isArray(d.values) ? d.values : []).map(v => ({ v: Number.isFinite(v) ? v : null }));
+      section.append(sparklineSvg(pts, safeHexColor(d.color)));
+    } else {
+      const button = el('button', { type: 'button' }, scalar(d.label) || 'Action');
+      // Actions are symbolic host dispatches; no function or URL from the descriptor runs.
+      const enabled = typeof options.onViewAction === 'function' && typeof d.id === 'string';
+      button.disabled = !enabled;
+      const status = el('span', { role: 'status' });
+      button.addEventListener('click', async () => {
+        if (!enabled) return;
+        button.disabled = true;
+        try { await options.onViewAction(node.address, d.id); status.textContent = 'Action completed'; }
+        catch { status.textContent = 'Action failed'; }
+        finally { button.disabled = false; }
+      });
+      section.append(button, status);
+    }
+    wrap.append(section);
+  }
+  return wrap;
+}
+
+export function createPanel(rootEl, callbacks, options = {}) {
   const state = {
+    tab: 'overview',
+    selectionKey: '',
+    generation: 0,
     metricMode: 'sparklines',
     timeRange: '1h',
     selectedMetricKey: null,
@@ -68,7 +133,23 @@ export function createPanel(rootEl, callbacks) {
   toolbar.append(modeGroup, rangeGroup);
 
   const body = el('div', { class: 'sp-body' });
-  aside.append(header, toolbar, body);
+  const tabbar = el('div', { class: 'obs-pill-group inspector-tabs', role: 'tablist', 'aria-label': 'Inspector view' });
+  const tabs = ['overview', 'patches', 'memories'].map(key => {
+    const button = el('button', { type: 'button', role: 'tab', 'data-tab': key }, key[0].toUpperCase() + key.slice(1));
+    button.addEventListener('click', () => { state.tab = key; rerender(); });
+    button.addEventListener('keydown', e => {
+      const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
+      if (!keys.includes(e.key)) return;
+      e.preventDefault();
+      const index = tabs.indexOf(button);
+      const next = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1
+        : (index + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+      tabs[next].click(); tabs[next].focus();
+    });
+    tabbar.append(button);
+    return button;
+  });
+  aside.append(header, tabbar, toolbar, body);
   rootEl.append(aside);
 
   // Container-scoped Find dialog
@@ -243,11 +324,118 @@ export function createPanel(rootEl, callbacks) {
     return sec;
   }
 
+  function renderPatches(telemetry) {
+    const sec = el('section', { class: 'sp-section patches-panel' });
+    sec.append(el('h3', {}, 'Patches'));
+    if (!telemetry.patches?.length) sec.append(el('div', { class: 'obs-empty' }, 'No patches'));
+    for (const p of telemetry.patches || []) {
+      const details = el('details');
+      details.append(el('summary', {}, [p.id, p.ts, p.summary, p.author, p.status].filter(Boolean).join(' · ')),
+        el('pre', { class: 'patch-diff' }, p.diff));
+      sec.append(details);
+    }
+    return sec;
+  }
+
+  function renderMemories(nodes, telemetry) {
+    const sec = el('section', { class: 'sp-section memories-panel' });
+    sec.append(el('h3', {}, 'Memories'));
+    const result = el('div', { 'aria-live': 'polite' });
+    const draw = memories => {
+      result.replaceChildren();
+      if (memories === undefined) result.append(el('div', { class: 'obs-empty' }, 'Memory access not enabled by host'));
+      else if (!memories.length) result.append(el('div', { class: 'obs-empty' }, 'No memories'));
+      else for (const m of memories) {
+        const item = el('article');
+        item.append(el('h4', {}, [m.id, m.ts, m.summary].filter(Boolean).join(' · ')), el('pre', {}, m.content));
+        result.append(item);
+      }
+    };
+    draw(telemetry.memories);
+    if (nodes.length === 1 && typeof options.onQueryMemories === 'function') {
+      const form = el('form');
+      const query = el('input', { type: 'search', 'aria-label': 'Memory query', placeholder: 'Query memories…' });
+      const button = el('button', { type: 'submit' }, 'Query memories');
+      let request = 0;
+      form.addEventListener('submit', async e => {
+        e.preventDefault();
+        const generation = state.generation, current = ++request;
+        button.disabled = true;
+        result.textContent = 'Loading memories…';
+        try {
+          const memories = normalizeMemories(await options.onQueryMemories(nodes[0].address, query.value));
+          if (generation === state.generation && current === request) draw(memories);
+        } catch {
+          if (generation === state.generation && current === request) result.textContent = 'Memory query failed';
+        } finally { button.disabled = false; }
+      });
+      form.append(query, button);
+      sec.append(form);
+    }
+    sec.append(result);
+    return sec;
+  }
+
+  function renderHostActions(node) {
+    if (typeof options.onSendEvent === 'function') {
+      const drawer = el('details', { class: 'send-event' });
+      drawer.append(el('summary', {}, 'Send Event'));
+      const form = el('form');
+      const names = (node.ioContract?.requests || []).map(r => r.name).filter(Boolean);
+      const freeform = options.allowFreeformEvents === true;
+      const type = el(freeform ? 'input' : 'select', { 'aria-label': 'Event type' });
+      if (!freeform) for (const name of new Set(names)) type.append(el('option', { value: name }, name));
+      if (freeform && names.length) {
+        const list = el('datalist', { id: `${rootEl.id}-event-types` });
+        for (const name of new Set(names)) list.append(el('option', { value: name }));
+        type.setAttribute('list', list.id);
+        type.value = names[0];
+        form.append(list);
+      }
+      const payload = el('textarea', { 'aria-label': 'Event payload' }, '{}');
+      const send = el('button', { type: 'submit' }, 'Send');
+      const status = el('div', { role: 'status' });
+      const disabled = !names.length && !freeform;
+      type.disabled = payload.disabled = send.disabled = disabled;
+      if (disabled) status.textContent = 'No inbound event contract declared';
+      form.addEventListener('submit', async e => {
+        e.preventDefault();
+        if (disabled || !type.value.trim() || (!freeform && !names.includes(type.value))) return;
+        let data;
+        try { data = JSON.parse(payload.value); }
+        catch { status.textContent = 'Event payload must be valid JSON'; return; }
+        send.disabled = true;
+        try {
+          await options.onSendEvent(node.address, type.value, data);
+          status.textContent = 'Event sent';
+        } catch { status.textContent = 'Send event failed'; }
+        finally { send.disabled = false; }
+      });
+      form.append(type, payload, send, status);
+      drawer.append(form);
+      actionsEl.append(drawer);
+    }
+    if (typeof options.onJoinSession === 'function') for (const session of node.sessions) {
+      const button = el('button', { type: 'button', title: `${session.model} · ${session.state} · ${session.tokPerMin ?? '—'} tok/m · ${session.startedAt}` }, `Join Session · ${session.id}`);
+      const status = el('span', { role: 'status' });
+      button.addEventListener('click', async () => {
+        button.disabled = true;
+        try { await options.onJoinSession(node.address, session.id); status.textContent = 'Session joined'; }
+        catch { status.textContent = 'Join session failed'; }
+        finally { button.disabled = false; }
+      });
+      actionsEl.append(button, status);
+    }
+  }
+
   function rerender() {
     if (state.lastModel) render(state.lastModel, state.lastSelectedIds);
   }
 
   function render(model, selectedIds) {
+    const key = JSON.stringify([model?.scope, ...selectedIds]);
+    if (key !== state.selectionKey) { state.tab = 'overview'; state.selectionKey = key; }
+    state.generation++;
     state.lastModel = model;
     state.lastSelectedIds = new Set(selectedIds);
     if (!model || selectedIds.size === 0) { aside.hidden = true; return; }
@@ -255,6 +443,8 @@ export function createPanel(rootEl, callbacks) {
     const selNodes = [...selectedIds].map(id => model.nodes.get(id)).filter(Boolean);
     if (!selNodes.length) { aside.hidden = true; return; }
 
+    toolbar.hidden = state.tab !== 'overview';
+    tabs.forEach(b => { b.setAttribute('aria-selected', String(b.dataset.tab === state.tab)); b.tabIndex = b.dataset.tab === state.tab ? 0 : -1; b.classList.toggle('active', b.dataset.tab === state.tab); });
     actionsEl.replaceChildren();
     body.replaceChildren();
     const isMulti = selNodes.length >= 2;
@@ -272,7 +462,11 @@ export function createPanel(rootEl, callbacks) {
         upBtn.addEventListener('click', () => callbacks.onSelectSingle(parent.id));
         actionsEl.append(upBtn);
       }
-      body.append(renderIoContract(n));
+      renderHostActions(n);
+      if (state.tab === 'overview') {
+        body.append(renderIoContract(n));
+        body.append(renderDescriptors(viewDescriptors(options, n, 'inspectorSections'), n, options));
+      }
     } else {
       addrEl.textContent = `${selNodes.length} selected nodes`;
       titleEl.textContent = 'Multi-Select Flow Isolation';
@@ -287,10 +481,12 @@ export function createPanel(rootEl, callbacks) {
         pills.append(pill);
       }
       sec.append(pills);
-      body.append(sec);
+      if (state.tab === 'overview') body.append(sec);
     }
 
     const telemetry = aggregateTelemetry(selNodes);
+    if (state.tab === 'patches') { body.append(renderPatches(telemetry)); return; }
+    if (state.tab === 'memories') { body.append(renderMemories(selNodes, telemetry)); return; }
     body.append(renderMetrics(telemetry), renderEvents(telemetry), renderLogs(telemetry));
 
     // Connected peers (+ button adds peer into multi-select)
@@ -345,8 +541,8 @@ export function createPanel(rootEl, callbacks) {
       searchInput.focus();
     },
     closeSearch() { if (searchDlg.open) searchDlg.close(); },
-    resetState() { if (searchDlg.open) searchDlg.close(); state.ioOpen = false; state.selectedMetricKey = null; state.eventFilter = 'all'; state.logWarnOnly = false; state.logQuery = ''; },
-    destroy() { if (searchDlg.open) searchDlg.close(); aside.remove(); searchDlg.remove(); },
+    resetState() { state.tab = 'overview'; state.selectionKey = ''; state.generation++; if (searchDlg.open) searchDlg.close(); state.ioOpen = false; state.selectedMetricKey = null; state.eventFilter = 'all'; state.logWarnOnly = false; state.logQuery = ''; },
+    destroy() { state.generation++; if (searchDlg.open) searchDlg.close(); aside.remove(); searchDlg.remove(); },
   };
 }
 

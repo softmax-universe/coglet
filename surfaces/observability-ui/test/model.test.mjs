@@ -98,3 +98,19 @@ test('aggregateTelemetry sums rates, takes max latency, and preserves null gaps'
   assert.equal(agg.events[0].type, 'b');
   assert.equal(agg.logs[0].level, 'WARN');
 });
+
+test('normalizes optional patches, memories, type and session metadata without authority defaults', () => {
+  const raw = createDemoSnapshot();
+  raw.root.children[0].telemetry = {};
+  raw.root.cogletType = 'merge-queue';
+  raw.root.sessions = [null, {}, { id: 's1', model: 'm', state: 'running', tokPerMin: 12, startedAt: 'now', secret: 'discard' }];
+  raw.root.telemetry = { patches: [null, { id: 'p1', diff: '<script>diff</script>', author: 'host' }], memories: [] };
+  const model = normalizeSnapshot(raw), node = model.nodes.get('acme');
+  assert.equal(node.cogletType, 'merge-queue');
+  assert.deepEqual(node.sessions, [{ id: 's1', model: 'm', state: 'running', tokPerMin: 12, startedAt: 'now' }]);
+  assert.equal(node.telemetry.patches[0].diff, '<script>diff</script>');
+  assert.deepEqual(node.telemetry.memories, []);
+  assert.deepEqual(aggregateTelemetry([node]).memories, []);
+  assert.equal(aggregateTelemetry([node, model.nodes.get('alpha')]).memories, undefined);
+  assert.equal(model.nodes.get('alpha').telemetry.memories, undefined);
+});

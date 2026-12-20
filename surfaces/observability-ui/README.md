@@ -1,6 +1,6 @@
 # Coglet Observability UI (`@coglet/observability-ui`)
 
-Read-only, framework-free ES module canvas for observing arbitrary-depth `Cogent.Coglet...` hierarchies. Zero build step, zero runtime dependencies, zero `innerHTML` for data, and 120fps-safe vector SVG semantic zoom.
+Read-only by default, framework-free ES module canvas for observing arbitrary-depth `Cogent.Coglet...` hierarchies. Zero build step, zero runtime dependencies, zero `innerHTML` for data, and 120fps-safe vector SVG semantic zoom.
 
 ## Mount and update
 
@@ -32,3 +32,59 @@ Open `example.html` via any static server (`python3 -m http.server 8080` inside 
 node --test surfaces/observability-ui/test/*.test.mjs
 uv run --with playwright python surfaces/observability-ui/test/test_browser.py
 ```
+
+## Optional tabs, views, and host interactions
+
+The inspector starts on **Overview**, retaining stacked I/O, Metrics, Events,
+and Logs. **Patches** shows optional `telemetry.patches` entries with
+`{ id, ts, summary, author, status, diff }`; diffs expand as plain-text unified
+`pre` blocks. **Memories** shows optional `telemetry.memories` entries shaped
+`{ id, ts, summary, content }`. An absent list displays “Memory access not enabled
+by host”; an empty list displays “No memories”. Selection changes reset Overview.
+
+All network, authorization and transport work remains the host's responsibility.
+No option below adds fetches, sockets or credentials to this package:
+
+```js
+const ui = createObservabilityUI(container, {
+  cogletViews: demoCogletViews, // exported from demo-fixture.mjs
+  onQueryMemories: async (nodeAddress, query) => [],
+  onSendEvent: async (nodeAddress, eventType, payload) => { /* host dispatch */ },
+  onJoinSession: async (nodeAddress, sessionId) => { /* host joins */ },
+  onViewAction: async (nodeAddress, actionId) => { /* symbolic dispatch */ },
+  allowFreeformEvents: false,
+});
+```
+
+`onQueryMemories` adds a query form for single-node selections and returns the
+same memory array shape; results are not applied after selection/update/teardown.
+Failures display a generic error, never raw host exceptions. No callback is
+invoked merely by opening a panel or changing tabs.
+
+Send Event exists only with `onSendEvent`. Declared names come from
+`node.ioContract.requests`; an empty contract disables the form with
+“No inbound event contract declared”. Only explicit `allowFreeformEvents: true`
+permits other names; declared names then remain available as suggestions. Payloads
+must parse as JSON before dispatch. Join Session exists only with `onJoinSession`
+and normalized `node.sessions: [{ id, model, state, tokPerMin, startedAt }]`.
+Each button dispatches the selected session ID. Pending submissions are disabled.
+Hosts must enforce their own session/event authorization and schema validation.
+Softmax's ConsoleWindow supplies no callbacks and retains `connect-src 'none'`.
+
+`cogletViews` is keyed by the optional `node.cogletType` string. Each entry's
+`cardBadges` and `inspectorSections` can be descriptor arrays or synchronous
+functions `(normalizedNode) => descriptorArray`. Supported descriptors:
+
+- `{ type: 'kv', title?, items: [[key, value], ...] }`
+- `{ type: 'pills', title?, items: [value, ...] }`
+- `{ type: 'table', title?, columns: [label, ...], rows: [[value, ...], ...] }`
+- `{ type: 'sparkline', title?, values: [number|null, ...], color?: '#rrggbb' }`
+- `{ type: 'action', title?, id: 'symbolic-id', label: 'Action label' }`
+
+Values are strings, numbers, or booleans; nested objects/DOM nodes are not
+rendered. Unknown descriptors are ignored. Actions require `onViewAction`;
+descriptor callbacks, HTML, URLs and raw DOM are never executed or inserted.
+The safe builder in `panel.mjs` owns both inspector and compact SVG card content.
+Use compact `pills` for card badges. Examples cover `merge-queue` and `llm-worker`.
+Run `python3 surfaces/observability-ui/test/test_host_hooks.py` after installing
+Playwright Chromium and its system dependencies to exercise these opt-in paths.
