@@ -66,6 +66,11 @@ protocol messages; it lives outside `spec/messages/` and its frozen registry.
 | `grant.revoke` | Fence that exact grant with a new generation and cancel/deny unapplied effects under the existing revocation rules. |
 | `enrollment.window` | Explicitly open a bounded hub-monotonic enrollment window or close it. Defaults closed. |
 | `enrollment.invite` | Create a one-use invite bound to an expected device, window and initial exact grants. |
+| `device.dispatch` | Non-persisted live dispatch of `device.command` to an enrolled, connected peer over its active session. |
+| `device.list` | Non-persisted query of registered peers and live connection status (`{"devices": [...]}`). |
+| `peer.policy.set` | Directly update peer registration/proxy policy (`role`, `node_id`, `browser_allowed`). |
+| `private_row.get` | Non-persisted read from one of the hub-hosted `private-row` SQLite stores (`mail`, `health`, `location`, `person`). |
+| `private_row.put` | Non-persisted transactional upsert into one of the hub-hosted `private-row` SQLite stores. |
 
 `build_profile` and `delegation_id` are references to trusted local provisioning,
 not paths, commands, private keys or authority supplied by the caller. Source is
@@ -135,6 +140,8 @@ transaction. A status snapshot/result and its receipt commit together. Closing
 the connection or expiry of `timeout_ms` only stops waiting; admitted operations
 continue and retries recover them. Audit/storage failure prevents admission or
 new effects; recovery must reconcile already dispatched children, not hide them.
+
+Reconcile `operator_operations` durability only for control-plane sagas and persisted state mutations (`deploy`, `push`, `stop`, `status`, `grant.*`, `enrollment.*`, `memory.*`). The live-dispatch and utility operations (`device.dispatch`, `device.list`, `peer.policy.set`, `private_row.get`, `private_row.put`) execute directly without inserting into `operator_operations` and return an immediate applied receipt (`step: 0`) or error receipt; `device.list` and `private_row.get` are read-only, `peer.policy.set` and `private_row.put` are idempotent upserts safe to retry with a fresh operation ID, and `device.dispatch` is best-effort live command forwarding without automatic retry replay.
 
 ## Alternatives
 

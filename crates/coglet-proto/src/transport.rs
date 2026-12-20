@@ -65,7 +65,8 @@ impl Role {
         match method {
             "hub.receipt" | "hub.cancel" | "presence.request" => true,
             "hub.enroll" | "hub.events" | "hub.health" | "presence.get" | "presence.set"
-            | "hub.realtime_token" | "hub.browser_work" => self == Role::Device,
+            | "hub.realtime_token" | "hub.browser_work" | "device.register" => self == Role::Device,
+            "device.command" => self == Role::Hub,
             _ => self == Role::Hub,
         }
     }

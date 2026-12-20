@@ -20,6 +20,11 @@ mod actions;
 mod browser_work;
 #[cfg(unix)]
 pub mod console;
+pub mod devices;
+pub use devices::AuthorizedPeer;
+/// Connection-scope grants whose expected generation is tracked per peer, as for
+/// `hub.health`: (table, audit name).
+pub(crate) use devices::connection_grant;
 #[cfg(unix)]
 mod observe;
 #[cfg(unix)]
@@ -85,7 +90,7 @@ pub(crate) struct State {
     epoch: String,
 }
 #[derive(Default)]
-struct DispatchFence {
+pub(crate) struct DispatchFence {
     active: std::collections::BTreeSet<(String, String)>,
     revoked: std::collections::BTreeSet<EndpointId>,
     ended: std::collections::BTreeSet<(String, String)>,
@@ -106,15 +111,6 @@ pub struct Kernel {
     realtime: Option<Arc<dyn crate::realtime::RealtimeMinter>>,
     realtime_gate: Arc<crate::realtime::Gate>,
     mint_threads: Arc<Semaphore>,
-}
-/// Connection-scope grants whose expected generation is tracked per peer, as for
-/// `hub.health`: (table, audit name).
-pub(crate) fn connection_grant(method: &str) -> Option<(&'static str, &'static str)> {
-    match method {
-        "hub.health" => Some(("health_grants", "health")),
-        coglet_proto::realtime::METHOD => Some(("realtime_grants", "realtime")),
-        _ => None,
-    }
 }
 fn valid(rule: &str, value: &Value) -> bool {
     coglet_proto::wire::encode(value).is_ok_and(|bytes| {
@@ -378,6 +374,7 @@ impl State {
                 }
                 Ok(json!({}))
             }
+            "device.register" => self.register_device(peer, request),
             _ => Err(Error::Denied),
         }
     }
@@ -440,6 +437,8 @@ impl Kernel {
         let store = Store::open(root.as_ref().join("kernel.db"))?;
         store.db.execute_batch("CREATE TABLE IF NOT EXISTS registry(target TEXT PRIMARY KEY, config TEXT NOT NULL); CREATE TABLE IF NOT EXISTS ended_tickets(actor TEXT, ticket TEXT, PRIMARY KEY(actor,ticket)); CREATE TABLE IF NOT EXISTS provisioning(target TEXT PRIMARY KEY, config TEXT NOT NULL); CREATE TABLE IF NOT EXISTS health_grants(peer TEXT PRIMARY KEY, generation TEXT NOT NULL); CREATE TABLE IF NOT EXISTS realtime_grants(peer TEXT PRIMARY KEY, generation TEXT NOT NULL); CREATE TABLE IF NOT EXISTS presence_peer_grants(peer TEXT NOT NULL, method TEXT NOT NULL, generation TEXT NOT NULL, PRIMARY KEY(peer,method)); CREATE TABLE IF NOT EXISTS health(peer TEXT PRIMARY KEY, metadata TEXT NOT NULL); CREATE TABLE IF NOT EXISTS deliveries(target TEXT, id TEXT, intent TEXT NOT NULL, request TEXT NOT NULL, attempted INTEGER NOT NULL DEFAULT 0, reply TEXT, PRIMARY KEY(target,id));")?;
         let authority = Authority::open(root.as_ref().join("kernel.db"))?;
+        devices::initialize(&store.db)?;
+        let initial_fence = devices::load_revoked(&store.db)?;
         #[cfg(unix)]
         sender::initialize(&store.db)?;
         let turns = Arc::new(turn::Telemetry::default());
@@ -469,7 +468,7 @@ impl Kernel {
             control_dispatch: Arc::new(Semaphore::new(2)),
             #[cfg(unix)]
             probation: Arc::new(Semaphore::new(8)),
-            boundary: Arc::new(Mutex::new(DispatchFence::default())),
+            boundary: Arc::new(Mutex::new(initial_fence)),
             changed: tokio::sync::watch::channel(0).0,
             realtime: None,
             realtime_gate: Default::default(),
@@ -629,6 +628,7 @@ impl Kernel {
                 let tx = s.store.db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
                 Authority::revoke_peer_in(&tx, peer)?;
                 tx.execute("DELETE FROM presence_peer_grants WHERE peer=?1", params![peer.to_string()])?;
+                devices::revoke_in(&tx, peer)?;
                 crate::mail_routing::revoke_all_for_peer_in(&tx, &peer.to_string())?;
                 crate::operator::private::attach_purge_authority_in(&tx, &peer.to_string(), None, None)?;
                 audit(&tx, json!({"method":"operator.revoke_peer","peer":peer.to_string(),"outcome":"applied"}))?;
