@@ -137,7 +137,10 @@ pub fn sign_head(chain_len: u64, head: [u8; 32], signer: &dyn HeadSigner) -> Sig
 }
 
 /// Sign the current head of `chain`.
-pub fn sign_chain_head<S: TraceSink>(chain: &ChainedTrace<S>, signer: &dyn HeadSigner) -> SignedHead {
+pub fn sign_chain_head<S: TraceSink>(
+    chain: &ChainedTrace<S>,
+    signer: &dyn HeadSigner,
+) -> SignedHead {
     // `head` is always a valid 32-byte hex hash for a live ChainedTrace.
     let head = head_bytes(chain.head()).unwrap_or([0u8; 32]);
     sign_head(chain.entries().len() as u64, head, signer)
