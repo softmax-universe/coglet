@@ -41,7 +41,7 @@ import SoftmaxCore
             guard lstat(root.path, &info) == 0, info.st_uid == geteuid(),
                   info.st_mode & S_IFMT == S_IFDIR, info.st_mode & 0o777 == 0o700 else { throw HubError.unavailable }
             let config: [String: Any] = ["bind_loopback": true,
-                "peers": [["device": device, "grants": ["conversation"]]],
+                "peers": [["device": device, "grants": [] as [Any]]],
                 "app_presence": ["paired_device": device, "face_coglet": face,
                     "openai_scope": "user/openai-bb-phone", "model": "gpt-5.4"]]
             let url = root.appendingPathComponent("config.json")

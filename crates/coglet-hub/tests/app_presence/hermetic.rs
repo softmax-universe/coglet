@@ -167,6 +167,7 @@ async fn serve_subprocess_computer_turn_uses_loopback_llm_and_pcm() {
         let config = root_path.join("config.json");
         std::fs::write(&config, json!({
             "bind_loopback":true,
+            "peers": [{"device": device.id().to_string(), "grants": []}],
             "app_presence":{
                 "paired_device":device.id().to_string(),
                 "face_coglet":format!("coglet:{}", SecretKey::generate().public()),
@@ -201,6 +202,10 @@ async fn serve_subprocess_computer_turn_uses_loopback_llm_and_pcm() {
             let line = std::io::BufReader::new(stdout).lines().next().expect("serve exited before ready").unwrap();
             serde_json::from_str(&line).unwrap()
         }).await.unwrap();
+        assert!(
+            ready["invites"][device.id().to_string()].as_str().is_some_and(|invite| !invite.is_empty()),
+            "serve must emit the paired device bootstrap invite"
+        );
         let hub = ready["hub"].as_str().unwrap().parse().unwrap();
         let addr = iroh::EndpointAddr::from_parts(hub, ready["direct_addresses"].as_array().unwrap().iter().map(|v| iroh::TransportAddr::Ip(v.as_str().unwrap().parse().unwrap())));
         let mut computer = UnixStream::connect(root_path.join("domains.sock")).await.unwrap();
