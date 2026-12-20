@@ -45,6 +45,43 @@ class HubChildEnvironmentTests(unittest.TestCase):
         self.assertTrue((APP / 'Sources/SoftmaxApp/OverlayImageDecoder.swift').exists())
 
     @unittest.skipUnless(shutil.which('swift'), 'Swift toolchain not installed')
+    def test_actual_swift_bootstrap(self):
+        source = SOURCE.read_text()
+        start = source.index('    static func bootstrap(')
+        end = source.index('\n    private func exited(', start)
+        pairing = (APP / 'Sources/SoftmaxCore/HubPairing.swift').read_text()
+        # Use the production parser and pairing type, not a Python reimplementation.
+        pairing = pairing.replace('import Darwin', '#if canImport(Darwin)\nimport Darwin\n#else\nimport Glibc\n#endif')
+        program = pairing + '\nenum HubError: Error { case pairing, unavailable }\n'
+        program += 'struct Supervisor {\n' + source[start:end] + '\n}\n' + r'''
+let device = String(repeating: "b", count: 64)
+let hub = String(repeating: "a", count: 64)
+let invite = String(repeating: "c", count: 64)
+func bootstrap(_ invites: Any?) throws -> HubPairing {
+    var object: [String: Any] = ["hub": hub, "direct_addresses": ["127.0.0.1:4242"]]
+    if let invites { object["invites"] = invites }
+    return try Supervisor.bootstrap(JSONSerialization.data(withJSONObject: object), device: device)
+}
+for invites in [[device: invite], [:]] {
+    let pairing = try bootstrap(invites)
+    precondition(pairing.hub == hub && pairing.device == device)
+    precondition(pairing.addresses == ["127.0.0.1:4242"])
+    precondition(pairing.invite == invites[device])
+}
+for invites: Any? in [[device: "not-hex"], [device: String(repeating: "g", count: 64)],
+                      [device: ""], [device: 42], NSNull(), nil] {
+    do {
+        _ = try bootstrap(invites)
+        fatalError("Malformed invites must fail")
+    } catch HubError.unavailable {} // Other errors fail the test.
+}
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'bootstrap.swift'
+            path.write_text(program)
+            subprocess.run(['swift', str(path)], check=True, capture_output=True, text=True, timeout=90)
+
+    @unittest.skipUnless(shutil.which('swift'), 'Swift toolchain not installed')
     def test_actual_swift_helper(self):
         source = SOURCE.read_text()
         start = source.index('    static func childEnvironment(')
