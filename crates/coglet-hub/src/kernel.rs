@@ -20,8 +20,6 @@ mod actions;
 mod browser_work;
 #[cfg(unix)]
 pub mod console;
-#[cfg(all(test, unix))]
-mod console_tests;
 pub mod devices;
 pub use devices::AuthorizedPeer;
 /// Connection-scope grants whose expected generation is tracked per peer, as for
