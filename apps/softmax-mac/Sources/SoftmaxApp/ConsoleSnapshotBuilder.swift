@@ -17,7 +17,8 @@ enum ConsoleSnapshotBuilder {
         let runtimeStatus = mapRuntimeState(runtime.state)
         let scope = Self.scope(model: model)
 
-        let runtimeChildren = buildRuntimeChildren(runtime: runtime)
+        let runtimeChildren = buildRuntimeChildren(coglets: runtime.coglets, actions: runtime.actions,
+                                                   state: runtime.state, errorMessage: runtime.errorMessage)
         let surfaceChildren = buildSurfaceChildren(model: model)
 
         let root: [String: Any] = [
@@ -133,21 +134,22 @@ enum ConsoleSnapshotBuilder {
         return text
     }
 
-    private static func buildRuntimeChildren(runtime: RuntimeHost) -> [[String: Any]] {
-        if runtime.coglets.isEmpty {
+    static func buildRuntimeChildren(coglets: [InstalledCoglet], actions: [RuntimeAction],
+                                     state: RuntimeState, errorMessage: String?) -> [[String: Any]] {
+        if coglets.isEmpty {
             return [[
                 "id": "coglet.host",
                 "segment": "Host",
                 "label": "Runtime Host",
                 "kind": "coglet",
-                "status": mapRuntimeState(runtime.state),
-                "subtitle": runtime.errorMessage ?? "state: \(runtime.state.rawValue)",
+                "status": mapRuntimeState(state),
+                "subtitle": errorMessage ?? "state: \(state.rawValue)",
                 "description": "Local cogletd runtime supervisor (no coglets currently loaded).",
             ]]
         }
 
         var seenIds = Set<String>()
-        return runtime.coglets.enumerated().map { index, coglet in
+        return coglets.enumerated().map { index, coglet in
             let rawId = coglet.id.trimmingCharacters(in: .whitespacesAndNewlines)
             let baseId = rawId.isEmpty ? "unnamed-\(index)" : rawId
             var nodeId = "coglet.\(baseId)"
@@ -159,7 +161,7 @@ enum ConsoleSnapshotBuilder {
             seenIds.insert(nodeId)
 
             let shortLabel = shortCogletName(baseId)
-            let ownedActions = runtime.actions.filter { $0.owner == coglet.id }
+            let ownedActions = actions.filter { $0.owner == coglet.id }
             let events: [[String: Any]] = ownedActions.suffix(20).reversed().enumerated().map { idx, act in
                 [
                     "ts": "epoch \(act.epoch)",
