@@ -85,8 +85,7 @@ impl Rig {
             .unwrap();
         for (key, target) in coglets {
             let statement = json!({"purpose":"delegation","hub":self.hub.to_string(),"device":self.peer.to_string(),"coglet":target,"generation":1,"expires":1000,"methods":["hub.events"]});
-            let sig =
-                key.sign(&coglet_proto::signing::preimage("delegation", &statement).unwrap());
+            let sig = key.sign(&coglet_proto::signing::preimage("delegation", &statement).unwrap());
             self.kernel
                 .register(Registration {
                     coglet: (*target).to_owned(),
