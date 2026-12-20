@@ -271,7 +271,7 @@ final class ShellModel: ObservableObject {
     var routeConnections: (() -> Void)?
     @Published private(set) var conversationTurns: [String] = []
     @Published private(set) var sendingText = false
-    @Published private(set) var textSendError: String?
+    @Published var textSendError: String?
     var routerConnected: Bool { hubConnection?.state == .connected }
     /// True while the Computer-domain bridge holds a registered session with the local hub.
     @Published private(set) var computerDomainConnected = false
