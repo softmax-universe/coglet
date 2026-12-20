@@ -562,6 +562,64 @@ impl HubOperationParams {
     }
 }
 pub type HubPath = String;
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct HubProvisionApproval {
+    pub signer: CommonNodeId,
+    pub expires: CommonUint64,
+    pub digest: HubHubHash,
+    pub signature: HubHubSignature,
+}
+impl HubProvisionApproval {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("hub-provision-approval", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("hub-provision-approval", raw)
+    }
+}
+pub type HubProvisionOperations = Vec<CommonCapabilityName>;
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct HubProvisionParams {
+    pub delegation: HubHubSignedDelegation,
+    pub grant_generation: CommonUint64,
+    pub operations: HubHubProvisionOperations,
+    pub resources: HubHubProvisionResources,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval: Option<HubHubProvisionApproval>,
+}
+impl HubProvisionParams {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("hub-provision-params", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("hub-provision-params", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct HubProvisionRequest {
+    pub method: HubHubProvisionRequestMethod,
+    pub target: CommonCogletId,
+    pub correlation_id: CommonCorrelationId,
+    pub timeout_ms: HubHubTimeout,
+    pub params: HubHubProvisionParams,
+    pub context: HubHubContext,
+}
+impl HubProvisionRequest {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("hub-provision-request", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("hub-provision-request", raw)
+    }
+}
+pub type HubProvisionRequestMethod = String;
+pub type HubProvisionResources = Vec<CommonCapabilityName>;
 pub type HubPurposeDelegation = String;
 pub type HubQueue = u64;
 pub type HubQueued = String;
@@ -1463,6 +1521,64 @@ impl HubHubOperationParams {
     }
 }
 pub type HubHubPath = String;
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct HubHubProvisionApproval {
+    pub signer: CommonNodeId,
+    pub expires: CommonUint64,
+    pub digest: HubHubHash,
+    pub signature: HubHubSignature,
+}
+impl HubHubProvisionApproval {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("hub::hub-provision-approval", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("hub::hub-provision-approval", raw)
+    }
+}
+pub type HubHubProvisionOperations = Vec<CommonCapabilityName>;
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct HubHubProvisionParams {
+    pub delegation: HubHubSignedDelegation,
+    pub grant_generation: CommonUint64,
+    pub operations: HubHubProvisionOperations,
+    pub resources: HubHubProvisionResources,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval: Option<HubHubProvisionApproval>,
+}
+impl HubHubProvisionParams {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("hub::hub-provision-params", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("hub::hub-provision-params", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct HubHubProvisionRequest {
+    pub method: HubHubProvisionRequestMethod,
+    pub target: CommonCogletId,
+    pub correlation_id: CommonCorrelationId,
+    pub timeout_ms: HubHubTimeout,
+    pub params: HubHubProvisionParams,
+    pub context: HubHubContext,
+}
+impl HubHubProvisionRequest {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("hub::hub-provision-request", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("hub::hub-provision-request", raw)
+    }
+}
+pub type HubHubProvisionRequestMethod = String;
+pub type HubHubProvisionResources = Vec<CommonCapabilityName>;
 pub type HubHubPurposeDelegation = String;
 pub type HubHubQueue = u64;
 pub type HubHubQueued = String;

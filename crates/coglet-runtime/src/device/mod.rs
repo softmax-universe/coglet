@@ -124,20 +124,22 @@ struct Inner {
     browser_clock_binding: Option<crate::browser_work::BrowserBinding>,
     // Reserved before recovery: this speech source has no hidden socket pump.
     browser_original_owner: Option<String>,
-    receiver_drains: BTreeMap<String, Arc<tokio::sync::Mutex<()>>>,
-    patch_recovery: BTreeMap<String, Arc<tokio::sync::Notify>>,
+    receiver_drains: Mutex<BTreeMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    patch_recovery: Mutex<BTreeMap<String, Arc<tokio::sync::Notify>>>,
+    dynamic_targets_policy: Option<DynamicTargetPolicy>,
+    dynamic_targets: Mutex<BTreeMap<String, provision::DynamicTargetEntry>>,
     adapters: BTreeMap<String, (AdapterConfig, crate::SurfaceBinding)>,
     adapter_started: Mutex<BTreeSet<String>>,
     /// Per-target output gates; empty without a producer profile. Every gate is
     /// created CLOSED here, before any adapter listener exists.
-    gates: BTreeMap<String, Arc<OutputGate>>,
+    gates: Mutex<BTreeMap<String, Arc<OutputGate>>>,
     /// ADR-0038 per-target short publication fences (process-local; the WAL
     /// binding is the authority, this only orders in-flight publications).
     #[cfg(feature = "private-ownership-foundation")]
-    private_fences: BTreeMap<String, Arc<tokio::sync::RwLock<()>>>,
+    private_fences: Mutex<BTreeMap<String, Arc<tokio::sync::RwLock<()>>>>,
     /// Active private transport publications per target (cancel + drain).
     #[cfg(feature = "private-ownership-foundation")]
-    private_publications: private_publication::Registries,
+    private_publications: Mutex<private_publication::Registries>,
     /// Reads awaiting their transport publication hook (bounded, expiring).
     #[cfg(feature = "private-ownership-foundation")]
     private_pending_reads: Mutex<BTreeMap<String, private_publication::PendingRead>>,
@@ -166,8 +168,10 @@ struct Inner {
 // tasks when their owning handler retires so no idle task retains a WAL owner.
 impl Drop for Inner {
     fn drop(&mut self) {
-        for notify in self.patch_recovery.values() {
-            notify.notify_one();
+        if let Ok(map) = self.patch_recovery.lock() {
+            for notify in map.values() {
+                notify.notify_one();
+            }
         }
     }
 }
@@ -185,11 +189,13 @@ mod config;
 mod construction;
 mod lifecycle;
 mod presence;
+mod provision;
 mod recovery;
 mod service;
 mod support;
 
 pub use config::{AdapterConfig, DeviceConfig, TargetPin, TrustedExtensionCatalogPin};
+pub use provision::DynamicTargetPolicy;
 use support::*;
 
 /// A queued stop waits for its original guest; a writer-away refusal has not

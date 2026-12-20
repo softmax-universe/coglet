@@ -5,6 +5,8 @@ mod binary;
 mod consumption;
 #[path = "integration/durability.rs"]
 mod durability;
+#[path = "integration/dynamic_provisioning.rs"]
+mod dynamic_provisioning;
 #[path = "integration/gateway_dispatch_guard.rs"]
 mod gateway_dispatch_guard;
 #[path = "integration/gateway_startup.rs"]

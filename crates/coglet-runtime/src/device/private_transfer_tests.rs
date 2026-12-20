@@ -1211,7 +1211,7 @@ async fn private_permit_is_instance_bound_and_fence_contention_is_nondisclosing(
     let fresh = host.permit(&a, "speech.end", "alice").unwrap();
     host.h().recheck_private_export(&fresh).unwrap();
     drop(fresh);
-    let fence = host.h().inner.private_fences.get(&a).unwrap().clone();
+    let fence = host.h().private_fence(&a).unwrap();
     let held = fence.write_owned().await;
     for actor in ["alice", "mallory"] {
         assert_eq!(

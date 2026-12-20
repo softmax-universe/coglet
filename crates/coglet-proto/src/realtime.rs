@@ -14,11 +14,11 @@ pub const VERSION: &str = "2.2";
 pub const LEGACY_VERSION: &str = "2.0";
 
 /// Greatest supported version among the enrollment `offer.versions`, or `None`
-/// (fail closed: unsupported/malformed offers select nothing). Serves Router 2.2,
-/// presence 2.1, and base 2.0 (`2.2 > 2.1 > 2.0`).
+/// (fail closed: unsupported/malformed offers select nothing). Serves Router 2.3,
+/// realtime 2.2, presence 2.1, and base 2.0 (`2.3 > 2.2 > 2.1 > 2.0`).
 pub fn select(offers: &Value) -> Option<&'static str> {
     let offers = offers.as_array()?;
-    [VERSION, "2.1", LEGACY_VERSION]
+    [crate::provision::VERSION, VERSION, "2.1", LEGACY_VERSION]
         .into_iter()
         .find(|v| offers.iter().any(|o| o == v))
 }

@@ -131,6 +131,7 @@ impl DeviceHandler {
     fn complete_manage_patch(&self, request: &Value) -> Result<Value> {
         use crate::execution::CodeRevision;
         let target = request["target"].as_str().ok_or("invalid_argument")?;
+        self.check_dynamic_target_policy(target)?;
         if self.original_setup(target)?.is_none() {
             return self.complete_manage_preinstall(request);
         }
@@ -220,7 +221,7 @@ impl DeviceHandler {
                 if let Some(error) = error {
                     return locked.complete_code_revision(&revision, &|| Err(error.clone()));
                 }
-                if let Some(output) = self.inner.gates.get(target) {
+                if let Some(output) = self.output_gate(target) {
                     output.revoke()?;
                 }
                 locked.complete_code_revision(&revision, &fresh)
@@ -229,6 +230,9 @@ impl DeviceHandler {
     }
 
     pub(super) fn drain_manage_patches(&self, target: &str) -> Result<()> {
+        if self.check_dynamic_target_policy(target).is_err() {
+            return Ok(());
+        }
         self.sync_code_fence(target)?;
         let mut cursor = 0;
         loop {
@@ -250,40 +254,69 @@ impl DeviceHandler {
         self.sync_code_fence(target)
     }
 
-    pub(super) fn resume_manage_patches(&self) -> Result<()> {
+    pub(super) fn spawn_patch_recovery_task(
+        &self,
+        target: String,
+        notify: Arc<tokio::sync::Notify>,
+    ) -> Result<()> {
         let runtime = tokio::runtime::Handle::try_current()
             .map_err(|_| "device recovery requires an active Tokio runtime".to_owned())?;
-        for (target, notify) in &self.inner.patch_recovery {
-            let target = target.clone();
-            let notify = notify.clone();
-            let weak = Arc::downgrade(&self.inner);
-            runtime.spawn(async move {
-                let mut delay = std::time::Duration::from_millis(100);
-                loop {
-                    let notified = notify.notified();
-                    tokio::pin!(notified);
-                    notified.as_mut().enable();
-                    let Some(inner) = weak.upgrade() else { return; };
-                    let target = target.clone();
-                    let result = tokio::task::spawn_blocking(move || -> Result<bool> {
-                        let handler = DeviceHandler { inner };
-                        handler.drain_manage_patches(&target)?;
-                        Ok(!handler.inner.patches.pending(handler.inner.config.hub,&target,0).map_err(store_text)?.is_empty())
-                    }).await;
-                    let pending = match result {
-                        Ok(Ok(pending)) => pending,
-                        Ok(Err(error)) => { eprintln!("cogletd manage patch recovery: {error}"); true },
-                        Err(error) => { eprintln!("cogletd manage patch recovery task: {error}"); true },
-                    };
-                    if pending {
-                        tokio::select! { _ = &mut notified => {}, _ = tokio::time::sleep(delay) => {} }
-                        delay = (delay * 2).min(std::time::Duration::from_secs(5));
-                    } else {
-                        delay = std::time::Duration::from_millis(100);
-                        notified.await;
+        let weak = Arc::downgrade(&self.inner);
+        runtime.spawn(async move {
+            let mut delay = std::time::Duration::from_millis(100);
+            loop {
+                let notified = notify.notified();
+                tokio::pin!(notified);
+                notified.as_mut().enable();
+                let Some(inner) = weak.upgrade() else {
+                    return;
+                };
+                let target = target.clone();
+                let result = tokio::task::spawn_blocking(move || -> Result<bool> {
+                    let handler = DeviceHandler { inner };
+                    handler.drain_manage_patches(&target)?;
+                    Ok(!handler
+                        .inner
+                        .patches
+                        .pending(handler.inner.config.hub, &target, 0)
+                        .map_err(store_text)?
+                        .is_empty())
+                })
+                .await;
+                let pending = match result {
+                    Ok(Ok(pending)) => pending,
+                    Ok(Err(error)) => {
+                        eprintln!("cogletd manage patch recovery: {error}");
+                        true
                     }
+                    Err(error) => {
+                        eprintln!("cogletd manage patch recovery task: {error}");
+                        true
+                    }
+                };
+                if pending {
+                    tokio::select! { _ = &mut notified => {}, _ = tokio::time::sleep(delay) => {} }
+                    delay = (delay * 2).min(std::time::Duration::from_secs(5));
+                } else {
+                    delay = std::time::Duration::from_millis(100);
+                    notified.await;
                 }
-            });
+            }
+        });
+        Ok(())
+    }
+
+    pub(super) fn resume_manage_patches(&self) -> Result<()> {
+        let entries: Vec<(String, Arc<tokio::sync::Notify>)> = self
+            .inner
+            .patch_recovery
+            .lock()
+            .map_err(|_| "unavailable")?
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        for (target, notify) in entries {
+            self.spawn_patch_recovery_task(target, notify)?;
         }
         Ok(())
     }
@@ -303,6 +336,9 @@ impl DeviceHandler {
         let Some(target) = request["target"].as_str().map(str::to_owned) else {
             return Ok(fail(&request, "invalid_argument"));
         };
+        if self.check_dynamic_target_policy(&target).is_err() {
+            return Ok(fail(&request, "permission_denied"));
+        }
         let pins = match self.patch_pins(&target) {
             Ok(pins) => pins,
             Err(_) => return Ok(fail(&request, "permission_denied")),
@@ -322,7 +358,7 @@ impl DeviceHandler {
             .await?;
         let handler = self.clone();
         let admitted_request = request.clone();
-        let recovery_notify = self.inner.patch_recovery.get(&target).cloned();
+        let recovery_notify = self.patch_notify(&target);
         let panic_notify = recovery_notify.clone();
         let receipt = tokio::task::spawn_blocking(move || -> Result<Value> {
             // A dropped RPC waiter cannot observe JoinError; retain a panic
@@ -398,7 +434,7 @@ impl DeviceHandler {
             };
             let synchronized = handler.sync_code_fence(&target);
             if (result.is_err() || synchronized.is_err())
-                && let Some(notify) = handler.inner.patch_recovery.get(&target)
+                && let Some(notify) = handler.patch_notify(&target)
             {
                 notify.notify_one();
             }

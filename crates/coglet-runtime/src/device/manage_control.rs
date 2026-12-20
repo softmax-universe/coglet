@@ -250,6 +250,7 @@ impl DeviceHandler {
         let handler = self.clone();
         tokio::task::spawn_blocking(move || {
             let method = request["method"].as_str().ok_or("invalid_argument")?;
+            handler.check_dynamic_target_policy(&coglet)?;
             if method == "hub.cancel" {
                 let pins = coglet_proto::authority::patches::PatchPins {
                     hub: handler.inner.config.hub,
@@ -303,10 +304,7 @@ impl DeviceHandler {
             let _export_fence = if matches!(method, "manage.step" | "manage.read") {
                 Some(
                     handler
-                        .inner
-                        .private_fences
-                        .get(&coglet)
-                        .cloned()
+                        .private_fence(&coglet)
                         .ok_or("permission_denied")?
                         .try_read_owned()
                         .map_err(|_| "permission_denied")?,
@@ -498,12 +496,17 @@ impl DeviceHandler {
                 };
                 let handler = Self { inner };
                 let mut failed = false;
-                for coglet in handler.inner.config.targets.keys() {
+                for coglet in handler.all_target_ids().unwrap_or_default() {
+                    let coglet = coglet.as_str();
+                    if handler.check_dynamic_target_policy(coglet).is_err() {
+                        continue;
+                    }
                     #[cfg(feature = "native-engine")]
-                    if handler.inner.config.targets[coglet].trace_archive.is_some()
-                        && let Ok(permit) = handler.inner.receiver_drains[coglet]
-                            .clone()
-                            .try_lock_owned()
+                    if handler
+                        .pin(coglet)
+                        .is_ok_and(|pin| pin.trace_archive.is_some())
+                        && let Some(drain) = handler.receiver_drain(coglet)
+                        && let Ok(permit) = drain.try_lock_owned()
                         && handler.repair_trace_receipt(coglet, permit).await.is_err()
                     {
                         failed = true;
@@ -511,9 +514,8 @@ impl DeviceHandler {
                     // Unopened WALs are deliberately retried too: initial startup
                     // recovery may fail transiently before it caches a service.
                     // Do filesystem/SQL/WAL work on the blocking pool below.
-                    if let Ok(permit) = handler.inner.receiver_drains[coglet]
-                        .clone()
-                        .try_lock_owned()
+                    if let Some(drain) = handler.receiver_drain(coglet)
+                        && let Ok(permit) = drain.try_lock_owned()
                         && handler.drain_receiver_owned(coglet, permit).await.is_err()
                     {
                         failed = true;
@@ -536,8 +538,9 @@ impl DeviceHandler {
     /// This is also the restart driver; no caller-chosen replacement operation.
     pub async fn drain_receiver(&self, coglet: &str) -> Result<()> {
         self.pin(coglet)?;
-        let permit = self.inner.receiver_drains[coglet]
-            .clone()
+        let permit = self
+            .receiver_drain(coglet)
+            .ok_or("unavailable")?
             .lock_owned()
             .await;
         self.drain_receiver_owned(coglet, permit).await
@@ -549,6 +552,7 @@ impl DeviceHandler {
         permit: tokio::sync::OwnedMutexGuard<()>,
     ) -> Result<()> {
         let coglet = coglet.to_owned();
+        self.check_dynamic_target_policy(&coglet)?;
         let pin = self.pin(&coglet)?.clone();
         // Validate the retained active artifact, not the original install's
         // manifest, before a receiver guest. Do not repeat artifact verification

@@ -109,7 +109,7 @@ methods = ['hub.enroll', 'hub.install', 'hub.start', 'hub.stop', 'hub.status',
            'hub.inbox', 'hub.health', 'hub.receipt', 'hub.cancel',
            'presence.get', 'presence.set', 'presence.request',
            'presence.changed', 'presence.check_in', 'hub.realtime_token',
-           'device.register', 'device.command']
+           'device.register', 'device.command', 'hub.provision']
 enum('hub-method', methods)
 array('hub-methods', 'hub-method', 17)  # Preserve the existing delegation list bound.
 enum('hub-purpose-delegation', ['delegation'])
@@ -185,6 +185,16 @@ text('hub-realtime-url',
      'wss://api.openai.com/v1/realtime?model=gpt-realtime')
 obj('hub-realtime-token-result', {'route': 'hub-realtime-route', 'token': 'hub-realtime-token-value',
     'expires_at': 'uint64', 'model': 'hub-realtime-model', 'url': 'hub-realtime-url'})
+# Router 2.3 dynamic coglet provisioning: router-originated, target-scoped, with context.
+array('hub-provision-operations', 'capability-name', 64)
+array('hub-provision-resources', 'capability-name', 32)
+obj('hub-provision-approval', {'signer': 'node-id', 'expires': 'uint64',
+    'digest': 'hub-hash', 'signature': 'hub-signature'})
+obj('hub-provision-params', {'delegation': 'hub-signed-delegation',
+    'grant_generation': 'uint64', 'operations': 'hub-provision-operations',
+    'resources': 'hub-provision-resources', 'approval': 'hub-provision-approval'},
+    optional=['approval'])
+EX['hub-provision-params'].update(grant_generation=1, operations=[], resources=[])
 array('presence-held', 'hub-inbox-delivery', 64)
 obj('presence-check-in-params', {'cogent': 'hub-id', 'coglet': 'coglet-id',
     'status': 'hub-status', 'held': 'presence-held', 'dropped': 'uint64'})
@@ -203,7 +213,7 @@ params = ['hub-enroll-params', 'hub-install-params', 'hub-empty', 'hub-empty', '
           'hub-health-params', 'hub-operation-params', 'hub-operation-params',
           'presence-get-params', 'presence-set-params', 'presence-request-params',
           'presence-state', 'presence-check-in-params', 'hub-realtime-token-params',
-          'device-register-params', 'device-command-params']
+          'device-register-params', 'device-command-params', 'hub-provision-params']
 requests = []
 obj('hub-context', {'actor': 'source-id', 'ticket': 'correlation-id'}, optional=['ticket'])
 for method, p in zip(methods, params):
@@ -212,7 +222,7 @@ for method, p in zip(methods, params):
     target = 'hub-null' if method in ['hub.enroll', 'hub.health', 'hub.realtime_token', 'device.register', 'device.command'] or method.startswith('presence.') else 'coglet-id'
     fields = {'method': m, 'target': target, 'correlation_id': 'correlation-id',
               'timeout_ms': 'hub-timeout', 'params': p}
-    if method.startswith('presence.') or method in ['hub.install', 'hub.start', 'hub.stop', 'hub.status', 'manage.patch', 'manage.tail_log', 'manage.read', 'hub.actions', 'manage.pause', 'manage.step', 'hub.receipt', 'hub.cancel']:
+    if method.startswith('presence.') or method in ['hub.install', 'hub.start', 'hub.stop', 'hub.status', 'manage.patch', 'manage.tail_log', 'manage.read', 'hub.actions', 'manage.pause', 'manage.step', 'hub.receipt', 'hub.cancel', 'hub.provision']:
         fields['context'] = 'hub-context'
     obj(name, fields)
     requests.append(name)
@@ -374,6 +384,26 @@ for field, bad_value in [('token', ''), ('token', 'a b'), ('token', 'x' * 4097),
     bad = copy.deepcopy(EX['hub-realtime-token-result'])
     bad[field] = bad_value
     fixture(f'hub-realtime-token-result-bad-{len(cases)}', 'hub-realtime-token-result', bad, False)
+
+# Router 2.3 hub.provision: closed request, target-scoped, required context, optional approval.
+prov = copy.deepcopy(EX['hub-provision-request'])
+prov_approved = copy.deepcopy(prov)
+prov_approved['params']['approval'] = copy.deepcopy(EX['hub-provision-approval'])
+for rule in ['hub-provision-request', 'hub-request', 'hub-frame']:
+    fixture(f'hub-provision-{rule}-control', rule, prov, True)
+    fixture(f'hub-provision-{rule}-approved-control', rule, prov_approved, True)
+    for field in ['unknown', 'context', 'target']:
+        bad = copy.deepcopy(prov)
+        if field == 'unknown':
+            bad['params']['unknown'] = True
+        elif field == 'context':
+            del bad['context']
+        else:
+            bad['target'] = None
+        fixture(f'hub-provision-{rule}-{field}', rule, bad, False)
+for rule, bad in [('hub-provision-operations', ['hub.note'] * 65),
+                  ('hub-provision-resources', ['audio.mic'] * 33)]:
+    fixture(f'hub-provision-bounds-{len(cases)}', rule, bad, False)
 
 folder = SPEC / 'fixtures/hub'
 folder.mkdir(exist_ok=True)

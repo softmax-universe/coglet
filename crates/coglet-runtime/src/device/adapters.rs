@@ -31,7 +31,7 @@ impl DeviceHandler {
             }
             // With a producer profile an ungated adapter would bypass output
             // custody: refuse to start it rather than expose it.
-            let gate = self.inner.gates.get(coglet).cloned();
+            let gate = self.output_gate(coglet);
             if self.inner.config.profile.is_some() && gate.is_none() {
                 eprintln!("cogletd adapter listener: no output gate for target; not started");
                 return;

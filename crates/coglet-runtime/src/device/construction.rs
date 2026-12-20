@@ -13,6 +13,49 @@ impl DeviceHandler {
         Self::new_with_adapters(config, authority, validator, clock, Vec::new())
     }
 
+    /// Construct a handler with opt-in Router 2.3 dynamic target provisioning
+    /// (ADR-0054). The policy is validated fail-closed before any target or
+    /// recovery task is started.
+    pub fn new_with_dynamic_targets(
+        config: DeviceConfig,
+        authority: Authority,
+        validator: impl AsRef<Path>,
+        clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
+        dynamic_targets: DynamicTargetPolicy,
+    ) -> Result<Self> {
+        Self::new_with_adapters_and_dynamic_targets(
+            config,
+            authority,
+            validator,
+            clock,
+            Vec::new(),
+            Some(dynamic_targets),
+        )
+    }
+
+    pub(crate) fn new_with_adapters_and_dynamic_targets(
+        config: DeviceConfig,
+        authority: Authority,
+        validator: impl AsRef<Path>,
+        clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
+        adapters: Vec<AdapterConfig>,
+        dynamic_targets: Option<DynamicTargetPolicy>,
+    ) -> Result<Self> {
+        let adapters = validate_adapters(&config, adapters)?;
+        Self::new_with_validated_adapters_and_policy(
+            config,
+            authority,
+            validator,
+            clock,
+            adapters,
+            None,
+            None,
+            false,
+            BTreeMap::new(),
+            dynamic_targets,
+        )
+    }
+
     /// Trusted-local recovery admission with identical pins, but no background
     /// receiver/patch recovery. The caller must not serve or start this handler.
     pub fn new_for_work_recovery(
@@ -240,6 +283,36 @@ impl DeviceHandler {
         offline_recovery: bool,
         entry_authorities: BTreeMap<String, Arc<dyn crate::RuntimeEntryAuthority>>,
     ) -> Result<Self> {
+        Self::new_with_validated_adapters_and_policy(
+            config,
+            authority,
+            validator,
+            clock,
+            adapters,
+            browser_clock_binding,
+            browser_original_owner,
+            offline_recovery,
+            entry_authorities,
+            None,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn new_with_validated_adapters_and_policy(
+        config: DeviceConfig,
+        authority: Authority,
+        validator: impl AsRef<Path>,
+        clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
+        adapters: BTreeMap<String, (AdapterConfig, crate::SurfaceBinding)>,
+        browser_clock_binding: Option<crate::browser_work::BrowserBinding>,
+        browser_original_owner: Option<String>,
+        offline_recovery: bool,
+        entry_authorities: BTreeMap<String, Arc<dyn crate::RuntimeEntryAuthority>>,
+        dynamic_targets_policy: Option<DynamicTargetPolicy>,
+    ) -> Result<Self> {
+        if let Some(policy) = &dynamic_targets_policy {
+            policy.validate()?;
+        }
         if entry_authorities
             .keys()
             .any(|id| !config.targets.contains_key(id))
@@ -302,17 +375,21 @@ impl DeviceHandler {
                 transcript_export: Default::default(),
                 offline_recovery,
                 #[cfg(feature = "private-ownership-foundation")]
-                private_fences: private_transfer::new_fences(&config.targets),
+                private_fences: Mutex::new(private_transfer::new_fences(&config.targets)),
                 #[cfg(feature = "private-ownership-foundation")]
-                private_publications: private_publication::new_registries(&config.targets),
+                private_publications: Mutex::new(private_publication::new_registries(
+                    &config.targets,
+                )),
                 #[cfg(feature = "private-ownership-foundation")]
                 private_pending_reads: Mutex::new(BTreeMap::new()),
                 #[cfg(feature = "private-ownership-foundation")]
                 receiver_publication_authority: std::sync::OnceLock::new(),
                 config,
                 adapters,
-                receiver_drains,
-                patch_recovery,
+                receiver_drains: Mutex::new(receiver_drains),
+                patch_recovery: Mutex::new(patch_recovery),
+                dynamic_targets_policy,
+                dynamic_targets: Mutex::new(BTreeMap::new()),
                 authority,
                 store,
                 patches,
@@ -326,7 +403,7 @@ impl DeviceHandler {
                 browser_clock_binding,
                 browser_original_owner,
                 adapter_started: Mutex::new(BTreeSet::new()),
-                gates,
+                gates: Mutex::new(gates),
                 daemon_instance,
                 retained_here: Mutex::new(BTreeSet::new()),
                 producer_started: AtomicBool::new(false),
@@ -337,19 +414,20 @@ impl DeviceHandler {
                 trace_published: Mutex::new(BTreeMap::new()),
             }),
         };
+        handler.load_persisted_dynamic_targets()?;
         // Must precede every recovery task and endpoint/guest admission. No old
         // queued transfer is executed using a new manage delegation.
-        for target in handler.inner.config.targets.keys() {
+        for target in handler.all_target_ids()? {
             handler
                 .inner
                 .store
-                .require_settled(handler.inner.config.hub, target)
+                .require_settled(handler.inner.config.hub, &target)
                 .map_err(|_| "unresolved or corrupt retired operation custody".to_owned())?;
         }
         // Validate local origin/schedule policy before recovery tasks can admit
         // work. A configured policy is not evidence of installed-target readiness.
-        for target in handler.inner.config.targets.keys() {
-            handler.gateway_policy(target)?;
+        for target in handler.all_target_ids()? {
+            handler.gateway_policy(&target)?;
         }
         // Nonmutating admission of EVERY original policy precedes any recovery
         // driver. A bad later target cannot leave an earlier target executing.

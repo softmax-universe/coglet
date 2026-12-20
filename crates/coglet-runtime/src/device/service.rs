@@ -19,17 +19,73 @@ impl DeviceHandler {
         }
         Ok(())
     }
-    pub(super) fn effective_grants(&self, target: &str) -> Result<&Value> {
-        let grants = self
+    pub(super) fn effective_grants(&self, target: &str) -> Result<Value> {
+        if let Some((adapter, _)) = self.inner.adapters.get(target)
+            && let Some(grants) = &adapter.grants
+        {
+            if grants["coglet"] != target {
+                return Err("permission_denied".into());
+            }
+            return Ok(grants.clone());
+        }
+        let dynamic = self
             .inner
-            .adapters
-            .get(target)
-            .and_then(|(adapter, _)| adapter.grants.as_ref())
-            .unwrap_or(&self.inner.config.grants);
+            .dynamic_targets
+            .lock()
+            .map_err(|_| "unavailable")?;
+        if let Some(entry) = dynamic.get(target) {
+            if entry.grants["coglet"] != target {
+                return Err("permission_denied".into());
+            }
+            return Ok(entry.grants.clone());
+        }
+        drop(dynamic);
+        let grants = &self.inner.config.grants;
         if grants["coglet"] != target {
             return Err("permission_denied".into());
         }
-        Ok(grants)
+        Ok(grants.clone())
+    }
+
+    pub(super) fn all_target_ids(&self) -> Result<Vec<String>> {
+        let mut ids: Vec<String> = self.inner.config.targets.keys().cloned().collect();
+        let dynamic = self
+            .inner
+            .dynamic_targets
+            .lock()
+            .map_err(|_| "unavailable")?;
+        ids.extend(dynamic.keys().cloned());
+        Ok(ids)
+    }
+
+    #[cfg(feature = "private-ownership-foundation")]
+    pub(super) fn private_fence(&self, target: &str) -> Option<Arc<tokio::sync::RwLock<()>>> {
+        self.inner.private_fences.lock().ok()?.get(target).cloned()
+    }
+
+    #[cfg(feature = "private-ownership-foundation")]
+    pub(super) fn private_registry(
+        &self,
+        target: &str,
+    ) -> Option<Arc<private_publication::Registry>> {
+        self.inner
+            .private_publications
+            .lock()
+            .ok()?
+            .get(target)
+            .cloned()
+    }
+
+    pub(super) fn receiver_drain(&self, coglet: &str) -> Option<Arc<tokio::sync::Mutex<()>>> {
+        self.inner.receiver_drains.lock().ok()?.get(coglet).cloned()
+    }
+
+    pub(super) fn patch_notify(&self, coglet: &str) -> Option<Arc<tokio::sync::Notify>> {
+        self.inner.patch_recovery.lock().ok()?.get(coglet).cloned()
+    }
+
+    pub(super) fn output_gate(&self, coglet: &str) -> Option<Arc<OutputGate>> {
+        self.inner.gates.lock().ok()?.get(coglet).cloned()
     }
 
     pub fn config(&self) -> &DeviceConfig {
@@ -41,11 +97,16 @@ impl DeviceHandler {
         self.inner.services.lock().ok()?.get(coglet).cloned()
     }
 
-    pub(super) fn pin(&self, coglet: &str) -> std::result::Result<&TargetPin, &'static str> {
+    pub(super) fn pin(&self, coglet: &str) -> std::result::Result<TargetPin, &'static str> {
+        if let Some(pin) = self.inner.config.targets.get(coglet) {
+            return Ok(pin.clone());
+        }
         self.inner
-            .config
-            .targets
+            .dynamic_targets
+            .lock()
+            .map_err(|_| "unavailable")?
             .get(coglet)
+            .map(|entry| entry.pin.clone())
             .ok_or("permission_denied")
     }
 
@@ -118,18 +179,18 @@ impl DeviceHandler {
         let profile = self.pin(coglet)?.contract_profile;
         #[cfg(feature = "native-engine")]
         if let Some(database) = self.inner.databases.get(coglet) {
-            database.validate(manifest, grants, profile)?;
+            database.validate(manifest, &grants, profile)?;
             return crate::admission::admit_manifest_permissions(
                 manifest,
                 &self.inner.config.catalog,
-                grants,
+                &grants,
                 profile,
             );
         }
         crate::admission::admit_manifest_typed(
             manifest,
             &self.inner.config.catalog,
-            grants,
+            &grants,
             profile,
         )
     }

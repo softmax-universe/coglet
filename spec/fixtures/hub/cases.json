@@ -2485,6 +2485,222 @@
     }
   },
   {
+    "name": "hub-provision-operations",
+    "type": "hub-provision-operations",
+    "valid": true,
+    "value": [
+      "hub.note"
+    ],
+    "cbor_hex": "81686875622e6e6f7465"
+  },
+  {
+    "name": "hub-provision-resources",
+    "type": "hub-provision-resources",
+    "valid": true,
+    "value": [
+      "hub.note"
+    ],
+    "cbor_hex": "81686875622e6e6f7465"
+  },
+  {
+    "name": "hub-provision-approval",
+    "type": "hub-provision-approval",
+    "valid": true,
+    "value": {
+      "signer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "expires": 0,
+      "digest": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "signature": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    },
+    "cbor_hex": "a466646967657374784065656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565667369676e6572784061616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161676578706972657300697369676e617475726578806666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666"
+  },
+  {
+    "name": "hub-provision-approval-unknown",
+    "type": "hub-provision-approval",
+    "valid": false,
+    "value": {
+      "signer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "expires": 0,
+      "digest": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "signature": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "unknown": true
+    }
+  },
+  {
+    "name": "hub-provision-approval-missing-signer",
+    "type": "hub-provision-approval",
+    "valid": false,
+    "value": {
+      "expires": 0,
+      "digest": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "signature": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    }
+  },
+  {
+    "name": "hub-provision-approval-missing-expires",
+    "type": "hub-provision-approval",
+    "valid": false,
+    "value": {
+      "signer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "digest": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "signature": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    }
+  },
+  {
+    "name": "hub-provision-approval-missing-digest",
+    "type": "hub-provision-approval",
+    "valid": false,
+    "value": {
+      "signer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "expires": 0,
+      "signature": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    }
+  },
+  {
+    "name": "hub-provision-approval-missing-signature",
+    "type": "hub-provision-approval",
+    "valid": false,
+    "value": {
+      "signer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "expires": 0,
+      "digest": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+    }
+  },
+  {
+    "name": "hub-provision-params",
+    "type": "hub-provision-params",
+    "valid": true,
+    "value": {
+      "delegation": {
+        "statement": {
+          "purpose": "delegation",
+          "coglet": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "device": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "generation": 0,
+          "expires": 0,
+          "methods": [
+            "hub.enroll"
+          ]
+        },
+        "signer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signature": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+      },
+      "grant_generation": 1,
+      "operations": [],
+      "resources": []
+    },
+    "cbor_hex": "a4697265736f7572636573806a64656c65676174696f6ea3667369676e6572784061616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161697369676e6174757265788066666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666973746174656d656e74a76368756278406161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616166636f676c65747847636f676c65743a6161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616166646576696365784061616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161676578706972657300676d6574686f6473816a6875622e656e726f6c6c67707572706f73656a64656c65676174696f6e6a67656e65726174696f6e006a6f7065726174696f6e7380706772616e745f67656e65726174696f6e01"
+  },
+  {
+    "name": "hub-provision-params-unknown",
+    "type": "hub-provision-params",
+    "valid": false,
+    "value": {
+      "delegation": {
+        "statement": {
+          "purpose": "delegation",
+          "coglet": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "device": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "generation": 0,
+          "expires": 0,
+          "methods": [
+            "hub.enroll"
+          ]
+        },
+        "signer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signature": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+      },
+      "grant_generation": 1,
+      "operations": [],
+      "resources": [],
+      "unknown": true
+    }
+  },
+  {
+    "name": "hub-provision-params-missing-delegation",
+    "type": "hub-provision-params",
+    "valid": false,
+    "value": {
+      "grant_generation": 1,
+      "operations": [],
+      "resources": []
+    }
+  },
+  {
+    "name": "hub-provision-params-missing-grant_generation",
+    "type": "hub-provision-params",
+    "valid": false,
+    "value": {
+      "delegation": {
+        "statement": {
+          "purpose": "delegation",
+          "coglet": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "device": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "generation": 0,
+          "expires": 0,
+          "methods": [
+            "hub.enroll"
+          ]
+        },
+        "signer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signature": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+      },
+      "operations": [],
+      "resources": []
+    }
+  },
+  {
+    "name": "hub-provision-params-missing-operations",
+    "type": "hub-provision-params",
+    "valid": false,
+    "value": {
+      "delegation": {
+        "statement": {
+          "purpose": "delegation",
+          "coglet": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "device": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "generation": 0,
+          "expires": 0,
+          "methods": [
+            "hub.enroll"
+          ]
+        },
+        "signer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signature": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+      },
+      "grant_generation": 1,
+      "resources": []
+    }
+  },
+  {
+    "name": "hub-provision-params-missing-resources",
+    "type": "hub-provision-params",
+    "valid": false,
+    "value": {
+      "delegation": {
+        "statement": {
+          "purpose": "delegation",
+          "coglet": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "device": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "generation": 0,
+          "expires": 0,
+          "methods": [
+            "hub.enroll"
+          ]
+        },
+        "signer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signature": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+      },
+      "grant_generation": 1,
+      "operations": []
+    }
+  },
+  {
     "name": "presence-held",
     "type": "presence-held",
     "valid": true,
@@ -6735,6 +6951,260 @@
     }
   },
   {
+    "name": "hub-provision-request-method",
+    "type": "hub-provision-request-method",
+    "valid": true,
+    "value": "hub.provision",
+    "cbor_hex": "6d6875622e70726f766973696f6e"
+  },
+  {
+    "name": "hub-provision-request",
+    "type": "hub-provision-request",
+    "valid": true,
+    "value": {
+      "method": "hub.provision",
+      "target": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "delegation": {
+          "statement": {
+            "purpose": "delegation",
+            "coglet": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "device": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "generation": 0,
+            "expires": 0,
+            "methods": [
+              "hub.enroll"
+            ]
+          },
+          "signer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "signature": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        },
+        "grant_generation": 1,
+        "operations": [],
+        "resources": []
+      },
+      "context": {
+        "actor": "hub:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    },
+    "cbor_hex": "a6666d6574686f646d6875622e70726f766973696f6e66706172616d73a4697265736f7572636573806a64656c65676174696f6ea3667369676e6572784061616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161697369676e6174757265788066666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666973746174656d656e74a76368756278406161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616166636f676c65747847636f676c65743a6161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616166646576696365784061616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161676578706972657300676d6574686f6473816a6875622e656e726f6c6c67707572706f73656a64656c65676174696f6e6a67656e65726174696f6e006a6f7065726174696f6e7380706772616e745f67656e65726174696f6e01667461726765747847636f676c65743a6161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616167636f6e74657874a1656163746f7278446875623a626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626a74696d656f75745f6d73016e636f7272656c6174696f6e5f696478206363636363636363636363636363636363636363636363636363636363636363"
+  },
+  {
+    "name": "hub-provision-request-unknown",
+    "type": "hub-provision-request",
+    "valid": false,
+    "value": {
+      "method": "hub.provision",
+      "target": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "delegation": {
+          "statement": {
+            "purpose": "delegation",
+            "coglet": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "device": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "generation": 0,
+            "expires": 0,
+            "methods": [
+              "hub.enroll"
+            ]
+          },
+          "signer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "signature": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        },
+        "grant_generation": 1,
+        "operations": [],
+        "resources": []
+      },
+      "context": {
+        "actor": "hub:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "unknown": true
+    }
+  },
+  {
+    "name": "hub-provision-request-missing-method",
+    "type": "hub-provision-request",
+    "valid": false,
+    "value": {
+      "target": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "delegation": {
+          "statement": {
+            "purpose": "delegation",
+            "coglet": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "device": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "generation": 0,
+            "expires": 0,
+            "methods": [
+              "hub.enroll"
+            ]
+          },
+          "signer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "signature": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        },
+        "grant_generation": 1,
+        "operations": [],
+        "resources": []
+      },
+      "context": {
+        "actor": "hub:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    }
+  },
+  {
+    "name": "hub-provision-request-missing-target",
+    "type": "hub-provision-request",
+    "valid": false,
+    "value": {
+      "method": "hub.provision",
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "delegation": {
+          "statement": {
+            "purpose": "delegation",
+            "coglet": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "device": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "generation": 0,
+            "expires": 0,
+            "methods": [
+              "hub.enroll"
+            ]
+          },
+          "signer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "signature": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        },
+        "grant_generation": 1,
+        "operations": [],
+        "resources": []
+      },
+      "context": {
+        "actor": "hub:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    }
+  },
+  {
+    "name": "hub-provision-request-missing-correlation_id",
+    "type": "hub-provision-request",
+    "valid": false,
+    "value": {
+      "method": "hub.provision",
+      "target": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "timeout_ms": 1,
+      "params": {
+        "delegation": {
+          "statement": {
+            "purpose": "delegation",
+            "coglet": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "device": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "generation": 0,
+            "expires": 0,
+            "methods": [
+              "hub.enroll"
+            ]
+          },
+          "signer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "signature": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        },
+        "grant_generation": 1,
+        "operations": [],
+        "resources": []
+      },
+      "context": {
+        "actor": "hub:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    }
+  },
+  {
+    "name": "hub-provision-request-missing-timeout_ms",
+    "type": "hub-provision-request",
+    "valid": false,
+    "value": {
+      "method": "hub.provision",
+      "target": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "params": {
+        "delegation": {
+          "statement": {
+            "purpose": "delegation",
+            "coglet": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "device": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "generation": 0,
+            "expires": 0,
+            "methods": [
+              "hub.enroll"
+            ]
+          },
+          "signer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "signature": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        },
+        "grant_generation": 1,
+        "operations": [],
+        "resources": []
+      },
+      "context": {
+        "actor": "hub:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    }
+  },
+  {
+    "name": "hub-provision-request-missing-params",
+    "type": "hub-provision-request",
+    "valid": false,
+    "value": {
+      "method": "hub.provision",
+      "target": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "context": {
+        "actor": "hub:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    }
+  },
+  {
+    "name": "hub-provision-request-missing-context",
+    "type": "hub-provision-request",
+    "valid": false,
+    "value": {
+      "method": "hub.provision",
+      "target": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "delegation": {
+          "statement": {
+            "purpose": "delegation",
+            "coglet": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "device": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "generation": 0,
+            "expires": 0,
+            "methods": [
+              "hub.enroll"
+            ]
+          },
+          "signer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "signature": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        },
+        "grant_generation": 1,
+        "operations": [],
+        "resources": []
+      }
+    }
+  },
+  {
     "name": "hub-request",
     "type": "hub-request",
     "valid": true,
@@ -7588,37 +8058,37 @@
     "cbor_hex": "a5666d6574686f646a6875622e656e726f6c6c66706172616d73a2656f66666572a16876657273696f6e738163322e3066696e7669746578403131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313166746172676574f66a74696d656f75745f6d73016e636f7272656c6174696f6e5f696478206363636363636363636363636363636363636363636363636363636363636363"
   },
   {
-    "name": "negative-526",
+    "name": "negative-549",
     "type": "hub-timeout",
     "valid": false,
     "value": 0
   },
   {
-    "name": "negative-527",
+    "name": "negative-550",
     "type": "hub-timeout",
     "valid": false,
     "value": 300001
   },
   {
-    "name": "negative-528",
+    "name": "negative-551",
     "type": "hub-chunk-hex",
     "valid": false,
     "value": "a"
   },
   {
-    "name": "negative-529",
+    "name": "negative-552",
     "type": "hub-signature",
     "valid": false,
     "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
   },
   {
-    "name": "negative-530",
+    "name": "negative-553",
     "type": "hub-write-path",
     "valid": false,
     "value": "/code/main"
   },
   {
-    "name": "negative-531",
+    "name": "negative-554",
     "type": "hub-receipt-applied",
     "valid": false,
     "value": {
@@ -7629,7 +8099,7 @@
     }
   },
   {
-    "name": "negative-532",
+    "name": "negative-555",
     "type": "hub-event-batch",
     "valid": false,
     "value": [
@@ -11503,19 +11973,19 @@
     }
   },
   {
-    "name": "presence-bounds-776",
+    "name": "presence-bounds-799",
     "type": "presence-limit",
     "valid": false,
     "value": 256
   },
   {
-    "name": "presence-bounds-777",
+    "name": "presence-bounds-800",
     "type": "presence-limit",
     "valid": false,
     "value": -1
   },
   {
-    "name": "presence-bounds-778",
+    "name": "presence-bounds-801",
     "type": "presence-coglets",
     "valid": false,
     "value": [
@@ -11778,7 +12248,7 @@
     ]
   },
   {
-    "name": "presence-bounds-779",
+    "name": "presence-bounds-802",
     "type": "presence-held",
     "valid": false,
     "value": [
@@ -12565,13 +13035,13 @@
     ]
   },
   {
-    "name": "presence-bounds-780",
+    "name": "presence-bounds-803",
     "type": "presence-reason",
     "valid": false,
     "value": ""
   },
   {
-    "name": "presence-bounds-781",
+    "name": "presence-bounds-804",
     "type": "presence-urgency",
     "valid": false,
     "value": "urgent"
@@ -12836,7 +13306,7 @@
     "cbor_hex": "a36474797065657265706c7966726573756c74a56375726c78337773733a2f2f6170692e6f70656e61692e636f6d2f76312f7265616c74696d653f6d6f64656c3d6770742d7265616c74696d65656d6f64656c6c6770742d7265616c74696d6565726f7574656f6f70656e61695f7265616c74696d6565746f6b656e6f657068656d6572616c2d746f6b656e6a657870697265735f6174006e636f7272656c6174696f6e5f696478206363636363636363636363636363636363636363636363636363636363636363"
   },
   {
-    "name": "hub-realtime-token-result-bad-799",
+    "name": "hub-realtime-token-result-bad-822",
     "type": "hub-realtime-token-result",
     "valid": false,
     "value": {
@@ -12848,7 +13318,7 @@
     }
   },
   {
-    "name": "hub-realtime-token-result-bad-800",
+    "name": "hub-realtime-token-result-bad-823",
     "type": "hub-realtime-token-result",
     "valid": false,
     "value": {
@@ -12860,7 +13330,7 @@
     }
   },
   {
-    "name": "hub-realtime-token-result-bad-801",
+    "name": "hub-realtime-token-result-bad-824",
     "type": "hub-realtime-token-result",
     "valid": false,
     "value": {
@@ -12872,7 +13342,7 @@
     }
   },
   {
-    "name": "hub-realtime-token-result-bad-802",
+    "name": "hub-realtime-token-result-bad-825",
     "type": "hub-realtime-token-result",
     "valid": false,
     "value": {
@@ -12884,7 +13354,7 @@
     }
   },
   {
-    "name": "hub-realtime-token-result-bad-803",
+    "name": "hub-realtime-token-result-bad-826",
     "type": "hub-realtime-token-result",
     "valid": false,
     "value": {
@@ -12896,7 +13366,7 @@
     }
   },
   {
-    "name": "hub-realtime-token-result-bad-804",
+    "name": "hub-realtime-token-result-bad-827",
     "type": "hub-realtime-token-result",
     "valid": false,
     "value": {
@@ -12908,7 +13378,7 @@
     }
   },
   {
-    "name": "hub-realtime-token-result-bad-805",
+    "name": "hub-realtime-token-result-bad-828",
     "type": "hub-realtime-token-result",
     "valid": false,
     "value": {
@@ -12920,7 +13390,7 @@
     }
   },
   {
-    "name": "hub-realtime-token-result-bad-806",
+    "name": "hub-realtime-token-result-bad-829",
     "type": "hub-realtime-token-result",
     "valid": false,
     "value": {
@@ -12930,5 +13400,645 @@
       "model": "gpt-realtime",
       "url": "wss://api.openai.com/v1/realtime?model=gpt-realtime"
     }
+  },
+  {
+    "name": "hub-provision-hub-provision-request-control",
+    "type": "hub-provision-request",
+    "valid": true,
+    "value": {
+      "method": "hub.provision",
+      "target": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "delegation": {
+          "statement": {
+            "purpose": "delegation",
+            "coglet": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "device": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "generation": 0,
+            "expires": 0,
+            "methods": [
+              "hub.enroll"
+            ]
+          },
+          "signer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "signature": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        },
+        "grant_generation": 1,
+        "operations": [],
+        "resources": []
+      },
+      "context": {
+        "actor": "hub:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    },
+    "cbor_hex": "a6666d6574686f646d6875622e70726f766973696f6e66706172616d73a4697265736f7572636573806a64656c65676174696f6ea3667369676e6572784061616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161697369676e6174757265788066666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666973746174656d656e74a76368756278406161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616166636f676c65747847636f676c65743a6161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616166646576696365784061616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161676578706972657300676d6574686f6473816a6875622e656e726f6c6c67707572706f73656a64656c65676174696f6e6a67656e65726174696f6e006a6f7065726174696f6e7380706772616e745f67656e65726174696f6e01667461726765747847636f676c65743a6161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616167636f6e74657874a1656163746f7278446875623a626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626a74696d656f75745f6d73016e636f7272656c6174696f6e5f696478206363636363636363636363636363636363636363636363636363636363636363"
+  },
+  {
+    "name": "hub-provision-hub-provision-request-approved-control",
+    "type": "hub-provision-request",
+    "valid": true,
+    "value": {
+      "method": "hub.provision",
+      "target": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "delegation": {
+          "statement": {
+            "purpose": "delegation",
+            "coglet": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "device": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "generation": 0,
+            "expires": 0,
+            "methods": [
+              "hub.enroll"
+            ]
+          },
+          "signer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "signature": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        },
+        "grant_generation": 1,
+        "operations": [],
+        "resources": [],
+        "approval": {
+          "signer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "expires": 0,
+          "digest": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "signature": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        }
+      },
+      "context": {
+        "actor": "hub:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    },
+    "cbor_hex": "a6666d6574686f646d6875622e70726f766973696f6e66706172616d73a568617070726f76616ca466646967657374784065656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565667369676e6572784061616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161676578706972657300697369676e617475726578806666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666697265736f7572636573806a64656c65676174696f6ea3667369676e6572784061616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161697369676e6174757265788066666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666973746174656d656e74a76368756278406161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616166636f676c65747847636f676c65743a6161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616166646576696365784061616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161676578706972657300676d6574686f6473816a6875622e656e726f6c6c67707572706f73656a64656c65676174696f6e6a67656e65726174696f6e006a6f7065726174696f6e7380706772616e745f67656e65726174696f6e01667461726765747847636f676c65743a6161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616167636f6e74657874a1656163746f7278446875623a626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626a74696d656f75745f6d73016e636f7272656c6174696f6e5f696478206363636363636363636363636363636363636363636363636363636363636363"
+  },
+  {
+    "name": "hub-provision-hub-provision-request-unknown",
+    "type": "hub-provision-request",
+    "valid": false,
+    "value": {
+      "method": "hub.provision",
+      "target": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "delegation": {
+          "statement": {
+            "purpose": "delegation",
+            "coglet": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "device": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "generation": 0,
+            "expires": 0,
+            "methods": [
+              "hub.enroll"
+            ]
+          },
+          "signer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "signature": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        },
+        "grant_generation": 1,
+        "operations": [],
+        "resources": [],
+        "unknown": true
+      },
+      "context": {
+        "actor": "hub:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    }
+  },
+  {
+    "name": "hub-provision-hub-provision-request-context",
+    "type": "hub-provision-request",
+    "valid": false,
+    "value": {
+      "method": "hub.provision",
+      "target": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "delegation": {
+          "statement": {
+            "purpose": "delegation",
+            "coglet": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "device": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "generation": 0,
+            "expires": 0,
+            "methods": [
+              "hub.enroll"
+            ]
+          },
+          "signer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "signature": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        },
+        "grant_generation": 1,
+        "operations": [],
+        "resources": []
+      }
+    }
+  },
+  {
+    "name": "hub-provision-hub-provision-request-target",
+    "type": "hub-provision-request",
+    "valid": false,
+    "value": {
+      "method": "hub.provision",
+      "target": null,
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "delegation": {
+          "statement": {
+            "purpose": "delegation",
+            "coglet": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "device": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "generation": 0,
+            "expires": 0,
+            "methods": [
+              "hub.enroll"
+            ]
+          },
+          "signer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "signature": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        },
+        "grant_generation": 1,
+        "operations": [],
+        "resources": []
+      },
+      "context": {
+        "actor": "hub:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    }
+  },
+  {
+    "name": "hub-provision-hub-request-control",
+    "type": "hub-request",
+    "valid": true,
+    "value": {
+      "method": "hub.provision",
+      "target": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "delegation": {
+          "statement": {
+            "purpose": "delegation",
+            "coglet": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "device": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "generation": 0,
+            "expires": 0,
+            "methods": [
+              "hub.enroll"
+            ]
+          },
+          "signer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "signature": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        },
+        "grant_generation": 1,
+        "operations": [],
+        "resources": []
+      },
+      "context": {
+        "actor": "hub:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    },
+    "cbor_hex": "a6666d6574686f646d6875622e70726f766973696f6e66706172616d73a4697265736f7572636573806a64656c65676174696f6ea3667369676e6572784061616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161697369676e6174757265788066666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666973746174656d656e74a76368756278406161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616166636f676c65747847636f676c65743a6161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616166646576696365784061616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161676578706972657300676d6574686f6473816a6875622e656e726f6c6c67707572706f73656a64656c65676174696f6e6a67656e65726174696f6e006a6f7065726174696f6e7380706772616e745f67656e65726174696f6e01667461726765747847636f676c65743a6161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616167636f6e74657874a1656163746f7278446875623a626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626a74696d656f75745f6d73016e636f7272656c6174696f6e5f696478206363636363636363636363636363636363636363636363636363636363636363"
+  },
+  {
+    "name": "hub-provision-hub-request-approved-control",
+    "type": "hub-request",
+    "valid": true,
+    "value": {
+      "method": "hub.provision",
+      "target": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "delegation": {
+          "statement": {
+            "purpose": "delegation",
+            "coglet": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "device": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "generation": 0,
+            "expires": 0,
+            "methods": [
+              "hub.enroll"
+            ]
+          },
+          "signer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "signature": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        },
+        "grant_generation": 1,
+        "operations": [],
+        "resources": [],
+        "approval": {
+          "signer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "expires": 0,
+          "digest": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "signature": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        }
+      },
+      "context": {
+        "actor": "hub:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    },
+    "cbor_hex": "a6666d6574686f646d6875622e70726f766973696f6e66706172616d73a568617070726f76616ca466646967657374784065656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565667369676e6572784061616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161676578706972657300697369676e617475726578806666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666697265736f7572636573806a64656c65676174696f6ea3667369676e6572784061616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161697369676e6174757265788066666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666973746174656d656e74a76368756278406161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616166636f676c65747847636f676c65743a6161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616166646576696365784061616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161676578706972657300676d6574686f6473816a6875622e656e726f6c6c67707572706f73656a64656c65676174696f6e6a67656e65726174696f6e006a6f7065726174696f6e7380706772616e745f67656e65726174696f6e01667461726765747847636f676c65743a6161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616167636f6e74657874a1656163746f7278446875623a626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626a74696d656f75745f6d73016e636f7272656c6174696f6e5f696478206363636363636363636363636363636363636363636363636363636363636363"
+  },
+  {
+    "name": "hub-provision-hub-request-unknown",
+    "type": "hub-request",
+    "valid": false,
+    "value": {
+      "method": "hub.provision",
+      "target": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "delegation": {
+          "statement": {
+            "purpose": "delegation",
+            "coglet": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "device": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "generation": 0,
+            "expires": 0,
+            "methods": [
+              "hub.enroll"
+            ]
+          },
+          "signer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "signature": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        },
+        "grant_generation": 1,
+        "operations": [],
+        "resources": [],
+        "unknown": true
+      },
+      "context": {
+        "actor": "hub:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    }
+  },
+  {
+    "name": "hub-provision-hub-request-context",
+    "type": "hub-request",
+    "valid": false,
+    "value": {
+      "method": "hub.provision",
+      "target": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "delegation": {
+          "statement": {
+            "purpose": "delegation",
+            "coglet": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "device": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "generation": 0,
+            "expires": 0,
+            "methods": [
+              "hub.enroll"
+            ]
+          },
+          "signer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "signature": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        },
+        "grant_generation": 1,
+        "operations": [],
+        "resources": []
+      }
+    }
+  },
+  {
+    "name": "hub-provision-hub-request-target",
+    "type": "hub-request",
+    "valid": false,
+    "value": {
+      "method": "hub.provision",
+      "target": null,
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "delegation": {
+          "statement": {
+            "purpose": "delegation",
+            "coglet": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "device": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "generation": 0,
+            "expires": 0,
+            "methods": [
+              "hub.enroll"
+            ]
+          },
+          "signer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "signature": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        },
+        "grant_generation": 1,
+        "operations": [],
+        "resources": []
+      },
+      "context": {
+        "actor": "hub:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    }
+  },
+  {
+    "name": "hub-provision-hub-frame-control",
+    "type": "hub-frame",
+    "valid": true,
+    "value": {
+      "method": "hub.provision",
+      "target": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "delegation": {
+          "statement": {
+            "purpose": "delegation",
+            "coglet": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "device": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "generation": 0,
+            "expires": 0,
+            "methods": [
+              "hub.enroll"
+            ]
+          },
+          "signer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "signature": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        },
+        "grant_generation": 1,
+        "operations": [],
+        "resources": []
+      },
+      "context": {
+        "actor": "hub:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    },
+    "cbor_hex": "a6666d6574686f646d6875622e70726f766973696f6e66706172616d73a4697265736f7572636573806a64656c65676174696f6ea3667369676e6572784061616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161697369676e6174757265788066666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666973746174656d656e74a76368756278406161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616166636f676c65747847636f676c65743a6161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616166646576696365784061616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161676578706972657300676d6574686f6473816a6875622e656e726f6c6c67707572706f73656a64656c65676174696f6e6a67656e65726174696f6e006a6f7065726174696f6e7380706772616e745f67656e65726174696f6e01667461726765747847636f676c65743a6161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616167636f6e74657874a1656163746f7278446875623a626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626a74696d656f75745f6d73016e636f7272656c6174696f6e5f696478206363636363636363636363636363636363636363636363636363636363636363"
+  },
+  {
+    "name": "hub-provision-hub-frame-approved-control",
+    "type": "hub-frame",
+    "valid": true,
+    "value": {
+      "method": "hub.provision",
+      "target": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "delegation": {
+          "statement": {
+            "purpose": "delegation",
+            "coglet": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "device": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "generation": 0,
+            "expires": 0,
+            "methods": [
+              "hub.enroll"
+            ]
+          },
+          "signer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "signature": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        },
+        "grant_generation": 1,
+        "operations": [],
+        "resources": [],
+        "approval": {
+          "signer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "expires": 0,
+          "digest": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "signature": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        }
+      },
+      "context": {
+        "actor": "hub:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    },
+    "cbor_hex": "a6666d6574686f646d6875622e70726f766973696f6e66706172616d73a568617070726f76616ca466646967657374784065656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565667369676e6572784061616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161676578706972657300697369676e617475726578806666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666697265736f7572636573806a64656c65676174696f6ea3667369676e6572784061616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161697369676e6174757265788066666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666973746174656d656e74a76368756278406161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616166636f676c65747847636f676c65743a6161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616166646576696365784061616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161676578706972657300676d6574686f6473816a6875622e656e726f6c6c67707572706f73656a64656c65676174696f6e6a67656e65726174696f6e006a6f7065726174696f6e7380706772616e745f67656e65726174696f6e01667461726765747847636f676c65743a6161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616167636f6e74657874a1656163746f7278446875623a626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626a74696d656f75745f6d73016e636f7272656c6174696f6e5f696478206363636363636363636363636363636363636363636363636363636363636363"
+  },
+  {
+    "name": "hub-provision-hub-frame-unknown",
+    "type": "hub-frame",
+    "valid": false,
+    "value": {
+      "method": "hub.provision",
+      "target": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "delegation": {
+          "statement": {
+            "purpose": "delegation",
+            "coglet": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "device": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "generation": 0,
+            "expires": 0,
+            "methods": [
+              "hub.enroll"
+            ]
+          },
+          "signer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "signature": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        },
+        "grant_generation": 1,
+        "operations": [],
+        "resources": [],
+        "unknown": true
+      },
+      "context": {
+        "actor": "hub:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    }
+  },
+  {
+    "name": "hub-provision-hub-frame-context",
+    "type": "hub-frame",
+    "valid": false,
+    "value": {
+      "method": "hub.provision",
+      "target": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "delegation": {
+          "statement": {
+            "purpose": "delegation",
+            "coglet": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "device": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "generation": 0,
+            "expires": 0,
+            "methods": [
+              "hub.enroll"
+            ]
+          },
+          "signer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "signature": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        },
+        "grant_generation": 1,
+        "operations": [],
+        "resources": []
+      }
+    }
+  },
+  {
+    "name": "hub-provision-hub-frame-target",
+    "type": "hub-frame",
+    "valid": false,
+    "value": {
+      "method": "hub.provision",
+      "target": null,
+      "correlation_id": "cccccccccccccccccccccccccccccccc",
+      "timeout_ms": 1,
+      "params": {
+        "delegation": {
+          "statement": {
+            "purpose": "delegation",
+            "coglet": "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "device": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "hub": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "generation": 0,
+            "expires": 0,
+            "methods": [
+              "hub.enroll"
+            ]
+          },
+          "signer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "signature": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        },
+        "grant_generation": 1,
+        "operations": [],
+        "resources": []
+      },
+      "context": {
+        "actor": "hub:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    }
+  },
+  {
+    "name": "hub-provision-bounds-845",
+    "type": "hub-provision-operations",
+    "valid": false,
+    "value": [
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note",
+      "hub.note"
+    ]
+  },
+  {
+    "name": "hub-provision-bounds-846",
+    "type": "hub-provision-resources",
+    "valid": false,
+    "value": [
+      "audio.mic",
+      "audio.mic",
+      "audio.mic",
+      "audio.mic",
+      "audio.mic",
+      "audio.mic",
+      "audio.mic",
+      "audio.mic",
+      "audio.mic",
+      "audio.mic",
+      "audio.mic",
+      "audio.mic",
+      "audio.mic",
+      "audio.mic",
+      "audio.mic",
+      "audio.mic",
+      "audio.mic",
+      "audio.mic",
+      "audio.mic",
+      "audio.mic",
+      "audio.mic",
+      "audio.mic",
+      "audio.mic",
+      "audio.mic",
+      "audio.mic",
+      "audio.mic",
+      "audio.mic",
+      "audio.mic",
+      "audio.mic",
+      "audio.mic",
+      "audio.mic",
+      "audio.mic",
+      "audio.mic"
+    ]
   }
 ]

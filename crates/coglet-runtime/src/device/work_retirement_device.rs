@@ -64,7 +64,7 @@ impl DeviceHandler {
         let identity = service
             .managed_identity()
             .ok_or("unmanaged original Work WAL")?;
-        if identity["config"]["grants"] != *self.effective_grants(target)? {
+        if identity["config"]["grants"] != self.effective_grants(target)? {
             return Err("original Work target grants differ from configuration".into());
         }
         let history = service.managed_code_history()?;

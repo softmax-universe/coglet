@@ -235,9 +235,41 @@ impl DeviceHandler {
         providers: BTreeMap<String, Arc<dyn crate::RuntimeEntryAuthority>>,
         collaborators: crate::router_service::ReceiverCollaborators,
     ) -> Result<Self> {
+        Self::new_with_receiver_collaborators_and_dynamic_targets(
+            config,
+            authority,
+            validator,
+            clock,
+            adapters,
+            providers,
+            collaborators,
+            None,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn new_with_receiver_collaborators_and_dynamic_targets(
+        config: DeviceConfig,
+        authority: Authority,
+        validator: impl AsRef<Path>,
+        clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,
+        adapters: Vec<AdapterConfig>,
+        providers: BTreeMap<String, Arc<dyn crate::RuntimeEntryAuthority>>,
+        collaborators: crate::router_service::ReceiverCollaborators,
+        dynamic_targets: Option<DynamicTargetPolicy>,
+    ) -> Result<Self> {
         let adapters = validate_adapters(&config, adapters)?;
-        let handler = Self::new_with_validated_adapters(
-            config, authority, validator, clock, adapters, None, None, true, providers,
+        let handler = Self::new_with_validated_adapters_and_policy(
+            config,
+            authority,
+            validator,
+            clock,
+            adapters,
+            None,
+            None,
+            true,
+            providers,
+            dynamic_targets,
         )?;
         Self::attach_databases_before_recovery(handler, collaborators.databases, |handler| {
             #[cfg(feature = "private-ownership-foundation")]
@@ -272,15 +304,12 @@ impl DeviceHandler {
             }
             {
                 let owned = database.inner.lock().map_err(|_| "unavailable")?;
-                owned.validate(
-                    owned.manifest(),
-                    handler.effective_grants(&target)?,
-                    pin.contract_profile,
-                )?;
+                let grants = handler.effective_grants(&target)?;
+                owned.validate(owned.manifest(), &grants, pin.contract_profile)?;
                 crate::admission::admit_manifest_permissions(
                     owned.manifest(),
                     &handler.inner.config.catalog,
-                    handler.effective_grants(&target)?,
+                    &grants,
                     pin.contract_profile,
                 )
                 .map_err(|e| e.to_string())?;
@@ -342,12 +371,13 @@ impl DeviceHandler {
                     locked.receiver_apply(id, &|| Err(error.clone()))?;
                     return Ok(());
                 }
+                let grants = self.effective_grants(coglet)?;
                 self.inner.databases[coglet].run(
                     &mut locked,
                     id,
                     &serde_json::from_value(pin.native_schedule.clone().ok_or("unavailable")?)
                         .map_err(|e| e.to_string())?,
-                    self.effective_grants(coglet)?,
+                    &grants,
                     &gate,
                 )
             },

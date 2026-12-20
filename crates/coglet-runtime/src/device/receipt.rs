@@ -95,6 +95,49 @@ impl DeviceHandler {
         else {
             return Err("not_found".into());
         };
+        if method == coglet_proto::provision::METHOD {
+            let Some(policy) = &self.inner.dynamic_targets_policy else {
+                return Err("not_found".into());
+            };
+            self.inner
+                .authority
+                .authorize_provision_receipt(
+                    self.inner.config.hub,
+                    &scope,
+                    policy.provision_grant_generation,
+                    self.clock_fn(),
+                )
+                .map_err(|e| match e {
+                    coglet_proto::authority::AuthorityError::PermissionDenied => {
+                        "not_found".to_owned()
+                    }
+                    _ => "unavailable".to_owned(),
+                })?;
+            #[cfg(feature = "private-ownership-foundation")]
+            {
+                let selector = private_publication::PrivateSelector::Receipt {
+                    id: operation_id.to_owned(),
+                    method: method.clone(),
+                };
+                let stamps = if let Some(setup) = self.original_setup(coglet)? {
+                    let service = self.open_service(coglet, &setup)?;
+                    let locked = service.lock().map_err(|_| "unavailable")?;
+                    selector.gate(&locked, &scope.actor, scope.ticket.as_deref())?
+                } else {
+                    Vec::new()
+                };
+                self.capture_private_read(
+                    context,
+                    request,
+                    &scope.actor,
+                    scope.ticket.as_deref(),
+                    &receipt,
+                    (selector, stamps),
+                )?;
+            }
+            validate("hub-mutation-receipt", &receipt)?;
+            return deadline_gate(context, &|| Ok(0)).map(|_| receipt);
+        }
         #[cfg(not(feature = "private-ownership-foundation"))]
         if RetiredMethod::parse(&method) == Some(RetiredMethod::CodePush) {
             // The ref-store lookup already applied the push scope/grant under one
@@ -194,6 +237,14 @@ impl DeviceHandler {
                     return Ok(Some(found));
                 }
             }
+        }
+        if let Some(receipt) = self
+            .inner
+            .authority
+            .provision_receipt_for_scope(self.inner.config.hub, coglet, operation_id, scope)
+            .map_err(|_| "unavailable".to_owned())?
+        {
+            return Ok(Some((coglet_proto::provision::METHOD.into(), receipt)));
         }
         if let Some(receipt) = self
             .inner

@@ -39,6 +39,8 @@ mod browser_boundary;
 mod browser_poll;
 pub use browser_poll::BROWSER_POLL_HOLD_SECS;
 mod delegation;
+pub mod dynamic_targets;
+pub use dynamic_targets::{DynamicProvisionInput, DynamicTargetRecord, ProvisionStoreError};
 mod operator;
 mod renewal;
 pub use renewal::{RetainedGrant, RetainedScope};
@@ -166,6 +168,7 @@ impl Authority {
           CREATE TABLE IF NOT EXISTS proto_ended_tickets(actor TEXT NOT NULL, ticket TEXT NOT NULL, PRIMARY KEY(actor,ticket));
           CREATE TABLE IF NOT EXISTS proto_grants(peer TEXT NOT NULL, method TEXT NOT NULL, target TEXT NOT NULL, expires TEXT NOT NULL, generation TEXT NOT NULL, PRIMARY KEY(peer,method,target));")?;
         patches::initialize(&mut db).map_err(|_| AuthorityError::Storage)?;
+        dynamic_targets::initialize(&db)?;
         Self::initialize_browser_poll(&db)?;
         Ok(Self(
             Arc::new(Mutex::new(State {

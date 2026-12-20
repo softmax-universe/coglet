@@ -6,10 +6,49 @@ impl DeviceHandler {
     /// or persistence errors abort startup; ordinary admission refusals durably
     /// fault only their installed coglet. No receipt or guest step is created.
     pub async fn recover_running(&self) -> Result<()> {
-        for coglet in self.inner.config.targets.keys() {
+        for coglet in self.all_target_ids()? {
             let handler = self.clone();
             let target = coglet.clone();
             let opened = tokio::task::spawn_blocking(move || -> Result<_> {
+                if handler.is_dynamic_target(&target)
+                    && handler.check_dynamic_target_policy(&target).is_err()
+                {
+                    // Policy was removed or tightened: durably fault any installed WAL
+                    // instead of aborting daemon startup on catalog mismatch or allowing resume.
+                    let path = handler.wal(&target);
+                    if path.is_file() {
+                        let store = DurableStore::open_pending(&path, false)?;
+                        if let Some(state) = store.state()
+                            && let Some(setup) = state
+                                .pointer("/completed_segments/0/initial_setup")
+                                .or_else(|| state.pointer("/runtime/initial_setup"))
+                                .cloned()
+                        {
+                            let mut service = RuntimeService::from_pending_store(
+                                &path,
+                                store,
+                                &setup,
+                                QUEUE,
+                                crate::TrustedExtensionCatalog::without_artifact(
+                                    handler.pin(&target)?.contract_profile,
+                                ),
+                                None,
+                                None,
+                                &|| Ok(0),
+                            )?;
+                            if service.managed_status()["state"] != "faulted" {
+                                let _ = service.managed_recovery_fault();
+                            }
+                            handler
+                                .inner
+                                .services
+                                .lock()
+                                .map_err(|_| "unavailable")?
+                                .insert(target.clone(), Arc::new(Mutex::new(service)));
+                        }
+                    }
+                    return Ok(None);
+                }
                 let Some(setup) = handler.original_setup(&target)? else {
                     return Ok(None);
                 };
@@ -37,7 +76,7 @@ impl DeviceHandler {
                 continue;
             }
             if running {
-                let verified = self.recover_setup(coglet).await;
+                let verified = self.recover_setup(&coglet).await;
                 let handler = self.clone();
                 let target = coglet.clone();
                 let admitted = tokio::task::spawn_blocking(move || -> Result<bool> {
@@ -48,6 +87,7 @@ impl DeviceHandler {
                             .map_err(|_| "unavailable")?
                             .managed_recovery()?;
                         let pin = handler.pin(&target)?;
+                        handler.check_dynamic_target_policy(&target)?;
                         if recovery.grant_generation != pin.grant_generation
                             || recovery.delegation_generation != pin.delegation_generation
                         {
@@ -110,7 +150,7 @@ impl DeviceHandler {
                     continue;
                 }
             }
-            self.start_adapter(coglet);
+            self.start_adapter(&coglet);
         }
         Ok(())
     }
@@ -170,7 +210,7 @@ impl DeviceHandler {
             return Err("installed target catalog set mismatch".into());
         }
         if !self.inner.adapters.is_empty()
-            && identity["config"]["grants"] != *self.effective_grants(target)?
+            && identity["config"]["grants"] != self.effective_grants(target)?
         {
             return Err("installed target grants mismatch".into());
         }

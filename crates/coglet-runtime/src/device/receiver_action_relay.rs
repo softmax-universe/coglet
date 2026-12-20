@@ -14,7 +14,7 @@ impl DeviceHandler {
             return Err("permission_denied".into());
         }
         let mut sent = 0;
-        for coglet in self.inner.config.targets.keys() {
+        for coglet in self.all_target_ids()? {
             let handler = self.clone();
             let target = coglet.clone();
             let candidate = tokio::task::spawn_blocking(move || -> Result<_> {

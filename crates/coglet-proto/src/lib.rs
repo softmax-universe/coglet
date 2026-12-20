@@ -14,6 +14,7 @@ pub mod manage_patch;
 pub mod mcp_skill_patch;
 pub mod peering;
 pub mod private_ownership;
+pub mod provision;
 pub mod quarantine;
 pub mod realtime;
 /// Exact identities of retained records, never current admission or aliases.

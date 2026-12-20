@@ -62,6 +62,7 @@ fn filesystem_only_boundary_collision_fences_present_ledgers_and_storage_errors(
         "proto_patch_operations",
         "proto_git_operations",
         "proto_patch_cancellations",
+        "proto_provision_receipts",
     ] {
         db.execute_batch(&format!(
             "CREATE TABLE {table}(peer TEXT,operation_id TEXT,target TEXT)"
@@ -97,6 +98,7 @@ pub(super) fn operation_collision(
         "proto_patch_operations",
         "proto_git_operations",
         "proto_patch_cancellations",
+        "proto_provision_receipts",
     ] {
         let exists: bool = db
             .query_row(

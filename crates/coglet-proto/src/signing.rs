@@ -42,6 +42,9 @@ pub fn delegation_methods(
             .map_err(|_| InvalidSignature)
         })
         .collect::<Result<_, _>>()?;
+    if methods.iter().any(|m| m == crate::provision::METHOD) {
+        return Err(InvalidSignature);
+    }
     let mut projected = signed.clone();
     projected["statement"]["methods"] = serde_json::json!(methods);
     let value = crate::wire::profile(&projected).map_err(|_| InvalidSignature)?;

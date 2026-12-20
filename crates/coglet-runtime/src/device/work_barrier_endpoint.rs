@@ -219,7 +219,7 @@ impl DeviceHandler {
             if locked
                 .managed_identity()
                 .ok_or("missing managed identity")?["config"]["grants"]
-                != *self.effective_grants(&profile.target)?
+                != self.effective_grants(&profile.target)?
             {
                 return Err("foreign effective grants".into());
             }
@@ -369,7 +369,7 @@ fn serve(b: &Bound, s: &mut UnixStream) -> Result<()> {
     if locked
         .managed_identity()
         .ok_or("missing managed identity")?["config"]["grants"]
-        != *b.handler.effective_grants(&b.profile.target)?
+        != b.handler.effective_grants(&b.profile.target)?
     {
         return Err("foreign effective grants".into());
     }
