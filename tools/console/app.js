@@ -59,8 +59,7 @@ async function readTail(node){
     if(!response.ok)throw Error('Log tail unavailable or not disclosed');
     const result=await response.json();if(generation!==epoch || !liveMode || session!==liveSession)return;
     if(result.target!==node.id || result.session!==session)throw Error('Log source changed; request again');
-    const bytes=Uint8Array.from(result.hex.match(/../g)??[],b=>parseInt(b,16));
-    liveLogs.set(node.id,{text:((previous?.text??'')+new TextDecoder().decode(bytes)).slice(-2048),offset:result.next_offset});
+    liveLogs.set(node.id,{text:appendTail(previous?.text,result.hex),offset:result.next_offset});
   }catch(error){if(generation===epoch && liveMode){liveLogs.delete(node.id);status(error.message,true);}}
   finally{tailBusy=false;if(generation===epoch && liveMode && selected===node.id && !$('#inspector').hidden)inspect(index.get(node.id));}
 }
