@@ -25,6 +25,10 @@ const REQUIRED_TOKENS = [
   '--card-stroke-err',
   '--bar-track',
   '--wire-label-bg',
+  '--wire-label-data',
+  '--wire-label-policy',
+  '--wire-label-patches',
+  '--wire-label-exceptions',
   '--minimap-node',
   '--minimap-node-sel',
   '--minimap-stroke',
@@ -111,6 +115,7 @@ test('canvas.mjs, panel.mjs, and styles.css define and consume dark/light theme 
   // Verify WCAG AA >= 4.5:1 contrast across SVG card plates & UI surfaces in both themes.
   const bgKeys = ['--bg', '--topbar-bg', '--surface-1', '--surface-2', '--surface-3', '--plate-root', '--plate-ext', '--plate-cog', '--plate-sub'];
   const fgKeys = ['--ink', '--ink-soft', '--muted'];
+  const wireLabelFgs = ['--wire-label-data', '--wire-label-policy', '--wire-label-patches', '--wire-label-exceptions'];
   for (const [themeName, map] of [['dark', darkTokens], ['light', lightTokens]]) {
     for (const fg of fgKeys) {
       for (const bg of bgKeys) {
@@ -120,6 +125,13 @@ test('canvas.mjs, panel.mjs, and styles.css define and consume dark/light theme 
           `${themeName} ${fg} (${map.get(fg)}) on ${bg} (${map.get(bg)}) contrast ${ratio.toFixed(2)} < 4.5`,
         );
       }
+    }
+    for (const wfg of wireLabelFgs) {
+      const ratio = contrastRatio(map.get(wfg), map.get('--wire-label-bg'));
+      assert.ok(
+        ratio >= 4.5,
+        `${themeName} ${wfg} (${map.get(wfg)}) on --wire-label-bg (${map.get('--wire-label-bg')}) contrast ${ratio.toFixed(2)} < 4.5`,
+      );
     }
   }
 });

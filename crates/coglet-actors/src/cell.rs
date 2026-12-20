@@ -196,6 +196,9 @@ pub trait Coglet {
     type Patch;
 
     fn manifest(&self) -> &Manifest;
+    fn generation(&self) -> u64 {
+        0
+    }
     fn step(
         &mut self,
         events: &[Event<EventPayload<Self::In>>],
@@ -324,6 +327,10 @@ impl<A: Actor> Coglet for ManagedCell<A> {
 
     fn manifest(&self) -> &Manifest {
         &self.manifest
+    }
+
+    fn generation(&self) -> u64 {
+        self.generation
     }
 
     fn step(

@@ -501,3 +501,138 @@ fn self_optimizing_forks_only_cow_members_gates_on_factory_and_rolls_back_on_pro
             .any(|a| a.kind == AlarmKind::ProbationException)
     );
 }
+
+#[test]
+fn self_optimizing_target_patch_syncs_non_sequential_generation_and_member_patch() {
+    let r0 = CodeTreeHash::from_bytes_sha256(b"g_lkg0");
+    let r1 = CodeTreeHash::from_bytes_sha256(b"g_cand1");
+    let mut group = CogletGroup::<String, String>::new(
+        CogAddr::new("cog://athena/vulcan/exec_group"),
+        Manifest::minimal("exec_group"),
+        r0.clone(),
+    );
+    let schema = PortSchema {
+        in_schema: "String".into(),
+        out_schema: "String".into(),
+    };
+    group.insert_member(
+        "builder",
+        CogletBundle {
+            code_rev: r0.clone(),
+            manifest: Manifest::minimal("builder"),
+            port_schema: schema.clone(),
+        },
+        ReplicaPolicy::Singleton,
+        ForkPolicy::CoWForkable,
+        Box::new(AdaptedMember::new(
+            ManagedCell::new(
+                CogAddr::new("cog://athena/vulcan/exec_group/builder"),
+                Manifest::minimal("builder"),
+                r0.clone(),
+                EchoOrFaultActor { trap_on: "TRAP" },
+            ),
+            |s: &String| Some(s.clone()),
+            |s| s,
+        )),
+    );
+    let mut opt: SelfOptimizing<CogletGroup<String, String>, String> = SelfOptimizing::for_group(
+        CogAddr::new("cog://athena/vulcan/self_opt"),
+        group,
+        |w: MemoryWrite| w.record,
+    );
+
+    // 1. MemberPatch while group is Stable at generation 0 must NOT drift lkg_gen off 0.
+    opt.patch(SelfOptPatch::TargetPatch(GroupPatchEnvelope::MemberPatch {
+        member_id: "builder".into(),
+        patch: LeafPatchEnvelope {
+            generation: 1,
+            action: LeafPatchAction::PromoteCandidate {
+                expected_base: r0.clone(),
+                code_tree: r1.clone(),
+            },
+        },
+    }))
+    .unwrap();
+    opt.patch(SelfOptPatch::TargetPatch(GroupPatchEnvelope::MemberPatch {
+        member_id: "builder".into(),
+        patch: LeafPatchEnvelope {
+            generation: 2,
+            action: LeafPatchAction::ConfirmProbation {
+                expected_generation: 1,
+            },
+        },
+    }))
+    .unwrap();
+    assert_eq!(opt.generation(), 0);
+    let fx = opt
+        .step(&[Event::msg(
+            "e1",
+            0,
+            100,
+            1,
+            None,
+            OptIn::Domain {
+                variant: None,
+                msg: GroupIn::Targeted {
+                    member_id: "builder".into(),
+                    slot_id: None,
+                    msg: "ping".into(),
+                },
+            },
+        )])
+        .unwrap();
+    assert!(matches!(
+        &fx.outputs[0],
+        OptOut::Domain {
+            variant_tag: CohortTag::Lkg(0),
+            ..
+        }
+    ));
+
+    // 2. Non-sequential ApplyGroupPlan generation (e.g. generation 5) syncs probation_gen=5
+    // so coupled RollbackGroupToLkg succeeds and advances group generation to 6.
+    opt.patch(SelfOptPatch::TargetPatch(
+        GroupPatchEnvelope::ApplyGroupPlan(GroupPatchPlan {
+            generation: 5,
+            candidate_group_rev: r1.clone(),
+            mutations: vec![MemberMutation::AddMember {
+                member_id: "verifier".into(),
+                bundle: CogletBundle {
+                    code_rev: r1,
+                    manifest: Manifest::minimal("verifier"),
+                    port_schema: schema,
+                },
+                replicas: ReplicaPolicy::Singleton,
+                fork_policy: ForkPolicy::CoWForkable,
+                wiring: MemberWiring::default(),
+            }],
+            updated_routes: BTreeMap::new(),
+        }),
+    ))
+    .unwrap();
+    assert!(opt.target_revision_state().is_probation());
+    assert_eq!(opt.generation(), 5);
+
+    opt.step(&[Event::msg(
+        "trap_gen5",
+        1,
+        200,
+        2,
+        None,
+        OptIn::Domain {
+            variant: None,
+            msg: GroupIn::Targeted {
+                member_id: "builder".into(),
+                slot_id: None,
+                msg: "TRAP".into(),
+            },
+        },
+    )])
+    .unwrap();
+    assert_eq!(
+        *opt.target_revision_state(),
+        RevisionState::Stable { active_rev: r0 }
+    );
+    assert!(!opt.target().has_member("verifier"));
+    assert_eq!(opt.generation(), 6);
+}

@@ -83,12 +83,18 @@ pub struct SelfOptimizing<G: Coglet, Grad = ()> {
 
 impl<G: Coglet, Grad> SelfOptimizing<G, Grad> {
     pub fn new(addr: CogAddr, target: G, initial_state: RevisionState) -> Self {
+        let init_gen = target.generation();
+        let probation_gen = if initial_state.is_probation() {
+            Some(init_gen)
+        } else {
+            None
+        };
         Self {
             addr,
             target,
             target_state: initial_state,
-            lkg_gen: 0,
-            probation_gen: None,
+            lkg_gen: init_gen,
+            probation_gen,
             pending_graduation: None,
             canary_trial: None,
             min_canary_cohorts: 2,
@@ -148,15 +154,16 @@ impl<G: Coglet, Grad> SelfOptimizing<G, Grad> {
     }
 
     fn execute_coupled_rollback(&mut self, reason: String, fx: &mut Effects<OptOut<G::Out, Grad>>) {
-        let Some(prob_gen) = self.probation_gen.take() else {
-            return;
-        };
+        let prob_gen = self
+            .probation_gen
+            .unwrap_or_else(|| self.target.generation());
         self.pending_graduation = None;
         if let Some(build_rb) = &self.rollback_builder {
             let patch = build_rb(prob_gen, reason.clone());
             if let Ok(new_state) = self.target.patch(patch) {
                 self.target_state = new_state;
-                self.lkg_gen = prob_gen.saturating_add(1);
+                self.probation_gen = None;
+                self.lkg_gen = self.target.generation();
             }
         }
         if let Some(drain) = &self.drain_hook {
@@ -197,7 +204,7 @@ impl<G: Coglet, Grad> SelfOptimizing<G, Grad> {
                             if let Ok(st) = self.target.patch(confirm(prob_gen)) {
                                 self.target_state = st;
                                 self.probation_gen = None;
-                                self.lkg_gen = prob_gen.saturating_add(1);
+                                self.lkg_gen = self.target.generation();
                                 if let Some(grad) = self.pending_graduation.take() {
                                     fx.outputs.push(OptOut::Graduate(grad));
                                 }
@@ -250,7 +257,7 @@ impl<G: Coglet, Grad> SelfOptimizing<G, Grad> {
         if canary_mean >= threshold {
             if let Some(patch) = trial.pending_patch_for_target {
                 if let Ok(st) = self.target.patch(patch) {
-                    self.probation_gen = Some(trial.candidate_gen);
+                    self.probation_gen = Some(self.target.generation());
                     self.target_state = st;
                     self.pending_graduation = trial.graduation;
                 }
@@ -306,6 +313,17 @@ impl<MIn: Clone + 'static, MOut: 'static, Grad> SelfOptimizing<CogletGroup<MIn, 
         }
         let mut forked = self.target.fork_cow_canary();
         forked.patch(candidate_patch.clone())?;
+        if forked.generation() != candidate_gen {
+            return Err(Alarm {
+                source: self.addr.clone(),
+                severity: AlarmSeverity::Warning,
+                kind: AlarmKind::PatchRejected,
+                summary: format!(
+                    "candidate_gen {candidate_gen} != patched group generation {}",
+                    forked.generation()
+                ),
+            });
+        }
         self.canary_credits.clear();
         self.canary_trial = Some(CanaryTrial {
             candidate_gen,
@@ -329,6 +347,10 @@ where
 
     fn manifest(&self) -> &Manifest {
         self.target.manifest()
+    }
+
+    fn generation(&self) -> u64 {
+        self.target.generation()
     }
 
     fn step(
@@ -468,12 +490,12 @@ where
         match env {
             SelfOptPatch::TargetPatch(inner) => {
                 let st = self.target.patch(inner)?;
+                let actual_gen = self.target.generation();
                 if st.is_probation() {
-                    let next_gen = self.lkg_gen.saturating_add(1);
-                    self.probation_gen = Some(next_gen);
+                    self.probation_gen = Some(actual_gen);
                 } else {
                     self.probation_gen = None;
-                    self.lkg_gen = self.lkg_gen.saturating_add(1);
+                    self.lkg_gen = actual_gen;
                 }
                 self.target_state = st.clone();
                 Ok(st)

@@ -7,10 +7,10 @@
 export const VALID_STREAMS = Object.freeze(['data', 'policy', 'patches', 'exceptions']);
 export const TIME_RANGES = Object.freeze(['5m', '1h', '6h', '24h']);
 export const STREAM_COLORS = Object.freeze({
-  data: { stroke: '#67c6e8', pulse: '#82dfb0', marker: 'cyan' },
-  policy: { stroke: '#efb15c', pulse: '#efb15c', marker: 'amber' },
-  patches: { stroke: '#6d28d9', pulse: '#8b46ff', marker: 'patch' },
-  exceptions: { stroke: '#ef3b46', pulse: '#ff5964', marker: 'exception' },
+  data: { stroke: '#67c6e8', pulse: '#82dfb0', marker: 'cyan', labelInk: 'var(--wire-label-data)' },
+  policy: { stroke: '#efb15c', pulse: '#efb15c', marker: 'amber', labelInk: 'var(--wire-label-policy)' },
+  patches: { stroke: '#6d28d9', pulse: '#8b46ff', marker: 'patch', labelInk: 'var(--wire-label-patches)' },
+  exceptions: { stroke: '#ef3b46', pulse: '#ff5964', marker: 'exception', labelInk: 'var(--wire-label-exceptions)' },
 });
 
 const HEX_COLOR = /^#[0-9a-fA-F]{3,8}$/;

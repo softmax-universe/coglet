@@ -17,6 +17,10 @@
   --card-stroke-err: #a3353e;
   --bar-track: #0b141a;
   --wire-label-bg: #091219;
+  --wire-label-data: #67c6e8;
+  --wire-label-policy: #efb15c;
+  --wire-label-patches: #b78aff;
+  --wire-label-exceptions: #ff6b74;
   --minimap-node: #182b36;
   --minimap-node-sel: rgba(130, 223, 176, 0.12);
   --minimap-stroke: #35505e;
@@ -102,6 +106,10 @@
     --card-stroke-err: #c41c29;
     --bar-track: #dde6ee;
     --wire-label-bg: #ffffff;
+    --wire-label-data: #09628a;
+    --wire-label-policy: #945300;
+    --wire-label-patches: #5b21b6;
+    --wire-label-exceptions: #a81520;
     --minimap-node: #dce6ef;
     --minimap-node-sel: rgba(11, 110, 79, 0.14);
     --minimap-stroke: #8da5b6;
@@ -176,6 +184,10 @@
   --card-stroke-err: #c41c29;
   --bar-track: #dde6ee;
   --wire-label-bg: #ffffff;
+  --wire-label-data: #09628a;
+  --wire-label-policy: #945300;
+  --wire-label-patches: #5b21b6;
+  --wire-label-exceptions: #a81520;
   --minimap-node: #dce6ef;
   --minimap-node-sel: rgba(11, 110, 79, 0.14);
   --minimap-stroke: #8da5b6;
@@ -249,6 +261,10 @@
   --card-stroke-err: #a3353e;
   --bar-track: #0b141a;
   --wire-label-bg: #091219;
+  --wire-label-data: #67c6e8;
+  --wire-label-policy: #efb15c;
+  --wire-label-patches: #b78aff;
+  --wire-label-exceptions: #ff6b74;
   --minimap-node: #182b36;
   --minimap-node-sel: rgba(130, 223, 176, 0.12);
   --minimap-stroke: #35505e;

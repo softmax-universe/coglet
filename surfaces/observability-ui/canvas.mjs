@@ -544,9 +544,10 @@ export function createCanvas(rootEl, instId, callbacks) {
         class: 'wire-flow', d, stroke: sc.pulse, 'stroke-width': sw + 0.7, 'stroke-dasharray': '6 42',
       });
       const label = sEl('g', { class: 'wire-label', 'data-edge-id': edge.id });
+      const labelColor = sc.labelInk || sc.stroke;
       if (edge.label) label.append(
-        sEl('rect', { width: 36, height: 18, rx: 3, fill: 'var(--wire-label-bg)', stroke: sc.stroke, 'stroke-width': 0.6 }),
-        sEl('text', { x: 6, y: 12.5, 'font-size': 10, 'font-family': 'monospace', fill: sc.stroke }, edge.label),
+        sEl('rect', { width: 36, height: 18, rx: 3, fill: 'var(--wire-label-bg)', stroke: labelColor, 'stroke-width': 0.6 }),
+        sEl('text', { x: 6, y: 12.5, 'font-size': 10, 'font-family': 'monospace', fill: labelColor }, edge.label),
       );
       base.dataset.edgeId = edge.id;
       wiresLayer.append(base, flow); labelsLayer.append(label);

@@ -273,6 +273,10 @@ impl<MIn: Clone, MOut> Coglet for CogletGroup<MIn, MOut> {
         &self.manifest
     }
 
+    fn generation(&self) -> u64 {
+        self.generation
+    }
+
     fn step(
         &mut self,
         events: &[Event<EventPayload<Self::In>>],
