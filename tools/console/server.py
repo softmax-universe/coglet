@@ -7,11 +7,11 @@ import ipaddress
 import secrets
 import threading
 import subprocess
-from live import LiveExport, strict
+from live import LiveExport
 from tail import Tail
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from schema import MAX_BYTES, parse
+from schema import MAX_BYTES, parse, strict
 
 BASE = Path(__file__).resolve().parent
 ASSETS = {'/': ('index.html', 'text/html'), '/app.js': ('app.js', 'text/javascript'),

@@ -4,19 +4,56 @@ use super::*;
 use coglet_runtime::trace::latency::{Measurements, Milestone, TurnLatency};
 use std::time::Instant;
 
+pub(super) mod usage;
+
 pub(super) struct Telemetry {
     pub(super) latency: Mutex<TurnLatency>,
     events: tokio::sync::broadcast::Sender<Value>,
+    /// Provider-reported tokens per target (console `usage`), on a private
+    /// monotonic clock that starts with this router process.
+    tokens: Mutex<std::collections::BTreeMap<String, usage::TokenWindow>>,
+    process: Mutex<usage::ProcessSampler>,
+    started: Instant,
 }
 impl Default for Telemetry {
     fn default() -> Self {
         Self {
             latency: Mutex::new(TurnLatency::default()),
             events: tokio::sync::broadcast::channel(128).0,
+            tokens: Mutex::new(Default::default()),
+            process: Mutex::new(Default::default()),
+            started: Instant::now(),
         }
     }
 }
 impl Telemetry {
+    pub(super) fn record_tokens(&self, target: &str, tokens: u64) {
+        let now = self.started.elapsed();
+        if let Ok(mut all) = self.tokens.lock() {
+            // Hard cap on tracked targets; existing targets always keep recording.
+            if all.len() < 4096 || all.contains_key(target) {
+                all.entry(target.to_owned())
+                    .or_default()
+                    .record(now, tokens);
+            }
+        }
+    }
+    /// `None` when this process never saw provider usage for the target.
+    pub(super) fn tokens_per_min(&self, target: &str) -> Option<u64> {
+        let now = self.started.elapsed();
+        self.tokens
+            .lock()
+            .ok()?
+            .get_mut(target)
+            .map(|w| w.per_minute(now))
+    }
+    /// Hub process CPU %/RSS; `null` fields mean unmeasured, never zero.
+    pub(super) fn process_usage(&self) -> Value {
+        match self.process.lock() {
+            Ok(mut sampler) => sampler.sample(self.started.elapsed()),
+            Err(_) => json!({"cpu_pct":null,"rss_bytes":null}),
+        }
+    }
     pub(super) fn admit(
         &self,
         target: &str,
@@ -129,12 +166,21 @@ impl Kernel {
         Ok(changed)
     }
     pub fn turn_stages(&self, target: &str, id: &str, measurements: Measurements) -> Result<bool> {
-        let changed = self
-            .turns
-            .latency
-            .lock()
-            .map_err(|_| Error::Unavailable)?
-            .stages(target, id, measurements);
+        let tokens = measurements.prompt_tokens;
+        let changed = {
+            let mut latency = self.turns.latency.lock().map_err(|_| Error::Unavailable)?;
+            // First provider sample wins, so a token count is charged to the
+            // rolling rate at most once per turn.
+            let first_sample = !latency.has_prompt_tokens(target, id);
+            let changed = latency.stages(target, id, measurements);
+            if let Some(tokens) = tokens
+                && changed
+                && first_sample
+            {
+                self.turns.record_tokens(target, tokens);
+            }
+            changed
+        };
         if changed {
             let _ = self
                 .turns
@@ -330,6 +376,23 @@ mod tests {
         assert!(ack < 250 && reply >= 2000 && ack <= reply && reply <= action);
         assert_eq!(m["prompt_tokens"], 37);
         assert_eq!(m["cached_tokens"], 12);
+        // Provider usage feeds the rolling console rate exactly once per turn;
+        // a duplicate stage report and an unseen target stay honest.
+        assert_eq!(kernel.turns.tokens_per_min(&target), Some(37));
+        kernel
+            .turn_stages(
+                &target,
+                id,
+                Measurements {
+                    prompt_tokens: Some(1000),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(kernel.turns.tokens_per_min(&target), Some(37));
+        assert_eq!(kernel.turns.tokens_per_min("coglet:unseen"), None);
+        let process = kernel.turns.process_usage();
+        assert!(process["cpu_pct"].is_null() || process["cpu_pct"].as_f64().unwrap() >= 0.0);
         assert!(kernel.admit_turn(&target, id, submitted).unwrap().is_none());
         let update = stream.try_recv().unwrap();
         assert_eq!(update["kind"], "turn.latency");

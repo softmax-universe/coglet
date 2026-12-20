@@ -5,22 +5,11 @@ import re
 import stat
 import time
 from pathlib import Path
-from schema import parse
+from schema import parse, strict
 
 LIMIT = 2 * 1024 * 1024
 ID = re.compile(r'[0-9a-f]{64}')
 COGLET = re.compile(r'coglet:[0-9a-f]{64}')
-
-
-def strict(raw):
-    def pairs(items):
-        result = {}
-        for key, value in items:
-            if key in result:
-                raise ValueError('Duplicate export key')
-            result[key] = value
-        return result
-    return json.loads(raw, object_pairs_hook=pairs, parse_constant=lambda _: (_ for _ in ()).throw(ValueError('Nonfinite export')))
 
 
 class LiveExport:
@@ -29,29 +18,26 @@ class LiveExport:
         self.path = Path(path).absolute()
 
     def snapshot(self):
-        try:
-            fd = os.open(self.path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-            with os.fdopen(fd, 'rb') as stream:
-                meta = os.fstat(stream.fileno())
-                if not stat.S_ISREG(meta.st_mode) or meta.st_uid != os.geteuid() or meta.st_mode & 0o077 or meta.st_size > LIMIT:
-                    raise ValueError('Export must be a private owner-held regular file')
-                raw = stream.read(LIMIT + 1)
-            if len(raw) > LIMIT:
-                raise ValueError('Export exceeds bound')
-            value = strict(raw)
-            if not isinstance(value, dict):
-                raise ValueError('Export must be an object')
-            now = time.time()
-            if value.get('version') != 1 or type(value.get('published_at')) is not int or not -2 <= now-value['published_at'] <= 8:
-                raise ValueError('Live export stale or invalid')
-            if 'error' in value:
-                raise ValueError('Router metadata unavailable')
-            result = self.project(value)
-            # The existing offline schema remains the renderer's contract.
-            parse(json.dumps(result['topology'], separators=(',', ':')).encode())
-            return result
-        except Exception:
-            raise
+        fd = os.open(self.path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, 'rb') as stream:
+            meta = os.fstat(stream.fileno())
+            if not stat.S_ISREG(meta.st_mode) or meta.st_uid != os.geteuid() or meta.st_mode & 0o077 or meta.st_size > LIMIT:
+                raise ValueError('Export must be a private owner-held regular file')
+            raw = stream.read(LIMIT + 1)
+        if len(raw) > LIMIT:
+            raise ValueError('Export exceeds bound')
+        value = strict(raw)
+        if not isinstance(value, dict):
+            raise ValueError('Export must be an object')
+        now = time.time()
+        if value.get('version') != 1 or type(value.get('published_at')) is not int or not -2 <= now-value['published_at'] <= 8:
+            raise ValueError('Live export stale or invalid')
+        if 'error' in value:
+            raise ValueError('Router metadata unavailable')
+        result = self.project(value)
+        # The existing offline schema remains the renderer's contract.
+        parse(json.dumps(result['topology'], separators=(',', ':')).encode())
+        return result
 
     def project(self, value):
         hub, targets = value.get('hub'), value.get('targets')

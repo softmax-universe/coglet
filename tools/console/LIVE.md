@@ -29,7 +29,10 @@ The router atomically publishes `STATE_DIR/console.json`, mode 0600, once per se
 0700 state directory. It contains only selected registration/device bindings, fresh reported lifecycle
 metadata, up to 128 retained admitted event observations (at most 64 per target), and authorized presence.
 No event payloads, prompts, initial files, guest code, tickets, keys, or databases are exported. The
-publisher never consumes or acknowledges events. The event ring is a bounded best-effort observation
+publisher never consumes or acknowledges events. It also exports payload-free numeric telemetry: per target
+`usage.tokens_per_min` (provider-reported tokens in the trailing 60 s of this router process; `null` until a
+provider usage sample is seen, `0` when idle) and top-level `process.cpu_pct` / `process.rss_bytes` for the
+router process (Linux only; `null` when unmeasured, and `cpu_pct` is `null` on a session's first export). The event ring is a bounded best-effort observation
 window, not a durable/full traffic archive; activity persists after the normal consumer acknowledges.
 Identical batch retries do not create duplicate observations. A router restart starts a new session.
 

@@ -112,9 +112,8 @@ def validate(data: Any):
     return data
 
 
-def parse(raw):
-    if len(raw) > MAX_BYTES:
-        raise ValueError('file exceeds 1,000,000 bytes')
+def strict(raw):
+    """JSON loader refusing duplicate keys and NaN/Infinity constants."""
     def pairs(items):
         result = {}
         for key, value in items:
@@ -122,4 +121,12 @@ def parse(raw):
                 raise ValueError('duplicate JSON key')
             result[key] = value
         return result
-    return validate(json.loads(raw, object_pairs_hook=pairs))
+    def constant(_):
+        raise ValueError('nonfinite JSON number')
+    return json.loads(raw, object_pairs_hook=pairs, parse_constant=constant)
+
+
+def parse(raw):
+    if len(raw) > MAX_BYTES:
+        raise ValueError('file exceeds 1,000,000 bytes')
+    return validate(strict(raw))
