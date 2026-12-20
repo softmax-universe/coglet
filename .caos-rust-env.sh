@@ -1,0 +1,18 @@
+export HOME=/tmp RUSTUP_HOME=/tmp/rh CARGO_HOME=/tmp/ch
+G=/nix/store/lm3pknxi0ipypy3lxh1wmm8wvvavdwrn-glibc-2.42-84; Z=/nix/store/lw86vj9kfwgvlivg3p8qg2nibpmhmsl9-zlib-1.3.2; S=/nix/store/604gsr59rj7dzd0nrhp143rpvf7gyiaz-gcc-15.3.0-lib
+T=/tmp/rh/toolchains/1.100.0-x86_64-unknown-linux-gnu
+ZIGBIN=/tmp/.local/share/uv/tools/ziglang/lib/python3.12/site-packages/ziglang/zig
+mkdir -p /tmp/w /tmp/rb
+if [ ! -x $T/bin/cargo ]; then (cd /tmp/rb && curl -sSf -o rustup-init https://static.rust-lang.org/rustup/dist/x86_64-unknown-linux-musl/rustup-init && chmod +x rustup-init && ./rustup-init -y --profile minimal --default-toolchain 1.100.0-x86_64-unknown-linux-gnu --no-modify-path >/dev/null 2>&1); fi
+if [ ! -x $ZIGBIN ]; then uv tool install ziglang >/dev/null 2>&1; fi
+L="$G/lib/ld-linux-x86-64.so.2 --library-path $G/lib:$Z/lib:$S/lib:$T/lib"
+for b in cargo rustc rustdoc; do printf '#!/bin/sh\nexec %s %s/bin/%s "$@"\n' "$L" $T $b > /tmp/w/$b; chmod +x /tmp/w/$b; done
+printf '#!/bin/sh\nexec %s cc -target x86_64-linux-gnu "$@"\n' $ZIGBIN > /tmp/w/cc; chmod +x /tmp/w/cc
+printf '#!/bin/sh\nexec %s c++ -target x86_64-linux-gnu "$@"\n' $ZIGBIN > /tmp/w/c++; chmod +x /tmp/w/c++
+printf '#!/bin/sh\nexec %s ar "$@"\n' $ZIGBIN > /tmp/w/ar; chmod +x /tmp/w/ar
+export LD_LIBRARY_PATH=$G/lib:$Z/lib:$S/lib:$T/lib
+export PATH=/tmp/w:$PATH
+export CC=/tmp/w/cc CXX=/tmp/w/c++ AR=/tmp/w/ar
+export RUSTC=/tmp/w/rustc RUSTDOC=/tmp/w/rustdoc
+export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=/tmp/w/cc
+export CARGO_HOME=/tmp/ch CARGO_TARGET_DIR=/tmp/tgt
