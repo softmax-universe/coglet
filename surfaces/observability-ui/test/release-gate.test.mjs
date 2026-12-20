@@ -358,9 +358,21 @@ test('anomalies: faulted -> degraded, paused -> attention (dashed amber), health
 test('observed deliveries surface as payload-free signal events in the Events list', () => withUi((env) => {
   env.ui.update(liveSnapshot());
   env.node(C_RUN).click();
+  // The router exports delivery observations without timestamps (ageMin is pinned to 0), so they sit
+  // inside every time range; summaries carry only the sequence, never a payload.
   const rows = env.panel().querySelectorAll('.event-row');
-  assert.equal(rows.length, 0, 'ageMin 0 is inside the default 1h window but events carry no timestamp');
-}, undefined));
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].querySelector('.ev-type').textContent, 'sensor.tick');
+  assert.equal(rows[0].querySelector('.ev-summary').textContent, 'Observed delivery #3');
+  assert.equal(rows[0].querySelector('.ev-payload'), null, 'payloads are never exported');
+  assert.equal(rows[0].querySelector('.ev-badge').textContent, 'signal');
+  assert.match(env.panel().textContent, /Events \(1\)/);
+
+  // A coglet with no observations shows the explicit empty state, not fabricated rows.
+  env.node(C_FAULT).click();
+  assert.equal(env.panel().querySelectorAll('.event-row').length, 0);
+  assert.match(env.panel().textContent, /No matching events\./);
+}));
 
 // ---- 4. Tree / selection / multi-select --------------------------------------------------
 
