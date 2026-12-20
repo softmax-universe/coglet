@@ -256,6 +256,16 @@ impl RuntimeService {
     /// dispatch bookkeeping. `Ok(true)` means it changed state; an identical
     /// retry is `Ok(false)`; a differing second outcome is a conflict.
     pub fn deliver_outcome(&mut self, outcome: &Value, now: u64) -> Result<bool> {
+        // Same lifecycle gate as the other hosted entry points: no outcome is
+        // staged while the runtime is paused, stopped, unhealthy or waiting
+        // for installed code to be applied.
+        if self.code_pending() {
+            return Err("installed code application pending".into());
+        }
+        self.require_managed_running()?;
+        if self.state.runtime.unresolved_attempt.is_none() && !self.store.is_healthy() {
+            return Err("runtime requires WAL recovery".into());
+        }
         let now = now.max(self.state.runtime.time);
         self.contract_profile()
             .validate("action-outcome", outcome)?;
