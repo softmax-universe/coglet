@@ -48,8 +48,9 @@ with strict core deterministic CBOR, bounded payloads and offline acceptance tes
 `cargo test --locked -p coglet-proto --test speech_act_envelope`. It does not
 register new frozen router messages, route envelopes, authorize effects or add a
 broker. Router/Presence transport and MCP/A2A bridge integration below remain
-future work; L9 grounding is tracked independently in PR #758. `shipped` here
-records this bounded L8 library slice, not completion of all proposed integration.
+future work; L9 grounding is tracked independently in PR #758. The status is
+`in-progress`: only this bounded L8 library slice (and Face grounding) exists, not
+the proposed integration.
 
 ## Shipped so far
 
