@@ -76,10 +76,91 @@ def main():
                 expect(page.locator('.obs-panel')).to_be_hidden()
                 # Shift-click 2 nodes multi-selects them; clicking empty canvas clears selection
                 ext_cli.click()
-                page.locator('g.node-box[data-node-id="alpha.rcv"]').click(modifiers=['Shift'])
+                page.locator('g.node-box[data-node-id="alpha"]').click(position={'x': 50, 'y': 18}, modifiers=['Shift'])
                 expect(page.locator('.obs-sel-pill')).to_contain_text('2 selected')
                 page.mouse.click(40, 120)
                 expect(page.locator('.obs-panel')).to_be_hidden()
+
+                # Tree occupies the pane from its left edge, not a centered wrapper.
+                page.locator('.obs-tree-toggle').click()
+                expect(page.locator('.obs-tree')).to_be_visible()
+                tree_geometry = page.evaluate("""() => {
+                    const tree = document.querySelector('.obs-tree').getBoundingClientRect();
+                    const row = document.querySelector('.obs-tree-row').getBoundingClientRect();
+                    return { left: row.left - tree.left, right: tree.right - row.right };
+                }""")
+                assert tree_geometry == {'left': 12, 'right': 12}, tree_geometry
+                page.locator('.obs-tree-toggle').click()
+
+                # Card drag updates world coordinates and connected wires without selecting.
+                reset = page.locator('.obs-reset-layout')
+                expect(reset).to_be_hidden()
+                transform = ext_cli.get_attribute('transform')
+                wires_before = page.locator('path.wire-base').evaluate_all("els => els.map(e => e.getAttribute('d'))")
+                box = ext_cli.bounding_box()
+                x, y = box['x'] + box['width'] / 2, box['y'] + box['height'] / 2
+                page.mouse.move(x, y)
+                page.mouse.down()
+                page.mouse.move(x + 60, y + 25, steps=8)
+                page.evaluate("() => new Promise(requestAnimationFrame)")
+                assert ext_cli.get_attribute('transform') != transform
+                assert page.locator('path.wire-base').evaluate_all("els => els.map(e => e.getAttribute('d'))") != wires_before
+                page.mouse.up()
+                expect(page.locator('.obs-panel')).to_be_hidden()
+                expect(reset).to_be_visible()
+                reset.click()
+                assert ext_cli.get_attribute('transform') == transform
+                assert page.locator('path.wire-base').evaluate_all("els => els.map(e => e.getAttribute('d'))") == wires_before
+                expect(reset).to_be_hidden()
+
+                # Moving a container carries descendants by the same screen delta.
+                alpha = page.locator('g.node-box[data-node-id="alpha"]')
+                child = page.locator('g.node-box[data-node-id="alpha.rcv"]')
+                a0, c0 = alpha.bounding_box(), child.bounding_box()
+                page.mouse.move(a0['x'] + 30, a0['y'] + 8)
+                page.mouse.down()
+                page.mouse.move(a0['x'] + 55, a0['y'] + 28, steps=5)
+                page.mouse.up()
+                a1, c1 = alpha.bounding_box(), child.bounding_box()
+                assert abs((a1['x'] - a0['x']) - (c1['x'] - c0['x'])) < 1
+                assert abs((a1['y'] - a0['y']) - (c1['y'] - c0['y'])) < 1
+                reset.click()
+
+                # Drag handler + its scheduled frame do no geometry reads.
+                # Measure callback execution, not display refresh interval.
+                drag_perf = page.evaluate("""async () => {
+                    const vp = document.querySelector('.obs-viewport');
+                    const node = document.querySelector('[data-node-id="ext.cli"]');
+                    const r = node.getBoundingClientRect(), x = r.x + 20, y = r.y + 10;
+                    const orig = Element.prototype.getBoundingClientRect;
+                    let reads = 0;
+                    Element.prototype.getBoundingClientRect = function() { reads++; return orig.call(this); };
+                    const dispatch = (type, px, py) => node.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, button: 0, clientX: px, clientY: py }));
+                    const times = [], raf = window.requestAnimationFrame;
+                    window.requestAnimationFrame = cb => raf.call(window, t => {
+                        const start = performance.now(); cb(t); times.push(performance.now() - start);
+                    });
+                    try {
+                        dispatch('pointerdown', x, y);
+                        for (let i = 1; i <= 30; i++) {
+                            await new Promise(resolve => raf.call(window, () => {
+                                dispatch('pointermove', x + i * 2, y + i);
+                                raf.call(window, resolve);
+                            }));
+                        }
+                        dispatch('pointerup', x + 60, y + 30);
+                    } finally {
+                        Element.prototype.getBoundingClientRect = orig;
+                        window.requestAnimationFrame = raf;
+                    }
+                    times.sort((a, b) => a - b);
+                    return { reads, frames: times.length, medianMs: times[Math.floor(times.length / 2)] };
+                }""")
+                assert drag_perf['reads'] == 0, drag_perf
+                assert drag_perf['frames'] >= 29, drag_perf
+                assert drag_perf['medianMs'] < 8.33, drag_perf
+                print(f'Drag callbacks: {drag_perf}')
+                reset.click()
 
                 # 3. Zero top-bar & statusbar right-readout truncation at 720px narrow width
                 page.set_viewport_size({'width': 720, 'height': 680})

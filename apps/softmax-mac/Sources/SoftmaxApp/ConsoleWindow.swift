@@ -15,6 +15,8 @@ private final class ConsoleSchemeHandler: NSObject, WKURLSchemeHandler {
         "model.mjs": "text/javascript; charset=utf-8",
         "canvas.mjs": "text/javascript; charset=utf-8",
         "panel.mjs": "text/javascript; charset=utf-8",
+        "routing.mjs": "text/javascript; charset=utf-8",
+        "tree.mjs": "text/javascript; charset=utf-8",
         "styles.css": "text/css; charset=utf-8",
     ]
     private static let csp = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'none'; connect-src 'none'; frame-ancestors 'none'; base-uri 'none'"
