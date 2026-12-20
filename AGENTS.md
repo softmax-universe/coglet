@@ -2,6 +2,13 @@
 
 Read docs/plan.md first, especially the Ground rules section. Specs in spec/ are the source of truth, and spec changes go through docs/adr/. Port ideas, never code, from mindister or legacy/v0.
 
+## Iterate locally
+
+Run the smallest relevant test while editing. Before pushing,
+run the [affected suites](#local-verification) and record results in the PR.
+Use CI for a quick core check on the finished change. Keep broad coverage and
+repeat runs local unless they need a platform or release workflow.
+
 ## Cohesive slices, one owner, no ceremony chains
 
 These rules supersede older workflow guidance in plans and card bodies (including
@@ -79,15 +86,20 @@ weaken security, required tests, independent review, or merge-queue gates.
   30–50 minutes on post-merge `push` to `main` CI (`repo-manager`'s
   main-health merge hold already guards `main`), so downstream dependent cards fan out
   immediately.
-- **Local-first verification, small core CI.** Follow
-  [convention-factory CI guidance](https://github.com/softmax-universe/convention-factory/blob/main/ci/fast-ci-architecture.md#local-first-verification).
-  Run affected tests locally before pushing and include the results in the PR.
+
+## Local verification
+
+- Follow [convention-factory CI guidance](https://github.com/softmax-universe/convention-factory/blob/main/ci/fast-ci-architecture.md).
   Keep all eight required PR and queue contexts. Their scope is workspace
   hygiene, wire and filesystem behavior, Apple cross-compilation, generated
   contracts, Python and Go SDKs, Swift code generation and selected Mac tests.
   Run browser tests locally in headless mode. For the browser extension, run
   `npm ci && npx playwright install chromium && npm run test:chromium` in
   `apps/browser-extension`.
+- For console changes run `python3 -m unittest discover -s tools/console/tests`
+  and `node --test tools/console/tests/*.test.mjs surfaces/observability-ui/test/*.test.mjs`.
+- For CI selection changes start with `python3 scripts/ci/test_ci_paths.py`.
+  Run the full `python3 -m unittest discover -s scripts/ci` on Linux.
 - Run `cargo clippy --workspace --all-targets --locked -- -D warnings` and
   `scripts/ci/cargo-test --locked -p <changed-crate>` for Rust changes.
   For runtime changes, include the integration target covering database
