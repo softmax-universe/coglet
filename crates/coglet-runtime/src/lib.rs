@@ -119,7 +119,7 @@ pub use execution::native_engine::{NativeEngine, NativeSchedule};
 
 pub use execution::{BrowserProviderRoute, BrowserTerminal, BrowserTerminalReason};
 pub use execution::{Engine, EngineReport, GatewayOriginPin, MockEngine, Runtime, RuntimeService};
-pub use execution::{RuntimeClockObservation, supervisor_clock_sample};
+pub use execution::{RuntimeClockObservation, StateSnapshot, supervisor_clock_sample};
 pub use execution::{WorkRetirementBinding, WorkRetirementReceipt};
 /// Encoded trusted-local Work recovery file/frame ceiling. Full original signed
 /// install history embeds code bytes; this is not the ordinary Work wire limit.
