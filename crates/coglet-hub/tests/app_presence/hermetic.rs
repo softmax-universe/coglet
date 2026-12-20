@@ -236,6 +236,14 @@ async fn serve_subprocess_computer_turn_uses_loopback_llm_and_pcm() {
         );
         let hub = ready["hub"].as_str().unwrap().parse().unwrap();
         let addr = iroh::EndpointAddr::from_parts(hub, ready["direct_addresses"].as_array().unwrap().iter().map(|v| iroh::TransportAddr::Ip(v.as_str().unwrap().parse().unwrap())));
+        // Catalog discovery and actual tool calls must still work after aborted
+        // liveness probes, not merely acknowledge a subsequent registration.
+        for _ in 0..16 {
+            let mut probe = UnixStream::connect(root_path.join("domains.sock")).await.unwrap();
+            probe.shutdown().await.unwrap();
+            drop(probe);
+        }
+        assert!(root_path.join("domains.sock").exists());
         let mut computer = UnixStream::connect(root_path.join("domains.sock")).await.unwrap();
         socket::write(&mut computer, &json!({
             "kind":"register","domain":"computer","device":ready["hub"],"match_rules":[],
