@@ -18,7 +18,9 @@ chmod +x /tmp/w/zigwrap
 printf '#!/bin/sh\nexec /tmp/w/zigwrap cc "$@"\n' > /tmp/w/cc; printf '#!/bin/sh\nexec /tmp/w/zigwrap c++ "$@"\n' > /tmp/w/c++
 printf '#!/bin/sh\nexec %s ar "$@"\n' $ZIGBIN > /tmp/w/ar; chmod +x /tmp/w/cc /tmp/w/c++ /tmp/w/ar
 export LD_LIBRARY_PATH=$G/lib:$Z/lib:$S/lib:$T/lib
-export PATH=/tmp/w:$PATH
+for t in cmake ninja; do [ -x /tmp/.local/bin/$t ] || uv tool install $t >/dev/null 2>&1; done
+export PATH=/tmp/w:/tmp/.local/bin:$PATH
+export CMAKE_GENERATOR=Ninja
 export CC=/tmp/w/cc CXX=/tmp/w/c++ AR=/tmp/w/ar
 export RUSTC=/tmp/w/rustc RUSTDOC=/tmp/w/rustdoc
 export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=/tmp/w/cc
