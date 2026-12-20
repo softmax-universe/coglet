@@ -101,7 +101,15 @@ impl Bridge {
                 Some(_)=tasks.join_next(),if !tasks.is_empty()=>{},
                 stream=socket.accept(),if tasks.len()<32=>match stream {
                     Ok(stream)=>{let this=self.clone();tasks.spawn(async move {let _=this.connection(stream).await;});},
-                    Err(_)=>break,
+                    Err(_) => {
+                        // Listener-level errors (for example temporary file
+                        // descriptor pressure) must not tear down the socket.
+                        // Back off while still allowing shutdown to win.
+                        tokio::select! {
+                            _ = &mut stop => break,
+                            _ = tokio::time::sleep(Duration::from_millis(50)) => {},
+                        }
+                    },
                 }
             }
         }

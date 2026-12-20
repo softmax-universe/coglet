@@ -82,11 +82,17 @@ impl DomainSocket {
         })
     }
     pub async fn accept(&self) -> io::Result<UnixStream> {
-        let (stream, _) = self.listener.accept().await?;
-        if stream.peer_cred()?.uid() != self.uid {
-            return Err(denied());
+        // A peer can disappear between accept(2) and getsockopt(LOCAL_PEERCRED).
+        // That is a per-connection failure: discard that stream and keep the
+        // listener available for the next domain connection.
+        loop {
+            let (stream, _) = self.listener.accept().await?;
+            match stream.peer_cred() {
+                Ok(cred) if cred.uid() == self.uid => return Ok(stream),
+                Ok(_) => drop(stream),
+                Err(_) => drop(stream),
+            }
         }
-        Ok(stream)
     }
 }
 impl Drop for DomainSocket {
