@@ -282,7 +282,7 @@ function followLive(){
       else{
         for(const n of d.nodes)n.position=index.get(n.id).position;
         data=d;index=new Map(d.nodes.map(n=>[n.id,n]));
-        if(!cancelComponentDrag)regions.forEach(draw);
+        regions.forEach(draw);
         $('#source').textContent=provenance;
       }
       if(selected && index.has(selected) && !$('#inspector').hidden)inspect(index.get(selected));

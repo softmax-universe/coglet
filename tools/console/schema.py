@@ -1,7 +1,7 @@
 """Application-only topology document validation. Not a runtime wire schema."""
 import json
 import math
-from typing import Any, cast
+from typing import Any
 
 MAX_BYTES = 1_000_000
 KINDS = {'world', 'device', 'runtime', 'surface', 'coglet', 'assembly'}
@@ -37,8 +37,6 @@ def validate(data: Any):
     nodes, edges = data.get('nodes'), data.get('edges')
     require(type(nodes) is list and 0 < len(nodes) <= 500, 'nodes: expected 1–500 entries')
     require(type(edges) is list and len(edges) <= 1500, 'edges: expected 0–1500 entries')
-    nodes = cast(list[dict[str, Any]], nodes)
-    edges = cast(list[dict[str, Any]], edges)
     ids = set()
     def identity(item):
         require(type(item) is dict, 'entry must be an object')
@@ -87,7 +85,7 @@ def validate(data: Any):
         require(type(e.get('source')) is str and type(e.get('target')) is str and e['source'] in index and e['target'] in index, 'edge reference missing')
         require('label' not in e or type(e['label']) is str, 'edge label must be text')
         require(e.get('flow', 'unknown') in ('active', 'idle', 'unknown'), 'invalid edge flow')
-    p = cast(dict[str, Any], data.get('presence'))
+    p = data.get('presence')
     require(type(p) is dict and type(p.get('known')) is bool, 'presence.known required')
     require(type(p.get('present')) is list and all(type(x) is str for x in p['present']), 'presence.present must be IDs')
     require(len(set(p['present'])) == len(p['present']), 'duplicate presence')
@@ -95,9 +93,8 @@ def validate(data: Any):
     require('attention' in p and (p.get('attention') is None or (type(p.get('attention')) is str and p['attention'] in index and index[p['attention']]['kind'] == 'coglet')), 'attention must be coglet or null')
     require(not p['known'] or p['attention'] is not None, 'known presence requires attention')
     require(p.get('attention') not in p['present'] and all(x in index and index[x]['kind'] == 'coglet' for x in p['present']), 'explicit presence must contain coglets, excluding attention')
-    layout = cast(dict[str, Any], data.get('layout'))
+    layout = data.get('layout')
     require(type(layout) is dict and type(layout.get('regions')) is list and len(layout['regions']) <= 100, 'layout.regions required, max 100')
-    layout['regions'] = cast(list[dict[str, Any]], layout['regions'])
     for r in layout['regions']:
         identity(r)
         require(type(r.get('node')) is str and r['node'] in index and all(number(r.get(k)) for k in ('x', 'y')), 'invalid region reference/position')
