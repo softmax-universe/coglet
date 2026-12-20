@@ -229,6 +229,33 @@ private final class GraphLifetime: @unchecked Sendable {
     deinit { stop() }
 }
 
+// Reading mainMixerNode lazily connects it to the output and can invalidate the
+// output's hardware format (0 Hz / 0 channels with VoiceProcessingIO). Capture
+// and validate that format before any mixer access, never after graph mutation.
+enum AudioOutputFormat {
+    static func capture(from engine: AVAudioEngine, useAEC: Bool) throws -> AVAudioFormat {
+        let format = engine.outputNode.outputFormat(forBus: 0)
+        if useAEC { try validate(format) }
+        return format
+    }
+
+    static func validate(_ format: AVAudioFormat) throws {
+        guard format.sampleRate > 0, format.channelCount > 0 else {
+            throw FaceAudioError.aecUnavailable
+        }
+    }
+
+    static func connect(_ format: AVAudioFormat, in engine: AVAudioEngine) throws {
+        // Also protect this boundary if a caller supplies an uncaptured format:
+        // AVAudioEngine.connect raises an Objective-C exception, not Swift Error.
+        try validate(format)
+        engine.connect(engine.mainMixerNode, to: engine.outputNode, format: format)
+        guard format == engine.outputNode.inputFormat(forBus: 0) else {
+            throw FaceAudioError.aecUnavailable
+        }
+    }
+}
+
 @MainActor private final class AVDuplexEngine: DuplexEngine {
     private let lifetime = GraphLifetime()
     private var engine: AVAudioEngine { lifetime.engine }
@@ -245,6 +272,7 @@ private final class GraphLifetime: @unchecked Sendable {
             throw FaceAudioError.aecUnavailable
         }
         let deviceFormat = input.outputFormat(forBus: 0)
+        let outputFormat = try AudioOutputFormat.capture(from: engine, useAEC: useAEC)
         let tap = try AudioCallbacks.tap(capture: capture, format: deviceFormat)
         guard let speechFormat = AVAudioFormat(standardFormatWithSampleRate: 24000, channels: 1) else {
             throw FaceAudioError.invalidFormat
@@ -252,11 +280,7 @@ private final class GraphLifetime: @unchecked Sendable {
         let source = AVAudioSourceNode(format: speechFormat, renderBlock: AudioCallbacks.render(playback: playback))
         engine.attach(source)
         engine.connect(source, to: engine.mainMixerNode, format: speechFormat)
-        if useAEC {
-            let outputFormat = engine.outputNode.outputFormat(forBus: 0)
-            engine.connect(engine.mainMixerNode, to: engine.outputNode, format: outputFormat)
-            guard outputFormat == engine.outputNode.inputFormat(forBus: 0) else { throw FaceAudioError.aecUnavailable }
-        }
+        if useAEC { try AudioOutputFormat.connect(outputFormat, in: engine) }
         input.installTap(onBus: 0, bufferSize: 1024, format: deviceFormat, block: tap)
         lifetime.tapped = true
         engine.prepare()

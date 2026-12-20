@@ -132,6 +132,39 @@ import Dispatch
     }.value
 }
 
+// Inspect the real engine without starting hardware I/O or requiring microphone
+// permission. The helper must not trigger the mixer's lazy graph connection.
+@Test @MainActor func outputFormatCaptureDoesNotTouchMainMixer() throws {
+    let engine = AVAudioEngine()
+    #expect(!engine.attachedNodes.contains { $0 is AVAudioMixerNode })
+    let before = engine.outputNode.outputFormat(forBus: 0)
+    let captured = try AudioOutputFormat.capture(from: engine, useAEC: false)
+    #expect(captured == before)
+    #expect(!engine.attachedNodes.contains { $0 is AVAudioMixerNode })
+    let mixer = engine.mainMixerNode
+    #expect(engine.attachedNodes.contains(mixer))
+    #expect(captured == before)
+}
+
+@Test @MainActor func invalidOutputFormatRefusesConnection() throws {
+    // Each dimension independently invalid, plus the observed VPIO 0/0 format.
+    for (rate, channels) in [(0.0, AVAudioChannelCount(2)), (48000.0, 0), (0.0, 0)] {
+        let format = try #require(AVAudioFormat(commonFormat: .pcmFormatFloat32,
+                                               sampleRate: rate, channels: channels, interleaved: false))
+        let engine = AVAudioEngine()
+        #expect(throws: FaceAudioError.aecUnavailable) {
+            try AudioOutputFormat.validate(format)
+        }
+        #expect(throws: FaceAudioError.aecUnavailable) {
+            try AudioOutputFormat.connect(format, in: engine)
+        }
+        // A refusal happens before even accessing the mixer, let alone connect.
+        #expect(!engine.attachedNodes.contains { $0 is AVAudioMixerNode })
+    }
+    let valid = try #require(AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 2))
+    try AudioOutputFormat.validate(valid)
+}
+
 @Test func energyHangover() {
     var vad = EnergyVAD()
     let quiet = vad.process([Int16](repeating: 0, count: 2400))
