@@ -16,7 +16,8 @@ private final class ConversationTestStore: HubStore {
 
 @MainActor
 private final class ConversationTestLink: ConversationHubLink {
-    let conversationSupported = true
+    let conversationSupported: Bool
+    init(conversationSupported: Bool = true) { self.conversationSupported = conversationSupported }
     var onConversation: ((HubConversationEvent) -> Void)?
     private var event: ((HubLinkEvent) -> Void)?
     private(set) var turns = 0
@@ -178,6 +179,25 @@ final class ConversationTests: XCTestCase {
         model.faceHost.updateFromShell()
         XCTAssertTrue(model.hasWorkingRouter, "An active companion keeps the existing health exception")
         XCTAssertFalse(model.faceHost.routerInjured)
+    }
+
+    @MainActor
+    func testLocalRuntimeDestinationDoesNotRequireComputerRegistration() throws {
+        let connection = HubConnection(account: HubAccount(store: ConversationTestStore()),
+                                       link: ConversationTestLink(conversationSupported: false))
+        connection.setLocalManagedPairing(try HubPairing.parse("""
+            {"name":"Local router","hub":"\(String(repeating: "a", count: 64))","addresses":[]}
+            """))
+        connection.start()
+        let model = ShellModel(testing: true, testingHubConnection: connection)
+        let bridge = ComputerDomainBridge { _ in .init(value: [:]) }
+        model.computerBridge = bridge
+        defer { bridge.stop(); connection.stop() }
+        XCTAssertEqual(connection.conversationDestination, .local)
+        XCTAssertFalse(model.computerBridgeRegistered)
+        XCTAssertTrue(model.hasWorkingRouter)
+        XCTAssertFalse(model.faceHost.routerInjured)
+        XCTAssertEqual(model.canSendText, model.runtime.canSubmitTranscript)
     }
 
     @MainActor
