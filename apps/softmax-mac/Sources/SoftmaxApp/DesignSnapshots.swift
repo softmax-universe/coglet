@@ -9,6 +9,9 @@ import SoftmaxCore
         let root = URL(fileURLWithPath: directory, isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let arguments = ProcessInfo.processInfo.arguments
+        // Targeted baseline regeneration must not require unrelated native menus.
+        // The default invocation still captures and validates the full matrix.
+        let conversationOnly = arguments.contains("--design-snapshots-conversation-only")
         let scaleFlag = "--design-snapshot-scale"
         guard let scaleIndex = arguments.firstIndex(of: scaleFlag) else {
             // AppKit text-field measurement state can outlive a window. Never host
@@ -33,7 +36,8 @@ import SoftmaxCore
                 manifest.append(contentsOf: keys)
                 try FileManager.default.removeItem(at: path)
             }
-            guard manifest.count == 129, Set(manifest).count == 129 else { throw CocoaError(.fileReadCorruptFile) }
+            let expectedCount = conversationOnly ? 8 : 129
+            guard manifest.count == expectedCount, Set(manifest).count == expectedCount else { throw CocoaError(.fileReadCorruptFile) }
             try JSONSerialization.data(withJSONObject: manifest.sorted(), options: [.prettyPrinted]).write(to: root.appendingPathComponent("manifest.json"))
             return
         }
@@ -69,6 +73,12 @@ import SoftmaxCore
                     manifest.append(key)
                 }
                 let model = ShellModel()
+                if conversationOnly {
+                    model.permissions = PermissionSnapshot(microphone: .granted, inputMonitoring: .granted)
+                    try capture("conversation", NSSize(width: 320, height: 96), BabybearComposerView(model: model, dismiss: {}))
+                    try capture("conversation-large", NSSize(width: 368, height: 128), BabybearComposerView(model: model, dismiss: {}).environment(\.softmaxTextScale, 1.6))
+                    continue
+                }
                 let commands = SoftmaxCommand.catalog(settings: { _ in }, summonCoglet: {}, about: {})
                 for query in ["", "microphone", "no-such-command"] {
                     let name = query.isEmpty ? "commands" : query == "microphone" ? "commands-filtered" : "commands-empty"
