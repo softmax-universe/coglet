@@ -258,7 +258,7 @@ async fn latest_health_report_replaces_the_previous_status() {
         r.health(vec![running(&target, 7, 9, 2)]).await["type"],
         "reply"
     );
-    let second = json!({"coglet":target,"status":{"state":"idle","step":8,"live_tree":false,"generation":10,"pending":0}});
+    let second = json!({"coglet":target,"status":{"state":"paused","step":8,"live_tree":TREE,"generation":10,"pending":0,"error":null}});
     assert_eq!(r.health(vec![second]).await["type"], "reply");
     assert_eq!(
         r.target0(&target).await["status"],
