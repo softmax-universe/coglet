@@ -1,0 +1,36 @@
+{
+  "artifact_class": "code",
+  "dependencies": [],
+  "evidence": {
+    "baseline_verdict": null,
+    "blind_command": "python3 scripts/check_structure.py && python3 scripts/ci/quarantine.py check",
+    "evidence_hashes": {},
+    "judge_verdict": null,
+    "probes": [
+      "python3 -m unittest discover -s codegen -p test_swift.py -v && swift test --package-path sdk/surface-swift"
+    ]
+  },
+  "mechanism": {
+    "summary": "softmax-universe/coglet 4bc9dc6...HEAD:  1 file changed, 1 insertion(+), 1 deletion(-)",
+    "touched_paths": [
+      "apps/softmax-mac/Sources/SoftmaxApp/ShellModel.swift"
+    ]
+  },
+  "provenance": {
+    "base_sha": "4bc9dc6a4c0681004aa23eb175b53c0432f0d24f",
+    "commit_sha": "c1dc87f2badec8f41734abbefc879dbc56471a85",
+    "origin": "review-bundle:coglet"
+  },
+  "risk": {
+    "blast_radius": 1,
+    "red_tier_flags": [],
+    "tier": "green"
+  },
+  "rollback": {
+    "command": "git revert --no-edit 4bc9dc6a4c0681004aa23eb175b53c0432f0d24f..c1dc87f2badec8f41734abbefc879dbc56471a85",
+    "prior_blob_shas": {
+      "apps/softmax-mac/Sources/SoftmaxApp/ShellModel.swift": "634b2dc9f79c6dd29b8c7cd433e4ec54d7b0f6c6"
+    }
+  },
+  "schema_version": 1
+}
