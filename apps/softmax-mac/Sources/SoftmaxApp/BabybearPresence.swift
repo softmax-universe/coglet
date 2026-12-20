@@ -42,6 +42,11 @@ struct BabybearPresentation {
 /// Drawing-only host: the native button retains mouse, drag and AX ownership.
 final class BabybearCanvas<Content: View>: NSHostingView<Content> {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    // This host is a fixed-size drawing child of a native control. SwiftUI's
+    // deferred constraint invalidation must not bubble into the owning window;
+    // on macOS 26 that can trigger an unbounded window-layout pass cycle.
+    override func setNeedsUpdateConstraints(_ flag: Bool) {}
 }
 
 struct BabybearPresence: View {
