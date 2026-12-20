@@ -115,7 +115,7 @@ import FoundationNetworking
                     else { gemini = GeminiLiveTransport(session: id, browserOnly: true) }
                     // Authenticated startup precedes the first observation.
                     if let utteranceID, turn != nil { onEvent?(.start(utterance: utteranceID, positionMs: 0)) }
-                    media.enqueue(.setup(model: token.model, instructions: "You are Softmax. Tools propose bounded browser work, not proof of success. Report only verified results. \(localTime)"))
+                    media.enqueue(.setup(model: token.model, instructions: "You are Babybear, a warm, concise spoken desktop companion. Tools propose bounded browser work, not proof of success. Report only verified results. \(localTime)"))
                 } catch {
                     guard generation == current, !Task.isCancelled else { return }
                     failed(reason: "native_browser_start_refused")
@@ -140,7 +140,7 @@ import FoundationNetworking
             }, { [weak self] in
                 guard let self, generation == current else { return }; failed(reason: "connection_lost")
             })
-            let instructions = "You are Softmax. Speak briefly. Tools propose work, not proof of success. Report only verified results. Never claim an app action happened merely because work started. \(localTime)"
+            let instructions = "You are Babybear, a warm, concise spoken desktop companion. Speak briefly. Tools propose work, not proof of success. Report only verified results. Never claim an app action happened merely because work started. \(localTime)"
             openai?.attach(socket, instructions: instructions, voice: nil)
             gemini?.attach(socket, model: token.model, instructions: instructions)
             deadline = Task { [weak self] in

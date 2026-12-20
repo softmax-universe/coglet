@@ -128,7 +128,28 @@ async fn serve_subprocess_computer_turn_uses_loopback_llm_and_pcm() {
                 let (stream, req) = request(&llm, "/v1/chat/completions").await;
                 assert_eq!(req["model"], "hermetic-planner");
                 let messages = req["messages"].as_array().unwrap();
-                assert!(messages[0]["content"].as_str().unwrap().contains("Babybear"));
+                let system = messages[0]["content"].as_str().unwrap();
+                assert!(system.contains("Babybear"));
+                // Both requests within a tool-using turn keep that turn's source.
+                if step < 2 {
+                    assert!(system.contains("user spoke aloud into their Mac microphone"));
+                    assert!(system.contains("Mac host transcribed their speech to text for this turn"));
+                    assert!(system.contains("reply is spoken aloud via text-to-speech"));
+                    assert!(!system.contains("user typed this turn"));
+                } else {
+                    assert!(system.contains("user typed this turn on their Mac"));
+                    assert!(system.contains("also speak aloud to Babybear via microphone speech transcription"));
+                    assert!(!system.contains("user spoke aloud into their Mac microphone"));
+                }
+                if tool || step >= 4 {
+                    let utterance = match step {
+                        4 => "Provider failure",
+                        5 => "Do not retain me",
+                        6 => "And it?",
+                        _ => "Show a card",
+                    };
+                    assert_eq!(messages.last().unwrap()["content"], utterance);
+                }
                 if step >= 2 {
                     assert_eq!(messages[1]["role"], "user");
                     assert_eq!(messages[1]["content"], "Show a card");
