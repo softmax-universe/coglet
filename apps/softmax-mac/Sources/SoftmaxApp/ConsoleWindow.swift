@@ -187,6 +187,61 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
         super.init()
     }
 
+    /// Origin gate: only the main frame of our own scheme/host may use the bridge.
+    static func isTrustedInspectionOrigin(isMainFrame: Bool, scheme: String, host: String?) -> Bool {
+        isMainFrame && scheme == ConsoleSchemeHandler.scheme && host == ConsoleSchemeHandler.host
+    }
+
+    func userContentController(_ userContentController: WKUserContentController,
+                               didReceive message: WKScriptMessage,
+                               replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void) {
+        let origin = message.frameInfo.securityOrigin
+        guard message.name == ConsoleInspectionBridge.handlerName,
+              Self.isTrustedInspectionOrigin(isMainFrame: message.frameInfo.isMainFrame,
+                                             scheme: origin.protocol, host: origin.host) else {
+            replyHandler(nil, ConsoleInspectionFailure.unauthorized.rawValue)
+            return
+        }
+        // A hidden Console answers nothing, whatever the page posts.
+        guard window?.isVisible == true else {
+            replyHandler(nil, ConsoleInspectionFailure.unavailable.rawValue)
+            return
+        }
+        let authority = inspectionAuthority
+        let provider = inspectionProvider
+        let body = message.body
+        Task { @MainActor in
+            switch await ConsoleInspectionBridge.handle(body: body, authority: authority, provider: provider) {
+            case .success(let records): replyHandler(records, nil)
+            case .failure(let failure): replyHandler(nil, failure.rawValue)
+            }
+        }
+    }
+
+    /// Re-fetch patch history for inspectable nodes. Runs only on authority/provider
+    /// changes and when the Console is shown, never on the 500 ms snapshot poll.
+    private func refreshPatchHistory() {
+        patchRefresh?.cancel()
+        patchRefresh = nil
+        let authority = inspectionAuthority
+        guard let provider = inspectionProvider else {
+            if !patchHistory.isEmpty { patchHistory = [:]; pushSnapshot() }
+            return
+        }
+        let addresses = authority.nodes.filter { $0.value.patchHistory }.keys.sorted()
+        patchRefresh = Task { @MainActor [weak self] in
+            var fetched: [String: [ConsolePatchRecord]] = [:]
+            for address in addresses {
+                if Task.isCancelled { return }
+                // A refusal or error shows as an empty history, never as stale bytes.
+                fetched[address] = (try? await provider.patchHistory(address: address)) ?? []
+            }
+            guard !Task.isCancelled, let self, self.inspectionAuthority == authority else { return }
+            self.patchHistory = fetched
+            self.pushSnapshot()
+        }
+    }
+
     func show() {
         let win = ensureWindow()
         SoftmaxWindowExclusionRegistry.shared.register(win)
