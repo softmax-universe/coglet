@@ -19,7 +19,7 @@ printf '#!/bin/sh\nexec /tmp/w/zigwrap cc "$@"\n' > /tmp/w/cc; printf '#!/bin/sh
 printf '#!/bin/sh\nexec %s ar "$@"\n' $ZIGBIN > /tmp/w/ar; chmod +x /tmp/w/cc /tmp/w/c++ /tmp/w/ar
 export LD_LIBRARY_PATH=$G/lib:$Z/lib:$S/lib:$T/lib
 for t in cmake ninja; do [ -x /tmp/.local/bin/$t ] || uv tool install $t >/dev/null 2>&1; done
-CM=$(find /tmp/.local/share/uv/tools/cmake -path '*cmake/data/bin/cmake' -type f | head -1); NJ=$(find /tmp/.local/share/uv/tools/ninja -name ninja -type f -path '*ninja/data/bin*' | head -1)
+CM=$(find /tmp/.local/share/uv/tools/cmake -path '*cmake/data/bin/cmake' -type f 2>/dev/null | head -1); NJ=/tmp/.local/share/uv/tools/ninja/bin/ninja
 printf '#!/bin/sh\nexec %s %s "$@"\n' "$L" "$CM" > /tmp/w/cmake; printf '#!/bin/sh\nexec %s %s "$@"\n' "$L" "$NJ" > /tmp/w/ninja; chmod +x /tmp/w/cmake /tmp/w/ninja
 export PATH=/tmp/w:$PATH
 export CMAKE_GENERATOR=Ninja
