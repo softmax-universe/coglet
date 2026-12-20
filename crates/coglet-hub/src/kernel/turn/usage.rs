@@ -36,7 +36,10 @@ impl TokenWindow {
     /// idle). A target with no window at all is `null` to the caller instead.
     pub(super) fn per_minute(&mut self, now: Duration) -> u64 {
         self.prune(now);
-        self.samples.iter().map(|(_, t)| *t).fold(0, u64::saturating_add)
+        self.samples
+            .iter()
+            .map(|(_, t)| *t)
+            .fold(0, u64::saturating_add)
     }
 }
 
