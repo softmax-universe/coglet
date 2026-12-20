@@ -44,7 +44,7 @@ _SWIFT_DICT_RE = re.compile(
 _SWIFT_ENTRY_RE = re.compile(r'"(?P<name>[^"]+)"\s*:\s*"(?P<mime>[^"]+)"')
 _STATIC_IMPORT_RE = re.compile(
     r"""(?:^|[;\n])\s*(?:import|export)\b[^'";]*?\bfrom\s*(['"])(?P<spec>[^'"]+)\1"""
-    r"""|(?:^|[;\n])\s*import\s*(['"])(?P<bare>[^'"]+)\2"""
+    r"""|(?:^|[;\n])\s*import\s*(['"])(?P<bare>[^'"]+)\3"""
 )
 _DYNAMIC_IMPORT_RE = re.compile(r"(?<![\w$.])import\s*\(")
 _LOCAL_SPEC_RE = re.compile(r"^\./[A-Za-z0-9_-]+\.mjs$")
