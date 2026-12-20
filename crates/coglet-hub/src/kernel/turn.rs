@@ -1,6 +1,7 @@
 //! Trusted-local turn receipt and payload-free streaming diagnostics. This is
 //! not a new frozen hub/surface wire method or an authorization for an action.
 use super::*;
+use super::usage;
 use coglet_runtime::trace::latency::{Measurements, Milestone, TurnLatency};
 use std::time::Instant;
 
