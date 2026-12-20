@@ -66,10 +66,10 @@ def parse_yaml_bundle_step(text: str) -> dict[str, set[str]]:
     indent = len(lines[start]) - len(lines[start].lstrip())
     block: list[str] = []
     for ln in lines[start + 1:]:
-        if ln.strip() and (len(ln) - len(ln.lstrip())) <= indent - 2 and ln.lstrip().startswith("- "):
-            break  # next postBuildScripts entry
-        if ln.strip() and (len(ln) - len(ln.lstrip())) < indent:
-            break  # left the postBuildScripts list
+        # The step's keys are indented deeper than its `- name:` line; the next
+        # list entry (or leaving the list) is at the same or a shallower indent.
+        if ln.strip() and (len(ln) - len(ln.lstrip())) <= indent:
+            break
         block.append(ln)
     body = "\n".join(block)
 
