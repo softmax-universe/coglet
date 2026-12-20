@@ -729,14 +729,26 @@ impl Service {
                 false,
             ));
         }
-        if !kernel.is_peer_enrolled(target_peer).await.unwrap_or(false) {
-            return Ok(Self::non_persisted_failed(
-                &id,
-                &op,
-                "permission_denied",
-                "peer not enrolled or revoked",
-                false,
-            ));
+        match kernel.is_peer_enrolled(target_peer).await {
+            Ok(true) => {}
+            Ok(false) => {
+                return Ok(Self::non_persisted_failed(
+                    &id,
+                    &op,
+                    "permission_denied",
+                    "peer not enrolled or revoked",
+                    false,
+                ));
+            }
+            Err(_) => {
+                return Ok(Self::non_persisted_failed(
+                    &id,
+                    &op,
+                    "unavailable",
+                    "kernel busy checking peer enrollment",
+                    true,
+                ));
+            }
         }
         let session = sessions.lock().ok().and_then(|s| {
             s.get(&peer_str)

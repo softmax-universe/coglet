@@ -42,6 +42,7 @@ pub fn validate_proxies(proxies: &[AlpnProxyConfig]) -> Result<Vec<Vec<u8>>, Str
         let alpn_bytes = proxy.alpn.as_bytes();
         if alpn_bytes.is_empty()
             || alpn_bytes == ALPN
+            || alpn_bytes == coglet_proto::conversation::ALPN
             || alpn_bytes == coglet_proto::peering::PEERING_ALPN
             || !proxy_alpns.insert(alpn_bytes.to_vec())
             || !proxy.socket.is_absolute()
@@ -76,12 +77,32 @@ pub fn write_ticket(ticket_path: &Path, ticket: &str) -> Result<(), Box<dyn std:
     Ok(())
 }
 
+async fn proxy_connection_revoked(
+    kernel: &Kernel,
+    peer: iroh::EndpointId,
+    proxy: &AlpnProxyConfig,
+) -> bool {
+    if kernel.is_peer_revoked(peer) {
+        return true;
+    }
+    match kernel
+        .authorize_alpn_proxy(peer, &proxy.allowed_roles, proxy.require_browser_allowed)
+        .await
+    {
+        Ok(_) => false,
+        Err(crate::Error::Denied) => true,
+        // Never treat transient Kernel::work saturation (Error::Full) or storage glitches as revocation.
+        Err(_) => false,
+    }
+}
+
 pub async fn proxy_alpn_connection(
     connection: iroh::endpoint::Connection,
     kernel: &Kernel,
     proxy: &AlpnProxyConfig,
 ) {
     let peer = connection.remote_id();
+    let mut changes = kernel.subscribe_changes();
     let Ok(authorized) = kernel
         .authorize_alpn_proxy(peer, &proxy.allowed_roles, proxy.require_browser_allowed)
         .await
@@ -139,7 +160,6 @@ pub async fn proxy_alpn_connection(
     let pipe = async {
         tokio::join!(up, down);
     };
-    let mut changes = kernel.subscribe_changes();
     tokio::select! {
         _ = pipe => {}
         _ = connection.closed() => {}
@@ -147,12 +167,12 @@ pub async fn proxy_alpn_connection(
             loop {
                 tokio::select! {
                     res = changes.changed() => {
-                        if res.is_err() || kernel.is_peer_revoked(peer) {
+                        if res.is_err() || proxy_connection_revoked(kernel, peer, proxy).await {
                             break;
                         }
                     }
                     _ = tokio::time::sleep(Duration::from_secs(1)) => {
-                        if kernel.is_peer_revoked(peer) || !kernel.is_peer_enrolled(peer).await.unwrap_or(false) {
+                        if proxy_connection_revoked(kernel, peer, proxy).await {
                             break;
                         }
                     }

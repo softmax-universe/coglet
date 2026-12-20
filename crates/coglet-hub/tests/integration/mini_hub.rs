@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use std::{
     future::Future,
     os::unix::fs::PermissionsExt,
-    path::Path,
+    path::{Path, PathBuf},
     pin::Pin,
     sync::Arc,
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -640,8 +640,7 @@ async fn peer_policy_matches_uuid_case_insensitively_only_for_uuids() -> Result<
             grants: vec![],
         },
     )?);
-    let hub_addr =
-        EndpointAddr::new(hub_ep.id()).with_ip_addr(*hub_ep.bound_sockets().first().unwrap());
+    let hub_addr = hub_ep.addr();
     let accept_task = tokio::spawn({
         let kernel = kernel.clone();
         let service = service.clone();
@@ -696,5 +695,136 @@ async fn peer_policy_matches_uuid_case_insensitively_only_for_uuids() -> Result<
     dev_ep.close().await;
     non_uuid_ep.close().await;
     hub_ep.close().await;
+    Ok(())
+}
+
+#[test]
+fn private_rows_enforces_private_permissions_and_rejects_symlinks() -> Result<(), Error> {
+    let root = tempfile::tempdir()?;
+    let rows_dir = root.path().join("rows");
+    let mail_db = rows_dir.join("mail.sqlite");
+    let rows = PrivateRows::open([("mail".to_owned(), mail_db.clone())])?;
+    rows.put("mail", "k1", "{\"ok\":true}")?;
+    drop(rows);
+
+    assert_eq!(
+        std::fs::metadata(&rows_dir)?.permissions().mode() & 0o777,
+        0o700
+    );
+    assert_eq!(
+        std::fs::metadata(&mail_db)?.permissions().mode() & 0o777,
+        0o600
+    );
+
+    // Existing overly permissive file is tightened back to 0o600 on reopen.
+    std::fs::set_permissions(&mail_db, std::fs::Permissions::from_mode(0o644))?;
+    let _rows2 = PrivateRows::open([("mail".to_owned(), mail_db.clone())])?;
+    assert_eq!(
+        std::fs::metadata(&mail_db)?.permissions().mode() & 0o777,
+        0o600
+    );
+
+    // Symlink target is rejected fail-closed.
+    let link_target = rows_dir.join("real.sqlite");
+    std::fs::write(&link_target, b"")?;
+    let symlink_db = rows_dir.join("person.sqlite");
+    std::os::unix::fs::symlink(&link_target, &symlink_db)?;
+    assert!(matches!(
+        PrivateRows::open([("person".to_owned(), symlink_db)]),
+        Err(coglet_hub::Error::Invalid)
+    ));
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn alpn_proxy_terminates_on_live_policy_denial() -> Result<(), Error> {
+    let conv_alpn = std::str::from_utf8(coglet_proto::conversation::ALPN)?.to_owned();
+    assert!(
+        coglet_hub::proxy::validate_proxies(&[coglet_hub::proxy::AlpnProxyConfig {
+            alpn: conv_alpn,
+            socket: PathBuf::from("/tmp/unused.sock"),
+            allowed_roles: vec!["client".into()],
+            require_browser_allowed: true,
+            preamble_type: 32,
+        }])
+        .is_err()
+    );
+
+    let root = tempfile::tempdir()?;
+    std::fs::set_permissions(root.path(), std::fs::Permissions::from_mode(0o700))?;
+    let _lock = StateLock::acquire(root.path())?;
+    let hub_ep = Endpoint::builder(presets::Minimal)
+        .alpns(vec![ALPN.to_vec(), b"test/browser/1".to_vec()])
+        .bind()
+        .await?;
+    let client_ep = Endpoint::builder(presets::Minimal).bind().await?;
+    let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+    let kernel = Kernel::open(root.path(), hub_ep.id(), Arc::new(move || Some(now)))?;
+    kernel
+        .set_peer_policy(
+            client_ep.id(),
+            Some("client".into()),
+            Some("cli-1".into()),
+            true,
+        )
+        .await?;
+    assert!(kernel.pre_enroll(client_ep.id(), vec![]).await?);
+
+    let sock_path = root.path().join("upstream.sock");
+    let listener = tokio::net::UnixListener::bind(&sock_path)?;
+    let proxy_cfg = Arc::new(coglet_hub::proxy::AlpnProxyConfig {
+        alpn: "test/browser/1".into(),
+        socket: sock_path,
+        allowed_roles: vec!["client".into()],
+        require_browser_allowed: true,
+        preamble_type: 32,
+    });
+    let hub_addr = hub_ep.addr();
+
+    let accept_task = tokio::spawn({
+        let hub_ep = hub_ep.clone();
+        let kernel = kernel.clone();
+        let proxy_cfg = proxy_cfg.clone();
+        async move {
+            let incoming = hub_ep.accept().await.unwrap();
+            let conn = incoming.await.unwrap();
+            coglet_hub::proxy::proxy_alpn_connection(conn, &kernel, &proxy_cfg).await;
+        }
+    });
+    let (upstream_ready_tx, upstream_ready_rx) = tokio::sync::oneshot::channel();
+    let upstream_task = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let frame_len = stream.read_u32().await.unwrap();
+        let mut frame = vec![0u8; frame_len as usize];
+        stream.read_exact(&mut frame).await.unwrap();
+        assert_eq!(frame[0], 32);
+        let _ = upstream_ready_tx.send(());
+        tokio::time::sleep(Duration::from_secs(5)).await;
+    });
+
+    let conn = tokio::time::timeout(
+        Duration::from_secs(3),
+        client_ep.connect(hub_addr, b"test/browser/1"),
+    )
+    .await??;
+    let (mut send, _recv) = conn.open_bi().await?;
+    send.write_all(b"ping").await?;
+    tokio::time::timeout(Duration::from_secs(2), upstream_ready_rx).await??;
+
+    // Live peer.policy.set revoking browser_allowed closes the active stream promptly.
+    kernel
+        .set_peer_policy(
+            client_ep.id(),
+            Some("client".into()),
+            Some("cli-1".into()),
+            false,
+        )
+        .await?;
+    tokio::time::timeout(Duration::from_millis(500), conn.closed()).await?;
+
+    upstream_task.abort();
+    tokio::time::timeout(Duration::from_secs(2), accept_task).await??;
+    tokio::time::timeout(Duration::from_secs(2), client_ep.close()).await?;
+    tokio::time::timeout(Duration::from_secs(2), hub_ep.close()).await?;
     Ok(())
 }

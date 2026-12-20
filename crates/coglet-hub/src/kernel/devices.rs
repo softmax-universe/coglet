@@ -213,6 +213,7 @@ impl Kernel {
         {
             return Err(Error::Invalid);
         }
+        let changed = self.changed.clone();
         self.work(move |s| {
             let tx = s
                 .store
@@ -237,6 +238,7 @@ impl Kernel {
                 json!({"method":"operator.peer_policy","peer":peer.to_string(),"browser_allowed":browser_allowed}),
             )?;
             tx.commit()?;
+            changed.send_modify(|v| *v = v.wrapping_add(1));
             Ok(())
         })
         .await
