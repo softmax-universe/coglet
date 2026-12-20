@@ -16,7 +16,7 @@ No hub source, preview process, user data, `tools/visualizer`, or runtime protoc
   Tests use real pointer events, DOM assertions, JSON downloads and imports; no mocked HTTP responses.
 - Desktop (1600 × 1150) and narrow (640 × 960) PNGs are regenerated in `screenshots/` by smoke.
 
-- `node --test tools/console/tests/` (run from the repo root or `tools/console`): DOM-free unit tests for
+- `node --test tools/console/tests/*.test.mjs` (repo root) or `node --test` (from `tools/console`): DOM-free unit tests for
   `live_logic.js` — live event de-dup and 1800 ms activity decay driving edge flow `active`|`idle`, the
   2048-entry `seenEvents` cap (oldest evicted first), tail hex→bytes decoding with the 2048-character log
   window, and presence-state→badge-label mapping. `app.js` imports these pieces; behavior is unchanged.
