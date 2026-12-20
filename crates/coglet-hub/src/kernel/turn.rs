@@ -12,6 +12,7 @@ pub(super) struct Telemetry {
     /// Provider-reported tokens per target (console `usage`), on a private
     /// monotonic clock that starts with this router process.
     tokens: Mutex<std::collections::BTreeMap<String, usage::TokenWindow>>,
+    process: Mutex<usage::ProcessSampler>,
     started: Instant,
 }
 impl Default for Telemetry {
