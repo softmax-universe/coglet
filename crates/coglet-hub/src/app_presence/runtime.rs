@@ -11,7 +11,11 @@ use crate::{
 use coglet_proto::conversation::OFFER_V3;
 use serde_json::json;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::{path::Path, sync::Arc};
+use std::{
+    collections::VecDeque,
+    path::Path,
+    sync::{Arc, Mutex},
+};
 use tokio::sync::{oneshot, watch};
 
 struct CancelOnDrop(Arc<AtomicBool>);
@@ -73,6 +77,10 @@ impl Runtime {
         let handle = face.handle();
         let host = tokio::spawn(async move {
             let mut turns = tokio::task::JoinSet::new();
+            // Serializing Computer turns makes a follow-up sent immediately after
+            // TurnDone see the completed reply, not a delayed JoinSet reap.
+            let history = Arc::new(Mutex::new((0u64, VecDeque::<(String, String)>::new())));
+            let computer_gate = Arc::new(tokio::sync::Mutex::new(()));
             let mut cancellations =
                 std::collections::BTreeMap::<String, watch::Sender<bool>>::new();
             let mut presence = backend.subscribe();
@@ -87,6 +95,9 @@ impl Runtime {
                     changed=presence.changed()=>{
                         if changed.is_err() { break; }
                         if !presence.borrow().face_present {
+                            let mut history = history.lock().unwrap();
+                            history.1.clear();
+                            history.0 = backend.computer_session();
                             for cancel in cancellations.values() { cancel.send_replace(true); }
                         }
                     },
@@ -97,6 +108,9 @@ impl Runtime {
                             let (cancel, mut cancelled) = watch::channel(false);
                             cancellations.insert(turn_id.clone(), cancel);
                             let target=backend.route(focus_seq);
+                            let history = history.clone();
+                            let epoch = backend.computer_session();
+                            let computer_gate = computer_gate.clone();
                             let (backend,bridge,handle,resolver,model,llm_endpoint)=(backend.clone(),bridge.clone(),handle.clone(),resolver.clone(),settings.model.clone(),settings.llm_endpoint.clone());
                             turns.spawn(async move {
                                 let target=match target {
@@ -104,17 +118,51 @@ impl Runtime {
                                     Err(reason)=>{let _=handle.speak(&turn_id,&reason,true).await;let _=handle.fail_turn(&turn_id).await;return turn_id;}
                                 };
                                 if backend.attention_call(&target,&turn_id,false).await.is_err() {let _=handle.fail_turn(&turn_id).await;return turn_id;}
+                                let _computer_guard = if target == "computer" {
+                                    tokio::select! {
+                                        biased;
+                                        _ = async { let _ = cancelled.wait_for(|v| *v).await; } => {
+                                            let _=handle.fail_turn(&turn_id).await;
+                                            let _=backend.attention_call(&target,&turn_id,true).await;
+                                            return turn_id;
+                                        },
+                                        guard = computer_gate.lock() => Some(guard),
+                                    }
+                                } else { None };
+                                if backend.computer_session() != epoch {
+                                    let _=handle.fail_turn(&turn_id).await;
+                                    let _=backend.attention_call(&target,&turn_id,true).await;
+                                    return turn_id;
+                                }
+                                let prior = {
+                                    let mut h = history.lock().unwrap();
+                                    let session = backend.computer_session();
+                                    if h.0 != session { h.1.clear(); h.0 = session; }
+                                    h.1.iter().cloned().collect()
+                                };
                                 let stopped = Arc::new(AtomicBool::new(false));
                                 let guard = CancelOnDrop(stopped.clone());
                                 let result = tokio::select! {
                                     biased;
                                     _=cancelled.wait_for(|v| *v)=>Err(()),
                                     result=tokio::time::timeout(std::time::Duration::from_secs(120),
-                                        run_turn(&bridge,&handle,&resolver,&model,&llm_endpoint,&target,&turn_id,&text,stopped))=>result.map_err(|_| ()),
+                                        run_turn(&bridge,&handle,&resolver,&model,&llm_endpoint,&target,&turn_id,&text,prior,stopped))=>result.map_err(|_| ()),
                                 };
                                 drop(guard);
+                                let completed = match result {
+                                    Ok(Ok(Some(reply))) if !*cancelled.borrow() => Some((text, reply)),
+                                    Ok(Ok(_)) => None,
+                                    _ => { let _=handle.fail_turn(&turn_id).await; None }
+                                };
+                                if let Some((text, reply)) = completed {
+                                    let mut history = history.lock().unwrap();
+                                    if backend.computer_session() == epoch && backend.get_snapshot().face_present {
+                                        if history.1.len() == coglet_llm::computer::HISTORY_TURNS { history.1.pop_front(); }
+                                        history.1.push_back((coglet_llm::computer::bounded_history_text(&text), coglet_llm::computer::bounded_history_text(&reply)));
+                                    }
+                                }
+                                drop(_computer_guard);
                                 let _=backend.attention_call(&target,&turn_id,true).await;
-                                if !matches!(result,Ok(Ok(()))) {let _=handle.fail_turn(&turn_id).await;}
                                 turn_id
                             });
                         },
@@ -167,8 +215,10 @@ async fn run_turn(
     target: &str,
     turn: &str,
     text: &str,
+    history: Vec<(String, String)>,
     stopped: Arc<AtomicBool>,
-) -> Result<(), String> {
+) -> Result<Option<String>, String> {
+    let mut completed = None;
     if target == "computer" {
         let catalog = bridge.catalog()?;
         let (bridge, secrets, model, llm_endpoint, text) = (
@@ -185,9 +235,10 @@ async fn run_turn(
             let planner = coglet_llm::computer::Planner::with_endpoint(model, llm_endpoint)
                 .map_err(|_| "planner unavailable")?;
             planner
-                .run_while(
+                .run_while_with_history(
                     &key,
                     &text,
+                    &history,
                     &catalog,
                     || !stopped.load(Ordering::Acquire) && std::time::Instant::now() < deadline,
                     |cap, args| {
@@ -217,9 +268,14 @@ async fn run_turn(
         })
         .await
         .map_err(|_| "planner worker failed")??;
-        face.speak(turn, &result, true)
+        if !face
+            .speak(turn, &result, true)
             .await
-            .map_err(|_| "speech failed")?;
+            .map_err(|_| "speech failed")?
+        {
+            return Err("speech suppressed".into());
+        }
+        completed = Some(result);
     } else {
         let mut reply = bridge
             .request(
@@ -264,8 +320,12 @@ async fn run_turn(
             return Err("domain reply budget exceeded".into());
         }
     }
-    face.finish_turn(turn)
+    if !face
+        .finish_turn(turn)
         .await
-        .map_err(|_| "speech completion failed")?;
-    Ok(())
+        .map_err(|_| "speech completion failed")?
+    {
+        return Err("completion suppressed".into());
+    }
+    Ok(completed)
 }

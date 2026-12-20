@@ -69,6 +69,14 @@ async fn rapid_foreground_drains_and_stale_focus_fails_closed() {
         "Minecraft disconnected"
     );
     assert_eq!(backend.route(None).unwrap(), "computer");
+    // watch coalesces rapid detach/attach; session generation must not.
+    let mut published = backend.subscribe();
+    published.borrow_and_update();
+    let session = backend.computer_session();
+    backend.set_face_present(false, "detach").await.unwrap();
+    backend.set_face_present(true, "reattach").await.unwrap();
+    assert!(published.borrow_and_update().face_present);
+    assert_ne!(backend.computer_session(), session);
 }
 
 // Pause a transition after focus mutates but before SQLite commits. Readers

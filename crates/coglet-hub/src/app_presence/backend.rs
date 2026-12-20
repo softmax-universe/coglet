@@ -46,6 +46,7 @@ struct Domain {
 }
 struct Local {
     face_present: bool,
+    session: u64,
     foreground: String,
     domains: BTreeMap<String, Domain>,
     ring: VecDeque<(u64, String)>,
@@ -90,6 +91,7 @@ impl AppPresenceBackend {
             host,
             local: Arc::new(Mutex::new(Local {
                 face_present: false,
+                session: 0,
                 foreground: String::new(),
                 domains: BTreeMap::new(),
                 ring: VecDeque::with_capacity(64),
@@ -104,6 +106,9 @@ impl AppPresenceBackend {
     /// Snapshot and focus from the same completed, serialized transition.
     pub fn subscribe_app_presence(&self) -> watch::Receiver<(FacePresenceSnapshot, String)> {
         self.app_tx.subscribe()
+    }
+    pub fn computer_session(&self) -> u64 {
+        self.local.lock().unwrap().session
     }
     pub fn cogent_id(&self) -> &str {
         &self.cogent
@@ -472,6 +477,9 @@ impl PresenceBackend for AppPresenceBackend {
                 let mut l = self.local.lock().unwrap();
                 if present {
                     l.ring.clear();
+                }
+                if !present {
+                    l.session = l.session.wrapping_add(1);
                 }
                 l.face_present = present;
             }
