@@ -19,6 +19,7 @@ const COGLET = /^coglet:[0-9a-f]{64}$/;
 const MAX_TARGETS = 16;
 
 const num = v => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
+// Hub-id and coglet-id share the 64-hex tail; a coglet id carries a `coglet:` prefix.
 const short = id => id.replace(/^[a-z]+:/, '').slice(0, 8);
 
 export function fmtBytes(v) {
