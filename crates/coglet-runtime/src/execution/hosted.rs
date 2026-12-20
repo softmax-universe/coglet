@@ -30,16 +30,32 @@ pub struct HostedDispatch {
 /// The synthetic, non-wire surface identity recorded on hosted dispatches.
 /// It is a valid `surface-id` so retained state validates under the ordinary
 /// recovery rules, but it is derived from the coglet and carries no authority.
-/// An adapter session cannot match it unless the trusted supervisor itself
-/// provisions a `SurfaceBinding` with this exact id (or SHA-256 is broken);
-/// nothing in the code forbids that provisioning, so supervisors must not.
+/// `SurfaceBinding::new` refuses this exact id for the coglet it is derived
+/// from (see `is_hosted_surface`), so no adapter session can ever carry it and
+/// hosted dispatches/receipts cannot be claimed through the surface path.
 /// `check_receipt_link` compares the authenticated session surface, which is
 /// not attacker-controlled.
+///
+/// Hosted dispatch envelopes are synthetic: `accept` is recorded as accepted
+/// and `grant_epoch` is the constant 1 because no adapter admission or grant
+/// exists on this path; the trusted host performing the action is the
+/// admission.
 fn hosted_surface(coglet: &str) -> String {
     format!(
         "surface:{}",
         digest(format!("coglet-hosted-surface-v1:{coglet}").as_bytes())
     )
+}
+
+/// True when `surface` is the derived hosted identity of any coglet in
+/// `coglets`. Used to keep the hosted and surface authority paths disjoint.
+pub(crate) fn is_hosted_surface<'a>(
+    surface: &str,
+    coglets: impl IntoIterator<Item = &'a String>,
+) -> bool {
+    coglets
+        .into_iter()
+        .any(|coglet| hosted_surface(coglet) == surface)
 }
 
 impl RuntimeService {
@@ -116,8 +132,10 @@ impl RuntimeService {
         {
             return Err("speech transcript exceeds UTF-8 byte limit".into());
         }
-        // The selected read must also be a catalog read; no grant is consulted
-        // or created, the catalog binding alone decides what is admissible.
+        // The selected read must also be a catalog read. A trusted host has no
+        // `SurfaceSession`, so there is no `session.authorize` equivalent: the
+        // host is trusted for selected reads, and the pinned catalog binding
+        // alone decides what is admissible. No grant is consulted or created.
         self.catalog.selected_read(kind, &event["payload"])?;
         let mut next = self.state.clone();
         Self::advance_surface_sequence(&mut next, event)?;
@@ -188,8 +206,14 @@ impl RuntimeService {
     /// `step_hosted` and `deliver_outcome` refuse while paused.
     ///
     /// Source sequence: `deliver_outcome` derives its event `seq` from the same
-    /// hosted-source high-water mark that `deliver_event` callers advance, so a
-    /// host must supply event `seq` values above any outcome-consumed value.
+    /// hosted-source high-water mark that `deliver_event` callers advance (one
+    /// shared counter, by design), so a host must supply event `seq` values
+    /// above any outcome-consumed value.
+    ///
+    /// Crash safety: each dispatch is committed to the WAL before it is
+    /// returned. If the process dies between that commit and the host's
+    /// receipt, the dispatch is retained but never returned again; the host
+    /// reconciles by id (`deliver_outcome` accepts it).
     ///
     /// Only catalog `action` operations are dispatched. A committed action for
     /// any other capability is refused explicitly: it is rejected back to the

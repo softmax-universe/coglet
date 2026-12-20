@@ -250,12 +250,24 @@ policy:
   validates a success result against the catalog output schema; an identical
   retry is a no-op and a differing second outcome is a conflict.
 
-The hosted surface identity is derived, not enforced: a trusted supervisor must
-never provision a `SurfaceBinding` whose id equals it. Hosted events are
-limited to 262144 encoded payload bytes for every kind, `payload.text` is
-limited to 16384 UTF-8 bytes as on the surface path, and a
-`game.observation` `grant_epoch` is not checked on this path (no grant exists).
-Private (`speech.*` and private-store) kinds are refused outright.
+The hosted surface identity is derived and enforced: `SurfaceBinding::new`
+(and so `from_config`) refuses a binding whose surface id equals the hosted
+identity of any permitted coglet, so adapter sessions can never alias it.
+Hosted dispatch envelopes are synthetic: `accept` is recorded as accepted and
+`grant_epoch` is the constant 1, because no adapter admission or grant exists
+on this path (the trusted host performing the action is the admission).
+Hosted events are limited to 262144 encoded payload bytes for every kind,
+`payload.text` is limited to 16384 UTF-8 bytes as on the surface path, and a
+`game.observation` `grant_epoch` is not checked on this path. There is no
+`session.authorize` equivalent: a trusted host is trusted for selected reads,
+and the pinned catalog binding (supported read, args and value schemas) alone
+decides admissibility. Private (`speech.*` and private-store) kinds are
+refused outright.
+
+A crash between a dispatch's WAL commit and the host receiving it never
+redispatches: the dispatch is retained and the host reconciles by id with
+`deliver_outcome`. A crash before the commit leaves the action pending, so the
+next `take_dispatches` returns it once.
 
 Every refusal is an explicit `Err` that leaves durable state byte-identical.
 Replay is deterministic: identical setup, catalog and calls yield an identical
@@ -264,7 +276,12 @@ hosted` (`hosted_refuses_non_catalog_and_reserved_events_without_state_change`,
 `hosted_replay_is_deterministic_across_runs_and_reopen`,
 `hosted_dispatch_outcome_round_trip`,
 `hosted_rejects_required_builtin_action_once_with_permission_denied`,
-`hosted_outcome_conflict_wins_over_validation_of_a_second_body`).
+`hosted_outcome_conflict_wins_over_validation_of_a_second_body`,
+`hosted_surface_id_cannot_be_provisioned_as_a_binding`,
+`hosted_trusts_the_host_for_selected_reads_without_a_grant`,
+`hosted_lifecycle_gates_paused_stopped_and_code_pending`,
+`hosted_deliver_outcome_after_reopen_is_idempotent_and_conflict_checked`,
+`hosted_take_dispatches_crash_between_commit_and_host_receipt`).
 
 ## Historical results
 

@@ -6,6 +6,7 @@
 
 mod hosted;
 pub use hosted::HostedDispatch;
+pub(crate) use hosted::is_hosted_surface;
 mod inbox_admission;
 #[cfg(test)]
 mod inbox_admission_tests;

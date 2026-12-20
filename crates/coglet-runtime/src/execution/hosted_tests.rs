@@ -418,3 +418,238 @@ fn hosted_replay_is_deterministic_across_runs_and_reopen() {
     drop(reopened);
     assert!(RuntimeService::open(&dir.path().join("a"), &setup(), 128).is_err());
 }
+
+/// Open a managed (installed + started) hosted service so lifecycle gates apply.
+fn managed(path: &Path) -> RuntimeService {
+    // A managed install requires an empty private data namespace.
+    let mut s = setup();
+    s["initial_files"]
+        .as_object_mut()
+        .unwrap()
+        .retain(|p, _| !p.starts_with("/data/"));
+    let mut service = RuntimeService::open_with_catalog(path, &s, 128, catalog()).unwrap();
+    service
+        .managed_install(&json!({"live_commit":"a".repeat(40)}), &"f".repeat(32))
+        .unwrap();
+    service.managed_start().unwrap();
+    service
+}
+
+fn ok_outcome() -> Value {
+    json!({"id":ACTION,"correlation_id":ACTION,"status":"succeeded","result":{}})
+}
+
+#[test]
+fn hosted_surface_id_cannot_be_provisioned_as_a_binding() {
+    let hosted = source();
+    let err = crate::SurfaceBinding::new(hosted.clone(), vec![OWNER.to_owned()]).unwrap_err();
+    assert!(err.contains("reserved for hosted delivery"), "{err}");
+    // Also refused through the config path and when other coglets are permitted.
+    let other = format!("coglet:{}", "c".repeat(64));
+    assert!(crate::SurfaceBinding::new(hosted.clone(), vec![other, OWNER.to_owned()]).is_err());
+    let raw = serde_json::to_vec(&json!({"surface":hosted,"permitted_coglets":[OWNER]})).unwrap();
+    assert!(crate::SurfaceBinding::from_config(&raw).is_err());
+    // Positive control: an ordinary surface id is still accepted.
+    assert!(
+        crate::SurfaceBinding::new(
+            format!("surface:{}", "b".repeat(64)),
+            vec![OWNER.to_owned()]
+        )
+        .is_ok()
+    );
+}
+
+#[test]
+fn hosted_trusts_the_host_for_selected_reads_without_a_grant() {
+    // Pins the documented behaviour: there is no session, so no grant is
+    // consulted for the selected read; the catalog binding alone decides.
+    let dir = tempfile::tempdir().unwrap();
+    let mut service = open(&dir.path().join("wal"));
+    assert_eq!(service.deliver_event(&observation(1)).unwrap(), 0);
+    // `grant_epoch` is not checked against anything on the hosted path.
+    let mut other_epoch = observation(2);
+    other_epoch["payload"]["grant_epoch"] = json!(99);
+    assert!(service.deliver_event(&other_epoch).is_ok());
+    // The catalog binding is still enforced: an unsupported selected read and
+    // a sibling value are refused with state unchanged.
+    let before = serde_json::to_value(&service.state).unwrap();
+    let mut unsupported = observation(3);
+    unsupported["payload"]["operation"] = json!("game.move");
+    assert!(service.deliver_event(&unsupported).is_err());
+    let mut sibling = observation(3);
+    sibling["payload"]["value"] = json!({"count":2});
+    assert!(service.deliver_event(&sibling).is_err());
+    assert_eq!(serde_json::to_value(&service.state).unwrap(), before);
+}
+
+#[test]
+fn hosted_dispatch_envelope_is_synthetic_accept_with_epoch_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut service = open(&dir.path().join("wal"));
+    drive(&mut service, "game.move", json!(["game.move"]))
+        .unwrap()
+        .unwrap();
+    service.take_dispatches(2000).unwrap();
+    let d = &service.state.dispatches[ACTION];
+    assert_eq!(d.surface, source());
+    assert_eq!(d.accept.as_ref().unwrap()["accepted"], true);
+    let expected = cbor(&json!({"type":"act","body":{"grant_epoch":1,"action":d.intent}})).unwrap();
+    assert_eq!(d.envelope_hex, hex::encode(expected));
+}
+
+#[test]
+fn hosted_lifecycle_gates_paused_stopped_and_code_pending() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut service = managed(&dir.path().join("wal"));
+    drive(&mut service, "game.move", json!(["game.move"]))
+        .unwrap()
+        .unwrap();
+
+    // Paused: committed actions are still persisted and returned, but every
+    // other hosted entry point refuses with durable state unchanged.
+    service.state.managed.as_mut().unwrap().paused = true;
+    let before = serde_json::to_value(&service.state).unwrap();
+    assert!(
+        service
+            .deliver_event(&observation(2))
+            .unwrap_err()
+            .contains("paused")
+    );
+    let setup = setup();
+    let mut engine = emitting(&setup, "game.move", ACTION);
+    assert!(
+        service
+            .step_hosted(&context(&setup, json!(["game.move"])), &mut engine)
+            .is_err()
+    );
+    assert_eq!(serde_json::to_value(&service.state).unwrap(), before);
+    let out = service.take_dispatches(2000).unwrap();
+    assert_eq!(out.len(), 1, "paused still returns committed actions");
+    assert!(
+        service
+            .deliver_outcome(&ok_outcome(), 2001)
+            .unwrap_err()
+            .contains("paused")
+    );
+    assert!(service.state.dispatches[ACTION].outcome.is_none());
+    service.state.managed.as_mut().unwrap().paused = false;
+
+    // Code pending: all four refuse and nothing changes.
+    service.fence_code(true).unwrap();
+    let before = serde_json::to_value(&service.state).unwrap();
+    assert!(service.deliver_event(&observation(2)).is_err());
+    assert!(
+        service
+            .step_hosted(
+                &context(&setup, json!(["game.move"])),
+                &mut MockEngine::new(setup["guest_script"].clone())
+            )
+            .is_err()
+    );
+    assert!(
+        service
+            .take_dispatches(2002)
+            .unwrap_err()
+            .contains("code application pending")
+    );
+    assert!(
+        service
+            .deliver_outcome(&ok_outcome(), 2002)
+            .unwrap_err()
+            .contains("code application pending")
+    );
+    assert_eq!(serde_json::to_value(&service.state).unwrap(), before);
+    service.fence_code(false).unwrap();
+
+    // Stopped: all four refuse; the retained dispatch is fenced `stopped`.
+    service.managed_stop(2003).unwrap();
+    let before = serde_json::to_value(&service.state).unwrap();
+    assert!(service.deliver_event(&observation(2)).is_err());
+    assert!(
+        service
+            .step_hosted(
+                &context(&setup, json!(["game.move"])),
+                &mut MockEngine::new(setup["guest_script"].clone())
+            )
+            .is_err()
+    );
+    assert!(service.take_dispatches(2004).is_err());
+    assert!(
+        service
+            .deliver_outcome(&ok_outcome(), 2004)
+            .unwrap_err()
+            .contains("stopped")
+    );
+    assert_eq!(serde_json::to_value(&service.state).unwrap(), before);
+}
+
+#[test]
+fn hosted_deliver_outcome_after_reopen_is_idempotent_and_conflict_checked() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("wal");
+    let mut service = open(&path);
+    drive(&mut service, "game.move", json!(["game.move"]))
+        .unwrap()
+        .unwrap();
+    service.take_dispatches(2000).unwrap();
+    drop(service);
+    // Reopen before the outcome: the retained dispatch still accepts it.
+    let mut service = open(&path);
+    assert!(service.state.dispatches.contains_key(ACTION));
+    assert!(service.deliver_outcome(&ok_outcome(), 2003).unwrap());
+    drop(service);
+    // Reopen after the outcome: retry is a no-op, a differing body conflicts.
+    let mut service = open(&path);
+    let before = serde_json::to_value(&service.state).unwrap();
+    assert!(!service.deliver_outcome(&ok_outcome(), 2004).unwrap());
+    let other = json!({"id":ACTION,"correlation_id":ACTION,"status":"failed",
+        "error":{"code":"unavailable","message":"x","retryable":false}});
+    assert!(
+        service
+            .deliver_outcome(&other, 2005)
+            .unwrap_err()
+            .contains("conflict")
+    );
+    assert_eq!(serde_json::to_value(&service.state).unwrap(), before);
+    assert_eq!(
+        service.queued(),
+        1,
+        "exactly one inbox wake survives reopen"
+    );
+}
+
+#[test]
+fn hosted_take_dispatches_crash_between_commit_and_host_receipt() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("wal");
+    let mut service = open(&path);
+    drive(&mut service, "game.move", json!(["game.move"]))
+        .unwrap()
+        .unwrap();
+    // The dispatch commits, then the process dies before the host sees the
+    // returned value (it is simply dropped here).
+    let lost = service.take_dispatches(2000).unwrap();
+    assert_eq!(lost.len(), 1);
+    drop(lost);
+    drop(service);
+    // Recovery: the dispatch is durable and is NOT returned again (no
+    // automatic redispatch); the host reconciles by id with an outcome.
+    let mut service = open(&path);
+    assert!(service.state.dispatches.contains_key(ACTION));
+    assert!(service.take_dispatches(2001).unwrap().is_empty());
+    assert!(service.deliver_outcome(&ok_outcome(), 2002).unwrap());
+    assert_eq!(service.queued(), 1);
+    // A crash before the dispatch commit leaves the action pending, so the
+    // next call returns it exactly once.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("wal");
+    let mut service = open(&path);
+    drive(&mut service, "game.move", json!(["game.move"]))
+        .unwrap()
+        .unwrap();
+    drop(service);
+    let mut service = open(&path);
+    assert!(service.state.dispatches.is_empty());
+    assert_eq!(service.take_dispatches(2000).unwrap().len(), 1);
+    assert!(service.take_dispatches(2001).unwrap().is_empty());
+}
