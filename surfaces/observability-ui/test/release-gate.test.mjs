@@ -547,7 +547,7 @@ test('selection survives a same-session refresh but a new producer session reset
   env.node(C_FAULT).click();
   assert.equal(env.panel().hidden, false);
 
-  env.ui.update(liveSnapshot({ published_at: NOW + 1 }).constructor === Object ? consoleToSnapshot(liveExport({ published_at: NOW + 1 }), { nowSec: NOW + 1 }) : liveSnapshot());
+  env.ui.update(consoleToSnapshot(liveExport({ published_at: NOW + 1 }), { nowSec: NOW + 1 }));
   assert.equal(env.panel().hidden, false, 'same session keeps the selection');
 
   env.ui.update(liveSnapshot({ session: '99'.repeat(32) }));
