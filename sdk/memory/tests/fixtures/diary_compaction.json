@@ -1,0 +1,13 @@
+{
+  "mode": "plan",
+  "diary_snapshot": "",
+  "own": "speaker",
+  "step": 7,
+  "policy": {"runs_kept": 1, "budget": 10, "diary_lines": 50},
+  "transcript": [
+    {"run_id": "old", "seq": 0, "cost": 10, "text": "I actually said green"},
+    {"run_id": "old", "seq": 1, "cost": 10, "text": "old run ends"},
+    {"run_id": "newest", "seq": 0, "cost": 80, "text": "new run begins"},
+    {"run_id": "newest", "seq": 1, "cost": 80, "text": "new run still in flight"}
+  ]
+}

@@ -1,0 +1,9 @@
+[
+  {"name":"installed-missing-base", "mutation":"missing-base", "error":"conflict"},
+  {"name":"installed-stale-base", "mutation":"stale-base", "error":"conflict"},
+  {"name":"installed-generation-replay", "mutation":"generation", "error":"conflict"},
+  {"name":"installed-traversal", "mutation":"path", "value":"../data/secret", "error":"invalid_argument"},
+  {"name":"installed-absolute-path", "mutation":"path", "value":"/logs/stdout", "error":"invalid_argument"},
+  {"name":"installed-revision-mismatch", "mutation":"revision", "error":"invalid_argument"},
+  {"name":"installed-missing-executable", "mutation":"missing-code", "error":"invalid_argument"}
+]

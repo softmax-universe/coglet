@@ -1,0 +1,22 @@
+[package]
+name = "standing-rules-replay"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[[test]]
+name = "replay"
+path = "@ROOT@/coglets/standing-rules/tests/replay.rs"
+
+[dependencies]
+coglet-standing-rules = { path = "@ROOT@/coglets/standing-rules" }
+coglet-fast-loop = { path = "@ROOT@/sdk/fast-loop" }
+coglet-types = { path = "@ROOT@/crates/coglet-types" }
+coglet-engine = { path = "@ROOT@/crates/coglet-engine" }
+coglet-engine-wamr = { path = "@ROOT@/crates/coglet-engine-wamr" }
+coglet-engine-wasmtime = { path = "@ROOT@/crates/coglet-engine-wasmtime" }
+coglet-transform = { path = "@ROOT@/crates/coglet-transform" }
+serde_json = "1"
+sha2 = "0.10"

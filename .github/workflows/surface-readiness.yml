@@ -1,0 +1,72 @@
+name: surface-readiness
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: surface-readiness-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  swift-startup-budget:
+    runs-on: blacksmith-12vcpu-macos-27
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift build --package-path sdk/surface-swift
+      - uses: astral-sh/setup-uv@v5
+      - name: Real Swift slow-start regression and counterfactual
+        run: uv run --no-project --python 3.12 python sdk/surface-swift/test_readiness.py -v
+      - name: Bounded readiness and unchanged response deadlines
+        run: uv run --no-project --python 3.12 python -m unittest discover -s conformance/tests -p test_readiness.py -v
+      - name: 20 consecutive full Swift registry passes under CPU load
+        run: uv run --no-project --python 3.12 python sdk/surface-swift/repeat_registry.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: swift-readiness-proof
+          path: target/swift-readiness/
+          if-no-files-found: error
+  python-startup-budget:
+    # Match the required Python job: this is Linux fixture qualification, not
+    # an expansion of the SDK's macOS peer-credential/SQLite support.
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Python delayed negotiation and supervisor backlog regressions
+        run: uv run --project sdk/surface-python --python 3.12 pytest sdk/surface-python/tests/test_reference_readiness.py -v
+      - name: 20 consecutive full Python functional registries under CPU load
+        run: uv run --project sdk/surface-python --python 3.12 python sdk/surface-python/tests/repeat_registry.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: python-readiness-proof
+          path: target/python-readiness/
+          if-no-files-found: error
+  startup-budget:
+    runs-on: blacksmith-8vcpu-ubuntu-2404
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install startup syscall probe
+        run: sudo apt-get update -qq && sudo apt-get install -y strace
+      - name: Build real release surface adapter
+        run: cargo build --locked --release -p coglet-surface-rust --bin coglet-reference-surface
+      - name: Readiness and unchanged-deadline regressions
+        run: python3 -m unittest discover -s conformance/tests -p test_readiness.py -v
+      - name: 50 normal surface iterations
+        run: python3 conformance/repeat_surface.py --output target/readiness/normal
+      - name: 50 slow-durability iterations without readiness (must reproduce)
+        run: python3 conformance/repeat_surface.py --slow-startup --without-readiness --output target/readiness/before
+      - name: 50 identical slow-durability iterations with readiness (must pass)
+        run: python3 conformance/repeat_surface.py --slow-startup --output target/readiness/after
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: surface-readiness-proof
+          path: target/readiness/
+          if-no-files-found: error

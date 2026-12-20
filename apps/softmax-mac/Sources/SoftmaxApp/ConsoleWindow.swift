@@ -1,0 +1,322 @@
+import AppKit
+import Combine
+import UniformTypeIdentifiers
+import WebKit
+
+/// Serves only the allowlisted `@coglet/observability-ui` runtime files from
+/// `Bundle.main/Contents/Resources/observability-ui/` over `softmax-console://app/`.
+/// Zero open TCP ports, zero external network access, zero directory traversal.
+@MainActor
+private final class ConsoleSchemeHandler: NSObject, WKURLSchemeHandler {
+    static let scheme = "softmax-console"
+    static let host = "app"
+    private static let allowedAssets: [String: String] = [
+        "index.mjs": "text/javascript; charset=utf-8",
+        "model.mjs": "text/javascript; charset=utf-8",
+        "canvas.mjs": "text/javascript; charset=utf-8",
+        "panel.mjs": "text/javascript; charset=utf-8",
+        "routing.mjs": "text/javascript; charset=utf-8",
+        "tree.mjs": "text/javascript; charset=utf-8",
+        "styles.css": "text/css; charset=utf-8",
+    ]
+    private static let csp = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'none'; connect-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+
+    private static let indexHTML = """
+    <!doctype html>
+    <html lang="en">
+    <head>
+      <meta charset="utf-8">
+      <meta http-equiv="Content-Security-Policy" content="\(csp)">
+      <title>Softmax Console</title>
+      <link rel="stylesheet" href="./styles.css">
+      <style>
+        html, body, #app { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #080d11; }
+        #host-controls { position: fixed; left: 204px; bottom: 38px; z-index: 45; display: flex; gap: 6px; }
+        #host-controls button { font: 11px ui-monospace, Menlo, monospace; color: #b6cad4; background: #0d151b; border: 1px solid #273943; border-radius: 5px; padding: 4px 8px; cursor: pointer; }
+        #host-controls button:hover { border-color: #82dfb0; color: #e2edf2; }
+      </style>
+    </head>
+    <body>
+      <div id="app"></div>
+      <div id="host-controls">
+        <button id="import-btn" type="button">Import JSON</button>
+        <button id="live-btn" type="button" hidden>Live Softmax</button>
+        <input id="import-file" type="file" accept=".json,application/json" hidden>
+      </div>
+      <script type="module" src="./host.mjs"></script>
+    </body>
+    </html>
+    """
+
+    private static let hostMJS = """
+    import { createObservabilityUI } from './index.mjs';
+    // Operator callbacks exist only when the host bridge is present. Every request is
+    // re-validated natively; the page never learns why a request was refused.
+    const bridge = window.webkit?.messageHandlers?.softmaxOperator;
+    const post = async (message) => {
+      let result;
+      try { result = await bridge.postMessage(message); } catch { throw new Error('operator request failed'); }
+      if (result !== 'ok') throw new Error('operator request failed');
+    };
+    const options = { brand: 'Softmax', allowFreeformEvents: false };
+    if (bridge) {
+      options.onSendEvent = (address, eventType, payload) => post({ kind: 'sendEvent', address, eventType, payload });
+      options.onJoinSession = (address, sessionId) => post({ kind: 'joinSession', address, sessionId });
+    }
+    const ui = createObservabilityUI(document.getElementById('app'), options);
+    let importedMode = false;
+    let lastLive = null;
+    const importBtn = document.getElementById('import-btn');
+    const liveBtn = document.getElementById('live-btn');
+    const importFile = document.getElementById('import-file');
+
+    window.__softmaxConsoleUpdate = (snapshot) => {
+      lastLive = snapshot;
+      if (!importedMode) ui.update(snapshot);
+    };
+
+    importBtn.addEventListener('click', () => importFile.click());
+    liveBtn.addEventListener('click', () => {
+      importedMode = false;
+      liveBtn.hidden = true;
+      if (lastLive) ui.update(lastLive);
+    });
+    importFile.addEventListener('change', async () => {
+      const file = importFile.files?.[0];
+      importFile.value = '';
+      if (!file) return;
+      if (file.size > 2 * 1024 * 1024) { importedMode = true; liveBtn.hidden = false; ui.update(null); return; }
+      try {
+        const parsed = JSON.parse(await file.text());
+        importedMode = true;
+        liveBtn.hidden = false;
+        ui.update(parsed);
+      } catch {
+        importedMode = true;
+        liveBtn.hidden = false;
+        ui.update(null);
+      }
+    });
+    """
+
+    func webView(_ webView: WKWebView, start urlSchemeTask: any WKURLSchemeTask) {
+        guard let url = urlSchemeTask.request.url,
+              url.scheme == Self.scheme,
+              url.host == Self.host else {
+            fail(urlSchemeTask, status: 403)
+            return
+        }
+        let name = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        if name.isEmpty || name == "index.html" {
+            respond(urlSchemeTask, url: url, mime: "text/html; charset=utf-8", data: Data(Self.indexHTML.utf8))
+            return
+        }
+        if name == "host.mjs" {
+            respond(urlSchemeTask, url: url, mime: "text/javascript; charset=utf-8", data: Data(Self.hostMJS.utf8))
+            return
+        }
+        guard let mime = Self.allowedAssets[name],
+              let base = Bundle.main.resourceURL?.appendingPathComponent("observability-ui", isDirectory: true),
+              let data = try? Data(contentsOf: base.appendingPathComponent(name)) else {
+            fail(urlSchemeTask, status: 404)
+            return
+        }
+        respond(urlSchemeTask, url: url, mime: mime, data: data)
+    }
+
+    func webView(_ webView: WKWebView, stop urlSchemeTask: any WKURLSchemeTask) {}
+
+    private func respond(_ task: any WKURLSchemeTask, url: URL, mime: String, data: Data) {
+        let headers = [
+            "Content-Type": mime,
+            "Content-Security-Policy": Self.csp,
+            "Cache-Control": "no-store",
+        ]
+        guard let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: headers) else {
+            fail(task, status: 500)
+            return
+        }
+        task.didReceive(response)
+        task.didReceive(data)
+        task.didFinish()
+    }
+
+    private func fail(_ task: any WKURLSchemeTask, status: Int) {
+        let url = task.request.url ?? URL(string: "\(Self.scheme)://\(Self.host)/")!
+        if let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: nil) {
+            task.didReceive(response)
+        }
+        task.didFinish()
+    }
+}
+
+/// `WKUserContentController` retains its handlers; forward weakly so the window can deallocate.
+@MainActor
+final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandlerWithReply {
+    private weak var target: (any WKScriptMessageHandlerWithReply)?
+    init(_ target: any WKScriptMessageHandlerWithReply) { self.target = target }
+    func userContentController(_ userContentController: WKUserContentController,
+                               didReceive message: WKScriptMessage,
+                               replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void) {
+        guard let target else { replyHandler(nil, ConsoleOperatorFailure.unavailable.rawValue); return }
+        target.userContentController(userContentController, didReceive: message, replyHandler: replyHandler)
+    }
+}
+
+/// Native macOS window hosting `@coglet/observability-ui` over `WKURLSchemeHandler`.
+@MainActor
+final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandlerWithReply {
+    private let model: ShellModel
+    private let onVisibilityChanged: () -> Void
+    private(set) var window: NSWindow?
+    private var webView: WKWebView?
+    private var isPageLoaded = false
+    private var observation: AnyCancellable?
+    /// Host-owned grants the page may act on. Empty by default: operator actions fail closed.
+    var operatorAuthority: ConsoleOperatorAuthority = .none {
+        didSet { if operatorAuthority != oldValue { pushSnapshot() } }
+    }
+    /// Installed by the owner that can really deliver events / join sessions.
+    weak var operatorDispatcher: (any ConsoleOperatorDispatcher)?
+
+    init(model: ShellModel, onVisibilityChanged: @escaping () -> Void) {
+        self.model = model
+        self.onVisibilityChanged = onVisibilityChanged
+        super.init()
+    }
+
+    /// Origin gate: only the main frame of our own scheme/host may use the bridge.
+    static func isTrustedOrigin(isMainFrame: Bool, scheme: String, host: String?) -> Bool {
+        isMainFrame && scheme == ConsoleSchemeHandler.scheme && host == ConsoleSchemeHandler.host
+    }
+
+    func userContentController(_ userContentController: WKUserContentController,
+                               didReceive message: WKScriptMessage,
+                               replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void) {
+        let origin = message.frameInfo.securityOrigin
+        guard message.name == ConsoleOperatorBridge.handlerName,
+              Self.isTrustedOrigin(isMainFrame: message.frameInfo.isMainFrame, scheme: origin.protocol, host: origin.host) else {
+            replyHandler(nil, ConsoleOperatorFailure.unauthorized.rawValue)
+            return
+        }
+        guard acceptsOperatorRequests else {
+            replyHandler(nil, ConsoleOperatorFailure.unavailable.rawValue)
+            return
+        }
+        let authority = operatorAuthority
+        let dispatcher = operatorDispatcher
+        let body = message.body
+        // `body` is already a plain-value copy of the JSON message; everything runs on the main actor.
+        Task { @MainActor in
+            let failure = await ConsoleOperatorBridge.handle(body: body, authority: authority, dispatcher: dispatcher)
+            if let failure { replyHandler(nil, failure.rawValue) } else { replyHandler("ok", nil) }
+        }
+    }
+
+    func show() {
+        let win = ensureWindow()
+        SoftmaxWindowExclusionRegistry.shared.register(win)
+        startObserving()
+        win.makeKeyAndOrderFront(nil)
+        onVisibilityChanged()
+        pushSnapshot()
+    }
+
+    private func ensureWindow() -> NSWindow {
+        if let window { return window }
+        let config = WKWebViewConfiguration()
+        config.setURLSchemeHandler(ConsoleSchemeHandler(), forURLScheme: ConsoleSchemeHandler.scheme)
+        config.websiteDataStore = .nonPersistent()
+        config.userContentController.addScriptMessageHandler(WeakScriptMessageHandler(self), contentWorld: .page,
+                                                              name: ConsoleOperatorBridge.handlerName)
+
+        let wv = WKWebView(frame: NSRect(x: 0, y: 0, width: 1280, height: 820), configuration: config)
+        wv.navigationDelegate = self
+        wv.uiDelegate = self
+        wv.setValue(false, forKey: "drawsBackground")
+
+        let win = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 1280, height: 820),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        win.title = "Softmax Console"
+        win.identifier = NSUserInterfaceItemIdentifier("softmax.console")
+        win.isReleasedWhenClosed = false
+        win.contentMinSize = NSSize(width: 760, height: 520)
+        win.backgroundColor = NSColor(red: 0.031, green: 0.051, blue: 0.067, alpha: 1.0)
+        win.contentView = wv
+        win.delegate = self
+        win.center()
+
+        self.webView = wv
+        self.window = win
+        if let entry = URL(string: "\(ConsoleSchemeHandler.scheme)://\(ConsoleSchemeHandler.host)/index.html") {
+            wv.load(URLRequest(url: entry))
+        }
+        return win
+    }
+
+    private func startObserving() {
+        guard observation == nil else { return }
+        observation = model.objectWillChange
+            .merge(with: model.runtime.objectWillChange, model.mcpSettings.objectWillChange)
+            .throttle(for: .milliseconds(500), scheduler: RunLoop.main, latest: true)
+            .sink { [weak self] _ in self?.pushSnapshot() }
+    }
+
+    private func pushSnapshot() {
+        guard isPageLoaded, let webView, window?.isVisible == true,
+              let json = ConsoleSnapshotBuilder.jsonString(model: model, authority: operatorAuthority) else { return }
+        webView.evaluateJavaScript("window.__softmaxConsoleUpdate && window.__softmaxConsoleUpdate(\(json));")
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        observation?.cancel()
+        observation = nil
+        guard let closing = notification.object as? NSWindow, closing === window else { return }
+        SoftmaxWindowExclusionRegistry.shared.unregister(closing)
+
+        Task { @MainActor [weak self, weak closing] in
+            guard let closing, !closing.isVisible else { return }
+            self?.onVisibilityChanged()
+        }
+    }
+
+    /// A hidden Console accepts no operator requests, whatever the page posts.
+    private var acceptsOperatorRequests: Bool { window?.isVisible == true }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        isPageLoaded = true
+        pushSnapshot()
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+                 decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
+        guard let url = navigationAction.request.url,
+              url.scheme == ConsoleSchemeHandler.scheme,
+              url.host == ConsoleSchemeHandler.host else {
+            decisionHandler(.cancel)
+            return
+        }
+        decisionHandler(.allow)
+    }
+
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        nil
+    }
+
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor @Sendable ([URL]?) -> Void) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.json]
+        panel.begin { response in
+            completionHandler(response == .OK ? panel.urls : nil)
+        }
+    }
+}

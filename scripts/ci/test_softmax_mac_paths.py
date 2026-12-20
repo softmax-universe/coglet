@@ -1,0 +1,390 @@
+import os
+import pathlib
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from softmax_mac_paths import (
+    FILES,
+    RUNTIME_ONLY_FILES,
+    UI_APP_FILES,
+    UI_APP_PREFIXES,
+    XCFRAMEWORK_FILES,
+    needs_mac,
+    needs_ui_app,
+    needs_xcframework,
+)
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+
+
+class MacPathsTests(unittest.TestCase):
+    def test_rust_implementation_only_skips_native_build(self):
+        self.assertFalse(needs_mac([
+            'crates/coglet-runtime/src/database.rs',
+            'crates/coglet-runtime/src/native_engine.rs',
+            'crates/coglet-proto/src/lib.rs',
+            'crates/coglet-mock/src/lib.rs',
+            'crates/coglet-engine-wamr/src/lib.rs',
+            'sdk/surface-rust/src/lib.rs',
+        ]))
+
+    def test_app_swift_and_boundary_inputs_build(self):
+        for path in sorted(FILES) + [
+            'apps/softmax-mac/Sources/App.swift',
+            'surfaces/face-mac/Sources/Face.swift',
+            'sdk/surface-swift/Sources/Surface.swift',
+            'crates/coglet-runtime/include/coglet_runtime.h',
+            'coglets/speech-echo/src/lib.rs',
+        ]:
+            with self.subTest(path=path):
+                self.assertTrue(needs_mac([path]))
+
+    def test_installed_browser_sources_select_native_app_without_xcframework(self):
+        for path in ("crates/coglet-hub/src/bin/browser_installed_host.rs",
+                     "crates/coglet-hub/src/browser_process.rs",
+                     "crates/coglet-hub/Cargo.toml",
+                     "crates/coglet-runtime/src/browser_provider_native.rs"):
+            with self.subTest(path=path):
+                self.assertTrue(needs_mac([path]))
+                self.assertTrue(needs_ui_app([path]))
+                self.assertFalse(needs_xcframework([path]))
+
+    def test_hub_non_build_inputs_skip_both_native_jobs(self):
+        paths = [
+            'crates/coglet-hub/tests/promotion/build_compiled.rs',
+            'crates/coglet-hub/tests/build/compiled_qualification.rs',
+            'crates/coglet-hub/tests/with space\nand newline.rs',
+            'crates/coglet-hub/README.md',
+            'crates/coglet-hub/docs/nested/architecture.md',
+            'crates/coglet-hub/check_r3.py',
+            'crates/coglet-hub/pre_check_r3_extra.py',
+        ]
+        for selector in (needs_mac, needs_ui_app):
+            for path in paths:
+                with self.subTest(selector=selector.__name__, path=path):
+                    self.assertFalse(selector([path]))
+            self.assertFalse(selector(paths))
+            self.assertTrue(selector(paths + ['crates/coglet-hub/src/lib.rs']))
+            for flags in ([], ['--ui-app']):
+                result = subprocess.check_output(
+                    [sys.executable, str(ROOT / 'scripts/ci/softmax_mac_paths.py'), *flags],
+                    input=('\0'.join(paths) + '\0').encode(),
+                )
+                self.assertEqual(result, b'false\n')
+
+    def test_production_hub_and_exclusion_lookalikes_keep_app_coverage(self):
+        for path in (
+            'crates/coglet-hub/src/lib.rs', 'crates/coglet-hub/src/main.rs',
+            'crates/coglet-hub/src/work_service.rs', 'crates/coglet-hub/src/kernel.rs',
+            'crates/coglet-hub/build.rs', 'crates/coglet-hub/Cargo.toml',
+            'crates/coglet-hub/testsupport/data.rs', 'crates/coglet-hub/tests.rs',
+            'crates/coglet-hub/check_r3.rs', 'crates/coglet-hub/check_r3.py.bak',
+            'crates/coglet-hub/src/check_r3.py', 'crates/coglet-hub/README.md.rs',
+        ):
+            with self.subTest(path=path):
+                self.assertTrue(needs_mac([path]))
+                self.assertTrue(needs_ui_app([path]))
+                self.assertFalse(needs_xcframework([path]))
+        self.assertTrue(needs_mac(['apps/softmax-mac/README.md']))
+        self.assertTrue(needs_ui_app(['apps/softmax-mac/README.md']))
+        self.assertFalse(needs_mac(['crates/coglet-hub-fake/src/lib.rs']))
+
+    def test_common_wire_dependencies_select_mac_without_broad_mock_prefix(self):
+        self.assertTrue(needs_mac(['sdk/surface-python/coglet_surface/surface.py']))
+        self.assertTrue(needs_mac(['crates/coglet-mock/examples/app_surface_peer.rs']))
+        self.assertFalse(needs_mac(['sdk/surface-python-fake/x.py',
+                                    'crates/coglet-mock/examples/other.rs',
+                                    'crates/coglet-mock/examples/app_surface_peer.rs.bak']))
+
+    def test_empty_docs_and_prefix_lookalikes_skip(self):
+        self.assertFalse(needs_mac([]))
+        self.assertFalse(needs_mac(['docs/design.md', 'apps/softmax-mac-fake/x',
+                                    'crates/coglet-runtime/src/ffi.rs.bak']))
+
+    def test_mixed_changes_and_unusual_names(self):
+        self.assertTrue(needs_mac(['crates/coglet-proto/src/lib.rs',
+                                  'apps/softmax-mac/with space\nand newline.swift']))
+
+    def test_real_git_rename_out_of_app_and_deleted_boundary_still_build(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            def git(*args):
+                return subprocess.check_output(['git', '-C', tmp, *args])
+            git('init', '-q')
+            git('config', 'user.email', 'ci@example.invalid')
+            git('config', 'user.name', 'CI fixture')
+            path = pathlib.Path(tmp) / 'apps/softmax-mac/old.swift'
+            path.parent.mkdir(parents=True)
+            path.write_text('// fixture\n')
+            git('add', '.'); git('commit', '-qm', 'base')
+            path.rename(pathlib.Path(tmp) / 'moved.swift')
+            git('add', '-A')
+            names = git('diff', '--cached', '--name-only', '--no-renames', '-z')
+            result = subprocess.check_output(
+                [sys.executable, str(ROOT / 'scripts/ci/softmax_mac_paths.py')], input=names)
+            self.assertEqual(result, b'true\n')
+
+    def test_gate_shell_fails_closed_and_accepts_only_legitimate_skip(self):
+        import os
+        workflow = (ROOT / '.github/workflows/softmax-mac-deep.yml').read_text()
+        gate = workflow.split('  softmax-mac-deep-gate:', 1)[1].split('  macos-swift-packages:', 1)[0]
+        script = gate.split('        run: |\n', 1)[1].split('      - uses:', 1)[0]
+        script = '\n'.join(line[10:] for line in script.splitlines())
+        for paths, selected, ui_app, reuse, event, build, snapshots, expected in [
+            ('success', 'true', 'true', 'false', 'pull_request', 'success', 'success', True),
+            ('success', 'true', 'false', 'false', 'pull_request', 'success', 'skipped', True),
+            ('success', 'false', 'false', 'false', 'pull_request', 'skipped', 'skipped', True),
+            ('success', 'true', 'true', 'true', 'merge_group', 'skipped', 'skipped', True),
+            ('success', 'true', 'false', 'true', 'merge_group', 'skipped', 'skipped', True),
+            # Snapshots must succeed when ui_app=true and be skipped when ui_app=false or reused.
+            ('success', 'true', 'true', 'false', 'pull_request', 'success', 'failure', False),
+            ('success', 'true', 'true', 'false', 'pull_request', 'success', 'skipped', False),
+            ('success', 'true', 'false', 'false', 'pull_request', 'success', 'failure', False),
+            ('success', 'true', 'false', 'false', 'pull_request', 'success', 'success', False),
+            ('success', 'true', '', 'false', 'pull_request', 'success', 'skipped', False),
+            # Reuse skip is strictly forbidden outside merge_group or if macos/snapshots ran/failed.
+            ('success', 'true', 'true', 'true', 'pull_request', 'skipped', 'skipped', False),
+            ('success', 'true', 'true', 'true', 'push', 'skipped', 'skipped', False),
+            ('success', 'true', 'true', 'true', 'workflow_dispatch', 'skipped', 'skipped', False),
+            ('success', 'true', 'true', 'true', 'merge_group', 'failure', 'skipped', False),
+            ('success', 'true', 'true', 'true', 'merge_group', 'skipped', 'failure', False),
+            ('success', 'true', 'true', 'true', 'merge_group', 'success', 'skipped', False),
+            ('success', 'false', 'false', 'true', 'merge_group', 'skipped', 'skipped', False),
+            # Classic fail-closed cases.
+            ('failure', '', 'true', 'false', 'pull_request', 'skipped', 'skipped', False),
+            ('cancelled', 'false', 'false', 'false', 'pull_request', 'skipped', 'skipped', False),
+            ('success', 'true', 'true', 'false', 'pull_request', 'failure', 'skipped', False),
+            ('success', 'true', 'true', 'false', 'merge_group', 'skipped', 'skipped', False),
+            ('success', '', 'false', 'false', 'pull_request', 'skipped', 'skipped', False),
+            ('success', 'false', 'false', 'false', 'pull_request', 'success', 'skipped', False),
+            ('success', 'true', 'true', 'bogus', 'merge_group', 'skipped', 'skipped', False),
+        ]:
+            with self.subTest(
+                paths=paths, selected=selected, ui_app=ui_app, reuse=reuse,
+                event=event, build=build, snapshots=snapshots,
+            ):
+                env = dict(
+                    os.environ,
+                    EVENT_NAME=event,
+                    PATHS_RESULT=paths,
+                    BUILD_SELECTED=selected,
+                    UI_APP_SELECTED=ui_app,
+                    REUSE_VERIFIED=reuse,
+                    SWIFT_RESULT=build, RUNTIME_RESULT=build, APP_RESULT=build,
+                    SNAPSHOTS_RESULT=snapshots,
+                )
+                result = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', script], env=env)
+                self.assertEqual(result.returncode == 0, expected)
+
+        for shard in ("SWIFT_RESULT", "RUNTIME_RESULT", "APP_RESULT"):
+            for conclusion in ("failure", "skipped", "cancelled", ""):
+                with self.subTest(shard=shard, conclusion=conclusion):
+                    env = dict(os.environ, EVENT_NAME="pull_request", IS_DRAFT="false",
+                               PATHS_RESULT="success", BUILD_SELECTED="true", UI_APP_SELECTED="true",
+                               REUSE_VERIFIED="false", SWIFT_RESULT="success", RUNTIME_RESULT="success",
+                               APP_RESULT="success", SNAPSHOTS_RESULT="success")
+                    env[shard] = conclusion
+                    result = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', script], env=env)
+                    self.assertNotEqual(result.returncode, 0)
+
+    def test_workflow_runs_on_main_and_merge_group_without_path_filter(self):
+        fast_wf = (ROOT / '.github/workflows/softmax-mac.yml').read_text()
+        fast_triggers = fast_wf.split('permissions:', 1)[0]
+        self.assertIn('  merge_group:', fast_triggers)
+        self.assertIn('  pull_request:', fast_triggers)
+        self.assertNotIn('paths:', fast_triggers)
+        self.assertIn('softmax_mac_paths.py --from-env', fast_wf)
+
+        workflow = (ROOT / '.github/workflows/softmax-mac-deep.yml').read_text()
+        triggers = workflow.split('permissions:', 1)[0]
+        self.assertIn('branches: [main]', triggers)
+        self.assertNotIn('feat/', triggers)
+        self.assertNotIn('paths:', triggers)
+        self.assertIn('actions: read', workflow)
+        self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}", workflow)
+        self.assertIn('build=true', workflow)
+        self.assertIn('needs: changes', workflow)
+        self.assertIn(
+            "if: needs.changes.outputs.macos == 'true' && needs.changes.outputs.reuse_verified != 'true'",
+            workflow,
+        )
+        self.assertIn('set -euo pipefail', workflow)
+
+    def test_xcframework_selector_matches_only_ffi_boundary_inputs(self):
+        for path in sorted(XCFRAMEWORK_FILES) + [
+            'crates/coglet-runtime/include/coglet_runtime.h',
+        ]:
+            with self.subTest(path=path):
+                self.assertTrue(needs_xcframework([path]))
+        self.assertFalse(needs_xcframework([
+            'apps/softmax-mac/Sources/SoftmaxApp/App.swift',
+            'surfaces/face-mac/Sources/Face.swift',
+            'sdk/surface-swift/Sources/Surface.swift',
+            '.github/workflows/softmax-mac.yml',
+        ]))
+
+    def test_ui_app_selector_skips_only_non_ffi_runtime_workspace_inputs(self):
+        # Pure non-FFI Rust runtime/Cargo workspace files still run Softmax Mac
+        # helper/socket tests (needs_mac=True) while skipping Xcode UI/app steps.
+        for path in sorted(RUNTIME_ONLY_FILES):
+            with self.subTest(runtime_only=path):
+                self.assertTrue(needs_mac([path]))
+                self.assertFalse(needs_ui_app([path]))
+        # Every UI/App, FFI header, cbindgen, and CI workflow input selects ui_app=True.
+        for path in sorted(UI_APP_FILES) + [
+            'apps/softmax-mac/Sources/SoftmaxApp/App.swift',
+            'surfaces/face-mac/Sources/Face.swift',
+            'sdk/surface-swift/Sources/Surface.swift',
+            'sdk/surface-python/coglet_surface/surface.py',
+            'crates/coglet-runtime/include/coglet_runtime.h',
+            'coglets/speech-echo/src/lib.rs',
+        ]:
+            with self.subTest(ui_app=path):
+                self.assertTrue(needs_mac([path]))
+                self.assertTrue(needs_ui_app([path]))
+        self.assertTrue(needs_xcframework(['crates/coglet-runtime/Cargo.toml']))
+        self.assertFalse(needs_ui_app(['crates/coglet-runtime/Cargo.toml']))
+        self.assertEqual(UI_APP_FILES | RUNTIME_ONLY_FILES, FILES)
+        self.assertFalse(UI_APP_FILES & RUNTIME_ONLY_FILES)
+        # CLI --ui-app flag and fail-closed invalid flag handling.
+        out_false = subprocess.check_output(
+            [sys.executable, str(ROOT / 'scripts/ci/softmax_mac_paths.py'), '--ui-app'],
+            input=(
+                b'crates/coglet-runtime/src/surface.rs\0'
+                b'crates/coglet-runtime/src/lib.rs\0'
+                b'crates/coglet-runtime/Cargo.toml\0'
+            ),
+        )
+        self.assertEqual(out_false, b'false\n')
+        out_true = subprocess.check_output(
+            [sys.executable, str(ROOT / 'scripts/ci/softmax_mac_paths.py'), '--ui-app'],
+            input=b'crates/coglet-runtime/src/lib.rs\0crates/coglet-runtime/src/ffi.rs\0',
+        )
+        self.assertEqual(out_true, b'true\n')
+        bad_flag = subprocess.run(
+            [sys.executable, str(ROOT / 'scripts/ci/softmax_mac_paths.py'), '--unknown'],
+            input=b'',
+            capture_output=True,
+        )
+        self.assertEqual(bad_flag.returncode, 2)
+
+    def test_native_jobs_install_targets_for_repo_pinned_toolchain(self):
+        workflow = (ROOT / '.github/workflows/softmax-mac-deep.yml').read_text()
+        for name in ('macos-swift-packages', 'macos-runtime-conformance', 'macos-app-release'):
+            job = re.split(r'\n  [a-z][\w-]*:', workflow.split(f'  {name}:\n', 1)[1], maxsplit=1)[0]
+            with self.subTest(job=name):
+                # An @stable installer adds targets to stable, not the toolchain
+                # rust-toolchain.toml selects for Cargo/Xcode helper builds.
+                self.assertNotIn('dtolnay/rust-toolchain@stable', job)
+                self.assertIn('rustup target add ${{', job)
+                self.assertIn("needs.changes.outputs.universal == 'true'", job)
+                self.assertIn("needs.changes.outputs.xcframework == 'true'", job)
+                self.assertIn("'wasm32-wasip1 aarch64-apple-darwin x86_64-apple-darwin'", job)
+                self.assertIn("'wasm32-wasip1 aarch64-apple-darwin'", job)
+
+    def test_hosted_ui_runs_independently_and_keeps_qualification(self):
+        workflow = (ROOT / '.github/workflows/softmax-mac-deep.yml').read_text()
+        upstream, snapshots = workflow.split('  macos-snapshots:\n', 1)
+        self.assertIn('needs: [changes]\n', snapshots)
+        self.assertNotIn('needs.macos.', snapshots)
+        self.assertNotIn('actions/download-artifact', snapshots)
+        self.assertNotIn('Softmax-ui-test-products-attempt-', upstream)
+        self.assertNotIn('Softmax-ui-helpers-attempt-', upstream)
+        self.assertIn('needs: [changes, macos-swift-packages, macos-runtime-conformance, macos-app-release, macos-snapshots]', upstream)
+        self.assertIn('xcodebuild build-for-testing', upstream)
+        self.assertIn('-skip-testing:SoftmaxUITests', upstream)
+        self.assertIn('xcodebuild test -project Softmax.xcodeproj -scheme Softmax', snapshots)
+        self.assertEqual(snapshots.count('-only-testing:SoftmaxUITests'), 1)
+        self.assertIn("COGLET_HELPER_HOST_ONLY: '1'", snapshots)
+        self.assertIn("SOFTMAX_SHARED_CARGO_TARGET_DIR: '1'", snapshots)
+        self.assertIn("COGLET_HELPER_DEV_DEBUG: '1'", snapshots)
+        self.assertIn('dtolnay/rust-toolchain@stable', snapshots)
+        self.assertIn('uses: ./.github/actions/rust-cache', snapshots)
+        self.assertIn('cargo build --locked -p coglet-mock --example app_surface_peer', snapshots)
+        self.assertIn('--example qualify_apple_guest', snapshots)
+        self.assertIn('tools/install_speech_echo.py --output-dir "$RUNNER_TEMP/speech-echo"', snapshots)
+        self.assertIn('--fixture "$RUNNER_TEMP/speech-echo"', snapshots)
+        self.assertIn('test-runtime-termination.py', snapshots)
+        self.assertIn('--design-snapshots', snapshots)
+        self.assertIn('scripts/check-design-snapshots.py --actual build/DesignSnapshots', snapshots)
+
+    def test_hosted_mac_qualification_and_release_runner_boundaries(self):
+        workflow = (ROOT / '.github/workflows/softmax-mac-deep.yml').read_text()
+        release_wf = (ROOT / '.github/workflows/softmax-mac-release.yml').read_text()
+        macos_job = workflow.split('  macos-swift-packages:\n', 1)[1].split('  macos-snapshots:\n', 1)[0]
+        snapshots_job = workflow.split('  macos-snapshots:\n', 1)[1]
+        self.assertIn('runs-on: macos-latest', macos_job)
+        self.assertIn('runs-on: macos-latest', snapshots_job)
+        self.assertIn('timeout-minutes: 75', snapshots_job)
+        snapshots_timeout = int(
+            next(
+                line.split(':', 1)[1].strip()
+                for line in snapshots_job.splitlines()
+                if line.startswith('    timeout-minutes:')
+            )
+        )
+        self.assertGreaterEqual(snapshots_timeout, 45)
+        self.assertIn("&& needs.changes.outputs.ui_app == 'true'", snapshots_job)
+        self.assertEqual(release_wf.count('runs-on: blacksmith-12vcpu-macos-27'), 2)
+        self.assertNotIn('runs-on: macos-latest', release_wf)
+        self.assertIn('ui_app=true', workflow)
+        self.assertIn('softmax_mac_paths.py --ui-app', workflow)
+        self.assertIn('--require-ui-app "$ui_app"', workflow)
+        self.assertIn('--ui-app "$BUILT_UI_APP"', workflow)
+
+
+    def test_hosted_ui_caches_derived_data_and_swiftpm_without_caching_evidence(self):
+        workflow = (ROOT / '.github/workflows/softmax-mac-deep.yml').read_text()
+        snapshots = workflow.split('  macos-snapshots:\n', 1)[1]
+        cache = snapshots.split('      - name: Cache hosted GUI DerivedData and SwiftPM\n', 1)[1].split('      - uses: dtolnay/', 1)[0]
+        self.assertIn('apps/softmax-mac/build/Build', cache)
+        self.assertIn('apps/softmax-mac/.build-arm64', cache)
+        self.assertIn('steps.toolchain.outputs.swift_xcode_hash', cache)
+        self.assertIn('github.sha', cache)
+        self.assertIn('restore-keys:', cache)
+        self.assertNotIn('TestResults', cache)
+        self.assertNotIn('DesignSnapshots', cache)
+        self.assertNotIn('DesignComparisons', cache)
+        # Always execute native tests/rendering; a cache hit is never qualification.
+        self.assertNotIn('cache-hit', snapshots)
+
+    def test_ui_toolchain_fingerprint_is_bound_to_checkout_root(self):
+        script = ROOT / 'apps/softmax-mac/scripts/ui-test-toolchain.sh'
+        env_base = {
+            'GIT_AUTHOR_NAME': 't', 'GIT_AUTHOR_EMAIL': 't@example.com',
+            'GIT_COMMITTER_NAME': 't', 'GIT_COMMITTER_EMAIL': 't@example.com',
+            'GIT_AUTHOR_DATE': '2000-01-01T00:00:00Z',
+            'GIT_COMMITTER_DATE': '2000-01-01T00:00:00Z',
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = pathlib.Path(tmp)
+            stubs = tmp_path / 'bin'
+            stubs.mkdir()
+            for name in ('sw_vers', 'xcode-select', 'xcodebuild', 'swift', 'xcrun'):
+                stub = stubs / name
+                stub.write_text('#!/bin/sh\necho stub-%s\n' % name)
+                stub.chmod(0o755)
+            env = {**os.environ, **env_base, 'PATH': f'{stubs}:{os.environ["PATH"]}'}
+
+            def make_repo(name):
+                repo = tmp_path / name
+                repo.mkdir()
+                for cmd in (['init', '-q'], ['commit', '-q', '--allow-empty', '-m', 'x']):
+                    subprocess.run(['git', *cmd], cwd=repo, env=env, check=True)
+                return repo
+
+            def fingerprint(repo):
+                return subprocess.run(
+                    ['bash', str(script)], cwd=repo, env=env, check=True,
+                    capture_output=True, text=True,
+                ).stdout.strip()
+
+            first, second = make_repo('a'), make_repo('b')
+            self.assertEqual(fingerprint(first), fingerprint(first))
+            self.assertNotEqual(fingerprint(first), fingerprint(second))
+
+
+if __name__ == '__main__':
+    unittest.main()

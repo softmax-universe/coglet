@@ -1,0 +1,4 @@
+{"mode":"initialize","at":0,"now":100,"limit":2}
+{"id":"episode","kind":"episode","weight":1,"pinned":false}
+{"id":"fact","kind":"fact","weight":1,"pinned":false}
+{"id":"promise","kind":"episode","weight":1,"pinned":true}

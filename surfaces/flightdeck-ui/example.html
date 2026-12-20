@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Coglet Flightdeck Inspector</title>
+<link rel="stylesheet" href="./styles.css">
+<style>body{margin:24px auto;max-width:1000px;background:#0c1118}h1{color:#e3ebf6;font:24px system-ui}</style>
+<h1>Flightdeck Inspector · sample projection</h1>
+<main id="inspector"></main>
+<script type="module">
+import {createFlightdeck} from './index.mjs';
+const deck = createFlightdeck(document.querySelector('main'));
+// Explicit sample data, not a live runtime or a claimed execution result.
+const fixture = {
+  scope: 'example-owner/helper/session',
+  coglets: [{name:'fast',health:'healthy',calls:16,internal:{inbox:[{ms:8},{ms:4}],outbox:[{ms:3},{ms:6}]}},
+    {name:'slow',health:'healthy'},{name:'factory',health:'failed',errors:1}],
+  edges:[{from:'fast',to:'slow'},{from:'slow',to:'factory'}],
+  events:[{id:'e1',type:'request',data:{publisher:'fast',event:{payload:{request:'Inspect the workspace'}}}}],
+  memory:{timeline:[{id:'t1',summary:'Request received'}],world:[{id:'w1',name:'Workspace',description:'Sample world record'}],
+    skills:[{id:'inspect',description:'Read-only observation',version:1}],profile:{requests:[{id:'r1',text:'Inspect workspace',outcomes:[{status:'failed',reason:'Sample refusal'}]}]},updates:[]},
+  slow:{layers:[{id:'L1',title:'Policy',content:'Observe, do not act.'},{id:'L3',title:'Request',content:'Inspect workspace'}]},
+  fast:{layers:[{id:'L1',title:'Concierge policy',content:'Acknowledge requests promptly.'}]},
+  work:[{id:'g1',title:'Inspect workspace',status:'failed',phase:'ended'}],factory:[{id:'f1',title:'Improve observation',status:'queued'}],
+  messages:[{id:'m1',role:'user',text:'Inspect workspace'},{id:'m2',role:'assistant',text:'Received. The sample observation was refused.'}],
+  latency:[{id:'turn1',submit_to_ack_ms:12,submit_to_first_reply_ms:340}]
+};
+deck.update(fixture);
+// Hosts can call update for each normalized SSE snapshot; no transport is opened here.
+window.example = {deck, fixture};
+</script>
+</html>

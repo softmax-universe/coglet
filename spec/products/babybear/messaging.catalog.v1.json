@@ -1,0 +1,277 @@
+{
+  "version": 1,
+  "namespace": "messaging",
+  "entries": {
+    "messaging.store": []
+  },
+  "schemas": {
+    "https://coglet.dev/spec/products/babybear/messaging.catalog.v1.json#/chat-message": "chat-message",
+    "https://coglet.dev/spec/products/babybear/messaging.catalog.v1.json#/chat-send": "chat-send",
+    "https://coglet.dev/spec/products/babybear/messaging.catalog.v1.json#/chat-receipt": "chat-receipt",
+    "https://coglet.dev/spec/products/babybear/messaging.catalog.v1.json#/chat-cursor": "chat-cursor"
+  },
+  "operations": {
+    "messaging.chat_message": {
+      "entry": "messaging.store",
+      "direction": "event",
+      "input": "https://coglet.dev/spec/products/babybear/messaging.catalog.v1.json#/chat-message",
+      "resources": [],
+      "single_owner": true
+    },
+    "messaging.chat_send": {
+      "entry": "messaging.store",
+      "direction": "event",
+      "input": "https://coglet.dev/spec/products/babybear/messaging.catalog.v1.json#/chat-send",
+      "resources": [],
+      "single_owner": true
+    },
+    "messaging.chat_receipt": {
+      "entry": "messaging.store",
+      "direction": "event",
+      "input": "https://coglet.dev/spec/products/babybear/messaging.catalog.v1.json#/chat-receipt",
+      "resources": [],
+      "single_owner": true
+    },
+    "messaging.chat_cursor": {
+      "entry": "messaging.store",
+      "direction": "event",
+      "input": "https://coglet.dev/spec/products/babybear/messaging.catalog.v1.json#/chat-cursor",
+      "resources": [],
+      "single_owner": true
+    }
+  },
+  "rules": {
+    "chat-cursor": {
+      "op": "record",
+      "fields": [
+        {
+          "name": "network",
+          "optional": false,
+          "type": {
+            "op": "ref",
+            "name": "network"
+          }
+        },
+        {
+          "name": "conversation_id",
+          "optional": false,
+          "type": {
+            "op": "ref",
+            "name": "product-id"
+          }
+        },
+        {
+          "name": "cursor",
+          "optional": false,
+          "type": {
+            "op": "ref",
+            "name": "product-id"
+          }
+        },
+        {
+          "name": "updated_ms",
+          "optional": false,
+          "type": {
+            "op": "ref",
+            "name": "uint64"
+          }
+        }
+      ]
+    },
+    "chat-message": {
+      "op": "record",
+      "fields": [
+        {
+          "name": "network",
+          "optional": false,
+          "type": {
+            "op": "ref",
+            "name": "network"
+          }
+        },
+        {
+          "name": "conversation_id",
+          "optional": false,
+          "type": {
+            "op": "ref",
+            "name": "product-id"
+          }
+        },
+        {
+          "name": "message_id",
+          "optional": false,
+          "type": {
+            "op": "ref",
+            "name": "product-id"
+          }
+        },
+        {
+          "name": "sender_id",
+          "optional": false,
+          "type": {
+            "op": "ref",
+            "name": "product-id"
+          }
+        },
+        {
+          "name": "text",
+          "optional": false,
+          "type": {
+            "op": "ref",
+            "name": "text"
+          }
+        },
+        {
+          "name": "received_ms",
+          "optional": false,
+          "type": {
+            "op": "ref",
+            "name": "uint64"
+          }
+        }
+      ]
+    },
+    "chat-receipt": {
+      "op": "record",
+      "fields": [
+        {
+          "name": "request_id",
+          "optional": false,
+          "type": {
+            "op": "ref",
+            "name": "correlation-id"
+          }
+        },
+        {
+          "name": "delivered",
+          "optional": false,
+          "type": {
+            "op": "primitive",
+            "name": "bool"
+          }
+        },
+        {
+          "name": "message_id",
+          "optional": true,
+          "type": {
+            "op": "ref",
+            "name": "product-id"
+          }
+        }
+      ]
+    },
+    "chat-send": {
+      "op": "record",
+      "fields": [
+        {
+          "name": "network",
+          "optional": false,
+          "type": {
+            "op": "ref",
+            "name": "network"
+          }
+        },
+        {
+          "name": "conversation_id",
+          "optional": false,
+          "type": {
+            "op": "ref",
+            "name": "product-id"
+          }
+        },
+        {
+          "name": "request_id",
+          "optional": false,
+          "type": {
+            "op": "ref",
+            "name": "correlation-id"
+          }
+        },
+        {
+          "name": "text",
+          "optional": false,
+          "type": {
+            "op": "ref",
+            "name": "text1"
+          }
+        }
+      ]
+    },
+    "correlation-id": {
+      "op": "regexp",
+      "pattern": "^[0-9a-f]{32}$"
+    },
+    "network": {
+      "op": "union",
+      "items": [
+        {
+          "op": "literal",
+          "value": "discord"
+        },
+        {
+          "op": "literal",
+          "value": "slack"
+        },
+        {
+          "op": "literal",
+          "value": "signal"
+        },
+        {
+          "op": "literal",
+          "value": "whatsapp"
+        },
+        {
+          "op": "literal",
+          "value": "phone"
+        }
+      ]
+    },
+    "product-id": {
+      "op": "intersection",
+      "items": [
+        {
+          "op": "primitive",
+          "name": "tstr"
+        },
+        {
+          "op": "size",
+          "min": 1,
+          "max": 256
+        }
+      ]
+    },
+    "text": {
+      "op": "intersection",
+      "items": [
+        {
+          "op": "primitive",
+          "name": "tstr"
+        },
+        {
+          "op": "size",
+          "min": 0,
+          "max": 16384
+        }
+      ]
+    },
+    "text1": {
+      "op": "intersection",
+      "items": [
+        {
+          "op": "primitive",
+          "name": "tstr"
+        },
+        {
+          "op": "size",
+          "min": 1,
+          "max": 16384
+        }
+      ]
+    },
+    "uint64": {
+      "op": "range",
+      "min": 0,
+      "max": 18446744073709551615
+    }
+  }
+}

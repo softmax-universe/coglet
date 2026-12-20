@@ -1,0 +1,153 @@
+name: docs
+# Fast (<60s) required PR + merge_group gate for repo hygiene, offline replay,
+# markdown links, and path-gated CI self-tests.
+# Playwright Chromium docs-site & Flightdeck browser smoke tests run in docs-browser.yml.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  merge_group:
+permissions:
+  contents: read
+concurrency:
+  group: docs-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  docs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Record job start time for <60s CI budget
+        run: echo "CI_JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Fetch LOC base commit (shallow)
+        env:
+          LOC_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$LOC_BASE" && "$LOC_BASE" != "0000000000000000000000000000000000000000" ]]; then
+            git fetch --depth=1 --filter=blob:none origin "$LOC_BASE" || true
+          fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Classify CI meta self-test trigger
+        id: ci-meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "push" ]]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "console=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          console="$(python3 - <<'PY'
+          import os, sys
+          from pathlib import Path
+          sys.path.insert(0, "scripts/ci")
+          from ci_inputs import changed_paths, needs_console_tests
+          paths = changed_paths(Path.cwd(), os.environ.get("BASE_SHA", ""), os.environ.get("HEAD_SHA", ""), three_dot=True)
+          print("true" if needs_console_tests(paths) else "false")
+          PY
+          )"
+          echo "console=$console" >> "$GITHUB_OUTPUT"
+          run="$(python3 - <<'PY'
+          import os, sys
+          from pathlib import Path
+          sys.path.insert(0, "scripts/ci")
+          from ci_inputs import changed_paths
+          paths = changed_paths(Path.cwd(), os.environ.get("BASE_SHA", ""), os.environ.get("HEAD_SHA", ""), three_dot=True)
+          if paths is None:
+              print("true")
+          else:
+              triggers = (".github/", "scripts/ci/", "ci/", "apps/softmax-mac/scripts/", "apps/softmax-mac/project.yml")
+              print("true" if any(p.startswith(triggers) or p == "apps/softmax-mac/project.yml" for p in paths) else "false")
+          PY
+          )"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+      - name: Run repository checks and selected CI contracts in parallel
+        env:
+          RUN_CI_TESTS: ${{ steps.ci-meta.outputs.run }}
+          RUN_CONSOLE_TESTS: ${{ steps.ci-meta.outputs.console }}
+          LOC_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          (
+            python3 -m unittest discover -s scripts/ci -p test_check_file_loc.py -v
+            python3 scripts/ci/check_file_loc.py --base "$LOC_BASE"
+            python3 scripts/check_structure.py
+            python3 -m unittest discover -s scripts/ci -p test_check_structure.py -v
+            if [[ "$RUN_CI_TESTS" == true ]]; then
+              python3 scripts/ci/test_ci_paths.py -v
+              python3 scripts/ci/test_ci_inputs.py -v
+              python3 scripts/ci/test_workflow_concurrency.py -v
+              python3 scripts/ci/test_quarantine.py -v
+              python3 scripts/ci/test_python_quarantine.py -v
+              python3 scripts/ci/test_rust_artifacts.py -v
+              python3 scripts/ci/test_rust_parallel.py -v
+              python3 scripts/ci/test_recall_qualification.py -v
+              python3 scripts/ci/test_native_workspace.py -v
+              python3 scripts/ci/test_private_foundation.py -v
+              python3 -m unittest discover -s scripts/ci -p 'test_softmax_mac*.py' -v
+              python3 scripts/ci/test_ci_budget.py -v
+              python3 apps/softmax-mac/Tests/test_mcp_packaging.py -v
+            fi
+          ) &
+          p1=$!
+          (
+            python3 -m unittest discover -s deploy/cogletd -p test_work_wait.py -v
+            python3 -m unittest discover -s scripts -p test_check_checkout.py -v
+            python3 -m unittest discover -s scripts -p test_check_architecture_spine.py -v
+            python3 -m unittest discover -s scripts -p test_realtime_broker_bridge.py -v
+            python3 scripts/check-assets.py
+            if [[ "$RUN_CONSOLE_TESTS" != false ]]; then
+              python3 -m unittest discover -s tools/console/tests -p 'test_*.py' -v
+            fi
+          ) &
+          p2=$!
+          (
+            python3 -B -m unittest -v tools.offline.tests.test_replay \
+              tools.offline.tests.test_repopt_steering_eval
+          ) &
+          p3=$!
+          (
+            node --test sdk/factory-runtime/test/*.test.mjs
+            node --test tools/observer/test/*.test.mjs
+            node --test tools/console/tests/*.test.mjs
+            python3 tools/console/tests/test_console.py CorpusParityTests SchemaTests
+            node --test surfaces/observability-ui/test/*.test.mjs
+            python3 - <<'PY'
+          import pathlib, subprocess, sys
+          root = pathlib.Path("skills")
+          files = sorted(
+              str(p)
+              for p in (root.rglob("*") if root.is_dir() else ())
+              if p.is_file()
+              and "node_modules" not in p.parts
+              and p.name.endswith((".test.mjs", ".test.js"))
+          )
+          if files:
+              sys.exit(subprocess.call(["node", "--test", *files]))
+          PY
+          ) &
+          p4=$!
+          (
+            pip install --quiet --break-system-packages jsonschema==4.23.0
+            python3 examples/cogent-speaker-builder/check.py
+          ) &
+          p5=$!
+          for pid in "$p1" "$p2" "$p3" "$p4" "$p5"; do
+            wait "$pid"
+          done
+      - uses: lycheeverse/lychee-action@v2
+        with:
+          args: --offline --include-fragments --no-progress './**/*.md'
+          fail: true
+      - name: Enforce <60s CI budget
+        run: python3 scripts/ci/check_ci_budget.py --job docs --budget 60

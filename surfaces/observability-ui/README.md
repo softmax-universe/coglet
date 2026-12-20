@@ -1,0 +1,115 @@
+# Coglet Observability UI (`@coglet/observability-ui`)
+
+Read-only by default, framework-free ES module canvas for observing arbitrary-depth `Cogent.Coglet...` hierarchies. Zero build step, zero runtime dependencies, zero `innerHTML` for data, and 120fps-safe vector SVG semantic zoom.
+
+## Mount and update
+
+Serve this directory as static files, link `styles.css`, then:
+
+```js
+import { createObservabilityUI } from './index.mjs';
+
+const ui = createObservabilityUI(document.querySelector('#app'));
+ui.update(snapshot); // ObservabilitySnapshot with required `scope`, `root`, `edges`
+// On teardown:
+ui.destroy();
+```
+
+Open `example.html` via any static server (`python3 -m http.server 8080` inside this directory) for an interactive demo and local client-side `Import JSON` loader (`<= 2 MiB`, never uploaded).
+
+## Settled interaction & telemetry contract
+
+- **Recursive dotted addressing**: Every node in `root` receives a canonical dot-separated address (`Cogent.Coglet.Coglet...`).
+- **Stream filters**: `Data` (mint/cyan, ON), `Policy` (amber, ON), `Patches` (dark purple `#6d28d9`/`#8b46ff`, ON), and `Exceptions` (vivid red `#ef3b46`/`#ff5964`, **OFF by default**).
+- **Click-to-toggle & multi-select flow isolation**: Single-click opens the floating side panel and shows only IN/OUT wires for that node/subtree; clicking the same card again closes the panel. `Shift`/`⌘`/`Ctrl`-click, `Shift`-drag marquee, or `+` peer buttons multi-select `2+` nodes and show only direct wires between them.
+- **Minimized-by-default `I/O Contract & Schemas`**: Collapsed `<details>` accordion expanding to `IN` requests/events, `RESP` responses/outbound structs, and `ALARM` alarms/exceptions.
+- **Standard `{ metrics, events, logs }`**: `Metrics` toggles between `Sparklines` and hover-crosshair `Graph` across `5m | 1h | 6h | 24h`; filterable typed `Events`; `WARN only` + text-filtered `Logs`. Missing fields stay explicit empty states rather than fabricated data.
+- **Layout navigation**: Drag a card or `location` runtime container at least 4 CSS pixels to move it (including descendants); wires reroute once per animation frame. Drag empty space to pan. The sub-HUD offers `Reset Layout` after a move and a full-width, flush-left `Tree View`. Same-scope updates preserve manual offsets; a scope change clears them.
+- **Accessibility**: Every control shows a `:focus-visible` ring (mint, 2px) for keyboard users only; canvas cards are `tabindex=0` `role=button` (Enter/Space selects, Shift/Ctrl/⌘ multi-selects) with a dashed frame ring on focus. Under `prefers-reduced-motion: reduce`, wire-flow dashes, CSS transitions and the animated camera fit are disabled (camera jumps instantly). **Tree View** is a WAI-ARIA `tree` with roving tabindex: `↓/↑` next/previous visible row, `→` expand or enter first child, `←` collapse or go to parent, `Home/End` first/last, `Enter/Space` select. Collapsed branches and focus persist across same-scope updates.
+- **Lifecycle & security**: Host apps own transport, auth, and redaction. Changing `scope` resets selection, panel state, and camera fit; same-scope `update()` preserves camera, selection, stream filters, and accordion/filter state. `destroy()` tears down all observers, `rAF` handles, and window listeners.
+
+## Live router export adapter
+
+`console-adapter.mjs` exports `consoleToSnapshot(raw, { nowSec })`, a pure, read-only mapping from a parsed
+router `console.json` (see `tools/console/LIVE.md`) to an `ObservabilitySnapshot`. It performs no fetch, socket,
+timer or DOM work; the host owns transport/auth and passes its own receipt time. It throws on a stale (> 8 s),
+future, `error`, wrong-version or malformed export so the host clears the view rather than showing old data as
+live. A new producer `session` yields a new `scope`. The hub node carries rolled-up `tok/m`, `CPU` and `RSS`
+(`process.cpu_pct`, `process.rss_bytes`); coglets carry `usage.tokens_per_min`. Absent values stay `null` and
+render as `—`, never `0`; metrics show a single honest `now` sample, not invented history.
+
+```js
+import { consoleToSnapshot } from './console-adapter.mjs';
+ui.update(consoleToSnapshot(await hostFetchConsoleJson())); // host-owned transport
+```
+
+## Tests
+
+```sh
+node --test surfaces/observability-ui/test/*.test.mjs
+uv run --with playwright python surfaces/observability-ui/test/test_browser.py
+```
+
+## Optional tabs, views, and host interactions
+
+The inspector starts on **Overview**, retaining stacked I/O, Metrics, Events,
+and Logs. **Patches** shows optional `telemetry.patches` entries with
+`{ id, ts, summary, author, status, diff }`; diffs expand as plain-text unified
+`pre` blocks. **Memories** shows optional `telemetry.memories` entries shaped
+`{ id, ts, summary, content }`. An absent list displays “Memory access not enabled
+by host”; an empty list displays “No memories”. Selection changes reset Overview.
+
+All network, authorization and transport work remains the host's responsibility.
+No option below adds fetches, sockets or credentials to this package:
+
+```js
+const ui = createObservabilityUI(container, {
+  cogletViews: demoCogletViews, // exported from demo-fixture.mjs
+  onQueryMemories: async (nodeAddress, query) => [],
+  onSendEvent: async (nodeAddress, eventType, payload) => { /* host dispatch */ },
+  onJoinSession: async (nodeAddress, sessionId) => { /* host joins */ },
+  onViewAction: async (nodeAddress, actionId) => { /* symbolic dispatch */ },
+  allowFreeformEvents: false,
+});
+```
+
+`onQueryMemories` adds a query form for single-node selections and returns the
+same memory array shape; results are not applied after selection/update/teardown.
+Failures display a generic error, never raw host exceptions. No callback is
+invoked merely by opening a panel or changing tabs.
+
+Send Event exists only with `onSendEvent`. Declared names come from
+`node.ioContract.requests`; an empty contract disables the form with
+“No inbound event contract declared”. Only explicit `allowFreeformEvents: true`
+permits other names; declared names then remain available as suggestions. Payloads
+must parse as JSON before dispatch. Join Session exists only with `onJoinSession`
+and normalized `node.sessions: [{ id, model, state, tokPerMin, startedAt }]`.
+Each button dispatches the selected session ID. Pending submissions are disabled.
+Hosts must enforce their own session/event authorization and schema validation.
+Softmax's ConsoleWindow retains `connect-src 'none'`; its only callbacks post
+to the native `softmaxOperator` `WKScriptMessageHandlerWithReply`
+(`ConsoleOperatorBridge.swift`), exist only when that handler is present, and
+never enable `allowFreeformEvents`. The host accepts a message only from the
+visible Console's main frame on `softmax-console://app`, bounds size/depth,
+requires the exact keys `{kind,address,eventType,payload}` or
+`{kind,address,sessionId}`, and honors only event names and session IDs it
+published itself in the snapshot (`ConsoleOperatorAuthority`). With no
+dispatcher installed every request fails closed with a generic code.
+
+`cogletViews` is keyed by the optional `node.cogletType` string. Each entry's
+`cardBadges` and `inspectorSections` can be descriptor arrays or synchronous
+functions `(normalizedNode) => descriptorArray`. Supported descriptors:
+
+- `{ type: 'kv', title?, items: [[key, value], ...] }`
+- `{ type: 'pills', title?, items: [value, ...] }`
+- `{ type: 'table', title?, columns: [label, ...], rows: [[value, ...], ...] }`
+- `{ type: 'sparkline', title?, values: [number|null, ...], color?: '#rrggbb' }`
+- `{ type: 'action', title?, id: 'symbolic-id', label: 'Action label' }`
+
+Values are strings, numbers, or booleans; nested objects/DOM nodes are not
+rendered. Unknown descriptors are ignored. Actions require `onViewAction`;
+descriptor callbacks, HTML, URLs and raw DOM are never executed or inserted.
+The safe builder in `panel.mjs` owns both inspector and compact SVG card content.
+Use compact `pills` for card badges. Examples cover `merge-queue` and `llm-worker`.
+Run `python3 surfaces/observability-ui/test/test_host_hooks.py` after installing
+Playwright Chromium and its system dependencies to exercise these opt-in paths.

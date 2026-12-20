@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "nodes": ["draft", "revision", "current", "summary", "unrelated"],
+  "edges": [
+    {"from": "draft", "to": "revision", "kind": "supersedes"},
+    {"from": "revision", "to": "current", "kind": "supersedes"},
+    {"from": "current", "to": "summary", "kind": "provenance"},
+    {"from": "draft", "to": "summary", "kind": "reachability"}
+  ],
+  "invalidated": ["draft", "revision"],
+  "limits": {"nodes": 2048, "edges": 8192, "depth": 256, "work": 1000000, "output": 16384}
+}

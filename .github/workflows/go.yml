@@ -1,0 +1,60 @@
+name: go
+# Fast (<60s) required PR + merge_group gate for Go surface SDK and codegen.
+# Race detector (`go test -race ./...`) and Python/Go surface-0.2 conformance
+# run on demand in go-deep.yml.
+on:
+  pull_request:
+  merge_group:
+permissions:
+  contents: read
+concurrency:
+  group: go-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  go:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    defaults:
+      run:
+        working-directory: sdk/surface-go
+    steps:
+      - name: Record job start time for <60s CI budget
+        working-directory: .
+        run: echo "CI_JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Classify changed paths
+        id: paths
+        working-directory: .
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          run="$(python3 scripts/ci/ci_paths.py go)"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@v5
+        if: steps.paths.outputs.run == 'true'
+        with:
+          go-version-file: sdk/surface-go/go.mod
+          cache: false
+      - name: Vet the SDK and exercise wire codecs and generated types
+        if: steps.paths.outputs.run == 'true'
+        run: |
+          unformatted="$(gofmt -l .)"
+          test -z "$unformatted"
+          go vet ./...
+          go test ./codec ./types ./cmd/conformance
+      - name: Check committed Go output and emitter edge cases
+        if: steps.paths.outputs.run == 'true'
+        working-directory: codegen
+        run: |
+          python3 -m unittest -v \
+            test_go.GoEmitterTests.test_deterministic_domain_files_and_committed_output_current \
+            test_go.GoEmitterTests.test_keywords_and_sanitized_names \
+            test_go.GoEmitterTests.test_ambiguity_fails_closed
+      - name: Enforce <60s CI budget
+        working-directory: .
+        run: python3 scripts/ci/check_ci_budget.py --job go --budget 60

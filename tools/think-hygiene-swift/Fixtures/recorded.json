@@ -1,0 +1,18 @@
+{
+  "provenance": "caller-export",
+  "operations": [
+    {"op":"newThink","id":"synthetic-1","workLimit":10000},
+    {"op":"thinking","units":10},
+    {"op":"tool","tool":"PRIVATE-tool","arguments":{"b":2,"a":"PRIVATE-argument"}},
+    {"op":"tool","tool":"PRIVATE-tool","arguments":{"a":"PRIVATE-argument","b":2}},
+    {"op":"recall","results":[]},
+    {"op":"reply","accumulated":"ha"},
+    {"op":"reply","accumulated":"haha"},
+    {"op":"reply","accumulated":"hahaha PRIVATE-reply"},
+    {"op":"thinking","units":0},
+    {"op":"tool","tool":"different","arguments":null},
+    {"op":"newThink","id":"synthetic-2","workLimit":2},
+    {"op":"recall","results":["PRIVATE-result"]},
+    {"op":"thinking","units":1}
+  ]
+}
