@@ -123,10 +123,35 @@ async fn serve_subprocess_computer_turn_uses_loopback_llm_and_pcm() {
         let llm_endpoint = format!("http://{}/v1/chat/completions", llm.local_addr().unwrap());
         let tts_endpoint = format!("http://{}/v1/audio/speech", tts.local_addr().unwrap());
         let llm_task = tokio::spawn(async move {
-            for tool in [true, false, true, false] {
+            for step in 0..7 {
+                let tool = step < 4 && step % 2 == 0;
                 let (stream, req) = request(&llm, "/v1/chat/completions").await;
                 assert_eq!(req["model"], "hermetic-planner");
-                let message = if tool {
+                let messages = req["messages"].as_array().unwrap();
+                assert!(messages[0]["content"].as_str().unwrap().contains("Babybear"));
+                if step >= 2 {
+                    assert_eq!(messages[1]["role"], "user");
+                    assert_eq!(messages[1]["content"], "Show a card");
+                    assert_eq!(messages[2]["role"], "assistant");
+                    assert_eq!(messages[2]["content"], "Displayed fixture-card.");
+                }
+                if step >= 4 {
+                    assert_eq!(messages.len(), 6, "failed/cancelled turns must not be retained");
+                    assert_eq!(messages[3]["content"], "Show a card");
+                    assert_eq!(messages[4]["content"], "Displayed fixture-card.");
+                }
+                if step == 4 {
+                    // Provider failure cannot contribute a user-only history entry.
+                    response(stream, "application/json", b"{}").await;
+                    continue;
+                }
+                if step == 5 {
+                    // Hold the response until the client has cancelled this turn.
+                    tokio::time::sleep(Duration::from_millis(300)).await;
+                }
+                let message = if step >= 4 {
+                    json!({"role":"assistant","content":"Follow-up grounded."})
+                } else if tool {
                     assert!(req["tools"].as_array().unwrap().iter().any(|t| t["function"]["name"] == "overlay_card"));
                     assert!(req["messages"].as_array().unwrap().iter().any(|m| m["content"] == "Show a card"));
                     json!({"role":"assistant","content":null,"tool_calls":[{
@@ -156,6 +181,9 @@ async fn serve_subprocess_computer_turn_uses_loopback_llm_and_pcm() {
             assert_eq!(req["input"], "Displayed fixture-card.");
             stream.write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await.unwrap();
             stream.shutdown().await.unwrap();
+            let (stream, req) = request(&tts, "/v1/audio/speech").await;
+            assert_eq!(req["input"], "Follow-up grounded.");
+            response(stream, "audio/pcm", &pcm).await;
         });
         let device = Endpoint::builder(presets::Minimal)
             .clear_ip_transports()
@@ -270,6 +298,26 @@ async fn serve_subprocess_computer_turn_uses_loopback_llm_and_pcm() {
             assert!(text_seen);
             assert!(audio.is_empty());
         }
+        }
+        for (turn, text, cancel) in [
+            ("failed", "Provider failure", false),
+            ("cancelled", "Do not retain me", true),
+            ("followup", "And it?", false),
+        ] {
+            conversation::write(&mut c.send, &Message::ConversationTurn {
+                text:text.into(), turn_id:turn.into(), source:Source::Text, focus_seq:None
+            }).await.unwrap();
+            if cancel {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                conversation::write(&mut c.send, &Message::ConversationCancel { turn_id:turn.into() }).await.unwrap();
+            }
+            loop {
+                match c.next().await.unwrap() {
+                    Message::TurnDone {turn_id} | Message::ConversationError {turn_id} if turn_id == turn => break,
+                    Message::SpeechReply {..} | Message::SpeechAudio {..} | Message::PresenceUpdate {..} => (),
+                    other => panic!("unexpected follow-up response {other:?}"),
+                }
+            }
         }
         llm_task.await.unwrap();
         tts_task.await.unwrap();

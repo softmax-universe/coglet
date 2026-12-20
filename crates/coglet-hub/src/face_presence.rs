@@ -95,6 +95,8 @@ pub enum FaceInbound {
         source: Source,
         /// v3: latest foreground `seq` the device had observed for this turn.
         focus_seq: Option<u64>,
+        /// Local connection generation, not a wire field.
+        generation: u64,
     },
     /// v3: the device's frontmost application changed.
     ForegroundChanged {
@@ -335,6 +337,7 @@ impl FacePresenceService {
                             text,
                             source,
                             focus_seq,
+                            generation,
                         })
                         .await
                         .is_err()
@@ -405,6 +408,11 @@ impl FacePresenceService {
 }
 
 impl FaceHandle {
+    /// Identifies the connection that originated an inbound turn.
+    pub fn generation(&self) -> u64 {
+        self.shared.generation.load(Ordering::SeqCst)
+    }
+
     pub fn is_face_present(&self) -> bool {
         self.shared.backend.is_face_present()
     }
@@ -557,7 +565,7 @@ impl FaceHandle {
             .lock()
             .ok()
             .and_then(|mut t| t.remove(turn_id))
-            .is_some_and(|t| t.chunks_emitted > 0 || t.mood_emitted);
+            .is_some_and(|t| !*t.cancel.borrow() && (t.chunks_emitted > 0 || t.mood_emitted));
         if spoke {
             send(
                 &writer,
