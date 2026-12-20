@@ -71,6 +71,7 @@ final class ConversationTests: XCTestCase {
             throw RecognitionFailure.noSpeech
         })
         defer { voice.close() }
+        voice.session.manager.localSpeechAvailable = true
         model.ptt.setState(.thinking)
         let operation = model.ptt.operationID
         let utterance = Utterance(operationID: operation, frames: [], startedAt: 0, endedAt: 1)
