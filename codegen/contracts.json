@@ -1,0 +1,61 @@
+{
+  "common": "generated",
+  "hub": {
+    "mode": "generated",
+    "targets": [
+      "rust"
+    ]
+  },
+  "abi": {
+    "mode": "generated",
+    "targets": [
+      "rust"
+    ]
+  },
+  "surface": "generated",
+  "surface02": "generated",
+  "speech": "generated",
+  "expression": "generated",
+  "sandbox": {
+    "mode": "generated",
+    "targets": [
+      "rust",
+      "python"
+    ]
+  },
+  "database": {
+    "mode": "generated",
+    "targets": [
+      "rust"
+    ]
+  },
+  "guest_read12": {
+    "mode": "generated",
+    "targets": [
+      "rust"
+    ]
+  },
+  "screen": "generated",
+  "overlay": "generated",
+  "browser": "generated",
+  "mcp": {
+    "mode": "generated",
+    "targets": [
+      "rust",
+      "swift"
+    ]
+  },
+  "macos": {
+    "mode": "generated",
+    "targets": [
+      "rust",
+      "swift"
+    ]
+  },
+  "policy": "draft-validated",
+  "promotion": "draft-validated",
+  "tickets": "draft-validated",
+  "peering": "draft-validated",
+  "intent": "draft-validated",
+  "browser-poll": "draft-validated"
+}

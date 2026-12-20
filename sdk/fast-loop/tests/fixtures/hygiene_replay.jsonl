@@ -1,0 +1,12 @@
+{"op":"begin_think","budget":10000}
+{"op":"thinking_charge","units":10}
+{"op":"tool_proposal","tool":"recall","args":{"query":"missing","limit":2}}
+{"op":"recall_count","count":0}
+{"op":"thinking_charge","units":10}
+{"op":"tool_proposal","tool":"recall","args":{"limit":2,"query":"missing"}}
+{"op":"reply_chunk","chunk":"xy"}
+{"op":"reply_chunk","chunk":"xy"}
+{"op":"reply_chunk","chunk":"xy"}
+{"op":"tool_proposal","tool":"recall","args":{"query":"other"}}
+{"op":"begin_think","budget":10000}
+{"op":"tool_proposal","tool":"recall","args":{"query":"missing","limit":2}}

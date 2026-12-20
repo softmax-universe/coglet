@@ -1,0 +1,11 @@
+[Unit]
+Description=Nightly cogletd backup
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+RandomizedDelaySec=15min
+Persistent=true
+Unit=cogletd-backup.service
+
+[Install]
+WantedBy=timers.target

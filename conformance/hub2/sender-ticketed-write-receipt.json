@@ -1,0 +1,117 @@
+{
+  "name": "sender-ticketed-write-receipt",
+  "peer_role": "hub",
+  "fixtures": [
+    "hub2.sender-ticketed-write-receipt"
+  ],
+  "description": "Production Service client mutation/receipt/retry reaches actual DeviceHandler; typed sender denials independently require no callback, unchanged WAL and all-table SQL. Read controls are raw; synthetic installed state is not native or full all-method proof. Explicit hub client actor and ticket remain unchanged at sender/receiver, never borrowed router scope.",
+  "timeout_ms": 20000,
+  "steps": [
+    {
+      "send": {
+        "correlation_id": "3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c",
+        "method": "manage.write",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "params": {
+          "path": "/data/notes/note.txt",
+          "text": "héllo\n\"quoted\" \\ backslash",
+          "expected_hash": "7bafddce3f597f2f38bcdcffbea3491f61864b493cf8bbe9afac37e4789d0e39",
+          "actor": "hub:8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394",
+          "ticket": "77777777777777777777777777777777"
+        },
+        "timeout_ms": 2000
+      }
+    },
+    {
+      "match": {
+        "correlation_id": "3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c",
+        "type": "reply",
+        "result.operation_id": "3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c",
+        "result.state": "applied",
+        "result.step": 0,
+        "result.error": null
+      },
+      "within_ms": 8000
+    },
+    {
+      "send": {
+        "correlation_id": "5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c",
+        "method": "hub.receipt",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "params": {
+          "operation_id": "3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c"
+        },
+        "context": {
+          "actor": "hub:8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394",
+          "ticket": "77777777777777777777777777777777"
+        },
+        "timeout_ms": 2000
+      }
+    },
+    {
+      "match": {
+        "correlation_id": "5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c",
+        "type": "reply",
+        "result.operation_id": "3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c",
+        "result.state": "applied",
+        "result.step": 0,
+        "result.error": null
+      },
+      "within_ms": 8000
+    },
+    {
+      "send": {
+        "correlation_id": "3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c",
+        "method": "manage.write",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "params": {
+          "path": "/data/notes/note.txt",
+          "text": "héllo\n\"quoted\" \\ backslash",
+          "expected_hash": "7bafddce3f597f2f38bcdcffbea3491f61864b493cf8bbe9afac37e4789d0e39",
+          "actor": "hub:8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394",
+          "ticket": "77777777777777777777777777777777"
+        },
+        "timeout_ms": 2000
+      }
+    },
+    {
+      "match": {
+        "correlation_id": "3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c",
+        "type": "reply",
+        "result.operation_id": "3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c",
+        "result.state": "applied",
+        "result.step": 0,
+        "result.error": null
+      },
+      "within_ms": 8000
+    },
+    {
+      "send": {
+        "correlation_id": "3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d",
+        "method": "manage.read",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "params": {
+          "path": "/data/notes/note.txt",
+          "offset": 0,
+          "limit": 64
+        },
+        "context": {
+          "actor": "hub:8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394"
+        },
+        "timeout_ms": 2000
+      }
+    },
+    {
+      "match": {
+        "correlation_id": "3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d",
+        "type": "reply",
+        "result.text": "héllo\n\"quoted\" \\ backslash",
+        "result.snapshot_hash": "b8be4f4049870c8b18b2a9735603d112ce9c99250fbb47fd7dc8ced690368ea0",
+        "result.next_offset": 27,
+        "result.eof": true,
+        "result.step": 0
+      },
+      "within_ms": 8000
+    }
+  ]
+}

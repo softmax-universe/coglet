@@ -1,0 +1,47 @@
+{
+  "catalog": {
+    "revision": 7,
+    "tokenCountBasis": "synthetic:v1",
+    "tools": [
+      {
+        "id": "used",
+        "schemaBase64": "eyJhIjoxfQo=",
+        "suppliedSchemaTokens": 10,
+        "suppliedNameTokens": 1
+      },
+      {
+        "id": "cold",
+        "schemaBase64": "b3BhcXVlAHNjaGVtYQ==",
+        "suppliedSchemaTokens": 2,
+        "suppliedNameTokens": 5
+      },
+      {
+        "id": "unknown",
+        "schemaBase64": "eA==",
+        "suppliedSchemaTokens": null,
+        "suppliedNameTokens": null
+      }
+    ]
+  },
+  "revision": 7,
+  "window": {
+    "start": 10,
+    "end": 20
+  },
+  "history": {
+    "revision": 7,
+    "coverage": {
+      "start": 0,
+      "end": 30
+    },
+    "complete": true,
+    "invocations": [
+      {
+        "id": "e1",
+        "toolID": "used",
+        "time": 10
+      }
+    ]
+  },
+  "requestedIDs": []
+}

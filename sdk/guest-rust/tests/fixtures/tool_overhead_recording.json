@@ -1,0 +1,28 @@
+{
+  "scope_id": "recorded-session:1",
+  "token_count_basis": "caller-tokenizer:v1",
+  "window": {"start_inclusive": 10, "end_exclusive": 30},
+  "requests": [
+    {
+      "request_id": "request:1", "time": 10,
+      "catalog_complete": true, "invocations_complete": true,
+      "tools": [
+        {"tool_id": "search:v1", "schema_tokens": 12},
+        {"tool_id": "stop:v1", "schema_tokens": 4}
+      ],
+      "invocations": []
+    },
+    {
+      "request_id": "request:2", "time": 20,
+      "catalog_complete": true, "invocations_complete": true,
+      "tools": [
+        {"tool_id": "stop:v1", "schema_tokens": 4},
+        {"tool_id": "search:v1", "schema_tokens": 12}
+      ],
+      "invocations": [
+        {"invocation_id": "call:1", "tool_id": "search:v1"},
+        {"invocation_id": "call:2", "tool_id": "search:v1"}
+      ]
+    }
+  ]
+}

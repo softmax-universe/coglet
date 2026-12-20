@@ -1,0 +1,32 @@
+{
+  "name": "tail-foreign-actor",
+  "peer_role": "hub",
+  "fixtures": [
+    "hub2.tail-foreign-actor"
+  ],
+  "description": "Foreign hub actor is permission_denied; original bytes stay undisclosed.",
+  "timeout_ms": 20000,
+  "steps": [
+    {
+      "send": {
+        "correlation_id": "16161616161616161616161616161616",
+        "method": "manage.tail_log",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "params": {
+          "from_offset": 0
+        },
+        "context": {
+          "actor": "hub:353c8a7feeca38b2c4536e0bd2586fdb18d070e50e059f1d43f8bfefb97a7ce1"
+        },
+        "timeout_ms": 2000
+      }
+    },
+    {
+      "match": {
+        "error.code": "permission_denied",
+        "correlation_id": "16161616161616161616161616161616"
+      },
+      "within_ms": 8000
+    }
+  ]
+}

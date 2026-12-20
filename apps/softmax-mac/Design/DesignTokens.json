@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "font": {
+    "family": "SF Pro / macOS system",
+    "body": 14,
+    "caption": 11,
+    "title": 20,
+    "display": 28
+  },
+  "space": [
+    4,
+    8,
+    12,
+    16,
+    24,
+    32
+  ],
+  "radius": {
+    "control": 6,
+    "group": 10,
+    "window": 12
+  },
+  "color": {
+    "light": {
+      "background": "#F7F8FC",
+      "surface": "#FFFFFF",
+      "ink": "#191C2B",
+      "muted": "#535B73",
+      "border": "#D3D7E5",
+      "accent": "#4F46E5",
+      "accentInk": "#FFFFFF",
+      "danger": "#A12C35"
+    },
+    "dark": {
+      "background": "#11131C",
+      "surface": "#1A1D2B",
+      "ink": "#F0F1FA",
+      "muted": "#B6BDD5",
+      "border": "#424862",
+      "accent": "#B5A4FF",
+      "accentInk": "#171329",
+      "danger": "#FFA4AC"
+    }
+  },
+  "motion": {
+    "transitionMs": 180,
+    "hudFadeMs": 120,
+    "menuFrameMs": 160
+  }
+}

@@ -1,0 +1,58 @@
+{
+  "records": [
+    {
+      "version": "1.0",
+      "trace_id": "3ce33c7bfa3db04bc48be1fe46ccc037",
+      "coglet": "coglet:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "step": 0,
+      "logical_time": 0,
+      "status": "committed",
+      "output_hash": "d3b62f3ba47aa50dabab20c6667328f3cb81dde6533e45842a2d909720d149be",
+      "record_hash": "aab52b0885836d01c0644dd9f3dc280f519177c15ec6da64d66254ee7067bba6",
+      "events": [
+        {
+          "correlation_id": "11111111111111111111111111111111",
+          "kind": "runtime.manage_step",
+          "logical_time": 0,
+          "payload": {},
+          "seq": 0,
+          "source": "coglet:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        }
+      ],
+      "engine": {
+        "build": "0e47872fb4e57833dbeccf7c312a406fa2dac2bc+cumulative-v1",
+        "policy": "wamr-2.4.3-fast-cumulative-v1"
+      },
+      "output_files": {
+        "/data/inbox.jsonl": ""
+      }
+    },
+    {
+      "version": "1.0",
+      "trace_id": "3ce33c7bfa3db04bc48be1fe46ccc037",
+      "coglet": "coglet:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "step": 1,
+      "logical_time": 1,
+      "status": "committed",
+      "output_hash": "7dc86384a99c60ba84429a060f27157045bead0d58eed7cbe39ceffeefe31ed0",
+      "record_hash": "a4de899a0d0f2a4ba288b653ca53861eef4e5754fee412c7544a6af9b3e7b736",
+      "events": [
+        {
+          "correlation_id": "11111111111111111111111111111111",
+          "kind": "runtime.manage_step",
+          "logical_time": 1,
+          "payload": {},
+          "seq": 1,
+          "source": "coglet:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        }
+      ],
+      "engine": {
+        "build": "0e47872fb4e57833dbeccf7c312a406fa2dac2bc+cumulative-v1",
+        "policy": "wamr-2.4.3-fast-cumulative-v1"
+      },
+      "output_files": {
+        "/data/inbox.jsonl": ""
+      }
+    }
+  ]
+}

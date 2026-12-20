@@ -1,0 +1,4 @@
+{"candidates":["a","b"],"case_id":"route-1","choice":"a","correct":"a","order":"forward"}
+{"candidates":["b","a"],"case_id":"route-1","choice":"b","correct":"a","order":"reverse"}
+{"candidates":["a","b"],"case_id":"route-2","choice":"a","correct":"a","order":"forward"}
+{"candidates":["b","a"],"case_id":"route-2","choice":"a","correct":"a","order":"reverse"}
