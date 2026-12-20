@@ -12,6 +12,7 @@ use std::{
 };
 
 const MAX_TRANSACTION: usize = 64 * 1024 * 1024;
+mod commit;
 #[cfg(test)]
 #[path = "phase_wal_tests.rs"]
 mod phase_tests;
@@ -19,7 +20,6 @@ mod phase_tests;
 pub(crate) mod records;
 #[path = "journal_snapshot.rs"]
 mod snapshot;
-mod commit;
 #[cfg(test)]
 #[path = "journal_staged_tests.rs"]
 mod staged_tests;
