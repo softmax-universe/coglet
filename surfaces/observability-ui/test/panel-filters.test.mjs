@@ -151,27 +151,27 @@ test('events: filter pills are All/Signals/Exceptions/Patches and All shows ever
   assert.deepEqual(pillLabels, ['All', 'Signals', 'Exceptions', 'Patches']);
   assert.deepEqual(eventTypes(h), ['sig', 'pol', 'life', 'exc', 'pat']);
   assert.equal(eventsHeader(h), 'Events (5)');
-  assert.ok(h.button('All').classList.contains('active'));
+  assert.ok(h.pill('All').classList.contains('active'));
 });
 
 test('events: Signals pill admits signal, policy and lifecycle kinds', () => {
   const h = setup({ events: allKinds });
-  h.button('Signals').click();
+  h.pill('Signals').click();
   assert.deepEqual(eventTypes(h), ['sig', 'pol', 'life']);
   assert.equal(eventsHeader(h), 'Events (3)');
-  assert.ok(h.button('Signals').classList.contains('active'));
-  assert.ok(!h.button('All').classList.contains('active'));
+  assert.ok(h.pill('Signals').classList.contains('active'));
+  assert.ok(!h.pill('All').classList.contains('active'));
 });
 
 test('events: Exceptions and Patches pills are exact-kind matches', () => {
   const h = setup({ events: allKinds });
-  h.button('Exceptions').click();
+  h.pill('Exceptions').click();
   assert.deepEqual(eventTypes(h), ['exc']);
   assert.equal(eventsHeader(h), 'Events (1)');
-  h.button('Patches').click();
+  h.pill('Patches').click();
   assert.deepEqual(eventTypes(h), ['pat']);
   assert.equal(eventsHeader(h), 'Events (1)');
-  h.button('All').click();
+  h.pill('All').click();
   assert.equal(eventRows(h).length, 5);
 });
 
@@ -201,7 +201,7 @@ test('events: time-range buttons cut events by ageMin (boundary included, +1 exc
 
 test('events: range cut-off and kind filter AND together', () => {
   const h = setup({ events: [ev('old-exc', 'exception', 90), ev('new-exc', 'exception', 2), ev('new-sig', 'signal', 2)] });
-  h.button('Exceptions').click();
+  h.pill('Exceptions').click();
   assert.deepEqual(eventTypes(h), ['new-exc']);
   h.buttons().find(b => b.dataset.range === '6h').click();
   assert.deepEqual(eventTypes(h), ['old-exc', 'new-exc']);
@@ -209,7 +209,7 @@ test('events: range cut-off and kind filter AND together', () => {
 
 test('events: empty result shows "No matching events." with a zero count', () => {
   const h = setup({ events: [ev('sig', 'signal', 1)] });
-  h.button('Patches').click();
+  h.pill('Patches').click();
   assert.equal(eventsHeader(h), 'Events (0)');
   assert.equal(eventRows(h).length, 0);
   assert.equal(h.section('Events').querySelector('.obs-empty').textContent, 'No matching events.');
@@ -227,9 +227,9 @@ test('events: unknown ev.kind renders badge class "signal" but keeps its label',
   assert.equal(badges[1].className, 'ev-badge exception');
   // Pin current behavior: an unknown kind is styled as a signal but is NOT admitted by the
   // Signals pill (which only matches signal/policy/lifecycle) -- and not by Exceptions either.
-  h.button('Signals').click();
+  h.pill('Signals').click();
   assert.deepEqual(eventTypes(h), []);
-  h.button('All').click();
+  h.pill('All').click();
   assert.deepEqual(eventTypes(h), ['weird', 'exc']);
 });
 
@@ -323,7 +323,7 @@ test('logs: state.logQuery and WARN-only survive a rerender (input value restore
   assert.equal(logRows(h).length, 2);
   assert.ok(h.button('WARN only').classList.contains('active'));
   // Switching time range / event filter also rerenders; query still applies.
-  h.button('Patches').click();
+  h.pill('Patches').click();
   assert.equal(logInput(h).value, 'worker');
   assert.equal(logRows(h).length, 2);
 });
