@@ -51,7 +51,11 @@ impl StateStore for DurableStore {
     fn records(&self) -> &[Value] {
         DurableStore::records(self)
     }
-    fn export_journal(&self, mut output: &mut dyn Write) -> Result<()> {
-        DurableStore::export_journal(self, &mut output)
+    fn export_journal(&self, output: &mut dyn Write) -> Result<()> {
+        DurableStore::export_journal(self, output)
     }
 }
+
+#[cfg(test)]
+#[path = "state_store_tests.rs"]
+mod tests;
