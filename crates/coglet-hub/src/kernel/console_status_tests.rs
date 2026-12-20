@@ -121,8 +121,11 @@ impl Rig {
         export["targets"][0].clone()
     }
 }
+/// Schema-valid hub-status (`hub.health` is validated as `hub-request`):
+/// `live_tree` is a 64-hex tree hash (or null) and `error` is required.
+const TREE: &str = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
 fn running(target: &str, step: u64, generation: u64, pending: u64) -> Value {
-    json!({"coglet":target,"status":{"state":"running","step":step,"live_tree":true,"generation":generation,"pending":pending}})
+    json!({"coglet":target,"status":{"state":"running","step":step,"live_tree":TREE,"generation":generation,"pending":pending,"error":null}})
 }
 
 #[tokio::test]
