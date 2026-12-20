@@ -96,7 +96,12 @@ fn hosted_refuses_non_catalog_and_reserved_events_without_state_change() {
         bad.push(("direction", wrong));
     }
     // Reserved runtime / receipt / private-store namespaces.
-    for kind in ["runtime.inbox", "action.outcome", "llm.reply", "mail.snapshot"] {
+    for kind in [
+        "runtime.inbox",
+        "action.outcome",
+        "llm.reply",
+        "mail.snapshot",
+    ] {
         let mut reserved = observation(1);
         reserved["kind"] = json!(kind);
         bad.push(("reserved", reserved));
@@ -135,7 +140,10 @@ fn hosted_refuses_catalogless_service_and_unsubscribed_kinds() {
     // A default service has no extensions: nothing is hosted-deliverable.
     let mut bare = RuntimeService::open(&dir.path().join("bare"), &setup(), 128).unwrap();
     let err = bare.deliver_event(&observation(1)).unwrap_err();
-    assert!(err.contains("not in the trusted extension catalog"), "{err}");
+    assert!(
+        err.contains("not in the trusted extension catalog"),
+        "{err}"
+    );
     assert_eq!(bare.queued(), 0);
     // A catalog event the manifest did not subscribe to is refused too.
     let mut s = setup();
@@ -152,10 +160,19 @@ fn hosted_step_refuses_widened_grants_and_foreign_queued_events() {
     let dir = tempfile::tempdir().unwrap();
     let mut service = open(&dir.path().join("wal"));
     // A grant naming a built-in the manifest never required is a widening.
-    let err = drive(&mut service, "game.move", json!(["game.move", "motor.move"])).unwrap_err();
+    let err = drive(
+        &mut service,
+        "game.move",
+        json!(["game.move", "motor.move"]),
+    )
+    .unwrap_err();
     assert!(err.contains("outside the manifest and catalog"), "{err}");
     assert!(service.state.runtime.unresolved_attempt.is_none());
-    assert_eq!(service.queued(), 1, "refused step must not consume the event");
+    assert_eq!(
+        service.queued(),
+        1,
+        "refused step must not consume the event"
+    );
     // A non-catalog event that reached the router by the generic path is
     // refused before any guest entry.
     let dir = tempfile::tempdir().unwrap();
@@ -206,7 +223,10 @@ fn hosted_dispatch_outcome_round_trip() {
     // The valid outcome is staged as the ordinary inbox terminal + wake.
     let ok = json!({"id":ACTION,"correlation_id":ACTION,"status":"succeeded","result":{}});
     assert!(service.deliver_outcome(&ok, 2003).unwrap());
-    assert!(!service.deliver_outcome(&ok, 2004).unwrap(), "idempotent retry");
+    assert!(
+        !service.deliver_outcome(&ok, 2004).unwrap(),
+        "idempotent retry"
+    );
     let other = json!({"id":ACTION,"correlation_id":ACTION,"status":"failed",
         "error":{"code":"unavailable","message":"x","retryable":false}});
     assert!(

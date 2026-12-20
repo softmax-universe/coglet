@@ -97,7 +97,8 @@ impl RuntimeService {
                 "permission_denied: coglet is not subscribed to {kind}"
             ));
         }
-        self.catalog.check(kind, "event", false, &event["payload"])?;
+        self.catalog
+            .check(kind, "event", false, &event["payload"])?;
         if crate::cbor(&event["payload"])?.len() > 262_144 {
             return Err("event payload exceeds encoded byte limit".into());
         }
@@ -207,7 +208,11 @@ impl RuntimeService {
                 self.reject_action(&action, now, "deadline_exceeded")?;
                 continue;
             }
-            if self.catalog.check(&op, "action", false, &action["args"]).is_err() {
+            if self
+                .catalog
+                .check(&op, "action", false, &action["args"])
+                .is_err()
+            {
                 self.reject_action(&action, now, "invalid_argument")?;
                 continue;
             }
@@ -252,8 +257,12 @@ impl RuntimeService {
     /// retry is `Ok(false)`; a differing second outcome is a conflict.
     pub fn deliver_outcome(&mut self, outcome: &Value, now: u64) -> Result<bool> {
         let now = now.max(self.state.runtime.time);
-        self.contract_profile().validate("action-outcome", outcome)?;
-        let id = outcome["id"].as_str().ok_or("missing action ID")?.to_owned();
+        self.contract_profile()
+            .validate("action-outcome", outcome)?;
+        let id = outcome["id"]
+            .as_str()
+            .ok_or("missing action ID")?
+            .to_owned();
         if self.state.runtime.unresolved_attempt.is_some() {
             return Err("terminal receipt deferred until attempt reconciliation".into());
         }
