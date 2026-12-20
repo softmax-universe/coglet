@@ -133,15 +133,16 @@ enum ConsoleSnapshotBuilder {
         return text
     }
 
-    private static func buildRuntimeChildren(runtime: RuntimeHost) -> [[String: Any]] {
-        if runtime.coglets.isEmpty {
+    static func buildRuntimeChildren(coglets: [InstalledCoglet], actions: [RuntimeAction],
+                                     state: RuntimeState, errorMessage: String?) -> [[String: Any]] {
+        if coglets.isEmpty {
             return [[
                 "id": "coglet.host",
                 "segment": "Host",
                 "label": "Runtime Host",
                 "kind": "coglet",
-                "status": mapRuntimeState(runtime.state),
-                "subtitle": runtime.errorMessage ?? "state: \(runtime.state.rawValue)",
+                "status": mapRuntimeState(state),
+                "subtitle": errorMessage ?? "state: \(state.rawValue)",
                 "description": "Local cogletd runtime supervisor (no coglets currently loaded).",
             ]]
         }
