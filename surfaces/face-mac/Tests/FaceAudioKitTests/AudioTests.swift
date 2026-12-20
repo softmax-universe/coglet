@@ -152,11 +152,17 @@ import Dispatch
         let format = try #require(AVAudioFormat(commonFormat: .pcmFormatFloat32,
                                                sampleRate: rate, channels: channels, interleaved: false))
         let engine = AVAudioEngine()
-        #expect(throws: FaceAudioError.aecUnavailable) {
+        #expect {
             try AudioOutputFormat.validate(format)
+        } throws: { error in
+            if case FaceAudioError.aecUnavailable = error { return true }
+            return false
         }
-        #expect(throws: FaceAudioError.aecUnavailable) {
+        #expect {
             try AudioOutputFormat.connect(format, in: engine)
+        } throws: { error in
+            if case FaceAudioError.aecUnavailable = error { return true }
+            return false
         }
         // A refusal happens before even accessing the mixer, let alone connect.
         #expect(!engine.attachedNodes.contains { $0 is AVAudioMixerNode })
