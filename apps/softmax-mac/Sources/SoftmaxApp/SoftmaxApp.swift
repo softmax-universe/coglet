@@ -530,7 +530,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                         throw AppSurfaceFailure.unsupported
                     }
                     self.model.onboardingStep = index
-                case "chat": self.showFace(); self.orbOverlay.showChat(voice: route == "voice")
+                case "chat":
+                    // Keep an `.orb` anchor: only summon the face when the orb is not the anchor.
+                    if !self.model.orbEnabled { self.showFace() }
+                    self.orbOverlay.showChat(voice: route == "voice", typing: route == "chat")
                 default:
                     guard self.appRoute(window) == route else { throw AppSurfaceFailure.unsupported }
                 }
