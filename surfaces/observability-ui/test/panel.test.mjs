@@ -1,0 +1,407 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+// ---- Minimal DOM stub (just enough surface for panel.mjs) -------------------
+
+class StubNode {
+  constructor(tag, ns = null) {
+    this.tagName = String(tag).toUpperCase();
+    this.localName = String(tag);
+    this.namespaceURI = ns;
+    this.children = [];
+    this.parentNode = null;
+    this.attrs = new Map();
+    this.listeners = new Map();
+    this._text = '';
+    this.hidden = false;
+    this.disabled = false;
+    this.value = '';
+    this.open = false;
+    this.className = '';
+    this.style = {};
+    this.dataset = {};
+    this.tabIndex = 0;
+    const self = this;
+    this.classList = {
+      toggle(name, force) {
+        const set = new Set(self.className.split(/\s+/).filter(Boolean));
+        const on = force === undefined ? !set.has(name) : !!force;
+        if (on) set.add(name); else set.delete(name);
+        self.className = [...set].join(' ');
+      },
+      contains: name => self.className.split(/\s+/).includes(name),
+    };
+  }
+  setAttribute(k, v) {
+    const s = String(v);
+    this.attrs.set(k, s);
+    if (k.startsWith('data-')) this.dataset[k.slice(5).replace(/-(\w)/g, (_, c) => c.toUpperCase())] = s;
+    if (k === 'value') this.value = s;
+    if (k === 'class') this.className = s;
+  }
+  getAttribute(k) { return this.attrs.has(k) ? this.attrs.get(k) : null; }
+  set textContent(t) { this.children = []; this._text = String(t); }
+  get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
+  append(...items) {
+    for (const it of items) {
+      const node = typeof it === 'string' ? new StubText(it) : it;
+      node.parentNode = this;
+      this.children.push(node);
+    }
+  }
+  appendChild(n) { this.append(n); return n; }
+  replaceChildren(...items) { this.children = []; this._text = ''; this.append(...items); }
+  remove() {
+    if (!this.parentNode) return;
+    this.parentNode.children = this.parentNode.children.filter(c => c !== this);
+    this.parentNode = null;
+  }
+  addEventListener(type, fn) {
+    if (!this.listeners.has(type)) this.listeners.set(type, []);
+    this.listeners.get(type).push(fn);
+  }
+  dispatch(type, event = {}) {
+    const e = { type, target: this, preventDefault() {}, ...event };
+    for (const fn of this.listeners.get(type) || []) fn(e);
+  }
+  click() { this.dispatch('click'); }
+  focus() { this.focused = true; }
+  *walk() {
+    yield this;
+    for (const c of this.children) if (c instanceof StubNode) yield* c.walk();
+  }
+  querySelector(sel) {
+    for (const n of this.walk()) if (n !== this && matches(n, sel)) return n;
+    return null;
+  }
+  querySelectorAll(sel) { return [...this.walk()].filter(n => n !== this && matches(n, sel)); }
+  getBoundingClientRect() { return { left: 0, width: 100, top: 0, height: 100 }; }
+}
+class StubText {
+  constructor(t) { this._text = String(t); this.parentNode = null; }
+  get textContent() { return this._text; }
+}
+function matches(n, sel) {
+  if (sel.startsWith('.')) return n.className.split(/\s+/).includes(sel.slice(1));
+  return n.localName === sel;
+}
+class StubDialog extends StubNode {
+  showModal() { this.open = true; this.showCount = (this.showCount || 0) + 1; }
+  close() { this.open = false; this.closeCount = (this.closeCount || 0) + 1; }
+}
+
+globalThis.document = {
+  createElement: tag => (tag === 'dialog' ? new StubDialog(tag) : new StubNode(tag)),
+  createElementNS: (ns, tag) => new StubNode(tag, ns),
+  createTextNode: t => new StubText(t),
+};
+
+const { createPanel, renderDescriptors } = await import('../panel.mjs');
+
+// ---- Helpers ----------------------------------------------------------------
+
+function makeNode(i, over = {}) {
+  return {
+    id: `n${i}`, address: `root.coglet${i}`, label: `Coglet ${i}`, description: `desc ${i}`,
+    kind: 'coglet', status: 'ok', sessions: [], parentId: null,
+    telemetry: { metrics: [], events: [], logs: [], patches: [], memories: [] },
+    ioContract: null,
+    ...over,
+  };
+}
+function makeModel(nodes) {
+  return { scope: 'test', nodes: new Map(nodes.map(n => [n.id, n])), edges: [] };
+}
+function makePanel(nodes) {
+  const root = new StubNode('div');
+  root.id = 'root';
+  const calls = { focus: [], clear: 0 };
+  const callbacks = {
+    onClearSelection: () => { calls.clear++; },
+    onZoomToNode() {}, onSelectSingle() {}, onToggleMulti() {},
+    onFocusAndSelect: id => calls.focus.push(id),
+  };
+  const panel = createPanel(root, callbacks);
+  const dlg = root.querySelector('dialog');
+  const input = dlg.querySelector('input');
+  const results = dlg.querySelector('.obs-search-results');
+  const model = makeModel(nodes);
+  const items = () => results.querySelectorAll('.obs-search-item');
+  const type = value => { input.value = value; input.dispatch('input'); };
+  return { root, panel, dlg, input, results, model, calls, items, type };
+}
+const labelsOf = items => items.map(b => b.children[0].textContent);
+
+// ---- Search -----------------------------------------------------------------
+
+test('openSearch shows the dialog, clears the input and lists all nodes', () => {
+  const h = makePanel([makeNode(1), makeNode(2), makeNode(3)]);
+  h.input.value = 'stale';
+  h.panel.openSearch(h.model);
+  assert.equal(h.dlg.open, true);
+  assert.equal(h.input.value, '');
+  assert.equal(h.input.focused, true);
+  assert.deepEqual(labelsOf(h.items()), ['Coglet 1', 'Coglet 2', 'Coglet 3']);
+  // Each row shows label + address
+  assert.equal(h.items()[0].children[1].textContent, 'root.coglet1');
+});
+
+test('openSearch does not re-show an already open dialog', () => {
+  const h = makePanel([makeNode(1)]);
+  h.panel.openSearch(h.model);
+  h.panel.openSearch(h.model);
+  assert.equal(h.dlg.showCount, 1);
+});
+
+test('search matches address, label and description case-insensitively', () => {
+  const h = makePanel([
+    makeNode(1, { address: 'Alpha.Router', label: 'Dispatcher', description: 'routes things' }),
+    makeNode(2, { address: 'beta.worker', label: 'Crunch', description: 'Heavy LIFTING' }),
+    makeNode(3, { address: 'gamma.misc', label: 'WIDGET', description: 'nothing' }),
+  ]);
+  h.panel.openSearch(h.model);
+
+  h.type('ALPHA.router');
+  assert.deepEqual(labelsOf(h.items()), ['Dispatcher']);
+
+  h.type('crunch');
+  assert.deepEqual(labelsOf(h.items()), ['Crunch']);
+
+  h.type('widget');
+  assert.deepEqual(labelsOf(h.items()), ['WIDGET']);
+
+  h.type('heavy lifting');
+  assert.deepEqual(labelsOf(h.items()), ['Crunch']);
+
+  h.type('no-such-thing');
+  assert.equal(h.items().length, 0);
+});
+
+test('search trims the query and treats whitespace-only as match-all', () => {
+  const h = makePanel([makeNode(1), makeNode(2)]);
+  h.panel.openSearch(h.model);
+  h.type('   coglet2  ');
+  assert.deepEqual(labelsOf(h.items()), ['Coglet 2']);
+  h.type('   ');
+  assert.equal(h.items().length, 2);
+});
+
+test('search results are capped at 20', () => {
+  const nodes = Array.from({ length: 35 }, (_, i) => makeNode(i + 1));
+  const h = makePanel(nodes);
+  h.panel.openSearch(h.model);
+  assert.equal(h.items().length, 20);
+  assert.equal(h.items()[19].children[0].textContent, 'Coglet 20');
+  h.type('coglet');
+  assert.equal(h.items().length, 20);
+  // Filtered set smaller than the cap is not padded
+  h.type('coglet3');
+  assert.deepEqual(labelsOf(h.items()), ['Coglet 3', 'Coglet 30', 'Coglet 31', 'Coglet 32', 'Coglet 33', 'Coglet 34', 'Coglet 35']);
+});
+
+test('Enter activates the first hit: closes dialog and calls onFocusAndSelect', () => {
+  const h = makePanel([makeNode(1), makeNode(2), makeNode(3)]);
+  h.panel.openSearch(h.model);
+  h.type('coglet2');
+  h.input.dispatch('keydown', { key: 'Enter' });
+  assert.deepEqual(h.calls.focus, ['n2']);
+  assert.equal(h.dlg.open, false);
+});
+
+test('Enter picks the first of multiple hits; other keys do nothing', () => {
+  const h = makePanel([makeNode(1), makeNode(2), makeNode(3)]);
+  h.panel.openSearch(h.model);
+  h.input.dispatch('keydown', { key: 'ArrowDown' });
+  h.input.dispatch('keydown', { key: 'a' });
+  assert.deepEqual(h.calls.focus, []);
+  assert.equal(h.dlg.open, true);
+  h.input.dispatch('keydown', { key: 'Enter' });
+  assert.deepEqual(h.calls.focus, ['n1']);
+});
+
+test('Enter with no results is a no-op', () => {
+  const h = makePanel([makeNode(1)]);
+  h.panel.openSearch(h.model);
+  h.type('zzz');
+  h.input.dispatch('keydown', { key: 'Enter' });
+  assert.deepEqual(h.calls.focus, []);
+  assert.equal(h.dlg.open, true);
+});
+
+test('clicking a result closes the dialog and calls onFocusAndSelect with that id', () => {
+  const h = makePanel([makeNode(1), makeNode(2), makeNode(3)]);
+  h.panel.openSearch(h.model);
+  h.items()[2].click();
+  assert.deepEqual(h.calls.focus, ['n3']);
+  assert.equal(h.dlg.open, false);
+  assert.equal(h.dlg.closeCount, 1);
+});
+
+test('closeSearch closes only an open dialog', () => {
+  const h = makePanel([makeNode(1)]);
+  h.panel.closeSearch();
+  assert.equal(h.dlg.closeCount, undefined);
+  h.panel.openSearch(h.model);
+  h.panel.closeSearch();
+  assert.equal(h.dlg.open, false);
+  assert.equal(h.dlg.closeCount, 1);
+});
+
+test('reopening search resets the previous query and results', () => {
+  const h = makePanel([makeNode(1), makeNode(2)]);
+  h.panel.openSearch(h.model);
+  h.type('coglet1');
+  assert.equal(h.items().length, 1);
+  h.panel.closeSearch();
+  h.panel.openSearch(h.model);
+  assert.equal(h.input.value, '');
+  assert.equal(h.items().length, 2);
+});
+
+test('typing before any model is supplied renders no results', () => {
+  const h = makePanel([makeNode(1)]);
+  h.type('coglet');
+  assert.equal(h.items().length, 0);
+});
+
+// ---- Sparkline / interactive graph path building ----------------------------
+
+const svgIn = (node, cls) => [...node.walk()].find(n => n.localName === 'svg' && (!cls || n.className === cls || n.getAttribute('class') === cls));
+const pathD = svg => svg.querySelector('path')?.getAttribute('d');
+
+function sparkFromDescriptor(values) {
+  const wrap = renderDescriptors([{ type: 'sparkline', values, color: '#112233' }], makeNode(1));
+  return svgIn(wrap, 'spark');
+}
+
+test('sparkline: fewer than 2 finite points yields an empty svg (no path)', () => {
+  for (const values of [[], [5], [null, 5, null], [NaN, Infinity, 7], ['a', 'b']]) {
+    const svg = sparkFromDescriptor(values);
+    assert.ok(svg, `svg rendered for ${JSON.stringify(values)}`);
+    assert.equal(svg.getAttribute('viewBox'), '0 0 120 26');
+    assert.equal(svg.querySelector('path'), null, `no path for ${JSON.stringify(values)}`);
+  }
+});
+
+test('sparkline: contiguous points make one M followed by L segments', () => {
+  const svg = sparkFromDescriptor([0, 5, 10]);
+  const d = pathD(svg);
+  // x spans 1..119; y: lo -> 24, hi -> 4
+  assert.equal(d, 'M1.0 24.0L60.0 14.0L119.0 4.0');
+  assert.equal(svg.querySelector('path').getAttribute('stroke'), '#112233');
+  assert.equal(svg.querySelector('path').getAttribute('fill'), 'none');
+});
+
+test('sparkline: null gaps break the path with a new M', () => {
+  const svg = sparkFromDescriptor([0, 10, null, 0, 10]);
+  const d = pathD(svg);
+  const cmds = d.match(/[ML]/g);
+  assert.deepEqual(cmds, ['M', 'L', 'M', 'L']);
+  assert.equal(d, 'M1.0 24.0L30.5 4.0M89.5 24.0L119.0 4.0');
+});
+
+test('sparkline: leading and trailing nulls do not emit stray commands', () => {
+  const d = pathD(sparkFromDescriptor([null, 1, 2, null]));
+  assert.deepEqual(d.match(/[ML]/g), ['M', 'L']);
+  assert.ok(d.startsWith('M'));
+});
+
+test('sparkline: a gap between isolated points yields two M and no L', () => {
+  const d = pathD(sparkFromDescriptor([1, null, 3]));
+  assert.deepEqual(d.match(/[ML]/g), ['M', 'M']);
+});
+
+test('sparkline: flat series uses span fallback of 1 (no NaN, constant y)', () => {
+  const d = pathD(sparkFromDescriptor([7, 7, 7]));
+  assert.ok(!d.includes('NaN'));
+  assert.equal(d, 'M1.0 24.0L60.0 24.0L119.0 24.0');
+});
+
+// Metric helpers to drive the panel's sparkline grid and the interactive graph
+function metric(key, pts, over = {}) {
+  return { key, label: `${key} label`, shortLabel: key, unit: '', color: '#abcdef', windows: { '1h': pts.map((v, i) => ({ t: `t${i}`, v })) }, ...over };
+}
+function renderWithMetrics(metrics) {
+  const h = makePanel([makeNode(1, { telemetry: { metrics, events: [], logs: [], patches: [], memories: [] } })]);
+  h.panel.render(h.model, new Set(['n1']));
+  return h;
+}
+const modeBtn = (h, mode) => h.root.querySelectorAll('button').find(b => b.dataset.mview === mode);
+
+test('panel sparkline grid builds one svg per metric card from the selected range', () => {
+  const h = renderWithMetrics([metric('a', [0, 5, 10]), metric('b', [1])]);
+  const cards = h.root.querySelectorAll('.metric-card');
+  assert.equal(cards.length, 2);
+  const svgA = cards[0].querySelector('svg');
+  const svgB = cards[1].querySelector('svg');
+  assert.equal(pathD(svgA), 'M1.0 24.0L60.0 14.0L119.0 4.0');
+  assert.equal(svgB.querySelector('path'), null); // single point -> empty svg
+});
+
+function graphSvg(h) {
+  return h.root.querySelector('.graph-svg-wrap').querySelector('svg');
+}
+
+test('interactive graph: <2 finite points yields an empty svg with no path or crosshair', () => {
+  for (const vals of [[], [3], [null, 3, null]]) {
+    const h = renderWithMetrics([metric('a', vals)]);
+    modeBtn(h, 'graph').click();
+    const svg = graphSvg(h);
+    assert.equal(svg.getAttribute('viewBox'), '0 0 340 132');
+    assert.equal(svg.querySelector('path'), null);
+    assert.equal(svg.querySelector('line'), null);
+    assert.equal(svg.querySelector('circle'), null);
+    assert.equal(svg.listeners.size, 0);
+  }
+});
+
+test('interactive graph: contiguous series builds M then L with graph geometry', () => {
+  const h = renderWithMetrics([metric('a', [0, 5, 10])]);
+  modeBtn(h, 'graph').click();
+  const svg = graphSvg(h);
+  // x: 12..328, y: 116 (lo) .. 20 (hi)
+  assert.equal(pathD(svg), 'M12.0 116.0L170.0 68.0L328.0 20.0');
+  assert.equal(svg.querySelector('path').getAttribute('stroke'), '#abcdef');
+});
+
+test('interactive graph: null gaps break the path with M', () => {
+  const h = renderWithMetrics([metric('a', [0, 10, null, 0, 10])]);
+  modeBtn(h, 'graph').click();
+  const d = pathD(graphSvg(h));
+  assert.deepEqual(d.match(/[ML]/g), ['M', 'L', 'M', 'L']);
+  assert.ok(!d.includes('NaN'));
+});
+
+test('interactive graph: flat series uses span fallback of 1', () => {
+  const h = renderWithMetrics([metric('a', [4, 4, 4])]);
+  modeBtn(h, 'graph').click();
+  const d = pathD(graphSvg(h));
+  assert.equal(d, 'M12.0 116.0L170.0 116.0L328.0 116.0');
+});
+
+test('interactive graph: hover reports the point, null gap hides crosshair, leave restores latest', () => {
+  const h = renderWithMetrics([metric('a', [0, null, 10])]);
+  modeBtn(h, 'graph').click();
+  const svg = graphSvg(h);
+  const readout = h.root.querySelector('.graph-readout');
+  const rVal = readout.children[1];
+  assert.equal(rVal.textContent, '10'); // latest finite sample
+  const cross = svg.querySelector('line'), dot = svg.querySelector('circle');
+  assert.equal(cross.getAttribute('display'), 'none');
+
+  svg.dispatch('pointermove', { clientX: 100 }); // idx 2 -> last point
+  assert.equal(rVal.textContent, 't2 · 10');
+  assert.equal(cross.getAttribute('display'), '');
+  assert.equal(dot.getAttribute('cx'), '328');
+
+  svg.dispatch('pointermove', { clientX: 50 }); // idx 1 -> null gap
+  assert.equal(cross.getAttribute('display'), 'none');
+  assert.equal(dot.getAttribute('display'), 'none');
+  assert.equal(rVal.textContent, '10');
+
+  svg.dispatch('pointermove', { clientX: 0 });
+  assert.equal(rVal.textContent, 't0 · 0');
+  svg.dispatch('pointerleave');
+  assert.equal(cross.getAttribute('display'), 'none');
+  assert.equal(rVal.textContent, '10');
+});
