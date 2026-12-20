@@ -427,7 +427,8 @@ test('a runtime `location` container is retained by the model and dragging it ca
   // Same-scope refresh preserves the manual offset; a new producer session (scope) clears it.
   const moved = tf(DEV_A_ID);
   env.ui.update(liveSnapshot());
-  assert.equal(tf(DEV_A_ID) !== undefined && reset.hidden, false, 'offset kept on same-scope update');
+  assert.equal(tf(DEV_A_ID), moved, 'manual offset kept on same-scope update');
+  assert.equal(reset.hidden, false);
   env.ui.update(liveSnapshot({ session: 'ff'.repeat(32) }));
   assert.equal(reset.hidden, true, 'new session clears layout offsets');
   assert.equal(tf(DEV_A_ID), before.dev);
