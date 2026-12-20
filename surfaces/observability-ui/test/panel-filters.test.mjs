@@ -125,6 +125,8 @@ function setup(telemetry) {
   h.rerender = () => panel.render(model, new Set(['n1']));
   h.buttons = () => root.querySelectorAll('button');
   h.button = label => h.buttons().find(b => b.textContent === label);
+  // The inspector tab bar also has a "Patches" button, so event pills are looked up inside the Events section.
+  h.pill = label => h.section('Events').querySelectorAll('button').find(b => b.textContent === label);
   h.section = title => root.querySelectorAll('section').find(s => s.querySelector('h3')?.textContent.startsWith(title));
   return h;
 }
