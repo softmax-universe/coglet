@@ -181,6 +181,16 @@ impl RuntimeService {
     /// Return every newly committed action the host must perform, in call
     /// order, persisting each dispatch BEFORE returning it.
     ///
+    /// Lifecycle: requires a healthy store, running (not stopped) managed
+    /// state, no pending code application, no unjoined Work and no unresolved
+    /// attempt. A *paused* runtime still has its already-committed actions
+    /// persisted and returned (the host performs them); only `deliver_event`,
+    /// `step_hosted` and `deliver_outcome` refuse while paused.
+    ///
+    /// Source sequence: `deliver_outcome` derives its event `seq` from the same
+    /// hosted-source high-water mark that `deliver_event` callers advance, so a
+    /// host must supply event `seq` values above any outcome-consumed value.
+    ///
     /// Only catalog `action` operations are dispatched. A committed action for
     /// any other capability is refused explicitly: it is rejected back to the
     /// guest as `runtime.action_rejected` (code `permission_denied`) in the
