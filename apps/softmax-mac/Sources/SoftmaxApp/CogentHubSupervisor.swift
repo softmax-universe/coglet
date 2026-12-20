@@ -109,9 +109,13 @@ import SoftmaxCore
                   guard address.hasPrefix("127.0.0.1:"), let port = UInt16(address.dropFirst(10)) else { return false }
                   return port > 0
               }),
-              let invites = object["invites"] as? [String: String], let invite = invites[device], HubPairing.isHex(invite)
+              let invites = object["invites"] as? [String: String]
         else { throw HubError.unavailable }
-        let envelope: [String: Any] = ["name": "This Mac", "hub": hub, "addresses": addresses, "invite": invite, "device": device]
+        // The hub omits invitations for devices already enrolled in its database.
+        let invite = invites[device]
+        guard invite.map(HubPairing.isHex) ?? true else { throw HubError.unavailable }
+        var envelope: [String: Any] = ["name": "This Mac", "hub": hub, "addresses": addresses, "device": device]
+        if let invite { envelope["invite"] = invite }
         return try HubPairing.parse(String(decoding: JSONSerialization.data(withJSONObject: envelope), as: UTF8.self))
     }
     private func exited(_ current: UInt64) {

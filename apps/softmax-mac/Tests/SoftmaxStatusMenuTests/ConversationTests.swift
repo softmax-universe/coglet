@@ -31,6 +31,38 @@ private final class ConversationTestLink: ConversationHubLink {
 
 final class ConversationTests: XCTestCase {
     @MainActor
+    func testBundledHubBootstrapAcceptsFirstLaunchAndEnrolledRestart() throws {
+        let device = String(repeating: "b", count: 64)
+        let hub = String(repeating: "a", count: 64)
+        let invite = String(repeating: "c", count: 64)
+        for invites in [[device: invite], [:]] {
+            let data = try JSONSerialization.data(withJSONObject: [
+                "hub": hub, "direct_addresses": ["127.0.0.1:4242"], "invites": invites
+            ])
+            let pairing = try CogentHubSupervisor.bootstrap(data, device: device)
+            XCTAssertEqual(pairing.name, "This Mac")
+            XCTAssertEqual(pairing.hub, hub)
+            XCTAssertEqual(pairing.addresses, ["127.0.0.1:4242"])
+            XCTAssertEqual(pairing.device, device)
+            XCTAssertEqual(pairing.invite, invites[device])
+        }
+    }
+
+    @MainActor
+    func testBundledHubBootstrapRejectsMalformedInvitation() throws {
+        let device = String(repeating: "b", count: 64)
+        for invite in ["", "not-hex", String(repeating: "g", count: 64), String(repeating: "c", count: 63)] {
+            let data = try JSONSerialization.data(withJSONObject: [
+                "hub": String(repeating: "a", count: 64),
+                "direct_addresses": ["127.0.0.1:4242"], "invites": [device: invite]
+            ])
+            XCTAssertThrowsError(try CogentHubSupervisor.bootstrap(data, device: device)) { error in
+                XCTAssertEqual(error as? HubError, .unavailable)
+            }
+        }
+    }
+
+    @MainActor
     func testDraftReturnUsesNativeCommandAndUpdatesBinding() {
         var text = "Hello Cogent"
         var focused = false
