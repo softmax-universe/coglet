@@ -273,8 +273,7 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
         observation = nil
         guard let closing = notification.object as? NSWindow, closing === window else { return }
         SoftmaxWindowExclusionRegistry.shared.unregister(closing)
-        // In-flight operator work stays host-owned; a closed Console cannot start more.
-        webView?.configuration.userContentController.removeScriptMessageHandler(forName: ConsoleOperatorBridge.handlerName, contentWorld: .page)
+
         Task { @MainActor [weak self, weak closing] in
             guard let closing, !closing.isVisible else { return }
             self?.onVisibilityChanged()
