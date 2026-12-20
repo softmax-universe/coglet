@@ -44,7 +44,8 @@ function stubElement(tag = 'div') {
 
 function walk(el, fn) { fn(el); for (const c of el.children ?? []) if (c && typeof c === 'object') walk(c, fn); }
 
-// Installs the globals app.js touches and returns handles to drive them.
+// Installs the globals app.js touches and returns handles to drive them. Globals are
+// not restored: node --test runs each test file in its own process.
 function install({hash = '#live=tok'} = {}) {
   const els = new Map(), timers = [], fetches = [];
   let now = 0;
