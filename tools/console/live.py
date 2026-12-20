@@ -42,7 +42,7 @@ class LiveExport:
             raise ValueError('Invalid router identity/target bound')
         if not isinstance(value.get('session'), str) or not ID.fullmatch(value['session']):
             raise ValueError('Invalid producer session')
-        nodes: list[dict] = [dict(id='world', kind='world', label='Live router', children=[], position=dict(x=0,y=0))]
+        nodes = [dict(id='world', kind='world', label='Live router', children=[], position=dict(x=0,y=0))]
         devices, seen, events = {}, set(), []
         for target in targets:
             coglet, device = target.get('coglet'), target.get('device')
@@ -75,8 +75,7 @@ class LiveExport:
         identities = {n['id'] for n in nodes}
         edges = [dict(id=f'flow-{i}',source=s,target=t,flow='idle',label='Observed router delivery')
                  for i,(s,t) in enumerate(sorted({(e['source'],e['target']) for e in events if e['source'] in identities}))]
-        traffic = [n['id'] for n in nodes if n['kind'] in ('surface','coglet')]
-        nodes.append(dict(id='traffic',kind='assembly',label='Observed traffic',children=traffic,position=dict(x=30,y=320)))
+        nodes.append(dict(id='traffic',kind='assembly',label='Observed traffic',children=[n['id'] for n in nodes if n['kind'] in ('surface','coglet')],position=dict(x=30,y=320)))
         nodes[0]['children'].append('traffic')
         topology = dict(schemaVersion=1,title='Console · live router '+hub[:12],root='world',nodes=nodes,edges=edges,presence=presence,layout={'regions':[dict(id='live-world',node='world',x=30,y=40),dict(id='live-traffic',node='traffic',x=790,y=40)]+[dict(id='live-'+str(i),node='runtime:'+device,x=30+760*i,y=570) for device,i in devices.items()]})
         return dict(topology=topology,events=events,session=value['session'],hub=hub,published_at=value['published_at'],presence_revision=str(p.get('revision')) if presence['known'] else None)
