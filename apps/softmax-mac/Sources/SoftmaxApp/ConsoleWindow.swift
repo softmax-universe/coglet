@@ -50,7 +50,20 @@ private final class ConsoleSchemeHandler: NSObject, WKURLSchemeHandler {
 
     private static let hostMJS = """
     import { createObservabilityUI } from './index.mjs';
-    const ui = createObservabilityUI(document.getElementById('app'), { brand: 'Softmax' });
+    // Operator callbacks exist only when the host bridge is present. Every request is
+    // re-validated natively; the page never learns why a request was refused.
+    const bridge = window.webkit?.messageHandlers?.softmaxOperator;
+    const post = async (message) => {
+      let result;
+      try { result = await bridge.postMessage(message); } catch { throw new Error('operator request failed'); }
+      if (result !== 'ok') throw new Error('operator request failed');
+    };
+    const options = { brand: 'Softmax', allowFreeformEvents: false };
+    if (bridge) {
+      options.onSendEvent = (address, eventType, payload) => post({ kind: 'sendEvent', address, eventType, payload });
+      options.onJoinSession = (address, sessionId) => post({ kind: 'joinSession', address, sessionId });
+    }
+    const ui = createObservabilityUI(document.getElementById('app'), options);
     let importedMode = false;
     let lastLive = null;
     const importBtn = document.getElementById('import-btn');
