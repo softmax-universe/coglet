@@ -9,6 +9,103 @@ use iroh::SecretKey;
 use std::sync::Arc;
 
 #[tokio::test]
+async fn craftmax_routes_to_minecraft_while_softmax_face_preserves_focus() {
+    let excluded = [
+        "com.softmax.app",
+        "com.softmax.app.proof",
+        "COM.SOFTMAX.APP",
+        "COM.SOFTMAX.APP.PROOF",
+        "com.softmax.app.helper.nested",
+    ];
+    for bundle in excluded {
+        assert!(
+            !MatchRule {
+                app_bundle_id: bundle.into()
+            }
+            .valid(),
+            "{bundle}"
+        );
+    }
+    for bundle in ["com.softmax.craftmax.workspace", "com.softmax.application"] {
+        assert!(
+            MatchRule {
+                app_bundle_id: bundle.into()
+            }
+            .valid(),
+            "{bundle}"
+        );
+    }
+
+    let root = tempfile::tempdir().unwrap();
+    let host = SecretKey::generate().public();
+    let sample = clock::resume(root.path()).unwrap();
+    let kernel =
+        Kernel::open_with_presence_clock(root.path(), host, Arc::new(|| Some(1)), sample.clone())
+            .unwrap();
+    let backend = AppPresenceBackend::new(
+        kernel,
+        &format!("coglet:{}", SecretKey::generate().public()),
+        sample,
+    )
+    .unwrap();
+    backend.init_or_upsert_face(host).await.unwrap();
+    backend
+        .connect_domain("computer".into(), host, vec![])
+        .await
+        .unwrap();
+    backend
+        .connect_domain(
+            "minecraft".into(),
+            host,
+            vec![MatchRule {
+                app_bundle_id: "com.softmax.craftmax.workspace".into(),
+            }],
+        )
+        .await
+        .unwrap();
+    backend.set_face_present(true, "attach").await.unwrap();
+    let mut seq = 0;
+    for bundle in ["com.apple.finder", "com.softmax.craftmax.workspace"] {
+        seq += 1;
+        backend.foreground(seq, bundle.into()).await.unwrap();
+        let expected = backend.focus();
+        assert_eq!(
+            expected.active_app,
+            if bundle == "com.apple.finder" {
+                "computer"
+            } else {
+                "minecraft"
+            }
+        );
+        assert_eq!(
+            expected.badge,
+            if bundle == "com.apple.finder" {
+                None
+            } else {
+                Some(coglet_proto::conversation::PresenceBadge {
+                    symbol: "M".into(),
+                    label: "Minecraft".into(),
+                })
+            }
+        );
+        assert_eq!(backend.route(Some(seq)).unwrap(), expected.active_app);
+        for face_bundle in excluded {
+            seq += 1;
+            backend.foreground(seq, face_bundle.into()).await.unwrap();
+            assert_eq!(backend.focus(), expected, "{face_bundle}");
+            assert_eq!(backend.route(Some(seq)).unwrap(), expected.active_app);
+        }
+    }
+    seq += 1;
+    backend
+        .foreground(seq, "com.apple.finder".into())
+        .await
+        .unwrap();
+    assert_eq!(backend.focus().active_app, "computer");
+    assert_eq!(backend.focus().badge, None);
+}
+
+#[tokio::test]
 async fn rapid_foreground_drains_and_stale_focus_fails_closed() {
     let root = tempfile::tempdir().unwrap();
     let host = SecretKey::generate().public();

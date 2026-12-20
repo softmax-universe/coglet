@@ -19,6 +19,11 @@ use tokio::sync::watch;
 type Result<T> = crate::face_presence::Result<T>;
 type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
+fn is_softmax_face_bundle(bundle: &str) -> bool {
+    let lower = bundle.to_ascii_lowercase();
+    lower == "com.softmax.app" || lower.starts_with("com.softmax.app.")
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct MatchRule {
@@ -29,10 +34,7 @@ impl MatchRule {
         !self.app_bundle_id.trim().is_empty()
             && self.app_bundle_id.len() <= 256
             && !self.app_bundle_id.contains(['*', '?'])
-            && !self
-                .app_bundle_id
-                .to_ascii_lowercase()
-                .starts_with("com.softmax.")
+            && !is_softmax_face_bundle(&self.app_bundle_id)
     }
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -155,7 +157,7 @@ impl AppPresenceBackend {
             if l.ring.back().is_some_and(|(old, _)| seq <= *old) {
                 return Err(Error::Invalid.into());
             }
-            if !bundle.to_ascii_lowercase().starts_with("com.softmax.") {
+            if !is_softmax_face_bundle(&bundle) {
                 l.foreground = bundle;
             }
             let target = focus(&l).active_app;
