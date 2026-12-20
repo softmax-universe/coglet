@@ -12,6 +12,10 @@ import time
 
 GRACEFUL_QUIT_WAIT = 5
 QUIT_REQUEST_TIMEOUT = 5
+LAUNCH_SERVICES_REGISTER = Path(
+    "/System/Library/Frameworks/CoreServices.framework/Frameworks/"
+    "LaunchServices.framework/Support/lsregister"
+)
 
 
 def run(*args):
@@ -62,6 +66,29 @@ def request_quit(app):
             check=False, capture_output=True, text=True, timeout=QUIT_REQUEST_TIMEOUT)
     except (OSError, subprocess.SubprocessError):
         pass  # Fall back to SIGTERM below.
+
+
+def refresh_launch_services(source, dst, lsregister=None):
+    """Remove the build copy and make the installed app the sole registration.
+
+    The default keeps tests and non-/Applications installs hermetic. Callers or
+    tests can explicitly provide an lsregister path to opt in for another
+    destination. Each operation is best effort: installation must not fail just
+    because LaunchServices is unavailable or temporarily rejects a path.
+    """
+    source, dst = Path(source), Path(dst)
+    if lsregister is None:
+        if dst != Path("/Applications/Softmax.app"):
+            return
+        lsregister = LAUNCH_SERVICES_REGISTER
+    lsregister = Path(lsregister)
+    if not lsregister.exists() or source.resolve() == dst.resolve():
+        return
+    for action in ("-u", "-f"):
+        try:
+            run(lsregister, action, source if action == "-u" else dst)
+        except (OSError, subprocess.SubprocessError):
+            pass
 
 
 def stop_installed(app):
@@ -126,6 +153,7 @@ def install(source, dst=Path("/Applications/Softmax.app")):
         finally:
             if stage.exists():
                 shutil.rmtree(stage)
+        refresh_launch_services(source, dst)
     print(f"Installed and verified: {dst}")
 
 

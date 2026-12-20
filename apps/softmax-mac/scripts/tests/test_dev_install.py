@@ -6,7 +6,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 HERE = Path(__file__).resolve().parents[1]
 
@@ -50,6 +50,34 @@ class InstallTests(unittest.TestCase):
         self.assertFalse(Path(str(self.dst) + '.next').exists())
         self.assertEqual(self.verify.call_count, 3)
         self.stop.assert_called_once_with(self.dst)
+        # Non-/Applications installs stay hermetic and do not touch host LS.
+        self.assertEqual(self.command.call_count, 1)
+
+    def test_refresh_launch_services_unregisters_source_then_registers_destination(self):
+        lsregister = self.root / 'lsregister'
+        lsregister.touch()
+        self.command.side_effect = None
+        installer.refresh_launch_services(self.source, self.dst, lsregister)
+        self.assertEqual(self.command.call_args_list[-2].args,
+                         (lsregister, '-u', self.source))
+        self.assertEqual(self.command.call_args_list[-1].args,
+                         (lsregister, '-f', self.dst))
+
+    def test_refresh_launch_services_skips_same_resolved_path(self):
+        lsregister = self.root / 'lsregister'
+        lsregister.touch()
+        installer.refresh_launch_services(self.source, self.source, lsregister)
+        self.command.assert_not_called()
+
+    def test_refresh_launch_services_is_best_effort(self):
+        lsregister = self.root / 'lsregister'
+        lsregister.touch()
+        self.command.side_effect = OSError('lsregister unavailable')
+        installer.refresh_launch_services(self.source, self.dst, lsregister)
+        self.assertEqual(self.command.call_args_list, [
+            call(lsregister, '-u', self.source),
+            call(lsregister, '-f', self.dst),
+        ])
 
     def test_first_install(self):
         shutil.rmtree(self.dst)
