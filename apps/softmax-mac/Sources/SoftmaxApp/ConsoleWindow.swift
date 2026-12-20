@@ -264,7 +264,7 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
 
     private func pushSnapshot() {
         guard isPageLoaded, let webView, window?.isVisible == true,
-              let json = ConsoleSnapshotBuilder.jsonString(model: model) else { return }
+              let json = ConsoleSnapshotBuilder.jsonString(model: model, authority: operatorAuthority) else { return }
         webView.evaluateJavaScript("window.__softmaxConsoleUpdate && window.__softmaxConsoleUpdate(\(json));")
     }
 
