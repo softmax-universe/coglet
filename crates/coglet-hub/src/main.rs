@@ -454,61 +454,11 @@ fn pin_work(
         "device": witness.device.to_string(),
     }))
 }
-/// Optional trailing `serve` flags: `--secret-fd FD` and `--watch-stdin`, each at most once.
-#[derive(Debug, Default, PartialEq, Eq)]
-struct ServeTail {
-    watch_stdin: bool,
-    secret_fd: Option<i32>,
-}
-fn parse_serve_tail(tail: &[String]) -> Result<ServeTail, String> {
-    let mut parsed = ServeTail::default();
-    let mut index = 0;
-    while index < tail.len() {
-        match tail[index].as_str() {
-            "--watch-stdin" if !parsed.watch_stdin => {
-                parsed.watch_stdin = true;
-                index += 1;
-            }
-            "--secret-fd" if parsed.secret_fd.is_none() => {
-                let value = tail
-                    .get(index + 1)
-                    .ok_or("--secret-fd requires a descriptor")?;
-                parsed.secret_fd = Some(value.parse::<i32>().map_err(|_| "invalid --secret-fd")?);
-                index += 2;
-            }
-            _ => return Err("unknown or duplicate serve flag".into()),
-        }
-    }
-    Ok(parsed)
-}
-/// Parent-death lifeline: the supervising app holds the write end of our stdin
-/// pipe, so EOF means the parent exited (even via SIGKILL). Runs on a detached
-/// thread so a quiet pipe never delays runtime shutdown.
-fn watch_stdin_eof() -> tokio::sync::oneshot::Receiver<()> {
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    std::thread::spawn(move || {
-        let mut buffer = [0u8; 256];
-        loop {
-            // SAFETY: reads into a live local buffer from the inherited stdin fd.
-            let n =
-                unsafe { libc::read(libc::STDIN_FILENO, buffer.as_mut_ptr().cast(), buffer.len()) };
-            if n > 0 {
-                continue;
-            }
-            if n < 0 && std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
-                continue;
-            }
-            break;
-        }
-        let _ = tx.send(());
-    });
-    rx
-}
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().collect();
     if (args.get(1).is_some_and(|s| s == "serve")
-        && (args.len() < 4 || parse_serve_tail(&args[4..]).is_err()))
+        && (args.len() < 4 || coglet_hub::serve_tail::parse(&args[4..]).is_err()))
         || args.len() < 3
         || !matches!(
             args[1].as_str(),
@@ -658,10 +608,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(settings) = &config.app_presence {
         settings.validate()?;
     }
-    let ServeTail {
+    let coglet_hub::serve_tail::ServeTail {
         watch_stdin,
         secret_fd,
-    } = parse_serve_tail(&args[4..])?;
+    } = coglet_hub::serve_tail::parse(&args[4..])?;
     if secret_fd.is_some() && config.app_presence.is_none() {
         return Err("--secret-fd requires app_presence".into());
     }
@@ -906,7 +856,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     ));
     let mut sigint = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())?;
     let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
-    let mut stdin_eof = watch_stdin.then(watch_stdin_eof);
+    let mut stdin_eof = watch_stdin.then(coglet_hub::serve_tail::watch_stdin_eof);
     // Explicit local operator bootstrap output, not a log: redirect stdout to a
     // private file. Invite values never enter tracing, errors or the audit store.
     println!(

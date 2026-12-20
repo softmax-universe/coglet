@@ -43,6 +43,7 @@ pub mod realtime;
 pub mod runtime_entry;
 #[cfg(all(test, unix))]
 mod scoped_memory;
+pub mod serve_tail;
 pub mod session_inbox;
 #[cfg(test)]
 mod store_startup_tests;
