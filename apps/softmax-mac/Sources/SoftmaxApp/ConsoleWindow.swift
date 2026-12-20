@@ -199,6 +199,10 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
             replyHandler(nil, ConsoleOperatorFailure.unauthorized.rawValue)
             return
         }
+        guard acceptsOperatorRequests else {
+            replyHandler(nil, ConsoleOperatorFailure.unavailable.rawValue)
+            return
+        }
         let authority = operatorAuthority
         let dispatcher = operatorDispatcher
         let body = message.body
