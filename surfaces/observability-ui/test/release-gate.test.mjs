@@ -151,11 +151,19 @@ class StubElement extends StubNode {
     if (sel.startsWith('.')) return this.classList.contains(sel.slice(1));
     return this.localName === sel.toLowerCase();
   }
+  // Supports a space-separated descendant chain (`.a .b`) of the simple selectors in _matches().
   querySelectorAll(sel) {
-    const out = [];
-    const walk = (n) => { for (const c of n.children) { if (c._matches(sel)) out.push(c); walk(c); } };
-    walk(this);
-    return out;
+    const parts = sel.trim().split(/\s+/);
+    let scope = [this];
+    for (const part of parts) {
+      const next = [];
+      for (const base of scope) {
+        const walk = (n) => { for (const c of n.children) { if (c._matches(part) && !next.includes(c)) next.push(c); walk(c); } };
+        walk(base);
+      }
+      scope = next;
+    }
+    return scope;
   }
   querySelector(sel) { return this.querySelectorAll(sel)[0] ?? null; }
 }
