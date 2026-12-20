@@ -177,6 +177,7 @@ final class SoftmaxStatusMenuTests: XCTestCase {
         XCTAssertEqual(spy.commands.count, 2, "unauthorized request must never reach the dispatcher")
     }
 
+    @MainActor
     func testOperatorBridgeTrustsOnlyConsoleMainFrameOrigin() {
         XCTAssertTrue(ConsoleWindowController.isTrustedOrigin(isMainFrame: true, scheme: "softmax-console", host: "app"))
         XCTAssertFalse(ConsoleWindowController.isTrustedOrigin(isMainFrame: false, scheme: "softmax-console", host: "app"))
