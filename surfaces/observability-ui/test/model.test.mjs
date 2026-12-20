@@ -5,6 +5,8 @@ import {
   aggregateTelemetry,
   belongsTo,
   edgeMatchesSelection,
+  fmtRate,
+  normalizeMemories,
   normalizeSnapshot,
   safeHexColor,
 } from '../model.mjs';
@@ -113,4 +115,129 @@ test('normalizes optional patches, memories, type and session metadata without a
   assert.deepEqual(aggregateTelemetry([node]).memories, []);
   assert.equal(aggregateTelemetry([node, model.nodes.get('alpha')]).memories, undefined);
   assert.equal(model.nodes.get('alpha').telemetry.memories, undefined);
+});
+
+test('fmtRate formats each unit and renders non-finite or absent values as an em dash', () => {
+  for (const bad of [null, undefined, NaN, Infinity, -Infinity]) assert.equal(fmtRate(bad, 'ms'), '—');
+  assert.equal(fmtRate('12', 'ms'), '—'); // Number.isFinite does not coerce strings
+
+  assert.equal(fmtRate(999, 'tok/m'), '999 tok/m');
+  assert.equal(fmtRate(999.6, 'tok/m'), '1000 tok/m'); // rounds below the k threshold
+  assert.equal(fmtRate(1000, 'tok/m'), '1.0k tok/m');
+  assert.equal(fmtRate(12345, 'tok/m'), '12.3k tok/m');
+
+  assert.equal(fmtRate(7, 'runs/m'), '7 runs/m');
+  assert.equal(fmtRate(0, 'runs/m'), '0 runs/m');
+  assert.equal(fmtRate(4.5, 'runs/m'), '4.5 runs/m');
+  assert.equal(fmtRate(2.25, 'runs/m'), `${(2.25).toFixed(1)} runs/m`);
+
+  assert.equal(fmtRate(12, 'ms'), '12.0 ms');
+  assert.equal(fmtRate(0.04, 'ms'), '0.0 ms');
+
+  assert.equal(fmtRate(5, 'req/s'), '5 req/s');
+  assert.equal(fmtRate(5, ''), '5');
+  assert.equal(fmtRate(5), '5');
+  assert.equal(fmtRate(0), '0');
+});
+
+test('normalizeMemories distinguishes absent (undefined) from empty ([]) and sanitizes entries', () => {
+  for (const absent of [undefined, null, 'x', 5, {}, { length: 0 }]) {
+    assert.equal(normalizeMemories(absent), undefined);
+  }
+  assert.deepEqual(normalizeMemories([]), []);
+  assert.deepEqual(normalizeMemories([null, 'str', 3, undefined]), []); // non-objects dropped, still present
+  assert.deepEqual(
+    normalizeMemories([{ id: 'm1', ts: 't', summary: 's', content: 'c', secret: 'drop' }, { id: 7, ts: null, content: {} }]),
+    [
+      { id: 'm1', ts: 't', summary: 's', content: 'c' },
+      { id: '', ts: '', summary: '', content: '' },
+    ],
+  );
+});
+
+test('normalizeTelemetry (via normalizeSnapshot) sanitizes metrics, windows and finite values', () => {
+  const raw = createDemoSnapshot();
+  raw.root.telemetry = {
+    metrics: [
+      null,
+      'str',
+      { label: 'no key' },
+      { key: 7 },
+      {
+        key: 'k1',
+        color: 'red; background:url(x)',
+        windows: {
+          '5m': [
+            { t: 'a', v: 1 },
+            { t: 5, v: NaN },
+            { t: 'c', v: Infinity },
+            { t: 'd', v: -Infinity },
+            { t: 'e', v: '3' },
+            { t: 'f', v: null },
+            { t: 'g' },
+            null,
+            { t: 'h', v: 0 },
+          ],
+          '1h': 'not-an-array',
+          '24h': [],
+          '99y': [{ t: 'x', v: 1 }],
+        },
+      },
+      { key: 'k2', label: 'Label2', unit: 'ms', color: '#abc', windows: null },
+      { key: 'k3', label: 'L3', shortLabel: 9, unit: 4, windows: 'bad' },
+    ],
+  };
+  const t = normalizeSnapshot(raw).nodes.get('acme').telemetry;
+  assert.deepEqual(t.metrics.map(m => m.key), ['k1', 'k2', 'k3']);
+
+  const [k1, k2, k3] = t.metrics;
+  assert.equal(k1.label, 'k1');
+  assert.equal(k1.shortLabel, 'k1');
+  assert.equal(k1.unit, '');
+  assert.equal(k1.color, '#82dfb0'); // injection string falls back
+  assert.deepEqual(Object.keys(k1.windows).sort(), ['24h', '5m']); // non-array and unknown ranges dropped
+  assert.deepEqual(k1.windows['24h'], []); // empty window preserved
+  assert.deepEqual(k1.windows['5m'], [
+    { t: 'a', v: 1 },
+    { t: '', v: null }, // NaN -> null, non-string t -> ''
+    { t: 'c', v: null },
+    { t: 'd', v: null },
+    { t: 'e', v: null }, // numeric strings are not finite numbers
+    { t: 'f', v: null },
+    { t: 'g', v: null },
+    { t: '', v: null }, // null point
+    { t: 'h', v: 0 }, // zero is a real value, not a gap
+  ]);
+
+  assert.equal(k2.label, 'Label2');
+  assert.equal(k2.shortLabel, 'Label2');
+  assert.equal(k2.unit, 'ms');
+  assert.equal(k2.color, '#abc');
+  assert.deepEqual(k2.windows, {});
+
+  assert.equal(k3.label, 'L3');
+  assert.equal(k3.shortLabel, 'L3'); // non-string shortLabel falls back to label
+  assert.equal(k3.unit, '');
+  assert.deepEqual(k3.windows, {});
+});
+
+test('normalizeTelemetry (via normalizeSnapshot) defaults events/logs and tolerates malformed input', () => {
+  const raw = createDemoSnapshot();
+  raw.root.telemetry = null;
+  raw.root.children[0].telemetry = {
+    metrics: 'nope',
+    events: [null, { ageMin: Infinity, kind: 1 }, { ts: 't', ageMin: 3, kind: 'patch', type: 'x', source: 's', summary: 'm', payload: 'p' }],
+    logs: [7, { ageMin: NaN, level: null, msg: 5 }],
+  };
+  const model = normalizeSnapshot(raw);
+  assert.deepEqual(model.nodes.get('acme').telemetry, { metrics: [], events: [], logs: [] });
+  const t = model.nodes.get('alpha').telemetry;
+  assert.deepEqual(t.metrics, []);
+  assert.deepEqual(t.events, [
+    { ts: '', ageMin: 0, kind: 'signal', type: 'event', source: '', summary: '', payload: '' },
+    { ts: 't', ageMin: 3, kind: 'patch', type: 'x', source: 's', summary: 'm', payload: 'p' },
+  ]);
+  assert.deepEqual(t.logs, [{ ts: '', ageMin: 0, level: 'INFO', source: '', msg: '', fields: '' }]);
+  assert.deepEqual(t.patches, []);
+  assert.equal(t.memories, undefined);
 });
