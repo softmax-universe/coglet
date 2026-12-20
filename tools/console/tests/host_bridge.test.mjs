@@ -209,7 +209,6 @@ test('valid imported JSON enters imported mode: live frames are buffered and mem
   const live1 = {scope: 'live-1'};
   window.__softmaxConsoleUpdate(live1);
   assert.deepEqual(h.updates, [live1]);
-  assert.equal(h.els['live-btn'].hidden, false, 'stub default; the page only ever sets it');
   h.els['live-btn'].hidden = true; // as in index.html: hidden until an import happens
   const imported = {scope: 'attacker-scope', nodes: [1]};
   await chooseFile(h, fileOf(JSON.stringify(imported)));
