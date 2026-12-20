@@ -24,7 +24,7 @@ function stubElement(tag = 'div') {
     tag, hidden: false, textContent: '', value: '', disabled: false, open: false, dataset: {}, style: {}, children: [],
     clientWidth: 1000, clientHeight: 800, listeners,
     classList: {
-      toggle: (c, on) => { (on ?? !classes.has(c)) ? classes.add(c) : classes.delete(c); },
+      toggle: (c, on) => { ((on ?? !classes.has(c)) ? classes.add(c) : classes.delete(c)); },
       add: c => classes.add(c), remove: c => classes.delete(c), contains: c => classes.has(c),
     },
     setAttribute(k, v) { attrs.set(k, String(v)); if (k.startsWith('data-')) el.dataset[k.slice(5)] = String(v); },
@@ -34,7 +34,9 @@ function stubElement(tag = 'div') {
     prepend(...n) { el.children.unshift(...n); },
     remove() {}, click() { el.onclick?.(); }, focus() {}, showModal() {}, close() {},
     addEventListener(type, fn) { (listeners[type] ??= []).push(fn); },
-    querySelector: () => stubElement(), querySelectorAll: () => [], closest: () => stubElement(),
+    // draw() looks up its interior svg through the region element it created.
+    querySelector: sel => el.children.find(c => c.tag === sel) ?? stubElement(),
+    querySelectorAll: () => [], closest: () => stubElement(),
     getBoundingClientRect: () => ({left: 0, top: 0}), setPointerCapture() {}, matches: () => false,
   };
   return el;
@@ -47,8 +49,7 @@ function install({hash = '#live=tok'} = {}) {
   const els = new Map(), timers = [], fetches = [];
   let now = 0;
   const byId = id => { if (!els.has(id)) els.set(id, stubElement()); return els.get(id); };
-  const g = globalThis;
-  const defineGlobal = (k, v) => Object.defineProperty(g, k, {value: v, configurable: true, writable: true});
+  const defineGlobal = (k, v) => Object.defineProperty(globalThis, k, {value: v, configurable: true, writable: true});
   defineGlobal('document', {
     querySelector: sel => (sel.startsWith('#') ? byId(sel.slice(1)) : stubElement()),
     querySelectorAll: () => [],
@@ -59,13 +60,14 @@ function install({hash = '#live=tok'} = {}) {
   defineGlobal('location', {hash, pathname: '/'});
   defineGlobal('history', {replaceState() {}});
   defineGlobal('performance', {now: () => now});
-  g.AbortSignal.timeout = () => undefined;
+  AbortSignal.timeout = () => undefined;
+  // Fake timer queue: nothing runs until a test calls fire().
   defineGlobal('setTimeout', (fn, ms) => { timers.push({fn, ms}); return timers.length; });
   // Each fetch is deferred so a test can resolve it later (or after an epoch change).
   defineGlobal('fetch', (url, init) => new Promise(resolve => fetches.push({url, init, resolve})));
   const pending = url => fetches.filter(f => f.url === url && !f.done);
   return {
-    els, timers, fetches, byId,
+    byId, timers, fetches, pending,
     setNow: n => { now = n; },
     // Resolve the oldest unresolved fetch for `url` with a JSON body.
     respond(url, body, {ok = true} = {}) {
@@ -73,13 +75,17 @@ function install({hash = '#live=tok'} = {}) {
       f.done = true;
       f.resolve({ok, json: async () => body, text: async () => JSON.stringify(body)});
     },
-    pending,
     async tick(n = 8) { for (let i = 0; i < n; i++) await new Promise(r => setImmediate(r)); },
-    // Run the next queued fake timer.
+    // Run the next queued fake timer (the poll rescheduler).
     async fire() { const t = timers.shift(); assert.ok(t, 'no timer queued'); t.fn(); await this.tick(); return t; },
     // Find the rendered node group (created by nodeView) for an id.
     nodeGroup(id) {
-      let found; walk(byId('plane'), e => { if (e.dataset?.node === id && e.listeners?.click) found = e; });
+      let found; walk(this.byId('plane'), e => { if (e.dataset?.node === id && e.listeners?.click) found = e; });
+      return found;
+    },
+    // Find a rendered active-signal path for an edge id.
+    hasSignal(edge) {
+      let found = false; walk(this.byId('plane'), e => { if (e.dataset?.edge === edge) found = true; });
       return found;
     },
     text: id => byId(id).textContent,
@@ -99,7 +105,7 @@ const snapshot = (over = {}) => ({
   topology: structuredClone(demo), events: [], ...over,
 });
 
-// Open the world view, select a coglet by clicking its rendered node, return the detail panel.
+// Open the root view, then click a rendered node to inspect it.
 async function select(h, id = COGLET) {
   h.byId('root').onclick();
   await h.tick();
@@ -108,11 +114,19 @@ async function select(h, id = COGLET) {
   g.listeners.click[0]({stopPropagation() {}});
   await h.tick();
 }
-const readButton = h => h.byId('details').children.find(c => c.attrs !== undefined || c.tag === 'button' && c.onclick);
 const tailButton = h => h.byId('details').children.find(c => c.tag === 'button');
 const buttonLabel = h => tailButton(h)?.textContent;
-
 const tailBody = (over = {}) => ({target: COGLET, session: SESSION, hex: hex('hello\n'), next_offset: '6', ...over});
+const tailRequests = h => h.fetches.filter(f => f.url === '/tail').length;
+
+// Boot, deliver the first snapshot and select the coglet.
+async function live(snapshotOver, opts) {
+  const h = await boot(opts);
+  h.respond('/live', snapshot(snapshotOver));
+  await h.tick();
+  await select(h);
+  return h;
+}
 
 // ---- (1) first poll installs topology + provenance --------------------------
 test('first /live poll installs the topology and sets LIVE provenance (presence unknown)', async () => {
@@ -139,12 +153,8 @@ test('provenance carries a numeric presence revision when published', async () =
 
 // ---- (2) failures clear the workspace and keep polling ----------------------
 test('a non-ok /live response clears the workspace, marks error and still reschedules at 1000ms', async () => {
-  const h = await boot();
-  h.respond('/live', snapshot());
-  await h.tick();
-  await select(h);
+  const h = await live();
   assert.equal(h.byId('inspector').hidden, false);
-  const before = h.timers.length;
   await h.fire(); // next poll
   h.respond('/live', {}, {ok: false});
   await h.tick();
@@ -155,8 +165,8 @@ test('a non-ok /live response clears the workspace, marks error and still resche
   assert.equal(h.byId('inspector').hidden, true);
   assert.equal(h.text('detail-title'), '');
   assert.equal(h.byId('details').children.length, 0);
-  assert.equal(h.timers.at(-1).ms, 1000);
-  assert.ok(h.timers.length >= before);
+  assert.equal(h.timers.length, 1);
+  assert.equal(h.timers[0].ms, 1000);
 });
 
 test('a parseTopology failure clears the workspace identically and recovers on the next poll', async () => {
@@ -179,55 +189,38 @@ test('a parseTopology failure clears the workspace identically and recovers on t
 test('a changed snapshot.session clears seenEvents/activity so a re-delivered event is active again', async () => {
   const h = await boot();
   const event = {source: 'hub.router', target: 'hub.memory', seq: 1, correlation_id: 'c'};
-  const active = () => {
-    // The active edge draws a .signal path in the open region.
-    let n = 0; walk(h.byId('plane'), e => { if (e.attrs === undefined && e.dataset?.edge === 'e5') n++; }); return n;
-  };
   h.setNow(1000);
   h.respond('/live', snapshot({events: [event]}));
   await h.tick();
   h.byId('root').onclick(); await h.tick();
-  // Same session, same event, after the 1800ms window: deduped, stays idle.
+  assert.equal(h.hasSignal('e5'), true, 'first delivery marks the edge active');
+  // Same session, same event, after the 1800ms window: de-duplicated, so it stays idle.
   h.setNow(5000);
   await h.fire();
   h.respond('/live', snapshot({events: [event]}));
   await h.tick();
-  const regionFlow = () => {
-    let flow; walk(h.byId('plane'), e => { if (e.dataset?.edge === 'e5') flow = 'signal'; }); return flow;
-  };
-  assert.equal(regionFlow(), undefined, 'duplicate in the same session does not re-activate the edge');
+  assert.equal(h.hasSignal('e5'), false, 'duplicate in the same session does not re-activate the edge');
   // New session: bookkeeping reset, so the same event key is new again.
   h.setNow(6000);
   await h.fire();
   h.respond('/live', snapshot({session: 'session-2', events: [event]}));
   await h.tick();
-  assert.equal(h.text('source').startsWith('LIVE'), true);
   h.byId('root').onclick(); await h.tick();
-  assert.equal(regionFlow(), 'signal', 'event re-delivered after a session change marks its edge active');
-  void active;
+  assert.equal(h.hasSignal('e5'), true, 'event re-delivered after a session change marks its edge active');
 });
 
 // ---- (4) tail_enabled gating ------------------------------------------------
 test('tail_enabled !== true hides the read-tail button for coglet nodes', async () => {
   for (const tail_enabled of [false, undefined, 'true', 1]) {
-    const h = await boot();
-    h.respond('/live', snapshot({tail_enabled}));
-    await h.tick();
-    await select(h);
+    const h = await live({tail_enabled});
     assert.equal(h.byId('inspector').hidden, false);
     assert.equal(tailButton(h), undefined, `no button for tail_enabled=${String(tail_enabled)}`);
   }
 });
 
 test('tail_enabled === true shows Read log tail, then Read next log tail after a captured tail', async () => {
-  const h = await boot();
-  h.respond('/live', snapshot());
-  await h.tick();
-  await select(h);
+  const h = await live();
   assert.equal(buttonLabel(h), 'Read log tail');
-  // Non-coglet nodes never get the button.
-  const rt = h.nodeGroup('hub.runtime');
-  void rt;
   tailButton(h).onclick();
   await h.tick();
   const req = h.pending('/tail')[0];
@@ -238,21 +231,26 @@ test('tail_enabled === true shows Read log tail, then Read next log tail after a
   assert.equal(buttonLabel(h), 'Read next log tail');
   const pre = h.byId('details').children.filter(c => c.tag === 'pre').map(c => c.textContent);
   assert.ok(pre.includes('hello\n'), 'captured text shown in the Logs section');
-  const heading = h.byId('details').children.filter(c => c.tag === 'h3').map(c => c.textContent);
-  assert.ok(heading.includes('Captured log tail \u00b7 offset 6'));
+  const headings = h.byId('details').children.filter(c => c.tag === 'h3').map(c => c.textContent);
+  assert.ok(headings.includes('Captured log tail \u00b7 offset 6'));
   // The next request resumes from the captured offset.
   tailButton(h).onclick();
   await h.tick();
   assert.equal(JSON.parse(h.pending('/tail')[0].init.body).from_offset, '6');
 });
 
+test('non-coglet nodes never get the read-tail button', async () => {
+  const h = await live();
+  h.nodeGroup('hub.runtime').listeners.click[0]({stopPropagation() {}});
+  await h.tick();
+  assert.equal(h.text('detail-title'), 'Hub runtime');
+  assert.equal(tailButton(h), undefined);
+});
+
 // ---- (5) readTail fencing ---------------------------------------------------
 for (const [name, over] of [['target', {target: 'hub.memory'}], ['session', {session: 'other'}]]) {
   test(`readTail rejects a response whose ${name} differs and deletes the liveLogs entry`, async () => {
-    const h = await boot();
-    h.respond('/live', snapshot());
-    await h.tick();
-    await select(h);
+    const h = await live();
     // Capture a good tail first so there is an entry to delete.
     tailButton(h).onclick(); await h.tick();
     h.respond('/tail', tailBody()); await h.tick();
@@ -266,48 +264,36 @@ for (const [name, over] of [['target', {target: 'hub.memory'}], ['session', {ses
 }
 
 test('a /tail response arriving after the epoch changed is dropped without touching state', async () => {
-  const h = await boot();
-  h.respond('/live', snapshot());
-  await h.tick();
-  await select(h);
-  tailButton(h).onclick(); await h.tick();
-  const req = h.pending('/tail')[0];
-  // followLive again (the #live button) bumps the epoch and clears the workspace.
-  h.byId('live').onclick();
-  await h.tick();
-  const statusBefore = h.text('status'), titleBefore = h.text('title');
-  assert.equal(h.byId('inspector').hidden, true);
-  h.respond('/tail', tailBody()); await h.tick();
-  assert.equal(h.text('status'), statusBefore);
-  assert.equal(h.text('title'), titleBefore);
-  assert.equal(h.byId('inspector').hidden, true, 'stale response does not re-inspect');
-  assert.equal(h.byId('status').classList.contains('error'), false);
-  void req;
-  // And a stale error does not set status either.
-  h.respond('/live', snapshot()); await h.tick();
-  await select(h);
-  tailButton(h).onclick(); await h.tick();
-  h.byId('live').onclick(); await h.tick();
-  const before = h.text('status');
-  h.respond('/tail', {}, {ok: false}); await h.tick();
-  assert.equal(h.text('status'), before);
+  for (const respond of [h => h.respond('/tail', tailBody()), h => h.respond('/tail', {}, {ok: false})]) {
+    const h = await live();
+    tailButton(h).onclick(); await h.tick();
+    // followLive again (the #live button) bumps the epoch and clears the workspace.
+    h.byId('live').onclick();
+    await h.tick();
+    const before = {status: h.text('status'), title: h.text('title'), inspector: h.byId('inspector').hidden};
+    assert.equal(before.inspector, true);
+    respond(h);
+    await h.tick();
+    assert.equal(h.text('status'), before.status);
+    assert.equal(h.text('title'), before.title);
+    assert.equal(h.byId('inspector').hidden, true, 'stale response does not re-inspect');
+    assert.equal(h.byId('status').classList.contains('error'), false);
+    assert.equal(h.text('detail-title'), '');
+  }
 });
 
 // ---- (6) tailBusy re-entrancy ----------------------------------------------
 test('tailBusy blocks a second concurrent readTail', async () => {
-  const h = await boot();
-  h.respond('/live', snapshot());
-  await h.tick();
-  await select(h);
+  const h = await live();
   const first = tailButton(h);
   first.onclick(); await h.tick();
-  assert.equal(h.pending('/tail').length, 1);
-  // The in-flight inspect() re-rendered the button disabled; invoking the old handler again is a no-op.
+  assert.equal(tailRequests(h), 1);
+  // The in-flight inspect() re-rendered the button disabled; the old handler is a no-op too.
   assert.equal(tailButton(h).disabled, true);
   first.onclick(); tailButton(h).onclick(); await h.tick();
-  assert.equal(h.fetches.filter(f => f.url === '/tail').length, 1, 'no second /tail request while busy');
+  assert.equal(tailRequests(h), 1, 'no second /tail request while busy');
   h.respond('/tail', tailBody()); await h.tick();
   assert.equal(tailButton(h).disabled, false);
   tailButton(h).onclick(); await h.tick();
-  assert.equal(h.fetches.filter(f => f.url === '/tail').length, 2, 'allowed again once the first settled');
+  assert.equal(tailRequests(h), 2, 'allowed again once the first settled');
 });
