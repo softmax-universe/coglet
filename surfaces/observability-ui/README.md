@@ -86,7 +86,9 @@ must parse as JSON before dispatch. Join Session exists only with `onJoinSession
 and normalized `node.sessions: [{ id, model, state, tokPerMin, startedAt }]`.
 Each button dispatches the selected session ID. Pending submissions are disabled.
 Hosts must enforce their own session/event authorization and schema validation.
-Softmax's ConsoleWindow retains `connect-src 'none'`; its only callbacks post
+Softmax's ConsoleWindow retains `connect-src 'none'`.
+
+**Operator actions.** Its Send Event / Join Session callbacks post
 to the native `softmaxOperator` `WKScriptMessageHandlerWithReply`
 (`ConsoleOperatorBridge.swift`), exist only when that handler is present, and
 never enable `allowFreeformEvents`. The host accepts a message only from the
@@ -95,6 +97,30 @@ requires the exact keys `{kind,address,eventType,payload}` or
 `{kind,address,sessionId}`, and honors only event names and session IDs it
 published itself in the snapshot (`ConsoleOperatorAuthority`). With no
 dispatcher installed every request fails closed with a generic code.
+
+**Patches / Memories inspection.** Its only inspection callback
+is `onQueryMemories`, posted to the native `softmaxInspect`
+`WKScriptMessageHandlerWithReply` (`ConsoleInspectionBridge.swift`); it exists
+only when that handler is present. The host accepts a message only from the
+visible Console's main frame on `softmax-console://app`, requires the exact keys
+`{kind:"queryMemories",address,query,scope}` where `scope` is the live snapshot
+scope (it embeds the runtime generation; stale, imported or missing scopes fail
+`unavailable`, and the page never sends queries while showing imported JSON; there
+are no actor/owner/path selectors and no write kind), bounds request (8 KiB) and reply (50 records, clipped fields), and
+only serves addresses it published in `ConsoleInspectionAuthority`. Patch
+history is read-only: the host fetches it from its `ConsoleInspectionProvider`
+when the Console is shown or authority changes (never on the snapshot poll) and
+projects it into `telemetry.patches`; closing the Console drops it. Memories are
+never prefilled (`telemetry.memories` is `[]` for granted nodes, absent otherwise)
+and are fetched only on an explicit query. The provider, not the page or the
+bridge, owns the ADR-0047 (`local-2` read-only observation) and ADR-0048
+(sole-Store actor/owner/scope/generation, full dependency-union) authorization,
+rechecked at call time and again at reply time (the Console must still be visible
+and the authority, provider and generation unchanged, else the reply is
+`unavailable`); cached patch history is dropped when the provider goes away;
+with no provider every request fails closed with a
+generic code and absence is indistinguishable from denial. No production provider
+is installed by this change.
 
 `cogletViews` is keyed by the optional `node.cogletType` string. Each entry's
 `cardBadges` and `inspectorSections` can be descriptor arrays or synchronous

@@ -5,6 +5,19 @@ import SoftmaxCore
 import XCTest
 @testable import Softmax
 
+@MainActor
+final class InspectionSpy: ConsoleInspectionProvider {
+    var queries: [String] = []
+    var shouldThrow = false
+    struct Boom: Error {}
+    func patchHistory(address: String) async throws -> [ConsolePatchRecord] { [] }
+    func queryMemories(address: String, query: String) async throws -> [ConsoleMemoryRecord] {
+        queries.append(query)
+        if shouldThrow { throw Boom() }
+        return [ConsoleMemoryRecord(id: "m1", summary: "s", content: "<b>x</b>")]
+    }
+}
+
 final class SoftmaxStatusMenuTests: XCTestCase {
     @MainActor
     func testStatusItemAutosavesAndSeedsFirstRunPosition() throws {
@@ -185,6 +198,156 @@ final class SoftmaxStatusMenuTests: XCTestCase {
         XCTAssertFalse(ConsoleWindowController.isTrustedOrigin(isMainFrame: true, scheme: "softmax-console", host: "evil"))
     }
 
+    // MARK: Console Patches / Memories inspection bridge
+
+    private let inspectionAuthority = ConsoleInspectionAuthority(nodes: [
+        "Softmax.Runtime.Worker": .init(patchHistory: true, memoryQuery: true),
+        "Softmax.Runtime.Quiet": .init(patchHistory: false, memoryQuery: false),
+    ])
+
+    private let liveScope = "softmax-mac/3"
+
+    private func inspectParsed(_ body: Any, scope: String? = "softmax-mac/3") -> Result<ConsoleInspectionCommand, ConsoleInspectionFailure> {
+        ConsoleInspectionBridge.parse(body, authority: inspectionAuthority, currentScope: scope)
+    }
+
+    private func memoryBody(address: String = "Softmax.Runtime.Worker", query: String = "q",
+                            scope: String = "softmax-mac/3") -> [String: Any] {
+        ["kind": "queryMemories", "address": address, "query": query, "scope": scope]
+    }
+
+    func testInspectionBridgeAcceptsOnlyAuthorizedMemoryQueries() {
+        XCTAssertEqual(inspectParsed(memoryBody(query: "queue")),
+            .success(.queryMemories(address: "Softmax.Runtime.Worker", query: "queue", scope: liveScope)))
+        // An empty query is legal; the provider still authorizes the whole scope.
+        XCTAssertEqual(inspectParsed(memoryBody(query: "")),
+            .success(.queryMemories(address: "Softmax.Runtime.Worker", query: "", scope: liveScope)))
+        XCTAssertEqual(inspectParsed(memoryBody(address: "Softmax.Runtime.Quiet")), .failure(.unauthorized))
+        XCTAssertEqual(inspectParsed(memoryBody(address: "Softmax.Runtime.Unknown")), .failure(.unauthorized))
+        XCTAssertEqual(ConsoleInspectionBridge.parse(memoryBody(), authority: .none, currentScope: liveScope),
+                       .failure(.unauthorized))
+    }
+
+    func testInspectionBridgeBindsRequestsToTheLiveSnapshotScope() {
+        // Stale generation, imported-snapshot scope, or no live scope: never forwarded.
+        XCTAssertEqual(inspectParsed(memoryBody(scope: "softmax-mac/2")), .failure(.unavailable))
+        XCTAssertEqual(inspectParsed(memoryBody(scope: "imported/evil")), .failure(.unavailable))
+        XCTAssertEqual(inspectParsed(memoryBody(), scope: nil), .failure(.unavailable))
+        // A request with no scope at all is malformed.
+        var legacy = memoryBody(); legacy.removeValue(forKey: "scope")
+        XCTAssertEqual(inspectParsed(legacy), .failure(.malformed))
+    }
+
+    func testInspectionBridgeRejectsMalformedRequests() {
+        let base = memoryBody()
+        var other = base; other["actor"] = "x"           // no actor/owner selectors
+        XCTAssertEqual(inspectParsed(other), .failure(.malformed))
+        other = base; other["kind"] = "writeMemory"       // no write kind exists
+        XCTAssertEqual(inspectParsed(other), .failure(.malformed))
+        other = base; other["query"] = 7
+        XCTAssertEqual(inspectParsed(other), .failure(.malformed))
+        other = base; other["scope"] = 7
+        XCTAssertEqual(inspectParsed(other), .failure(.malformed))
+        other = base; other["query"] = String(repeating: "a", count: ConsoleInspectionLimits.maxQueryBytes + 1)
+        XCTAssertEqual(inspectParsed(other), .failure(.malformed))
+        other = base; other["query"] = "a\u{0}b"
+        XCTAssertEqual(inspectParsed(other), .failure(.malformed))
+        other = base; other["address"] = ""
+        XCTAssertEqual(inspectParsed(other), .failure(.malformed))
+        other = base; other["address"] = String(repeating: "a", count: ConsoleInspectionLimits.maxAddressLength + 1)
+        XCTAssertEqual(inspectParsed(other), .failure(.malformed))
+        XCTAssertEqual(inspectParsed("string"), .failure(.malformed))
+        XCTAssertEqual(inspectParsed(["kind": "queryMemories"]), .failure(.malformed))
+    }
+
+    @MainActor
+    func testInspectionBridgeHandleFailsClosedAndMapsErrorsGenerically() async {
+        let body = memoryBody()
+        let none = await ConsoleInspectionBridge.handle(body: body, authority: inspectionAuthority, provider: nil, currentScope: liveScope)
+        XCTAssertEqual(none, .failure(.unavailable))
+        let spy = InspectionSpy()
+        let ok = await ConsoleInspectionBridge.handle(body: body, authority: inspectionAuthority, provider: spy, currentScope: liveScope)
+        XCTAssertEqual(ok, .success([["id": "m1", "ts": "", "summary": "s", "content": "<b>x</b>"]]))
+        spy.shouldThrow = true
+        let failed = await ConsoleInspectionBridge.handle(body: body, authority: inspectionAuthority, provider: spy, currentScope: liveScope)
+        XCTAssertEqual(failed, .failure(.failed))
+        let denied = await ConsoleInspectionBridge.handle(body: body, authority: .none, provider: spy, currentScope: liveScope)
+        XCTAssertEqual(denied, .failure(.unauthorized))
+        let stale = await ConsoleInspectionBridge.handle(body: memoryBody(scope: "softmax-mac/2"), authority: inspectionAuthority,
+                                                         provider: spy, currentScope: liveScope)
+        XCTAssertEqual(stale, .failure(.unavailable))
+        let oversized = memoryBody(query: String(repeating: "a", count: ConsoleInspectionLimits.maxMessageBytes))
+        let big = await ConsoleInspectionBridge.handle(body: oversized, authority: inspectionAuthority, provider: spy, currentScope: liveScope)
+        XCTAssertEqual(big, .failure(.malformed))
+        XCTAssertEqual(spy.queries, ["q", "q"], "unauthorized, stale-scope or oversized requests must never reach the provider")
+    }
+
+    @MainActor
+    func testReplyIsRefusedWhenStateChangesWhileProviderIsInFlight() {
+        let provider = InspectionSpy()
+        let other = InspectionSpy()
+        let decide = { (visible: Bool, current: ConsoleInspectionAuthority, currentProvider: (any ConsoleInspectionProvider)?, scope: String) in
+            ConsoleWindowController.replyStillAuthorized(
+                windowVisible: visible,
+                capturedAuthority: self.inspectionAuthority, currentAuthority: current,
+                capturedProvider: provider, currentProvider: currentProvider,
+                capturedScope: self.liveScope, currentScope: scope)
+        }
+        XCTAssertTrue(decide(true, inspectionAuthority, provider, liveScope))
+        XCTAssertFalse(decide(false, inspectionAuthority, provider, liveScope), "Console closed while awaiting")
+        XCTAssertFalse(decide(true, .none, provider, liveScope), "authority revoked while awaiting")
+        XCTAssertFalse(decide(true, ConsoleInspectionAuthority(nodes: ["Softmax.Runtime.Worker": .init(memoryQuery: true)]),
+                              provider, liveScope), "authority changed while awaiting")
+        XCTAssertFalse(decide(true, inspectionAuthority, nil, liveScope), "provider went away while awaiting")
+        XCTAssertFalse(decide(true, inspectionAuthority, other, liveScope), "provider replaced while awaiting")
+        XCTAssertFalse(decide(true, inspectionAuthority, provider, "softmax-mac/4"), "runtime generation advanced while awaiting")
+        XCTAssertFalse(ConsoleWindowController.replyStillAuthorized(
+            windowVisible: true, capturedAuthority: inspectionAuthority, currentAuthority: inspectionAuthority,
+            capturedProvider: nil, currentProvider: nil, capturedScope: liveScope, currentScope: liveScope),
+            "a reply is never authorized without a live provider")
+    }
+
+    @MainActor
+    func testHiddenConsoleHasNoWindowAndProviderlessControllerHoldsNoHistory() {
+        let model = ShellModel(testing: true)
+        let controller = ConsoleWindowController(model: model, onVisibilityChanged: {})
+        XCTAssertNil(controller.window, "no window until show(): a hidden Console cannot answer queries")
+        XCTAssertFalse(controller.isReplyStillAuthorized(authority: .none, provider: nil,
+                                                         scope: ConsoleSnapshotBuilder.scope(model: model)))
+        XCTAssertEqual(controller.inspectionAuthority, .none)
+    }
+
+    func testInspectionAddressDerivationMatchesTheUIModel() {
+        let seg = ConsoleInspectionBridge.nodeSegment
+        XCTAssertEqual(seg(["id": "a", "label": "Host Runtime"]), "HostRuntime")
+        XCTAssertEqual(seg(["id": "a", "label": "  Host \t Runtime\n "]), "HostRuntime", "all \\s runs removed, like label.replace(/\\s+/g,'')")
+        XCTAssertEqual(seg(["id": "a", "label": "Host\u{00A0}Runtime"]), "HostRuntime", "NBSP is JS whitespace")
+        XCTAssertEqual(seg(["id": "a", "label": "   "]), "a", "blank label falls back to id")
+        XCTAssertEqual(seg(["id": "fallback id"]), "fallbackid")
+        XCTAssertEqual(seg(["id": "a", "label": "X", "segment": "  Seg  "]), "Seg", "segment is trimmed, not stripped")
+        XCTAssertEqual(seg(["id": "a", "label": "Host Runtime", "segment": "   "]), "HostRuntime", "blank segment falls back")
+    }
+
+    func testInspectionBridgeBoundsAndClipsProviderOutput() {
+        let many = (0..<(ConsoleInspectionLimits.maxResults + 10)).map { ConsoleMemoryRecord(id: "m\($0)") }
+        XCTAssertEqual(ConsoleInspectionBridge.memoryJSON(many).count, ConsoleInspectionLimits.maxResults)
+        let manyPatches = (0..<(ConsoleInspectionLimits.maxPatches + 10)).map { ConsolePatchRecord(id: "p\($0)") }
+        XCTAssertEqual(ConsoleInspectionBridge.patchJSON(manyPatches).count, ConsoleInspectionLimits.maxPatches)
+        let huge = ConsolePatchRecord(id: "p", diff: String(repeating: "d", count: ConsoleInspectionLimits.maxDiffBytes + 100))
+        XCTAssertEqual(ConsoleInspectionBridge.patchJSON([huge])[0]["diff"]?.utf8.count, ConsoleInspectionLimits.maxDiffBytes)
+        // Truncation never splits a UTF-8 scalar.
+        let clipped = ConsoleInspectionBridge.clip("ééé", 3)
+        XCTAssertEqual(clipped, "é")
+        XCTAssertEqual(ConsoleInspectionBridge.clip("abc", 3), "abc")
+    }
+
+    func testInspectionBridgeTrustsOnlyConsoleMainFrameOrigin() {
+        XCTAssertTrue(ConsoleWindowController.isTrustedInspectionOrigin(isMainFrame: true, scheme: "softmax-console", host: "app"))
+        XCTAssertFalse(ConsoleWindowController.isTrustedInspectionOrigin(isMainFrame: false, scheme: "softmax-console", host: "app"))
+        XCTAssertFalse(ConsoleWindowController.isTrustedInspectionOrigin(isMainFrame: true, scheme: "https", host: "app"))
+        XCTAssertFalse(ConsoleWindowController.isTrustedInspectionOrigin(isMainFrame: true, scheme: "softmax-console", host: "evil"))
+    }
+
     @MainActor
     func testConsoleSnapshotAnnotatesOnlyAuthorizedNodes() throws {
         let model = ShellModel(testing: true)
@@ -200,6 +363,57 @@ final class SoftmaxStatusMenuTests: XCTestCase {
         let requests = (host["ioContract"] as? [String: Any])?["requests"] as? [[String: Any]]
         XCTAssertEqual(requests?.first?["name"] as? String, "host.ping")
         XCTAssertNil(runtime["sessions"])
+    }
+
+    @MainActor
+    func testConsoleSnapshotAnnotatesOnlyInspectableNodesAndNeverPrefillsMemories() throws {
+        let model = ShellModel(testing: true)
+        let plain = try XCTUnwrap(ConsoleSnapshotBuilder.jsonString(model: model))
+        XCTAssertFalse(plain.contains("\"patches\""), "no inspection authority: no patches/memories in snapshot")
+        XCTAssertFalse(plain.contains("\"memories\""))
+        let authority = ConsoleInspectionAuthority(nodes: [
+            "Softmax.Runtime.Host": .init(patchHistory: true, memoryQuery: true),
+        ])
+        let patches = ["Softmax.Runtime.Host": [ConsolePatchRecord(id: "p1", summary: "Tune", diff: "--- a\n+++ b")]]
+        let text = try XCTUnwrap(ConsoleSnapshotBuilder.jsonString(model: model, inspection: authority, patches: patches))
+        let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
+        let root = try XCTUnwrap(obj["root"] as? [String: Any])
+        let runtime = try XCTUnwrap((root["children"] as? [[String: Any]])?.first)
+        let host = try XCTUnwrap((runtime["children"] as? [[String: Any]])?.first)
+        let telemetry = try XCTUnwrap(host["telemetry"] as? [String: Any])
+        XCTAssertEqual((telemetry["patches"] as? [[String: String]])?.first?["id"], "p1")
+        // Memories are present-but-empty ("No memories"), never prefilled: content only on explicit query.
+        XCTAssertEqual((telemetry["memories"] as? [Any])?.count, 0)
+        XCTAssertNil((runtime["telemetry"] as? [String: Any])?["patches"], "un-granted parent stays untouched")
+    }
+
+    func testAnnotateIgnoresUngrantedNodesEvenWhenPatchesAreSupplied() throws {
+        let root: [String: Any] = [
+            "id": "softmax", "label": "Softmax",
+            "children": [
+                ["id": "rt", "label": "Runtime",
+                 "children": [
+                    ["id": "w", "label": "Worker"],
+                    ["id": "q", "label": "Quiet"],
+                 ]] as [String: Any],
+            ],
+        ]
+        let authority = ConsoleInspectionAuthority(nodes: [
+            "Softmax.Runtime.Worker": .init(patchHistory: true),
+            "Softmax.Runtime.Quiet": .init(patchHistory: false, memoryQuery: false),
+        ])
+        // The host (wrongly or maliciously) supplies history for an un-granted node and an unknown one.
+        let patches = [
+            "Softmax.Runtime.Worker": [ConsolePatchRecord(id: "ok")],
+            "Softmax.Runtime.Quiet": [ConsolePatchRecord(id: "leak")],
+            "Softmax.Nowhere": [ConsolePatchRecord(id: "ghost")],
+        ]
+        let out = ConsoleInspectionBridge.annotate(root: root, authority: authority, patches: patches)
+        let text = String(data: try JSONSerialization.data(withJSONObject: out), encoding: .utf8) ?? ""
+        XCTAssertTrue(text.contains("\"ok\""))
+        XCTAssertFalse(text.contains("leak"), "un-granted node must never receive patches")
+        XCTAssertFalse(text.contains("ghost"))
+        XCTAssertFalse(text.contains("\"memories\""), "no memoryQuery grant: no memories key")
     }
 
     @MainActor
