@@ -30,7 +30,7 @@ impl Telemetry {
     pub(super) fn record_tokens(&self, target: &str, tokens: u64) {
         let now = self.started.elapsed();
         if let Ok(mut all) = self.tokens.lock() {
-            // Bounded by the console allowlist plus registered coglets.
+            // Hard cap on tracked targets; existing targets always keep recording.
             if all.len() < 4096 || all.contains_key(target) {
                 all.entry(target.to_owned()).or_default().record(now, tokens);
             }
