@@ -76,12 +76,7 @@ impl SurfaceBinding {
                 return Err("duplicate permitted coglet".into());
             }
         }
-        // The derived hosted identity carries no wire authority; an adapter
-        // surface must never alias it.
-        if crate::execution::is_hosted_surface(&surface, &permitted_coglets) {
-            return Err("permission_denied: surface id is reserved for hosted delivery".into());
-        }
-        Ok(Self {
+        crate::execution::refuse_hosted_surface(&surface, &permitted_coglets).map(|()| Self {
             surface,
             permitted_coglets,
         })
