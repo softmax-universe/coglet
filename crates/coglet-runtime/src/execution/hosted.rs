@@ -1,0 +1,284 @@
+//! Trusted-host direct delivery: no `SurfaceSession`, no wire, no grants.
+//!
+//! A hosted supervisor owns the `RuntimeService` and drives it directly with
+//! `deliver_event`, `step_hosted`, `take_dispatches` and `deliver_outcome`.
+//! These are NOT a second authority path. Every operation they accept must be
+//! an extension operation of the pinned `TrustedExtensionCatalog` with the exact
+//! direction, its schemas are checked with the same validators the surface path
+//! uses, and refusals are explicit errors that leave durable state unchanged.
+//! Nothing here mints, widens or replaces a grant; built-in/reserved kinds,
+//! private-store namespaces and unknown operations are refused, never routed.
+//!
+//! Replay determinism: the only inputs are the caller's event/context/outcome
+//! values and the pinned catalog; ordering comes from the router's arrival
+//! ordinals and `dispatch_order`, never from a clock or map iteration order
+//! that is not already part of durable state. Two services opened with the same
+//! setup/catalog and fed the same calls reach byte-identical committed state.
+use super::*;
+
+/// One action the host must carry out. The `envelope` is the exact `action`
+/// object retained in the WAL before it is returned, so a retry after a crash
+/// returns identical bytes instead of re-translating.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HostedDispatch {
+    pub id: String,
+    pub operation: String,
+    pub action: Value,
+}
+
+/// The synthetic, non-wire surface identity recorded on hosted dispatches.
+/// It is a valid `surface-id` so retained state validates under the ordinary
+/// recovery rules, but it is derived from the coglet and carries no authority:
+/// a real adapter session can never match it (`check_receipt_link` compares
+/// the authenticated session surface, which is attacker-independent).
+fn hosted_surface(coglet: &str) -> String {
+    format!(
+        "surface:{}",
+        digest(format!("coglet-hosted-surface-v1:{coglet}").as_bytes())
+    )
+}
+
+impl RuntimeService {
+    /// Refuse anything that is not an admitted extension operation of the
+    /// pinned catalog in `direction`. Built-ins, reserved runtime kinds and
+    /// private-store namespaces are never reachable through the hosted API.
+    fn hosted_require_catalog(&self, name: &str, direction: &str) -> Result<()> {
+        if name.starts_with("runtime.")
+            || name == "action.outcome"
+            || name == "llm.reply"
+            || crate::catalog::private_store_kind(name)
+        {
+            return Err(format!(
+                "permission_denied: {name} is reserved and not hosted-deliverable"
+            ));
+        }
+        if !self.catalog.is_extension_operation(name) {
+            return Err(format!(
+                "permission_denied: {name} is not in the trusted extension catalog"
+            ));
+        }
+        // `binding` also proves the declared direction matches.
+        self.catalog.binding(name, direction).map(|_| ())
+    }
+
+    fn hosted_owner(&self) -> Result<String> {
+        Ok(self.state.runtime.manifest["id"]
+            .as_str()
+            .ok_or("missing coglet id")?
+            .to_owned())
+    }
+
+    /// Admit one catalog event from the trusted host.
+    ///
+    /// The event `source` must be the hosted surface identity for this coglet
+    /// (so a host cannot impersonate another source), `kind` must be a catalog
+    /// `event` operation the manifest subscribes to, and the payload must
+    /// satisfy the pinned schema (and the selected-read binding, when the
+    /// operation declares one). Source `seq`/`logical_time` are monotonic per
+    /// source exactly as for the surface path. One WAL commit retains the
+    /// router enqueue and the sequence high-water mark, or nothing does.
+    pub fn deliver_event(&mut self, event: &Value) -> Result<u64> {
+        self.require_deliverable()?;
+        self.contract_profile().validate("event", event)?;
+        Self::check_work_event(&self.state, event)?;
+        Self::check_work_assignment_ingress(&self.state, event)?;
+        let kind = event["kind"].as_str().ok_or("missing event kind")?;
+        self.hosted_require_catalog(kind, "event")?;
+        let owner = self.hosted_owner()?;
+        if event["source"] != hosted_surface(&owner) {
+            return Err("unauthenticated: hosted event source is not the hosted identity".into());
+        }
+        if !self.state.runtime.manifest["subscriptions"]
+            .as_array()
+            .is_some_and(|subs| subs.iter().any(|s| s == kind))
+        {
+            return Err(format!(
+                "permission_denied: coglet is not subscribed to {kind}"
+            ));
+        }
+        self.catalog.check(kind, "event", false, &event["payload"])?;
+        if crate::cbor(&event["payload"])?.len() > 262_144 {
+            return Err("event payload exceeds encoded byte limit".into());
+        }
+        // The selected read must also be a catalog read; no grant is consulted
+        // or created, the catalog binding alone decides what is admissible.
+        self.catalog.selected_read(kind, &event["payload"])?;
+        let mut next = self.state.clone();
+        Self::advance_surface_sequence(&mut next, event)?;
+        let ordinal = next.router.enqueue(event.clone())?;
+        Self::route_local_mail(&mut next, ordinal, event)?;
+        self.commit_dispatch(next)?;
+        Ok(ordinal)
+    }
+
+    /// Run at most one guest attempt over the queued events.
+    ///
+    /// Before any guest entry, every queued event is re-checked against the
+    /// pinned catalog: a non-catalog, reserved or wrongly-directed kind in the
+    /// batch refuses the whole step with the router untouched. Built-in
+    /// wakes the runtime itself produces (`runtime.timer`, `runtime.inbox`)
+    /// are permitted because they carry no external authority.
+    pub fn step_hosted(
+        &mut self,
+        context: &Value,
+        engine: &mut impl Engine,
+    ) -> Result<Option<Value>> {
+        self.require_deliverable()?;
+        let max = context["budgets"]["max_events"]
+            .as_u64()
+            .ok_or("missing max_events")?;
+        let max = usize::try_from(max).map_err(|_| "max_events overflow")?;
+        for event in self.state.router.batch(max.max(1))? {
+            let kind = event["kind"].as_str().ok_or("missing event kind")?;
+            if matches!(kind, "runtime.timer" | "runtime.inbox") {
+                continue;
+            }
+            self.hosted_require_catalog(kind, "event")
+                .map_err(|e| format!("hosted step refused queued event: {e}"))?;
+        }
+        self.run_next(context, engine)
+    }
+
+    /// Return every newly committed action the host must perform, in call
+    /// order, persisting each dispatch BEFORE returning it.
+    ///
+    /// Only catalog `action` operations are dispatched. A committed action for
+    /// any other capability is refused explicitly: it is rejected back to the
+    /// guest as `runtime.action_rejected` (code `permission_denied`) in the
+    /// same durable transition, never silently dropped and never executed. An
+    /// expired deadline is rejected `deadline_exceeded`. Already-dispatched
+    /// actions are not returned twice (no automatic redispatch).
+    pub fn take_dispatches(&mut self, now: u64) -> Result<Vec<HostedDispatch>> {
+        if !self.store.is_healthy() {
+            return Err("runtime requires WAL recovery".into());
+        }
+        self.require_managed_running()?;
+        if self.state.runtime.unresolved_attempt.is_some() {
+            return Err("new dispatch deferred until attempt reconciliation".into());
+        }
+        let owner = self.hosted_owner()?;
+        let surface = hosted_surface(&owner);
+        let mut out = Vec::new();
+        for id in self.state.dispatch_order.clone() {
+            if self.state.dispatches.contains_key(&id) {
+                continue;
+            }
+            let pending = self
+                .state
+                .staged_boundary
+                .as_ref()
+                .map_or(&self.state.runtime, |s| &s.runtime);
+            let Some(action) = pending.pending_actions.get(&id).cloned() else {
+                continue;
+            };
+            let op = action["capability"]
+                .as_str()
+                .ok_or("missing action capability")?
+                .to_owned();
+            if Self::work_publication_retired(&self.state, &action) {
+                continue;
+            }
+            if let Err(refusal) = self.hosted_require_catalog(&op, "action") {
+                let code = if refusal.starts_with("permission_denied") {
+                    "permission_denied"
+                } else {
+                    "invalid_argument"
+                };
+                self.reject_action(&action, now, code)?;
+                continue;
+            }
+            if action["deadline"].as_u64().is_none_or(|d| d <= now) {
+                self.reject_action(&action, now, "deadline_exceeded")?;
+                continue;
+            }
+            if self.catalog.check(&op, "action", false, &action["args"]).is_err() {
+                self.reject_action(&action, now, "invalid_argument")?;
+                continue;
+            }
+            let envelope = json!({"type":"act","body":{"grant_epoch":1,"action":action}});
+            let raw = cbor(&envelope)?;
+            let mut next = self.state.clone();
+            next.dispatches.insert(
+                id.clone(),
+                dispatch::Dispatch {
+                    browser_origin: None,
+                    browser_work: None,
+                    intent: action.clone(),
+                    surface: surface.clone(),
+                    envelope_hex: hex::encode(&raw),
+                    prepared_at: now,
+                    terminal_at: None,
+                    // Direct delivery has no adapter admission step: the
+                    // trusted host performing the action IS the admission.
+                    accept: Some(json!({"id":action["id"],"correlation_id":action["correlation_id"],"accepted":true})),
+                    outcome: None,
+                    stopped: false,
+                    retention_retired_at: None,
+                },
+            );
+            self.commit_dispatch(next)?;
+            out.push(HostedDispatch {
+                id,
+                operation: op,
+                action,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Deliver the terminal outcome of a previously dispatched action.
+    ///
+    /// The outcome must reference a retained hosted dispatch (same id and
+    /// correlation), pass the `action-outcome` schema, and, on success, the
+    /// catalog's output schema for the original operation. The terminal is
+    /// staged as the ordinary inbox append + wake, atomically with the
+    /// dispatch bookkeeping. `Ok(true)` means it changed state; an identical
+    /// retry is `Ok(false)`; a differing second outcome is a conflict.
+    pub fn deliver_outcome(&mut self, outcome: &Value, now: u64) -> Result<bool> {
+        let now = now.max(self.state.runtime.time);
+        self.contract_profile().validate("action-outcome", outcome)?;
+        let id = outcome["id"].as_str().ok_or("missing action ID")?.to_owned();
+        if self.state.runtime.unresolved_attempt.is_some() {
+            return Err("terminal receipt deferred until attempt reconciliation".into());
+        }
+        let owner = self.hosted_owner()?;
+        let surface = hosted_surface(&owner);
+        let dispatch = self
+            .state
+            .dispatches
+            .get(&id)
+            .ok_or("outcome without retained dispatch")?;
+        if dispatch.surface != surface {
+            return Err("permission_denied: dispatch is not a hosted dispatch".into());
+        }
+        if dispatch.stopped {
+            return Err("stopped dispatch accepts no hosted outcome".into());
+        }
+        let op = dispatch.operation().to_owned();
+        self.hosted_require_catalog(&op, "action")?;
+        dispatch.check_outcome(outcome, &self.catalog)?;
+        if let Some(saved) = &dispatch.outcome {
+            return if saved == outcome {
+                Ok(false)
+            } else {
+                Err("conflict: conflicting terminal result".into())
+            };
+        }
+        let mut next = self.state.clone();
+        let event = json!({"source":surface,"kind":"action.outcome",
+            "seq":next.surface_sequences.get(&surface).map_or(0, |(s, _)| s + 1),
+            "logical_time":now,"payload":outcome,
+            "correlation_id":outcome["correlation_id"]});
+        Self::advance_surface_sequence(&mut next, &event)?;
+        let d = next.dispatches.get_mut(&id).ok_or("retained dispatch")?;
+        d.outcome = Some(outcome.clone());
+        d.terminal_at = Some(now);
+        Self::stage_terminal(&mut next, event, now)?;
+        self.commit_dispatch(next)?;
+        Ok(true)
+    }
+}
+
+#[cfg(test)]
+#[path = "hosted_tests.rs"]
+mod tests;
