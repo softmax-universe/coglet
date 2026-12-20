@@ -199,6 +199,9 @@ impl RuntimeService {
         if self.state.runtime.unresolved_attempt.is_some() {
             return Err("new dispatch deferred until attempt reconciliation".into());
         }
+        // Clamp like `reject_action`/`deliver_outcome`: never stamp a
+        // dispatch earlier than the runtime's own logical time.
+        let now = now.max(self.state.runtime.time);
         let owner = self.hosted_owner()?;
         let surface = hosted_surface(&owner);
         let mut out = Vec::new();
