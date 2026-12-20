@@ -137,7 +137,7 @@ impl Kernel {
             let fresh = tokens.is_some() && !latency.has_prompt_tokens(target, id);
             let changed = latency.stages(target, id, measurements);
             if let (true, true, Some(tokens)) = (changed, fresh, tokens) {
-                self.turns.record_tokens(target, (self.elapsed_clock())(), tokens);
+                self.turns.record_tokens(target, tokens);
             }
             changed
         };
