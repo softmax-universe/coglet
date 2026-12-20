@@ -1,0 +1,5 @@
+{
+  "archive": "archive.json",
+  "parameters": "parameters.json",
+  "initialState": "initial-state.json"
+}

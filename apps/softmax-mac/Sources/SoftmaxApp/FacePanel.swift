@@ -1,0 +1,288 @@
+import AppKit
+import SwiftUI
+import Combine
+import SoftmaxCore
+import FaceMac
+import BabybearFace
+import SoftmaxRuntime
+import SoftmaxAppSurface
+
+/// Product renderer for admitted runtime actions; this host grants no authority.
+@MainActor
+final class FaceHost: ObservableObject {
+    let driver: any FaceDriver
+    let speech: FaceSpeechSink
+    let observedPlayback: ObservedFacePlayback
+    private var realtimeToken: UUID?
+    @Published var presenceBadge: BearForeheadBadge?
+    @Published var revision = 0
+    @Published var compact = false
+    @Published var demo = false
+    @Published private(set) var voiceStatus: String?
+    /// No working router: Babybear renders injured (head-wrap + dazed eyes) until it connects.
+    @Published private(set) var routerInjured = false
+    /// True only while the Face panel is on screen; hidden panels keep their hosting view.
+    @Published private(set) var visible = false
+    private var timer: Timer?
+    private var conversationVisible = false
+    private var orbVisible = false
+    var renderingActive: Bool { timer != nil }
+    private var demoStart = 0.0
+    private let playback: FacePlaybackSession
+    private let runtimeSpeech: RuntimeSpeechPlayback
+    let hubConversation: HubConversationPlayback
+    private weak var shell: ShellModel?
+    init(shell: ShellModel, driver: any FaceDriver = LocalFaceDriver()) {
+        self.shell = shell; self.driver = driver
+        observedPlayback = ObservedFacePlayback(device: EngineFacePlayback())
+        speech = FaceSpeechSink(device: observedPlayback)
+        playback = FacePlaybackSession(ptt: shell.ptt, speech: speech)
+        runtimeSpeech = RuntimeSpeechPlayback(session: playback, synthesis: AppleSpeechSynthesis())
+        hubConversation = HubConversationPlayback(speech: runtimeSpeech, driver: driver)
+        routerInjured = !shell.hasWorkingRouter(hasCompanionPresence: false)
+        driver.onChange = { [weak self] in self?.revision &+= 1 }
+        speech.onChange = { [weak self] in
+            guard let self, self.speech.active else { return }
+            self.driver.setState(.speaking(level: self.speech.level))
+        }
+        playback.onFinish = { [weak self] in
+            guard let self else { return }
+            self.driver.setState(.idle)
+        }
+        // Preserve RuntimeSpeechPlayback's receipt owner on the shared sink.
+        let runtimeResult = playback.onResult
+        playback.onResult = { [weak shell] cancelled in
+            shell?.realtimeVoice?.session.playbackEnded(cancelled: cancelled)
+            runtimeResult?(cancelled)
+        }
+        // Proactive (hub-initiated) speech never clobbers onboarding, mic capture, local STT,
+        // Realtime/Live sessions or local runtime speech.
+        hubConversation.allowProactive = { [weak self, weak shell] in
+            guard let self, let shell else { return false }
+            return shell.state != .onboarding && shell.ptt.state == .idle && !self.speech.active
+                && self.realtimeToken == nil && shell.realtimeVoice?.session.isTurnActive != true
+        }
+        hubConversation.onProactiveRejected = { [weak shell] id in shell?.hubConnection?.conversationCancel(turnID: id) }
+        hubConversation.onProactiveBegin = { [weak shell] in shell?.onProactiveFaceActivity?() }
+        hubConversation.onFailure = { [weak shell] in shell?.recordVoiceTurnFailed("Router conversation stopped.") }
+        runtimeSpeech.willBegin = { [weak self] in
+            // A mood may precede its first speech chunk. Only demo teardown
+            // resets expression; ordinary playback must preserve that mood.
+            if let self, self.demo { self.stopDemo() }
+        }
+    }
+    func perform(_ action: RuntimeAction, completion: @escaping (String?) -> Void) {
+        switch action.capability {
+        case "speech.speak_chunk":
+            guard let text = action.text, let stream = action.stream, let chunk = action.chunk else {
+                completion("invalid_argument"); return
+            }
+            runtimeSpeech.enqueue(text: text, stream: stream, chunk: chunk, final: action.final, deadline: action.deadline, completion: completion)
+        case "expression.set_expression":
+            guard let name = action.expression, let intensity = action.intensity, intensity <= 1000,
+                  let duration = action.durationMS, duration <= 60000 else { completion("invalid_argument"); return }
+            do {
+                try driver.setExpression(name, intensity: Int(intensity), durationMS: Int(duration))
+                completion(nil)
+            } catch { completion("invalid_argument") }
+        default: completion("unavailable")
+        }
+    }
+    func stopRuntimeOutput() { runtimeSpeech.stop(); driver.reset() }
+    func beginSpeech() -> UUID {
+        stopDemo()
+        let token = playback.begin()
+        shell?.stopFacePlayback = { [weak self] in self?.playback.stop() }
+        return token
+    }
+    func enqueueRealtime(_ frames: [PCMFrame]) throws {
+        if realtimeToken == nil { realtimeToken = beginSpeech() }
+        guard let token = realtimeToken else { return }
+        for frame in frames { try speech.enqueue(frame, token: token) }
+    }
+    func finishRealtime() {
+        guard let token = realtimeToken else { return }
+        realtimeToken = nil
+        try? speech.finish(token: token)
+    }
+    func stopRealtime() { realtimeToken = nil; playback.stop() }
+    func startDemo() {
+        shell?.runtime.cancelOutput(); demo = true; demoStart = ProcessInfo.processInfo.systemUptime
+    }
+    func stopDemo() { demo = false; driver.reset() }
+    /// Option key-down: show `.listening` on the first rendered frame, before
+    /// audio start completes. A failed start fires onTalkChange ->
+    /// updateFromShell(), which resets the driver to `.idle` with voiceStatus.
+    func primeListening() {
+        if demo { stopDemo() }
+        guard !speech.active else { return }
+        voiceStatus = nil
+        driver.setState(.listening(level: 0))
+    }
+    func updateFromShell() {
+        guard let shell else { return }
+        if routerInjured != shell.shouldShowRouterInjured { routerInjured = shell.shouldShowRouterInjured }
+        switch shell.talkState {
+        case .error: voiceStatus = "Audio stopped · check Settings"
+        case .offline: voiceStatus = "Hub disconnected · check Settings"
+        default: voiceStatus = nil
+        }
+        if shell.state == .listening && demo { stopDemo() }
+        guard !demo, !speech.active else { return }
+        switch shell.state {
+        case .listening: driver.setState(.listening(level: Double(shell.level)))
+        case .thinking: driver.setState(.thinking)
+        default: driver.setState(.idle)
+        }
+    }
+    func setVisible(_ visible: Bool) {
+        if self.visible != visible { self.visible = visible }
+        updateVisibilityTimer()
+    }
+    func setConversationVisible(_ visible: Bool) {
+        conversationVisible = visible
+        updateVisibilityTimer()
+    }
+    func setOrbVisible(_ visible: Bool) {
+        orbVisible = visible
+        updateVisibilityTimer()
+    }
+    private func updateVisibilityTimer() {
+        timer?.invalidate(); timer = nil
+        guard visible || orbVisible || conversationVisible else { return }
+        timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.driver.tick(); self.speech.tick()
+                if self.demo { DemoFaceDriver(driver: self.driver).step(seconds: ProcessInfo.processInfo.systemUptime - self.demoStart) }
+            }
+        }
+    }
+    func cancel() { shell?.cancelHubConversation(); shell?.runtime.cancelOutput(); shell?.ptt.cancel(); stopRuntimeOutput(); stopDemo() }
+}
+
+@MainActor
+final class FacePanelController: NSObject, NSWindowDelegate {
+    var onChange: (() -> Void)?
+    let host: FaceHost
+    private let panel: NSPanel
+    private let shell: ShellModel
+    private var control: NativeButtonRegistration?
+    var onOpenConversation: (() -> Void)?
+    var frame: CGRect { panel.frame }
+    private var localEscape: Any?
+    private var globalEscape: Any?
+    private let persist: Bool
+    init(shell: ShellModel) {
+        self.shell = shell
+        host = shell.faceHost; persist = !shell.testing
+        panel = FacePanel(contentRect: NSRect(x: 0, y: 0, width: 120, height: 120),
+                        styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        super.init()
+        panel.title = "Softmax Face"; panel.level = .floating
+        panel.identifier = NSUserInterfaceItemIdentifier("softmax.face")
+        panel.isReleasedWhenClosed = false; panel.isMovableByWindowBackground = true
+        panel.isOpaque = false; panel.backgroundColor = .clear; panel.hasShadow = false
+        panel.hidesOnDeactivate = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.delegate = self
+        let button = OrbButton(frame: CGRect(x: 0, y: 0, width: 120, height: 120))
+        button.title = ""; button.isBordered = false
+        button.setAccessibilityLabel("Open conversation")
+        button.onClick = { [weak self] in self?.onOpenConversation?() }
+        button.onVoice = button.onClick
+        button.onDrop = { [weak self] in self?.clampToScreen(); self?.onChange?() }
+        let artwork = BabybearCanvas(rootView: BabybearPresence(host: host, visible: true))
+        artwork.frame = button.bounds
+        artwork.autoresizingMask = [.width, .height]
+        button.addSubview(artwork)
+        panel.contentView = button
+        if !persist || !panel.setFrameUsingName("SoftmaxFace") {
+            if let frame = NSScreen.main?.visibleFrame {
+                panel.setFrameOrigin(CGPoint(x: frame.maxX - 300, y: frame.minY + 20))
+            }
+        }
+        panel.setContentSize(NSSize(width: 120, height: 120))
+        clampToScreen()
+        SoftmaxWindowExclusionRegistry.shared.register(panel)
+    }
+    func show() {
+        clampToScreen(); host.setVisible(true); panel.orderFrontRegardless()
+        if control?.isActive != true, let button = panel.contentView as? NSButton {
+            do { control = try NativeButtonRegistration(button: button, registry: shell.appControls,
+                id: "face.open_chat", window: "face", route: "face") }
+            catch { shell.appControlFailure(.invalidRegistration) }
+        }
+        onChange?()
+        guard localEscape == nil else { return }
+        localEscape = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            if event.keyCode == 53 {
+                if self?.onEscape?() != true { self?.hide() }
+                return nil
+            }; return event
+        }
+        // Requires an existing keyboard-observation grant; never requests one.
+        // Escape dismisses this transient Face while another app keeps focus.
+        globalEscape = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            if event.keyCode == 53 { Task { @MainActor in self?.hide() } }
+        }
+    }
+    var onEscape: (() -> Bool)?
+    var onHide: (() -> Void)?
+    func hide() {
+        do { try control?.invalidate(); control = nil }
+        catch { shell.appControlFailure(.exhausted) }
+        onHide?()
+        host.cancel(); host.setVisible(false); panel.orderOut(nil)
+        if let localEscape { NSEvent.removeMonitor(localEscape) }
+        if let globalEscape { NSEvent.removeMonitor(globalEscape) }
+        localEscape = nil; globalEscape = nil
+        onChange?()
+    }
+    func windowDidMove(_ notification: Notification) {
+        if persist { panel.saveFrame(usingName: "SoftmaxFace") }
+        onChange?()
+    }
+    private func resize() {
+        let size = host.compact ? NSSize(width: 80, height: 80) : NSSize(width: 120, height: 120)
+        let top = panel.frame.maxY
+        panel.setFrame(NSRect(x: panel.frame.minX, y: top - size.height, width: size.width, height: size.height), display: true)
+        clampToScreen()
+    }
+    private func clampToScreen() {
+        let screen = NSScreen.screens.first { $0.visibleFrame.intersects(panel.frame) } ?? NSScreen.main
+        guard let frame = screen?.visibleFrame else { return }
+        panel.setFrameOrigin(CGPoint(x: max(frame.minX, min(panel.frame.minX, frame.maxX - panel.frame.width)),
+                                     y: max(frame.minY, min(panel.frame.minY, frame.maxY - panel.frame.height))))
+    }
+}
+
+@MainActor
+private final class FacePanel: NSPanel {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+}
+
+struct FacePanelView: View {
+    @ObservedObject var host: FaceHost
+    var hide: () -> Void
+    var resize: () -> Void
+    var model: ShellModel? = nil
+    var openConversation: () -> Void = {}
+
+    var body: some View {
+        OptionalCogletButton("Open conversation", id: "face.open_chat", model: model,
+            window: "face", route: "face", action: openConversation)
+            .buttonStyle(BabybearButtonStyle(host: host))
+
+    }
+}
+
+private struct BabybearButtonStyle: ButtonStyle {
+    @ObservedObject var host: FaceHost
+    func makeBody(configuration: Configuration) -> some View {
+        BabybearPresence(host: host, visible: host.visible)
+            .scaleEffect(configuration.isPressed ? 0.96 : 1)
+            .contentShape(Circle())
+    }
+}

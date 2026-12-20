@@ -1,0 +1,45 @@
+{
+  "snapshot": "{\"version\":1,\"batches\":[{\"observations\":[{\"id\":\"old\",\"entity\":\"device:42\",\"predicate\":\"room\",\"value\":\"kitchen\",\"source\":\"local-log:old\",\"observed_at\":10,\"verified\":{\"check\":\"consistency\",\"expected\":\"ok\"}}],\"edges\":[],\"cash_out\":[{\"claim\":\"old\",\"check\":\"consistency\",\"result\":\"ok\"}]}]}",
+  "batches": [
+    {
+      "observations": [
+        {
+          "id": "new",
+          "entity": "device:42",
+          "predicate": "room",
+          "value": "hall",
+          "source": "local-log:new",
+          "observed_at": 20,
+          "verified": null
+        }
+      ],
+      "edges": [
+        {
+          "from": "new",
+          "to": "old",
+          "relation": "Supersedes",
+          "effective_at": 20
+        }
+      ],
+      "cash_out": []
+    }
+  ],
+  "queries": [
+    {
+      "entity": "device:42",
+      "predicate": "room",
+      "at": 10
+    },
+    {
+      "entity": "device:42",
+      "predicate": "room",
+      "at": 20
+    },
+    {
+      "entity": null,
+      "predicate": "room",
+      "at": 20
+    }
+  ],
+  "density_at": 20
+}

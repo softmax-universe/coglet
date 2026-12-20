@@ -1,0 +1,61 @@
+{
+  "name": "manage-read-grant-is-not-write",
+  "peer_role": "hub",
+  "fixtures": [
+    "hub2.manage-read-grant-is-not-write"
+  ],
+  "description": "Read/status authority never implies manage.write; denial leaves state unchanged and the read still works.",
+  "timeout_ms": 20000,
+  "steps": [
+    {
+      "send": {
+        "correlation_id": "2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c",
+        "method": "manage.write",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "params": {
+          "path": "/data/notes/note.txt",
+          "text": "intervention",
+          "expected_hash": "7bafddce3f597f2f38bcdcffbea3491f61864b493cf8bbe9afac37e4789d0e39",
+          "actor": "hub:ca93ac1705187071d67b83c7ff0efe8108e8ec4530575d7726879333dbdabe7c"
+        },
+        "timeout_ms": 2000
+      }
+    },
+    {
+      "match": {
+        "correlation_id": "2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c",
+        "type": "error",
+        "error.code": "permission_denied"
+      },
+      "within_ms": 8000
+    },
+    {
+      "send": {
+        "correlation_id": "2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d",
+        "method": "manage.read",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "params": {
+          "path": "/data/test.txt",
+          "offset": 0,
+          "limit": 64
+        },
+        "context": {
+          "actor": "hub:ca93ac1705187071d67b83c7ff0efe8108e8ec4530575d7726879333dbdabe7c"
+        },
+        "timeout_ms": 2000
+      }
+    },
+    {
+      "match": {
+        "correlation_id": "2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d",
+        "type": "reply",
+        "result.text": "original",
+        "result.snapshot_hash": "7bafddce3f597f2f38bcdcffbea3491f61864b493cf8bbe9afac37e4789d0e39",
+        "result.next_offset": 8,
+        "result.eof": true,
+        "result.step": 0
+      },
+      "within_ms": 8000
+    }
+  ]
+}

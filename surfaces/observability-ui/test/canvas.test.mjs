@@ -1,0 +1,626 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { normalizeSnapshot } from '../model.mjs';
+import { createDemoSnapshot } from '../demo-fixture.mjs';
+
+// ---------------------------------------------------------------------------
+// Minimal SVG/DOM stub + fake rAF / timers. canvas.mjs touches `document`,
+// `window`, `requestAnimationFrame`, `performance`, and (optionally)
+// `ResizeObserver` as globals, so install them before importing the module.
+// ---------------------------------------------------------------------------
+
+class FakeClassList {
+  constructor() { this.set = new Set(); }
+  add(...c) { c.forEach(x => this.set.add(x)); }
+  remove(...c) { c.forEach(x => this.set.delete(x)); }
+  contains(c) { return this.set.has(c); }
+  toggle(c, force) {
+    const on = force === undefined ? !this.set.has(c) : !!force;
+    if (on) this.set.add(c); else this.set.delete(c);
+    return on;
+  }
+}
+
+class FakeNode {
+  constructor(tag) {
+    this.tagName = tag;
+    this.attrs = new Map();
+    this.children = [];
+    this.parentNode = null;
+    this.listeners = new Map(); // type -> [{fn, capture}]
+    this.classList = new FakeClassList();
+    this.style = {};
+    this.dataset = {};
+    this.hidden = false;
+    this._text = '';
+    this.captured = new Set();
+    this.rect = { left: 0, top: 0, width: 1200, height: 800 };
+  }
+  setAttribute(k, v) { this.attrs.set(k, String(v)); if (k === 'class') this.className = String(v); }
+  getAttribute(k) { return this.attrs.has(k) ? this.attrs.get(k) : null; }
+  set className(v) { this.classList = new FakeClassList(); String(v).split(/\s+/).filter(Boolean).forEach(c => this.classList.add(c)); }
+  get className() { return [...this.classList.set].join(' '); }
+  set textContent(v) { this._text = String(v); this.children = []; }
+  get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
+  append(...kids) {
+    for (const k of kids) {
+      if (typeof k === 'string') continue;
+      if (k.parentNode) k.parentNode.children = k.parentNode.children.filter(c => c !== k);
+      k.parentNode = this; this.children.push(k);
+    }
+  }
+  replaceChildren(...kids) {
+    for (const c of this.children) c.parentNode = null;
+    this.children = [];
+    this.append(...kids);
+  }
+  remove() {
+    if (this.parentNode) this.parentNode.children = this.parentNode.children.filter(c => c !== this);
+    this.parentNode = null;
+  }
+  get firstChild() { return this.children[0] || null; }
+  get childElementCount() { return this.children.length; }
+  addEventListener(type, fn, opts) {
+    const capture = opts === true || !!(opts && opts.capture);
+    if (!this.listeners.has(type)) this.listeners.set(type, []);
+    this.listeners.get(type).push({ fn, capture });
+  }
+  removeEventListener(type, fn) {
+    const l = this.listeners.get(type);
+    if (l) this.listeners.set(type, l.filter(x => x.fn !== fn));
+  }
+  closest(sel) {
+    const cls = sel.startsWith('.') ? sel.slice(1) : null;
+    for (let n = this; n; n = n.parentNode) if (cls && n.classList.contains(cls)) return n;
+    return null;
+  }
+  getBoundingClientRect() { return { ...this.rect }; }
+  setPointerCapture(id) { this.captured.add(id); }
+  releasePointerCapture(id) { this.captured.delete(id); }
+  hasPointerCapture(id) { return this.captured.has(id); }
+  click() { return this.dispatch('click', {}); }
+  /** Dispatch with capture-phase listeners first, then bubble to ancestors. */
+  dispatch(type, init = {}) {
+    const ev = {
+      type, target: this, button: 0, shiftKey: false, metaKey: false, ctrlKey: false,
+      defaultPrevented: false, stopped: false,
+      preventDefault() { this.defaultPrevented = true; },
+      stopPropagation() { this.stopped = true; },
+      ...init,
+    };
+    const path = [];
+    for (let n = this; n; n = n.parentNode) path.push(n);
+    for (const n of [...path].reverse()) {
+      for (const l of [...(n.listeners.get(type) || [])]) if (l.capture) l.fn.call(n, ev);
+      if (ev.stopped) return ev;
+    }
+    for (const n of path) {
+      ev.currentTarget = n;
+      for (const l of [...(n.listeners.get(type) || [])]) if (!l.capture) l.fn.call(n, ev);
+      if (ev.stopped) break;
+    }
+    return ev;
+  }
+}
+
+const walk = (node, fn) => { fn(node); node.children.forEach(c => walk(c, fn)); };
+const findAll = (root, pred) => { const out = []; walk(root, n => { if (pred(n)) out.push(n); }); return out; };
+
+function installEnv() {
+  const raf = { next: 1, pending: new Map(), cancelled: [] };
+  const timers = { next: 1, pending: new Map(), cleared: [] };
+  const winListeners = new Map();
+  const win = {
+    addEventListener(t, fn, opts) {
+      if (!winListeners.has(t)) winListeners.set(t, []);
+      winListeners.get(t).push({ fn, opts });
+    },
+    removeEventListener(t, fn) {
+      winListeners.set(t, (winListeners.get(t) || []).filter(x => x.fn !== fn));
+    },
+  };
+  const roInstances = [];
+  class FakeResizeObserver {
+    constructor(cb) { this.cb = cb; this.observed = []; this.disconnected = false; roInstances.push(this); }
+    observe(el) { this.observed.push(el); }
+    disconnect() { this.disconnected = true; }
+  }
+  let now = 0;
+  const prev = {};
+  const set = (k, v) => { prev[k] = Object.getOwnPropertyDescriptor(globalThis, k); Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true }); };
+  set('document', {
+    createElement: tag => new FakeNode(tag),
+    createElementNS: (_ns, tag) => new FakeNode(tag),
+  });
+  set('window', win);
+  set('requestAnimationFrame', cb => { const id = raf.next++; raf.pending.set(id, cb); return id; });
+  set('cancelAnimationFrame', id => { raf.cancelled.push(id); raf.pending.delete(id); });
+  set('setTimeout', cb => { const id = timers.next++; timers.pending.set(id, cb); return id; });
+  set('clearTimeout', id => { timers.cleared.push(id); timers.pending.delete(id); });
+  set('performance', { now: () => now });
+  set('ResizeObserver', FakeResizeObserver);
+  return {
+    raf, timers, winListeners, roInstances,
+    advance(ms) { now += ms; },
+    /** Run every currently-pending rAF callback at the given timestamp. */
+    flushRaf(ts = now) {
+      const batch = [...raf.pending]; raf.pending.clear();
+      for (const [, cb] of batch) cb(ts);
+    },
+    flushTimers() {
+      const batch = [...timers.pending]; timers.pending.clear();
+      for (const [, cb] of batch) cb();
+    },
+    restore() {
+      for (const [k, d] of Object.entries(prev)) {
+        if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k];
+      }
+    },
+  };
+}
+
+// Import after the stub is available (canvas.mjs only touches globals lazily,
+// but we install per-test anyway so each test gets clean rAF/listener state).
+const { createCanvas } = await import('../canvas.mjs');
+
+function setup() {
+  const env = installEnv();
+  const rootEl = new FakeNode('div');
+  const log = { zoom: [], selection: [] };
+  const callbacks = {
+    onZoomChange: pct => log.zoom.push(pct),
+    onSelectionChange: (ids, visible) => log.selection.push({ ids: new Set(ids), visible }),
+  };
+  const canvas = createCanvas(rootEl, 't', callbacks);
+  const viewport = findAll(rootEl, n => n.classList.contains('obs-viewport'))[0];
+  const marquee = findAll(rootEl, n => n.classList.contains('obs-marquee'))[0];
+  const resetBtn = findAll(rootEl, n => n.classList.contains('obs-reset-layout'))[0];
+  const selPill = findAll(rootEl, n => n.classList.contains('obs-sel-pill'))[0];
+  const nodeGroup = id => findAll(rootEl, n => n.dataset.nodeId === id)[0];
+  const lastSel = () => log.selection.at(-1).ids;
+  return { env, rootEl, canvas, viewport, marquee, resetBtn, selPill, nodeGroup, log, lastSel };
+}
+
+const freshModel = () => normalizeSnapshot(createDemoSnapshot());
+
+/** Run body with a fresh env, always restoring globals. */
+function withCanvas(fn) {
+  return async () => {
+    const ctx = setup();
+    try { await fn(ctx); } finally { ctx.env.restore(); }
+  };
+}
+
+const ptr = (extra) => ({ pointerId: 1, button: 0, clientX: 0, clientY: 0, ...extra });
+
+// ---------------------------------------------------------------------------
+// Selection
+// ---------------------------------------------------------------------------
+
+test('selectSingle selects one node and re-clicking the same node deselects it', withCanvas(({ canvas, lastSel, selPill, nodeGroup }) => {
+  canvas.setModel(freshModel(), true);
+  assert.equal(selPill.hidden, true);
+
+  canvas.selectSingle('alpha');
+  assert.deepEqual([...lastSel()], ['alpha']);
+  assert.equal(selPill.hidden, false);
+  assert.ok(nodeGroup('alpha').classList.contains('is-selected'));
+
+  canvas.selectSingle('alpha'); // re-click deselects
+  assert.equal(lastSel().size, 0);
+  assert.equal(selPill.hidden, true);
+  assert.ok(!nodeGroup('alpha').classList.contains('is-selected'));
+
+  canvas.selectSingle('alpha');
+  canvas.selectSingle('alpha.ctrl'); // different node replaces
+  assert.deepEqual([...lastSel()], ['alpha.ctrl']);
+}));
+
+test('toggleMulti adds/removes nodes and marks them multi-selected; selectSingle on a multi-set collapses it', withCanvas(({ canvas, lastSel, nodeGroup }) => {
+  canvas.setModel(freshModel(), true);
+  canvas.toggleMulti('alpha');
+  assert.ok(nodeGroup('alpha').classList.contains('is-selected'));
+  canvas.toggleMulti('alpha.ctrl');
+  assert.deepEqual([...lastSel()].sort(), ['alpha', 'alpha.ctrl']);
+  assert.ok(nodeGroup('alpha').classList.contains('is-multi-selected'));
+  assert.ok(!nodeGroup('alpha').classList.contains('is-selected'));
+
+  canvas.toggleMulti('alpha'); // toggle off
+  assert.deepEqual([...lastSel()], ['alpha.ctrl']);
+
+  canvas.toggleMulti('alpha');
+  // selectSingle on a member of a multi-selection replaces (not deselects)
+  canvas.selectSingle('alpha');
+  assert.deepEqual([...lastSel()], ['alpha']);
+}));
+
+test('clearSelection empties selection, hides the pill, and notifies', withCanvas(({ canvas, lastSel, selPill, log }) => {
+  canvas.setModel(freshModel(), true);
+  canvas.toggleMulti('alpha');
+  canvas.toggleMulti('beta');
+  const before = log.selection.length;
+  canvas.clearSelection();
+  assert.equal(log.selection.length, before + 1);
+  assert.equal(lastSel().size, 0);
+  assert.equal(selPill.hidden, true);
+}));
+
+test('selection is pruned on same-scope rebuild and cleared on new scope', withCanvas(({ canvas, lastSel }) => {
+  canvas.setModel(freshModel(), true);
+  canvas.toggleMulti('alpha');
+  canvas.toggleMulti('alpha.ctrl');
+
+  // Node vanished on refresh: drop alpha.ctrl (and its subtree/edges) from the raw snapshot.
+  const raw = createDemoSnapshot();
+  const alpha = raw.root.children.find(c => c.id === 'alpha');
+  const gone = new Set();
+  const collect = n => { gone.add(n.id); (n.children || []).forEach(collect); };
+  collect(alpha.children.find(c => c.id === 'alpha.ctrl'));
+  alpha.children = alpha.children.filter(c => c.id !== 'alpha.ctrl');
+  raw.edges = raw.edges.filter(e => !gone.has(e.source) && !gone.has(e.target));
+  const next = normalizeSnapshot(raw);
+  assert.ok(!next.nodes.has('alpha.ctrl'));
+  canvas.setModel(next, false);
+  assert.deepEqual([...lastSel()], ['alpha'], 'missing ids pruned, survivors kept');
+
+  canvas.setModel(freshModel(), false);
+  assert.deepEqual([...lastSel()], ['alpha'], 'selection persists across same-scope rebuild');
+
+  canvas.setModel(freshModel(), true);
+  assert.equal(lastSel().size, 0, 'new scope clears selection');
+}));
+
+test('clicking a node group dispatches single vs multi select based on modifier keys', withCanvas(({ canvas, lastSel, nodeGroup }) => {
+  canvas.setModel(freshModel(), true);
+  nodeGroup('alpha').dispatch('click', {});
+  assert.deepEqual([...lastSel()], ['alpha']);
+  nodeGroup('alpha.ctrl').dispatch('click', { shiftKey: true });
+  assert.deepEqual([...lastSel()].sort(), ['alpha', 'alpha.ctrl']);
+  nodeGroup('beta').dispatch('click', { metaKey: true });
+  assert.equal(lastSel().size, 3);
+  nodeGroup('beta').dispatch('click', { ctrlKey: true });
+  assert.equal(lastSel().size, 2);
+}));
+
+// ---------------------------------------------------------------------------
+// Streams
+// ---------------------------------------------------------------------------
+
+test('toggleStream flips membership and returns the new active state; getActiveStreams returns a copy', withCanvas(({ canvas }) => {
+  canvas.setModel(freshModel(), true);
+  assert.deepEqual([...canvas.getActiveStreams()].sort(), ['data', 'patches', 'policy']);
+
+  assert.equal(canvas.toggleStream('data'), false);
+  assert.ok(!canvas.getActiveStreams().has('data'));
+  assert.equal(canvas.toggleStream('data'), true);
+  assert.ok(canvas.getActiveStreams().has('data'));
+  assert.equal(canvas.toggleStream('exceptions'), true);
+  assert.ok(canvas.getActiveStreams().has('exceptions'));
+
+  const copy = canvas.getActiveStreams();
+  copy.add('bogus');
+  assert.ok(!canvas.getActiveStreams().has('bogus'), 'mutating the returned set does not affect canvas');
+}));
+
+test('toggleStream hides/shows wires of that stream', withCanvas(({ canvas, rootEl }) => {
+  const model = freshModel();
+  canvas.setModel(model, true);
+  const dataEdge = model.edges.find(e => e.stream === 'data');
+  const wire = () => findAll(rootEl, n => n.dataset.edgeId === dataEdge.id && n.classList.contains('wire-base'))[0];
+  assert.ok(!wire().classList.contains('wire-hidden'));
+  canvas.toggleStream('data');
+  assert.ok(wire().classList.contains('wire-hidden'));
+  canvas.toggleStream('data');
+  assert.ok(!wire().classList.contains('wire-hidden'));
+}));
+
+// ---------------------------------------------------------------------------
+// Camera fit
+// ---------------------------------------------------------------------------
+
+test('fitWholePicture fits the world into the viewport (non-animated) and centers it', withCanvas(({ canvas, log }) => {
+  const model = freshModel();
+  canvas.setModel(model, true); // new scope => fitWholePicture(false)
+  const cam = canvas.getCamera();
+  const expectedZ = Math.min((1200 - 64) / model.worldW, (800 - 64) / model.worldH);
+  assert.ok(Math.abs(cam.z - expectedZ) < 1e-9, `z=${cam.z} expected ${expectedZ}`);
+  assert.ok(Math.abs(cam.x - (1200 - model.worldW * cam.z) / 2) < 1e-9);
+  assert.ok(Math.abs(cam.y - (800 - model.worldH * cam.z) / 2) < 1e-9);
+  assert.equal(log.zoom.at(-1), Math.round(cam.z * 100));
+}));
+
+test('fitWholePicture clamps zoom to [0.14, 4.5]', withCanvas(({ canvas }) => {
+  const huge = freshModel(); huge.worldW = 1e7; huge.worldH = 1e7;
+  canvas.setModel(huge, true);
+  assert.equal(canvas.getCamera().z, 0.14);
+
+  const tiny = freshModel(); tiny.worldW = 10; tiny.worldH = 10;
+  canvas.setModel(tiny, true);
+  assert.equal(canvas.getCamera().z, 4.5);
+
+  const mid = freshModel(); mid.worldW = 2000; mid.worldH = 1000;
+  canvas.setModel(mid, true);
+  const z = canvas.getCamera().z;
+  assert.ok(z > 0.14 && z < 4.5);
+}));
+
+test('animated fitWholePicture tweens via rAF to the same target as the instant fit', withCanvas(({ canvas, env }) => {
+  const model = freshModel();
+  canvas.setModel(model, true);
+  const target = canvas.getCamera();
+
+  // Move the camera away via wheel, then animate back.
+  canvas.fitWholePicture(false);
+  env.advance(0);
+  canvas.fitWholePicture(true);
+  assert.equal(env.raf.pending.size, 1, 'animation scheduled');
+  env.advance(1000);
+  env.flushRaf(1000); // u clamps to 1 → final frame, no further rAF
+  assert.equal(env.raf.pending.size, 0);
+  const end = canvas.getCamera();
+  assert.ok(Math.abs(end.z - target.z) < 1e-9 && Math.abs(end.x - target.x) < 1e-9 && Math.abs(end.y - target.y) < 1e-9);
+}));
+
+// ---------------------------------------------------------------------------
+// Drag to move + reset layout
+// ---------------------------------------------------------------------------
+
+function dragNode(ctx, id, dx, dy, pointerId = 1) {
+  const { viewport, nodeGroup, env } = ctx;
+  const target = nodeGroup(id);
+  viewport.dispatch('pointerdown', ptr({ target, clientX: 100, clientY: 100, pointerId }));
+  viewport.dispatch('pointermove', ptr({ target, clientX: 100 + dx, clientY: 100 + dy, pointerId }));
+  env.flushRaf();
+  viewport.dispatch('pointerup', ptr({ target, clientX: 100 + dx, clientY: 100 + dy, pointerId }));
+}
+
+test('dragging a node moves it (and its descendants) by dx/zoom and reveals Reset Layout', withCanvas((ctx) => {
+  const { canvas, resetBtn } = ctx;
+  const model = freshModel();
+  canvas.setModel(model, true);
+  const z = canvas.getCamera().z;
+  const before = new Map([...model.nodes].map(([id, n]) => [id, { x: n.x, y: n.y }]));
+  assert.equal(resetBtn.hidden, true);
+
+  dragNode(ctx, 'alpha.exec', 60, 30);
+
+  const dx = 60 / z, dy = 30 / z;
+  for (const id of ['alpha.exec', 'alpha.wd', 'alpha.sw', 'alpha.wal']) {
+    const n = model.nodes.get(id);
+    assert.ok(Math.abs(n.x - (before.get(id).x + dx)) < 1e-6, `${id}.x`);
+    assert.ok(Math.abs(n.y - (before.get(id).y + dy)) < 1e-6, `${id}.y`);
+  }
+  // Unrelated nodes (siblings, ancestors) stay put.
+  for (const id of ['alpha.mgr', 'alpha.ctrl', 'alpha', 'beta']) {
+    assert.equal(model.nodes.get(id).x, before.get(id).x, `${id} untouched`);
+    assert.equal(model.nodes.get(id).y, before.get(id).y);
+  }
+  assert.equal(resetBtn.hidden, false);
+}));
+
+test('moved offsets are re-applied on same-scope rebuild and dropped on new scope', withCanvas((ctx) => {
+  const { canvas, resetBtn } = ctx;
+  canvas.setModel(freshModel(), true);
+  const z = canvas.getCamera().z;
+  dragNode(ctx, 'alpha.exec', 40, 0);
+
+  const orig = freshModel().nodes.get('alpha.exec').x;
+  const rebuilt = freshModel();
+  canvas.setModel(rebuilt, false);
+  assert.ok(Math.abs(rebuilt.nodes.get('alpha.exec').x - (orig + 40 / z)) < 1e-6, 'offset re-applied');
+  assert.equal(resetBtn.hidden, false);
+
+  const scoped = freshModel();
+  canvas.setModel(scoped, true);
+  assert.equal(scoped.nodes.get('alpha.exec').x, orig, 'offsets cleared for new scope');
+  assert.equal(resetBtn.hidden, true);
+}));
+
+test('resetLayout restores default positions and hides the Reset button; the button click does the same', withCanvas((ctx) => {
+  const { canvas, resetBtn } = ctx;
+  const model = freshModel();
+  canvas.setModel(model, true);
+  const orig = { x: model.nodes.get('alpha.exec').x, y: model.nodes.get('alpha.exec').y };
+  const origChild = { x: model.nodes.get('alpha.wd').x, y: model.nodes.get('alpha.wd').y };
+
+  dragNode(ctx, 'alpha.exec', 80, 50);
+  assert.notEqual(model.nodes.get('alpha.exec').x, orig.x);
+  assert.equal(resetBtn.hidden, false);
+
+  canvas.resetLayout();
+  assert.equal(model.nodes.get('alpha.exec').x, orig.x);
+  assert.equal(model.nodes.get('alpha.exec').y, orig.y);
+  assert.equal(model.nodes.get('alpha.wd').x, origChild.x);
+  assert.equal(model.nodes.get('alpha.wd').y, origChild.y);
+  assert.equal(resetBtn.hidden, true);
+
+  // Same via the button, and offsets really are cleared (rebuild doesn't re-offset).
+  dragNode(ctx, 'alpha.exec', 80, 50);
+  assert.equal(resetBtn.hidden, false);
+  resetBtn.click();
+  assert.equal(model.nodes.get('alpha.exec').x, orig.x);
+  assert.equal(resetBtn.hidden, true);
+  const rebuilt = freshModel();
+  canvas.setModel(rebuilt, false);
+  assert.equal(rebuilt.nodes.get('alpha.exec').x, orig.x);
+  assert.equal(resetBtn.hidden, true);
+}));
+
+// ---------------------------------------------------------------------------
+// Drag threshold / click suppression
+// ---------------------------------------------------------------------------
+
+test('pointer movement under 4px is not a drag: no capture, no node move, no click suppression', withCanvas((ctx) => {
+  const { canvas, viewport, nodeGroup, resetBtn, env } = ctx;
+  const model = freshModel();
+  canvas.setModel(model, true);
+  const x0 = model.nodes.get('alpha').x;
+  const target = nodeGroup('alpha');
+
+  viewport.dispatch('pointerdown', ptr({ target, clientX: 50, clientY: 50 }));
+  viewport.dispatch('pointermove', ptr({ target, clientX: 52, clientY: 52 })); // hypot ≈ 2.83 < 4
+  viewport.dispatch('pointermove', ptr({ target, clientX: 53, clientY: 50 })); // 3 < 4
+  assert.equal(viewport.captured.size, 0);
+  assert.ok(!viewport.classList.contains('panning'));
+  assert.equal(env.raf.pending.size, 0);
+  viewport.dispatch('pointerup', ptr({ target, clientX: 53, clientY: 50 }));
+  assert.equal(model.nodes.get('alpha').x, x0);
+  assert.equal(resetBtn.hidden, true);
+  assert.equal(env.timers.pending.size, 0, 'no suppress-click reset timer scheduled');
+
+  // The ensuing click still reaches the node and selects it.
+  nodeGroup('alpha').dispatch('click', {});
+  assert.deepEqual([...ctx.lastSel()], ['alpha']);
+}));
+
+test('movement of >= 4px starts a drag with pointer capture, and the following click is suppressed once', withCanvas((ctx) => {
+  const { canvas, viewport, nodeGroup, env, log } = ctx;
+  canvas.setModel(freshModel(), true);
+  const target = nodeGroup('alpha');
+  const selEvents = log.selection.length;
+
+  viewport.dispatch('pointerdown', ptr({ target, clientX: 50, clientY: 50 }));
+  viewport.dispatch('pointermove', ptr({ target, clientX: 54, clientY: 50 })); // exactly 4 → drag
+  assert.ok(viewport.captured.has(1), 'pointer captured');
+  assert.ok(viewport.classList.contains('panning'));
+  viewport.dispatch('pointerup', ptr({ target, clientX: 54, clientY: 50 }));
+  assert.ok(!viewport.classList.contains('panning'));
+  assert.equal(viewport.captured.size, 0, 'capture released');
+
+  // First click after a drag is swallowed by the capture-phase listener.
+  const ev = nodeGroup('alpha').dispatch('click', {});
+  assert.ok(ev.stopped);
+  assert.equal(log.selection.length, selEvents, 'click did not change selection');
+
+  // Suppression is one-shot: next click goes through.
+  nodeGroup('alpha').dispatch('click', {});
+  assert.deepEqual([...ctx.lastSel()], ['alpha']);
+
+  // And the 0ms timer also clears the flag if no click arrived.
+  viewport.dispatch('pointerdown', ptr({ target, clientX: 0, clientY: 0 }));
+  viewport.dispatch('pointermove', ptr({ target, clientX: 10, clientY: 0 }));
+  viewport.dispatch('pointerup', ptr({ target, clientX: 10, clientY: 0 }));
+  env.flushTimers();
+  nodeGroup('beta').dispatch('click', {});
+  assert.deepEqual([...ctx.lastSel()], ['beta']);
+}));
+
+test('panning on empty canvas moves the camera; a plain click on empty svg clears selection', withCanvas((ctx) => {
+  const { canvas, viewport, env } = ctx;
+  canvas.setModel(freshModel(), true);
+  const svg = viewport.children[0];
+  const cam0 = canvas.getCamera();
+
+  viewport.dispatch('pointerdown', ptr({ target: svg, clientX: 10, clientY: 10 }));
+  viewport.dispatch('pointermove', ptr({ target: svg, clientX: 40, clientY: 30 }));
+  env.flushRaf();
+  viewport.dispatch('pointerup', ptr({ target: svg, clientX: 40, clientY: 30 }));
+  const cam1 = canvas.getCamera();
+  assert.equal(cam1.x, cam0.x + 30);
+  assert.equal(cam1.y, cam0.y + 20);
+  assert.equal(cam1.z, cam0.z);
+
+  canvas.selectSingle('alpha');
+  assert.equal(ctx.lastSel().size, 1);
+  viewport.dispatch('pointerdown', ptr({ target: svg, clientX: 10, clientY: 10 }));
+  viewport.dispatch('pointerup', ptr({ target: svg, clientX: 10, clientY: 10 }));
+  assert.equal(ctx.lastSel().size, 0);
+}));
+
+test('pointer events from other pointers or non-primary buttons are ignored', withCanvas((ctx) => {
+  const { canvas, viewport, nodeGroup } = ctx;
+  canvas.setModel(freshModel(), true);
+  const target = nodeGroup('alpha');
+  const cam0 = canvas.getCamera();
+
+  viewport.dispatch('pointerdown', ptr({ target, button: 2, clientX: 0, clientY: 0 }));
+  viewport.dispatch('pointermove', ptr({ target, clientX: 50, clientY: 50 }));
+  assert.equal(viewport.captured.size, 0);
+
+  viewport.dispatch('pointerdown', ptr({ target, pointerId: 1, clientX: 0, clientY: 0 }));
+  viewport.dispatch('pointermove', ptr({ target, pointerId: 2, clientX: 50, clientY: 50 }));
+  assert.equal(viewport.captured.size, 0, 'other pointer id ignored');
+  viewport.dispatch('pointerup', ptr({ target, pointerId: 1, clientX: 0, clientY: 0 }));
+  assert.deepEqual(canvas.getCamera(), cam0);
+}));
+
+// ---------------------------------------------------------------------------
+// Lifecycle: clear() / destroy()
+// ---------------------------------------------------------------------------
+
+test('clear() cancels an in-flight node-drag rAF and animation rAF, resets layout state, and empties the scene', withCanvas((ctx) => {
+  const { canvas, viewport, nodeGroup, env, resetBtn, rootEl, selPill } = ctx;
+  const model = freshModel();
+  canvas.setModel(model, true);
+  dragNode(ctx, 'alpha.exec', 30, 30);
+  assert.equal(resetBtn.hidden, false);
+  canvas.selectSingle('alpha');
+
+  // Start a drag (pending node rAF) and an animated fit (anim rAF).
+  const target = nodeGroup('alpha.exec');
+  viewport.dispatch('pointerdown', ptr({ target, clientX: 0, clientY: 0 }));
+  viewport.dispatch('pointermove', ptr({ target, clientX: 20, clientY: 0 }));
+  canvas.fitWholePicture(true);
+  const pendingIds = [...env.raf.pending.keys()];
+  assert.ok(pendingIds.length >= 2, 'drag rAF and animation rAF both pending');
+
+  canvas.clear();
+  for (const id of pendingIds) assert.ok(env.raf.cancelled.includes(id), `rAF ${id} cancelled`);
+  assert.equal(env.raf.pending.size, 0);
+  assert.equal(resetBtn.hidden, true);
+  assert.equal(selPill.hidden, true);
+  assert.equal(viewport.captured.size, 0);
+  assert.equal(findAll(rootEl, n => n.dataset.nodeId).length, 0, 'scene nodes removed');
+
+  // After clear, pointer interaction is inert (model === null).
+  viewport.dispatch('pointerdown', ptr({ target: viewport, clientX: 0, clientY: 0 }));
+  viewport.dispatch('pointermove', ptr({ target: viewport, clientX: 50, clientY: 0 }));
+  assert.equal(env.raf.pending.size, 0);
+  assert.doesNotThrow(() => canvas.fitWholePicture(true));
+  assert.equal(env.raf.pending.size, 0);
+}));
+
+test('destroy() cancels rAFs/timers, disconnects ResizeObserver, removes window listeners and detaches DOM', withCanvas((ctx) => {
+  const { canvas, viewport, nodeGroup, env, rootEl } = ctx;
+  canvas.setModel(freshModel(), true);
+
+  // window listeners registered at creation
+  assert.equal(env.winListeners.get('resize').length, 1);
+  assert.equal(env.winListeners.get('scroll').length, 1);
+  assert.equal(env.roInstances.length, 1);
+  assert.equal(env.roInstances[0].observed[0], viewport);
+
+  // Pending camera rAF (via wheel), interact timer, and animation rAF.
+  viewport.dispatch('wheel', { clientX: 100, clientY: 100, deltaY: -50 });
+  assert.ok(viewport.classList.contains('interacting') || rootEl.classList.contains('interacting'));
+  assert.equal(env.timers.pending.size, 1, 'interact timer pending');
+  canvas.fitWholePicture(true);
+  const pendingIds = [...env.raf.pending.keys()];
+  assert.ok(pendingIds.length >= 1);
+  // an in-flight node drag too
+  const target = nodeGroup('alpha.exec');
+  viewport.dispatch('pointerdown', ptr({ target, clientX: 0, clientY: 0 }));
+  viewport.dispatch('pointermove', ptr({ target, clientX: 20, clientY: 0 }));
+  const dragRaf = [...env.raf.pending.keys()].filter(id => !pendingIds.includes(id));
+  pendingIds.push(...dragRaf);
+
+  canvas.destroy();
+
+  for (const id of pendingIds) assert.ok(env.raf.cancelled.includes(id), `rAF ${id} cancelled`);
+  assert.equal(env.raf.pending.size, 0, 'no rAF left pending');
+  assert.equal(env.timers.pending.size, 0, 'interact timer cleared');
+  assert.ok(env.timers.cleared.length >= 1, 'clearTimeout called for the interact timer');
+  assert.equal(env.roInstances[0].disconnected, true);
+  assert.equal(env.winListeners.get('resize').length, 0, 'resize listener removed');
+  assert.equal(env.winListeners.get('scroll').length, 0, 'scroll listener removed');
+  assert.equal(viewport.parentNode, null);
+  assert.equal(rootEl.children.length, 0, 'hud, marquee, viewport and minimap detached');
+  assert.equal(viewport.captured.size, 0);
+}));
+
+test('destroy() on an idle canvas is safe and cancels nothing spurious', withCanvas(({ canvas, env, rootEl }) => {
+  assert.doesNotThrow(() => canvas.destroy());
+  assert.equal(env.raf.cancelled.length, 0);
+  assert.equal(rootEl.children.length, 0);
+  assert.equal(env.winListeners.get('resize').length, 0);
+}));

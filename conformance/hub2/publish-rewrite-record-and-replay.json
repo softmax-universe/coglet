@@ -1,0 +1,34 @@
+{
+  "name": "publish-rewrite-record-and-replay",
+  "peer_role": "device",
+  "fixtures": [
+    "hub.publish-rewrite-record-and-replay",
+    "hub.publish-rewrite-oracle"
+  ],
+  "steps": [
+    {
+      "send": {
+        "method": "hub.enroll",
+        "target": null,
+        "correlation_id": "00000000000000000000000000000039",
+        "timeout_ms": 2000,
+        "params": {
+          "offer": {
+            "versions": [
+              "2.0"
+            ]
+          },
+          "invite": null
+        }
+      }
+    },
+    {
+      "match": {
+        "correlation_id": "00000000000000000000000000000039",
+        "type": "reply",
+        "result.selection.version": "2.0"
+      },
+      "within_ms": 2000
+    }
+  ]
+}

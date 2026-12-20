@@ -1,0 +1,19 @@
+{
+  "name": "@coglet/flightdeck-ui",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./index.mjs",
+    "./styles.css": "./styles.css",
+    "./craftmax": "./craftmax.mjs"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "test:browser": "node --test test/*.browser.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0",
+    "linkedom": "0.18.15"
+  }
+}

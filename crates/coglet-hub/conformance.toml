@@ -1,0 +1,18 @@
+[[implementations]]
+name = "coglet-hub-event-kernel-real-iroh"
+suites = ["hub"]
+peer_roles = ["device"]
+transport = "stdio"
+command = ["target/debug/examples/conformance_peer"]
+ready_line = "COGLET_CONFORMANCE_READY"
+
+[implementations.fixtures."hub2.event-batch-dedup"]
+[implementations.fixtures."hub2.event-coglet-forged-event"]
+[implementations.fixtures."hub2.event-empty-probe"]
+[implementations.fixtures."hub2.event-foreign-coglet"]
+[implementations.fixtures."hub2.event-gap"]
+[implementations.fixtures."hub2.event-offset-conflict"]
+[implementations.fixtures."hub2.event-retry-a-after-b"]
+[implementations.fixtures."hub2.event-runtime-wake"]
+[implementations.fixtures."hub2.event-source-gap"]
+[implementations.fixtures."hub2.event-source-repeat"]
