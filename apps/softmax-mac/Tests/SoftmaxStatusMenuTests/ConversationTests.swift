@@ -63,6 +63,7 @@ final class ConversationTests: XCTestCase {
         XCTAssertTrue(model.routerConnected)
         let status = model.hubStatus
 
+        model.preferredVoiceRoute = .localMac
         enum RecognitionFailure: Error { case noSpeech }
         var recognitionAttempts = 0
         let voice = AppRealtimeVoice(shell: model, transcribe: { _ in
