@@ -37,7 +37,7 @@ pub(super) fn protected(key: &str, kind: &str) -> bool {
 }
 
 pub(super) fn executive_data(row: &Object) -> Result<serde_json::Value> {
-    if protected(&row.id, &row.object_type) {
+    if protected(&row.id, &row.object_type) || super::spawn::protected(&row.id, &row.object_type) {
         return Err(HostError::PermissionDenied);
     }
     parse(&row.data_json)

@@ -63,7 +63,10 @@ impl<A: HermesAdapter> Dispatcher<A> {
         // Re-enter create with the original key through the ordinary run path;
         // adapter idempotency reconciles a possibly accepted remote create.
         for row in db.unbound_dispatching()? {
-            if row.kind == "factory.cancel" || cancellation::requested(db, &row)? {
+            if row.kind == "factory.cancel"
+                || row.kind == "factory.spawn_proposal"
+                || cancellation::requested(db, &row)?
+            {
                 continue;
             }
             db.record_outbox_state(&row.intent_id, row.version, OutboxState::Uncertain)?;
@@ -100,7 +103,7 @@ impl<A: HermesAdapter> Dispatcher<A> {
         let n = claimed.len();
         let mut follow_ups = Vec::new();
         for row in claimed {
-            if row.kind == "factory.cancel" {
+            if row.kind == "factory.cancel" || row.kind == "factory.spawn_proposal" {
                 continue;
             }
             if let Some(event) = self.submit(db, &row, now)? {

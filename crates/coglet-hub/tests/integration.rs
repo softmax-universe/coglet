@@ -7,6 +7,8 @@ mod consumption;
 mod durability;
 #[path = "integration/dynamic_provisioning.rs"]
 mod dynamic_provisioning;
+#[path = "integration/factory_spawn_hot_load.rs"]
+mod factory_spawn_hot_load;
 #[path = "integration/gateway_dispatch_guard.rs"]
 mod gateway_dispatch_guard;
 #[path = "integration/gateway_startup.rs"]

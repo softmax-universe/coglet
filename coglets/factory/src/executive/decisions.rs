@@ -73,7 +73,9 @@ pub(super) fn validate<H: DbHost>(
     {
         return Err(bad());
     }
-    if c.subject.id == "factory-ticket-authority" {
+    if c.subject.id == "factory-ticket-authority"
+        || super::super::spawn::protected(&c.subject.id, &c.subject.object_type)
+    {
         return Err(bad());
     }
     // Closed research payloads and immutable attestations cannot acquire generic
