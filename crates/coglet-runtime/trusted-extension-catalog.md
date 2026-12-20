@@ -226,10 +226,16 @@ policy:
   bindings). Built-ins, `runtime.*`, `action.outcome`, `llm.reply` and the
   private-store namespaces are refused. Source `seq`/`logical_time` are
   monotonic exactly as on the surface path.
-- `step_hosted` refuses grants outside the manifest's `required_capabilities`
-  plus catalog operations (it never widens), and refuses a router batch
-  containing a non-catalog event before any guest entry, then runs the ordinary
-  durable `run_next`.
+- `step_hosted` refuses every grant that is not one of the manifest's
+  `required_capabilities` (so it never widens: a catalog operation the manifest
+  did not require, a `runtime.*`/`action.outcome`/`llm.reply` name or a
+  private-store kind is refused), refuses calibrated Work that needs joined
+  native execution, and refuses a router batch containing a non-catalog event
+  before any guest entry, then runs the ordinary durable `run_next`.
+  `take_dispatches` and `deliver_outcome` apply the same lifecycle gates
+  (running, not paused, no pending code application, no unresolved attempt,
+  no unjoined Work) and never touch an action ID reserved by the router
+  receiver.
 - `take_dispatches` persists each catalog `action` dispatch before returning
   it. A committed action that is not a catalog action, whose args fail the
   pinned input schema, or whose deadline has passed is rejected back to the
