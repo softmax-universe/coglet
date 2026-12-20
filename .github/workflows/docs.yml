@@ -44,8 +44,19 @@ jobs:
           set -euo pipefail
           if [[ "$EVENT_NAME" == "push" ]]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "console=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          console="$(python3 - <<'PY'
+          import os, sys
+          from pathlib import Path
+          sys.path.insert(0, "scripts/ci")
+          from ci_inputs import changed_paths, needs_console_tests
+          paths = changed_paths(Path.cwd(), os.environ.get("BASE_SHA", ""), os.environ.get("HEAD_SHA", ""), three_dot=True)
+          print("true" if needs_console_tests(paths) else "false")
+          PY
+          )"
+          echo "console=$console" >> "$GITHUB_OUTPUT"
           run="$(python3 - <<'PY'
           import os, sys
           from pathlib import Path
