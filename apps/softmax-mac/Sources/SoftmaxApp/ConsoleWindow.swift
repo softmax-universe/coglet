@@ -152,18 +152,48 @@ private final class ConsoleSchemeHandler: NSObject, WKURLSchemeHandler {
 
 /// Native macOS window hosting `@coglet/observability-ui` over `WKURLSchemeHandler`.
 @MainActor
-final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate {
+final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandlerWithReply {
     private let model: ShellModel
     private let onVisibilityChanged: () -> Void
     private(set) var window: NSWindow?
     private var webView: WKWebView?
     private var isPageLoaded = false
     private var observation: AnyCancellable?
+    /// Host-owned grants the page may act on. Empty by default: operator actions fail closed.
+    var operatorAuthority: ConsoleOperatorAuthority = .none {
+        didSet { if operatorAuthority != oldValue { pushSnapshot() } }
+    }
+    /// Installed by the owner that can really deliver events / join sessions.
+    weak var operatorDispatcher: (any ConsoleOperatorDispatcher)?
 
     init(model: ShellModel, onVisibilityChanged: @escaping () -> Void) {
         self.model = model
         self.onVisibilityChanged = onVisibilityChanged
         super.init()
+    }
+
+    /// Origin gate: only the main frame of our own scheme/host may use the bridge.
+    static func isTrustedOrigin(isMainFrame: Bool, scheme: String, host: String?) -> Bool {
+        isMainFrame && scheme == ConsoleSchemeHandler.scheme && host == ConsoleSchemeHandler.host
+    }
+
+    func userContentController(_ userContentController: WKUserContentController,
+                               didReceive message: WKScriptMessage,
+                               replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void) {
+        let origin = message.frameInfo.securityOrigin
+        guard message.name == ConsoleOperatorBridge.handlerName,
+              Self.isTrustedOrigin(isMainFrame: message.frameInfo.isMainFrame, scheme: origin.protocol, host: origin.host) else {
+            replyHandler(nil, ConsoleOperatorFailure.unauthorized.rawValue)
+            return
+        }
+        let authority = operatorAuthority
+        let dispatcher = operatorDispatcher
+        let body = message.body
+        nonisolated(unsafe) let reply = replyHandler
+        Task { @MainActor in
+            let failure = await ConsoleOperatorBridge.handle(body: body, authority: authority, dispatcher: dispatcher)
+            if let failure { reply(nil, failure.rawValue) } else { reply("ok", nil) }
+        }
     }
 
     func show() {
