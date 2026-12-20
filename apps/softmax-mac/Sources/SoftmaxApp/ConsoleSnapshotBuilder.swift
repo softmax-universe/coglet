@@ -102,7 +102,8 @@ enum ConsoleSnapshotBuilder {
             "scope": scope,
             "brand": "Softmax",
             "live": isRunning,
-            "root": root,
+            "root": inspection.nodes.isEmpty ? root
+                : ConsoleInspectionBridge.annotate(root: root, authority: inspection, patches: patches),
             "externals": externals,
             "substrates": substrates,
             "edges": edges,
