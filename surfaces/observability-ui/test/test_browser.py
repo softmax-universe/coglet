@@ -90,7 +90,66 @@ def main():
                     return { left: row.left - tree.left, right: tree.right - row.right };
                 }""")
                 assert tree_geometry == {'left': 12, 'right': 12}, tree_geometry
+
+                # Tree arrow-key navigation (roving tabindex, WAI-ARIA tree pattern) + visible focus ring.
+                expect(page.locator('.obs-tree')).to_have_attribute('role', 'tree')
+                first_row = page.locator('.obs-tree-row').first
+                first_row.focus()
+                page.keyboard.press('ArrowDown')
+                focused = page.evaluate("() => document.activeElement.dataset.nodeId")
+                assert focused and focused != first_row.get_attribute('data-node-id'), focused
+                page.keyboard.press('ArrowUp')
+                assert page.evaluate("() => document.activeElement === document.querySelector('.obs-tree-row')")
+                page.keyboard.press('ArrowLeft')  # collapse root
+                expect(first_row).to_have_attribute('aria-expanded', 'false')
+                page.keyboard.press('ArrowDown')
+                assert page.evaluate("() => !document.activeElement.closest('.obs-tree-children')")
+                page.keyboard.press('Home')
+                page.keyboard.press('ArrowRight')  # expand again
+                expect(first_row).to_have_attribute('aria-expanded', 'true')
+                page.keyboard.press('ArrowRight')  # into first child
+                assert page.evaluate("() => !!document.activeElement.closest('.obs-tree-children')")
+                page.keyboard.press('ArrowLeft')  # child is expanded: collapses itself first
+                expect(page.locator('.obs-tree-row:focus')).to_have_attribute('aria-expanded', 'false')
+                page.keyboard.press('ArrowLeft')  # now collapsed: moves focus to parent
+                assert page.evaluate("() => document.activeElement === document.querySelector('.obs-tree-row')")
+                page.keyboard.press('End')
+                assert page.evaluate("() => document.activeElement.classList.contains('obs-tree-row')")
+                ring = page.evaluate("() => { const cs = getComputedStyle(document.activeElement); return { style: cs.outlineStyle, width: parseFloat(cs.outlineWidth) }; }")
+                assert ring['style'] == 'solid' and ring['width'] >= 2, ring
                 page.locator('.obs-tree-toggle').click()
+
+                # Keyboard focus ring on toolbar controls; none on plain mouse focus.
+                # (The mouse click above leaves focus on the toggle without a ring.)
+                mouse_ring = page.evaluate("() => getComputedStyle(document.activeElement).outlineStyle")
+                assert mouse_ring == 'none', mouse_ring
+                page.locator('.obs-topbar button').first.focus()
+                page.keyboard.press('Tab')
+                ring = page.evaluate("() => { const cs = getComputedStyle(document.activeElement); return { style: cs.outlineStyle, width: parseFloat(cs.outlineWidth) }; }")
+                assert ring['style'] == 'solid' and ring['width'] >= 2, ring
+                # Canvas node cards are keyboard-reachable and show an SVG frame ring (stroke, not outline).
+                node_ring = page.evaluate("""() => {
+                    const g = document.querySelector('g.node-box'); g.focus();
+                    const r = getComputedStyle(g.querySelector('rect.frame'));
+                    return { tab: g.getAttribute('tabindex'), role: g.getAttribute('role'), focused: g.matches(':focus-visible'), dash: r.strokeDasharray, w: parseFloat(r.strokeWidth) };
+                }""")
+                assert node_ring['tab'] == '0' and node_ring['role'] == 'button' and node_ring['w'] == 3 and node_ring['dash'] != 'none', node_ring
+                page.keyboard.press('Enter')  # keyboard activation opens the panel like a click
+                expect(page.locator('.obs-panel')).to_be_visible()
+                page.keyboard.press('Enter')
+                expect(page.locator('.obs-panel')).to_be_hidden()
+
+                # prefers-reduced-motion: wire flow and transitions are disabled.
+                page.emulate_media(reduced_motion='reduce')
+                motion = page.evaluate("""() => {
+                    const panel = getComputedStyle(document.querySelector('.obs-panel'));
+                    const btn = getComputedStyle(document.querySelector('.obs-root button'));
+                    const flows = [...document.querySelectorAll('.wire-flow')].map(e => getComputedStyle(e));
+                    return { panelT: parseFloat(panel.transitionDuration), btnT: parseFloat(btn.transitionDuration),
+                             flowAnim: flows.every(c => c.animationName === 'none' || c.display === 'none') };
+                }""")
+                assert motion == {'panelT': 0, 'btnT': 0, 'flowAnim': True}, motion
+                page.emulate_media(reduced_motion='no-preference')
 
                 # Card drag updates world coordinates and connected wires without selecting.
                 reset = page.locator('.obs-reset-layout')

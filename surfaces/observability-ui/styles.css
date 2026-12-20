@@ -351,6 +351,22 @@
 .obs-root button.btn-outline { border-color: var(--line); background: var(--surface-1); }
 .obs-root button.btn-outline:hover { border-color: var(--line-hi); background: var(--btn-hover-bg); }
 .obs-spacer { flex: 1 1 auto; min-width: 4px; }
+/* Keyboard focus: visible ring for every interactive control (mouse clicks stay ring-free). */
+.obs-root :focus { outline: none; }
+.obs-root :focus-visible {
+  outline: 2px solid var(--mint); outline-offset: 2px; border-radius: 4px;
+}
+.obs-root button:focus-visible, .obs-root summary:focus-visible, .obs-root a:focus-visible,
+.obs-root [tabindex]:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
+.obs-root .obs-tree-row:focus-visible { outline-offset: -2px; background: var(--surface-3); }
+.obs-root .log-filter-input:focus-visible, .obs-root input:focus-visible,
+.obs-root textarea:focus-visible, .obs-root select:focus-visible {
+  outline: 2px solid var(--mint); outline-offset: 1px;
+}
+.obs-viewport:focus-visible { outline-offset: -3px; }
+.obs-canvas .node-box:focus-visible { outline: none; }
+.obs-canvas .node-box:focus-visible > rect.frame { stroke: var(--mint) !important; stroke-width: 3px !important; stroke-dasharray: 6 3; }
+dialog.obs-search :focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
 .obs-streams button {
   display: inline-flex; align-items: center; gap: 5px;
   font: 10.5px var(--mono); padding: 3px 6px; color: var(--dim); opacity: 0.72;
@@ -581,3 +597,14 @@ dialog.obs-search::backdrop { background: var(--backdrop-bg); }
 .obs-root .card-badges { pointer-events: none; overflow: hidden; }
 .obs-root .card-badges .sp-section { padding: 0; border: 0; margin: 0; }
 .obs-root .card-badges .multi-pill { font-size: 9px; padding: 1px 4px; }
+
+/* Respect the OS "reduce motion" preference: no wire flow, no transitions, no smooth effects. */
+@media (prefers-reduced-motion: reduce) {
+  .obs-root *, .obs-root *::before, .obs-root *::after,
+  dialog.obs-search, dialog.obs-search *, dialog.obs-search::backdrop {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+  .wire-flow.flow-on { display: none; }
+}
