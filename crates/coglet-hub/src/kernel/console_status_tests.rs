@@ -169,7 +169,9 @@ async fn health_projects_status_with_decimal_string_step_and_generation() {
         "{t}"
     );
     assert!(t["status"]["step"].is_string() && t["status"]["generation"].is_string());
-    assert!(t["status"]["pending"].is_u64() && t["status"]["live_tree"].is_boolean());
+    // `pending` and `live_tree` pass through unchanged; `error` is not exported.
+    assert!(t["status"]["pending"].is_u64() && t["status"]["live_tree"] == TREE);
+    assert!(t["status"].get("error").is_none());
 }
 
 #[tokio::test]
