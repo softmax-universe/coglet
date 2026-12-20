@@ -279,6 +279,10 @@ impl RuntimeService {
             return Err("installed code application pending".into());
         }
         self.require_managed_running()?;
+        if self.managed_paused() {
+            return Err("runtime is paused".into());
+        }
+        self.refuse_unjoined_work()?;
         if !self.store.is_healthy() {
             return Err("runtime requires WAL recovery".into());
         }
