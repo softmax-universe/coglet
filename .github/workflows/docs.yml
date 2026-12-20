@@ -104,6 +104,8 @@ jobs:
           (
             node --test sdk/factory-runtime/test/*.test.mjs
             node --test tools/observer/test/*.test.mjs
+            node --test tools/console/tests/*.test.mjs
+            python3 tools/console/tests/test_console.py CorpusParityTests SchemaTests
             node --test surfaces/observability-ui/test/*.test.mjs
             python3 - <<'PY'
           import pathlib, subprocess, sys
