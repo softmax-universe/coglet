@@ -138,6 +138,18 @@ fn hosted_refuses_non_catalog_and_reserved_events_without_state_change() {
 }
 
 #[test]
+fn hosted_refuses_oversized_text_like_the_surface_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut service = open(&dir.path().join("wal"));
+    let before = serde_json::to_value(&service.state).unwrap();
+    let mut long = observation(1);
+    long["payload"]["text"] = json!("x".repeat(16_385));
+    assert!(service.deliver_event(&long).is_err());
+    assert_eq!(serde_json::to_value(&service.state).unwrap(), before);
+    assert_eq!(service.queued(), 0);
+}
+
+#[test]
 fn hosted_refuses_catalogless_service_and_unsubscribed_kinds() {
     let dir = tempfile::tempdir().unwrap();
     // A default service has no extensions: nothing is hosted-deliverable.
