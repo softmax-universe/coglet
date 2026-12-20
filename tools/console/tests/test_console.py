@@ -60,6 +60,87 @@ class SchemaTests(unittest.TestCase):
             with self.assertRaises(ValueError):validate(d)
 
 
+def _corpus_find(doc, kind, id_):
+    items = doc['nodes'] if kind == 'node' else doc['edges'] if kind == 'edge' else doc['layout']['regions']
+    return next(x for x in items if x['id'] == id_)
+
+
+def _corpus_key(seg):
+    return seg['$repeat'][0] * seg['$repeat'][1] if isinstance(seg, dict) else seg
+
+
+def _corpus_at(doc, path):
+    cur = doc
+    for seg in path:
+        seg = _corpus_key(seg)
+        kind, _, id_ = seg.partition(':') if isinstance(seg, str) else ('', '', '')
+        if id_ and kind in ('node', 'edge', 'region'):
+            cur = _corpus_find(doc, kind, id_)
+        else:
+            cur = cur[seg]
+    return cur
+
+
+def _corpus_value(doc, value):
+    if not isinstance(value, dict):
+        return value
+    if '$repeat' in value:
+        item, n = value['$repeat']
+        return item * n if isinstance(item, str) else [item] * n
+    if '$clone' in value:
+        return copy.deepcopy(_corpus_at(doc, value['$clone']))
+    if '$nest' in value:
+        v = 0
+        for _ in range(value['$nest']):
+            v = {'n': v}
+        return v
+    if '$regions' in value:
+        return [{'id': f'r{i}', 'node': 'world', 'x': 0, 'y': 0} for i in range(value['$regions'])]
+    return value
+
+
+def corpus_apply(doc, ops):
+    for o in ops:
+        parent = _corpus_at(doc, o['path'][:-1])
+        last = _corpus_key(o['path'][-1])
+        if o['op'] == 'set':
+            parent[last] = _corpus_value(doc, o['value'])
+        elif o['op'] == 'append':
+            parent[last].append(_corpus_value(doc, o['value']))
+        elif o['op'] == 'delete':
+            del parent[last]
+        else:
+            raise AssertionError(o['op'])
+    return doc
+
+
+class CorpusParityTests(unittest.TestCase):
+    """Shared corpus also driven against model.js by tests/model.test.mjs."""
+    corpus = json.loads((Path(__file__).resolve().parent / 'invalid_corpus.json').read_text())
+
+    def test_valid_documents_accepted(self):
+        for c in self.corpus['valid']:
+            with self.subTest(case=c['name']):
+                validate(corpus_apply(demo(), c['ops']))
+
+    def test_invalid_documents_rejected(self):
+        self.assertGreater(len(self.corpus['invalid']), 50)
+        for c in self.corpus['invalid']:
+            with self.subTest(case=c['name']):
+                doc = corpus_apply(demo(), c['ops'])
+                with self.assertRaises(ValueError):
+                    validate(copy.deepcopy(doc))
+                with self.assertRaises(ValueError):
+                    parse(json.dumps(doc).encode())
+
+    def test_raw_invalid_inputs_rejected(self):
+        for c in self.corpus['raw_invalid']:
+            with self.subTest(case=c['name']):
+                raw = b' ' * c['pad'] if 'pad' in c else c['text'].encode()
+                with self.assertRaises(ValueError):
+                    parse(raw)
+
+
 class ServerTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory(prefix='console-')
