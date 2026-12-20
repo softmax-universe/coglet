@@ -70,7 +70,24 @@ must parse as JSON before dispatch. Join Session exists only with `onJoinSession
 and normalized `node.sessions: [{ id, model, state, tokPerMin, startedAt }]`.
 Each button dispatches the selected session ID. Pending submissions are disabled.
 Hosts must enforce their own session/event authorization and schema validation.
-Softmax's ConsoleWindow supplies no callbacks and retains `connect-src 'none'`.
+Softmax's ConsoleWindow retains `connect-src 'none'`. Its only inspection callback
+is `onQueryMemories`, posted to the native `softmaxInspect`
+`WKScriptMessageHandlerWithReply` (`ConsoleInspectionBridge.swift`); it exists
+only when that handler is present. The host accepts a message only from the
+visible Console's main frame on `softmax-console://app`, requires the exact keys
+`{kind:"queryMemories",address,query}` (no actor/owner/scope/path selectors, no
+write kind), bounds request (8 KiB) and reply (50 records, clipped fields), and
+only serves addresses it published in `ConsoleInspectionAuthority`. Patch
+history is read-only: the host fetches it from its `ConsoleInspectionProvider`
+when the Console is shown or authority changes (never on the snapshot poll) and
+projects it into `telemetry.patches`; closing the Console drops it. Memories are
+never prefilled (`telemetry.memories` is `[]` for granted nodes, absent otherwise)
+and are fetched only on an explicit query. The provider, not the page or the
+bridge, owns the ADR-0047 (`local-2` read-only observation) and ADR-0048
+(sole-Store actor/owner/scope/generation, full dependency-union) authorization,
+rechecked at call time; with no provider every request fails closed with a
+generic code and absence is indistinguishable from denial. No production provider
+is installed by this change.
 
 `cogletViews` is keyed by the optional `node.cogletType` string. Each entry's
 `cardBadges` and `inspectorSections` can be descriptor arrays or synchronous
