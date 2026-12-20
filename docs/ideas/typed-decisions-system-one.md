@@ -186,7 +186,7 @@ produce for training, so game and cogent data share one format.
 
 ## Shipped so far
 
-- Shipped so far: `crates/coglet-llm/src/decide.rs` (`DecideAsk` with choice/score/noul/box answers, schema validation, confidence escalation, replay with no adapter calls; `cargo test --locked -p coglet-llm --test decide`), plus SDK helpers (`noul_screen`, `composite_score`, `paired_choice_eval`, `recorded_choice`) and `early_exit.rs`.
+- `crates/coglet-llm/src/decide.rs` (`DecideAsk` with choice/score/noul/box answers, schema validation, confidence escalation, replay with no adapter calls; `cargo test --locked -p coglet-llm --test decide`), plus SDK helpers (`noul_screen`, `composite_score`, `paired_choice_eval`, `recorded_choice`) and `early_exit.rs`.
 - Still open: the `decide.ask` capability spec (CDDL + JSON Schema) with golden fixtures under `spec/`, Face `speech.end` routing via one Choice with confidence-routed fallback, and hosted Jev p50/p99 latency and cost for 1, 5 and 20 questions.
 
 ## Acceptance Criteria

@@ -63,8 +63,8 @@ created: 2026-12-02
 | [Minimal Recursive Invoke Primitive & MemCryst Bidirectional Memory-Skill Coevolution](minimal-invoke-harness-and-memcryst-skill-coevolution.md) | `proposed` | medium | — | `neurips-2026-cl-workshops` |
 | [HyperSkill Composable Skill Hypergraphs & Scope-Aware Experience Reuse](hyperskill-composition-and-scope-aware-reuse.md) | `in-progress` | high | — | `neurips-2026-cl-workshops-batch2` |
 | [SLAaaT: Switching Task-Specialized LoRA Adapters as an Explicit Capability Tool](slaaat-lora-adapter-switching-as-tool.md) | `proposed` | medium | — | `neurips-2026-cl-workshops-batch2` |
+| [Bound Vetter schema-rejection retries without changing hold authority](bounded-vetter-schema-rejection.md) | `idea` | high | [#781](https://github.com/softmax-universe/coglet/issues/781) | `Aurora t_19359f9b659b4cec; 2026-12-14 bounded coglet run audit` |
 
 Product-specific skills and ideas moved to [CraftMax](https://github.com/softmax-universe/craftmax/tree/main/skills/cogent); its [ArcDirector catalog](https://github.com/softmax-universe/craftmax/blob/main/docs/ideas/arcdirector-catalog.md) records the product-specific review.
 ArcDirector's System One `choose` is folded into
 [typed decisions](typed-decisions-system-one.md) (#349).
-| [Bound Vetter schema-rejection retries without changing hold authority](bounded-vetter-schema-rejection.md) | `idea` | high | [#781](https://github.com/softmax-universe/coglet/issues/781) | `Aurora t_19359f9b659b4cec; 2026-12-14 bounded coglet run audit` |

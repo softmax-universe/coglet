@@ -48,7 +48,7 @@ As `coglet-fast-loop` and `Router` coordinate deeper coglet graphs and larger MC
 
 ## Shipped so far
 
-- Shipped so far: `crates/coglet-types/src/task_scope.rs` (immutable root envelope, monotonic attenuation, call/token/deadline/cancel budgets), Program-VTC and tree-cap tests in `crates/coglet-llm/tests/task_scope.rs`, and the deterministic early-exit gate `crates/coglet-llm/src/early_exit.rs`.
+- `crates/coglet-types/src/task_scope.rs` (immutable root envelope, monotonic attenuation, call/token/deadline/cancel budgets), Program-VTC and tree-cap tests in `crates/coglet-llm/tests/task_scope.rs`, and the deterministic early-exit gate `crates/coglet-llm/src/early_exit.rs`.
 - Still open: the constant-size `/open` + `/act` resident surface with lazily faceted MCP schemas on a 200-tool catalog (`sfmd_view.rs` is an offline spike), and `server/discover` era-pinning with `-32022` rejection.
 
 ## Acceptance Criteria

@@ -53,7 +53,7 @@ records this bounded L8 library slice, not completion of all proposed integratio
 
 ## Shipped so far
 
-- Shipped so far: the L8 envelope codec (`crates/coglet-proto/src/speech_act.rs`, `sdk/guest-rust/src/speech_act.rs`; `cargo test --locked -p coglet-proto --test speech_act_envelope`) and Face grounding (`coglets/face/src/grounding.rs`, `coglets/face/tests/grounding.rs`).
+- the L8 envelope codec (`crates/coglet-proto/src/speech_act.rs`, `sdk/guest-rust/src/speech_act.rs`; `cargo test --locked -p coglet-proto --test speech_act_envelope`) and Face grounding (`coglets/face/src/grounding.rs`, `coglets/face/tests/grounding.rs`).
 - Still open: Router/Presence routing and MCP/A2A bridge conformance over `iroh` for the three performative families, and the reference App Coglet L9 `IntentReport` round-trip test.
 
 ## Acceptance Criteria

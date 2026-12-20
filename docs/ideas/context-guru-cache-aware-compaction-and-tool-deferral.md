@@ -43,7 +43,7 @@ ContextGuru demonstrates 15–35% end-to-end API cost reduction by ordering opti
 
 ## Shipped so far
 
-- Shipped so far: `sdk/memory/src/context/pre_expiry.rs` (warm prefix preserved, staged summary activated once at cache expiry or the hard ceiling; `sdk/memory/tests/pre_expiry.rs`) and history-driven tool deferral with token-overhead reporting (`sdk/guest-rust/tests/tool_deferral.rs`, `tool_overhead.rs`).
+- `sdk/memory/src/context/pre_expiry.rs` (warm prefix preserved, staged summary activated once at cache expiry or the hard ceiling; `sdk/memory/tests/pre_expiry.rs`) and history-driven tool deferral with token-overhead reporting (`sdk/guest-rust/tests/tool_deferral.rs`, `tool_overhead.rs`).
 - Still open: the deterministic `conservative` trimming ladder (dedup/superseded-run collapsing) with a replay-equal state hash, and `observe`-mode replay of archived traces against candidate configs.
 
 ## Acceptance Criteria

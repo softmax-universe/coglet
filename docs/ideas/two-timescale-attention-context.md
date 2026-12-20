@@ -85,7 +85,7 @@ The report's main finding: low-level control is no longer the bottleneck;
 
 ## Shipped so far
 
-- Shipped so far: `sdk/surface-rust/src/attention_context.rs` with `recent_tokens`/`notes_max` budgets; `sdk/surface-rust/tests/attention_context.rs` covers bounded prompts over a 2-hour session, a note emptying the recent window, evicted notes reaching memory before drop and frozen-trace replay of exact contexts.
+- `sdk/surface-rust/src/attention_context.rs` with `recent_tokens`/`notes_max` budgets; `sdk/surface-rust/tests/attention_context.rs` covers bounded prompts over a 2-hour session, a note emptying the recent window, evicted notes reaching memory before drop and frozen-trace replay of exact contexts.
 - Still open: the scripted voice timeline reporting p99 fast-step latency while a note is being written (only late-note event preservation is tested).
 
 ## Acceptance Criteria
