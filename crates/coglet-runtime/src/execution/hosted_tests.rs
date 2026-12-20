@@ -169,13 +169,27 @@ fn hosted_step_refuses_widened_grants_and_foreign_queued_events() {
         json!(["game.move", "motor.move"]),
     )
     .unwrap_err();
-    assert!(err.contains("outside the manifest and catalog"), "{err}");
+    assert!(
+        err.contains("outside the manifest's required capabilities"),
+        "{err}"
+    );
     assert!(service.state.runtime.unresolved_attempt.is_none());
     assert_eq!(
         service.queued(),
         1,
         "refused step must not consume the event"
     );
+    // A catalog action the manifest never required is not grantable either,
+    // nor is a reserved runtime name.
+    for grant in ["game.state", "runtime.timer", "mail.snapshot"] {
+        let setup = setup();
+        let mut engine = emitting(&setup, "game.move", ACTION);
+        let err = service
+            .step_hosted(&context(&setup, json!(["game.move", grant])), &mut engine)
+            .unwrap_err();
+        assert!(err.contains("permission_denied"), "{grant}: {err}");
+        assert_eq!(service.queued(), 1);
+    }
     // A non-catalog event that reached the router by the generic path is
     // refused before any guest entry.
     let dir = tempfile::tempdir().unwrap();
