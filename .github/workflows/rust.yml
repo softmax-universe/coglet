@@ -45,5 +45,6 @@ jobs:
           cargo fmt --all -- --check
           scripts/ci/cargo-test --locked -p coglet-types --lib
           scripts/ci/cargo-test --locked -p coglet-fs --test filesystem
+          scripts/ci/cargo-test --locked -p coglet-actors
       - name: Enforce CI budget
         run: python3 scripts/ci/check_ci_budget.py --job rust --budget 60 --cold-budget 120 --is-cold "${{ steps.cache.outputs.cache-hit == 'false' }}"

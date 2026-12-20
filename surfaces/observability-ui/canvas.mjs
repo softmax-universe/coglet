@@ -22,8 +22,8 @@ const sEl = (tag, attrs = {}, text) => {
   return n;
 };
 const statusDotColor = (s) => ({
-  healthy: '#82dfb0', running: '#82dfb0', attention: '#efb15c', error: '#ef3b46', idle: '#67c6e8',
-}[s] || '#7d96a3');
+  healthy: 'var(--mint)', running: 'var(--mint)', attention: 'var(--amber)', error: 'var(--exc-red)', idle: 'var(--cyan)',
+}[s] || 'var(--muted)');
 
 export function createCanvas(rootEl, instId, callbacks) {
   const viewport = document.createElement('main');
@@ -89,7 +89,7 @@ export function createCanvas(rootEl, instId, callbacks) {
   let routingContext = null;
   let portPlan = new Map(), scenePositions = new Map(), defaultPositions = new Map();
   const offsets = new Map();
-  let nodeRaf = 0, pendingMove = null;
+  let nodeRaf = 0, pendingMove = null, drag = null;
 
   function rerouteWires(changed = null) {
     const occupied = [];
@@ -179,6 +179,7 @@ export function createCanvas(rootEl, instId, callbacks) {
   };
 
   function refreshViewportRect() {
+    if (drag) return;
     const r = viewport.getBoundingClientRect();
     vp = { left: r.left, top: r.top, width: Math.max(1, r.width), height: Math.max(1, r.height) };
   }
@@ -432,10 +433,10 @@ export function createCanvas(rootEl, instId, callbacks) {
       bindBox(g, n);
 
       const isRoot = n.depth === 0;
-      const fill = isRoot ? '#0c151c' : n.kind === 'group' ? 'rgba(17,29,37,0.58)'
-        : n.kind === 'external' || n.kind === 'substrate' ? '#0f1a22'
-        : n.depth >= 4 ? '#0d161d' : '#13222b';
-      const stroke = n.status === 'attention' ? '#a66f3a' : n.status === 'error' ? '#a3353e' : '#2b404c';
+      const fill = isRoot ? 'var(--plate-root)' : n.kind === 'group' ? 'var(--plate-group)'
+        : n.kind === 'external' || n.kind === 'substrate' ? 'var(--plate-ext)'
+        : n.depth >= 4 ? 'var(--plate-sub)' : 'var(--plate-cog)';
+      const stroke = n.status === 'attention' ? 'var(--card-stroke-attn)' : n.status === 'error' ? 'var(--card-stroke-err)' : 'var(--card-stroke)';
       g.append(sEl('rect', {
         class: 'frame', width: n.w, height: n.h, rx: isRoot ? 10 : n.depth >= 4 ? 4 : 7,
         fill, stroke, 'stroke-width': isRoot ? 1.4 : 1.1,
@@ -446,26 +447,26 @@ export function createCanvas(rootEl, instId, callbacks) {
       g.append(sEl('circle', { cx: n.depth >= 4 ? 9 : 12, cy: 17, r: n.depth >= 4 ? 2.4 : 3.4, fill: statusDotColor(n.status) }));
       g.append(sEl('text', { x: n.depth >= 4 ? 17 : 22, y: 20.5, 'font-size': isRoot ? 15 : n.depth === 1 ? 14 : n.depth >= 4 ? 9.2 : 12.5, 'font-weight': 600 }, n.label));
       if (n.w >= 340) {
-        g.append(sEl('text', { x: n.w - 10, y: 19, 'text-anchor': 'end', 'font-size': 9.5, fill: '#7d96a3', class: 'mono' }, n.address));
+        g.append(sEl('text', { x: n.w - 10, y: 19, 'text-anchor': 'end', 'font-size': 9.5, fill: 'var(--muted)', class: 'mono' }, n.address));
       } else if (n.depth < 4 && n.w >= 170) {
         const segs = n.address.split('.');
         const shortAddr = segs.length > 2 ? segs.slice(-2).join('.') : n.address;
-        g.append(sEl('text', { x: 12, y: 34, 'font-size': 9, fill: '#7d96a3', class: 'mono' }, shortAddr));
+        g.append(sEl('text', { x: 12, y: 34, 'font-size': 9, fill: 'var(--muted)', class: 'mono' }, shortAddr));
       }
 
       if (n.depth === 1 && kids.length > 0 && n.kind !== 'external' && n.kind !== 'substrate') {
         // Depth-1 Coglet container: LOD0 compact summary cross-fading into LOD1 children
         const lod0 = sEl('g');
         const subNames = kids.slice(0, 6).map(k => model.nodes.get(k)?.label).filter(Boolean).join(' · ');
-        lod0.append(sEl('text', { x: 14, y: 42, 'font-size': 11, fill: '#9db4c0', class: 'mono' }, n.subtitle || subNames));
+        lod0.append(sEl('text', { x: 14, y: 42, 'font-size': 11, fill: 'var(--ink-soft)', class: 'mono' }, n.subtitle || subNames));
         if (n.load) {
           const barW = Math.max(80, n.w - 28);
           const tokPct = clamp((n.load.tokensPerMin || 0) / n.load.maxTokens, 0, 1);
           const lb = sEl('g');
           lb.append(
-            sEl('text', { x: 14, y: n.h - 24, 'font-size': 11, fill: '#e2edf2', class: 'mono' }, `${fmtRate(n.load.tokensPerMin, 'tok/m')}  ·  ${fmtRate(n.load.runsPerMin, 'runs/m')}`),
-            sEl('rect', { x: 14, y: n.h - 15, width: barW, height: 5, rx: 2.5, fill: '#0b141a' }),
-            sEl('rect', { x: 14, y: n.h - 15, width: (barW * tokPct).toFixed(1), height: 5, rx: 2.5, fill: '#efb15c' }),
+            sEl('text', { x: 14, y: n.h - 24, 'font-size': 11, fill: 'var(--ink)', class: 'mono' }, `${fmtRate(n.load.tokensPerMin, 'tok/m')}  ·  ${fmtRate(n.load.runsPerMin, 'runs/m')}`),
+            sEl('rect', { x: 14, y: n.h - 15, width: barW, height: 5, rx: 2.5, fill: 'var(--bar-track)' }),
+            sEl('rect', { x: 14, y: n.h - 15, width: (barW * tokPct).toFixed(1), height: 5, rx: 2.5, fill: 'var(--amber)' }),
           );
           refs.loadBars.push(lb);
           lod0.append(lb);
@@ -480,17 +481,17 @@ export function createCanvas(rootEl, instId, callbacks) {
         // Coglet with internal leaf subparts: LOD1 compact face cross-fading into LOD2 grid
         const compact = sEl('g');
         if (n.load) {
-          compact.append(sEl('text', { x: 12, y: 56, 'font-size': 10.5, fill: '#b6cad4', class: 'mono' }, `${fmtRate(n.load.tokensPerMin, 'tok/m')} · ${fmtRate(n.load.runsPerMin, 'runs/m')}`));
+          compact.append(sEl('text', { x: 12, y: 56, 'font-size': 10.5, fill: 'var(--ink-soft)', class: 'mono' }, `${fmtRate(n.load.tokensPerMin, 'tok/m')} · ${fmtRate(n.load.runsPerMin, 'runs/m')}`));
           const lb = sEl('g');
           const bw = Math.max(60, n.w - 24);
           lb.append(
-            sEl('rect', { x: 12, y: n.h - 15, width: bw, height: 4, rx: 2, fill: '#0a1218' }),
-            sEl('rect', { x: 12, y: n.h - 15, width: (bw * clamp((n.load.runsPerMin || 0) / n.load.maxRuns, 0, 1)).toFixed(1), height: 4, rx: 2, fill: '#67c6e8' }),
+            sEl('rect', { x: 12, y: n.h - 15, width: bw, height: 4, rx: 2, fill: 'var(--bar-track)' }),
+            sEl('rect', { x: 12, y: n.h - 15, width: (bw * clamp((n.load.runsPerMin || 0) / n.load.maxRuns, 0, 1)).toFixed(1), height: 4, rx: 2, fill: 'var(--cyan)' }),
           );
           refs.loadBars.push(lb);
           compact.append(lb);
         } else if (n.subtitle) {
-          compact.append(sEl('text', { x: 12, y: 56, 'font-size': 10, fill: '#7d96a3', class: 'mono' }, n.subtitle));
+          compact.append(sEl('text', { x: 12, y: 56, 'font-size': 10, fill: 'var(--muted)', class: 'mono' }, n.subtitle));
         }
         refs.lod1Compact.push(compact);
         const lod2 = sEl('g', { transform: `translate(${(-n.x).toFixed(1)} ${(-n.y).toFixed(1)})` });
@@ -500,11 +501,11 @@ export function createCanvas(rootEl, instId, callbacks) {
         g.append(compact, lod2);
       } else {
         if (n.subtitle && !kids.length) {
-          g.append(sEl('text', { x: 12, y: 54, 'font-size': 10.2, fill: '#8ba4b2', class: 'mono' }, n.subtitle));
+          g.append(sEl('text', { x: 12, y: 54, 'font-size': 10.2, fill: 'var(--ink-soft)', class: 'mono' }, n.subtitle));
         }
         if (n.load && !kids.length && n.h >= 66) {
           const lb = sEl('g');
-          lb.append(sEl('text', { x: 12, y: n.h - 14, 'font-size': 10, fill: '#b6cad4', class: 'mono' }, `${fmtRate(n.load.tokensPerMin, 'tok/m')} · ${fmtRate(n.load.runsPerMin, 'runs/m')}`));
+          lb.append(sEl('text', { x: 12, y: n.h - 14, 'font-size': 10, fill: 'var(--ink-soft)', class: 'mono' }, `${fmtRate(n.load.tokensPerMin, 'tok/m')} · ${fmtRate(n.load.runsPerMin, 'runs/m')}`));
           refs.loadBars.push(lb);
           g.append(lb);
         }
@@ -544,7 +545,7 @@ export function createCanvas(rootEl, instId, callbacks) {
       });
       const label = sEl('g', { class: 'wire-label', 'data-edge-id': edge.id });
       if (edge.label) label.append(
-        sEl('rect', { width: 36, height: 18, rx: 3, fill: '#091219', stroke: sc.stroke, 'stroke-width': 0.6 }),
+        sEl('rect', { width: 36, height: 18, rx: 3, fill: 'var(--wire-label-bg)', stroke: sc.stroke, 'stroke-width': 0.6 }),
         sEl('text', { x: 6, y: 12.5, 'font-size': 10, 'font-family': 'monospace', fill: sc.stroke }, edge.label),
       );
       base.dataset.edgeId = edge.id;
@@ -562,11 +563,11 @@ export function createCanvas(rootEl, instId, callbacks) {
       if (n.depth > 1) continue;
       const mini = sEl('rect', {
         x: n.x, y: n.y, width: n.w, height: n.h, rx: 14,
-        fill: n.depth === 0 ? '#0d1922' : '#182b36', stroke: '#35505e', 'stroke-width': 8,
+        fill: n.depth === 0 ? 'var(--plate-root)' : 'var(--minimap-node)', stroke: 'var(--minimap-stroke)', 'stroke-width': 8,
       });
       refs.minimapNodes.set(n.id, mini); minimapSvg.append(mini);
     }
-    minimapRect = sEl('rect', { fill: 'rgba(130,223,176,0.12)', stroke: '#82dfb0', 'stroke-width': 12 });
+    minimapRect = sEl('rect', { fill: 'var(--minimap-node-sel)', stroke: 'var(--mint)', 'stroke-width': 12 });
     minimapSvg.append(minimapRect);
     setLoadLens(showLoadBars);
   }
@@ -578,7 +579,6 @@ export function createCanvas(rootEl, instId, callbacks) {
 
   // Pointer pan, cursor-anchored wheel zoom, and Shift-drag marquee (0 getBoundingClientRect calls!)
   // Pointer capture is deferred until a 4px drag so clicks/dblclicks/Shift-clicks reach node cards.
-  let drag = null;
   let suppressClick = false;
   const onWheel = (e) => {
     if (!model) return;

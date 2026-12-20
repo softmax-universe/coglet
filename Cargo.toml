@@ -2,6 +2,7 @@
 resolver = "3"
 exclude = ["coglets/echo", "coglets/counter"]
 members = [
+    "crates/coglet-actors",
     "crates/coglet-common",
     "crates/coglet-types",
     "crates/coglet-db",
@@ -37,6 +38,7 @@ members = [
 # Wasmtime is a dev cross-engine oracle; select it with -p or --workspace.
 default-members = [
     "sdk/guest-rust/macros",
+    "crates/coglet-actors",
     "crates/coglet-types",
     "crates/coglet-db",
     "crates/coglet-engine",

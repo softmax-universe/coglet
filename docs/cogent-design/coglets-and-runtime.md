@@ -3,6 +3,8 @@
 What a coglet is made of, what a runtime does for it, and the types they share.
 Part of the [cogent design](README.md).
 
+For the engine-agnostic Level 0–4 typed Rust composition calculus (`crates/coglet-actors`: `Actor`, `ManagedCell<A>`, `Adapter`, `Worker` with 3-stage `ContextCompactor`, `MemoryCoglet`, `Router`, `CogletGroup`, `EconomicsLedger`, `ValueEvaluator`, and `SelfOptimizing<G, Grad>`) — usable pure-Rust in-process or wrapping `Surface02`/WAMR leaf guests without altering `coglet-types` wire contracts — see [Actor & Coglet Composition Architecture](../design/actor-composition/README.md).
+
 ## Anatomy of a coglet
 
 A coglet is a **policy**, a **memory**, an **event loop** and **capabilities**.
