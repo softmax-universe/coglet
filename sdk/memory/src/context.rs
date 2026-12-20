@@ -4,6 +4,7 @@
 use crate::sleep::{Dependency, Error, union};
 
 pub mod pre_expiry;
+pub mod trim;
 
 pub const HOUR_MS: u64 = 60 * 60 * 1000;
 pub const MAX_SUMMARY_CHARS: usize = 6000;

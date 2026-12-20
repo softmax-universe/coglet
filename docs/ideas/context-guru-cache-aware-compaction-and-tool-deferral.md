@@ -44,7 +44,8 @@ ContextGuru demonstrates 15–35% end-to-end API cost reduction by ordering opti
 ## Shipped so far
 
 - `sdk/memory/src/context/pre_expiry.rs` (warm prefix preserved, staged summary activated once at cache expiry or the hard ceiling; `sdk/memory/tests/pre_expiry.rs`) and history-driven tool deferral with token-overhead reporting (`sdk/guest-rust/tests/tool_deferral.rs`, `tool_overhead.rs`).
-- Still open: the deterministic `conservative` trimming ladder (dedup/superseded-run collapsing) with a replay-equal state hash, and `observe`-mode replay of archived traces against candidate configs.
+- `sdk/memory/src/context/trim.rs`: the pure, integer-only `conservative` trimming ladder (`trim_conservative` / `trim_conservative_after`). It collapses exact-duplicate and superseded tool outputs to fixed stub lines, never touches the newest `keep_recent`, pinned, or warm-prefix (`PrefixController` cut) entries, and is idempotent. Its canonical rendering is byte-identical across re-runs, so the SHA-256 state hash is replay-equal (`sdk/memory/tests/trim.rs`).
+- Still open: wiring the ladder into the prompt assembler / `coglet replay` end-to-end (lossless reformatting and search-result folding are not built), and `observe`-mode replay of archived traces against candidate configs.
 
 ## Acceptance Criteria
 
