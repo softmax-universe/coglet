@@ -39,7 +39,7 @@ final class FaceHost: ObservableObject {
         playback = FacePlaybackSession(ptt: shell.ptt, speech: speech)
         runtimeSpeech = RuntimeSpeechPlayback(session: playback, synthesis: AppleSpeechSynthesis())
         hubConversation = HubConversationPlayback(speech: runtimeSpeech, driver: driver)
-        routerInjured = shell.shouldShowRouterInjured
+        routerInjured = !shell.hasWorkingRouter(hasCompanionPresence: false)
         driver.onChange = { [weak self] in self?.revision &+= 1 }
         speech.onChange = { [weak self] in
             guard let self, self.speech.active else { return }

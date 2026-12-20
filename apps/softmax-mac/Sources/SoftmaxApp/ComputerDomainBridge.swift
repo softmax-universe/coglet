@@ -9,46 +9,75 @@ final class ComputerDomainBridge: @unchecked Sendable {
     private let lock = NSLock()
     private var descriptor: Int32 = -1
     private var epoch: UInt64 = 0
+    private var activeTarget: (rootPath: String, device: String)?
     private var worker: Task<Void, Never>?
     private let handler: Handler
-    /// Fires `true` once the hub acks `registered` and `false` on disconnect/stop. May fire off the main actor.
-    var onConnectionChange: (@Sendable (Bool) -> Void)?
-    init(handler: @escaping Handler) { self.handler = handler }
+    private let registrationTimeout: TimeInterval
+    @MainActor var onRegistrationChanged: (@MainActor @Sendable (Bool) -> Void)?
+    init(registrationTimeout: TimeInterval = 2, handler: @escaping Handler) {
+        self.registrationTimeout = registrationTimeout
+        self.handler = handler
+    }
+
+    @MainActor
     func start(root: URL, device: String) {
+        let root = root.standardizedFileURL
+        lock.lock()
+        let sameTarget = activeTarget?.rootPath == root.path && activeTarget?.device == device
+        lock.unlock()
+        guard !sameTarget else { return }
         stop()
-        lock.lock(); epoch &+= 1; let ticket = epoch; lock.unlock()
+        lock.lock()
+        activeTarget = (root.path, device)
+        let ticket = epoch
         worker = Task.detached { [weak self] in
-            var delay: UInt64 = 1
+            var delay: UInt64 = 150_000_000
             while !Task.isCancelled {
                 guard let self, self.current(ticket) else { return }
-                do { try await self.session(root: root, device: device, ticket: ticket); delay = 1 }
-                catch { }
-                self.disconnect(ticket)
-                do { try await Task.sleep(nanoseconds: delay * 1_000_000_000) } catch { return }
-                delay = min(30, delay * 2)
+                do {
+                    if try await self.session(root: root, device: device, ticket: ticket) {
+                        delay = 150_000_000
+                    }
+                } catch { }
+                await self.publishRegistration(false, ticket: ticket)
+                do { try await Task.sleep(nanoseconds: delay) } catch { return }
+                delay = min(5_000_000_000, delay * 2)
             }
         }
+        lock.unlock()
     }
+    @MainActor
     func stop() {
-        lock.lock(); epoch &+= 1; let fd = descriptor; descriptor = -1; lock.unlock()
-        if fd >= 0 { shutdown(fd, SHUT_RDWR) }
+        lock.lock()
+        epoch &+= 1
+        activeTarget = nil
+        // Shutdown while holding the descriptor lock: session cleanup must not
+        // close/reuse this fd before shutdown has woken its blocked read.
+        if descriptor >= 0 { shutdown(descriptor, SHUT_RDWR) }
+        descriptor = -1
         worker?.cancel(); worker = nil
-        onConnectionChange?(false)
+        lock.unlock()
+        onRegistrationChanged?(false)
     }
     private func current(_ ticket: UInt64) -> Bool { lock.lock(); defer { lock.unlock() }; return epoch == ticket }
-    private func disconnect(_ ticket: UInt64) {
-        lock.lock()
-        let owned = epoch == ticket
-        if owned { descriptor = -1 }
-        lock.unlock()
-        if owned { onConnectionChange?(false) }
+    @MainActor
+    private func publishRegistration(_ registered: Bool, ticket: UInt64) {
+        // Check on the delivery actor, not before enqueueing a callback. An old
+        // session's queued disconnect must never overwrite its replacement.
+        guard current(ticket) else { return }
+        onRegistrationChanged?(registered)
+    }
+    private func closeSession(_ fd: Int32, ticket: UInt64) {
+        lock.lock(); defer { lock.unlock() }
+        if epoch == ticket { descriptor = -1 }
+        close(fd)
     }
     private func install(_ fd: Int32, ticket: UInt64) -> Bool {
         lock.lock(); defer { lock.unlock() }
         guard epoch == ticket else { return false }
         descriptor = fd; return true
     }
-    private func session(root: URL, device: String, ticket: UInt64) async throws {
+    private func session(root: URL, device: String, ticket: UInt64) async throws -> Bool {
         var info = stat()
         guard lstat(root.path, &info) == 0, info.st_uid == geteuid(), info.st_mode & S_IFMT == S_IFDIR,
               info.st_mode & 0o777 == 0o700 else { throw WireError.invalid }
@@ -58,7 +87,7 @@ final class ComputerDomainBridge: @unchecked Sendable {
         guard lstat(path, &socketInfo) == 0, socketInfo.st_uid == geteuid(), socketInfo.st_mode & S_IFMT == S_IFSOCK else { throw WireError.invalid }
         let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { throw WireError.invalid }
-        defer { disconnect(ticket); close(fd) }
+        defer { closeSession(fd, ticket: ticket) }
         guard install(fd, ticket: ticket) else { throw WireError.invalid }
         var noSignal: Int32 = 1
         setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &noSignal, socklen_t(MemoryLayout<Int32>.size))
@@ -76,35 +105,52 @@ final class ComputerDomainBridge: @unchecked Sendable {
         guard connected == 0 else { throw WireError.invalid }
         try Self.write(["kind": "register", "domain": "computer", "device": device,
                         "match_rules": [], "catalog": Self.catalog], fd: fd)
-        let ack = try Self.read(fd: fd)
+        let ack = try Self.read(fd: fd, deadline: Date().addingTimeInterval(registrationTimeout))
         guard ack["kind"] as? String == "registered", ack["domain"] as? String == "computer" else { throw WireError.invalid }
-        if current(ticket) { onConnectionChange?(true) }
-        while current(ticket), !Task.isCancelled {
-            let call = try Self.read(fd: fd)
-            guard call["kind"] as? String == "tool_call", let id = call["id"] as? String,
-                  id.utf8.count == 32, id.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
-                  call["arguments"] is [String: Any] else { throw WireError.invalid }
-            let result = await handler(Payload(value: call)).value
-            guard current(ticket), !Task.isCancelled else { return }
-            try Self.write(["kind": "tool_result", "id": id, "result": result], fd: fd)
-        }
+        await publishRegistration(true, ticket: ticket)
+        do {
+            while current(ticket), !Task.isCancelled {
+                let call = try Self.read(fd: fd)
+                guard call["kind"] as? String == "tool_call", let id = call["id"] as? String,
+                      id.utf8.count == 32, id.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
+                      call["arguments"] is [String: Any] else { throw WireError.invalid }
+                guard let payload = await dispatch(Payload(value: call), ticket: ticket) else { return true }
+                let result = payload.value
+                guard current(ticket), !Task.isCancelled else { return true }
+                try Self.write(["kind": "tool_result", "id": id, "result": result], fd: fd)
+            }
+        } catch { /* A registered session ended; reset the retry delay. */ }
+        return true
+    }
+    @MainActor
+    private func dispatch(_ call: Payload, ticket: UInt64) async -> Payload? {
+        guard current(ticket), !Task.isCancelled else { return nil }
+        return await handler(call)
     }
     enum WireError: Error { case invalid }
     static let maximumFrame = 1_048_576
-    static func read(fd: Int32) throws -> [String: Any] {
-        let header = try exact(fd, count: 4)
+    static func read(fd: Int32, deadline: Date? = nil) throws -> [String: Any] {
+        let header = try exact(fd, count: 4, deadline: deadline)
         let length = header.reduce(0) { ($0 << 8) | Int($1) }
         guard (1...maximumFrame).contains(length) else { throw WireError.invalid }
-        let data = try exact(fd, count: length)
+        let data = try exact(fd, count: length, deadline: deadline)
         guard String(data: data, encoding: .utf8) != nil,
               let value = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw WireError.invalid }
         return value
     }
-    private static func exact(_ fd: Int32, count: Int) throws -> Data {
+    private static func exact(_ fd: Int32, count: Int, deadline: Date?) throws -> Data {
         var data = Data(count: count)
         try data.withUnsafeMutableBytes { bytes in
             var offset = 0
             while offset < count {
+                if let deadline {
+                    let remaining = deadline.timeIntervalSinceNow
+                    guard remaining > 0 else { throw WireError.invalid }
+                    var ready = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+                    let result = Darwin.poll(&ready, 1, Int32(min(remaining * 1000 + 1, Double(Int32.max))))
+                    if result < 0 && errno == EINTR { continue }
+                    guard result > 0 else { throw WireError.invalid }
+                }
                 let n = Darwin.read(fd, bytes.baseAddress!.advanced(by: offset), count - offset)
                 if n < 0 && errno == EINTR { continue }
                 guard n > 0 else { throw WireError.invalid }
