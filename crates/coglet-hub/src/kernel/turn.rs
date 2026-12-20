@@ -43,7 +43,7 @@ impl Telemetry {
             .lock()
             .ok()?
             .get_mut(target)
-            .and_then(|w| w.per_minute(now, true))
+            .map(|w| w.per_minute(now))
     }
     /// Hub process CPU %/RSS; `null` fields mean unmeasured, never zero.
     pub(super) fn process_usage(&self) -> Value {
