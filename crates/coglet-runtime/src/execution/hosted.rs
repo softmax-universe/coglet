@@ -311,7 +311,8 @@ impl RuntimeService {
         }
         let op = dispatch.operation().to_owned();
         self.hosted_require_catalog(&op, "action")?;
-        dispatch.check_outcome(outcome, &self.catalog)?;
+        // A retained terminal decides first: an identical retry is a no-op and
+        // anything else is a conflict, regardless of the second body's shape.
         if let Some(saved) = &dispatch.outcome {
             return if saved == outcome {
                 Ok(false)
@@ -319,6 +320,7 @@ impl RuntimeService {
                 Err("conflict: conflicting terminal result".into())
             };
         }
+        dispatch.check_outcome(outcome, &self.catalog)?;
         let mut next = self.state.clone();
         let event = json!({"source":surface,"kind":"action.outcome",
             "seq":next.surface_sequences.get(&surface).map_or(0, |(s, _)| s + 1),
