@@ -47,7 +47,7 @@ impl RuntimeService {
         if name.starts_with("runtime.")
             || name == "action.outcome"
             || name == "llm.reply"
-            || crate::catalog::private_store_kind(name)
+            || crate::catalog::private_kind(name)
         {
             return Err(format!(
                 "permission_denied: {name} is reserved and not hosted-deliverable"
