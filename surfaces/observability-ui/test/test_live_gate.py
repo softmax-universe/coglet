@@ -114,7 +114,7 @@ def main():
                 assert d0['y'] < k0['y'], (d0, k0)
                 page.mouse.move(d0['x'] + 12, d0['y'] + 6)
                 page.mouse.down()
-                page.mouse.move(d0['x'] + 70, d0['y'] + 30, steps=6)
+                page.mouse.move(d0['x'] + 52, d0['y'] + 26, steps=6)
                 page.mouse.up()
                 d1, k1 = dev.bounding_box(), kid.bounding_box()
                 assert abs((d1['x'] - d0['x']) - (k1['x'] - k0['x'])) < 1 and abs((d1['y'] - d0['y']) - (k1['y'] - k0['y'])) < 1
