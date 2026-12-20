@@ -45,8 +45,12 @@ impl Telemetry {
             .get_mut(target)
             .and_then(|w| w.per_minute(now, true))
     }
-    pub(super) fn elapsed(&self) -> std::time::Duration {
-        self.started.elapsed()
+    /// Hub process CPU %/RSS; `null` fields mean unmeasured, never zero.
+    pub(super) fn process_usage(&self) -> Value {
+        match self.process.lock() {
+            Ok(mut sampler) => sampler.sample(self.started.elapsed()),
+            Err(_) => json!({"cpu_pct":null,"rss_bytes":null}),
+        }
     }
     pub(super) fn admit(
         &self,
