@@ -76,8 +76,9 @@ export function createTree(rootEl, onSelect) {
     element: pane,
     render(model) {
       // Preserve which node had focus / which branches were collapsed across same-scope updates.
-      const hadFocus = pane.contains(document.activeElement) && document.activeElement.dataset
-        ? document.activeElement.dataset.nodeId : null;
+      const active = document.activeElement;
+      const hadFocus = active && typeof pane.contains === 'function' && pane.contains(active) && active.dataset
+        ? active.dataset.nodeId : null;
       const collapsed = new Set(rows().filter(r => isExpandable(r) && !isExpanded(r)).map(r => r.dataset.nodeId));
       pane.replaceChildren();
       if (!model) return;
