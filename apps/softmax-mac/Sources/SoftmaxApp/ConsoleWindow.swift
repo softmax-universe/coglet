@@ -7,7 +7,7 @@ import WebKit
 /// `Bundle.main/Contents/Resources/observability-ui/` over `softmax-console://app/`.
 /// Zero open TCP ports, zero external network access, zero directory traversal.
 @MainActor
-private final class ConsoleSchemeHandler: NSObject, WKURLSchemeHandler {
+final class ConsoleSchemeHandler: NSObject, WKURLSchemeHandler {
     static let scheme = "softmax-console"
     static let host = "app"
     private static let allowedAssets: [String: String] = [
@@ -19,7 +19,7 @@ private final class ConsoleSchemeHandler: NSObject, WKURLSchemeHandler {
         "tree.mjs": "text/javascript; charset=utf-8",
         "styles.css": "text/css; charset=utf-8",
     ]
-    private static let csp = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'none'; connect-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+    static let csp = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'none'; connect-src 'none'; frame-ancestors 'none'; base-uri 'none'"
 
     private static let indexHTML = """
     <!doctype html>
@@ -442,13 +442,11 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                  decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
-        guard let url = navigationAction.request.url,
-              url.scheme == ConsoleSchemeHandler.scheme,
-              url.host == ConsoleSchemeHandler.host else {
-            decisionHandler(.cancel)
-            return
-        }
-        decisionHandler(.allow)
+        decisionHandler(Self.navigationPolicy(for: navigationAction.request.url))
+    }
+
+    static func navigationPolicy(for url: URL?) -> WKNavigationActionPolicy {
+        url?.scheme == ConsoleSchemeHandler.scheme && url?.host == ConsoleSchemeHandler.host ? .allow : .cancel
     }
 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
