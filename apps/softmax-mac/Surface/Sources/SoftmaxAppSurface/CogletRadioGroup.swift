@@ -255,7 +255,7 @@ public struct CogletRadioGroup: NSViewRepresentable {
                             return native.makeFirstResponder(button)
                         }, focused: { [weak button, weak native] in
                             guard let button, let native else { return false }
-                            return NSApp.keyWindow === native && button.window === native && native.firstResponder === button
+                            return button.window === native && native.firstResponder === button
                         }, invoke: { [weak self, weak button, weak native] _ in
                             guard let self, let button else { throw ControlRegistryFailure.unavailable }
                             try self.press(button, in: native)
