@@ -202,9 +202,7 @@ enum ConsoleOperatorBridge {
     static func annotate(root: [String: Any], authority: ConsoleOperatorAuthority) -> [String: Any] {
         func visit(_ node: [String: Any], parentAddress: String?) -> [String: Any] {
             var out = node
-            let label = (node["label"] as? String) ?? (node["id"] as? String) ?? ""
-            let rawSegment = (node["segment"] as? String) ?? label.replacingOccurrences(of: " ", with: "")
-            let segment = rawSegment.trimmingCharacters(in: .whitespacesAndNewlines)
+            let segment = ConsoleInspectionBridge.nodeSegment(node)
             let address = parentAddress.map { "\($0).\(segment)" } ?? segment
             if let grants = authority.nodes[address] {
                 var io = (out["ioContract"] as? [String: Any]) ?? [:]
