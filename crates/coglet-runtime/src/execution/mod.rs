@@ -17,6 +17,8 @@ mod service_delivery;
 mod service_mail;
 mod service_open;
 mod service_restore;
+mod state_snapshot;
+pub use state_snapshot::StateSnapshot;
 #[cfg(all(feature = "integration-test-support", feature = "device"))]
 pub mod transcript_export_chain_tests;
 
