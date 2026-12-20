@@ -6,7 +6,6 @@ import os
 from pathlib import Path
 import re
 import secrets
-import stat
 import subprocess
 import tempfile
 from schema import strict
@@ -17,8 +16,7 @@ class Tail:
         if not Path(executable).is_absolute():
             raise ValueError('CLI executable must be an absolute path')
         self.executable = Path(executable).resolve(strict=True)
-        mode = self.executable.stat().st_mode
-        if not stat.S_ISREG(mode) or not os.access(self.executable, os.X_OK):
+        if not self.executable.is_file() or not os.access(self.executable, os.X_OK):
             raise ValueError('CLI executable must be an executable regular file')
         self.socket = Path(socket).absolute()
 
