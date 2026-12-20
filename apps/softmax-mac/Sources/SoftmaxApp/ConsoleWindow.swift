@@ -147,15 +147,39 @@ private final class ConsoleSchemeHandler: NSObject, WKURLSchemeHandler {
     }
 }
 
+/// `WKUserContentController` retains its handlers; forward weakly so the window can deallocate.
+@MainActor
+final class WeakInspectMessageHandler: NSObject, WKScriptMessageHandlerWithReply {
+    private weak var target: (any WKScriptMessageHandlerWithReply)?
+    init(_ target: any WKScriptMessageHandlerWithReply) { self.target = target }
+    func userContentController(_ userContentController: WKUserContentController,
+                               didReceive message: WKScriptMessage,
+                               replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void) {
+        guard let target else { replyHandler(nil, ConsoleInspectionFailure.unavailable.rawValue); return }
+        target.userContentController(userContentController, didReceive: message, replyHandler: replyHandler)
+    }
+}
+
 /// Native macOS window hosting `@coglet/observability-ui` over `WKURLSchemeHandler`.
 @MainActor
-final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate {
+final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandlerWithReply {
     private let model: ShellModel
     private let onVisibilityChanged: () -> Void
     private(set) var window: NSWindow?
     private var webView: WKWebView?
     private var isPageLoaded = false
     private var observation: AnyCancellable?
+    /// Host-owned inspectable nodes. Empty by default: inspection fails closed.
+    var inspectionAuthority: ConsoleInspectionAuthority = .none {
+        didSet { if inspectionAuthority != oldValue { refreshPatchHistory() } }
+    }
+    /// Installed only by an owner that really holds ADR-0047/0048 read authority.
+    weak var inspectionProvider: (any ConsoleInspectionProvider)? {
+        didSet { refreshPatchHistory() }
+    }
+    /// Patch history already fetched under the provider's own authority, by node address.
+    private var patchHistory: [String: [ConsolePatchRecord]] = [:]
+    private var patchRefresh: Task<Void, Never>?
 
     init(model: ShellModel, onVisibilityChanged: @escaping () -> Void) {
         self.model = model
