@@ -263,7 +263,7 @@ impl RuntimeService {
             return Err("installed code application pending".into());
         }
         self.require_managed_running()?;
-        if self.state.runtime.unresolved_attempt.is_none() && !self.store.is_healthy() {
+        if !self.store.is_healthy() {
             return Err("runtime requires WAL recovery".into());
         }
         let now = now.max(self.state.runtime.time);
