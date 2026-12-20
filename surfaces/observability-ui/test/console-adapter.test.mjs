@@ -5,7 +5,6 @@ import { fmtRate, normalizeSnapshot } from '../model.mjs';
 
 const H = 'aa'.repeat(32);
 const D = 'bb'.repeat(32);
-const D2 = 'b2'.repeat(32);
 const C1 = `coglet:${'cc'.repeat(32)}`;
 const C2 = `coglet:${'c2'.repeat(32)}`;
 const NOW = 1_800_000_000;
