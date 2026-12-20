@@ -4,6 +4,8 @@ use super::*;
 use coglet_runtime::trace::latency::{Measurements, Milestone, TurnLatency};
 use std::time::Instant;
 
+pub(super) mod usage;
+
 pub(super) struct Telemetry {
     pub(super) latency: Mutex<TurnLatency>,
     events: tokio::sync::broadcast::Sender<Value>,
