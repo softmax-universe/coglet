@@ -26,6 +26,27 @@ fn compact_splices_roundtrip_unicode_append_truncate_and_type_changes() {
 }
 
 #[test]
+fn ordinary_state_packing_borrows_and_roundtrips_without_copying_payloads() {
+    let before = json!({"runtime":{"files":{"/code/bin/step.wasm":"ab".repeat(1024*1024)},"step":0,"unresolved_attempt":null},"staged_boundary":null});
+    assert!(matches!(packed(&before), std::borrow::Cow::Borrowed(_)));
+    let mut after = before.clone();
+    after["runtime"]["step"] = json!(1);
+    let (key, encoded) = encode(Some(&before), &after).unwrap();
+    assert_eq!(key, STAGED_KEY);
+    assert!(coglet_types::encode_profile(&encoded).unwrap().len() < 1024);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("borrowed.wal");
+    let mut store = super::super::DurableStore::open(&path).unwrap();
+    store.commit(&before, None).unwrap();
+    store.commit(&after, None).unwrap();
+    drop(store);
+    assert_eq!(
+        super::super::DurableStore::open(&path).unwrap().state(),
+        Some(&after)
+    );
+}
+
+#[test]
 fn staged_code_update_and_removal_survive_v2_recovery() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("state.wal");

@@ -104,7 +104,23 @@ pub(crate) fn boundary_fields(changes: &mut Value, files: &Value, unpack: bool) 
     Ok(())
 }
 
-fn packed(state: &Value) -> Value {
+fn packed(state: &Value) -> std::borrow::Cow<'_, Value> {
+    // Ordinary retained steps have no staged runtime or boundary audit to
+    // factor. Borrow their immutable state instead of copying installed code
+    // and cumulative files merely to compare them with the next state.
+    let staged = state.get("staged_boundary").and_then(Value::as_object);
+    let has_runtime = staged.is_some_and(|s| s.contains_key("runtime"));
+    let has_changes = staged
+        .and_then(|s| s.get("changes"))
+        .and_then(Value::as_array)
+        .is_some_and(|a| !a.is_empty());
+    let has_boundary = state
+        .pointer("/runtime/unresolved_attempt/boundary")
+        .and_then(Value::as_array)
+        .is_some_and(|a| !a.is_empty());
+    if !has_runtime && !has_changes && !has_boundary {
+        return std::borrow::Cow::Borrowed(state);
+    }
     let mut state = state.clone();
     if let Some(staged) = state.get("staged_boundary").and_then(Value::as_object)
         && let Some(runtime) = staged.get("runtime")
@@ -120,7 +136,7 @@ fn packed(state: &Value) -> Value {
     if let Some(changes) = state.pointer_mut("/runtime/unresolved_attempt/boundary") {
         boundary_fields(changes, &files, false).expect("packing is infallible");
     }
-    state
+    std::borrow::Cow::Owned(state)
 }
 
 pub(super) fn apply_staged(before: &Value, delta: &Value) -> Result<Value> {
