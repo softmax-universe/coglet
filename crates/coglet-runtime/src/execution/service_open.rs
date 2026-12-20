@@ -20,6 +20,42 @@ impl RuntimeService {
             )?),
         )
     }
+
+    /// Open at `path`, first admitting the state held by any `StateStore`.
+    ///
+    /// The coordinator's own journal is still the file-backed `DurableStore`
+    /// (its locking and WAL format are unchanged), so `source` is consulted,
+    /// never replayed: it must be healthy, its journal count must agree with
+    /// its records, and a store that already holds committed history must
+    /// have none the coordinator would have to re-derive. That means an empty
+    /// store or one whose state has no journal records yet. Any other history
+    /// is refused rather than re-committed under a state that did not produce
+    /// it. A seeded `state` becomes the first WAL frame, so every restore and
+    /// admission check then applies to it exactly as it does on reopen.
+    pub fn open_with_store(
+        source: &dyn StateStore,
+        path: &Path,
+        setup: &Value,
+        queue_capacity: usize,
+    ) -> Result<Self> {
+        if !source.is_healthy() {
+            return Err("state store requires recovery".into());
+        }
+        if source.records().len() != source.record_count() {
+            return Err("state store record count differs from its journal".into());
+        }
+        if source.record_count() != 0 {
+            return Err("state store history must be adopted by reopening its WAL".into());
+        }
+        if let Some(state) = source.state() {
+            let mut wal = DurableStore::open(path)?;
+            if wal.state().is_some() {
+                return Err("conflict: state store target WAL is not empty".into());
+            }
+            wal.commit(state, None)?;
+        }
+        Self::open(path, setup, queue_capacity)
+    }
     pub fn open_with_catalog(
         path: &Path,
         setup: &Value,

@@ -23,7 +23,7 @@ pub use state_snapshot::StateSnapshot;
 pub mod transcript_export_chain_tests;
 
 use crate::guest_read;
-use crate::{DurableStore, Router, TrustedExtensionCatalog};
+use crate::{DurableStore, Router, StateStore, TrustedExtensionCatalog};
 #[cfg(all(test, feature = "device", feature = "native-engine"))]
 mod device_start_tests;
 #[cfg(all(test, feature = "device", feature = "native-engine"))]

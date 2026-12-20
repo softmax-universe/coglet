@@ -58,6 +58,7 @@ mod host;
 pub mod invoke_budget;
 mod journal;
 mod log_stream;
+mod state_store;
 #[cfg(feature = "trace-store")]
 pub mod trace;
 pub use log_stream::{LogAppend, MAX_ENTRY_BYTES};
@@ -136,6 +137,7 @@ pub use journal::DurableStore;
 pub use output_lease::{LeaseState, OutputGate};
 pub use presence::{DeliveredCheckIn, ForwardedPresenceRequest, PresenceSnapshot, PresenceTracker};
 pub use router::Router;
+pub use state_store::StateStore;
 pub use surface::{SURFACE_MAX_FRAME, SurfaceBinding, SurfaceSession};
 #[cfg(feature = "device")]
 pub use work_execution_clock::WorkExecutionEvidence;
