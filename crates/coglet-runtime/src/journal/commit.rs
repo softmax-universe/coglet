@@ -39,10 +39,8 @@ impl DurableStore {
         if let Some(hook) = &mut self.before_commit {
             hook();
         }
-        if validate {
-            if let Some(record) = record {
-                validate_record(record, crate::ContractProfile::from_setup(state)?)?;
-            }
+        if validate && let Some(record) = record {
+            validate_record(record, crate::ContractProfile::from_setup(state)?)?;
         }
         if !delta.is_empty() && record.is_none() {
             return Err("log stream delta requires a journal record".into());
