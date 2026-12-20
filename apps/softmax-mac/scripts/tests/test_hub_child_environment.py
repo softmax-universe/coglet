@@ -1,5 +1,6 @@
 """Exercise the real Swift PATH helper when a Swift toolchain is installed."""
 from pathlib import Path
+import json
 import shutil
 import subprocess
 import tempfile
@@ -10,6 +11,32 @@ SOURCE = APP / 'Sources/SoftmaxApp/CogentHubSupervisor.swift'
 
 
 class HubChildEnvironmentTests(unittest.TestCase):
+    def test_config_has_empty_grants(self):
+        source = SOURCE.read_text()
+        start = source.index('            let config: [String: Any] = ')
+        end = source.index('\n            let url = ', start)
+        config = source[start:end]
+        self.assertIn('"grants": [] as [Any]', config)
+        self.assertNotIn('"conversation"', config)
+
+    @unittest.skipUnless(shutil.which('swift'), 'Swift toolchain not installed')
+    def test_actual_swift_config_serialization(self):
+        source = SOURCE.read_text()
+        start = source.index('            let config: [String: Any] = ')
+        end = source.index('\n            let url = ', start)
+        program = ('import Foundation\nlet device = "fixture-device"\n'
+                   'let face = "coglet:fixture-face"\n' + source[start:end] +
+                   '\nlet data = try JSONSerialization.data(withJSONObject: config)\n'
+                   'print(String(decoding: data, as: UTF8.self))\n')
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'config.swift'
+            path.write_text(program)
+            result = subprocess.run(['swift', str(path)], check=True,
+                                    capture_output=True, text=True, timeout=90)
+        config = json.loads(result.stdout)
+        self.assertEqual(config['peers'], [{'device': 'fixture-device', 'grants': []}])
+        self.assertEqual(config['app_presence']['paired_device'], 'fixture-device')
+
     def test_launch_uses_child_environment_and_overlay_module_is_independent(self):
         source = SOURCE.read_text()
         self.assertIn('process.environment = Self.childEnvironment(', source)
