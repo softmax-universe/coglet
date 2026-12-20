@@ -875,6 +875,7 @@ dependencies = [
  "coglet-db",
  "coglet-engine",
  "coglet-engine-wamr",
+ "coglet-engine-wasmtime",
  "coglet-factory-host",
  "coglet-fast-loop",
  "coglet-fs",
