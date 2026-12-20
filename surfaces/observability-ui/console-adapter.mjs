@@ -76,10 +76,6 @@ function targetNode(t, hub, nowSec) {
       events,
       logs: [],
     },
-    _lastTurn: lastTurn ? true : undefined,
-    _device: t.device,
-    _hub: hub,
-    _now: nowSec,
   };
 }
 
