@@ -86,6 +86,74 @@ fn provider(
     });
     Provider { endpoint, seen }
 }
+#[tokio::test]
+async fn transcription_route_intents_mint_both_providers() {
+    use coglet_hub::realtime::{LlmRealtimeMinter, RealtimeMinter, RouteIntent};
+    use coglet_llm::realtime_token::{RealtimeProvider, RealtimeTokenConfig};
+    for provider_kind in [
+        RealtimeProvider::OpenAiRealtime,
+        RealtimeProvider::GeminiLive,
+    ] {
+        let reply = if provider_kind == RealtimeProvider::OpenAiRealtime {
+            token_reply()
+        } else {
+            json!({"name":"auth_tokens/ephemeral_fixture"})
+        };
+        let upstream = provider(200, reply, None);
+        let mut cfg = RealtimeTokenConfig {
+            provider: provider_kind,
+            endpoint: upstream.endpoint.clone(),
+            model: "gpt-4o-transcribe".into(),
+            voice: None,
+            secret_name: "fixture".into(),
+            ttl: Duration::from_secs(60),
+            timeout: Duration::from_secs(2),
+        };
+        cfg.provider = provider_kind;
+        cfg.endpoint = format!("{}/v1beta/auth_tokens", upstream.endpoint);
+        if provider_kind == RealtimeProvider::GeminiLive {
+            cfg.model = "gemini-transcribe-live-1".into();
+        }
+        let minter = tokio::task::spawn_blocking(move || {
+            LlmRealtimeMinter::new_with_intents(vec![(cfg, RouteIntent::Transcription)], || {
+                Ok(|_: &str| Ok("fixture-key".to_owned()))
+            })
+            .unwrap()
+        })
+        .await
+        .unwrap();
+        let (minter, token) = tokio::task::spawn_blocking(move || {
+            let token = minter.mint(provider_kind.route(), 1000).unwrap();
+            (minter, token)
+        })
+        .await
+        .unwrap();
+        let body = upstream.seen.lock().unwrap()[0].1.clone();
+        if provider_kind == RealtimeProvider::OpenAiRealtime {
+            assert_eq!(
+                token["url"],
+                "wss://api.openai.com/v1/realtime?intent=transcription"
+            );
+            assert_eq!(body["session"]["type"], "transcription");
+            assert!(body["session"]["audio"]["input"]["turn_detection"].is_null());
+        } else {
+            assert!(token["url"].as_str().unwrap().contains(".v1beta."));
+            let setup = &body["bidiGenerateContentSetup"];
+            assert_eq!(
+                setup["generationConfig"]["responseModalities"],
+                json!(["TEXT"])
+            );
+            assert_eq!(
+                setup["realtimeInputConfig"]["automaticActivityDetection"]["disabled"],
+                true
+            );
+            assert_eq!(setup["inputAudioTranscription"], json!({"mode":"VERBATIM"}));
+            assert!(body.get("fieldMask").is_none());
+        }
+        assert!(!token.to_string().contains("fixture-key"));
+        drop(minter);
+    }
+}
 fn token_reply() -> Value {
     // Provider claims a far-future expiry; policy must clamp it.
     json!({"value":"ek_ephemeral_canary_91","expires_at": 99_999_999})

@@ -44,6 +44,14 @@ impl Runtime {
         settings.validate()?;
         let resolver = super::secrets::resolver(&settings.openai_scope, fallback)
             .map_err(|_| "secret resolver setup failed")?;
+        let cleaner = Arc::new(super::cleaner::CleanerPool::new(
+            settings.llm_endpoint.clone(),
+            settings.cleaner_model.clone(),
+            resolver.clone(),
+        ));
+        if cleaner.enabled() {
+            cleaner.prewarm();
+        }
         let tts = FaceTts::new(
             coglet_llm::pcm_synthesizer::PcmSynthesizerConfig::new(
                 &settings.tts_endpoint,
@@ -78,10 +86,11 @@ impl Runtime {
         let handle = face.handle();
         let host = tokio::spawn(async move {
             let mut turns = tokio::task::JoinSet::new();
-            // Serializing Computer turns makes a follow-up sent immediately after
-            // TurnDone see the completed reply, not a delayed JoinSet reap.
+            // Serialize each domain through history commit so immediate follow-ups
+            // after TurnDone see the completed reply, not a delayed JoinSet reap.
             let history = Arc::new(Mutex::new((0u64, VecDeque::<(String, String)>::new())));
-            let computer_gate = Arc::new(tokio::sync::Mutex::new(()));
+            let mut turn_gates =
+                std::collections::BTreeMap::<String, Arc<tokio::sync::Mutex<()>>>::new();
             let mut cancellations =
                 std::collections::BTreeMap::<String, watch::Sender<bool>>::new();
             let mut presence = backend.subscribe();
@@ -103,7 +112,7 @@ impl Runtime {
                         }
                     },
                     event=inbound.recv()=>match event {
-                        Some(FaceInbound::ForegroundChanged {seq,app_bundle_id:bundle_id,..})=>{let _=backend.foreground(seq,bundle_id).await;},
+                        Some(FaceInbound::ForegroundChanged {seq,app_bundle_id,app_name,..})=>{let _=backend.foreground_with_name(seq,app_bundle_id,app_name).await;},
                         Some(FaceInbound::Turn {text,turn_id,source,focus_seq,generation})=>{
                             let modality = match source {
                                 Source::Voice => TurnModality::Voice,
@@ -113,18 +122,19 @@ impl Runtime {
                             if turns.len()>=8 || cancellations.contains_key(&turn_id) {let _=handle.fail_turn(&turn_id).await;continue;}
                             let (cancel, mut cancelled) = watch::channel(false);
                             cancellations.insert(turn_id.clone(), cancel);
-                            let target=backend.route(focus_seq);
+                            let target=backend.route_with_context(focus_seq);
+                            let cleaner = cleaner.clone();
                             let history = history.clone();
                             let epoch = backend.computer_session();
-                            let computer_gate = computer_gate.clone();
+                            let turn_gate = turn_gates.entry(target.as_ref().map(|(domain, _)| domain.clone()).unwrap_or_default()).or_default().clone();
                             let (backend,bridge,handle,resolver,model,llm_endpoint)=(backend.clone(),bridge.clone(),handle.clone(),resolver.clone(),settings.model.clone(),settings.llm_endpoint.clone());
                             turns.spawn(async move {
-                                let target=match target {
+                                let (target, foreground_name)=match target {
                                     Ok(target)=>target,
                                     Err(reason)=>{let _=handle.speak(&turn_id,&reason,true).await;let _=handle.fail_turn(&turn_id).await;return turn_id;}
                                 };
                                 if backend.attention_call(&target,&turn_id,false).await.is_err() {let _=handle.fail_turn(&turn_id).await;return turn_id;}
-                                let _computer_guard = if target == "computer" {
+                                let _turn_guard = {
                                     tokio::select! {
                                         biased;
                                         _ = async { let _ = cancelled.wait_for(|v| *v).await; } => {
@@ -132,22 +142,40 @@ impl Runtime {
                                             let _=backend.attention_call(&target,&turn_id,true).await;
                                             return turn_id;
                                         },
-                                        guard = computer_gate.lock() => Some(guard),
+                                        guard = turn_gate.lock() => guard,
                                     }
-                                } else { None };
+                                };
                                 if backend.computer_session() != epoch || handle.generation() != generation {
                                     let _=handle.fail_turn(&turn_id).await;
                                     let _=backend.attention_call(&target,&turn_id,true).await;
                                     return turn_id;
                                 }
-                                let prior = {
+                                let prior: Vec<(String, String)> = {
                                     let mut h = history.lock().unwrap();
                                     let session = backend.computer_session();
                                     if h.0 != session { h.1.clear(); h.0 = session; }
                                     h.1.iter().cloned().collect()
                                 };
+                                // Abort of the async task must fence surviving blocking work too.
                                 let stopped = Arc::new(AtomicBool::new(false));
                                 let guard = CancelOnDrop(stopped.clone());
+                                let text = if matches!(source, Source::Voice) && cleaner.enabled() {
+                                    let recent = if target == "computer" {
+                                        prior.iter().flat_map(|(user, assistant)| [format!("user: {user}"), format!("assistant: {assistant}")])
+                                            .collect::<Vec<_>>().into_iter().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect()
+                                    } else { backend.domain_recent_turns(&target) };
+                                    let context = super::cleaner::voice_context(&target, &foreground_name, recent);
+                                    let raw = text.clone();
+                                    let cancelled = cancelled.clone();
+                                    let stopped = stopped.clone();
+                                    tokio::task::spawn_blocking(move || cleaner.clean_blocking(&raw, &context, || !stopped.load(Ordering::Acquire) && !*cancelled.borrow() && cancelled.has_changed().is_ok()))
+                                        .await.unwrap_or(text)
+                                } else { text };
+                                if *cancelled.borrow() || backend.computer_session() != epoch || handle.generation() != generation {
+                                    let _=handle.fail_turn(&turn_id).await;
+                                    let _=backend.attention_call(&target,&turn_id,true).await;
+                                    return turn_id;
+                                }
                                 let result = tokio::select! {
                                     biased;
                                     _=cancelled.wait_for(|v| *v)=>Err(()),
@@ -156,7 +184,12 @@ impl Runtime {
                                 };
                                 drop(guard);
                                 let completed = match result {
-                                    Ok(Ok(Some(reply))) if !*cancelled.borrow() => Some((text, reply)),
+                                    Ok(Ok(reply)) if !*cancelled.borrow() => {
+                                        if target != "computer" {
+                                            backend.record_domain_turn(&target, epoch, &text, reply.as_deref());
+                                            None
+                                        } else { reply.map(|reply| (text, reply)) }
+                                    },
                                     Ok(Ok(_)) => None,
                                     _ => { let _=handle.fail_turn(&turn_id).await; None }
                                 };
@@ -167,7 +200,7 @@ impl Runtime {
                                         history.1.push_back((coglet_llm::computer::bounded_history_text(&text), coglet_llm::computer::bounded_history_text(&reply)));
                                     }
                                 }
-                                drop(_computer_guard);
+                                drop(_turn_guard);
                                 let _=backend.attention_call(&target,&turn_id,true).await;
                                 turn_id
                             });
@@ -292,6 +325,7 @@ async fn run_turn(
             )
             .await?;
         let mut done = false;
+        let mut speech = Vec::new();
         for _ in 0..64 {
             let value = reply.next().await?;
             match value["kind"].as_str() {
@@ -300,6 +334,7 @@ async fn run_turn(
                         .as_str()
                         .filter(|s| s.len() <= 4096)
                         .ok_or("invalid speech")?;
+                    speech.push(text.to_owned());
                     face.speak(turn, text, value["final_chunk"].as_bool().unwrap_or(false))
                         .await
                         .map_err(|_| "speech failed")?;
@@ -327,6 +362,9 @@ async fn run_turn(
         if !done {
             return Err("domain reply budget exceeded".into());
         }
+        if !speech.is_empty() {
+            completed = Some(speech.join(" "));
+        }
     }
     if !face
         .finish_turn(turn)
@@ -336,4 +374,60 @@ async fn run_turn(
         return Err("completion suppressed".into());
     }
     Ok(completed)
+}
+#[cfg(test)]
+mod cleaner_cancellation_tests {
+    use super::*;
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn abort_during_secret_refresh_never_sends_transcript() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let (entered, entering) = std::sync::mpsc::channel();
+        let (release, released) = std::sync::mpsc::channel();
+        let released = Mutex::new(released);
+        let pool = Arc::new(super::super::cleaner::CleanerPool::new(
+            format!(
+                "http://{}/v1/chat/completions",
+                listener.local_addr().unwrap()
+            ),
+            "gpt-4.1-nano".into(),
+            Arc::new(move |_| {
+                entered.send(()).unwrap();
+                released.lock().unwrap().recv().unwrap();
+                Ok("test-only-key".into())
+            }),
+        ));
+        let (done, completion) = tokio::sync::oneshot::channel();
+        let task = tokio::spawn(async move {
+            let stopped = Arc::new(AtomicBool::new(false));
+            let _guard = CancelOnDrop(stopped.clone());
+            tokio::task::spawn_blocking(move || {
+                let result = pool.clean_blocking("private transcript", &Default::default(), || {
+                    !stopped.load(Ordering::Acquire)
+                });
+                let _ = done.send(result);
+            })
+            .await
+            .unwrap();
+        });
+        tokio::task::spawn_blocking(move || {
+            entering
+                .recv_timeout(std::time::Duration::from_secs(3))
+                .unwrap()
+        })
+        .await
+        .unwrap();
+        task.abort();
+        assert!(task.await.unwrap_err().is_cancelled());
+        release.send(()).unwrap();
+        assert_eq!(
+            tokio::time::timeout(std::time::Duration::from_secs(3), completion)
+                .await
+                .unwrap()
+                .unwrap(),
+            "private transcript"
+        );
+        assert!(matches!(listener.accept(), Err(e) if e.kind() == std::io::ErrorKind::WouldBlock));
+    }
 }

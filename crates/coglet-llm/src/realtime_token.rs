@@ -177,7 +177,7 @@ impl<S: SecretStore> RealtimeTokenMinter<S> {
         })
     }
 
-    /// OpenAI transcription-only minter. Policy/model/context must be authorized
+    /// OpenAI or Gemini transcription-only minter. Policy/model/context must be authorized
     /// by the embedding host, never taken directly from an untrusted app request.
     /// `manual_turns` disables VAD so the host commits each utterance explicitly.
     /// Reuses the same secret resolution, HTTP limits and receipt validation.
@@ -188,14 +188,32 @@ impl<S: SecretStore> RealtimeTokenMinter<S> {
         language: Option<&str>,
         manual_turns: bool,
     ) -> Result<Self> {
-        if config.provider != RealtimeProvider::OpenAiRealtime {
-            return Err("transcription mint requires OpenAI".into());
+        if language.is_some_and(|s| s.len() != 2 || !s.bytes().all(|b| b.is_ascii_lowercase())) {
+            return Err("invalid transcription language".into());
         }
-        let mut session = transcription_session_update(context, language)?["session"].take();
-        session["audio"]["input"]["transcription"]["model"] = json!(config.model);
-        if manual_turns {
-            session["audio"]["input"]["turn_detection"] = Value::Null;
-        }
+        let session = match config.provider {
+            RealtimeProvider::OpenAiRealtime => {
+                let mut session =
+                    transcription_session_update(context, language)?["session"].take();
+                session["audio"]["input"]["transcription"]["model"] = json!(config.model);
+                if manual_turns {
+                    session["audio"]["input"]["turn_detection"] = Value::Null;
+                }
+                session
+            }
+            RealtimeProvider::GeminiLive => {
+                let mut transcription = json!({"mode": "VERBATIM"});
+                if let Some(lang) = language {
+                    transcription["languageCodes"] = json!([lang]);
+                }
+                json!({
+                    "model": gemini_model(&config.model),
+                    "generationConfig": {"responseModalities": ["TEXT"]},
+                    "realtimeInputConfig": {"automaticActivityDetection": {"disabled": manual_turns}},
+                    "inputAudioTranscription": transcription,
+                })
+            }
+        };
         let mut minter = Self::new(config, secrets)?;
         minter.transcription_session = Some(session);
         Ok(minter)
@@ -205,10 +223,18 @@ impl<S: SecretStore> RealtimeTokenMinter<S> {
     pub fn request_body(&self, now_unix: u64) -> Value {
         let ttl = self.config.ttl.as_secs();
         if let Some(session) = &self.transcription_session {
-            return json!({
-                "expires_after": {"anchor": "created_at", "seconds": ttl},
-                "session": session,
-            });
+            return match self.config.provider {
+                RealtimeProvider::OpenAiRealtime => json!({
+                    "expires_after": {"anchor": "created_at", "seconds": ttl},
+                    "session": session,
+                }),
+                RealtimeProvider::GeminiLive => json!({
+                    "uses": 1,
+                    "expireTime": rfc3339(now_unix + ttl),
+                    "newSessionExpireTime": rfc3339(now_unix + ttl),
+                    "bidiGenerateContentSetup": session,
+                }),
+            };
         }
         match self.config.provider {
             RealtimeProvider::OpenAiRealtime => {
@@ -288,7 +314,9 @@ impl<S: SecretStore> RealtimeTokenMinter<S> {
         let body: Value =
             serde_json::from_slice(&raw).map_err(|_| "invalid realtime mint receipt")?;
         let mut token = parse_receipt(&self.config, &body, now_unix)?;
-        if self.transcription_session.is_some() {
+        if self.transcription_session.is_some()
+            && self.config.provider == RealtimeProvider::OpenAiRealtime
+        {
             token.connect_url = "wss://api.openai.com/v1/realtime?intent=transcription".into();
         }
         Ok(token)
@@ -327,7 +355,14 @@ pub fn parse_receipt(
             (
                 value,
                 ceiling,
-                "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained".to_owned(),
+                format!(
+                    "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.{}.GenerativeService.BidiGenerateContentConstrained",
+                    if config.endpoint.contains("/v1beta/") {
+                        "v1beta"
+                    } else {
+                        "v1alpha"
+                    }
+                ),
             )
         }
     };

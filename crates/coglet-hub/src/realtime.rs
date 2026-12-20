@@ -66,13 +66,34 @@ impl<S: SecretStore + Send + 'static> LlmRealtimeMinter<S> {
     /// `make_store` builds one host secret store per route.
     pub fn new(
         routes: Vec<RealtimeTokenConfig>,
+        make_store: impl FnMut() -> Result<S, String>,
+    ) -> Result<Self, String> {
+        Self::new_with_intents(
+            routes
+                .into_iter()
+                .map(|c| (c, RouteIntent::Realtime))
+                .collect(),
+            make_store,
+        )
+    }
+    pub fn new_with_intents(
+        routes: Vec<(RealtimeTokenConfig, RouteIntent)>,
         mut make_store: impl FnMut() -> Result<S, String>,
     ) -> Result<Self, String> {
         let mut map = BTreeMap::new();
-        for config in routes {
+        for (config, intent) in routes {
             let route = config.provider.route();
-            let minter = RealtimeTokenMinter::new(config, make_store()?)
-                .map_err(|_| "invalid realtime token policy".to_owned())?;
+            let minter = match intent {
+                RouteIntent::Realtime => RealtimeTokenMinter::new(config, make_store()?),
+                RouteIntent::Transcription => RealtimeTokenMinter::new_transcription(
+                    config,
+                    make_store()?,
+                    &coglet_llm::transcript_cleaner::VoiceContext::default(),
+                    None,
+                    true,
+                ),
+            }
+            .map_err(|_| "invalid realtime token policy".to_owned())?;
             if map.insert(route, Mutex::new(minter)).is_some() {
                 return Err("duplicate realtime route".into());
             }
@@ -161,9 +182,18 @@ pub struct RealtimeSettings {
     pub broker: BrokerSettings,
     pub routes: Vec<RouteSettings>,
 }
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum RouteIntent {
+    #[default]
+    Realtime,
+    Transcription,
+}
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RouteSettings {
+    #[serde(default)]
+    pub intent: RouteIntent,
     /// `openai_realtime` or `gemini_live`.
     pub route: String,
     pub endpoint: String,
@@ -198,17 +228,21 @@ impl RealtimeSettings {
             if !known {
                 return Err("realtime route names an unknown secret".into());
             }
-            configs.push(RealtimeTokenConfig {
-                provider: RealtimeProvider::from_route(&r.route).ok_or("unknown realtime route")?,
-                endpoint: r.endpoint,
-                model: r.model,
-                voice: r.voice,
-                secret_name: r.secret_name,
-                ttl: Duration::from_secs(r.ttl_secs),
-                timeout: Duration::from_secs(r.timeout_secs),
-            });
+            configs.push((
+                RealtimeTokenConfig {
+                    provider: RealtimeProvider::from_route(&r.route)
+                        .ok_or("unknown realtime route")?,
+                    endpoint: r.endpoint,
+                    model: r.model,
+                    voice: r.voice,
+                    secret_name: r.secret_name,
+                    ttl: Duration::from_secs(r.ttl_secs),
+                    timeout: Duration::from_secs(r.timeout_secs),
+                },
+                r.intent,
+            ));
         }
-        LlmRealtimeMinter::new(configs, || {
+        LlmRealtimeMinter::new_with_intents(configs, || {
             BrokerSecretStore::new(self.broker.clone())
                 .map_err(|_| "invalid broker secret policy".to_owned())
         })
