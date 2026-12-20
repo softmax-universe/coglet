@@ -475,18 +475,21 @@ test('without host hooks neither Send Event nor Join Session exists on a live no
   assert.ok(!env.panel().querySelectorAll('button').some(b => b.textContent.startsWith('Join Session')));
 }));
 
-test('Send Event on a live coglet is disabled: the adapter declares no inbound contract and freeform is off', () => withUi((env) => {
-  env.ui.update(liveSnapshot());
-  env.node(C_RUN).click();
-  const drawer = env.panel().querySelector('.send-event');
-  assert.ok(drawer, 'drawer exists because onSendEvent is supplied');
-  const form = drawer.querySelector('form');
-  assert.equal(form.querySelector('select').disabled, true);
-  assert.equal(form.querySelectorAll('button').find(b => b.textContent === 'Send').disabled, true);
-  assert.ok(drawer.textContent.includes('No inbound event contract declared'));
-  assert.equal(calls.length, 0);
-}, { onSendEvent: () => { calls.push('send'); } }));
-const calls = [];
+test('Send Event on a live coglet is disabled: the adapter declares no inbound contract and freeform is off', () => {
+  const calls = [];
+  return withUi((env) => {
+    env.ui.update(liveSnapshot());
+    env.node(C_RUN).click();
+    const drawer = env.panel().querySelector('.send-event');
+    assert.ok(drawer, 'drawer exists because onSendEvent is supplied');
+    const form = drawer.querySelector('form');
+    assert.equal(form.querySelector('select').disabled, true);
+    assert.equal(form.querySelectorAll('button').find(b => b.textContent === 'Send').disabled, true);
+    assert.ok(drawer.textContent.includes('No inbound event contract declared'));
+    form.dispatch('submit');
+    assert.deepEqual(calls, [], 'a disabled form never reaches the host');
+  }, { onSendEvent: () => { calls.push('send'); } });
+});
 
 test('Send Event + Join Session dispatch symbolically when the host publishes a contract and sessions', async () => {
   const sent = [], joined = [];
