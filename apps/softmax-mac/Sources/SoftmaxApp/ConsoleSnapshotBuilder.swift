@@ -160,7 +160,7 @@ enum ConsoleSnapshotBuilder {
             seenIds.insert(nodeId)
 
             let shortLabel = shortCogletName(baseId)
-            let ownedActions = runtime.actions.filter { $0.owner == coglet.id }
+            let ownedActions = actions.filter { $0.owner == coglet.id }
             let events: [[String: Any]] = ownedActions.suffix(20).reversed().enumerated().map { idx, act in
                 [
                     "ts": "epoch \(act.epoch)",
