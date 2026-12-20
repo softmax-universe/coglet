@@ -555,7 +555,66 @@ test('selection survives a same-session refresh but a new producer session reset
   assert.equal(env.panel().hidden, true, 'router restart (new session) clears selection');
 }));
 
-// ---- 9. Demo vs live parity: both feed the same UI contract -----------------------------------------
+// ---- 9. Dark + light QA: live-only visual states resolve in both themes ---------------------------------
+
+const CSS = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'styles.css'), 'utf8');
+const tokenBlock = (re) => {
+  const m = CSS.match(re);
+  assert.ok(m, `token block ${re}`);
+  return new Map([...m[1].matchAll(/(--[a-z0-9-]+)\s*:\s*([^;]+);/gi)].map(x => [x[1], x[2].trim()]));
+};
+const DARK = tokenBlock(/\.obs-root\[data-theme="dark"\],\s*\[data-theme="dark"\]\s*\.obs-root\s*\{([\s\S]*?)\n\}/);
+const LIGHT = tokenBlock(/\.obs-root\[data-theme="light"\],\s*\[data-theme="light"\]\s*\.obs-root\s*\{([\s\S]*?)\n\}/);
+const lum = (hex) => {
+  const v = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
+    .map(c => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+};
+const contrast = (a, b) => { const [lo, hi] = [lum(a), lum(b)].sort((x, y) => x - y); return (hi + 0.05) / (lo + 0.05); };
+
+test('dark+light QA: every colour a live node can paint (status dot, attention/error frame, tag inks) resolves in both themes with AA contrast', () => withUi((env) => {
+  env.ui.update(liveSnapshot());
+  // The live adapter only emits these lifecycle statuses; each must map to a themed token.
+  const dot = (id) => env.node(id).children.find(c => c.localName === 'circle').getAttribute('fill');
+  assert.equal(dot(C_RUN), 'var(--mint)');
+  assert.equal(dot(C_PAUSE), 'var(--amber)');
+  assert.equal(dot(C_FAULT), 'var(--muted)', 'pins current behavior: "degraded" has no dedicated dot colour and uses the muted fallback');
+  assert.equal(dot(C_NOHEALTH), 'var(--muted)');
+
+  const used = new Set();
+  const scan = (n) => {
+    for (const attr of ['fill', 'stroke']) {
+      const m = /^var\((--[a-z0-9-]+)\)$/.exec(n.getAttribute?.(attr) ?? '');
+      if (m) used.add(m[1]);
+    }
+    n.children?.forEach(scan);
+  };
+  scan(env.rootEl);
+  assert.ok(used.size >= 6, `live canvas paints themed tokens (${[...used].join(', ')})`);
+  for (const tok of used) {
+    assert.ok(DARK.has(tok), `dark theme defines ${tok}`);
+    assert.ok(LIGHT.has(tok), `light theme defines ${tok}`);
+  }
+
+  const bgs = ['--plate-root', '--plate-group', '--plate-cog', '--plate-ext', '--surface-1', '--surface-2'].filter(k => /^#/.test(DARK.get(k) ?? ''));
+  for (const [name, map] of [['dark', DARK], ['light', LIGHT]]) {
+    for (const fg of ['--ink', '--ink-soft', '--muted']) {
+      for (const bg of bgs) {
+        if (!/^#/.test(map.get(bg))) continue;
+        assert.ok(contrast(map.get(fg), map.get(bg)) >= 4.5, `${name} ${fg} on ${bg}`);
+      }
+    }
+    // Status accents that live nodes use for text/dots must stay legible on the card plate.
+    for (const accent of ['--mint', '--amber']) {
+      assert.ok(contrast(map.get(accent), map.get('--plate-cog')) >= 3, `${name} ${accent} on plate (non-text 3:1)`);
+    }
+    assert.ok(contrast(map.get('--card-stroke-attn'), map.get('--plate-cog')) >= 3, `${name} attention frame visible`);
+  }
+  // The two themes really differ (not one palette pasted twice).
+  assert.ok(lum(DARK.get('--bg')) < 0.05 && lum(LIGHT.get('--bg')) > 0.8);
+}));
+
+// ---- 10. Demo vs live parity: both feed the same UI contract -----------------------------------------
 
 test('the demo fixture and a live export both normalize and mount through the same entry point', () => withUi((env) => {
   env.ui.update(createDemoSnapshot());
