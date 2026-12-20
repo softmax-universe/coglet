@@ -67,8 +67,24 @@ async fn craftmax_routes_to_minecraft_while_softmax_face_preserves_focus() {
     let mut seq = 0;
     for bundle in ["com.apple.finder", "com.softmax.craftmax.workspace"] {
         seq += 1;
-        backend.foreground(seq, bundle.into()).await.unwrap();
+        backend
+            .foreground_with_name(
+                seq,
+                bundle.into(),
+                if bundle == "com.apple.finder" {
+                    "Finder"
+                } else {
+                    "Minecraft"
+                }
+                .into(),
+            )
+            .await
+            .unwrap();
         let expected = backend.focus();
+        let pinned = backend.route_with_context(Some(seq)).unwrap();
+        let epoch = backend.computer_session();
+        backend.record_domain_turn("minecraft", epoch, "clear tree", Some("done"));
+        assert!(!backend.domain_recent_turns("minecraft").is_empty());
         assert_eq!(
             expected.active_app,
             if bundle == "com.apple.finder" {
@@ -93,6 +109,7 @@ async fn craftmax_routes_to_minecraft_while_softmax_face_preserves_focus() {
             seq += 1;
             backend.foreground(seq, face_bundle.into()).await.unwrap();
             assert_eq!(backend.focus(), expected, "{face_bundle}");
+            assert_eq!(backend.route_with_context(Some(seq)).unwrap(), pinned);
             assert_eq!(backend.route(Some(seq)).unwrap(), expected.active_app);
         }
     }
@@ -103,6 +120,21 @@ async fn craftmax_routes_to_minecraft_while_softmax_face_preserves_focus() {
         .unwrap();
     assert_eq!(backend.focus().active_app, "computer");
     assert_eq!(backend.focus().badge, None);
+    assert!(!backend.domain_recent_turns("minecraft").is_empty());
+    let old = backend.computer_session();
+    backend.set_face_present(true, "replacement").await.unwrap();
+    assert!(backend.domain_recent_turns("minecraft").is_empty());
+    backend.record_domain_turn("minecraft", old, "stale", None);
+    assert!(backend.domain_recent_turns("minecraft").is_empty());
+    backend.record_domain_turn(
+        "minecraft",
+        backend.computer_session(),
+        &"é".repeat(3000),
+        None,
+    );
+    assert!(backend.domain_recent_turns("minecraft")[0].len() <= 4096);
+    backend.set_face_present(false, "detach").await.unwrap();
+    assert!(backend.domain_recent_turns("minecraft").is_empty());
 }
 
 #[tokio::test]
@@ -548,6 +580,7 @@ async fn domains_opt_into_authoritative_presence_stream() {
             face_coglet: face.clone(),
             openai_scope: "openai.inference".into(),
             model: "gpt-5.4".into(),
+            cleaner_model: "off".into(),
             tts_endpoint: coglet_hub::app_presence::DEFAULT_TTS_ENDPOINT.into(),
             llm_endpoint: coglet_hub::app_presence::DEFAULT_LLM_ENDPOINT.into(),
         },

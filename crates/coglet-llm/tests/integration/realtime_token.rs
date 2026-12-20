@@ -139,16 +139,57 @@ fn transcription_mint_keeps_key_in_host_and_uses_transcription_intent() {
     assert!(!token.to_json().to_string().contains("fixture-secret"));
 
     let cfg = config(RealtimeProvider::GeminiLive, "https://example.com".into());
-    assert!(
-        RealtimeTokenMinter::new_transcription(
-            cfg,
-            |_: &str| Ok("k".into()),
-            &context,
-            None,
-            false
-        )
-        .is_err()
+    let minter = RealtimeTokenMinter::new_transcription(
+        cfg,
+        |_: &str| Ok("k".into()),
+        &context,
+        Some("en"),
+        true,
+    )
+    .unwrap();
+    let body = minter.request_body(NOW);
+    assert_eq!(body["uses"], 1);
+    assert_eq!(body["expireTime"], rfc3339(NOW + 300));
+    assert_eq!(body["newSessionExpireTime"], body["expireTime"]);
+    assert_eq!(
+        body["bidiGenerateContentSetup"]["generationConfig"]["responseModalities"],
+        json!(["TEXT"])
     );
+    assert_eq!(
+        body["bidiGenerateContentSetup"]["realtimeInputConfig"]["automaticActivityDetection"]["disabled"],
+        true
+    );
+    assert_eq!(
+        body["bidiGenerateContentSetup"]["inputAudioTranscription"],
+        json!({"mode":"VERBATIM", "languageCodes":["en"]})
+    );
+    assert!(!body.to_string().contains("must not leak"));
+    for provider in [
+        RealtimeProvider::OpenAiRealtime,
+        RealtimeProvider::GeminiLive,
+    ] {
+        for language in ["", "EN", "eng", "é", "e1"] {
+            assert!(
+                RealtimeTokenMinter::new_transcription(
+                    config(provider, "https://example.com".into()),
+                    |_: &str| Ok("k".into()),
+                    &context,
+                    Some(language),
+                    true
+                )
+                .is_err()
+            );
+        }
+    }
+    for version in ["v1alpha", "v1beta"] {
+        let cfg = config(
+            RealtimeProvider::GeminiLive,
+            format!("https://generativelanguage.googleapis.com/{version}/auth_tokens"),
+        );
+        let token = parse_receipt(&cfg, &json!({"name":"auth_tokens/fixture"}), NOW).unwrap();
+        assert!(token.connect_url.contains(&format!(".{version}.")));
+        assert!(!format!("{token:?}").contains("auth_tokens/fixture"));
+    }
     let cfg = config(
         RealtimeProvider::OpenAiRealtime,
         "https://example.com".into(),

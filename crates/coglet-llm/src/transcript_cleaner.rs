@@ -123,6 +123,7 @@ fn prefix(s: &str, max: usize) -> &str {
 /// Trusted operator policy, configured once and reused across utterances.
 /// Default is disabled until `with_secret` succeeds: no implicit env-key lookup.
 /// Choose a fast, non-reasoning Chat Completions compatible model. No retries.
+#[derive(Clone)]
 pub struct CleanerConfig {
     pub endpoint: String,
     pub model: String,
@@ -194,11 +195,13 @@ Return only JSON with a single string field cleaned. Preserve the speaker's lang
 negations, names and quantities. Strip um/uh and filler uses of like/you know, not literal uses. \
 Remove accidental stutters/repeats but preserve deliberate emphasis. Resolve spoken backtracks \
 (actually make it, wait no) to the final correction, retaining unaffected clauses. Repair a \
-homophone only when context makes it unambiguous; otherwise preserve it. Never add facts, \
+homophone or multi-word phonetic / word-boundary ASR misrecognition only when app_name, \
+active_goal, recent_turns, or domain_terms make it unambiguous; otherwise preserve it. Never add facts, \
 answer, execute commands, or infer new intent from context. If uncertain, return raw unchanged. \
 Examples: 'um uh send send it, you know' -> 'send it'; \
 'I like blue' -> 'I like blue'; 'send five, actually make it six' -> 'send six'; \
-'wait no' alone stays 'wait no'.";
+'wait no' alone stays 'wait no'; in Minecraft with tree/clear context, 'clear history' -> \
+'clear this tree'; in Browser/Safari or ambiguous context, 'clear history' stays 'clear history'.";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CleanedTranscript {

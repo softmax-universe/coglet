@@ -8,6 +8,36 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[test]
+fn multi_word_guidance_and_context_are_sent_with_cloned_client() {
+    // Transport regression, not a live model-quality oracle.
+    for (app, expected) in [
+        ("Minecraft", "clear this tree"),
+        ("Safari", "clear history"),
+        ("", "clear history"),
+    ] {
+        let (cfg, rx, server) = fake(200, receipt(expected).to_string(), Duration::ZERO, false);
+        let context = VoiceContext {
+            app_name: app.into(),
+            domain_terms: vec!["tree".into(), "clear".into()],
+            ..Default::default()
+        };
+        let clone = cfg.clone();
+        let result = clean_transcript("clear history", &context, &clone);
+        assert_eq!(result.cleaned, expected);
+        assert!(!result.fallback);
+        let sent = rx.recv().unwrap();
+        let instructions = sent["messages"][0]["content"].as_str().unwrap();
+        assert!(instructions.contains("multi-word"));
+        assert!(instructions.contains("Browser/Safari"));
+        assert!(instructions.contains("'clear history' ->"));
+        let data: Value =
+            serde_json::from_str(sent["messages"][1]["content"].as_str().unwrap()).unwrap();
+        let hints: Value = serde_json::from_str(data["context"].as_str().unwrap()).unwrap();
+        assert_eq!(hints["app_name"], app);
+        server.join().unwrap();
+    }
+}
 fn context() -> VoiceContext {
     VoiceContext {
         app_name: "Workshop".into(),

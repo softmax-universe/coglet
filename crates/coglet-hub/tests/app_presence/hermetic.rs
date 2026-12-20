@@ -220,7 +220,7 @@ async fn serve_subprocess_computer_turn_uses_loopback_llm_and_pcm() {
             "app_presence":{
                 "paired_device":device.id().to_string(),
                 "face_coglet":format!("coglet:{}", SecretKey::generate().public()),
-                "model":"hermetic-planner", "tts_endpoint":tts_endpoint, "llm_endpoint":llm_endpoint
+                "cleaner_model":"off", "model":"hermetic-planner", "tts_endpoint":tts_endpoint, "llm_endpoint":llm_endpoint
             }
         }).to_string()).unwrap();
         std::fs::set_permissions(&config, std::fs::Permissions::from_mode(0o600)).unwrap();
@@ -355,4 +355,135 @@ async fn serve_subprocess_computer_turn_uses_loopback_llm_and_pcm() {
         device.close().await;
         drop(child);
     }).await.expect("hermetic serve turn timed out");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn voice_cleaner_is_contextual_bounded_and_text_bypasses_it() {
+    timeout(Duration::from_secs(45), async {
+        let llm = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let tts = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let llm_endpoint = format!("http://{}/v1/chat/completions", llm.local_addr().unwrap());
+        let tts_endpoint = format!("http://{}/v1/audio/speech", tts.local_addr().unwrap());
+        let llm_task = tokio::spawn(async move {
+            for step in 0..5 {
+                let (mut stream, req) = request(&llm, "/v1/chat/completions").await;
+                assert_eq!(req["model"], "gpt-4.1-nano");
+                let data: Value = serde_json::from_str(req["messages"][1]["content"].as_str().unwrap()).unwrap();
+                let ctx: Value = serde_json::from_str(data["context"].as_str().unwrap()).unwrap();
+                assert_eq!(ctx["app_name"], "Minecraft");
+                assert!(ctx["domain_terms"].as_array().unwrap().contains(&json!("tree")));
+                assert_eq!(ctx["entities"], json!(["Pip"]));
+                if step == 1 {
+                    let turns = ctx["recent_turns"].as_array().unwrap();
+                    assert!(turns.iter().any(|t| t.as_str().unwrap().contains("Clear this tree")));
+                    assert!(turns.iter().any(|t| t.as_str().unwrap().contains("Tree cleared")));
+                    assert!(turns.iter().any(|t| t.as_str().unwrap().contains("Oak ready")));
+                }
+                if step == 2 {
+                    stream.write_all(b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await.unwrap();
+                } else if step == 4 {
+                    tokio::time::sleep(Duration::from_millis(850)).await;
+                    // Client must have failed open without waiting for this body.
+                } else {
+                    let cleaned = if step == 3 { "x".repeat(4097) } else { "Clear this tree".into() };
+                    let output = json!({"cleaned":cleaned});
+                    response(stream, "application/json", json!({"choices":[{"finish_reason":"stop","message":{"content":output.to_string()}}]}).to_string().as_bytes()).await;
+                }
+            }
+            // No Stage-2 request may be made for the final typed turn.
+            assert!(timeout(Duration::from_millis(300), llm.accept()).await.is_err());
+        });
+        let tts_task = tokio::spawn(async move {
+            for _ in 0..7 {
+                let (mut stream, _) = request(&tts, "/v1/audio/speech").await;
+                stream.write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await.unwrap();
+            }
+        });
+        let device = Endpoint::builder(presets::Minimal)
+            .clear_ip_transports()
+            .bind_addr("127.0.0.1:0".parse::<std::net::SocketAddr>().unwrap()).unwrap()
+            .bind().await.unwrap();
+        // Relative paths avoid Unix socket length limits in deep worktrees.
+        let root = tempfile::Builder::new().prefix("hermetic-").tempdir_in(".").unwrap();
+        let root_path = std::path::Path::new(root.path().file_name().unwrap());
+        let config = root_path.join("config.json");
+        std::fs::write(&config, json!({
+            "bind_loopback":true,
+            "peers": [{"device": device.id().to_string(), "grants": []}],
+            "app_presence":{
+                "paired_device":device.id().to_string(),
+                "face_coglet":format!("coglet:{}", SecretKey::generate().public()),
+                "cleaner_model":"gpt-4.1-nano", "model":"hermetic-planner", "tts_endpoint":tts_endpoint, "llm_endpoint":llm_endpoint
+            }
+        }).to_string()).unwrap();
+        std::fs::set_permissions(&config, std::fs::Permissions::from_mode(0o600)).unwrap();
+        use std::os::{fd::AsRawFd, unix::process::CommandExt};
+        let (mut producer, consumer) = std::os::unix::net::UnixStream::pair().unwrap();
+        std::io::Write::write_all(&mut producer, b"hermetic-fixture-key").unwrap();
+        drop(producer);
+        let inherited = consumer.as_raw_fd();
+        let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_coglet-hub"));
+        cmd.args(["serve", root_path.to_str().unwrap(), config.to_str().unwrap(), "--secret-fd", "198"])
+            // Empty private PATH prevents consulting the host's real token broker;
+            // this test must use only the explicitly inherited fixture secret.
+            .env("PATH", root_path)
+            .env_remove("OPENAI_API_KEY")
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::inherit());
+        // SAFETY: only async-signal-safe dup2 is called before exec; the parent
+        // owns consumer until spawn returns. 198 is private to the child.
+        unsafe { cmd.pre_exec(move || {
+            if libc::dup2(inherited, 198) < 0 { return Err(std::io::Error::last_os_error()); }
+            Ok(())
+        }); }
+        let mut child = Child(cmd.spawn().unwrap());
+        drop(consumer);
+        let stdout = child.0.stdout.take().unwrap();
+        let ready: Value = tokio::task::spawn_blocking(move || {
+            use std::io::BufRead;
+            let line = std::io::BufReader::new(stdout).lines().next().expect("serve exited before ready").unwrap();
+            serde_json::from_str(&line).unwrap()
+        }).await.unwrap();
+        assert!(
+            ready["invites"][device.id().to_string()].as_str().is_some_and(|invite| !invite.is_empty()),
+            "serve must emit the paired device bootstrap invite"
+        );
+        let hub = ready["hub"].as_str().unwrap().parse().unwrap();
+        let addr = iroh::EndpointAddr::from_parts(hub, ready["direct_addresses"].as_array().unwrap().iter().map(|v| iroh::TransportAddr::Ip(v.as_str().unwrap().parse().unwrap())));
+
+        let mut minecraft = UnixStream::connect(root_path.join("domains.sock")).await.unwrap();
+        socket::write(&mut minecraft, &json!({"kind":"register","domain":"minecraft","device":ready["hub"],
+            "match_rules":[{"app_bundle_id":"net.minecraft.client"}]})).await.unwrap();
+        assert_eq!(socket::read(&mut minecraft).await.unwrap()["kind"], "registered");
+        let mut c = Conversation::connect_offering(&device, addr, &[VERSION_V3]).await.unwrap();
+        conversation::write(&mut c.send, &Message::ForegroundChanged {seq:1, app_bundle_id:"net.minecraft.client".into(), app_name:"Minecraft".into(), executable_name:"java".into(), process_tag:None}).await.unwrap();
+        conversation::write(&mut c.send, &Message::ForegroundChanged {seq:2, app_bundle_id:"com.softmax.app".into(), app_name:"Softmax".into(), executable_name:"Softmax".into(), process_tag:None}).await.unwrap();
+        for step in 0..6 {
+            let turn = format!("clean-{step}");
+            let source = if step == 5 { Source::Text } else { Source::Voice };
+            let start = std::time::Instant::now();
+            conversation::write(&mut c.send, &Message::ConversationTurn {text:"Clear history".into(),turn_id:turn.clone(),source,focus_seq:Some(2)}).await.unwrap();
+            let call = timeout(Duration::from_secs(3), async {
+                loop {
+                    let frame = socket::read(&mut minecraft).await.unwrap();
+                    if frame["kind"] == "conversation_turn" { break frame; }
+                }
+            }).await.unwrap();
+            assert_eq!(call["text"], if step < 2 {"Clear this tree"} else {"Clear history"});
+            assert!(call["text"].as_str().unwrap().len() <= 4096);
+            if step == 4 { assert!(start.elapsed() < Duration::from_millis(850)); }
+            socket::write(&mut minecraft, &json!({"kind":"speech","id":call["id"],"text":"Tree cleared","final_chunk":true})).await.unwrap();
+            socket::write(&mut minecraft, &json!({"kind":"done","id":call["id"]})).await.unwrap();
+            loop { if matches!(c.next().await.unwrap(), Message::TurnDone {turn_id} if turn_id == turn) {break;} }
+            if step == 0 {
+                socket::write(&mut minecraft, &json!({"kind":"proactive","event":{"kind":"minecraft.update","seq":1,"logical_time":1,"correlation_id":"a".repeat(32),"payload":{"kind":"speech","text":"Oak ready"}}})).await.unwrap();
+                loop { if matches!(c.next().await.unwrap(), Message::TurnDone {..}) {break;} }
+            }
+        }
+        llm_task.await.unwrap();
+        tts_task.await.unwrap();
+        c.connection.close(0u32.into(), b"done");
+        device.close().await;
+        drop(child);
+    }).await.expect("Stage-2 fixture timed out");
 }

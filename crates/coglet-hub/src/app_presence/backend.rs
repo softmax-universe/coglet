@@ -50,8 +50,10 @@ struct Local {
     face_present: bool,
     session: u64,
     foreground: String,
+    foreground_name: String,
+    domain_turns: BTreeMap<String, VecDeque<String>>,
     domains: BTreeMap<String, Domain>,
-    ring: VecDeque<(u64, String)>,
+    ring: VecDeque<(u64, String, String)>,
     handle: Option<FaceHandle>,
 }
 /// All methods serialize mutations with `writer`, then enter the shared Kernel
@@ -95,6 +97,8 @@ impl AppPresenceBackend {
                 face_present: false,
                 session: 0,
                 foreground: String::new(),
+                foreground_name: String::new(),
+                domain_turns: BTreeMap::new(),
                 domains: BTreeMap::new(),
                 ring: VecDeque::with_capacity(64),
                 handle: None,
@@ -131,40 +135,56 @@ impl AppPresenceBackend {
     /// A pinned sequence never falls back to today's desktop. Disconnected
     /// domains remain represented in the ring precisely to refuse stale turns.
     pub fn route(&self, seq: Option<u64>) -> std::result::Result<String, String> {
+        self.route_with_context(seq).map(|(target, _)| target)
+    }
+    pub fn route_with_context(
+        &self,
+        seq: Option<u64>,
+    ) -> std::result::Result<(String, String), String> {
         let l = self.local.lock().unwrap();
-        let target = match seq {
+        let (target, app_name) = match seq {
             Some(seq) => l
                 .ring
                 .iter()
-                .find(|(s, _)| *s == seq)
-                .map(|(_, d)| d.clone())
+                .find(|(s, _, _)| *s == seq)
+                .map(|(_, d, name)| (d.clone(), name.clone()))
                 .ok_or_else(|| "Unknown foreground sequence".to_owned())?,
-            None => focus(&l).active_app,
+            None => (focus(&l).active_app, l.foreground_name.clone()),
         };
         if !l.domains.contains_key(&target) {
             return Err(format!("{} disconnected", display(&target)));
         }
-        Ok(target)
+        Ok((target, app_name))
     }
     /// Reset on a new Face session so sequence numbers cannot alias an old PTT.
     pub fn reset_session(&self) {
         self.local.lock().unwrap().ring.clear();
     }
     pub async fn foreground(&self, seq: u64, bundle: String) -> Result<()> {
+        self.foreground_with_name(seq, bundle, String::new()).await
+    }
+    pub async fn foreground_with_name(
+        &self,
+        seq: u64,
+        bundle: String,
+        app_name: String,
+    ) -> Result<()> {
         let _writer = self.writer.lock().await;
         {
             let mut l = self.local.lock().unwrap();
-            if l.ring.back().is_some_and(|(old, _)| seq <= *old) {
+            if l.ring.back().is_some_and(|(old, _, _)| seq <= *old) {
                 return Err(Error::Invalid.into());
             }
             if !is_softmax_face_bundle(&bundle) {
                 l.foreground = bundle;
+                l.foreground_name = coglet_llm::computer::bounded_history_text(&app_name);
             }
             let target = focus(&l).active_app;
             if l.ring.len() == 64 {
                 l.ring.pop_front();
             }
-            l.ring.push_back((seq, target));
+            let name = l.foreground_name.clone();
+            l.ring.push_back((seq, target, name));
         }
         self.transition("foreground changed").await?;
         Ok(())
@@ -191,6 +211,7 @@ impl AppPresenceBackend {
         if self.local.lock().unwrap().domains.contains_key(&name) {
             return Err(Error::Conflict(0).into());
         }
+        self.local.lock().unwrap().domain_turns.remove(&name);
         let id = Self::domain_id(&name);
         let (cogent, id2) = (self.cogent.clone(), id.clone());
         self.store(move |s| s.presence_upsert_member(&cogent, &id2, &device.to_string()))
@@ -209,6 +230,7 @@ impl AppPresenceBackend {
     pub async fn disconnect_domain(&self, name: &str) -> Result<()> {
         let _writer = self.writer.lock().await;
         self.local.lock().unwrap().domains.remove(name);
+        self.local.lock().unwrap().domain_turns.remove(name);
         self.transition("domain disconnected").await?;
         Ok(())
     }
@@ -336,6 +358,10 @@ impl AppPresenceBackend {
                         .filter(|s| !s.trim().is_empty() && s.len() <= 4096)
                 {
                     if face.speak(&turn, text, true).await.unwrap_or(false) {
+                        if domain != "computer" {
+                            let mut l = self.local.lock().unwrap();
+                            push_domain_turn(&mut l, domain, format!("assistant: {text}"));
+                        }
                         let _ = face.finish_turn(&turn).await;
                     }
                 } else if kind == Some("mood") {
@@ -384,12 +410,48 @@ impl AppPresenceBackend {
         .await?;
         super::PresenceOutboxDispatcher::drain(&self.kernel, &self.cogent, self.handle()).await
     }
+    pub fn domain_recent_turns(&self, domain: &str) -> Vec<String> {
+        self.local
+            .lock()
+            .unwrap()
+            .domain_turns
+            .get(domain)
+            .map(|turns| turns.iter().cloned().collect())
+            .unwrap_or_default()
+    }
+    pub fn record_domain_turn(
+        &self,
+        domain: &str,
+        session: u64,
+        user: &str,
+        assistant: Option<&str>,
+    ) {
+        let mut l = self.local.lock().unwrap();
+        if domain == "computer"
+            || l.session != session
+            || !l.face_present
+            || !l.domains.contains_key(domain)
+        {
+            return;
+        }
+        push_domain_turn(&mut l, domain, format!("user: {user}"));
+        if let Some(text) = assistant {
+            push_domain_turn(&mut l, domain, format!("assistant: {text}"));
+        }
+    }
     fn handle(&self) -> Option<FaceHandle> {
         self.local.lock().unwrap().handle.clone()
     }
 }
 // Domain adapters have no Wasm tree/generation. Use the bounded hub-status
 // wire shape, not Kernel::status() (an aggregate operator report).
+fn push_domain_turn(l: &mut Local, domain: &str, text: String) {
+    let turns = l.domain_turns.entry(domain.to_owned()).or_default();
+    if turns.len() == 4 {
+        turns.pop_front();
+    }
+    turns.push_back(coglet_llm::computer::bounded_history_text(&text));
+}
 fn domain_status() -> serde_json::Value {
     json!({"state":"running","live_tree":null,"generation":null,"step":0,"pending":0,"error":null})
 }
@@ -482,6 +544,7 @@ impl PresenceBackend for AppPresenceBackend {
                 }
                 // Every attachment (including replacement) and detach starts
                 // a fresh conversation, even when watch snapshots coalesce.
+                l.domain_turns.clear();
                 l.session = l.session.wrapping_add(1);
                 l.face_present = present;
             }

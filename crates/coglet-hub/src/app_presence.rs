@@ -1,6 +1,7 @@
 //! Host-owned Face and application-domain presence orchestration.
 mod backend;
 mod bridge;
+mod cleaner;
 pub mod clock;
 mod dispatcher;
 pub mod runtime;
@@ -21,6 +22,8 @@ pub struct Settings {
     pub openai_scope: String,
     #[serde(default = "default_model")]
     pub model: String,
+    #[serde(default = "default_cleaner_model")]
+    pub cleaner_model: String,
     #[serde(default = "default_tts_endpoint")]
     pub tts_endpoint: String,
     #[serde(default = "default_llm_endpoint")]
@@ -56,6 +59,9 @@ fn valid_endpoint(raw: &str, canonical: &str) -> bool {
 fn default_scope() -> String {
     "openai.inference".into()
 }
+fn default_cleaner_model() -> String {
+    "gpt-4.1-nano".into()
+}
 fn default_model() -> String {
     "gpt-5.4".into()
 }
@@ -74,6 +80,9 @@ impl Settings {
                 self.openai_scope.as_str(),
                 "openai.inference" | "user/openai-bb-phone"
             )
+            || self.cleaner_model.is_empty()
+            || self.cleaner_model.len() > 128
+            || !self.cleaner_model.bytes().all(|b| b.is_ascii_graphic())
             || self.model.is_empty()
             || self.model.len() > 128
             || !valid_endpoint(&self.tts_endpoint, DEFAULT_TTS_ENDPOINT)
