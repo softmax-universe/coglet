@@ -44,11 +44,15 @@ struct Case {
     trace: Vec<String>,
     #[serde(default)]
     invalid: bool,
+    /// Parses, but the first tick is refused and leaves the machine unchanged.
+    #[serde(default)]
+    refused: bool,
 }
 #[test]
 fn language_neutral_corpus() {
     let cases: Vec<Case> = serde_json::from_str(include_str!("fixtures/arcs.json")).unwrap();
     assert!(cases.len() >= 40);
+    assert!(cases.iter().filter(|c| c.name.starts_with("expr-")).count() >= 8);
     for c in cases {
         let text = c
             .program
@@ -61,6 +65,25 @@ fn language_neutral_corpus() {
             continue;
         }
         let mut m = Machine::new(p.unwrap_or_else(|e| panic!("{}: {e:?}", c.name)));
+        if c.refused {
+            let before = serde_json::to_value(&m).unwrap();
+            let result = m.apply(
+                Input::Tick,
+                &c.world,
+                &kit(),
+                500,
+                &(),
+                &mut Budget::new(100_000),
+            );
+            assert!(
+                matches!(result, Err(Error::Invalid(_))),
+                "{}: {result:?}",
+                c.name
+            );
+            assert_eq!(before, serde_json::to_value(&m).unwrap(), "{}", c.name);
+            assert!(c.trace.is_empty(), "{}", c.name);
+            continue;
+        }
         let mut trace = vec![];
         for _ in 0..20 {
             let effects = apply(&mut m, Input::Tick, &c.world);
