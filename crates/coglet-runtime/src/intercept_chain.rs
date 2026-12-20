@@ -6,12 +6,19 @@
 //! wrapper; [`TraceRecord`]'s serialized shape and the [`Pipeline`] and
 //! [`MemoryTrace`] behaviour are unchanged.
 //!
-//! This is *tamper-evident, not authenticated*: anyone who can rewrite the
-//! whole trail can also recompute every hash. There are no keys or signatures
-//! here; signing the head hash stays an open item. Verification detects a
-//! modified, dropped, reordered or truncated-middle record, but a trail
+//! The hash chain alone is *tamper-evident, not authenticated*: anyone who can
+//! rewrite the whole trail can also recompute every hash. Verification detects
+//! a modified, dropped, reordered or truncated-middle record, but a trail
 //! truncated at its tail is only detectable against an externally retained
 //! head hash.
+//!
+//! [`sign_head`] / [`verify_signed_chain`] authenticate the head through
+//! host-supplied [`HeadSigner`] / [`HeadVerifier`] traits. The runtime holds no
+//! key material and picks no algorithm; real key custody stays with the
+//! host/broker. The signed message is `coglet.intercept.chain-head.v1 ||
+//! chain_len_be64 || head`, so a signed head is bound to its chain length and
+//! cannot be replayed against a longer chain unless the caller opts into
+//! [`verify_signed_prefix`].
 //!
 //! Fail closed: an inner sink error propagates unchanged and the chain head
 //! does not advance, so the pipeline still denies on an unrecordable audit.
