@@ -20,6 +20,48 @@ impl RuntimeService {
             )?),
         )
     }
+
+    /// Open at `path` from the committed history of any `StateStore`.
+    ///
+    /// The coordinator's own journal is still the file-backed `DurableStore`
+    /// (ADR-free refactor: its locking and WAL format are unchanged), so the
+    /// supplied store is the *source*: it must be healthy, its journal must be
+    /// self-consistent, and `path` must not already hold a WAL. Its records
+    /// and final state are replayed through the same `commit` the coordinator
+    /// always uses, then the service opens exactly as `open` would, with every
+    /// restore/admission check applied to the adopted history.
+    pub fn open_with_store(
+        source: &dyn StateStore,
+        path: &Path,
+        setup: &Value,
+        queue_capacity: usize,
+    ) -> Result<Self> {
+        if !source.is_healthy() {
+            return Err("state store requires recovery".into());
+        }
+        let records = source.records();
+        if records.len() != source.record_count() {
+            return Err("state store record count differs from its journal".into());
+        }
+        if let Some(state) = source.state() {
+            let mut wal = DurableStore::open(path)?;
+            if wal.state().is_some() {
+                return Err("conflict: state store target WAL is not empty".into());
+            }
+            let (last, earlier) = match records.split_last() {
+                Some((last, earlier)) => (Some(last), earlier),
+                None => (None, records),
+            };
+            for record in earlier {
+                wal.commit(state, Some(record))?;
+            }
+            wal.commit(state, last)?;
+            drop(wal);
+        } else if !records.is_empty() {
+            return Err("state store has records but no committed state".into());
+        }
+        Self::open(path, setup, queue_capacity)
+    }
     pub fn open_with_catalog(
         path: &Path,
         setup: &Value,
