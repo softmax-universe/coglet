@@ -252,7 +252,8 @@ policy:
 
 The hosted surface identity is derived, not enforced: a trusted supervisor must
 never provision a `SurfaceBinding` whose id equals it. Hosted events are
-limited to 262144 encoded payload bytes for every kind, and a
+limited to 262144 encoded payload bytes for every kind, `payload.text` is
+limited to 16384 UTF-8 bytes as on the surface path, and a
 `game.observation` `grant_epoch` is not checked on this path (no grant exists).
 Private (`speech.*` and private-store) kinds are refused outright.
 
