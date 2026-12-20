@@ -8,6 +8,9 @@ use std::{collections::BTreeSet, io::Write, os::unix::fs::OpenOptionsExt, path::
 #[path = "console_publish_tests.rs"]
 mod console_publish_tests;
 #[cfg(test)]
+#[path = "console_status_tests.rs"]
+mod console_status_tests;
+#[cfg(test)]
 #[path = "console_tests.rs"]
 mod console_tests;
 
