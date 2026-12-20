@@ -515,6 +515,8 @@ test('Send Event + Join Session dispatch symbolically when the host publishes a 
     env.node(C_RUN).click();
 
     const form = env.panel().querySelector('.send-event form');
+    // The stub <select> has no options, so seed its value as a real DOM would after option selection.
+    form.querySelector('select').value = 'operator.ping';
     form.querySelector('textarea').value = 'not json';
     await form.dispatch('submit');
     assert.equal(sent.length, 0, 'invalid JSON is refused before dispatch');
