@@ -1,0 +1,73 @@
+{
+  "catalog": {
+    "identity": {
+      "catalog_id": "example/catalog",
+      "revision": 3,
+      "sha256": "21b5c52ee541b84e13f8abf4abcd02ca96c629f4159920530c3d125077fc6e1b"
+    },
+    "tools": [
+      {
+        "tool_id": "fs.read",
+        "schema": "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}},\"required\":[\"path\"]}",
+        "schema_sha256": "449c37387d457de39293482c8b82c43033987b88cbb6def4f028657b6558ed42",
+        "eligible": true
+      },
+      {
+        "tool_id": "fs.write",
+        "schema": "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"data\":{\"type\":\"string\"}},\"required\":[\"path\",\"data\"]}",
+        "schema_sha256": "d3a37c61599ce660334fd1541fb3209e1b0a60243398f56b4bdff7680d7ee9c3",
+        "eligible": true
+      },
+      {
+        "tool_id": "web.search",
+        "schema": "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"}},\"required\":[\"query\"]}",
+        "schema_sha256": "57917cfda3cfc5c5c730bcc1205f3aea20c12064c7e23644528cc3a3b0b37ae0",
+        "eligible": true
+      },
+      {
+        "tool_id": "calendar.list",
+        "schema": "{\"type\":\"object\",\"properties\":{\"day\":{\"type\":\"string\"}}}",
+        "schema_sha256": "bc7cfc9ed5898ac9c3ae247df12f1d0e3755cb2481a190b6dce20eda5ab0463f",
+        "eligible": true
+      },
+      {
+        "tool_id": "shell.run",
+        "schema": "{\"type\":\"object\",\"properties\":{\"argv\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}}}",
+        "schema_sha256": "f38cb2c11b131fbe09b362672d5f4a44b4dba77f44a3e5da6137e2e54499d3b6",
+        "eligible": false
+      }
+    ]
+  },
+  "history": {
+    "identity": {
+      "catalog_id": "example/catalog",
+      "revision": 3,
+      "sha256": "21b5c52ee541b84e13f8abf4abcd02ca96c629f4159920530c3d125077fc6e1b"
+    },
+    "start": 0,
+    "through": 20,
+    "complete": true,
+    "invocations": [
+      {
+        "tool_id": "fs.read",
+        "logical_time": 4
+      },
+      {
+        "tool_id": "fs.read",
+        "logical_time": 9
+      }
+    ]
+  },
+  "request": {
+    "identity": {
+      "catalog_id": "example/catalog",
+      "revision": 3,
+      "sha256": "21b5c52ee541b84e13f8abf4abcd02ca96c629f4159920530c3d125077fc6e1b"
+    },
+    "tool_ids": [
+      "web.search"
+    ]
+  },
+  "logical_time": 20,
+  "previous_logical_time": 19
+}

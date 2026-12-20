@@ -1,0 +1,72 @@
+{
+  "version": 1,
+  "config": {
+    "max_queue": 50,
+    "routes": {
+      "recorded-model": 2
+    },
+    "batch_wait_ms": 10,
+    "epsilon": 0.1,
+    "rethink_interval_ms": 100,
+    "recency_floor": 0.51
+  },
+  "records": [
+    {
+      "at_ms": 0,
+      "op": "submit",
+      "id": "first",
+      "coglet": "alpha",
+      "route": "recorded-model",
+      "score": 0.9,
+      "rank": 0,
+      "why": "watch"
+    },
+    {
+      "at_ms": 0,
+      "op": "submit",
+      "id": "second",
+      "coglet": "beta",
+      "route": "recorded-model",
+      "score": 0.8,
+      "rank": 1,
+      "why": "plan"
+    },
+    {
+      "at_ms": 0,
+      "op": "submit",
+      "id": "third",
+      "coglet": "gamma",
+      "route": "recorded-model",
+      "score": 0.7,
+      "rank": 2,
+      "why": "watch"
+    },
+    {
+      "at_ms": 0,
+      "op": "poll"
+    },
+    {
+      "at_ms": 5,
+      "op": "complete",
+      "id": "first"
+    },
+    {
+      "at_ms": 14,
+      "op": "poll"
+    },
+    {
+      "at_ms": 15,
+      "op": "poll"
+    },
+    {
+      "at_ms": 16,
+      "op": "complete",
+      "id": "second"
+    },
+    {
+      "at_ms": 20,
+      "op": "complete",
+      "id": "third"
+    }
+  ]
+}

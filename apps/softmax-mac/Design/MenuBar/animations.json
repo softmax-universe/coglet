@@ -1,0 +1,18 @@
+{
+  "frameDurationMs": 160,
+  "reduceMotion": "use static state icon",
+  "states": {
+    "listening": [
+      "MenuBar/animated/listening-0-18@1x.svg",
+      "MenuBar/animated/listening-1-18@1x.svg",
+      "MenuBar/animated/listening-0-18@1x.svg",
+      "MenuBar/animated/listening-1-18@1x.svg"
+    ],
+    "speaking": [
+      "MenuBar/animated/speaking-0-18@1x.svg",
+      "MenuBar/animated/speaking-1-18@1x.svg",
+      "MenuBar/animated/speaking-0-18@1x.svg",
+      "MenuBar/animated/speaking-1-18@1x.svg"
+    ]
+  }
+}

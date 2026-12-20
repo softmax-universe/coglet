@@ -1,0 +1,26 @@
+[package]
+name = "coglet-fast-loop-reference"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+coglet-types = { path = "../../crates/coglet-types", default-features = false }
+coglet-fast-loop = { path = "../../sdk/fast-loop" }
+coglet-guest-rust = { path = "../../sdk/guest-rust" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+coglet-engine = { path = "../../crates/coglet-engine" }
+coglet-engine-wamr = { path = "../../crates/coglet-engine-wamr" }
+coglet-engine-wasmtime = { path = "../../crates/coglet-engine-wasmtime" }
+coglet-memory = { path = "../../sdk/memory" }
+coglet-runtime = { path = "../../crates/coglet-runtime", default-features = false }
+hex = "0.4"
+tempfile = "3"
+coglet-transform = { path = "../../crates/coglet-transform" }
+sha2 = "0.10"

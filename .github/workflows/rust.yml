@@ -1,0 +1,50 @@
+name: rust
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  merge_group:
+permissions:
+  contents: read
+concurrency:
+  group: rust-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  rust:
+    timeout-minutes: 3
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Record job start time for <60s CI budget
+        run: echo "CI_JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 1
+      - name: Classify changed paths
+        id: paths
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_DRAFT: ${{ github.event.pull_request.draft == true }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == pull_request && "$PR_DRAFT" == true ]]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          run="$(python3 scripts/ci/ci_paths.py rust)"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+      - uses: Swatinem/rust-cache@v2
+        id: cache
+        if: steps.paths.outputs.run == 'true'
+      - name: Verify the workspace and test wire types and filesystem behavior
+        if: steps.paths.outputs.run == 'true'
+        run: |
+          cargo metadata --locked --no-deps --format-version 1 > /dev/null
+          cargo fmt --all -- --check
+          scripts/ci/cargo-test --locked -p coglet-types --lib
+          scripts/ci/cargo-test --locked -p coglet-fs --test filesystem
+          scripts/ci/cargo-test --locked -p coglet-actors
+      - name: Enforce CI budget
+        run: python3 scripts/ci/check_ci_budget.py --job rust --budget 60 --cold-budget 120 --is-cold "${{ steps.cache.outputs.cache-hit == 'false' }}"

@@ -1,0 +1,14 @@
+{
+  "name": "@coglet/observability-ui",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./index.mjs",
+    "./model": "./model.mjs",
+    "./styles.css": "./styles.css"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  }
+}

@@ -1,0 +1,6 @@
+[
+  {"name":"open-before-entry","operation":"browser.open","entry":"before","expected_status":"failed","expected_code":"deadline_exceeded","expected_effect":"unknown","retryable":false,"wire_frames":0},
+  {"name":"open-after-entry","operation":"browser.open","entry":"after","expected_status":"failed","expected_code":"deadline_exceeded","expected_effect":"unknown","retryable":false,"wire_frames":1},
+  {"name":"keep-before-entry","operation":"browser.keep","entry":"before","expected_status":"failed","expected_code":"deadline_exceeded","expected_effect":"unknown","retryable":false,"wire_frames":0},
+  {"name":"keep-after-entry","operation":"browser.keep","entry":"after","expected_status":"failed","expected_code":"deadline_exceeded","expected_effect":"unknown","retryable":false,"wire_frames":1}
+]

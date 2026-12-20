@@ -1,0 +1,113 @@
+import XCTest
+import AppKit
+#if canImport(SoftmaxBrowser)
+@testable import SoftmaxBrowser
+#endif
+
+/// Real AppKit windows and button actions, not signed-browser/extension proof.
+final class NativeBrowserConsentTests: XCTestCase {
+    func testDecisionCancellationBeforeRegistrationCannotBeApprovedLater() async {
+        let decision = BrowserConsentDecision()
+        decision.resolve(false)
+        decision.resolve(true)
+        let result = await withCheckedContinuation { decision.install($0) }
+        XCTAssertFalse(result)
+        XCTAssertFalse(decision.isPending)
+    }
+
+    func testDecisionCancellationAfterRegistrationIsSingleAssignment() async {
+        let decision = BrowserConsentDecision()
+        let result = await withCheckedContinuation { continuation in
+            decision.install(continuation)
+            decision.resolve(false)
+            decision.resolve(true)
+            decision.resolve(false)
+        }
+        XCTAssertFalse(result)
+    }
+
+    @MainActor
+    private func request() -> BrowserConsentRequest {
+        BrowserConsentRequest(summary: "Native consent protocol test; no external action", origin: "https://example.invalid",
+                              target: "Fixture control", action: "test consent", taskLabel: "Protocol test", cogletID: "fixture")
+    }
+
+    @MainActor
+    private func visibleCard() -> NSWindow? {
+        NSApp.windows.first { $0.identifier?.rawValue == "softmax.browser.consent" && $0.isVisible }
+    }
+
+    @MainActor
+    private func waitForCard() async throws -> NSWindow {
+        for _ in 0..<100 {
+            if let window = visibleCard() { return window }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTFail("modeless native confirmation card did not appear")
+        throw CancellationError()
+    }
+
+    @MainActor
+    func testNativeCardIsModelessAndKillDismissesItWithoutAResponse() async throws {
+        _ = NSApplication.shared
+        let presenter = NativeBrowserConsentPresenter()
+        let request = request()
+        let result = Task { await presenter.requestConsent(request) }
+        defer { result.cancel() }
+        _ = try await waitForCard() // MainActor keeps running while consent is pending.
+        await presenter.cancelAll()
+        let approved = await result.value
+        XCTAssertFalse(approved)
+        XCTAssertNil(visibleCard())
+    }
+
+    @MainActor
+    func testNativeCardRequiresAllowButtonAndReturnDefaultsToCancel() async throws {
+        _ = NSApplication.shared
+        let presenter = NativeBrowserConsentPresenter()
+        let request = request()
+        let result = Task { await presenter.requestConsent(request) }
+        defer { result.cancel() }
+        let window = try await waitForCard()
+        func buttons(_ view: NSView) -> [NSButton] {
+            (view as? NSButton).map { [$0] } ?? view.subviews.flatMap(buttons)
+        }
+        let controls = window.contentView.map(buttons) ?? []
+        let cancel = try XCTUnwrap(controls.first { $0.title == "Cancel" })
+        let allow = try XCTUnwrap(controls.first { $0.title == "Allow once" })
+        XCTAssertEqual(cancel.keyEquivalent, "\r")
+        XCTAssertEqual(allow.keyEquivalent, "")
+        allow.performClick(nil)
+        let approved = await result.value
+        XCTAssertTrue(approved)
+        XCTAssertNil(visibleCard())
+    }
+
+    @MainActor
+    func testClosingNativeCardDeclinesWithoutLeavingAWindow() async throws {
+        _ = NSApplication.shared
+        let presenter = NativeBrowserConsentPresenter()
+        let request = request()
+        let result = Task { await presenter.requestConsent(request) }
+        defer { result.cancel() }
+        let window = try await waitForCard()
+        window.performClose(nil)
+        let approved = await result.value
+        XCTAssertFalse(approved)
+        XCTAssertNil(visibleCard())
+    }
+
+    @MainActor
+    func testAlreadyCancelledRequestCannotLeaveALateCard() async {
+        _ = NSApplication.shared
+        let presenter = NativeBrowserConsentPresenter()
+        let request = request()
+        let result = Task { await presenter.requestConsent(request) }
+        defer { result.cancel() }
+        result.cancel()
+        let approved = await result.value
+        XCTAssertFalse(approved)
+        await Task.yield()
+        XCTAssertNil(visibleCard())
+    }
+}

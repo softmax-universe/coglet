@@ -1,0 +1,6 @@
+[package]
+name = "coglet-decision-core"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Wire-free fixed-point decision math shared by host and Wasm SDKs"

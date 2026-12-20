@@ -1,0 +1,31 @@
+[package]
+name = "coglet-factory-host"
+version = "0.1.0"
+edition = "2024"
+publish = false
+workspace = "../../.."
+
+[features]
+default = []
+# Explicit trusted-local engineering service; never enables a dispatcher endpoint.
+patch-only = ["dep:coglet-hub", "dep:serde", "dep:coglet-factory", "dep:coglet-proto", "dep:hex"]
+
+[dependencies]
+coglet-common = { path = "../../../crates/coglet-common", features = ["http-tls"] }
+coglet-worker-control = { path = "../../../crates/coglet-worker-control" }
+coglet-hub = { path = "../../../crates/coglet-hub", features = ["optimizer-operator"], optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
+coglet-db = { path = "../../../crates/coglet-db" }
+coglet-factory = { path = "..", optional = true }
+coglet-proto = { path = "../../../crates/coglet-proto", optional = true }
+hex = { version = "0.4", optional = true }
+coglet-types = { path = "../../../crates/coglet-types" }
+serde_json = "1"
+sha2 = "0.10"
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "rustls-no-provider"] }
+
+[dev-dependencies]
+ed25519-dalek = "2"
+serde_json = "1"
+tempfile = "3"
+rusqlite = { version = "0.38", features = ["bundled"] }

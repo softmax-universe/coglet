@@ -1,0 +1,48 @@
+---
+status: idea
+priority: high
+issue: 659
+source: rossoctl/context-guru (Apache-2.0)
+created: 2026-12-11
+---
+
+# ContextGuru `pre_expiry` cache-aware compaction and history-driven tool/skill deferral
+
+- **Tracking issue:** [#659](https://github.com/softmax-universe/coglet/issues/659)
+- **Reference:** [`rossoctl/context-guru`](https://github.com/rossoctl/context-guru) ([presets](https://github.com/rossoctl/context-guru/blob/main/docs/reference/presets.md), [cache strategies](https://github.com/rossoctl/context-guru/blob/main/docs/how-to/cache-strategies.md))
+- **Related ideas:** [First-person narrator diary & run-aligned context compaction](narrator-diary-and-run-aligned-compaction.md) (#328), [Priority think scheduling across many minds, and a stable prompt prefix](think-scheduling-and-prefix-cache.md) (#381), [Pre-allocation MCP catalog budgets and digest-verified MCP Skills `manage.patch` ingestion](mcpfs-catalog-budget-and-skill-ingest.md) (#513).
+
+## Problem / Motivation
+
+LLM-backed coglets pay two compounding token taxes on long-lived sessions:
+
+1. **Cache-busting compaction:** Eagerly summarizing or rewriting earlier turns while a provider prompt cache is still warm invalidates the cached prefix and *increases* total spend instead of reducing it.
+2. **Unused tool/skill catalog tax:** Sending full schemas for every granted MCP tool and installed skill on every `llm.complete` call wastes prefix tokens on capabilities the coglet rarely or never invokes.
+
+ContextGuru demonstrates 15–35% end-to-end API cost reduction by ordering optimizations around **pay less before carrying less**: prompt-cache preservation first, deterministic lossless/structural trimming second, and cache-aware compaction + tool deferral only when they beat cache reuse.
+
+## Proposed Design
+
+1. **`pre_expiry` cache-aware compaction (never bust a warm prefix):**
+   - Split stable prompt prefixes from volatile tails (aligning with #381).
+   - When context approaches a compaction threshold, stage a background summary in `/data` (or the LLM adapter) **without mutating the live message prefix**. Swap the staged summary into the prompt **only** when (a) the provider prompt cache has already expired (cold return), or (b) the context window hits a hard ceiling (e.g., 90%).
+   - Support explicit cache-tiering policies (e.g., `1-hour-on-wait`: promote long prompts `>= 150k` tokens to the 1h cache tier after the first cold rebuild rather than burning keep-alive pings).
+2. **Deterministic, zero-LLM trimming ladder before model-backed compaction:**
+   - Apply a deterministic, replay-safe preprocessing stage (`conservative` tier: lossless reformatting, duplicate tool-output dedup, superseded-run collapsing, search-result folding) before invoking any model-backed summarization.
+3. **History-driven tool & skill deferral + unused-tool cost attribution:**
+   - Track per-tool and per-skill invocation frequency in the trace/spend ledger (#329).
+   - Combine with #513 (MCP catalog budgets): defer rarely-used tools/skills to **names-only stubs** loaded on demand via tool search (`defer: auto`), and emit periodic unused-tool token-cost reports so operators or the Optimizer can prune dead grants.
+4. **Offline replay & `observe` dry-run benchmarking:**
+   - Support replaying archived `coglet run` traces against candidate compaction/deferral configs in `observe` mode (zero mutation, zero extra model calls) to verify token savings before enabling in production.
+
+## What Not to Take / Non-Goals
+
+- Running `context-guru`'s Go HTTP proxy as a mandatory external process in front of local Wasm coglets (port the cache-aware state machine and deterministic trimmers directly into `coglet`'s LLM adapter / prompt assembler).
+- Model-in-the-loop cold sweeps (`xhigh`/`ultrahigh`) inside deterministic guest Wasm steps — any LLM-backed summarization must execute strictly as an explicit, journaled `llm.complete` or out-of-band adapter step so `coglet replay` remains bit-for-bit deterministic.
+- Silently mutating tool-call history in ways that break prompt-cache prefix stability or drop required audit evidence.
+
+## Acceptance Criteria
+
+- [ ] **Warm-cache preservation test:** A staged compaction summary is **not** injected while the prompt cache clock is warm (below the hard window ceiling), preserving 100% cached-prefix hits; once the cache expires (or window hits ceiling), the staged summary swaps in cleanly on the next `llm.complete`.
+- [ ] **Deterministic trimming & replay test:** Enabling the deterministic (`conservative`) trim pipeline reduces input tokens on a multi-step trace with repeated/superseded tool outputs while reproducing the exact same state hash under `coglet replay`.
+- [ ] **History-driven tool deferral & attribution test:** Tools with zero invocations over a configurable window are emitted as deferred stubs (loaded on demand when requested), and the trace ledger reports per-tool token overhead saved.

@@ -1,0 +1,5 @@
+# Shared local provisioning pins for every surface-0.2 registry.
+[env]
+COGLET_FIXTURE_CONFIG = "conformance/surface02-fixtures/adapter-config.json"
+COGLET_FIXTURE_CATALOG = "conformance/surface02-fixtures/app-catalog.json"
+COGLET_FIXTURE_CATALOG_SHA256 = "e1f07da1f671daa8c71a2a9027f3f744d7a972a6718d3e765cec5c883be77198"

@@ -1,0 +1,408 @@
+import AppKit
+import SwiftUI
+import XCTest
+import Darwin
+@testable import SoftmaxCore
+@testable import Softmax
+
+@MainActor
+private final class ConversationTestStore: HubStore {
+    func loadKey() throws -> Data? { Data(repeating: 1, count: 32) }
+    func saveKey(_ value: Data) throws { XCTFail("Unexpected identity write") }
+    func deleteKey() throws { XCTFail("Unexpected identity deletion") }
+    func loadHub() throws -> HubPairing? { nil }
+    func saveHub(_ value: HubPairing?) throws { XCTFail("Managed pairing must not be persisted") }
+}
+
+@MainActor
+private final class ConversationTestLink: ConversationHubLink {
+    let conversationSupported: Bool
+    init(conversationSupported: Bool = true) { self.conversationSupported = conversationSupported }
+    var onConversation: ((HubConversationEvent) -> Void)?
+    private var event: ((HubLinkEvent) -> Void)?
+    private(set) var turns = 0
+    var failTurns = false
+    func start(key: Data, event: @escaping (HubLinkEvent) -> Void) throws {
+        self.event = event
+        event(.ready(device: String(repeating: "b", count: 64)))
+    }
+    func connect(_ pairing: HubPairing) throws { event?(.connected) }
+    func stop() { event = nil }
+    func conversationTurn(text: String, turnID: String, source: ConversationSource) throws {
+        if failTurns { throw HubError.unavailable }
+        turns += 1
+    }
+    func conversationCancel(turnID: String) throws {}
+}
+
+final class ConversationTests: XCTestCase {
+    @MainActor
+    func testBundledHubBootstrapAcceptsFirstLaunchAndEnrolledRestart() throws {
+        let device = String(repeating: "b", count: 64)
+        let hub = String(repeating: "a", count: 64)
+        let invite = String(repeating: "c", count: 64)
+        for invites in [[device: invite], [:]] {
+            let data = try JSONSerialization.data(withJSONObject: [
+                "hub": hub, "direct_addresses": ["127.0.0.1:4242"], "invites": invites
+            ])
+            let pairing = try CogentHubSupervisor.bootstrap(data, device: device)
+            XCTAssertEqual(pairing.name, "This Mac")
+            XCTAssertEqual(pairing.hub, hub)
+            XCTAssertEqual(pairing.addresses, ["127.0.0.1:4242"])
+            XCTAssertEqual(pairing.device, device)
+            XCTAssertEqual(pairing.invite, invites[device])
+        }
+    }
+
+    @MainActor
+    func testBundledHubBootstrapRejectsMalformedInvitation() throws {
+        let device = String(repeating: "b", count: 64)
+        for invite in ["", "not-hex", String(repeating: "g", count: 64), String(repeating: "c", count: 63)] {
+            let data = try JSONSerialization.data(withJSONObject: [
+                "hub": String(repeating: "a", count: 64),
+                "direct_addresses": ["127.0.0.1:4242"], "invites": [device: invite]
+            ])
+            XCTAssertThrowsError(try CogentHubSupervisor.bootstrap(data, device: device)) { error in
+                guard case HubError.unavailable = error else {
+                    return XCTFail("Expected HubError.unavailable, got \(error)")
+                }
+            }
+        }
+    }
+
+    @MainActor
+    func testDraftReturnUsesNativeCommandAndUpdatesBinding() {
+        var text = "Hello Cogent"
+        var focused = false
+        var sends = 0
+        let view = ConversationDraftEditor(text: Binding(get: { text }, set: { text = $0 }),
+            focused: Binding(get: { focused }, set: { focused = $0 }), submit: { sends += 1 })
+        let coordinator = view.makeCoordinator()
+        let editor = NSTextView()
+        XCTAssertTrue(coordinator.textView(editor, doCommandBy: #selector(NSResponder.insertNewline(_:))))
+        XCTAssertEqual(sends, 1)
+        XCTAssertFalse(coordinator.textView(editor, doCommandBy: #selector(NSResponder.insertLineBreak(_:))))
+        editor.string = "Changed"
+        coordinator.textDidChange(Notification(name: NSText.didChangeNotification, object: editor))
+        XCTAssertEqual(text, "Changed")
+    }
+
+    @MainActor
+    func testLocalTranscriptionFailureDoesNotBlameConnectedManagedRouter() async throws {
+        let link = ConversationTestLink()
+        let connection = HubConnection(account: HubAccount(store: ConversationTestStore()), link: link)
+        let pairing = try HubPairing.parse("""
+            {"name":"Local router","hub":"\(String(repeating: "a", count: 64))","addresses":[]}
+            """)
+        connection.setLocalManagedPairing(pairing)
+        connection.start()
+        let model = ShellModel(testing: true, testingHubConnection: connection)
+        defer { connection.stop() }
+        XCTAssertTrue(connection.isLocalManaged)
+        XCTAssertEqual(connection.conversationDestination, .remote)
+        XCTAssertTrue(model.routerConnected)
+        let status = model.hubStatus
+
+        model.preferredVoiceRoute = .localMac
+        enum RecognitionFailure: Error { case noSpeech }
+        var recognitionAttempts = 0
+        let voice = AppRealtimeVoice(shell: model, transcribe: { _ in
+            recognitionAttempts += 1
+            throw RecognitionFailure.noSpeech
+        })
+        defer { voice.close() }
+        voice.session.manager.localSpeechAvailable = true
+        model.ptt.setState(.thinking)
+        let operation = model.ptt.operationID
+        let utterance = Utterance(operationID: operation, frames: [], startedAt: 0, endedAt: 1)
+        XCTAssertEqual(voice.session.route, .localMac)
+        voice.session.onFallback?(utterance)
+        // Wait for the operation's completion, not an arbitrary recognition delay.
+        for _ in 0..<100 where model.ptt.state == .thinking {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(recognitionAttempts, 1)
+        XCTAssertEqual(model.ptt.state, .idle)
+        XCTAssertEqual(model.activeVoiceRoute, .text)
+        XCTAssertEqual(model.voiceRouteReason, "local_speech_unavailable")
+        XCTAssertEqual(model.voiceTurn.failure, "Speech unavailable. Use typed input; no audio was uploaded by the local fallback.")
+        XCTAssertEqual(link.turns, 0)
+        XCTAssertTrue(model.routerConnected)
+        XCTAssertEqual(model.hubStatus, status)
+        XCTAssertNil(connection.errorMessage)
+    }
+
+    @MainActor
+    func testRouterInjuredHealsWhenManagedHubConnectsAndComputerDomainRegisters() throws {
+        let link = ConversationTestLink()
+        let connection = HubConnection(account: HubAccount(store: ConversationTestStore()), link: link)
+        let pairing = try HubPairing.parse("""
+            {"name":"Local router","hub":"\(String(repeating: "a", count: 64))","addresses":[]}
+            """)
+        connection.setLocalManagedPairing(pairing)
+        let model = ShellModel(testing: true, testingHubConnection: connection)
+        defer { connection.stop() }
+        model.faceHost.updateFromShell()
+        XCTAssertFalse(model.hasWorkingRouter)
+        XCTAssertTrue(model.faceHost.routerInjured)
+        XCTAssertFalse(model.canSendText)
+        connection.start()
+        model.faceHost.updateFromShell()
+        XCTAssertTrue(model.hasWorkingRouter)
+        XCTAssertFalse(model.faceHost.routerInjured)
+        model.setComputerBridgeRegistered(true)
+        XCTAssertFalse(model.faceHost.routerInjured)
+        model.setComputerBridgeRegistered(false)
+        // Isolated testing shells never gate on the Computer-domain bridge.
+        XCTAssertFalse(model.faceHost.routerInjured)
+    }
+
+    @MainActor
+    func testConfiguredComputerBridgeGatesManagedRouterHealth() throws {
+        let connection = HubConnection(account: HubAccount(store: ConversationTestStore()), link: ConversationTestLink())
+        connection.setLocalManagedPairing(try HubPairing.parse("""
+            {"name":"Local router","hub":"\(String(repeating: "a", count: 64))","addresses":[]}
+            """))
+        connection.start()
+        let model = ShellModel(testing: true, testingHubConnection: connection)
+        let bridge = ComputerDomainBridge { _ in .init(value: [:]) }
+        model.computerBridge = bridge
+        defer { bridge.stop(); connection.stop() }
+        XCTAssertNil(model.faceHost.presenceBadge)
+        XCTAssertFalse(model.computerBridgeRegistered)
+        XCTAssertFalse(model.hasWorkingRouter)
+        XCTAssertTrue(model.faceHost.routerInjured)
+        bridge.onRegistrationChanged?(true)
+        XCTAssertTrue(model.computerBridgeRegistered)
+        XCTAssertTrue(model.hasWorkingRouter)
+        XCTAssertFalse(model.faceHost.routerInjured)
+        bridge.stop()
+        XCTAssertFalse(model.hasWorkingRouter)
+        XCTAssertTrue(model.faceHost.routerInjured)
+        model.faceHost.presenceBadge = .init(symbol: "desktopcomputer", label: "Computer")
+        model.faceHost.updateFromShell()
+        XCTAssertTrue(model.hasWorkingRouter, "An active companion keeps the existing health exception")
+        XCTAssertFalse(model.faceHost.routerInjured)
+    }
+
+    @MainActor
+    func testLocalRuntimeDestinationDoesNotRequireComputerRegistration() throws {
+        let connection = HubConnection(account: HubAccount(store: ConversationTestStore()),
+                                       link: ConversationTestLink(conversationSupported: false))
+        connection.setLocalManagedPairing(try HubPairing.parse("""
+            {"name":"Local router","hub":"\(String(repeating: "a", count: 64))","addresses":[]}
+            """))
+        connection.start()
+        let model = ShellModel(testing: true, testingHubConnection: connection)
+        let bridge = ComputerDomainBridge { _ in .init(value: [:]) }
+        model.computerBridge = bridge
+        defer { bridge.stop(); connection.stop() }
+        XCTAssertEqual(connection.conversationDestination, .local)
+        XCTAssertFalse(model.computerBridgeRegistered)
+        XCTAssertTrue(model.hasWorkingRouter)
+        XCTAssertFalse(model.faceHost.routerInjured)
+        XCTAssertEqual(model.canSendText, model.runtime.canSubmitTranscript)
+    }
+
+    @MainActor
+    func testComputerBridgeSameTargetKeepsRegisteredSocketAndStopDisconnects() async throws {
+        let server = try ComputerTestSocket()
+        defer { server.close() }
+        let bridge = ComputerDomainBridge { _ in .init(value: [:]) }
+        var states: [Bool] = []
+        bridge.onRegistrationChanged = { states.append($0) }
+        defer { bridge.stop() }
+        bridge.start(root: server.root, device: "first")
+        // Starting again even before registration must preserve the worker.
+        bridge.start(root: server.root.appendingPathComponent("."), device: "first")
+        let peer = try await server.acceptRegistration(device: "first")
+        defer { Darwin.close(peer) }
+        try await waitForRegistration { states.last == true }
+        let registeredStates = states
+        bridge.start(root: server.root, device: "first")
+        try await Task.sleep(for: .milliseconds(350))
+        XCTAssertEqual(states, registeredStates, "same target must not emit a disconnect")
+        var pollPeer = pollfd(fd: peer, events: Int16(POLLIN), revents: 0)
+        XCTAssertEqual(Darwin.poll(&pollPeer, 1, 0), 0, "the original socket remains open")
+        var listener = pollfd(fd: server.listener, events: Int16(POLLIN), revents: 0)
+        XCTAssertEqual(Darwin.poll(&listener, 1, 0), 0, "no second registration connection")
+        bridge.stop()
+        XCTAssertEqual(states.last, false)
+        XCTAssertEqual(Darwin.poll(&pollPeer, 1, 1000), 1)
+    }
+
+    @MainActor
+    func testComputerBridgeReconnectAndTargetReplacementDoNotPublishStaleDisconnect() async throws {
+        let server = try ComputerTestSocket()
+        defer { server.close() }
+        let bridge = ComputerDomainBridge { _ in .init(value: [:]) }
+        var states: [Bool] = []
+        bridge.onRegistrationChanged = { states.append($0) }
+        defer { bridge.stop() }
+        bridge.start(root: server.root, device: "first")
+        let first = try await server.acceptRegistration(device: "first")
+        try await waitForRegistration { states.last == true }
+        Darwin.close(first)
+        try await waitForRegistration { states.last == false }
+        let second = try await server.acceptRegistration(device: "first")
+        defer { Darwin.close(second) }
+        try await waitForRegistration { states.last == true }
+        bridge.start(root: server.root, device: "replacement")
+        let replacement = try await server.acceptRegistration(device: "replacement")
+        defer { Darwin.close(replacement) }
+        try await waitForRegistration { states.last == true }
+        let count = states.count
+        try await Task.sleep(for: .milliseconds(350))
+        XCTAssertEqual(states.count, count, "old workers cannot overwrite the replacement registration")
+    }
+
+    @MainActor
+    func testComputerBridgeRetriesWhenRegistrationAcknowledgementIsWithheld() async throws {
+        let server = try ComputerTestSocket()
+        defer { server.close() }
+        let bridge = ComputerDomainBridge(registrationTimeout: 0.1) { _ in .init(value: [:]) }
+        var registered = false
+        bridge.onRegistrationChanged = { registered = $0 }
+        defer { bridge.stop() }
+        bridge.start(root: server.root, device: "first")
+        let stalled = try await server.acceptRegistration(device: "first", acknowledge: false)
+        defer { Darwin.close(stalled) }
+        XCTAssertFalse(registered)
+        let recovered = try await server.acceptRegistration(device: "first")
+        defer { Darwin.close(recovered) }
+        try await waitForRegistration { registered }
+    }
+
+    @MainActor
+    private func waitForRegistration(_ ready: () -> Bool) async throws {
+        for _ in 0..<200 {
+            if ready() { return }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTFail("registration state did not arrive")
+    }
+
+    @MainActor
+    func testBubblePanelResizesForMultilineDraftAndSendError() async throws {
+        let link = ConversationTestLink()
+        let connection = HubConnection(account: HubAccount(store: ConversationTestStore()), link: link)
+        connection.setLocalManagedPairing(try HubPairing.parse("""
+            {"name":"Local router","hub":"\(String(repeating: "a", count: 64))","addresses":[]}
+            """))
+        connection.start()
+        defer { connection.stop() }
+        let model = ShellModel(testing: true, testingHubConnection: connection)
+        let overlay = OrbOverlay(model: model)
+        overlay.conversationAnchor = { CGRect(x: 400, y: 300, width: 68, height: 68) }
+        overlay.showChat(voice: false, typing: true, activate: false)
+        defer { overlay.dismissChat() }
+        let panel = try XCTUnwrap(NSApp.windows.first { $0.identifier?.rawValue == "softmax.chat" && $0.isVisible })
+        func settle() async throws {
+            for _ in 0..<20 { try await Task.sleep(for: .milliseconds(10)) }
+        }
+        func editor(in view: NSView) -> NSTextView? {
+            if let text = view as? NSTextView { return text }
+            return view.subviews.lazy.compactMap { editor(in: $0) }.first
+        }
+        try await settle()
+        let initial = panel.frame.height
+        let text = try XCTUnwrap(editor(in: try XCTUnwrap(panel.contentView)))
+        text.string = "First line\nSecond line\nThird line"
+        text.delegate?.textDidChange?(Notification(name: NSText.didChangeNotification, object: text))
+        try await settle()
+        XCTAssertGreaterThan(panel.frame.height, initial, "multiline draft grows the native panel")
+        let multiline = panel.frame.height
+        link.failTurns = true
+        let failed = await model.submitText("Test failure")
+        XCTAssertFalse(failed)
+        XCTAssertNotNil(model.textSendError)
+        try await settle()
+        XCTAssertGreaterThan(panel.frame.height, multiline, "send errors must not clip the composer")
+        link.failTurns = false
+        let sent = await model.submitText("Test recovery")
+        XCTAssertTrue(sent)
+        XCTAssertNil(model.textSendError)
+        text.string = ""
+        text.delegate?.textDidChange?(Notification(name: NSText.didChangeNotification, object: text))
+        try await settle()
+        XCTAssertEqual(panel.frame.height, initial, accuracy: 1, "clearing content shrinks the panel")
+    }
+
+    @MainActor
+    func testOfflineTextRefusesWithoutShowingTurn() async {
+        let model = ShellModel(testing: true)
+        XCTAssertFalse(model.routerConnected)
+        XCTAssertFalse(model.canSendText)
+        let blank = await model.submitText(" \n ")
+        let offline = await model.submitText("Keep my draft")
+        XCTAssertFalse(blank)
+        XCTAssertFalse(offline)
+        XCTAssertTrue(model.conversationTurns.isEmpty)
+        XCTAssertFalse(model.sendingText)
+    }
+}
+
+/// Bounded listener; peer reads time out so failures cannot hang XCTest.
+@MainActor
+private final class ComputerTestSocket {
+    let root: URL
+    let listener: Int32
+    init() throws {
+        root = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("cb-" + UUID().uuidString.prefix(8))
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o700])
+        listener = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
+        guard listener >= 0 else { throw ComputerDomainBridge.WireError.invalid }
+        var address = sockaddr_un()
+        address.sun_family = sa_family_t(AF_UNIX)
+        address.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)
+        let path = root.appendingPathComponent("domains.sock").path
+        guard path.utf8.count < 104 else { close(); throw ComputerDomainBridge.WireError.invalid }
+        withUnsafeMutableBytes(of: &address.sun_path) { buffer in
+            buffer.initializeMemory(as: UInt8.self, repeating: 0)
+            buffer.copyBytes(from: Array(path.utf8))
+        }
+        let bound = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.bind(listener, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+            }
+        }
+        guard bound == 0, Darwin.listen(listener, 4) == 0,
+              fcntl(listener, F_SETFL, O_NONBLOCK) == 0 else {
+            close(); throw ComputerDomainBridge.WireError.invalid
+        }
+    }
+    func close() {
+        Darwin.close(listener)
+        try? FileManager.default.removeItem(at: root)
+    }
+    func acceptRegistration(device: String, acknowledge: Bool = true) async throws -> Int32 {
+        for _ in 0..<200 {
+            let peer = Darwin.accept(listener, nil, nil)
+            if peer >= 0 {
+                do {
+                    try await Task.detached {
+                        let flags = fcntl(peer, F_GETFL)
+                        var timeout = timeval(tv_sec: 1, tv_usec: 0)
+                        var noSignal: Int32 = 1
+                        guard flags >= 0, fcntl(peer, F_SETFL, flags & ~O_NONBLOCK) == 0,
+                              setsockopt(peer, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size)) == 0,
+                              setsockopt(peer, SOL_SOCKET, SO_SNDTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size)) == 0,
+                              setsockopt(peer, SOL_SOCKET, SO_NOSIGPIPE, &noSignal, socklen_t(MemoryLayout<Int32>.size)) == 0 else {
+                            throw ComputerDomainBridge.WireError.invalid
+                        }
+                        let register = try ComputerDomainBridge.read(fd: peer)
+                        XCTAssertEqual(register["kind"] as? String, "register")
+                        XCTAssertEqual(register["device"] as? String, device)
+                        if acknowledge {
+                            try ComputerDomainBridge.write(["kind": "registered", "domain": "computer"], fd: peer)
+                        }
+                    }.value
+                    return peer
+                } catch { Darwin.close(peer); throw error }
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        throw ComputerDomainBridge.WireError.invalid
+    }
+}

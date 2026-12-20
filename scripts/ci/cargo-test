@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# `cargo test <args>` with the Rust tests in ci/quarantine.toml skipped.
+# Uses `cargo nextest run` when installed (plus `cargo test --doc` when no
+# target filter is passed so compile_fail doctests still execute), and falls
+# back to `cargo test -- --exact --skip ...` locally when nextest is absent.
+# Fails if the quarantine file is invalid, rather than silently skipping nothing.
+set -euo pipefail
+has_target_filter=0
+for arg in "$@"; do
+  if [ "$arg" = -- ]; then
+    # A second `--` would make libtest read the skip arguments as name filters.
+    echo "scripts/ci/cargo-test: pass cargo arguments only; libtest arguments are not supported" >&2
+    exit 2
+  fi
+  case "$arg" in
+    --lib|--bin|--bin=*|--bins|--test|--test=*|--tests|--example|--example=*|--examples|--bench|--bench=*|--benches)
+      has_target_filter=1
+      ;;
+  esac
+done
+here=$(cd "$(dirname "$0")" && pwd)
+if command -v cargo-nextest >/dev/null 2>&1; then
+  q_filter=$(python3 "$here/quarantine.py" nextest-filter)
+  if [ -n "${COGLET_NEXTEST_FILTER:-}" ]; then
+    filter="($q_filter) & ($COGLET_NEXTEST_FILTER)"
+  else
+    filter="$q_filter"
+  fi
+  cargo nextest run --no-fail-fast -E "$filter" "$@"
+  if [ "$has_target_filter" = "0" ]; then
+    args=$(python3 "$here/quarantine.py" rust-args)
+    extra=()
+    if [ -n "$args" ]; then mapfile -t extra <<< "$args"; fi
+    if [ ${#extra[@]} -gt 0 ]; then
+      cargo test --doc "$@" -- "${extra[@]}"
+    else
+      cargo test --doc "$@"
+    fi
+  fi
+  exit 0
+fi
+args=$(python3 "$here/quarantine.py" rust-args)
+extra=()
+if [ -n "$args" ]; then mapfile -t extra <<< "$args"; fi
+if [ ${#extra[@]} -gt 0 ]; then
+  echo "quarantined (skipped): ${extra[*]}"
+  exec cargo test "$@" -- "${extra[@]}"
+fi
+exec cargo test "$@"
