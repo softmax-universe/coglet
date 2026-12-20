@@ -23,12 +23,14 @@ def main():
                 const walk = n => { if (empty) { n.telemetry = {}; n.ioContract = {}; } (n.children || []).forEach(walk); };
                 walk(snapshot.root);
                 window.calls = [];
+                window.snapshot = snapshot;
+                const pending = async () => { if (window.hold) await new Promise(resolve => { window.release = resolve; }); };
                 const options = {cogletViews: demoCogletViews, allowFreeformEvents: freeform};
                 if (hooks) Object.assign(options, {
-                  onSendEvent: async (...args) => { calls.push(['send', ...args]); if (window.fail) throw Error('private'); },
-                  onJoinSession: async (...args) => { calls.push(['join', ...args]); if (window.fail) throw Error('private'); },
+                  onSendEvent: async (...args) => { calls.push(['send', ...args]); await pending(); if (window.fail) throw Error('private'); },
+                  onJoinSession: async (...args) => { calls.push(['join', ...args]); await pending(); if (window.fail) throw Error('private'); },
                   onQueryMemories: async (...args) => { calls.push(['query', ...args]); if (window.fail) throw Error('private'); return window.memoryResult || []; },
-                  onViewAction: async (...args) => calls.push(['action', ...args]),
+                  onViewAction: async (...args) => { calls.push(['action', ...args]); await pending(); },
                 });
                 const ui = createObservabilityUI(document.getElementById('app'), options);
                 window.__obsUI = ui; ui.update(snapshot);
@@ -105,6 +107,38 @@ def main():
             page.get_by_role('button', name='Send', exact=True).click()
             expect(page.locator('.send-event')).to_contain_text('Event sent')
             assert page.evaluate('calls[0][2]') == 'custom.event'
+
+            # Pending dispatch survives tab rerenders and prevents duplicate host writes.
+            page.evaluate("mount(true); select('alpha.run'); window.hold = true")
+            page.get_by_role('button', name='Join Session', exact=False).click()
+            page.get_by_role('tab', name='Patches', exact=True).click()
+            expect(page.get_by_role('button', name='Join Session', exact=False)).to_be_disabled()
+            page.evaluate("document.querySelector('.sp-actions button:last-of-type').click()")
+            assert page.evaluate('calls.length') == 1
+            page.evaluate('window.hold = false; release()')
+            expect(page.get_by_role('button', name='Join Session', exact=False)).to_be_enabled()
+
+            page.evaluate("mount(true, true, true); select('alpha.run'); window.hold = true")
+            page.locator('.send-event summary').click()
+            page.get_by_label('Event type').fill('custom')
+            page.get_by_role('button', name='Send', exact=True).click()
+            page.get_by_role('tab', name='Patches', exact=True).click()
+            page.locator('.send-event summary').click()
+            expect(page.get_by_role('button', name='Send', exact=True)).to_be_disabled()
+            page.evaluate("document.querySelector('.send-event form').requestSubmit()")
+            assert page.evaluate('calls.length') == 1
+            page.evaluate('window.hold = false; release()')
+            expect(page.get_by_role('button', name='Send', exact=True)).to_be_enabled()
+
+            page.evaluate("""() => {
+              const runner = snapshot.root.children[0].children.flatMap(n => [n, ...(n.children || [])]).find(n => n.id === 'alpha.run');
+              runner.sessions = Array.from({length:60}, (_,i) => ({id:'session-'+i}));
+              __obsUI.update(snapshot);
+            }""")
+            page.set_viewport_size({'width': 1280, 'height': 720})
+            page.get_by_role('tab', name='Memories', exact=True).click()
+            assert page.get_by_role('tab', name='Memories', exact=True).bounding_box()['y'] < 650
+            assert page.locator('.sp-body').bounding_box()['y'] < 650
 
             # Producers return descriptors, not DOM. Malformed entries cannot inject elements.
             result = page.evaluate("""async () => {

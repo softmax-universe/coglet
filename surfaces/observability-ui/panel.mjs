@@ -35,6 +35,26 @@ export function viewDescriptors(options, node, slot) {
     return Array.isArray(descriptors) ? descriptors : [];
   } catch { return []; }
 }
+// Pending dispatch belongs to the UI options instance, not a transient rendered button.
+const pendingByHost = new WeakMap();
+function hostPending(options, key, button) {
+  const entry = pendingByHost.get(options)?.get(key);
+  if (entry) { entry.add(button); button.disabled = true; }
+  return !!entry;
+}
+async function dispatchHost(options, key, button, invoke) {
+  if (hostPending(options, key, button)) return;
+  let pending = pendingByHost.get(options);
+  if (!pending) { pending = new Map(); pendingByHost.set(options, pending); }
+  const buttons = new Set([button]);
+  pending.set(key, buttons); button.disabled = true;
+  try { await invoke(); }
+  finally {
+    pending.delete(key);
+    for (const b of buttons) b.disabled = false;
+  }
+}
+const dispatchKey = (kind, node, id = '') => JSON.stringify([kind, node.address, id]);
 const scalar = v => typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? String(v) : '';
 export function renderDescriptors(descriptors, node, options = {}) {
   const wrap = el('div', { class: 'coglet-view' });
@@ -73,12 +93,14 @@ export function renderDescriptors(descriptors, node, options = {}) {
       const enabled = typeof options.onViewAction === 'function' && typeof d.id === 'string';
       button.disabled = !enabled;
       const status = el('span', { role: 'status' });
+      const key = dispatchKey('action', node, d.id);
+      if (enabled) hostPending(options, key, button);
       button.addEventListener('click', async () => {
         if (!enabled) return;
-        button.disabled = true;
-        try { await options.onViewAction(node.address, d.id); status.textContent = 'Action completed'; }
-        catch { status.textContent = 'Action failed'; }
-        finally { button.disabled = false; }
+        await dispatchHost(options, key, button, async () => {
+          try { await options.onViewAction(node.address, d.id); status.textContent = 'Action completed'; }
+          catch { status.textContent = 'Action failed'; }
+        });
       });
       section.append(button, status);
     }
@@ -397,6 +419,8 @@ export function createPanel(rootEl, callbacks, options = {}) {
       const status = el('div', { role: 'status' });
       const disabled = !names.length && !freeform;
       type.disabled = payload.disabled = send.disabled = disabled;
+      const key = dispatchKey('send', node);
+      if (!disabled) hostPending(options, key, send);
       if (disabled) status.textContent = 'No inbound event contract declared';
       form.addEventListener('submit', async e => {
         e.preventDefault();
@@ -404,12 +428,12 @@ export function createPanel(rootEl, callbacks, options = {}) {
         let data;
         try { data = JSON.parse(payload.value); }
         catch { status.textContent = 'Event payload must be valid JSON'; return; }
-        send.disabled = true;
-        try {
-          await options.onSendEvent(node.address, type.value, data);
-          status.textContent = 'Event sent';
-        } catch { status.textContent = 'Send event failed'; }
-        finally { send.disabled = false; }
+        await dispatchHost(options, key, send, async () => {
+          try {
+            await options.onSendEvent(node.address, type.value, data);
+            status.textContent = 'Event sent';
+          } catch { status.textContent = 'Send event failed'; }
+        });
       });
       form.append(type, payload, send, status);
       drawer.append(form);
@@ -418,11 +442,13 @@ export function createPanel(rootEl, callbacks, options = {}) {
     if (typeof options.onJoinSession === 'function') for (const session of node.sessions) {
       const button = el('button', { type: 'button', title: `${session.model} · ${session.state} · ${session.tokPerMin ?? '—'} tok/m · ${session.startedAt}` }, `Join Session · ${session.id}`);
       const status = el('span', { role: 'status' });
+      const key = dispatchKey('join', node, session.id);
+      hostPending(options, key, button);
       button.addEventListener('click', async () => {
-        button.disabled = true;
-        try { await options.onJoinSession(node.address, session.id); status.textContent = 'Session joined'; }
-        catch { status.textContent = 'Join session failed'; }
-        finally { button.disabled = false; }
+        await dispatchHost(options, key, button, async () => {
+          try { await options.onJoinSession(node.address, session.id); status.textContent = 'Session joined'; }
+          catch { status.textContent = 'Join session failed'; }
+        });
       });
       actionsEl.append(button, status);
     }
