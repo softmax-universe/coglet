@@ -30,7 +30,7 @@ def _at(doc, path):
 
 
 def _target(i):
-    return {'coglet': 'coglet:' + '%064x' % i, 'device': 'bb' * 32, 'connected': True, 'events': []}
+    return {'coglet': f'coglet:{i:064x}', 'device': 'bb' * 32, 'connected': True, 'events': []}
 
 
 def _event(i):
