@@ -301,6 +301,64 @@ fn hosted_refuses_non_catalog_actions_back_to_the_guest() {
     assert_eq!(service.queued(), 1);
 }
 
+#[test]
+fn hosted_rejects_required_builtin_action_once_with_permission_denied() {
+    // The manifest legitimately requires a built-in alongside the catalog
+    // action. The guest may emit it, but the hosted API must never carry it
+    // out: it is rejected back to the guest exactly once.
+    let dir = tempfile::tempdir().unwrap();
+    let mut service = RuntimeService::open_with_catalog(
+        &dir.path().join("wal"),
+        &{
+            let mut s = setup();
+            s["manifest"]["required_capabilities"] = json!(["game.move", "motor.move"]);
+            s
+        },
+        128,
+        catalog(),
+    )
+    .unwrap();
+    let setup = setup();
+    service.deliver_event(&observation(1)).unwrap();
+    let mut engine = emitting(&setup, "motor.move", ACTION);
+    service
+        .step_hosted(
+            &context(&setup, json!(["game.move", "motor.move"])),
+            &mut engine,
+        )
+        .unwrap()
+        .unwrap();
+    assert!(service.state.runtime.pending_actions.contains_key(ACTION));
+    assert!(service.take_dispatches(2000).unwrap().is_empty());
+    assert!(service.state.dispatches.is_empty(), "never dispatched");
+    assert_eq!(service.queued(), 1, "exactly one explicit rejection wake");
+    let rejected = service.state.router.events().next().unwrap().clone();
+    assert_eq!(rejected["kind"], "runtime.inbox");
+    let after_first = serde_json::to_value(&service.state).unwrap();
+    // A second call must not re-reject the same action.
+    assert!(service.take_dispatches(2001).unwrap().is_empty());
+    assert_eq!(service.queued(), 1);
+    assert_eq!(serde_json::to_value(&service.state).unwrap(), after_first);
+}
+
+#[test]
+fn hosted_outcome_conflict_wins_over_validation_of_a_second_body() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut service = open(&dir.path().join("wal"));
+    drive(&mut service, "game.move", json!(["game.move"]))
+        .unwrap()
+        .unwrap();
+    service.take_dispatches(2000).unwrap();
+    let ok = json!({"id":ACTION,"correlation_id":ACTION,"status":"succeeded","result":{}});
+    assert!(service.deliver_outcome(&ok, 2003).unwrap());
+    // A differing second outcome that would also fail output validation is
+    // still reported as a conflict, not as a schema error.
+    let invalid = json!({"id":ACTION,"correlation_id":ACTION,"status":"succeeded",
+        "result":{"paused":false}});
+    let err = service.deliver_outcome(&invalid, 2004).unwrap_err();
+    assert!(err.contains("conflict"), "{err}");
+}
+
 /// Run the full scripted input sequence on a fresh WAL; return the canonical
 /// durable state bytes and journal for comparison.
 fn scripted_run(path: &Path) -> (Vec<u8>, Vec<Value>) {

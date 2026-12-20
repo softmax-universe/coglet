@@ -29,9 +29,12 @@ pub struct HostedDispatch {
 
 /// The synthetic, non-wire surface identity recorded on hosted dispatches.
 /// It is a valid `surface-id` so retained state validates under the ordinary
-/// recovery rules, but it is derived from the coglet and carries no authority:
-/// a real adapter session can never match it (`check_receipt_link` compares
-/// the authenticated session surface, which is attacker-independent).
+/// recovery rules, but it is derived from the coglet and carries no authority.
+/// An adapter session cannot match it unless the trusted supervisor itself
+/// provisions a `SurfaceBinding` with this exact id (or SHA-256 is broken);
+/// nothing in the code forbids that provisioning, so supervisors must not.
+/// `check_receipt_link` compares the authenticated session surface, which is
+/// not attacker-controlled.
 fn hosted_surface(coglet: &str) -> String {
     format!(
         "surface:{}",
@@ -99,6 +102,10 @@ impl RuntimeService {
         }
         self.catalog
             .check(kind, "event", false, &event["payload"])?;
+        // Intentional: the 262144-byte encoded limit applies to every hosted
+        // kind (the surface path applies it only to single-owner kinds), and a
+        // `game.observation` `grant_epoch` is NOT checked against anything on
+        // the hosted path because no grant exists here.
         if crate::cbor(&event["payload"])?.len() > 262_144 {
             return Err("event payload exceeds encoded byte limit".into());
         }
