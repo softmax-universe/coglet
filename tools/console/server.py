@@ -115,11 +115,13 @@ def make_server(topology, port=8765, allow_hosts=(), live_export=None, coglet_cl
                 if current['session']!=snapshot['session'] or not any(n['id']==target for n in current['topology']['nodes']):
                     raise ValueError('Live source changed during log inspection')
                 result.update(target=target,session=snapshot['session'])
-                return self.respond(200,json.dumps(result).encode(),'application/json')
+                reply=(200,json.dumps(result).encode(),'application/json')
             except (OSError,ValueError,TypeError,KeyError,StopIteration,RecursionError,subprocess.TimeoutExpired):
-                return self.respond(503,b'{"error":"Log tail unavailable or not disclosed"}','application/json')
+                reply=(503,b'{"error":"Log tail unavailable or not disclosed"}','application/json')
             finally:
+                # Release before replying so a client's immediate next request never sees a stale 429.
                 tail_slot.release()
+            return self.respond(*reply)
 
         def respond(self, code, content, mime):
             self.send_response(code)
