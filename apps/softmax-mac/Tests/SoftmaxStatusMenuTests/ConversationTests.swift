@@ -127,6 +127,31 @@ final class ConversationTests: XCTestCase {
     }
 
     @MainActor
+    func testRouterInjuredHealsWhenManagedHubConnectsAndComputerDomainRegisters() throws {
+        let link = ConversationTestLink()
+        let connection = HubConnection(account: HubAccount(store: ConversationTestStore()), link: link)
+        let pairing = try HubPairing.parse("""
+            {"name":"Local router","hub":"\(String(repeating: "a", count: 64))","addresses":[]}
+            """)
+        connection.setLocalManagedPairing(pairing)
+        let model = ShellModel(testing: true, testingHubConnection: connection)
+        defer { connection.stop() }
+        model.faceHost.updateFromShell()
+        XCTAssertFalse(model.hasWorkingRouter)
+        XCTAssertTrue(model.faceHost.routerInjured)
+        XCTAssertFalse(model.canSendText)
+        connection.start()
+        model.faceHost.updateFromShell()
+        XCTAssertTrue(model.hasWorkingRouter)
+        XCTAssertFalse(model.faceHost.routerInjured)
+        model.setComputerDomainConnected(true)
+        XCTAssertFalse(model.faceHost.routerInjured)
+        model.setComputerDomainConnected(false)
+        // Isolated testing shells never gate on the Computer-domain bridge.
+        XCTAssertFalse(model.faceHost.routerInjured)
+    }
+
+    @MainActor
     func testOfflineTextRefusesWithoutShowingTurn() async {
         let model = ShellModel(testing: true)
         XCTAssertFalse(model.routerConnected)

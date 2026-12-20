@@ -14,6 +14,12 @@ final class BabybearFaceTests: XCTestCase {
         XCTAssertFalse(library.beats.isEmpty)
     }
 
+    func testDisconnectedFaceWearsHeadwrapLocalFX() {
+        XCTAssertTrue(BearFaceRig.localFX.contains("headwrap"))
+        let disconnected = BearLibrary.shared.resolve("disconnected")
+        XCTAssertTrue(disconnected.fx.contains("headwrap"))
+    }
+
     func testAudioDrivesMouthWithoutProceduralSpeech() {
         let speaking = BearLibrary.shared.resolve("speaking")
         let quiet = BearFaceRig.pose(speaking, 0.5, 0)

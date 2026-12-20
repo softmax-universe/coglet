@@ -134,6 +134,20 @@ final class PushToTalkTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(marks, [.keyDown, .captureStart, .keyUp])
         ptt.shutdown()
     }
+    func testUICaptureNeedsOnlyMicrophoneNotInputMonitoring() async {
+        let keys = FakeKeys(); let audio = FakeAudio(); let clock = FakeClock()
+        let ptt = PushToTalk(keys: keys, audio: audio, now: { clock.time })
+        ptt.permissions = .init(microphone: .granted, inputMonitoring: .denied)
+        ptt.toggleUICapture()
+        XCTAssertEqual(ptt.state, .listening)
+        XCTAssertEqual(audio.starts, 1)
+        ptt.permissions = .init(microphone: .granted, inputMonitoring: .denied)
+        XCTAssertEqual(ptt.state, .listening, "UI capture survives missing Input Monitoring")
+        ptt.cancel()
+        ptt.permissions = .init(microphone: .denied, inputMonitoring: .granted)
+        ptt.toggleUICapture()
+        XCTAssertNotEqual(ptt.state, .listening)
+    }
     private func fixture() -> (PushToTalk, FakeKeys, FakeAudio, FakeClock) {
         let keys = FakeKeys(); let audio = FakeAudio(); let clock = FakeClock()
         let ptt = PushToTalk(keys: keys, audio: audio, now: { clock.time })
