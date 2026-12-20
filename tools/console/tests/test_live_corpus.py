@@ -53,8 +53,8 @@ def resolve(doc, value):
 
 
 def build(ops):
-    doc = resolve(None, {'$now': 0}) and copy.deepcopy(CORPUS['base'])
-    doc['published_at'] = NOW
+    doc = copy.deepcopy(CORPUS['base'])
+    doc['published_at'] = NOW  # base's {"$now": 0} placeholder
     for o in ops:
         parent = _at(doc, o['path'][:-1])
         last = o['path'][-1]
