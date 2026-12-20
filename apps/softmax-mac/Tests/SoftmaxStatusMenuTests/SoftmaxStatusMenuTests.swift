@@ -107,6 +107,100 @@ final class SoftmaxStatusMenuTests: XCTestCase {
         XCTAssertNotNil(obj["edges"] as? [[String: Any]])
     }
 
+    // MARK: Console operator bridge (Send Event / Join LLM Session)
+
+    private let operatorAuthority = ConsoleOperatorAuthority(nodes: [
+        "Softmax.Runtime.Worker": .init(eventTypes: ["task.run"], sessionIDs: ["s-1"]),
+    ])
+
+    private func parsed(_ body: Any) -> Result<ConsoleOperatorCommand, ConsoleOperatorFailure> {
+        ConsoleOperatorBridge.parse(body, authority: operatorAuthority)
+    }
+
+    func testOperatorBridgeAcceptsDeclaredSendEventAndJoin() {
+        XCTAssertEqual(parsed(["kind": "sendEvent", "address": "Softmax.Runtime.Worker", "eventType": "task.run",
+                               "payload": ["n": 1, "ok": true, "s": "x", "l": [NSNull()]] as [String: Any]]),
+            .success(.sendEvent(address: "Softmax.Runtime.Worker", eventType: "task.run",
+                payload: .object(["n": .number(1), "ok": .bool(true), "s": .string("x"), "l": .array([.null])]))))
+        XCTAssertEqual(parsed(["kind": "joinSession", "address": "Softmax.Runtime.Worker", "sessionId": "s-1"]),
+            .success(.joinSession(address: "Softmax.Runtime.Worker", sessionID: "s-1")))
+    }
+
+    func testOperatorBridgeRejectsUnknownNodeEventSessionAndExtraKeys() {
+        let send: [String: Any] = ["kind": "sendEvent", "address": "Softmax.Runtime.Worker", "eventType": "task.run", "payload": [:] as [String: Any]]
+        var other = send; other["address"] = "Softmax.Runtime.Other"
+        XCTAssertEqual(parsed(other), .failure(.unauthorized))
+        other = send; other["eventType"] = "task.delete"
+        XCTAssertEqual(parsed(other), .failure(.unauthorized))
+        other = send; other["extra"] = 1
+        XCTAssertEqual(parsed(other), .failure(.malformed))
+        XCTAssertEqual(parsed(["kind": "joinSession", "address": "Softmax.Runtime.Worker", "sessionId": "s-2"]), .failure(.unauthorized))
+        XCTAssertEqual(parsed(["kind": "nope", "address": "Softmax.Runtime.Worker"]), .failure(.malformed))
+        XCTAssertEqual(parsed("string"), .failure(.malformed))
+        XCTAssertEqual(ConsoleOperatorBridge.parse(send, authority: .none), .failure(.unauthorized))
+    }
+
+    func testOperatorBridgeBoundsPayloadDepthAndSize() {
+        var deep: Any = 1
+        for _ in 0...ConsoleOperatorLimits.maxPayloadDepth + 1 { deep = [deep] }
+        XCTAssertNil(ConsoleOperatorBridge.sanitize(deep))
+        XCTAssertNil(ConsoleOperatorBridge.sanitize(String(repeating: "a", count: ConsoleOperatorLimits.maxPayloadStringLength + 1)))
+        XCTAssertNil(ConsoleOperatorBridge.sanitize(Array(repeating: 0, count: ConsoleOperatorLimits.maxPayloadNodes + 1)))
+        XCTAssertNil(ConsoleOperatorBridge.sanitize(Date()))
+        XCTAssertEqual(parsed(["kind": "sendEvent", "address": "Softmax.Runtime.Worker", "eventType": "task.run",
+                               "payload": deep]), .failure(.malformed))
+    }
+
+    @MainActor
+    func testOperatorBridgeHandleFailsClosedWithoutDispatcherAndMapsErrorsGenerically() async {
+        final class Spy: ConsoleOperatorDispatcher {
+            var commands: [ConsoleOperatorCommand] = []
+            var shouldThrow = false
+            struct Boom: Error {}
+            func perform(_ command: ConsoleOperatorCommand) async throws {
+                commands.append(command)
+                if shouldThrow { throw Boom() }
+            }
+        }
+        let body: [String: Any] = ["kind": "joinSession", "address": "Softmax.Runtime.Worker", "sessionId": "s-1"]
+        let none = await ConsoleOperatorBridge.handle(body: body, authority: operatorAuthority, dispatcher: nil)
+        XCTAssertEqual(none, .unavailable)
+        let spy = Spy()
+        let ok = await ConsoleOperatorBridge.handle(body: body, authority: operatorAuthority, dispatcher: spy)
+        XCTAssertNil(ok)
+        XCTAssertEqual(spy.commands, [.joinSession(address: "Softmax.Runtime.Worker", sessionID: "s-1")])
+        spy.shouldThrow = true
+        let failed = await ConsoleOperatorBridge.handle(body: body, authority: operatorAuthority, dispatcher: spy)
+        XCTAssertEqual(failed, .failed)
+        let denied = await ConsoleOperatorBridge.handle(body: body, authority: .none, dispatcher: spy)
+        XCTAssertEqual(denied, .unauthorized)
+        XCTAssertEqual(spy.commands.count, 2, "unauthorized request must never reach the dispatcher")
+    }
+
+    func testOperatorBridgeTrustsOnlyConsoleMainFrameOrigin() {
+        XCTAssertTrue(ConsoleWindowController.isTrustedOrigin(isMainFrame: true, scheme: "softmax-console", host: "app"))
+        XCTAssertFalse(ConsoleWindowController.isTrustedOrigin(isMainFrame: false, scheme: "softmax-console", host: "app"))
+        XCTAssertFalse(ConsoleWindowController.isTrustedOrigin(isMainFrame: true, scheme: "https", host: "app"))
+        XCTAssertFalse(ConsoleWindowController.isTrustedOrigin(isMainFrame: true, scheme: "softmax-console", host: "evil"))
+    }
+
+    @MainActor
+    func testConsoleSnapshotAnnotatesOnlyAuthorizedNodes() throws {
+        let model = ShellModel(testing: true)
+        let none = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(XCTUnwrap(ConsoleSnapshotBuilder.jsonString(model: model)).utf8)) as? [String: Any])
+        XCTAssertFalse(String(decoding: try JSONSerialization.data(withJSONObject: none), as: UTF8.self).contains("\"sessions\""))
+        let authority = ConsoleOperatorAuthority(nodes: ["Softmax.Runtime.Host": .init(eventTypes: ["host.ping"], sessionIDs: ["s-9"])])
+        let text = try XCTUnwrap(ConsoleSnapshotBuilder.jsonString(model: model, authority: authority))
+        let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
+        let root = try XCTUnwrap(obj["root"] as? [String: Any])
+        let runtime = try XCTUnwrap((root["children"] as? [[String: Any]])?.first)
+        let host = try XCTUnwrap((runtime["children"] as? [[String: Any]])?.first)
+        XCTAssertEqual((host["sessions"] as? [[String: Any]])?.first?["id"] as? String, "s-9")
+        let requests = (host["ioContract"] as? [String: Any])?["requests"] as? [[String: Any]]
+        XCTAssertEqual(requests?.first?["name"] as? String, "host.ping")
+        XCTAssertNil(runtime["sessions"])
+    }
+
     @MainActor
     func testPresenceTimerRemainsActiveUntilBothPresentationsClose() {
         let model = ShellModel(testing: true)

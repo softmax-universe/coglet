@@ -50,7 +50,20 @@ private final class ConsoleSchemeHandler: NSObject, WKURLSchemeHandler {
 
     private static let hostMJS = """
     import { createObservabilityUI } from './index.mjs';
-    const ui = createObservabilityUI(document.getElementById('app'), { brand: 'Softmax' });
+    // Operator callbacks exist only when the host bridge is present. Every request is
+    // re-validated natively; the page never learns why a request was refused.
+    const bridge = window.webkit?.messageHandlers?.softmaxOperator;
+    const post = async (message) => {
+      let result;
+      try { result = await bridge.postMessage(message); } catch { throw new Error('operator request failed'); }
+      if (result !== 'ok') throw new Error('operator request failed');
+    };
+    const options = { brand: 'Softmax', allowFreeformEvents: false };
+    if (bridge) {
+      options.onSendEvent = (address, eventType, payload) => post({ kind: 'sendEvent', address, eventType, payload });
+      options.onJoinSession = (address, sessionId) => post({ kind: 'joinSession', address, sessionId });
+    }
+    const ui = createObservabilityUI(document.getElementById('app'), options);
     let importedMode = false;
     let lastLive = null;
     const importBtn = document.getElementById('import-btn');
@@ -137,20 +150,67 @@ private final class ConsoleSchemeHandler: NSObject, WKURLSchemeHandler {
     }
 }
 
+/// `WKUserContentController` retains its handlers; forward weakly so the window can deallocate.
+@MainActor
+final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandlerWithReply {
+    private weak var target: (any WKScriptMessageHandlerWithReply)?
+    init(_ target: any WKScriptMessageHandlerWithReply) { self.target = target }
+    func userContentController(_ userContentController: WKUserContentController,
+                               didReceive message: WKScriptMessage,
+                               replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void) {
+        guard let target else { replyHandler(nil, ConsoleOperatorFailure.unavailable.rawValue); return }
+        target.userContentController(userContentController, didReceive: message, replyHandler: replyHandler)
+    }
+}
+
 /// Native macOS window hosting `@coglet/observability-ui` over `WKURLSchemeHandler`.
 @MainActor
-final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate {
+final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandlerWithReply {
     private let model: ShellModel
     private let onVisibilityChanged: () -> Void
     private(set) var window: NSWindow?
     private var webView: WKWebView?
     private var isPageLoaded = false
     private var observation: AnyCancellable?
+    /// Host-owned grants the page may act on. Empty by default: operator actions fail closed.
+    var operatorAuthority: ConsoleOperatorAuthority = .none {
+        didSet { if operatorAuthority != oldValue { pushSnapshot() } }
+    }
+    /// Installed by the owner that can really deliver events / join sessions.
+    weak var operatorDispatcher: (any ConsoleOperatorDispatcher)?
 
     init(model: ShellModel, onVisibilityChanged: @escaping () -> Void) {
         self.model = model
         self.onVisibilityChanged = onVisibilityChanged
         super.init()
+    }
+
+    /// Origin gate: only the main frame of our own scheme/host may use the bridge.
+    static func isTrustedOrigin(isMainFrame: Bool, scheme: String, host: String?) -> Bool {
+        isMainFrame && scheme == ConsoleSchemeHandler.scheme && host == ConsoleSchemeHandler.host
+    }
+
+    func userContentController(_ userContentController: WKUserContentController,
+                               didReceive message: WKScriptMessage,
+                               replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void) {
+        let origin = message.frameInfo.securityOrigin
+        guard message.name == ConsoleOperatorBridge.handlerName,
+              Self.isTrustedOrigin(isMainFrame: message.frameInfo.isMainFrame, scheme: origin.protocol, host: origin.host) else {
+            replyHandler(nil, ConsoleOperatorFailure.unauthorized.rawValue)
+            return
+        }
+        guard acceptsOperatorRequests else {
+            replyHandler(nil, ConsoleOperatorFailure.unavailable.rawValue)
+            return
+        }
+        let authority = operatorAuthority
+        let dispatcher = operatorDispatcher
+        let body = message.body
+        // `body` is already a plain-value copy of the JSON message; everything runs on the main actor.
+        Task { @MainActor in
+            let failure = await ConsoleOperatorBridge.handle(body: body, authority: authority, dispatcher: dispatcher)
+            if let failure { replyHandler(nil, failure.rawValue) } else { replyHandler("ok", nil) }
+        }
     }
 
     func show() {
@@ -167,6 +227,8 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(ConsoleSchemeHandler(), forURLScheme: ConsoleSchemeHandler.scheme)
         config.websiteDataStore = .nonPersistent()
+        config.userContentController.addScriptMessageHandler(WeakScriptMessageHandler(self), contentWorld: .page,
+                                                              name: ConsoleOperatorBridge.handlerName)
 
         let wv = WKWebView(frame: NSRect(x: 0, y: 0, width: 1280, height: 820), configuration: config)
         wv.navigationDelegate = self
@@ -206,7 +268,7 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
 
     private func pushSnapshot() {
         guard isPageLoaded, let webView, window?.isVisible == true,
-              let json = ConsoleSnapshotBuilder.jsonString(model: model) else { return }
+              let json = ConsoleSnapshotBuilder.jsonString(model: model, authority: operatorAuthority) else { return }
         webView.evaluateJavaScript("window.__softmaxConsoleUpdate && window.__softmaxConsoleUpdate(\(json));")
     }
 
@@ -215,11 +277,15 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
         observation = nil
         guard let closing = notification.object as? NSWindow, closing === window else { return }
         SoftmaxWindowExclusionRegistry.shared.unregister(closing)
+
         Task { @MainActor [weak self, weak closing] in
             guard let closing, !closing.isVisible else { return }
             self?.onVisibilityChanged()
         }
     }
+
+    /// A hidden Console accepts no operator requests, whatever the page posts.
+    private var acceptsOperatorRequests: Bool { window?.isVisible == true }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         isPageLoaded = true

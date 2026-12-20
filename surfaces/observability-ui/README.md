@@ -70,7 +70,15 @@ must parse as JSON before dispatch. Join Session exists only with `onJoinSession
 and normalized `node.sessions: [{ id, model, state, tokPerMin, startedAt }]`.
 Each button dispatches the selected session ID. Pending submissions are disabled.
 Hosts must enforce their own session/event authorization and schema validation.
-Softmax's ConsoleWindow supplies no callbacks and retains `connect-src 'none'`.
+Softmax's ConsoleWindow retains `connect-src 'none'`; its only callbacks post
+to the native `softmaxOperator` `WKScriptMessageHandlerWithReply`
+(`ConsoleOperatorBridge.swift`), exist only when that handler is present, and
+never enable `allowFreeformEvents`. The host accepts a message only from the
+visible Console's main frame on `softmax-console://app`, bounds size/depth,
+requires the exact keys `{kind,address,eventType,payload}` or
+`{kind,address,sessionId}`, and honors only event names and session IDs it
+published itself in the snapshot (`ConsoleOperatorAuthority`). With no
+dispatcher installed every request fails closed with a generic code.
 
 `cogletViews` is keyed by the optional `node.cogletType` string. Each entry's
 `cardBadges` and `inspectorSections` can be descriptor arrays or synchronous
