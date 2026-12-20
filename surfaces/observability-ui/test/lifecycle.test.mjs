@@ -258,7 +258,7 @@ test('a scope change resets panel state; the same scope preserves it', () => {
     ui.update(createDemoSnapshot('scope/two'));
     assert.equal(rootEl.querySelector('.obs-panel').hidden, true, 'selection cleared on scope change');
     rootEl.querySelector('[data-node-id="alpha.rcv"]').click();
-    assert.equal(rootEl.querySelector('.obs-panel .io-contract').open, false,
+    assert.equal(rootEl.querySelector('.obs-panel').querySelector('.io-contract').open, false,
       'ioOpen was reset by the scope change');
   } finally {
     env.ui.destroy();
