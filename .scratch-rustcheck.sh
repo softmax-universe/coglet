@@ -24,7 +24,7 @@ printf '#!/bin/sh\nexec %s --library-path %s %s/bin/rustc "$@"\n' $LD $LP $T > /
 printf '#!/bin/sh\nexec %s --library-path %s %s/bin/cargo "$@"\n' $LD $LP $T > /tmp/bin/cargo
 chmod +x /tmp/bin/cc /tmp/bin/rustc /tmp/bin/cargo
 printf '[package]\nname="chk"\nversion="0.0.0"\nedition="2024"\n[dependencies]\nserde_json="1"\nlibc="0.2"\n' > /tmp/chk/Cargo.toml
-cp $SRC/crates/coglet-hub/src/kernel/turn/usage.rs /tmp/chk/src/lib.rs
+{ echo 'mod turn { pub mod usage {'; cat $SRC/crates/coglet-hub/src/kernel/turn/usage.rs | grep -v '^//!'; echo '} }'; } > /tmp/chk/src/lib.rs
 cd /tmp/chk
 export RUSTC=/tmp/bin/rustc PATH=/tmp/bin:$OLDPATH CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=/tmp/bin/cc
 timeout 250 /tmp/bin/cargo test --lib > /tmp/chk/out.txt 2>&1
