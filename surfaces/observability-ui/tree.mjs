@@ -26,8 +26,8 @@ export function createTree(rootEl, onSelect) {
   const isExpandable = (row) => !!childrenOf(row);
   const isExpanded = (row) => row.getAttribute('aria-expanded') === 'true';
   const isVisible = (row) => {
-    for (let el = branchOf(row).parentElement; el && el !== pane; el = el.parentElement) {
-      if (el.classList.contains('obs-tree-children') && el.hidden) return false;
+    for (let el = branchOf(row)?.parentElement; el && el !== pane; el = el.parentElement) {
+      if (el.classList?.contains('obs-tree-children') && el.hidden) return false;
     }
     return true;
   };
