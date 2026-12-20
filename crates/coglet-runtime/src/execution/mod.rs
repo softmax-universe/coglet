@@ -4,6 +4,9 @@
 //! their private access. Focused child modules implement construction, recovery,
 //! delivery, and deterministic runtime transitions without changing this API.
 
+mod hosted;
+pub use hosted::HostedDispatch;
+pub(crate) use hosted::refuse_hosted_surface;
 mod inbox_admission;
 #[cfg(test)]
 mod inbox_admission_tests;

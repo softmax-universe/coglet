@@ -211,6 +211,78 @@ coglet nor changes the daemon's target/lifecycle authorization. Multiple managed
 coglets keep their existing per-target services and single supervisor policy;
 composition does not make one coglet another's private owner.
 
+## Trusted-host direct delivery (`RuntimeService` hosted API)
+
+A hosted supervisor that owns the `RuntimeService` in-process may drive it
+without a `SurfaceSession`: `deliver_event`, `step_hosted`, `take_dispatches`
+and `deliver_outcome`. This is **not** a new authority and changes no wire or
+ABI contract. The pinned `TrustedExtensionCatalog` stays the only admission
+policy:
+
+- `deliver_event` admits only a catalog `event` operation of the service's
+  catalog, subscribed by the manifest, whose `source` is the derived hosted
+  identity (`surface:` + SHA-256 of `coglet-hosted-surface-v1:<coglet>`), with a
+  schema-valid payload (and valid selected read for `game.observation`-style
+  bindings). Built-ins, `runtime.*`, `action.outcome`, `llm.reply` and the
+  private-store namespaces are refused. Source `seq`/`logical_time` are
+  monotonic exactly as on the surface path.
+- `step_hosted` refuses every grant that is not one of the manifest's
+  `required_capabilities` (so it never widens: a catalog operation the manifest
+  did not require, a `runtime.*`/`action.outcome`/`llm.reply` name or a
+  private-store kind is refused), refuses calibrated Work that needs joined
+  native execution, and refuses a router batch containing a non-catalog event
+  before any guest entry, then runs the ordinary durable `run_next`.
+  `take_dispatches` and `deliver_outcome` apply the same lifecycle gates
+  (running, no pending code application, no unresolved attempt, no unjoined
+  Work) and never touch an action ID reserved by the router receiver.
+  `take_dispatches` does not refuse a paused runtime (already-committed
+  actions are still persisted and returned); the other three do. Dispatch
+  `prepared_at` and outcome time are clamped to the runtime's logical time.
+  `deliver_outcome` shares the hosted source's `seq` high-water mark with
+  `deliver_event`, so hosts must use event `seq` values above any
+  outcome-consumed value.
+- `take_dispatches` persists each catalog `action` dispatch before returning
+  it. A committed action that is not a catalog action, whose args fail the
+  pinned input schema, or whose deadline has passed is rejected back to the
+  guest (`runtime.action_rejected`), never executed or dropped silently. No
+  dispatch is returned twice.
+- `deliver_outcome` accepts a terminal only for a retained hosted dispatch and
+  validates a success result against the catalog output schema; an identical
+  retry is a no-op and a differing second outcome is a conflict.
+
+The hosted surface identity is derived and enforced: `SurfaceBinding::new`
+(and so `from_config`) refuses a binding whose surface id equals the hosted
+identity of any permitted coglet, so adapter sessions can never alias it.
+Hosted dispatch envelopes are synthetic: `accept` is recorded as accepted and
+`grant_epoch` is the constant 1, because no adapter admission or grant exists
+on this path (the trusted host performing the action is the admission).
+Hosted events are limited to 262144 encoded payload bytes for every kind,
+`payload.text` is limited to 16384 UTF-8 bytes as on the surface path, and a
+`game.observation` `grant_epoch` is not checked on this path. There is no
+`session.authorize` equivalent: a trusted host is trusted for selected reads,
+and the pinned catalog binding (supported read, args and value schemas) alone
+decides admissibility. Private (`speech.*` and private-store) kinds are
+refused outright.
+
+A crash between a dispatch's WAL commit and the host receiving it never
+redispatches: the dispatch is retained and the host reconciles by id with
+`deliver_outcome`. A crash before the commit leaves the action pending, so the
+next `take_dispatches` returns it once.
+
+Every refusal is an explicit `Err` that leaves durable state byte-identical.
+Replay is deterministic: identical setup, catalog and calls yield an identical
+committed state hash. Named tests: `cargo test --locked -p coglet-runtime --lib
+hosted` (`hosted_refuses_non_catalog_and_reserved_events_without_state_change`,
+`hosted_replay_is_deterministic_across_runs_and_reopen`,
+`hosted_dispatch_outcome_round_trip`,
+`hosted_rejects_required_builtin_action_once_with_permission_denied`,
+`hosted_outcome_conflict_wins_over_validation_of_a_second_body`,
+`hosted_surface_id_cannot_be_provisioned_as_a_binding`,
+`hosted_trusts_the_host_for_selected_reads_without_a_grant`,
+`hosted_lifecycle_gates_paused_stopped_and_code_pending`,
+`hosted_deliver_outcome_after_reopen_is_idempotent_and_conflict_checked`,
+`hosted_take_dispatches_crash_between_commit_and_host_receipt`).
+
 ## Historical results
 
 Persisted action identity/operation/correlation select the result rule. A new

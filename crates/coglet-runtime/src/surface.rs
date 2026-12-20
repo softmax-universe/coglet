@@ -76,7 +76,7 @@ impl SurfaceBinding {
                 return Err("duplicate permitted coglet".into());
             }
         }
-        Ok(Self {
+        crate::execution::refuse_hosted_surface(&surface, &permitted_coglets).map(|()| Self {
             surface,
             permitted_coglets,
         })
