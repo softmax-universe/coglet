@@ -206,10 +206,10 @@ final class ConsoleWindowController: NSObject, NSWindowDelegate, WKNavigationDel
         let authority = operatorAuthority
         let dispatcher = operatorDispatcher
         let body = message.body
-        nonisolated(unsafe) let reply = replyHandler
+        // `body` is already a plain-value copy of the JSON message; everything runs on the main actor.
         Task { @MainActor in
             let failure = await ConsoleOperatorBridge.handle(body: body, authority: authority, dispatcher: dispatcher)
-            if let failure { reply(nil, failure.rawValue) } else { reply("ok", nil) }
+            if let failure { replyHandler(nil, failure.rawValue) } else { replyHandler("ok", nil) }
         }
     }
 
