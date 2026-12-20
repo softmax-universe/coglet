@@ -25,6 +25,11 @@ export function fmtRate(v, unit) {
   if (unit === 'tok/m') return v >= 1000 ? `${(v / 1000).toFixed(1)}k tok/m` : `${Math.round(v)} tok/m`;
   if (unit === 'runs/m') return `${v % 1 === 0 ? v : v.toFixed(1)} runs/m`;
   if (unit === 'ms') return `${v.toFixed(1)} ms`;
+  if (unit === '%') return `${v.toFixed(1)}%`;
+  if (unit === 'B') {
+    const u = [['GiB', 1024 ** 3], ['MiB', 1024 ** 2], ['KiB', 1024]].find(([, d]) => v >= d);
+    return u ? `${(v / u[1]).toFixed(1)} ${u[0]}` : `${Math.round(v)} B`;
+  }
   return unit ? `${v} ${unit}` : String(v);
 }
 
