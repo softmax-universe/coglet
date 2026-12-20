@@ -65,7 +65,7 @@ impl Kernel {
             let cogent = format!("hub:{}",s.hub);
             // Failure is unknown, never an empty/absent presence claim.
             let presence = s.store.presence_get(&json!({"cogent":cogent}), &settings.actor, None).ok();
-            Ok(json!({"hub":s.hub.to_string(),"targets":targets,"presence":presence}))
+            Ok(json!({"hub":s.hub.to_string(),"targets":targets,"presence":presence,"process":s.turns.process_usage()}))
         }).await
     }
 }
