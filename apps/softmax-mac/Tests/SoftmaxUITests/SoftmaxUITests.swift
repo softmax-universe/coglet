@@ -1205,13 +1205,18 @@ final class SoftmaxUITests: XCTestCase {
         let face = app.dialogs["Softmax Face"]
         XCTAssertTrue(face.waitForExistence(timeout: 10))
         XCTAssertFalse(face.buttons["Compact Face"].exists)
-        XCTAssertFalse(app.dialogs["Softmax Conversation"].exists)
+        XCTAssertFalse(app.dialogs["Softmax Chat"].exists)
         XCTAssertFalse(app.dialogs["softmax.hud"].exists)
         face.buttons["face.open_chat"].click()
-        let chat = app.dialogs["Softmax Conversation"]
-        XCTAssertTrue(chat.textViews["Message draft"].waitForExistence(timeout: 5))
+        let chat = app.dialogs["Softmax Chat"]
+        XCTAssertTrue(chat.buttons["chat.open_keyboard"].waitForExistence(timeout: 5))
+        chat.buttons["chat.open_keyboard"].click()
+        XCTAssertTrue(chat.textViews["chat.draft"].waitForExistence(timeout: 5))
         XCTAssertLessThanOrEqual(face.frame.width, 140)
-        XCTAssertTrue(chat.frame.maxX <= face.frame.minX || chat.frame.minX >= face.frame.maxX)
+        XCTAssertTrue(chat.frame.minY >= face.frame.maxY || chat.frame.maxY <= face.frame.minY)
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(chat.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(face.exists)
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(face.waitForNonExistence(timeout: 5))
         app.terminate()
@@ -1234,18 +1239,19 @@ final class SoftmaxUITests: XCTestCase {
         XCTAssertTrue(orb.waitForExistence(timeout: 5))
         orb.click()
         // AppKit exposes NSPanel as AXDialog, not AXWindow.
-        let chat = app.dialogs["Softmax Conversation"]
+        let chat = app.dialogs["Softmax Chat"]
         XCTAssertTrue(chat.waitForExistence(timeout: 5))
-        XCTAssertTrue(chat.textViews["Message draft"].exists)
-        XCTAssertFalse(chat.buttons["Send"].isEnabled)
-        XCTAssertTrue(chat.staticTexts["Cogent"].exists)
-        XCTAssertTrue(chat.staticTexts["Router offline"].exists)
+        XCTAssertTrue(chat.buttons["chat.open_keyboard"].exists)
+        XCTAssertTrue(chat.buttons["chat.voice.talk"].exists)
+        chat.buttons["chat.open_keyboard"].click()
+        XCTAssertTrue(chat.textViews["chat.draft"].waitForExistence(timeout: 5))
+        XCTAssertFalse(chat.buttons["chat.send"].isEnabled)
         XCTAssertFalse(chat.buttons["chat.voice.stop"].exists)
         chat.buttons["chat.pair_router"].click()
         XCTAssertTrue(settings.buttons["Pair router…"].waitForExistence(timeout: 5))
         orb.rightClick()
         orb.rightClick()
-        XCTAssertTrue(chat.buttons["Start talking"].waitForExistence(timeout: 5))
+        XCTAssertTrue(chat.buttons["chat.voice.talk"].waitForExistence(timeout: 5))
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = "orb-voice-panel"
         screenshot.lifetime = .keepAlways

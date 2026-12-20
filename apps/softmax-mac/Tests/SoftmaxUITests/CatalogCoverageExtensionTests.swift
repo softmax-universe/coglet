@@ -584,7 +584,7 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         XCTAssertTrue(face.waitForExistence(timeout: 5))
         XCTAssertTrue(face.buttons["face.open_chat"].exists)
         face.buttons["face.open_chat"].click()
-        XCTAssertTrue(app.dialogs["Softmax Conversation"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.dialogs["Softmax Chat"].waitForExistence(timeout: 5))
         // NSStatusItem retains its AX menu even after tracking ends.
         XCTAssertTrue(waitUntil(5, { !menu.menuItems["menu.summon_coglet"].isHittable }))
         try assertStatusMenuRoute(XCTUnwrap(try freshProbe("menu-return-dismissed")).probe, open: false)
@@ -701,9 +701,12 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         try captureCoverage(scope: face, owner: "face", route: "face", tag: "floating",
             sentinel: face.buttons["face.open_chat"], anchors: controls, expecting: expecting(controls))
         face.buttons["face.open_chat"].click()
-        let conversation = app.dialogs["Softmax Conversation"]
-        XCTAssertTrue(conversation.textViews["Message draft"].waitForExistence(timeout: 5))
+        let conversation = app.dialogs["Softmax Chat"]
+        XCTAssertTrue(conversation.buttons["chat.open_keyboard"].waitForExistence(timeout: 5))
         XCTAssertTrue(conversation.buttons["chat.voice.talk"].exists)
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(conversation.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(face.exists)
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(face.waitForNonExistence(timeout: 5))
         try assertNoVisibleRegistrations(window: "face", tag: "hide")
@@ -798,8 +801,8 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         guard enableOrb(app) else { XCTFail("orb did not appear after native Settings toggle"); return }
         try captureOrbOwner(app, tag: "shown")
         app.buttons["orb.open_chat"].rightClick()
-        let chat = app.dialogs["Softmax Conversation"]
-        XCTAssertTrue(chat.buttons["Start talking"]
+        let chat = app.dialogs["Softmax Chat"]
+        XCTAssertTrue(chat.buttons["chat.voice.talk"]
             .waitForExistence(timeout: 5))
         let settings = app.windows["Softmax Settings"]
         settings.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0))
@@ -816,7 +819,7 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         XCTAssertTrue(app.buttons["orb.open_chat"].waitForExistence(timeout: 5))
         try captureOrbOwner(app, tag: "remounted")
         app.buttons["orb.open_chat"].rightClick()
-        XCTAssertTrue(chat.buttons["Start talking"]
+        XCTAssertTrue(chat.buttons["chat.voice.talk"]
             .waitForExistence(timeout: 5), "remounted secondary mouse command must still expose unified voice controls")
     }
 
@@ -829,64 +832,28 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         guard enableOrb(app) else { XCTFail("orb did not appear after the native Settings toggle"); return }
         let orbButton = app.buttons["orb.open_chat"]
         orbButton.click()
-        let chat = app.dialogs["Softmax Conversation"]
-        try captureCoverage(scope: chat, owner: "chat", route: "chat", tag: "chat",
-            sentinel: chat.textViews["Message draft"], anchors: ["chat.draft", "chat.send", "chat.voice.talk"],
+        let chat = app.dialogs["Softmax Chat"]
+        try captureCoverage(scope: chat, owner: "chat", route: "voice", tag: "halo",
+            sentinel: chat.buttons["chat.open_keyboard"], anchors: ["chat.voice.talk", "chat.open_keyboard"],
             expecting: ["chat.voice.talk": (role: "button", verbs: ["press"], sensitive: true),
+                        "chat.open_keyboard": (role: "button", verbs: ["press"], sensitive: false)])
+        XCTAssertFalse(chat.textViews["chat.draft"].exists)
+        chat.buttons["chat.open_keyboard"].click()
+        try captureCoverage(scope: chat, owner: "chat", route: "chat", tag: "composer",
+            sentinel: chat.textViews["chat.draft"],
+            anchors: ["chat.draft", "chat.send", "chat.composer.talk", "chat.pair_router"],
+            absent: ["chat.voice.talk", "chat.open_keyboard", "chat.menu", "chat.hide_orb"],
+            expecting: ["chat.composer.talk": (role: "button", verbs: ["press"], sensitive: true),
                         "chat.draft": (role: "text_editor", verbs: ["type_text"], sensitive: false),
-                        "chat.send": (role: "button", verbs: ["press"], sensitive: false)])
-        XCTAssertEqual(chat.radioButtons.count, 0, "Conversation must not require a mode choice")
-        XCTAssertTrue(chat.buttons["chat.voice.talk"].exists)
-        XCTAssertTrue(chat.staticTexts["Cogent"].exists)
-        XCTAssertFalse(chat.buttons["chat.voice.stop"].exists)
-        // Dynamic: the ellipsis Menu, opened by a real click. Registered side is
-        // restricted to the two menu members; the AX side is the open menu's items.
-        let popups = chat.popUpButtons, menuButtons = chat.menuButtons
-        let trigger = popups.count > 0 ? popups.firstMatch : menuButtons.firstMatch
-        if trigger.waitForExistence(timeout: 5) {
-            trigger.click()
-            let menu = trigger.menus.firstMatch
-            try captureCoverage(scope: menu, owner: "chat", route: "chat", tag: "menu-open",
-                sentinel: menu, anchors: ["chat.clear_draft", "chat.hide_orb"], types: [.menuItem],
-                restrictRegisteredTo: ["chat.clear_draft", "chat.hide_orb"])
-            app.typeKey(.escape, modifierFlags: [])
-            XCTAssertTrue(menu.waitForNonExistence(timeout: 5))
-            XCTAssertTrue(chat.exists, "dismissing the menu must not close the conversation")
-            // Same owner and route before any secondary gesture: discriminate a close-time
-            // leak from a later route-change remount, with the full strict census unchanged.
-            try captureCoverage(scope: chat, owner: "chat", route: "chat", tag: "menu-closed",
-                sentinel: chat.textViews["Message draft"], anchors: ["chat.draft", "chat.send", "chat.voice.talk"],
-                absent: ["chat.clear_draft", "chat.hide_orb"],
-                expecting: ["chat.voice.talk": (role: "button", verbs: ["press"], sensitive: true),
-                            "chat.draft": (role: "text_editor", verbs: ["type_text"], sensitive: false),
-                            "chat.send": (role: "button", verbs: ["press"], sensitive: false)])
-            // Genuine native selection must survive NSMenu's close-before-action order.
-            let draft = chat.textViews["Message draft"]
-            draft.click()
-            draft.typeText("ordinary-menu-selection-canary")
-            XCTAssertEqual(draft.value as? String, "ordinary-menu-selection-canary")
-            XCTAssertEqual(trigger.identifier, "chat.menu")
-            trigger.click()
-            let selectedMenu = trigger.menus.firstMatch
-            XCTAssertTrue(selectedMenu.menuItems["chat.clear_draft"].waitForExistence(timeout: 5))
-            selectedMenu.menuItems["chat.clear_draft"].click()
-            XCTAssertTrue(selectedMenu.waitForNonExistence(timeout: 5))
-            XCTAssertTrue(waitUntil { (draft.value as? String) == "" }, "native Clear draft selection must run")
-            let selection = try captureCoverage(scope: chat, owner: "chat", route: "chat", tag: "menu-selected",
-                sentinel: draft, anchors: ["chat.menu", "chat.draft", "chat.send", "chat.voice.talk"],
-                absent: ["chat.clear_draft", "chat.hide_orb"])
-            let diagnostics = try XCTUnwrap(selection?.probe.menuDiagnostics)
-            XCTAssertEqual(diagnostics.dropped, 0, "truncated native-order evidence is not a diagnosis")
-            XCTAssertGreaterThanOrEqual(diagnostics.events.filter { $0 == "open" }.count, 2)
-        } else {
-            XCTFail("conversation menu trigger not exposed by the AX tree: \(chat.debugDescription)")
-        }
-        // Secondary entry converges on the same route without hiding text input.
+                        "chat.send": (role: "button", verbs: ["press"], sensitive: false),
+                        "chat.pair_router": (role: "button", verbs: ["press"], sensitive: false)])
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(chat.waitForNonExistence(timeout: 5))
         orbButton.rightClick()
-        try captureCoverage(scope: chat, owner: "chat", route: "chat", tag: "voice",
-            sentinel: chat.textViews["Message draft"],
-            anchors: ["chat.draft", "chat.send", "chat.voice.talk", "chat.voice.microphone_settings"],
-            expecting: ["chat.voice.microphone_settings": (role: "button", verbs: ["press"], sensitive: true)])
+        try captureCoverage(scope: chat, owner: "chat", route: "voice", tag: "remounted-halo",
+            sentinel: chat.buttons["chat.open_keyboard"], anchors: ["chat.voice.talk", "chat.open_keyboard"],
+            absent: ["chat.draft", "chat.composer.talk", "chat.send"])
+
     }
 
     // MARK: - passive HUD (actual presentation, not synthetic controls)
@@ -997,7 +964,7 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         for (index, state) in ["listening", "thinking", "idle", "listening", "idle", "listening", "error", "offline", "idle"].enumerated() {
             let fresh = try XCTUnwrap(try freshProbe("ptt-\(index)-" + state, presentation: state))
             XCTAssertTrue(face.waitForExistence(timeout: 5))
-            XCTAssertFalse(app.dialogs["Softmax Conversation"].exists)
+            XCTAssertFalse(app.dialogs["Softmax Chat"].exists)
             XCTAssertFalse(app.dialogs["softmax.hud"].exists)
             XCTAssertFalse(app.windows["softmax.hud"].exists)
             try snapshotHUD(fresh.probe, state: state, visible: false)
@@ -1009,8 +976,13 @@ final class SoftmaxCatalogCoverageExtensionTests: XCTestCase {
         }
         // Text entry is still available, but only by explicitly clicking Babybear.
         face.buttons["face.open_chat"].click()
-        let chat = app.dialogs["Softmax Conversation"]
-        XCTAssertTrue(chat.textViews["Message draft"].waitForExistence(timeout: 5))
+        let chat = app.dialogs["Softmax Chat"]
+        XCTAssertTrue(chat.buttons["chat.open_keyboard"].waitForExistence(timeout: 5))
+        chat.buttons["chat.open_keyboard"].click()
+        XCTAssertTrue(chat.textViews["chat.draft"].waitForExistence(timeout: 5))
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(chat.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(face.exists)
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(face.waitForNonExistence(timeout: 5))
         XCTAssertTrue(chat.waitForNonExistence(timeout: 5))
