@@ -391,7 +391,7 @@ mod tests {
         assert_eq!(kernel.turns.tokens_per_min("coglet:unseen"), None);
         let process = kernel.turns.process_usage();
         assert!(process["cpu_pct"].is_null() || process["cpu_pct"].as_f64().unwrap() >= 0.0);
-        assert!(admit_unchanged(&kernel, &target, id, submitted));
+        assert!(kernel.admit_turn(&target, id, submitted).unwrap().is_none());
         let update = stream.try_recv().unwrap();
         assert_eq!(update["kind"], "turn.latency");
         assert_eq!(update["snapshot"]["rolling"]["prompt_tokens"]["p50"], 37);
