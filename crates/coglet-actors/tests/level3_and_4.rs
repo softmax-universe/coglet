@@ -7,11 +7,11 @@ use coglet_actors::{
     CogletBundle, CogletGroup, CohortCreditRecord, CohortSoakState, CohortTag, CompletedCohort,
     CostSnapshot, CostStratumKey, CostSubject, EconIn, EconomicsLedger, Effects, Event,
     EventPayload, ExceptionKind, FactoryGateReport, ForkPolicy, GroupIn, GroupOut,
-    GroupPatchEnvelope, GroupPatchPlan, LineageCtx, ManagedCell, Manifest, MemberMutation,
-    MemberWiring, MemoryWrite, OptIn, OptOut, OutcomeAdjustment, ParsimonyMetrics, PortSchema,
-    ProbeDelta, RecordScope, ReplicaPolicy, RevisionState, SOAK_DURATION_MS, SelfOptPatch,
-    SelfOptimizing, SpendProvenance, StepContext, Usage, ValueEvaluator, ValueIn, ValueOut,
-    WorkClass, plan_pop_quiz_archive_rotation,
+    GroupPatchEnvelope, GroupPatchPlan, LeafPatchAction, LeafPatchEnvelope, LineageCtx,
+    ManagedCell, Manifest, MemberMutation, MemberWiring, MemoryWrite, OptIn, OptOut,
+    OutcomeAdjustment, ParsimonyMetrics, PortSchema, ProbeDelta, RecordScope, ReplicaPolicy,
+    RevisionState, SOAK_DURATION_MS, SelfOptPatch, SelfOptimizing, SpendProvenance, StepContext,
+    Usage, ValueEvaluator, ValueIn, ValueOut, WorkClass, plan_pop_quiz_archive_rotation,
 };
 
 #[test]
