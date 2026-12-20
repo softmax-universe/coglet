@@ -90,6 +90,8 @@ pub use device::TranscriptExportGuard;
 pub use transcript_export::TranscriptExportPin;
 #[cfg(feature = "native-engine")]
 mod wasi;
+#[cfg(feature = "wasmtime-engine")]
+pub mod wasmtime_engine;
 #[cfg(all(unix, feature = "browser-provider-native"))]
 pub use execution::browser_original_control::{
     NativeBrowserChildControl, NativeBrowserControlHandle, NativeBrowserOriginalControlPeer,
