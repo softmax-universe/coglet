@@ -169,9 +169,12 @@ impl Kernel {
             let mut latency = self.turns.latency.lock().map_err(|_| Error::Unavailable)?;
             // First provider sample wins, so a token count is charged to the
             // rolling rate at most once per turn.
-            let fresh = tokens.is_some() && !latency.has_prompt_tokens(target, id);
+            let first_sample = !latency.has_prompt_tokens(target, id);
             let changed = latency.stages(target, id, measurements);
-            if let (true, true, Some(tokens)) = (changed, fresh, tokens) {
+            if let Some(tokens) = tokens
+                && changed
+                && first_sample
+            {
                 self.turns.record_tokens(target, tokens);
             }
             changed
