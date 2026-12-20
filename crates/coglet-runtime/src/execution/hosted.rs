@@ -124,6 +124,21 @@ impl RuntimeService {
         engine: &mut impl Engine,
     ) -> Result<Option<Value>> {
         self.require_deliverable()?;
+        // Grants only ever narrow: a step may be granted a catalog action
+        // (which still must pass `take_dispatches`) or a read/event of the
+        // catalog, plus the already-frozen built-in capability names the
+        // manifest itself requires. Anything else is a widening and refused.
+        let required = self.state.runtime.manifest["required_capabilities"]
+            .as_array()
+            .ok_or("missing required_capabilities")?;
+        for grant in context["grants"].as_array().ok_or("missing grants")? {
+            let name = grant.as_str().ok_or("invalid grant")?;
+            if !required.iter().any(|r| r == grant) && !self.catalog.is_extension_operation(name) {
+                return Err(format!(
+                    "permission_denied: hosted step grant {name} is outside the manifest and catalog"
+                ));
+            }
+        }
         let max = context["budgets"]["max_events"]
             .as_u64()
             .ok_or("missing max_events")?;
