@@ -1,8 +1,7 @@
 //! Hermetic unit coverage for the opt-in console metadata export
 //! (`kernel::console` + the ring in `turn::admit_turn_events`). Test-only: it
 //! pins current behavior and needs neither Playwright nor `CONSOLE_PYTHON`.
-use super::console::Settings;
-use super::*;
+use super::{super::*, Settings};
 
 const ACTOR: &str = "surface:1111111111111111111111111111111111111111111111111111111111111111";
 const PRIVATE: &str = "private-payload-marker-7f3a";
