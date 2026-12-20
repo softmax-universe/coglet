@@ -1,5 +1,5 @@
 ---
-status: idea
+status: shipped
 priority: medium
 issue: 382
 source: danielsig/ArcDirector (Memory, src/memory/store.ts, src/mind/MindMemory.ts)

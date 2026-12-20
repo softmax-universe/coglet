@@ -1,5 +1,5 @@
 ---
-status: idea
+status: in-progress
 priority: high
 issue: 649
 source: SkillCache (Ni et al., NVIDIA, NeurIPS 2026 AgenticOS Workshop, arXiv:2611.10022)
@@ -45,6 +45,11 @@ Add a **trace-to-capsule compilation target** in the Code Optimizer → `Factory
 - Inline self-caching or live script `eval` inside leaf coglets (SkillCache's harness-side cache does not fit `coglet`'s non-self-patching guest boundary).
 - Breaking changes to the frozen Wasm ABI or wire protocol (`llm.complete` / `llm.reply` and `manage.patch` remain unchanged).
 - Replacing `FactoryCoglet`'s full Wasm build pipeline for complex stateful policies; capsules are a lightweight intermediate compiler target.
+
+## Shipped so far
+
+- Shipped so far: `sdk/guest-rust/src/skill_capsule.rs` (offline, grounded compile with guards and residuals; `sdk/guest-rust/tests/skill_capsule.rs`) and signed trace-to-capsule promotion in `coglets/factory` (`capsule_promotion.rs`).
+- Still open: the capsule executor path that replays with zero model calls and falls back on a tripped guard (the guest module has no dispatch path), and the cross-model >= 50% token/call reduction benchmark.
 
 ## Acceptance Criteria
 

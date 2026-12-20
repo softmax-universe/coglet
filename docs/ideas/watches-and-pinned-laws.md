@@ -1,5 +1,5 @@
 ---
-status: idea
+status: in-progress
 priority: high
 issue: 378
 source: danielsig/ArcDirector (Watches, Laws, Catalog kernels, src/arc/laws.ts)
@@ -36,6 +36,11 @@ Each controller hand-codes these today. The host also has no way to install a ru
 - ArcDirector's sight, hearing and map stringifiers (product-specific; they belong in adapters).
 - Clock-based sampling: the interval is in ticks, or the host's game time from the event, never wall time.
 - An ABI change. This is guest SDK code.
+
+## Shipped so far
+
+- Shipped so far: `sdk/fast-loop/src/watches.rs` with `pinned_watches`/`pinned_laws`, `times`/`rearm`/`until`, kit-granted writable rules and journaled `watch:<name>` reasons; `cargo test --locked -p coglet-fast-loop --test watches_laws` covers zero-`llm.complete` firing, `times`/`rearm`, refused model `unlaw` of a pinned law, exactly-one rising-edge plan request and replay to the same digest (plus `law_replay_cli` and `watch_arc_expr`).
+- Still open: the expression fixtures (`sdk/fast-loop/tests/fixtures/exprs.json`) are only run by `watch_arc_expr.rs`; they are not shared with the Arc conformance corpus (`arcs.json`).
 
 ## Acceptance Criteria
 

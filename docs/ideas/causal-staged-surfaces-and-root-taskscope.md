@@ -1,5 +1,5 @@
 ---
-status: idea
+status: in-progress
 priority: high
 issue: 657
 source: String/SFMD (arXiv:2608.28027), Handshake Overhead (arXiv:2610.30151), BROODS/TaskScope, Program-VTC, Context-Progressive Execution, Sparse Value (NeurIPS 2026 AgenticOS)
@@ -45,6 +45,11 @@ As `coglet-fast-loop` and `Router` coordinate deeper coglet graphs and larger MC
 - **Learned/LLM per-subtask routers:** *Routing Without Learning* showed deterministic `MQ × TF(role, p90_tokens)` drove 100% of 2,227 assignments (`r = 0.04–0.20` for LLM subtask inspection); keep `Router` dispatch deterministic.
 - **Monolithic central planner:** Keep `coglet` decentralized over peered `Router`s with root `TaskScope` + `Program-VTC`.
 - **Breaking `spec-v0` guest ABI:** Envelopes, `TaskScope`, and lazy MCP faceting live in `Router` and `coglet-fast-loop` host/SDK layers.
+
+## Shipped so far
+
+- Shipped so far: `crates/coglet-types/src/task_scope.rs` (immutable root envelope, monotonic attenuation, call/token/deadline/cancel budgets), Program-VTC and tree-cap tests in `crates/coglet-llm/tests/task_scope.rs`, and the deterministic early-exit gate `crates/coglet-llm/src/early_exit.rs`.
+- Still open: the constant-size `/open` + `/act` resident surface with lazily faceted MCP schemas on a 200-tool catalog (`sfmd_view.rs` is an offline spike), and `server/discover` era-pinning with `-32022` rejection.
 
 ## Acceptance Criteria
 

@@ -1,5 +1,5 @@
 ---
-status: idea
+status: in-progress
 priority: medium
 issue: 381
 source: danielsig/ArcDirector (Think queue, Prompt prefix, Inference)
@@ -32,6 +32,11 @@ A shared runtime can host many browser/editor assistants, each with a fast loop 
 - LM Studio and wllama loaders, and GPU-memory guessing.
 - Wall-clock reads in guests. The queue lives in the router, and guests only emit scores and reasons.
 - Replacing grants or budgets. Ranking runs inside existing `llm.*` limits.
+
+## Shipped so far
+
+- Shipped so far: `crates/coglet-llm/src/think_queue.rs` and `think_dispatch.rs` (score x recency ranking, epsilon drop, slots and `batch_wait` waves, per-route/reason wait quantiles) with a 50-coglet ordering test, wave tests and `think_queue_replay`; `sdk/fast-loop/tests/prompt_prefix.rs` lints kit changes between consecutive thinks; `tools/offline/prefix-cache.md` compares recorded runs offline.
+- Still open: the measured prefix-cache hit rate before/after the layout on a recorded multi-assistant run (only the offline comparison tool exists, no recorded result).
 
 ## Acceptance Criteria
 
