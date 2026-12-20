@@ -101,6 +101,9 @@ fn hosted_refuses_non_catalog_and_reserved_events_without_state_change() {
         "action.outcome",
         "llm.reply",
         "mail.snapshot",
+        // Private speech observations need the surface ownership
+        // classification and are never hosted-deliverable.
+        "speech.end",
     ] {
         let mut reserved = observation(1);
         reserved["kind"] = json!(kind);
