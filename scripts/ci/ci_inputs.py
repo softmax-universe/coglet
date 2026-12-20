@@ -256,6 +256,10 @@ def is_skip_safe(suite: str, path: str) -> bool:
     if is_doc_only(path):
         return True
 
+    # The docs job runs the console tests and their shared UI corpus.
+    if path.startswith("tools/console/") and path.endswith((".py", ".js", ".mjs", ".html", ".css", ".json")):
+        return True
+
     if suite == "rust":
         # The AIDE adapter is Python, and its native check runs a compiled guest.
         if path.startswith("surfaces/aide/"):
@@ -310,7 +314,9 @@ def is_skip_safe(suite: str, path: str) -> bool:
     if suite == "python":
         if path.startswith("surfaces/aide/"):
             return False
-        # Runs sdk/surface-python, sim, surfaces/aide and tools/visualizer (which builds cogletd).
+        # Only rust-deep builds cogletd for the visualizer. The Python gate uses no Rust sources.
+        if path.startswith("crates/") and path.endswith(".rs"):
+            return True
         return path.startswith((
             "apps/softmax-mac/",
             "surfaces/",

@@ -123,14 +123,25 @@ class PathClassificationTests(unittest.TestCase):
                     with self.subTest(event=event, suite=suite):
                         self.assertFalse(ci_paths.should_run(suite, event, repo, base, head))
 
-    def test_crates_change_runs_rust_apple_python_conformance_and_skips_go_swift(self):
+    def test_rust_source_keeps_native_and_conformance_checks(self):
         paths = ["crates/coglet-engine-wamr/build.rs"]
-        for suite in ("rust", "apple-check", "python", "conformance"):
+        for suite in ("rust", "apple-check", "conformance"):
             with self.subTest(suite=suite):
                 self.assertTrue(ci_paths.needs_suite(suite, paths))
-        for suite in ("go", "swift-codegen"):
+        for suite in ("go", "swift-codegen", "python"):
             with self.subTest(suite=suite):
                 self.assertFalse(ci_paths.needs_suite(suite, paths))
+
+        for extra in ("sim/tests/test_sim.py", "sdk/surface-python/client.py", "crates/data.json"):
+            self.assertTrue(ci_paths.needs_suite("python", paths + [extra]))
+
+    def test_console_only_edits_use_docs_checks(self):
+        paths = ["tools/console/server.py", "tools/console/tests/model.test.mjs"]
+        self.assertTrue(ci_paths.needs_console_tests(paths))
+        for suite in ("rust", "python", "conformance"):
+            self.assertFalse(ci_paths.needs_suite(suite, paths), suite)
+            self.assertTrue(ci_paths.needs_suite(suite, paths + ["spec/wire.cddl"]), suite)
+        self.assertTrue(ci_paths.needs_suite("rust", paths + ["tools/console/native/main.rs"]))
 
     def test_go_sdk_change_runs_go_and_conformance_only(self):
         paths = ["sdk/surface-go/client.go"]
