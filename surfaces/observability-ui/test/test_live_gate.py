@@ -106,8 +106,13 @@ def main():
                 page.evaluate("""() => { const s = snap(); s.root.children[0].kind = 'location'; __ui.update(s); }""")
                 dev = page.locator('g.node-box[data-node-id^="device:"]').first
                 kid = node(page, 'c1')
+                page.keyboard.press('f')
+                page.evaluate('() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))')
+                page.wait_for_timeout(350)  # animated fit settles
                 d0, k0 = dev.bounding_box(), kid.bounding_box()
-                page.mouse.move(d0['x'] + 30, d0['y'] + 8)
+                # Grab the container's own header strip (above its first child), never a child card.
+                assert d0['y'] < k0['y'], (d0, k0)
+                page.mouse.move(d0['x'] + 12, d0['y'] + 6)
                 page.mouse.down()
                 page.mouse.move(d0['x'] + 70, d0['y'] + 30, steps=6)
                 page.mouse.up()
