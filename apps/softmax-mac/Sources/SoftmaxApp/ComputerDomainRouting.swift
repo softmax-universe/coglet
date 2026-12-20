@@ -26,17 +26,20 @@ extension ShellModel {
             await previous?.value
             guard let self, !self.runtime.isTerminating,
                   self.hubConnection?.conversationDestination == destination else { return }
-            self.computerBridge?.stop()
-            self.faceHost.updateFromShell()
-            try? self.overlayAdapter.releaseExclusiveResource(owner: self.computerOverlayOwnerID, reason: .kill)
+            func stopComputerRoute() {
+                self.computerBridge?.stop()
+                self.setComputerBridgeRegistered(false)
+                try? self.overlayAdapter.releaseExclusiveResource(owner: self.computerOverlayOwnerID, reason: .kill)
+            }
             if destination == .local {
+                stopComputerRoute()
                 await self.runtime.start()
             } else {
                 await self.runtime.stop()
                 guard self.hubConnection?.isLocalManaged == true,
                       self.hubConnection?.state == .connected,
                       let root = self.localHubSupervisor?.root,
-                      let device = self.hubConnection?.deviceID else { return }
+                      let device = self.hubConnection?.deviceID else { stopComputerRoute(); return }
                 do {
                     let owner = OverlaySurfaceOwner { [weak self] in self?.overlayAdapter ?? OverlayAdapter() }
                     try await owner.acquireResource(owner: self.computerOverlayOwnerID)

@@ -89,7 +89,14 @@ final class ShellModel: ObservableObject {
     var realtimeVoice: AppRealtimeVoice?
     let foregroundObserver = ForegroundAppObserver()
     var localHubSupervisor: CogentHubSupervisor?
-    var computerBridge: ComputerDomainBridge?
+    var computerBridge: ComputerDomainBridge? {
+        didSet {
+            computerBridge?.onRegistrationChanged = { [weak self] registered in
+                self?.setComputerBridgeRegistered(registered)
+            }
+            setComputerBridgeRegistered(false)
+        }
+    }
     var runtimeRouteTask: Task<Void, Never>?
     var reconciledDestination: HubDestination?
     lazy var computerScreenOwner = ScreenSurfaceOwner(adapter: screenAdapter)
@@ -172,16 +179,13 @@ final class ShellModel: ObservableObject {
                 let supervisor = CogentHubSupervisor(executable: Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/coglet-hub"), root: root)
                 supervisor.paired = { [weak self, weak connection] pairing in
                     connection?.setLocalManagedPairing(pairing)
-                    if pairing == nil { self?.computerBridge?.stop(); self?.setComputerDomainConnected(false) }
+                    if pairing == nil { self?.computerBridge?.stop(); self?.setComputerBridgeRegistered(false) }
                     self?.reconcileHubRuntime(force: true)
                 }
                 localHubSupervisor = supervisor
                 computerBridge = ComputerDomainBridge { [weak self] call in
                     guard let self else { return .init(value: ["error": "Unavailable"]) }
                     return .init(value: await self.performComputerCall(call.value))
-                }
-                computerBridge?.onConnectionChange = { [weak self] connected in
-                    Task { @MainActor in self?.setComputerDomainConnected(connected) }
                 }
             }
             hubConnection = connection
@@ -274,21 +278,23 @@ final class ShellModel: ObservableObject {
     @Published private(set) var textSendError: String?
     var routerConnected: Bool { hubConnection?.state == .connected }
     /// True while the Computer-domain bridge holds a registered session with the local hub.
-    @Published private(set) var computerDomainConnected = false
-    func setComputerDomainConnected(_ connected: Bool) {
-        guard computerDomainConnected != connected else { return }
-        computerDomainConnected = connected
+    @Published private(set) var computerBridgeRegistered = false
+    func setComputerBridgeRegistered(_ connected: Bool) {
+        guard computerBridgeRegistered != connected else { return }
+        computerBridgeRegistered = connected
         faceHost.updateFromShell()
     }
     /// A router the user can actually converse through (companion domains are never gated on the bridge).
-    var hasWorkingRouter: Bool { routerConnected }
+    var hasWorkingRouter: Bool {
+        guard routerConnected else { return false }
+        if hubConnection?.isLocalManaged == true, computerBridge != nil {
+            return computerBridgeRegistered || faceHost.presenceBadge != nil
+        }
+        return true
+    }
     /// Babybear renders injured (head-wrap, dazed eyes, `.dead` ring) when there is no working router,
     /// or when a local-managed hub routes to the remote Computer domain that has not registered yet.
-    var shouldShowRouterInjured: Bool {
-        if !hasWorkingRouter { return true }
-        return !testing && hubConnection?.isLocalManaged == true
-            && hubConnection?.conversationDestination == .remote && !computerDomainConnected
-    }
+    var shouldShowRouterInjured: Bool { !hasWorkingRouter }
     var canSendText: Bool {
         guard hasWorkingRouter, !sendingText else { return false }
         if hubConnection?.conversationDestination == .remote {
