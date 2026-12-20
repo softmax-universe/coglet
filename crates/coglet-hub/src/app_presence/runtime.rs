@@ -41,7 +41,7 @@ impl Runtime {
             .map_err(|_| "secret resolver setup failed")?;
         let tts = FaceTts::new(
             coglet_llm::pcm_synthesizer::PcmSynthesizerConfig::new(
-                "https://api.openai.com/v1/audio/speech",
+                &settings.tts_endpoint,
                 "openai",
             ),
             resolver.clone(),
@@ -97,7 +97,7 @@ impl Runtime {
                             let (cancel, mut cancelled) = watch::channel(false);
                             cancellations.insert(turn_id.clone(), cancel);
                             let target=backend.route(focus_seq);
-                            let (backend,bridge,handle,resolver,model)=(backend.clone(),bridge.clone(),handle.clone(),resolver.clone(),settings.model.clone());
+                            let (backend,bridge,handle,resolver,model,llm_endpoint)=(backend.clone(),bridge.clone(),handle.clone(),resolver.clone(),settings.model.clone(),settings.llm_endpoint.clone());
                             turns.spawn(async move {
                                 let target=match target {
                                     Ok(target)=>target,
@@ -110,7 +110,7 @@ impl Runtime {
                                     biased;
                                     _=cancelled.wait_for(|v| *v)=>Err(()),
                                     result=tokio::time::timeout(std::time::Duration::from_secs(120),
-                                        run_turn(&bridge,&handle,&resolver,&model,&target,&turn_id,&text,stopped))=>result.map_err(|_| ()),
+                                        run_turn(&bridge,&handle,&resolver,&model,&llm_endpoint,&target,&turn_id,&text,stopped))=>result.map_err(|_| ()),
                                 };
                                 drop(guard);
                                 let _=backend.attention_call(&target,&turn_id,true).await;
@@ -163,6 +163,7 @@ async fn run_turn(
     face: &FaceHandle,
     secrets: &SecretResolver,
     model: &str,
+    llm_endpoint: &str,
     target: &str,
     turn: &str,
     text: &str,
@@ -170,18 +171,19 @@ async fn run_turn(
 ) -> Result<(), String> {
     if target == "computer" {
         let catalog = bridge.catalog()?;
-        let (bridge, secrets, model, text) = (
+        let (bridge, secrets, model, llm_endpoint, text) = (
             bridge.clone(),
             secrets.clone(),
             model.to_owned(),
+            llm_endpoint.to_owned(),
             text.to_owned(),
         );
         let runtime = tokio::runtime::Handle::current();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
         let result = tokio::task::spawn_blocking(move || {
             let key = secrets("openai").map_err(|_| "planner credential unavailable")?;
-            let planner =
-                coglet_llm::computer::Planner::new(model).map_err(|_| "planner unavailable")?;
+            let planner = coglet_llm::computer::Planner::with_endpoint(model, llm_endpoint)
+                .map_err(|_| "planner unavailable")?;
             planner
                 .run_while(
                     &key,

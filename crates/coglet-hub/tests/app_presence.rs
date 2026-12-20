@@ -3,6 +3,8 @@ use coglet_hub::{
     app_presence::{AppPresenceBackend, MatchRule, clock},
     face_presence::PresenceBackend,
 };
+#[path = "app_presence/hermetic.rs"]
+mod hermetic;
 use iroh::SecretKey;
 use std::sync::Arc;
 
@@ -435,6 +437,8 @@ async fn domains_opt_into_authoritative_presence_stream() {
             face_coglet: face.clone(),
             openai_scope: "openai.inference".into(),
             model: "gpt-5.4".into(),
+            tts_endpoint: coglet_hub::app_presence::DEFAULT_TTS_ENDPOINT.into(),
+            llm_endpoint: coglet_hub::app_presence::DEFAULT_LLM_ENDPOINT.into(),
         },
         sample,
         None,

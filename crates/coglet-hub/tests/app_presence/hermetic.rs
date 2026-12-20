@@ -1,0 +1,276 @@
+use coglet_hub::app_presence::{DEFAULT_LLM_ENDPOINT, DEFAULT_TTS_ENDPOINT, Settings, socket};
+use coglet_proto::conversation::{self, Conversation, Message, Source, VERSION_V3};
+use iroh::{Endpoint, SecretKey, endpoint::presets};
+use serde_json::{Value, json};
+use std::{os::unix::fs::PermissionsExt, time::Duration};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::{TcpListener, UnixStream},
+    time::timeout,
+};
+
+#[test]
+fn endpoint_defaults_and_host_only_policy() {
+    let settings: Settings = serde_json::from_value(json!({
+        "paired_device": SecretKey::generate().public().to_string(),
+        "face_coglet": format!("coglet:{}", SecretKey::generate().public()),
+    }))
+    .unwrap();
+    assert_eq!(settings.tts_endpoint, DEFAULT_TTS_ENDPOINT);
+    assert_eq!(settings.llm_endpoint, DEFAULT_LLM_ENDPOINT);
+    settings.validate().unwrap();
+    for endpoint in [
+        "http://127.0.0.1:8080/v1/audio/speech",
+        "http://[::1]:65535/v1/chat/completions",
+        "http://127.0.0.1:1",
+    ] {
+        let mut s = settings.clone();
+        s.tts_endpoint = endpoint.into();
+        s.llm_endpoint = endpoint.into();
+        s.validate().unwrap();
+    }
+    let mut invalid = vec![
+        "http://evil.example:8080/v1/".to_owned(),
+        "https://evil.example/v1/".to_owned(),
+        "http://127.0.0.1.evil.example:8080/v1/".to_owned(),
+        "http://localhost:8080/v1/".to_owned(),
+        "http://127.0.0.1:8080/v1/?q=1".to_owned(),
+        "http://127.0.0.1:8080/v1/#fragment".to_owned(),
+        "http://user@127.0.0.1:8080/v1/".to_owned(),
+        "http://127.0.0.1:8080@evil.example/v1/".to_owned(),
+        "http://127.0.0.1:8080/v1/@evil.example".to_owned(),
+        "http://127.0.0.1:0/".to_owned(),
+        "http://[::1]:65536/".to_owned(),
+        "http://127.0.0.1:/".to_owned(),
+        "http://127.0.0.1:8080/v1/ bad".to_owned(),
+        "http://127.0.0.1:8080/v1/\t".to_owned(),
+        "http://127.0.0.1:8080/v1/\r\n".to_owned(),
+        format!("http://127.0.0.1:8080/{}", "x".repeat(256)),
+    ];
+    // Even other production paths are forbidden; only the exact canonical URL
+    // for that provider is allowed, not an arbitrary HTTPS destination.
+    invalid.push("https://api.openai.com/v1/other".into());
+    for endpoint in invalid {
+        for tts in [true, false] {
+            let mut s = settings.clone();
+            if tts {
+                s.tts_endpoint = endpoint.clone();
+            } else {
+                s.llm_endpoint = endpoint.clone();
+            }
+            assert!(s.validate().is_err(), "accepted {endpoint}");
+        }
+    }
+}
+
+// A small HTTP fixture, not a provider SDK mock: consume and inspect the real
+// requests made by the serve subprocess. Every accept/read is deadline-bounded.
+async fn request(listener: &TcpListener, path: &str) -> (tokio::net::TcpStream, Value) {
+    timeout(Duration::from_secs(15), async {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut raw = Vec::new();
+        loop {
+            raw.push(stream.read_u8().await.unwrap());
+            if raw.ends_with(b"\r\n\r\n") {
+                break;
+            }
+            assert!(raw.len() < 8192);
+        }
+        let header = String::from_utf8(raw).unwrap();
+        assert!(header.starts_with(&format!("POST {path} HTTP/1.1\r\n")));
+        assert!(
+            header
+                .to_lowercase()
+                .contains("authorization: bearer hermetic-fixture-key\r\n")
+        );
+        let len: usize = header
+            .lines()
+            .find_map(|line| {
+                line.to_lowercase()
+                    .strip_prefix("content-length: ")
+                    .map(str::to_owned)
+            })
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!(len < 65536);
+        let mut body = vec![0; len];
+        stream.read_exact(&mut body).await.unwrap();
+        (stream, serde_json::from_slice(&body).unwrap())
+    })
+    .await
+    .unwrap()
+}
+async fn response(mut stream: tokio::net::TcpStream, content_type: &str, body: &[u8]) {
+    stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).as_bytes()).await.unwrap();
+    stream.write_all(body).await.unwrap();
+    stream.shutdown().await.unwrap();
+}
+
+struct Child(std::process::Child);
+impl Drop for Child {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn serve_subprocess_computer_turn_uses_loopback_llm_and_pcm() {
+    timeout(Duration::from_secs(45), async {
+        let llm = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let tts = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let llm_endpoint = format!("http://{}/v1/chat/completions", llm.local_addr().unwrap());
+        let tts_endpoint = format!("http://{}/v1/audio/speech", tts.local_addr().unwrap());
+        let llm_task = tokio::spawn(async move {
+            for tool in [true, false, true, false] {
+                let (stream, req) = request(&llm, "/v1/chat/completions").await;
+                assert_eq!(req["model"], "hermetic-planner");
+                let message = if tool {
+                    assert!(req["tools"].as_array().unwrap().iter().any(|t| t["function"]["name"] == "overlay_card"));
+                    assert!(req["messages"].as_array().unwrap().iter().any(|m| m["content"] == "Show a card"));
+                    json!({"role":"assistant","content":null,"tool_calls":[{
+                        "id":"call-card","type":"function","function":{
+                            "name":"overlay_card","arguments":"{\"text\":\"Hello\"}"
+                        }
+                    }]})
+                } else {
+                    let result = req["messages"].as_array().unwrap().iter().find(|m| m["role"] == "tool").unwrap();
+                    let grounded: Value = serde_json::from_str(result["content"].as_str().unwrap()).unwrap();
+                    assert_eq!(grounded, json!({"displayed":true,"card_id":"fixture-card"}));
+                    json!({"role":"assistant","content":"Displayed fixture-card."})
+                };
+                response(stream, "application/json", json!({"choices":[{"message":message}]}).to_string().as_bytes()).await;
+            }
+        });
+        let pcm: Vec<u8> = (0..6000i16).flat_map(|sample| sample.to_le_bytes()).collect();
+        let expected_pcm = pcm.clone();
+        let tts_task = tokio::spawn(async move {
+            let (stream, req) = request(&tts, "/v1/audio/speech").await;
+            assert_eq!(req["input"], "Displayed fixture-card.");
+            assert_eq!(req["response_format"], "pcm");
+            response(stream, "audio/pcm", &pcm).await;
+            // A second turn verifies the existing text fallback when TTS is
+            // unavailable, still without consulting an external provider.
+            let (mut stream, req) = request(&tts, "/v1/audio/speech").await;
+            assert_eq!(req["input"], "Displayed fixture-card.");
+            stream.write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await.unwrap();
+            stream.shutdown().await.unwrap();
+        });
+        let device = Endpoint::builder(presets::Minimal)
+            .clear_ip_transports()
+            .bind_addr("127.0.0.1:0".parse::<std::net::SocketAddr>().unwrap()).unwrap()
+            .bind().await.unwrap();
+        // Relative paths avoid Unix socket length limits in deep worktrees.
+        let root = tempfile::Builder::new().prefix("hermetic-").tempdir_in(".").unwrap();
+        let root_path = std::path::Path::new(root.path().file_name().unwrap());
+        let config = root_path.join("config.json");
+        std::fs::write(&config, json!({
+            "bind_loopback":true,
+            "app_presence":{
+                "paired_device":device.id().to_string(),
+                "face_coglet":format!("coglet:{}", SecretKey::generate().public()),
+                "model":"hermetic-planner", "tts_endpoint":tts_endpoint, "llm_endpoint":llm_endpoint
+            }
+        }).to_string()).unwrap();
+        std::fs::set_permissions(&config, std::fs::Permissions::from_mode(0o600)).unwrap();
+        use std::os::{fd::AsRawFd, unix::process::CommandExt};
+        let (mut producer, consumer) = std::os::unix::net::UnixStream::pair().unwrap();
+        std::io::Write::write_all(&mut producer, b"hermetic-fixture-key").unwrap();
+        drop(producer);
+        let inherited = consumer.as_raw_fd();
+        let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_coglet-hub"));
+        cmd.args(["serve", root_path.to_str().unwrap(), config.to_str().unwrap(), "--secret-fd", "198"])
+            // Empty private PATH prevents consulting the host's real token broker;
+            // this test must use only the explicitly inherited fixture secret.
+            .env("PATH", root_path)
+            .env_remove("OPENAI_API_KEY")
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::inherit());
+        // SAFETY: only async-signal-safe dup2 is called before exec; the parent
+        // owns consumer until spawn returns. 198 is private to the child.
+        unsafe { cmd.pre_exec(move || {
+            if libc::dup2(inherited, 198) < 0 { return Err(std::io::Error::last_os_error()); }
+            Ok(())
+        }); }
+        let mut child = Child(cmd.spawn().unwrap());
+        drop(consumer);
+        let stdout = child.0.stdout.take().unwrap();
+        let ready: Value = tokio::task::spawn_blocking(move || {
+            use std::io::BufRead;
+            let line = std::io::BufReader::new(stdout).lines().next().expect("serve exited before ready").unwrap();
+            serde_json::from_str(&line).unwrap()
+        }).await.unwrap();
+        let hub = ready["hub"].as_str().unwrap().parse().unwrap();
+        let addr = iroh::EndpointAddr::from_parts(hub, ready["direct_addresses"].as_array().unwrap().iter().map(|v| iroh::TransportAddr::Ip(v.as_str().unwrap().parse().unwrap())));
+        let mut computer = UnixStream::connect(root_path.join("domains.sock")).await.unwrap();
+        socket::write(&mut computer, &json!({
+            "kind":"register","domain":"computer","device":ready["hub"],"match_rules":[],
+            "catalog":[{"name":"overlay.card","parameters":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}}]
+        })).await.unwrap();
+        assert_eq!(socket::read(&mut computer).await.unwrap(), json!({"kind":"registered","domain":"computer"}));
+        let mut c = Conversation::connect_offering(&device, addr, &[VERSION_V3]).await.unwrap();
+        assert_eq!(c.version, VERSION_V3);
+        for (turn, source, expect_audio) in [
+            ("hermetic-voice", Source::Voice, true),
+            ("hermetic-text", Source::Text, false),
+        ] {
+        conversation::write(&mut c.send, &Message::ConversationTurn {
+            text:"Show a card".into(), turn_id:turn.into(), source, focus_seq:None
+        }).await.unwrap();
+        let call = socket::read(&mut computer).await.unwrap();
+        assert_eq!(call["kind"], "tool_call");
+        assert_eq!(call["capability"], "overlay.card");
+        assert_eq!(call["arguments"], json!({"text":"Hello"}));
+        socket::write(&mut computer, &json!({"kind":"tool_result","id":call["id"],"result":{"displayed":true,"card_id":"fixture-card"}})).await.unwrap();
+        let mut audio = Vec::new();
+        let mut seq_expected = 0;
+        let mut final_audio_seen = false;
+        let mut text_seen = false;
+        loop {
+            match c.next().await.unwrap() {
+                Message::PresenceUpdate {..} => {},
+                Message::SpeechAudio {turn_id, chunk, seq, pcm, final_audio, final_chunk} => {
+                    assert!(expect_audio);
+                    assert_eq!(turn_id, turn);
+                    assert_eq!(chunk, 0);
+                    assert_eq!(seq, seq_expected);
+                    seq_expected += 1;
+                    assert!(!final_audio_seen);
+                    audio.extend(conversation::decode_base64(&pcm).unwrap());
+                    final_audio_seen = final_audio;
+                    if final_audio { assert!(final_chunk); }
+                },
+                Message::SpeechReply {turn_id, text, chunk, final_chunk} => {
+                    assert!(!expect_audio);
+                    assert!(!text_seen);
+                    assert_eq!(turn_id, turn);
+                    assert_eq!(text, "Displayed fixture-card.");
+                    assert_eq!(chunk, 0);
+                    assert!(final_chunk);
+                    text_seen = true;
+                },
+                Message::TurnDone {turn_id} => {
+                    assert_eq!(turn_id, turn);
+                    break;
+                },
+                other => panic!("unexpected turn response {other:?}"),
+            }
+        }
+        if expect_audio {
+            assert!(seq_expected >= 3, "PCM must span multiple wire frames");
+            assert!(final_audio_seen);
+            assert_eq!(audio, expected_pcm);
+        } else {
+            assert!(text_seen);
+            assert!(audio.is_empty());
+        }
+        }
+        llm_task.await.unwrap();
+        tts_task.await.unwrap();
+        c.connection.close(0u32.into(), b"done");
+        drop(computer);
+        device.close().await;
+        drop(child);
+    }).await.expect("hermetic serve turn timed out");
+}

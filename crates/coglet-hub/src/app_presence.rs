@@ -21,6 +21,37 @@ pub struct Settings {
     pub openai_scope: String,
     #[serde(default = "default_model")]
     pub model: String,
+    #[serde(default = "default_tts_endpoint")]
+    pub tts_endpoint: String,
+    #[serde(default = "default_llm_endpoint")]
+    pub llm_endpoint: String,
+}
+pub const DEFAULT_TTS_ENDPOINT: &str = "https://api.openai.com/v1/audio/speech";
+pub const DEFAULT_LLM_ENDPOINT: &str = "https://api.openai.com/v1/chat/completions";
+fn default_tts_endpoint() -> String {
+    DEFAULT_TTS_ENDPOINT.into()
+}
+fn default_llm_endpoint() -> String {
+    DEFAULT_LLM_ENDPOINT.into()
+}
+fn valid_endpoint(raw: &str, canonical: &str) -> bool {
+    if raw == canonical {
+        return true;
+    }
+    let Some(rest) = raw
+        .strip_prefix("http://127.0.0.1:")
+        .or_else(|| raw.strip_prefix("http://[::1]:"))
+    else {
+        return false;
+    };
+    let (port, path) = match rest.split_once('/') {
+        Some((port, tail)) => (port, tail),
+        None => (rest, ""),
+    };
+    raw.len() <= 256
+        && !port.is_empty()
+        && port.parse::<u16>().is_ok_and(|p| p > 0)
+        && !path.contains(['?', '#', '@', ' ', '\t', '\r', '\n'])
 }
 fn default_scope() -> String {
     "openai.inference".into()
@@ -45,6 +76,8 @@ impl Settings {
             )
             || self.model.is_empty()
             || self.model.len() > 128
+            || !valid_endpoint(&self.tts_endpoint, DEFAULT_TTS_ENDPOINT)
+            || !valid_endpoint(&self.llm_endpoint, DEFAULT_LLM_ENDPOINT)
         {
             return Err(crate::Error::Invalid);
         }
