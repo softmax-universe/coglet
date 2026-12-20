@@ -237,8 +237,11 @@ private final class GraphLifetime: @unchecked Sendable {
         try AudioDevices.select(configuration.inputUID, input: true, engine: engine)
         try AudioDevices.select(configuration.outputUID, input: false, engine: engine)
         let input = engine.inputNode
-        try input.setVoiceProcessingEnabled(configuration.echoCancellation)
-        if configuration.echoCancellation && (!input.isVoiceProcessingEnabled || !engine.outputNode.isVoiceProcessingEnabled) {
+        usedBluetooth = try AudioDevices.usesBluetooth(
+            inputUID: configuration.inputUID, outputUID: configuration.outputUID)
+        let useAEC = configuration.echoCancellation && !usedBluetooth
+        try input.setVoiceProcessingEnabled(useAEC)
+        if useAEC && (!input.isVoiceProcessingEnabled || !engine.outputNode.isVoiceProcessingEnabled) {
             throw FaceAudioError.aecUnavailable
         }
         let deviceFormat = input.outputFormat(forBus: 0)
@@ -249,9 +252,10 @@ private final class GraphLifetime: @unchecked Sendable {
         let source = AVAudioSourceNode(format: speechFormat, renderBlock: AudioCallbacks.render(playback: playback))
         engine.attach(source)
         engine.connect(source, to: engine.mainMixerNode, format: speechFormat)
-        if configuration.echoCancellation {
-            engine.connect(engine.mainMixerNode, to: engine.outputNode, format: deviceFormat)
-            guard deviceFormat == engine.outputNode.inputFormat(forBus: 0) else { throw FaceAudioError.aecUnavailable }
+        if useAEC {
+            let outputFormat = engine.outputNode.outputFormat(forBus: 0)
+            engine.connect(engine.mainMixerNode, to: engine.outputNode, format: outputFormat)
+            guard outputFormat == engine.outputNode.inputFormat(forBus: 0) else { throw FaceAudioError.aecUnavailable }
         }
         input.installTap(onBus: 0, bufferSize: 1024, format: deviceFormat, block: tap)
         lifetime.tapped = true
@@ -264,7 +268,10 @@ private final class GraphLifetime: @unchecked Sendable {
         started = true
     }
     private var started = false
-    var canResume: Bool { started && lifetime.tapped }
+    private var usedBluetooth = false
+    // Pausing HFP releases its SCO link back to A2DP. Starting that paused graph
+    // again can run without tap callbacks, so the next press must rebuild it.
+    var canResume: Bool { started && lifetime.tapped && !usedBluetooth }
     func pause() { engine.pause() }
     func resume() throws { try engine.start() }
     func stop() { started = false; lifetime.stop() }

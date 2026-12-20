@@ -200,7 +200,7 @@ import Dispatch
     var starts = 0, pauses = 0, resumes = 0, stops = 0
     var micOpen = false
     var capture: PCMQueue?
-    var canResume: Bool { true }
+    var canResume = true
     func start(configuration: AudioConfiguration, capture: PCMQueue, playback: PCMQueue,
                changed: @escaping @MainActor @Sendable () -> Void) throws {
         starts += 1; micOpen = true; self.capture = capture
@@ -224,6 +224,25 @@ import Dispatch
     #expect(kit.graphGeneration > generation && kit.isRunning)
     kit.stopCapture(); kit.releaseParkedGraph()
     #expect(engine.stops == 1 && !kit.hasParkedGraph)
+}
+
+@Test @MainActor func nonResumableCaptureRebuildsGraphOnNextPress() throws {
+    var graphs: [ResumableEngine] = []
+    let kit = FaceAudioKit(factory: {
+        let engine = ResumableEngine()
+        engine.canResume = false // Bluetooth HFP cannot retain SCO across pause.
+        graphs.append(engine)
+        return engine
+    }, permission: { true })
+    try kit.startCapture()
+    kit.stopCapture()
+    #expect(!kit.hasParkedGraph)
+    #expect(graphs[0].stops == 1 && graphs[0].pauses == 0 && !graphs[0].micOpen)
+    try kit.startCapture()
+    #expect(graphs.count == 2 && kit.isRunning)
+    #expect(graphs[0].resumes == 0)
+    #expect(graphs[1].starts == 1 && graphs[1].resumes == 0 && graphs[1].micOpen)
+    kit.stopCapture()
 }
 
 @Test @MainActor func captureWriteNotifiesObserverWithoutPolling() async throws {

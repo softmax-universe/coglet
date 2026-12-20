@@ -67,9 +67,15 @@ extension FaceAudioKit: CapturePCMSource {}
     }
     func poll() {
         guard let generation else { return }
-        // A graph rebuild can switch devices or drop samples: cancel rather than
-        // silently stitch a different microphone into the same utterance.
-        guard source.isRunning, !source.captureFailed, source.graphGeneration == generation else {
+        // Initial route/codec negotiation (notably Bluetooth HFP) can rebuild
+        // the graph before any PCM arrives. No utterance has been buffered yet.
+        if sampleCount == 0, source.isRunning, !source.captureFailed,
+           source.graphGeneration != generation {
+            self.generation = source.graphGeneration
+        }
+        // Once PCM is buffered, a rebuild can switch devices or drop samples:
+        // cancel rather than stitch a different microphone into the utterance.
+        guard source.isRunning, !source.captureFailed, source.graphGeneration == self.generation else {
             captureFailed = true; source.stopCapture(); self.generation = nil
             poller?.cancel(); poller = nil; source.observeCapture(nil); captured = []; return
         }
