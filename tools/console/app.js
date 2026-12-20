@@ -273,10 +273,7 @@ function followLive(){
       const d=parseTopology(JSON.stringify(snapshot.topology));
       if(liveSession!==snapshot.session){clear();seenEvents.clear();activity.clear();liveSession=snapshot.session;}
       const now=performance.now();
-      for(const e of snapshot.events){const key=JSON.stringify([e.source,e.target,e.seq,e.correlation_id]);if(!seenEvents.has(key)){seenEvents.add(key);activity.set(e.source+'|'+e.target,now);}}
-      while(seenEvents.size>2048)seenEvents.delete(seenEvents.values().next().value);
-      for(const [key,at] of activity)if(now-at>1800)activity.delete(key);
-      for(const e of d.edges)e.flow=now-(activity.get(e.source+'|'+e.target)??-Infinity)<1800?'active':'idle';
+      applyActivity(d.edges,snapshot.events,seenEvents,activity,now);
       const provenance=`LIVE · router ${snapshot.hub.slice(0,12)} · published ${snapshot.published_at} · presence ${snapshot.presence_revision??'unknown'}`;
       const same=data && data.nodes.map(n=>n.id).join('|')===d.nodes.map(n=>n.id).join('|');
       // Do not replace canonical node objects underneath an active gesture.
