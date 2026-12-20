@@ -1,11 +1,10 @@
 """Project an explicit private router export; never open router databases/WALs."""
-import json
 import os
 import re
 import stat
 import time
 from pathlib import Path
-from schema import parse, strict
+from schema import strict, validate
 
 LIMIT = 2 * 1024 * 1024
 ID = re.compile(r'[0-9a-f]{64}')
@@ -29,14 +28,12 @@ class LiveExport:
         value = strict(raw)
         if not isinstance(value, dict):
             raise ValueError('Export must be an object')
-        now = time.time()
-        if value.get('version') != 1 or type(value.get('published_at')) is not int or not -2 <= now-value['published_at'] <= 8:
+        if value.get('version') != 1 or type(value.get('published_at')) is not int or not -2 <= time.time()-value['published_at'] <= 8:
             raise ValueError('Live export stale or invalid')
         if 'error' in value:
             raise ValueError('Router metadata unavailable')
         result = self.project(value)
-        # The existing offline schema remains the renderer's contract.
-        parse(json.dumps(result['topology'], separators=(',', ':')).encode())
+        validate(result['topology'])  # the offline schema remains the renderer's contract
         return result
 
     def project(self, value):
@@ -60,10 +57,11 @@ class LiveExport:
                 nodes.extend([dict(id=device,kind='device',label=device[:12],children=[runtime],position=dict(x=30+210*(devices[device]%3),y=45+130*(devices[device]//3))),dict(id=runtime,kind='runtime',label='Runtime '+device[:8],children=[],position=dict(x=35,y=60))])
             host = next(n for n in nodes if n['id']==runtime)
             host['children'].append(coglet)
-            logs = 'Not requested: use Read log tail (explicit authorized observation)'
             state = target.get('status')
-            lifecycle = state.get('state') if isinstance(state,dict) else None
-            nodes.append(dict(id=coglet,kind='coglet',label=coglet[7:19],children=[],position=dict(x=30+210*((len(host['children'])-1)%3),y=45+130*((len(host['children'])-1)//3)),status=lifecycle if lifecycle in ('running','stopped') else 'unknown',connection='connected' if target['connected'] else 'disconnected',state=state if isinstance(state,dict) else 'unknown: fresh health not available',logs=logs,metrics={}))
+            state = state if isinstance(state,dict) else None
+            lifecycle = state.get('state') if state else None
+            slot = len(host['children'])-1
+            nodes.append(dict(id=coglet,kind='coglet',label=coglet[7:19],children=[],position=dict(x=30+210*(slot%3),y=45+130*(slot//3)),status=lifecycle if lifecycle in ('running','stopped') else 'unknown',connection='connected' if target['connected'] else 'disconnected',state=state or 'unknown: fresh health not available',logs='Not requested: use Read log tail (explicit authorized observation)',metrics={}))
             observed = target.get('events')
             if not isinstance(observed,list) or len(observed)>64:
                 raise ValueError('Invalid event bound')
@@ -78,10 +76,9 @@ class LiveExport:
         p = value.get('presence')
         if isinstance(p,dict) and p.get('cogent')=='hub:'+hub and p.get('attention') in seen and isinstance(p.get('present'),list) and set(p['present']) <= seen:
             presence = dict(known=True,attention=p['attention'],present=p['present'],limit=p['limit'])
-        edges = []
         identities = {n['id'] for n in nodes}
-        for source,target in sorted({(e['source'],e['target']) for e in events if e['source'] in identities}):
-            edges.append(dict(id='flow-'+str(len(edges)),source=source,target=target,flow='idle',label='Observed router delivery'))
+        edges = [dict(id=f'flow-{i}',source=s,target=t,flow='idle',label='Observed router delivery')
+                 for i,(s,t) in enumerate(sorted({(e['source'],e['target']) for e in events if e['source'] in identities}))]
         traffic = [n['id'] for n in nodes if n['kind'] in ('surface','coglet')]
         nodes.append(dict(id='traffic',kind='assembly',label='Observed traffic',children=traffic,position=dict(x=30,y=320)))
         nodes[0]['children'].append('traffic')
