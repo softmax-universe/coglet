@@ -16,9 +16,10 @@
 //! setup/catalog and fed the same calls reach byte-identical committed state.
 use super::*;
 
-/// One action the host must carry out. The `envelope` is the exact `action`
-/// object retained in the WAL before it is returned, so a retry after a crash
-/// returns identical bytes instead of re-translating.
+/// One action the host must carry out. `action` is the exact ABI action object
+/// retained in the WAL (inside the dispatch envelope) before it is returned.
+/// There is no automatic redispatch: an already-retained id is never returned
+/// again, so the host must reconcile an unfinished action by id.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HostedDispatch {
     pub id: String,
