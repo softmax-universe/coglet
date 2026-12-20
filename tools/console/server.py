@@ -96,6 +96,9 @@ def make_server(topology, port=8765, allow_hosts=(), live_export=None, coglet_cl
                 return self.respond(400,b'Bounded request required','text/plain')
             if not tail_slot.acquire(blocking=False):
                 return self.respond(429,b'Log inspection already active','text/plain')
+            # Release the slot before writing the response: otherwise a client that
+            # has read this response can send its next request before the handler
+            # thread reaches its release, and spuriously gets 429.
             try:
                 self.connection.settimeout(5)
                 request = strict(self.rfile.read(int(lengths[0])))
@@ -115,11 +118,12 @@ def make_server(topology, port=8765, allow_hosts=(), live_export=None, coglet_cl
                 if current['session']!=snapshot['session'] or not any(n['id']==target for n in current['topology']['nodes']):
                     raise ValueError('Live source changed during log inspection')
                 result.update(target=target,session=snapshot['session'])
-                return self.respond(200,json.dumps(result).encode(),'application/json')
+                code,payload,mime=200,json.dumps(result).encode(),'application/json'
             except (OSError,ValueError,TypeError,KeyError,StopIteration,RecursionError,subprocess.TimeoutExpired):
-                return self.respond(503,b'{"error":"Log tail unavailable or not disclosed"}','application/json')
+                code,payload,mime=503,b'{"error":"Log tail unavailable or not disclosed"}','application/json'
             finally:
                 tail_slot.release()
+            return self.respond(code,payload,mime)
 
         def respond(self, code, content, mime):
             self.send_response(code)
