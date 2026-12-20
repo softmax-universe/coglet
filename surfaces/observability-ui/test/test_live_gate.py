@@ -21,7 +21,7 @@ BOOT = """async () => {
   const hex = (p) => p.repeat(32);
   const C = { run: `coglet:${hex('c1')}`, fault: `coglet:${hex('c2')}`, pause: `coglet:${hex('c3')}`, none: `coglet:${hex('c4')}` };
   const exportAt = (session = hex('ee')) => ({
-    version: 1, published_at: %(now)s, session, hub: hex('aa'),
+    version: 1, published_at: __NOW__, session, hub: hex('aa'),
     process: { cpu_pct: 12.5, rss_bytes: 150 * 1024 * 1024 }, presence: null,
     targets: [
       { coglet: C.run, device: hex('b1'), connected: true, status: { state: 'running', step: '7', pending: 0 },
