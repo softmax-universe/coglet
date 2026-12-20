@@ -1,0 +1,364 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createDemoSnapshot } from '../demo-fixture.mjs';
+
+// ---------------------------------------------------------------------------
+// Topbar wiring tests for index.mjs (stream pills, Load/Pure lens, Live/Paused,
+// Find, Fit, zoom readout). The DOM stub below is copied from lifecycle.test.mjs
+// (that file is intentionally left untouched).
+//
+// Observability notes:
+//  * getActiveStreams() lives on the internal canvas and is not exposed by the
+//    public UI handle, and wrapping createCanvas is not allowed. Stream state is
+//    therefore asserted through the real canvas's observable effect: the
+//    `wire-hidden` class that applyFlowFilter() puts on `.wire-base` paths.
+//  * setLoadLens() toggles `style.display` on the load-bar <g> groups (the ones
+//    containing the "tok/m" summary text); that is asserted directly.
+//  * Fit has no observable output through the stub beyond not throwing (the
+//    camera is internal and animation uses a stubbed requestAnimationFrame).
+// ---------------------------------------------------------------------------
+
+class StubEvent {
+  constructor(type, init = {}) {
+    this.type = type;
+    this.defaultPrevented = false;
+    this.target = null;
+    Object.assign(this, init);
+  }
+  preventDefault() { this.defaultPrevented = true; }
+  stopPropagation() {}
+}
+
+class StubClassList {
+  constructor(owner) { this.owner = owner; }
+  _set() { return new Set(this.owner.className.split(/\s+/).filter(Boolean)); }
+  _write(set) { this.owner.className = [...set].join(' '); }
+  add(...names) { const s = this._set(); names.forEach(n => s.add(n)); this._write(s); }
+  remove(...names) { const s = this._set(); names.forEach(n => s.delete(n)); this._write(s); }
+  contains(name) { return this._set().has(name); }
+  toggle(name, force) {
+    const s = this._set();
+    const on = force === undefined ? !s.has(name) : !!force;
+    if (on) s.add(name); else s.delete(name);
+    this._write(s);
+    return on;
+  }
+}
+
+class StubNode {
+  constructor() { this.parentNode = null; this.childNodes = []; }
+  get firstChild() { return this.childNodes[0] ?? null; }
+  get children() { return this.childNodes.filter(c => c instanceof StubElement); }
+  get childElementCount() { return this.children.length; }
+  append(...items) {
+    for (const item of items) {
+      const node = typeof item === 'string' ? new StubText(item) : item;
+      node.remove?.();
+      node.parentNode = this;
+      this.childNodes.push(node);
+    }
+  }
+  appendChild(node) { this.append(node); return node; }
+  replaceChildren(...items) {
+    for (const c of this.childNodes) c.parentNode = null;
+    this.childNodes = [];
+    this.append(...items);
+  }
+  remove() {
+    if (!this.parentNode) return;
+    const siblings = this.parentNode.childNodes;
+    const i = siblings.indexOf(this);
+    if (i >= 0) siblings.splice(i, 1);
+    this.parentNode = null;
+  }
+}
+
+class StubText extends StubNode {
+  constructor(text) { super(); this.data = String(text); }
+  get textContent() { return this.data; }
+  set textContent(v) { this.data = String(v); }
+}
+
+class StubElement extends StubNode {
+  constructor(tag, ns = null) {
+    super();
+    this.tagName = tag.toUpperCase();
+    this.localName = tag;
+    this.namespaceURI = ns;
+    this.attrs = new Map();
+    this.listeners = new Map();
+    this.style = {};
+    this.dataset = {};
+    this.className = '';
+    this.classList = new StubClassList(this);
+    this.hidden = false;
+    this.id = '';
+    this.open = false;
+  }
+  get textContent() { return this.childNodes.map(c => c.textContent).join(''); }
+  set textContent(v) { this.replaceChildren(String(v)); }
+  setAttribute(k, v) {
+    const s = String(v);
+    this.attrs.set(k, s);
+    if (k === 'class') this.className = s;
+    else if (k === 'id') this.id = s;
+    else if (k === 'hidden') this.hidden = true;
+  }
+  getAttribute(k) { return this.attrs.has(k) ? this.attrs.get(k) : null; }
+  hasPointerCapture() { return false; }
+  setPointerCapture() {}
+  releasePointerCapture() {}
+  getBoundingClientRect() { return { left: 0, top: 0, right: 1200, bottom: 800, width: 1200, height: 800 }; }
+  addEventListener(type, fn) {
+    if (!this.listeners.has(type)) this.listeners.set(type, []);
+    this.listeners.get(type).push(fn);
+  }
+  removeEventListener(type, fn) {
+    const list = this.listeners.get(type) || [];
+    const i = list.indexOf(fn);
+    if (i >= 0) list.splice(i, 1);
+  }
+  dispatchEvent(ev) {
+    ev.target ??= this;
+    for (const fn of [...(this.listeners.get(ev.type) || [])]) fn(ev);
+    return !ev.defaultPrevented;
+  }
+  click() { this.dispatchEvent(new StubEvent('click')); }
+  focus() {}
+  showModal() { this.open = true; }
+  close() { this.open = false; }
+  closest(sel) {
+    for (let n = this; n instanceof StubElement; n = n.parentNode) if (n._matches(sel)) return n;
+    return null;
+  }
+  _matches(sel) {
+    const attr = /^\[data-([a-z-]+)="([^"]*)"\]$/.exec(sel);
+    if (attr) {
+      const key = attr[1].replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+      return this.dataset[key] === attr[2];
+    }
+    if (sel.startsWith('.')) return this.classList.contains(sel.slice(1));
+    return this.localName === sel.toLowerCase();
+  }
+  querySelectorAll(sel) {
+    const out = [];
+    const walk = (n) => {
+      for (const c of n.children) { if (c._matches(sel)) out.push(c); walk(c); }
+    };
+    walk(this);
+    return out;
+  }
+  querySelector(sel) { return this.querySelectorAll(sel)[0] ?? null; }
+}
+
+// `instanceof HTMLInputElement` is used by index.mjs's keydown handler.
+class StubInputElement extends StubElement {
+  constructor() { super('input'); this.value = ''; }
+}
+class StubTextAreaElement extends StubElement {
+  constructor() { super('textarea'); this.value = ''; }
+}
+
+function installDom() {
+  const windowListeners = new Map();
+  const win = {
+    addEventListener(type, fn) {
+      if (!windowListeners.has(type)) windowListeners.set(type, new Set());
+      windowListeners.get(type).add(fn);
+    },
+    removeEventListener(type, fn) { windowListeners.get(type)?.delete(fn); },
+    listenerCount: (type) => windowListeners.get(type)?.size ?? 0,
+    fire(type, ev) { for (const fn of [...(windowListeners.get(type) || [])]) fn(ev); },
+  };
+  const doc = {
+    createElement(tag) {
+      if (tag === 'input') return new StubInputElement();
+      if (tag === 'textarea') return new StubTextAreaElement();
+      return new StubElement(tag);
+    },
+    createElementNS: (ns, tag) => new StubElement(tag, ns),
+    createTextNode: (t) => new StubText(t),
+  };
+  const saved = {};
+  const globals = {
+    window: win,
+    document: doc,
+    HTMLInputElement: StubInputElement,
+    HTMLTextAreaElement: StubTextAreaElement,
+    requestAnimationFrame: () => 1,
+    cancelAnimationFrame: () => {},
+  };
+  for (const [k, v] of Object.entries(globals)) {
+    saved[k] = Object.getOwnPropertyDescriptor(globalThis, k);
+    Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
+  }
+  return {
+    win,
+    container: new StubElement('div'),
+    restore() {
+      for (const [k, d] of Object.entries(saved)) {
+        if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k];
+      }
+    },
+  };
+}
+
+// Import after the stub is installed lazily per-test; modules only touch the
+// DOM globals inside createObservabilityUI(), so a static import is safe.
+const { createObservabilityUI } = await import('../index.mjs');
+
+function mount(options) {
+  const env = installDom();
+  const ui = createObservabilityUI(env.container, options);
+  const rootEl = env.container.children[0];
+  return { ...env, ui, rootEl };
+}
+
+
+
+function withUi(fn) {
+  return () => {
+    const env = mount();
+    try { fn(env); } finally { env.ui.destroy(); env.restore(); }
+  };
+}
+
+const all = (root, pred) => {
+  const out = [];
+  const walk = (n) => { for (const c of n.children) { if (pred(c)) out.push(c); walk(c); } };
+  walk(root);
+  return out;
+};
+const streamBtn = (rootEl, key) => all(rootEl, n => n.localName === 'button' && n.dataset.stream === key)[0];
+const textBtn = (rootEl, text) => all(rootEl, n => n.localName === 'button' && n.textContent === text)[0];
+const btnStartingWith = (rootEl, prefix) => all(rootEl, n => n.localName === 'button' && n.textContent.startsWith(prefix))[0];
+const wiresOfStream = (rootEl, model, stream) => {
+  const ids = new Set(model.edges.filter(e => e.stream === stream).map(e => e.id));
+  return all(rootEl, n => n.classList.contains('wire-base') && ids.has(n.dataset.edgeId));
+};
+// setLoadLens() sets style.display on the load-bar <g> groups registered in
+// canvas refs.loadBars. They are untagged, so identify them structurally as
+// <g>s with no nested <g> that hold either the "tok/m" summary text or a
+// bar-track rect (the three drawNode variants). Wrapper groups that merely
+// contain a registered bar are excluded by the no-nested-<g> rule.
+const loadBarGroups = (rootEl) => all(rootEl, n => n.localName === 'g'
+  && !n.children.some(c => c.localName === 'g')
+  && n.children.some(c =>
+    (c.localName === 'text' && /tok\/m/.test(c.textContent))
+    || (c.localName === 'rect' && c.getAttribute('fill') === 'var(--bar-track)')));
+const searchDialog = (rootEl) => all(rootEl, n => n.localName === 'dialog')[0]
+  ?? null;
+
+test('stream pills: order, group label, initial active set, and click toggling', withUi(({ ui, rootEl }) => {
+  const group = all(rootEl, n => n.getAttribute('aria-label') === 'Visible flow streams')[0];
+  assert.ok(group, 'stream group exists');
+  assert.equal(group.getAttribute('role'), 'group');
+  const btns = group.children.filter(c => c.localName === 'button');
+  assert.deepEqual(btns.map(b => b.dataset.stream), ['data', 'policy', 'patches', 'exceptions']);
+  assert.deepEqual(btns.map(b => b.classList.contains('active')), [true, true, true, false]);
+
+  const snapshot = createDemoSnapshot();
+  ui.update(snapshot);
+  // Real canvas effect, observed via wire-hidden on that stream's wires.
+  const exc = () => wiresOfStream(rootEl, modelEdges(snapshot), 'exceptions');
+  const data = () => wiresOfStream(rootEl, modelEdges(snapshot), 'data');
+  assert.ok(exc().length > 0 && data().length > 0, 'fixture has both streams');
+  assert.ok(exc().every(w => w.classList.contains('wire-hidden')), 'exceptions hidden initially');
+  assert.ok(data().every(w => !w.classList.contains('wire-hidden')), 'data visible initially');
+
+  const excBtn = streamBtn(rootEl, 'exceptions');
+  excBtn.click();
+  assert.ok(excBtn.classList.contains('active'));
+  assert.ok(exc().every(w => !w.classList.contains('wire-hidden')), 'exceptions now visible');
+
+  const dataBtn = streamBtn(rootEl, 'data');
+  dataBtn.click();
+  assert.ok(!dataBtn.classList.contains('active'));
+  assert.ok(data().every(w => w.classList.contains('wire-hidden')), 'data now hidden');
+
+  dataBtn.click();
+  assert.ok(dataBtn.classList.contains('active'));
+  assert.ok(data().every(w => !w.classList.contains('wire-hidden')), 'data visible again');
+  excBtn.click();
+  assert.ok(!excBtn.classList.contains('active'));
+  assert.ok(exc().every(w => w.classList.contains('wire-hidden')));
+}));
+
+// The demo snapshot's edges carry {id, stream}; that is all the helpers need.
+function modelEdges(snapshot) { return { edges: snapshot.edges }; }
+
+test('Load/Pure lens buttons are mutually exclusive and drive load-bar visibility', withUi(({ ui, rootEl }) => {
+  const group = all(rootEl, n => n.getAttribute('aria-label') === 'Load indicator lens')[0];
+  assert.ok(group);
+  const loadBtn = textBtn(group, 'Load');
+  const pureBtn = textBtn(group, 'Pure');
+  assert.ok(loadBtn && pureBtn);
+  assert.ok(loadBtn.classList.contains('active'));
+  assert.ok(!pureBtn.classList.contains('active'));
+
+  ui.update(createDemoSnapshot());
+  const bars = loadBarGroups(rootEl);
+  assert.ok(bars.length > 0, 'fixture renders load bars');
+  assert.ok(bars.every(g => g.style.display === ''), 'load bars shown initially');
+
+  pureBtn.click();
+  assert.ok(pureBtn.classList.contains('active'));
+  assert.ok(!loadBtn.classList.contains('active'));
+  assert.ok(bars.every(g => g.style.display === 'none'), 'Pure hides load bars');
+
+  loadBtn.click();
+  assert.ok(loadBtn.classList.contains('active'));
+  assert.ok(!pureBtn.classList.contains('active'));
+  assert.ok(bars.every(g => g.style.display === ''), 'Load restores load bars');
+}));
+
+test('Live button toggles aria-pressed, label and root .paused class', withUi(({ rootEl }) => {
+  const live = btnStartingWith(rootEl, '\u25c9 Live');
+  assert.ok(live, 'Live button exists');
+  assert.equal(live.getAttribute('aria-pressed'), 'true');
+  assert.equal(live.textContent, '\u25c9 Live');
+  assert.ok(!rootEl.classList.contains('paused'));
+
+  live.click();
+  assert.equal(live.getAttribute('aria-pressed'), 'false');
+  assert.equal(live.textContent, '\u23f8 Paused');
+  assert.ok(rootEl.classList.contains('paused'));
+
+  live.click();
+  assert.equal(live.getAttribute('aria-pressed'), 'true');
+  assert.equal(live.textContent, '\u25c9 Live');
+  assert.ok(!rootEl.classList.contains('paused'));
+}));
+
+test('Find button is a no-op before a model exists and opens search after update()', withUi(({ ui, rootEl }) => {
+  const find = btnStartingWith(rootEl, 'Find');
+  assert.ok(find, 'Find button exists');
+  const dlg = searchDialog(rootEl);
+  assert.ok(dlg, 'search dialog exists in the root');
+  assert.equal(dlg.open, false);
+
+  assert.doesNotThrow(() => find.click());
+  assert.equal(dlg.open, false, 'no dialog before a model is supplied');
+
+  ui.update(createDemoSnapshot());
+  find.click();
+  assert.equal(dlg.open, true, 'search dialog opens once a model is present');
+}));
+
+test('Fit button does not throw before or after update()', withUi(({ ui, rootEl }) => {
+  const fit = btnStartingWith(rootEl, 'Fit');
+  assert.ok(fit, 'Fit button exists');
+  assert.doesNotThrow(() => fit.click());
+  ui.update(createDemoSnapshot());
+  assert.doesNotThrow(() => fit.click());
+  // Camera/animation state is internal to the canvas; nothing further is
+  // observable through the stub (requestAnimationFrame is a no-op).
+}));
+
+test('zoom readout shows a percentage after update()', withUi(({ ui, rootEl }) => {
+  const readout = all(rootEl, n => n.localName === 'output' && n.classList.contains('obs-zoom'))[0];
+  assert.ok(readout, 'zoom readout exists');
+  assert.match(readout.textContent, /^\d+%$/);
+  ui.update(createDemoSnapshot());
+  assert.match(readout.textContent, /^\d+%$/);
+}));
