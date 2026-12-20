@@ -148,7 +148,7 @@ enum ConsoleSnapshotBuilder {
         }
 
         var seenIds = Set<String>()
-        return runtime.coglets.enumerated().map { index, coglet in
+        return coglets.enumerated().map { index, coglet in
             let rawId = coglet.id.trimmingCharacters(in: .whitespacesAndNewlines)
             let baseId = rawId.isEmpty ? "unnamed-\(index)" : rawId
             var nodeId = "coglet.\(baseId)"
