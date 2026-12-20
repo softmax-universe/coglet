@@ -478,9 +478,9 @@ impl PresenceBackend for AppPresenceBackend {
                 if present {
                     l.ring.clear();
                 }
-                if !present {
-                    l.session = l.session.wrapping_add(1);
-                }
+                // Every attachment (including replacement) and detach starts
+                // a fresh conversation, even when watch snapshots coalesce.
+                l.session = l.session.wrapping_add(1);
                 l.face_present = present;
             }
             self.transition(&reason).await

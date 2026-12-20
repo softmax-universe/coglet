@@ -103,7 +103,8 @@ impl Runtime {
                     },
                     event=inbound.recv()=>match event {
                         Some(FaceInbound::ForegroundChanged {seq,app_bundle_id:bundle_id,..})=>{let _=backend.foreground(seq,bundle_id).await;},
-                        Some(FaceInbound::Turn {text,turn_id,focus_seq,..})=>{
+                        Some(FaceInbound::Turn {text,turn_id,focus_seq,generation,..})=>{
+                            if generation != handle.generation() || !handle.is_face_present() { continue; }
                             if turns.len()>=8 || cancellations.contains_key(&turn_id) {let _=handle.fail_turn(&turn_id).await;continue;}
                             let (cancel, mut cancelled) = watch::channel(false);
                             cancellations.insert(turn_id.clone(), cancel);
@@ -129,7 +130,7 @@ impl Runtime {
                                         guard = computer_gate.lock() => Some(guard),
                                     }
                                 } else { None };
-                                if backend.computer_session() != epoch {
+                                if backend.computer_session() != epoch || handle.generation() != generation {
                                     let _=handle.fail_turn(&turn_id).await;
                                     let _=backend.attention_call(&target,&turn_id,true).await;
                                     return turn_id;
@@ -156,7 +157,7 @@ impl Runtime {
                                 };
                                 if let Some((text, reply)) = completed {
                                     let mut history = history.lock().unwrap();
-                                    if backend.computer_session() == epoch && backend.get_snapshot().face_present {
+                                    if backend.computer_session() == epoch && handle.generation() == generation && backend.get_snapshot().face_present {
                                         if history.1.len() == coglet_llm::computer::HISTORY_TURNS { history.1.pop_front(); }
                                         history.1.push_back((coglet_llm::computer::bounded_history_text(&text), coglet_llm::computer::bounded_history_text(&reply)));
                                     }

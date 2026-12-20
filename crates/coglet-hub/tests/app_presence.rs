@@ -77,6 +77,12 @@ async fn rapid_foreground_drains_and_stale_focus_fails_closed() {
     backend.set_face_present(true, "reattach").await.unwrap();
     assert!(published.borrow_and_update().face_present);
     assert_ne!(backend.computer_session(), session);
+    let session = backend.computer_session();
+    backend
+        .set_face_present(true, "replacement connection")
+        .await
+        .unwrap();
+    assert_ne!(backend.computer_session(), session);
 }
 
 // Pause a transition after focus mutates but before SQLite commits. Readers

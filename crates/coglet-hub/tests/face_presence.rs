@@ -294,6 +294,39 @@ async fn reconnect_supersedes_without_clearing_presence() {
 }
 
 #[tokio::test]
+async fn queued_turn_keeps_origin_generation_and_cancelled_reply_cannot_finish() {
+    tokio::time::timeout(Duration::from_secs(15), async {
+        let dir = tempfile::tempdir().unwrap();
+        let (dev, key) = device().await;
+        let mut host = host(dir.path(), key.public(), None).await;
+        let mut inbound = host.take_inbound().unwrap();
+        let handle = host.handle();
+        let mut first = connect(&dev, &host, &conversation::OFFER).await;
+        wait_present(&handle, true).await;
+        let origin = handle.generation();
+        let tid = "33333333-3333-4333-8333-333333333333";
+        conversation::write(&mut first.send, &Message::ConversationTurn {
+            turn_id: tid.into(), text: "old turn".into(), source: Source::Text, focus_seq: None,
+        }).await.unwrap();
+        let queued = inbound.recv().await.unwrap();
+        assert!(matches!(queued, FaceInbound::Turn { generation, .. } if generation == origin));
+        // Superseding without a false presence snapshot must invalidate old queued work.
+        let mut second = connect(&dev, &host, &conversation::OFFER).await;
+        while handle.generation() == origin { tokio::task::yield_now().await; }
+        assert!(matches!(queued, FaceInbound::Turn { generation, .. } if generation != handle.generation()));
+        assert!(handle.speak(tid, "reply", true).await.unwrap());
+        assert!(matches!(second.next().await.unwrap(), Message::SpeechReply { .. }));
+        conversation::write(&mut second.send, &Message::ConversationCancel { turn_id: tid.into() }).await.unwrap();
+        assert!(matches!(inbound.recv().await.unwrap(), FaceInbound::Cancel { .. }));
+        // The reader's flag, not runtime processing of Cancel, decides completion.
+        assert!(!handle.finish_turn(tid).await.unwrap());
+        drop(first);
+        drop(second);
+        host.close().await;
+    }).await.unwrap();
+}
+
+#[tokio::test]
 async fn unpaired_device_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let (_, paired) = device().await;
