@@ -7,8 +7,16 @@ if [ ! -x $T/bin/cargo ]; then (cd /tmp/rb && curl -sSf -o rustup-init https://s
 if [ ! -x $ZIGBIN ]; then uv tool install ziglang >/dev/null 2>&1; fi
 L="$G/lib/ld-linux-x86-64.so.2 --library-path $G/lib:$Z/lib:$S/lib:$T/lib"
 for b in cargo rustc rustdoc; do printf '#!/bin/sh\nexec %s %s/bin/%s "$@"\n' "$L" $T $b > /tmp/w/$b; chmod +x /tmp/w/$b; done
-for m in cc c++; do printf '#!/bin/sh\nargs=""; for a in "$@"; do case "$a" in --target=*) ;; *) args="$args \\"$a\\"";; esac; done\neval exec %s %s -target x86_64-linux-gnu -Wl,--dynamic-linker=%s/lib/ld-linux-x86-64.so.2 -Wl,-rpath,%s/lib:%s/lib:%s/lib $args\n' $ZIGBIN $m $G $G $Z $S > /tmp/w/$m; chmod +x /tmp/w/$m; done
-printf '#!/bin/sh\nexec %s ar "$@"\n' $ZIGBIN > /tmp/w/ar; chmod +x /tmp/w/ar
+cat > /tmp/w/zigwrap <<EOF
+#!/bin/bash
+mode=\$1; shift
+args=()
+for a in "\$@"; do case "\$a" in --target=*) ;; *) args+=("\$a");; esac; done
+exec $ZIGBIN \$mode -target x86_64-linux-gnu -Wl,--dynamic-linker=$G/lib/ld-linux-x86-64.so.2 -Wl,-rpath,$G/lib:$Z/lib:$S/lib "\${args[@]}"
+EOF
+chmod +x /tmp/w/zigwrap
+printf '#!/bin/sh\nexec /tmp/w/zigwrap cc "$@"\n' > /tmp/w/cc; printf '#!/bin/sh\nexec /tmp/w/zigwrap c++ "$@"\n' > /tmp/w/c++
+printf '#!/bin/sh\nexec %s ar "$@"\n' $ZIGBIN > /tmp/w/ar; chmod +x /tmp/w/cc /tmp/w/c++ /tmp/w/ar
 export LD_LIBRARY_PATH=$G/lib:$Z/lib:$S/lib:$T/lib
 export PATH=/tmp/w:$PATH
 export CC=/tmp/w/cc CXX=/tmp/w/c++ AR=/tmp/w/ar
