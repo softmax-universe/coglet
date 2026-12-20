@@ -26,7 +26,7 @@ extension ShellModel {
             await previous?.value
             guard let self, !self.runtime.isTerminating,
                   self.hubConnection?.conversationDestination == destination else { return }
-            func stopComputerRoute() {
+            @MainActor func stopComputerRoute() {
                 self.computerBridge?.stop()
                 self.setComputerBridgeRegistered(false)
                 try? self.overlayAdapter.releaseExclusiveResource(owner: self.computerOverlayOwnerID, reason: .kill)
