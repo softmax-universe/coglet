@@ -137,6 +137,7 @@ pub use journal::DurableStore;
 pub use output_lease::{LeaseState, OutputGate};
 pub use presence::{DeliveredCheckIn, ForwardedPresenceRequest, PresenceSnapshot, PresenceTracker};
 pub use router::Router;
+pub use state_store::StateStore;
 pub use surface::{SURFACE_MAX_FRAME, SurfaceBinding, SurfaceSession};
 #[cfg(feature = "device")]
 pub use work_execution_clock::WorkExecutionEvidence;
