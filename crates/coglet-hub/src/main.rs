@@ -458,7 +458,7 @@ fn pin_work(
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().collect();
     if (args.get(1).is_some_and(|s| s == "serve")
-        && !(args.len() == 4 || (args.len() == 6 && args[4] == "--secret-fd")))
+        && (args.len() < 4 || coglet_hub::serve_tail::parse(&args[4..]).is_err()))
         || args.len() < 3
         || !matches!(
             args[1].as_str(),
@@ -487,7 +487,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         ) && args.len() != 4)
     {
         return Err(
-            "usage: coglet-hub identity STATE_DIR | coglet-hub coglet-identity KEY_PATH | coglet-hub register-coglet STATE_DIR REGISTRATION.json | coglet-hub pin-work STATE_DIR PIN.json | coglet-hub serve STATE_DIR CONFIG.json | coglet-hub retire-work STATE_DIR RECOVERY.json | coglet-hub authorize-work-retirement STATE_DIR POLICY.json".into(),
+            "usage: coglet-hub identity STATE_DIR | coglet-hub coglet-identity KEY_PATH | coglet-hub register-coglet STATE_DIR REGISTRATION.json | coglet-hub pin-work STATE_DIR PIN.json | coglet-hub serve STATE_DIR CONFIG.json [--secret-fd FD] [--watch-stdin] | coglet-hub retire-work STATE_DIR RECOVERY.json | coglet-hub authorize-work-retirement STATE_DIR POLICY.json".into(),
         );
     }
     if args[1] == "coglet-identity" {
@@ -608,11 +608,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(settings) = &config.app_presence {
         settings.validate()?;
     }
-    let secret_fd = if args.len() == 6 {
-        Some(args[5].parse::<i32>()?)
-    } else {
-        None
-    };
+    let coglet_hub::serve_tail::ServeTail {
+        watch_stdin,
+        secret_fd,
+    } = coglet_hub::serve_tail::parse(&args[4..])?;
     if secret_fd.is_some() && config.app_presence.is_none() {
         return Err("--secret-fd requires app_presence".into());
     }
@@ -857,6 +856,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     ));
     let mut sigint = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())?;
     let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    let mut stdin_eof = watch_stdin.then(coglet_hub::serve_tail::watch_stdin_eof);
     // Explicit local operator bootstrap output, not a log: redirect stdout to a
     // private file. Invite values never enter tracing, errors or the audit store.
     println!(
@@ -927,6 +927,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             },
             _=sigint.recv()=>break,
             _=sigterm.recv()=>break,
+            _ = async { let _ = stdin_eof.as_mut().expect("enabled stdin watcher").await; }, if stdin_eof.is_some() => break,
             Some(_)=tasks.join_next(), if !tasks.is_empty()=>{},
             incoming=endpoint.accept()=> {
                 let Some(incoming)=incoming else {break};

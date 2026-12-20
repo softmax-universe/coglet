@@ -7,6 +7,9 @@ import SoftmaxCore
     private let executable: URL
     let root: URL
     private var child: Process?
+    /// Write end of the child's stdin pipe. When this app dies (even via SIGKILL)
+    /// the kernel closes it and the hub's `--watch-stdin` watcher shuts it down.
+    private var lifeline: FileHandle?
     private var reader: Task<Void, Never>?
     private var retry: Task<Void, Never>?
     private var generation: UInt64 = 0
@@ -49,17 +52,20 @@ import SoftmaxCore
             guard chmod(url.path, 0o600) == 0 else { throw HubError.unavailable }
             let process = Process(), output = Pipe()
             process.executableURL = executable
-            process.arguments = ["serve", root.path, url.path]
+            process.arguments = ["serve", root.path, url.path, "--watch-stdin"]
+            let stdinPipe = Pipe()
             process.environment = Self.childEnvironment(ProcessInfo.processInfo.environment, home: fm.homeDirectoryForCurrentUser)
             process.standardOutput = output
             process.standardError = FileHandle.nullDevice
-            process.standardInput = FileHandle.nullDevice
+            process.standardInput = stdinPipe
             // No offline credential in argv, files, or diagnostics. The bundled hub
             // resolves the configured broker scope in its inherited host environment.
             process.terminationHandler = { [weak self] _ in
                 Task { @MainActor in self?.exited(current) }
             }
             try process.run()
+            try? stdinPipe.fileHandleForReading.close()
+            lifeline = stdinPipe.fileHandleForWriting
             child = process
             let handle = output.fileHandleForReading
             reader = Task { [weak self] in
@@ -121,6 +127,7 @@ import SoftmaxCore
     private func exited(_ current: UInt64) {
         guard generation == current else { return }
         reader?.cancel(); reader = nil; child = nil
+        try? lifeline?.close(); lifeline = nil
         schedule(current); paired?(nil)
     }
     private func schedule(_ current: UInt64) {
@@ -141,6 +148,7 @@ import SoftmaxCore
         retry?.cancel(); retry = nil; reader?.cancel(); reader = nil
         child?.terminationHandler = nil
         if child?.isRunning == true { child?.terminate() }
+        try? lifeline?.close(); lifeline = nil
         child = nil; device = nil; face = nil; paired?(nil)
     }
 }
