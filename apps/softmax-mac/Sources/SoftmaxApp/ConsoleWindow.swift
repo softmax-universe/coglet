@@ -50,7 +50,17 @@ private final class ConsoleSchemeHandler: NSObject, WKURLSchemeHandler {
 
     private static let hostMJS = """
     import { createObservabilityUI } from './index.mjs';
-    const ui = createObservabilityUI(document.getElementById('app'), { brand: 'Softmax' });
+    // Memory inspection exists only when the native `softmaxInspect` handler is present.
+    // The host re-validates every query and returns a bounded array or a generic failure.
+    const inspect = window.webkit?.messageHandlers?.softmaxInspect;
+    const options = { brand: 'Softmax' };
+    if (inspect) {
+      options.onQueryMemories = async (address, query) => {
+        try { return await inspect.postMessage({ kind: 'queryMemories', address, query: String(query ?? '') }); }
+        catch { throw new Error('memory query failed'); }
+      };
+    }
+    const ui = createObservabilityUI(document.getElementById('app'), options);
     let importedMode = false;
     let lastLive = null;
     const importBtn = document.getElementById('import-btn');
