@@ -237,8 +237,9 @@ private final class GraphLifetime: @unchecked Sendable {
         try AudioDevices.select(configuration.inputUID, input: true, engine: engine)
         try AudioDevices.select(configuration.outputUID, input: false, engine: engine)
         let input = engine.inputNode
-        let useAEC = try configuration.echoCancellation && !AudioDevices.usesBluetooth(
+        usedBluetooth = try AudioDevices.usesBluetooth(
             inputUID: configuration.inputUID, outputUID: configuration.outputUID)
+        let useAEC = configuration.echoCancellation && !usedBluetooth
         try input.setVoiceProcessingEnabled(useAEC)
         if useAEC && (!input.isVoiceProcessingEnabled || !engine.outputNode.isVoiceProcessingEnabled) {
             throw FaceAudioError.aecUnavailable
@@ -267,7 +268,10 @@ private final class GraphLifetime: @unchecked Sendable {
         started = true
     }
     private var started = false
-    var canResume: Bool { started && lifetime.tapped }
+    private var usedBluetooth = false
+    // Pausing HFP releases its SCO link back to A2DP. Starting that paused graph
+    // again can run without tap callbacks, so the next press must rebuild it.
+    var canResume: Bool { started && lifetime.tapped && !usedBluetooth }
     func pause() { engine.pause() }
     func resume() throws { try engine.start() }
     func stop() { started = false; lifetime.stop() }
