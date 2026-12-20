@@ -246,6 +246,28 @@ class PathClassificationTests(unittest.TestCase):
             self.assertFalse(ci_paths.should_run("flightdeck", "push", repo, docs, base))
             self.assertTrue(ci_paths.should_run("flightdeck", "workflow_dispatch", repo, base, docs))
 
+    def test_console_changes_select_docs_console_test_leg(self):
+        for path in (
+            "tools/console/live.py",
+            "tools/console/tests/test_console.py",
+            "tools/console/tests/test_live.py",
+            ".github/workflows/docs.yml",
+            "scripts/ci/ci_inputs.py",
+        ):
+            with self.subTest(path=path):
+                self.assertTrue(ci_paths.needs_console_tests(["README.md", path]))
+        for paths in (["README.md"], ["tools/observer/test/example.test.mjs"], ["crates/coglet-runtime/src/lib.rs"]):
+            with self.subTest(paths=paths):
+                self.assertFalse(ci_paths.needs_console_tests(paths))
+        # Missing or empty diff evidence fails closed.
+        self.assertTrue(ci_paths.needs_console_tests(None))
+        self.assertTrue(ci_paths.needs_console_tests([]))
+        # The workflow wires the selector to the unittest discovery command.
+        docs = (ROOT / ".github/workflows/docs.yml").read_text()
+        self.assertIn("needs_console_tests", docs)
+        self.assertIn("python3 -m unittest discover -s tools/console/tests -p 'test_*.py' -v", docs)
+        self.assertIn("RUN_CONSOLE_TESTS", docs)
+
     def test_stability_conformance_call_keeps_a_distinct_concurrency_group(self):
         conformance = (ROOT / ".github/workflows/conformance-deep.yml").read_text()
         stability = (ROOT / ".github/workflows/stability.yml").read_text()
