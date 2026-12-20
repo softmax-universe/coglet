@@ -5,6 +5,9 @@ use super::*;
 use std::{collections::BTreeSet, io::Write, os::unix::fs::OpenOptionsExt, path::PathBuf};
 // Nested in a `#[cfg(unix)]` module, so the tests inherit the unix gate.
 #[cfg(test)]
+#[path = "console_publish_tests.rs"]
+mod console_publish_tests;
+#[cfg(test)]
 #[path = "console_tests.rs"]
 mod console_tests;
 
