@@ -55,7 +55,7 @@ def dependency_tables(table):
 
 
 def forbidden(source, destination, directory):
-    if source == "coglet-types":
+    if source in {"coglet-types", "coglet-actors"}:
         return True
     guest = directory in {"sdk/guest-rust", "sdk/fast-loop", "sdk/memory"}
     # sim/coglet-gate is Python-only, so it has no Cargo graph entry.

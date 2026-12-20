@@ -235,6 +235,55 @@ def main():
                 visible_exc = page.evaluate("""() => [...document.querySelectorAll('path.wire-base')].filter(p => p.getAttribute('stroke') === '#ef3b46' && !p.classList.contains('wire-hidden')).length""")
                 assert visible_exc >= 2, visible_exc
 
+                # 8. Dark + Light theme resolution (prefers-color-scheme: light & explicit [data-theme])
+                def sample_theme():
+                    return page.evaluate("""() => {
+                        const root = document.querySelector('.obs-root');
+                        const card = document.querySelector('g.node-box[data-node-id="alpha"] > rect.frame');
+                        const label = document.querySelector('g.node-box[data-node-id="alpha"] > text');
+                        const parseRgb = (s) => (s.match(/\\d+/g) || [0, 0, 0]).slice(0, 3).map(Number);
+                        const lum = ([r, g, b]) => {
+                            const lin = [r, g, b].map(v => {
+                                const c = v / 255;
+                                return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+                            });
+                            return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+                        };
+                        const bgRgb = parseRgb(getComputedStyle(root).backgroundColor);
+                        const cardRgb = parseRgb(getComputedStyle(card).fill);
+                        const textRgb = parseRgb(getComputedStyle(label).fill);
+                        const [lo, hi] = [lum(cardRgb), lum(textRgb)].sort((a, b) => a - b);
+                        return {
+                            bgLum: lum(bgRgb),
+                            cardLum: lum(cardRgb),
+                            contrast: (hi + 0.05) / (lo + 0.05),
+                        };
+                    }""")
+
+                page.emulate_media(color_scheme='dark')
+                dark_sample = sample_theme()
+                assert dark_sample['bgLum'] < 0.05 and dark_sample['cardLum'] < 0.08, dark_sample
+                assert dark_sample['contrast'] >= 4.5, dark_sample
+
+                page.emulate_media(color_scheme='light')
+                auto_light = sample_theme()
+                assert auto_light['bgLum'] > 0.8 and auto_light['cardLum'] > 0.85, auto_light
+                assert auto_light['contrast'] >= 4.5, auto_light
+                if args.screenshots:
+                    page.screenshot(path=str(args.screenshots / 'light_theme.png'))
+
+                # Explicit ancestor [data-theme="dark"] overrides prefers-color-scheme: light
+                page.evaluate("document.documentElement.dataset.theme = 'dark'")
+                forced_dark = sample_theme()
+                assert forced_dark['bgLum'] < 0.05 and forced_dark['contrast'] >= 4.5, forced_dark
+
+                # Explicit .obs-root[data-theme="light"] overrides prefers-color-scheme: dark
+                page.emulate_media(color_scheme='dark')
+                page.evaluate("delete document.documentElement.dataset.theme; document.querySelector('.obs-root').dataset.theme = 'light'")
+                forced_light = sample_theme()
+                assert forced_light['bgLum'] > 0.8 and forced_light['contrast'] >= 4.5, forced_light
+                page.evaluate("delete document.querySelector('.obs-root').dataset.theme")
+
                 assert not errors, errors
                 print(f'PASS observability-ui E2E (wheel gbrCalls=0, median={zoom_perf["medianMs"]:.3f}ms, excWires={visible_exc})')
             finally:

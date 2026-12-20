@@ -602,7 +602,7 @@ function interactiveGraph(pts, color, unit, onHover) {
     }));
     coords.forEach((c, i) => { if (c) d += `${d && coords[i - 1] ? 'L' : 'M'}${c.x.toFixed(1)} ${c.y.toFixed(1)}`; });
     svg.append(sEl('path', { d, fill: 'none', stroke: color, 'stroke-width': 2 }));
-    const cross = sEl('line', { x1: 0, y1: 8, x2: 0, y2: 122, stroke: '#526a76', 'stroke-dasharray': '3 3', display: 'none' });
+    const cross = sEl('line', { x1: 0, y1: 8, x2: 0, y2: 122, stroke: 'var(--dim)', 'stroke-dasharray': '3 3', display: 'none' });
     const dot = sEl('circle', { r: 3.5, fill: color, display: 'none' });
     svg.append(cross, dot);
     svg.addEventListener('pointermove', e => {

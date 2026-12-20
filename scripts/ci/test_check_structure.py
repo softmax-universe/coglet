@@ -58,14 +58,15 @@ helper.workspace = true
 ''')
         self.assertIn("coglet-engine-new -> helper -> coglet-llm", self.run_guard(1))
 
-    def test_types_is_a_leaf_contract(self):
-        for name in ("coglet-types",):
-            with self.subTest(name=name):
-                self.package("crates/helper", "helper")
-                self.package(f"crates/{name}", name, '''[build-dependencies]
-helper = { path = "../helper" }
+    def test_types_and_actors_are_leaf_contracts(self):
+        for name in ("coglet-types", "coglet-actors"):
+            for dep_kind in ("dependencies", "build-dependencies", "dev-dependencies"):
+                with self.subTest(name=name, dep_kind=dep_kind):
+                    self.package("crates/helper", "helper")
+                    self.package(f"crates/{name}", name, f'''[{dep_kind}]
+helper = {{ path = "../helper" }}
 ''')
-                self.assertIn(f"{name} -> helper", self.run_guard(1))
+                    self.assertIn(f"{name} -> helper", self.run_guard(1))
 
     def test_each_promised_boundary_rejects_direct_dependencies(self):
         cases = [

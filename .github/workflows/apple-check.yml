@@ -34,6 +34,6 @@ jobs:
         if: steps.paths.outputs.run == 'true'
         run: |
           rustup target add aarch64-apple-darwin
-          cargo check --locked -p coglet-fs -p coglet-types --target aarch64-apple-darwin
+          cargo check --locked -p coglet-fs -p coglet-types -p coglet-actors --target aarch64-apple-darwin
       - name: Enforce CI budget
         run: python3 scripts/ci/check_ci_budget.py --job apple-check --budget 60 --cold-budget 120 --is-cold "${{ steps.cache.outputs.cache-hit == 'false' }}"

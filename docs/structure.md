@@ -14,6 +14,7 @@ docs CI runner is Ubuntu 24.04, whose system Python satisfies this requirement.
 | `coglet-engine*` | `coglet-hub`, `coglet-llm` |
 | `coglet-hub::gate` | `coglet-hub`, `coglet-llm` |
 | `coglet-types` | Every internal crate |
+| `coglet-actors` | Every internal crate |
 
 Every direct dependency is checked, including target-specific, optional, build,
 and dev dependencies. Production/build transitive reachability is also checked,

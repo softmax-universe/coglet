@@ -1,0 +1,12 @@
+[package]
+name = "coglet-actors"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+hex = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+thiserror = "2"
