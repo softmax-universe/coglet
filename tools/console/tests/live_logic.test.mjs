@@ -1,4 +1,5 @@
-// Run: node --test tools/console/tests/
+// Run from the repo root: node --test tools/console/tests/*.test.mjs
+// or from tools/console:     node --test
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
