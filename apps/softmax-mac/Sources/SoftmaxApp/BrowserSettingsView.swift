@@ -56,6 +56,9 @@ struct BrowserSettingsView: View {
                             verbs: ["toggle"], failure: failure)
                     if let reason, !service.enabled.contains(kind) {
                         Text(reason).modifier(SettingsRowText())
+                            // Keep unavailable-browser explanations legible at 1×,
+                            // just like the introductory policy copy above.
+                            .softmaxFont(SoftmaxDesignTokens.fontBody, weight: .medium)
                     }
                     if service.connectedBrowser == kind { Text("Connected").foregroundStyle(.secondary) }
                 }
