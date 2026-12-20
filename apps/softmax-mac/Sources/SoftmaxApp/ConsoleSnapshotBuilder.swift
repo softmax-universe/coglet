@@ -17,7 +17,8 @@ enum ConsoleSnapshotBuilder {
         let runtimeStatus = mapRuntimeState(runtime.state)
         let scope = Self.scope(model: model)
 
-        let runtimeChildren = buildRuntimeChildren(runtime: runtime)
+        let runtimeChildren = buildRuntimeChildren(coglets: runtime.coglets, actions: runtime.actions,
+                                                   state: runtime.state, errorMessage: runtime.errorMessage)
         let surfaceChildren = buildSurfaceChildren(model: model)
 
         let root: [String: Any] = [
