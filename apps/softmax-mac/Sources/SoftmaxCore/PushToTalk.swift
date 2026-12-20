@@ -42,6 +42,8 @@ public struct Utterance: Sendable, Equatable {
     public private(set) var elapsed: TimeInterval = 0
     public var inputLevel: Float { state == .listening ? audio.inputLevel : 0 }
     public var onChange: (() -> Void)?
+    /// A user/system cancel of an active listening/thinking/speaking turn (never fired by setState transitions).
+    public var onCancel: (() -> Void)?
     public var routeToPermissions: (() -> Void)?
     public var permissionProvider: (() -> PermissionSnapshot)?
     public var stopPlayback: (() -> Void)?
@@ -98,8 +100,11 @@ public struct Utterance: Sendable, Equatable {
         }
     }
     private var liveForwarded = false
+    private var settingState = false
     /// Runtime/Face sets speaking before playback starts. Leaving listening cancels capture.
     public func setState(_ state: AppState) {
+        // Internal cancel() on a state transition is not a user cancellation.
+        settingState = true; defer { settingState = false }
         if state != .listening { cancel() }
         self.state = state; onChange?()
     }
@@ -182,8 +187,10 @@ public struct Utterance: Sendable, Equatable {
         let wasSpeaking = state == .speaking
         timer?.cancel(); timer = nil
         if startedAt != nil { _ = audio.stop() }
-        if state == .listening || state == .thinking || wasSpeaking { state = .idle }
+        let wasActive = state == .listening || state == .thinking || wasSpeaking
+        if wasActive { state = .idle }
         startedAt = nil; elapsed = 0; keyDown = false; uiCaptureActive = false; onChange?()
+        if wasActive && !settingState { onCancel?() }
         if wasSpeaking { stopPlayback?() }
     }
     private func finish(at timestamp: TimeInterval? = nil) {

@@ -20,6 +20,9 @@ import FoundationNetworking
     public let session: String
     private let ids: NativeIDs
     private let browserOnly: Bool
+    public let transcriptionOnly: Bool
+    public private(set) var activityOpen = false
+    private var latestInterim: String = ""
     private var socket: RealtimeSocket?
     private var tracker = UtteranceTracker()
     private var calls: [String: (provider: String, name: String)] = [:]  // native -> provider
@@ -29,12 +32,21 @@ import FoundationNetworking
     /// S2 seam: screen frames are refused until `screen.perception` is granted.
     public var screenFramesGranted = false
 
-    public init(session: String, ids: NativeIDs = NativeIDs(), browserOnly: Bool = false) {
-        self.session = session; self.ids = ids; self.browserOnly = browserOnly
+    public init(session: String, ids: NativeIDs = NativeIDs(), browserOnly: Bool = false, transcriptionOnly: Bool = false) {
+        self.session = session; self.ids = ids; self.browserOnly = browserOnly; self.transcriptionOnly = transcriptionOnly
     }
 
     public func attach(_ socket: RealtimeSocket, model: String, instructions: String) {
         self.socket = socket
+        if transcriptionOnly {
+            send(["setup": [
+                "model": model.hasPrefix("models/") ? model : "models/\(model)",
+                "generationConfig": ["responseModalities": ["TEXT"]],
+                "realtimeInputConfig": ["automaticActivityDetection": ["disabled": true]],
+                "inputAudioTranscription": ["mode": "VERBATIM"]
+            ] as [String: Any]])
+            return
+        }
         send(["setup": [
             "model": model.hasPrefix("models/") ? model : "models/\(model)",
             "generationConfig": ["responseModalities": ["AUDIO"]],
@@ -48,13 +60,31 @@ import FoundationNetworking
     public func beginTurn(positionMs: Int, utterance: String? = nil) -> SpeechSessionEvent {
         let id = utterance ?? ids.next()
         tracker.start(id)
+        latestInterim = ""; activityOpen = false
         return .start(utterance: id, positionMs: positionMs)
     }
     public func appendAudio(_ pcm16: Data) {
         guard !pcm16.isEmpty else { return }
+        if transcriptionOnly && !activityOpen {
+            // Lazy activityStart: taps shorter than the first upload send no frames at all.
+            send(["realtimeInput": ["activityStart": [:] as [String: Any]]])
+            activityOpen = true
+        }
         send(["realtimeInput": ["audio": ["data": pcm16.base64EncodedString(), "mimeType": "audio/pcm;rate=\(Self.inputRate)"]]])
     }
-    public func commitTurn() { send(["realtimeInput": ["audioStreamEnd": true]]) }
+    public func commitTurn() {
+        if transcriptionOnly {
+            if !activityOpen {
+                send(["realtimeInput": ["activityStart": [:] as [String: Any]]])
+                send(["realtimeInput": ["audio": ["data": Data(count: 3200).base64EncodedString(),
+                                                  "mimeType": "audio/pcm;rate=\(Self.inputRate)"]]])
+            }
+            send(["realtimeInput": ["activityEnd": [:] as [String: Any]]])
+            activityOpen = false
+            return
+        }
+        send(["realtimeInput": ["audioStreamEnd": true]])
+    }
 
     /// On-demand JPEG frame on the same session (S2). Returns false (and sends
     /// nothing) unless screen perception has been explicitly granted.
@@ -90,6 +120,24 @@ import FoundationNetworking
         guard let message = jsonObject(text) else { return out }
         out.ready = message["setupComplete"] != nil
         out.failed = message["error"] != nil
+        if transcriptionOnly, let content = message["serverContent"] as? [String: Any] {
+            // Raw token deltas are concatenated verbatim: no per-chunk trimming, so leading
+            // spaces and subword continuations ("Clear" + " hist" + "ory") survive.
+            if let input = (content["inputTranscription"] as? [String: Any])?["text"] as? String,
+               let e = tracker.partial(delta: input) { out.events.append(e) }
+            if let interim = (content["interimInputTranscription"] as? [String: Any])?["text"] as? String {
+                latestInterim = interim
+            }
+            // Only turnComplete finalizes; generationComplete may precede late transcription.
+            if content["turnComplete"] as? Bool == true {
+                let transcript = (!tracker.text.isEmpty ? tracker.text : latestInterim)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                if let e = tracker.end(final: transcript.isEmpty ? nil : transcript, positionMs: 0) { out.events.append(e) }
+                latestInterim = ""; activityOpen = false
+                out.completedTranscript = transcript
+            }
+            return out
+        }
         if let content = message["serverContent"] as? [String: Any] {
             if let input = (content["inputTranscription"] as? [String: Any])?["text"] as? String,
                let e = tracker.partial(delta: input) { out.events.append(e) }

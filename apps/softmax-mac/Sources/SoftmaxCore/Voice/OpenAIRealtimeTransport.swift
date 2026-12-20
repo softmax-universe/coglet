@@ -103,7 +103,10 @@ public struct HeardPlaybackLedger: Equatable, Sendable {
     public static let sampleRate = 24_000
     public static func request(token: String, model: String, endpoint: URL? = nil) -> URLRequest {
         var components = URLComponents(url: endpoint ?? URL(string: "wss://api.openai.com/v1/realtime")!, resolvingAgainstBaseURL: false)!
-        components.queryItems = [URLQueryItem(name: "model", value: model)]
+        // A transcription endpoint already carries `?intent=transcription`: keep it as is.
+        if components.queryItems?.contains(where: { $0.name == "intent" }) != true {
+            components.queryItems = [URLQueryItem(name: "model", value: model)]
+        }
         var request = URLRequest(url: components.url!)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         return request
@@ -112,6 +115,8 @@ public struct HeardPlaybackLedger: Equatable, Sendable {
     public let session: String
     private let ids: NativeIDs
     private let browserOnly: Bool
+    public let transcriptionOnly: Bool
+    private var turnAppendedBytes: Int = 0
     private var socket: RealtimeSocket?
     private var tracker = UtteranceTracker()
     private var calls: [String: String] = [:]  // provider call_id -> native call
@@ -119,12 +124,24 @@ public struct HeardPlaybackLedger: Equatable, Sendable {
     public private(set) var ledger = HeardPlaybackLedger(sampleRate: OpenAIRealtimeTransport.sampleRate)
     public private(set) var sent: Int = 0
 
-    public init(session: String, ids: NativeIDs = NativeIDs(), browserOnly: Bool = false) {
-        self.session = session; self.ids = ids; self.browserOnly = browserOnly
+    public init(session: String, ids: NativeIDs = NativeIDs(), browserOnly: Bool = false, transcriptionOnly: Bool = false) {
+        self.session = session; self.ids = ids; self.browserOnly = browserOnly; self.transcriptionOnly = transcriptionOnly
     }
 
-    public func attach(_ socket: RealtimeSocket, instructions: String, voice: String?) {
+    public func attach(_ socket: RealtimeSocket, instructions: String, voice: String?,
+                       transcriptionModel: String = "gpt-4o-transcribe") {
         self.socket = socket
+        if transcriptionOnly {
+            send(["type": "session.update", "session": [
+                "type": "transcription",
+                "audio": ["input": [
+                    "format": ["type": "audio/pcm", "rate": Self.sampleRate],
+                    "transcription": ["model": transcriptionModel],
+                    "turn_detection": NSNull()
+                ] as [String: Any]]
+            ] as [String: Any]])
+            return
+        }
         var audio: [String: Any] = [
             "input": ["format": ["type": "audio/pcm", "rate": Self.sampleRate], "turn_detection": NSNull(),
                       "transcription": ["model": "gpt-4o-mini-transcribe"]],
@@ -143,15 +160,32 @@ public struct HeardPlaybackLedger: Equatable, Sendable {
     public func beginTurn(positionMs: Int, utterance: String? = nil) -> SpeechSessionEvent {
         let id = utterance ?? ids.next()
         tracker.start(id)
+        turnAppendedBytes = 0
         send(["type": "input_audio_buffer.clear"])
         return .start(utterance: id, positionMs: positionMs)
     }
+    /// Drops audio buffered provider-side for the current turn (cancelled capture).
+    public func clearInput() {
+        turnAppendedBytes = 0
+        send(["type": "input_audio_buffer.clear"])
+    }
     public func appendAudio(_ pcm16: Data) {
         guard !pcm16.isEmpty else { return }
+        turnAppendedBytes += pcm16.count
         send(["type": "input_audio_buffer.append", "audio": pcm16.base64EncodedString()])
     }
     /// PTT release: explicit commit, then ask for a response.
     public func commitTurn() {
+        if transcriptionOnly {
+            // The provider rejects commits under 100 ms (4800 bytes of 24 kHz PCM16).
+            if turnAppendedBytes < 4800 {
+                let pad = Data(count: 4800 - turnAppendedBytes)
+                turnAppendedBytes += pad.count
+                send(["type": "input_audio_buffer.append", "audio": pad.base64EncodedString()])
+            }
+            send(["type": "input_audio_buffer.commit"])
+            return
+        }
         send(["type": "input_audio_buffer.commit"])
         send(["type": "response.create"])
     }
@@ -199,11 +233,17 @@ public struct HeardPlaybackLedger: Equatable, Sendable {
         switch type {
         case "session.updated": out.ready = true
         case "error": out.failed = true
+        case "conversation.item.input_audio_transcription.failed":
+            if transcriptionOnly { out.failed = true }
         case "response.done": out.outputFinished = true
         case "conversation.item.input_audio_transcription.delta":
             if let delta = event["delta"] as? String, let e = tracker.partial(delta: delta) { out.events.append(e) }
         case "conversation.item.input_audio_transcription.completed":
-            if let e = tracker.end(final: event["transcript"] as? String, positionMs: ledger.streamPositionMs) {
+            if transcriptionOnly {
+                let transcript = (event["transcript"] as? String) ?? ""
+                if let e = tracker.end(final: transcript, positionMs: 0) { out.events.append(e) }
+                out.completedTranscript = transcript
+            } else if let e = tracker.end(final: event["transcript"] as? String, positionMs: ledger.streamPositionMs) {
                 out.events.append(e)
             }
         case "response.output_audio.delta", "response.audio.delta":

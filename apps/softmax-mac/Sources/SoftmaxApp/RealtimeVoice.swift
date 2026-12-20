@@ -39,6 +39,7 @@ import SoftmaxCore
         manager.localSpeechAvailable = SFSpeechRecognizer()?.supportsOnDeviceRecognition == true
         session = RealtimeVoiceSession(manager: manager)
         session.requiresSessionAdmission = true
+        session.transcriptionOnly = false
         browserWork = BrowserWorkSettingsOwner(shell: shell, session: session)
         session.onRoute = { [weak shell] route, reason in
             shell?.activeVoiceRoute = route; shell?.voiceRouteReason = reason
@@ -57,8 +58,16 @@ import SoftmaxCore
         }
         session.onAudioEnd = { [weak shell] in shell?.faceHost.finishRealtime() }
         session.onStopAudio = { [weak shell] in shell?.faceHost.stopRealtime() }
+        session.onSocketClosed = { [weak self] in self?.warm.socketClosed() }
+        session.onTranscript = { [weak self] text, operation in self?.transcribed(text, operation: operation) }
+        shell.ptt.onCancel = { [weak self, weak shell] in
+            guard let self else { return }
+            localTask?.cancel(); localTask = nil; shell?.recognizer.cancel()
+            if session.transcriptionOnly { session.cancelTurn() } else if session.isTurnActive { session.close() }
+            finishWarmTurn()
+        }
         session.onTurnFinished = { [weak self, weak shell] in
-            self?.warm.turnEnded()
+            self?.finishWarmTurn()
             if let shell, !shell.faceHost.speech.active { shell.finishSpeechInput(operation: shell.ptt.operationID) }
         }
         session.onFallback = { [weak self] utterance in self?.local(utterance) }
@@ -95,9 +104,61 @@ import SoftmaxCore
             }
         }
         monitor.start(queue: DispatchQueue(label: "softmax.voice.network"))
+        syncConversationMode()
         activity()
     }
-    func activity() { guard enabled else { return }; warm.userActive() }
+    private var canPrewarmCloudVoice: Bool {
+        enabled && !isOpen && (session.manager.preferred == .openaiRealtime || session.manager.preferred == .geminiLive)
+            && shell?.hubConnection?.state == .connected
+    }
+    private func refreshPreferredRoute() {
+        guard enabled else { return }
+        switch session.manager.preferred {
+        case .localMac, .text: session.warm()
+        case .openaiRealtime, .geminiLive:
+            if canPrewarmCloudVoice { warm.userActive() }
+            else if shell?.hubConnection?.state != .connected {
+                shell?.activeVoiceRoute = session.manager.localSpeechAvailable ? .localMac : .text
+                shell?.voiceRouteReason = "hub_disconnected"
+            }
+        }
+    }
+    /// A paired router owns the conversation, so the provider only transcribes (no spoken
+    /// reply, no session admission). Switching modes retires any socket of the other mode.
+    func syncConversationMode() {
+        let remote = shell?.hubConnection?.conversationDestination == .remote
+        let needsAdmission = !remote
+        if session.transcriptionOnly != remote || session.requiresSessionAdmission != needsAdmission {
+            shell?.ptt.cancel(); session.close(); warm.close()
+            session.transcriptionOnly = remote
+            session.requiresSessionAdmission = needsAdmission
+        }
+        refreshPreferredRoute()
+    }
+    private func finishWarmTurn() {
+        guard warm.state == .inUse, shell?.ptt.state != .listening,
+              !(session.transcriptionOnly && session.isTurnActive) else { return }
+        if session.isReady { warm.turnEnded() } else { warm.close() }
+    }
+    private func transcribed(_ text: String, operation: UInt64) {
+        Task { @MainActor [weak self] in
+            guard let self, let shell else { return }
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            do {
+                guard !trimmed.isEmpty else { throw HubError.unavailable }
+                try await shell.deliverConversation(trimmed, source: .voice, generation: shell.runtime.generation)
+                shell.recordVoiceTurnDelivered()
+            } catch {
+                shell.voiceRouteReason = trimmed.isEmpty ? "empty_transcript" : "router_conversation_unavailable"
+                shell.recordVoiceTurnFailed(trimmed.isEmpty
+                    ? "No speech was recognized. Try again."
+                    : "Could not deliver this turn to the paired router. Check its connection and conversation support.")
+            }
+            shell.finishSpeechInput(operation: operation)
+            finishWarmTurn()
+        }
+    }
+    func activity() { guard enabled else { return }; if canPrewarmCloudVoice { warm.userActive() } }
     func stateChanged() {
         guard let shell, enabled else { return }
         let state = shell.ptt.state
@@ -106,18 +167,22 @@ import SoftmaxCore
             localTask?.cancel(); shell.recognizer.cancel()
             warm.turnBegan(); session.begin(operation: shell.ptt.operationID)
         }
-        if previous == .listening && (state == .idle || state == .error) { session.close(); warm.turnEnded() }
+        if previous == .listening && (state == .idle || state == .error) {
+            if session.transcriptionOnly { session.cancelTurn() } else { session.close() }
+            finishWarmTurn()
+        }
     }
     func submit(_ utterance: Utterance) { session.submit(utterance) }
     func interrupt() {
         localTask?.cancel(); shell?.recognizer.cancel()
-        if session.isTurnActive { session.interrupt() }
+        if session.transcriptionOnly { session.cancelTurn(); finishWarmTurn() }
+        else if session.isTurnActive { session.interrupt() }
     }
     /// The hub's token broker is only usable once connected; the launch-time
     /// pre-warm races its handshake, so warm again as soon as it connects.
     func hubConnected() {
         guard enabled, session.manager.preferred == .openaiRealtime || session.manager.preferred == .geminiLive else { return }
-        warm.userActive()
+        refreshPreferredRoute()
     }
     func hubDisconnected() {
         guard session.manager.preferred == .openaiRealtime || session.manager.preferred == .geminiLive else { return }
@@ -128,11 +193,11 @@ import SoftmaxCore
     func routeChanged() {
         shell?.ptt.cancel(); session.close(); warm.close()
         if let shell { session.manager.preferred = shell.preferredVoiceRoute }
-        activity()
+        refreshPreferredRoute()
     }
     func close() {
         enabled = false; localTask?.cancel(); shell?.recognizer.cancel()
-        shell?.ptt.onMilestone = nil; shell?.ptt.onLiveFrame = nil
+        shell?.ptt.onMilestone = nil; shell?.ptt.onLiveFrame = nil; shell?.ptt.onCancel = nil
         warm.close(); session.close(); timer?.invalidate(); timer = nil
         pathMonitor?.cancel(); pathMonitor = nil
         if let sleepObserver { NSWorkspace.shared.notificationCenter.removeObserver(sleepObserver) }
@@ -157,7 +222,7 @@ import SoftmaxCore
                     shell.voiceRouteReason = "local_speech_unavailable"
                     shell.recordVoiceTurnFailed("Speech unavailable. Use typed input; no audio was uploaded by the local fallback.")
                     shell.finishSpeechInput(operation: utterance.operationID)
-                    warm.turnEnded()
+                    finishWarmTurn()
                     return
                 }
                 guard !Task.isCancelled, shell.ptt.operationID == utterance.operationID, shell.ptt.state == .thinking else { return }
@@ -176,7 +241,7 @@ import SoftmaxCore
                 }
                 shell.finishSpeechInput(operation: utterance.operationID)
             }
-            warm.turnEnded()
+            finishWarmTurn()
         }
     }
 }

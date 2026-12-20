@@ -164,6 +164,25 @@ final class PushToTalkTests: XCTestCase, @unchecked Sendable {
         ptt.toggleUICapture()
         XCTAssertEqual(audio.starts, 1, "revoked UI capture cannot restart")
     }
+    func testOnCancelFiresForUserCancelNotStateTransitions() async {
+        let (ptt, keys, _, _) = fixture()
+        defer { ptt.shutdown() }
+        var cancels = 0
+        ptt.onCancel = { cancels += 1 }
+        ptt.cancel()
+        XCTAssertEqual(cancels, 0, "idle cancel is not a user cancellation")
+        keys.send(.press)
+        XCTAssertEqual(ptt.state, .listening)
+        ptt.cancel()
+        XCTAssertEqual(ptt.state, .idle)
+        XCTAssertEqual(cancels, 1)
+        ptt.setState(.speaking)
+        ptt.setState(.idle)
+        XCTAssertEqual(cancels, 1, "internal state transitions never fire onCancel")
+        ptt.setState(.speaking)
+        ptt.cancel()
+        XCTAssertEqual(cancels, 2)
+    }
     private func fixture() -> (PushToTalk, FakeKeys, FakeAudio, FakeClock) {
         let keys = FakeKeys(); let audio = FakeAudio(); let clock = FakeClock()
         let ptt = PushToTalk(keys: keys, audio: audio, now: { clock.time })

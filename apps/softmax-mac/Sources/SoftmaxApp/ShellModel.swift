@@ -105,11 +105,11 @@ final class ShellModel: ObservableObject {
     var pttFocusSeq: UInt64?
     var hubWasConnected = false
     var realtimeEventDelivery: Task<Void, Never>?
-    @Published var activeVoiceRoute: VoiceRoute = .localMac
+    @Published var activeVoiceRoute: VoiceRoute = .localMac // no UserDefaults access at property-init time
     @Published var voiceRouteReason: String?
     /// Redacted per-turn latency milestones (names and ms offsets only).
     @Published var voiceTimingDiagnostics: String?
-    @Published var preferredVoiceRoute = VoiceRoute(rawValue: UserDefaults.standard.string(forKey: "voiceRoute") ?? "local_mac") ?? .localMac {
+    @Published var preferredVoiceRoute: VoiceRoute = .localMac {
         didSet {
             guard !testing else { return }
             UserDefaults.standard.set(preferredVoiceRoute.rawValue, forKey: "voiceRoute")
@@ -160,10 +160,14 @@ final class ShellModel: ObservableObject {
                     self?.faceHost.presenceBadge = nil
                     self?.hubWasConnected = false
                     self?.cancelHubConversation(); self?.realtimeVoice?.hubDisconnected()
-                } else if self?.hubWasConnected == false {
-                    // Transition only: cloud voice prewarm needs the hub's token broker.
-                    self?.hubWasConnected = true
-                    self?.realtimeVoice?.hubConnected()
+                    self?.realtimeVoice?.syncConversationMode()
+                } else {
+                    self?.realtimeVoice?.syncConversationMode()
+                    if self?.hubWasConnected == false {
+                        // Transition only: cloud voice prewarm needs the hub's token broker.
+                        self?.hubWasConnected = true
+                        self?.realtimeVoice?.hubConnected()
+                    }
                 }
             }
             let environment = ProcessInfo.processInfo.environment
@@ -482,6 +486,19 @@ final class ShellModel: ObservableObject {
         headlessRoomHost = !testing && (UserDefaults.standard.bool(forKey: "headlessRoomHost") || ProcessInfo.processInfo.arguments.contains("--headless"))
         self.hubConnection = testingHubConnection
         machine = AppStateMachine(onboardingComplete: !testing && UserDefaults.standard.bool(forKey: "onboardingComplete"))
+        if !testing {
+            // One-time default migration: streaming cloud transcription replaces on-device speech.
+            let defaults = UserDefaults.standard
+            if !defaults.bool(forKey: "voiceRouteDefaultV2Migrated") {
+                let stored = defaults.string(forKey: "voiceRoute")
+                if stored == nil || stored == VoiceRoute.localMac.rawValue {
+                    defaults.set(VoiceRoute.openaiRealtime.rawValue, forKey: "voiceRoute")
+                }
+                defaults.set(true, forKey: "voiceRouteDefaultV2Migrated")
+            }
+            let route = VoiceRoute(rawValue: defaults.string(forKey: "voiceRoute") ?? "") ?? .openaiRealtime
+            preferredVoiceRoute = route; activeVoiceRoute = route
+        }
         refreshPermissions()
         orbEnabled = !testing && !headlessRoomHost && orbPreferences.isEnabled
         updateSubscription = updates.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
