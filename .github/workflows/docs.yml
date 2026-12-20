@@ -106,6 +106,9 @@ jobs:
             python3 -m unittest discover -s scripts -p test_check_architecture_spine.py -v
             python3 -m unittest discover -s scripts -p test_realtime_broker_bridge.py -v
             python3 scripts/check-assets.py
+            if [[ "$RUN_CONSOLE_TESTS" != false ]]; then
+              python3 -m unittest discover -s tools/console/tests -p 'test_*.py' -v
+            fi
           ) &
           p2=$!
           (
