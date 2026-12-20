@@ -37,8 +37,9 @@ impl Fixture {
             kernel,
         }
     }
-    /// Enroll the shared peer once per call with a fresh invite and register
-    /// `key`'s coglet, allowed to emit `speech.end` from `ACTOR`.
+    /// Enroll the fixture's peer and register `key`'s coglet, allowed to emit
+    /// `speech.end` from `ACTOR`. Call at most once per fixture: a second call
+    /// would re-enroll the same peer with a fresh invite.
     async fn register(&self, key: &iroh::SecretKey, target: &str) {
         self.kernel
             .open_window(Duration::from_secs(60))
