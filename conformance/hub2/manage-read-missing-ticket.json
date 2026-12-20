@@ -1,0 +1,63 @@
+{
+  "name": "manage-read-missing-ticket",
+  "peer_role": "hub",
+  "fixtures": [
+    "hub2.manage-read-missing-ticket"
+  ],
+  "description": "Omitting the ticket selects only absent non-ticket authority.",
+  "timeout_ms": 20000,
+  "steps": [
+    {
+      "send": {
+        "correlation_id": "2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b",
+        "method": "manage.read",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "params": {
+          "path": "/data/test.txt",
+          "offset": 0,
+          "limit": 64
+        },
+        "context": {
+          "actor": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1"
+        },
+        "timeout_ms": 2000
+      }
+    },
+    {
+      "match": {
+        "correlation_id": "2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b",
+        "type": "error",
+        "error.code": "permission_denied"
+      },
+      "within_ms": 8000
+    },
+    {
+      "send": {
+        "correlation_id": "36363636363636363636363636363636",
+        "method": "manage.read",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "params": {
+          "path": "/data/test.txt",
+          "offset": 0,
+          "limit": 64
+        },
+        "context": {
+          "actor": "hub:8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394"
+        },
+        "timeout_ms": 2000
+      }
+    },
+    {
+      "match": {
+        "correlation_id": "36363636363636363636363636363636",
+        "type": "reply",
+        "result.text": "original",
+        "result.snapshot_hash": "7bafddce3f597f2f38bcdcffbea3491f61864b493cf8bbe9afac37e4789d0e39",
+        "result.next_offset": 8,
+        "result.eof": true,
+        "result.step": 0
+      },
+      "within_ms": 8000
+    }
+  ]
+}

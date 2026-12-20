@@ -1,0 +1,195 @@
+import Foundation
+import Darwin
+import SoftmaxCore
+
+/// Owns only the bundled loopback hub. Invitations and child output are never logged.
+@MainActor final class CogentHubSupervisor {
+    private let executable: URL
+    let root: URL
+    private var child: Process?
+    /// Write end of the child's stdin pipe. When this app dies (even via SIGKILL)
+    /// the kernel closes it and the hub's `--watch-stdin` watcher shuts it down.
+    private var lifeline: FileHandle?
+    private var reader: Task<Void, Never>?
+    private var retry: Task<Void, Never>?
+    private var generation: UInt64 = 0
+    private var failures = 0
+    private var transitioning = false
+    private var device: String?
+    private var face: String?
+    var paired: ((HubPairing?) -> Void)?
+
+    init(executable: URL, root: URL) { self.executable = executable; self.root = root }
+
+    func start(device: String, face: String) {
+        guard HubPairing.isHex(device), face.hasPrefix("coglet:"), HubPairing.isHex(String(face.dropFirst(7))) else { return }
+        guard !transitioning else { return }
+        guard self.device != device || self.face != face || (child == nil && retry == nil) else { return }
+        transitioning = true
+        defer { transitioning = false }
+        stop()
+        self.device = device; self.face = face
+        launch()
+    }
+
+    private func launch() {
+        guard let device, let face else { return }
+        generation &+= 1
+        let current = generation
+        do {
+            let fm = FileManager.default
+            guard root.appendingPathComponent("domains.sock").path.utf8.count < 104 else { throw HubError.unavailable }
+            try fm.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            var info = stat()
+            guard lstat(root.path, &info) == 0, info.st_uid == geteuid(),
+                  info.st_mode & S_IFMT == S_IFDIR, info.st_mode & 0o777 == 0o700 else { throw HubError.unavailable }
+            let config = Self.hubConfiguration(device: device, face: face,
+                environment: Self.childEnvironment(ProcessInfo.processInfo.environment, home: fm.homeDirectoryForCurrentUser),
+                home: fm.homeDirectoryForCurrentUser)
+            let url = root.appendingPathComponent("config.json")
+            try JSONSerialization.data(withJSONObject: config).write(to: url, options: [.atomic])
+            guard chmod(url.path, 0o600) == 0 else { throw HubError.unavailable }
+            let process = Process(), output = Pipe()
+            process.executableURL = executable
+            process.arguments = ["serve", root.path, url.path, "--watch-stdin"]
+            let stdinPipe = Pipe()
+            process.environment = Self.childEnvironment(ProcessInfo.processInfo.environment, home: fm.homeDirectoryForCurrentUser)
+            process.standardOutput = output
+            process.standardError = FileHandle.nullDevice
+            process.standardInput = stdinPipe
+            // No offline credential in argv, files, or diagnostics. The bundled hub
+            // resolves the configured broker scope in its inherited host environment.
+            process.terminationHandler = { [weak self] _ in
+                Task { @MainActor in self?.exited(current) }
+            }
+            try process.run()
+            try? stdinPipe.fileHandleForReading.close()
+            lifeline = stdinPipe.fileHandleForWriting
+            child = process
+            let handle = output.fileHandleForReading
+            reader = Task { [weak self] in
+                let data = await Task.detached { () -> Data? in
+                    var line = Data()
+                    while line.count <= 16384 {
+                        guard let byte = try? handle.read(upToCount: 1), !byte.isEmpty else { return nil }
+                        if byte[0] == 10 { return line }
+                        line.append(byte)
+                    }
+                    return nil
+                }.value
+                guard let self, self.generation == current, !Task.isCancelled else { return }
+                guard let data, let pairing = try? Self.bootstrap(data, device: device) else {
+                    self.child?.terminate(); return
+                }
+                self.retry?.cancel(); self.retry = nil
+                self.reader = nil; self.failures = 0; self.paired?(pairing)
+            }
+            retry = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(15))
+                guard !Task.isCancelled, let self, self.generation == current, self.reader != nil else { return }
+                self.child?.terminate()
+            }
+        } catch { schedule(current) }
+    }
+
+    /// Finder inherits launchd's system-only PATH; retain caller fixture precedence.
+    static func childEnvironment(_ inherited: [String: String], home: URL) -> [String: String] {
+        var environment = inherited
+        let system = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"]
+        var paths = (inherited["PATH"] ?? system.joined(separator: ":")).split(separator: ":", omittingEmptySubsequences: true).map(String.init)
+        if paths.isEmpty { paths = system }
+        let tools = [home.appendingPathComponent(".local/bin").path, "/opt/homebrew/bin", "/usr/local/bin"].filter { !paths.contains($0) }
+        let insertion = paths.firstIndex(where: { system.contains($0) }) ?? paths.endIndex
+        paths.insert(contentsOf: tools, at: insertion)
+        environment["PATH"] = paths.joined(separator: ":")
+        // LaunchServices/Finder launches may omit HOME; the broker resolves ~/.config/token-broker from it.
+        environment["HOME"] = inherited["HOME"] ?? home.path
+        return environment
+    }
+
+    static func bootstrap(_ data: Data, device: String) throws -> HubPairing {
+        guard data.count <= 16384,
+              let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let hub = object["hub"] as? String, HubPairing.isHex(hub),
+              let addresses = object["direct_addresses"] as? [String], !addresses.isEmpty,
+              addresses.allSatisfy({ address in
+                  guard address.hasPrefix("127.0.0.1:"), let port = UInt16(address.dropFirst(10)) else { return false }
+                  return port > 0
+              }),
+              let invites = object["invites"] as? [String: String]
+        else { throw HubError.unavailable }
+        // The hub omits invitations for devices already enrolled in its database.
+        let invite = invites[device]
+        guard invite.map(HubPairing.isHex) ?? true else { throw HubError.unavailable }
+        var envelope: [String: Any] = ["name": "This Mac", "hub": hub, "addresses": addresses, "device": device]
+        if let invite { envelope["invite"] = invite }
+        return try HubPairing.parse(String(decoding: JSONSerialization.data(withJSONObject: envelope), as: UTF8.self))
+    }
+    private func exited(_ current: UInt64) {
+        guard generation == current else { return }
+        reader?.cancel(); reader = nil; child = nil
+        try? lifeline?.close(); lifeline = nil
+        schedule(current); paired?(nil)
+    }
+    private func schedule(_ current: UInt64) {
+        retry?.cancel()
+        let delay = min(30.0, pow(2.0, Double(min(failures, 5))))
+        failures = min(failures + 1, 6)
+        retry = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+            guard let self, self.generation == current, !Task.isCancelled else { return }
+            self.launch()
+        }
+    }
+    func stop() {
+        let wasTransitioning = transitioning
+        transitioning = true
+        defer { transitioning = wasTransitioning }
+        generation &+= 1
+        retry?.cancel(); retry = nil; reader?.cancel(); reader = nil
+        child?.terminationHandler = nil
+        if child?.isRunning == true { child?.terminate() }
+        try? lifeline?.close(); lifeline = nil
+        child = nil; device = nil; face = nil; paired?(nil)
+    }
+
+    /// Hub configuration. Realtime transcription is provisioned only when the host-only
+    /// `token-broker` and a safe `python3` exist; provider keys never enter this file.
+    static func hubConfiguration(device: String, face: String, environment: [String: String], home: URL,
+                                 isExecutable: (String) -> Bool = FileManager.default.isExecutableFile(atPath:),
+                                 pathExists: (String) -> Bool = FileManager.default.fileExists(atPath:)) -> [String: Any] {
+        var brokerCandidates: [String] = []
+        if let override = environment["TOKEN_BROKER_BIN"], !override.isEmpty { brokerCandidates.append(override) }
+        brokerCandidates += [home.appendingPathComponent(".local/bin/token-broker").path,
+                             "/opt/homebrew/bin/token-broker", "/usr/local/bin/token-broker"]
+        var pythonCandidates = ["/opt/homebrew/bin/python3", "/usr/local/bin/python3",
+                                "/Library/Developer/CommandLineTools/usr/bin/python3",
+                                "/Applications/Xcode.app/Contents/Developer/usr/bin/python3"]
+        // /usr/bin/python3 is a shim that opens the interactive Command Line Tools installer
+        // when no developer tools are present; never probe it in that case.
+        if pathExists("/Library/Developer/CommandLineTools") || pathExists("/Applications/Xcode.app") {
+            pythonCandidates.append("/usr/bin/python3")
+        }
+        var config: [String: Any] = ["bind_loopback": true,
+            "app_presence": ["paired_device": device, "face_coglet": face,
+                "openai_scope": "user/openai-bb-phone", "model": "gpt-5.4"]]
+        guard let broker = brokerCandidates.first(where: isExecutable),
+              let python = pythonCandidates.first(where: isExecutable) else {
+            config["peers"] = [["device": device, "grants": [] as [Any]]]
+            return config
+        }
+        config["peers"] = [["device": device, "grants": [
+            ["method": "hub.realtime_token", "target": NSNull(), "expires": 4_102_444_800, "generation": 1]]]]
+        config["realtime"] = [
+            "broker": ["executable": broker, "python_executable": python, "timeout_secs": 5,
+                       "secrets": ["openai": "openai_realtime", "gemini": "gemini_live"]],
+            "routes": [
+                ["route": "openai_realtime", "intent": "transcription",
+                 "endpoint": "https://api.openai.com/v1/realtime/client_secrets",
+                 "model": "gpt-4o-transcribe", "secret_name": "openai", "ttl_secs": 300, "timeout_secs": 5],
+                ["route": "gemini_live", "intent": "transcription",
+                 "endpoint": "https://generativelanguage.googleapis.com/v1beta/auth_tokens",
+                 "model": "gemini-transcribe-live-1", "secret_name": "gemini", "ttl_secs": 300, "timeout_secs": 5]]]
+        return config
+    }
+}

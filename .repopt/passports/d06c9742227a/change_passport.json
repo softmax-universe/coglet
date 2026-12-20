@@ -1,0 +1,46 @@
+{
+  "artifact_class": "code",
+  "dependencies": [],
+  "evidence": {
+    "baseline_verdict": null,
+    "blind_command": "python3 scripts/check_structure.py && python3 scripts/ci/quarantine.py check",
+    "evidence_hashes": {},
+    "judge_verdict": null,
+    "probes": [
+      "python3 scripts/check_structure.py && cargo test --locked -p coglet-guest-rust -p coglet-fast-loop -p coglet-memory -p coglet-surface-rust",
+      "python3 scripts/check_structure.py && python3 scripts/check-assets.py && (! command -v repopt >/dev/null 2>&1 || repopt doctor . --quiz)"
+    ]
+  },
+  "mechanism": {
+    "summary": "softmax-universe/coglet origin/main...HEAD:  7 files changed, 904 insertions(+), 6 deletions(-)",
+    "touched_paths": [
+      "docs/ideas/README.md",
+      "docs/ideas/clawmmu-memory-quarantine-and-evolution.md",
+      "sdk/memory/README.md",
+      "sdk/memory/src/authority.rs",
+      "sdk/memory/src/barrier.rs",
+      "sdk/memory/src/lib.rs",
+      "sdk/memory/tests/barrier.rs"
+    ]
+  },
+  "provenance": {
+    "base_sha": "29d652e4e7d33019d284d1a27e2272cec1483d7b",
+    "commit_sha": "d06c9742227a3cf930f0f5e218dec3b1d6432aef",
+    "origin": "review-bundle:coglet"
+  },
+  "risk": {
+    "blast_radius": 7,
+    "red_tier_flags": [],
+    "tier": "green"
+  },
+  "rollback": {
+    "command": "git revert --no-edit 29d652e4e7d33019d284d1a27e2272cec1483d7b..d06c9742227a3cf930f0f5e218dec3b1d6432aef",
+    "prior_blob_shas": {
+      "docs/ideas/README.md": "b420f477ce5153af2c53a121603860b06d659968",
+      "docs/ideas/clawmmu-memory-quarantine-and-evolution.md": "83ac6bec67dcd2145458d37dcd36f2ea05fdba31",
+      "sdk/memory/README.md": "f37e9f9642dd7eac93cbf65a590eed7284275ad9",
+      "sdk/memory/src/lib.rs": "2772c5e9cd6f2528db90d53b7e491327479ea50f"
+    }
+  },
+  "schema_version": 1
+}

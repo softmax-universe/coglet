@@ -1,0 +1,392 @@
+name: Softmax
+options:
+  # Xcode 16 / Swift 6 project generation baseline (correct object version 77).
+  minimumXcodeGenVersion: 2.44.1
+  deploymentTarget:
+    macOS: '14.0'
+settings:
+  base:
+    SWIFT_VERSION: '6.0'
+    SWIFT_STRICT_CONCURRENCY: complete
+    CODE_SIGNING_ALLOWED: NO
+    MACOSX_DEPLOYMENT_TARGET: '14.0'
+packages:
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    exactVersion: 2.10.1
+  FaceMac:
+    path: ../../surfaces/face-mac
+  CogletSurfaceSDK:
+    path: ../../sdk/surface-swift
+  # Runtime and App must import the same module identity. A second framework
+  # target named SoftmaxCore races the transitive Swift package's module output.
+  SoftmaxCore:
+    path: .
+targets:
+  SoftmaxApp: &softmaxApp
+    type: application
+    platform: macOS
+    sources:
+      - path: Sources/SoftmaxApp
+        excludes:
+          - Screen/**
+          - Overlay/**
+      - path: OverlayWorkerSupport
+      - path: Resources/Overlay
+        type: folder
+        buildPhase: resources
+      - path: Sources/SoftmaxApp/Screen
+      # S4a: the Kit is compiled into the app module; the same sources build SoftmaxBrowserHost.
+      - path: BrowserHost/Sources/SoftmaxBrowserKit
+      - path: Sources/SoftmaxApp/Overlay
+      - path: Design/DesignTokens.swift
+      - path: Surface/catalog.v1.json
+        buildPhase: resources
+      - path: Resources/Catalogs/mcp.catalog.v1.json
+        buildPhase: resources
+      - path: Resources/Catalogs/mcp.catalog.v1.sha256
+        buildPhase: resources
+      - path: Resources/Catalogs/screen.catalog.v1.json
+        buildPhase: resources
+      - path: Resources/Catalogs/screen.catalog.v1.sha256
+        buildPhase: resources
+      - path: Resources/Catalogs/browser.catalog.v1.json
+        buildPhase: resources
+      - path: Resources/Catalogs/browser.catalog.v1.sha256
+        buildPhase: resources
+      - path: Resources/Catalogs/macos.catalog.v1.json
+        buildPhase: resources
+      - path: Resources/Catalogs/macos.catalog.v1.sha256
+        buildPhase: resources
+      - path: Resources/Catalogs/overlay.catalog.v1.json
+        buildPhase: resources
+      - path: Resources/Catalogs/overlay.catalog.v1.sha256
+        buildPhase: resources
+    dependencies:
+      - package: SoftmaxCore
+      - package: SoftmaxCore
+        product: MCPHostCore
+      - package: FaceMac
+      - package: SoftmaxCore
+        product: BabybearFace
+      - package: Sparkle
+      - package: SoftmaxCore
+        product: SoftmaxRuntime
+      - package: SoftmaxCore
+        product: SoftmaxAppSurface
+      - package: CogletSurfaceSDK
+        product: CogletSurface
+      - package: CogletSurfaceSDK
+        product: CogletTypes
+      - target: SoftmaxBrowserHost
+        embed: true
+        codeSign: false
+        copy:
+          destination: wrapper
+          subpath: Contents/Helpers
+    postBuildScripts:
+      - name: Bundle isolated universal overlay worker
+        script: bash "$SRCROOT/scripts/build-overlay-helper.sh" "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/SoftmaxOverlayWorker"
+        basedOnDependencyAnalysis: false
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/SoftmaxOverlayWorker
+      - name: Bundle universal MCP adapter
+        script: bash "$SRCROOT/scripts/build-mcp-helper.sh" "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/SoftmaxMCPHost"
+        basedOnDependencyAnalysis: false
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/SoftmaxMCPHost
+      - name: Bundle universal hub transport
+        script: bash "$SRCROOT/scripts/build-helper.sh" hub "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/softmax-hub-link"
+        basedOnDependencyAnalysis: false
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/softmax-hub-link
+      - name: Bundle universal runtime helper (cogletd, out-of-process WAMR)
+        script: bash "$SRCROOT/scripts/build-helper.sh" runtime "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/cogletd"
+        basedOnDependencyAnalysis: false
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/cogletd
+      - name: Bundle universal managed router receiver (not app-owned runtime)
+        script: bash "$SRCROOT/scripts/build-helper.sh" router-receiver "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/coglet-router-receiver"
+        basedOnDependencyAnalysis: false
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/coglet-router-receiver
+      - name: Bundle universal installed browser host (child-owned WAMR)
+        script: bash "$SRCROOT/scripts/build-helper.sh" browser "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/coglet-browser-host"
+        basedOnDependencyAnalysis: false
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/coglet-browser-host
+      - name: Bundle universal work hub helper (coglet-hub)
+        script: bash "$SRCROOT/scripts/build-helper.sh" work-hub "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/coglet-hub"
+        basedOnDependencyAnalysis: false
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/coglet-hub
+      - name: Bundle observability-ui runtime assets
+        script: |
+          set -euo pipefail
+          DST="$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Resources/observability-ui"
+          mkdir -p "$DST"
+          for f in index.mjs model.mjs canvas.mjs routing.mjs tree.mjs panel.mjs styles.css; do
+            cp "$SRCROOT/../../surfaces/observability-ui/$f" "$DST/$f"
+          done
+        inputFiles:
+          - $(SRCROOT)/../../surfaces/observability-ui/index.mjs
+          - $(SRCROOT)/../../surfaces/observability-ui/model.mjs
+          - $(SRCROOT)/../../surfaces/observability-ui/canvas.mjs
+          - $(SRCROOT)/../../surfaces/observability-ui/panel.mjs
+          - $(SRCROOT)/../../surfaces/observability-ui/routing.mjs
+          - $(SRCROOT)/../../surfaces/observability-ui/tree.mjs
+          - $(SRCROOT)/../../surfaces/observability-ui/styles.css
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/observability-ui/index.mjs
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/observability-ui/model.mjs
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/observability-ui/canvas.mjs
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/observability-ui/panel.mjs
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/observability-ui/routing.mjs
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/observability-ui/tree.mjs
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/observability-ui/styles.css
+    settings:
+      base:
+        PRODUCT_NAME: Softmax
+        PRODUCT_BUNDLE_IDENTIFIER: com.softmax.app
+        INFOPLIST_FILE: Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_APP_SANDBOX: NO
+        LD_RUNPATH_SEARCH_PATHS: '$(inherited) @executable_path/../Frameworks'
+  # A separate application exists solely as the UI-test process. Shipping Debug
+  # and Release use SoftmaxApp and never compile proof fixtures or their hooks.
+  SoftmaxProofApp:
+    <<: *softmaxApp
+    sources:
+      - path: Sources/SoftmaxApp
+        excludes:
+          - Screen/**
+          - Overlay/**
+      - path: OverlayWorkerSupport
+      - path: Resources/Overlay
+        type: folder
+        buildPhase: resources
+      - path: Sources/SoftmaxApp/Screen
+      # S4a: the Kit is compiled into the app module; the same sources build SoftmaxBrowserHost.
+      - path: BrowserHost/Sources/SoftmaxBrowserKit
+      - path: Sources/SoftmaxApp/Overlay
+      - path: Design/DesignTokens.swift
+      - path: Surface/catalog.v1.json
+        buildPhase: resources
+      - path: Resources/Catalogs/mcp.catalog.v1.json
+        buildPhase: resources
+      - path: Resources/Catalogs/mcp.catalog.v1.sha256
+        buildPhase: resources
+      - path: Resources/Catalogs/screen.catalog.v1.json
+        buildPhase: resources
+      - path: Resources/Catalogs/screen.catalog.v1.sha256
+        buildPhase: resources
+      - path: Resources/Catalogs/browser.catalog.v1.json
+        buildPhase: resources
+      - path: Resources/Catalogs/browser.catalog.v1.sha256
+        buildPhase: resources
+      - path: Resources/Catalogs/macos.catalog.v1.json
+        buildPhase: resources
+      - path: Resources/Catalogs/macos.catalog.v1.sha256
+        buildPhase: resources
+      - path: Resources/Catalogs/overlay.catalog.v1.json
+        buildPhase: resources
+      - path: Resources/Catalogs/overlay.catalog.v1.sha256
+        buildPhase: resources
+      - path: Tests/AppProofFixtures
+    settings:
+      base:
+        PRODUCT_NAME: SoftmaxProof
+        PRODUCT_MODULE_NAME: SoftmaxProofApp
+        # XCTest/LaunchServices must not resolve this host to the shipping app.
+        PRODUCT_BUNDLE_IDENTIFIER: com.softmax.app.proof
+        INFOPLIST_FILE: Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_APP_SANDBOX: NO
+        LD_RUNPATH_SEARCH_PATHS: '$(inherited) @executable_path/../Frameworks'
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: '$(inherited) SOFTMAX_TEST_HOST'
+  SoftmaxBrowserHost:
+    # Chromium spawns this native messaging helper (Contents/Helpers/SoftmaxBrowserHost).
+    # Signed inside-out with identifier com.softmax.browser-host (sign-dev.sh / release.py).
+    type: tool
+    platform: macOS
+    sources:
+      - path: BrowserHost/Sources/SoftmaxBrowserHost
+      - path: BrowserHost/Sources/SoftmaxBrowserKit
+    settings:
+      base:
+        PRODUCT_NAME: SoftmaxBrowserHost
+        PRODUCT_BUNDLE_IDENTIFIER: com.softmax.browser-host
+        SKIP_INSTALL: YES
+        ENABLE_HARDENED_RUNTIME: YES
+      configs:
+        Release:
+          ARCHS: arm64 x86_64
+          ONLY_ACTIVE_ARCH: NO
+  BrowserBridgeProtocolTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: BrowserHost/Sources/SoftmaxBrowserKit
+      - path: Sources/SoftmaxApp/Browser
+      - path: Sources/SoftmaxApp/BrowserRuntime
+      - path: Sources/SoftmaxApp/Screen
+      - path: Tests/BrowserBridgeProtocolTests
+    dependencies:
+      - package: SoftmaxCore
+      - package: CogletSurfaceSDK
+        product: CogletTypes
+      - package: CogletSurfaceSDK
+        product: CogletSurface
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.softmax.app.browser-tests
+        GENERATE_INFOPLIST_FILE: YES
+  SoftmaxCoreTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources: [Tests/SoftmaxCoreTests]
+    dependencies:
+      - package: SoftmaxCore
+      - package: FaceMac
+      - package: SoftmaxCore
+        product: MCPHostCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.softmax.app.core-tests
+        GENERATE_INFOPLIST_FILE: YES
+  SoftmaxUITests:
+    type: bundle.ui-testing
+    platform: macOS
+    sources: [Tests/SoftmaxUITests]
+    dependencies:
+      - target: SoftmaxProofApp
+      - package: CogletSurfaceSDK
+        product: CogletTypes
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.softmax.app.ui-tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: SoftmaxProofApp
+  SoftmaxStatusMenuTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources: [Tests/SoftmaxStatusMenuTests]
+    dependencies:
+      - target: SoftmaxApp
+      - package: SoftmaxCore
+        product: SoftmaxAppSurface
+      - package: CogletSurfaceSDK
+        product: CogletTypes
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.softmax.app.status-menu-tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/Softmax.app/Contents/MacOS/Softmax
+        BUNDLE_LOADER: $(TEST_HOST)
+  ExtensionSurfaceOwnerTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Sources/SoftmaxApp/ExtensionSurfaceOwners.swift
+      - path: OverlayWorkerSupport
+      - path: Sources/SoftmaxApp/Screen
+      - path: Sources/SoftmaxApp/Overlay
+      - path: Tests/ExtensionSurfaceOwnerTests
+    dependencies:
+      - package: SoftmaxCore
+        product: SoftmaxRuntime
+      - package: CogletSurfaceSDK
+        product: CogletSurface
+      - package: CogletSurfaceSDK
+        product: CogletTypes
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.softmax.app.extension-owner-tests
+        GENERATE_INFOPLIST_FILE: YES
+  UpdatePolicyTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Tests/UpdatePolicyTests
+    dependencies:
+      - target: SoftmaxApp
+      - package: Sparkle
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.softmax.app.update-policy-tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/Softmax.app/Contents/MacOS/Softmax
+        BUNDLE_LOADER: $(TEST_HOST)
+  MacOSStepConsentTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Sources/SoftmaxApp/Automation
+        # App-only UI uses the app's design tokens and control registration.
+        # Keep this isolated controller/policy target free of settings views.
+        excludes:
+          - MacOSAutomationSettings.swift
+      - path: Tests/MacOSStepConsentTests
+    dependencies:
+      - package: SoftmaxCore
+        product: SoftmaxRuntime
+      - package: CogletSurfaceSDK
+        product: CogletTypes
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.softmax.app.macos-step-tests
+        GENERATE_INFOPLIST_FILE: YES
+  ScreenCaptureExclusionTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Sources/SoftmaxApp/Screen
+      - path: Tests/ScreenCaptureExclusionTests
+    dependencies:
+      - package: CogletSurfaceSDK
+        product: CogletSurface
+      - package: CogletSurfaceSDK
+        product: CogletTypes
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.softmax.app.screen-tests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  SoftmaxShipping:
+    build:
+      targets:
+        SoftmaxApp: all
+  SoftmaxExtensionOwners:
+    build:
+      targets:
+        ExtensionSurfaceOwnerTests: [test]
+    test:
+      targets:
+        - ExtensionSurfaceOwnerTests
+  Softmax:
+    build:
+      targets:
+        SoftmaxApp: all
+        SoftmaxProofApp: [test]
+        SoftmaxCoreTests: [test]
+        ScreenCaptureExclusionTests: [test]
+        BrowserBridgeProtocolTests: [test]
+        ExtensionSurfaceOwnerTests: [test]
+        MacOSStepConsentTests: [test]
+        UpdatePolicyTests: [test]
+        SoftmaxStatusMenuTests: [test]
+        SoftmaxUITests: [test]
+    test:
+      targets:
+        - SoftmaxCoreTests
+        - ScreenCaptureExclusionTests
+        - BrowserBridgeProtocolTests
+        - ExtensionSurfaceOwnerTests
+        - MacOSStepConsentTests
+        - UpdatePolicyTests
+        - SoftmaxStatusMenuTests
+        - SoftmaxUITests
+      gatherCoverageData: true
+      environmentVariables:
+        SOFTMAX_APP_MOCK_PEER: $(SRCROOT)/../../target/debug/examples/app_surface_peer
+        SOFTMAX_APP_COMMON_RUNNER: $(SRCROOT)/Surface/conformance/common_wire.py

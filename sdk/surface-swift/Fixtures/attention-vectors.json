@@ -1,0 +1,10 @@
+[
+  {"at":1,"input":{"op":"event","fragment":{"text":"old\n","tokens":4},"completed":true},"output":{"kind":"event","seq":1},"prompt":"SYSTEM\nPRESENCE\nold\n","tokens":20,"recent":[1],"notes":[]},
+  {"at":2,"input":{"op":"begin"},"output":{"kind":"summarize","generation":1,"first":1,"through":1,"prompt":"old\n"},"prompt":"SYSTEM\nPRESENCE\nold\n","tokens":20,"recent":[1],"notes":[]},
+  {"at":3,"input":{"op":"event","fragment":{"text":"later\n","tokens":6},"completed":true},"output":{"kind":"event","seq":2},"prompt":"SYSTEM\nPRESENCE\nold\nlater\n","tokens":26,"recent":[1,2],"notes":[]},
+  {"at":4,"input":{"op":"note","generation":1,"fragment":{"text":"NOTE 1\n","tokens":7}},"output":{"kind":"noted","generation":1},"prompt":"SYSTEM\nPRESENCE\nNOTE 1\nlater\n","tokens":29,"recent":[2],"notes":[1]},
+  {"at":4,"input":{"op":"prompt"},"output":{"kind":"prompt","text":"SYSTEM\nPRESENCE\nNOTE 1\nlater\n","tokens":29},"prompt":"SYSTEM\nPRESENCE\nNOTE 1\nlater\n","tokens":29,"recent":[2],"notes":[1]},
+  {"at":24000003,"input":{"op":"prompt"},"output":{"kind":"prompt","text":"SYSTEM\nPRESENCE\nNOTE 1\nlater\n","tokens":29},"prompt":"SYSTEM\nPRESENCE\nNOTE 1\nlater\n","tokens":29,"recent":[2],"notes":[1]},
+  {"at":24000004,"input":{"op":"prompt"},"output":{"kind":"prompt","text":"SYSTEM\nPRESENCE\nNOTE 1\n","tokens":23},"prompt":"SYSTEM\nPRESENCE\nNOTE 1\n","tokens":23,"recent":[],"notes":[1]},
+  {"at":24000004,"input":{"op":"event","fragment":{"text":"é\n","tokens":2},"completed":false},"output":{"kind":"event","seq":3},"prompt":"SYSTEM\nPRESENCE\nNOTE 1\né\n","tokens":25,"recent":[3],"notes":[1]}
+]

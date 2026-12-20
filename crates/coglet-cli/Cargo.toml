@@ -1,0 +1,37 @@
+[package]
+name = "coglet-cli"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "coglet"
+path = "src/main.rs"
+
+[dependencies]
+coglet-common = { path = "../coglet-common", features = ["sqlite"] }
+coglet-engine = { path = "../coglet-engine" }
+coglet-llm = { path = "../coglet-llm" }
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+coglet-runtime = { path = "../coglet-runtime", features = ["native-engine"] }
+coglet-proto = { path = "../coglet-proto" }
+coglet-types = { path = "../coglet-types" }
+rusqlite = { version = "0.38", features = ["bundled", "backup"] }
+sha2 = "0.10"
+libc = "0.2"
+hex = "0.4"
+iroh = { version = "=1.5.0", default-features = false, features = ["tls-ring"] }
+serde = "1"
+serde_json = "1"
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
+wasmparser = "=0.245.1"
+zstd = { version = "0.13", default-features = false }
+
+[dev-dependencies]
+coglet-hub = { path = "../coglet-hub" }
+coglet-transform = { path = "../coglet-transform", features = ["test-fixtures"] }
+ed25519-dalek = "2"
+rusqlite = { version = "0.38", features = ["bundled"] }
+wat = "1.245.1"

@@ -1,0 +1,41 @@
+name: docs-browser
+# On-demand Playwright Chromium browser smoke tests for GitHub Pages and Flightdeck UI.
+on:
+  pull_request:
+    types: [labeled]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: docs-browser-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.label.name }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  docs-browser:
+    if: github.event_name != 'pull_request' || github.event.label.name == 'full-ci'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-docs-${{ runner.os }}-${{ hashFiles('scripts/ci/docs-site/package-lock.json', 'surfaces/flightdeck-ui/package-lock.json') }}
+      - name: Smoke test GitHub Pages links, assets and browser render
+        run: |
+          npm ci --ignore-scripts --prefix scripts/ci/docs-site
+          npx --prefix scripts/ci/docs-site playwright install --with-deps chromium
+          npm test --prefix scripts/ci/docs-site
+          node scripts/ci/docs-site/regression.mjs
+      - name: Test reusable Flightdeck inspector
+        working-directory: surfaces/flightdeck-ui
+        run: |
+          npm ci --ignore-scripts
+          npm test
+          npx playwright install --with-deps chromium
+          npm run test:browser

@@ -1,0 +1,143 @@
+{
+  "version": 1,
+  "namespace": "people",
+  "entries": {
+    "people.store": []
+  },
+  "schemas": {
+    "https://coglet.dev/spec/products/babybear/people.catalog.v1.json#/person-upsert": "person-upsert",
+    "https://coglet.dev/spec/products/babybear/people.catalog.v1.json#/node-owner-binding": "node-owner-binding",
+    "https://coglet.dev/spec/products/babybear/people.catalog.v1.json#/person-forget": "person-forget"
+  },
+  "operations": {
+    "people.person_upsert": {
+      "entry": "people.store",
+      "direction": "event",
+      "input": "https://coglet.dev/spec/products/babybear/people.catalog.v1.json#/person-upsert",
+      "resources": [],
+      "single_owner": true
+    },
+    "people.node_owner_binding": {
+      "entry": "people.store",
+      "direction": "event",
+      "input": "https://coglet.dev/spec/products/babybear/people.catalog.v1.json#/node-owner-binding",
+      "resources": [],
+      "single_owner": true
+    },
+    "people.person_forget": {
+      "entry": "people.store",
+      "direction": "event",
+      "input": "https://coglet.dev/spec/products/babybear/people.catalog.v1.json#/person-forget",
+      "resources": [],
+      "single_owner": true
+    }
+  },
+  "rules": {
+    "node-owner-binding": {
+      "op": "record",
+      "fields": [
+        {
+          "name": "node_id",
+          "optional": false,
+          "type": {
+            "op": "ref",
+            "name": "product-id"
+          }
+        },
+        {
+          "name": "person_id",
+          "optional": false,
+          "type": {
+            "op": "ref",
+            "name": "product-id"
+          }
+        },
+        {
+          "name": "owner_epoch",
+          "optional": false,
+          "type": {
+            "op": "ref",
+            "name": "uint64"
+          }
+        },
+        {
+          "name": "source_epoch",
+          "optional": false,
+          "type": {
+            "op": "ref",
+            "name": "uint64"
+          }
+        }
+      ]
+    },
+    "person-forget": {
+      "op": "record",
+      "fields": [
+        {
+          "name": "person_id",
+          "optional": false,
+          "type": {
+            "op": "ref",
+            "name": "product-id"
+          }
+        },
+        {
+          "name": "requester_id",
+          "optional": false,
+          "type": {
+            "op": "ref",
+            "name": "product-id"
+          }
+        }
+      ]
+    },
+    "person-upsert": {
+      "op": "record",
+      "fields": [
+        {
+          "name": "person_id",
+          "optional": false,
+          "type": {
+            "op": "ref",
+            "name": "product-id"
+          }
+        },
+        {
+          "name": "display_name",
+          "optional": false,
+          "type": {
+            "op": "ref",
+            "name": "product-id"
+          }
+        },
+        {
+          "name": "active",
+          "optional": false,
+          "type": {
+            "op": "primitive",
+            "name": "bool"
+          }
+        }
+      ]
+    },
+    "product-id": {
+      "op": "intersection",
+      "items": [
+        {
+          "op": "primitive",
+          "name": "tstr"
+        },
+        {
+          "op": "size",
+          "min": 1,
+          "max": 256
+        }
+      ]
+    },
+    "uint64": {
+      "op": "range",
+      "min": 0,
+      "max": 18446744073709551615
+    }
+  }
+}

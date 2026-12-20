@@ -1,0 +1,161 @@
+{
+  "name": "patch-hash-mismatch",
+  "peer_role": "hub",
+  "fixtures": [
+    "hub2.patch-hash-mismatch"
+  ],
+  "description": "Real runtime preinstall verified staging plus raw transfer/retry; independent original SQL oracle; not activation.",
+  "steps": [
+    {
+      "send": {
+        "correlation_id": "01010101010101010101010101010101",
+        "method": "manage.patch",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "params": {
+          "size": 82126,
+          "sha256": "c58dcc85779c7d76dc2fec7411b51c5f6327add04de49bfd794cdfc9012f4efd"
+        },
+        "context": {
+          "actor": "hub:8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394"
+        },
+        "timeout_ms": 10000
+      }
+    },
+    {
+      "match": {
+        "type": "credit",
+        "correlation_id": "01010101010101010101010101010101",
+        "bytes": 65536
+      },
+      "within_ms": 2000
+    },
+    {
+      "send": {
+        "type": "chunk",
+        "correlation_id": "01010101010101010101010101010101",
+        "offset": 0,
+        "hex": {
+          "$router2_patch": "77c876ef20880b7887dcd7fa6bf08ff7515b842b6f5ef51f0739b5e99a438006"
+        }
+      }
+    },
+    {
+      "send": {
+        "type": "chunk",
+        "correlation_id": "01010101010101010101010101010101",
+        "offset": 32768,
+        "hex": {
+          "$router2_patch": "619d8bad5555b769e0cedcaf25e1c972652e9dbd1cfb2db628adb2661509cb23"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "credit",
+        "correlation_id": "01010101010101010101010101010101",
+        "bytes": 82126
+      },
+      "within_ms": 2000
+    },
+    {
+      "send": {
+        "type": "chunk",
+        "correlation_id": "01010101010101010101010101010101",
+        "offset": 65536,
+        "hex": {
+          "$router2_patch": "0b86ef1a26265de35b6b7a507e1275ba38f2c5aec5748cbfd0b7f7f8873c5e45"
+        }
+      }
+    },
+    {
+      "send": {
+        "type": "end",
+        "correlation_id": "01010101010101010101010101010101"
+      }
+    },
+    {
+      "match": {
+        "type": "reply",
+        "correlation_id": "01010101010101010101010101010101",
+        "result": {
+          "operation_id": "01010101010101010101010101010101",
+          "state": "applied",
+          "step": 0,
+          "error": null
+        }
+      },
+      "within_ms": 2000
+    },
+    {
+      "send": {
+        "correlation_id": "02020202020202020202020202020202",
+        "method": "manage.patch",
+        "target": "coglet:ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+        "params": {
+          "size": 82126,
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        "context": {
+          "actor": "hub:8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394"
+        },
+        "timeout_ms": 10000
+      }
+    },
+    {
+      "match": {
+        "type": "credit",
+        "correlation_id": "02020202020202020202020202020202",
+        "bytes": 65536
+      },
+      "within_ms": 2000
+    },
+    {
+      "send": {
+        "type": "chunk",
+        "correlation_id": "02020202020202020202020202020202",
+        "offset": 0,
+        "hex": {
+          "$router2_patch": "77c876ef20880b7887dcd7fa6bf08ff7515b842b6f5ef51f0739b5e99a438006"
+        }
+      }
+    },
+    {
+      "send": {
+        "type": "chunk",
+        "correlation_id": "02020202020202020202020202020202",
+        "offset": 32768,
+        "hex": {
+          "$router2_patch": "619d8bad5555b769e0cedcaf25e1c972652e9dbd1cfb2db628adb2661509cb23"
+        }
+      }
+    },
+    {
+      "match": {
+        "type": "credit",
+        "correlation_id": "02020202020202020202020202020202",
+        "bytes": 82126
+      },
+      "within_ms": 2000
+    },
+    {
+      "send": {
+        "type": "chunk",
+        "correlation_id": "02020202020202020202020202020202",
+        "offset": 65536,
+        "hex": {
+          "$router2_patch": "7566186756106e85782293cd9ffefcadf4eea2f5c816ee0ced5615abef131dbe"
+        }
+      }
+    },
+    {
+      "send": {
+        "type": "end",
+        "correlation_id": "02020202020202020202020202020202"
+      }
+    },
+    {
+      "expect_close": true,
+      "within_ms": 2000
+    }
+  ]
+}
