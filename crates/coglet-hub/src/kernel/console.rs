@@ -3,6 +3,9 @@
 //! leave the router. Manage bytes still use ADR-0047's disclosure gate.
 use super::*;
 use std::{collections::BTreeSet, io::Write, os::unix::fs::OpenOptionsExt, path::PathBuf};
+#[cfg(test)]
+#[path = "console_tests.rs"]
+mod console_tests;
 
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
