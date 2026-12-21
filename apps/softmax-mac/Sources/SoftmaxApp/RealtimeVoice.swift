@@ -26,11 +26,17 @@ import SoftmaxCore
     private var localTask: Task<Void, Never>?
     private var enabled = true
     private let transcribe: @MainActor (Utterance) async throws -> String
+    private let deliver: @MainActor (String) async throws -> Void
     var isOpen: Bool { shell?.ptt.state == .listening }
     private lazy var warm = WarmEarsController(microphone: self, now: { ProcessInfo.processInfo.systemUptime },
         connect: { [weak self] in self?.session.warm() }, disconnect: { [weak self] _ in self?.session.close() })
-    init(shell: ShellModel, transcribe: (@MainActor (Utterance) async throws -> String)? = nil) {
+    init(shell: ShellModel, transcribe: (@MainActor (Utterance) async throws -> String)? = nil,
+         deliver: (@MainActor (String) async throws -> Void)? = nil) {
         self.shell = shell
+        self.deliver = deliver ?? { [weak shell] text in
+            guard let shell else { throw CancellationError() }
+            try await shell.deliverConversation(text, source: .voice, generation: shell.runtime.generation)
+        }
         self.transcribe = transcribe ?? { [weak shell] utterance in
             guard let shell else { throw CancellationError() }
             return try await shell.recognizer.transcribe(utterance)
@@ -141,21 +147,32 @@ import SoftmaxCore
         if session.isReady { warm.turnEnded() } else { warm.close() }
     }
     private func transcribed(_ text: String, operation: UInt64) {
-        Task { @MainActor [weak self] in
-            guard let self, let shell else { return }
+        localTask?.cancel()
+        localTask = Task { @MainActor [weak self, weak shell] in
+            guard let self, let shell, shell.ptt.operationID == operation, shell.ptt.state == .thinking else { return }
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            do {
-                guard !trimmed.isEmpty else { throw HubError.unavailable }
-                try await shell.deliverConversation(trimmed, source: .voice, generation: shell.runtime.generation)
-                shell.recordVoiceTurnDelivered()
-            } catch {
-                shell.voiceRouteReason = trimmed.isEmpty ? "empty_transcript" : "router_conversation_unavailable"
-                shell.recordVoiceTurnFailed(trimmed.isEmpty
-                    ? "No speech was recognized. Try again."
-                    : "Could not deliver this turn to the paired router. Check its connection and conversation support.")
+            if trimmed.isEmpty {
+                shell.finishSpeechInput(operation: operation)
+                self.finishWarmTurn()
+                return
             }
-            shell.finishSpeechInput(operation: operation)
-            finishWarmTurn()
+            do {
+                try await self.deliver(trimmed)
+                guard !Task.isCancelled, shell.ptt.operationID == operation else { return }
+                shell.recordVoiceTurnDelivered()
+                shell.finishSpeechInput(operation: operation)
+                self.finishWarmTurn()
+            } catch {
+                guard !Task.isCancelled, shell.ptt.operationID == operation else { return }
+                if shell.hubConnection?.conversationDestination == .remote {
+                    shell.voiceRouteReason = "router_conversation_unavailable"
+                    shell.recordVoiceTurnFailed("Could not deliver this turn to the paired router. Check its connection and conversation support.")
+                } else {
+                    shell.recordVoiceTurnFailed("Could not deliver this turn to the local runtime. Check Runtime & logs in Settings.")
+                }
+                shell.finishSpeechInput(operation: operation)
+                self.finishWarmTurn()
+            }
         }
     }
     func activity() { guard enabled else { return }; if canPrewarmCloudVoice { warm.userActive() } }
@@ -241,7 +258,7 @@ import SoftmaxCore
                 }
                 shell.finishSpeechInput(operation: utterance.operationID)
             }
-            finishWarmTurn()
+            if shell.ptt.operationID == utterance.operationID { finishWarmTurn() }
         }
     }
 }

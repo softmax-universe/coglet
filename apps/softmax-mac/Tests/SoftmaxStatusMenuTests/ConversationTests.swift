@@ -133,6 +133,84 @@ final class ConversationTests: XCTestCase {
     }
 
     @MainActor
+    func testRealtimeTranscriptSilenceFinishesWithoutDegradingRoute() async throws {
+        for reason: String? in [nil, "existing_route_reason"] {
+            let model = ShellModel(testing: true)
+            var deliveries = 0
+            let voice = AppRealtimeVoice(shell: model, deliver: { _ in deliveries += 1 })
+            defer { voice.close() }
+            model.voiceRouteReason = reason
+            model.ptt.setState(.thinking)
+            voice.session.onTranscript?(" \n\t ", model.ptt.operationID)
+            for _ in 0..<100 where model.ptt.state == .thinking {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            XCTAssertEqual(model.ptt.state, .idle)
+            XCTAssertEqual(model.voiceRouteReason, reason)
+            XCTAssertNil(model.voiceTurn.failure)
+            XCTAssertEqual(deliveries, 0)
+        }
+    }
+
+    @MainActor
+    func testRealtimeTranscriptLateDeliveryCannotMutateCancelledOrReplacementTurn() async throws {
+        // A continuation deliberately ignores cancellation, like an in-flight
+        // runtime handoff. Exercise both the success and error completion paths.
+        for fails in [false, true] {
+            for replacement in ["cancel", "new_operation", "new_transcript"] {
+                let model = ShellModel(testing: true)
+                var pending: CheckedContinuation<Void, Error>?
+                var completed = false
+                var cancelled = false
+                var deliveries = 0
+                let voice = AppRealtimeVoice(shell: model, deliver: { _ in
+                    deliveries += 1
+                    if deliveries > 1 { return }
+                    defer { completed = true; cancelled = Task.isCancelled }
+                    try await withCheckedThrowingContinuation { pending = $0 }
+                })
+                defer { voice.close() }
+                model.ptt.setState(.thinking)
+                let operation = model.ptt.operationID
+                voice.session.onTranscript?("first turn", operation)
+                for _ in 0..<100 where pending == nil {
+                    try await Task.sleep(for: .milliseconds(10))
+                }
+                let continuation = try XCTUnwrap(pending)
+                if replacement == "cancel" {
+                    model.ptt.cancel()
+                } else {
+                    // setState advances the operation without invoking onCancel:
+                    // operation fencing must work even if the old task survives.
+                    model.ptt.setState(.thinking)
+                    if replacement == "new_transcript" {
+                        voice.session.onTranscript?("second turn", model.ptt.operationID)
+                        for _ in 0..<100 where deliveries < 2 {
+                            try await Task.sleep(for: .milliseconds(10))
+                        }
+                        XCTAssertEqual(deliveries, 2)
+                    }
+                }
+                model.voiceRouteReason = "new_turn_route"
+                model.recordVoiceTurnFailed("new turn failure")
+                let state = model.ptt.state
+                let currentOperation = model.ptt.operationID
+                if fails { continuation.resume(throwing: HubError.unavailable) }
+                else { continuation.resume() }
+                for _ in 0..<100 where !completed {
+                    try await Task.sleep(for: .milliseconds(10))
+                }
+                XCTAssertTrue(completed)
+                if replacement != "new_operation" { XCTAssertTrue(cancelled, replacement) }
+                XCTAssertEqual(model.voiceRouteReason, "new_turn_route", replacement)
+                XCTAssertEqual(model.voiceTurn.failure, "new turn failure", replacement)
+                XCTAssertEqual(model.ptt.state, state, replacement)
+                XCTAssertEqual(model.ptt.operationID, currentOperation, replacement)
+            }
+        }
+    }
+
+    @MainActor
     func testRouterInjuredHealsWhenManagedHubConnectsAndComputerDomainRegisters() throws {
         let link = ConversationTestLink()
         let connection = HubConnection(account: HubAccount(store: ConversationTestStore()), link: link)
