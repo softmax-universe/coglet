@@ -220,7 +220,8 @@ pub fn trim_conservative_after(
     // checked against the pre-fold `kept_after_rules` snapshot and superset is
     // transitive, so the chain always ends at an entry that stays kept.
     if !cfg.fold_tools.is_empty() {
-        let kept_after_rules: Vec<bool> = rendered.iter().map(|r| *r == Rendered::Kept).collect();
+        let kept_after_rules: Vec<bool> =
+            rendered.iter().map(|r| *r == Rendered::Kept).collect();
         // Fold decisions are made newest-first so the survivor is final.
         let mut folded = vec![false; n];
         for &i in order.iter().rev() {
