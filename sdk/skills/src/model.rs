@@ -233,7 +233,9 @@ pub struct SkillRecord {
 
 fn is_sha256_tag(s: &str) -> bool {
     s.strip_prefix("sha256:").is_some_and(|h| {
-        h.len() == 64 && h.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        h.len() == 64
+            && h.bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
     })
 }
 
@@ -339,7 +341,8 @@ pub fn decode_json<T: DeserializeOwned>(
         return Err(ModelError::TooLarge(what));
     }
     let text = std::str::from_utf8(bytes).map_err(|e| ModelError::Json(e.to_string()))?;
-    let value = parse_json_rejecting_duplicate_keys(text).map_err(|e| ModelError::Json(e.to_string()))?;
+    let value =
+        parse_json_rejecting_duplicate_keys(text).map_err(|e| ModelError::Json(e.to_string()))?;
     serde_json::from_value(value).map_err(|e| ModelError::Json(e.to_string()))
 }
 

@@ -7,11 +7,11 @@
 
 use std::collections::BTreeSet;
 
+use coglet_actors::actor::{LlmError, LlmTurn, TimerRequest};
 use coglet_actors::{
     Actor, ActorException, Alarm, AlarmKind, AlarmSeverity, CogAddr, Effects, Event, EventPayload,
     ExceptionKind, StepContext, Usage,
 };
-use coglet_actors::actor::{LlmError, LlmTurn, TimerRequest};
 use serde::{Deserialize, Serialize};
 
 use crate::engine::{
@@ -69,18 +69,42 @@ impl StepMeta {
 pub enum SkillsIn {
     Summary,
     Search(SearchRequest),
-    Read { path: String },
-    ResolveDeps { path: String },
-    PutSkill { record: SkillRecord, expected_revision: Option<u64> },
-    DeprecateSkill { path: String },
-    ImportPack { pack_id: String, records: Vec<SkillRecord> },
-    RenameOrMerge { old: String, new: String },
+    Read {
+        path: String,
+    },
+    ResolveDeps {
+        path: String,
+    },
+    PutSkill {
+        record: SkillRecord,
+        expected_revision: Option<u64>,
+    },
+    DeprecateSkill {
+        path: String,
+    },
+    ImportPack {
+        pack_id: String,
+        records: Vec<SkillRecord>,
+    },
+    RenameOrMerge {
+        old: String,
+        new: String,
+    },
     RecordOutcome(Outcome),
-    RecordQueryBatch { deltas: Vec<QueryTelemetryDelta> },
-    BootSync { rev: String },
-    NotifyCorpusUpdated { rev: String, source_changed: bool },
+    RecordQueryBatch {
+        deltas: Vec<QueryTelemetryDelta>,
+    },
+    BootSync {
+        rev: String,
+    },
+    NotifyCorpusUpdated {
+        rev: String,
+        source_changed: bool,
+    },
     /// Message-plane delivery of a maintenance timer (for `CogletGroup` / `SelfOptimizing`).
-    MaintenanceTick { timer_id: String },
+    MaintenanceTick {
+        timer_id: String,
+    },
     /// Message-plane delivery of an LLM reply (for `CogletGroup` / `SelfOptimizing`).
     LlmCompleted {
         request_id: String,
@@ -108,19 +132,49 @@ pub enum SkillsOut {
     SearchResult(Vec<SearchHit>),
     Read(Box<ReadReply>),
     Deps(ResolvedDeps),
-    Put { path: String, revision: u64 },
-    Deprecated { path: String },
-    PackImported { pack_id: String, count: usize },
-    Renamed { old: String, new: String },
-    Outcome { path: String, result: String },
-    Synced { rev: String },
+    Put {
+        path: String,
+        revision: u64,
+    },
+    Deprecated {
+        path: String,
+    },
+    PackImported {
+        pack_id: String,
+        count: usize,
+    },
+    Renamed {
+        old: String,
+        new: String,
+    },
+    Outcome {
+        path: String,
+        result: String,
+    },
+    Synced {
+        rev: String,
+    },
     Ack,
-    Rejected { reason: String },
-    RepairSuggested { path: String, reason: String },
-    GapDetected { query: String, misses: u64 },
-    ConsolidationProposed { reason: ConsolidationReason, paths: Vec<String> },
+    Rejected {
+        reason: String,
+    },
+    RepairSuggested {
+        path: String,
+        reason: String,
+    },
+    GapDetected {
+        query: String,
+        misses: u64,
+    },
+    ConsolidationProposed {
+        reason: ConsolidationReason,
+        paths: Vec<String>,
+    },
     /// Typed tree mutation record; the host (not `adapter_actions`) applies/tags it per cohort.
-    TreeDelta { upserted: Vec<TreeChange>, removed: Vec<String> },
+    TreeDelta {
+        upserted: Vec<TreeChange>,
+        removed: Vec<String>,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -163,10 +217,28 @@ impl SkillsCoglet {
             }
             match &ev.payload {
                 EventPayload::Msg(msg) => {
-                    self.handle_msg(&engine, msg, ev, &mut tracker, &mut m, &mut tel, &mut fx, &mut meta_dirty)?;
+                    self.handle_msg(
+                        &engine,
+                        msg,
+                        ev,
+                        &mut tracker,
+                        &mut m,
+                        &mut tel,
+                        &mut fx,
+                        &mut meta_dirty,
+                    )?;
                 }
                 EventPayload::Timer { timer_id, .. } => {
-                    self.handle_tick(&engine, timer_id, ev.logical_time, &mut tracker, &mut m, &mut tel, &mut fx, &mut meta_dirty)?;
+                    self.handle_tick(
+                        &engine,
+                        timer_id,
+                        ev.logical_time,
+                        &mut tracker,
+                        &mut m,
+                        &mut tel,
+                        &mut fx,
+                        &mut meta_dirty,
+                    )?;
                 }
                 EventPayload::LlmReply { request_id, .. } => {
                     self.handle_llm(request_id, &mut fx);
@@ -181,12 +253,17 @@ impl SkillsCoglet {
             matches!(&e.payload, EventPayload::Msg(m) if !matches!(m, SkillsIn::MaintenanceTick { .. }))
         });
         if m.pending_timer.is_none() && self.config.maintenance_interval_ms > 0 && had_request {
-            let deliver = m.last_logical_ms.saturating_add(self.config.maintenance_interval_ms);
+            let deliver = m
+                .last_logical_ms
+                .saturating_add(self.config.maintenance_interval_ms);
             let id = StepContext::derive_id("skills-maint", meta.seed, meta.step, m.counter as u32);
             m.counter += 1;
             m.pending_timer = Some(id.clone());
             m.next_maintenance_ms = deliver;
-            fx.timers.push(TimerRequest { timer_id: id, deliver_at_ms: deliver });
+            fx.timers.push(TimerRequest {
+                timer_id: id,
+                deliver_at_ms: deliver,
+            });
             meta_dirty = true;
         }
 
@@ -215,7 +292,9 @@ impl SkillsCoglet {
         fx: &mut Effects<SkillsOut>,
         meta_dirty: &mut bool,
     ) -> Result<(), ActorException> {
-        let rejected = |e: EngineError| SkillsOut::Rejected { reason: e.to_string() };
+        let rejected = |e: EngineError| SkillsOut::Rejected {
+            reason: e.to_string(),
+        };
         match msg {
             SkillsIn::Summary => match engine.summary(store) {
                 Ok((s, _)) => fx.outputs.push(SkillsOut::Summary(s)),
@@ -242,10 +321,16 @@ impl SkillsCoglet {
                 }
                 Err(e) => fx.outputs.push(rejected(e)),
             },
-            SkillsIn::PutSkill { record, expected_revision } => {
+            SkillsIn::PutSkill {
+                record,
+                expected_revision,
+            } => {
                 let mark = store.checkpoint();
                 match engine.put_skill(store, record.clone(), *expected_revision) {
-                    Ok(r) => fx.outputs.push(SkillsOut::Put { path: r.path, revision: r.revision }),
+                    Ok(r) => fx.outputs.push(SkillsOut::Put {
+                        path: r.path,
+                        revision: r.revision,
+                    }),
                     Err(EngineError::Store(e)) => return Err(corrupt(EngineError::Store(e))),
                     Err(e) => {
                         store.rollback(mark)?;
@@ -256,7 +341,9 @@ impl SkillsCoglet {
             SkillsIn::DeprecateSkill { path } => {
                 let mark = store.checkpoint();
                 match engine.deprecate_skill(store, path) {
-                    Ok(()) => fx.outputs.push(SkillsOut::Deprecated { path: path.clone() }),
+                    Ok(()) => fx
+                        .outputs
+                        .push(SkillsOut::Deprecated { path: path.clone() }),
                     Err(EngineError::Store(e)) => return Err(corrupt(EngineError::Store(e))),
                     Err(e) => {
                         store.rollback(mark)?;
@@ -267,7 +354,10 @@ impl SkillsCoglet {
             SkillsIn::ImportPack { pack_id, records } => {
                 let mark = store.checkpoint();
                 match engine.import_pack(store, pack_id, records.clone()) {
-                    Ok(count) => fx.outputs.push(SkillsOut::PackImported { pack_id: pack_id.clone(), count }),
+                    Ok(count) => fx.outputs.push(SkillsOut::PackImported {
+                        pack_id: pack_id.clone(),
+                        count,
+                    }),
                     Err(EngineError::Store(e)) => return Err(corrupt(EngineError::Store(e))),
                     Err(e) => {
                         store.rollback(mark)?;
@@ -278,7 +368,10 @@ impl SkillsCoglet {
             SkillsIn::RenameOrMerge { old, new } => {
                 let mark = store.checkpoint();
                 match engine.rename_or_merge(store, old, new) {
-                    Ok(()) => fx.outputs.push(SkillsOut::Renamed { old: old.clone(), new: new.clone() }),
+                    Ok(()) => fx.outputs.push(SkillsOut::Renamed {
+                        old: old.clone(),
+                        new: new.clone(),
+                    }),
                     Err(EngineError::Store(e)) => return Err(corrupt(EngineError::Store(e))),
                     Err(e) => {
                         store.rollback(mark)?;
@@ -289,14 +382,23 @@ impl SkillsCoglet {
             SkillsIn::RecordOutcome(outcome) => {
                 let mark = store.checkpoint();
                 match engine.record_outcome(store, tel, outcome) {
-                    Ok(OutcomeResult::Applied { health_before, health_after }) => {
-                        fx.outputs.push(SkillsOut::Outcome { path: outcome.path.clone(), result: "applied".into() });
+                    Ok(OutcomeResult::Applied {
+                        health_before,
+                        health_after,
+                    }) => {
+                        fx.outputs.push(SkillsOut::Outcome {
+                            path: outcome.path.clone(),
+                            result: "applied".into(),
+                        });
                         if health_before != health_after {
                             self.health_transition(&outcome.path, health_before, health_after, fx);
                         }
                     }
                     Ok(OutcomeResult::Duplicate) => {
-                        fx.outputs.push(SkillsOut::Outcome { path: outcome.path.clone(), result: "duplicate".into() });
+                        fx.outputs.push(SkillsOut::Outcome {
+                            path: outcome.path.clone(),
+                            result: "duplicate".into(),
+                        });
                     }
                     Ok(OutcomeResult::StaleRevision { actual }) => {
                         fx.outputs.push(SkillsOut::Outcome {
@@ -305,7 +407,10 @@ impl SkillsCoglet {
                         });
                     }
                     Ok(OutcomeResult::UnknownSkill) => {
-                        fx.outputs.push(SkillsOut::Outcome { path: outcome.path.clone(), result: "unknown_skill".into() });
+                        fx.outputs.push(SkillsOut::Outcome {
+                            path: outcome.path.clone(),
+                            result: "unknown_skill".into(),
+                        });
                     }
                     Err(EngineError::Store(e)) => return Err(corrupt(EngineError::Store(e))),
                     Err(e) => {
@@ -325,7 +430,10 @@ impl SkillsCoglet {
                 *meta_dirty = true;
                 fx.outputs.push(SkillsOut::Synced { rev: rev.clone() });
             }
-            SkillsIn::NotifyCorpusUpdated { rev, source_changed } => {
+            SkillsIn::NotifyCorpusUpdated {
+                rev,
+                source_changed,
+            } => {
                 if *source_changed && m.last_corpus_rev.as_deref() != Some(rev.as_str()) {
                     m.last_corpus_rev = Some(rev.clone());
                     *meta_dirty = true;
@@ -333,7 +441,16 @@ impl SkillsCoglet {
                 }
             }
             SkillsIn::MaintenanceTick { timer_id } => {
-                self.handle_tick(engine, timer_id, ev.logical_time, store, m, tel, fx, meta_dirty)?;
+                self.handle_tick(
+                    engine,
+                    timer_id,
+                    ev.logical_time,
+                    store,
+                    m,
+                    tel,
+                    fx,
+                    meta_dirty,
+                )?;
             }
             SkillsIn::LlmCompleted { request_id, .. } => {
                 self.handle_llm(request_id, fx);
@@ -353,7 +470,9 @@ impl SkillsCoglet {
             HealthStatus::Degraded if before == HealthStatus::Healthy => {
                 (AlarmSeverity::Warning, "skill_degraded", "degraded")
             }
-            HealthStatus::Quarantined => (AlarmSeverity::Critical, "skill_quarantined", "quarantined"),
+            HealthStatus::Quarantined => {
+                (AlarmSeverity::Critical, "skill_quarantined", "quarantined")
+            }
             _ => return,
         };
         fx.alarms.push(Alarm {
@@ -395,12 +514,22 @@ impl SkillsCoglet {
         // Re-arm only when there is something left to watch: no idle churn on an empty corpus.
         let busy = !engine.all_effective(store).map_err(corrupt)?.is_empty() || !tel.is_empty();
         if busy {
-            let deliver = now_ms.max(m.last_logical_ms).saturating_add(self.config.maintenance_interval_ms);
-            let id = StepContext::derive_id("skills-maint", m.last_step, m.last_logical_ms, m.counter as u32);
+            let deliver = now_ms
+                .max(m.last_logical_ms)
+                .saturating_add(self.config.maintenance_interval_ms);
+            let id = StepContext::derive_id(
+                "skills-maint",
+                m.last_step,
+                m.last_logical_ms,
+                m.counter as u32,
+            );
             m.counter += 1;
             m.pending_timer = Some(id.clone());
             m.next_maintenance_ms = deliver;
-            fx.timers.push(TimerRequest { timer_id: id, deliver_at_ms: deliver });
+            fx.timers.push(TimerRequest {
+                timer_id: id,
+                deliver_at_ms: deliver,
+            });
         }
         Ok(())
     }
@@ -487,7 +616,10 @@ impl SkillsCoglet {
         for (q, n) in gaps {
             let key = format!("gap:{q}");
             if m.reported.insert(key) {
-                fx.outputs.push(SkillsOut::GapDetected { query: q.clone(), misses: n });
+                fx.outputs.push(SkillsOut::GapDetected {
+                    query: q.clone(),
+                    misses: n,
+                });
             }
             tel.query_misses.remove(&q);
         }
@@ -546,7 +678,10 @@ struct Tracker<'a, S: SkillStore> {
 
 impl<'a, S: SkillStore> Tracker<'a, S> {
     fn new(inner: &'a mut S) -> Self {
-        Self { inner, undo: Vec::new() }
+        Self {
+            inner,
+            undo: Vec::new(),
+        }
     }
 
     fn checkpoint(&self) -> usize {
@@ -578,7 +713,11 @@ impl<'a, S: SkillStore> Tracker<'a, S> {
             let after = inner.get(&path).ok().flatten();
             match after {
                 Some(bytes) => {
-                    if before.as_deref().filter(|b| *b != crate::store::TOMBSTONE_BYTES) != Some(bytes.as_slice()) {
+                    if before
+                        .as_deref()
+                        .filter(|b| *b != crate::store::TOMBSTONE_BYTES)
+                        != Some(bytes.as_slice())
+                    {
                         upserted.push(TreeChange { path, bytes });
                     }
                 }

@@ -43,7 +43,10 @@ pub enum EngineError {
     Store(StoreError),
     Model(ModelError),
     NotFound(String),
-    RevisionConflict { expected: Option<u64>, actual: Option<u64> },
+    RevisionConflict {
+        expected: Option<u64>,
+        actual: Option<u64>,
+    },
     DepGraph(String),
     Alias(String),
     Invalid(String),
@@ -57,7 +60,10 @@ impl std::fmt::Display for EngineError {
             Self::Model(e) => write!(f, "{e}"),
             Self::NotFound(p) => write!(f, "skill not found: {p}"),
             Self::RevisionConflict { expected, actual } => {
-                write!(f, "revision conflict: expected {expected:?}, actual {actual:?}")
+                write!(
+                    f,
+                    "revision conflict: expected {expected:?}, actual {actual:?}"
+                )
             }
             Self::DepGraph(m) => write!(f, "dependency graph: {m}"),
             Self::Alias(m) => write!(f, "alias: {m}"),
@@ -320,9 +326,14 @@ pub struct Outcome {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OutcomeResult {
-    Applied { health_before: HealthStatus, health_after: HealthStatus },
+    Applied {
+        health_before: HealthStatus,
+        health_after: HealthStatus,
+    },
     Duplicate,
-    StaleRevision { actual: u64 },
+    StaleRevision {
+        actual: u64,
+    },
     UnknownSkill,
 }
 
@@ -363,7 +374,9 @@ pub fn save_meta<S: SkillStore + ?Sized>(store: &mut S, meta: &Meta) -> Result<(
     write_json(store, META_PATH, meta, MAX_META_BYTES, "meta")
 }
 
-pub fn load_telemetry<S: ReadOnlySkillStore + ?Sized>(store: &mut S) -> Result<Telemetry, EngineError> {
+pub fn load_telemetry<S: ReadOnlySkillStore + ?Sized>(
+    store: &mut S,
+) -> Result<Telemetry, EngineError> {
     Ok(read_json(store, TELEMETRY_PATH, MAX_TELEMETRY_BYTES, "telemetry")?.unwrap_or_default())
 }
 
@@ -407,7 +420,12 @@ fn relevance(query: &BTreeSet<String>, e: &CatalogEntry) -> u64 {
     let title = tokens(&e.title);
     let desc = tokens(&e.description);
     let path = tokens(&e.canonical_path);
-    let tags: BTreeSet<String> = e.tags.iter().chain(&e.domain_tags).flat_map(|t| tokens(t)).collect();
+    let tags: BTreeSet<String> = e
+        .tags
+        .iter()
+        .chain(&e.domain_tags)
+        .flat_map(|t| tokens(t))
+        .collect();
     let mut score = 0u64;
     for q in query {
         if title.contains(q) {
@@ -506,7 +524,8 @@ impl SkillsEngine {
             } else {
                 format!("index/categories/{cat}.{n:03}.json")
             };
-            let Some(shard) = read_json::<_, CategoryShard>(store, &path, MAX_CATEGORY_BYTES, "category")?
+            let Some(shard) =
+                read_json::<_, CategoryShard>(store, &path, MAX_CATEGORY_BYTES, "category")?
             else {
                 break;
             };
@@ -520,8 +539,13 @@ impl SkillsEngine {
         &self,
         store: &mut S,
     ) -> Result<Vec<String>, EngineError> {
-        Ok(read_json::<_, Vec<String>>(store, "index/categories.json", MAX_SUMMARY_BYTES * 4, "categories")?
-            .unwrap_or_default())
+        Ok(read_json::<_, Vec<String>>(
+            store,
+            "index/categories.json",
+            MAX_SUMMARY_BYTES * 4,
+            "categories",
+        )?
+        .unwrap_or_default())
     }
 
     // ------------------------------------------------------------ queries
@@ -540,7 +564,11 @@ impl SkillsEngine {
         store: &mut S,
         req: &SearchRequest,
     ) -> Result<(Vec<SearchHit>, QueryTelemetryDelta), EngineError> {
-        let limit = if req.limit == 0 { 8 } else { usize::from(req.limit).min(MAX_SEARCH_LIMIT) };
+        let limit = if req.limit == 0 {
+            8
+        } else {
+            usize::from(req.limit).min(MAX_SEARCH_LIMIT)
+        };
         if let Some(p) = &req.prefix {
             // Prefix must be 1..=3 valid lowercase segments (it is segment aligned, never a substring).
             let t = p.trim_matches('/');
@@ -559,7 +587,13 @@ impl SkillsEngine {
         let query = tokens(&req.query);
         // Route by the prefix's first segment to touch only one category index.
         let cats: Vec<String> = match &req.prefix {
-            Some(p) => vec![p.trim_matches('/').split('/').next().unwrap_or_default().to_owned()],
+            Some(p) => vec![
+                p.trim_matches('/')
+                    .split('/')
+                    .next()
+                    .unwrap_or_default()
+                    .to_owned(),
+            ],
             None => self.category_list(store)?,
         };
         // canonical -> best visible entry (local shadows base when active).
@@ -590,10 +624,16 @@ impl SkillsEngine {
                     continue;
                 }
             }
-            if e.required_capabilities.iter().any(|c| !req.advertised_ops.contains(c)) {
+            if e.required_capabilities
+                .iter()
+                .any(|c| !req.advertised_ops.contains(c))
+            {
                 continue;
             }
-            if e.negative_exclusions.iter().any(|x| req.domain_tags.contains(x)) {
+            if e.negative_exclusions
+                .iter()
+                .any(|x| req.domain_tags.contains(x))
+            {
                 continue;
             }
             let base = relevance(&query, &e);
@@ -619,7 +659,10 @@ impl SkillsEngine {
         if hits.is_empty() {
             delta.miss = Some(req.query.to_ascii_lowercase().chars().take(96).collect());
         } else {
-            delta.search_hits = hits.iter().map(|h| h.entry.canonical_path.clone()).collect();
+            delta.search_hits = hits
+                .iter()
+                .map(|h| h.entry.canonical_path.clone())
+                .collect();
         }
         Ok((hits, delta))
     }
@@ -708,8 +751,14 @@ impl SkillsEngine {
         }
         let reads = order.clone();
         Ok((
-            ResolvedDeps { root: raw_path.to_owned(), deps: order },
-            QueryTelemetryDelta { reads, ..Default::default() },
+            ResolvedDeps {
+                root: raw_path.to_owned(),
+                deps: order,
+            },
+            QueryTelemetryDelta {
+                reads,
+                ..Default::default()
+            },
         ))
     }
 
@@ -756,10 +805,14 @@ impl SkillsEngine {
             for e in entries {
                 let cur = shards.last_mut().expect("non-empty");
                 cur.entries.push(e);
-                let len = serde_json::to_vec(cur).map_err(|e| ModelError::Json(e.to_string()))?.len();
+                let len = serde_json::to_vec(cur)
+                    .map_err(|e| ModelError::Json(e.to_string()))?
+                    .len();
                 if len > MAX_CATEGORY_BYTES && cur.entries.len() > 1 {
                     let spill = cur.entries.pop().expect("len>1");
-                    shards.push(CategoryShard { entries: vec![spill] });
+                    shards.push(CategoryShard {
+                        entries: vec![spill],
+                    });
                 }
             }
             if shards.len() == 1 && shards[0].entries.is_empty() {
@@ -767,14 +820,26 @@ impl SkillsEngine {
                 continue;
             }
             for (i, shard) in shards.iter().enumerate() {
-                write_json(store, &shard_path(cat, i), shard, MAX_CATEGORY_BYTES, "category")?;
+                write_json(
+                    store,
+                    &shard_path(cat, i),
+                    shard,
+                    MAX_CATEGORY_BYTES,
+                    "category",
+                )?;
             }
             if !cats.contains(cat) {
                 cats.push(cat.clone());
             }
         }
         cats.sort();
-        write_json(store, "index/categories.json", &cats, MAX_SUMMARY_BYTES * 4, "categories")?;
+        write_json(
+            store,
+            "index/categories.json",
+            &cats,
+            MAX_SUMMARY_BYTES * 4,
+            "categories",
+        )?;
         self.rebuild_summary(store, &cats)?;
         Ok(())
     }
@@ -855,7 +920,10 @@ impl SkillsEngine {
                 .map(|r| r.deps)
                 .unwrap_or_default());
         }
-        Ok(self.effective(store, canonical)?.map(|r| r.deps).unwrap_or_default())
+        Ok(self
+            .effective(store, canonical)?
+            .map(|r| r.deps)
+            .unwrap_or_default())
     }
 
     /// Validates acyclicity and depth <= 4 over every chain that touches `root`, in both directions.
@@ -883,7 +951,9 @@ impl SkillsEngine {
             root: &str,
         ) -> Result<usize, EngineError> {
             if depth > MAX_DEP_DEPTH {
-                return Err(EngineError::DepGraph(format!("depth exceeds {MAX_DEP_DEPTH} below `{root}`")));
+                return Err(EngineError::DepGraph(format!(
+                    "depth exceeds {MAX_DEP_DEPTH} below `{root}`"
+                )));
             }
             let kids: Vec<String> = if node == root {
                 root_children.to_vec()
@@ -967,7 +1037,10 @@ impl SkillsEngine {
         let current = self.load_record_file(store, &sp)?;
         let actual = current.as_ref().map(|r| r.revision);
         if expected_revision != actual {
-            return Err(EngineError::RevisionConflict { expected: expected_revision, actual });
+            return Err(EngineError::RevisionConflict {
+                expected: expected_revision,
+                actual,
+            });
         }
         let want = actual.map_or(1, |r| r + 1);
         if record.revision != want {
@@ -1030,10 +1103,15 @@ impl SkillsEngine {
         for r in &records {
             r.validate()?;
             if r.skill_path()?.is_local() {
-                return Err(EngineError::Invalid("packs may not install local/ skills".into()));
+                return Err(EngineError::Invalid(
+                    "packs may not install local/ skills".into(),
+                ));
             }
             if !seen.insert(r.canonical_path.clone()) {
-                return Err(EngineError::Invalid(format!("duplicate {} in pack", r.path)));
+                return Err(EngineError::Invalid(format!(
+                    "duplicate {} in pack",
+                    r.path
+                )));
             }
         }
         // Validate every skill's chain against a projected graph before writing anything.
@@ -1051,17 +1129,28 @@ impl SkillsEngine {
             let prev = self.load_record_file(store, &sp)?;
             r.revision = prev.map_or(1, |p| p.revision + 1);
             if !matches!(r.origin, crate::model::SkillOrigin::Pack { .. }) {
-                r.origin = crate::model::SkillOrigin::Pack { pack_id: pack_id.to_owned() };
+                r.origin = crate::model::SkillOrigin::Pack {
+                    pack_id: pack_id.to_owned(),
+                };
             }
             store.put(&sp.record_file(), &r.encode()?)?;
             touched.insert(sp.category().to_owned());
             names.push(r.canonical_path.clone());
         }
-        write_json(store, DEP_GRAPH_PATH, &graph, MAX_DEP_GRAPH_BYTES, "dep_graph")?;
+        write_json(
+            store,
+            DEP_GRAPH_PATH,
+            &graph,
+            MAX_DEP_GRAPH_BYTES,
+            "dep_graph",
+        )?;
         write_json(
             store,
             &format!("packs/{pack_id}.json"),
-            &PackManifest { pack_id: pack_id.to_owned(), skills: names.clone() },
+            &PackManifest {
+                pack_id: pack_id.to_owned(),
+                skills: names.clone(),
+            },
             MAX_PACK_BYTES,
             "pack",
         )?;
@@ -1087,7 +1176,9 @@ impl SkillsEngine {
         // `new` itself must not already (transitively) point back to `old`.
         let new_target = r.0.get(new).cloned().unwrap_or_else(|| new.to_owned());
         if new_target == old {
-            return Err(EngineError::Alias(format!("cycle: `{new}` already resolves to `{old}`")));
+            return Err(EngineError::Alias(format!(
+                "cycle: `{new}` already resolves to `{old}`"
+            )));
         }
         for target in r.0.values_mut() {
             if target == old {
@@ -1114,7 +1205,9 @@ impl SkillsEngine {
             return Ok(OutcomeResult::UnknownSkill);
         };
         if rec.revision != outcome.revision {
-            return Ok(OutcomeResult::StaleRevision { actual: rec.revision });
+            return Ok(OutcomeResult::StaleRevision {
+                actual: rec.revision,
+            });
         }
         let full = sp.full();
         let mut st = self
@@ -1142,7 +1235,8 @@ impl SkillsEngine {
         st.last_episode = outcome.episode;
         st.last_call_seq = outcome.call_seq;
         st.total_score_permille += i64::from(outcome.score_permille);
-        st.weight_ppm = weight_ppm_of(st.run_count as i64, st.total_score_permille).clamp(-PPM, PPM);
+        st.weight_ppm =
+            weight_ppm_of(st.run_count as i64, st.total_score_permille).clamp(-PPM, PPM);
         if outcome.aborted {
             st.aborts += 1;
         } else if outcome.success {
@@ -1160,7 +1254,13 @@ impl SkillsEngine {
         let n = st.run_count;
         st.avg_duration_ms = (st.avg_duration_ms * (n - 1) + outcome.duration_ms) / n;
         st.health = next_health(before, &st, outcome);
-        write_json(store, &sp.stats_file(), &st, crate::model::MAX_STATS_BYTES, "skill stats")?;
+        write_json(
+            store,
+            &sp.stats_file(),
+            &st,
+            crate::model::MAX_STATS_BYTES,
+            "skill stats",
+        )?;
         // Mirror health into the record status and catalog when it changed.
         let new_status = match st.health {
             HealthStatus::Healthy => SkillStatus::Active,
@@ -1175,7 +1275,10 @@ impl SkillsEngine {
         }
         let known = self.known_with(store, sp.canonical_path())?;
         self.reindex(store, &BTreeSet::from([sp.category().to_owned()]), &known)?;
-        Ok(OutcomeResult::Applied { health_before: before, health_after: st.health })
+        Ok(OutcomeResult::Applied {
+            health_before: before,
+            health_after: st.health,
+        })
     }
 
     /// Flush every buffered usage counter into `stats/*.json` (no health change).
@@ -1206,7 +1309,13 @@ impl SkillsEngine {
             }
             st.search_hits += telemetry.search_hits.remove(&canonical).unwrap_or(0);
             st.read_count += telemetry.read_count.remove(&canonical).unwrap_or(0);
-            write_json(store, &sp.stats_file(), &st, crate::model::MAX_STATS_BYTES, "skill stats")?;
+            write_json(
+                store,
+                &sp.stats_file(),
+                &st,
+                crate::model::MAX_STATS_BYTES,
+                "skill stats",
+            )?;
             flushed += 1;
         }
         Ok(flushed)
@@ -1248,7 +1357,9 @@ fn check_projected(graph: &DepGraph, root: &str) -> Result<(), EngineError> {
         stack: &mut Vec<String>,
     ) -> Result<(), EngineError> {
         if depth > MAX_DEP_DEPTH {
-            return Err(EngineError::DepGraph(format!("depth exceeds {MAX_DEP_DEPTH}")));
+            return Err(EngineError::DepGraph(format!(
+                "depth exceeds {MAX_DEP_DEPTH}"
+            )));
         }
         for k in graph.0.get(node).into_iter().flatten() {
             if stack.contains(k) {
