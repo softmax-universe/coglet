@@ -210,7 +210,7 @@ public enum AgentToolCatalog {
     private func launch(_ name: String) async -> [String: Any] {
         let launcher = launcher()
         let spoken = VoiceCommandPrefilter.words(name)
-        switch resolver.resolve(spoken, in: launcher.installedApps()) {
+        switch resolver.resolve(spoken, in: launcher.installedApps(), lookup: { launcher.lookUpApp(bundleID: $0) }) {
         case .notFound: return ["error": "Unknown"]
         case .ambiguous(let apps):
             return ["error": "Ambiguous", "candidates": Array(apps.prefix(Self.maxCandidates).map(\.name))]
