@@ -55,6 +55,7 @@ the proposed integration.
 ## Shipped so far
 
 - the L8 envelope codec (`crates/coglet-proto/src/speech_act.rs`, `sdk/guest-rust/src/speech_act.rs`; `cargo test --locked -p coglet-proto --test speech_act_envelope`) and Face grounding (`coglets/face/src/grounding.rs`, `coglets/face/tests/grounding.rs`).
+- shared L8 golden CBOR vectors (`crates/coglet-proto/tests/fixtures/speech_act_golden.json`: all 11 performatives plus negative vectors with expected `Error` variants), loaded by both `crates/coglet-proto/tests/speech_act_golden.rs` and `sdk/guest-rust/tests/speech_act_golden.rs` so the host and guest codecs cannot drift (`cargo test --locked -p coglet-proto --test speech_act_golden`; `cargo test --locked -p coglet-guest-rust --test speech_act_golden`).
 - Still open: Router/Presence routing and MCP/A2A bridge conformance over `iroh` for the three performative families, and the reference App Coglet L9 `IntentReport` round-trip test.
 
 ## Acceptance Criteria
