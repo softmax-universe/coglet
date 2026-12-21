@@ -609,6 +609,20 @@ final class ConversationTests: XCTestCase {
         XCTAssertEqual(expanded3.count, 3)
         XCTAssertEqual(expanded3.map(\.arcYOffset), [6, 0, 6])
         XCTAssertEqual(expanded3.map(\.overflowCount), [nil, nil, 2])
+        let requiredHalfHeight = DomainUpdateBubblesLayout.bubbleDiameter / 2
+            + DomainUpdateBubblesLayout.arcFlankDrop
+            + DomainUpdateBubblesLayout.maxBobAmplitude
+            + DomainUpdateBubblesLayout.glowAndShadowBleed
+        XCTAssertGreaterThanOrEqual(
+            DomainUpdateBubblesLayout.panelHeight / 2,
+            requiredHalfHeight,
+            "panel height must clear flank arc drop + idle bob + outer radial glow/shadow without bottom clipping"
+        )
+        XCTAssertGreaterThanOrEqual(
+            DomainUpdateBubblesLayout.horizontalPadding,
+            DomainUpdateBubblesLayout.glowAndShadowBleed + 4,
+            "horizontal padding must clear outer glow/shadow and trailing +N overflow pill"
+        )
         XCTAssertEqual(expanded3[0].accessibilityLabel, "Minecraft update (5 unread), click to hear")
 
         let multi = DomainUpdateBubblesLayout.expand([

@@ -22,9 +22,11 @@ enum DomainUpdateBubblesLayout {
     static let bubbleDiameter: CGFloat = 32
     static let bubbleSpacing: CGFloat = 8
     static let arcFlankDrop: CGFloat = 6
-    static let horizontalPadding: CGFloat = 14
-    static let panelHeight: CGFloat = 56
-    static let overheadGap: CGFloat = 4
+    static let maxBobAmplitude: CGFloat = 2
+    static let glowAndShadowBleed: CGFloat = 14
+    static let horizontalPadding: CGFloat = 18
+    static let panelHeight: CGFloat = 76
+    static let overheadGap: CGFloat = 0
 
     static func expand(_ updates: [HubPendingDomainUpdate]) -> [DomainUpdateCrownBubble] {
         let eligible = updates.filter { $0.count > 0 }
@@ -283,7 +285,7 @@ struct DomainUpdateBubblesView: View {
             let phaseBase = animated ? timeline.date.timeIntervalSinceReferenceDate * 2.2 : 0
             HStack(spacing: DomainUpdateBubblesLayout.bubbleSpacing) {
                 ForEach(Array(state.bubbles.enumerated()), id: \.element.id) { index, bubble in
-                    let bob = animated ? CGFloat(sin(phaseBase + Double(index) * 0.95)) * 2.0 : 0
+                    let bob = animated ? CGFloat(sin(phaseBase + Double(index) * 0.95)) * DomainUpdateBubblesLayout.maxBobAmplitude : 0
                     DomainUpdateBubbleButton(
                         bubble: bubble,
                         isDark: effectiveDark,
