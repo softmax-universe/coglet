@@ -291,7 +291,7 @@ final class ShellModel: ObservableObject {
         didSet { UserDefaults.standard.set(startSound, forKey: "talkStartSound") }
     }
     let keySource = GlobalTalkKey()
-    private let cues = SoundCues()
+    let cues = SoundCues()
     private let drawingCues = SoundCues()
     private lazy var microphoneCapture = EngineAudioCapture()
     lazy var ptt = PushToTalk(keys: keySource, audio: microphoneCapture)
