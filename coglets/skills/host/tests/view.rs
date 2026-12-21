@@ -104,7 +104,7 @@ fn all_three_views_match_the_engine_over_the_same_corpus() {
 
 #[test]
 fn queries_return_telemetry_deltas_ready_for_a_batched_flush() {
-    let mut reference = corpus();
+    let reference = corpus();
     let mut view = SnapshotSkillsView::from_runtime_snapshot(&runtime_snapshot(&reference.files));
     let (hits, d1) = view.search(&req("merge")).unwrap();
     assert_eq!(d1.search_hits.len(), hits.len());
