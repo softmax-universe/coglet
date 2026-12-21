@@ -61,6 +61,13 @@ public struct AppNameResolver: Sendable {
             for id in ids {
                 if let app = apps.first(where: { $0.bundleID == id }) { return .app(app) }
             }
+            // Not in the scan (e.g. a dev build outside /Applications): ask LaunchServices,
+            // trusting the answer only if it is the very bundle id the alias names.
+            if let lookup {
+                for id in ids {
+                    if let app = lookup(id), app.bundleID == id { return .app(app) }
+                }
+            }
         }
         // 3. Token / prefix fuzzy match with a minimum score.
         let scored = named.map { (app: $0.app, score: Self.score(query: spoken, name: $0.name)) }
