@@ -301,6 +301,25 @@ enum AudioOutputFormat {
         }
         started = true
     }
+    /// Input-only graph: never touches outputNode/mixer or VoiceProcessingIO.
+    private func startCaptureOnly(configuration: AudioConfiguration, capture: PCMQueue,
+                                  changed: @escaping @MainActor @Sendable () -> Void) throws {
+        try AudioDevices.select(configuration.inputUID, input: true, engine: engine)
+        let input = engine.inputNode
+        usedBluetooth = try AudioDevices.usesBluetooth(
+            inputUID: configuration.inputUID, outputUID: configuration.outputUID)
+        let deviceFormat = input.outputFormat(forBus: 0)
+        let tap = try AudioCallbacks.tap(capture: capture, format: deviceFormat)
+        input.installTap(onBus: 0, bufferSize: 1024, format: deviceFormat, block: tap)
+        lifetime.tapped = true
+        engine.prepare()
+        try engine.start()
+        lifetime.observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange,
+                                                          object: engine, queue: nil) { _ in
+            Task { @MainActor in changed() }
+        }
+        started = true
+    }
     private var started = false
     private var usedBluetooth = false
     // Pausing HFP releases its SCO link back to A2DP. Starting that paused graph
