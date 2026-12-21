@@ -180,7 +180,7 @@ impl Runtime {
                                     biased;
                                     _=cancelled.wait_for(|v| *v)=>Err(()),
                                     result=tokio::time::timeout(std::time::Duration::from_secs(120),
-                                        run_turn(&bridge,&handle,&resolver,&model,&llm_endpoint,&target,&turn_id,&text,modality,prior,stopped))=>result.map_err(|_| ()),
+                                        run_turn(&backend,&bridge,&handle,&resolver,&model,&llm_endpoint,&target,&turn_id,&text,modality,prior,stopped))=>result.map_err(|_| ()),
                                 };
                                 drop(guard);
                                 let completed = match result {
@@ -246,6 +246,7 @@ impl Drop for Runtime {
     }
 }
 async fn run_turn(
+    backend: &AppPresenceBackend,
     bridge: &Arc<Bridge>,
     face: &FaceHandle,
     secrets: &SecretResolver,
@@ -261,6 +262,10 @@ async fn run_turn(
     let mut completed = None;
     if target == "computer" {
         let catalog = bridge.catalog()?;
+        let domain_updates = backend
+            .recent_and_held_domain_updates()
+            .await
+            .map_err(|_| "domain updates unavailable")?;
         let (bridge, secrets, model, llm_endpoint, text) = (
             bridge.clone(),
             secrets.clone(),
@@ -273,7 +278,8 @@ async fn run_turn(
         let result = tokio::task::spawn_blocking(move || {
             let key = secrets("openai").map_err(|_| "planner credential unavailable")?;
             let planner = coglet_llm::computer::Planner::with_endpoint(model, llm_endpoint)
-                .map_err(|_| "planner unavailable")?;
+                .map_err(|_| "planner unavailable")?
+                .with_domain_updates(domain_updates);
             planner
                 .run_while_with_modality(
                     &key,

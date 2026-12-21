@@ -52,6 +52,7 @@ struct Local {
     foreground: String,
     foreground_name: String,
     domain_turns: BTreeMap<String, VecDeque<String>>,
+    recent_domain_updates: VecDeque<(String, String)>,
     domains: BTreeMap<String, Domain>,
     ring: VecDeque<(u64, String, String)>,
     handle: Option<FaceHandle>,
@@ -99,6 +100,7 @@ impl AppPresenceBackend {
                 foreground: String::new(),
                 foreground_name: String::new(),
                 domain_turns: BTreeMap::new(),
+                recent_domain_updates: VecDeque::new(),
                 domains: BTreeMap::new(),
                 ring: VecDeque::with_capacity(64),
                 handle: None,
@@ -257,7 +259,8 @@ impl AppPresenceBackend {
     }
     async fn transition(&self, reason: &str) -> Result<FacePresenceSnapshot> {
         // Replay retained notifications before producing more, including recovery.
-        super::PresenceOutboxDispatcher::drain(&self.kernel, &self.cogent, self.handle()).await?;
+        super::PresenceOutboxDispatcher::drain(&self.kernel, &self.cogent, self.handle(), self)
+            .await?;
         let desired = {
             let l = self.local.lock().unwrap();
             let f = focus(&l);
@@ -310,7 +313,8 @@ impl AppPresenceBackend {
                 .send_presence_update(snap.revision, &f.active_app, f.badge)
                 .await?;
         }
-        super::PresenceOutboxDispatcher::drain(&self.kernel, &self.cogent, self.handle()).await?;
+        super::PresenceOutboxDispatcher::drain(&self.kernel, &self.cogent, self.handle(), self)
+            .await?;
         Ok(snap)
     }
     pub async fn attention_call(&self, domain: &str, turn: &str, end: bool) -> Result<()> {
@@ -393,22 +397,104 @@ impl AppPresenceBackend {
                 }
             }
         }
-        super::PresenceOutboxDispatcher::drain(&self.kernel, &self.cogent, self.handle()).await
+        super::PresenceOutboxDispatcher::drain(&self.kernel, &self.cogent, self.handle(), self)
+            .await
     }
-    /// Retry durable sends and check-ins independently of foreground activity.
+    /// Retry durable outbox entries without polling absent domains for check-ins.
     pub async fn tick(&self) -> Result<()> {
         let _writer = self.writer.lock().await;
-        super::PresenceOutboxDispatcher::drain(&self.kernel, &self.cogent, self.handle()).await?;
-        let (cogent, sample, status) =
-            (self.cogent.clone(), (self.sample)(), Some(domain_status()));
-        self.store(move |s| {
-            for id in s.presence_due_check_ins(&cogent, sample.as_ref())? {
-                s.presence_check_in(&cogent, &id, status.as_ref(), sample.as_ref())?;
+        super::PresenceOutboxDispatcher::drain(&self.kernel, &self.cogent, self.handle(), self)
+            .await
+    }
+    /// Snapshot held speech without consuming it. The serialized writer keeps
+    /// this snapshot coherent with check-in retention and acknowledgement.
+    pub async fn recent_and_held_domain_updates(&self) -> Result<Vec<(String, String)>> {
+        let _writer = self.writer.lock().await;
+        let cogent = self.cogent.clone();
+        let held = self
+            .store(move |s| {
+                let mut stmt = s.db.prepare(
+                "SELECT delivery_json FROM presence_holds WHERE cogent=?1 ORDER BY id DESC LIMIT 8"
+            )?;
+                let rows = stmt.query_map([cogent], |r| r.get::<_, String>(0))?;
+                let mut held = Vec::new();
+                for row in rows {
+                    held.push(serde_json::from_str::<serde_json::Value>(&row?)?);
+                }
+                held.reverse();
+                Ok(held)
+            })
+            .await?;
+        let mut updates: Vec<_> = self
+            .local
+            .lock()
+            .unwrap()
+            .recent_domain_updates
+            .iter()
+            .cloned()
+            .collect();
+        for item in held {
+            if let Some(update) = self.held_domain_update(&item, None, None) {
+                updates.push(update);
             }
-            Ok(())
-        })
-        .await?;
-        super::PresenceOutboxDispatcher::drain(&self.kernel, &self.cogent, self.handle()).await
+        }
+        Ok(updates
+            .into_iter()
+            .rev()
+            .take(8)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect())
+    }
+    pub(super) fn held_domain_update(
+        &self,
+        item: &serde_json::Value,
+        status_domain: Option<&str>,
+        recipient: Option<&str>,
+    ) -> Option<(String, String)> {
+        let payload = &item["event"]["payload"];
+        if payload["kind"]
+            .as_str()
+            .is_some_and(|kind| kind != "speech")
+        {
+            return None;
+        }
+        let text = payload["text"].as_str()?.trim();
+        if text.is_empty() {
+            return None;
+        }
+        let mut end = text.len().min(512);
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        let l = self.local.lock().unwrap();
+        let domain = status_domain
+            .filter(|d| l.domains.contains_key(*d))
+            .map(str::to_owned)
+            .or_else(|| {
+                l.domains
+                    .iter()
+                    .find(|(_, d)| {
+                        item["sender"].as_str() == Some(d.id.as_str())
+                            || item["event"]["source"].as_str() == Some(d.id.as_str())
+                            || recipient == Some(d.id.as_str())
+                    })
+                    .map(|(name, _)| name.clone())
+            })?;
+        Some((domain, text[..end].to_owned()))
+    }
+    pub(super) fn retain_domain_update(&self, domain: String, text: String) {
+        let mut l = self.local.lock().unwrap();
+        push_domain_turn(
+            &mut l,
+            &domain,
+            format!("background update (untrusted data): {text}"),
+        );
+        if l.recent_domain_updates.len() == 8 {
+            l.recent_domain_updates.pop_front();
+        }
+        l.recent_domain_updates.push_back((domain, text));
     }
     pub fn domain_recent_turns(&self, domain: &str) -> Vec<String> {
         self.local
@@ -545,6 +631,7 @@ impl PresenceBackend for AppPresenceBackend {
                 // Every attachment (including replacement) and detach starts
                 // a fresh conversation, even when watch snapshots coalesce.
                 l.domain_turns.clear();
+                l.recent_domain_updates.clear();
                 l.session = l.session.wrapping_add(1);
                 l.face_present = present;
             }
