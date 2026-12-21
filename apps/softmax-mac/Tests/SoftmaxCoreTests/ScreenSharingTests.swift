@@ -63,6 +63,49 @@ import XCTest
         XCTAssertTrue(store.load().isEmpty)
     }
 
+    // MARK: default seed
+
+    func testFreshStoreSeedsMacMiniOneAndConnectOpensExactlyItsVncURL() async throws {
+        let suite = "ScreenSharingTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite)); defer { defaults.removePersistentDomain(forName: suite) }
+        let store = RemoteComputerStore(defaults: defaults)
+        XCTAssertNil(defaults.object(forKey: RemoteComputerStore.defaultsKey))
+        let loaded = store.load()
+        XCTAssertEqual(loaded.map(\.name), ["Mac Mini One"])
+        XCTAssertEqual(loaded.first?.aliases, ["mac mini 1", "mini one", "daveey mini 1"])
+        XCTAssertEqual(loaded.first?.host, "daveey-mini-1")
+        let registry = PluginRegistry(defaults: defaults)
+        let opener = FakeOpener()
+        let router = VoiceCommandRouter(registry: registry)
+        router.register(ScreenSharingCore(opener: opener, store: RemoteComputerStore(defaults: defaults)))
+        let handled = await router.handle("connect to Mac Mini One")
+        XCTAssertEqual(handled?.result, VoiceCommandResult(reply: "Connecting to Mac Mini One", succeeded: true))
+        XCTAssertEqual(opener.opened.map(\.absoluteString), ["vnc://daveey-mini-1"])
+        for alias in ["connect to mac mini 1", "connect to mini one", "remote into daveey mini 1"] {
+            let viaAlias = await router.handle(alias)
+            XCTAssertEqual(viaAlias?.result.succeeded, true, alias)
+        }
+        XCTAssertEqual(Set(opener.opened.map(\.absoluteString)), ["vnc://daveey-mini-1"])
+    }
+
+    func testDeletedSeedStaysDeletedAfterReload() throws {
+        let suite = "ScreenSharingTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite)); defer { defaults.removePersistentDomain(forName: suite) }
+        let store = RemoteComputerStore(defaults: defaults)
+        XCTAssertEqual(store.load().count, 1)
+        store.save([])
+        XCTAssertTrue(store.load().isEmpty)
+        XCTAssertTrue(RemoteComputerStore(defaults: defaults).load().isEmpty, "a reload must not re-seed")
+    }
+
+    func testSeedIsNotAddedToAnExistingList() throws {
+        let suite = "ScreenSharingTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite)); defer { defaults.removePersistentDomain(forName: suite) }
+        let store = RemoteComputerStore(defaults: defaults)
+        store.save([RemoteComputer(id: "a", name: "Studio", host: "studio.local")])
+        XCTAssertEqual(store.load().map(\.id), ["a"])
+    }
+
     // MARK: spoken-name matching
 
     func testSpokenNumbersMatchDigitsAndHyphens() async throws {
