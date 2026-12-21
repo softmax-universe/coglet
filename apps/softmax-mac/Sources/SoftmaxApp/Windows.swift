@@ -17,6 +17,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .voice: "waveform"
         case .permissions: "lock.shield"
         case .connections: "network"
+        case .plugins: "puzzlepiece.extension"
         }
     }
     var route: String {
