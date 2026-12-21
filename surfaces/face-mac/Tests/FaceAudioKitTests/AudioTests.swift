@@ -284,6 +284,32 @@ import Dispatch
     kit.stopCapture()
 }
 
+@Test func captureOnlyConfigurationIsOptInAndDuplexDefaultsUnchanged() {
+    let duplex = AudioConfiguration()
+    #expect(duplex.echoCancellation && !duplex.captureOnly)
+    let ptt = AudioConfiguration(echoCancellation: false, captureOnly: true)
+    #expect(!ptt.echoCancellation && ptt.captureOnly)
+    #expect(ptt != duplex)
+    // Existing positional-style callers keep duplex semantics.
+    #expect(!AudioConfiguration(inputUID: "mic", outputUID: "speaker", echoCancellation: false).captureOnly)
+}
+
+@Test @MainActor func captureOnlyGraphParksWithMicClosedAndResumesWithoutRebuild() throws {
+    var graphs: [ResumableEngine] = []
+    let kit = FaceAudioKit(configuration: .init(echoCancellation: false, captureOnly: true), factory: {
+        let engine = ResumableEngine(); graphs.append(engine); return engine
+    }, permission: { true })
+    #expect(kit.configuration.captureOnly)
+    try kit.startCapture()
+    #expect(graphs.count == 1 && graphs[0].micOpen)
+    kit.stopCapture()
+    #expect(!graphs[0].micOpen && graphs[0].pauses == 1 && kit.hasParkedGraph)
+    try kit.startCapture()
+    #expect(graphs.count == 1 && graphs[0].resumes == 1 && graphs[0].micOpen)
+    kit.stopCapture(); kit.releaseParkedGraph()
+    #expect(graphs[0].stops == 1 && !kit.hasParkedGraph)
+}
+
 @Test @MainActor func captureWriteNotifiesObserverWithoutPolling() async throws {
     let engine = ResumableEngine()
     let kit = FaceAudioKit(factory: { engine }, permission: { true })
