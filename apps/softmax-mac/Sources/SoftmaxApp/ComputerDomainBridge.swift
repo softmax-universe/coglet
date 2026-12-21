@@ -1,6 +1,14 @@
 import Foundation
 import Darwin
 
+/// Lock-guarded plugin tool catalog written on the main actor and read by the registration lane.
+final class AgentToolSnapshot: @unchecked Sendable {
+    private let lock = NSLock()
+    private var tools: [[String: Any]] = []
+    func store(_ value: [[String: Any]]) { lock.lock(); tools = value; lock.unlock() }
+    func load() -> [[String: Any]] { lock.lock(); defer { lock.unlock() }; return tools }
+}
+
 /// A single bounded request lane. Shutdown wakes blocked reads; each reconnect registers anew.
 final class ComputerDomainBridge: @unchecked Sendable {
     /// Wire objects are plain JSON values built and consumed on one lane at a time.
