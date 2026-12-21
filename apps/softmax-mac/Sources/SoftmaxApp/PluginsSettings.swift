@@ -8,7 +8,7 @@ enum BuiltInPlugins {
         .init(id: "voice.app-launcher", name: "Voice app launching",
               summary: "Open apps by voice (coming soon).", kinds: [.voiceCommand]),
         .init(id: "surface.screen-sharing", name: "Screen sharing to remote Macs",
-              summary: "Share this Mac's screen with a remote Mac (coming soon).", kinds: [.surface]),
+              summary: "Share this Mac's screen with a remote Mac (coming soon).", kinds: [.surface])
     ]
 }
 
