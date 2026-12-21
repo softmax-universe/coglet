@@ -5,6 +5,7 @@
 //! `serde`, `serde_json`, `coglet-actors` and `coglet-memory`.
 
 pub mod coglet;
+mod docs;
 pub mod engine;
 pub mod model;
 pub mod store;

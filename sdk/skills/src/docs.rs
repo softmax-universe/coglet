@@ -6,8 +6,7 @@ use coglet_memory::influence::{PPM, PRIOR_OUTCOMES};
 use serde::{Deserialize, Serialize};
 
 use crate::model::{
-    HealthStatus, ModelError, SkillKind, SkillPath, SkillRecord, SkillStats, SkillStatus,
-    decode_json,
+    HealthStatus, ModelError, SkillKind, SkillRecord, SkillStats, SkillStatus, decode_json,
 };
 use crate::store::{ReadOnlySkillStore, SkillStore, StoreError};
 
@@ -335,7 +334,7 @@ pub enum OutcomeResult {
 
 // ---------------------------------------------------------------- helpers
 
-fn read_json<S: ReadOnlySkillStore + ?Sized, T: serde::de::DeserializeOwned>(
+pub(crate) fn read_json<S: ReadOnlySkillStore + ?Sized, T: serde::de::DeserializeOwned>(
     store: &mut S,
     path: &str,
     max: usize,
@@ -347,7 +346,7 @@ fn read_json<S: ReadOnlySkillStore + ?Sized, T: serde::de::DeserializeOwned>(
     }
 }
 
-fn write_json<S: SkillStore + ?Sized, T: Serialize>(
+pub(crate) fn write_json<S: SkillStore + ?Sized, T: Serialize>(
     store: &mut S,
     path: &str,
     value: &T,
@@ -384,11 +383,11 @@ pub fn save_telemetry<S: SkillStore + ?Sized>(
     write_json(store, TELEMETRY_PATH, t, MAX_TELEMETRY_BYTES, "telemetry")
 }
 
-fn load_redirects<S: ReadOnlySkillStore + ?Sized>(store: &mut S) -> Result<Redirects, EngineError> {
+pub(crate) fn load_redirects<S: ReadOnlySkillStore + ?Sized>(store: &mut S) -> Result<Redirects, EngineError> {
     Ok(read_json(store, REDIRECTS_PATH, MAX_REDIRECT_BYTES, "redirects")?.unwrap_or_default())
 }
 
-fn load_dep_graph<S: ReadOnlySkillStore + ?Sized>(store: &mut S) -> Result<DepGraph, EngineError> {
+pub(crate) fn load_dep_graph<S: ReadOnlySkillStore + ?Sized>(store: &mut S) -> Result<DepGraph, EngineError> {
     Ok(read_json(store, DEP_GRAPH_PATH, MAX_DEP_GRAPH_BYTES, "dep_graph")?.unwrap_or_default())
 }
 
@@ -401,7 +400,7 @@ pub fn prefix_matches(prefix: &str, canonical: &str) -> bool {
     canonical == prefix || canonical.starts_with(&format!("{prefix}/"))
 }
 
-fn tokens(text: &str) -> BTreeSet<String> {
+pub(crate) fn tokens(text: &str) -> BTreeSet<String> {
     text.split(|c: char| !c.is_ascii_alphanumeric())
         .filter(|t| !t.is_empty())
         .map(str::to_ascii_lowercase)
@@ -409,7 +408,7 @@ fn tokens(text: &str) -> BTreeSet<String> {
 }
 
 /// Integer relevance (no floats): token overlap with weights per field.
-fn relevance(query: &BTreeSet<String>, e: &CatalogEntry) -> u64 {
+pub(crate) fn relevance(query: &BTreeSet<String>, e: &CatalogEntry) -> u64 {
     if query.is_empty() {
         return 1;
     }
@@ -441,7 +440,7 @@ fn relevance(query: &BTreeSet<String>, e: &CatalogEntry) -> u64 {
 }
 
 /// MemCryst-style integer boost: `base * (PPM + weight/2) / PPM`, plus a <= 5% usage tie-break.
-fn ranked_score(base: u64, weight_ppm: i64, lifetime_runs: u64) -> u64 {
+pub(crate) fn ranked_score(base: u64, weight_ppm: i64, lifetime_runs: u64) -> u64 {
     let factor = (PPM + weight_ppm.clamp(-PPM, PPM) / 2) as u128;
     let boosted = (u128::from(base) * factor / PPM as u128) as u64;
     let usage_bonus = boosted / 20 * lifetime_runs.min(100) / 100;
