@@ -904,7 +904,7 @@ impl SkillsEngine {
         }
         let root_children = children(self, store, root)?;
         let mut stack = vec![root.to_owned()];
-        let below = down(self, store, root, 0, &mut stack, &graph, &root_children, root)?;
+        let below = down(root, 0, &mut stack, &graph, &root_children, root)?;
         // Longest chain above `root` (incoming): ancestors whose recorded children contain `root`.
         fn up(
             node: &str,
