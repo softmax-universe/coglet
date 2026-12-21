@@ -21,7 +21,11 @@ fn dump(root: &std::path::Path) -> BTreeMap<String, Vec<u8>> {
             if p.is_dir() {
                 go(base, &p, out);
             } else {
-                let rel = p.strip_prefix(base).unwrap().to_string_lossy().replace('\\', "/");
+                let rel = p
+                    .strip_prefix(base)
+                    .unwrap()
+                    .to_string_lossy()
+                    .replace('\\', "/");
                 out.insert(rel, fs::read(&p).unwrap());
             }
         }
@@ -38,7 +42,10 @@ fn put_get_remove_roundtrip_creates_parents_and_leaves_no_temp_files() {
     assert_eq!(s.get_raw("skills/git/pr.json").unwrap(), None);
     s.put("skills/git/pr.json", b"{\"a\":1}").unwrap();
     assert!(dir.path().join("skills/git/pr.json").is_file());
-    assert_eq!(s.get_raw("skills/git/pr.json").unwrap().unwrap(), b"{\"a\":1}");
+    assert_eq!(
+        s.get_raw("skills/git/pr.json").unwrap().unwrap(),
+        b"{\"a\":1}"
+    );
     s.put("skills/git/pr.json", b"{\"a\":2}").unwrap();
     assert_eq!(s.get("skills/git/pr.json").unwrap().unwrap(), b"{\"a\":2}");
     s.remove("skills/git/pr.json").unwrap();
@@ -79,12 +86,24 @@ fn path_traversal_and_reserved_names_are_rejected_everywhere() {
         "..",
     ];
     for p in bad {
-        assert!(matches!(s.put(p, b"x"), Err(StoreError::Backend(_))), "put {p:?}");
-        assert!(matches!(s.get_raw(p), Err(StoreError::Backend(_))), "get {p:?}");
-        assert!(matches!(s.remove(p), Err(StoreError::Backend(_))), "remove {p:?}");
+        assert!(
+            matches!(s.put(p, b"x"), Err(StoreError::Backend(_))),
+            "put {p:?}"
+        );
+        assert!(
+            matches!(s.get_raw(p), Err(StoreError::Backend(_))),
+            "get {p:?}"
+        );
+        assert!(
+            matches!(s.remove(p), Err(StoreError::Backend(_))),
+            "remove {p:?}"
+        );
     }
     assert!(!outside.exists());
-    assert!(dump(&root).is_empty(), "no file may be created by rejected writes");
+    assert!(
+        dump(&root).is_empty(),
+        "no file may be created by rejected writes"
+    );
     // `.gitignore`-style names are fine: only the exact `.git` segment is reserved.
     s.put("skills/a/.gitkeep.json", b"{}").unwrap();
 }
@@ -102,7 +121,9 @@ fn rebuild_index_matches_engine_maintained_indexes() {
         .unwrap();
     let mut q = rec("web/old", &[]);
     q.status = SkillStatus::Quarantined;
-    coglet_skills::SkillsEngine::new().put_skill(&mut s, q, None).unwrap();
+    coglet_skills::SkillsEngine::new()
+        .put_skill(&mut s, q, None)
+        .unwrap();
     let engine_made = dump(dir.path());
 
     let summary = s.rebuild_index().unwrap();
@@ -136,15 +157,21 @@ fn rebuild_index_is_deterministic_after_out_of_band_edits_and_merges() {
             s.put(rel, &r.encode().unwrap()).unwrap();
         }
         // Stale, wrong indexes left behind by the merge base.
-        s.put("index/summary.json", b"{\"total_active\":99,\"categories\":{},\"degraded\":0,\"quarantined\":0}")
+        s.put(
+            "index/summary.json",
+            b"{\"total_active\":99,\"categories\":{},\"degraded\":0,\"quarantined\":0}",
+        )
+        .unwrap();
+        s.put("index/categories/ghost.json", b"{\"entries\":[]}")
             .unwrap();
-        s.put("index/categories/ghost.json", b"{\"entries\":[]}").unwrap();
-        s.put("index/categories/git.002.json", b"{\"entries\":[]}").unwrap();
+        s.put("index/categories/git.002.json", b"{\"entries\":[]}")
+            .unwrap();
         // A concurrent edit replaces one record and deletes another.
         let mut changed = rec("web/parse", &["web/fetch"]);
         changed.revision = 2;
         changed.title = "Parse v2".into();
-        s.put("skills/web/parse.json", &changed.encode().unwrap()).unwrap();
+        s.put("skills/web/parse.json", &changed.encode().unwrap())
+            .unwrap();
         s.remove("skills/git/merge.json").unwrap();
         let summary = s.rebuild_index().unwrap();
         (dir, summary)
@@ -155,8 +182,14 @@ fn rebuild_index_is_deterministic_after_out_of_band_edits_and_merges() {
     assert_eq!(sa.total_active, 3, "git/pr, web/fetch, web/parse");
     let (da, db) = (dump(a.path()), dump(b.path()));
     assert_eq!(da, db, "replicas must converge byte-for-byte");
-    assert!(!da.contains_key("index/categories/ghost.json"), "stale shard removed");
-    assert!(!da.contains_key("index/categories/git.002.json"), "stale spill shard removed");
+    assert!(
+        !da.contains_key("index/categories/ghost.json"),
+        "stale shard removed"
+    );
+    assert!(
+        !da.contains_key("index/categories/git.002.json"),
+        "stale spill shard removed"
+    );
     let graph = String::from_utf8(da["index/dep_graph.json"].clone()).unwrap();
     assert_eq!(graph, r#"{"web/parse":["web/fetch"]}"#);
 
@@ -181,7 +214,11 @@ fn rebuild_index_validates_before_writing_anything() {
     // Misplaced record (file path disagrees with record address).
     let dir = tempfile::tempdir().unwrap();
     let mut s = CaosTreeStore::new(dir.path());
-    s.put("skills/git/pr.json", &rec("git/other", &[]).encode().unwrap()).unwrap();
+    s.put(
+        "skills/git/pr.json",
+        &rec("git/other", &[]).encode().unwrap(),
+    )
+    .unwrap();
     assert!(matches!(s.rebuild_index(), Err(StoreError::Corrupt(_))));
     assert!(!dir.path().join("index").exists());
 
@@ -194,8 +231,10 @@ fn rebuild_index_validates_before_writing_anything() {
     // Dependency cycle introduced by a merge.
     let dir = tempfile::tempdir().unwrap();
     let mut s = CaosTreeStore::new(dir.path());
-    s.put("skills/k/a.json", &rec("k/a", &["k/b"]).encode().unwrap()).unwrap();
-    s.put("skills/k/b.json", &rec("k/b", &["k/a"]).encode().unwrap()).unwrap();
+    s.put("skills/k/a.json", &rec("k/a", &["k/b"]).encode().unwrap())
+        .unwrap();
+    s.put("skills/k/b.json", &rec("k/b", &["k/a"]).encode().unwrap())
+        .unwrap();
     match s.rebuild_index() {
         Err(StoreError::Corrupt(m)) => assert!(m.contains("cycle"), "{m}"),
         other => panic!("expected cycle, got {other:?}"),
@@ -223,7 +262,10 @@ fn rebuild_index_validates_before_writing_anything() {
         let dir = tempfile::tempdir().unwrap();
         let mut s = CaosTreeStore::new(dir.path());
         s.put("aliases/redirects.json", table.as_bytes()).unwrap();
-        assert!(matches!(s.rebuild_index(), Err(StoreError::Corrupt(_))), "{table}");
+        assert!(
+            matches!(s.rebuild_index(), Err(StoreError::Corrupt(_))),
+            "{table}"
+        );
     }
 }
 
@@ -258,12 +300,18 @@ fn apply_lkg_delta_mutates_but_canary_delta_never_touches_the_live_tree() {
         assert_eq!(dump(dir.path()), before, "canary delta must be isolated");
     }
 
-    assert!(s.apply_lkg_delta(CohortTag::Lkg(3), &upsert_delta()).unwrap());
+    assert!(
+        s.apply_lkg_delta(CohortTag::Lkg(3), &upsert_delta())
+            .unwrap()
+    );
     let after = dump(dir.path());
     assert!(after.contains_key("skills/git/pr.json"));
     assert!(!after.contains_key("skills/old/gone.json"));
     // Empty LKG delta applies nothing.
-    assert!(!s.apply_lkg_delta(CohortTag::Lkg(3), &TreeDelta::default()).unwrap());
+    assert!(
+        !s.apply_lkg_delta(CohortTag::Lkg(3), &TreeDelta::default())
+            .unwrap()
+    );
 }
 
 #[test]
@@ -280,7 +328,10 @@ fn apply_opt_output_routes_by_cohort_tag_and_ignores_non_delta_outputs() {
             },
         }
     };
-    assert!(!s.apply_opt_output(&delta_out(CohortTag::Canary(2))).unwrap());
+    assert!(
+        !s.apply_opt_output(&delta_out(CohortTag::Canary(2)))
+            .unwrap()
+    );
     assert!(dump(dir.path()).is_empty());
     // Other domain outputs and graduations never write.
     let ack: OptOut<SkillsOut> = OptOut::Domain {
@@ -313,7 +364,10 @@ fn a_delta_with_one_illegal_path_applies_nothing() {
         removed: vec![],
     };
     assert!(s.apply_lkg_delta(CohortTag::Lkg(1), &delta).is_err());
-    assert!(dump(dir.path()).is_empty(), "validation precedes the first write");
+    assert!(
+        dump(dir.path()).is_empty(),
+        "validation precedes the first write"
+    );
 }
 
 #[test]
@@ -323,7 +377,9 @@ fn boot_sync_and_snapshot_diff_report_record_changes_only() {
     put(&mut s, "git/pr", &[]);
     assert_eq!(
         s.build_boot_sync(CorpusRev("abc123".into())).unwrap(),
-        SkillsIn::BootSync { rev: "abc123".into() }
+        SkillsIn::BootSync {
+            rev: "abc123".into()
+        }
     );
     let snap = s.snapshot_records().unwrap();
     assert_eq!(snap.keys().collect::<Vec<_>>(), ["skills/git/pr.json"]);
@@ -331,17 +387,28 @@ fn boot_sync_and_snapshot_diff_report_record_changes_only() {
     // Nothing changed (index / stats churn is not a corpus change).
     s.put("index/telemetry.json", b"{}").unwrap();
     assert_eq!(
-        s.diff_since_snapshot(CorpusRev("r2".into()), &snap).unwrap(),
-        SkillsIn::NotifyCorpusUpdated { rev: "r2".into(), source_changed: false }
+        s.diff_since_snapshot(CorpusRev("r2".into()), &snap)
+            .unwrap(),
+        SkillsIn::NotifyCorpusUpdated {
+            rev: "r2".into(),
+            source_changed: false
+        }
     );
 
     put(&mut s, "git/merge", &[]);
     assert_eq!(
-        s.diff_since_snapshot(CorpusRev("r3".into()), &snap).unwrap(),
-        SkillsIn::NotifyCorpusUpdated { rev: "r3".into(), source_changed: true }
+        s.diff_since_snapshot(CorpusRev("r3".into()), &snap)
+            .unwrap(),
+        SkillsIn::NotifyCorpusUpdated {
+            rev: "r3".into(),
+            source_changed: true
+        }
     );
     let (up, rm) = s.diff_against(&snap).unwrap();
-    assert_eq!(up.iter().map(|c| c.path.as_str()).collect::<Vec<_>>(), ["skills/git/merge.json"]);
+    assert_eq!(
+        up.iter().map(|c| c.path.as_str()).collect::<Vec<_>>(),
+        ["skills/git/merge.json"]
+    );
     assert!(rm.is_empty());
 
     s.remove("skills/git/pr.json").unwrap();

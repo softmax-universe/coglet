@@ -58,7 +58,11 @@ fn assert_parity(view: &mut SnapshotSkillsView, reference: &mut MemStore) {
     let e = SkillsEngine::new();
     assert_eq!(view.summary().unwrap(), e.summary(reference).unwrap());
     for q in ["", "pr", "fetch", "merge things", "nomatch-xyz"] {
-        assert_eq!(view.search(&req(q)).unwrap(), e.search(reference, &req(q)).unwrap(), "{q}");
+        assert_eq!(
+            view.search(&req(q)).unwrap(),
+            e.search(reference, &req(q)).unwrap(),
+            "{q}"
+        );
     }
     for p in ["git/pr", "git/oldpr", "web/fetch", "local/web/fetch"] {
         assert_eq!(view.read(p).unwrap(), e.read(reference, p).unwrap(), "{p}");
@@ -76,17 +80,26 @@ fn all_three_views_match_the_engine_over_the_same_corpus() {
     let data = reference.files.clone();
 
     let rt = runtime_snapshot(&data);
-    assert_parity(&mut SnapshotSkillsView::from_runtime_snapshot(&rt), &mut reference);
+    assert_parity(
+        &mut SnapshotSkillsView::from_runtime_snapshot(&rt),
+        &mut reference,
+    );
 
     let fs = fs_snapshot(&data);
-    assert_parity(&mut SnapshotSkillsView::from_fs_snapshot(&fs), &mut reference);
+    assert_parity(
+        &mut SnapshotSkillsView::from_fs_snapshot(&fs),
+        &mut reference,
+    );
 
     let dir = tempfile::tempdir().unwrap();
     let mut tree = CaosTreeStore::new(dir.path());
     for (p, b) in &data {
         tree.put(p, b).unwrap();
     }
-    assert_parity(&mut SnapshotSkillsView::from_dir(dir.path()), &mut reference);
+    assert_parity(
+        &mut SnapshotSkillsView::from_dir(dir.path()),
+        &mut reference,
+    );
 }
 
 #[test]
@@ -119,7 +132,12 @@ fn layered(base: &MemStore, overlay: &MemStore) -> (coglet_runtime::Snapshot, co
         .iter()
         .map(|(p, b)| (format!("/code/skills-base/{p}"), b.clone()))
         .collect();
-    raw.extend(overlay.files.iter().map(|(p, b)| (format!("/data/{p}"), b.clone())));
+    raw.extend(
+        overlay
+            .files
+            .iter()
+            .map(|(p, b)| (format!("/data/{p}"), b.clone())),
+    );
     (rt, coglet_fs::Snapshot::from_files(raw).unwrap())
 }
 
@@ -139,7 +157,10 @@ fn tombstones_in_data_shadow_the_packaged_base_and_a_true_miss_falls_through() {
         SnapshotSkillsView::from_fs_snapshot(&fs),
     ] {
         // Raw read sees the tombstone, never the base bytes.
-        assert_eq!(view.get_raw("skills/git/pr.json").unwrap().unwrap(), TOMBSTONE_BYTES);
+        assert_eq!(
+            view.get_raw("skills/git/pr.json").unwrap().unwrap(),
+            TOMBSTONE_BYTES
+        );
         assert_eq!(view.get("skills/git/pr.json").unwrap(), None);
         // A path absent from /data falls through to the base.
         assert_eq!(

@@ -11,7 +11,11 @@ use coglet_skills::StoreError;
 /// Rejects empty paths, a leading `/`, a trailing `/`, empty / `.` / `..` segments, any `.git`
 /// segment (any case), backslashes, NUL and every other control character.
 pub(crate) fn check_rel(rel: &str) -> Result<Vec<&str>, StoreError> {
-    let bad = |why: &str| Err(StoreError::Backend(format!("illegal store path ({why}): {rel:?}")));
+    let bad = |why: &str| {
+        Err(StoreError::Backend(format!(
+            "illegal store path ({why}): {rel:?}"
+        )))
+    };
     if rel.is_empty() {
         return bad("empty");
     }
@@ -72,7 +76,9 @@ pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), StoreError> 
         .ok_or_else(|| StoreError::Backend(format!("no parent for {}", path.display())))?;
     fs::create_dir_all(parent).map_err(|e| io("mkdir", parent, &e))?;
     let mut tmp = tempfile_in(parent)?;
-    tmp.1.write_all(bytes).map_err(|e| io("write", &tmp.0, &e))?;
+    tmp.1
+        .write_all(bytes)
+        .map_err(|e| io("write", &tmp.0, &e))?;
     tmp.1.sync_all().map_err(|e| io("sync", &tmp.0, &e))?;
     drop(tmp.1);
     fs::rename(&tmp.0, path).map_err(|e| {
@@ -117,7 +123,9 @@ pub(crate) fn walk(base: &Path, dir: &Path, out: &mut Vec<String>) -> Result<(),
         if name.starts_with('.') {
             continue;
         }
-        let ft = entry.file_type().map_err(|e| io("stat", &entry.path(), &e))?;
+        let ft = entry
+            .file_type()
+            .map_err(|e| io("stat", &entry.path(), &e))?;
         // Symlinks are never followed: a link could point outside the tree.
         if ft.is_symlink() {
             continue;

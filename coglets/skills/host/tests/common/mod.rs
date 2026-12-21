@@ -30,5 +30,7 @@ pub fn rec(path: &str, deps: &[&str]) -> SkillRecord {
 }
 
 pub fn put<S: SkillStore>(s: &mut S, path: &str, deps: &[&str]) {
-    SkillsEngine::new().put_skill(s, rec(path, deps), None).unwrap();
+    SkillsEngine::new()
+        .put_skill(s, rec(path, deps), None)
+        .unwrap();
 }

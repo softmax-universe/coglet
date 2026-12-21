@@ -8,10 +8,11 @@
 
 use std::path::{Path, PathBuf};
 
-use coglet_skills::model::{MAX_DESCRIPTION_BYTES, MAX_INLINE_PAYLOAD_BYTES, MAX_PARAMS_SCHEMA_BYTES};
+use coglet_skills::model::{
+    MAX_DESCRIPTION_BYTES, MAX_INLINE_PAYLOAD_BYTES, MAX_PARAMS_SCHEMA_BYTES,
+};
 use coglet_skills::{
-    ModelError, ScopeProfile, SkillKind, SkillOrigin, SkillPath, SkillRecord, SkillStatus,
-    SkillsIn,
+    ModelError, ScopeProfile, SkillKind, SkillOrigin, SkillPath, SkillRecord, SkillStatus, SkillsIn,
 };
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -44,7 +45,10 @@ impl std::fmt::Display for FactoryAdmitError {
         match self {
             Self::Malformed(m) => write!(f, "malformed factory proposal: {m}"),
             Self::DigestMismatch { declared, actual } => {
-                write!(f, "script digest mismatch: declared {declared}, actual {actual}")
+                write!(
+                    f,
+                    "script digest mismatch: declared {declared}, actual {actual}"
+                )
             }
             Self::TooLarge(w) => write!(f, "{w} exceeds its byte ceiling"),
             Self::Invalid(e) => write!(f, "{e}"),
@@ -88,7 +92,9 @@ pub fn prepare_factory_admit(
     blobs_dir: &Path,
 ) -> Result<FactoryAdmit, FactoryAdmitError> {
     let bad = |m: &str| FactoryAdmitError::Malformed(m.to_owned());
-    let obj = proposal.as_object().ok_or_else(|| bad("proposal is not an object"))?;
+    let obj = proposal
+        .as_object()
+        .ok_or_else(|| bad("proposal is not an object"))?;
     let format = str_field(obj, "format")?;
     let sp = SkillPath::canonical(path)?;
     let revision = expected_revision.map_or(1, |r| r + 1);
@@ -97,8 +103,8 @@ pub fn prepare_factory_admit(
         proposal_id: proposal_id.to_owned(),
         legacy_id,
     };
-    let base = |title: String, description: String, kind: SkillKind, params_schema: Value| {
-        SkillRecord {
+    let base =
+        |title: String, description: String, kind: SkillKind, params_schema: Value| SkillRecord {
             path: sp.full(),
             canonical_path: sp.canonical_path().to_owned(),
             category: sp.category().to_owned(),
@@ -116,8 +122,7 @@ pub fn prepare_factory_admit(
             code_sha256: None,
             runtime_target: None,
             inline_payload: None,
-        }
-    };
+        };
     let title = title_of(obj, &sp);
 
     let (record, blob_path) = match format {
@@ -140,7 +145,11 @@ pub fn prepare_factory_admit(
             }
             let desc = description
                 .map(str::to_owned)
-                .or_else(|| obj.get("description").and_then(Value::as_str).map(str::to_owned))
+                .or_else(|| {
+                    obj.get("description")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned)
+                })
                 .ok_or_else(|| bad("script proposal has no description"))?;
             let schema = obj
                 .get("params_schema")
@@ -169,12 +178,13 @@ pub fn prepare_factory_admit(
             if obj.get("kind").and_then(Value::as_str) != Some("habit") {
                 return Err(bad("habit proposal must have kind `habit`"));
             }
-            let desc = description
-                .map(str::to_owned)
-                .unwrap_or_else(|| {
-                    let req = obj.get("request_kind").and_then(Value::as_str).unwrap_or("request");
-                    format!("Verified habit for `{req}` requests")
-                });
+            let desc = description.map(str::to_owned).unwrap_or_else(|| {
+                let req = obj
+                    .get("request_kind")
+                    .and_then(Value::as_str)
+                    .unwrap_or("request");
+                format!("Verified habit for `{req}` requests")
+            });
             let payload = inert_payload(proposal)?;
             let mut rec = base(title, desc, SkillKind::Habit, habit_schema(obj)?);
             rec.inline_payload = Some(payload);
@@ -207,8 +217,8 @@ fn check_record(rec: &SkillRecord) -> Result<(), FactoryAdmitError> {
 
 /// Compact JSON of the proposal, bounded to `MAX_INLINE_PAYLOAD_BYTES` (6 KiB).
 fn inert_payload(proposal: &Value) -> Result<String, FactoryAdmitError> {
-    let text = serde_json::to_string(proposal)
-        .map_err(|e| FactoryAdmitError::Malformed(e.to_string()))?;
+    let text =
+        serde_json::to_string(proposal).map_err(|e| FactoryAdmitError::Malformed(e.to_string()))?;
     if text.len() > MAX_INLINE_PAYLOAD_BYTES {
         return Err(FactoryAdmitError::TooLarge("inert payload"));
     }
@@ -228,7 +238,11 @@ fn habit_schema(obj: &Map<String, Value>) -> Result<Value, FactoryAdmitError> {
             Some("boolean") => "boolean",
             Some("integer") => "integer",
             Some("text") => "string",
-            _ => return Err(FactoryAdmitError::Malformed(format!("parameter `{name}` has an unknown type"))),
+            _ => {
+                return Err(FactoryAdmitError::Malformed(format!(
+                    "parameter `{name}` has an unknown type"
+                )));
+            }
         };
         props.insert(name.clone(), json!({ "type": json_ty }));
         required.push(Value::String(name.clone()));

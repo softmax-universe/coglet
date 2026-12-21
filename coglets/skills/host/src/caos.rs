@@ -83,7 +83,10 @@ impl CaosTreeStore {
             if sp.record_file() != rel {
                 return Err(Self::corrupt(
                     &rel,
-                    format!("record addresses `{}` but lives at a different path", rec.path),
+                    format!(
+                        "record addresses `{}` but lives at a different path",
+                        rec.path
+                    ),
                 ));
             }
             records.push(rec);
@@ -201,11 +204,15 @@ impl CaosTreeStore {
         let summary = summarize(&records);
         let summary_bytes = encode(&summary, "summary")?;
         if summary_bytes.len() > MAX_SUMMARY_BYTES {
-            return Err(StoreError::Corrupt("summary exceeds its byte ceiling".into()));
+            return Err(StoreError::Corrupt(
+                "summary exceeds its byte ceiling".into(),
+            ));
         }
         let graph_bytes = encode(&graph, "dep_graph")?;
         if graph_bytes.len() > MAX_DEP_GRAPH_BYTES {
-            return Err(StoreError::Corrupt("dep_graph exceeds its byte ceiling".into()));
+            return Err(StoreError::Corrupt(
+                "dep_graph exceeds its byte ceiling".into(),
+            ));
         }
         let cats_bytes = encode(&cats, "categories")?;
 
@@ -310,7 +317,11 @@ impl CaosTreeStore {
     /// Applies `delta` iff `tag` is `CohortTag::Lkg(_)`; a `CohortTag::Canary(_)` delta is isolated
     /// (never touches the live tree) and reported as `Ok(false)`. The delta is validated in full
     /// (every path) before the first write, so a bad path applies nothing.
-    pub fn apply_lkg_delta(&mut self, tag: CohortTag, delta: &TreeDelta) -> Result<bool, StoreError> {
+    pub fn apply_lkg_delta(
+        &mut self,
+        tag: CohortTag,
+        delta: &TreeDelta,
+    ) -> Result<bool, StoreError> {
         if !matches!(tag, CohortTag::Lkg(_)) {
             return Ok(false);
         }
@@ -465,7 +476,9 @@ fn validate_redirects(r: &Redirects) -> Result<(), StoreError> {
             SkillPath::canonical(p).map_err(|e| StoreError::Corrupt(format!("redirects: {e}")))?;
         }
         if from == to {
-            return Err(StoreError::Corrupt(format!("redirects: `{from}` aliases itself")));
+            return Err(StoreError::Corrupt(format!(
+                "redirects: `{from}` aliases itself"
+            )));
         }
         if r.0.contains_key(to) {
             return Err(StoreError::Corrupt(format!(
@@ -490,7 +503,9 @@ fn validate_graph(g: &DepGraph) -> Result<(), StoreError> {
         let mut deepest = 0usize;
         for k in g.0.get(node).into_iter().flatten() {
             if stack.iter().any(|s| s == k) {
-                return Err(StoreError::Corrupt(format!("dep_graph: cycle through `{k}`")));
+                return Err(StoreError::Corrupt(format!(
+                    "dep_graph: cycle through `{k}`"
+                )));
             }
             stack.push(k.clone());
             let d = depth(g, k, stack, memo)?;
