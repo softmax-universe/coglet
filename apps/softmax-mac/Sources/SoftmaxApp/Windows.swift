@@ -185,6 +185,7 @@ struct SettingsView: View {
                         case .voice: voiceSections
                         case .permissions: PermissionsSettings(model: model)
                         case .connections: connectionSections
+                        case .plugins: PluginsSettings(model: model)
                         }
                         if let message = model.attentionMessage {
                             Section { Text(message).modifier(SoftmaxErrorText()).textSelection(.enabled) }
