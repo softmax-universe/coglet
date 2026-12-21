@@ -6,9 +6,15 @@ public struct AudioConfiguration: Equatable, Sendable {
     public var inputUID: String?
     public var outputUID: String?
     public var echoCancellation = true
-    public init(inputUID: String? = nil, outputUID: String? = nil, echoCancellation: Bool = true) {
+    /// Half-duplex capture only: no output node, source node, mixer or
+    /// VoiceProcessingIO. Avoids the slow duplex/AEC graph construction for
+    /// push-to-talk, which never plays audio while the microphone is open.
+    public var captureOnly = false
+    public init(inputUID: String? = nil, outputUID: String? = nil, echoCancellation: Bool = true,
+                captureOnly: Bool = false) {
         self.inputUID = inputUID; self.outputUID = outputUID
         self.echoCancellation = echoCancellation
+        self.captureOnly = captureOnly
     }
 }
 
