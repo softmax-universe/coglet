@@ -421,7 +421,8 @@ async fn v3_foreground_forwarded_and_presence_replayed_only_to_v3() {
         Message::PresenceUpdate {
             revision: 2,
             active_app: "safari".into(),
-            badge: badge()
+            badge: badge(),
+            pending_updates: vec![],
         }
     );
     // Stale revisions never regress the remembered update.
@@ -483,6 +484,155 @@ async fn v3_foreground_forwarded_and_presence_replayed_only_to_v3() {
     assert!(
         handle.is_face_present(),
         "foreground frame must not disconnect"
+    );
+    host.close().await;
+}
+
+#[tokio::test]
+async fn v4_pending_updates_strip_for_v3_and_replay_intact_for_v4() {
+    use coglet_proto::conversation::{OFFER_V3, OFFER_V4, PendingDomainUpdate, VERSION_V4};
+
+    let dir = tempfile::tempdir().unwrap();
+    let (dev, _) = device().await;
+    let mut host = FacePresenceHost::bind_with_versions(
+        FacePresenceConfig {
+            secret_key: load_or_create_identity(&dir.path().join("identity")).unwrap(),
+            bind_addr: "127.0.0.1:0".parse().unwrap(),
+            paired_device: dev.id(),
+            store_path: dir.path().join("presence.db"),
+            face_coglet: DEFAULT_FACE_COGLET_ID.to_owned(),
+            tts: None,
+        },
+        &OFFER_V4,
+    )
+    .await
+    .unwrap();
+    let handle = host.handle();
+    let mut inbound = host.take_inbound().unwrap();
+    let mc_pending = |count: u32| {
+        vec![PendingDomainUpdate {
+            domain: "minecraft".into(),
+            badge: PresenceBadge {
+                symbol: "M".into(),
+                label: "Minecraft".into(),
+            },
+            count,
+        }]
+    };
+
+    // Remembered before any session attaches.
+    assert!(
+        !handle
+            .send_presence_update_with_pending(1, "computer", None, mc_pending(2))
+            .await
+            .unwrap()
+    );
+    // Invalid pending_updates rejected without clobbering remembered state.
+    assert!(
+        handle
+            .send_presence_update_with_pending(
+                2,
+                "computer",
+                None,
+                vec![PendingDomainUpdate {
+                    domain: "computer".into(),
+                    badge: PresenceBadge {
+                        symbol: "C".into(),
+                        label: "Computer".into(),
+                    },
+                    count: 1,
+                }],
+            )
+            .await
+            .is_err()
+    );
+
+    // v3 session: attach replay AND live send both strip pending_updates.
+    let mut v3 = connect(&dev, &host, &OFFER_V3).await;
+    assert_eq!(v3.version, VERSION_V3);
+    wait_present(&handle, true).await;
+    let replay_v3 = tokio::time::timeout(Duration::from_secs(5), v3.next())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        replay_v3,
+        Message::PresenceUpdate {
+            revision: 1,
+            active_app: "computer".into(),
+            badge: None,
+            pending_updates: vec![],
+        }
+    );
+    assert!(
+        handle
+            .send_presence_update_with_pending(2, "computer", None, mc_pending(3))
+            .await
+            .unwrap()
+    );
+    let live_v3 = tokio::time::timeout(Duration::from_secs(5), v3.next())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        live_v3,
+        Message::PresenceUpdate {
+            revision: 2,
+            active_app: "computer".into(),
+            badge: None,
+            pending_updates: vec![],
+        }
+    );
+    // v3 peer attempting to send v4 ConsumeDomainUpdates is disconnected.
+    conversation::write(
+        &mut v3.send,
+        &Message::ConsumeDomainUpdates {
+            domain: "minecraft".into(),
+            turn_id: "v3-illegal".into(),
+        },
+    )
+    .await
+    .unwrap();
+    wait_present(&handle, false).await;
+    drop(v3);
+
+    // Subsequent v4 session receives the full unstripped pending_updates on attach replay.
+    let mut v4 = connect(&dev, &host, &OFFER_V4).await;
+    assert_eq!(v4.version, VERSION_V4);
+    wait_present(&handle, true).await;
+    let replay_v4 = tokio::time::timeout(Duration::from_secs(5), v4.next())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        replay_v4,
+        Message::PresenceUpdate {
+            revision: 2,
+            active_app: "computer".into(),
+            badge: None,
+            pending_updates: mc_pending(3),
+        }
+    );
+    conversation::write(
+        &mut v4.send,
+        &Message::ConsumeDomainUpdates {
+            domain: "minecraft".into(),
+            turn_id: "consume-turn-1".into(),
+        },
+    )
+    .await
+    .unwrap();
+    let event = tokio::time::timeout(Duration::from_secs(5), inbound.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        event,
+        FaceInbound::ConsumeUpdates {
+            domain: "minecraft".into(),
+            turn_id: "consume-turn-1".into(),
+            generation: handle.generation(),
+        }
     );
     host.close().await;
 }

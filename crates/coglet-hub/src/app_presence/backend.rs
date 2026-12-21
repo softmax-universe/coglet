@@ -4,7 +4,7 @@ use crate::{
     face_presence::{FaceHandle, FacePresenceError, FacePresenceSnapshot, PresenceBackend},
     presence::{MonotonicSample, PresenceConfig, PresenceMember},
 };
-use coglet_proto::conversation::PresenceBadge;
+use coglet_proto::conversation::{PendingDomainUpdate, PresenceBadge, valid_companion_domain};
 use iroh::EndpointId;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -291,7 +291,7 @@ impl AppPresenceBackend {
             (self.sample)(),
         );
         let status = Some(domain_status());
-        let snap = self.store(move |s| {
+        let (snap, pending_rows) = self.store(move |s| {
             let old = s.presence_get(&json!({"cogent":cogent}), &cogent, None)?;
             let present: Vec<String> = serde_json::from_value(old["present"].clone())?;
             let add: Vec<_> = desired.iter().filter(|x| !present.contains(x)).cloned().collect();
@@ -308,22 +308,27 @@ impl AppPresenceBackend {
                 }
             }
             let v = s.presence_get(&json!({"cogent":cogent}), &cogent, None)?;
+            let pending = s.domain_pending_updates(&cogent)?;
             let present: Vec<String> = serde_json::from_value(v["present"].clone())?;
-            Ok(FacePresenceSnapshot { cogent, attention: v["attention"].as_str().ok_or(Error::Invalid)?.into(),
-                face_present: present.contains(&face), present, limit: v["limit"].as_u64().ok_or(Error::Invalid)? as u8,
-                revision: v["revision"].as_u64().ok_or(Error::Invalid)? })
+            Ok((
+                FacePresenceSnapshot {
+                    cogent,
+                    attention: v["attention"].as_str().ok_or(Error::Invalid)?.into(),
+                    face_present: present.contains(&face),
+                    present,
+                    limit: v["limit"].as_u64().ok_or(Error::Invalid)? as u8,
+                    revision: v["revision"].as_u64().ok_or(Error::Invalid)?,
+                },
+                pending,
+            ))
         }).await?;
         // The writer remains held: foreground/domain state cannot move ahead
         // between this committed snapshot and its matching focus publication.
         self.app_tx
             .send_replace((snap.clone(), self.focus().active_app));
         self.tx.send_replace(snap.clone());
-        if let Some(handle) = self.handle() {
-            let f = self.focus();
-            handle
-                .send_presence_update(snap.revision, &f.active_app, f.badge)
-                .await?;
-        }
+        self.publish_presence_update(snap.revision, pending_domain_updates(pending_rows))
+            .await?;
         super::PresenceOutboxDispatcher::drain(&self.kernel, &self.cogent, self.handle(), self)
             .await?;
         Ok(snap)
@@ -346,6 +351,12 @@ impl AppPresenceBackend {
     }
     pub async fn proactive(&self, domain: &str, event: serde_json::Value) -> Result<()> {
         let _writer = self.writer.lock().await;
+        let speech = sanitize_proactive_speech(&event["payload"]);
+        let (face_present, focused_app) = {
+            let l = self.local.lock().unwrap();
+            (l.face_present, focus(&l).active_app)
+        };
+        let can_deliver_live = face_present && (domain == "computer" || focused_app == domain);
         let status = Some(domain_status());
         let (cogent, attention, sender, sample) = (
             self.cogent.clone(),
@@ -364,12 +375,13 @@ impl AppPresenceBackend {
             l.update_clock = now.max(l.update_clock + 1);
             format!("{:032x}", l.update_clock)
         };
+        let delivery_id_for_store = delivery_id.clone();
         let outcome = self
             .store(move |s| {
                 let mut event = event;
                 let object = event.as_object_mut().ok_or(Error::Invalid)?;
                 object.insert("source".into(), json!(sender));
-                let delivery = json!({"id":delivery_id,"sender":sender,"event":event});
+                let delivery = json!({"id":delivery_id_for_store,"sender":sender,"event":event});
                 s.presence_route_message(
                     &cogent,
                     &sender,
@@ -380,56 +392,145 @@ impl AppPresenceBackend {
                 )
             })
             .await?;
-        if let crate::presence::MessageRouteOutcome::DeliveredImmediately(delivery) = outcome {
-            if let Some(face) = self.handle() {
-                let payload = &delivery["event"]["payload"];
-                let turn = hex::encode(crate::face_presence::random16());
-                let kind = payload["kind"].as_str();
-                if (kind == Some("speech")
-                    || (payload.get("kind").is_none_or(serde_json::Value::is_null)
-                        && payload["text"].is_string()))
-                    && let Some(text) = payload["text"]
-                        .as_str()
-                        .filter(|s| !s.trim().is_empty() && s.len() <= 4096)
+        let mut spoke_live = false;
+        if can_deliver_live
+            && let crate::presence::MessageRouteOutcome::DeliveredImmediately(delivery) = &outcome
+            && let Some(face) = self.handle()
+        {
+            let payload = &delivery["event"]["payload"];
+            let turn = hex::encode(crate::face_presence::random16());
+            let kind = payload["kind"].as_str();
+            if let Some((live_speech, _)) = &speech {
+                if face.speak(&turn, live_speech, true).await.unwrap_or(false) {
+                    spoke_live = true;
+                    if domain != "computer" {
+                        let mut l = self.local.lock().unwrap();
+                        push_domain_turn(&mut l, domain, format!("assistant: {live_speech}"));
+                    }
+                    let _ = face.finish_turn(&turn).await;
+                }
+            } else if kind == Some("mood") {
+                let mood = &payload["mood"];
+                if let (Some(name), Some(intensity), Some(duration_ms)) = (
+                    mood["name"].as_str(),
+                    mood["intensity"]
+                        .as_u64()
+                        .and_then(|v| u32::try_from(v).ok()),
+                    mood["duration_ms"]
+                        .as_u64()
+                        .and_then(|v| u32::try_from(v).ok()),
+                ) && face
+                    .mood(
+                        &turn,
+                        coglet_proto::conversation::Mood {
+                            name: name.into(),
+                            intensity,
+                            duration_ms,
+                        },
+                    )
+                    .await
+                    .unwrap_or(false)
                 {
-                    if face.speak(&turn, text, true).await.unwrap_or(false) {
-                        if domain != "computer" {
-                            let mut l = self.local.lock().unwrap();
-                            push_domain_turn(&mut l, domain, format!("assistant: {text}"));
-                        }
-                        let _ = face.finish_turn(&turn).await;
-                    }
-                } else if kind == Some("mood") {
-                    let mood = &payload["mood"];
-                    if let (Some(name), Some(intensity), Some(duration_ms)) = (
-                        mood["name"].as_str(),
-                        mood["intensity"]
-                            .as_u64()
-                            .and_then(|v| u32::try_from(v).ok()),
-                        mood["duration_ms"]
-                            .as_u64()
-                            .and_then(|v| u32::try_from(v).ok()),
-                    ) {
-                        if face
-                            .mood(
-                                &turn,
-                                coglet_proto::conversation::Mood {
-                                    name: name.into(),
-                                    intensity,
-                                    duration_ms,
-                                },
-                            )
-                            .await
-                            .unwrap_or(false)
-                        {
-                            let _ = face.finish_turn(&turn).await;
-                        }
-                    }
+                    let _ = face.finish_turn(&turn).await;
                 }
             }
         }
+        if domain != "computer"
+            && (!can_deliver_live || !spoke_live)
+            && let Some((_, stored_speech)) = speech
+        {
+            let (cogent, domain_owned, stored_for_db) = (
+                self.cogent.clone(),
+                domain.to_owned(),
+                stored_speech.clone(),
+            );
+            let pending_rows = self
+                .store(move |s| {
+                    s.domain_record_unread_update(
+                        &cogent,
+                        &domain_owned,
+                        &delivery_id,
+                        &stored_for_db,
+                    )?;
+                    s.domain_pending_updates(&cogent)
+                })
+                .await?;
+            {
+                let mut l = self.local.lock().unwrap();
+                push_domain_turn(
+                    &mut l,
+                    domain,
+                    format!("assistant (unread update): {stored_speech}"),
+                );
+            }
+            let revision = self.tx.borrow().revision;
+            self.publish_presence_update(revision, pending_domain_updates(pending_rows))
+                .await?;
+        }
         super::PresenceOutboxDispatcher::drain(&self.kernel, &self.cogent, self.handle(), self)
             .await
+    }
+    /// Drain unread companion updates for `domain` in one SQLite transaction,
+    /// record them immediately in `recent_domain_updates` before TTS, publish
+    /// the bubble-clearing `PresenceUpdate`, and drop `self.writer`.
+    pub async fn consume_domain_updates(&self, domain: &str) -> Result<(String, Vec<String>)> {
+        if !valid_companion_domain(domain) {
+            return Err(Error::Invalid.into());
+        }
+        let _writer = self.writer.lock().await;
+        let (cogent, domain_owned, domain_coglet) = (
+            self.cogent.clone(),
+            domain.to_owned(),
+            Self::domain_id(domain),
+        );
+        let (drained, pending_rows) = self
+            .store(move |s| {
+                let drained =
+                    s.domain_drain_unread_updates_ordered(&cogent, &domain_owned, &domain_coglet)?;
+                let pending = s.domain_pending_updates(&cogent)?;
+                Ok((drained, pending))
+            })
+            .await?;
+        let mut texts = Vec::with_capacity(drained.len());
+        for (delivery_id, text) in drained {
+            let order = u128::from_str_radix(&delivery_id, 16).unwrap_or_else(|_| {
+                let mut l = self.local.lock().unwrap();
+                l.update_clock += 1;
+                l.update_clock
+            });
+            self.retain_domain_update(order, domain.to_owned(), text.clone());
+            texts.push(text);
+        }
+        let revision = self.tx.borrow().revision;
+        self.publish_presence_update(revision, pending_domain_updates(pending_rows))
+            .await?;
+        drop(_writer);
+        Ok((domain_badge(domain).label, texts))
+    }
+    pub async fn pending_domain_updates(&self) -> Result<Vec<PendingDomainUpdate>> {
+        let _writer = self.writer.lock().await;
+        let cogent = self.cogent.clone();
+        let rows = self
+            .store(move |s| s.domain_pending_updates(&cogent))
+            .await?;
+        Ok(pending_domain_updates(rows))
+    }
+    async fn publish_presence_update(
+        &self,
+        revision: u64,
+        pending: Vec<PendingDomainUpdate>,
+    ) -> Result<()> {
+        if let Some(handle) = self.handle() {
+            let f = self.focus();
+            match handle
+                .send_presence_update_with_pending(revision, &f.active_app, f.badge, pending)
+                .await
+            {
+                Ok(_) | Err(FacePresenceError::Closed) => (),
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(())
     }
     /// Retry durable outbox entries without polling absent domains for check-ins.
     pub async fn tick(&self) -> Result<()> {
@@ -442,21 +543,22 @@ impl AppPresenceBackend {
     pub async fn recent_and_held_domain_updates(&self) -> Result<Vec<(String, String)>> {
         let _writer = self.writer.lock().await;
         let cogent = self.cogent.clone();
-        let held = self
+        let (unread, held) = self
             .store(move |s| {
+                let unread = s.domain_peek_unread_updates_ordered(&cogent)?;
                 let mut stmt = s.db.prepare(
-                "SELECT delivery_json FROM presence_holds WHERE cogent=?1 ORDER BY id DESC LIMIT 8"
-            )?;
+                    "SELECT delivery_json FROM presence_holds WHERE cogent=?1 ORDER BY id DESC LIMIT 8",
+                )?;
                 let rows = stmt.query_map([cogent], |r| r.get::<_, String>(0))?;
                 let mut held = Vec::new();
                 for row in rows {
                     held.push(serde_json::from_str::<serde_json::Value>(&row?)?);
                 }
                 held.reverse();
-                Ok(held)
+                Ok((unread, held))
             })
             .await?;
-        let mut updates: Vec<_> = self
+        let mut updates: Vec<(u128, String, String)> = self
             .local
             .lock()
             .unwrap()
@@ -464,12 +566,17 @@ impl AppPresenceBackend {
             .iter()
             .cloned()
             .collect();
+        for (delivery_id, domain, text) in unread {
+            let order = u128::from_str_radix(&delivery_id, 16).unwrap_or(0);
+            updates.push((order, domain, text));
+        }
         for item in held {
             if let Some(update) = self.held_domain_update(&item, None, None) {
                 updates.push((update_order(&item), update.0, update.1));
             }
         }
         updates.sort_by_key(|u| u.0);
+        updates.dedup_by(|a, b| a.0 != 0 && a.0 == b.0);
         Ok(updates
             .into_iter()
             .rev()
@@ -519,6 +626,13 @@ impl AppPresenceBackend {
     }
     pub(super) fn retain_domain_update(&self, order: u128, domain: String, text: String) {
         let mut l = self.local.lock().unwrap();
+        if order != 0
+            && l.recent_domain_updates
+                .iter()
+                .any(|(existing, _, _)| *existing == order)
+        {
+            return;
+        }
         push_domain_turn(
             &mut l,
             &domain,
@@ -567,6 +681,115 @@ impl AppPresenceBackend {
 }
 // Domain adapters have no Wasm tree/generation. Use the bounded hub-status
 // wire shape, not Kernel::status() (an aggregate operator report).
+pub fn domain_badge(domain: &str) -> PresenceBadge {
+    if domain == "minecraft" {
+        return PresenceBadge {
+            symbol: "M".into(),
+            label: "Minecraft".into(),
+        };
+    }
+    let segments: Vec<String> = domain
+        .split('-')
+        .map(|seg| {
+            seg.chars()
+                .filter(char::is_ascii_alphanumeric)
+                .collect::<String>()
+        })
+        .filter(|seg| !seg.is_empty())
+        .collect();
+    if segments.is_empty() {
+        return PresenceBadge {
+            symbol: "U".into(),
+            label: "Update".into(),
+        };
+    }
+    let symbol: String = segments
+        .iter()
+        .take(2)
+        .filter_map(|seg| seg.chars().next())
+        .map(|c| c.to_ascii_uppercase())
+        .collect();
+    let joined: String = segments
+        .iter()
+        .map(|seg| {
+            let mut chars = seg.chars();
+            match chars.next() {
+                Some(first) => {
+                    let mut out = String::with_capacity(seg.len());
+                    out.push(first.to_ascii_uppercase());
+                    for c in chars {
+                        out.push(c.to_ascii_lowercase());
+                    }
+                    out
+                }
+                None => String::new(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    let label: String = joined.chars().take(64).collect();
+    let label = label.trim_end().to_owned();
+    PresenceBadge {
+        symbol: if symbol.is_empty() {
+            "U".into()
+        } else {
+            symbol
+        },
+        label: if label.is_empty() {
+            "Update".into()
+        } else {
+            label
+        },
+    }
+}
+fn pending_domain_updates(rows: Vec<(String, u32)>) -> Vec<PendingDomainUpdate> {
+    rows.into_iter()
+        .filter(|(domain, count)| valid_companion_domain(domain) && (1..=256).contains(count))
+        .take(8)
+        .map(|(domain, count)| PendingDomainUpdate {
+            badge: domain_badge(&domain),
+            domain,
+            count,
+        })
+        .collect()
+}
+fn sanitize_proactive_speech(payload: &serde_json::Value) -> Option<(String, String)> {
+    let kind = payload.get("kind").and_then(serde_json::Value::as_str);
+    let is_speech = kind == Some("speech")
+        || (payload.get("kind").is_none_or(serde_json::Value::is_null)
+            && payload
+                .get("text")
+                .is_some_and(serde_json::Value::is_string));
+    if !is_speech {
+        return None;
+    }
+    let raw = payload.get("text").and_then(serde_json::Value::as_str)?;
+    let mut cleaned = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        if matches!(ch, '\n' | '\r' | '\t') {
+            cleaned.push(' ');
+        } else if !ch.is_control() {
+            cleaned.push(ch);
+        }
+    }
+    let cleaned = cleaned.trim();
+    if cleaned.is_empty() {
+        return None;
+    }
+    let truncate = |max_bytes: usize| {
+        let mut end = cleaned.len().min(max_bytes);
+        while !cleaned.is_char_boundary(end) {
+            end -= 1;
+        }
+        cleaned[..end].trim_end().to_owned()
+    };
+    let live = truncate(4096);
+    let stored = truncate(512);
+    if live.is_empty() || stored.is_empty() {
+        return None;
+    }
+    Some((live, stored))
+}
 fn push_domain_turn(l: &mut Local, domain: &str, text: String) {
     let turns = l.domain_turns.entry(domain.to_owned()).or_default();
     if turns.len() == 4 {

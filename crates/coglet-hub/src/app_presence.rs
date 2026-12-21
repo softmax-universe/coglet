@@ -7,7 +7,7 @@ mod dispatcher;
 pub mod runtime;
 pub mod secrets;
 pub mod socket;
-pub use backend::{AppPresenceBackend, Focus, MatchRule};
+pub use backend::{AppPresenceBackend, Focus, MatchRule, domain_badge};
 pub use dispatcher::PresenceOutboxDispatcher;
 
 use serde::Deserialize;
