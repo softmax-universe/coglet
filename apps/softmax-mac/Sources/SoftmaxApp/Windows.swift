@@ -8,6 +8,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     case voice = "Voice & Shortcuts"
     case permissions = "Permissions"
     case connections = "Connections & Advanced"
+    case plugins = "Plugins"
 
     var id: Self { self }
     var symbol: String {
@@ -16,6 +17,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .voice: "waveform"
         case .permissions: "lock.shield"
         case .connections: "network"
+        case .plugins: "puzzlepiece.extension"
         }
     }
     var route: String {
@@ -24,6 +26,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .voice: "hotkey"
         case .permissions: "privacy"
         case .connections: "connectedapps"
+        case .plugins: "plugins"
         }
     }
     var controlID: String {
@@ -32,6 +35,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .voice: "settings.tab.voice"
         case .permissions: "settings.tab.permissions"
         case .connections: "settings.tab.connections"
+        case .plugins: "settings.tab.plugins"
         }
     }
 
@@ -41,6 +45,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case "hotkey", "audio": self = .voice
         case "privacy": self = .permissions
         case "hub", "coglets", "connectedapps": self = .connections
+        case "plugins": self = .plugins
         default: return nil
         }
     }
@@ -50,7 +55,8 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .general: "login startup appearance theme dock orb face text size updates version download install release"
         case .voice: "hotkey audio keyboard hold toggle push to talk input output sound volume cues"
         case .permissions: "privacy security microphone accessibility input monitoring screen recording consent"
-        case .connections: "hub router pairing account enrollment offline coglets runtime logs grants capabilities connected apps browser chromium chrome edge brave arc vivaldi extension allowed sites automation mcp adapters"
+        case .connections: "hub router pairing account enrollment offline coglets runtime logs grants capabilities connected apps browser chromium chrome edge brave arc vivaldi extension allowed sites automation mcp"
+        case .plugins: "plugins extensions adapters external signed voice app launcher screen sharing display media web enable disable"
         }
     }
 }
@@ -179,6 +185,7 @@ struct SettingsView: View {
                         case .voice: voiceSections
                         case .permissions: PermissionsSettings(model: model)
                         case .connections: connectionSections
+                        case .plugins: PluginsSettings(model: model)
                         }
                         if let message = model.attentionMessage {
                             Section { Text(message).modifier(SoftmaxErrorText()).textSelection(.enabled) }
@@ -384,11 +391,6 @@ struct SettingsView: View {
                 model.ptt.cancel(); model.recognizer.cancel()
                 Task { await model.runtime.restart(); model.faceHost.updateFromShell() }
             }, registry: model.appControls, failure: model.appControlFailure)
-            AdvancedDisclosure(title: "External Adapters", pill: "Local",
-                id: "settings.connections.adapters_disclosure",
-                registry: model.appControls, failure: model.appControlFailure) {
-                ExternalAdaptersSettings(model: model)
-            }
             AdvancedDisclosure(title: "Local MCP servers", pill: model.mcpSettings.enabled ? "Active" : "Off",
                 tone: model.mcpSettings.enabled ? .good : .neutral, id: "settings.connections.mcp_disclosure",
                 registry: model.appControls, failure: model.appControlFailure) {

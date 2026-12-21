@@ -103,7 +103,8 @@ import SoftmaxCore
                     model.onboardingStep = 2
                     try capture("onboarding-login-\(status.rawValue)", NSSize(width: 620, height: 600), OnboardingView(model: model, openSettings: {}, finish: {}))
                 }
-                for tab in SettingsTab.allCases {
+                // Plugins has no reviewed native baseline yet (references come from macOS CI captures).
+                for tab in SettingsTab.allCases where tab != .plugins {
                     model.selectedTab = tab
                     try capture("settings-\(tab.route)", NSSize(width: 760, height: 540), SettingsView(model: model))
                     try capture("settings-\(tab.route)-large", NSSize(width: 760, height: 540), SettingsView(model: model).environment(\.softmaxTextScale, 1.6))

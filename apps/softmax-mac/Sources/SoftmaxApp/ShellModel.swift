@@ -226,12 +226,22 @@ final class ShellModel: ObservableObject {
     let testing: Bool
     let headlessRoomHost: Bool
     private(set) var adapterHostSupervisor: AdapterHostSupervisor?
+    /// Single registry of built-in and external plugins (docs/design/softmax-mac-plugins.md).
+    let plugins: PluginRegistry = {
+        let registry = PluginRegistry()
+        for descriptor in BuiltInPlugins.descriptors { registry.register(descriptor) }
+        return registry
+    }()
+    private var pluginsSubscription: AnyCancellable?
 
     func configureExternalAdapters() {
         guard !testing else { return }
         guard adapterHostSupervisor == nil else { return }
         let supervisor = AdapterHostSupervisor()
-        supervisor.onChange = { [weak self] in self?.objectWillChange.send() }
+        supervisor.onChange = { [weak self, weak supervisor] in
+            if let self, let supervisor { self.plugins.syncAdapters(supervisor) }
+            self?.objectWillChange.send()
+        }
         adapterHostSupervisor = supervisor
         supervisor.refresh()
     }
@@ -505,6 +515,7 @@ final class ShellModel: ObservableObject {
         refreshPermissions()
         orbEnabled = !testing && !headlessRoomHost && orbPreferences.isEnabled
         updateSubscription = updates.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+        pluginsSubscription = plugins.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         updates.start { [weak self] in self?.updateAudioIsActive == true }
     }
 

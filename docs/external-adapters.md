@@ -2,8 +2,9 @@
 
 Softmax can host separately installed Developer ID adapters without embedding their
 product-specific code. This is a local-only administrator feature, not a guest
-installation API. Settings → Connections → External Adapters is collapsed by
-default; its actions cannot be invoked through the guest ControlRegistry.
+installation API. Settings → Plugins lists external adapters next to built-in
+plugins; its actions cannot be invoked through the guest ControlRegistry. See
+[Softmax.app plugins](design/softmax-mac-plugins.md) for the plugin model.
 
 ## Installation contract
 
