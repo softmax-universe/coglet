@@ -45,7 +45,8 @@ ContextGuru demonstrates 15–35% end-to-end API cost reduction by ordering opti
 
 - `sdk/memory/src/context/pre_expiry.rs` (warm prefix preserved, staged summary activated once at cache expiry or the hard ceiling; `sdk/memory/tests/pre_expiry.rs`) and history-driven tool deferral with token-overhead reporting (`sdk/guest-rust/tests/tool_deferral.rs`, `tool_overhead.rs`).
 - `sdk/memory/src/context/trim.rs`: the pure, integer-only `conservative` trimming ladder (`trim_conservative` / `trim_conservative_after`). It collapses exact-duplicate and superseded tool outputs to fixed stub lines, never touches the newest `keep_recent`, pinned, or warm-prefix (`PrefixController` cut) entries, and is idempotent. Its canonical rendering is byte-identical across re-runs, so the SHA-256 state hash is replay-equal (`sdk/memory/tests/trim.rs`).
-- Still open: wiring the ladder into the prompt assembler / `coglet replay` end-to-end (lossless reformatting and search-result folding are not built), and `observe`-mode replay of archived traces against candidate configs.
+- `sdk/memory/src/context/trim.rs` also has an opt-in search-result folding rule (default off): for tools listed in `TrimConfig::fold_tools`, an older entry whose non-empty `TrimEntry::result_ids` set is a subset of a later same-tool entry's `result_ids` is replaced by the fixed stub `[trimmed folded into #<id>]` (`TrimReason::Folded`). Partial overlaps, empty id sets, other tools, and the newest `keep_recent`, pinned, or warm-prefix entries are never folded; with `fold_tools` empty the outcome is unchanged. It stays idempotent and replay-equal (`sdk/memory/tests/trim.rs`).
+- Still open: wiring the ladder into the prompt assembler / `coglet replay` end-to-end (lossless reformatting is not built), and `observe`-mode replay of archived traces against candidate configs.
 
 ## Acceptance Criteria
 

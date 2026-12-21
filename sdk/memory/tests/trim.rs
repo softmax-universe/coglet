@@ -84,8 +84,49 @@ fn e(id: u64, tool: &str, args: &str, out: &str, bytes: u64) -> TrimEntry {
         output_bytes: bytes,
         seq: id,
         pinned: false,
+        result_ids: Vec::new(),
         trimmed: false,
     }
+}
+
+fn s(id: u64, tool: &str, out: &str, bytes: u64, ids: &[u64]) -> TrimEntry {
+    TrimEntry {
+        result_ids: ids.to_vec(),
+        ..e(id, tool, &format!("q{id}"), out, bytes)
+    }
+}
+
+fn fold_cfg(keep_recent: usize) -> TrimConfig {
+    TrimConfig {
+        keep_recent,
+        fold_tools: ["search".to_string()].into_iter().collect(),
+    }
+}
+
+/// 12-entry trace with search results (distinct args/outputs, so rules 1-2
+/// never fire) whose result-id sets overlap.
+fn search_trace() -> Vec<TrimEntry> {
+    vec![
+        // subset of 5 -> folded
+        s(1, "search", "s1", 900, &[1, 2]),
+        e(2, "read", "a", "o1", 400),
+        // partial overlap with 5/9 -> kept
+        s(3, "search", "s3", 900, &[7, 8, 9]),
+        // tool not in fold_tools
+        s(4, "list", "l4", 900, &[1, 2]),
+        // subset of 9 -> folded
+        s(5, "search", "s5", 1200, &[1, 2, 3, 7]),
+        e(6, "read", "b", "ob", 300),
+        // empty ids never folded
+        s(7, "search", "s7", 900, &[]),
+        s(8, "list", "l8", 900, &[1, 2, 3, 4, 7]),
+        // superset survivor
+        s(9, "search", "s9", 1500, &[1, 2, 3, 4, 7, 8]),
+        e(10, "read", "c", "oc", 200),
+        // recent: protected
+        s(11, "search", "s11", 900, &[1]),
+        e(12, "read", "d", "od", 100),
+    ]
 }
 
 /// 14-entry multi-step trace with duplicates and superseded runs.
@@ -109,7 +150,10 @@ fn trace() -> Vec<TrimEntry> {
 }
 
 fn cfg() -> TrimConfig {
-    TrimConfig { keep_recent: 3 }
+    TrimConfig {
+        keep_recent: 3,
+        ..TrimConfig::default()
+    }
 }
 
 fn state_hash(entries: &[TrimEntry], o: &TrimOutcome) -> String {
@@ -231,7 +275,119 @@ fn stub_never_grows_small_entries() {
         e(2, "t", "a", "o", 5),
         e(3, "t", "z", "q", 10),
     ];
-    let o = trim_conservative(&t, &TrimConfig { keep_recent: 1 });
+    let o = trim_conservative(
+        &t,
+        &TrimConfig {
+            keep_recent: 1,
+            ..TrimConfig::default()
+        },
+    );
     assert!(o.trimmed_ids.is_empty());
     assert_eq!(o.bytes_after, o.bytes_before);
+}
+
+#[test]
+fn fold_superset_collapses_older_search_output() {
+    let t = search_trace();
+    assert!(t.len() >= 10);
+    let o = trim_conservative(&t, &fold_cfg(3));
+    assert!(o.bytes_after < o.bytes_before);
+    assert_eq!(o.trimmed_ids, vec![1, 5]);
+    for (idx, by) in [(0usize, 9u64), (4, 9)] {
+        assert_eq!(
+            o.rendered[idx],
+            Rendered::Stub {
+                reason: TrimReason::Folded,
+                by
+            }
+        );
+    }
+    assert_eq!(stub_line(&o.rendered[0]), "[trimmed folded into #9]");
+    assert_eq!(o.rendered.len(), t.len());
+    let stub = "[trimmed folded into #9]".len() as u64;
+    assert_eq!(o.bytes_before - o.bytes_after, (900 - stub) + (1200 - stub));
+}
+
+#[test]
+fn fold_skips_partial_overlap() {
+    let t = search_trace();
+    let o = trim_conservative(&t, &fold_cfg(3));
+    // #3 {7,8,9} partially overlaps #5 and #9 but is a subset of neither.
+    assert_eq!(o.rendered[2], Rendered::Kept);
+    // Pure partial-overlap trace: nothing folds.
+    let t = vec![
+        s(1, "search", "s1", 900, &[1, 2, 3]),
+        s(2, "search", "s2", 900, &[3, 4, 5]),
+        e(3, "read", "a", "o", 100),
+    ];
+    let o = trim_conservative(&t, &fold_cfg(1));
+    assert!(o.trimmed_ids.is_empty());
+}
+
+#[test]
+fn fold_respects_tools_recent_pinned_and_prefix() {
+    let t = search_trace();
+    let o = trim_conservative(&t, &fold_cfg(3));
+    // other tool (#4 list {1,2}, #8 list superset), empty ids (#7), recent (#11).
+    for idx in [3usize, 6, 7, 10] {
+        assert_eq!(o.rendered[idx], Rendered::Kept, "entry {}", idx + 1);
+    }
+    // keep_recent covering #9 protects it from folding but it stays a survivor.
+    let o = trim_conservative(&t, &fold_cfg(4));
+    assert_eq!(o.rendered[8], Rendered::Kept);
+    assert_eq!(o.trimmed_ids, vec![1, 5]);
+    // pinned
+    let mut p = search_trace();
+    p[0].pinned = true;
+    let o = trim_conservative(&p, &fold_cfg(3));
+    assert_eq!(o.rendered[0], Rendered::Kept);
+    assert_eq!(o.trimmed_ids, vec![5]);
+    // warm prefix: entries 1 (0) and 2 (900) start before 1000.
+    let o = trim_conservative_after(1000, &t, &fold_cfg(3));
+    assert_eq!(o.rendered[0], Rendered::Kept);
+    assert_eq!(o.trimmed_ids, vec![5]);
+    // a newer superset inside the protected recent window still folds older ones.
+    let r = vec![
+        s(1, "search", "s1", 900, &[1, 2]),
+        e(2, "read", "a", "o", 100),
+        s(3, "search", "s3", 900, &[1, 2, 3]),
+    ];
+    let o = trim_conservative(&r, &fold_cfg(2));
+    assert_eq!(o.trimmed_ids, vec![1]);
+    assert_eq!(o.rendered[2], Rendered::Kept);
+}
+
+#[test]
+fn fold_idempotent_and_replay_equal() {
+    let t = search_trace();
+    let o1 = trim_conservative(&t, &fold_cfg(3));
+    let o2 = trim_conservative(&t.clone(), &fold_cfg(3));
+    assert_eq!(o1, o2);
+    assert_eq!(state_hash(&t, &o1), state_hash(&t, &o2));
+    assert_eq!(state_hash(&t, &o1).len(), 64);
+    let applied = o1.apply(&t);
+    let again = trim_conservative(&applied, &fold_cfg(3));
+    assert!(again.trimmed_ids.is_empty());
+    assert_eq!(again.bytes_before, o1.bytes_after);
+    assert_eq!(again.apply(&applied), applied);
+}
+
+#[test]
+fn empty_fold_tools_matches_legacy_outcome() {
+    // With folding off, result_ids are ignored entirely.
+    let plain = trace();
+    let mut with_ids = trace();
+    for (i, x) in with_ids.iter_mut().enumerate() {
+        x.result_ids = vec![1, 2, i as u64];
+    }
+    let a = trim_conservative(&plain, &cfg());
+    let b = trim_conservative(&with_ids, &cfg());
+    assert_eq!(a, b);
+    assert_eq!(a.trimmed_ids, vec![1, 2, 3, 4, 5, 6, 8, 11]);
+    let t = search_trace();
+    let off = trim_conservative(&t, &cfg());
+    assert!(off.trimmed_ids.is_empty());
+    // Folding on with legacy trace (no result ids) is also unchanged.
+    let on = trim_conservative(&plain, &fold_cfg(3));
+    assert_eq!(on.trimmed_ids, a.trimmed_ids);
 }

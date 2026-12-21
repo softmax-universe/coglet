@@ -2,7 +2,7 @@
 //!
 //! Pure, integer-only and clock-free: the result is a function of the input
 //! alone (`BTreeMap` only, no hash iteration, no floats). Callers supply
-//! pre-hashed digests; nothing here hashes or reads tool output. Only two
+//! pre-hashed digests; nothing here hashes or reads tool output. Three
 //! rules exist:
 //!
 //! 1. exact-duplicate collapse: entries sharing `(tool, args_sha256,
@@ -11,13 +11,18 @@
 //! 2. superseded-run collapse: when a later entry for the same
 //!    `(tool, args_sha256)` has a different output, older differing outputs
 //!    become `[trimmed superseded by #<id>]`.
+//! 3. search-result folding (opt-in, off by default): for tools listed in
+//!    `TrimConfig::fold_tools`, when a later entry of the same tool has a
+//!    `result_ids` set that is a superset of an older entry's non-empty
+//!    `result_ids`, the older output becomes `[trimmed folded into #<id>]`.
+//!    Partial overlaps are never folded.
 //!
 //! Entries are never reordered or removed (the stub takes the entry's place).
 //! The newest `keep_recent` entries, `pinned` entries and any entry that
 //! starts inside the warm cached prefix (`prefix_cut_bytes`) are never
 //! trimmed. Trimming is only applied when the stub is strictly smaller than
 //! the original output, which also makes it idempotent.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// One tool output in timeline order. `seq` is the caller's logical order
 /// (larger is newer); ties are broken by position in the slice.
@@ -30,21 +35,28 @@ pub struct TrimEntry {
     pub output_bytes: u64,
     pub seq: u64,
     pub pinned: bool,
+    /// Ids of the results this output lists (search/list tools). Empty means
+    /// the entry is never folded and never a fold survivor.
+    pub result_ids: Vec<u64>,
     /// Set by [`TrimOutcome::apply`]: the entry is already a stub. Already
     /// trimmed entries are inert: never trimmed again, never a survivor.
     pub trimmed: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct TrimConfig {
     /// The newest this-many entries (by position) are never trimmed.
     pub keep_recent: usize,
+    /// Tools whose overlapping search/list outputs may be folded (rule 3).
+    /// Empty (the default) disables folding entirely.
+    pub fold_tools: BTreeSet<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum TrimReason {
     Duplicate,
     Superseded,
+    Folded,
 }
 
 /// What an entry renders as after trimming.
@@ -118,6 +130,10 @@ pub fn stub_line(r: &Rendered) -> String {
             reason: TrimReason::Superseded,
             by,
         } => format!("[trimmed superseded by #{by}]"),
+        Rendered::Stub {
+            reason: TrimReason::Folded,
+            by,
+        } => format!("[trimmed folded into #{by}]"),
     }
 }
 
@@ -193,14 +209,71 @@ pub fn trim_conservative_after(
                 r = Rendered::Kept;
             }
         }
-        match &r {
+        rendered[i] = r;
+    }
+
+    // Rule 3: search-result folding (opt-in). Survivors are entries still kept
+    // after rules 1 and 2 (or protected), so a stub never points at a stub.
+    // Only older entries are folded, into the newest later superset; a
+    // survivor is never folded itself within this pass because candidates are
+    // checked against the pre-fold `kept_after_rules` snapshot and superset is
+    // transitive, so the chain always ends at an entry that stays kept.
+    if !cfg.fold_tools.is_empty() {
+        let kept_after_rules: Vec<bool> = rendered.iter().map(|r| *r == Rendered::Kept).collect();
+        // Fold decisions are made newest-first so the survivor is final.
+        let mut folded = vec![false; n];
+        for &i in order.iter().rev() {
+            let e = &entries[i];
+            if protected[i]
+                || !kept_after_rules[i]
+                || e.result_ids.is_empty()
+                || !cfg.fold_tools.contains(&e.tool)
+            {
+                continue;
+            }
+            let mine: BTreeSet<u64> = e.result_ids.iter().copied().collect();
+            let mut winner: Option<usize> = None;
+            for &j in order.iter().rev() {
+                if (entries[j].seq, j) <= (e.seq, i) {
+                    break;
+                }
+                let o = &entries[j];
+                if o.trimmed
+                    || folded[j]
+                    || !kept_after_rules[j]
+                    || o.tool != e.tool
+                    || o.result_ids.is_empty()
+                {
+                    continue;
+                }
+                let theirs: BTreeSet<u64> = o.result_ids.iter().copied().collect();
+                if mine.is_subset(&theirs) {
+                    winner = Some(j);
+                    break;
+                }
+            }
+            if let Some(j) = winner {
+                let cand = Rendered::Stub {
+                    reason: TrimReason::Folded,
+                    by: entries[j].id,
+                };
+                // Only fold when it strictly shrinks the entry (idempotence).
+                if (stub_line(&cand).len() as u64) < e.output_bytes {
+                    rendered[i] = cand;
+                    folded[i] = true;
+                }
+            }
+        }
+    }
+
+    for (i, e) in entries.iter().enumerate() {
+        match &rendered[i] {
             Rendered::Kept => bytes_after += e.output_bytes,
-            Rendered::Stub { .. } => {
-                bytes_after += stub_line(&r).len() as u64;
+            r @ Rendered::Stub { .. } => {
+                bytes_after += stub_line(r).len() as u64;
                 trimmed_ids.push(e.id);
             }
         }
-        rendered[i] = r;
     }
 
     TrimOutcome {
