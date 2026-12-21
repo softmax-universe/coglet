@@ -6,6 +6,7 @@ final class ComputerDomainBridge: @unchecked Sendable {
     /// Wire objects are plain JSON values built and consumed on one lane at a time.
     struct Payload: @unchecked Sendable { let value: [String: Any] }
     typealias Handler = @MainActor @Sendable (Payload) async -> Payload
+    private let socketQueue = DispatchQueue(label: "com.softmax.app.computer-domain.socket")
     private let lock = NSLock()
     private var descriptor: Int32 = -1
     private var epoch: UInt64 = 0
@@ -77,7 +78,18 @@ final class ComputerDomainBridge: @unchecked Sendable {
         guard epoch == ticket else { return false }
         descriptor = fd; return true
     }
-    private func session(root: URL, device: String, ticket: UInt64) async throws -> Bool {
+    private func onSocket<T: Sendable>(ticket: UInt64, _ work: @escaping @Sendable () throws -> T) async throws -> T {
+        try await withCheckedThrowingContinuation { continuation in
+            socketQueue.async {
+                guard self.current(ticket) else {
+                    continuation.resume(throwing: CancellationError())
+                    return
+                }
+                continuation.resume(with: Result { try work() })
+            }
+        }
+    }
+    private func register(fd: Int32, root: URL, device: String, ticket: UInt64) throws {
         var info = stat()
         guard lstat(root.path, &info) == 0, info.st_uid == geteuid(), info.st_mode & S_IFMT == S_IFDIR,
               info.st_mode & 0o777 == 0o700 else { throw WireError.invalid }
@@ -85,9 +97,6 @@ final class ComputerDomainBridge: @unchecked Sendable {
         guard path.utf8.count < 104 else { throw WireError.invalid }
         var socketInfo = stat()
         guard lstat(path, &socketInfo) == 0, socketInfo.st_uid == geteuid(), socketInfo.st_mode & S_IFMT == S_IFSOCK else { throw WireError.invalid }
-        let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
-        guard fd >= 0 else { throw WireError.invalid }
-        defer { closeSession(fd, ticket: ticket) }
         guard install(fd, ticket: ticket) else { throw WireError.invalid }
         var noSignal: Int32 = 1
         setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &noSignal, socklen_t(MemoryLayout<Int32>.size))
@@ -102,22 +111,32 @@ final class ComputerDomainBridge: @unchecked Sendable {
         let connected = withUnsafePointer(to: &address) { pointer in
             pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
         }
-        guard connected == 0 else { throw WireError.invalid }
+        guard connected == 0, current(ticket) else { throw WireError.invalid }
         try Self.write(["kind": "register", "domain": "computer", "device": device,
                         "match_rules": [], "catalog": Self.catalog], fd: fd)
         let ack = try Self.read(fd: fd, deadline: Date().addingTimeInterval(registrationTimeout))
         guard ack["kind"] as? String == "registered", ack["domain"] as? String == "computer" else { throw WireError.invalid }
+    }
+    private func session(root: URL, device: String, ticket: UInt64) async throws -> Bool {
+        let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
+        guard fd >= 0 else { throw WireError.invalid }
+        defer { closeSession(fd, ticket: ticket) }
+        try await onSocket(ticket: ticket) {
+            try self.register(fd: fd, root: root, device: device, ticket: ticket)
+        }
         await publishRegistration(true, ticket: ticket)
         do {
             while current(ticket), !Task.isCancelled {
-                let call = try Self.read(fd: fd)
+                let request = try await onSocket(ticket: ticket) { Payload(value: try Self.read(fd: fd)) }
+                let call = request.value
                 guard call["kind"] as? String == "tool_call", let id = call["id"] as? String,
                       id.utf8.count == 32, id.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
                       call["arguments"] is [String: Any] else { throw WireError.invalid }
-                guard let payload = await dispatch(Payload(value: call), ticket: ticket) else { return true }
-                let result = payload.value
+                guard let payload = await dispatch(request, ticket: ticket) else { return true }
                 guard current(ticket), !Task.isCancelled else { return true }
-                try Self.write(["kind": "tool_result", "id": id, "result": result], fd: fd)
+                try await onSocket(ticket: ticket) {
+                    try Self.write(["kind": "tool_result", "id": id, "result": payload.value], fd: fd)
+                }
             }
         } catch { /* A registered session ended; reset the retry delay. */ }
         return true
