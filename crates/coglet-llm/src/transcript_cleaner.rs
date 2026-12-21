@@ -135,8 +135,8 @@ impl Default for CleanerConfig {
     fn default() -> Self {
         Self {
             endpoint: "https://api.openai.com/v1/chat/completions".into(),
-            model: "gpt-4.1-nano".into(),
-            timeout: Duration::from_millis(600),
+            model: "gpt-5.4-mini".into(),
+            timeout: Duration::from_millis(1500),
             client: None,
         }
     }
@@ -215,7 +215,7 @@ pub struct CleanedTranscript {
 /// One synchronous request on a bounded blocking worker, never an async reactor.
 /// The total HTTP deadline includes response-body reading. No retry on timeout:
 /// already-sent provider work may still be billed. This does not guarantee a
-/// sub-300ms live model response; the default fail-open budget is 600ms.
+/// sub-300ms live model response; the default fail-open budget is 1500ms.
 pub fn clean_transcript(
     raw: &str,
     context: &VoiceContext,

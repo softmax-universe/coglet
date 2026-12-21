@@ -60,7 +60,7 @@ fn default_scope() -> String {
     "openai.inference".into()
 }
 fn default_cleaner_model() -> String {
-    "gpt-4.1-nano".into()
+    "gpt-5.4-mini".into()
 }
 fn default_model() -> String {
     "gpt-5.4".into()

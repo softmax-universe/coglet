@@ -18,6 +18,7 @@ fn endpoint_defaults_and_host_only_policy() {
     .unwrap();
     assert_eq!(settings.tts_endpoint, DEFAULT_TTS_ENDPOINT);
     assert_eq!(settings.llm_endpoint, DEFAULT_LLM_ENDPOINT);
+    assert_eq!(settings.cleaner_model, "gpt-5.4-mini");
     settings.validate().unwrap();
     for endpoint in [
         "http://127.0.0.1:8080/v1/audio/speech",
@@ -367,7 +368,7 @@ async fn voice_cleaner_is_contextual_bounded_and_text_bypasses_it() {
         let llm_task = tokio::spawn(async move {
             for step in 0..5 {
                 let (mut stream, req) = request(&llm, "/v1/chat/completions").await;
-                assert_eq!(req["model"], "gpt-4.1-nano");
+                assert_eq!(req["model"], "gpt-5.4-mini");
                 let data: Value = serde_json::from_str(req["messages"][1]["content"].as_str().unwrap()).unwrap();
                 let ctx: Value = serde_json::from_str(data["context"].as_str().unwrap()).unwrap();
                 assert_eq!(ctx["app_name"], "Minecraft");
@@ -382,7 +383,7 @@ async fn voice_cleaner_is_contextual_bounded_and_text_bypasses_it() {
                 if step == 2 {
                     stream.write_all(b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await.unwrap();
                 } else if step == 4 {
-                    tokio::time::sleep(Duration::from_millis(850)).await;
+                    tokio::time::sleep(Duration::from_millis(2400)).await;
                     // Client must have failed open without waiting for this body.
                 } else {
                     let cleaned = if step == 3 { "x".repeat(4097) } else { "Clear this tree".into() };
@@ -413,7 +414,7 @@ async fn voice_cleaner_is_contextual_bounded_and_text_bypasses_it() {
             "app_presence":{
                 "paired_device":device.id().to_string(),
                 "face_coglet":format!("coglet:{}", SecretKey::generate().public()),
-                "cleaner_model":"gpt-4.1-nano", "model":"hermetic-planner", "tts_endpoint":tts_endpoint, "llm_endpoint":llm_endpoint
+                "cleaner_model":"gpt-5.4-mini", "model":"hermetic-planner", "tts_endpoint":tts_endpoint, "llm_endpoint":llm_endpoint
             }
         }).to_string()).unwrap();
         std::fs::set_permissions(&config, std::fs::Permissions::from_mode(0o600)).unwrap();
@@ -471,7 +472,9 @@ async fn voice_cleaner_is_contextual_bounded_and_text_bypasses_it() {
             }).await.unwrap();
             assert_eq!(call["text"], if step < 2 {"Clear this tree"} else {"Clear history"});
             assert!(call["text"].as_str().unwrap().len() <= 4096);
-            if step == 4 { assert!(start.elapsed() < Duration::from_millis(850)); }
+            if step == 4 {
+                assert!(start.elapsed() < Duration::from_millis(2200));
+            }
             socket::write(&mut minecraft, &json!({"kind":"speech","id":call["id"],"text":"Tree cleared","final_chunk":true})).await.unwrap();
             socket::write(&mut minecraft, &json!({"kind":"done","id":call["id"]})).await.unwrap();
             loop { if matches!(c.next().await.unwrap(), Message::TurnDone {turn_id} if turn_id == turn) {break;} }

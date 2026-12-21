@@ -51,8 +51,8 @@ No audio capture or product wiring is installed here.
 
 Create `CleanerConfig::default()`, configure its trusted endpoint/model/timeout,
 then call `.with_secret(&mut host_secret_store, "logical-secret-name")` once.
-The default fast non-reasoning model is `gpt-4.1-nano`; the default budget is
-600 ms. `clean_transcript(raw, &context, &config)` reuses that blocking HTTP client
+The default fast non-reasoning model is `gpt-5.4-mini`; the default budget is
+1500 ms. `clean_transcript(raw, &context, &config)` reuses that blocking HTTP client
 for one Chat Completions request and returns `raw`, `cleaned`, `cleaner_ms`,
 `changed`, and `fallback`. Invoke on a bounded blocking worker, not an async
 reactor or guest `handle`. The deadline includes HTTP body reading; timeout,
@@ -80,7 +80,7 @@ and header/body timeout fallback. Fixture cleanup replies test plumbing, not
 model quality. To explicitly opt into the model-quality regression, supply
 `CLEANER_TEST_ENDPOINT`, `CLEANER_TEST_MODEL`, and `CLEANER_TEST_KEY`, then run
 `cargo test --test integration --locked -p coglet-llm  transcript_cleaner::live_cleanup_regressions -- --ignored`.
-`CLEANER_TEST_TIMEOUT_MS` optionally overrides the same default 600ms budget.
+`CLEANER_TEST_TIMEOUT_MS` optionally overrides the same default 1500ms budget.
 This smoke may be billed and its success is not a production latency benchmark.
 
 ## Loopback socket transport component (not private dispatch qualification)
