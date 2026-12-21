@@ -127,13 +127,3 @@ public struct PluginDescriptor: Identifiable, Equatable, Sendable {
         }
     }
 }
-
-extension PluginDescriptor.Source {
-    fileprivate static func == (lhs: Self, rhs: Self) -> Bool {
-        switch (lhs, rhs) {
-        case (.builtIn, .builtIn): true
-        case (.external(let a), .external(let b)): a == b
-        default: false
-        }
-    }
-}
