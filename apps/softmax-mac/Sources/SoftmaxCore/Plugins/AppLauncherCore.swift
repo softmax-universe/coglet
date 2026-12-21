@@ -4,6 +4,10 @@ import Foundation
 @MainActor public protocol AppLaunching: AnyObject {
     /// Installed `.app` bundles (display name, bundle id, path).
     func installedApps() -> [InstalledApp]
+    /// Asks the system (LaunchServices) for the app with this bundle id, for apps installed
+    /// outside the scanned folders. Must only return a `.app` bundle whose own bundle id equals
+    /// `bundleID`; nil when unknown. Used for alias bundle ids only, never for fuzzy matches.
+    func lookUpApp(bundleID: String) -> InstalledApp?
     /// True when an app with this bundle id is currently running.
     func isRunning(bundleID: String) -> Bool
     /// Brings a running app to the front. Returns false if it could not.
