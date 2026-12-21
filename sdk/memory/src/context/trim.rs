@@ -2,7 +2,7 @@
 //!
 //! Pure, integer-only and clock-free: the result is a function of the input
 //! alone (`BTreeMap` only, no hash iteration, no floats). Callers supply
-//! pre-hashed digests; nothing here hashes or reads tool output. Only two
+//! pre-hashed digests; nothing here hashes or reads tool output. Three
 //! rules exist:
 //!
 //! 1. exact-duplicate collapse: entries sharing `(tool, args_sha256,
