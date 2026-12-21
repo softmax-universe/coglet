@@ -3,12 +3,17 @@
 //! Queries run directly on a point-in-time snapshot through [`SkillsEngine`], so they cost no coglet
 //! step and never grow `/data/inbox.jsonl`. Each query also returns its [`QueryTelemetryDelta`]; the
 //! host batches those and flushes them asynchronously with `SkillsIn::RecordQueryBatch`.
+//!
+//! Snapshot sources expose the coglet's `/data/<rel>` overlay and, optionally, an immutable packaged
+//! base at `/code/skills-base/<rel>`. A value (including a tombstone) in `/data` always wins; only a
+//! true miss falls through to the base, exactly like [`coglet_skills::OverlayStore`].
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use coglet_skills::{
     EngineError, QueryTelemetryDelta, ReadOnlySkillStore, ReadReply, ResolvedDeps, SearchHit,
-    SearchRequest, SkillsEngine, SkillsIn, StoreError, Summary, TOMBSTONE_BYTES,
+    SearchRequest, SkillsEngine, SkillsIn, StoreError, Summary,
 };
 
 use crate::guard::{check_rel, read_opt, resolve};
@@ -20,7 +25,7 @@ const BASE_PREFIX: &str = "/code/skills-base/";
 
 enum Source {
     /// ABI snapshot: absolute path -> lowercase hex (decoded lazily, one file at a time).
-    Runtime(std::collections::BTreeMap<String, String>),
+    Runtime(BTreeMap<String, String>),
     Fs(coglet_fs::Snapshot),
     Dir(PathBuf),
 }
@@ -57,14 +62,16 @@ impl SnapshotSkillsView {
         match &self.source {
             Source::Runtime(files) => match files.get(path) {
                 None => Ok(None),
-                Some(encoded) => decode_hex(encoded, path).map(Some),
+                Some(encoded) => hex::decode(encoded).map(Some).map_err(|e| {
+                    StoreError::Corrupt(format!("snapshot file {path} is not valid hex: {e}"))
+                }),
             },
             Source::Fs(snap) => match snap.read(path) {
                 Ok(b) => Ok(Some(b.to_vec())),
                 Err(coglet_fs::Error::NotFound) => Ok(None),
                 Err(e) => Err(StoreError::Backend(format!("snapshot read {path}: {e}"))),
             },
-            Source::Dir(_) => unreachable!("directory views read relative paths"),
+            Source::Dir(_) => Ok(None),
         }
     }
 
@@ -101,25 +108,13 @@ impl SnapshotSkillsView {
 impl ReadOnlySkillStore for SnapshotSkillsView {
     fn get_raw(&mut self, rel_path: &str) -> Result<Option<Vec<u8>>, StoreError> {
         check_rel(rel_path)?;
-        match &self.source {
-            Source::Dir(root) => read_opt(&resolve(root, rel_path)?),
-            _ => {
-                // The overlay (`/data`) wins, tombstones included; only a true miss falls to the base.
-                if let Some(bytes) = self.read_absolute(&format!("{DATA_PREFIX}{rel_path}"))? {
-                    return Ok(Some(bytes));
-                }
-                self.read_absolute(&format!("{BASE_PREFIX}{rel_path}"))
-            }
+        if let Source::Dir(root) = &self.source {
+            return read_opt(&resolve(root, rel_path)?);
         }
+        // The overlay (`/data`) wins, tombstones included; only a true miss falls to the base.
+        if let Some(bytes) = self.read_absolute(&format!("{DATA_PREFIX}{rel_path}"))? {
+            return Ok(Some(bytes));
+        }
+        self.read_absolute(&format!("{BASE_PREFIX}{rel_path}"))
     }
-}
-
-/// A tombstone in the overlay masks the base; `get` already maps it to absent. This re-export keeps
-/// the contract visible next to the code that depends on it.
-#[allow(dead_code)]
-const _TOMBSTONE: &[u8] = TOMBSTONE_BYTES;
-
-fn decode_hex(encoded: &str, path: &str) -> Result<Vec<u8>, StoreError> {
-    hex::decode(encoded)
-        .map_err(|e| StoreError::Corrupt(format!("snapshot file {path} is not valid hex: {e}")))
 }
