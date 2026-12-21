@@ -1,4 +1,5 @@
 import Foundation
+import CoreFoundation
 import FaceMac
 #if canImport(Darwin)
 import Darwin
@@ -15,6 +16,12 @@ public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink
         guard (1...64).contains(domain.utf8.count),
               domain != "computer", domain != "face", domain != "attention" else { return false }
         return domain.utf8.allSatisfy { (97...122).contains($0) || (48...57).contains($0) || $0 == 45 }
+    }
+    nonisolated static func decodeStrictInt(_ value: Any?) -> Int? {
+        guard let number = value as? NSNumber,
+              CFGetTypeID(number) != CFBooleanGetTypeID(),
+              !CFNumberIsFloatType(number) else { return nil }
+        return Int(exactly: number)
     }
     nonisolated static func decodeBadge(_ value: Any) -> HubPresenceBadge? {
         guard let fields = value as? [String: Any], fields.count == 2,
@@ -147,7 +154,7 @@ public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink
                           let domain = entry["domain"] as? String, Self.isValidCompanionDomain(domain),
                           seen.insert(domain).inserted,
                           let rawBadge = entry["badge"], let itemBadge = Self.decodeBadge(rawBadge),
-                          !(entry["count"] is Bool), let count = entry["count"] as? Int,
+                          let count = Self.decodeStrictInt(entry["count"]),
                           (1...256).contains(count) else { return }
                     pendingUpdates.append(HubPendingDomainUpdate(domain: domain, badge: itemBadge, count: count))
                 }

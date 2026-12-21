@@ -176,12 +176,16 @@ final class HubConversationLinkTests: XCTestCase {
             case "$command" in
                 *'"addresses":["127.0.0.1:4"]'*)
                     echo '{"state":"connected","conversation_version":4}'
-                    echo '{"type":"presence_update","revision":1,"active_app":"computer","pending_updates":[{"domain":"minecraft","badge":{"symbol":"M","label":"Minecraft"},"count":4}]}'
+                    echo '{"type":"presence_update","revision":1,"active_app":"computer","pending_updates":[{"domain":"minecraft","badge":{"symbol":"M","label":"Minecraft"},"count":1}]}'
+                    echo '{"type":"presence_update","revision":11,"active_app":"computer","pending_updates":[{"domain":"minecraft","badge":{"symbol":"M","label":"Minecraft"},"count":4},{"domain":"slack-app","badge":{"symbol":"SA","label":"Slack"},"count":256}]}'
                     echo '{"type":"presence_update","revision":2,"active_app":"computer","pending_updates":[{"domain":"computer","badge":{"symbol":"C","label":"Computer"},"count":1}]}'
                     echo '{"type":"presence_update","revision":3,"active_app":"computer","pending_updates":[{"domain":"minecraft","badge":{"symbol":"M","label":"Minecraft"},"count":0}]}'
                     echo '{"type":"presence_update","revision":4,"active_app":"computer","pending_updates":[{"domain":"minecraft","badge":{"symbol":"M","label":"Minecraft"},"count":257}]}'
                     echo '{"type":"presence_update","revision":5,"active_app":"computer","pending_updates":[{"domain":"minecraft","badge":{"symbol":"M","label":"Minecraft"},"count":1},{"domain":"minecraft","badge":{"symbol":"M","label":"Minecraft"},"count":2}]}'
                     echo '{"type":"presence_update","revision":6,"active_app":"computer","pending_updates":[{"domain":"minecraft","badge":{"symbol":"M","label":"Minecraft"},"count":1,"extra":true}]}'
+                    echo '{"type":"presence_update","revision":12,"active_app":"computer","pending_updates":[{"domain":"minecraft","badge":{"symbol":"M","label":"Minecraft"},"count":true}]}'
+                    echo '{"type":"presence_update","revision":13,"active_app":"computer","pending_updates":[{"domain":"minecraft","badge":{"symbol":"M","label":"Minecraft"},"count":false}]}'
+                    echo '{"type":"presence_update","revision":14,"active_app":"computer","pending_updates":[{"domain":"minecraft","badge":{"symbol":"M","label":"Minecraft"},"count":2.0}]}'
                     echo '{"type":"presence_update","revision":7,"active_app":"computer","badge":null,"pending_updates":null}'
                     ;;
                 *'"turn_id":"\(consumeTurn)"'*)
@@ -252,8 +256,12 @@ final class HubConversationLinkTests: XCTestCase {
         await fulfillment(of: [connectedV4, initialPresence], timeout: 5)
         XCTAssertTrue(link.conversationSupported)
         XCTAssertTrue(link.domainUpdatesSupported)
-        XCTAssertEqual(revisions, [1, 7], "invalid pending_updates payloads must fail closed")
-        XCTAssertEqual(pendingByRevision[1], [HubPendingDomainUpdate(domain: "minecraft", badge: .init(symbol: "M", label: "Minecraft"), count: 4)])
+        XCTAssertEqual(revisions, [1, 11, 7], "count=1 and count=256 must decode while booleans, floats, and out-of-range counts fail closed")
+        XCTAssertEqual(pendingByRevision[1], [HubPendingDomainUpdate(domain: "minecraft", badge: .init(symbol: "M", label: "Minecraft"), count: 1)])
+        XCTAssertEqual(pendingByRevision[11], [
+            HubPendingDomainUpdate(domain: "minecraft", badge: .init(symbol: "M", label: "Minecraft"), count: 4),
+            HubPendingDomainUpdate(domain: "slack-app", badge: .init(symbol: "SA", label: "Slack"), count: 256),
+        ])
         XCTAssertEqual(pendingByRevision[7], [])
 
         XCTAssertThrowsError(try link.consumeDomainUpdates(domain: "computer", turnID: consumeTurn))
