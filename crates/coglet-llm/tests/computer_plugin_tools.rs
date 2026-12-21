@@ -123,7 +123,10 @@ fn model_calls_display_show_and_result_is_relayed() {
         "name":"display_show",
         "arguments":"{\"kind\":\"movie\",\"url\":\"https://example.com/trailer.mp4\",\"title\":\"Trailer\"}"}}]});
     let (endpoint, server) = fixture(
-        vec![call, json!({"role":"assistant","content":"Playing the trailer."})],
+        vec![
+            call,
+            json!({"role":"assistant","content":"Playing the trailer."}),
+        ],
         |index, req| {
             if index == 1 {
                 let tool_message = req["messages"]
