@@ -215,6 +215,14 @@ final class ComputerDomainBridge: @unchecked Sendable {
             }
         }
     }
+    /// Only the known plugin tools, each at most once, so a bad provider can never exceed the hub's limit.
+    static func admissiblePluginTools(_ tools: [[String: Any]]) -> [[String: Any]] {
+        var seen = Set<String>()
+        return tools.filter { tool in
+            guard let name = tool["name"] as? String, AgentToolName.handles(name), seen.insert(name).inserted else { return false }
+            return true
+        }
+    }
     nonisolated(unsafe) static let catalog: [[String: Any]] = [
         tool("screen.active_window", "Read metadata for the user-enabled current window", [:]),
         tool("overlay.card", "Show a text card", ["id": text, "title": text, "markdown": text,
