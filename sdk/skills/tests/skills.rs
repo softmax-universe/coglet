@@ -622,7 +622,7 @@ fn consolidation_triggers_fire_once_and_idle_ticks_do_not_churn() {
     let fx = step_store(&c, &mut s, &[ev(1, 10, SkillsIn::Summary)]);
     let timer = fx.timers[0].timer_id.clone();
     let fx = step_store(&c, &mut s, &[Event::timer("t", 2, 100_000, 1, timer)]);
-    assert!(fx.outputs.is_empty() && fx.alarms.is_empty());
+    assert!(domain_outputs(&fx).is_empty() && fx.alarms.is_empty());
     assert!(fx.timers.is_empty(), "idle: no re-arm");
 
     // bloat: 4 skills in one category > 3, plus near-duplicate pair
