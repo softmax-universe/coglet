@@ -307,7 +307,7 @@ final class ShellModel: ObservableObject {
     var onTalkWillStart: (() -> Void)?
     var routePermissions: (() -> Void)?
     var routeConnections: (() -> Void)?
-    @Published private(set) var conversationTurns: [String] = []
+    @Published var conversationTurns: [String] = []
     @Published private(set) var sendingText = false
     @Published private(set) var textSendError: String?
     var routerConnected: Bool { hubConnection?.state == .connected }
