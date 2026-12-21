@@ -87,6 +87,8 @@ extension ShellModel {
     func makeVoiceCommandRouter() -> VoiceCommandRouter {
         let router = VoiceCommandRouter(registry: plugins)
         router.register(AppLauncherCore(launcher: appLauncher ?? WorkspaceAppLauncher()))
+        // Registered after the launcher: "connect to" / "screen share" verbs never overlap its verbs.
+        registerScreenSharing(on: router)
         return router
     }
 

@@ -7,8 +7,8 @@ enum BuiltInPlugins {
     static let descriptors: [PluginDescriptor] = [
         // `voice.app-launcher` is registered with its implementation by `ShellModel.voiceCommands`.
         AppLauncherCore.descriptor,
-        .init(id: "surface.screen-sharing", name: "Screen sharing to remote Macs",
-              summary: "Share this Mac's screen with a remote Mac (coming soon).", kinds: [.surface])
+        // `voice.screen-sharing` is registered with its implementation by `ShellModel.voiceCommands`.
+        ScreenSharingCore.descriptor
     ]
 }
 
@@ -21,6 +21,7 @@ struct PluginsSettings: View {
         Section("Built-in") {
             ForEach(builtIn) { descriptor in row(descriptor, subtitle: descriptor.summary) }
         }
+        if model.plugins.isEnabled(ScreenSharingCore.pluginID) { ScreenSharingSettings(model: model) }
         Section("External adapters") {
             Text("Only verified Developer ID adapters from this Mac’s private Softmax adapters folder can run. Enable only adapters you trust; macOS consent is still required.")
                 .font(.callout).foregroundStyle(.secondary)

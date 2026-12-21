@@ -93,12 +93,60 @@ Per-plugin user-editable aliases are a follow-up.
 ## Roadmap (follow-up cards)
 
 1. ~~Voice command router~~ and 2. ~~App launcher~~ — shipped (above).
-3. Screen sharing to remote Macs (`surface.screen-sharing`).
+3. ~~Screen sharing to remote Macs~~ — shipped as the `voice.screen-sharing` plugin (below).
 4. ~~Display surfaces — media and web windows~~ — native host landed as the
    `display-surfaces` plugin (below); voice and coglet entry points follow.
 5. Installing plugins from Settings (as signed external adapters).
 
-The built-in descriptors for 3 and 5 are still registered as placeholders.
+Installing plugins (5) is still unimplemented.
+
+## Screen Sharing (`voice.screen-sharing`, kinds `voiceCommand` + `adapter`)
+
+A built-in plugin, enabled by default and toggleable in Settings → Plugins. Say
+"connect to Mac Mini One" (also "screen share …", "share screen with …", "open screen
+sharing to …", "remote into …") and Softmax opens macOS's own Screen Sharing.app with
+`NSWorkspace.shared.open(vnc://<host>)`. Screen Sharing handles authentication,
+Keychain-stored credentials and High Performance mode: Softmax implements no VNC/RFB
+client and stores no passwords. Disconnecting is left to the user.
+
+- `RemoteComputer` (`SoftmaxCore/Plugins/RemoteComputers.swift`): `id`, `name`,
+  `aliases`, `host`. The saved list lives in `UserDefaults` under
+  `plugins.screen-sharing.computers`; only saved computers are voice-addressable.
+- `RemoteComputerHost.validated` (pure) accepts a Tailscale MagicDNS name, a `.local`
+  Bonjour name, an IPv4 or an IPv6 address and nothing else: no scheme, credentials,
+  port, path, query or whitespace; at most 253 bytes; hostname / IPv4 / IPv6 charset only.
+  Hosts are re-validated on every load and again right before opening, and the URL is
+  always exactly `vnc://<host>` (IPv6 bracketed). `perform` re-resolves the saved computer
+  by id, so speech never becomes a host.
+- `RemoteComputerMatcher` (pure): normalizes case and punctuation (hyphens separate words),
+  maps spoken numbers (`one` → `1` … `twelve` → `12`) so "Mac Mini One" matches
+  `mac-mini-1` and "Mac Mini 1", then exact name > alias > token/prefix fuzzy match above
+  a minimum score. A digit in the request must appear in the name, so "mac mini three"
+  never opens Mac Mini 1. Two equally good computers produce "I found X and Y — which
+  one?" as a local message and open nothing; unknown names fall through to the hub.
+- Discovery is best effort and suggestion-only. `RemoteComputerDiscoverer` browses
+  Bonjour `_rfb._tcp` with `NWBrowser` only while the Screen Sharing settings are on
+  screen. If the Tailscale CLI exists at a known path, "Import Tailscale peers" runs one
+  `tailscale status --json` (5 s timeout, no polling, no Tailscale API) and parses peers
+  with `RemoteComputerDiscovery.parseTailscaleStatus`. The user adds a suggestion to make
+  it addressable.
+- Settings → Plugins → Screen Sharing lists, adds, edits and removes computers and shows
+  the Discovered section. Every control uses `.localOnlySetting`, so none can be invoked
+  through the guest `ControlRegistry`.
+
+### Local Network permission
+
+Bonjour browsing triggers the macOS Local Network prompt and requires both
+`NSLocalNetworkUsageDescription` and `NSBonjourServices` containing `_rfb._tcp` in
+`apps/softmax-mac/Info.plist` (both are set). Without the `_rfb._tcp` entry the browse
+fails silently. Opening a `vnc://` URL needs neither. If the user denies Local Network
+access, discovery stays empty and saved computers keep working.
+
+### Non-goals
+
+No embedded remote-desktop view (a later "remote screen surface" plugin could use
+ScreenCaptureKit/VNC), no password storage, no Tailscale API calls, no change to the
+frozen surface catalog.
 
 ## Display surfaces (`display-surfaces`, kind `surface`)
 
