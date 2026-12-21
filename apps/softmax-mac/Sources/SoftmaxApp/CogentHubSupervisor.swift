@@ -182,7 +182,7 @@ import SoftmaxCore
             ["method": "hub.realtime_token", "target": NSNull(), "expires": 4_102_444_800, "generation": 1]]]]
         config["realtime"] = [
             "broker": ["executable": broker, "python_executable": python, "timeout_secs": 5,
-                       "secrets": ["openai": "openai_realtime", "gemini": "gemini_live"]],
+                       "secrets": ["openai": "openai_bb_phone", "gemini": "gemini_live"]],
             "routes": [
                 ["route": "openai_realtime", "intent": "transcription",
                  "endpoint": "https://api.openai.com/v1/realtime/client_secrets",

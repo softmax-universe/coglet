@@ -23,18 +23,20 @@ const READ_ENV: &str = "import os,sys; sys.stdout.write(os.environ[sys.argv[1]])
 #[serde(rename_all = "snake_case")]
 pub enum BrokerProvider {
     OpenaiRealtime,
+    OpenaiBbPhone,
     GeminiLive,
 }
 impl BrokerProvider {
     fn binding(self) -> (&'static str, &'static str) {
         match self {
             Self::OpenaiRealtime => ("openai.inference", "OPENAI_API_KEY"),
+            Self::OpenaiBbPhone => ("user/openai-bb-phone", "OPENAI_API_KEY"),
             Self::GeminiLive => ("gemini.inference", "GEMINI_API_KEY"),
         }
     }
     pub(super) fn route(self) -> &'static str {
         match self {
-            Self::OpenaiRealtime => "openai_realtime",
+            Self::OpenaiRealtime | Self::OpenaiBbPhone => "openai_realtime",
             Self::GeminiLive => "gemini_live",
         }
     }

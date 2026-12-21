@@ -73,9 +73,10 @@ show(make(["TOKEN_BROKER_BIN": "/custom/token-broker"],
         for config in configs[3:]:
             self.assertEqual(config['peers'], [{'device': 'fixture-device', 'grants': [
                 {'method': 'hub.realtime_token', 'target': None, 'expires': 4102444800, 'generation': 1}]}])
+            self.assertEqual(config['app_presence']['openai_scope'], 'user/openai-bb-phone')
             realtime = config['realtime']
             self.assertEqual(realtime['broker']['timeout_secs'], 5)
-            self.assertEqual(realtime['broker']['secrets'], {'openai': 'openai_realtime', 'gemini': 'gemini_live'})
+            self.assertEqual(realtime['broker']['secrets'], {'openai': 'openai_bb_phone', 'gemini': 'gemini_live'})
             routes = {route['route']: route for route in realtime['routes']}
             self.assertEqual(routes['openai_realtime']['intent'], 'transcription')
             self.assertEqual(routes['openai_realtime']['endpoint'], 'https://api.openai.com/v1/realtime/client_secrets')
