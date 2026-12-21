@@ -1,0 +1,66 @@
+import Foundation
+
+/// Seam over the system: app inventory and launch/activate. AppKit lives only in the app target.
+@MainActor public protocol AppLaunching: AnyObject {
+    /// Installed `.app` bundles (display name, bundle id, path).
+    func installedApps() -> [InstalledApp]
+    /// True when an app with this bundle id is currently running.
+    func isRunning(bundleID: String) -> Bool
+    /// Brings a running app to the front. Returns false if it could not.
+    func activate(bundleID: String) -> Bool
+    /// Launches the resolved installed bundle with activation. Returns false on failure.
+    func launch(_ app: InstalledApp) async -> Bool
+}
+
+/// Voice command plugin `app-launcher`: "run Minecraft", "open Safari", "launch Xcode".
+/// Deterministic and conservative; anything it does not recognise goes to the hub.
+@MainActor public final class AppLauncherCore: VoiceCommandPlugin {
+    public static let pluginID = "voice.app-launcher"
+    public let descriptor = PluginDescriptor(
+        id: AppLauncherCore.pluginID, name: "Voice app launching",
+        summary: "Say \"open Safari\" or \"run Minecraft\" to launch an installed app on this Mac.",
+        kinds: [.voiceCommand])
+    private let launcher: AppLaunching
+    private let resolver: AppNameResolver
+
+    public init(launcher: AppLaunching, resolver: AppNameResolver = AppNameResolver()) {
+        self.launcher = launcher; self.resolver = resolver
+    }
+
+    public func activate() {}
+    public func deactivate() {}
+
+    /// Matches only when the utterance is short, starts with a launch verb, and the
+    /// target resolves to exactly one installed app. Ambiguous matches are reported
+    /// (not launched) so the user is asked which one; unknown apps fall through.
+    public func match(_ utterance: String) -> VoiceCommandMatch? {
+        guard let target = VoiceCommandPrefilter.target(of: utterance) else { return nil }
+        switch resolver.resolve(target, in: launcher.installedApps()) {
+        case .app(let app): return VoiceCommandMatch(pluginID: descriptor.id, payload: "app\u{1F}" + app.bundleID)
+        case .ambiguous(let apps):
+            return VoiceCommandMatch(pluginID: descriptor.id,
+                                     payload: "ambiguous\u{1F}" + apps.map(\.name).joined(separator: "\u{1F}"))
+        case .notFound: return nil
+        }
+    }
+
+    public func perform(_ match: VoiceCommandMatch) async -> VoiceCommandResult {
+        let parts = match.payload.components(separatedBy: "\u{1F}")
+        guard let kind = parts.first else { return .init(reply: "I couldn't do that.", succeeded: false) }
+        if kind == "ambiguous" {
+            let names = Array(parts.dropFirst())
+            let list = names.count == 2 ? "\(names[0]) and \(names[1])"
+                : names.dropLast().joined(separator: ", ") + ", and " + (names.last ?? "")
+            return .init(reply: "I found \(list) \u{2014} which one?", succeeded: false)
+        }
+        guard kind == "app", parts.count == 2,
+              let app = launcher.installedApps().first(where: { $0.bundleID == parts[1] }) else {
+            return .init(reply: "I couldn't find that app.", succeeded: false)
+        }
+        if launcher.isRunning(bundleID: app.bundleID), launcher.activate(bundleID: app.bundleID) {
+            return .init(reply: "Switching to \(app.name)", succeeded: true)
+        }
+        if await launcher.launch(app) { return .init(reply: "Opening \(app.name)", succeeded: true) }
+        return .init(reply: "I couldn't open \(app.name).", succeeded: false)
+    }
+}
