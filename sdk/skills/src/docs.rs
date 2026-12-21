@@ -138,7 +138,7 @@ pub struct CatalogEntry {
 }
 
 impl CatalogEntry {
-    fn from_record(r: &SkillRecord, stats: Option<&SkillStats>) -> Self {
+    pub(crate) fn from_record(r: &SkillRecord, stats: Option<&SkillStats>) -> Self {
         Self {
             path: r.path.clone(),
             canonical_path: r.canonical_path.clone(),

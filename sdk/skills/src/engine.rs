@@ -10,8 +10,7 @@ use coglet_memory::influence::PPM;
 
 pub use crate::docs::*;
 use crate::docs::{
-    load_dep_graph, load_redirects, prefix_matches, ranked_score, read_json, relevance, tokens,
-    write_json,
+    load_dep_graph, load_redirects, ranked_score, read_json, relevance, tokens, write_json,
 };
 use crate::model::{
     HealthStatus, ModelError, SkillPath, SkillRecord, SkillStats, SkillStatus,
