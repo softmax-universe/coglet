@@ -67,9 +67,9 @@ import XCTest
     func testAmbiguousNameDoesNotLaunchAndAsks() async throws {
         let (router, launcher, _, cleanup) = try make(); defer { cleanup() }
         let handled = await router.handle("open not")
-        XCTAssertNil(handled, "a 3-char prefix of two apps is below the score floor or ambiguous, never a launch")
-        let both = await router.handle("open no")
-        XCTAssertNil(both)
+        XCTAssertEqual(handled?.result, VoiceCommandResult(reply: "I found Notes and Notion \u{2014} which one?", succeeded: false))
+        let tooShort = await router.handle("open no")
+        XCTAssertNil(tooShort, "a 2-letter prefix earns no fuzzy credit")
         let twin = try make(apps: [
             InstalledApp(name: "Notes", bundleID: "a", path: "/Applications/Notes.app"),
             InstalledApp(name: "Notes", bundleID: "b", path: "/Applications/Other/Notes.app")])
