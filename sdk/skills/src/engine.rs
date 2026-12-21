@@ -882,7 +882,6 @@ impl SkillsEngine {
             root_children: &[String],
             root: &str,
         ) -> Result<usize, EngineError> {
-            let _ = (this, &store);
             if depth > MAX_DEP_DEPTH {
                 return Err(EngineError::DepGraph(format!("depth exceeds {MAX_DEP_DEPTH} below `{root}`")));
             }
