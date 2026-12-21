@@ -56,6 +56,5 @@ else:
 
 cmd = [LD, '--library-path', LIBP, LLD, '-flavor', 'gnu',
        '-dynamic-linker', LD,
-       f'-L{G}/lib', f'-L{GCCL}/lib', '-L/tmp/rsstub',
-       f'{G}/lib/Scrt1.o', f'{G}/lib/crti.o'] + out + ['-lc', f'{G}/lib/crtn.o']
+       f'-L{G}/lib', f'-L{GCCL}/lib', '-L/tmp/rsstub'] + pre + startfiles + out + ['-lc'] + endfiles
 sys.exit(subprocess.run(cmd).returncode)
