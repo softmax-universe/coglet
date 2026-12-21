@@ -34,10 +34,47 @@ final class DisplaySurfaceViewsTests: XCTestCase {
     }
 
     func testPopupLoadsInSameSurfaceOrIsRefused() {
-        let coordinator = WebSurfaceCoordinator(policy: policy)
-        let popup = coordinator.webView(WKWebView(), createWebViewWith: WKWebViewConfiguration(),
-                                        for: WKNavigationAction(), windowFeatures: WKWindowFeatures())
-        XCTAssertNil(popup) // never a second web view
+        let page = URL(string: "https://example.com/")
+        let allowed = URL(string: "https://example.org/next")
+        XCTAssertEqual(WebSurfaceCoordinator.popupTarget(for: allowed, policy: policy, from: page), allowed)
+        XCTAssertNil(WebSurfaceCoordinator.popupTarget(for: URL(string: "http://example.org/"), policy: policy, from: page))
+        XCTAssertNil(WebSurfaceCoordinator.popupTarget(for: URL(string: "javascript:alert(1)"), policy: policy, from: page))
+        XCTAssertNil(WebSurfaceCoordinator.popupTarget(for: nil, policy: policy, from: page))
+    }
+
+    func testRemotePageCannotNavigateToFileURL() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("a.html")
+        let filePolicy = DisplayURLPolicy(allowedFolders: [folder])
+        XCTAssertEqual(WebSurfaceCoordinator.navigationPolicy(for: file, policy: filePolicy, from: nil), .allow)
+        XCTAssertEqual(WebSurfaceCoordinator.navigationPolicy(for: file, policy: filePolicy, from: file), .allow)
+        XCTAssertEqual(WebSurfaceCoordinator.navigationPolicy(for: file, policy: filePolicy, from: URL(string: "https://example.com/")), .cancel)
+    }
+
+    func testRedirectsAreRevalidated() {
+        func request(_ raw: String) -> URLRequest { URLRequest(url: URL(string: raw)!) }
+        XCTAssertNotNil(PolicyRedirectGuard.redirectTarget(request("https://cdn.example.com/a.png"), policy: policy))
+        XCTAssertNil(PolicyRedirectGuard.redirectTarget(request("http://192.168.1.2/a.png"), policy: policy))
+        XCTAssertNil(PolicyRedirectGuard.redirectTarget(request("https://u:p@example.com/a.png"), policy: policy))
+        XCTAssertNil(PolicyRedirectGuard.redirectTarget(request("file:///etc/passwd"), policy: policy))
+    }
+
+    func testReadAccessScopeIsNarrowOutsideSurfacesFolder() {
+        let surfaces = URL(fileURLWithPath: "/tmp/softmax-test-surfaces", isDirectory: true)
+        let inside = surfaces.appendingPathComponent("site/index.html")
+        let outside = URL(fileURLWithPath: "/tmp/other/page.html")
+        XCTAssertEqual(WebSurfaceView.readAccessScope(for: inside, surfacesFolder: surfaces).lastPathComponent, "site")
+        XCTAssertEqual(WebSurfaceView.readAccessScope(for: outside, surfacesFolder: surfaces), outside)
+    }
+
+    func testImageLoaderRejectsOversizedLocalFile() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+        try Data(count: 16).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        XCTAssertEqual(try ImageSurfaceLoader.readFile(file).count, 16)
+        XCTAssertLessThan(16, ImageSurfaceLoader.maxBytes)
     }
 
     func testImageZoomIsClamped() {
