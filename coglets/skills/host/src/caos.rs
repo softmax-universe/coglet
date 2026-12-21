@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use coglet_actors::{CohortTag, CorpusRev, OptOut};
 use coglet_skills::engine::{
-    CategoryShard, CatalogEntry, DEP_GRAPH_PATH, DepGraph, MAX_CATEGORY_BYTES, MAX_DEP_DEPTH,
+    CatalogEntry, CategoryShard, DEP_GRAPH_PATH, DepGraph, MAX_CATEGORY_BYTES, MAX_DEP_DEPTH,
     MAX_DEP_GRAPH_BYTES, MAX_REDIRECT_BYTES, MAX_SUMMARY_BYTES, MAX_SUMMARY_CATEGORIES,
     OTHER_CATEGORY, REDIRECTS_PATH, Redirects, SUMMARY_PATH,
 };
