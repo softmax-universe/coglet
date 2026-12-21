@@ -131,7 +131,7 @@ final class ComputerDomainBridge: @unchecked Sendable {
             pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
         }
         guard connected == 0, current(ticket) else { throw WireError.invalid }
-        let plugin = Self.admissiblePluginTools(pluginCatalog())
+        let plugin = Self.admissiblePluginTools(pluginCatalog().value)
         try Self.write(["kind": "register", "domain": "computer", "device": device,
                         "match_rules": [], "catalog": Self.catalog + plugin], fd: fd)
         lock.lock(); registeredPluginTools = plugin.compactMap { $0["name"] as? String }; lock.unlock()
