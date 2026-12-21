@@ -1,0 +1,93 @@
+import SoftmaxCore
+import SwiftUI
+import WebKit
+
+/// Navigation/popup/download policy for a web surface. Mirrors the Console's strict approach
+/// (`ConsoleWindowController.navigationPolicy`) but admits user-visible https/loopback/file URLs
+/// through `DisplayURLPolicy`. `javascript:`, `data:`, `blob:` and custom schemes are cancelled.
+@MainActor final class WebSurfaceCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
+    let policy: DisplayURLPolicy
+    weak var webView: WKWebView?
+
+    init(policy: DisplayURLPolicy) { self.policy = policy }
+
+    static func navigationPolicy(for url: URL?, policy: DisplayURLPolicy) -> WKNavigationActionPolicy {
+        policy.allowsNavigation(to: url) ? .allow : .cancel
+    }
+
+    static func makeConfiguration() -> WKWebViewConfiguration {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        config.preferences.javaScriptCanOpenWindowsAutomatically = false
+        return config
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+                 decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
+        // Downloads are refused: a navigation that would become one is cancelled below.
+        if navigationAction.shouldPerformDownload { decisionHandler(.cancel); return }
+        decisionHandler(Self.navigationPolicy(for: navigationAction.request.url, policy: policy))
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
+                 decisionHandler: @escaping @MainActor @Sendable (WKNavigationResponsePolicy) -> Void) {
+        decisionHandler(navigationResponse.canShowMIMEType ? .allow : .cancel)
+    }
+
+    /// Popups load in the same surface when allowed; they never open a second window.
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if let url = navigationAction.request.url, policy.allowsNavigation(to: url) {
+            webView.load(URLRequest(url: url))
+        }
+        return nil
+    }
+
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        download.cancel(nil)
+    }
+
+    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        download.cancel(nil)
+    }
+
+    func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String,
+                  completionHandler: @escaping @MainActor @Sendable (URL?) -> Void) {
+        completionHandler(nil)
+    }
+
+    // Dialogs and file pickers from page content are refused outright.
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor @Sendable ([URL]?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
+struct WebSurfaceView: NSViewRepresentable {
+    let url: URL
+    let policy: DisplayURLPolicy
+
+    func makeCoordinator() -> WebSurfaceCoordinator { WebSurfaceCoordinator(policy: policy) }
+
+    func makeNSView(context: Context) -> WKWebView {
+        let view = WKWebView(frame: .zero, configuration: WebSurfaceCoordinator.makeConfiguration())
+        view.navigationDelegate = context.coordinator
+        view.uiDelegate = context.coordinator
+        context.coordinator.webView = view
+        if url.isFileURL {
+            // Read access is limited to the file's own folder, never the whole disk.
+            view.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+        } else {
+            view.load(URLRequest(url: url))
+        }
+        return view
+    }
+
+    func updateNSView(_ view: WKWebView, context: Context) {}
+
+    static func dismantleNSView(_ view: WKWebView, coordinator: WebSurfaceCoordinator) {
+        view.stopLoading()
+        view.navigationDelegate = nil
+        view.uiDelegate = nil
+    }
+}
