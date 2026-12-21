@@ -64,7 +64,8 @@ public extension AppLaunching {
             return .init(reply: "I found \(list) \u{2014} which one?", succeeded: false)
         }
         guard kind == "app", parts.count == 2,
-              let app = launcher.installedApps().first(where: { $0.bundleID == parts[1] }) else {
+              let app = launcher.installedApps().first(where: { $0.bundleID == parts[1] })
+                ?? launcher.lookUpApp(bundleID: parts[1]).flatMap({ $0.bundleID == parts[1] ? $0 : nil }) else {
             return .init(reply: "I couldn't find that app.", succeeded: false)
         }
         if launcher.isRunning(bundleID: app.bundleID), launcher.activate(bundleID: app.bundleID) {
