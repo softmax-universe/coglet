@@ -55,10 +55,44 @@ Settings → Plugins (`SettingsTab.plugins`, route `plugins`, symbol
 a switch. The External Adapters block that previously lived under Connections &
 Advanced moved here, including the refresh button.
 
+## Voice commands and the App Launcher
+
+`VoiceCommandRouter` (`SoftmaxCore/Plugins/VoiceCommand.swift`) holds the
+`VoiceCommandPlugin`s in registration order and asks each *enabled* one to
+`match` the transcript; the first match is `perform`ed. It is called from
+`ShellModel.deliverConversation` before any hub delivery, so it covers voice
+(`RealtimeVoice`) and typed input alike. A handled turn is shown in the
+conversation as the user's words plus a short confirmation, plays the existing
+sound cue, and is never sent to the hub. No match (or no enabled plugin) leaves
+the turn byte-identical to before.
+
+Matching is deterministic and conservative: at most 8 words, a leading verb
+(`run`, `open`, `launch`, `start`, `switch to`; an optional leading "please"),
+and trailing/leading filler (`please`, `the`, `app`) is ignored. Questions or
+longer sentences ("how do I run Minecraft on Linux") fall through.
+
+**App Launcher** (`voice.app-launcher`, enabled by default, toggle in Settings →
+Plugins) resolves the spoken name against installed `.app` bundles only
+(`AppNameResolver`): normalized exact display-name match, then the alias table,
+then token/prefix fuzzy matching above a minimum score. Two equally good
+candidates produce "I found X and Y — which one?" as a local message and launch
+nothing. A running app is activated rather than relaunched; otherwise it opens
+via `NSWorkspace.openApplication(at:configuration:)` with `activates = true`.
+Speech never becomes a path: only bundles found by the scan are launched.
+
+Aliases: `minecraft` → `com.mojang.minecraftlauncher`.
+**TODO(craftmax):** `craftmax` / `craft max` currently map to the placeholder
+bundle id `com.softmax.craftmax`, which only matches if such a bundle is
+installed. CraftMax may instead be a Minecraft launcher profile; confirm its
+launch mechanism and replace the placeholder entry in
+`AppNameResolver.defaultAliases` rather than guessing. Until then a bundle
+named "CraftMax" still resolves through the exact-name rule.
+
+Per-plugin user-editable aliases are a follow-up.
+
 ## Roadmap (follow-up cards)
 
-1. Voice command router — match transcripts locally before hub delivery.
-2. App launcher — voice-driven app launching (`voice.app-launcher`).
+1. ~~Voice command router~~ and 2. ~~App launcher~~ — shipped (above).
 3. Screen sharing to remote Macs (`surface.screen-sharing`).
 4. Display surfaces — media and web windows (`surface.display`).
 5. Installing plugins from Settings (as signed external adapters).
