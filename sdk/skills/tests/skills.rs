@@ -200,7 +200,7 @@ fn engine_runs_over_overlay_and_queries_are_read_only() {
     put(&e, &mut ov, "git/branch", &[]);
     assert_eq!(ov.base, snapshot);
     assert!(ov.get("skills/git/branch.json").unwrap().is_some());
-    assert!(ov.base.files.get("skills/git/branch.json").is_none());
+    assert!(!ov.base.files.contains_key("skills/git/branch.json"));
 }
 
 // ------------------------------------------------------------------ search / read
@@ -623,16 +623,14 @@ fn record_outcome_dedupes_rejects_stale_and_walks_health_machine() {
     );
     assert!(e.read(&mut s, "h/skill").is_err());
     // recovery: successes walk Quarantined -> Degraded -> Healthy (and need a live record to count)
-    let mut seq = 8;
     let mut last = Quarantined;
-    for _ in 0..12 {
+    for seq in 8..20 {
         if let OutcomeResult::Applied { health_after, .. } = e
             .record_outcome(&mut s, &mut tel, &outcome("h/skill", 1, seq, true))
             .unwrap()
         {
             last = health_after;
         }
-        seq += 1;
     }
     assert_eq!(last, Healthy);
     assert!(e.read(&mut s, "h/skill").is_ok());

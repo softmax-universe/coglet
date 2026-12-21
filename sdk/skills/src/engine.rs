@@ -47,10 +47,10 @@ impl SkillsEngine {
         canonical: &str,
     ) -> Result<Option<SkillRecord>, EngineError> {
         let sp = SkillPath::canonical(canonical)?;
-        if let Some(local) = self.load_record_file(store, &sp.as_local())? {
-            if local.status.is_live() {
-                return Ok(Some(local));
-            }
+        if let Some(local) = self.load_record_file(store, &sp.as_local())?
+            && local.status.is_live()
+        {
+            return Ok(Some(local));
         }
         Ok(self
             .load_record_file(store, &sp)?
@@ -177,10 +177,11 @@ impl SkillsEngine {
                     continue;
                 }
             }
-            if let Some(kind) = &req.adapter_kind {
-                if !e.adapter_kinds.is_empty() && !e.adapter_kinds.contains(kind) {
-                    continue;
-                }
+            if let Some(kind) = &req.adapter_kind
+                && !e.adapter_kinds.is_empty()
+                && !e.adapter_kinds.contains(kind)
+            {
+                continue;
             }
             if e.required_capabilities
                 .iter()
@@ -465,10 +466,11 @@ impl SkillsEngine {
         incoming: Option<&SkillRecord>,
         masked: Option<&str>,
     ) -> Result<Vec<String>, EngineError> {
-        if let Some(inc) = incoming {
-            if inc.canonical_path == canonical && inc.status.is_live() {
-                return Ok(inc.deps.clone());
-            }
+        if let Some(inc) = incoming
+            && inc.canonical_path == canonical
+            && inc.status.is_live()
+        {
+            return Ok(inc.deps.clone());
         }
         if masked == Some(canonical) {
             // The local override is being removed: fall back to the base record.
@@ -957,7 +959,11 @@ fn next_health(before: HealthStatus, st: &SkillStats, outcome: &Outcome) -> Heal
         };
     }
     // Success: every `RECOVER_AFTER_SUCCESSES` consecutive successes recover one level.
-    if st.consecutive_successes == 0 || st.consecutive_successes % RECOVER_AFTER_SUCCESSES != 0 {
+    if st.consecutive_successes == 0
+        || !st
+            .consecutive_successes
+            .is_multiple_of(u32::from(RECOVER_AFTER_SUCCESSES))
+    {
         return before;
     }
     match before {
