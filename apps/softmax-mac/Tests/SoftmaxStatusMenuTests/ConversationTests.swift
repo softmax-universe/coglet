@@ -498,32 +498,49 @@ private final class ComputerTestSocket {
         Darwin.close(listener)
         try? FileManager.default.removeItem(at: root)
     }
+    /// What a detached peer handshake observed; plain values so no XCTest
+    /// assertion runs off the main actor and a dead connection is not fatal.
+    private struct Handshake: Sendable {
+        var kind: String?
+        var device: String?
+    }
+
     func acceptRegistration(device: String, acknowledge: Bool = true) async throws -> Int32 {
-        for _ in 0..<200 {
+        // The bridge retries by design (reconnect backoff, withheld-ack timeout), so a
+        // connection can already be dead or reset by the time it is accepted. Hosted in
+        // Softmax.app those stale attempts are common; a connection that cannot complete
+        // the register frame is closed and the next one is accepted, bounded by the same
+        // overall budget as before.
+        let deadline = Date().addingTimeInterval(4)
+        while Date() < deadline {
             let peer = Darwin.accept(listener, nil, nil)
-            if peer >= 0 {
-                do {
-                    try await Task.detached {
-                        let flags = fcntl(peer, F_GETFL)
-                        var timeout = timeval(tv_sec: 1, tv_usec: 0)
-                        var noSignal: Int32 = 1
-                        guard flags >= 0, fcntl(peer, F_SETFL, flags & ~O_NONBLOCK) == 0,
-                              setsockopt(peer, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size)) == 0,
-                              setsockopt(peer, SOL_SOCKET, SO_SNDTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size)) == 0,
-                              setsockopt(peer, SOL_SOCKET, SO_NOSIGPIPE, &noSignal, socklen_t(MemoryLayout<Int32>.size)) == 0 else {
-                            throw ComputerDomainBridge.WireError.invalid
-                        }
-                        let register = try ComputerDomainBridge.read(fd: peer)
-                        XCTAssertEqual(register["kind"] as? String, "register")
-                        XCTAssertEqual(register["device"] as? String, device)
-                        if acknowledge {
-                            try ComputerDomainBridge.write(["kind": "registered", "domain": "computer"], fd: peer)
-                        }
-                    }.value
-                    return peer
-                } catch { Darwin.close(peer); throw error }
+            guard peer >= 0 else {
+                try await Task.sleep(for: .milliseconds(10))
+                continue
             }
-            try await Task.sleep(for: .milliseconds(10))
+            let handshake: Handshake? = await Task.detached {
+                // Accepted sockets may inherit O_NONBLOCK from the non-blocking listener.
+                let flags = fcntl(peer, F_GETFL)
+                guard flags >= 0, fcntl(peer, F_SETFL, flags & ~O_NONBLOCK) == 0 else { return nil }
+                var timeout = timeval(tv_sec: 1, tv_usec: 0)
+                var noSignal: Int32 = 1
+                // Best effort: setsockopt reports EINVAL once the peer has already gone
+                // away; the framed read below then fails and the attempt is skipped.
+                _ = setsockopt(peer, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+                _ = setsockopt(peer, SOL_SOCKET, SO_SNDTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+                _ = setsockopt(peer, SOL_SOCKET, SO_NOSIGPIPE, &noSignal, socklen_t(MemoryLayout<Int32>.size))
+                guard let register = try? ComputerDomainBridge.read(
+                    fd: peer, deadline: Date().addingTimeInterval(1)) else { return nil }
+                if acknowledge {
+                    guard (try? ComputerDomainBridge.write(
+                        ["kind": "registered", "domain": "computer"], fd: peer)) != nil else { return nil }
+                }
+                return Handshake(kind: register["kind"] as? String, device: register["device"] as? String)
+            }.value
+            guard let handshake else { Darwin.close(peer); continue }
+            XCTAssertEqual(handshake.kind, "register")
+            XCTAssertEqual(handshake.device, device)
+            return peer
         }
         throw ComputerDomainBridge.WireError.invalid
     }
