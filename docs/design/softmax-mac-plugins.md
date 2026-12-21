@@ -97,7 +97,7 @@ Per-plugin user-editable aliases are a follow-up.
 4. Display surfaces — media and web windows (`surface.display`).
 5. Installing plugins from Settings (as signed external adapters).
 
-The built-in descriptors for 2–4 are already registered as placeholders.
+The built-in descriptors for 3–4 are already registered as placeholders.
 
 ## Non-goals
 
