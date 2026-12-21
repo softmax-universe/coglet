@@ -438,6 +438,7 @@ impl SkillsEngine {
                 }
             }
         }
+        s.cap_categories();
         write_json(store, SUMMARY_PATH, &s, MAX_SUMMARY_BYTES, "summary")
     }
 
