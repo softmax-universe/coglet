@@ -45,6 +45,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case "hotkey", "audio": self = .voice
         case "privacy": self = .permissions
         case "hub", "coglets", "connectedapps": self = .connections
+        case "plugins": self = .plugins
         default: return nil
         }
     }
