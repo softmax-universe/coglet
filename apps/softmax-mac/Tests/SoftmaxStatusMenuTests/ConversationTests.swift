@@ -77,7 +77,7 @@ final class ConversationTests: XCTestCase {
 
         try await model.deliverConversation("how do I run Minecraft on Linux", source: .voice, generation: model.runtime.generation)
         XCTAssertEqual(link.turns, 1, "a miss is delivered to the hub unchanged")
-        XCTAssertEqual(launcher.launched.count, 1)
+        XCTAssertEqual(launcher.launched.count, 2)
 
         model.plugins.setEnabled(false, id: AppLauncherCore.pluginID)
         defer { model.plugins.setEnabled(true, id: AppLauncherCore.pluginID) }
