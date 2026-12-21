@@ -134,7 +134,7 @@ impl Bridge {
             .map_err(|_| "registration failed")?;
         let reg: Register = serde_json::from_value(raw).map_err(|_| "invalid registration")?;
         if reg.kind != "register"
-            || reg.catalog.len() > 5
+            || reg.catalog.len() > coglet_llm::computer::CAPABILITIES.len()
             || (reg.domain != "computer" && !reg.catalog.is_empty())
         {
             return Err("invalid registration".into());
