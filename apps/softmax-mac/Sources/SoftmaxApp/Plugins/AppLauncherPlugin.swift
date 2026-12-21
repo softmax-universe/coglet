@@ -40,6 +40,23 @@ import SoftmaxCore
         }
     }
 
+    /// LaunchServices lookup for apps outside the scanned folders (e.g. a dev build). The URL
+    /// is accepted only if it is an `.app` bundle whose own bundle id equals the one asked for.
+    func lookUpApp(bundleID: String) -> InstalledApp? {
+        guard let url = workspace.urlForApplication(withBundleIdentifier: bundleID) else { return nil }
+        return Self.installedApp(at: url, expecting: bundleID)
+    }
+
+    nonisolated static func installedApp(at url: URL, expecting expected: String? = nil) -> InstalledApp? {
+        guard url.pathExtension.lowercased() == "app", let bundle = Bundle(url: url),
+              let id = bundle.bundleIdentifier, !id.isEmpty, id.utf8.count <= 256,
+              !id.hasPrefix("com.softmax.app"), expected == nil || id == expected else { return nil }
+        let name = bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
+            ?? bundle.object(forInfoDictionaryKey: "CFBundleName") as? String
+            ?? url.deletingPathExtension().lastPathComponent
+        return InstalledApp(name: String(name.prefix(128)), bundleID: id, path: url.path)
+    }
+
     func isRunning(bundleID: String) -> Bool { runningApp(bundleID) != nil }
 
     func activate(bundleID: String) -> Bool {
