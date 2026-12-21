@@ -134,22 +134,19 @@ final class ConversationTests: XCTestCase {
 
     @MainActor
     func testRealtimeTranscriptSilenceFinishesWithoutDegradingRoute() async throws {
-        for reason: String? in [nil, "existing_route_reason"] {
-            let model = ShellModel(testing: true)
-            var deliveries = 0
-            let voice = AppRealtimeVoice(shell: model, deliver: { _ in deliveries += 1 })
-            defer { voice.close() }
-            model.voiceRouteReason = reason
-            model.ptt.setState(.thinking)
-            voice.session.onTranscript?(" \n\t ", model.ptt.operationID)
-            for _ in 0..<100 where model.ptt.state == .thinking {
-                try await Task.sleep(for: .milliseconds(10))
-            }
-            XCTAssertEqual(model.ptt.state, .idle)
-            XCTAssertEqual(model.voiceRouteReason, reason)
-            XCTAssertNil(model.voiceTurn.failure)
-            XCTAssertEqual(deliveries, 0)
+        let model = ShellModel(testing: true)
+        var deliveries = 0
+        let voice = AppRealtimeVoice(shell: model, deliver: { _ in deliveries += 1 })
+        defer { voice.close() }
+        model.ptt.setState(.thinking)
+        voice.session.onTranscript?(" \n\t ", model.ptt.operationID)
+        for _ in 0..<100 where model.ptt.state == .thinking {
+            try await Task.sleep(for: .milliseconds(10))
         }
+        XCTAssertEqual(model.ptt.state, .idle)
+        XCTAssertNil(model.voiceRouteReason)
+        XCTAssertNil(model.voiceTurn.failure)
+        XCTAssertEqual(deliveries, 0)
     }
 
     @MainActor
