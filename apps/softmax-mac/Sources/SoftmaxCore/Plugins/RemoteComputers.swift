@@ -180,7 +180,16 @@ public struct RemoteComputerStore {
 
     public init(defaults: UserDefaults = .standard) { self.defaults = defaults }
 
+    /// Seeded the first time the list is loaded, only while the defaults key has never been
+    /// written. Saving (even an empty list) writes the key, so a deleted seed stays deleted.
+    public static let seed = RemoteComputer(
+        id: "seed-mac-mini-one", name: "Mac Mini One",
+        aliases: ["mac mini 1", "mini one", "daveey mini 1"], host: "daveey-mini-1")
+
     public func load() -> [RemoteComputer] {
+        if defaults.object(forKey: Self.defaultsKey) == nil {
+            save([Self.seed])
+        }
         guard let data = defaults.data(forKey: Self.defaultsKey),
               let list = try? JSONDecoder().decode([RemoteComputer].self, from: data) else { return [] }
         // Re-validate on read: a hand-edited defaults value must never reach `vnc://`.
