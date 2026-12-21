@@ -335,6 +335,8 @@ targets:
       - package: SoftmaxCore
         product: SoftmaxRuntime
       - package: CogletSurfaceSDK
+        product: CogletSurface
+      - package: CogletSurfaceSDK
         product: CogletTypes
     settings:
       base:
