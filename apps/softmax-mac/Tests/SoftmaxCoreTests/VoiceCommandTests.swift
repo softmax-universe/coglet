@@ -8,8 +8,12 @@ import XCTest
         private(set) var launched: [String] = []
         private(set) var activated: [String] = []
         var launchSucceeds = true
+        /// What the LaunchServices seam answers for a bundle id (apps outside the scan roots).
+        var systemApps: [String: InstalledApp] = [:]
+        private(set) var lookedUp: [String] = []
         init(_ apps: [InstalledApp]) { self.apps = apps }
         func installedApps() -> [InstalledApp] { apps }
+        func lookUpApp(bundleID: String) -> InstalledApp? { lookedUp.append(bundleID); return systemApps[bundleID] }
         func isRunning(bundleID: String) -> Bool { running.contains(bundleID) }
         func activate(bundleID: String) -> Bool { activated.append(bundleID); return true }
         func launch(_ app: InstalledApp) async -> Bool { launched.append(app.bundleID); return launchSucceeds }
