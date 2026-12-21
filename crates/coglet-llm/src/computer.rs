@@ -1,7 +1,7 @@
 //! Bounded Computer catalog planner. The host, never the model, owns tools and URL.
 use crate::Result;
 use serde_json::{Value, json};
-pub const CAPABILITIES: [&str; 5] = [
+pub const CAPABILITIES: [&str; 10] = [
     "screen.active_window",
     "overlay.image",
     "overlay.card",
