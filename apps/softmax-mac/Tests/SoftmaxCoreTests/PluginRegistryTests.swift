@@ -93,12 +93,36 @@ import XCTest
     func testSyncAdaptersDelegatesToSupervisorPreference() throws {
         let (defaults, cleanup) = try makeDefaults(); defer { cleanup() }
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let dir = root.appendingPathComponent("room")
+        let current = dir.appendingPathComponent("current")
+        try FileManager.default.createDirectory(at: current, withIntermediateDirectories: true,
+            attributes: [.posixPermissions: 0o700])
+        for url in [root, dir, current] { try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: url.path) }
+        defer { try? FileManager.default.removeItem(at: root) }
+        let manifest = dir.appendingPathComponent("manifest.json")
+        try JSONSerialization.data(withJSONObject: ["id": "room", "name": "Room", "executable": "current/adapter",
+            "signing_identifier": "com.example.room"]).write(to: manifest)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: manifest.path)
+        let executable = current.appendingPathComponent("adapter")
+        try Data("#!/bin/sh\nexec /bin/cat > /dev/null\n".utf8).write(to: executable)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
         let supervisor = AdapterHostSupervisor(root: root, defaults: defaults, verify: { _, _ in })
-        supervisor.refresh() // absent root: empty catalog
+        defer { supervisor.stopAll() }
+        supervisor.refresh()
         let registry = PluginRegistry(defaults: defaults)
         registry.syncAdapters(supervisor)
-        XCTAssertTrue(registry.descriptors.isEmpty)
-        registry.setEnabled(true, id: "adapter.missing") // unknown ids are ignored
-        XCTAssertNil(defaults.object(forKey: "externalAdapter.enabled.missing"))
+        XCTAssertEqual(registry.descriptors.map(\.id), ["adapter.room"])
+        XCTAssertEqual(registry.descriptors.first?.source, .external(adapterID: "room"))
+        XCTAssertFalse(registry.isEnabled("adapter.room"))
+        registry.setEnabled(true, id: "adapter.room")
+        // The supervisor's own key is the single source of truth.
+        XCTAssertEqual(defaults.object(forKey: "externalAdapter.enabled.room") as? Bool, true)
+        XCTAssertNil(defaults.object(forKey: "plugins.enabled.adapter.room"))
+        XCTAssertTrue(supervisor.adapters.first?.enabled == true)
+        XCTAssertTrue(registry.isEnabled("adapter.room"))
+        registry.setEnabled(false, id: "adapter.room")
+        XCTAssertFalse(supervisor.adapters.first?.enabled == true)
+        registry.setEnabled(true, id: "adapter.unknown") // unknown ids are ignored
+        XCTAssertNil(defaults.object(forKey: "externalAdapter.enabled.unknown"))
     }
 }
