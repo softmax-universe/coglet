@@ -262,6 +262,28 @@ final class ShellModel: ObservableObject {
         displaySurfaces.setEnabled(plugins.isEnabled(DisplaySurfaceManager.pluginID))
     }
     private var pluginsSubscription: AnyCancellable?
+    private var agentToolsSubscription: AnyCancellable?
+    /// Agent-facing plugin tools (display.*, apps.launch, screen_share.connect), gated per plugin.
+    lazy var agentTools: AgentToolDispatcher = AgentToolDispatcher(
+        surfaces: displaySurfaces,
+        launcher: { [unowned self] in self.appLauncher ?? self.defaultAppLauncher },
+        opener: { [unowned self] in self.screenSharingOpener ?? self.defaultScreenSharingOpener },
+        isEnabled: { [unowned self] in self.plugins.isEnabled($0) })
+    lazy var defaultAppLauncher: AppLaunching = WorkspaceAppLauncher()
+    lazy var defaultScreenSharingOpener: ScreenSharingOpening = WorkspaceScreenSharingOpener()
+    /// Re-registers the Computer domain whenever a tool-bearing plugin is toggled.
+    func observeAgentToolPlugins() {
+        var last = agentTools.catalog().compactMap { $0["name"] as? String }
+        agentToolsSubscription = plugins.objectWillChange
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                let now = self.agentTools.catalog().compactMap { $0["name"] as? String }
+                guard now != last else { return }
+                last = now
+                self.computerBridge?.refreshCatalog()
+            }
+    }
 
     func configureExternalAdapters() {
         guard !testing else { return }
