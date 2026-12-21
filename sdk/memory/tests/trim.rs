@@ -84,8 +84,42 @@ fn e(id: u64, tool: &str, args: &str, out: &str, bytes: u64) -> TrimEntry {
         output_bytes: bytes,
         seq: id,
         pinned: false,
+        result_ids: Vec::new(),
         trimmed: false,
     }
+}
+
+fn s(id: u64, tool: &str, out: &str, bytes: u64, ids: &[u64]) -> TrimEntry {
+    TrimEntry {
+        result_ids: ids.to_vec(),
+        ..e(id, tool, &format!("q{id}"), out, bytes)
+    }
+}
+
+fn fold_cfg(keep_recent: usize) -> TrimConfig {
+    TrimConfig {
+        keep_recent,
+        fold_tools: ["search".to_string()].into_iter().collect(),
+    }
+}
+
+/// 12-entry trace with search results (distinct args/outputs, so rules 1-2
+/// never fire) whose result-id sets overlap.
+fn search_trace() -> Vec<TrimEntry> {
+    vec![
+        s(1, "search", "s1", 900, &[1, 2]),       // subset of 5 -> folded
+        e(2, "read", "a", "o1", 400),
+        s(3, "search", "s3", 900, &[7, 8, 9]),    // partial overlap with 5/9 -> kept
+        s(4, "list", "l4", 900, &[1, 2]),         // tool not in fold_tools
+        s(5, "search", "s5", 1200, &[1, 2, 3, 7]), // subset of 9 -> folded
+        e(6, "read", "b", "ob", 300),
+        s(7, "search", "s7", 900, &[]),           // empty ids never folded
+        s(8, "list", "l8", 900, &[1, 2, 3, 4, 7]),
+        s(9, "search", "s9", 1500, &[1, 2, 3, 4, 7, 8]), // superset survivor
+        e(10, "read", "c", "oc", 200),
+        s(11, "search", "s11", 900, &[1]),       // recent: protected
+        e(12, "read", "d", "od", 100),
+    ]
 }
 
 /// 14-entry multi-step trace with duplicates and superseded runs.
