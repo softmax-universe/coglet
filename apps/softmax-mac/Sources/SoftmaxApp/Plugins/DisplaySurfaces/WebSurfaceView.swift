@@ -11,8 +11,18 @@ import WebKit
 
     init(policy: DisplayURLPolicy) { self.policy = policy }
 
-    static func navigationPolicy(for url: URL?, policy: DisplayURLPolicy) -> WKNavigationActionPolicy {
-        policy.allowsNavigation(to: url) ? .allow : .cancel
+    /// `current` is the page the navigation starts from: remote (non-file) content may never pivot to
+    /// a local `file://` URL, even one under an allowed folder.
+    static func navigationPolicy(for url: URL?, policy: DisplayURLPolicy, from current: URL? = nil) -> WKNavigationActionPolicy {
+        if url?.isFileURL == true, let current, !current.isFileURL, current.scheme != nil, current.absoluteString != "about:blank" {
+            return .cancel
+        }
+        return policy.allowsNavigation(to: url) ? .allow : .cancel
+    }
+
+    /// Popup decision: the URL to load inside the same surface, or nil when the popup is refused.
+    static func popupTarget(for url: URL?, policy: DisplayURLPolicy, from current: URL?) -> URL? {
+        navigationPolicy(for: url, policy: policy, from: current) == .allow ? url : nil
     }
 
     static func makeConfiguration() -> WKWebViewConfiguration {
