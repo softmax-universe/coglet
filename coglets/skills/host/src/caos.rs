@@ -200,10 +200,8 @@ impl CaosTreeStore {
         let cats_bytes = encode(&cats, "categories")?;
 
         // ---- all validation passed: drop stale shards, then write (idempotent)
-        let existing = self.files_under("index/categories")?;
-        for rel in existing {
-            let rel = format!("index/categories/{}", rel.trim_start_matches("index/categories/"));
-            if !shard_files.contains_key(&rel) && rel.ends_with(".json") {
+        for rel in self.files_under("index/categories")? {
+            if rel.ends_with(".json") && !shard_files.contains_key(&rel) {
                 self.remove(&rel)?;
             }
         }
