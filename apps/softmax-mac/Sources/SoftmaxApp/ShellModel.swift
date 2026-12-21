@@ -232,6 +232,20 @@ final class ShellModel: ObservableObject {
         for descriptor in BuiltInPlugins.descriptors { registry.register(descriptor) }
         return registry
     }()
+    /// Typed entry point for other plugins / voice commands: `shell.displaySurfaces.open(...)`.
+    /// Enablement follows the `display-surfaces` plugin (default on); disabling closes every surface.
+    let displaySurfaces: DisplaySurfaceManager = {
+        let host = AppKitDisplaySurfaceHost()
+        let manager = DisplaySurfaceManager(host: host)
+        host.policyProvider = { [unowned manager] in manager.policy }
+        return manager
+    }()
+    private lazy var displaySurfacesPlugin: DisplaySurfacesPlugin = DisplaySurfacesPlugin(manager: displaySurfaces)
+    /// Registers the built-in display-surfaces plugin; it activates only while enabled.
+    func configureDisplaySurfaces() {
+        plugins.register(displaySurfacesPlugin)
+        displaySurfaces.setEnabled(plugins.isEnabled(DisplaySurfaceManager.pluginID))
+    }
     private var pluginsSubscription: AnyCancellable?
 
     func configureExternalAdapters() {

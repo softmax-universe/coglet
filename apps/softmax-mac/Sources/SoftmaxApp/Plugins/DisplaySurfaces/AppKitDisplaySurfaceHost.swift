@@ -1,0 +1,80 @@
+import AppKit
+import SoftmaxCore
+import SwiftUI
+
+/// One regular, resizable window per surface. Registered with `SoftmaxWindowExclusionRegistry`
+/// so screen capture excludes it like every other Softmax window. Not part of `appWindows`.
+@MainActor final class AppKitDisplaySurfaceWindow: NSObject, DisplaySurfaceWindow, NSWindowDelegate {
+    private var window: NSWindow?
+    private let id: SurfaceID
+    private let onClosed: @MainActor (SurfaceID) -> Void
+    private let player: (any MoviePlayerHandle)?
+    private var closing = false
+
+    init(id: SurfaceID, content: DisplayContent, title: String, policy: DisplayURLPolicy,
+         onClosed: @escaping @MainActor (SurfaceID) -> Void) {
+        self.id = id
+        self.onClosed = onClosed
+        let root: AnyView
+        switch content {
+        case .image(let url):
+            root = AnyView(ImageSurfaceView(url: url, policy: policy)); player = nil
+        case .movie(let url):
+            let session = MoviePlayerSession(url: url)
+            root = AnyView(MovieSurfaceView(session: session)); player = session
+        case .web(let url):
+            root = AnyView(WebSurfaceView(url: url, policy: policy)); player = nil
+        }
+        super.init()
+        let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 640),
+                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        win.title = title
+        win.isReleasedWhenClosed = false
+        win.contentMinSize = NSSize(width: 320, height: 240)
+        win.delegate = self
+        let host = SoftmaxHostingView(rootView: root)
+        host.setAccessibilityLabel(title)
+        win.contentView = host
+        win.center()
+        SoftmaxWindowExclusionRegistry.shared.register(win)
+        window = win
+        NSApp.activate(ignoringOtherApps: true)
+        win.makeKeyAndOrderFront(nil)
+    }
+
+    func close() {
+        guard !closing else { return }
+        closing = true
+        player?.stopAndRelease()
+        guard let win = window else { return }
+        window = nil
+        SoftmaxWindowExclusionRegistry.shared.unregister(win)
+        win.delegate = nil
+        win.contentView = nil // tears down the web view / player view
+        win.close()
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard !closing else { return }
+        // The window is already in its close sequence: release resources only, never re-enter win.close().
+        closing = true
+        player?.stopAndRelease()
+        if let win = window {
+            window = nil
+            SoftmaxWindowExclusionRegistry.shared.unregister(win)
+            win.delegate = nil
+            win.contentView = nil
+        }
+        onClosed(id) // the manager drops its record; its follow-up close() is a no-op
+    }
+}
+
+@MainActor final class AppKitDisplaySurfaceHost: DisplaySurfaceHost {
+    /// The manager's current policy is read at window creation so user-chosen folders apply to navigations.
+    var policyProvider: () -> DisplayURLPolicy = { .standard() }
+
+    func makeWindow(id: SurfaceID, content: DisplayContent, title: String,
+                    onClosed: @escaping @MainActor (SurfaceID) -> Void) -> any DisplaySurfaceWindow {
+        AppKitDisplaySurfaceWindow(id: id, content: content, title: title, policy: policyProvider(), onClosed: onClosed)
+    }
+}
