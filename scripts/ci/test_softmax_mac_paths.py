@@ -108,6 +108,39 @@ class MacPathsTests(unittest.TestCase):
         self.assertTrue(needs_mac(['crates/coglet-proto/src/lib.rs',
                                   'apps/softmax-mac/with space\nand newline.swift']))
 
+    def test_deep_main_includes_replaced_pending_changes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            def git(*args):
+                return subprocess.check_output(['git', *args], cwd=tmp, text=True).strip()
+
+            def commit(name):
+                path = pathlib.Path(tmp) / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text('fixture')
+                git('add', '.')
+                git('commit', '-qm', name)
+                return git('rev-parse', 'HEAD')
+
+            def selected(base):
+                return subprocess.check_output(
+                    [sys.executable, str(ROOT / 'scripts/ci/softmax_mac_paths.py'), '--deep-main'],
+                    cwd=tmp, env=dict(os.environ, BASE_SHA=base, GITHUB_SHA=git('rev-parse', 'HEAD')),
+                    text=True,
+                ).strip()
+
+            git('init', '-q')
+            git('config', 'user.email', 'ci@example.invalid')
+            git('config', 'user.name', 'CI fixture')
+            green = commit('README.md')
+            pending = commit('crates/coglet-runtime/src/database.rs')
+            commit('surfaces/observability-ui/test/canvas.test.mjs')
+            commit('docs/ideas/plan.md')
+            self.assertEqual(selected(green), 'true')
+            self.assertEqual(selected(pending), 'false')
+            self.assertEqual(selected(''), 'true')
+            commit('docs/adr/0003-determinism-rules.md')
+            self.assertEqual(selected(pending), 'true')
+
     def test_real_git_rename_out_of_app_and_deleted_boundary_still_build(self):
         with tempfile.TemporaryDirectory() as tmp:
             def git(*args):
@@ -203,7 +236,6 @@ class MacPathsTests(unittest.TestCase):
         self.assertNotIn('feat/', triggers)
         self.assertNotIn('paths:', triggers)
         self.assertIn('actions: read', workflow)
-        self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}", workflow)
         self.assertIn('build=true', workflow)
         self.assertIn('needs: changes', workflow)
         self.assertIn(

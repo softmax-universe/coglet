@@ -7,13 +7,19 @@ from ci_inputs import *  # noqa: F403
 
 if __name__ == "__main__":
     args = sys.argv[1:]
+    if args == ["--deep-main"]:
+        paths = changed_paths_from_git(
+            Path.cwd(), os.environ.get("BASE_SHA", ""), os.environ["GITHUB_SHA"], three_dot=False,
+        )
+        print(str(needs_deep_mac(paths)).lower())
+        raise SystemExit()
     use_diff = False
     if "--from-env" in args:
         use_diff = True
         args = [a for a in args if a != "--from-env"]
     selectors = {"--xcframework": needs_xcframework, "--ui-app": needs_ui_app}
     if args and (len(args) != 1 or args[0] not in selectors):
-        sys.stderr.write(f"Usage: {sys.argv[0]} [--from-env] [--xcframework | --ui-app]\n")
+        sys.stderr.write(f"Usage: {sys.argv[0]} --deep-main | [--from-env] [--xcframework | --ui-app]\n")
         raise SystemExit(2)
     selector = selectors[args[0]] if args else needs_mac
     if use_diff:
