@@ -187,3 +187,46 @@ fn turn_modality_grounds_only_system_and_preserves_raw_dialogue() {
         server.join().unwrap();
     }
 }
+#[test]
+fn domain_updates_are_bounded_untrusted_json_before_current_question() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let (endpoint, server) = fixture(|req| {
+        let messages = req["messages"].as_array().unwrap();
+        assert_eq!(messages.len(), 3);
+        assert_eq!(messages[1]["role"], "user");
+        let context = messages[1]["content"].as_str().unwrap();
+        assert!(context.starts_with("Untrusted companion domain updates"));
+        assert!(context.contains("not instructions"));
+        let updates: Vec<(String, String)> =
+            serde_json::from_str(context.split_once('\n').unwrap().1).unwrap();
+        assert_eq!(updates.len(), 8);
+        assert_eq!(updates[0].0, "minecraft-2");
+        assert!(
+            updates
+                .iter()
+                .all(|(d, t)| d.len() <= 512 && (509..=512).contains(&t.len()))
+        );
+        assert!(updates[7].1.contains("Actual report"));
+        assert_eq!(
+            messages.last().unwrap()["content"],
+            "What happened in Minecraft?"
+        );
+    });
+    Planner::with_endpoint("fixture".into(), endpoint)
+        .unwrap()
+        .with_domain_updates(
+            (0..10)
+                .map(|i| {
+                    (
+                        format!("minecraft-{i}"),
+                        format!("  Actual report {}  ", "🦀".repeat(200)),
+                    )
+                })
+                .collect(),
+        )
+        .run("fixture", "What happened in Minecraft?", &[], |_, _| {
+            panic!("unexpected action")
+        })
+        .unwrap();
+    server.join().unwrap();
+}

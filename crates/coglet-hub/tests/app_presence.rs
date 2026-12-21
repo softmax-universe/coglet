@@ -5,6 +5,8 @@ use coglet_hub::{
 };
 #[path = "app_presence/hermetic.rs"]
 mod hermetic;
+#[path = "app_presence/retention.rs"]
+mod retention;
 use iroh::SecretKey;
 use std::sync::Arc;
 
@@ -367,6 +369,19 @@ async fn absent_proactive_is_held_then_checked_in() {
         .query_row("SELECT count(*) FROM presence_holds", [], |r| r.get(0))
         .unwrap();
     assert_eq!(held, 1);
+    for _ in 0..3 {
+        backend.tick().await.unwrap();
+    }
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM presence_holds", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        backend.recent_and_held_domain_updates().await.unwrap(),
+        vec![("minecraft".into(), "Ready".into())]
+    );
     backend.foreground(1, "net.minecraft".into()).await.unwrap();
     let held: i64 = db
         .query_row("SELECT count(*) FROM presence_holds", [], |r| r.get(0))

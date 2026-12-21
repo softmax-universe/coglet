@@ -128,6 +128,11 @@ async fn serve_subprocess_computer_turn_uses_loopback_llm_and_pcm() {
                 let tool = step < 4 && step % 2 == 0;
                 let (stream, req) = request(&llm, "/v1/chat/completions").await;
                 assert_eq!(req["model"], "hermetic-planner");
+                let context = req["messages"].as_array().unwrap().iter().find_map(|m|
+                    m["content"].as_str().filter(|s| s.starts_with("Untrusted companion domain updates"))
+                ).expect("Computer must receive held AND drained background updates");
+                let updates: Vec<(String, String)> = serde_json::from_str(context.split_once('\n').unwrap().1).unwrap();
+                assert_eq!(updates, vec![("minecraft".into(), "I stopped after repeated rounds without confirmed progress".into())]);
                 let messages = req["messages"].as_array().unwrap();
                 let system = messages[0]["content"].as_str().unwrap();
                 assert!(system.contains("Babybear"));
@@ -158,7 +163,7 @@ async fn serve_subprocess_computer_turn_uses_loopback_llm_and_pcm() {
                     assert_eq!(messages[2]["content"], "Displayed fixture-card.");
                 }
                 if step >= 4 {
-                    assert_eq!(messages.len(), 6, "failed/cancelled turns must not be retained");
+                    assert_eq!(messages.len(), 7, "failed/cancelled turns must not be retained");
                     assert_eq!(messages[3]["content"], "Show a card");
                     assert_eq!(messages[4]["content"], "Displayed fixture-card.");
                 }
@@ -272,8 +277,29 @@ async fn serve_subprocess_computer_turn_uses_loopback_llm_and_pcm() {
             "catalog":[{"name":"overlay.card","parameters":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}}]
         })).await.unwrap();
         assert_eq!(socket::read(&mut computer).await.unwrap(), json!({"kind":"registered","domain":"computer"}));
+        let mut minecraft = UnixStream::connect(root_path.join("domains.sock")).await.unwrap();
+        socket::write(&mut minecraft, &json!({"kind":"register","domain":"minecraft","device":ready["hub"],"match_rules":[{"app_bundle_id":"net.minecraft.client"}]})).await.unwrap();
+        assert_eq!(socket::read(&mut minecraft).await.unwrap()["kind"], "registered");
         let mut c = Conversation::connect_offering(&device, addr, &[VERSION_V3]).await.unwrap();
         assert_eq!(c.version, VERSION_V3);
+        // Wait for Face attachment before sending the background report.
+        loop { if matches!(c.next().await.unwrap(), Message::PresenceUpdate {..}) { break; } }
+        socket::write(&mut minecraft, &json!({"kind":"proactive","event":{"kind":"minecraft.update","seq":1,"logical_time":1,"correlation_id":"a".repeat(32),"payload":{"kind":"speech","text":"I stopped after repeated rounds without confirmed progress"}}})).await.unwrap();
+        let db = rusqlite::Connection::open(root_path.join("kernel.db")).unwrap();
+        timeout(Duration::from_secs(3), async {
+            while db.query_row("SELECT count(*) FROM presence_holds", [], |r| r.get::<_, i64>(0)).unwrap() != 1 {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        }).await.unwrap();
+        // Includes the runtime's periodic tick: no unsolicited TTS or TurnDone.
+        assert!(timeout(Duration::from_millis(5200), async {
+            loop {
+                match c.next().await.unwrap() {
+                    Message::PresenceUpdate {..} => {},
+                    other => panic!("background report must be silent: {other:?}"),
+                }
+            }
+        }).await.is_err());
         for (turn, source, expect_audio) in [
             ("hermetic-voice", Source::Voice, true),
             ("hermetic-text", Source::Text, false),
@@ -319,6 +345,20 @@ async fn serve_subprocess_computer_turn_uses_loopback_llm_and_pcm() {
                 },
                 other => panic!("unexpected turn response {other:?}"),
             }
+        }
+        if turn == "hermetic-voice" {
+            // Actual re-entry drains held updates silently; the next Computer
+            // turn must still receive the same report from recent context.
+            conversation::write(&mut c.send, &Message::ForegroundChanged {seq:1,app_bundle_id:"net.minecraft.client".into(),app_name:"Minecraft".into(),executable_name:"java".into(),process_tag:None}).await.unwrap();
+            conversation::write(&mut c.send, &Message::ForegroundChanged {seq:2,app_bundle_id:"com.apple.finder".into(),app_name:"Finder".into(),executable_name:"Finder".into(),process_tag:None}).await.unwrap();
+            loop {
+                match c.next().await.unwrap() {
+                    Message::PresenceUpdate {revision:_, active_app, ..} if active_app == "computer" => break,
+                    Message::PresenceUpdate {..} => {},
+                    other => panic!("re-entry must be silent: {other:?}"),
+                }
+            }
+            assert_eq!(db.query_row("SELECT count(*) FROM presence_holds", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
         }
         if expect_audio {
             assert!(seq_expected >= 3, "PCM must span multiple wire frames");
