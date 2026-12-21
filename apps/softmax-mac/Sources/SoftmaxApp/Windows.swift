@@ -26,6 +26,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .voice: "hotkey"
         case .permissions: "privacy"
         case .connections: "connectedapps"
+        case .plugins: "plugins"
         }
     }
     var controlID: String {
