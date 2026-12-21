@@ -5,8 +5,8 @@ import SoftmaxCore
 /// the follow-up cards listed in docs/design/softmax-mac-plugins.md.
 enum BuiltInPlugins {
     static let descriptors: [PluginDescriptor] = [
-        .init(id: "voice.app-launcher", name: "Voice app launching",
-              summary: "Open apps by voice (coming soon).", kinds: [.voiceCommand]),
+        // `voice.app-launcher` is registered with its implementation by `ShellModel.voiceCommands`.
+        AppLauncherCore(launcher: NoAppLauncher()).descriptor,
         .init(id: "surface.screen-sharing", name: "Screen sharing to remote Macs",
               summary: "Share this Mac's screen with a remote Mac (coming soon).", kinds: [.surface]),
         .init(id: "surface.display", name: "Media and web display",
