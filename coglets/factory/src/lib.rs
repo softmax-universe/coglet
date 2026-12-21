@@ -6,6 +6,7 @@ pub mod catalog;
 pub mod executive;
 pub mod goals;
 pub mod research;
+pub mod spawn;
 pub mod tickets;
 pub use coglet_guest_rust::database::DbHost;
 use coglet_guest_rust::database::{Client, DbError};
@@ -114,6 +115,7 @@ pub fn transact_repository<H: DbHost>(
     if object.object_type.starts_with("factory_ticket")
         || id == "factory-ticket-authority"
         || capability::protected(id, &object.object_type)
+        || spawn::protected(id, &object.object_type)
     {
         return Err(coglet_guest_rust::HostError::InvalidArgument);
     }
@@ -151,11 +153,15 @@ pub fn transact_repository<H: DbHost>(
             Value::Integer((relations.items.len() as u64).into()),
         ),
     ];
+    let kind = payload_text(p, "kind")?;
+    if kind == spawn::OUTBOX_KIND {
+        return Err(coglet_guest_rust::HostError::InvalidArgument);
+    }
     repo.enqueue_outbox(&coglet_types::DatabaseDbEnqueue {
         operation: "enqueue".into(),
         intent_id: payload_text(p, "intent_id")?.into(),
         idempotency_key: payload_text(p, "idempotency_key")?.into(),
-        kind: payload_text(p, "kind")?.into(),
+        kind: kind.into(),
         payload: payload.into_iter().collect(),
         correlation_id: payload_text(p, "correlation_id")?.into(),
     })

@@ -45,6 +45,8 @@ pub mod runtime_entry;
 mod scoped_memory;
 pub mod serve_tail;
 pub mod session_inbox;
+#[cfg(unix)]
+pub mod spawn_provisioner;
 #[cfg(test)]
 mod store_startup_tests;
 pub mod work_router;

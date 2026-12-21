@@ -11,6 +11,8 @@ mod http;
 pub mod patch_only;
 #[cfg(feature = "patch-only")]
 pub mod promotion;
+#[cfg(all(unix, feature = "patch-only"))]
+pub use coglet_hub::spawn_provisioner;
 pub use coglet_worker_control::{
     AuroraWorker, SignedSourceJob, WorkerCandidate, WorkerJob, WorkerStatus,
 };

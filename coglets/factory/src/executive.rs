@@ -339,8 +339,17 @@ pub fn handle<H: Host + DbHost>(
         {
             return Err(bad());
         }
-        if line.len() > MAX_JSON && enclosed.kind != "llm.reply" {
+        let spawn_event = matches!(
+            enclosed.kind.as_str(),
+            "factory.spawn_coglet" | "factory.spawn_code" | "factory.spawn_result"
+        );
+        if (line.len() > MAX_JSON && enclosed.kind != "llm.reply" && !spawn_event)
+            || (spawn_event && line.len() > 28 * 1024)
+        {
             return Err(HostError::ResourceExhausted);
+        }
+        if spawn_event {
+            return super::spawn::handle(context, &enclosed);
         }
         if matches!(
             enclosed.kind.as_str(),

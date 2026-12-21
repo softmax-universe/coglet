@@ -93,7 +93,7 @@ impl Database {
         self.dispatcher_mutation(|conn| {
             let mut stmt = conn
                 .prepare(
-                    "SELECT intent_id,idempotency_key,kind,payload_cbor_hex,correlation_id,state,attempt,version FROM outbox WHERE state IN ('pending','uncertain') ORDER BY intent_id LIMIT ?1",
+                    "SELECT intent_id,idempotency_key,kind,payload_cbor_hex,correlation_id,state,attempt,version FROM outbox WHERE state IN ('pending','uncertain') AND kind != 'factory.spawn_proposal' ORDER BY intent_id LIMIT ?1",
                 )
                 .map_err(sqlite_failure)?;
             let rows = stmt
