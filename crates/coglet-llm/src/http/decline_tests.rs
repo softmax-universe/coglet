@@ -236,6 +236,27 @@ fn other_statuses_and_transport_do_not_start_cooldown() {
 }
 
 #[test]
+fn reasoning_effort_none_only_for_openai_nano_fast_tier() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let input = json!({"prompt": "hi"});
+    let input = input.as_object().unwrap();
+    let body = |api, model: &str| {
+        let mut cfg = config(&listener, api);
+        cfg.model = model.into();
+        request_body(&cfg, input).unwrap()
+    };
+    for model in ["gpt-5.4-nano", "gpt-5.4-nano-2026-03-01", "openai/gpt-5.4-nano"] {
+        assert_eq!(body(Api::OpenAi, model)["reasoning_effort"], "none", "{model}");
+    }
+    for model in ["gpt-5.4", "gpt-5.4-mini", "fixture-model"] {
+        assert!(body(Api::OpenAi, model).get("reasoning_effort").is_none());
+    }
+    for model in ["gpt-5.4-nano", "claude-fixture"] {
+        assert!(body(Api::Anthropic, model).get("reasoning_effort").is_none());
+    }
+}
+
+#[test]
 fn cooldown_is_per_instance_only() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let mut first = HttpProvider::new(config(&listener, Api::OpenAi), |_: &str| {
