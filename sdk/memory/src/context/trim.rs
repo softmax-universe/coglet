@@ -36,6 +36,9 @@ pub struct TrimEntry {
     pub output_bytes: u64,
     pub seq: u64,
     pub pinned: bool,
+    /// Ids of the results this output lists (search/list tools). Empty means
+    /// the entry is never folded and never a fold survivor.
+    pub result_ids: Vec<u64>,
     /// Set by [`TrimOutcome::apply`]: the entry is already a stub. Already
     /// trimmed entries are inert: never trimmed again, never a survivor.
     pub trimmed: bool,
