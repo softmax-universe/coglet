@@ -383,11 +383,15 @@ pub fn save_telemetry<S: SkillStore + ?Sized>(
     write_json(store, TELEMETRY_PATH, t, MAX_TELEMETRY_BYTES, "telemetry")
 }
 
-pub(crate) fn load_redirects<S: ReadOnlySkillStore + ?Sized>(store: &mut S) -> Result<Redirects, EngineError> {
+pub(crate) fn load_redirects<S: ReadOnlySkillStore + ?Sized>(
+    store: &mut S,
+) -> Result<Redirects, EngineError> {
     Ok(read_json(store, REDIRECTS_PATH, MAX_REDIRECT_BYTES, "redirects")?.unwrap_or_default())
 }
 
-pub(crate) fn load_dep_graph<S: ReadOnlySkillStore + ?Sized>(store: &mut S) -> Result<DepGraph, EngineError> {
+pub(crate) fn load_dep_graph<S: ReadOnlySkillStore + ?Sized>(
+    store: &mut S,
+) -> Result<DepGraph, EngineError> {
     Ok(read_json(store, DEP_GRAPH_PATH, MAX_DEP_GRAPH_BYTES, "dep_graph")?.unwrap_or_default())
 }
 

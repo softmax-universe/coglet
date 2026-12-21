@@ -639,4 +639,3 @@ fn record_outcome_dedupes_rejects_stale_and_walks_health_machine() {
     // stats contain no floats
     assert!(!String::from_utf8_lossy(&s.files["stats/h/skill.json"]).contains('.'));
 }
-

@@ -12,9 +12,7 @@ pub use crate::docs::*;
 use crate::docs::{
     load_dep_graph, load_redirects, ranked_score, read_json, relevance, tokens, write_json,
 };
-use crate::model::{
-    HealthStatus, ModelError, SkillPath, SkillRecord, SkillStats, SkillStatus,
-};
+use crate::model::{HealthStatus, ModelError, SkillPath, SkillRecord, SkillStats, SkillStatus};
 use crate::store::{ReadOnlySkillStore, SkillStore};
 
 // ---------------------------------------------------------------- engine

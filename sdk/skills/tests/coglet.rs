@@ -11,9 +11,9 @@ use coglet_actors::{
 };
 use coglet_skills::engine::{META_PATH, TELEMETRY_PATH};
 use coglet_skills::{
-    ConsolidationReason, MemStore, Outcome, ReadOnlySkillStore, ScopeProfile, SearchRequest, SkillKind, SkillOrigin,
-    SkillPath, SkillRecord, SkillStats, SkillStatus, SkillsCoglet, SkillsConfig, SkillsIn,
-    SkillsOut, StepMeta, Telemetry,
+    ConsolidationReason, MemStore, Outcome, ReadOnlySkillStore, ScopeProfile, SearchRequest,
+    SkillKind, SkillOrigin, SkillPath, SkillRecord, SkillStats, SkillStatus, SkillsCoglet,
+    SkillsConfig, SkillsIn, SkillsOut, StepMeta, Telemetry,
 };
 
 fn rec(path: &str, deps: &[&str]) -> SkillRecord {
