@@ -29,7 +29,7 @@ public enum VoiceCommandPrefilter {
     /// Leading verbs, longest first so "switch to" wins over a bare "switch".
     public static let verbs = ["switch to", "launch", "start", "open", "run"]
     /// Politeness words that may trail or lead a command without changing its meaning.
-    private static let filler: Set<String> = ["please", "now", "up", "the", "app", "application", "for me", "thanks"]
+    private static let filler: Set<String> = ["please", "now", "up", "the", "app", "application", "thanks"]
 
     /// Lowercased alphanumeric words; punctuation and symbols separate words.
     public static func words(_ text: String) -> [String] {
