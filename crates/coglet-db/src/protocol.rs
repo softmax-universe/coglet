@@ -249,7 +249,10 @@ impl Unit<'_> {
         if op == "statement"
             && (field(&value, "params")
                 .and_then(V::as_array)
-                .is_none_or(|p| p.iter().any(|c| matches!(c,V::Text(s) if s.len()>4096)))
+                .is_none_or(|p| {
+                    p.iter()
+                        .any(|c| matches!(c,V::Text(s) if s.len()>MAX_TEXT_BYTES))
+                })
                 || field(&value, "cursor")
                     .and_then(V::as_text)
                     .is_some_and(|s| s.len() > 512 || mode != Mode::Read))

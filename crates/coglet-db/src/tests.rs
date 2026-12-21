@@ -926,7 +926,7 @@ fn whole_encoded_reply_and_utf8_cells_are_bounded() {
     assert!(txn.statement("list", Mode::Read, &[], 64, 256).is_err());
     drop(txn);
     db.connection
-        .execute("UPDATE objects SET value = ?1", ["é".repeat(2049)])
+        .execute("UPDATE objects SET value = ?1", ["é".repeat(32769)])
         .unwrap();
     let mut txn = db
         .begin(

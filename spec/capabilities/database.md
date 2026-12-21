@@ -67,7 +67,7 @@ A duplicate cannot bypass authorization. A previously poisoned unit cannot enque
 `db-statement` has operation=statement, statement (1..64 ASCII catalog identifier),
 mode (read/write), up to 32 positional params, max_rows=1..64, max_bytes=256..65536,
 and optional cursor (1..512 UTF-8 bytes). Cells are null, signed-negative int64,
-uint64 or UTF-8 text up to 4096 encoded bytes; no blobs, floats or implicit JSON
+uint64 or UTF-8 text up to 65536 encoded bytes; no blobs, floats or implicit JSON
 coercion. The host refuses an unrepresentable DB value rather than truncating it.
 The approved catalog binds exact parameter types/count, portable parameterized SQL,
 read/write mode, allowed application tables, column names/types and a total ORDER
