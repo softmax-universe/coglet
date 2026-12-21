@@ -366,6 +366,7 @@ pub struct SkillStats {
     pub failures: u64,
     pub aborts: u64,
     pub consecutive_failures: u32,
+    pub consecutive_successes: u32,
     pub total_score_permille: i64,
     pub weight_ppm: i64,
     pub success_rate_permille: u32,
