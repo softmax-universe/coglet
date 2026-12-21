@@ -545,12 +545,9 @@ fn tombstoned_paths_do_not_emit_spurious_removals_in_tree_delta() {
         .unwrap();
     let mut store = OverlayStore::new(base, upper);
     let c = SkillsCoglet::new(cfg());
+    let step = [ev(2, 20, SkillsIn::DeprecateSkill { path: "git/pr".into() })];
     let fx = c
-        .handle_with_store(
-            &[ev(1, 10, SkillsIn::Summary)],
-            &mut store,
-            StepMeta::from_events::<()>(&[], 1),
-        )
+        .handle_with_store(&step, &mut store, StepMeta::from_events(&step, 2))
         .unwrap();
     for o in &fx.outputs {
         if let SkillsOut::TreeDelta { removed, .. } = o {
