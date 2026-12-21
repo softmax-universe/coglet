@@ -1,0 +1,106 @@
+import AppKit
+import SoftmaxCore
+
+/// NSWorkspace-backed `AppLaunching`. Only resolved, installed `.app` bundles found by
+/// the scan are ever opened; spoken text never becomes a path.
+@MainActor final class WorkspaceAppLauncher: AppLaunching {
+    private let workspace: NSWorkspace
+    private var cache: [InstalledApp] = []
+    private var nextScan: ContinuousClock.Instant?
+
+    private var scanning = false
+
+    /// Warms the cache off the main actor so the first "open X" never stalls the voice turn.
+    init(workspace: NSWorkspace = .shared) {
+        self.workspace = workspace
+        refresh()
+    }
+
+    /// Returns the cached inventory immediately; a stale cache is refreshed in the background
+    /// (the directory enumeration never runs on the main actor). Only a cold first call, before
+    /// the startup warm-up finishes, scans inline so a very early command still resolves.
+    func installedApps() -> [InstalledApp] {
+        if nextScan == nil { apply(Self.scan()) }
+        else if let nextScan, ContinuousClock.now >= nextScan { refresh() }
+        return cache
+    }
+
+    private func apply(_ apps: [InstalledApp]) {
+        cache = apps
+        nextScan = ContinuousClock.now.advanced(by: .seconds(30))
+        scanning = false
+    }
+
+    private func refresh() {
+        guard !scanning else { return }
+        scanning = true
+        Task.detached(priority: .utility) { [weak self] in
+            let apps = Self.scan()
+            await MainActor.run { self?.apply(apps) }
+        }
+    }
+
+    func isRunning(bundleID: String) -> Bool { runningApp(bundleID) != nil }
+
+    func activate(bundleID: String) -> Bool {
+        guard let app = runningApp(bundleID) else { return false }
+        return app.activate()
+    }
+
+    func launch(_ app: InstalledApp) async -> Bool {
+        let url = URL(fileURLWithPath: app.path, isDirectory: true)
+        guard url.pathExtension.lowercased() == "app", Bundle(url: url)?.bundleIdentifier == app.bundleID else { return false }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        do { _ = try await workspace.openApplication(at: url, configuration: configuration); return true }
+        catch { return false }
+    }
+
+    private func runningApp(_ bundleID: String) -> NSRunningApplication? {
+        NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first { !$0.isTerminated }
+    }
+
+    /// Same roots as `MacOSAppDiscovery`; kept separate because discovery returns CBOR for the
+    /// Computer domain while this needs name + path. Softmax itself is never offered.
+    nonisolated static func scan() -> [InstalledApp] {
+        let roots = [URL(fileURLWithPath: "/Applications"), URL(fileURLWithPath: "/System/Applications"),
+                     URL(fileURLWithPath: "/System/Library/CoreServices"),
+                     FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications")]
+        var found: [String: InstalledApp] = [:]
+        for root in roots {
+            guard let contents = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isPackageKey],
+                options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { continue }
+            for case let url as URL in contents.prefix(4096) where url.pathExtension.lowercased() == "app" {
+                guard let bundle = Bundle(url: url), let id = bundle.bundleIdentifier, !id.isEmpty, id.utf8.count <= 256,
+                      !id.hasPrefix("com.softmax.app"), found[id] == nil else { continue }
+                let name = bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
+                    ?? bundle.object(forInfoDictionaryKey: "CFBundleName") as? String
+                    ?? url.deletingPathExtension().lastPathComponent
+                found[id] = InstalledApp(name: String(name.prefix(128)), bundleID: id, path: url.path)
+            }
+        }
+        return found.values.sorted { ($0.name.lowercased(), $0.bundleID) < ($1.name.lowercased(), $1.bundleID) }
+    }
+}
+
+extension ShellModel {
+    func makeVoiceCommandRouter() -> VoiceCommandRouter {
+        let router = VoiceCommandRouter(registry: plugins)
+        router.register(AppLauncherCore(launcher: appLauncher ?? WorkspaceAppLauncher()))
+        return router
+    }
+
+    /// Records a locally handled turn: the user's words plus a short confirmation, shown in the
+    /// conversation like any other turn but never delivered to the hub. Plays the existing cue.
+    func recordLocalTurn(_ text: String, source: ConversationSource, reply: String, succeeded: Bool) {
+        // This is the single owner of the user-text append for locally handled turns, so voice and
+        // typed input both record [user text, reply]. `submitText` consults `localTurnRecorded`.
+        conversationTurns.append(text)
+        conversationTurns.append(reply)
+        localTurnRecorded = true
+        if conversationTurns.count > 100 { conversationTurns.removeFirst(conversationTurns.count - 100) }
+        localReply = reply
+        cues.play(succeeded ? .submit : .error)
+    }
+}
+

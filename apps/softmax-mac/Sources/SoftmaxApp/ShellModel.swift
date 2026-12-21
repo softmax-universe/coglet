@@ -232,6 +232,14 @@ final class ShellModel: ObservableObject {
         for descriptor in BuiltInPlugins.descriptors { registry.register(descriptor) }
         return registry
     }()
+    /// Local intents matched before hub delivery (see `deliverConversation`).
+    /// Test seam: set `appLauncher` before first use to replace the NSWorkspace-backed launcher.
+    var appLauncher: AppLaunching?
+    lazy var voiceCommands: VoiceCommandRouter = makeVoiceCommandRouter()
+    /// Latest local confirmation for a handled voice command (never a hub turn).
+    @Published var localReply: String?
+    /// Set by `recordLocalTurn`; `submitText` skips its own user-text append when true.
+    var localTurnRecorded = false
     /// Typed entry point for other plugins / voice commands: `shell.displaySurfaces.open(...)`.
     /// Enablement follows the `display-surfaces` plugin (default on); disabling closes every surface.
     let displaySurfaces: DisplaySurfaceManager = {
@@ -299,7 +307,7 @@ final class ShellModel: ObservableObject {
         didSet { UserDefaults.standard.set(startSound, forKey: "talkStartSound") }
     }
     let keySource = GlobalTalkKey()
-    private let cues = SoundCues()
+    let cues = SoundCues()
     private let drawingCues = SoundCues()
     private lazy var microphoneCapture = EngineAudioCapture()
     lazy var ptt = PushToTalk(keys: keySource, audio: microphoneCapture)
@@ -315,7 +323,7 @@ final class ShellModel: ObservableObject {
     var onTalkWillStart: (() -> Void)?
     var routePermissions: (() -> Void)?
     var routeConnections: (() -> Void)?
-    @Published private(set) var conversationTurns: [String] = []
+    @Published var conversationTurns: [String] = []
     @Published private(set) var sendingText = false
     @Published private(set) var textSendError: String?
     var routerConnected: Bool { hubConnection?.state == .connected }
@@ -351,6 +359,7 @@ final class ShellModel: ObservableObject {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, canSendText else { return false }
         sendingText = true; textSendError = nil
+        localTurnRecorded = false
         defer { sendingText = false }
         do {
             try await deliverConversation(text, source: .text, generation: runtime.generation)
@@ -360,6 +369,7 @@ final class ShellModel: ObservableObject {
                 : "Message not sent — check Runtime & logs in Settings."
             return false
         }
+        if localTurnRecorded { localTurnRecorded = false; return true }
         conversationTurns.append(text)
         if conversationTurns.count > 100 { conversationTurns.removeFirst() }
         return true
