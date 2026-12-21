@@ -73,22 +73,25 @@ fn capability_list_has_plugin_tools_and_unique_aliases() {
 fn planner_accepts_full_catalog_and_rejects_unknown_or_oversized() {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let full: Vec<Value> = CAPABILITIES.iter().map(|c| tool(c)).collect();
-    let (endpoint, server) = fixture(vec![json!({"role":"assistant","content":"ok"})], |_, req| {
-        let names: Vec<&str> = req["tools"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|t| t["function"]["name"].as_str().unwrap())
-            .collect();
-        assert_eq!(names.len(), 10);
-        assert!(names.contains(&"display_show"));
-        assert!(names.contains(&"screen_share_connect"));
-        let system = req["messages"][0]["content"].as_str().unwrap();
-        assert!(system.contains("display_show"));
-        assert!(system.contains("apps_launch"));
-        assert!(system.contains("screen_share_connect"));
-        assert!(system.contains("Only call tools that are offered"));
-    });
+    let (endpoint, server) = fixture(
+        vec![json!({"role":"assistant","content":"ok"})],
+        |_, req| {
+            let names: Vec<&str> = req["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|t| t["function"]["name"].as_str().unwrap())
+                .collect();
+            assert_eq!(names.len(), 10);
+            assert!(names.contains(&"display_show"));
+            assert!(names.contains(&"screen_share_connect"));
+            let system = req["messages"][0]["content"].as_str().unwrap();
+            assert!(system.contains("display_show"));
+            assert!(system.contains("apps_launch"));
+            assert!(system.contains("screen_share_connect"));
+            assert!(system.contains("Only call tools that are offered"));
+        },
+    );
     let planner = Planner::with_endpoint("fixture".into(), endpoint).unwrap();
     assert_eq!(
         planner
