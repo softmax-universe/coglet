@@ -21,6 +21,10 @@ final class BabybearWindowSizingTests: XCTestCase {
             let button = try XCTUnwrap(panel.contentView as? NSButton)
             let artwork = try XCTUnwrap(button.subviews.first as? BabybearCanvas<BabybearPresence>)
             XCTAssertTrue(artwork.sizingOptions.isEmpty, identifier)
+            artwork.needsUpdateConstraints = true
+            XCTAssertFalse(artwork.needsUpdateConstraints, identifier)
+            artwork.needsUpdateConstraints = false
+            XCTAssertFalse(artwork.needsUpdateConstraints, identifier)
             let frame = panel.frame
             // A rendering update must not feed intrinsic artwork size back into
             // its fixed native window (the macOS 26 windowDidLayout crash).

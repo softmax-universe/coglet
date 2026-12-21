@@ -46,7 +46,10 @@ final class BabybearCanvas<Content: View>: NSHostingView<Content> {
     // This host is a fixed-size drawing child of a native control. SwiftUI's
     // deferred constraint invalidation must not bubble into the owning window;
     // on macOS 26 that can trigger an unbounded window-layout pass cycle.
-    override func setNeedsUpdateConstraints(_ flag: Bool) {}
+    override var needsUpdateConstraints: Bool {
+        get { false }
+        set {}
+    }
 }
 
 struct BabybearPresence: View {
