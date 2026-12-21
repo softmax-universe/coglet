@@ -1,6 +1,8 @@
 // Domain harness: keep each former integration binary in its own namespace.
 #[path = "integration/broker_secrets.rs"]
 mod broker_secrets;
+#[path = "integration/chat_gateway.rs"]
+mod chat_gateway;
 #[path = "integration/delivery.rs"]
 mod delivery;
 #[path = "integration/driver.rs"]

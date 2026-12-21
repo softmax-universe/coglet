@@ -79,7 +79,11 @@ impl StepHost {
         let mut result = 0;
         if let Some(argument) = &argument {
             if (op == "emit" && argument["coglet"] != self.identity)
-                || (op == "llm" && argument["capability"] != "llm.complete")
+                || (op == "llm"
+                    && !matches!(
+                        argument["capability"].as_str(),
+                        Some("llm.complete" | "llm.chat")
+                    ))
                 || (op == "timer"
                     && self
                         .read_context

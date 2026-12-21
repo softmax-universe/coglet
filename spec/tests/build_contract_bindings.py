@@ -38,6 +38,7 @@ TABLE = [
     ('sim.cartpole_state', 'sim.cartpole', 'event', 'sandbox:cartpole-state', None),
     ('sim.cartpole_force', 'sim.cartpole', 'action', 'sandbox:cartpole-force', 'surface:empty-map'),
     ('llm.complete', None, 'gateway', 'abi:llm-request', 'abi:llm-reply'),
+    ('llm.chat', None, 'gateway', 'abi:llm-request', 'abi:llm-reply'),
 ]
 
 
@@ -68,6 +69,9 @@ def vectors():
             if rule is None:
                 continue
             good = copy.deepcopy(values[rule])
+            if op == 'llm.chat' and slot == 'input':
+                good['capability'] = 'llm.chat'
+                good['input'] = {'messages': [{'role': 'user', 'content': 'hello'}]}
             candidates = [('valid', good, True), ('unknown-field', dict(good, unexpected=True), False)]
             if good:
                 bad = copy.deepcopy(good)

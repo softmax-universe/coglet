@@ -375,6 +375,7 @@ fn http_dispatch_attribution_and_decline_redaction_are_real_boundary_behavior() 
         input_micro_per_token: 0,
         output_micro_per_token: 0,
         timeout: Duration::from_secs(5),
+        chat: Default::default(),
     };
     let counts = Arc::new(Counts::default());
     let m = manager(counts.clone(), Default::default(), Default::default());

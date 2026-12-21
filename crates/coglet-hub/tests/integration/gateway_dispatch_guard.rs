@@ -129,6 +129,7 @@ fn dispatch_methods(mode: u8, confirmation: bool) {
                     input_micro_per_token: 1,
                     output_micro_per_token: 2,
                     timeout: Duration::from_secs(3),
+                    chat: Default::default(),
                 },
                 move |_: &str| {
                     if mode == 1 || mode == 3 {
@@ -279,6 +280,7 @@ fn confirmation_authority_requires_receipt_and_read_before_secret_or_http() {
                     input_micro_per_token: 1,
                     output_micro_per_token: 2,
                     timeout: Duration::from_secs(3),
+                    chat: Default::default(),
                 },
                 move |_: &str| {
                     count.fetch_add(1, Ordering::SeqCst);

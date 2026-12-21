@@ -232,6 +232,7 @@ fn dispatch_resolves_rotation_and_canary_only_enters_http_auth() {
             input_micro_per_token: 0,
             output_micro_per_token: 0,
             timeout: Duration::from_secs(2),
+            chat: Default::default(),
         },
         secrets,
     )

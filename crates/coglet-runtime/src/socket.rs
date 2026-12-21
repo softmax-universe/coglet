@@ -959,7 +959,7 @@ mod task_scope_tests {
         let (mut writer, mut peer) = UnixStream::pair().unwrap();
         let mut llm_calls = 0;
         for i in 0..4 {
-            gateway.enqueue_at(Admission { coglet: outbound_tests::C, llm_complete_granted: true }, &json!({"id":format!("{i:032x}"),"correlation_id":"c".repeat(32),"capability":"llm.complete","model":"subscription","input":{"prompt":"offline"}}), 0).unwrap();
+            gateway.enqueue_at(Admission { coglet: outbound_tests::C, llm_complete_granted: true, llm_chat_granted: false }, &json!({"id":format!("{i:032x}"),"correlation_id":"c".repeat(32),"capability":"llm.complete","model":"subscription","input":{"prompt":"offline"}}), 0).unwrap();
             let sent = gateway.dispatch_next(|call| {
                 llm_calls += 1;
                 Ok(Completion { cost: 0, reply: json!({"request_id":call.request["id"],"status":"succeeded","output":{}}) })

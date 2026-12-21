@@ -63,16 +63,28 @@ impl RuntimeAuthority {
     fn local_policy(&self, coglet: &str) -> Result<()> {
         if coglet != self.pins.coglet
             || self.grants["coglet"] != coglet
+            || !self.grants["operations"].as_array().is_some_and(|ops| {
+                ops.iter()
+                    .any(|op| op.as_str().is_some_and(crate::is_llm_capability))
+            })
+        {
+            return Err("permission_denied".into());
+        }
+        Ok(())
+    }
+    fn local_policy_for(&self, coglet: &str, capability: &str) -> Result<()> {
+        if coglet != self.pins.coglet
+            || self.grants["coglet"] != coglet
+            || !crate::is_llm_capability(capability)
             || !self.grants["operations"]
                 .as_array()
-                .is_some_and(|ops| ops.iter().any(|op| op == "llm.complete"))
+                .is_some_and(|ops| ops.iter().any(|op| op == capability))
         {
             return Err("permission_denied".into());
         }
         Ok(())
     }
     fn check_method(&self, coglet: &str, method: &str) -> Result<()> {
-        self.local_policy(coglet)?;
         let hub = self.pins.hub.parse().map_err(|_| "permission_denied")?;
         let device = self.pins.device.parse().map_err(|_| "permission_denied")?;
         let grant = Grant {
@@ -93,11 +105,7 @@ impl RuntimeAuthority {
             |_, recheck| recheck().map(|_| ()),
         )
     }
-    /// Reads current SQL under its writer fence on EVERY call. No lease is cached
-    /// across secret lookup, network wait, receiver append or process restart.
-    /// The fence ends before network I/O: revocation during a sent request cannot
-    /// undo billing, but it fences subsequent sends/cache hits and reply disclosure.
-    pub fn authorize(&self, coglet: &str) -> Result<()> {
+    fn authorize_boundary(&self, coglet: &str) -> Result<()> {
         if self.require_confirmation {
             // Each check acquires its own current writer-fenced SQL snapshot;
             // this is not an authority lease held across transport I/O.
@@ -105,6 +113,18 @@ impl RuntimeAuthority {
             self.check_method(coglet, "hub.receipt")?;
         }
         self.check_method(coglet, "hub.inbox")
+    }
+    /// Reads current SQL under its writer fence on EVERY call. No lease is cached
+    /// across secret lookup, network wait, receiver append or process restart.
+    /// Enforces `llm.complete` policy so legacy callers never accept `llm.chat`-only grants.
+    pub fn authorize(&self, coglet: &str) -> Result<()> {
+        self.local_policy_for(coglet, "llm.complete")?;
+        self.authorize_boundary(coglet)
+    }
+    /// Exact per-capability authorization (`llm.complete` or `llm.chat`, ADR-0055).
+    pub fn authorize_capability(&self, coglet: &str, capability: &str) -> Result<()> {
+        self.local_policy_for(coglet, capability)?;
+        self.authorize_boundary(coglet)
     }
     pub fn receiver<R: Receiver>(&self, inner: R) -> AuthorizedReceiver<R> {
         AuthorizedReceiver {
@@ -155,6 +175,13 @@ impl RuntimeAuthority {
     }
 }
 
+fn call_capability(call: &Call) -> &str {
+    match call.request.get("capability") {
+        None => "llm.complete",
+        Some(v) => v.as_str().unwrap_or(""),
+    }
+}
+
 pub struct AuthorizedLeasedPool<'a, C, S, K, T> {
     authority: RuntimeAuthority,
     inner: HostProvider<'a, C, S, K, T>,
@@ -183,9 +210,10 @@ impl<C: LeaseController, S: SecretStore + Send, K: Clock, T: InferenceTransport>
             return Err("unsupported pool route".into());
         }
         let authority = &self.authority;
+        let cap = call_capability(call);
         let mut fence = || {
             guard()?;
-            authority.authorize(&call.coglet)
+            authority.authorize_capability(&call.coglet, cap)
         };
         fence().map_err(|_| "permission_denied".to_owned())?;
         self.inner.complete_checked(call, fence)
@@ -215,18 +243,27 @@ pub struct AuthorizedReceiver<R> {
 }
 impl<R: Receiver> Receiver for AuthorizedReceiver<R> {
     fn authorize(&mut self, coglet: &str) -> Result<()> {
-        self.authority.authorize(coglet)?;
+        self.authority
+            .authorize_capability(coglet, "llm.complete")?;
         self.inner.authorize(coglet)
     }
+    fn authorize_capability(&mut self, coglet: &str, capability: &str) -> Result<()> {
+        self.authority.authorize_capability(coglet, capability)?;
+        self.inner.authorize_capability(coglet, capability)
+    }
     fn deliver(&mut self, message: &Value) -> Result<()> {
-        self.authority.authorize(&self.authority.pins.coglet)?;
+        self.authority.local_policy(&self.authority.pins.coglet)?;
+        self.authority
+            .authorize_boundary(&self.authority.pins.coglet)?;
         if message["sender"] != self.authority.pins.scope.actor {
             return Err("permission_denied".into());
         }
         self.inner.deliver(message)
     }
     fn inbox_line(&mut self, id: &str) -> Result<Option<Vec<u8>>> {
-        self.authority.authorize(&self.authority.pins.coglet)?;
+        self.authority.local_policy(&self.authority.pins.coglet)?;
+        self.authority
+            .authorize_boundary(&self.authority.pins.coglet)?;
         self.authority
             .check_method(&self.authority.pins.coglet, "manage.read")?;
         self.inner.inbox_line(id)
@@ -259,9 +296,10 @@ impl<S: SecretStore> AuthorizedPool<S> {
             return Err("unsupported pool route".into());
         }
         let authority = &self.authority;
+        let cap = call_capability(call);
         self.inner.complete_checked(call, || {
             guard()?;
-            authority.authorize(&call.coglet)
+            authority.authorize_capability(&call.coglet, cap)
         })
     }
 }

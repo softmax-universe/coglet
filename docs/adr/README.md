@@ -60,6 +60,7 @@ and the other ADR status decisions remain separate.
 | 0052 | [Opt-in WorkRouter intent catalog registration](0052-extensible-work-intent-catalogs.md) | Accepted and shipped; exact per-link configuration, no implicit grants |
 | 0053 | [Original Work administrative retirement](0053-work-retired-unknown.md) | Proposed; no production recovery until complete reviewed implementation |
 | 0054 | [Dynamic coglet provisioning (`hub.provision`, Router 2.3)](0054-dynamic-coglet-provisioning.md) | Proposed; opt-in live hub+runtime provisioning behind operator ceilings |
+| 0055 | [Built-in `llm.chat` gateway capability](0055-llm-chat-gateway.md) | Proposed; multi-turn history, tools, caching, thinking, and `/data/` media refs |
 | 0056 | [Pair the browser extension automatically](0056-automatic-browser-pairing.md) | Proposed; amends ADR-0049's opt-in for Native Messaging only |
 | 0057 | [Chrome tools for the paired router](0057-chrome-tools-for-the-paired-router.md) | Accepted; the paired local router asks, the Mac app's browser bridge enforces the site list and Stop |
 

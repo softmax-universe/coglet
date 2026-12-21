@@ -247,6 +247,7 @@ COGLET_POOL_LLM_TOKEN="$left$right" exec "$@"
                 } else {
                     Duration::from_secs(2)
                 },
+                chat: Default::default(),
             },
             store,
         )
@@ -260,6 +261,7 @@ COGLET_POOL_LLM_TOKEN="$left$right" exec "$@"
                 Admission {
                     coglet: &coglet,
                     llm_complete_granted: true,
+                    llm_chat_granted: false,
                 },
                 &request,
             )

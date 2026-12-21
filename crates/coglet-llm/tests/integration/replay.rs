@@ -54,6 +54,7 @@ fn recorded_call_replays_same_runtime_state_hash_without_provider() {
         Admission {
             coglet: c,
             llm_complete_granted: true,
+            llm_chat_granted: false,
         },
         request,
     )

@@ -495,6 +495,7 @@ fn async_request_uses_recorded_mock_gateway_reply() {
             Admission {
                 coglet: "coglet:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
                 llm_complete_granted: true,
+                llm_chat_granted: false,
             },
             &json_request,
             1,

@@ -12,6 +12,7 @@ use std::{collections::BTreeMap, path::Path};
 pub mod adapter_switch;
 #[cfg(unix)]
 pub mod broker_secrets;
+pub mod chat;
 pub mod computer;
 pub mod decide;
 pub mod delivery;
@@ -113,10 +114,25 @@ pub struct Route {
     pub ceiling: i64,
 }
 
+/// Return true iff `capability` is a built-in ABI `llm` capability (ADR-0055).
+pub fn is_llm_capability(capability: &str) -> bool {
+    matches!(capability, "llm.complete" | "llm.chat")
+}
+
 /// Adapter-authenticated context. Construction is the embedding host's trust boundary.
 pub struct Admission<'a> {
     pub coglet: &'a str,
     pub llm_complete_granted: bool,
+    pub llm_chat_granted: bool,
+}
+impl<'a> Admission<'a> {
+    pub fn allows(&self, capability: &str) -> bool {
+        match capability {
+            "llm.complete" => self.llm_complete_granted,
+            "llm.chat" => self.llm_chat_granted,
+            _ => false,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -196,7 +212,10 @@ impl Gateway {
     ) -> Result<()> {
         let coglet = coglet.into();
         encode_typed("coglet-id", &coglet)?;
-        if !scope.envelope().scopes.contains("llm.complete") || max_call_tokens == 0 {
+        if !(scope.envelope().scopes.contains("llm.complete")
+            || scope.envelope().scopes.contains("llm.chat"))
+            || max_call_tokens == 0
+        {
             return Err("invalid task scope attachment".into());
         }
         scope
@@ -256,7 +275,8 @@ impl Gateway {
         let now = i64::try_from(now_ms).map_err(|_| "clock overflow")?;
         let raw = encode_json("llm-request", request)?;
         encode_typed("coglet-id", &auth.coglet)?;
-        if !auth.llm_complete_granted || request["capability"] != "llm.complete" {
+        let cap = request["capability"].as_str().unwrap_or("");
+        if !auth.allows(cap) {
             return Err("permission_denied".into());
         }
         let route = self
@@ -419,8 +439,11 @@ impl Gateway {
             completion
         } else {
             if let Some((scope, tokens)) = self.task_scopes.get(&coglet) {
+                let cap = call.request["capability"]
+                    .as_str()
+                    .unwrap_or("llm.complete");
                 scope
-                    .admit_outbound("llm.complete", *tokens)
+                    .admit_outbound(cap, *tokens)
                     .map_err(|e| format!("task scope: {e:?}"))?;
             }
             select(&call)?

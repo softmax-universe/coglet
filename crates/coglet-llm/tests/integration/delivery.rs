@@ -70,6 +70,7 @@ fn delivery_is_the_recorded_runtime_line_and_retry_is_byte_identical() {
         Admission {
             coglet: &c,
             llm_complete_granted: true,
+            llm_chat_granted: false,
         },
         &request(1),
     )

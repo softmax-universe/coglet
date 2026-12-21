@@ -1627,5 +1627,126 @@
       "utterance": "11111111111111111111111111111111",
       "position_ms": 0
     }
+  },
+  {
+    "name": "llm.chat-input-valid",
+    "operation": "llm.chat",
+    "slot": "input",
+    "valid": true,
+    "value": {
+      "id": "44444444444444444444444444444444",
+      "correlation_id": "44444444444444444444444444444444",
+      "capability": "llm.chat",
+      "model": "small",
+      "input": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "hello"
+          }
+        ]
+      }
+    },
+    "cbor_hex": "a56269647820343434343434343434343434343434343434343434343434343434343434343465696e707574a1686d6573736167657381a264726f6c65647573657267636f6e74656e746568656c6c6f656d6f64656c65736d616c6c6a6361706162696c697479686c6c6d2e636861746e636f7272656c6174696f6e5f696478203434343434343434343434343434343434343434343434343434343434343434"
+  },
+  {
+    "name": "llm.chat-input-unknown-field",
+    "operation": "llm.chat",
+    "slot": "input",
+    "valid": false,
+    "value": {
+      "id": "44444444444444444444444444444444",
+      "correlation_id": "44444444444444444444444444444444",
+      "capability": "llm.chat",
+      "model": "small",
+      "input": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "hello"
+          }
+        ]
+      },
+      "unexpected": true
+    }
+  },
+  {
+    "name": "llm.chat-input-missing-field",
+    "operation": "llm.chat",
+    "slot": "input",
+    "valid": false,
+    "value": {
+      "correlation_id": "44444444444444444444444444444444",
+      "capability": "llm.chat",
+      "model": "small",
+      "input": {
+        "messages": [
+          {
+            "role": "user",
+            "content": "hello"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "llm.chat-input-wrong-operation",
+    "operation": "llm.chat",
+    "slot": "input",
+    "valid": false,
+    "value": {
+      "utterance": "11111111111111111111111111111111",
+      "position_ms": 0
+    }
+  },
+  {
+    "name": "llm.chat-output-valid",
+    "operation": "llm.chat",
+    "slot": "output",
+    "valid": true,
+    "value": {
+      "request_id": "44444444444444444444444444444444",
+      "status": "succeeded",
+      "output": {
+        "text": "hello"
+      }
+    },
+    "cbor_hex": "a3666f7574707574a164746578746568656c6c6f66737461747573697375636365656465646a726571756573745f696478203434343434343434343434343434343434343434343434343434343434343434"
+  },
+  {
+    "name": "llm.chat-output-unknown-field",
+    "operation": "llm.chat",
+    "slot": "output",
+    "valid": false,
+    "value": {
+      "request_id": "44444444444444444444444444444444",
+      "status": "succeeded",
+      "output": {
+        "text": "hello"
+      },
+      "unexpected": true
+    }
+  },
+  {
+    "name": "llm.chat-output-missing-field",
+    "operation": "llm.chat",
+    "slot": "output",
+    "valid": false,
+    "value": {
+      "status": "succeeded",
+      "output": {
+        "text": "hello"
+      }
+    }
+  },
+  {
+    "name": "llm.chat-output-wrong-operation",
+    "operation": "llm.chat",
+    "slot": "output",
+    "valid": false,
+    "value": {
+      "utterance": "11111111111111111111111111111111",
+      "position_ms": 0
+    }
   }
 ]

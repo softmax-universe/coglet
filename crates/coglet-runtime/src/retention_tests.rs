@@ -324,6 +324,7 @@ fn secret_store_values_absent_from_retained_artifacts() {
                 input_micro_per_token: 1,
                 output_micro_per_token: 2,
                 timeout: Duration::from_millis(150),
+                chat: Default::default(),
             },
             store,
         )
