@@ -15,7 +15,7 @@ final class ComputerDomainBridge: @unchecked Sendable {
     private let handler: Handler
     private let registrationTimeout: TimeInterval
     /// Extra catalog entries (enabled plugin tools), read at every registration. Not part of the frozen surface catalog.
-    private let pluginCatalog: @Sendable () -> [[String: Any]]
+    private let pluginCatalog: @Sendable () -> Payloads
     private var registeredPluginTools: [String] = []
     @MainActor var onRegistrationChanged: (@MainActor @Sendable (Bool) -> Void)?
     init(registrationTimeout: TimeInterval = 2,
