@@ -541,7 +541,7 @@ fn tombstoned_paths_do_not_emit_spurious_removals_in_tree_delta() {
     step_store(&SkillsCoglet::new(cfg()), &mut base, &[ev(1, 10, put_msg("git/pr"))]);
     let mut upper = MemStore::new();
     upper
-        .put("stats/ghost.json", coglet_skills::TOMBSTONE_BYTES)
+        .put("index/categories/git.json", coglet_skills::TOMBSTONE_BYTES)
         .unwrap();
     let mut store = OverlayStore::new(base, upper);
     let c = SkillsCoglet::new(cfg());
