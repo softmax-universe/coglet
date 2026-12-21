@@ -345,6 +345,7 @@ final class ShellModel: ObservableObject {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, canSendText else { return false }
         sendingText = true; textSendError = nil
+        localTurnRecorded = false
         defer { sendingText = false }
         do {
             try await deliverConversation(text, source: .text, generation: runtime.generation)
