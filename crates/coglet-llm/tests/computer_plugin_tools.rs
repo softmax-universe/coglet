@@ -145,10 +145,15 @@ fn model_calls_display_show_and_result_is_relayed() {
     let planner = Planner::with_endpoint("fixture".into(), endpoint).unwrap();
     let mut seen = Vec::new();
     let reply = planner
-        .run("k", "play the trailer", &[tool("display.show")], |cap, args| {
-            seen.push((cap.to_owned(), args));
-            Ok(json!({"id":"surface-1","kind":"movie","url":"https://example.com/trailer.mp4"}))
-        })
+        .run(
+            "k",
+            "play the trailer",
+            &[tool("display.show")],
+            |cap, args| {
+                seen.push((cap.to_owned(), args));
+                Ok(json!({"id":"surface-1","kind":"movie","url":"https://example.com/trailer.mp4"}))
+            },
+        )
         .unwrap();
     assert_eq!(reply, "Playing the trailer.");
     assert_eq!(seen.len(), 1);
