@@ -11,9 +11,12 @@ final class SettingsPolicyTests: XCTestCase {
     func testClosedSettingsRoutesAndAliases() {
         let aliases: [(SettingsTab, [String])] = [
             (.general, ["general", "updates"]), (.voice, ["hotkey", "audio"]),
-            (.permissions, ["privacy"]), (.connections, ["hub", "coglets", "connectedapps"])]
-        XCTAssertEqual(SettingsTab.allCases.count, 4)
-        XCTAssertEqual(Set(SettingsTab.allCases.map(\.controlID)).count, 4)
+            (.permissions, ["privacy"]), (.connections, ["hub", "coglets", "connectedapps"]),
+            (.plugins, ["plugins"])]
+        XCTAssertEqual(SettingsTab.allCases.count, 5)
+        XCTAssertEqual(Set(SettingsTab.allCases.map(\.controlID)).count, 5)
+        XCTAssertEqual(SettingsTab.plugins.rawValue, "Plugins")
+        XCTAssertEqual(SettingsTab.plugins.symbol, "puzzlepiece.extension")
         for (tab, routes) in aliases {
             XCTAssertEqual(SettingsTab(route: tab.route), tab)
             for route in routes { XCTAssertEqual(SettingsTab(route: route), tab) }
