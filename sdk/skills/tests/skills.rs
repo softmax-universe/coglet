@@ -510,7 +510,7 @@ fn coglet_holds_zero_heap_state_and_meta_lives_in_the_store() {
     // A second, freshly built coglet sees the same persistent state (nothing lives on the value).
     let c2 = SkillsCoglet::new(cfg());
     let fx = step_store(&c2, &mut s, &[ev(2, 2_000, SkillsIn::NotifyCorpusUpdated { rev: "rev1".into(), source_changed: true })]);
-    assert!(fx.outputs.is_empty(), "unchanged rev is a no-op");
+    assert!(domain_outputs(&fx).is_empty(), "unchanged rev is a no-op");
     let fx = step_store(&c2, &mut s, &[ev(3, 3_000, SkillsIn::NotifyCorpusUpdated { rev: "rev2".into(), source_changed: true })]);
     assert!(matches!(&fx.outputs[0], SkillsOut::Synced { rev } if rev == "rev2"));
 }
