@@ -97,6 +97,15 @@ struct WebSurfaceView: NSViewRepresentable {
 
     func updateNSView(_ view: WKWebView, context: Context) {}
 
+    /// Narrowest grant: the file itself when it lies outside the Softmax surfaces folder (user-picked
+    /// files); inside the surfaces folder the page's own directory, so bundled assets keep working.
+    static func readAccessScope(for url: URL, surfacesFolder: URL = DisplayURLPolicy.defaultSurfacesFolder()) -> URL {
+        let parent = url.deletingLastPathComponent()
+        let resolved = url.standardizedFileURL.resolvingSymlinksInPath().pathComponents
+        let root = surfacesFolder.standardizedFileURL.resolvingSymlinksInPath().pathComponents
+        return resolved.count > root.count && Array(resolved.prefix(root.count)) == root ? parent : url
+    }
+
     static func dismantleNSView(_ view: WKWebView, coordinator: WebSurfaceCoordinator) {
         view.stopLoading()
         view.navigationDelegate = nil
