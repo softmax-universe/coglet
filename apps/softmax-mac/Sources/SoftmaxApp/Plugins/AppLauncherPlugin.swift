@@ -1,0 +1,70 @@
+import AppKit
+import SoftmaxCore
+
+/// NSWorkspace-backed `AppLaunching`. Only resolved, installed `.app` bundles found by
+/// the scan are ever opened; spoken text never becomes a path.
+@MainActor final class WorkspaceAppLauncher: AppLaunching {
+    private let workspace: NSWorkspace
+    private var cache: [InstalledApp] = []
+    private var nextScan: ContinuousClock.Instant?
+
+    init(workspace: NSWorkspace = .shared) { self.workspace = workspace }
+
+    func installedApps() -> [InstalledApp] {
+        let now = ContinuousClock.now
+        if let nextScan, now < nextScan { return cache }
+        cache = Self.scan()
+        nextScan = now.advanced(by: .seconds(30))
+        return cache
+    }
+
+    func isRunning(bundleID: String) -> Bool { runningApp(bundleID) != nil }
+
+    func activate(bundleID: String) -> Bool {
+        guard let app = runningApp(bundleID) else { return false }
+        return app.activate()
+    }
+
+    func launch(_ app: InstalledApp) async -> Bool {
+        let url = URL(fileURLWithPath: app.path, isDirectory: true)
+        guard url.pathExtension.lowercased() == "app", Bundle(url: url)?.bundleIdentifier == app.bundleID else { return false }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        do { _ = try await workspace.openApplication(at: url, configuration: configuration); return true }
+        catch { return false }
+    }
+
+    private func runningApp(_ bundleID: String) -> NSRunningApplication? {
+        NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first { !$0.isTerminated }
+    }
+
+    /// Same roots as `MacOSAppDiscovery`; kept separate because discovery returns CBOR for the
+    /// Computer domain while this needs name + path. Softmax itself is never offered.
+    static func scan() -> [InstalledApp] {
+        let roots = [URL(fileURLWithPath: "/Applications"), URL(fileURLWithPath: "/System/Applications"),
+                     URL(fileURLWithPath: "/System/Library/CoreServices"),
+                     FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications")]
+        var found: [String: InstalledApp] = [:]
+        for root in roots {
+            guard let contents = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isPackageKey],
+                options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { continue }
+            for case let url as URL in contents.prefix(4096) where url.pathExtension.lowercased() == "app" {
+                guard let bundle = Bundle(url: url), let id = bundle.bundleIdentifier, !id.isEmpty, id.utf8.count <= 256,
+                      !id.hasPrefix("com.softmax.app"), found[id] == nil else { continue }
+                let name = bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
+                    ?? bundle.object(forInfoDictionaryKey: "CFBundleName") as? String
+                    ?? url.deletingPathExtension().lastPathComponent
+                found[id] = InstalledApp(name: String(name.prefix(128)), bundleID: id, path: url.path)
+            }
+        }
+        return found.values.sorted { ($0.name.lowercased(), $0.bundleID) < ($1.name.lowercased(), $1.bundleID) }
+    }
+}
+
+extension ShellModel {
+    /// Local reply for a handled voice command: a confirmation line in the conversation and a cue.
+    func showVoiceCommand(_ text: String, handled: VoiceCommandHandled) {
+        recordLocalConversationTurn(text)
+        localReply = handled.result.reply
+    }
+}
