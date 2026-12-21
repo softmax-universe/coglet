@@ -15,7 +15,7 @@ import Foundation
 /// Voice command plugin `app-launcher`: "run Minecraft", "open Safari", "launch Xcode".
 /// Deterministic and conservative; anything it does not recognise goes to the hub.
 @MainActor public final class AppLauncherCore: VoiceCommandPlugin {
-    public static let pluginID = "voice.app-launcher"
+    public nonisolated static let pluginID = "voice.app-launcher"
     public nonisolated static let descriptor = PluginDescriptor(
         id: AppLauncherCore.pluginID, name: "Voice app launching",
         summary: "Say \"open Safari\" or \"run Minecraft\" to launch an installed app on this Mac.",
