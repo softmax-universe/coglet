@@ -254,7 +254,6 @@ final class ShellModel: ObservableObject {
         plugins.register(displaySurfacesPlugin)
         displaySurfaces.setEnabled(plugins.isEnabled(DisplaySurfaceManager.pluginID))
     }
->>>>>>> 67969d3cf76a61d5473f83cd5e088f979f601f72
     private var pluginsSubscription: AnyCancellable?
 
     func configureExternalAdapters() {
