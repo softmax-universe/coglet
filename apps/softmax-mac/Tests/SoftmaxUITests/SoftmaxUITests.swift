@@ -1324,7 +1324,7 @@ final class SoftmaxUITests: XCTestCase {
         onboarding.buttons["Open Settings…"].click()
         let settings = app.windows["Softmax Settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
-        for tab in ["general", "voice", "permissions", "connections"] {
+        for tab in ["general", "voice", "permissions", "connections", "plugins"] {
             XCTAssertTrue(settings.buttons["settings.tab." + tab].exists, "Missing settings tab: \(tab)")
         }
         settings.buttons["General"].click()
