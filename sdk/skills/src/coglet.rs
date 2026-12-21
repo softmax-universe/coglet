@@ -564,10 +564,12 @@ impl SkillsCoglet {
 
         // 2. Duplicate overlap (integer Jaccard over title+description+tags tokens, per category).
         for rs in per_cat.values() {
+            // Token sets are computed once per record, not once per pair.
+            let sets: Vec<BTreeSet<String>> = rs.iter().map(|r| token_set(r)).collect();
             for i in 0..rs.len() {
                 for j in (i + 1)..rs.len() {
-                    let a = token_set(rs[i]);
-                    let b = token_set(rs[j]);
+                    let a = &sets[i];
+                    let b = &sets[j];
                     let inter = a.intersection(&b).count() as u64;
                     let uni = a.union(&b).count() as u64;
                     if uni == 0 {
