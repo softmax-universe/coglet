@@ -60,6 +60,19 @@ private final class RecordingLauncher: AppLaunching {
 }
 
 final class ConversationTests: XCTestCase {
+    func testComputerBridgePluginCatalogUsesCoreAllowlistAndKeepsFirstEntry() {
+        let tools: [[String: Any]] = [
+            ["name": "unknown.tool"], ["name": 42], [:],
+            ["name": AgentToolName.appsLaunch, "description": "first"],
+            ["name": AgentToolName.appsLaunch, "description": "duplicate"]
+        ] + AgentToolName.all.filter { $0 != AgentToolName.appsLaunch }.map { ["name": $0] }
+        let admitted = ComputerDomainBridge.admissiblePluginTools(tools)
+        XCTAssertEqual(admitted.compactMap { $0["name"] as? String },
+                       [AgentToolName.appsLaunch] + AgentToolName.all.filter { $0 != AgentToolName.appsLaunch })
+        XCTAssertEqual(admitted.first?["description"] as? String, "first")
+        XCTAssertTrue(ComputerDomainBridge.admissiblePluginTools([]).isEmpty)
+    }
+
     @MainActor
     func testVoiceCommandSkipsHubDeliveryAndMissIsUnchanged() async throws {
         let link = ConversationTestLink()
