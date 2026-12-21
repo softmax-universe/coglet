@@ -232,6 +232,23 @@ final class ShellModel: ObservableObject {
         for descriptor in BuiltInPlugins.descriptors { registry.register(descriptor) }
         return registry
     }()
+    /// Local intents matched before hub delivery (see `deliverConversation`).
+    lazy var voiceCommands: VoiceCommandRouter = {
+        let router = VoiceCommandRouter(registry: plugins)
+        router.register(AppLauncherCore(launcher: appLauncher ?? WorkspaceAppLauncher()))
+        return router
+    }()
+    /// Test seam: replaces the NSWorkspace-backed launcher before `voiceCommands` is first used.
+    var appLauncher: AppLaunching?
+    /// Latest local confirmation for a handled voice command (never a hub turn).
+    @Published private(set) var localReply: String?
+    /// Records a locally handled turn: user text plus a short confirmation, with a cue.
+    func recordLocalTurn(_ text: String, reply: String, succeeded: Bool) {
+        conversationTurns.append(text); conversationTurns.append(reply)
+        if conversationTurns.count > 100 { conversationTurns.removeFirst(conversationTurns.count - 100) }
+        localReply = reply
+        if startSound { cues.play(succeeded ? .submit : .error) }
+    }
     private var pluginsSubscription: AnyCancellable?
 
     func configureExternalAdapters() {
