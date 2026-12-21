@@ -40,7 +40,10 @@ extension FaceAudioKit: CapturePCMSource {}
 
     #if os(macOS)
     public convenience init() {
-        self.init(source: FaceAudioKit(configuration: .init(echoCancellation: true)))
+        // Push-to-talk is half-duplex (playback is stopped before capture), so
+        // skip VoiceProcessingIO and the output graph: their cold start clips
+        // the first ~800 ms of speech.
+        self.init(source: FaceAudioKit(configuration: .init(echoCancellation: false, captureOnly: true)))
     }
     #endif
     init(source: any CapturePCMSource, automaticPolling: Bool = true,
