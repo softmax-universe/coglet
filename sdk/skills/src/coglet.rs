@@ -553,7 +553,7 @@ impl SkillsCoglet {
         for (cat, rs) in &per_cat {
             if rs.len() > cfg.category_bloat_threshold {
                 let key = format!("bloat:{cat}");
-                if m.reported.insert(key) {
+                if m.mark_reported(&key) {
                     fx.outputs.push(SkillsOut::ConsolidationProposed {
                         reason: ConsolidationReason::CategoryBloat,
                         paths: rs.iter().map(|r| r.canonical_path.clone()).collect(),
