@@ -18,7 +18,7 @@ import SwiftUI
         let root: AnyView
         switch content {
         case .image(let url):
-            root = AnyView(ImageSurfaceView(url: url)); player = nil
+            root = AnyView(ImageSurfaceView(url: url, policy: policy)); player = nil
         case .movie(let url):
             let session = MoviePlayerSession(url: url)
             root = AnyView(MovieSurfaceView(session: session)); player = session
