@@ -276,3 +276,108 @@ fn stub_never_grows_small_entries() {
     assert!(o.trimmed_ids.is_empty());
     assert_eq!(o.bytes_after, o.bytes_before);
 }
+
+#[test]
+fn fold_superset_collapses_older_search_output() {
+    let t = search_trace();
+    assert!(t.len() >= 10);
+    let o = trim_conservative(&t, &fold_cfg(3));
+    assert!(o.bytes_after < o.bytes_before);
+    assert_eq!(o.trimmed_ids, vec![1, 5]);
+    for (idx, by) in [(0usize, 9u64), (4, 9)] {
+        assert_eq!(
+            o.rendered[idx],
+            Rendered::Stub {
+                reason: TrimReason::Folded,
+                by
+            }
+        );
+    }
+    assert_eq!(stub_line(&o.rendered[0]), "[trimmed folded into #9]");
+    assert_eq!(o.rendered.len(), t.len());
+    assert_eq!(o.bytes_before - o.bytes_after, (900 - 23) + (1200 - 23));
+}
+
+#[test]
+fn fold_skips_partial_overlap() {
+    let t = search_trace();
+    let o = trim_conservative(&t, &fold_cfg(3));
+    // #3 {7,8,9} partially overlaps #5 and #9 but is a subset of neither.
+    assert_eq!(o.rendered[2], Rendered::Kept);
+    // Pure partial-overlap trace: nothing folds.
+    let t = vec![
+        s(1, "search", "s1", 900, &[1, 2, 3]),
+        s(2, "search", "s2", 900, &[3, 4, 5]),
+        e(3, "read", "a", "o", 100),
+    ];
+    let o = trim_conservative(&t, &fold_cfg(1));
+    assert!(o.trimmed_ids.is_empty());
+}
+
+#[test]
+fn fold_respects_tools_recent_pinned_and_prefix() {
+    let t = search_trace();
+    let o = trim_conservative(&t, &fold_cfg(3));
+    // other tool (#4 list {1,2}, #8 list superset), empty ids (#7), recent (#11).
+    for idx in [3usize, 6, 7, 10] {
+        assert_eq!(o.rendered[idx], Rendered::Kept, "entry {}", idx + 1);
+    }
+    // keep_recent covering #9 protects it from folding but it stays a survivor.
+    let o = trim_conservative(&t, &fold_cfg(4));
+    assert_eq!(o.rendered[8], Rendered::Kept);
+    assert_eq!(o.trimmed_ids, vec![1, 5]);
+    // pinned
+    let mut p = search_trace();
+    p[0].pinned = true;
+    let o = trim_conservative(&p, &fold_cfg(3));
+    assert_eq!(o.rendered[0], Rendered::Kept);
+    assert_eq!(o.trimmed_ids, vec![5]);
+    // warm prefix: entries 1 (0) and 2 (900) start before 1000.
+    let o = trim_conservative_after(1000, &t, &fold_cfg(3));
+    assert_eq!(o.rendered[0], Rendered::Kept);
+    assert_eq!(o.trimmed_ids, vec![5]);
+    // a newer superset inside the protected recent window still folds older ones.
+    let r = vec![
+        s(1, "search", "s1", 900, &[1, 2]),
+        e(2, "read", "a", "o", 100),
+        s(3, "search", "s3", 900, &[1, 2, 3]),
+    ];
+    let o = trim_conservative(&r, &fold_cfg(2));
+    assert_eq!(o.trimmed_ids, vec![1]);
+    assert_eq!(o.rendered[2], Rendered::Kept);
+}
+
+#[test]
+fn fold_idempotent_and_replay_equal() {
+    let t = search_trace();
+    let o1 = trim_conservative(&t, &fold_cfg(3));
+    let o2 = trim_conservative(&t.clone(), &fold_cfg(3));
+    assert_eq!(o1, o2);
+    assert_eq!(state_hash(&t, &o1), state_hash(&t, &o2));
+    assert_eq!(state_hash(&t, &o1).len(), 64);
+    let applied = o1.apply(&t);
+    let again = trim_conservative(&applied, &fold_cfg(3));
+    assert!(again.trimmed_ids.is_empty());
+    assert_eq!(again.bytes_before, o1.bytes_after);
+    assert_eq!(again.apply(&applied), applied);
+}
+
+#[test]
+fn empty_fold_tools_matches_legacy_outcome() {
+    // With folding off, result_ids are ignored entirely.
+    let plain = trace();
+    let mut with_ids = trace();
+    for (i, x) in with_ids.iter_mut().enumerate() {
+        x.result_ids = vec![1, 2, i as u64];
+    }
+    let a = trim_conservative(&plain, &cfg());
+    let b = trim_conservative(&with_ids, &cfg());
+    assert_eq!(a, b);
+    assert_eq!(a.trimmed_ids, vec![1, 2, 3, 4, 5, 6, 8, 11]);
+    let t = search_trace();
+    let off = trim_conservative(&t, &cfg());
+    assert!(off.trimmed_ids.is_empty());
+    // Folding on with legacy trace (no result ids) is also unchanged.
+    let on = trim_conservative(&plain, &fold_cfg(3));
+    assert_eq!(on.trimmed_ids, a.trimmed_ids);
+}
