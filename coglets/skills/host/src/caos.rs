@@ -281,41 +281,55 @@ impl CaosTreeStore {
     /// Applies one optimizer output to the live tree. Only `SkillsOut::TreeDelta` tagged
     /// `CohortTag::Lkg(_)` mutates the tree; canary deltas and every other output are ignored.
     /// Returns whether the tree was mutated.
-    pub fn apply_opt_output(&mut self, out: &OptOut<SkillsOut>) -> Result<bool, StoreError> {
+    pub fn apply_opt_output<G>(&mut self, out: &OptOut<SkillsOut, G>) -> Result<bool, StoreError> {
         match out {
             OptOut::Domain {
                 variant_tag,
                 out: SkillsOut::TreeDelta { upserted, removed },
-            } => self.apply_lkg_delta(variant_tag.clone(), upserted, removed),
+            } => self.apply_lkg_delta(
+                variant_tag.clone(),
+                &TreeDelta {
+                    upserted: upserted.clone(),
+                    removed: removed.clone(),
+                },
+            ),
             _ => Ok(false),
         }
     }
 
-    /// Applies a `TreeDelta` iff `tag` is `CohortTag::Lkg(_)`; a `CohortTag::Canary(_)` delta is
-    /// isolated (never touches the live tree) and reported as `Ok(false)`. The delta is validated
-    /// in full (every path) before the first write, so a bad path applies nothing.
-    pub fn apply_lkg_delta(
-        &mut self,
-        tag: CohortTag,
-        upserted: &[TreeChange],
-        removed: &[String],
-    ) -> Result<bool, StoreError> {
+    /// Applies `delta` iff `tag` is `CohortTag::Lkg(_)`; a `CohortTag::Canary(_)` delta is isolated
+    /// (never touches the live tree) and reported as `Ok(false)`. The delta is validated in full
+    /// (every path) before the first write, so a bad path applies nothing.
+    pub fn apply_lkg_delta(&mut self, tag: CohortTag, delta: &TreeDelta) -> Result<bool, StoreError> {
         if !matches!(tag, CohortTag::Lkg(_)) {
             return Ok(false);
         }
-        for c in upserted {
+        for c in &delta.upserted {
             check_rel(&c.path)?;
         }
-        for p in removed {
+        for p in &delta.removed {
             check_rel(p)?;
         }
-        for c in upserted {
+        for c in &delta.upserted {
             self.put(&c.path, &c.bytes)?;
         }
-        for p in removed {
+        for p in &delta.removed {
             self.remove(p)?;
         }
-        Ok(!upserted.is_empty() || !removed.is_empty())
+        Ok(!delta.is_empty())
+    }
+}
+
+/// The payload of `SkillsOut::TreeDelta`: net file upserts and removals of one coglet step.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TreeDelta {
+    pub upserted: Vec<TreeChange>,
+    pub removed: Vec<String>,
+}
+
+impl TreeDelta {
+    pub fn is_empty(&self) -> bool {
+        self.upserted.is_empty() && self.removed.is_empty()
     }
 }
 
