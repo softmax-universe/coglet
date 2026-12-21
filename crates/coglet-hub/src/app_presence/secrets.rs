@@ -90,20 +90,130 @@ pub fn resolver(scope: &str, fallback: Option<String>) -> coglet_llm::Result<Sec
         "Softmax Cogent Hub",
     )?;
     let store = Arc::new(Mutex::new(store));
+    let cache = SecretCache::new(CREDENTIAL_TTL);
     // The fd is consumed only once; the resulting private credential can serve
     // both planner and TTS. Neither fallback nor broker value is ever journaled.
+    // A bounded in-memory cache avoids forking `token-broker` per TTS chunk/turn.
     Ok(Arc::new(move |name| {
         if name != "openai" {
             return Err("unknown secret name".into());
         }
-        store
-            .lock()
-            .map_err(|_| "secret resolver unavailable")?
-            .get(name)
-            .or_else(|_| {
-                fallback
-                    .clone()
-                    .ok_or_else(|| "OpenAI credential unavailable".into())
-            })
+        cache.get_or_fetch(Instant::now, || {
+            store
+                .lock()
+                .map_err(|_| "secret resolver unavailable")?
+                .get(name)
+        })
+        .or_else(|_| {
+            fallback
+                .clone()
+                .ok_or_else(|| "OpenAI credential unavailable".into())
+        })
     }))
+}
+
+/// Bounded lifetime of the in-memory broker credential shared by TTS and planner.
+const CREDENTIAL_TTL: Duration = Duration::from_secs(15 * 60);
+
+/// Single-slot credential cache with a refresh gate so concurrent callers share
+/// one broker fetch. Failures are never cached; the value is never logged.
+struct SecretCache {
+    ttl: Duration,
+    refresh_gate: Mutex<()>,
+    cached: Mutex<Option<(Instant, String)>>,
+}
+impl SecretCache {
+    fn new(ttl: Duration) -> Self {
+        Self {
+            ttl,
+            refresh_gate: Mutex::new(()),
+            cached: Mutex::new(None),
+        }
+    }
+    fn get_or_fetch(
+        &self,
+        now: impl Fn() -> Instant,
+        fetch: impl FnOnce() -> coglet_llm::Result<String>,
+    ) -> coglet_llm::Result<String> {
+        let fresh = || {
+            self.cached
+                .lock()
+                .ok()?
+                .as_ref()
+                .filter(|(ts, _)| now().saturating_duration_since(*ts) < self.ttl)
+                .map(|(_, key)| key.clone())
+        };
+        if let Some(key) = fresh() {
+            return Ok(key);
+        }
+        let _refresh = self
+            .refresh_gate
+            .lock()
+            .map_err(|_| "secret resolver unavailable")?;
+        if let Some(key) = fresh() {
+            return Ok(key);
+        }
+        // Drop any expired credential before the refresh; a failed refresh must
+        // not keep serving a stale value.
+        let stale = self.cached.lock().ok().and_then(|mut c| c.take());
+        drop(stale);
+        let key = fetch()?;
+        if let Ok(mut cached) = self.cached.lock() {
+            *cached = Some((now(), key.clone()));
+        }
+        Ok(key)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    #[test]
+    fn repeated_lookups_within_ttl_fetch_once_then_refetch_after_expiry() {
+        let cache = SecretCache::new(Duration::from_secs(60));
+        let start = Instant::now();
+        let calls = Cell::new(0);
+        let fetch = || {
+            calls.set(calls.get() + 1);
+            Ok(format!("key-{}", calls.get()))
+        };
+        assert_eq!(cache.get_or_fetch(|| start, fetch).unwrap(), "key-1");
+        let at = |s| move || start + Duration::from_secs(s);
+        assert_eq!(cache.get_or_fetch(at(30), fetch).unwrap(), "key-1");
+        assert_eq!(cache.get_or_fetch(at(59), fetch).unwrap(), "key-1");
+        assert_eq!(calls.get(), 1);
+        assert_eq!(cache.get_or_fetch(at(60), fetch).unwrap(), "key-2");
+        assert_eq!(cache.get_or_fetch(at(61), fetch).unwrap(), "key-2");
+        assert_eq!(calls.get(), 2);
+    }
+
+    #[test]
+    fn failures_are_not_cached_and_stale_values_are_not_served() {
+        let cache = SecretCache::new(Duration::from_secs(60));
+        let start = Instant::now();
+        assert_eq!(
+            cache.get_or_fetch(|| start, || Ok("key".into())).unwrap(),
+            "key"
+        );
+        let later = || start + Duration::from_secs(120);
+        assert!(cache.get_or_fetch(later, || Err("down".into())).is_err());
+        assert_eq!(
+            cache.get_or_fetch(later, || Ok("new".into())).unwrap(),
+            "new"
+        );
+    }
+
+    #[test]
+    fn resolver_falls_back_on_broker_failure_and_rejects_unknown_names() {
+        // No `token-broker` binary is installed in CI, so every fetch fails.
+        let with_fallback = resolver("user/openai-bb-phone", Some("fallback-key".into())).unwrap();
+        assert_eq!(with_fallback("openai").unwrap(), "fallback-key");
+        assert_eq!(with_fallback("openai").unwrap(), "fallback-key");
+        assert!(with_fallback("other").is_err());
+        let without = resolver("openai.inference", None).unwrap();
+        assert!(without("openai").is_err());
+        assert!(resolver("bogus", None).is_err());
+    }
 }
