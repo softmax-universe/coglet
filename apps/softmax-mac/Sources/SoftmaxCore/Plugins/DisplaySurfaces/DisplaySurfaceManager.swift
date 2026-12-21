@@ -1,0 +1,137 @@
+import Foundation
+
+public typealias SurfaceID = UUID
+
+public struct DisplaySurfaceInfo: Equatable, Sendable, Identifiable {
+    public let id: SurfaceID
+    public let title: String
+    public let content: DisplayContent
+}
+
+public enum DisplaySurfaceError: Error, Equatable, Sendable {
+    case pluginDisabled
+    case rejected(DisplayURLRejection)
+}
+
+/// One open surface window. The AppKit implementation lives in the app target; tests inject a fake.
+@MainActor public protocol DisplaySurfaceWindow: AnyObject {
+    /// Closes the window and releases everything it holds (movie player, web view). Idempotent.
+    func close()
+}
+
+/// Creates windows for validated content. `onClosed` must be called when the *user* closes the window.
+@MainActor public protocol DisplaySurfaceHost: AnyObject {
+    func makeWindow(id: SurfaceID, content: DisplayContent, title: String,
+                    onClosed: @escaping @MainActor (SurfaceID) -> Void) -> any DisplaySurfaceWindow
+}
+
+/// Owns the display-surface windows. At most `maxSurfaces` are open; the oldest is closed first.
+/// `open` is refused while the plugin is disabled and disabling closes every surface.
+@MainActor public final class DisplaySurfaceManager: ObservableObject {
+    public static let pluginID = "display-surfaces"
+    public static let maxSurfaces = 8
+
+    @Published public private(set) var surfaces: [DisplaySurfaceInfo] = []
+    public private(set) var isEnabled: Bool
+    public private(set) var policy: DisplayURLPolicy
+
+    private let host: any DisplaySurfaceHost
+    private var windows: [SurfaceID: any DisplaySurfaceWindow] = [:]
+
+    public init(host: any DisplaySurfaceHost, policy: DisplayURLPolicy = .standard(), isEnabled: Bool = true) {
+        self.host = host
+        self.policy = policy
+        self.isEnabled = isEnabled
+    }
+
+    public func setEnabled(_ enabled: Bool) {
+        guard enabled != isEnabled else { return }
+        isEnabled = enabled
+        if !enabled { closeAll() }
+    }
+
+    /// Grants `file://` access to a folder or file the user picked in an open panel.
+    public func allowUserChosen(_ url: URL) { policy = policy.allowing(userChosen: url) }
+
+    /// Validates `content`, opens a window and returns its id. Evicts the oldest surface beyond the cap.
+    @discardableResult
+    public func open(_ content: DisplayContent, title: String? = nil) throws -> SurfaceID {
+        guard isEnabled else { throw DisplaySurfaceError.pluginDisabled }
+        if case .failure(let rejection) = policy.validate(content.url) { throw DisplaySurfaceError.rejected(rejection) }
+        while surfaces.count >= Self.maxSurfaces, let oldest = surfaces.first { close(oldest.id) }
+        let id = SurfaceID()
+        let resolved = Self.title(title, for: content)
+        windows[id] = host.makeWindow(id: id, content: content, title: resolved) { [weak self] closed in
+            self?.windowClosedByUser(closed)
+        }
+        surfaces.append(DisplaySurfaceInfo(id: id, title: resolved, content: content))
+        return id
+    }
+
+    /// Convenience for typed-string callers (menu item, voice commands): picks image/movie/web by the
+    /// URL's extension unless `kind` is given, validating with the same policy.
+    @discardableResult
+    public func open(urlString: String, kind: String? = nil, title: String? = nil) throws -> SurfaceID {
+        switch policy.validate(urlString) {
+        case .failure(let rejection): throw DisplaySurfaceError.rejected(rejection)
+        case .success(let url): return try open(Self.content(for: url, kind: kind), title: title)
+        }
+    }
+
+    @discardableResult
+    public func close(_ id: SurfaceID) -> Bool {
+        guard let index = surfaces.firstIndex(where: { $0.id == id }) else { return false }
+        surfaces.remove(at: index)
+        windows.removeValue(forKey: id)?.close()
+        return true
+    }
+
+    public func closeAll() {
+        for info in surfaces { close(info.id) }
+    }
+
+    public func list() -> [DisplaySurfaceInfo] { surfaces }
+
+    private func windowClosedByUser(_ id: SurfaceID) {
+        guard let index = surfaces.firstIndex(where: { $0.id == id }) else { return }
+        surfaces.remove(at: index)
+        // The window is already closing; still release its resources (idempotent).
+        windows.removeValue(forKey: id)?.close()
+    }
+
+    static func title(_ title: String?, for content: DisplayContent) -> String {
+        if let title, !title.isEmpty { return title }
+        let url = content.url
+        return url.isFileURL ? url.lastPathComponent : (url.host ?? url.absoluteString)
+    }
+
+    static let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "gif", "heic", "tiff", "tif", "bmp", "webp", "svg"]
+    static let movieExtensions: Set<String> = ["mp4", "m4v", "mov", "m3u8", "mp3", "m4a", "wav"]
+
+    static func content(for url: URL, kind: String?) -> DisplayContent {
+        switch kind?.lowercased() {
+        case "image": return .image(url)
+        case "movie": return .movie(url)
+        case "web": return .web(url)
+        default: break
+        }
+        let ext = url.pathExtension.lowercased()
+        if imageExtensions.contains(ext) { return .image(url) }
+        if movieExtensions.contains(ext) { return .movie(url) }
+        return .web(url)
+    }
+}
+
+/// Built-in plugin wrapper: disabling closes every surface and refuses `open`.
+@MainActor public final class DisplaySurfacesPlugin: SoftmaxPlugin {
+    public static let descriptor = PluginDescriptor(
+        id: DisplaySurfaceManager.pluginID, name: "Display surfaces",
+        summary: "Show images, movies and web pages in native Softmax windows.", kinds: [.surface])
+    public var descriptor: PluginDescriptor { Self.descriptor }
+    public let manager: DisplaySurfaceManager
+
+    public init(manager: DisplaySurfaceManager) { self.manager = manager }
+
+    public func activate() { manager.setEnabled(true) }
+    public func deactivate() { manager.setEnabled(false) }
+}
