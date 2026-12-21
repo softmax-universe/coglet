@@ -82,6 +82,18 @@ public struct PluginDescriptor: Identifiable, Equatable, Sendable {
         rebuild()
     }
 
+    /// Mirrors the supervisor's verified adapters as `.external` descriptors.
+    public func syncAdapters(_ supervisor: AdapterHostSupervisor) {
+        let mapped = supervisor.adapters.map {
+            PluginDescriptor(id: "adapter.\($0.id)", name: $0.manifest.name,
+                summary: "External adapter (\($0.manifest.signingIdentifier))", kinds: [.adapter],
+                source: .external(adapterID: $0.id), enabledByDefault: $0.manifest.enabledByDefault)
+        }
+        setExternal(mapped, host: ExternalHost(
+            isEnabled: { [weak supervisor] id in supervisor?.adapters.first { $0.id == id }?.enabled ?? false },
+            setEnabled: { [weak supervisor] enabled, id in supervisor?.setEnabled(enabled, id: id) }))
+    }
+
     public func descriptor(id: String) -> PluginDescriptor? { descriptors.first { $0.id == id } }
 
     public func isEnabled(_ id: String) -> Bool {
