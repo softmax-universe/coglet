@@ -6,6 +6,7 @@ use coglet_llm::{
 };
 use std::{
     collections::BTreeMap,
+    ffi::OsString,
     io::Read,
     os::fd::{FromRawFd, OwnedFd},
     sync::{Arc, Mutex},
@@ -73,12 +74,22 @@ pub fn read_fd(fd: i32) -> coglet_llm::Result<String> {
 }
 
 pub fn resolver(scope: &str, fallback: Option<String>) -> coglet_llm::Result<SecretResolver> {
+    resolver_with_executable(scope, fallback, "token-broker".into())
+}
+
+fn resolver_with_executable(
+    scope: &str,
+    fallback: Option<String>,
+    executable: OsString,
+) -> coglet_llm::Result<SecretResolver> {
     if !matches!(scope, "openai.inference" | "user/openai-bb-phone") {
         return Err("invalid OpenAI scope".into());
     }
-    let store = TokenBrokerStore::new(
+    let store = TokenBrokerStore::with_executable(
         BTreeMap::from([("openai".into(), BrokerSecret::new(scope, "OPENAI_API_KEY"))]),
         Duration::from_secs(10),
+        executable,
+        Vec::new(),
     )?
     .with_reader(
         vec![
@@ -208,12 +219,17 @@ mod tests {
 
     #[test]
     fn resolver_falls_back_on_broker_failure_and_rejects_unknown_names() {
-        // No `token-broker` binary is installed in CI, so every fetch fails.
-        let with_fallback = resolver("user/openai-bb-phone", Some("fallback-key".into())).unwrap();
+        let missing: OsString = "/nonexistent/token-broker".into();
+        let with_fallback = resolver_with_executable(
+            "user/openai-bb-phone",
+            Some("fallback-key".into()),
+            missing.clone(),
+        )
+        .unwrap();
         assert_eq!(with_fallback("openai").unwrap(), "fallback-key");
         assert_eq!(with_fallback("openai").unwrap(), "fallback-key");
         assert!(with_fallback("other").is_err());
-        let without = resolver("openai.inference", None).unwrap();
+        let without = resolver_with_executable("openai.inference", None, missing).unwrap();
         assert!(without("openai").is_err());
         assert!(resolver("bogus", None).is_err());
     }
