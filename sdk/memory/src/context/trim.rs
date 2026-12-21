@@ -44,10 +44,13 @@ pub struct TrimEntry {
     pub trimmed: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct TrimConfig {
     /// The newest this-many entries (by position) are never trimmed.
     pub keep_recent: usize,
+    /// Tools whose overlapping search/list outputs may be folded (rule 3).
+    /// Empty (the default) disables folding entirely.
+    pub fold_tools: BTreeSet<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
