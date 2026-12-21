@@ -551,7 +551,7 @@ fn tombstoned_paths_do_not_emit_spurious_removals_in_tree_delta() {
         .unwrap();
     for o in &fx.outputs {
         if let SkillsOut::TreeDelta { removed, .. } = o {
-            assert!(!removed.contains(&"stats/ghost.json".to_owned()), "{removed:?}");
+            assert!(!removed.contains(&"index/categories/git.json".to_owned()), "{removed:?}");
         }
     }
 }
