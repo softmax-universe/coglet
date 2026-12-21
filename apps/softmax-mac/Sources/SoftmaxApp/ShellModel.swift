@@ -189,7 +189,9 @@ final class ShellModel: ObservableObject {
                     self?.reconcileHubRuntime(force: true)
                 }
                 localHubSupervisor = supervisor
-                computerBridge = ComputerDomainBridge { [weak self] call in
+                let toolSnapshot = agentToolSnapshot
+                observeAgentToolPlugins()
+                computerBridge = ComputerDomainBridge(pluginCatalog: { .init(value: toolSnapshot.load()) }) { [weak self] call in
                     guard let self else { return .init(value: ["error": "Unavailable"]) }
                     return .init(value: await self.performComputerCall(call.value))
                 }
