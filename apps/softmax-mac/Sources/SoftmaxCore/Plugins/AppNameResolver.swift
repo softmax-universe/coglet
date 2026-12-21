@@ -20,15 +20,19 @@ public enum AppResolution: Equatable, Sendable {
 /// then alias table, then token/prefix fuzzy match above a minimum score.
 public struct AppNameResolver: Sendable {
     /// Spoken (normalized) name -> candidate bundle ids, first installed wins.
-    /// TODO(craftmax): CraftMax's launch mechanism is unconfirmed (it may be a Minecraft
-    /// launcher profile rather than its own .app). Until its bundle id is known the entry
-    /// below is a placeholder that only matches an installed bundle with that exact id;
-    /// it never guesses. See docs/design/softmax-mac-plugins.md.
+    /// CraftMax is a standalone app (bundle id `com.softmax.craftmax`), distinct from
+    /// Minecraft. The "craft macs" / "kraft max" entries are speech-to-text variants.
     public static let defaultAliases: [String: [String]] = [
         "minecraft": ["com.mojang.minecraftlauncher"],
         "craftmax": ["com.softmax.craftmax"],
-        "craft max": ["com.softmax.craftmax"]
+        "craft max": ["com.softmax.craftmax"],
+        "craft macs": ["com.softmax.craftmax"],
+        "kraft max": ["com.softmax.craftmax"]
     ]
+
+    /// Asks the system (LaunchServices) where an app with this bundle id lives, for apps
+    /// installed outside the scanned folders. Returns nil when unknown.
+    public typealias BundleLookup = (String) -> InstalledApp?
     public static let minimumScore = 0.6
     /// Within this margin of the best score two fuzzy candidates are ambiguous.
     public static let ambiguityMargin = 0.1
