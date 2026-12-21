@@ -275,12 +275,15 @@ final class ShellModel: ObservableObject {
     lazy var defaultScreenSharingOpener: ScreenSharingOpening = WorkspaceScreenSharingOpener()
     /// Re-registers the Computer domain whenever a tool-bearing plugin is toggled.
     func observeAgentToolPlugins() {
+        agentToolSnapshot.store(agentTools.catalog())
         var last = agentTools.catalog().compactMap { $0["name"] as? String }
         agentToolsSubscription = plugins.objectWillChange
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 guard let self else { return }
-                let now = self.agentTools.catalog().compactMap { $0["name"] as? String }
+                let catalog = self.agentTools.catalog()
+                self.agentToolSnapshot.store(catalog)
+                let now = catalog.compactMap { $0["name"] as? String }
                 guard now != last else { return }
                 last = now
                 self.computerBridge?.refreshCatalog()
