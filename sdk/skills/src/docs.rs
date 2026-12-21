@@ -102,9 +102,39 @@ pub struct Meta {
     /// Monotonic counter for deterministic id derivation.
     #[serde(default)]
     pub counter: u64,
-    /// Consolidation / gap keys already reported (no repeat churn).
+    /// Hashes of consolidation / gap keys already reported (no repeat churn), oldest first.
+    /// Bounded to [`MAX_REPORTED`] entries (newest kept) so `index/meta.json` stays under its cap.
     #[serde(default)]
-    pub reported: BTreeSet<String>,
+    pub reported: Vec<String>,
+}
+
+impl Meta {
+    /// Records `key` as reported. Returns `true` when it was not already reported.
+    ///
+    /// Keys are stored as fixed-width FNV-1a hashes, so arbitrary-length query / path keys cannot
+    /// grow the document; the oldest hashes are evicted beyond [`MAX_REPORTED`].
+    pub fn mark_reported(&mut self, key: &str) -> bool {
+        let h = key_hash(key);
+        if self.reported.contains(&h) {
+            return false;
+        }
+        self.reported.push(h);
+        if self.reported.len() > MAX_REPORTED {
+            let excess = self.reported.len() - MAX_REPORTED;
+            self.reported.drain(..excess);
+        }
+        true
+    }
+}
+
+/// Fixed-width (16 hex chars) FNV-1a 64-bit hash of a report key.
+fn key_hash(key: &str) -> String {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in key.as_bytes() {
+        h ^= u64::from(*b);
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("{h:016x}")
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
