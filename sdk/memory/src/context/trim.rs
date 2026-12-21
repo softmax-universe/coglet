@@ -57,6 +57,7 @@ pub struct TrimConfig {
 pub enum TrimReason {
     Duplicate,
     Superseded,
+    Folded,
 }
 
 /// What an entry renders as after trimming.
