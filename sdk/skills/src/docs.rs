@@ -153,7 +153,7 @@ pub struct Summary {
 pub const OTHER_CATEGORY: &str = "_other";
 /// Largest number of named categories kept in `index/summary.json`; the rest fold into `_other`,
 /// so the summary can never exceed its 1 KiB ceiling however many categories exist.
-pub const MAX_SUMMARY_CATEGORIES: usize = 24;
+pub const MAX_SUMMARY_CATEGORIES: usize = 16;
 
 impl Summary {
     /// Keeps the `MAX_SUMMARY_CATEGORIES` largest categories (ties: lexicographic) and folds the
