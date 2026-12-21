@@ -387,7 +387,15 @@ pub(crate) fn request_body(
     messages.push(json!({"role":"user","content":user}));
     let mut body = json!({"model":config.model,"messages":messages,"stream":false});
     match config.api {
-        Api::OpenAi => body["max_completion_tokens"] = json!(config.max_output_tokens),
+        Api::OpenAi => {
+            body["max_completion_tokens"] = json!(config.max_output_tokens);
+            // Fast concierge tier is non-reasoning; the slow gpt-5.4 planner keeps
+            // its default reasoning behavior.
+            if config.model.starts_with("gpt-5.4-nano") || config.model.ends_with("/gpt-5.4-nano")
+            {
+                body["reasoning_effort"] = json!("none");
+            }
+        }
         Api::Anthropic => {
             body["max_tokens"] = json!(config.max_output_tokens);
             if let Some(system) = system {
