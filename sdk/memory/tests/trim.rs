@@ -143,7 +143,10 @@ fn trace() -> Vec<TrimEntry> {
 }
 
 fn cfg() -> TrimConfig {
-    TrimConfig { keep_recent: 3 }
+    TrimConfig {
+        keep_recent: 3,
+        ..TrimConfig::default()
+    }
 }
 
 fn state_hash(entries: &[TrimEntry], o: &TrimOutcome) -> String {
