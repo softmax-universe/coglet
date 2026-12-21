@@ -14,6 +14,6 @@ mod factory_admit;
 mod guard;
 mod view;
 
-pub use caos::CaosTreeStore;
+pub use caos::{CaosTreeStore, TreeDelta};
 pub use factory_admit::{FactoryAdmit, FactoryAdmitError, prepare_factory_admit};
 pub use view::SnapshotSkillsView;
