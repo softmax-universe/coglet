@@ -662,10 +662,6 @@ impl Actor for SkillsCoglet {
     }
 }
 
-/// Silence unused-import lint for items re-exported for downstream convenience.
-#[allow(dead_code)]
-fn _api_surface(_: CatalogEntry, _: Usage) {}
-
 // ---------------------------------------------------------------- change tracking store wrapper
 
 /// Wraps a store, recording every write/remove so the step can emit one typed `TreeDelta`, and
