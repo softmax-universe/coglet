@@ -237,7 +237,6 @@ final class ShellModel: ObservableObject {
     func configureExternalAdapters() {
         guard !testing else { return }
         guard adapterHostSupervisor == nil else { return }
-        pluginsSubscription = plugins.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         let supervisor = AdapterHostSupervisor()
         supervisor.onChange = { [weak self, weak supervisor] in
             if let self, let supervisor { self.plugins.syncAdapters(supervisor) }
