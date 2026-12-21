@@ -201,6 +201,50 @@ the frozen `apps/softmax-mac/Surface/catalog.v1.*`.
 3. Now Playing integration and richer document viewers (BabyBear
    `NativeMediaSession` / `PodLensDocumentViewer`).
 
+## Agent tools (Computer planner)
+
+Voice phrasings such as "run X" are handled locally by the voice-command router. Everything
+else ("show me the Tahoe weather radar", "play the trailer for Dune", "close that window",
+"connect me to Mac Mini One") goes through the hub's Computer planner, which can call these
+tools. The hub's `coglet_llm::computer::CAPABILITIES` allows them (the bridge limit is
+`CAPABILITIES.len()`), the Mac registers them over `domains.sock`, and the planner's system
+prompt tells the model to use `display_show` for "see/watch/show" requests and
+`apps_launch` / `screen_share_connect` for apps and remote computers.
+
+| tool | arguments | result |
+|---|---|---|
+| `display.show` | `kind` (`image`\|`movie`\|`web`), `url` (<= 8192 B), optional `title` (<= 200 B), optional `replace_id` | `{id, kind, url}` |
+| `display.close` | optional `id` (omit = close every agent-opened surface) | `{closed: n}` |
+| `display.list` | none | `{surfaces: [{id, kind, title, url}]}` (agent-opened only) |
+| `apps.launch` | `name` (<= 200 B) | `{launched}`; ambiguous: `{error: "Ambiguous", candidates: [<= 5]}`; none: `{error: "Unknown"}` |
+| `screen_share.connect` | `computer` (<= 200 B) | `{connected_to}`; unknown: `{error: "Unknown", known: [names]}` |
+
+Errors are data: `{"error": "Denied" \| "Unsupported" \| "Unavailable" \| ...}`.
+
+- **Plugin gating.** `AgentToolDispatcher.catalog()` offers a tool only while its plugin is
+  enabled: `display.*` with `display-surfaces`, `apps.launch` with `voice.app-launcher`,
+  `screen_share.connect` with `voice.screen-sharing`. The bridge re-reads the catalog at
+  every registration, and `ShellModel.observeAgentToolPlugins` reconnects the bridge
+  (`ComputerDomainBridge.refreshCatalog`) when a toggle changes the offered set. A call for a
+  disabled plugin returns `Unavailable`.
+- **Policy reuse.** `display.show` goes through `DisplaySurfaceManager`, so `DisplayURLPolicy`
+  applies unchanged (https; http loopback only; `file://` only inside allowed folders; no
+  credentials, `javascript:`, `data:`). Agents cannot open arbitrary local paths. The policy
+  is checked *before* `replace_id` closes anything. `apps.launch` resolves through
+  `AppNameResolver` against installed `.app` bundles only; `screen_share.connect` resolves
+  through `RemoteComputerMatcher` against saved computers only and always opens
+  `vnc://<saved host>`.
+- **Visibly agent-driven.** Agent-opened windows are titled "Shown by Babybear — <title>" and
+  count toward the 8-surface cap (the oldest surface is evicted first, whoever opened it).
+  `display.close` and `display.list` only touch agent-opened surfaces.
+- **Why not in the frozen catalog.** The original five tools are validated against CBOR rules
+  from the frozen surface contract (`apps/softmax-mac/Surface/catalog.v1.*`, `spec/`), which
+  this change does not edit. The plugin tools are Mac-local plugin entry points, so
+  `AgentToolArguments` (`SoftmaxCore/Plugins/AgentTools.swift`) validates them with a strict
+  local JSON check (closed objects, string types, byte limits) before any native effect, and
+  `performComputerCall` dispatches them ahead of the CBOR path, which is unchanged. If they
+  later move into the surface contract that needs an ADR (`docs/adr/`).
+
 ## Non-goals
 
 - **No in-process third-party code loading.** Softmax never `dlopen`s or links
