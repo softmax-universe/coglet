@@ -1,0 +1,216 @@
+import XCTest
+@testable import SoftmaxCore
+
+@MainActor final class AgentToolsTests: XCTestCase {
+    private final class FakeWindow: DisplaySurfaceWindow { func close() {} }
+    private final class FakeHost: DisplaySurfaceHost {
+        private(set) var opened: [(content: DisplayContent, title: String)] = []
+        func makeWindow(id: SurfaceID, content: DisplayContent, title: String,
+                        onClosed: @escaping @MainActor (SurfaceID) -> Void) -> any DisplaySurfaceWindow {
+            opened.append((content, title)); return FakeWindow()
+        }
+    }
+    private final class FakeLauncher: AppLaunching {
+        var apps: [InstalledApp]
+        private(set) var launched: [String] = []
+        init(_ apps: [InstalledApp]) { self.apps = apps }
+        func installedApps() -> [InstalledApp] { apps }
+        func isRunning(bundleID: String) -> Bool { false }
+        func activate(bundleID: String) -> Bool { false }
+        func launch(_ app: InstalledApp) async -> Bool { launched.append(app.bundleID); return true }
+    }
+    private final class FakeOpener: ScreenSharingOpening {
+        private(set) var opened: [URL] = []
+        func open(_ url: URL) async -> Bool { opened.append(url); return true }
+    }
+
+    private struct Rig {
+        let tools: AgentToolDispatcher
+        let host: FakeHost
+        let manager: DisplaySurfaceManager
+        let launcher: FakeLauncher
+        let opener: FakeOpener
+        let registry: PluginRegistry
+        let cleanup: () -> Void
+    }
+
+    private func make(apps: [InstalledApp] = []) throws -> Rig {
+        let suite = "AgentToolsTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let store = RemoteComputerStore(defaults: defaults)
+        store.save([RemoteComputer(id: "m1", name: "Mac Mini 1", host: "daveey-mini-1"),
+                    RemoteComputer(id: "m2", name: "Studio", host: "studio.local")])
+        let host = FakeHost()
+        let manager = DisplaySurfaceManager(host: host, policy: DisplayURLPolicy(allowedFolders: []))
+        let launcher = FakeLauncher(apps), opener = FakeOpener()
+        let registry = PluginRegistry(defaults: defaults)
+        for descriptor in [DisplaySurfacesPlugin.descriptor, AppLauncherCore.descriptor, ScreenSharingCore.descriptor] {
+            registry.register(descriptor)
+        }
+        let tools = AgentToolDispatcher(surfaces: manager, launcher: { launcher }, opener: { opener },
+                                        computers: store, isEnabled: { registry.isEnabled($0) })
+        return Rig(tools: tools, host: host, manager: manager, launcher: launcher, opener: opener,
+                   registry: registry, cleanup: { defaults.removePersistentDomain(forName: suite) })
+    }
+
+    private func names(_ rig: Rig) -> [String] { rig.tools.catalog().compactMap { $0["name"] as? String } }
+
+    // MARK: catalog gating
+
+    func testCatalogOmitsToolsOfDisabledPlugins() throws {
+        let rig = try make(); defer { rig.cleanup() }
+        XCTAssertEqual(Set(names(rig)), Set(AgentToolName.all))
+        rig.registry.setEnabled(false, id: DisplaySurfaceManager.pluginID)
+        XCTAssertEqual(Set(names(rig)), ["apps.launch", "screen_share.connect"])
+        rig.registry.setEnabled(false, id: AppLauncherCore.pluginID)
+        XCTAssertEqual(names(rig), ["screen_share.connect"])
+        rig.registry.setEnabled(false, id: ScreenSharingCore.pluginID)
+        XCTAssertTrue(names(rig).isEmpty)
+    }
+
+    func testCatalogSchemasAreClosedObjects() throws {
+        let rig = try make(); defer { rig.cleanup() }
+        for entry in rig.tools.catalog() {
+            let parameters = try XCTUnwrap(entry["parameters"] as? [String: Any])
+            XCTAssertEqual(parameters["type"] as? String, "object")
+            XCTAssertEqual(parameters["additionalProperties"] as? Bool, false)
+            XCTAssertLessThanOrEqual(try JSONSerialization.data(withJSONObject: entry).count, 8192)
+        }
+    }
+
+    func testDisabledPluginToolCallIsUnavailable() async throws {
+        let rig = try make(); defer { rig.cleanup() }
+        rig.registry.setEnabled(false, id: DisplaySurfaceManager.pluginID)
+        let result = await rig.tools.perform("display.show", ["kind": "web", "url": "https://example.com"])
+        XCTAssertEqual(result["error"] as? String, "Unavailable")
+        XCTAssertTrue(rig.host.opened.isEmpty)
+    }
+
+    // MARK: display.show
+
+    func testShowDeniesUnsafeURLsWithoutOpeningAWindow() async throws {
+        let rig = try make(); defer { rig.cleanup() }
+        for url in ["javascript:alert(1)", "file:///etc/passwd", "https://user:pw@example.com/",
+                    "data:text/html,hi", "http://example.com/", "vnc://x", ""] {
+            let result = await rig.tools.perform("display.show", ["kind": "web", "url": url])
+            XCTAssertEqual(result["error"] as? String, "Denied", url)
+        }
+        XCTAssertTrue(rig.host.opened.isEmpty)
+    }
+
+    func testShowRejectsMalformedArguments() async throws {
+        let rig = try make(); defer { rig.cleanup() }
+        let bad: [[String: Any]] = [
+            [:], ["url": "https://example.com"], ["kind": "web"], ["kind": "audio", "url": "https://example.com"],
+            ["kind": "web", "url": "https://example.com", "extra": 1], ["kind": "web", "url": 5],
+            ["kind": "web", "url": "https://example.com", "title": String(repeating: "t", count: 201)],
+            ["kind": "web", "url": "https://example.com/" + String(repeating: "a", count: 8192)]
+        ]
+        for args in bad {
+            let result = await rig.tools.perform("display.show", args)
+            XCTAssertEqual(result["error"] as? String, "Denied", "\(args)")
+        }
+        XCTAssertTrue(rig.host.opened.isEmpty)
+    }
+
+    func testShowOpensOnceMarksTitleAndListsAndCloses() async throws {
+        let rig = try make(); defer { rig.cleanup() }
+        let shown = await rig.tools.perform("display.show",
+            ["kind": "movie", "url": "https://example.com/trailer.mp4", "title": "Dune"])
+        XCTAssertEqual(rig.host.opened.count, 1)
+        XCTAssertEqual(rig.host.opened.first?.title, "Shown by Babybear \u{2014} Dune")
+        XCTAssertEqual(shown["kind"] as? String, "movie")
+        XCTAssertEqual(shown["url"] as? String, "https://example.com/trailer.mp4")
+        let id = try XCTUnwrap(shown["id"] as? String)
+        let list = await rig.tools.perform("display.list", [:])
+        let rows = try XCTUnwrap(list["surfaces"] as? [[String: Any]])
+        XCTAssertEqual(rows.map { $0["id"] as? String }, [id])
+        let closed = await rig.tools.perform("display.close", ["id": id])
+        XCTAssertEqual(closed["closed"] as? Int, 1)
+        XCTAssertTrue(rig.manager.list().isEmpty)
+    }
+
+    func testAgentSurfacesCountTowardCapAndCloseAllLeavesUserWindows() async throws {
+        let rig = try make(); defer { rig.cleanup() }
+        let userWindow = try rig.manager.open(.web(URL(string: "https://user.example/")!))
+        for n in 0..<9 {
+            _ = await rig.tools.perform("display.show", ["kind": "web", "url": "https://example.com/\(n)"])
+        }
+        XCTAssertEqual(rig.manager.list().count, DisplaySurfaceManager.maxSurfaces)
+        let userStillOpen = rig.manager.list().contains { $0.id == userWindow }
+        XCTAssertFalse(userStillOpen, "the oldest surface is evicted first, whoever opened it")
+        let user2 = try rig.manager.open(.web(URL(string: "https://user2.example/")!))
+        _ = await rig.tools.perform("display.close", [:])
+        XCTAssertEqual(rig.manager.list().map(\.id), [user2], "close-all only closes agent-opened surfaces")
+    }
+
+    func testCloseByIdRefusesUserOrUnknownSurfaces() async throws {
+        let rig = try make(); defer { rig.cleanup() }
+        let user = try rig.manager.open(.web(URL(string: "https://user.example/")!))
+        for id in [user.uuidString, "nope", UUID().uuidString] {
+            let result = await rig.tools.perform("display.close", ["id": id])
+            XCTAssertEqual(result["error"] as? String, "Denied")
+        }
+        XCTAssertEqual(rig.manager.list().count, 1)
+    }
+
+    func testReplaceIdClosesOldOnlyAfterNewURLValidates() async throws {
+        let rig = try make(); defer { rig.cleanup() }
+        let first = await rig.tools.perform("display.show", ["kind": "web", "url": "https://example.com/a"])
+        let id = try XCTUnwrap(first["id"] as? String)
+        let denied = await rig.tools.perform("display.show",
+            ["kind": "web", "url": "javascript:1", "replace_id": id])
+        XCTAssertEqual(denied["error"] as? String, "Denied")
+        XCTAssertEqual(rig.manager.list().count, 1)
+        let second = await rig.tools.perform("display.show",
+            ["kind": "web", "url": "https://example.com/b", "replace_id": id])
+        XCTAssertNotNil(second["id"])
+        XCTAssertEqual(rig.manager.list().count, 1)
+        XCTAssertNotEqual(rig.manager.list().first?.id.uuidString, id)
+    }
+
+    // MARK: apps.launch
+
+    func testLaunchResolvesInstalledAppAndRefusesAmbiguous() async throws {
+        let rig = try make(apps: [
+            InstalledApp(name: "Safari", bundleID: "com.apple.Safari", path: "/Applications/Safari.app"),
+            InstalledApp(name: "Safari Beta", bundleID: "com.apple.SafariBeta", path: "/Applications/Safari Beta.app"),
+            InstalledApp(name: "Notes", bundleID: "com.apple.Notes", path: "/Applications/Notes.app"),
+            InstalledApp(name: "Note Taker", bundleID: "com.example.NoteTaker", path: "/Applications/Note Taker.app")
+        ])
+        defer { rig.cleanup() }
+        let ambiguous = await rig.tools.perform("apps.launch", ["name": "note"])
+        XCTAssertEqual(ambiguous["error"] as? String, "Ambiguous")
+        XCTAssertLessThanOrEqual((ambiguous["candidates"] as? [String])?.count ?? 99, 5)
+        XCTAssertTrue(rig.launcher.launched.isEmpty, "ambiguous never launches")
+        let unknown = await rig.tools.perform("apps.launch", ["name": "definitely not installed"])
+        XCTAssertEqual(unknown["error"] as? String, "Unknown")
+        let ok = await rig.tools.perform("apps.launch", ["name": "Notes"])
+        XCTAssertEqual(ok["launched"] as? String, "Notes")
+        XCTAssertEqual(rig.launcher.launched, ["com.apple.Notes"])
+        let denied = await rig.tools.perform("apps.launch", ["name": "Notes", "path": "/bin/sh"])
+        XCTAssertEqual(denied["error"] as? String, "Denied")
+        XCTAssertEqual(rig.launcher.launched.count, 1)
+    }
+
+    // MARK: screen_share.connect
+
+    func testConnectOpensSavedComputerVncURLOnly() async throws {
+        let rig = try make(); defer { rig.cleanup() }
+        let ok = await rig.tools.perform("screen_share.connect", ["computer": "Mac Mini One"])
+        XCTAssertEqual(ok["connected_to"] as? String, "Mac Mini 1")
+        XCTAssertEqual(rig.opener.opened.map(\.absoluteString), ["vnc://daveey-mini-1"])
+        let unknown = await rig.tools.perform("screen_share.connect", ["computer": "evil.example.com"])
+        XCTAssertEqual(unknown["error"] as? String, "Unknown")
+        XCTAssertEqual((unknown["known"] as? [String])?.sorted(), ["Mac Mini 1", "Studio"])
+        let denied = await rig.tools.perform("screen_share.connect", ["computer": "Studio", "host": "x"])
+        XCTAssertEqual(denied["error"] as? String, "Denied")
+        XCTAssertEqual(rig.opener.opened.count, 1)
+    }
+
+    func testUnknownToolIsUnsupported() async throws {
+        let rig = try make(); defer { rig.cleanup() }
+        let result = await rig.tools.perform("display.explode", [:])
+        XCTAssertEqual(result["error"] as? String, "Unsupported")
+    }
+}

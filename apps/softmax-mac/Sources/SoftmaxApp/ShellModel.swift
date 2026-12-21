@@ -189,7 +189,9 @@ final class ShellModel: ObservableObject {
                     self?.reconcileHubRuntime(force: true)
                 }
                 localHubSupervisor = supervisor
-                computerBridge = ComputerDomainBridge { [weak self] call in
+                let toolSnapshot = agentToolSnapshot
+                observeAgentToolPlugins()
+                computerBridge = ComputerDomainBridge(pluginCatalog: { .init(value: toolSnapshot.load()) }) { [weak self] call in
                     guard let self else { return .init(value: ["error": "Unavailable"]) }
                     return .init(value: await self.performComputerCall(call.value))
                 }
@@ -262,6 +264,33 @@ final class ShellModel: ObservableObject {
         displaySurfaces.setEnabled(plugins.isEnabled(DisplaySurfaceManager.pluginID))
     }
     private var pluginsSubscription: AnyCancellable?
+    private var agentToolsSubscription: AnyCancellable?
+    /// Agent-facing plugin tools (display.*, apps.launch, screen_share.connect), gated per plugin.
+    lazy var agentTools: AgentToolDispatcher = AgentToolDispatcher(
+        surfaces: displaySurfaces,
+        launcher: { [unowned self] in self.appLauncher ?? self.defaultAppLauncher },
+        opener: { [unowned self] in self.screenSharingOpener ?? self.defaultScreenSharingOpener },
+        isEnabled: { [unowned self] in self.plugins.isEnabled($0) })
+    /// Main-actor snapshot of the enabled plugin tools; read by the bridge's registration lane.
+    let agentToolSnapshot = AgentToolSnapshot()
+    lazy var defaultAppLauncher: AppLaunching = WorkspaceAppLauncher()
+    lazy var defaultScreenSharingOpener: ScreenSharingOpening = WorkspaceScreenSharingOpener()
+    /// Re-registers the Computer domain whenever a tool-bearing plugin is toggled.
+    func observeAgentToolPlugins() {
+        agentToolSnapshot.store(agentTools.catalog())
+        var last = agentTools.catalog().compactMap { $0["name"] as? String }
+        agentToolsSubscription = plugins.objectWillChange
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                let catalog = self.agentTools.catalog()
+                self.agentToolSnapshot.store(catalog)
+                let now = catalog.compactMap { $0["name"] as? String }
+                guard now != last else { return }
+                last = now
+                self.computerBridge?.refreshCatalog()
+            }
+    }
 
     func configureExternalAdapters() {
         guard !testing else { return }

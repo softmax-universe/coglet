@@ -53,6 +53,9 @@ extension ShellModel {
         guard hubConnection?.isLocalManaged == true, hubConnection?.state == .connected,
               runtime.state == .stopped, let name = call["capability"] as? String,
               let args = call["arguments"] as? [String: Any] else { return ["error": "Unavailable"] }
+        // Plugin tools are not in the frozen CBOR surface contract: they are validated by
+        // `AgentToolArguments` (closed objects, types, byte limits) inside the dispatcher.
+        if AgentToolName.handles(name) { return await agentTools.perform(name, args) }
         do {
             let wire = try Self.computerWire(args)
             // Validate the frozen surface contract before any native effect.

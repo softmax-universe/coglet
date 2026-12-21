@@ -1,10 +1,20 @@
 import Foundation
 import Darwin
 
+/// Lock-guarded plugin tool catalog written on the main actor and read by the registration lane.
+final class AgentToolSnapshot: @unchecked Sendable {
+    private let lock = NSLock()
+    private var tools: [[String: Any]] = []
+    func store(_ value: [[String: Any]]) { lock.lock(); tools = value; lock.unlock() }
+    func load() -> [[String: Any]] { lock.lock(); defer { lock.unlock() }; return tools }
+}
+
 /// A single bounded request lane. Shutdown wakes blocked reads; each reconnect registers anew.
 final class ComputerDomainBridge: @unchecked Sendable {
     /// Wire objects are plain JSON values built and consumed on one lane at a time.
     struct Payload: @unchecked Sendable { let value: [String: Any] }
+    /// Plugin tool catalog entries (plain JSON values) handed to the registration lane.
+    struct Payloads: @unchecked Sendable { let value: [[String: Any]] }
     typealias Handler = @MainActor @Sendable (Payload) async -> Payload
     private let socketQueue = DispatchQueue(label: "com.softmax.app.computer-domain.socket")
     private let lock = NSLock()
@@ -14,10 +24,29 @@ final class ComputerDomainBridge: @unchecked Sendable {
     private var worker: Task<Void, Never>?
     private let handler: Handler
     private let registrationTimeout: TimeInterval
+    /// Extra catalog entries (enabled plugin tools), read at every registration. Not part of the frozen surface catalog.
+    private let pluginCatalog: @Sendable () -> Payloads
+    private var registeredPluginTools: [String] = []
     @MainActor var onRegistrationChanged: (@MainActor @Sendable (Bool) -> Void)?
-    init(registrationTimeout: TimeInterval = 2, handler: @escaping Handler) {
+    init(registrationTimeout: TimeInterval = 2,
+         pluginCatalog: @escaping @Sendable () -> Payloads = { Payloads(value: []) },
+         handler: @escaping Handler) {
         self.registrationTimeout = registrationTimeout
+        self.pluginCatalog = pluginCatalog
         self.handler = handler
+    }
+
+    /// Plugin tool names offered in the current registration (empty until registered).
+    var offeredPluginTools: [String] { lock.lock(); defer { lock.unlock() }; return registeredPluginTools }
+
+    /// Re-registers so the hub sees the current plugin tool set. The hub keeps one peer per
+    /// domain, so this reconnects the session (`stop` then `start`); a no-op when not started.
+    @MainActor
+    func refreshCatalog() {
+        lock.lock(); let target = activeTarget; lock.unlock()
+        guard let target else { return }
+        stop()
+        start(root: URL(fileURLWithPath: target.rootPath, isDirectory: true), device: target.device)
     }
 
     @MainActor
@@ -112,8 +141,10 @@ final class ComputerDomainBridge: @unchecked Sendable {
             pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
         }
         guard connected == 0, current(ticket) else { throw WireError.invalid }
+        let plugin = Self.admissiblePluginTools(pluginCatalog().value)
         try Self.write(["kind": "register", "domain": "computer", "device": device,
-                        "match_rules": [], "catalog": Self.catalog], fd: fd)
+                        "match_rules": [], "catalog": Self.catalog + plugin], fd: fd)
+        lock.lock(); registeredPluginTools = plugin.compactMap { $0["name"] as? String }; lock.unlock()
         let ack = try Self.read(fd: fd, deadline: Date().addingTimeInterval(registrationTimeout))
         guard ack["kind"] as? String == "registered", ack["domain"] as? String == "computer" else { throw WireError.invalid }
     }
@@ -192,6 +223,14 @@ final class ComputerDomainBridge: @unchecked Sendable {
                 guard n > 0 else { throw WireError.invalid }
                 offset += n
             }
+        }
+    }
+    /// Only the known plugin tools, each at most once, so a bad provider can never exceed the hub's limit.
+    static func admissiblePluginTools(_ tools: [[String: Any]]) -> [[String: Any]] {
+        var seen = Set<String>()
+        return tools.filter { tool in
+            guard let name = tool["name"] as? String, AgentToolName.handles(name), seen.insert(name).inserted else { return false }
+            return true
         }
     }
     nonisolated(unsafe) static let catalog: [[String: Any]] = [
