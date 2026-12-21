@@ -98,7 +98,7 @@ impl Session {
     /// Version selected by this connection's verified hub.enroll, if any.
     pub fn selected_version(&self) -> Option<&'static str> {
         match self.selected.load(Ordering::Acquire) {
-            v @ 20..=22 => Some(version_name(v)),
+            v @ 20..=23 => Some(version_name(v)),
             _ => None,
         }
     }
@@ -456,7 +456,7 @@ impl Session {
         if selected != 0 {
             return (offers.len() == 1 && offers[0] == version_name(selected)).then_some(selected);
         }
-        [22, 21, 20]
+        [23, 22, 21, 20]
             .into_iter()
             .find(|v| offers.contains(&json!(version_name(*v))))
     }
@@ -465,6 +465,8 @@ impl Session {
             crate::browser_poll_wire::check_request(request)
         } else if request["method"] == "hub.install" {
             crate::signing::validate_install_request(request, (self.clock)()).map_err(error)
+        } else if request["method"] == crate::provision::METHOD {
+            crate::provision::validate_provision_request(request, (self.clock)()).map_err(error)
         } else {
             validate("hub-request", request)
         }
@@ -485,6 +487,7 @@ impl Session {
             Some("2.0") => 20,
             Some("2.1") => 21,
             Some("2.2") => 22,
+            Some("2.3") => 23,
             _ => return Err(error("unsupported selection")),
         };
         match self

@@ -80,10 +80,7 @@ impl DeviceHandler {
         context: crate::PrivateIngressContext,
     ) -> Result<crate::PrivateIngressReceipt> {
         let _fence = self
-            .inner
-            .private_fences
-            .get(target)
-            .cloned()
+            .private_fence(target)
             .ok_or_else(deny)?
             .try_read_owned()
             .map_err(|_| deny())?;
@@ -224,12 +221,7 @@ impl DeviceHandler {
         // is refused. Cancel every registered transport (reset before release)
         // and wait for each to drop, THEN wait out in-flight poll guards.
         self.cancel_private_publications(target, DRAIN).await?;
-        let fence = self
-            .inner
-            .private_fences
-            .get(target)
-            .cloned()
-            .ok_or_else(deny)?;
+        let fence = self.private_fence(target).ok_or_else(deny)?;
         let guard = tokio::time::timeout(DRAIN, fence.write_owned())
             .await
             .map_err(|_| "unavailable".to_owned())?;
@@ -403,10 +395,7 @@ impl DeviceHandler {
         actor: &str,
     ) -> Result<PrivateExportPermit> {
         let fence = self
-            .inner
-            .private_fences
-            .get(target)
-            .cloned()
+            .private_fence(target)
             .ok_or_else(deny)?
             .try_read_owned()
             .map_err(|_| deny())?;

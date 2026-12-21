@@ -68,27 +68,26 @@ pub(super) struct Registry {
 }
 pub(super) type Registries = BTreeMap<String, Arc<Registry>>;
 
+pub(super) fn new_registry() -> Arc<Registry> {
+    Arc::new(Registry {
+        cancel: watch::channel(0).0,
+        active: AtomicUsize::new(0),
+        #[cfg(any(test, feature = "integration-test-support"))]
+        pending: AtomicUsize::new(0),
+        #[cfg(any(test, feature = "integration-test-support"))]
+        polls: AtomicUsize::new(0),
+        #[cfg(any(test, feature = "integration-test-support"))]
+        acknowledged: AtomicUsize::new(0),
+        #[cfg(any(test, feature = "integration-test-support"))]
+        tail_poll_hook: std::sync::Mutex::new(None),
+        idle: Notify::new(),
+    })
+}
+
 pub(super) fn new_registries(targets: &BTreeMap<String, TargetPin>) -> Registries {
     targets
         .keys()
-        .map(|id| {
-            (
-                id.clone(),
-                Arc::new(Registry {
-                    cancel: watch::channel(0).0,
-                    active: AtomicUsize::new(0),
-                    #[cfg(any(test, feature = "integration-test-support"))]
-                    pending: AtomicUsize::new(0),
-                    #[cfg(any(test, feature = "integration-test-support"))]
-                    polls: AtomicUsize::new(0),
-                    #[cfg(any(test, feature = "integration-test-support"))]
-                    acknowledged: AtomicUsize::new(0),
-                    #[cfg(any(test, feature = "integration-test-support"))]
-                    tail_poll_hook: std::sync::Mutex::new(None),
-                    idle: Notify::new(),
-                }),
-            )
-        })
+        .map(|id| (id.clone(), new_registry()))
         .collect()
 }
 
@@ -416,9 +415,7 @@ impl DeviceHandler {
     }
     #[cfg(any(test, feature = "integration-test-support"))]
     pub(super) fn test_private_acknowledged(&self, target: &str) -> usize {
-        self.inner
-            .private_publications
-            .get(target)
+        self.private_registry(target)
             .unwrap()
             .acknowledged
             .load(Ordering::SeqCst)
@@ -431,9 +428,7 @@ impl DeviceHandler {
         hook: Option<Arc<dyn Fn() + Send + Sync>>,
     ) {
         *self
-            .inner
-            .private_publications
-            .get(target)
+            .private_registry(target)
             .unwrap()
             .tail_poll_hook
             .lock()
@@ -481,12 +476,7 @@ impl DeviceHandler {
             // can never upgrade itself to an owner-positive private stream.
             return Ok(None);
         }
-        let registry = self
-            .inner
-            .private_publications
-            .get(target)
-            .ok_or("permission_denied")?
-            .clone();
+        let registry = self.private_registry(target).ok_or("permission_denied")?;
         registry.active.fetch_add(1, Ordering::SeqCst);
         Ok(Some(Arc::new(ReadPublication {
             handler: self.clone(),
@@ -561,11 +551,7 @@ impl DeviceHandler {
         {
             return None;
         }
-        let registry = self
-            .inner
-            .private_publications
-            .get(request["target"].as_str()?)?
-            .clone();
+        let registry = self.private_registry(request["target"].as_str()?)?;
         let captured = self
             .inner
             .private_pending_reads
@@ -605,10 +591,7 @@ impl DeviceHandler {
             return Err(deny());
         }
         let _fence = self
-            .inner
-            .private_fences
-            .get(&b.target)
-            .cloned()
+            .private_fence(&b.target)
             .ok_or_else(deny)?
             .try_read_owned()
             .map_err(|_| deny())?;
@@ -732,12 +715,7 @@ impl DeviceHandler {
         target: &str,
         wait: Duration,
     ) -> Result<()> {
-        let registry = self
-            .inner
-            .private_publications
-            .get(target)
-            .cloned()
-            .ok_or("permission_denied")?;
+        let registry = self.private_registry(target).ok_or("permission_denied")?;
         registry.cancel.send_modify(|generation| *generation += 1);
         tokio::time::timeout(wait, async {
             loop {
@@ -756,7 +734,7 @@ impl DeviceHandler {
 
     #[cfg(any(test, feature = "integration-test-support"))]
     pub(crate) fn private_publication_polls(&self, target: &str) -> (usize, usize) {
-        let r = &self.inner.private_publications[target];
+        let r = self.private_registry(target).unwrap();
         (
             r.polls.load(Ordering::SeqCst),
             r.pending.load(Ordering::SeqCst),
@@ -766,9 +744,7 @@ impl DeviceHandler {
     /// Registered, not yet released private transports (test/diagnostic).
     #[cfg(any(test, feature = "integration-test-support"))]
     pub(crate) fn active_private_publications(&self, target: &str) -> usize {
-        self.inner
-            .private_publications
-            .get(target)
+        self.private_registry(target)
             .map_or(0, |r| r.active.load(Ordering::SeqCst))
     }
 }

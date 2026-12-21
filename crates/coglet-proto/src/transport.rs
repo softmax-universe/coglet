@@ -21,6 +21,7 @@ pub const ALPN: &[u8] = b"coglet/hub/0";
 
 fn version_name(version: u8) -> &'static str {
     match version {
+        23 => "2.3",
         22 => "2.2",
         21 => "2.1",
         20 => "2.0",
@@ -30,6 +31,7 @@ fn version_name(version: u8) -> &'static str {
 
 fn version_code(version: &str) -> Option<u8> {
     match version {
+        "2.3" => Some(23),
         "2.2" => Some(22),
         "2.1" => Some(21),
         "2.0" => Some(20),
@@ -38,8 +40,11 @@ fn version_code(version: &str) -> Option<u8> {
 }
 
 fn version_permits(version: u8, request: &Value) -> bool {
+    if request["method"] == crate::provision::METHOD {
+        return version == 23;
+    }
     if request["method"] == crate::realtime::METHOD {
-        return version == 22;
+        return matches!(version, 22 | 23);
     }
     let presence = request["method"]
         .as_str()
@@ -51,7 +56,7 @@ fn version_permits(version: u8, request: &Value) -> bool {
                     .iter()
                     .any(|m| m.as_str().is_some_and(|m| m.starts_with("presence.")))
             });
-    !presence || matches!(version, 21 | 22)
+    !presence || matches!(version, 21..=23)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -367,7 +372,7 @@ pub struct Session {
     connection: Connection,
     local: EndpointId,
     role: Role,
-    // 0 = unselected; 20/21/22 are negotiated router versions, never hub0.
+    // 0 = unselected; 20/21/22/23 are negotiated router versions, never hub0.
     selected: Arc<AtomicU8>,
     enrollment: Arc<tokio::sync::Mutex<()>>,
     clock: Arc<dyn Fn() -> Option<u64> + Send + Sync>,

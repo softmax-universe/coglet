@@ -16,7 +16,9 @@ use std::{
     sync::{Arc, Mutex},
 };
 mod observe;
+mod provision;
 pub(crate) mod sender;
+pub use crate::kernel::operator::SpawnPolicy;
 pub use observe::{ObservationMapping, ObservationPolicy};
 pub use sender::{SenderMapping, SenderPolicy};
 type Observers = BTreeMap<String, tokio::sync::watch::Sender<Value>>;
@@ -91,6 +93,8 @@ impl Provisioning {
                         | "peer.policy.set"
                         | "private_row.get"
                         | "private_row.put"
+                        | "coglet.register"
+                        | "coglet.provision"
                 ) && !memory_operation(op)
                     && !worker_capability_operation(op)
                     || self.operations[..i].contains(op)
@@ -241,6 +245,7 @@ pub struct Service {
     kernel: Kernel,
     sender_policy: tokio::sync::Mutex<Option<Arc<SenderPolicy>>>,
     provisioning: Option<Provisioning>,
+    dynamic_spawns: Option<SpawnPolicy>,
     executor: Option<Executor>,
     sessions: Arc<Mutex<BTreeMap<String, (u64, Session)>>>,
     // Access only under sessions, in that order. Retirement is irreversible.
@@ -265,6 +270,7 @@ impl Service {
             kernel,
             sender_policy: tokio::sync::Mutex::new(None),
             provisioning: Some(provisioning),
+            dynamic_spawns: None,
             executor: None,
             sessions: Arc::new(Mutex::new(BTreeMap::new())),
             session_lifetimes: Mutex::default(),
@@ -285,6 +291,7 @@ impl Service {
             kernel,
             sender_policy: tokio::sync::Mutex::new(None),
             provisioning: None,
+            dynamic_spawns: None,
             executor: None,
             sessions: Arc::new(Mutex::new(BTreeMap::new())),
             session_lifetimes: Mutex::default(),
@@ -472,6 +479,7 @@ impl Service {
                     }
                 }
             }
+            self.drain_pending_provisions().await;
             tokio::select! {
                 _ = self.wake.notified() => {},
                 _ = changes.changed() => { self.evict_revoked(); },
@@ -840,6 +848,66 @@ impl Handler for Service {
         Box::pin(async move {
             if request.is_attach() {
                 return self.admit_observation(peer, request).await;
+            }
+            if request.value()["op"] == "coglet.register" {
+                let id = request.value()["operation_id"].clone();
+                let op = request.value()["op"].clone();
+                let (Some(p), Some(policy)) = (&self.provisioning, &self.dynamic_spawns) else {
+                    return Ok(Reply::Rejected(
+                        json!({"version":"local-1","operation_id":id,"op":op,"receipt":null,"result":null,"error":common_error(&Error::Denied)}),
+                    ));
+                };
+                if peer.uid != p.uid || !p.operations.iter().any(|o| o == "coglet.register") {
+                    return Ok(Reply::Rejected(
+                        json!({"version":"local-1","operation_id":id,"op":op,"receipt":null,"result":null,"error":common_error(&Error::Denied)}),
+                    ));
+                }
+                return match self
+                    .kernel
+                    .operator_register_coglet(peer, request, p.clone(), policy.clone())
+                    .await
+                {
+                    Ok(response) => Ok(Reply::Admitted(tokio::sync::watch::channel(response).1)),
+                    Err(error) => Ok(Reply::Rejected(
+                        json!({"version":"local-1","operation_id":id,"op":op,"receipt":null,"result":null,"error":common_error(&error)}),
+                    )),
+                };
+            }
+            if request.value()["op"] == "coglet.provision" {
+                let id = request.value()["operation_id"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned();
+                let op = request.value()["op"].clone();
+                let (Some(p), Some(_policy)) = (&self.provisioning, &self.dynamic_spawns) else {
+                    return Ok(Reply::Rejected(
+                        json!({"version":"local-1","operation_id":id,"op":op,"receipt":null,"result":null,"error":common_error(&Error::Denied)}),
+                    ));
+                };
+                if peer.uid != p.uid || !p.operations.iter().any(|o| o == "coglet.provision") {
+                    return Ok(Reply::Rejected(
+                        json!({"version":"local-1","operation_id":id,"op":op,"receipt":null,"result":null,"error":common_error(&Error::Denied)}),
+                    ));
+                }
+                let response = self.kernel.saga_admit(peer, request, p.clone()).await;
+                return match response {
+                    Ok(response) if response["receipt"]["state"] == "queued" => {
+                        let mut observers = self
+                            .observers
+                            .lock()
+                            .map_err(|_| io::Error::other("observer lock"))?;
+                        let sender = observers
+                            .entry(id)
+                            .or_insert_with(|| tokio::sync::watch::channel(response).0);
+                        let receiver = sender.subscribe();
+                        self.wake.notify_one();
+                        Ok(Reply::Admitted(receiver))
+                    }
+                    Ok(response) => Ok(Reply::Admitted(tokio::sync::watch::channel(response).1)),
+                    Err(error) => Ok(Reply::Rejected(
+                        json!({"version":"local-1","operation_id":id,"op":op,"receipt":null,"result":null,"error":common_error(&error)}),
+                    )),
+                };
             }
             let is_saga = matches!(
                 request.value()["op"].as_str(),

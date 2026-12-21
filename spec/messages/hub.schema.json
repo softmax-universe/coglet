@@ -198,7 +198,8 @@
         "presence.check_in",
         "hub.realtime_token",
         "device.register",
-        "device.command"
+        "device.command",
+        "hub.provision"
       ]
     },
     "hub-methods": {
@@ -940,6 +941,71 @@
         "expires_at",
         "model",
         "url"
+      ],
+      "additionalProperties": false
+    },
+    "hub-provision-operations": {
+      "type": "array",
+      "items": {
+        "$ref": "common.schema.json#/$defs/capability-name"
+      },
+      "maxItems": 64
+    },
+    "hub-provision-resources": {
+      "type": "array",
+      "items": {
+        "$ref": "common.schema.json#/$defs/capability-name"
+      },
+      "maxItems": 32
+    },
+    "hub-provision-approval": {
+      "type": "object",
+      "properties": {
+        "signer": {
+          "$ref": "common.schema.json#/$defs/node-id"
+        },
+        "expires": {
+          "$ref": "common.schema.json#/$defs/uint64"
+        },
+        "digest": {
+          "$ref": "#/$defs/hub-hash"
+        },
+        "signature": {
+          "$ref": "#/$defs/hub-signature"
+        }
+      },
+      "required": [
+        "signer",
+        "expires",
+        "digest",
+        "signature"
+      ],
+      "additionalProperties": false
+    },
+    "hub-provision-params": {
+      "type": "object",
+      "properties": {
+        "delegation": {
+          "$ref": "#/$defs/hub-signed-delegation"
+        },
+        "grant_generation": {
+          "$ref": "common.schema.json#/$defs/uint64"
+        },
+        "operations": {
+          "$ref": "#/$defs/hub-provision-operations"
+        },
+        "resources": {
+          "$ref": "#/$defs/hub-provision-resources"
+        },
+        "approval": {
+          "$ref": "#/$defs/hub-provision-approval"
+        }
+      },
+      "required": [
+        "delegation",
+        "grant_generation",
+        "operations",
+        "resources"
       ],
       "additionalProperties": false
     },
@@ -1961,6 +2027,43 @@
       ],
       "additionalProperties": false
     },
+    "hub-provision-request-method": {
+      "enum": [
+        "hub.provision"
+      ]
+    },
+    "hub-provision-request": {
+      "type": "object",
+      "properties": {
+        "method": {
+          "$ref": "#/$defs/hub-provision-request-method"
+        },
+        "target": {
+          "$ref": "common.schema.json#/$defs/coglet-id"
+        },
+        "correlation_id": {
+          "$ref": "common.schema.json#/$defs/correlation-id"
+        },
+        "timeout_ms": {
+          "$ref": "#/$defs/hub-timeout"
+        },
+        "params": {
+          "$ref": "#/$defs/hub-provision-params"
+        },
+        "context": {
+          "$ref": "#/$defs/hub-context"
+        }
+      },
+      "required": [
+        "method",
+        "target",
+        "correlation_id",
+        "timeout_ms",
+        "params",
+        "context"
+      ],
+      "additionalProperties": false
+    },
     "hub-request": {
       "anyOf": [
         {
@@ -2037,6 +2140,9 @@
         },
         {
           "$ref": "#/$defs/device-command-request"
+        },
+        {
+          "$ref": "#/$defs/hub-provision-request"
         }
       ]
     },

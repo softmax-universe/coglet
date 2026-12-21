@@ -135,6 +135,46 @@ fn validate_params(op: &str, p: &Value) -> Result<()> {
         }
         return Ok(());
     }
+    if op == "coglet.register" {
+        let obj = p.as_object().ok_or(Error::Invalid)?;
+        let required = [
+            "device",
+            "coglet",
+            "grant_generation",
+            "delegation",
+            "operations",
+            "resources",
+            "events",
+            "actions",
+            "expires_unix_s",
+        ];
+        if !required.iter().all(|k| obj.contains_key(*k))
+            || obj
+                .keys()
+                .any(|k| !required.contains(&k.as_str()) && k != "approval")
+        {
+            return Err(Error::Invalid);
+        }
+        if !valid("node-id", &p["device"])
+            || !valid("coglet-id", &p["coglet"])
+            || p["grant_generation"].as_u64().is_none_or(|g| g == 0)
+            || p["expires_unix_s"].as_u64().is_none()
+            || !valid_current("hub-provision-operations", &p["operations"])
+            || !valid_current("hub-provision-resources", &p["resources"])
+            || !p["events"].is_array()
+            || !p["actions"].is_array()
+            || !p["delegation"].is_object()
+        {
+            return Err(Error::Invalid);
+        }
+        if let Some(approval) = obj.get("approval")
+            && !approval.is_null()
+            && !valid_current("hub-provision-approval", approval)
+        {
+            return Err(Error::Invalid);
+        }
+        return Ok(());
+    }
     if op == "peer.policy.set" {
         closed(p, &["peer", "role", "node_id", "browser_allowed"])?;
         if !valid("node-id", &p["peer"])
@@ -183,7 +223,7 @@ fn validate_params(op: &str, p: &Value) -> Result<()> {
             "build_profile",
             "delegation_id",
         ],
-        "stop" | "status" => &["device", "target"],
+        "stop" | "status" | "coglet.provision" => &["device", "target"],
         "grant.provision" => &["peer", "method", "target", "generation", "expires_unix_s"],
         "grant.revoke" => &["peer", "method", "target", "generation"],
         "enrollment.window" => &["duration_ms"],
@@ -407,6 +447,10 @@ impl Store {
         } else {
             match request.0["op"].as_str() {
                 Some("status") => valid_current("hub-status", &result),
+                Some("coglet.provision") => valid_current("hub-mutation-receipt", &result),
+                Some("coglet.register") => {
+                    result.is_object() && valid("coglet-id", &result["coglet"])
+                }
                 Some("enrollment.window" | "enrollment.invite") => {
                     result == request.0["operation_id"]
                 }

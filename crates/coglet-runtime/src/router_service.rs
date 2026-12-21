@@ -6,7 +6,9 @@ mod identity;
 mod local;
 #[cfg(test)]
 mod local_tests;
-use crate::{AdapterConfig, DeviceConfig, DeviceHandler, ProducerProfile, TargetPin};
+use crate::{
+    AdapterConfig, DeviceConfig, DeviceHandler, DynamicTargetPolicy, ProducerProfile, TargetPin,
+};
 use coglet_proto::{
     authority::Authority,
     transport::{ALPN, Role, Session},
@@ -86,6 +88,9 @@ struct FileConfig {
     work_executor: Option<Value>,
     #[serde(default)]
     reconnect: Option<ReconnectConfig>,
+    /// ADR-0054 opt-in dynamic coglet target provisioning policy; absent = disabled.
+    #[serde(default)]
+    dynamic_targets: Option<DynamicTargetPolicy>,
 }
 
 /// Upper-layer owner of Store/peer composition; runtime never depends on Hub.
@@ -220,7 +225,8 @@ async fn run_async_bytes(
         && (!config.targets.is_empty()
             || config.adapter.is_some()
             || !config.adapters.is_empty()
-            || config.profile.is_some())
+            || config.profile.is_some()
+            || config.dynamic_targets.is_some())
     {
         return Err("Home peering composition is enrollment-only".into());
     }
@@ -267,9 +273,13 @@ async fn run_async_bytes(
         Some(factory) => factory.prepare(&device_config, &authority)?,
         None => ReceiverCollaborators::default(),
     };
+    let has_dynamic_targets = config.dynamic_targets.is_some();
     #[cfg(feature = "native-engine")]
     let handler = if let Some((binding, owner)) = browser_original.clone() {
-        if config.home_peering.is_some() || device_config.profile.is_some() || !providers.is_empty()
+        if config.home_peering.is_some()
+            || device_config.profile.is_some()
+            || !providers.is_empty()
+            || config.dynamic_targets.is_some()
         {
             return Err("browser receiver requires original adapter ownership".into());
         }
@@ -283,7 +293,7 @@ async fn run_async_bytes(
             owner,
         )?
     } else {
-        DeviceHandler::new_with_receiver_collaborators(
+        DeviceHandler::new_with_receiver_collaborators_and_dynamic_targets(
             device_config,
             authority,
             &config.validator_path,
@@ -291,6 +301,7 @@ async fn run_async_bytes(
             config.adapters,
             providers,
             collaborators,
+            config.dynamic_targets,
         )?
     };
     #[cfg(not(feature = "native-engine"))]
@@ -298,12 +309,13 @@ async fn run_async_bytes(
         if !providers.is_empty() || factory.is_some() {
             return Err("installed Work requires native-engine".into());
         }
-        DeviceHandler::new_with_adapters(
+        DeviceHandler::new_with_adapters_and_dynamic_targets(
             device_config,
             authority,
             &config.validator_path,
             clock,
             config.adapters,
+            config.dynamic_targets,
         )?
     };
     // ADR-0043: validate and bind BOTH producer sockets before recovery can
@@ -390,16 +402,16 @@ async fn run_async_bytes(
         let session =
             Session::new(connection, endpoint.id(), Role::Device).map_err(|e| e.to_string())?;
         let enroll_result = if ambiguous_invite_commit && pending_invite.is_some() {
-            match enroll(&session, None).await {
+            match enroll(&session, None, has_dynamic_targets).await {
                 Ok(()) => Ok(()),
                 Err(err @ EnrollError::Transient { .. }) => Err(err),
                 Err(EnrollError::Refused(_)) => {
                     ambiguous_invite_commit = false;
-                    enroll(&session, pending_invite.as_deref()).await
+                    enroll(&session, pending_invite.as_deref(), has_dynamic_targets).await
                 }
             }
         } else {
-            enroll(&session, pending_invite.as_deref()).await
+            enroll(&session, pending_invite.as_deref(), has_dynamic_targets).await
         };
         if let Err(err) = enroll_result {
             endpoint.close().await;
@@ -571,15 +583,24 @@ fn next_reconnect_delay(
     Some(delay)
 }
 
-async fn enroll(session: &Session, invite: Option<&str>) -> Result<(), EnrollError> {
+async fn enroll(
+    session: &Session,
+    invite: Option<&str>,
+    offer_dynamic: bool,
+) -> Result<(), EnrollError> {
     if let Some(invite) = invite {
         crate::validate("hub-secret", &json!(invite)).map_err(EnrollError::Refused)?;
     }
+    let versions: &[&str] = if offer_dynamic {
+        &["2.3", "2.2", "2.1", "2.0"]
+    } else {
+        &["2.0"]
+    };
     let id = hex::encode(&SecretKey::generate().to_bytes()[..16]);
     let reply = session
         .request(
             json!({"method":"hub.enroll","correlation_id":id,"target":Value::Null,"timeout_ms":5000,
-            "params":{"offer":{"versions":["2.0"]},"invite":invite}}),
+            "params":{"offer":{"versions":versions},"invite":invite}}),
         )
         .await
         .map_err(|_| EnrollError::Transient {

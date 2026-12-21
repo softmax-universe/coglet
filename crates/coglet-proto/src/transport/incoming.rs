@@ -43,12 +43,14 @@ impl Session {
                     && crate::manage_names::canonical_method(method, (self.clock)())
                         .map_or(true, |name| validate("hub-method", &json!(name)).is_err())
             });
-            // Install signature validation is stricter than the closed wire
+            // Install/provision signature validation is stricter than the closed wire
             // schema. A schema-valid envelope with a bad proof is bad arguments,
             // not malformed framing: refuse before handler/authority admission.
             // Retain resets for unknown fields, malformed signatures and shape.
-            let invalid_install_proof = request["method"] == "hub.install"
-                && validate("hub-request", &request).is_ok()
+            let invalid_install_proof = matches!(
+                request["method"].as_str(),
+                Some("hub.install" | "hub.provision")
+            ) && validate("hub-request", &request).is_ok()
                 && self.validate_request(&request).is_err();
             if unknown_method || invalid_install_proof {
                 if invalid_install_proof {

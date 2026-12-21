@@ -86,6 +86,8 @@ struct Config {
     #[serde(default)]
     operator: Option<coglet_hub::operator::service::Provisioning>,
     #[serde(default)]
+    dynamic_spawns: Option<coglet_hub::operator::service::SpawnPolicy>,
+    #[serde(default)]
     observation: Option<coglet_hub::operator::service::ObservationPolicy>,
     #[serde(default)]
     recipes: Vec<coglet_hub::kernel::saga::Recipe>,
@@ -798,7 +800,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 recipes: config.recipes,
             }),
         None => coglet_hub::operator::service::Service::unprovisioned(kernel.clone()),
-    };
+    }
+    .with_optional_dynamic_spawns(config.dynamic_spawns)?;
     if let Some(rows) = private_rows {
         service = service.with_private_rows(rows);
     }

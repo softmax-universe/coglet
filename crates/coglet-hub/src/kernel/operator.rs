@@ -9,6 +9,9 @@ use crate::operator::{
 use coglet_proto::authority::{LocalConfiguration, LocalInvite};
 use rusqlite::Transaction;
 
+mod provision;
+pub use provision::SpawnPolicy;
+
 impl Kernel {
     /// Explicit trusted-local rotation for an already registered target. Only
     /// the signed delegation changes; ownership, grants and event/action policy

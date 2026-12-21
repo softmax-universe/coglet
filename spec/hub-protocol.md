@@ -1,10 +1,13 @@
-# Router protocol — 2.2 (2.1 and 2.0 retained)
+# Router protocol — 2.3 (2.2, 2.1 and 2.0 retained)
 
 Router 2.1 adds the presence methods specified below by
 [ADR-0045](../docs/adr/0045-presence-attention-router-wire.md).
 Router 2.2 adds `hub.realtime_token` (ephemeral Realtime voice session tokens;
-[ADR-0050](../docs/adr/0050-hub-realtime-token.md)). The prior 2.0 and 2.1 method
-semantics and build-provenance version remain unchanged.
+[ADR-0050](../docs/adr/0050-hub-realtime-token.md)).
+Router 2.3 adds `hub.provision` (opt-in dynamic coglet target provisioning
+behind operator-pinned ceilings;
+[ADR-0054](../docs/adr/0054-dynamic-coglet-provisioning.md)). The prior 2.0,
+2.1 and 2.2 method semantics and build-provenance version remain unchanged.
 
 ADR-0035 takes its fallback: merged router 1.0 retains its CBOR hash meaning.
 Its retired normative text and schema snapshots remain in Git history.
@@ -42,9 +45,10 @@ SHOULD send a failure before closing when it can safely identify the request.
 
 Every connection begins with `hub.enroll`, initiated by the device, with common
 `version-offer`; a success carries common `version-selection`. Versions 2.0,
-2.1 and 2.2 are supported here; greatest offered supported version wins. Presence
+2.1, 2.2 and 2.3 are supported here; greatest offered supported version wins. Presence
 methods/results and presence method names in delegations MUST NOT be sent or
-accepted on a 2.0 session. The ALPN suffix identifies unchanged transport framing, not
+accepted on a 2.0 session. `hub.realtime_token` requires 2.2 or 2.3, and
+`hub.provision` requires 2.3. The ALPN suffix identifies unchanged transport framing, not
 the selected message version. Common and surface 0.1 shapes remain unchanged;
 there is no negotiation fallback to the removed hub 0.1 method set. No other operation is admitted before success. The initiator
 verifies selection. An already enrolled node sends `invite: null`; this still
@@ -114,7 +118,8 @@ revokes its grants and cancels its unapplied writes; provenance records carry it
 | `manage.pause`, `manage.step` | router → device | coglet; independent control grants |
 | `hub.inbox` | router → device | coglet; append only |
 | `hub.health` | device → router | null; metadata only |
-| `hub.realtime_token` | device → router | null; exact grant, 2.2 only |
+| `hub.realtime_token` | device → router | null; exact grant, 2.2+ only |
+| `hub.provision` | router → device | coglet; connection-scoped `hub.provision` grant + device ceiling, 2.3 only |
 | `hub.receipt`, `hub.cancel` | either | original target; original authenticated caller only |
 
 All router-originated requests, including status, manage.read and manage.tail_log,
@@ -136,7 +141,8 @@ relay binding instead, and enroll uses its one-use invite/allowlist.
 
 `manage.read` and `manage.write` never imply one another or pause/step. A manage
 reader needing pause or single-step needs those additional explicit grants.
-All methods above plus the 2.1 presence table and 2.2 realtime token below are the entire method set;
+All methods above plus the 2.1 presence table, 2.2 realtime token and 2.3
+dynamic provisioning below are the entire method set;
 unknown methods fail
 `invalid_argument`, not extension fallback. Grant provisioning/revocation is
 operator configuration, not a remotely self-authorizing method.
@@ -303,9 +309,42 @@ authenticated device, like `hub.health`). The success result is
   errors map to `permission_denied`/`resource_exhausted`/`unavailable` without
   provider detail. It is an ordinary unary operation, never one of the
   stop/cancel/health/receipt control operations, so it cannot use their reserved
-  slot. It MUST NOT be sent on a session that did not select 2.2 and MUST NOT
+  slot. It MUST NOT be sent on a session that did not select 2.2 or 2.3 and MUST NOT
   appear in a delegation's `methods` list.
 - A router without a realtime policy fails every request `unavailable`.
+
+## Dynamic coglet provisioning (2.3 only)
+
+`hub.provision` lets an authenticated router admit a new coglet target onto a
+running device runtime without restarting `cogletd`, bounded by independent
+operator-pinned ceilings on both router and device
+([ADR-0054](../docs/adr/0054-dynamic-coglet-provisioning.md)). Request direction
+is router → device with `target` set to the new `coglet-id`, required
+`context: {actor, ? ticket}`, and params
+`{delegation, grant_generation, operations, resources, ? approval}`. The success
+result is `hub-mutation-receipt`.
+
+- **Opt-in local ceiling.** A device without an explicit local dynamic-target
+  policy MUST refuse `hub.provision` with `permission_denied`. Authorization
+  requires an active connection-scoped `(hub, "hub.provision", null)` grant and
+  exact `(hub, actor, ticket-or-absent, "hub.provision", null)` scope at or
+  above the configured generation. `hub.provision` MUST NOT appear in
+  `delegation.statement.methods`.
+- **Auto-admit vs. approval.** Requested `operations` (at most 64) and
+  `resources` (at most 32) that fit within the device's non-private auto-admit
+  ceiling and quota are admitted automatically (unless `require_approval` is
+  set). Requests outside the auto-admit ceiling MUST fall within the configured
+  approved lists and carry a valid, unexpired `approval` signed by the device's
+  pinned `approval_signer` over `"coglet/hub/0:provision-approval\n"` followed
+  by deterministic CBOR of `{hub, device, coglet, grant_generation,
+  delegation_generation, operations, resources, expires}`.
+- **Durability and idempotency.** Admission commits the dynamic target pin,
+  verified delegation, per-target grants/scopes (capped by `delegation.expires`)
+  and `applied` receipt in one atomic transaction. Identical `(operation_id,
+  target, intent, scope)` retries return the saved receipt; conflicting target,
+  static-target collision or differing intent returns `conflict`. On restart,
+  persisted dynamic targets are re-checked against the current local policy
+  ceiling.
 
 ## Lifecycle and boundary ordering
 

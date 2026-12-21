@@ -15,6 +15,7 @@ impl DeviceHandler {
             return Err("permission_denied".into());
         }
         let pin = self.pin(coglet)?;
+        self.check_dynamic_target_policy(coglet)?;
         if proof["statement"]["generation"] != pin.delegation_generation {
             return Err("permission_denied".into());
         }
@@ -161,6 +162,7 @@ impl DeviceHandler {
         if setup["manifest"]["version"] == "1.1" {
             return Err("permission_denied".into());
         }
+        self.check_dynamic_target_policy(coglet)?;
         self.admit_target_manifest(coglet, setup)?;
         self.require_kill_clear()?;
         let service = self.open_service(coglet, setup)?;
@@ -304,6 +306,9 @@ impl DeviceHandler {
         let shape = if request["method"] == "hub.install" {
             coglet_proto::signing::validate_install_request(&request, (self.inner.clock)())
                 .map_err(|e| e.to_string())
+        } else if request["method"] == coglet_proto::provision::METHOD {
+            coglet_proto::provision::validate_provision_request(&request, (self.inner.clock)())
+                .map_err(|e| e.to_string())
         } else {
             validate("hub-request", &request)
         };
@@ -344,16 +349,29 @@ impl DeviceHandler {
         match method {
             "hub.install" | "hub.start" | "hub.stop" | "hub.status" | "hub.receipt"
             | "hub.inbox" | "hub.cancel" | "manage.read" | "manage.write" | "manage.pause"
-            | "manage.step" | "hub.actions" => {}
+            | "manage.step" | "hub.actions" | "hub.provision" => {}
             "hub.events" | "hub.health" | "hub.enroll" => {
                 return fail(&request, "permission_denied");
             }
             _ => return fail(&request, "invalid_argument"),
         }
+        if method == coglet_proto::provision::METHOD {
+            return match self.provision(context, request.clone(), coglet).await {
+                Ok(result) => reply(&request, result),
+                Err(error) => {
+                    let mut out = fail(&request, wire(&error));
+                    // Quota exhaustion (`max_targets`) is a terminal policy refusal,
+                    // distinct from transient transport scheduler saturation.
+                    if out["error"]["code"] == "resource_exhausted" {
+                        out["error"]["retryable"] = json!(false);
+                    }
+                    out
+                }
+            };
+        }
         let Ok(pin) = self.pin(&coglet) else {
             return fail(&request, "permission_denied");
         };
-        let pin = pin.clone();
         let result = match method {
             "hub.install" => self.install(context, request.clone(), coglet, pin).await,
             "hub.start" => self.start(context, request.clone(), coglet, pin).await,

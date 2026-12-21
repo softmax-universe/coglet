@@ -175,10 +175,8 @@ impl DeviceHandler {
         }
     }
 
-    fn gate(&self, target: &str) -> Result<&Arc<OutputGate>> {
-        self.inner
-            .gates
-            .get(target)
+    fn gate(&self, target: &str) -> Result<Arc<OutputGate>> {
+        self.output_gate(target)
             .ok_or_else(|| "permission_denied".into())
     }
 

@@ -56,7 +56,7 @@ impl DeviceHandler {
             runtime.managed_verify_code(&setup)?;
         }
         let (_, source) = self.inner.adapters.get(owner).ok_or("unavailable")?;
-        let gate = self.inner.gates.get(owner).cloned();
+        let gate = self.output_gate(owner);
         if self.inner.config.profile.is_some() && gate.is_none() {
             return Err("unavailable: original speech output gate missing".into());
         }
@@ -126,7 +126,7 @@ impl DeviceHandler {
         {
             return Err("permission_denied: original browser router already claimed".into());
         }
-        let gate = self.inner.gates.get(owner).cloned();
+        let gate = self.output_gate(owner);
         if self.inner.config.profile.is_some() && gate.is_none() {
             return Err("unavailable: browser router output gate missing".into());
         }
@@ -161,7 +161,7 @@ impl DeviceHandler {
             locked.check_browser_registration(&registration)?;
             locked.install_browser_work_boundary(&registration)?;
         }
-        let gate = self.inner.gates.get(&binding.browser_executor).cloned();
+        let gate = self.output_gate(&binding.browser_executor);
         if self.inner.config.profile.is_some() && gate.is_none() {
             return Err("unavailable: browser output gate missing".into());
         }

@@ -28,7 +28,7 @@ pub(crate) use devices::connection_grant;
 #[cfg(unix)]
 mod observe;
 #[cfg(unix)]
-mod operator;
+pub(crate) mod operator;
 #[cfg(feature = "private-ownership-foundation")]
 pub mod private_ownership;
 #[cfg(all(test, feature = "private-ownership-foundation"))]

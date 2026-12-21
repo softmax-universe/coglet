@@ -72,6 +72,10 @@ impl PresenceTracker {
         &self.expected_cogent
     }
 
+    pub fn register_hosted(&mut self, coglet: String) {
+        self.hosted_coglets.insert(coglet);
+    }
+
     pub fn snapshot(&self) -> Option<&PresenceSnapshot> {
         self.snapshot.as_ref()
     }

@@ -18,6 +18,7 @@ impl DeviceHandler {
             let coglet = coglet.clone();
             let pin = pin.clone();
             let accepted = tokio::task::spawn_blocking(move || {
+                handler.check_dynamic_target_policy(&coglet)?;
                 handler.inner.authority.runtime_boundary_operation(
                     handler.inner.config.hub,
                     handler.inner.config.device,
