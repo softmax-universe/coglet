@@ -16,6 +16,11 @@ import Foundation
     func launch(_ app: InstalledApp) async -> Bool
 }
 
+public extension AppLaunching {
+    /// Default: no system lookup (only the scanned inventory is searched).
+    func lookUpApp(bundleID: String) -> InstalledApp? { nil }
+}
+
 /// Voice command plugin `app-launcher`: "run Minecraft", "open Safari", "launch Xcode".
 /// Deterministic and conservative; anything it does not recognise goes to the hub.
 @MainActor public final class AppLauncherCore: VoiceCommandPlugin {
