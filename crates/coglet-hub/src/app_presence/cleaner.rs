@@ -59,7 +59,6 @@ impl CleanerPool {
         let mut cfg = CleanerConfig::default();
         cfg.endpoint = self.endpoint.clone();
         cfg.model = self.model.clone();
-        cfg.timeout = Duration::from_millis(600);
         let cfg = cfg.with_secret(&mut resolver, "openai").ok()?;
         *self.cached.lock().unwrap() = Some((Instant::now(), cfg.clone()));
         Some(cfg)

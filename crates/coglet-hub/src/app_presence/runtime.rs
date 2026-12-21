@@ -391,7 +391,7 @@ mod cleaner_cancellation_tests {
                 "http://{}/v1/chat/completions",
                 listener.local_addr().unwrap()
             ),
-            "gpt-4.1-nano".into(),
+            "gpt-5.4-mini".into(),
             Arc::new(move |_| {
                 entered.send(()).unwrap();
                 released.lock().unwrap().recv().unwrap();

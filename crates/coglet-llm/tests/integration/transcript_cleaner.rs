@@ -257,7 +257,7 @@ fn wire_contract_for_filler_stutter_backtrack_and_homophone_cases() {
         assert_eq!(result.cleaned, expected);
         assert_eq!(result.changed, raw != expected);
         let request = rx.recv_timeout(Duration::from_secs(2)).unwrap();
-        assert_eq!(request["model"], "gpt-4.1-nano");
+        assert_eq!(request["model"], "gpt-5.4-mini");
         assert_eq!(request["temperature"], 0);
         assert_eq!(request["messages"][0]["content"], CLEANER_INSTRUCTIONS);
         let data: Value =
@@ -313,7 +313,7 @@ fn errors_invalid_and_truncated_receipts_preserve_raw() {
 #[test]
 fn default_disabled_empty_oversized_zero_budget_and_endpoint_changes_fail_open() {
     let config = CleanerConfig::default();
-    assert_eq!(config.timeout, Duration::from_millis(600));
+    assert_eq!(config.timeout, Duration::from_millis(1500));
     assert!(clean_transcript("raw", &context(), &config).fallback);
     for endpoint in [
         "http://example.com/",
@@ -353,7 +353,7 @@ fn live_cleanup_regressions() {
     config.model = std::env::var("CLEANER_TEST_MODEL").expect("explicit non-reasoning model");
     config.timeout = Duration::from_millis(
         std::env::var("CLEANER_TEST_TIMEOUT_MS")
-            .unwrap_or("600".into())
+            .unwrap_or("1500".into())
             .parse()
             .unwrap(),
     );
