@@ -658,7 +658,7 @@ fn consolidation_triggers_fire_once_and_idle_ticks_do_not_churn() {
     assert!(!fx.outputs.iter().any(|o| matches!(o, SkillsOut::ConsolidationProposed { .. } | SkillsOut::GapDetected { .. })));
     // a stale/unknown timer id is ignored entirely
     let fx = step_store(&c, &mut s, &[Event::timer("t4", 42, 600_000, 4, "bogus")]);
-    assert!(fx.outputs.is_empty() && fx.timers.is_empty());
+    assert!(domain_outputs(&fx).is_empty() && fx.timers.is_empty());
 }
 
 #[test]
