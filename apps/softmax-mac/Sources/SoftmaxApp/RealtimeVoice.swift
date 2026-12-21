@@ -26,11 +26,17 @@ import SoftmaxCore
     private var localTask: Task<Void, Never>?
     private var enabled = true
     private let transcribe: @MainActor (Utterance) async throws -> String
+    private let deliver: @MainActor (String) async throws -> Void
     var isOpen: Bool { shell?.ptt.state == .listening }
     private lazy var warm = WarmEarsController(microphone: self, now: { ProcessInfo.processInfo.systemUptime },
         connect: { [weak self] in self?.session.warm() }, disconnect: { [weak self] _ in self?.session.close() })
-    init(shell: ShellModel, transcribe: (@MainActor (Utterance) async throws -> String)? = nil) {
+    init(shell: ShellModel, transcribe: (@MainActor (Utterance) async throws -> String)? = nil,
+         deliver: (@MainActor (String) async throws -> Void)? = nil) {
         self.shell = shell
+        self.deliver = deliver ?? { [weak shell] text in
+            guard let shell else { throw CancellationError() }
+            try await shell.deliverConversation(text, source: .voice, generation: shell.runtime.generation)
+        }
         self.transcribe = transcribe ?? { [weak shell] utterance in
             guard let shell else { throw CancellationError() }
             return try await shell.recognizer.transcribe(utterance)
@@ -140,22 +146,45 @@ import SoftmaxCore
               !(session.transcriptionOnly && session.isTurnActive) else { return }
         if session.isReady { warm.turnEnded() } else { warm.close() }
     }
+    /// A turn is still current while its PTT operation is unchanged. Delivery may
+    /// start the reply, and `setState(.speaking)` advances the operation exactly
+    /// once; that is this turn's own playback, not a replacement turn.
+    private func isCurrent(_ operation: UInt64, in shell: ShellModel) -> Bool {
+        shell.ptt.operationID == operation
+            || (shell.ptt.state == .speaking && shell.ptt.operationID == operation &+ 1)
+    }
+    /// `finishSpeechInput` advances the operation, so warm-turn cleanup must be
+    /// paired with it while the turn is known to be current.
+    private func finishTurn(_ operation: UInt64, in shell: ShellModel) {
+        shell.finishSpeechInput(operation: operation)
+        finishWarmTurn()
+    }
     private func transcribed(_ text: String, operation: UInt64) {
-        Task { @MainActor [weak self] in
-            guard let self, let shell else { return }
+        localTask?.cancel()
+        localTask = Task { @MainActor [weak self, weak shell] in
+            guard !Task.isCancelled, let self, let shell, shell.ptt.operationID == operation,
+                  shell.ptt.state == .thinking else { return }
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            do {
-                guard !trimmed.isEmpty else { throw HubError.unavailable }
-                try await shell.deliverConversation(trimmed, source: .voice, generation: shell.runtime.generation)
-                shell.recordVoiceTurnDelivered()
-            } catch {
-                shell.voiceRouteReason = trimmed.isEmpty ? "empty_transcript" : "router_conversation_unavailable"
-                shell.recordVoiceTurnFailed(trimmed.isEmpty
-                    ? "No speech was recognized. Try again."
-                    : "Could not deliver this turn to the paired router. Check its connection and conversation support.")
+            if trimmed.isEmpty {
+                shell.finishSpeechInput(operation: operation)
+                self.finishWarmTurn()
+                return
             }
-            shell.finishSpeechInput(operation: operation)
-            finishWarmTurn()
+            do {
+                try await self.deliver(trimmed)
+                guard !Task.isCancelled, self.isCurrent(operation, in: shell) else { return }
+                shell.recordVoiceTurnDelivered()
+                self.finishTurn(operation, in: shell)
+            } catch {
+                guard !Task.isCancelled, self.isCurrent(operation, in: shell) else { return }
+                if shell.hubConnection?.conversationDestination == .remote {
+                    shell.voiceRouteReason = "router_conversation_unavailable"
+                    shell.recordVoiceTurnFailed("Could not deliver this turn to the paired router. Check its connection and conversation support.")
+                } else {
+                    shell.recordVoiceTurnFailed("Could not deliver this turn to the local runtime. Check Runtime & logs in Settings.")
+                }
+                self.finishTurn(operation, in: shell)
+            }
         }
     }
     func activity() { guard enabled else { return }; if canPrewarmCloudVoice { warm.userActive() } }
@@ -221,16 +250,16 @@ import SoftmaxCore
                     shell.activeVoiceRoute = .text
                     shell.voiceRouteReason = "local_speech_unavailable"
                     shell.recordVoiceTurnFailed("Speech unavailable. Use typed input; no audio was uploaded by the local fallback.")
-                    shell.finishSpeechInput(operation: utterance.operationID)
-                    finishWarmTurn()
+                    finishTurn(utterance.operationID, in: shell)
                     return
                 }
                 guard !Task.isCancelled, shell.ptt.operationID == utterance.operationID, shell.ptt.state == .thinking else { return }
                 try await shell.deliverConversation(text, source: .voice, generation: generation)
+                guard !Task.isCancelled, isCurrent(utterance.operationID, in: shell) else { return }
                 shell.recordVoiceTurnDelivered()
-                shell.finishSpeechInput(operation: utterance.operationID)
+                finishTurn(utterance.operationID, in: shell)
             } catch {
-                guard !Task.isCancelled, shell.ptt.operationID == utterance.operationID else { return }
+                guard !Task.isCancelled, isCurrent(utterance.operationID, in: shell) else { return }
                 if shell.hubConnection?.conversationDestination == .remote {
                     shell.voiceRouteReason = "router_conversation_unavailable"
                     shell.recordVoiceTurnFailed("Could not deliver this turn to the paired router. Check its connection and conversation support.")
@@ -239,9 +268,8 @@ import SoftmaxCore
                     shell.voiceRouteReason = "local_speech_unavailable"
                     shell.recordVoiceTurnFailed("Speech unavailable. Use typed input; no audio was uploaded by the local fallback.")
                 }
-                shell.finishSpeechInput(operation: utterance.operationID)
+                finishTurn(utterance.operationID, in: shell)
             }
-            finishWarmTurn()
         }
     }
 }

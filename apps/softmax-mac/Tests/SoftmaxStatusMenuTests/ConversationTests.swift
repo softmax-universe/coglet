@@ -133,6 +133,128 @@ final class ConversationTests: XCTestCase {
     }
 
     @MainActor
+    func testRealtimeTranscriptSilenceFinishesWithoutDegradingRoute() async throws {
+        let model = ShellModel(testing: true)
+        var deliveries = 0
+        let voice = AppRealtimeVoice(shell: model, deliver: { _ in deliveries += 1 })
+        defer { voice.close() }
+        model.ptt.setState(.thinking)
+        voice.session.onTranscript?(" \n\t ", model.ptt.operationID)
+        for _ in 0..<100 where model.ptt.state == .thinking {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(model.ptt.state, .idle)
+        XCTAssertNil(model.voiceRouteReason)
+        XCTAssertNil(model.voiceTurn.failure)
+        XCTAssertEqual(deliveries, 0)
+    }
+
+    @MainActor
+    func testRealtimeTranscriptCancelledBeforeTaskStartsDoesNotDeliver() async throws {
+        let model = ShellModel(testing: true)
+        var deliveries = 0
+        let voice = AppRealtimeVoice(shell: model, deliver: { _ in deliveries += 1 })
+        defer { voice.close() }
+        model.ptt.setState(.thinking)
+        voice.session.onTranscript?("cancel before delivery", model.ptt.operationID)
+        // MainActor has not yielded: interrupt cancels the queued task without
+        // changing the PTT operation or state.
+        voice.interrupt()
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(deliveries, 0)
+        XCTAssertEqual(model.ptt.state, .thinking)
+        XCTAssertNil(model.voiceTurn.failure)
+    }
+
+    @MainActor
+    func testRealtimeTranscriptLateDeliveryCannotMutateCancelledOrReplacementTurn() async throws {
+        // A continuation deliberately ignores cancellation, like an in-flight
+        // runtime handoff. Exercise both the success and error completion paths.
+        for fails in [false, true] {
+            for replacement in ["cancel", "new_operation", "new_transcript"] {
+                let model = ShellModel(testing: true)
+                var pending: CheckedContinuation<Void, Error>?
+                var completed = false
+                var cancelled = false
+                var deliveries = 0
+                let voice = AppRealtimeVoice(shell: model, deliver: { _ in
+                    deliveries += 1
+                    if deliveries > 1 { return }
+                    defer { completed = true; cancelled = Task.isCancelled }
+                    try await withCheckedThrowingContinuation { pending = $0 }
+                })
+                defer { voice.close() }
+                model.ptt.setState(.thinking)
+                let operation = model.ptt.operationID
+                voice.session.onTranscript?("first turn", operation)
+                for _ in 0..<100 where pending == nil {
+                    try await Task.sleep(for: .milliseconds(10))
+                }
+                let continuation = try XCTUnwrap(pending)
+                if replacement == "cancel" {
+                    model.ptt.cancel()
+                } else {
+                    // setState advances the operation without invoking onCancel:
+                    // operation fencing must work even if the old task survives.
+                    model.ptt.setState(.thinking)
+                    if replacement == "new_transcript" {
+                        voice.session.onTranscript?("second turn", model.ptt.operationID)
+                        for _ in 0..<100 where deliveries < 2 {
+                            try await Task.sleep(for: .milliseconds(10))
+                        }
+                        XCTAssertEqual(deliveries, 2)
+                    }
+                }
+                model.voiceRouteReason = "new_turn_route"
+                model.recordVoiceTurnFailed("new turn failure")
+                let state = model.ptt.state
+                let currentOperation = model.ptt.operationID
+                if fails { continuation.resume(throwing: HubError.unavailable) }
+                else { continuation.resume() }
+                for _ in 0..<100 where !completed {
+                    try await Task.sleep(for: .milliseconds(10))
+                }
+                XCTAssertTrue(completed)
+                if replacement != "new_operation" { XCTAssertTrue(cancelled, replacement) }
+                XCTAssertEqual(model.voiceRouteReason, "new_turn_route", replacement)
+                XCTAssertEqual(model.voiceTurn.failure, "new turn failure", replacement)
+                XCTAssertEqual(model.ptt.state, state, replacement)
+                XCTAssertEqual(model.ptt.operationID, currentOperation, replacement)
+            }
+        }
+    }
+
+    @MainActor
+    func testRealtimeTranscriptDeliveryStartingPlaybackStillCompletesOwnTurn() async throws {
+        // Delivery may begin playback, which advances the PTT operation once
+        // (setState(.speaking)). That is the turn's own reply, not a replacement.
+        for fails in [false, true] {
+            let model = ShellModel(testing: true)
+            var delivered = false
+            let voice = AppRealtimeVoice(shell: model, deliver: { _ in
+                model.ptt.setState(.speaking)
+                delivered = true
+                if fails { throw HubError.unavailable }
+            })
+            defer { voice.close() }
+            model.ptt.setState(.thinking)
+            voice.session.onTranscript?("hello", model.ptt.operationID)
+            for _ in 0..<100 where !delivered {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            try await Task.sleep(for: .milliseconds(50))
+            XCTAssertTrue(delivered)
+            if fails {
+                XCTAssertNotNil(model.voiceTurn.failure)
+            } else {
+                XCTAssertNil(model.voiceTurn.failure)
+            }
+            // Playback owns the speaking state; the late completion must not clobber it.
+            XCTAssertEqual(model.ptt.state, .speaking)
+        }
+    }
+
+    @MainActor
     func testRouterInjuredHealsWhenManagedHubConnectsAndComputerDomainRegisters() throws {
         let link = ConversationTestLink()
         let connection = HubConnection(account: HubAccount(store: ConversationTestStore()), link: link)
