@@ -45,7 +45,7 @@ public extension AppLaunching {
     /// (not launched) so the user is asked which one; unknown apps fall through.
     public func match(_ utterance: String) -> VoiceCommandMatch? {
         guard let target = VoiceCommandPrefilter.target(of: utterance) else { return nil }
-        switch resolver.resolve(target, in: launcher.installedApps()) {
+        switch resolver.resolve(target, in: launcher.installedApps(), lookup: { [launcher] in launcher.lookUpApp(bundleID: $0) }) {
         case .app(let app): return VoiceCommandMatch(pluginID: descriptor.id, payload: "app\u{1F}" + app.bundleID)
         case .ambiguous(let apps):
             return VoiceCommandMatch(pluginID: descriptor.id,
