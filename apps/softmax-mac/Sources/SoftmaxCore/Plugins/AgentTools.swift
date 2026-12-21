@@ -31,7 +31,7 @@ public enum AgentToolArguments {
         let allowed = Set(required.keys).union(optional.keys)
         guard Set(args.keys).isSubset(of: allowed) else { throw Failure.invalid }
         var out: [String: String] = [:]
-        for (key, limit) in required.merging(optional, uniquingKeysWith: { $0 }) {
+        for (key, limit) in required.merging(optional, uniquingKeysWith: { first, _ in first }) {
             guard let raw = args[key] else {
                 if required[key] != nil { throw Failure.invalid }
                 continue
