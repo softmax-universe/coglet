@@ -37,7 +37,7 @@ impl DeviceHandler {
                                 &|| Ok(0),
                             )?;
                             if service.managed_status()["state"] != "faulted" {
-                                let _ = service.managed_recovery_fault();
+                                service.managed_recovery_fault()?;
                             }
                             handler
                                 .inner

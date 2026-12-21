@@ -1286,3 +1286,322 @@ async fn disabled_dynamic_targets_and_static_collision_fail_closed() -> Result<(
     hub_ep.close().await;
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn lost_reply_reconciles_after_approval_expiry_and_fresh_expired_refuses() -> Result<(), Error>
+{
+    use sha2::{Digest, Sha256};
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    let root = tempfile::tempdir()?;
+    let hub_state = root.path().join("hub");
+    std::fs::create_dir_all(&hub_state)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&hub_state, std::fs::Permissions::from_mode(0o700))?;
+    }
+
+    let clock_val = Arc::new(AtomicU64::new(NOW));
+    let clock_fn = {
+        let c = clock_val.clone();
+        Arc::new(move || Some(c.load(Ordering::Acquire)))
+    };
+
+    let hub_key = SecretKey::from_bytes(&[91; 32]);
+    let dev_key = SecretKey::from_bytes(&[92; 32]);
+    let approver_key = SigningKey::from_bytes(&[93; 32]);
+    let approver_pub = hex::encode(approver_key.verifying_key().as_bytes());
+    let coglet_1_key = SecretKey::from_bytes(&[94; 32]);
+    let coglet_2_key = SecretKey::from_bytes(&[95; 32]);
+    let coglet_1 = format!("coglet:{}", coglet_1_key.public());
+    let coglet_2 = format!("coglet:{}", coglet_2_key.public());
+
+    let hub_ep = Endpoint::builder(presets::Minimal)
+        .secret_key(hub_key.clone())
+        .alpns(vec![ALPN.to_vec()])
+        .bind_addr("127.0.0.1:0".parse::<std::net::SocketAddr>()?)?
+        .bind()
+        .await?;
+    let dev_ep = Endpoint::builder(presets::Minimal)
+        .secret_key(dev_key)
+        .bind_addr("127.0.0.1:0".parse::<std::net::SocketAddr>()?)?
+        .bind()
+        .await?;
+    let hub = hub_ep.id();
+    let device = dev_ep.id();
+    let actor = format!("hub:{hub}");
+    // SAFETY: geteuid reads process UID with no memory effects.
+    let uid = unsafe { libc::geteuid() };
+    let methods = default_methods();
+    let method_refs: Vec<&str> = methods.iter().map(String::as_str).collect();
+
+    let kernel = Kernel::open(&hub_state, hub, clock_fn.clone())?;
+    let lock = StateLock::acquire(&hub_state)?;
+    let spawn_policy = SpawnPolicy {
+        devices: vec![device.to_string()],
+        max_targets: 4,
+        max_expires_unix_s: NOW + 1000,
+        allowed_methods: methods.clone(),
+        allowed_operations: vec![],
+        allowed_resources: vec![],
+        approval_signer: Some(approver_pub.clone()),
+        approved_operations: vec!["speech.speak_chunk".into()],
+        approved_resources: vec!["audio.speaker".into()],
+        require_approval: false,
+    };
+    let provisioning = Provisioning {
+        uid,
+        actor: actor.clone(),
+        operations: vec!["coglet.register".into(), "coglet.provision".into()],
+        max_window_ms: 0,
+        memory_sources: vec![],
+        grants: vec![GrantPolicy {
+            peer: device.to_string(),
+            method: provision::METHOD.into(),
+            target: None,
+            max_expires_unix_s: NOW + 1000,
+        }],
+    };
+    let service = Arc::new(
+        Service::new(kernel.clone(), uid, provisioning)?.with_dynamic_spawns(spawn_policy)?,
+    );
+    let op_socket = OperatorSocket::bind_locked(&lock).await?;
+    let op_server = tokio::spawn({
+        let svc = service.clone();
+        async move { server::serve(op_socket, svc, 16, std::future::pending()).await }
+    });
+    let op_runner = tokio::spawn({
+        let svc = service.clone();
+        async move { svc.run().await }
+    });
+
+    kernel.open_window(Duration::from_secs(60)).await?;
+    let invite = kernel
+        .invite(
+            device,
+            Duration::from_secs(60),
+            vec![Grant {
+                method: provision::METHOD.into(),
+                target: None,
+                generation: 1,
+                expires: NOW + 1000,
+            }],
+        )
+        .await?;
+
+    let hub_accept = tokio::spawn({
+        let hub_ep = hub_ep.clone();
+        let svc = service.clone();
+        async move {
+            let incoming = hub_ep.accept().await.expect("accept");
+            let conn = incoming.await.expect("conn");
+            let session = Session::new(conn, hub, Role::Hub).expect("session");
+            let handler = svc.connection(session.clone(), 1);
+            let _ = session.serve(handler).await;
+        }
+    });
+
+    let device_authority =
+        setup_device_authority(&root.path().join("device.db"), hub, &actor, 1, NOW + 1000)?;
+    let device_policy = DynamicTargetPolicy {
+        max_targets: 4,
+        provision_grant_generation: 1,
+        contract_profile: Default::default(),
+        allowed_methods: methods.clone(),
+        allowed_operations: vec![],
+        allowed_resources: vec![],
+        approval_signer: Some(approver_pub),
+        approved_operations: vec!["speech.speak_chunk".into()],
+        approved_resources: vec!["audio.speaker".into()],
+        require_approval: false,
+        manage: Default::default(),
+        native_schedule: None,
+        trusted_extension_catalog: None,
+        trusted_extension_catalogs: None,
+    };
+    let handler = Arc::new(DeviceHandler::new_with_dynamic_targets(
+        DeviceConfig {
+            hub,
+            device,
+            wal_root: root.path().join("wal"),
+            quarantine: root.path().join("quarantine"),
+            catalog: json!([{
+                "events": [],
+                "reads": [],
+                "actions": ["speech.speak_chunk"],
+                "exclusive": ["audio.speaker"]
+            }]),
+            grants: json!({"coglet": "coglet:unused", "operations": [], "resources": []}),
+            kill_switch: None,
+            targets: BTreeMap::new(),
+            adapter: None,
+            profile: None,
+        },
+        device_authority,
+        root.path().join("unused"),
+        clock_fn,
+        device_policy,
+    )?);
+
+    let hub_addr = EndpointAddr::new(hub).with_ip_addr(
+        hub_ep
+            .bound_sockets()
+            .into_iter()
+            .find(|a| a.is_ipv4())
+            .expect("v4"),
+    );
+    let dev_conn = dev_ep.connect(hub_addr, ALPN).await?;
+    let dev_session = Session::new(dev_conn, device, Role::Device)?;
+    let dev_serve = tokio::spawn({
+        let s = dev_session.clone();
+        let h = handler.clone();
+        async move { s.serve(h).await }
+    });
+    let enrolled = dev_session
+        .request(json!({
+            "method": "hub.enroll",
+            "target": Value::Null,
+            "correlation_id": "60".repeat(16),
+            "timeout_ms": 5000,
+            "params": {"offer": {"versions": ["2.3", "2.0"]}, "invite": invite},
+        }))
+        .await?;
+    assert_eq!(enrolled["result"]["selection"]["version"], "2.3");
+    let hub_session = loop {
+        if let Some((_, s)) = service.gateway_session(&device.to_string()) {
+            break s;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    };
+
+    // Register BOTH approval-gated coglets at NOW with short approval expiry (NOW + 50)
+    // and longer delegation expiry (NOW + 500).
+    let ops = vec!["speech.speak_chunk".to_owned()];
+    let res = vec!["audio.speaker".to_owned()];
+    let (_, del_1) = sign_delegation(&coglet_1_key, hub, device, 1, NOW + 500, &method_refs)?;
+    let app_1 = provision::sign_approval(
+        &approver_key,
+        &hub.to_string(),
+        &device.to_string(),
+        &coglet_1,
+        1,
+        1,
+        &ops,
+        &res,
+        NOW + 50,
+    )?;
+    let (_, del_2) = sign_delegation(&coglet_2_key, hub, device, 1, NOW + 500, &method_refs)?;
+    let app_2 = provision::sign_approval(
+        &approver_key,
+        &hub.to_string(),
+        &device.to_string(),
+        &coglet_2,
+        1,
+        1,
+        &ops,
+        &res,
+        NOW + 50,
+    )?;
+    for (op_id, cog, del, app) in [
+        ("61".repeat(16), &coglet_1, &del_1, &app_1),
+        ("62".repeat(16), &coglet_2, &del_2, &app_2),
+    ] {
+        let reg = op_call(
+            &hub_state,
+            &json!({
+                "version": "local-1",
+                "operation_id": op_id,
+                "op": "coglet.register",
+                "timeout_ms": 5000,
+                "params": {
+                    "device": device.to_string(),
+                    "coglet": cog,
+                    "grant_generation": 1,
+                    "delegation": del,
+                    "operations": ops,
+                    "resources": res,
+                    "events": [],
+                    "actions": [],
+                    "expires_unix_s": NOW + 500,
+                    "approval": app,
+                }
+            }),
+        )
+        .await?;
+        assert_eq!(reg["receipt"]["state"], "applied", "{reg}");
+    }
+
+    // Commit Coglet 1 directly on the device at NOW under the exact derived child
+    // correlation_id for op_id "63..63", simulating a lost reply before hub finish.
+    let op_1 = "63".repeat(16);
+    let corr_1 = hex::encode(&Sha256::digest(format!("local-1/provision/{uid}/{op_1}"))[..16]);
+    let dev_commit = hub_session
+        .request(json!({
+            "method": provision::METHOD,
+            "target": coglet_1,
+            "correlation_id": corr_1,
+            "timeout_ms": 5000,
+            "context": {"actor": actor},
+            "params": {
+                "delegation": del_1,
+                "grant_generation": 1,
+                "operations": ops,
+                "resources": res,
+                "approval": app_1,
+            }
+        }))
+        .await?;
+    assert_eq!(dev_commit["type"], "reply", "{dev_commit}");
+    assert_eq!(dev_commit["result"]["state"], "applied");
+    assert_eq!(dev_commit["result"]["operation_id"], corr_1);
+
+    // Advance clock PAST approval expiry (NOW + 100 > NOW + 50), before delegation expiry.
+    clock_val.store(NOW + 100, Ordering::Release);
+
+    // 1. Coglet 1 (already committed on device) MUST reconcile via `hub.receipt`
+    //    and report `applied` even though approval_expires has elapsed!
+    let reconciled = op_call(
+        &hub_state,
+        &json!({
+            "version": "local-1",
+            "operation_id": op_1,
+            "op": "coglet.provision",
+            "timeout_ms": 5000,
+            "params": {"device": device.to_string(), "target": coglet_1}
+        }),
+    )
+    .await?;
+    assert_eq!(reconciled["receipt"]["state"], "applied", "{reconciled}");
+    assert_eq!(reconciled["result"]["operation_id"], corr_1);
+
+    // 2. Coglet 2 (NEVER committed on device) MUST fail closed on fresh-admission
+    //    approval expiry after `hub.receipt` confirms absence!
+    let expired_fresh = op_call(
+        &hub_state,
+        &json!({
+            "version": "local-1",
+            "operation_id": "64".repeat(16),
+            "op": "coglet.provision",
+            "timeout_ms": 5000,
+            "params": {"device": device.to_string(), "target": coglet_2}
+        }),
+    )
+    .await?;
+    assert_eq!(
+        expired_fresh["receipt"]["state"], "failed",
+        "{expired_fresh}"
+    );
+    assert_eq!(
+        expired_fresh["receipt"]["error"]["code"],
+        "permission_denied"
+    );
+
+    dev_serve.abort();
+    op_runner.abort();
+    op_server.abort();
+    hub_accept.abort();
+    dev_ep.close().await;
+    hub_ep.close().await;
+    Ok(())
+}

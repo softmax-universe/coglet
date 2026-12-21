@@ -324,9 +324,148 @@ impl Kernel {
                 if !pol_clone.devices.iter().any(|d| d == &device_str) {
                     return Err(Error::Denied);
                 }
-                let device: EndpointId = device_str.parse().map_err(|_| Error::Invalid)?;
+                let _: EndpointId = device_str.parse().map_err(|_| Error::Invalid)?;
+                // Verify target was registered via `coglet.register` for this device
+                // before polling or dispatching (fresh expiry checks run after receipt poll).
+                ensure_table_conn(&s.store.db)?;
+                let spawn_dev: Option<String> = s
+                    .store
+                    .db
+                    .query_row(
+                        "SELECT device FROM dynamic_spawns_v1 WHERE target=?1",
+                        [&target],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
+                if spawn_dev.as_deref() != Some(device_str.as_str()) {
+                    return Err(Error::Denied);
+                }
+                let op_id = req_clone.value()["operation_id"]
+                    .as_str()
+                    .ok_or(Error::Invalid)?;
+                let corr_id = provision_correlation_id(peer.uid, op_id);
+                let poll_id = receipt_poll_correlation_id(peer.uid, op_id);
+                let poll_req = json!({
+                    "method": "hub.receipt",
+                    "target": target,
+                    "correlation_id": poll_id,
+                    "timeout_ms": 10000,
+                    "context": {"actor": prov_clone.actor},
+                    "params": {"operation_id": corr_id},
+                });
+                Ok((response, Some((device_str, target, corr_id, poll_req))))
+            })
+            .await?;
+
+        let (response, Some((device_str, target, corr_id, poll_req))) = prepared else {
+            return Ok(prepared.0);
+        };
+        let Some(session) = sessions.get(&device_str) else {
+            return Ok(response);
+        };
+        if session.selected_version().is_none() {
+            return Ok(response);
+        }
+        // Fail closed cleanly if the connected device did not negotiate Router 2.3.
+        if session.selected_version() != Some(coglet_proto::provision::VERSION) {
+            return self
+                .finish_provision_error(peer.uid, request, Error::UnsupportedVersion)
+                .await;
+        }
+
+        // 1. Reconcile any previously dispatched uncertain child by original ID
+        // BEFORE applying fresh-admission expiry/policy checks so an already-
+        // committed device mutation with a lost reply is never reported failed.
+        match session.request(poll_req).await {
+            Ok(v) if v["type"] == "reply" => {
+                // Bind receipt identity to the exact original child operation_id.
+                if v["result"]["operation_id"].as_str() != Some(corr_id.as_str()) {
+                    return Ok(response);
+                }
+                match v["result"]["state"].as_str() {
+                    Some("applied") => {
+                        return self
+                            .commit_provision_applied(
+                                peer.uid,
+                                request,
+                                provisioning.actor,
+                                device_str,
+                                target,
+                                v["result"].clone(),
+                            )
+                            .await;
+                    }
+                    Some("failed" | "cancelled") => {
+                        let err_val = v["result"]["error"].clone();
+                        let err_val = if err_val.is_object() {
+                            err_val
+                        } else {
+                            json!({"code":"permission_denied","message":"provision failed","retryable":false,"details":{}})
+                        };
+                        return self
+                            .work(move |s| {
+                                s.store.operator_finish(
+                                    peer.uid,
+                                    &request,
+                                    Some(err_val.clone()),
+                                    |_| Ok(Value::Null),
+                                )
+                            })
+                            .await;
+                    }
+                    _ => return Ok(response),
+                }
+            }
+            Ok(v) if v["type"] == "error" => {
+                // Only `not_found` (pin exists, op absent) or `permission_denied`
+                // (target not yet provisioned on device) prove absence; transient
+                // errors keep the operation queued for retry.
+                let code = v["error"]["code"].as_str().unwrap_or("unavailable");
+                if !matches!(code, "not_found" | "permission_denied") {
+                    return Ok(response);
+                }
+            }
+            _ => return Ok(response),
+        }
+
+        // 2. Fresh-admission dispatch fence: recheck current authority, peer
+        // revocation fence, grants, delegation, and approval expiry right BEFORE
+        // sending a fresh `hub.provision` mutation.
+        let req_clone = request.clone();
+        let prov_clone = provisioning.clone();
+        let pol_clone = policy.clone();
+        let dev_clone = device_str.clone();
+        let target_clone = target.clone();
+        let corr_clone = corr_id.clone();
+        let boundary = self.boundary.clone();
+        let wire_req = self
+            .work(move |s| {
+                let op_id = req_clone.value()["operation_id"]
+                    .as_str()
+                    .ok_or(Error::Invalid)?;
+                // Re-read operator_operations state so concurrent completion wins.
+                let stored: Option<String> = s
+                    .store
+                    .db
+                    .query_row(
+                        "SELECT response FROM operator_operations WHERE uid=?1 AND id=?2",
+                        params![peer.uid, op_id],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
+                if let Some(text) = stored {
+                    let existing: Value = serde_json::from_str(&text)?;
+                    if existing["receipt"]["state"] != "queued" {
+                        return Ok(Err(existing));
+                    }
+                }
+                let device: EndpointId = dev_clone.parse().map_err(|_| Error::Invalid)?;
+                let fence = boundary.lock().map_err(|_| Error::Denied)?;
+                if fence.revoked.contains(&device) {
+                    return Err(Error::Denied);
+                }
+                drop(fence);
                 let now = (s.clock)().ok_or(Error::Denied)?;
-                // Verify device is enrolled and has an active connection-scoped hub.provision grant.
                 let auth: Option<String> = s
                     .store
                     .db
@@ -334,7 +473,7 @@ impl Kernel {
                         "SELECT g.expires FROM proto_grants g
                          JOIN proto_peers p ON p.peer=g.peer
                          WHERE g.peer=?1 AND g.method='hub.provision' AND g.target=''",
-                        [&device_str],
+                        [&dev_clone],
                         |r| r.get(0),
                     )
                     .optional()?;
@@ -349,13 +488,13 @@ impl Kernel {
                     .db
                     .query_row(
                         "SELECT config FROM registry WHERE target=?1",
-                        [&target],
+                        [&target_clone],
                         |r| r.get(0),
                     )
                     .optional()?
                     .ok_or(Error::Denied)?;
                 let reg: Registration = serde_json::from_str(&reg_text)?;
-                if reg.device != device_str || reg.coglet != target {
+                if reg.device != dev_clone || reg.coglet != target_clone {
                     return Err(Error::Denied);
                 }
                 ensure_table_conn(&s.store.db)?;
@@ -365,21 +504,20 @@ impl Kernel {
                     .query_row(
                         "SELECT device, operations_json, resources_json, approval_json
                          FROM dynamic_spawns_v1 WHERE target=?1",
-                        [&target],
+                        [&target_clone],
                         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
                     )
                     .optional()?;
                 let (spawn_dev, ops_json, res_json, approval_json) =
                     spawn_row.ok_or(Error::Denied)?;
-                if spawn_dev != device_str {
+                if spawn_dev != dev_clone {
                     return Err(Error::Denied);
                 }
                 let operations_val: Value = serde_json::from_str(&ops_json)?;
                 let resources_val: Value = serde_json::from_str(&res_json)?;
                 let operations = parse_caps(&operations_val, 64)?;
                 let resources = parse_caps(&resources_val, 32)?;
-                // Re-check stored dynamic spawn against CURRENT SpawnPolicy before dispatch.
-                let signer_suffix = target.strip_prefix("coglet:").ok_or(Error::Invalid)?;
+                let signer_suffix = target_clone.strip_prefix("coglet:").ok_or(Error::Invalid)?;
                 let methods = coglet_proto::signing::delegation_methods(
                     &reg.delegation,
                     signer_suffix,
@@ -415,8 +553,8 @@ impl Kernel {
                         approval,
                         signer,
                         &s.hub.to_string(),
-                        &device_str,
-                        &target,
+                        &dev_clone,
+                        &target_clone,
                         reg.grant_generation,
                         delegation_gen,
                         &operations,
@@ -434,83 +572,38 @@ impl Kernel {
                 if let Some(approval) = approval_val {
                     params_obj["approval"] = approval;
                 }
-                let op_id = req_clone.value()["operation_id"]
-                    .as_str()
-                    .ok_or(Error::Invalid)?;
-                let corr_id = provision_correlation_id(peer.uid, op_id);
-                let poll_id = receipt_poll_correlation_id(peer.uid, op_id);
-                let wire_req = json!({
+                Ok(Ok(json!({
                     "method": coglet_proto::provision::METHOD,
-                    "target": target,
-                    "correlation_id": corr_id,
+                    "target": target_clone,
+                    "correlation_id": corr_clone,
                     "timeout_ms": 10000,
                     "context": {"actor": prov_clone.actor},
                     "params": params_obj,
-                });
-                let poll_req = json!({
-                    "method": "hub.receipt",
-                    "target": target,
-                    "correlation_id": poll_id,
-                    "timeout_ms": 10000,
-                    "context": {"actor": prov_clone.actor},
-                    "params": {"operation_id": corr_id},
-                });
-                let _ = device;
-                Ok((response, Some((device_str, target, wire_req, poll_req))))
+                })))
             })
             .await?;
 
-        let (response, Some((device_str, target, wire_req, poll_req))) = prepared else {
-            return Ok(prepared.0);
+        let wire_req = match wire_req {
+            Ok(req) => req,
+            Err(existing) => return Ok(existing),
         };
-        let Some(session) = sessions.get(&device_str) else {
-            return Ok(response);
+        let reply = match session.request(wire_req).await {
+            Ok(v) => v,
+            Err(_) => return Ok(response),
         };
-        if session.selected_version().is_none() {
-            return Ok(response);
-        }
-        // Fail closed cleanly if the connected device did not negotiate Router 2.3.
-        if session.selected_version() != Some(coglet_proto::provision::VERSION) {
+        if reply["type"] == "reply"
+            && reply["result"]["state"] == "applied"
+            && reply["result"]["operation_id"].as_str() == Some(corr_id.as_str())
+        {
             return self
-                .finish_provision_error(peer.uid, request, Error::UnsupportedVersion)
-                .await;
-        }
-        // Poll original ID first in case a previous attempt committed before a
-        // disconnect; fall back to sending the idempotent hub.provision request.
-        let reply = match session.request(poll_req).await {
-            Ok(v) if v["type"] == "reply" => v,
-            _ => match session.request(wire_req).await {
-                Ok(v) => v,
-                Err(_) => return Ok(response),
-            },
-        };
-        if reply["type"] == "reply" && reply["result"]["state"] == "applied" {
-            let receipt = reply["result"].clone();
-            let req = request.clone();
-            let actor = provisioning.actor.clone();
-            return self
-                .work(move |s| {
-                    s.store.operator_finish(peer.uid, &req, None, |tx| {
-                        ensure_table(tx)?;
-                        tx.execute(
-                            "UPDATE dynamic_spawns_v1 SET provisioned=1 WHERE target=?1",
-                            [&target],
-                        )?;
-                        audit(
-                            tx,
-                            json!({
-                                "method": "operator.coglet.provision",
-                                "actor": actor,
-                                "uid": peer.uid,
-                                "operation_id": req.value()["operation_id"],
-                                "target": target,
-                                "device": device_str,
-                                "outcome": "applied",
-                            }),
-                        )?;
-                        Ok(receipt.clone())
-                    })
-                })
+                .commit_provision_applied(
+                    peer.uid,
+                    request,
+                    provisioning.actor,
+                    device_str,
+                    target,
+                    reply["result"].clone(),
+                )
                 .await;
         }
         if reply["type"] == "error" {
@@ -536,6 +629,40 @@ impl Kernel {
             }
         }
         Ok(response)
+    }
+
+    async fn commit_provision_applied(
+        &self,
+        uid: u32,
+        request: Request,
+        actor: String,
+        device_str: String,
+        target: String,
+        receipt: Value,
+    ) -> Result<Value> {
+        self.work(move |s| {
+            s.store.operator_finish(uid, &request, None, |tx| {
+                ensure_table(tx)?;
+                tx.execute(
+                    "UPDATE dynamic_spawns_v1 SET provisioned=1 WHERE target=?1",
+                    [&target],
+                )?;
+                audit(
+                    tx,
+                    json!({
+                        "method": "operator.coglet.provision",
+                        "actor": actor,
+                        "uid": uid,
+                        "operation_id": request.value()["operation_id"],
+                        "target": target,
+                        "device": device_str,
+                        "outcome": "applied",
+                    }),
+                )?;
+                Ok(receipt.clone())
+            })
+        })
+        .await
     }
 
     pub(crate) async fn finish_provision_error(

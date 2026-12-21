@@ -511,11 +511,21 @@ impl DeviceHandler {
         let target_clone = coglet.clone();
         let grants_clone = grants.clone();
         let methods_clone = methods.clone();
-        let receipt = tokio::task::spawn_blocking(move || {
+        let entry = DynamicTargetEntry {
+            pin,
+            grants,
+            approved,
+            approval_signer,
+            methods,
+        };
+        // Commit durable authority state AND activate the live target inside
+        // the same cancellation-independent blocking task so dropping the
+        // request waiter can never leave durable state without live activation.
+        tokio::task::spawn_blocking(move || -> Result<Value> {
             if tokio::time::Instant::now() >= context.deadline {
                 return Err("unavailable".into());
             }
-            handler
+            let receipt = handler
                 .inner
                 .authority
                 .provision_dynamic_target(
@@ -537,22 +547,12 @@ impl DeviceHandler {
                     },
                     handler.clock_fn(),
                 )
-                .map_err(provision_store_text)
+                .map_err(provision_store_text)?;
+            validate("hub-mutation-receipt", &receipt)?;
+            handler.register_dynamic_target_live(&target_clone, entry, true)?;
+            Ok(receipt)
         })
         .await
-        .map_err(|_| "unavailable".to_owned())??;
-        validate("hub-mutation-receipt", &receipt)?;
-        self.register_dynamic_target_live(
-            &coglet,
-            DynamicTargetEntry {
-                pin,
-                grants,
-                approved,
-                approval_signer,
-                methods,
-            },
-            true,
-        )?;
-        Ok(receipt)
+        .map_err(|_| "unavailable".to_owned())?
     }
 }
