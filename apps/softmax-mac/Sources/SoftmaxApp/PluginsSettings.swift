@@ -21,6 +21,7 @@ struct PluginsSettings: View {
         Section("Built-in") {
             ForEach(builtIn) { descriptor in row(descriptor, subtitle: descriptor.summary) }
         }
+        if model.plugins.isEnabled(ScreenSharingCore.pluginID) { ScreenSharingSettings(model: model) }
         Section("External adapters") {
             Text("Only verified Developer ID adapters from this Mac’s private Softmax adapters folder can run. Enable only adapters you trust; macOS consent is still required.")
                 .font(.callout).foregroundStyle(.secondary)
