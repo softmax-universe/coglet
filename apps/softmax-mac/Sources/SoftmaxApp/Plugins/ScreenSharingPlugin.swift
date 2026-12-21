@@ -52,6 +52,23 @@ import SoftmaxCore
         RemoteComputerDiscovery.tailscaleCLIPaths.first { FileManager.default.isExecutableFile(atPath: $0) }
     }
 
+    /// Runs the CLI synchronously with a 5 s kill timer. Called only off the main actor.
+    nonisolated private static func runTailscaleStatus(path: String) -> [DiscoveredComputer] {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: path)
+        process.arguments = ["status", "--json"]
+        let pipe = Pipe()
+        process.standardOutput = pipe; process.standardError = FileHandle.nullDevice
+        do { try process.run() } catch { return [] }
+        let deadline = DispatchSource.makeTimerSource(queue: .global())
+        deadline.schedule(deadline: .now() + 5)
+        deadline.setEventHandler { if process.isRunning { process.terminate() } }
+        deadline.resume()
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit(); deadline.cancel()
+        return process.terminationStatus == 0 ? RemoteComputerDiscovery.parseTailscaleStatus(data) : []
+    }
+
     /// One-shot `tailscale status --json` (no polling); run off the main actor with a timeout.
     func importTailscalePeers() async {
         guard let path = Self.tailscaleCLI() else { return }
