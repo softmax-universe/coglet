@@ -99,7 +99,9 @@ weaken security, required tests, independent review, or merge-queue gates.
 - For console changes run `python3 -m unittest discover -s tools/console/tests`
   and `node --test tools/console/tests/*.test.mjs surfaces/observability-ui/test/*.test.mjs`.
 - For CI selection changes start with `python3 scripts/ci/test_ci_paths.py`.
-  Run the full `python3 -m unittest discover -s scripts/ci` on Linux.
+  Check Mac scheduling locally with `python3 scripts/ci/test_workflow_concurrency.py`
+  and `python3 scripts/ci/test_softmax_mac_paths.py`. Run the full
+  `python3 -m unittest discover -s scripts/ci` on Linux.
 - Run `cargo clippy --workspace --all-targets --locked -- -D warnings` and
   `scripts/ci/cargo-test --locked -p <changed-crate>` for Rust changes.
   For runtime changes, include the integration target covering database
@@ -130,10 +132,13 @@ weaken security, required tests, independent review, or merge-queue gates.
   and 15 minutes per job. Use measured cold builds or platform requirements
   to justify exceptions. Keep the fast Linux budget checks.
 - **Required invariant — latest-main CI without cross-event cancellation.**
-  In Softmax Mac, Swift and WAMR platforms, a newer matching `push` to `main`
-  may cancel the superseded main run, never PR or merge-group evidence.
-  Preserve exact-head and queue checks and newest-main native acceptance.
-  Cancelled runs provide no qualification or reusable evidence. Dispatches remain
+  Softmax Mac deep finishes one active `main` push and keeps only the latest
+  pending push. Check the full diff since the last successful main run so
+  replacing a pending push cannot drop a native change. Run all four Mac jobs
+  for relevant or uncertain changes. A skipped build produces no native evidence.
+  Swift and WAMR platforms may cancel an active run for a newer matching main
+  push. Preserve exact-head and queue checks. Cancelled runs provide no
+  qualification or reusable evidence. Dispatches remain
   SHA-scoped. This does not authorize manual run cancellation, queue-setting
   changes or lane-cap changes (lanes stay uncapped, `max_concurrent_runs: null`).
   Red main holds non-fix merges, not builders.

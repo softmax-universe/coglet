@@ -9,9 +9,9 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  # Only push/main shares a branch slot; PRs stay event-isolated.
+  # Finish the active main run. GitHub replaces only its pending successor.
   group: softmax-mac-deep-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.label.name }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref || github.event.pull_request.number || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   changes:
     if: github.event_name != 'pull_request' || github.event.label.name == 'mac-ci' || github.event.label.name == 'full-ci'
@@ -36,7 +36,7 @@ jobs:
           python3 scripts/ci/test_workflow_concurrency.py -v
       - name: Test MCP helper packaging script contracts
         run: python3 apps/softmax-mac/Tests/test_mcp_packaging.py -v
-      - name: Select native build (always on main pushes and dispatches; path-filtered on PRs and merge groups)
+      - name: Select native build
         id: paths
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -53,7 +53,17 @@ jobs:
           xcframework=true
           reuse_verified=false
           tree_hash="$(python3 scripts/ci/ci_tree_hash.py hash --suite softmax-mac --rev HEAD)"
-          if [[ ("$EVENT_NAME" == pull_request || "$EVENT_NAME" == merge_group) && -n "$BASE_SHA" && -n "$HEAD_SHA" ]]; then
+          if [[ "$EVENT_NAME" == push ]]; then
+            # The latest push can replace a pending Mac change with a docs change.
+            # Compare the whole interval, including every displaced push.
+            runs="repos/$REPO_SLUG/actions/workflows/softmax-mac-deep.yml/runs"
+            if BASE_SHA=$(gh api "$runs?branch=main&event=push&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // empty') &&
+               [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] && git merge-base --is-ancestor "$BASE_SHA" "$GITHUB_SHA"; then
+              build=$(python3 scripts/ci/softmax_mac_paths.py --deep-main)
+            else
+              echo "::warning::Cannot determine the last successful main push. Running all Mac checks."
+            fi
+          elif [[ ("$EVENT_NAME" == pull_request || "$EVENT_NAME" == merge_group) && -n "$BASE_SHA" && -n "$HEAD_SHA" ]]; then
             build=$(git diff --name-only --no-renames -z "$BASE_SHA...$HEAD_SHA" | python3 scripts/ci/softmax_mac_paths.py)
             ui_app=$(git diff --name-only --no-renames -z "$BASE_SHA...$HEAD_SHA" | python3 scripts/ci/softmax_mac_paths.py --ui-app)
             # PRs and merge groups execute on Apple Silicon (arm64); keep universal arm64+x86_64
@@ -77,8 +87,8 @@ jobs:
             echo "tree_hash=$tree_hash"
             echo "reuse_verified=$reuse_verified"
           } >> "$GITHUB_OUTPUT"
-  # Stable required status: a legitimate Rust-only skip or verified merge_group
-  # tree-hash reuse succeeds, while classifier or native build failures fail closed.
+  # A skipped Mac job can mean either an unrelated change or a failed selector.
+  # Check selection and all expected jobs before recording native evidence.
   softmax-mac-deep-gate:
     if: always() && (github.event_name != 'pull_request' || github.event.label.name == 'mac-ci' || github.event.label.name == 'full-ci')
     needs: [changes, macos-swift-packages, macos-runtime-conformance, macos-app-release, macos-snapshots]
@@ -161,8 +171,6 @@ jobs:
           retention-days: 14
   macos-swift-packages:
     needs: changes
-    # A skipped job reports success without reserving a macOS runner. Classifier
-    # failures fail the workflow; non-PR events always build the merged tree.
     if: needs.changes.outputs.macos == 'true' && needs.changes.outputs.reuse_verified != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: macos-latest
     # Cold-cache main pushes build universal arm64+x86_64 helpers + xcframework.
@@ -290,8 +298,6 @@ jobs:
           if-no-files-found: ignore
   macos-runtime-conformance:
     needs: changes
-    # A skipped job reports success without reserving a macOS runner. Classifier
-    # failures fail the workflow; non-PR events always build the merged tree.
     if: needs.changes.outputs.macos == 'true' && needs.changes.outputs.reuse_verified != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: macos-latest
     # Cold hosted builds must also compile both XCFramework architectures.
@@ -458,8 +464,6 @@ jobs:
           if-no-files-found: error
   macos-app-release:
     needs: changes
-    # A skipped job reports success without reserving a macOS runner. Classifier
-    # failures fail the workflow; non-PR events always build the merged tree.
     if: needs.changes.outputs.macos == 'true' && needs.changes.outputs.reuse_verified != 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: macos-latest
     # A cold hosted build packages five universal Rust helpers before app tests.

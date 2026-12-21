@@ -544,6 +544,22 @@ def is_mac_tree_input(path: str) -> bool:
 
 
 
+def needs_deep_mac(paths: list[str] | None) -> bool:
+    # Deep checks compile Rust helpers beyond the fast PR selector. Skip only
+    # known unrelated inputs. The speech fixture embeds a digest of ADR 0003.
+    if paths is None:
+        return True
+    for path in paths:
+        if path.startswith(("tools/console/tests/", "surfaces/observability-ui/test/")):
+            continue
+        if is_mac_tree_input(path):
+            return True
+        if path in ROOT_DOCS or path.startswith(DOCS_PREFIXES) or is_hub_non_build_path(path):
+            continue
+        return True
+    return False
+
+
 # Required qualification files stay regular Git blobs; execution alone may follow
 # symlinks. This check is independent of the retired historical ancestry gates.
 RUST_QUALIFICATION_INPUTS = (
