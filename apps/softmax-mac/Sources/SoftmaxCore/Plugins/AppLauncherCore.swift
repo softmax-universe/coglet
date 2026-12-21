@@ -16,10 +16,11 @@ import Foundation
 /// Deterministic and conservative; anything it does not recognise goes to the hub.
 @MainActor public final class AppLauncherCore: VoiceCommandPlugin {
     public static let pluginID = "voice.app-launcher"
-    public let descriptor = PluginDescriptor(
+    public nonisolated static let descriptor = PluginDescriptor(
         id: AppLauncherCore.pluginID, name: "Voice app launching",
         summary: "Say \"open Safari\" or \"run Minecraft\" to launch an installed app on this Mac.",
         kinds: [.voiceCommand])
+    public var descriptor: PluginDescriptor { Self.descriptor }
     private let launcher: AppLaunching
     private let resolver: AppNameResolver
 
