@@ -59,6 +59,7 @@ default-members = [
     "coglets/fast-loop",
     "coglets/narrator",
     "sdk/memory",
+    "sdk/skills",
     "sdk/surface-rust",
 ]
 
