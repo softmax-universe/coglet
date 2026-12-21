@@ -268,7 +268,11 @@ fn stub_never_grows_small_entries() {
         e(2, "t", "a", "o", 5),
         e(3, "t", "z", "q", 10),
     ];
-    let o = trim_conservative(&t, &TrimConfig { keep_recent: 1 });
+    let o = trim_conservative(&t, &TrimConfig {
+            keep_recent: 1,
+            ..TrimConfig::default()
+        },
+    );
     assert!(o.trimmed_ids.is_empty());
     assert_eq!(o.bytes_after, o.bytes_before);
 }
