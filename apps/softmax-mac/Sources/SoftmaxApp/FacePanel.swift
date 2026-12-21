@@ -196,6 +196,9 @@ final class FacePanelController: NSObject, NSWindowDelegate {
         button.onVoice = button.onClick
         button.onDrop = { [weak self] in self?.clampToScreen(); self?.onChange?() }
         let artwork = BabybearCanvas(rootView: BabybearPresence(host: host, visible: true))
+        // Drawing-only child: FacePanel, not SwiftUI's window-size negotiation,
+        // owns the fixed native button bounds.
+        artwork.sizingOptions = []
         artwork.frame = button.bounds
         artwork.autoresizingMask = [.width, .height]
         button.addSubview(artwork)

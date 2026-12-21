@@ -79,6 +79,9 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
             button.onVoice = { [weak self] in self?.showChat(voice: true) }
             button.onDrop = { [weak self] in self?.snap() }
             let canvas = BabybearCanvas(rootView: BabybearPresence(host: model.faceHost, visible: true))
+            // The native button owns geometry; artwork must not resize its window
+            // from windowDidLayout (a constraint-update cycle on macOS 26).
+            canvas.sizingOptions = []
             canvas.frame = button.bounds
             canvas.autoresizingMask = [.width, .height]
             button.isBordered = false
