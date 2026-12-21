@@ -152,7 +152,6 @@ the frozen `apps/softmax-mac/Surface/catalog.v1.*`.
    `ScreenSurfaceOwner` in `ExtensionSurfaceOwners.swift`.
 3. Now Playing integration and richer document viewers (BabyBear
    `NativeMediaSession` / `PodLensDocumentViewer`).
->>>>>>> 67969d3cf76a61d5473f83cd5e088f979f601f72
 
 ## Non-goals
 
