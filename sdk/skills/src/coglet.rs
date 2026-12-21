@@ -708,19 +708,19 @@ impl<'a, S: SkillStore> Tracker<'a, S> {
         let mut upserted = Vec::new();
         let mut removed = Vec::new();
         for (path, before) in first {
+            // Compare in the host's view: a tombstone reads as absent on both sides.
+            let before_visible = before
+                .as_deref()
+                .filter(|b| *b != crate::store::TOMBSTONE_BYTES);
             let after = inner.get(&path).ok().flatten();
             match after {
                 Some(bytes) => {
-                    if before
-                        .as_deref()
-                        .filter(|b| *b != crate::store::TOMBSTONE_BYTES)
-                        != Some(bytes.as_slice())
-                    {
+                    if before_visible != Some(bytes.as_slice()) {
                         upserted.push(TreeChange { path, bytes });
                     }
                 }
                 None => {
-                    if before.is_some() {
+                    if before_visible.is_some() {
                         removed.push(path);
                     }
                 }
