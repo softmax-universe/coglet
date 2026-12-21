@@ -56,7 +56,16 @@ import SwiftUI
 
     func windowWillClose(_ notification: Notification) {
         guard !closing else { return }
-        onClosed(id) // the manager calls close() back, which releases the player and web view
+        // The window is already in its close sequence: release resources only, never re-enter win.close().
+        closing = true
+        player?.stopAndRelease()
+        if let win = window {
+            window = nil
+            SoftmaxWindowExclusionRegistry.shared.unregister(win)
+            win.delegate = nil
+            win.contentView = nil
+        }
+        onClosed(id) // the manager drops its record; its follow-up close() is a no-op
     }
 }
 
