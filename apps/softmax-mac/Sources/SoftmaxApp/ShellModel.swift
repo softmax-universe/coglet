@@ -515,6 +515,7 @@ final class ShellModel: ObservableObject {
         refreshPermissions()
         orbEnabled = !testing && !headlessRoomHost && orbPreferences.isEnabled
         updateSubscription = updates.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+        pluginsSubscription = plugins.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         updates.start { [weak self] in self?.updateAudioIsActive == true }
     }
 
