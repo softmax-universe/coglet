@@ -7,6 +7,11 @@ pub const CAPABILITIES: [&str; 10] = [
     "overlay.card",
     "overlay.clear",
     "macos.open_file",
+    "display.show",
+    "display.close",
+    "display.list",
+    "apps.launch",
+    "screen_share.connect",
 ];
 /// Retained dialogue is deliberately small and never includes tool messages.
 pub const HISTORY_TURNS: usize = 8;
