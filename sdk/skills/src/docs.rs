@@ -149,6 +149,35 @@ pub struct Summary {
     pub quarantined: u64,
 }
 
+/// Bucket that aggregates categories beyond [`MAX_SUMMARY_CATEGORIES`] in the summary.
+pub const OTHER_CATEGORY: &str = "_other";
+/// Largest number of named categories kept in `index/summary.json`; the rest fold into `_other`,
+/// so the summary can never exceed its 1 KiB ceiling however many categories exist.
+pub const MAX_SUMMARY_CATEGORIES: usize = 24;
+
+impl Summary {
+    /// Keeps the `MAX_SUMMARY_CATEGORIES` largest categories (ties: lexicographic) and folds the
+    /// rest into [`OTHER_CATEGORY`].
+    pub(crate) fn cap_categories(&mut self) {
+        if self.categories.len() <= MAX_SUMMARY_CATEGORIES {
+            return;
+        }
+        let mut ranked: Vec<(String, u64)> = std::mem::take(&mut self.categories)
+            .into_iter()
+            .collect();
+        ranked.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        let mut other = 0u64;
+        for (i, (name, n)) in ranked.into_iter().enumerate() {
+            if i < MAX_SUMMARY_CATEGORIES - 1 {
+                self.categories.insert(name, n);
+            } else {
+                other += n;
+            }
+        }
+        self.categories.insert(OTHER_CATEGORY.to_owned(), other);
+    }
+}
+
 /// Compact catalog entry (Tier 1): deliberately no `params_schema`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
