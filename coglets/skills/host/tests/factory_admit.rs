@@ -104,16 +104,11 @@ fn script_is_verified_written_as_a_blob_and_admitted_without_raw_js() {
     record.validate().unwrap();
 
     // The coglet accepts the command end to end.
-    let coglet = SkillsCoglet::new(SkillsConfig::new(coglet_actors::CogAddr::new("skills")));
+    let coglet = SkillsCoglet::new(SkillsConfig::new(coglet_actors::CogAddr::new(
+        "cog://test/skills",
+    )));
     let mut store = MemStore::new();
-    let ev = coglet_actors::Event {
-        event_id: "e1".into(),
-        step: 1,
-        logical_time: 10,
-        seed: 1,
-        sender: coglet_actors::AuthenticatedSender::default(),
-        payload: coglet_actors::EventPayload::Msg(admit.command.clone()),
-    };
+    let ev = coglet_actors::Event::msg("e1", 1, 10, 1, None, admit.command.clone());
     let fx = coglet
         .handle_with_store(
             &[ev],
