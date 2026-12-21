@@ -122,8 +122,9 @@ public struct PluginDescriptor: Identifiable, Equatable, Sendable {
     }
 
     private func rebuild() {
+        func rank(_ descriptor: PluginDescriptor) -> Int { descriptor.source == .builtIn ? 0 : 1 }
         descriptors = (builtInDescriptors + externalDescriptors).sorted {
-            ($0.source == .builtIn ? 0 : 1, $0.name.lowercased(), $0.id) < ($1.source == .builtIn ? 0 : 1, $1.name.lowercased(), $1.id)
+            (rank($0), $0.name.lowercased(), $0.id) < (rank($1), $1.name.lowercased(), $1.id)
         }
     }
 }
