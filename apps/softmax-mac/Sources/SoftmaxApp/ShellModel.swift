@@ -269,6 +269,8 @@ final class ShellModel: ObservableObject {
         launcher: { [unowned self] in self.appLauncher ?? self.defaultAppLauncher },
         opener: { [unowned self] in self.screenSharingOpener ?? self.defaultScreenSharingOpener },
         isEnabled: { [unowned self] in self.plugins.isEnabled($0) })
+    /// Main-actor snapshot of the enabled plugin tools; read by the bridge's registration lane.
+    let agentToolSnapshot = AgentToolSnapshot()
     lazy var defaultAppLauncher: AppLaunching = WorkspaceAppLauncher()
     lazy var defaultScreenSharingOpener: ScreenSharingOpening = WorkspaceScreenSharingOpener()
     /// Re-registers the Computer domain whenever a tool-bearing plugin is toggled.
