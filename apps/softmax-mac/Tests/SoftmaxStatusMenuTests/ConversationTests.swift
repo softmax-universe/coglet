@@ -35,7 +35,49 @@ private final class ConversationTestLink: ConversationHubLink {
     func conversationCancel(turnID: String) throws {}
 }
 
+@MainActor
+private final class RecordingLauncher: AppLaunching {
+    private(set) var launched: [String] = []
+    func installedApps() -> [InstalledApp] {
+        [InstalledApp(name: "Minecraft", bundleID: "com.mojang.minecraftlauncher", path: "/Applications/Minecraft.app")]
+    }
+    func isRunning(bundleID: String) -> Bool { false }
+    func activate(bundleID: String) -> Bool { false }
+    func launch(_ app: InstalledApp) async -> Bool { launched.append(app.bundleID); return true }
+}
+
 final class ConversationTests: XCTestCase {
+    @MainActor
+    func testVoiceCommandSkipsHubDeliveryAndMissIsUnchanged() async throws {
+        let link = ConversationTestLink()
+        let connection = HubConnection(account: HubAccount(store: ConversationTestStore()), link: link)
+        connection.setLocalManagedPairing(try HubPairing.parse("""
+            {"name":"Local router","hub":"\(String(repeating: "a", count: 64))","addresses":[]}
+            """))
+        connection.start()
+        let model = ShellModel(testing: true, testingHubConnection: connection)
+        defer { connection.stop() }
+        let launcher = RecordingLauncher()
+        model.appLauncher = launcher
+        XCTAssertEqual(connection.conversationDestination, .remote)
+
+        try await model.deliverConversation("run Minecraft", source: .voice, generation: model.runtime.generation)
+        XCTAssertEqual(launcher.launched, ["com.mojang.minecraftlauncher"])
+        XCTAssertEqual(link.turns, 0, "a handled command never reaches the hub")
+        XCTAssertEqual(model.localReply, "Opening Minecraft")
+        XCTAssertEqual(model.conversationTurns, ["run Minecraft", "Opening Minecraft"])
+
+        try await model.deliverConversation("how do I run Minecraft on Linux", source: .voice, generation: model.runtime.generation)
+        XCTAssertEqual(link.turns, 1, "a miss is delivered to the hub unchanged")
+        XCTAssertEqual(launcher.launched.count, 1)
+
+        model.plugins.setEnabled(false, id: AppLauncherCore.pluginID)
+        defer { model.plugins.setEnabled(true, id: AppLauncherCore.pluginID) }
+        try await model.deliverConversation("run Minecraft", source: .text, generation: model.runtime.generation)
+        XCTAssertEqual(link.turns, 2, "a disabled plugin falls through to the hub")
+        XCTAssertEqual(launcher.launched.count, 1)
+    }
+
     @MainActor
     func testBundledHubBootstrapAcceptsFirstLaunchAndEnrolledRestart() throws {
         let device = String(repeating: "b", count: 64)
