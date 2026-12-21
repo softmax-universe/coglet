@@ -62,7 +62,7 @@ import SoftmaxCore
 
     /// Same roots as `MacOSAppDiscovery`; kept separate because discovery returns CBOR for the
     /// Computer domain while this needs name + path. Softmax itself is never offered.
-    static func scan() -> [InstalledApp] {
+    nonisolated static func scan() -> [InstalledApp] {
         let roots = [URL(fileURLWithPath: "/Applications"), URL(fileURLWithPath: "/System/Applications"),
                      URL(fileURLWithPath: "/System/Library/CoreServices"),
                      FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications")]
