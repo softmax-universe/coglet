@@ -118,6 +118,11 @@ client and stores no passwords. Disconnecting is left to the user.
 - `RemoteComputer` (`SoftmaxCore/Plugins/RemoteComputers.swift`): `id`, `name`,
   `aliases`, `host`. The saved list lives in `UserDefaults` under
   `plugins.screen-sharing.computers`; only saved computers are voice-addressable.
+- Default seed: the first time the list is loaded, and only while that defaults key has
+  never been written, `RemoteComputerStore` saves `RemoteComputerStore.seed`: "Mac Mini One"
+  (aliases `mac mini 1`, `mini one`, `daveey mini 1`) → Tailscale host `daveey-mini-1`, so
+  a fresh install answers "connect to Mac Mini One" with exactly `vnc://daveey-mini-1`.
+  Any save (even an empty list) writes the key, so a seed the user deleted stays deleted.
 - `RemoteComputerHost.validated` (pure) accepts a Tailscale MagicDNS name, a `.local`
   Bonjour name, an IPv4 or an IPv6 address and nothing else: no scheme, credentials,
   port, path, query or whitespace; at most 253 bytes; hostname / IPv4 / IPv6 charset only.
