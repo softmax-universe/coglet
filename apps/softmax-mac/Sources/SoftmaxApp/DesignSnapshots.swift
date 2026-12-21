@@ -39,7 +39,7 @@ import SoftmaxCore
             if conversationOnly {
                 guard manifest.count == 8, Set(manifest).count == 8 else { throw CocoaError(.fileReadCorruptFile) }
             } else {
-                guard manifest.count == 131, Set(manifest).count == 131 else { throw CocoaError(.fileReadCorruptFile) }
+                guard manifest.count == 129, Set(manifest).count == 129 else { throw CocoaError(.fileReadCorruptFile) }
             }
             try JSONSerialization.data(withJSONObject: manifest.sorted(), options: [.prettyPrinted]).write(to: root.appendingPathComponent("manifest.json"))
             return
