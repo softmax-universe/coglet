@@ -13,8 +13,9 @@ host provisioning, not Router 2.2 or the app's `hub.realtime_token` request.
   app resources, runtime state, Actions secrets, third-party services or logs.
   Only the provider's short-lived client token crosses to the authorized app.
 - Do not vend on startup or cache keys. Broker scope/environment bindings are
-  closed to OpenAI Realtime (`openai.inference` / `OPENAI_API_KEY`) and Gemini
-  Live (`gemini.inference` / `GEMINI_API_KEY`). The request selects only a route.
+  closed to OpenAI Realtime (`openai.inference` or `user/openai-bb-phone` /
+  `OPENAI_API_KEY`) and Gemini Live (`gemini.inference` / `GEMINI_API_KEY`). The
+  request selects only a route.
 - Keep broker acquisition bounded (1–10 seconds, 16 KiB output), suppress stderr,
   return fixed errors and clean up the child process group. The broker child's
   stdout is private socket IPC, not the hub's journal/stdout.
@@ -61,6 +62,12 @@ app resource or a command to overwrite an existing host policy:
   ]
 }
 ```
+
+The host-only secret selector `openai_realtime` retains scope `openai.inference`.
+Use `openai_bb_phone` to select scope `user/openai-bb-phone`, matching the Mac
+app's `app_presence.openai_scope`. Both selectors serve the `openai_realtime`
+route and inject `OPENAI_API_KEY`; neither changes the server broker bridge or
+falls back between scopes.
 
 Models/endpoints remain reviewed host policy, not a promise of provider account
 availability. Mixed AWS/broker identities and cross-provider secret bindings fail

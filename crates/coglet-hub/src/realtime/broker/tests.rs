@@ -52,6 +52,25 @@ fn exact_scope_binding_private_capture_and_no_cache() {
     assert!(!format!("{store:?}").contains("fixture-key"));
 }
 #[test]
+fn bb_phone_scope_binding_and_realtime_route() {
+    let (_dir, mut store) = fixture(
+        "import os,sys\na=sys.argv[1:]\nassert a[:3]==['exec','--scope','user/openai-bb-phone']\nassert a[10]=='OPENAI_API_KEY'\nos.environ['OPENAI_API_KEY']='fixture-bb-phone-key'\nos.execv(sys.executable, [sys.executable]+a[7:])",
+    );
+    let provider: BrokerProvider = serde_json::from_str("\"openai_bb_phone\"").unwrap();
+    assert!(matches!(provider, BrokerProvider::OpenaiBbPhone));
+    assert_eq!(provider.route(), "openai_realtime");
+    store.settings.secrets.insert("openai".into(), provider);
+    assert_eq!(store.get("openai").unwrap(), "fixture-bb-phone-key");
+
+    let mut value = settings(&store.settings.executable);
+    value["broker"]["secrets"]["openai"] = json!("openai_bb_phone");
+    let minter = serde_json::from_value::<RealtimeSettings>(value)
+        .unwrap()
+        .build()
+        .unwrap();
+    assert!(minter.has_route("openai_realtime"));
+}
+#[test]
 fn rejects_failure_output_overflow_and_malformed_keys() {
     for body in [
         "import sys; print('fixture-secret'); sys.exit(1)",
