@@ -48,7 +48,11 @@ public struct AppNameResolver: Sendable {
         VoiceCommandPrefilter.words(text).joined(separator: " ")
     }
 
-    public func resolve(_ spoken: [String], in apps: [InstalledApp]) -> AppResolution {
+    /// `lookup` is consulted only for alias bundle ids the scanned `apps` did not contain;
+    /// it is never used for exact-name or fuzzy matches. A result is accepted only when its
+    /// bundle id equals the alias id being looked up.
+    public func resolve(_ spoken: [String], in apps: [InstalledApp],
+                        lookup: BundleLookup? = nil) -> AppResolution {
         let query = spoken.joined(separator: " ")
         guard !query.isEmpty else { return .notFound }
         let named = apps.map { (app: $0, name: Self.normalize($0.name)) }
