@@ -250,7 +250,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return runtimeTermination.request() == .terminateNow ? .terminateNow : .terminateLater
     }
     func applicationWillTerminate(_ notification: Notification) {
-        model.adapterHostSupervisor?.stopAll()
+        model.adapterHostSupervisor?.stopAll(); model.plugins.deactivateAll()
         model.mcpSettings.shutdown()
         model.runtime.beginTermination()
         browserSurfaceOwner.detach()
