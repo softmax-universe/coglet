@@ -20,15 +20,19 @@ public enum AppResolution: Equatable, Sendable {
 /// then alias table, then token/prefix fuzzy match above a minimum score.
 public struct AppNameResolver: Sendable {
     /// Spoken (normalized) name -> candidate bundle ids, first installed wins.
-    /// TODO(craftmax): CraftMax's launch mechanism is unconfirmed (it may be a Minecraft
-    /// launcher profile rather than its own .app). Until its bundle id is known the entry
-    /// below is a placeholder that only matches an installed bundle with that exact id;
-    /// it never guesses. See docs/design/softmax-mac-plugins.md.
+    /// CraftMax is a standalone app (bundle id `com.softmax.craftmax`), distinct from
+    /// Minecraft. The "craft macs" / "kraft max" entries are speech-to-text variants.
     public static let defaultAliases: [String: [String]] = [
         "minecraft": ["com.mojang.minecraftlauncher"],
         "craftmax": ["com.softmax.craftmax"],
-        "craft max": ["com.softmax.craftmax"]
+        "craft max": ["com.softmax.craftmax"],
+        "craft macs": ["com.softmax.craftmax"],
+        "kraft max": ["com.softmax.craftmax"]
     ]
+
+    /// Asks the system (LaunchServices) where an app with this bundle id lives, for apps
+    /// installed outside the scanned folders. Returns nil when unknown.
+    public typealias BundleLookup = (String) -> InstalledApp?
     public static let minimumScore = 0.6
     /// Within this margin of the best score two fuzzy candidates are ambiguous.
     public static let ambiguityMargin = 0.1
@@ -44,7 +48,11 @@ public struct AppNameResolver: Sendable {
         VoiceCommandPrefilter.words(text).joined(separator: " ")
     }
 
-    public func resolve(_ spoken: [String], in apps: [InstalledApp]) -> AppResolution {
+    /// `lookup` is consulted only for alias bundle ids the scanned `apps` did not contain;
+    /// it is never used for exact-name or fuzzy matches. A result is accepted only when its
+    /// bundle id equals the alias id being looked up.
+    public func resolve(_ spoken: [String], in apps: [InstalledApp],
+                        lookup: BundleLookup? = nil) -> AppResolution {
         let query = spoken.joined(separator: " ")
         guard !query.isEmpty else { return .notFound }
         let named = apps.map { (app: $0, name: Self.normalize($0.name)) }
@@ -56,6 +64,13 @@ public struct AppNameResolver: Sendable {
         if let ids = aliases[query] ?? aliases[squashed] {
             for id in ids {
                 if let app = apps.first(where: { $0.bundleID == id }) { return .app(app) }
+            }
+            // Not in the scan (e.g. a dev build outside /Applications): ask LaunchServices,
+            // trusting the answer only if it is the very bundle id the alias names.
+            if let lookup {
+                for id in ids {
+                    if let app = lookup(id), app.bundleID == id { return .app(app) }
+                }
             }
         }
         // 3. Token / prefix fuzzy match with a minimum score.

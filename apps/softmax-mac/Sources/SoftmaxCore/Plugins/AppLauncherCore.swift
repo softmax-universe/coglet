@@ -4,12 +4,21 @@ import Foundation
 @MainActor public protocol AppLaunching: AnyObject {
     /// Installed `.app` bundles (display name, bundle id, path).
     func installedApps() -> [InstalledApp]
+    /// Asks the system (LaunchServices) for the app with this bundle id, for apps installed
+    /// outside the scanned folders. Must only return a `.app` bundle whose own bundle id equals
+    /// `bundleID`; nil when unknown. Used for alias bundle ids only, never for fuzzy matches.
+    func lookUpApp(bundleID: String) -> InstalledApp?
     /// True when an app with this bundle id is currently running.
     func isRunning(bundleID: String) -> Bool
     /// Brings a running app to the front. Returns false if it could not.
     func activate(bundleID: String) -> Bool
     /// Launches the resolved installed bundle with activation. Returns false on failure.
     func launch(_ app: InstalledApp) async -> Bool
+}
+
+public extension AppLaunching {
+    /// Default: no system lookup (only the scanned inventory is searched).
+    func lookUpApp(bundleID: String) -> InstalledApp? { nil }
 }
 
 /// Voice command plugin `app-launcher`: "run Minecraft", "open Safari", "launch Xcode".
@@ -36,7 +45,7 @@ import Foundation
     /// (not launched) so the user is asked which one; unknown apps fall through.
     public func match(_ utterance: String) -> VoiceCommandMatch? {
         guard let target = VoiceCommandPrefilter.target(of: utterance) else { return nil }
-        switch resolver.resolve(target, in: launcher.installedApps()) {
+        switch resolver.resolve(target, in: launcher.installedApps(), lookup: { [launcher] in launcher.lookUpApp(bundleID: $0) }) {
         case .app(let app): return VoiceCommandMatch(pluginID: descriptor.id, payload: "app\u{1F}" + app.bundleID)
         case .ambiguous(let apps):
             return VoiceCommandMatch(pluginID: descriptor.id,
@@ -55,7 +64,8 @@ import Foundation
             return .init(reply: "I found \(list) \u{2014} which one?", succeeded: false)
         }
         guard kind == "app", parts.count == 2,
-              let app = launcher.installedApps().first(where: { $0.bundleID == parts[1] }) else {
+              let app = launcher.installedApps().first(where: { $0.bundleID == parts[1] })
+                ?? launcher.lookUpApp(bundleID: parts[1]).flatMap({ $0.bundleID == parts[1] ? $0 : nil }) else {
             return .init(reply: "I couldn't find that app.", succeeded: false)
         }
         if launcher.isRunning(bundleID: app.bundleID), launcher.activate(bundleID: app.bundleID) {

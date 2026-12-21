@@ -80,13 +80,19 @@ nothing. A running app is activated rather than relaunched; otherwise it opens
 via `NSWorkspace.openApplication(at:configuration:)` with `activates = true`.
 Speech never becomes a path: only bundles found by the scan are launched.
 
-Aliases: `minecraft` → `com.mojang.minecraftlauncher`.
-**TODO(craftmax):** `craftmax` / `craft max` currently map to the placeholder
-bundle id `com.softmax.craftmax`, which only matches if such a bundle is
-installed. CraftMax may instead be a Minecraft launcher profile; confirm its
-launch mechanism and replace the placeholder entry in
-`AppNameResolver.defaultAliases` rather than guessing. Until then a bundle
-named "CraftMax" still resolves through the exact-name rule.
+Aliases: `minecraft` → `com.mojang.minecraftlauncher`. CraftMax is a standalone app
+(not a Minecraft launcher profile) with bundle id `com.softmax.craftmax`; `craftmax`,
+`craft max` and the speech-to-text variants `craft macs` / `kraft max` map to it, and
+Minecraft and CraftMax always resolve to different bundles.
+
+Apps outside the scanned folders (`/Applications`, `/System/Applications`, CoreServices,
+`~/Applications`), such as a CraftMax dev build, are found through LaunchServices: when an
+alias names a bundle id the scan did not contain, the resolver asks
+`NSWorkspace.urlForApplication(withBundleIdentifier:)` (behind the injectable
+`AppLaunching.lookUpApp(bundleID:)` seam). The answer is accepted only if it is an `.app`
+bundle whose own `Bundle(url:).bundleIdentifier` equals the alias id. This lookup applies
+to alias ids only, never to exact-name or fuzzy matches, so speech still never becomes a
+path.
 
 Per-plugin user-editable aliases are a follow-up.
 
@@ -112,6 +118,11 @@ client and stores no passwords. Disconnecting is left to the user.
 - `RemoteComputer` (`SoftmaxCore/Plugins/RemoteComputers.swift`): `id`, `name`,
   `aliases`, `host`. The saved list lives in `UserDefaults` under
   `plugins.screen-sharing.computers`; only saved computers are voice-addressable.
+- Default seed: the first time the list is loaded, and only while that defaults key has
+  never been written, `RemoteComputerStore` saves `RemoteComputerStore.seed`: "Mac Mini One"
+  (aliases `mac mini 1`, `mini one`, `daveey mini 1`) → Tailscale host `daveey-mini-1`, so
+  a fresh install answers "connect to Mac Mini One" with exactly `vnc://daveey-mini-1`.
+  Any save (even an empty list) writes the key, so a seed the user deleted stays deleted.
 - `RemoteComputerHost.validated` (pure) accepts a Tailscale MagicDNS name, a `.local`
   Bonjour name, an IPv4 or an IPv6 address and nothing else: no scheme, credentials,
   port, path, query or whitespace; at most 253 bytes; hostname / IPv4 / IPv6 charset only.

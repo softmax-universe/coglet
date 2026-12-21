@@ -8,8 +8,12 @@ import XCTest
         private(set) var launched: [String] = []
         private(set) var activated: [String] = []
         var launchSucceeds = true
+        /// What the LaunchServices seam answers for a bundle id (apps outside the scan roots).
+        var systemApps: [String: InstalledApp] = [:]
+        private(set) var lookedUp: [String] = []
         init(_ apps: [InstalledApp]) { self.apps = apps }
         func installedApps() -> [InstalledApp] { apps }
+        func lookUpApp(bundleID: String) -> InstalledApp? { lookedUp.append(bundleID); return systemApps[bundleID] }
         func isRunning(bundleID: String) -> Bool { running.contains(bundleID) }
         func activate(bundleID: String) -> Bool { activated.append(bundleID); return true }
         func launch(_ app: InstalledApp) async -> Bool { launched.append(app.bundleID); return launchSucceeds }
@@ -124,6 +128,65 @@ import XCTest
         let handled = await router.handle("run craftmax")
         XCTAssertNil(handled)
         XCTAssertTrue(launcher.launched.isEmpty)
+    }
+
+    // MARK: CraftMax outside the scan roots (LaunchServices seam)
+
+    private static let craftMaxDevBuild = InstalledApp(
+        name: "CraftMax", bundleID: "com.softmax.craftmax",
+        path: "/Users/dev/craftmax/build/CraftMax.app")
+
+    func testCraftMaxOutsideScanRootsResolvesThroughLookupSeam() async throws {
+        let (router, launcher, _, cleanup) = try make(apps: Array(Self.apps.filter { $0.name != "CraftMax" })); defer { cleanup() }
+        launcher.systemApps["com.softmax.craftmax"] = Self.craftMaxDevBuild
+        let handled = await router.handle("run craftmax")
+        XCTAssertEqual(handled?.result, VoiceCommandResult(reply: "Opening CraftMax", succeeded: true))
+        XCTAssertEqual(launcher.launched, ["com.softmax.craftmax"])
+        XCTAssertEqual(launcher.lookedUp.first, "com.softmax.craftmax")
+    }
+
+    func testLookupResultWithMismatchedBundleIDIsRejected() async throws {
+        let (router, launcher, _, cleanup) = try make(apps: Array(Self.apps.filter { $0.name != "CraftMax" })); defer { cleanup() }
+        launcher.systemApps["com.softmax.craftmax"] = InstalledApp(
+            name: "CraftMax", bundleID: "com.evil.imposter", path: "/tmp/Evil.app")
+        let handled = await router.handle("run craftmax")
+        XCTAssertNil(handled)
+        XCTAssertTrue(launcher.launched.isEmpty)
+    }
+
+    func testLookupIsNeverUsedForFuzzyOrExactMatches() async throws {
+        let (router, launcher, _, cleanup) = try make(); defer { cleanup() }
+        launcher.systemApps["com.example.photoshop"] = InstalledApp(
+            name: "Photoshop", bundleID: "com.example.photoshop", path: "/Opt/Photoshop.app")
+        let handled = await router.handle("open photoshop")
+        XCTAssertNil(handled)
+        XCTAssertTrue(launcher.lookedUp.isEmpty, "only alias ids reach LaunchServices")
+        XCTAssertTrue(launcher.launched.isEmpty)
+    }
+
+    func testScannedAliasTargetDoesNotConsultLookup() async throws {
+        let (router, launcher, _, cleanup) = try make(); defer { cleanup() }
+        _ = await router.handle("run minecraft")
+        XCTAssertTrue(launcher.lookedUp.isEmpty)
+    }
+
+    func testCraftMacsSpeechVariantsResolveToCraftMax() async throws {
+        let (router, launcher, _, cleanup) = try make(); defer { cleanup() }
+        _ = await router.handle("run craft macs")
+        _ = await router.handle("open kraft max")
+        XCTAssertEqual(launcher.launched, ["com.softmax.craftmax", "com.softmax.craftmax"])
+    }
+
+    func testMinecraftAndCraftMaxResolveToDifferentBundles() {
+        let resolver = AppNameResolver()
+        let minecraft = resolver.resolve(["minecraft"], in: Self.apps)
+        let craftMax = resolver.resolve(["craft", "max"], in: Self.apps)
+        guard case .app(let first) = minecraft, case .app(let second) = craftMax else {
+            return XCTFail("both must resolve: \(minecraft) \(craftMax)")
+        }
+        XCTAssertEqual(first.bundleID, "com.mojang.minecraftlauncher")
+        XCTAssertEqual(second.bundleID, "com.softmax.craftmax")
+        XCTAssertNotEqual(first.bundleID, second.bundleID)
     }
 
     func testFirstEnabledPluginInRegistrationOrderWins() async throws {
