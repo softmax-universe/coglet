@@ -232,7 +232,6 @@ final class ShellModel: ObservableObject {
         for descriptor in BuiltInPlugins.descriptors { registry.register(descriptor) }
         return registry
     }()
-<<<<<<< b227ed636f386c86ac9d9b1e95492b8243604c27
     /// Local intents matched before hub delivery (see `deliverConversation`).
     /// Test seam: set `appLauncher` before first use to replace the NSWorkspace-backed launcher.
     var appLauncher: AppLaunching?
