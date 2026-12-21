@@ -12,6 +12,12 @@
 //!    `(tool, args_sha256)` has a different output, older differing outputs
 //!    become `[trimmed superseded by #<id>]`.
 //!
+//! 3. search-result folding (opt-in, off by default): for tools listed in
+//!    `TrimConfig::fold_tools`, when a later entry of the same tool has a
+//!    `result_ids` set that is a superset of an older entry's non-empty
+//!    `result_ids`, the older output becomes `[trimmed folded into #<id>]`.
+//!    Partial overlaps are never folded.
+//!
 //! Entries are never reordered or removed (the stub takes the entry's place).
 //! The newest `keep_recent` entries, `pinned` entries and any entry that
 //! starts inside the warm cached prefix (`prefix_cut_bytes`) are never
