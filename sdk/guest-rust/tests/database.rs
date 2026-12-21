@@ -56,6 +56,38 @@ fn db_buffer_reply_roundtrips_without_narrowing_revision() {
     assert_eq!(host.calls, 1);
 }
 #[test]
+fn expanded_text_cells_roundtrip_but_entire_messages_remain_bounded() {
+    for bytes in [4097, 32 * 1024, 65_536 - 256] {
+        let text = Value::Text("x".repeat(bytes));
+        let mut reply = page();
+        reply.rows[0][0] = text.clone();
+        let mut host = Transport {
+            result: 0,
+            raw: reply.to_cbor().unwrap(),
+            calls: 0,
+        };
+        let mut req = request();
+        req.params.push(text.clone());
+        assert_eq!(
+            Client::new(&mut host).statement(&req).unwrap().rows[0][0],
+            text
+        );
+        assert_eq!(host.calls, 1);
+    }
+    // A cell at the wire ceiling cannot fit with the request/reply envelope.
+    for bytes in [65_536, 65_537] {
+        let mut req = request();
+        req.params.push(Value::Text("x".repeat(bytes)));
+        let mut host = Transport {
+            result: 0,
+            raw: page().to_cbor().unwrap(),
+            calls: 0,
+        };
+        assert!(Client::new(&mut host).statement(&req).is_err());
+        assert_eq!(host.calls, 0);
+    }
+}
+#[test]
 fn nonzero_result_never_decodes_output() {
     let mut host = Transport {
         result: 4,
@@ -74,7 +106,7 @@ fn reply_length_prefix_and_semantic_bounds_fail_closed() {
     malformed.rows = vec![vec![]];
     variants.push(malformed.to_cbor().unwrap());
     malformed = page();
-    malformed.rows[0][0] = Value::Text("é".repeat(2049));
+    malformed.rows[0][0] = Value::Text("é".repeat(32769));
     variants.push(malformed.to_cbor().unwrap());
     malformed = page();
     malformed.next_cursor = Value::Text("é".repeat(257));
@@ -152,7 +184,7 @@ fn invalid_request_is_refused_before_import() {
         calls: 0,
     };
     let mut req = request();
-    req.params.push(Value::Text("é".repeat(2049)));
+    req.params.push(Value::Text("é".repeat(32769)));
     assert!(Client::new(&mut host).statement(&req).is_err());
     assert_eq!(host.calls, 0);
 }

@@ -24,7 +24,11 @@ pub(super) const LEGACY_CATALOG: usize = 4096;
 pub(super) const MAX_ROW: usize = 64 * 1024;
 const MAX_DOCS: usize = 12 * 1024;
 const MAX_STATE_SCHEMA: usize = 4096;
-const MAX_ARGS_SCHEMA: usize = 1024;
+// Expanded capability unions must fit without dropping their wire constraints.
+// The complete serialized policy is still capped by MAX_CATALOG (32 KiB),
+// below the 64 KiB row/DB envelope; per-entry caps do not multiply that budget.
+const MAX_ARGS_SCHEMA: usize = 16 * 1024;
+const MAX_TARGET_DESCRIPTION: usize = 1024;
 const MAX_PARAMS_SCHEMA: usize = 2048;
 pub(super) const MAX_DIAGNOSTICS: usize = 4096;
 const MAX_TARGET_PRIMITIVES: usize = 32;
@@ -402,7 +406,7 @@ fn valid_target(target: &TargetProfile) -> bool {
         && target.primitives.len() <= MAX_TARGET_PRIMITIVES
         && target.primitives.iter().all(|(key, primitive)| {
             safe_primitive_name(key)
-                && bounded(&primitive.description, 256)
+                && bounded(&primitive.description, MAX_TARGET_DESCRIPTION)
                 && serialized_within(&primitive.args_schema, MAX_ARGS_SCHEMA)
                 && primitive.constraints.len() <= 8
                 && primitive.constraints.iter().all(|c| bounded(c, 256))

@@ -7,6 +7,8 @@ const T1: &str = "11111111111111111111111111111111";
 const T2: &str = "22222222222222222222222222222222";
 const T3: &str = "33333333333333333333333333333333";
 
+mod admission;
+
 #[test]
 fn hardcoded_prose_enters_the_existing_single_repair_path() {
     let mut h = TestHost::new();

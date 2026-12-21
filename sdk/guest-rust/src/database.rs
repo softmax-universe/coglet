@@ -135,7 +135,7 @@ fn check_cell(value: &Value) -> Result<()> {
         {
             Ok(())
         }
-        Value::Text(s) if s.len() <= 4096 => Ok(()),
+        Value::Text(s) if s.len() <= MAX_MESSAGE => Ok(()),
         _ => Err(protocol("unrepresentable cell")),
     }
 }
