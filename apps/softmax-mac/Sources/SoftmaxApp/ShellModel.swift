@@ -233,22 +233,11 @@ final class ShellModel: ObservableObject {
         return registry
     }()
     /// Local intents matched before hub delivery (see `deliverConversation`).
-    lazy var voiceCommands: VoiceCommandRouter = {
-        let router = VoiceCommandRouter(registry: plugins)
-        router.register(AppLauncherCore(launcher: appLauncher ?? WorkspaceAppLauncher()))
-        return router
-    }()
-    /// Test seam: replaces the NSWorkspace-backed launcher before `voiceCommands` is first used.
+    /// Test seam: set `appLauncher` before first use to replace the NSWorkspace-backed launcher.
     var appLauncher: AppLaunching?
+    lazy var voiceCommands: VoiceCommandRouter = makeVoiceCommandRouter()
     /// Latest local confirmation for a handled voice command (never a hub turn).
-    @Published private(set) var localReply: String?
-    /// Records a locally handled turn: user text plus a short confirmation, with a cue.
-    func recordLocalTurn(_ text: String, reply: String, succeeded: Bool) {
-        conversationTurns.append(text); conversationTurns.append(reply)
-        if conversationTurns.count > 100 { conversationTurns.removeFirst(conversationTurns.count - 100) }
-        localReply = reply
-        if startSound { cues.play(succeeded ? .submit : .error) }
-    }
+    @Published var localReply: String?
     private var pluginsSubscription: AnyCancellable?
 
     func configureExternalAdapters() {
