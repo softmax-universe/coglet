@@ -97,6 +97,15 @@ the frozen `apps/softmax-mac/Surface/catalog.v1.*`.
   (`WKWebView`, non-persistent data store, every navigation re-checked against
   `DisplayURLPolicy`, popups load in the same surface or are refused, downloads
   and file pickers refused). The Console's own navigation policy is unchanged.
+- Redirects and local access: image loads use a `URLSessionTaskDelegate` that
+  cancels any redirect `DisplayURLPolicy` would not admit, cap the body at
+  64 MB and read local files off the main actor. A web surface that is showing
+  remote content cannot navigate to `file://` URLs. A `file://` page gets read
+  access to itself only, except inside the Softmax surfaces folder where its own
+  directory is granted so bundled assets work. **Residual risk:** movies use
+  `AVPlayer`, which has no redirect hook, so only the initial movie URL is
+  checked against the policy; redirects/HLS segments it follows are not
+  re-validated.
 - Manual exercise: Settings → Connections & Advanced → Advanced & Developer →
   “Open URL in Surface…” / “Open File in Surface…”.
 
