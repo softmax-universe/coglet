@@ -35,6 +35,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .voice: "settings.tab.voice"
         case .permissions: "settings.tab.permissions"
         case .connections: "settings.tab.connections"
+        case .plugins: "settings.tab.plugins"
         }
     }
 
