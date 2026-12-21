@@ -5,6 +5,8 @@ use coglet_hub::{
 };
 #[path = "app_presence/hermetic.rs"]
 mod hermetic;
+#[path = "app_presence/retention.rs"]
+mod retention;
 use iroh::SecretKey;
 use std::sync::Arc;
 

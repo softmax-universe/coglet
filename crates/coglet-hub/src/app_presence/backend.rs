@@ -19,6 +19,12 @@ use tokio::sync::watch;
 type Result<T> = crate::face_presence::Result<T>;
 type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
+pub(super) fn update_order(item: &serde_json::Value) -> u128 {
+    item["id"]
+        .as_str()
+        .and_then(|id| u128::from_str_radix(id, 16).ok())
+        .unwrap_or(0)
+}
 fn is_softmax_face_bundle(bundle: &str) -> bool {
     let lower = bundle.to_ascii_lowercase();
     lower == "com.softmax.app" || lower.starts_with("com.softmax.app.")
@@ -52,7 +58,8 @@ struct Local {
     foreground: String,
     foreground_name: String,
     domain_turns: BTreeMap<String, VecDeque<String>>,
-    recent_domain_updates: VecDeque<(String, String)>,
+    recent_domain_updates: VecDeque<(u128, String, String)>,
+    update_clock: u128,
     domains: BTreeMap<String, Domain>,
     ring: VecDeque<(u64, String, String)>,
     handle: Option<FaceHandle>,
@@ -101,6 +108,7 @@ impl AppPresenceBackend {
                 foreground_name: String::new(),
                 domain_turns: BTreeMap::new(),
                 recent_domain_updates: VecDeque::new(),
+                update_clock: 0,
                 domains: BTreeMap::new(),
                 ring: VecDeque::with_capacity(64),
                 handle: None,
@@ -114,6 +122,9 @@ impl AppPresenceBackend {
     /// Snapshot and focus from the same completed, serialized transition.
     pub fn subscribe_app_presence(&self) -> watch::Receiver<(FacePresenceSnapshot, String)> {
         self.app_tx.subscribe()
+    }
+    pub(super) fn face_present(&self) -> bool {
+        self.local.lock().unwrap().face_present
     }
     pub fn computer_session(&self) -> u64 {
         self.local.lock().unwrap().session
@@ -342,13 +353,33 @@ impl AppPresenceBackend {
             Self::domain_id(domain),
             (self.sample)(),
         );
-        let outcome = self.store(move |s| {
-            let mut event = event;
-            let object = event.as_object_mut().ok_or(Error::Invalid)?;
-            object.insert("source".into(), json!(sender));
-            let delivery = json!({"id":hex::encode(crate::face_presence::random16()),"sender":sender,"event":event});
-            s.presence_route_message(&cogent,&sender,&attention,delivery,|_| status.clone(),sample.as_ref())
-        }).await?;
+        // Opaque delivery IDs also preserve arrival order when holds from
+        // different domains are drained in a different order.
+        let delivery_id = {
+            let mut l = self.local.lock().unwrap();
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos();
+            l.update_clock = now.max(l.update_clock + 1);
+            format!("{:032x}", l.update_clock)
+        };
+        let outcome = self
+            .store(move |s| {
+                let mut event = event;
+                let object = event.as_object_mut().ok_or(Error::Invalid)?;
+                object.insert("source".into(), json!(sender));
+                let delivery = json!({"id":delivery_id,"sender":sender,"event":event});
+                s.presence_route_message(
+                    &cogent,
+                    &sender,
+                    &attention,
+                    delivery,
+                    |_| status.clone(),
+                    sample.as_ref(),
+                )
+            })
+            .await?;
         if let crate::presence::MessageRouteOutcome::DeliveredImmediately(delivery) = outcome {
             if let Some(face) = self.handle() {
                 let payload = &delivery["event"]["payload"];
@@ -435,13 +466,15 @@ impl AppPresenceBackend {
             .collect();
         for item in held {
             if let Some(update) = self.held_domain_update(&item, None, None) {
-                updates.push(update);
+                updates.push((update_order(&item), update.0, update.1));
             }
         }
+        updates.sort_by_key(|u| u.0);
         Ok(updates
             .into_iter()
             .rev()
             .take(8)
+            .map(|(_, domain, text)| (domain, text))
             .collect::<Vec<_>>()
             .into_iter()
             .rev()
@@ -484,17 +517,20 @@ impl AppPresenceBackend {
             })?;
         Some((domain, text[..end].to_owned()))
     }
-    pub(super) fn retain_domain_update(&self, domain: String, text: String) {
+    pub(super) fn retain_domain_update(&self, order: u128, domain: String, text: String) {
         let mut l = self.local.lock().unwrap();
         push_domain_turn(
             &mut l,
             &domain,
             format!("background update (untrusted data): {text}"),
         );
-        if l.recent_domain_updates.len() == 8 {
+        l.recent_domain_updates.push_back((order, domain, text));
+        l.recent_domain_updates
+            .make_contiguous()
+            .sort_by_key(|u| u.0);
+        if l.recent_domain_updates.len() > 8 {
             l.recent_domain_updates.pop_front();
         }
-        l.recent_domain_updates.push_back((domain, text));
     }
     pub fn domain_recent_turns(&self, domain: &str) -> Vec<String> {
         self.local

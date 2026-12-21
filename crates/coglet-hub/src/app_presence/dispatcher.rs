@@ -21,7 +21,7 @@ impl PresenceOutboxDispatcher {
                 && !held.is_empty()
             {
                 // Keep durable check-ins until the local Face is connected.
-                if face.is_none() {
+                if face.is_none() || !backend.face_present() {
                     continue;
                 }
                 for item in held {
@@ -30,7 +30,11 @@ impl PresenceOutboxDispatcher {
                         entry.request["params"]["status"]["domain"].as_str(),
                         entry.recipient_coglet.as_deref(),
                     ) {
-                        backend.retain_domain_update(domain, text);
+                        backend.retain_domain_update(
+                            super::backend::update_order(item),
+                            domain,
+                            text,
+                        );
                     }
                 }
             }
