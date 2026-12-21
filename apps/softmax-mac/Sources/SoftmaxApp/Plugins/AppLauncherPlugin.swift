@@ -61,10 +61,3 @@ import SoftmaxCore
     }
 }
 
-extension ShellModel {
-    /// Local reply for a handled voice command: a confirmation line in the conversation and a cue.
-    func showVoiceCommand(_ text: String, handled: VoiceCommandHandled) {
-        recordLocalConversationTurn(text)
-        localReply = handled.result.reply
-    }
-}
