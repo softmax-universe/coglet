@@ -913,6 +913,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "coglet-skills"
+version = "0.1.0"
+dependencies = [
+ "coglet-actors",
+ "coglet-memory",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "coglet-surface-rust"
 version = "0.1.0"
 dependencies = [

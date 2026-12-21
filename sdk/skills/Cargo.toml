@@ -1,0 +1,12 @@
+[package]
+name = "coglet-skills"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+# Guest-safe leaf SDK: no OS, network, clock, SQLite, hub or LLM dependencies.
+[dependencies]
+coglet-actors = { path = "../../crates/coglet-actors" }
+coglet-memory = { path = "../memory" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

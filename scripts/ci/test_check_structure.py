@@ -72,6 +72,8 @@ helper = {{ path = "../helper" }}
         cases = [
             ("sdk/fast-loop", "coglet-fast-loop", "coglet-llm"),
             ("sdk/memory", "coglet-memory", "coglet-hub"),
+            ("sdk/skills", "coglet-skills", "coglet-hub"),
+            ("sdk/skills", "coglet-skills", "coglet-llm"),
             ("crates/coglet-engine-wamr", "coglet-engine-wamr", "coglet-llm"),
             ("sim/coglet-gate", "coglet-gate", "coglet-hub"),
             ("sim/coglet-gate", "coglet-gate", "coglet-llm"),
