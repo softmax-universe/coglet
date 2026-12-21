@@ -23,7 +23,7 @@
     <key>NSBonjourServices</key><array>
         <string>_ssh._tcp</string><string>_rtsp._tcp</string><string>_http._tcp</string>
         <string>_home-assistant._tcp</string><string>_hap._tcp</string><string>_airplay._tcp</string>
-        <string>_googlecast._tcp</string><string>_ipp._tcp</string>
+        <string>_googlecast._tcp</string><string>_ipp._tcp</string><string>_rfb._tcp</string>
     </array>
     <key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoadsForMedia</key><true/></dict>
     <key>NSPrincipalClass</key><string>NSApplication</string>
