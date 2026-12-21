@@ -107,17 +107,24 @@ fn fold_cfg(keep_recent: usize) -> TrimConfig {
 /// never fire) whose result-id sets overlap.
 fn search_trace() -> Vec<TrimEntry> {
     vec![
-        s(1, "search", "s1", 900, &[1, 2]),       // subset of 5 -> folded
+        // subset of 5 -> folded
+        s(1, "search", "s1", 900, &[1, 2]),
         e(2, "read", "a", "o1", 400),
-        s(3, "search", "s3", 900, &[7, 8, 9]),    // partial overlap with 5/9 -> kept
-        s(4, "list", "l4", 900, &[1, 2]),         // tool not in fold_tools
-        s(5, "search", "s5", 1200, &[1, 2, 3, 7]), // subset of 9 -> folded
+        // partial overlap with 5/9 -> kept
+        s(3, "search", "s3", 900, &[7, 8, 9]),
+        // tool not in fold_tools
+        s(4, "list", "l4", 900, &[1, 2]),
+        // subset of 9 -> folded
+        s(5, "search", "s5", 1200, &[1, 2, 3, 7]),
         e(6, "read", "b", "ob", 300),
-        s(7, "search", "s7", 900, &[]),           // empty ids never folded
+        // empty ids never folded
+        s(7, "search", "s7", 900, &[]),
         s(8, "list", "l8", 900, &[1, 2, 3, 4, 7]),
-        s(9, "search", "s9", 1500, &[1, 2, 3, 4, 7, 8]), // superset survivor
+        // superset survivor
+        s(9, "search", "s9", 1500, &[1, 2, 3, 4, 7, 8]),
         e(10, "read", "c", "oc", 200),
-        s(11, "search", "s11", 900, &[1]),       // recent: protected
+        // recent: protected
+        s(11, "search", "s11", 900, &[1]),
         e(12, "read", "d", "od", 100),
     ]
 }
