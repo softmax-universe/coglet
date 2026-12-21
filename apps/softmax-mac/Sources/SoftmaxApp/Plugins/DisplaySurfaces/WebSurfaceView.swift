@@ -36,7 +36,7 @@ import WebKit
                  decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
         // Downloads are refused: a navigation that would become one is cancelled below.
         if navigationAction.shouldPerformDownload { decisionHandler(.cancel); return }
-        decisionHandler(Self.navigationPolicy(for: navigationAction.request.url, policy: policy))
+        decisionHandler(Self.navigationPolicy(for: navigationAction.request.url, policy: policy, from: webView.url))
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
