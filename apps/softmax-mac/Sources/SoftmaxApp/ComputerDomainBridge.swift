@@ -5,6 +5,8 @@ import Darwin
 final class ComputerDomainBridge: @unchecked Sendable {
     /// Wire objects are plain JSON values built and consumed on one lane at a time.
     struct Payload: @unchecked Sendable { let value: [String: Any] }
+    /// Plugin tool catalog entries (plain JSON values) handed to the registration lane.
+    struct Payloads: @unchecked Sendable { let value: [[String: Any]] }
     typealias Handler = @MainActor @Sendable (Payload) async -> Payload
     private let socketQueue = DispatchQueue(label: "com.softmax.app.computer-domain.socket")
     private let lock = NSLock()
