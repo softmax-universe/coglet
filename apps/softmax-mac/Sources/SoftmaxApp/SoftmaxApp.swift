@@ -64,7 +64,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let talkHUD = TalkHUD()
     private var wasListening = false
     private lazy var orbOverlay = OrbOverlay(model: model)
+    private lazy var updateBubbles = DomainUpdateBubblesOverlay(model: model)
     private var orbSubscription: AnyCancellable?
+    private var pendingUpdatesSubscription: AnyCancellable?
+    private var latestPendingDomainUpdates: [HubPendingDomainUpdate] = []
+    private var previousUnreadUpdatesTotal = 0
     private let commands = CommandPaletteController()
     private var commandMonitor: Any?
     private var statusMenu: SoftmaxStatusMenu?
@@ -138,8 +142,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         orbSubscription = model.$orbEnabled.removeDuplicates().sink { [weak self] enabled in
             self?.orbOverlay.setVisible(enabled)
+            self?.syncUpdateBubbles()
             self?.invalidateAppControlSnapshots()
         }
+        installPendingDomainUpdatesSubscription()
         model.onTalkWillStart = { [weak self] in
             guard let self else { return }
             // Frame 0 must render `.listening`, not `.idle`, even while the cold
@@ -268,7 +274,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.foregroundObserver.stop()
         model.shutdownOverlayIfInitialized()
         model.shutdownBrowserIfInitialized()
-        face.hide(); model.ptt.shutdown()
+        updateBubbles.shutdown(); face.hide(); model.ptt.shutdown()
     }
     func dismissOverlay() {
         model.overlayAdapter.dismissFromMenu()
@@ -484,12 +490,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     // Product native dispatch; the runtime actor owns transport, SDK admission
     // and durable sequencing. These closures neither grant authority nor run a guest.
+    func installPendingDomainUpdatesSubscription(allowInTesting: Bool = false) {
+        latestPendingDomainUpdates = model.faceHost.pendingDomainUpdates
+        previousUnreadUpdatesTotal = latestPendingDomainUpdates.reduce(0) { $0 + $1.count }
+        pendingUpdatesSubscription = model.faceHost.$pendingDomainUpdates.sink { [weak self] updates in
+            guard let self else { return }
+            let previous = self.previousUnreadUpdatesTotal
+            let total = updates.reduce(0) { $0 + $1.count }
+            self.previousUnreadUpdatesTotal = total
+            self.latestPendingDomainUpdates = updates
+            if total > previous, (allowInTesting || !self.model.testing),
+               self.model.state != .onboarding, !self.model.faceHost.visible, !self.model.orbEnabled {
+                self.showFace()
+            }
+            self.syncUpdateBubbles()
+        }
+    }
+
+    func syncUpdateBubbles() {
+        let anchor = model.faceHost.visible ? face.frame : (model.orbEnabled ? orbOverlay.orbFrame : nil)
+        updateBubbles.sync(updates: latestPendingDomainUpdates, anchor: anchor)
+        orbOverlay.positionChat()
+    }
+
     private func installAppSurface() {
+        orbOverlay.overheadObstructionFrame = { [weak self] in self?.updateBubbles.visibleFrame }
+        orbOverlay.onGeometryChange = { [weak self] in self?.syncUpdateBubbles() }
         orbOverlay.onChange = { [weak self] in self?.invalidateAppControlSnapshots() }
         commands.onChange = { [weak self] in self?.invalidateAppControlSnapshots() }
         talkHUD.onChange = { [weak self] in self?.invalidateAppControlSnapshots() }
         face.onChange = { [weak self] in
-            self?.orbOverlay.positionChat()
+            self?.syncUpdateBubbles()
             self?.invalidateAppControlSnapshots()
         }
         model.appSurfaceRoute = { [weak self] in self?.appRoute($0) }

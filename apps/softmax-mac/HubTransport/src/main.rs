@@ -97,7 +97,7 @@ async fn run() -> Result<()> {
             (other, _) => other,
         };
         let mut conversation =
-            Conversation::connect_offering(&device, addr, &conversation::OFFER_V3)
+            Conversation::connect_offering(&device, addr, &conversation::OFFER_V4)
                 .await
                 .ok();
         let link = result.ok();
@@ -183,6 +183,19 @@ async fn run() -> Result<()> {
                                         write(&mut conversation.as_mut().unwrap().send, &Message::ConversationCancel { turn_id: old }).await?;
                                     }
                                 write(&mut conversation.as_mut().unwrap().send, &message).await?;
+                            },
+                            Ok(message @ Message::ConsumeDomainUpdates { .. }) if message.valid() && conversation.is_some() => {
+                                let Message::ConsumeDomainUpdates { turn_id, .. } = &message else { unreachable!() };
+                                let c = conversation.as_mut().unwrap();
+                                if c.version >= 4 {
+                                    if let Some(old) = active.replace(turn_id.clone()) {
+                                        retire(&mut retired, old.clone());
+                                        write(&mut c.send, &Message::ConversationCancel { turn_id: old }).await?;
+                                    }
+                                    write(&mut c.send, &message).await?;
+                                } else {
+                                    emit(serde_json::to_value(Message::ConversationError { turn_id: turn_id.clone() })?).await?;
+                                }
                             },
                             Ok(message @ Message::ConversationCancel { .. }) if message.valid() => {
                                 if let Message::ConversationCancel { turn_id } = &message {

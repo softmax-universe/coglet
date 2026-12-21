@@ -157,4 +157,139 @@ final class HubConversationLinkTests: XCTestCase {
         XCTAssertEqual(seqs, [0, 1], "terminal frame retires the proactive turn; later frames are ignored")
         XCTAssertEqual(samples, [0, 0.5]); XCTAssertEqual(failed, 0)
     }
+
+    @MainActor func testV4NegotiationDecodesPendingUpdatesValidatesBoundsAndConsumesDomainUpdates() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let helper = directory.appendingPathComponent("helper")
+        let trace = directory.appendingPathComponent("trace")
+        let activeTurn = "11111111-1111-1111-1111-111111111111"
+        let consumeTurn = "22222222-2222-2222-2222-222222222222"
+        let failedConsumeTurn = "33333333-3333-3333-3333-333333333333"
+        let script = """
+        #!/bin/sh
+        read -r key
+        echo '{"state":"ready","device":"\(String(repeating: "a", count: 64))"}'
+        while IFS= read -r command; do
+            printf '%s\\n' "$command" >> '\(trace.path)'
+            case "$command" in
+                *'"addresses":["127.0.0.1:4"]'*)
+                    echo '{"state":"connected","conversation_version":4}'
+                    echo '{"type":"presence_update","revision":1,"active_app":"computer","pending_updates":[{"domain":"minecraft","badge":{"symbol":"M","label":"Minecraft"},"count":1}]}'
+                    echo '{"type":"presence_update","revision":11,"active_app":"computer","pending_updates":[{"domain":"minecraft","badge":{"symbol":"M","label":"Minecraft"},"count":4},{"domain":"slack-app","badge":{"symbol":"SA","label":"Slack"},"count":256}]}'
+                    echo '{"type":"presence_update","revision":2,"active_app":"computer","pending_updates":[{"domain":"computer","badge":{"symbol":"C","label":"Computer"},"count":1}]}'
+                    echo '{"type":"presence_update","revision":3,"active_app":"computer","pending_updates":[{"domain":"minecraft","badge":{"symbol":"M","label":"Minecraft"},"count":0}]}'
+                    echo '{"type":"presence_update","revision":4,"active_app":"computer","pending_updates":[{"domain":"minecraft","badge":{"symbol":"M","label":"Minecraft"},"count":257}]}'
+                    echo '{"type":"presence_update","revision":5,"active_app":"computer","pending_updates":[{"domain":"minecraft","badge":{"symbol":"M","label":"Minecraft"},"count":1},{"domain":"minecraft","badge":{"symbol":"M","label":"Minecraft"},"count":2}]}'
+                    echo '{"type":"presence_update","revision":6,"active_app":"computer","pending_updates":[{"domain":"minecraft","badge":{"symbol":"M","label":"Minecraft"},"count":1,"extra":true}]}'
+                    echo '{"type":"presence_update","revision":12,"active_app":"computer","pending_updates":[{"domain":"minecraft","badge":{"symbol":"M","label":"Minecraft"},"count":true}]}'
+                    echo '{"type":"presence_update","revision":13,"active_app":"computer","pending_updates":[{"domain":"minecraft","badge":{"symbol":"M","label":"Minecraft"},"count":false}]}'
+                    echo '{"type":"presence_update","revision":14,"active_app":"computer","pending_updates":[{"domain":"minecraft","badge":{"symbol":"M","label":"Minecraft"},"count":2.0}]}'
+                    echo '{"type":"presence_update","revision":7,"active_app":"computer","badge":null,"pending_updates":null}'
+                    ;;
+                *'"turn_id":"\(consumeTurn)"'*)
+                    echo '{"type":"presence_update","revision":8,"active_app":"computer"}'
+                    echo '{"type":"speech_reply","turn_id":"\(consumeTurn)","text":"Update from Minecraft: Iron smelted.","chunk":0,"final_chunk":false}'
+                    echo '{"type":"turn_done","turn_id":"\(consumeTurn)"}'
+                    ;;
+                *'"turn_id":"\(failedConsumeTurn)"'*)
+                    echo '{"type":"conversation_error","turn_id":"\(failedConsumeTurn)"}'
+                    ;;
+                *'{}'*)
+                    echo '{"state":"offline"}'
+                    ;;
+                *'"addresses":["127.0.0.1:3"]'*)
+                    echo '{"state":"connected","conversation_version":3}'
+                    echo '{"type":"presence_update","revision":9,"active_app":"computer","pending_updates":[{"domain":"minecraft","badge":{"symbol":"M","label":"Minecraft"},"count":1}]}'
+                    echo '{"type":"presence_update","revision":10,"active_app":"computer"}'
+                    ;;
+            esac
+        done
+        """
+        try Data(script.utf8).write(to: helper)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
+        let link = ProcessHubLink(executable: helper)
+        defer { link.stop() }
+        let ready = expectation(description: "ready")
+        let connectedV4 = expectation(description: "connected v4")
+        let initialPresence = expectation(description: "presence rev 7")
+        let consumedDone = expectation(description: "consume turn done")
+        let failedDone = expectation(description: "consume error")
+        let offline = expectation(description: "offline")
+        let connectedV3 = expectation(description: "connected v3")
+        let v3Presence = expectation(description: "v3 presence rev 10")
+        var revisions: [UInt64] = []
+        var pendingByRevision: [UInt64: [HubPendingDomainUpdate]] = [:]
+        var speechTexts: [String] = []
+        var failedTurns: [String] = []
+        var connectCount = 0
+        link.onConversation = { event in
+            switch event {
+            case .presenceUpdate(let rev, _, _, let pending):
+                revisions.append(rev)
+                pendingByRevision[rev] = pending
+                if rev == 7 { initialPresence.fulfill() }
+                if rev == 10 { v3Presence.fulfill() }
+            case .speech(let turn, let text, _, _):
+                if turn == consumeTurn { speechTexts.append(text) }
+            case .turnDone(let turn):
+                if turn == consumeTurn { consumedDone.fulfill() }
+            case .failed(let turn):
+                failedTurns.append(turn)
+                if turn == failedConsumeTurn { failedDone.fulfill() }
+            default: break
+            }
+        }
+        try link.start(key: Data(repeating: 4, count: 32)) { event in
+            switch event {
+            case .ready: ready.fulfill()
+            case .connected:
+                connectCount += 1
+                if connectCount == 1 { connectedV4.fulfill() } else { connectedV3.fulfill() }
+            case .offline: offline.fulfill()
+            case .failed: break
+            }
+        }
+        await fulfillment(of: [ready], timeout: 5)
+        try link.connect(HubPairing(name: "v4", hub: String(repeating: "b", count: 64), addresses: ["127.0.0.1:4"]))
+        await fulfillment(of: [connectedV4, initialPresence], timeout: 5)
+        XCTAssertTrue(link.conversationSupported)
+        XCTAssertTrue(link.domainUpdatesSupported)
+        XCTAssertEqual(revisions, [1, 11, 7], "count=1 and count=256 must decode while booleans, floats, and out-of-range counts fail closed")
+        XCTAssertEqual(pendingByRevision[1], [HubPendingDomainUpdate(domain: "minecraft", badge: .init(symbol: "M", label: "Minecraft"), count: 1)])
+        XCTAssertEqual(pendingByRevision[11], [
+            HubPendingDomainUpdate(domain: "minecraft", badge: .init(symbol: "M", label: "Minecraft"), count: 4),
+            HubPendingDomainUpdate(domain: "slack-app", badge: .init(symbol: "SA", label: "Slack"), count: 256),
+        ])
+        XCTAssertEqual(pendingByRevision[7], [])
+
+        XCTAssertThrowsError(try link.consumeDomainUpdates(domain: "computer", turnID: consumeTurn))
+        XCTAssertThrowsError(try link.consumeDomainUpdates(domain: "minecraft", turnID: "not-a-uuid"))
+
+        try link.conversationTurn(text: "hello", turnID: activeTurn, source: .text)
+        try link.consumeDomainUpdates(domain: "minecraft", turnID: consumeTurn)
+        await fulfillment(of: [consumedDone], timeout: 5)
+        XCTAssertEqual(speechTexts, ["Update from Minecraft: Iron smelted."])
+        XCTAssertEqual(pendingByRevision[8], [])
+
+        try link.consumeDomainUpdates(domain: "minecraft", turnID: failedConsumeTurn)
+        await fulfillment(of: [failedDone], timeout: 5)
+        XCTAssertEqual(failedTurns, [failedConsumeTurn])
+
+        try link.disconnect()
+        await fulfillment(of: [offline], timeout: 5)
+        try link.connect(HubPairing(name: "v3", hub: String(repeating: "b", count: 64), addresses: ["127.0.0.1:3"]))
+        await fulfillment(of: [connectedV3, v3Presence], timeout: 5)
+        XCTAssertTrue(link.conversationSupported)
+        XCTAssertFalse(link.domainUpdatesSupported)
+        XCTAssertFalse(revisions.contains(9), "v3 session must reject presence_update carrying pending_updates")
+        XCTAssertThrowsError(try link.consumeDomainUpdates(domain: "minecraft", turnID: UUID().uuidString.lowercased()))
+
+        let commands = try String(contentsOf: trace, encoding: .utf8).split(separator: "\n").map {
+            try JSONSerialization.jsonObject(with: Data($0.utf8)) as! [String: Any]
+        }
+        let types = commands.compactMap { $0["type"] as? String }
+        XCTAssertEqual(types, ["conversation_turn", "conversation_cancel", "consume_domain_updates", "consume_domain_updates"])
+    }
 }

@@ -9,6 +9,9 @@ import FaceMac
 final class OrbOverlay: NSObject, NSWindowDelegate {
     private let model: ShellModel
     var conversationAnchor: (() -> CGRect?)?
+    var overheadObstructionFrame: (() -> CGRect?)?
+    var onGeometryChange: (() -> Void)?
+    var orbFrame: CGRect? { orb?.isVisible == true ? orb?.frame : nil }
     private var orb: NSPanel?
     private var chat: NSPanel?
     private var chatSize = CGSize(width: 320, height: 96)
@@ -49,6 +52,7 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
             chat?.orderOut(nil)
             model.faceHost.setConversationVisible(false)
             model.cancelHubConversation(); model.ptt.cancel()
+            onGeometryChange?()
             onChange?()
             return
         }
@@ -56,6 +60,7 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
             let panel = NSPanel(contentRect: CGRect(x: 0, y: 0, width: 68, height: 68),
                                 styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
             panel.title = "Softmax Orb"
+            panel.delegate = self
             panel.identifier = NSUserInterfaceItemIdentifier("softmax.orb")
             panel.level = .floating
             panel.hidesOnDeactivate = false
@@ -89,6 +94,8 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
         snap()
         model.faceHost.setOrbVisible(true)
         orb?.orderFrontRegardless()
+        onGeometryChange?()
+        positionChat()
         if orbControl?.isActive != true, let button = orb?.contentView as? NSButton {
             do {
                 orbControl = try NativeButtonRegistration(button: button, registry: model.appControls,
@@ -105,6 +112,7 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
     private func snap() {
         guard let orb, let screen = screen(for: orb) else { return }
         orb.setFrameOrigin(OrbGeometry.snapped(orb.frame.origin, in: screen.visibleFrame))
+        onGeometryChange?()
         positionChat()
     }
 
@@ -114,9 +122,12 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
     }
 
     func positionChat() {
-        guard let chat, let anchor = conversationAnchor?() ?? orb?.frame else { return }
+        guard let chat, var anchor = conversationAnchor?() ?? orb?.frame else { return }
         let center = CGPoint(x: anchor.midX, y: anchor.midY)
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(center) }) ?? NSScreen.main else { return }
+        if let obstruction = overheadObstructionFrame?() {
+            anchor = anchor.union(obstruction)
+        }
         let frame = OrbGeometry.overheadFrame(anchor: anchor, size: chatSize, in: screen.visibleFrame)
         if chat.frame != frame { chat.setFrame(frame, display: false) }
     }
@@ -216,7 +227,18 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
         }
     }
 
+    func windowDidMove(_ notification: Notification) {
+        guard (notification.object as? NSWindow) === orb else { return }
+        onGeometryChange?()
+        positionChat()
+    }
+
+    func windowDidResize(_ notification: Notification) {
+        guard (notification.object as? NSWindow) === chat else { return }
+    }
+
     func windowWillClose(_ notification: Notification) {
+        guard (notification.object as? NSWindow) === chat else { return }
         bubble.presentation = nil
         model.faceHost.setConversationVisible(false)
         model.cancelHubConversation(); model.ptt.cancel()

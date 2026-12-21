@@ -15,6 +15,9 @@ final class FaceHost: ObservableObject {
     let observedPlayback: ObservedFacePlayback
     private var realtimeToken: UUID?
     @Published var presenceBadge: BearForeheadBadge?
+    @Published var pendingDomainUpdates: [HubPendingDomainUpdate] = [] {
+        didSet { if pendingDomainUpdates != oldValue { updateFromShell() } }
+    }
     @Published var revision = 0
     @Published var compact = false
     @Published var demo = false
@@ -158,7 +161,7 @@ final class FaceHost: ObservableObject {
             }
         }
     }
-    func cancel() { shell?.cancelHubConversation(); shell?.runtime.cancelOutput(); shell?.ptt.cancel(); stopRuntimeOutput(); stopDemo() }
+    func cancel() { shell?.cancelHubConversation(); shell?.realtimeVoice?.interrupt(); shell?.runtime.cancelOutput(); shell?.ptt.cancel(); stopRuntimeOutput(); stopDemo() }
 }
 
 @MainActor
@@ -222,10 +225,20 @@ final class FacePanelController: NSObject, NSWindowDelegate {
             }; return event
         }
         // Requires an existing keyboard-observation grant; never requests one.
-        // Escape dismisses this transient Face while another app keeps focus.
+        // Escape dismisses this transient Face while another app keeps focus, unless
+        // unread domain bubbles remain pending (in which case it only stops active audio/PTT).
         globalEscape = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            if event.keyCode == 53 { Task { @MainActor in self?.hide() } }
+            if event.keyCode == 53 { Task { @MainActor in self?.handleGlobalEscape() } }
         }
+    }
+    func handleGlobalEscape() {
+        if !host.pendingDomainUpdates.isEmpty {
+            if host.hubConversation.turn != nil || host.speech.active || shell.ptt.state != .idle {
+                host.cancel()
+            }
+            return
+        }
+        hide()
     }
     var onEscape: (() -> Bool)?
     var onHide: (() -> Void)?

@@ -1,4 +1,5 @@
 import Foundation
+import CoreFoundation
 import FaceMac
 #if canImport(Darwin)
 import Darwin
@@ -9,7 +10,27 @@ import Glibc
 /// Bundled real-iroh transport. Secrets only cross anonymous pipes.
 @MainActor
 public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink {
-    public var conversationSupported: Bool { (1...3).contains(conversationVersion) }
+    public var conversationSupported: Bool { (1...4).contains(conversationVersion) }
+    public var domainUpdatesSupported: Bool { conversationVersion >= 4 }
+    nonisolated static func isValidCompanionDomain(_ domain: String) -> Bool {
+        guard (1...64).contains(domain.utf8.count),
+              domain != "computer", domain != "face", domain != "attention" else { return false }
+        return domain.utf8.allSatisfy { (97...122).contains($0) || (48...57).contains($0) || $0 == 45 }
+    }
+    nonisolated static func decodeStrictInt(_ value: Any?) -> Int? {
+        guard let number = value as? NSNumber,
+              CFGetTypeID(number) != CFBooleanGetTypeID(),
+              !CFNumberIsFloatType(number) else { return nil }
+        return Int(exactly: number)
+    }
+    nonisolated static func decodeBadge(_ value: Any) -> HubPresenceBadge? {
+        guard let fields = value as? [String: Any], fields.count == 2,
+              let symbol = fields["symbol"] as? String, (1...2).contains(symbol.utf8.count),
+              symbol.utf8.allSatisfy({ (65...90).contains($0) || (48...57).contains($0) }),
+              let label = fields["label"] as? String, (1...64).contains(label.count),
+              label.unicodeScalars.allSatisfy({ $0 == " " || (!CharacterSet.controlCharacters.contains($0) && !CharacterSet.whitespacesAndNewlines.contains($0)) }) else { return nil }
+        return HubPresenceBadge(symbol: symbol, label: label)
+    }
     public var onConversation: ((HubConversationEvent) -> Void)?
     private var activeTurn: String?
     private var conversationVersion = 0
@@ -119,14 +140,26 @@ public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink
                   let activeApp = object["active_app"] as? String, activeApp.utf8.count <= 256 else { return }
             var badge: HubPresenceBadge?
             if let value = object["badge"], !(value is NSNull) {
-                guard let fields = value as? [String: Any],
-                      let symbol = fields["symbol"] as? String, (1...2).contains(symbol.utf8.count),
-                      symbol.utf8.allSatisfy({ (65...90).contains($0) || (48...57).contains($0) }),
-                      let label = fields["label"] as? String, (1...64).contains(label.count),
-                      label.unicodeScalars.allSatisfy({ $0 == " " || (!CharacterSet.controlCharacters.contains($0) && !CharacterSet.whitespacesAndNewlines.contains($0)) }) else { return }
-                badge = HubPresenceBadge(symbol: symbol, label: label)
+                guard let parsed = Self.decodeBadge(value) else { return }
+                badge = parsed
             }
-            onConversation?(.presenceUpdate(revision: revision, activeApp: activeApp, badge: badge))
+            var pendingUpdates: [HubPendingDomainUpdate] = []
+            if let rawPending = object["pending_updates"], !(rawPending is NSNull) {
+                guard conversationVersion >= 4,
+                      let list = rawPending as? [[String: Any]], list.count <= 8 else { return }
+                var seen = Set<String>()
+                pendingUpdates.reserveCapacity(list.count)
+                for entry in list {
+                    guard entry.count == 3,
+                          let domain = entry["domain"] as? String, Self.isValidCompanionDomain(domain),
+                          seen.insert(domain).inserted,
+                          let rawBadge = entry["badge"], let itemBadge = Self.decodeBadge(rawBadge),
+                          let count = Self.decodeStrictInt(entry["count"]),
+                          (1...256).contains(count) else { return }
+                    pendingUpdates.append(HubPendingDomainUpdate(domain: domain, badge: itemBadge, count: count))
+                }
+            }
+            onConversation?(.presenceUpdate(revision: revision, activeApp: activeApp, badge: badge, pendingUpdates: pendingUpdates))
             return
         }
         if let type = object["type"] as? String {
@@ -188,7 +221,7 @@ public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink
         case "ready":
             guard let device = object["device"] as? String, HubPairing.isHex(device) else { deliver(.failed, generation: current); return }
             event = .ready(device: device)
-        case "connected": conversationVersion = (object["conversation_version"] as? Int).flatMap { (1...3).contains($0) ? $0 : nil } ?? 0; event = .connected
+        case "connected": conversationVersion = (object["conversation_version"] as? Int).flatMap { (1...4).contains($0) ? $0 : nil } ?? 0; event = .connected
         case "offline": event = .offline
         default: event = .failed
         }
@@ -259,6 +292,14 @@ public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink
         var command: [String: Any] = ["type": "conversation_turn", "text": text, "turn_id": turnID, "source": source.rawValue]
         if conversationVersion >= 3, let focusSeq { command["focus_seq"] = focusSeq }
         do { try send(command) }
+        catch { failConversation(); throw error }
+    }
+    public func consumeDomainUpdates(domain: String, turnID: String) throws {
+        guard domainUpdatesSupported, Self.isValidCompanionDomain(domain),
+              UUID(uuidString: turnID) != nil else { throw HubError.unavailable }
+        if let old = activeTurn { try conversationCancel(turnID: old) }
+        activeTurn = turnID
+        do { try send(["type": "consume_domain_updates", "domain": domain, "turn_id": turnID]) }
         catch { failConversation(); throw error }
     }
     public func conversationCancel(turnID: String) throws {

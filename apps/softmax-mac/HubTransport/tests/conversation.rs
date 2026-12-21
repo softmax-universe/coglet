@@ -126,3 +126,160 @@ async fn unsupported_version_is_refused_before_turn() {
     device.close().await;
     router.close().await;
 }
+
+#[tokio::test]
+async fn helper_v4_consume_domain_updates_and_v3_local_error_without_stream_break() {
+    tokio::time::timeout(Duration::from_secs(60), async {
+        let router = endpoint().await;
+        let mut child = Command::new(env!("CARGO_BIN_EXE_softmax-hub-link"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let mut input = child.stdin.take().unwrap();
+        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+        input
+            .write_all(format!("{}\n", json!({"key":"64".repeat(32)})).as_bytes())
+            .await
+            .unwrap();
+        let ready = event(&mut lines).await;
+        let device = ready["device"].as_str().unwrap().parse().unwrap();
+        let server = router.clone();
+        let serving = tokio::spawn(async move {
+            let c4 = loop { if let Ok(c) = server.accept().await.unwrap().await { break c; } };
+            let (mut send4, mut recv4, v4) =
+                conversation::accept_versioned_with(&c4, device, &conversation::OFFER_V4)
+                    .await
+                    .unwrap();
+            assert_eq!(v4, 4);
+            conversation::write(
+                &mut send4,
+                &Message::PresenceUpdate {
+                    revision: 1,
+                    active_app: "computer".into(),
+                    badge: None,
+                    pending_updates: vec![conversation::PendingDomainUpdate {
+                        domain: "minecraft".into(),
+                        badge: conversation::PresenceBadge {
+                            symbol: "M".into(),
+                            label: "Minecraft".into(),
+                        },
+                        count: 2,
+                    }],
+                },
+            )
+            .await
+            .unwrap();
+            assert_eq!(
+                conversation::read(&mut recv4).await.unwrap(),
+                Message::ConversationTurn {
+                    text: "first".into(),
+                    turn_id: "turn-old".into(),
+                    source: Source::Text,
+                    focus_seq: None,
+                }
+            );
+            assert_eq!(
+                conversation::read(&mut recv4).await.unwrap(),
+                Message::ConversationCancel {
+                    turn_id: "turn-old".into(),
+                }
+            );
+            assert_eq!(
+                conversation::read(&mut recv4).await.unwrap(),
+                Message::ConsumeDomainUpdates {
+                    domain: "minecraft".into(),
+                    turn_id: "turn-consume".into(),
+                }
+            );
+            conversation::write(
+                &mut send4,
+                &Message::SpeechReply {
+                    turn_id: "turn-consume".into(),
+                    text: "Update from Minecraft: Creeper nearby.".into(),
+                    chunk: 0,
+                    final_chunk: true,
+                },
+            )
+            .await
+            .unwrap();
+            let _ = conversation::read(&mut recv4).await;
+            c4.close(0u32.into(), b"done v4");
+
+            let c3 = loop { if let Ok(c) = server.accept().await.unwrap().await { break c; } };
+            let (mut send3, mut recv3, v3) =
+                conversation::accept_versioned_with(&c3, device, &conversation::OFFER_V3)
+                    .await
+                    .unwrap();
+            assert_eq!(v3, 3);
+            assert_eq!(
+                conversation::read(&mut recv3).await.unwrap(),
+                Message::ConversationTurn {
+                    text: "after-refusal".into(),
+                    turn_id: "turn-v3-ok".into(),
+                    source: Source::Text,
+                    focus_seq: None,
+                }
+            );
+            conversation::write(
+                &mut send3,
+                &Message::TurnDone {
+                    turn_id: "turn-v3-ok".into(),
+                },
+            )
+            .await
+            .unwrap();
+            let _ = conversation::read(&mut recv3).await;
+            c3.close(0u32.into(), b"done v3");
+        });
+
+        let pairing = json!({
+            "hub": router.id().to_string(),
+            "addresses": router.addr().ip_addrs().map(|a| a.to_string()).collect::<Vec<_>>()
+        });
+
+        input.write_all(format!("{pairing}\n").as_bytes()).await.unwrap();
+        let connected = event(&mut lines).await;
+        assert_eq!(connected["state"], "connected");
+        assert_eq!(connected["conversation_version"], 4);
+        let presence = event(&mut lines).await;
+        assert_eq!(presence["type"], "presence_update");
+        assert_eq!(presence["pending_updates"][0]["domain"], "minecraft");
+        assert_eq!(presence["pending_updates"][0]["count"], 2);
+
+        let cmd_old = json!({"type":"conversation_turn","turn_id":"turn-old","text":"first","source":"text"});
+        input.write_all(format!("{cmd_old}\n").as_bytes()).await.unwrap();
+        let cmd_consume = json!({"type":"consume_domain_updates","domain":"minecraft","turn_id":"turn-consume"});
+        input.write_all(format!("{cmd_consume}\n").as_bytes()).await.unwrap();
+        let reply = event(&mut lines).await;
+        assert_eq!(reply["type"], "speech_reply");
+        assert_eq!(reply["turn_id"], "turn-consume");
+        input.write_all(b"{}\n").await.unwrap();
+        assert_eq!(event(&mut lines).await["state"], "offline");
+
+        input.write_all(format!("{pairing}\n").as_bytes()).await.unwrap();
+        let connected_v3 = event(&mut lines).await;
+        assert_eq!(connected_v3["state"], "connected");
+        assert_eq!(connected_v3["conversation_version"], 3);
+        let cmd_refused = json!({"type":"consume_domain_updates","domain":"minecraft","turn_id":"turn-v3-refused"});
+        input.write_all(format!("{cmd_refused}\n").as_bytes()).await.unwrap();
+        let err = event(&mut lines).await;
+        assert_eq!(err["type"], "conversation_error");
+        assert_eq!(err["turn_id"], "turn-v3-refused");
+        let cmd_ok = json!({"type":"conversation_turn","turn_id":"turn-v3-ok","text":"after-refusal","source":"text"});
+        input.write_all(format!("{cmd_ok}\n").as_bytes()).await.unwrap();
+        let done = event(&mut lines).await;
+        assert_eq!(done["type"], "turn_done");
+        assert_eq!(done["turn_id"], "turn-v3-ok");
+        input.write_all(b"{}\n").await.unwrap();
+        assert_eq!(event(&mut lines).await["state"], "offline");
+
+        serving.await.unwrap();
+        drop(input);
+        assert!(child.wait().await.unwrap().success());
+        router.close().await;
+    })
+    .await
+    .unwrap();
+}
