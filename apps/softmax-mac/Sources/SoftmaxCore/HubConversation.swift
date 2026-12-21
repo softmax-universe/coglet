@@ -7,8 +7,16 @@ public struct HubPresenceBadge: Equatable, Sendable {
     public let label: String
     public init(symbol: String, label: String) { self.symbol = symbol; self.label = label }
 }
+public struct HubPendingDomainUpdate: Equatable, Sendable {
+    public let domain: String
+    public let badge: HubPresenceBadge
+    public let count: Int
+    public init(domain: String, badge: HubPresenceBadge, count: Int) {
+        self.domain = domain; self.badge = badge; self.count = count
+    }
+}
 public enum HubConversationEvent: Sendable {
-    case presenceUpdate(revision: UInt64, activeApp: String, badge: HubPresenceBadge?)
+    case presenceUpdate(revision: UInt64, activeApp: String, badge: HubPresenceBadge?, pendingUpdates: [HubPendingDomainUpdate] = [])
     case speech(turn: String, text: String, chunk: UInt64, final: Bool)
     /// Conversation v2: streamed 24 kHz mono PCM for one speech chunk (`seq` is contiguous from 0).
     case audio(turn: String, chunk: UInt64, seq: UInt64, frames: [PCMFrame], finalAudio: Bool, final: Bool)
@@ -18,16 +26,22 @@ public enum HubConversationEvent: Sendable {
 }
 @MainActor public protocol ConversationHubLink: HubLink {
     var conversationSupported: Bool { get }
+    var domainUpdatesSupported: Bool { get }
     var onConversation: ((HubConversationEvent) -> Void)? { get set }
     func conversationTurn(text: String, turnID: String, source: ConversationSource) throws
     func conversationCancel(turnID: String) throws
     func foregroundChanged(_ snapshot: ForegroundSnapshot) throws
     func conversationTurn(text: String, turnID: String, source: ConversationSource, focusSeq: UInt64?) throws
+    func consumeDomainUpdates(domain: String, turnID: String) throws
 }
 public extension ConversationHubLink {
+    var domainUpdatesSupported: Bool { false }
     func foregroundChanged(_ snapshot: ForegroundSnapshot) throws {}
     func conversationTurn(text: String, turnID: String, source: ConversationSource, focusSeq: UInt64?) throws {
         try conversationTurn(text: text, turnID: turnID, source: source)
+    }
+    func consumeDomainUpdates(domain: String, turnID: String) throws {
+        throw HubError.unavailable
     }
 }
 public struct ForegroundSnapshot: Equatable, Sendable {

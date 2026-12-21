@@ -17,11 +17,18 @@ private final class ConversationTestStore: HubStore {
 @MainActor
 private final class ConversationTestLink: ConversationHubLink {
     let conversationSupported: Bool
-    init(conversationSupported: Bool = true) { self.conversationSupported = conversationSupported }
+    var domainUpdatesSupported: Bool
+    init(conversationSupported: Bool = true, domainUpdatesSupported: Bool = false) {
+        self.conversationSupported = conversationSupported
+        self.domainUpdatesSupported = domainUpdatesSupported
+    }
     var onConversation: ((HubConversationEvent) -> Void)?
     private var event: ((HubLinkEvent) -> Void)?
     private(set) var turns = 0
+    private(set) var cancelledTurns: [String] = []
+    private(set) var consumedUpdates: [(domain: String, turnID: String)] = []
     var failTurns = false
+    var failConsumes = false
     func start(key: Data, event: @escaping (HubLinkEvent) -> Void) throws {
         self.event = event
         event(.ready(device: String(repeating: "b", count: 64)))
@@ -32,7 +39,13 @@ private final class ConversationTestLink: ConversationHubLink {
         if failTurns { throw HubError.unavailable }
         turns += 1
     }
-    func conversationCancel(turnID: String) throws {}
+    func conversationCancel(turnID: String) throws {
+        cancelledTurns.append(turnID)
+    }
+    func consumeDomainUpdates(domain: String, turnID: String) throws {
+        if failConsumes { throw HubError.unavailable }
+        consumedUpdates.append((domain, turnID))
+    }
 }
 
 @MainActor
@@ -511,6 +524,172 @@ final class ConversationTests: XCTestCase {
         XCTAssertFalse(offline)
         XCTAssertTrue(model.conversationTurns.isEmpty)
         XCTAssertFalse(model.sendingText)
+    }
+
+    @MainActor
+    func testPendingDomainUpdatesSuppressRouterInjuredWithoutActivePresenceBadge() throws {
+        let link = ConversationTestLink(conversationSupported: true, domainUpdatesSupported: true)
+        let connection = HubConnection(account: HubAccount(store: ConversationTestStore()), link: link)
+        connection.setLocalManagedPairing(try HubPairing.parse("""
+            {"name":"Local router","hub":"\(String(repeating: "a", count: 64))","addresses":[]}
+            """))
+        connection.start()
+        let model = ShellModel(testing: true, testingHubConnection: connection)
+        let bridge = ComputerDomainBridge { _ in .init(value: [:]) }
+        model.computerBridge = bridge
+        defer { bridge.stop(); connection.stop() }
+        XCTAssertFalse(model.computerBridgeRegistered)
+        XCTAssertTrue(model.faceHost.routerInjured)
+
+        let item = HubPendingDomainUpdate(domain: "minecraft", badge: .init(symbol: "M", label: "Minecraft"), count: 2)
+        link.onConversation?(.presenceUpdate(revision: 1, activeApp: "computer", badge: nil, pendingUpdates: [item]))
+        XCTAssertEqual(model.faceHost.pendingDomainUpdates, [item])
+        XCTAssertTrue(model.hasWorkingRouter)
+        XCTAssertFalse(model.faceHost.routerInjured, "Babybear must not render injured under a lit companion update bubble")
+
+        link.onConversation?(.presenceUpdate(revision: 2, activeApp: "computer", badge: nil, pendingUpdates: []))
+        XCTAssertTrue(model.faceHost.pendingDomainUpdates.isEmpty)
+        XCTAssertTrue(model.faceHost.routerInjured)
+    }
+
+    @MainActor
+    func testConsumeDomainUpdatesBargesInDebouncesAndRestoresBubbleOnFailure() throws {
+        let link = ConversationTestLink(conversationSupported: true, domainUpdatesSupported: true)
+        let connection = HubConnection(account: HubAccount(store: ConversationTestStore()), link: link)
+        connection.setLocalManagedPairing(try HubPairing.parse("""
+            {"name":"Local router","hub":"\(String(repeating: "a", count: 64))","addresses":[]}
+            """))
+        connection.start()
+        let model = ShellModel(testing: true, testingHubConnection: connection)
+        defer { connection.stop() }
+
+        let mc = HubPendingDomainUpdate(domain: "minecraft", badge: .init(symbol: "M", label: "Minecraft"), count: 3)
+        let slack = HubPendingDomainUpdate(domain: "slack", badge: .init(symbol: "S", label: "Slack"), count: 1)
+        link.onConversation?(.presenceUpdate(revision: 1, activeApp: "computer", badge: nil, pendingUpdates: [mc, slack]))
+        XCTAssertEqual(model.faceHost.pendingDomainUpdates, [mc, slack])
+
+        var stoppedFacePlayback = 0
+        _ = model.beginFacePlayback { stoppedFacePlayback += 1 }
+        let priorTurn = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+        model.faceHost.hubConversation.begin(priorTurn)
+
+        model.consumeDomainUpdates(domain: "minecraft")
+        XCTAssertEqual(stoppedFacePlayback, 1)
+        XCTAssertEqual(model.ptt.state, .idle)
+        XCTAssertEqual(link.cancelledTurns, [priorTurn])
+        XCTAssertEqual(link.consumedUpdates.count, 1)
+        XCTAssertEqual(link.consumedUpdates.first?.domain, "minecraft")
+        XCTAssertEqual(model.faceHost.pendingDomainUpdates, [slack], "clicked domain hides optimistically while in flight")
+
+        model.consumeDomainUpdates(domain: "minecraft")
+        XCTAssertEqual(link.consumedUpdates.count, 1)
+
+        let firstTurn = try XCTUnwrap(link.consumedUpdates.first?.turnID)
+        link.onConversation?(.failed(turn: firstTurn))
+        XCTAssertEqual(model.faceHost.pendingDomainUpdates, [mc, slack], "failed turn before drain must restore M bubble")
+
+        link.failConsumes = true
+        model.consumeDomainUpdates(domain: "minecraft")
+        XCTAssertEqual(model.faceHost.pendingDomainUpdates, [mc, slack])
+        XCTAssertNotNil(model.voiceTurn.failure)
+
+        link.failConsumes = false
+        model.consumeDomainUpdates(domain: "minecraft")
+        XCTAssertEqual(link.consumedUpdates.count, 2)
+        let secondTurn = try XCTUnwrap(link.consumedUpdates.last?.turnID)
+        link.onConversation?(.presenceUpdate(revision: 2, activeApp: "computer", badge: nil, pendingUpdates: [slack]))
+        link.onConversation?(.turnDone(turn: secondTurn))
+        XCTAssertEqual(model.faceHost.pendingDomainUpdates, [slack])
+    }
+
+    @MainActor
+    func testDomainUpdateBubblesOverlayRenderingExclusionClickCoexistenceAndEscape() throws {
+        let mc5 = HubPendingDomainUpdate(domain: "minecraft", badge: .init(symbol: "M", label: "Minecraft"), count: 5)
+        let expanded3 = DomainUpdateBubblesLayout.expand([mc5])
+        XCTAssertEqual(expanded3.count, 3)
+        XCTAssertEqual(expanded3.map(\.arcYOffset), [6, 0, 6])
+        XCTAssertEqual(expanded3.map(\.overflowCount), [nil, nil, 2])
+        XCTAssertEqual(expanded3[0].accessibilityLabel, "Minecraft update (5 unread), click to hear")
+
+        let multi = DomainUpdateBubblesLayout.expand([
+            mc5,
+            HubPendingDomainUpdate(domain: "slack", badge: .init(symbol: "S", label: "Slack"), count: 4),
+            HubPendingDomainUpdate(domain: "notes", badge: .init(symbol: "N", label: "Notes"), count: 1)
+        ])
+        XCTAssertEqual(multi.count, 5)
+        XCTAssertEqual(Set(multi.map(\.domain)), ["minecraft", "slack", "notes"])
+
+        let link = ConversationTestLink(conversationSupported: true, domainUpdatesSupported: true)
+        let connection = HubConnection(account: HubAccount(store: ConversationTestStore()), link: link)
+        connection.setLocalManagedPairing(try HubPairing.parse("""
+            {"name":"Local router","hub":"\(String(repeating: "a", count: 64))","addresses":[]}
+            """))
+        connection.start()
+        let model = ShellModel(testing: true, testingHubConnection: connection)
+        model.finishOnboarding()
+        let delegate = AppDelegate(model: model)
+        delegate.installPendingDomainUpdatesSubscription(allowInTesting: true)
+        defer {
+            connection.stop()
+            NSApp.windows.filter {
+                ["softmax.update_bubbles", "softmax.face", "softmax.orb", "softmax.chat"].contains($0.identifier?.rawValue)
+            }.forEach { $0.orderOut(nil) }
+        }
+
+        XCTAssertFalse(model.faceHost.visible)
+        let mc1 = HubPendingDomainUpdate(domain: "minecraft", badge: .init(symbol: "M", label: "Minecraft"), count: 1)
+        link.onConversation?(.presenceUpdate(revision: 1, activeApp: "computer", badge: nil, pendingUpdates: [mc1]))
+        XCTAssertTrue(model.faceHost.visible, "unread arrival must surface Face silently when hidden")
+
+        let bubblesPanel = try XCTUnwrap(NSApp.windows.first { $0.identifier?.rawValue == "softmax.update_bubbles" } as? NSPanel)
+        XCTAssertTrue(bubblesPanel.isVisible)
+        XCTAssertFalse(bubblesPanel.canBecomeKey)
+        XCTAssertFalse(bubblesPanel.canBecomeMain)
+        XCTAssertEqual(bubblesPanel.level, .floating)
+        XCTAssertTrue(
+            SoftmaxWindowExclusionRegistry.shared
+                .currentExcludedWindowNumbers(includeApplicationWindows: false)
+                .contains(bubblesPanel.windowNumber)
+        )
+        let hosting = try XCTUnwrap(bubblesPanel.contentView?.subviews.first)
+        XCTAssertTrue(hosting.acceptsFirstMouse(for: nil))
+
+        let faceController = FacePanelController(shell: model)
+        faceController.show()
+        defer { faceController.hide() }
+        let activeReadout = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+        model.faceHost.hubConversation.begin(activeReadout)
+        faceController.handleGlobalEscape()
+        XCTAssertNil(model.faceHost.hubConversation.turn)
+        XCTAssertTrue(model.faceHost.visible, "third-party Escape must keep surfaced Face visible while bubbles remain unread")
+
+        faceController.hide()
+        model.orbEnabled = true
+        let orbOverlay = OrbOverlay(model: model)
+        let bubbles = DomainUpdateBubblesOverlay(model: model)
+        defer { bubbles.shutdown(); orbOverlay.setVisible(false) }
+        orbOverlay.overheadObstructionFrame = { bubbles.visibleFrame }
+        orbOverlay.onGeometryChange = {
+            bubbles.sync(updates: model.faceHost.pendingDomainUpdates, anchor: orbOverlay.orbFrame)
+        }
+        orbOverlay.setVisible(true)
+        orbOverlay.showChat(voice: false, typing: false, activate: false)
+        let chatPanel = try XCTUnwrap(NSApp.windows.first { $0.identifier?.rawValue == "softmax.chat" && $0.isVisible })
+        let crownFrame = try XCTUnwrap(bubbles.visibleFrame)
+        if chatPanel.frame.minY >= crownFrame.minY {
+            XCTAssertGreaterThanOrEqual(chatPanel.frame.minY, crownFrame.maxY, "chat halo must stack above crown bubbles")
+        }
+        let revBeforeMove = model.appControls.revision
+        let orbPanel = try XCTUnwrap(NSApp.windows.first { $0.identifier?.rawValue == "softmax.orb" })
+        orbOverlay.windowDidMove(Notification(name: NSWindow.didMoveNotification, object: orbPanel))
+        XCTAssertEqual(model.appControls.revision, revBeforeMove, "orb drag must not churn appControls.revision")
+        XCTAssertTrue(chatPanel.isVisible, "orb notifications must not tear down chat")
+
+        bubbles.selectDomain("minecraft")
+        XCTAssertEqual(link.consumedUpdates.count, 1)
+        XCTAssertNotNil(model.faceHost.hubConversation.turn)
+        XCTAssertTrue(bubbles.handleReadoutEscape())
+        XCTAssertNil(model.faceHost.hubConversation.turn)
     }
 }
 

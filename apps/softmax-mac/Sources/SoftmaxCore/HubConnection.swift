@@ -60,6 +60,7 @@ public final class HubConnection {
     public var changed: (() -> Void)?
     public var onConversation: ((HubConversationEvent) -> Void)?
     public var conversationSupported: Bool { state == .connected && (link as? any ConversationHubLink)?.conversationSupported == true }
+    public var domainUpdatesSupported: Bool { state == .connected && (link as? any ConversationHubLink)?.domainUpdatesSupported == true }
     /// Where a typed/fallback transcript goes. Enrollment alone makes the
     /// destination `.remote`, but a connected hub that does not speak the
     /// conversation protocol (e.g. a Router 2.2 `coglet-hub`: token broker and
@@ -77,6 +78,10 @@ public final class HubConnection {
         try transport.conversationTurn(text: text, turnID: turnID, source: source, focusSeq: focusSeq)
     }
     public func conversationCancel(turnID: String) { try? (link as? any ConversationHubLink)?.conversationCancel(turnID: turnID) }
+    public func consumeDomainUpdates(domain: String, turnID: String) throws {
+        guard domainUpdatesSupported, let transport = link as? any ConversationHubLink else { throw HubError.unavailable }
+        try transport.consumeDomainUpdates(domain: domain, turnID: turnID)
+    }
 
     private let account: HubAccount
     private let link: any HubLink

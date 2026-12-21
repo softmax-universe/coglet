@@ -3,10 +3,83 @@ import SoftmaxCore
 import SoftmaxRuntime
 
 extension ShellModel {
+    func recomputePendingDomainUpdates() {
+        let filtered = authoritativePendingDomainUpdates.filter { inFlightDomainConsumes[$0.domain] == nil }
+        if faceHost.pendingDomainUpdates != filtered {
+            faceHost.pendingDomainUpdates = filtered
+        }
+        faceHost.updateFromShell()
+    }
+
+    func applyHubPresenceUpdate(badge: HubPresenceBadge?, pendingUpdates: [HubPendingDomainUpdate]) {
+        faceHost.presenceBadge = badge.map { .init(symbol: $0.symbol, label: $0.label) }
+        authoritativePendingDomainUpdates = pendingUpdates
+        inFlightDomainConsumes = inFlightDomainConsumes.filter { domain, _ in
+            pendingUpdates.contains { $0.domain == domain }
+        }
+        recomputePendingDomainUpdates()
+    }
+
+    func receiveHubTurnEvent(_ event: HubConversationEvent) {
+        faceHost.hubConversation.receive(event)
+        let completedTurn: String?
+        switch event {
+        case .turnDone(let turn), .failed(let turn):
+            completedTurn = turn
+        case .speech(let turn, _, _, let final) where final:
+            completedTurn = turn
+        case .audio(let turn, _, _, _, let finalAudio, let final) where finalAudio && final:
+            completedTurn = turn
+        default:
+            completedTurn = nil
+        }
+        if let completedTurn {
+            let before = inFlightDomainConsumes.count
+            inFlightDomainConsumes = inFlightDomainConsumes.filter { _, turnID in turnID != completedTurn }
+            if inFlightDomainConsumes.count != before {
+                recomputePendingDomainUpdates()
+            }
+        }
+    }
+
+    func clearHubPresenceState() {
+        faceHost.presenceBadge = nil
+        authoritativePendingDomainUpdates.removeAll()
+        inFlightDomainConsumes.removeAll()
+        recomputePendingDomainUpdates()
+    }
+
     func cancelHubConversation() {
         if let turn = faceHost.hubConversation.turn { hubConnection?.conversationCancel(turnID: turn) }
         faceHost.hubConversation.stop()
+        if !inFlightDomainConsumes.isEmpty {
+            inFlightDomainConsumes.removeAll()
+            recomputePendingDomainUpdates()
+        }
     }
+
+    func consumeDomainUpdates(domain: String) {
+        guard let connection = hubConnection, connection.domainUpdatesSupported,
+              inFlightDomainConsumes[domain] == nil else { return }
+        ptt.cancel()
+        realtimeVoice?.interrupt()
+        runtime.cancelOutput()
+        stopFacePlayback?(); stopFacePlayback = nil
+        cancelHubConversation()
+        let turnID = UUID().uuidString.lowercased()
+        inFlightDomainConsumes[domain] = turnID
+        recomputePendingDomainUpdates()
+        faceHost.hubConversation.begin(turnID)
+        do {
+            try connection.consumeDomainUpdates(domain: domain, turnID: turnID)
+        } catch {
+            faceHost.hubConversation.stop()
+            inFlightDomainConsumes.removeValue(forKey: domain)
+            recomputePendingDomainUpdates()
+            recordVoiceTurnFailed("Could not deliver this turn to the paired router. Check its connection and conversation support.")
+        }
+    }
+
     /// Pairing is an explicit destination choice. Offline/old paired routers fail
     /// visibly; they must never cause a turn to run locally or be replayed later.
     func deliverConversation(_ text: String, source: ConversationSource, generation: UInt64) async throws {

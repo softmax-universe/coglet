@@ -104,6 +104,8 @@ final class ShellModel: ObservableObject {
 
     var pttFocusSeq: UInt64?
     var hubWasConnected = false
+    var authoritativePendingDomainUpdates: [HubPendingDomainUpdate] = []
+    var inFlightDomainConsumes: [String: String] = [:]
     var realtimeEventDelivery: Task<Void, Never>?
     @Published var activeVoiceRoute: VoiceRoute = .localMac // no UserDefaults access at property-init time
     @Published var voiceRouteReason: String?
@@ -146,18 +148,18 @@ final class ShellModel: ObservableObject {
             let connection = HubConnection(account: HubAccount(store: store),
                                            link: ProcessHubLink(executable: helper))
             connection.onConversation = { [weak self] event in
-            guard let self else { return }
-            if case .presenceUpdate(_, _, let badge) = event {
-                faceHost.presenceBadge = badge.map { .init(symbol: $0.symbol, label: $0.label) }
-            } else { faceHost.hubConversation.receive(event) }
-        }
+                guard let self else { return }
+                if case .presenceUpdate(_, _, let badge, let pendingUpdates) = event {
+                    self.applyHubPresenceUpdate(badge: badge, pendingUpdates: pendingUpdates)
+                } else { self.receiveHubTurnEvent(event) }
+            }
             connection.changed = { [weak self, weak connection] in
                 self?.objectWillChange.send()
                 self?.faceHost.updateFromShell()
                 self?.reconcileHubRuntime(force: true)
                 self?.startLocalHubIfReady()
                 if connection?.state != .connected {
-                    self?.faceHost.presenceBadge = nil
+                    self?.clearHubPresenceState()
                     self?.hubWasConnected = false
                     self?.cancelHubConversation(); self?.realtimeVoice?.hubDisconnected()
                     self?.realtimeVoice?.syncConversationMode()
@@ -211,11 +213,14 @@ final class ShellModel: ObservableObject {
         guard testing, runtime.state == .stopped, hubConnection == nil else { throw HubError.unavailable }
         connection.onConversation = { [weak self] event in
             guard let self else { return }
-            if case .presenceUpdate(_, _, let badge) = event {
-                faceHost.presenceBadge = badge.map { .init(symbol: $0.symbol, label: $0.label) }
-            } else { faceHost.hubConversation.receive(event) }
+            if case .presenceUpdate(_, _, let badge, let pendingUpdates) = event {
+                self.applyHubPresenceUpdate(badge: badge, pendingUpdates: pendingUpdates)
+            } else { self.receiveHubTurnEvent(event) }
         }
-        connection.changed = { [weak self] in self?.objectWillChange.send(); self?.faceHost.updateFromShell() }
+        connection.changed = { [weak self, weak connection] in
+            if connection?.state != .connected { self?.clearHubPresenceState() }
+            self?.objectWillChange.send(); self?.faceHost.updateFromShell()
+        }
         hubConnection = connection
         faceHost.updateFromShell()
     }
@@ -335,7 +340,7 @@ final class ShellModel: ObservableObject {
         faceHost.updateFromShell()
     }
     /// A router the user can actually converse through (companion domains are never gated on the bridge).
-    var hasWorkingRouter: Bool { hasWorkingRouter(hasCompanionPresence: faceHost.presenceBadge != nil) }
+    var hasWorkingRouter: Bool { hasWorkingRouter(hasCompanionPresence: faceHost.presenceBadge != nil || !faceHost.pendingDomainUpdates.isEmpty) }
     // FacePanelHost calls this during lazy construction, before faceHost is assigned.
     func hasWorkingRouter(hasCompanionPresence: Bool) -> Bool {
         guard routerConnected else { return false }
@@ -540,6 +545,14 @@ final class ShellModel: ObservableObject {
         orbEnabled = !testing && !headlessRoomHost && orbPreferences.isEnabled
         updateSubscription = updates.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         pluginsSubscription = plugins.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+        if let testingHubConnection, testingHubConnection.onConversation == nil {
+            testingHubConnection.onConversation = { [weak self] event in
+                guard let self else { return }
+                if case .presenceUpdate(_, _, let badge, let pendingUpdates) = event {
+                    self.applyHubPresenceUpdate(badge: badge, pendingUpdates: pendingUpdates)
+                } else { self.receiveHubTurnEvent(event) }
+            }
+        }
         updates.start { [weak self] in self?.updateAudioIsActive == true }
     }
 
