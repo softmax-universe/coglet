@@ -177,7 +177,9 @@ impl SkillsCoglet {
 
         // Arm the maintenance timer lazily when a *request* arrives and none is pending. A step that
         // only delivered a timer never re-arms here (an idle tick must not churn).
-        let had_request = events.iter().any(|e| matches!(e.payload, EventPayload::Msg(SkillsIn::MaintenanceTick { .. })).not_and(matches!(e.payload, EventPayload::Msg(_))));
+        let had_request = events.iter().any(|e| {
+            matches!(&e.payload, EventPayload::Msg(m) if !matches!(m, SkillsIn::MaintenanceTick { .. }))
+        });
         if m.pending_timer.is_none() && self.config.maintenance_interval_ms > 0 && had_request {
             let deliver = m.last_logical_ms.saturating_add(self.config.maintenance_interval_ms);
             let id = StepContext::derive_id("skills-maint", meta.seed, meta.step, m.counter as u32);
