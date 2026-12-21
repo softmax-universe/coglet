@@ -748,7 +748,3 @@ impl<S: SkillStore> SkillStore for Tracker<'_, S> {
         Ok(())
     }
 }
-
-// Suppress dead-code warnings for helper types only used by tests/consumers.
-#[allow(dead_code)]
-fn _unused(_: Option<CatalogEntry>) {}
