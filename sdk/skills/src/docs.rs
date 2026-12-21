@@ -15,7 +15,10 @@ pub const MAX_DEP_GRAPH_BYTES: usize = 64 * 1024;
 pub const MAX_TELEMETRY_BYTES: usize = 32 * 1024;
 pub const MAX_CATEGORY_BYTES: usize = 48 * 1024;
 pub const MAX_REDIRECT_BYTES: usize = 16 * 1024;
-pub const MAX_META_BYTES: usize = 4 * 1024;
+/// Newest-N cap on `Meta::reported` (each entry is 16 hex chars + JSON overhead, ~20 B).
+pub const MAX_REPORTED: usize = 512;
+/// `MAX_REPORTED` hashes (~20 B each) plus the fixed fields fit comfortably.
+pub const MAX_META_BYTES: usize = 16 * 1024;
 pub const MAX_PACK_BYTES: usize = 256 * 1024;
 pub const MAX_DEP_DEPTH: usize = 4;
 pub const MAX_RESOLVED_DEPS: usize = 8;
