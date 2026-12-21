@@ -93,7 +93,7 @@ Per-plugin user-editable aliases are a follow-up.
 ## Roadmap (follow-up cards)
 
 1. ~~Voice command router~~ and 2. ~~App launcher~~ — shipped (above).
-3. Screen sharing to remote Macs (`surface.screen-sharing`).
+3. ~~Screen sharing to remote Macs~~ — shipped as the `voice.screen-sharing` plugin (below).
 4. ~~Display surfaces — media and web windows~~ — native host landed as the
    `display-surfaces` plugin (below); voice and coglet entry points follow.
 5. Installing plugins from Settings (as signed external adapters).
