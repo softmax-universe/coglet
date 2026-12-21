@@ -442,6 +442,124 @@ fn consolidation_triggers_fire_once_and_idle_ticks_do_not_churn() {
 }
 
 #[test]
+fn meta_reported_is_bounded_so_many_distinct_gap_keys_never_wedge_the_coglet() {
+    let mut config = cfg();
+    config.miss_gap_threshold = 1;
+    let c = SkillsCoglet::new(config);
+    let mut s = MemStore::new();
+    step_store(
+        &c,
+        &mut s,
+        &[ev(
+            1,
+            10,
+            SkillsIn::PutSkill {
+                record: rec("git/pr", &[]),
+                expected_revision: None,
+            },
+        )],
+    );
+    // Far more distinct gap keys than `MAX_REPORTED`, each with a long query string.
+    let total = coglet_skills::engine::MAX_REPORTED + 200;
+    let mut step = 2u64;
+    for chunk in 0..(total / 50 + 1) {
+        let deltas: Vec<_> = (0..50)
+            .map(|i| coglet_skills::QueryTelemetryDelta {
+                miss: Some(format!("missing-capability-number-{:04}-{}", chunk * 50 + i, "x".repeat(40))),
+                ..Default::default()
+            })
+            .collect();
+        step_store(
+            &c,
+            &mut s,
+            &[ev(step, 100 + step, SkillsIn::RecordQueryBatch { deltas })],
+        );
+        step += 1;
+        let m: serde_json::Value = serde_json::from_slice(&s.files[META_PATH]).unwrap();
+        let timer = m["pending_timer"].as_str().unwrap().to_owned();
+        let meta = StepMeta::from_events(&[], step);
+        let tick = Event::timer(format!("t{step}"), step, 1_000_000 * step, 9, timer);
+        c.handle_with_store(&[tick], &mut s, meta)
+            .expect("maintenance must never wedge on meta size");
+        step += 1;
+    }
+    let raw = &s.files[META_PATH];
+    assert!(raw.len() <= coglet_skills::engine::MAX_META_BYTES, "{}", raw.len());
+    let m: serde_json::Value = serde_json::from_slice(raw).unwrap();
+    assert_eq!(
+        m["reported"].as_array().unwrap().len(),
+        coglet_skills::engine::MAX_REPORTED
+    );
+    // The coglet still serves requests afterwards.
+    let fx = step_store(&c, &mut s, &[ev(step, 9_999_999_999, SkillsIn::Summary)]);
+    assert!(matches!(&fx.outputs[0], SkillsOut::Summary(_)));
+}
+
+#[test]
+fn summary_stays_under_its_ceiling_with_many_categories() {
+    let c = SkillsCoglet::new(cfg());
+    let mut s = MemStore::new();
+    for i in 0..60u64 {
+        // 32-char category names are the worst case for the summary document.
+        let cat = format!("category-with-a-long-name-{i:05}");
+        assert_eq!(cat.len(), 32);
+        let fx = step_store(
+            &c,
+            &mut s,
+            &[ev(
+                1 + i,
+                10 + i,
+                SkillsIn::PutSkill {
+                    record: rec(&format!("{cat}/skill"), &[]),
+                    expected_revision: None,
+                },
+            )],
+        );
+        assert!(
+            matches!(&fx.outputs[0], SkillsOut::Put { .. }),
+            "put {i} rejected: {:?}",
+            fx.outputs
+        );
+    }
+    let fx = step_store(&c, &mut s, &[ev(100, 1_000, SkillsIn::Summary)]);
+    let SkillsOut::Summary(sum) = &fx.outputs[0] else {
+        panic!("expected summary, got {:?}", fx.outputs)
+    };
+    assert_eq!(sum.total_active, 60);
+    assert!(sum.categories.len() <= coglet_skills::engine::MAX_SUMMARY_CATEGORIES);
+    assert_eq!(sum.categories.values().sum::<u64>(), 60);
+    assert!(sum.categories.contains_key(coglet_skills::engine::OTHER_CATEGORY));
+    assert!(s.files["index/summary.json"].len() <= coglet_skills::engine::MAX_SUMMARY_BYTES);
+}
+
+#[test]
+fn tombstoned_paths_do_not_emit_spurious_removals_in_tree_delta() {
+    use coglet_skills::{OverlayStore, SkillStore};
+    // A host-side overlay where the upper layer already holds a tombstone for a path: removing it
+    // again within a step is not a change in the host's view, so no `removed` entry is reported.
+    let mut base = MemStore::new();
+    base.put("stats/ghost.json", b"{}").unwrap();
+    let mut upper = MemStore::new();
+    upper
+        .put("stats/ghost.json", coglet_skills::TOMBSTONE_BYTES)
+        .unwrap();
+    let mut store = OverlayStore::new(base, upper);
+    let c = SkillsCoglet::new(cfg());
+    let fx = c
+        .handle_with_store(
+            &[ev(1, 10, SkillsIn::Summary)],
+            &mut store,
+            StepMeta::from_events::<()>(&[], 1),
+        )
+        .unwrap();
+    for o in &fx.outputs {
+        if let SkillsOut::TreeDelta { removed, .. } = o {
+            assert!(!removed.contains(&"stats/ghost.json".to_owned()), "{removed:?}");
+        }
+    }
+}
+
+#[test]
 fn message_plane_tick_and_llm_reply_are_handled_like_native_events() {
     let c = SkillsCoglet::new(cfg());
     let mut s = MemStore::new();
