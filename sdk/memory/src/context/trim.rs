@@ -11,7 +11,6 @@
 //! 2. superseded-run collapse: when a later entry for the same
 //!    `(tool, args_sha256)` has a different output, older differing outputs
 //!    become `[trimmed superseded by #<id>]`.
-//!
 //! 3. search-result folding (opt-in, off by default): for tools listed in
 //!    `TrimConfig::fold_tools`, when a later entry of the same tool has a
 //!    `result_ids` set that is a superset of an older entry's non-empty
