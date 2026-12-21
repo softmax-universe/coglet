@@ -40,7 +40,7 @@ fn rec(path: &str, deps: &[&str]) -> SkillRecord {
     }
 }
 
-fn put(e: &SkillsEngine, s: &mut MemStore, path: &str, deps: &[&str]) {
+fn put<S: SkillStore>(e: &SkillsEngine, s: &mut S, path: &str, deps: &[&str]) {
     e.put_skill(s, rec(path, deps), None).unwrap();
 }
 
