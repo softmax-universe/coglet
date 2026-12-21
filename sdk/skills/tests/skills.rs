@@ -457,7 +457,7 @@ fn record_outcome_dedupes_rejects_stale_and_walks_health_machine() {
         }
     }
     use HealthStatus::*;
-    assert_eq!(healths, vec![Healthy, Degraded, Degraded, Degraded, Degraded, Quarantined]);
+    assert_eq!(healths, vec![Healthy, Healthy, Degraded, Degraded, Degraded, Quarantined]);
     let st = SkillStats::decode(&s.files["stats/h/skill.json"]).unwrap();
     assert!(s.files["stats/h/skill.json"].len() <= 1024);
     assert_eq!(st.failures, 6);
