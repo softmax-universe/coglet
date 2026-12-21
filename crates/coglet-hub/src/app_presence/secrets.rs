@@ -98,17 +98,18 @@ pub fn resolver(scope: &str, fallback: Option<String>) -> coglet_llm::Result<Sec
         if name != "openai" {
             return Err("unknown secret name".into());
         }
-        cache.get_or_fetch(Instant::now, || {
-            store
-                .lock()
-                .map_err(|_| "secret resolver unavailable")?
-                .get(name)
-        })
-        .or_else(|_| {
-            fallback
-                .clone()
-                .ok_or_else(|| "OpenAI credential unavailable".into())
-        })
+        cache
+            .get_or_fetch(Instant::now, || {
+                store
+                    .lock()
+                    .map_err(|_| "secret resolver unavailable")?
+                    .get(name)
+            })
+            .or_else(|_| {
+                fallback
+                    .clone()
+                    .ok_or_else(|| "OpenAI credential unavailable".into())
+            })
     }))
 }
 
