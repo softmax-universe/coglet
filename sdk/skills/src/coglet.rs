@@ -15,9 +15,9 @@ use coglet_actors::{
 use serde::{Deserialize, Serialize};
 
 use crate::engine::{
-    CatalogEntry, EngineError, Meta, Outcome, OutcomeResult, QueryTelemetryDelta, ReadReply,
-    ResolvedDeps, SearchHit, SearchRequest, SkillsEngine, Summary, Telemetry, load_meta,
-    load_telemetry, save_meta, save_telemetry,
+    EngineError, Meta, Outcome, OutcomeResult, QueryTelemetryDelta, ReadReply, ResolvedDeps,
+    SearchHit, SearchRequest, SkillsEngine, Summary, Telemetry, load_meta, load_telemetry,
+    save_meta, save_telemetry,
 };
 use crate::model::{HealthStatus, SkillRecord};
 use crate::store::{SkillStore, StepContextStore};
