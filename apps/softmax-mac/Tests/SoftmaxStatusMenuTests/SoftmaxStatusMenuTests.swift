@@ -341,6 +341,7 @@ final class SoftmaxStatusMenuTests: XCTestCase {
         XCTAssertEqual(ConsoleInspectionBridge.clip("abc", 3), "abc")
     }
 
+    @MainActor
     func testInspectionBridgeTrustsOnlyConsoleMainFrameOrigin() {
         XCTAssertTrue(ConsoleWindowController.isTrustedInspectionOrigin(isMainFrame: true, scheme: "softmax-console", host: "app"))
         XCTAssertFalse(ConsoleWindowController.isTrustedInspectionOrigin(isMainFrame: false, scheme: "softmax-console", host: "app"))

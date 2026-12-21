@@ -273,6 +273,7 @@ targets:
     sources: [Tests/SoftmaxStatusMenuTests]
     dependencies:
       - target: SoftmaxApp
+      - package: FaceMac
       - package: SoftmaxCore
         product: SoftmaxAppSurface
       - package: SoftmaxCore
