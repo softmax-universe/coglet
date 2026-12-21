@@ -1,0 +1,172 @@
+//! Byte-ceiling and delta-fidelity regressions for `coglet-skills` persisted documents.
+
+use coglet_actors::{CogAddr, Effects, Event, EventPayload};
+use coglet_skills::engine::{
+    MAX_META_BYTES, MAX_REPORTED, MAX_SUMMARY_BYTES, MAX_SUMMARY_CATEGORIES, META_PATH,
+    OTHER_CATEGORY,
+};
+use coglet_skills::{
+    MemStore, OverlayStore, QueryTelemetryDelta, ScopeProfile, SkillKind, SkillOrigin, SkillPath,
+    SkillRecord, SkillStatus, SkillStore, SkillsCoglet, SkillsConfig, SkillsIn, SkillsOut,
+    StepMeta, TOMBSTONE_BYTES,
+};
+
+fn rec(path: &str) -> SkillRecord {
+    let sp = SkillPath::parse(path).unwrap();
+    SkillRecord {
+        path: path.to_owned(),
+        canonical_path: sp.canonical_path().to_owned(),
+        category: sp.category().to_owned(),
+        title: format!("Title {}", sp.canonical_path().replace('/', " ")),
+        description: format!("does {} things", sp.canonical_path().replace('/', " ")),
+        tags: vec![],
+        kind: SkillKind::Recipe,
+        params_schema: serde_json::json!({"type":"object","properties":{}}),
+        scope: ScopeProfile::default(),
+        optional_ops: vec![],
+        deps: vec![],
+        origin: SkillOrigin::Local,
+        status: SkillStatus::Active,
+        revision: 1,
+        code_sha256: None,
+        runtime_target: None,
+        inline_payload: Some("payload".into()),
+    }
+}
+
+fn put_msg(path: &str) -> SkillsIn {
+    SkillsIn::PutSkill {
+        record: rec(path),
+        expected_revision: None,
+    }
+}
+
+fn cfg() -> SkillsConfig {
+    SkillsConfig::new(CogAddr::new("cog://test/skills"))
+}
+
+fn ev(step: u64, t: u64, msg: SkillsIn) -> Event<EventPayload<SkillsIn>> {
+    Event::msg(format!("e{step}"), step, t, step + 100, None, msg)
+}
+
+fn step_store(
+    c: &SkillsCoglet,
+    s: &mut MemStore,
+    evs: &[Event<EventPayload<SkillsIn>>],
+) -> Effects<SkillsOut> {
+    let meta = StepMeta::from_events(evs, 0);
+    c.handle_with_store(evs, s, meta).unwrap()
+}
+
+#[test]
+fn meta_reported_is_bounded_so_many_distinct_gap_keys_never_wedge_the_coglet() {
+    let mut config = cfg();
+    config.miss_gap_threshold = 1;
+    let c = SkillsCoglet::new(config);
+    let mut s = MemStore::new();
+    step_store(&c, &mut s, &[ev(1, 10, put_msg("git/pr"))]);
+    // Far more distinct gap keys than `MAX_REPORTED`, each with a long query string.
+    let total = MAX_REPORTED + 200;
+    let mut step = 2u64;
+    for chunk in 0..(total / 50 + 1) {
+        let deltas: Vec<QueryTelemetryDelta> = (0..50)
+            .map(|i| QueryTelemetryDelta {
+                miss: Some(format!(
+                    "missing-capability-number-{:04}-{}",
+                    chunk * 50 + i,
+                    "x".repeat(40)
+                )),
+                ..Default::default()
+            })
+            .collect();
+        step_store(
+            &c,
+            &mut s,
+            &[ev(step, 100 + step, SkillsIn::RecordQueryBatch { deltas })],
+        );
+        step += 1;
+        let m: serde_json::Value = serde_json::from_slice(&s.files[META_PATH]).unwrap();
+        let timer = m["pending_timer"].as_str().unwrap().to_owned();
+        let tick = [Event::timer(
+            format!("t{step}"),
+            step,
+            1_000_000 * step,
+            9,
+            timer,
+        )];
+        let meta = StepMeta::from_events(&tick, step);
+        c.handle_with_store(&tick, &mut s, meta)
+            .expect("maintenance must never wedge on meta size");
+        step += 1;
+    }
+    let raw = &s.files[META_PATH];
+    assert!(raw.len() <= MAX_META_BYTES, "{}", raw.len());
+    let m: serde_json::Value = serde_json::from_slice(raw).unwrap();
+    assert_eq!(m["reported"].as_array().unwrap().len(), MAX_REPORTED);
+    // The coglet still serves requests afterwards.
+    let fx = step_store(&c, &mut s, &[ev(step, 9_999_999_999, SkillsIn::Summary)]);
+    assert!(matches!(&fx.outputs[0], SkillsOut::Summary(_)));
+}
+
+#[test]
+fn summary_stays_under_its_ceiling_with_many_categories() {
+    let c = SkillsCoglet::new(cfg());
+    let mut s = MemStore::new();
+    for i in 0..60u64 {
+        // 32-char category names are the worst case for the summary document.
+        let cat = format!("category-with-a-long-name-{i:06}");
+        assert_eq!(cat.len(), 32);
+        let fx = step_store(
+            &c,
+            &mut s,
+            &[ev(1 + i, 10 + i, put_msg(&format!("{cat}/skill")))],
+        );
+        assert!(
+            matches!(&fx.outputs[0], SkillsOut::Put { .. }),
+            "put {i} rejected: {:?}",
+            fx.outputs
+        );
+    }
+    let fx = step_store(&c, &mut s, &[ev(100, 1_000, SkillsIn::Summary)]);
+    let SkillsOut::Summary(sum) = &fx.outputs[0] else {
+        panic!("expected summary, got {:?}", fx.outputs)
+    };
+    assert_eq!(sum.total_active, 60);
+    assert!(sum.categories.len() <= MAX_SUMMARY_CATEGORIES);
+    assert_eq!(sum.categories.values().sum::<u64>(), 60);
+    assert!(sum.categories.contains_key(OTHER_CATEGORY));
+    assert!(s.files["index/summary.json"].len() <= MAX_SUMMARY_BYTES);
+}
+
+#[test]
+fn tombstoned_paths_do_not_emit_spurious_removals_in_tree_delta() {
+    let c = SkillsCoglet::new(cfg());
+    // Seed a base tree with one skill; the upper layer has already tombstoned its category shard.
+    let mut base = MemStore::new();
+    step_store(&c, &mut base, &[ev(1, 10, put_msg("git/pr"))]);
+    let mut upper = MemStore::new();
+    upper
+        .put("index/categories/git.json", TOMBSTONE_BYTES)
+        .unwrap();
+    let mut store = OverlayStore::new(base, upper);
+    // Deprecating clears that shard again: from the host's view it was already absent, so it
+    // must not be reported as a removal.
+    let step = [ev(
+        2,
+        20,
+        SkillsIn::DeprecateSkill {
+            path: "git/pr".into(),
+        },
+    )];
+    let fx = c
+        .handle_with_store(&step, &mut store, StepMeta::from_events(&step, 2))
+        .unwrap();
+    for o in &fx.outputs {
+        if let SkillsOut::TreeDelta { removed, .. } = o {
+            assert!(
+                !removed.contains(&"index/categories/git.json".to_owned()),
+                "{removed:?}"
+            );
+        }
+    }
+}
