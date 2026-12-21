@@ -477,9 +477,9 @@ fn meta_reported_is_bounded_so_many_distinct_gap_keys_never_wedge_the_coglet() {
         step += 1;
         let m: serde_json::Value = serde_json::from_slice(&s.files[META_PATH]).unwrap();
         let timer = m["pending_timer"].as_str().unwrap().to_owned();
-        let meta = StepMeta::from_events(&[], step);
-        let tick = Event::timer(format!("t{step}"), step, 1_000_000 * step, 9, timer);
-        c.handle_with_store(&[tick], &mut s, meta)
+        let tick = [Event::timer(format!("t{step}"), step, 1_000_000 * step, 9, timer)];
+        let meta = StepMeta::from_events(&tick, step);
+        c.handle_with_store(&tick, &mut s, meta)
             .expect("maintenance must never wedge on meta size");
         step += 1;
     }
