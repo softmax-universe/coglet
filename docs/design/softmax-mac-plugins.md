@@ -98,10 +98,7 @@ Per-plugin user-editable aliases are a follow-up.
    `display-surfaces` plugin (below); voice and coglet entry points follow.
 5. Installing plugins from Settings (as signed external adapters).
 
-<<<<<<< b227ed636f386c86ac9d9b1e95492b8243604c27
-The built-in descriptors for 3–4 are already registered as placeholders.
-=======
-The built-in descriptors for 2–3 are still registered as placeholders.
+The built-in descriptors for 3 and 5 are still registered as placeholders.
 
 ## Display surfaces (`display-surfaces`, kind `surface`)
 
