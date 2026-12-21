@@ -11,7 +11,7 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
     var conversationAnchor: (() -> CGRect?)?
     private var orb: NSPanel?
     private var chat: NSPanel?
-    private var hosting: BubbleHostingView<SoftmaxWindowRoot<BubbleView>>?
+    private var chatSize = CGSize(width: 320, height: 96)
     let bubble = BubbleState()
     private var screenObserver: NSObjectProtocol?
     var onChange: (() -> Void)?
@@ -113,34 +113,12 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
         return NSScreen.screens.first { $0.frame.contains(center) } ?? NSScreen.main
     }
 
-    /// Set while `positionChat()` is applying a frame. `setFrame` synchronously
-    /// delivers `windowDidResize`, which calls back into `positionChat()`; AppKit
-    /// then keeps marking the window as needing another Layout Window pass until
-    /// it aborts ("already had more Layout Window passes than there are views").
-    private var positioningChat = false
-    /// A reposition requested while one was being applied; run once afterwards.
-    private var repositionChatPending = false
-
     func positionChat() {
-        guard let chat else { return }
-        guard !positioningChat else { repositionChatPending = true; return }
-        positioningChat = true
-        defer { positioningChat = false }
-        // Converges after a bounded number of passes: each pass only re-applies
-        // when the content-driven size really differs from the current frame.
-        for _ in 0..<3 {
-            repositionChatPending = false
-            let anchor = conversationAnchor?() ?? orb?.frame
-            guard let anchor, let screen = NSScreen.screens.first(where: { $0.frame.contains(CGPoint(x: anchor.midX, y: anchor.midY)) }) ?? NSScreen.main else { return }
-            let fit = hosting?.fittingSize ?? .zero
-            let size = CGSize(width: fit.width > 0 ? fit.width : 320, height: fit.height > 0 ? fit.height : 96)
-            let frame = OrbGeometry.overheadFrame(anchor: anchor, size: size, in: screen.visibleFrame)
-            // Layout is driven by the next run-loop turn, never by this synchronous
-            // resize, so the window cannot request another layout pass inside one.
-            if chat.frame != frame { chat.setFrame(frame, display: false) }
-            if !repositionChatPending { break }
-        }
-        repositionChatPending = false
+        guard let chat, let anchor = conversationAnchor?() ?? orb?.frame else { return }
+        let center = CGPoint(x: anchor.midX, y: anchor.midY)
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(center) }) ?? NSScreen.main else { return }
+        let frame = OrbGeometry.overheadFrame(anchor: anchor, size: chatSize, in: screen.visibleFrame)
+        if chat.frame != frame { chat.setFrame(frame, display: false) }
     }
 
     var isOrbAnchoredBubbleVisible: Bool {
@@ -183,7 +161,7 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
         // `voice == true` opens the inline composer (Type); otherwise the Talk/Type halo.
         model.refreshPermissions()
         if chat == nil {
-            let panel = BabybearBubblePanel(contentRect: CGRect(x: 0, y: 0, width: 320, height: 96),
+            let panel = BabybearBubblePanel(contentRect: CGRect(origin: .zero, size: chatSize),
                                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
             panel.title = "Softmax Chat"
             panel.delegate = self
@@ -196,11 +174,19 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
             let hosting = BubbleHostingView(rootView: SoftmaxWindowRoot {
                 BubbleView(model: model, state: bubble, dismiss: { [weak self] in self?.dismissChat() },
-                           resize: { [weak self] in self?.positionChat() })
+                           resize: { [weak self] size in
+                               self?.chatSize = size
+                               self?.positionChat()
+                           })
             })
+            // Only the overlay sizes the panel. A root NSHostingView can resize its
+            // window during layout, even when the host has no sizing options.
             hosting.sizingOptions = []
-            panel.contentView = hosting
-            self.hosting = hosting
+            let content = NSView(frame: panel.contentLayoutRect)
+            hosting.frame = content.bounds
+            hosting.autoresizingMask = [.width, .height]
+            content.addSubview(hosting)
+            panel.contentView = content
             SoftmaxWindowExclusionRegistry.shared.register(panel)
             chat = panel
         }
@@ -217,8 +203,6 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
 
         onChange?()
     }
-
-    func windowDidResize(_ notification: Notification) { positionChat() }
 
     func dismissChat() {
         chat?.close()
@@ -278,7 +262,7 @@ struct BubbleView: View {
     @ObservedObject var model: ShellModel
     @ObservedObject var state: BubbleState
     let dismiss: () -> Void
-    let resize: () -> Void
+    let resize: (CGSize) -> Void
 
     var body: some View {
         Group {
@@ -288,21 +272,13 @@ struct BubbleView: View {
             case nil: Color.clear.frame(width: 1, height: 1)
             }
         }
-        .background(GeometryReader { geometry in
-            Color.clear.preference(key: BubbleSizeKey.self, value: geometry.size)
-        })
-        .onPreferenceChange(BubbleSizeKey.self) { _ in
-            // Hosting auto-sizing is disabled. Reposition after every content-size
-            // change (multiline drafts, errors, text scale), not just route changes.
-            DispatchQueue.main.async { resize() }
+        .fixedSize()
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+            guard state.presentation != nil else { return }
+            // Apply the measured content size after SwiftUI finishes this layout pass.
+            DispatchQueue.main.async { resize(size) }
         }
-        .onChange(of: state.presentation) { _ in DispatchQueue.main.async { resize() } }
     }
-}
-
-private struct BubbleSizeKey: PreferenceKey {
-    static let defaultValue = CGSize.zero
-    static func reduce(value: inout CGSize, nextValue: () -> CGSize) { value = nextValue() }
 }
 
 private struct BabybearHaloView: View {
