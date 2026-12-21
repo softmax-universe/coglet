@@ -9,7 +9,7 @@ import XCTest
     }
 
     private static let minis = [
-        RemoteComputer(id: "m1", name: "Mac Mini 1", aliases: ["the office mini"], host: "mac-mini-1.tail1234.ts.net"),
+        RemoteComputer(id: "m1", name: "Mac Mini 1", aliases: ["office mini"], host: "mac-mini-1.tail1234.ts.net"),
         RemoteComputer(id: "m2", name: "Mac Mini 2", host: "mac-mini-2.local"),
         RemoteComputer(id: "mb", name: "MacBook Pro", aliases: ["laptop"], host: "10.0.0.7")
     ]
