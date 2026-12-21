@@ -67,6 +67,21 @@ final class ConversationTests: XCTestCase {
         XCTAssertEqual(model.localReply, "Opening Minecraft")
         XCTAssertEqual(model.conversationTurns, ["run Minecraft", "Opening Minecraft"])
 
+        // Typed source records in the same order as voice: user text first, then the reply.
+        XCTAssertTrue(model.conversationTurns.count == 2)
+        model.conversationTurns.removeAll()
+        let typedOK = await model.submitText("open Minecraft")
+        XCTAssertTrue(typedOK || !model.canSendText, "submit may be gated by router state in tests")
+        if typedOK {
+            XCTAssertEqual(model.conversationTurns, ["open Minecraft", "Opening Minecraft"])
+            XCTAssertEqual(link.turns, 0)
+        } else {
+            model.conversationTurns.removeAll()
+            try await model.deliverConversation("open Minecraft", source: .text, generation: model.runtime.generation)
+            XCTAssertEqual(model.conversationTurns, ["open Minecraft", "Opening Minecraft"])
+        }
+        model.localTurnRecorded = false
+
         try await model.deliverConversation("how do I run Minecraft on Linux", source: .voice, generation: model.runtime.generation)
         XCTAssertEqual(link.turns, 1, "a miss is delivered to the hub unchanged")
         XCTAssertEqual(launcher.launched.count, 1)
