@@ -113,14 +113,34 @@ final class OrbOverlay: NSObject, NSWindowDelegate {
         return NSScreen.screens.first { $0.frame.contains(center) } ?? NSScreen.main
     }
 
+    /// Set while `positionChat()` is applying a frame. `setFrame` synchronously
+    /// delivers `windowDidResize`, which calls back into `positionChat()`; AppKit
+    /// then keeps marking the window as needing another Layout Window pass until
+    /// it aborts ("already had more Layout Window passes than there are views").
+    private var positioningChat = false
+    /// A reposition requested while one was being applied; run once afterwards.
+    private var repositionChatPending = false
+
     func positionChat() {
         guard let chat else { return }
-        let anchor = conversationAnchor?() ?? orb?.frame
-        guard let anchor, let screen = NSScreen.screens.first(where: { $0.frame.contains(CGPoint(x: anchor.midX, y: anchor.midY)) }) ?? NSScreen.main else { return }
-        let fit = hosting?.fittingSize ?? .zero
-        let size = CGSize(width: fit.width > 0 ? fit.width : 320, height: fit.height > 0 ? fit.height : 96)
-        let frame = OrbGeometry.overheadFrame(anchor: anchor, size: size, in: screen.visibleFrame)
-        if chat.frame != frame { chat.setFrame(frame, display: true) }
+        guard !positioningChat else { repositionChatPending = true; return }
+        positioningChat = true
+        defer { positioningChat = false }
+        // Converges after a bounded number of passes: each pass only re-applies
+        // when the content-driven size really differs from the current frame.
+        for _ in 0..<3 {
+            repositionChatPending = false
+            let anchor = conversationAnchor?() ?? orb?.frame
+            guard let anchor, let screen = NSScreen.screens.first(where: { $0.frame.contains(CGPoint(x: anchor.midX, y: anchor.midY)) }) ?? NSScreen.main else { return }
+            let fit = hosting?.fittingSize ?? .zero
+            let size = CGSize(width: fit.width > 0 ? fit.width : 320, height: fit.height > 0 ? fit.height : 96)
+            let frame = OrbGeometry.overheadFrame(anchor: anchor, size: size, in: screen.visibleFrame)
+            // Layout is driven by the next run-loop turn, never by this synchronous
+            // resize, so the window cannot request another layout pass inside one.
+            if chat.frame != frame { chat.setFrame(frame, display: false) }
+            if !repositionChatPending { break }
+        }
+        repositionChatPending = false
     }
 
     var isOrbAnchoredBubbleVisible: Bool {
