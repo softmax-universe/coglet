@@ -472,4 +472,198 @@ impl Store {
         tx.commit()?;
         Ok(())
     }
+
+    /// Persist an unread companion-app speech update (`<= 8` distinct domains
+    /// per cogent, `<= 16` newest updates per `(cogent, domain)`).
+    pub fn domain_record_unread_update(
+        &mut self,
+        cogent: &str,
+        domain: &str,
+        delivery_id: &str,
+        text: &str,
+    ) -> Result<()> {
+        if !coglet_proto::conversation::valid_companion_domain(domain)
+            || delivery_id.is_empty()
+            || delivery_id.len() > 128
+            || text.trim().is_empty()
+            || text.len() > 512
+        {
+            return Err(Error::Invalid);
+        }
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let exists: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM domain_unread_updates WHERE cogent=?1 AND delivery_id=?2)",
+            params![cogent, delivery_id],
+            |r| r.get(0),
+        )?;
+        if exists {
+            tx.commit()?;
+            return Ok(());
+        }
+        let has_domain: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM domain_unread_updates WHERE cogent=?1 AND domain=?2)",
+            params![cogent, domain],
+            |r| r.get(0),
+        )?;
+        if !has_domain {
+            loop {
+                let distinct: i64 = tx.query_row(
+                    "SELECT COUNT(DISTINCT domain) FROM domain_unread_updates WHERE cogent=?1",
+                    [cogent],
+                    |r| r.get(0),
+                )?;
+                if distinct < 8 {
+                    break;
+                }
+                let victim: Option<String> = tx
+                    .query_row(
+                        "SELECT domain FROM domain_unread_updates WHERE cogent=?1
+                         GROUP BY domain ORDER BY MAX(id) ASC LIMIT 1",
+                        [cogent],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
+                let Some(victim) = victim else {
+                    break;
+                };
+                tx.execute(
+                    "DELETE FROM domain_unread_updates WHERE cogent=?1 AND domain=?2",
+                    params![cogent, victim],
+                )?;
+            }
+        }
+        tx.execute(
+            "INSERT OR IGNORE INTO domain_unread_updates(cogent, domain, delivery_id, text)
+             VALUES(?1, ?2, ?3, ?4)",
+            params![cogent, domain, delivery_id, text],
+        )?;
+        tx.execute(
+            "DELETE FROM domain_unread_updates
+             WHERE cogent=?1 AND domain=?2 AND id NOT IN (
+                 SELECT id FROM domain_unread_updates
+                 WHERE cogent=?1 AND domain=?2
+                 ORDER BY id DESC LIMIT 16
+             )",
+            params![cogent, domain],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Deterministic `(domain, count)` unread summaries ordered by `domain ASC`.
+    pub fn domain_pending_updates(&self, cogent: &str) -> Result<Vec<(String, u32)>> {
+        let mut stmt = self.db.prepare(
+            "SELECT domain, COUNT(*) FROM domain_unread_updates
+             WHERE cogent=?1 GROUP BY domain ORDER BY domain ASC LIMIT 8",
+        )?;
+        let rows = stmt.query_map([cogent], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (domain, count) = row?;
+            if count > 0 {
+                out.push((domain, u32::try_from(count).unwrap_or(256).clamp(1, 256)));
+            }
+        }
+        Ok(out)
+    }
+
+    /// Newest up to `8` `(domain, text)` unread updates across `cogent`.
+    pub fn domain_peek_unread_updates(&self, cogent: &str) -> Result<Vec<(String, String)>> {
+        Ok(self
+            .domain_peek_unread_updates_ordered(cogent)?
+            .into_iter()
+            .map(|(_, domain, text)| (domain, text))
+            .collect())
+    }
+
+    pub(crate) fn domain_peek_unread_updates_ordered(
+        &self,
+        cogent: &str,
+    ) -> Result<Vec<(String, String, String)>> {
+        let mut stmt = self.db.prepare(
+            "SELECT delivery_id, domain, text FROM domain_unread_updates
+             WHERE cogent=?1 ORDER BY id DESC LIMIT 8",
+        )?;
+        let rows = stmt.query_map([cogent], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        out.reverse();
+        Ok(out)
+    }
+
+    /// Atomically drain unread updates and clear any retained `presence_holds`
+    /// + `dropped` counter for `domain` in a single `Immediate` transaction.
+    pub fn domain_drain_unread_updates(
+        &mut self,
+        cogent: &str,
+        domain: &str,
+        domain_coglet: &str,
+    ) -> Result<Vec<String>> {
+        Ok(self
+            .domain_drain_unread_updates_ordered(cogent, domain, domain_coglet)?
+            .into_iter()
+            .map(|(_, text)| text)
+            .collect())
+    }
+
+    pub(crate) fn domain_drain_unread_updates_ordered(
+        &mut self,
+        cogent: &str,
+        domain: &str,
+        domain_coglet: &str,
+    ) -> Result<Vec<(String, String)>> {
+        if !coglet_proto::conversation::valid_companion_domain(domain) {
+            return Err(Error::Invalid);
+        }
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut out = Vec::new();
+        {
+            let mut stmt = tx.prepare(
+                "SELECT delivery_id, text FROM domain_unread_updates
+                 WHERE cogent=?1 AND domain=?2 ORDER BY id ASC",
+            )?;
+            let rows = stmt.query_map(params![cogent, domain], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })?;
+            for row in rows {
+                out.push(row?);
+            }
+        }
+        tx.execute(
+            "DELETE FROM domain_unread_updates WHERE cogent=?1 AND domain=?2",
+            params![cogent, domain],
+        )?;
+        tx.execute(
+            "DELETE FROM presence_holds WHERE cogent=?1 AND coglet=?2",
+            params![cogent, domain_coglet],
+        )?;
+        let (dropped, last_early_ms, last_check_in_ms) =
+            load_hold_meta(&tx, cogent, domain_coglet)?;
+        if dropped != 0 || last_early_ms.is_some() || last_check_in_ms.is_some() {
+            save_hold_meta(
+                &tx,
+                cogent,
+                domain_coglet,
+                0,
+                last_early_ms,
+                last_check_in_ms,
+            )?;
+        }
+        tx.commit()?;
+        Ok(out)
+    }
 }

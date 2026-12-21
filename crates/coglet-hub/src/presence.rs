@@ -221,7 +221,17 @@ pub(crate) fn initialize(db: &Connection) -> Result<()> {
             id INTEGER PRIMARY KEY CHECK(id=1),
             next_seq TEXT NOT NULL
         );
-        INSERT OR IGNORE INTO presence_seq(id, next_seq) VALUES(1, '1');",
+        INSERT OR IGNORE INTO presence_seq(id, next_seq) VALUES(1, '1');
+        CREATE TABLE IF NOT EXISTS domain_unread_updates(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            cogent TEXT NOT NULL,
+            domain TEXT NOT NULL,
+            delivery_id TEXT NOT NULL,
+            text TEXT NOT NULL,
+            UNIQUE(cogent, delivery_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_domain_unread_cogent_domain
+            ON domain_unread_updates(cogent, domain, id);",
     )?;
     Ok(())
 }

@@ -90,6 +90,31 @@ async fn detached_handle_preserves_checkins_and_cross_domain_arrival_order() {
     let updates = backend.recent_and_held_domain_updates().await.unwrap();
     assert_eq!(updates.len(), 8);
     assert_eq!(updates.last().unwrap().1, "newest Minecraft report");
+    // Unconsumed bubble updates survive detach/reconnect until explicitly drained.
+    backend.set_face_present(false, "detach").await.unwrap();
+    assert_eq!(
+        backend
+            .recent_and_held_domain_updates()
+            .await
+            .unwrap()
+            .last()
+            .unwrap()
+            .1,
+        "newest Minecraft report"
+    );
+    backend.set_face_present(true, "reattach").await.unwrap();
+    let _ = backend.consume_domain_updates("older").await.unwrap();
+    let _ = backend.consume_domain_updates("minecraft").await.unwrap();
+    assert_eq!(
+        backend
+            .recent_and_held_domain_updates()
+            .await
+            .unwrap()
+            .last()
+            .unwrap()
+            .1,
+        "newest Minecraft report"
+    );
     backend.set_face_present(false, "detach").await.unwrap();
     assert!(
         backend

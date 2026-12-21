@@ -232,6 +232,7 @@ final class ShellModel: ObservableObject {
         for descriptor in BuiltInPlugins.descriptors { registry.register(descriptor) }
         return registry
     }()
+<<<<<<< b227ed636f386c86ac9d9b1e95492b8243604c27
     /// Local intents matched before hub delivery (see `deliverConversation`).
     /// Test seam: set `appLauncher` before first use to replace the NSWorkspace-backed launcher.
     var appLauncher: AppLaunching?
@@ -240,6 +241,22 @@ final class ShellModel: ObservableObject {
     @Published var localReply: String?
     /// Set by `recordLocalTurn`; `submitText` skips its own user-text append when true.
     var localTurnRecorded = false
+=======
+    /// Typed entry point for other plugins / voice commands: `shell.displaySurfaces.open(...)`.
+    /// Enablement follows the `display-surfaces` plugin (default on); disabling closes every surface.
+    let displaySurfaces: DisplaySurfaceManager = {
+        let host = AppKitDisplaySurfaceHost()
+        let manager = DisplaySurfaceManager(host: host)
+        host.policyProvider = { [unowned manager] in manager.policy }
+        return manager
+    }()
+    private lazy var displaySurfacesPlugin: DisplaySurfacesPlugin = DisplaySurfacesPlugin(manager: displaySurfaces)
+    /// Registers the built-in display-surfaces plugin; it activates only while enabled.
+    func configureDisplaySurfaces() {
+        plugins.register(displaySurfacesPlugin)
+        displaySurfaces.setEnabled(plugins.isEnabled(DisplaySurfaceManager.pluginID))
+    }
+>>>>>>> 67969d3cf76a61d5473f83cd5e088f979f601f72
     private var pluginsSubscription: AnyCancellable?
 
     func configureExternalAdapters() {

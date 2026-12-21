@@ -10,8 +10,8 @@
 use crate::{Error, Store};
 use coglet_llm::pcm_synthesizer::{PcmSynthesizer, PcmSynthesizerConfig};
 use coglet_proto::conversation::{
-    self, Message, Mood, PresenceBadge, Source, VERSION_V2, VERSION_V3,
-    conversation_transport_config, encode_base64,
+    self, Message, Mood, PendingDomainUpdate, PresenceBadge, Source, VERSION_V2, VERSION_V3,
+    VERSION_V4, conversation_transport_config, encode_base64,
 };
 use iroh::{
     Endpoint, EndpointId, SecretKey,
@@ -105,6 +105,11 @@ pub enum FaceInbound {
         app_name: String,
         executable_name: String,
         process_tag: Option<String>,
+    },
+    ConsumeUpdates {
+        domain: String,
+        turn_id: String,
+        generation: u64,
     },
     Cancel {
         turn_id: String,
@@ -305,7 +310,7 @@ impl FacePresenceService {
         if version >= VERSION_V3
             && let Some(update) = sh.presence.lock().ok().and_then(|p| p.clone())
         {
-            let _ = replay.try_send(update);
+            let _ = replay.try_send(presence_for_version(update, version));
         }
         drop(replay);
         let writer_connection = connection.clone();
@@ -372,6 +377,16 @@ impl FacePresenceService {
                         .await
                         .is_err()
                     {
+                        break;
+                    }
+                }
+                Message::ConsumeDomainUpdates { domain, turn_id } if version >= VERSION_V4 => {
+                    let msg = FaceInbound::ConsumeUpdates {
+                        domain,
+                        turn_id,
+                        generation,
+                    };
+                    if sh.inbound.send(msg).await.is_err() {
                         break;
                     }
                 }
@@ -499,19 +514,28 @@ impl FaceHandle {
         Ok(spoke)
     }
 
-    /// Tell a v3 face which app the cogent is present in. The latest update is
-    /// remembered and replayed when a v3 session attaches. `Ok(false)` when no v3
-    /// session is live (nothing is sent to v1/v2 faces).
+    /// Publish active-app presence (and v4 pending bubbles); replayed on attach.
     pub async fn send_presence_update(
         &self,
         revision: u64,
         active_app: &str,
         badge: Option<PresenceBadge>,
     ) -> Result<bool> {
+        self.send_presence_update_with_pending(revision, active_app, badge, vec![])
+            .await
+    }
+    pub async fn send_presence_update_with_pending(
+        &self,
+        revision: u64,
+        active_app: &str,
+        badge: Option<PresenceBadge>,
+        pending_updates: Vec<PendingDomainUpdate>,
+    ) -> Result<bool> {
         let update = Message::PresenceUpdate {
             revision,
             active_app: active_app.to_owned(),
             badge,
+            pending_updates,
         };
         if !update.valid() {
             return Err(FacePresenceError::Speech("invalid presence update".into()));
@@ -529,7 +553,7 @@ impl FaceHandle {
         if version < VERSION_V3 {
             return Ok(false);
         }
-        send(&writer, update).await?;
+        send(&writer, presence_for_version(update, version)).await?;
         Ok(true)
     }
 
@@ -668,6 +692,16 @@ impl FaceHandle {
 struct AudioStats {
     frames: u32,
     bytes: usize,
+}
+fn presence_for_version(mut update: Message, version: u32) -> Message {
+    if version < VERSION_V4
+        && let Message::PresenceUpdate {
+            pending_updates, ..
+        } = &mut update
+    {
+        pending_updates.clear();
+    }
+    update
 }
 async fn send(writer: &mpsc::Sender<Message>, message: Message) -> Result<()> {
     writer

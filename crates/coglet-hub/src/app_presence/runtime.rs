@@ -9,7 +9,7 @@ use crate::{
     operator::socket::StateLock,
 };
 use coglet_llm::computer::TurnModality;
-use coglet_proto::conversation::{OFFER_V3, Source};
+use coglet_proto::conversation::{OFFER_V4, Source, valid_companion_domain};
 use serde_json::json;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::{
@@ -75,7 +75,7 @@ impl Runtime {
             device,
             pairing,
             Some(tts),
-            &OFFER_V3,
+            &OFFER_V4,
         )
         .await?;
         backend.set_handle(face.handle());
@@ -205,6 +205,64 @@ impl Runtime {
                                 turn_id
                             });
                         },
+                        Some(FaceInbound::ConsumeUpdates { domain, turn_id, generation }) => {
+                            if generation != handle.generation() || !handle.is_face_present() {
+                                continue;
+                            }
+                            if turns.len() >= 8
+                                || cancellations.contains_key(&turn_id)
+                                || !valid_companion_domain(&domain)
+                            {
+                                let _ = handle.fail_turn(&turn_id).await;
+                                continue;
+                            }
+                            let (cancel, mut cancelled) = watch::channel(false);
+                            cancellations.insert(turn_id.clone(), cancel);
+                            let epoch = backend.computer_session();
+                            let (backend, handle) = (backend.clone(), handle.clone());
+                            turns.spawn(async move {
+                                if *cancelled.borrow()
+                                    || backend.computer_session() != epoch
+                                    || handle.generation() != generation
+                                {
+                                    let _ = handle.fail_turn(&turn_id).await;
+                                    return turn_id;
+                                }
+                                let Ok((label, items)) = backend.consume_domain_updates(&domain).await else {
+                                    let _ = handle.fail_turn(&turn_id).await;
+                                    return turn_id;
+                                };
+                                if *cancelled.borrow()
+                                    || backend.computer_session() != epoch
+                                    || handle.generation() != generation
+                                {
+                                    let _ = handle.fail_turn(&turn_id).await;
+                                    return turn_id;
+                                }
+                                let spoken = format_consumed_updates(&label, &items);
+                                let spoke = tokio::select! {
+                                    biased;
+                                    _ = cancelled.wait_for(|v| *v) => Ok(false),
+                                    res = tokio::time::timeout(
+                                        std::time::Duration::from_secs(120),
+                                        handle.speak(&turn_id, &spoken, true),
+                                    ) => match res {
+                                        Ok(Ok(done)) => Ok(done),
+                                        _ => Err(()),
+                                    },
+                                };
+                                let finished = match spoke {
+                                    Ok(true) if !*cancelled.borrow() => {
+                                        handle.finish_turn(&turn_id).await.unwrap_or(false)
+                                    }
+                                    _ => false,
+                                };
+                                if !finished {
+                                    let _ = handle.fail_turn(&turn_id).await;
+                                }
+                                turn_id
+                            });
+                        },
                         Some(FaceInbound::Cancel {turn_id})=>{
                             if let Some(cancel) = cancellations.get(&turn_id) { cancel.send_replace(true); }
                         },
@@ -244,6 +302,29 @@ impl Drop for Runtime {
             task.abort();
         }
     }
+}
+fn format_consumed_updates(label: &str, items: &[String]) -> String {
+    let raw = match items {
+        [] => format!("No new updates from {label}."),
+        [only] => format!("Update from {label}: {only}"),
+        many => {
+            let numbered = many
+                .iter()
+                .enumerate()
+                .map(|(idx, text)| format!("{}: {text}", idx + 1))
+                .collect::<Vec<_>>()
+                .join(" ");
+            format!("{} updates from {label}. {numbered}", many.len())
+        }
+    };
+    if raw.len() <= 3800 {
+        return raw;
+    }
+    let mut end = 3800;
+    while !raw.is_char_boundary(end) {
+        end -= 1;
+    }
+    raw[..end].trim_end().to_owned()
 }
 async fn run_turn(
     backend: &AppPresenceBackend,

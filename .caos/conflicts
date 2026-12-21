@@ -1,0 +1,12 @@
+100644 69202b6c0b85142dbef23386ef6d5c890138014e 1	apps/softmax-mac/Sources/SoftmaxApp/ShellModel.swift
+100644 eb281c9b566b7a6aa3dc5974610a56e482b40271 2	apps/softmax-mac/Sources/SoftmaxApp/ShellModel.swift
+100644 b68513735e2958472200b6467883f1600ce82e9a 3	apps/softmax-mac/Sources/SoftmaxApp/ShellModel.swift
+100644 67030ef477ac4b15044c6e055e77c4a8d20ae439 1	docs/design/softmax-mac-plugins.md
+100644 761e88bf053b977a37c59019e43c980b11cc4729 2	docs/design/softmax-mac-plugins.md
+100644 47ed41879cdfdb8fd8cdd19d94cd1c9e49f0f38a 3	docs/design/softmax-mac-plugins.md
+
+Auto-merging apps/softmax-mac/Sources/SoftmaxApp/PluginsSettings.swift
+Auto-merging apps/softmax-mac/Sources/SoftmaxApp/ShellModel.swift
+CONFLICT (content): Merge conflict in apps/softmax-mac/Sources/SoftmaxApp/ShellModel.swift
+Auto-merging docs/design/softmax-mac-plugins.md
+CONFLICT (content): Merge conflict in docs/design/softmax-mac-plugins.md

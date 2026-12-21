@@ -8,9 +8,7 @@ enum BuiltInPlugins {
         // `voice.app-launcher` is registered with its implementation by `ShellModel.voiceCommands`.
         AppLauncherCore.descriptor,
         .init(id: "surface.screen-sharing", name: "Screen sharing to remote Macs",
-              summary: "Share this Mac's screen with a remote Mac (coming soon).", kinds: [.surface]),
-        .init(id: "surface.display", name: "Media and web display",
-              summary: "Show media and web pages in a Softmax window (coming soon).", kinds: [.surface])
+              summary: "Share this Mac's screen with a remote Mac (coming soon).", kinds: [.surface])
     ]
 }
 
