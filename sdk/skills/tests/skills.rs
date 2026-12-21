@@ -498,6 +498,11 @@ fn step_store(c: &SkillsCoglet, s: &mut MemStore, evs: &[Event<EventPayload<Skil
     c.handle_with_store(evs, s, meta).unwrap()
 }
 
+/// Outputs other than the bookkeeping `TreeDelta` (meta/telemetry upserts).
+fn domain_outputs(fx: &Effects<SkillsOut>) -> Vec<&SkillsOut> {
+    fx.outputs.iter().filter(|o| !matches!(o, SkillsOut::TreeDelta { .. })).collect()
+}
+
 #[test]
 fn coglet_holds_zero_heap_state_and_meta_lives_in_the_store() {
     let c = SkillsCoglet::new(cfg());
