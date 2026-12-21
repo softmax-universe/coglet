@@ -17,7 +17,7 @@
     <key>NSDocumentsFolderUsageDescription</key><string>Softmax opens files you request in Documents.</string>
     <key>NSDownloadsFolderUsageDescription</key><string>Softmax opens files you request in Downloads.</string>
     <key>NSCameraUsageDescription</key><string>Softmax uses the camera when you enable an adapter that needs video capture.</string>
-    <key>NSLocalNetworkUsageDescription</key><string>Softmax connects to local devices through adapters you enable, and finds computers you can share your screen with. </string>
+    <key>NSLocalNetworkUsageDescription</key><string>Softmax connects to local devices through adapters you enable, and finds computers you can share your screen with.</string>
     <key>NSBluetoothAlwaysUsageDescription</key><string>Softmax connects to Bluetooth devices through adapters you enable.</string>
     <key>NSAppleEventsUsageDescription</key><string>Softmax automates applications through adapters you enable.</string>
     <key>NSBonjourServices</key><array>
