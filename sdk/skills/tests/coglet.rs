@@ -1,4 +1,4 @@
-//! Phase 1a acceptance suite for `coglet-skills`.
+//! Coglet, `ManagedCell`, `CogletGroup` and `SelfOptimizing` acceptance tests for `coglet-skills`.
 
 use std::collections::BTreeMap;
 
@@ -9,12 +9,11 @@ use coglet_actors::{
     MemberMutation, MemberWiring, MemoryWrite, OptIn, OptOut, PortSchema, ReplicaPolicy,
     SelfOptimizing, StepContext,
 };
-use coglet_skills::engine::{DEP_GRAPH_PATH, META_PATH, REDIRECTS_PATH, TELEMETRY_PATH};
+use coglet_skills::engine::{META_PATH, TELEMETRY_PATH};
 use coglet_skills::{
-    ConsolidationReason, EngineError, HealthStatus, MemStore, Outcome, OutcomeResult, OverlayStore,
-    ReadOnlySkillStore, ScopeProfile, SearchRequest, SkillKind, SkillOrigin, SkillPath,
-    SkillRecord, SkillStats, SkillStatus, SkillStore, SkillsCoglet, SkillsConfig, SkillsEngine,
-    SkillsIn, SkillsOut, StepMeta, TOMBSTONE_BYTES, Telemetry,
+    ConsolidationReason, MemStore, Outcome, ScopeProfile, SearchRequest, SkillKind, SkillOrigin,
+    SkillPath, SkillRecord, SkillStats, SkillStatus, SkillsCoglet, SkillsConfig, SkillsIn,
+    SkillsOut, StepMeta, Telemetry,
 };
 
 fn rec(path: &str, deps: &[&str]) -> SkillRecord {
@@ -38,10 +37,6 @@ fn rec(path: &str, deps: &[&str]) -> SkillRecord {
         runtime_target: None,
         inline_payload: Some("payload".into()),
     }
-}
-
-fn put<S: SkillStore>(e: &SkillsEngine, s: &mut S, path: &str, deps: &[&str]) {
-    e.put_skill(s, rec(path, deps), None).unwrap();
 }
 
 fn outcome(path: &str, rev: u64, seq: u64, ok: bool) -> Outcome {

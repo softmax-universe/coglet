@@ -1,20 +1,12 @@
-//! Phase 1a acceptance suite for `coglet-skills`.
+//! Engine, model and store acceptance tests for `coglet-skills`.
 
 use std::collections::BTreeMap;
 
-use coglet_actors::{
-    Actor, ActorException, AdaptedMember, AlarmKind, AlarmSeverity, CodeTreeHash, CogAddr, Coglet,
-    CogletBundle, CogletGroup, CohortTag, Effects, Event, EventPayload, FactoryGateReport,
-    ForkPolicy, GroupIn, GroupOut, GroupPatchEnvelope, GroupPatchPlan, ManagedCell, Manifest,
-    MemberMutation, MemberWiring, MemoryWrite, OptIn, OptOut, PortSchema, ReplicaPolicy,
-    SelfOptimizing, StepContext,
-};
-use coglet_skills::engine::{DEP_GRAPH_PATH, META_PATH, REDIRECTS_PATH, TELEMETRY_PATH};
+use coglet_skills::engine::{DEP_GRAPH_PATH, REDIRECTS_PATH};
 use coglet_skills::{
-    ConsolidationReason, EngineError, HealthStatus, MemStore, Outcome, OutcomeResult, OverlayStore,
-    ReadOnlySkillStore, ScopeProfile, SearchRequest, SkillKind, SkillOrigin, SkillPath,
-    SkillRecord, SkillStats, SkillStatus, SkillStore, SkillsCoglet, SkillsConfig, SkillsEngine,
-    SkillsIn, SkillsOut, StepMeta, TOMBSTONE_BYTES, Telemetry,
+    EngineError, HealthStatus, MemStore, Outcome, OutcomeResult, OverlayStore, ReadOnlySkillStore,
+    ScopeProfile, SearchRequest, SkillKind, SkillOrigin, SkillPath, SkillRecord, SkillStats,
+    SkillStatus, SkillStore, SkillsEngine, TOMBSTONE_BYTES, Telemetry,
 };
 
 fn rec(path: &str, deps: &[&str]) -> SkillRecord {
