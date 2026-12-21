@@ -49,7 +49,8 @@ Add a **trace-to-capsule compilation target** in the Code Optimizer → `Factory
 ## Shipped so far
 
 - `sdk/guest-rust/src/skill_capsule.rs` (offline, grounded compile with guards and residuals; `sdk/guest-rust/tests/skill_capsule.rs`) and signed trace-to-capsule promotion in `coglets/factory` (`capsule_promotion.rs`).
-- Still open: the capsule executor path that replays with zero model calls and falls back on a tripped guard (the guest module has no dispatch path), and the cross-model >= 50% token/call reduction benchmark.
+- `sdk/surface-rust/tests/skill_capsule_fallback.rs` drives `Capsule::trial` through a recording host boundary and proves, at the trial/host-effect level: the warm `Completed` path emits zero model (`Llm`) calls and a byte-identical call sequence and digest across two runs; each `FallbackReason` (`MissingOutcome`, `Unsuccessful`, `Guard`) and a residual `instruction` produce exactly one handoff as the last host observation, with no further capsule calls, no `/data` write, and only declared operations emitted (a recording for an undeclared operation is refused as `Error::Evidence`).
+- Still open: a real executor path that dispatches a capsule inside the Wasm guest and replays it via `coglet replay` to the same state hash (the guest module has no dispatch path, so criteria 1 and 2 below stay unchecked: the new test uses a stand-in host, not the runtime or adapter grants), and the cross-model >= 50% token/call reduction benchmark.
 
 ## Acceptance Criteria
 
