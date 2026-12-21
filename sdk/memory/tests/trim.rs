@@ -295,7 +295,8 @@ fn fold_superset_collapses_older_search_output() {
     }
     assert_eq!(stub_line(&o.rendered[0]), "[trimmed folded into #9]");
     assert_eq!(o.rendered.len(), t.len());
-    assert_eq!(o.bytes_before - o.bytes_after, (900 - 23) + (1200 - 23));
+    let stub = "[trimmed folded into #9]".len() as u64;
+    assert_eq!(o.bytes_before - o.bytes_after, (900 - stub) + (1200 - stub));
 }
 
 #[test]
