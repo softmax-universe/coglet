@@ -206,7 +206,7 @@ impl SkillsCoglet {
         let mut meta_dirty = false;
 
         for ev in events {
-            let now = ev.logical_time.max(meta.logical_time.min(ev.logical_time));
+            let now = ev.logical_time;
             if now > m.last_logical_ms {
                 m.last_logical_ms = now;
                 meta_dirty = true;
