@@ -8,14 +8,36 @@ import SoftmaxCore
     private var cache: [InstalledApp] = []
     private var nextScan: ContinuousClock.Instant?
 
-    init(workspace: NSWorkspace = .shared) { self.workspace = workspace }
+    private var scanning = false
 
+    /// Warms the cache off the main actor so the first "open X" never stalls the voice turn.
+    init(workspace: NSWorkspace = .shared) {
+        self.workspace = workspace
+        refresh()
+    }
+
+    /// Returns the cached inventory immediately; a stale cache is refreshed in the background
+    /// (the directory enumeration never runs on the main actor). Only a cold first call, before
+    /// the startup warm-up finishes, scans inline so a very early command still resolves.
     func installedApps() -> [InstalledApp] {
-        let now = ContinuousClock.now
-        if let nextScan, now < nextScan { return cache }
-        cache = Self.scan()
-        nextScan = now.advanced(by: .seconds(30))
+        if nextScan == nil { apply(Self.scan()) }
+        else if let nextScan, ContinuousClock.now >= nextScan { refresh() }
         return cache
+    }
+
+    private func apply(_ apps: [InstalledApp]) {
+        cache = apps
+        nextScan = ContinuousClock.now.advanced(by: .seconds(30))
+        scanning = false
+    }
+
+    private func refresh() {
+        guard !scanning else { return }
+        scanning = true
+        Task.detached(priority: .utility) { [weak self] in
+            let apps = Self.scan()
+            await MainActor.run { self?.apply(apps) }
+        }
     }
 
     func isRunning(bundleID: String) -> Bool { runningApp(bundleID) != nil }
