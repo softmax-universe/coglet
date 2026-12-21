@@ -1276,21 +1276,13 @@ fn next_health(before: HealthStatus, st: &SkillStats, outcome: &Outcome) -> Heal
             other => other,
         };
     }
-    // Success: recovery needs a streak; modelled via successes since the last failure.
-    let streak = st.successes.saturating_sub(st.failures.min(st.successes));
-    let _ = streak;
+    // Success: every `RECOVER_AFTER_SUCCESSES` consecutive successes recover one level.
+    if st.consecutive_successes == 0 || st.consecutive_successes % RECOVER_AFTER_SUCCESSES != 0 {
+        return before;
+    }
     match before {
-        HealthStatus::Quarantined | HealthStatus::Degraded | HealthStatus::Stale => {
-            if st.consecutive_failures == 0 && st.success_rate_permille >= 700 {
-                if before == HealthStatus::Quarantined {
-                    HealthStatus::Degraded
-                } else {
-                    HealthStatus::Healthy
-                }
-            } else {
-                before
-            }
-        }
+        HealthStatus::Quarantined => HealthStatus::Degraded,
+        HealthStatus::Degraded | HealthStatus::Stale => HealthStatus::Healthy,
         HealthStatus::Healthy => HealthStatus::Healthy,
     }
 }
