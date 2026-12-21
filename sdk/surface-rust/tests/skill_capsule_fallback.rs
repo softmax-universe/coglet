@@ -59,7 +59,10 @@ fn show(v: &Value) -> String {
     }
 }
 fn canon(fields: &Fields) -> String {
-    let mut rows: Vec<_> = fields.iter().map(|(k, v)| format!("{k}={}", show(v))).collect();
+    let mut rows: Vec<_> = fields
+        .iter()
+        .map(|(k, v)| format!("{k}={}", show(v)))
+        .collect();
     rows.sort();
     rows.join(";")
 }
@@ -167,8 +170,17 @@ fn drive(
 ) -> Trial {
     let trial = capsule.trial(params, outcomes).unwrap();
     for c in &trial.calls {
-        assert!(declared.contains(&c.operation), "out-of-grant {}", c.operation);
-        let line = format!("{}|{}|{}", c.operation, canon(&c.arguments), canon(&c.outputs));
+        assert!(
+            declared.contains(&c.operation),
+            "out-of-grant {}",
+            c.operation
+        );
+        let line = format!(
+            "{}|{}|{}",
+            c.operation,
+            canon(&c.arguments),
+            canon(&c.outputs)
+        );
         assert_eq!(host.call(Operation::Emit, line.as_bytes()), 0);
     }
     match &trial.stop {
@@ -212,10 +224,19 @@ fn warm_path_makes_zero_model_calls_and_replays_identically() {
             .collect::<String>();
         runs.push((host.seen.clone(), digest(&text)));
     }
-    assert_eq!(runs[0], runs[1], "recorded call sequence + digest replay-equal");
+    assert_eq!(
+        runs[0], runs[1],
+        "recorded call sequence + digest replay-equal"
+    );
     // Parameterized: a different destination changes the sequence, same shape.
     let mut other = RecordingHost::default();
-    drive(&c, &ops, &f("destination", Value::Text("Oslo".into())), &o, &mut other);
+    drive(
+        &c,
+        &ops,
+        &f("destination", Value::Text("Oslo".into())),
+        &o,
+        &mut other,
+    );
     assert_ne!(other.seen, runs[0].0);
     assert_eq!(other.llm_calls(), 0);
 }
@@ -224,7 +245,11 @@ fn assert_single_handoff(host: &RecordingHost, trial: &Trial, committed: usize) 
     assert_eq!(host.llm_calls(), 1, "exactly one residual/source handoff");
     assert_eq!(emits(host), committed);
     assert_eq!(trial.calls.len(), committed);
-    assert_eq!(host.data_writes(), 0, "no /data write before/at the handoff");
+    assert_eq!(
+        host.data_writes(),
+        0,
+        "no /data write before/at the handoff"
+    );
     // The handoff is the final host observation: nothing runs after the trip.
     assert!(matches!(
         host.seen.last(),
