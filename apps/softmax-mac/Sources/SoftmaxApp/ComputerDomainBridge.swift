@@ -18,9 +18,25 @@ final class ComputerDomainBridge: @unchecked Sendable {
     private let pluginCatalog: @Sendable () -> [[String: Any]]
     private var registeredPluginTools: [String] = []
     @MainActor var onRegistrationChanged: (@MainActor @Sendable (Bool) -> Void)?
-    init(registrationTimeout: TimeInterval = 2, handler: @escaping Handler) {
+    init(registrationTimeout: TimeInterval = 2,
+         pluginCatalog: @escaping @Sendable () -> [[String: Any]] = { [] },
+         handler: @escaping Handler) {
         self.registrationTimeout = registrationTimeout
+        self.pluginCatalog = pluginCatalog
         self.handler = handler
+    }
+
+    /// Plugin tool names offered in the current registration (empty until registered).
+    var offeredPluginTools: [String] { lock.lock(); defer { lock.unlock() }; return registeredPluginTools }
+
+    /// Re-registers so the hub sees the current plugin tool set. The hub keeps one peer per
+    /// domain, so this reconnects the session (`stop` then `start`); a no-op when not started.
+    @MainActor
+    func refreshCatalog() {
+        lock.lock(); let target = activeTarget; lock.unlock()
+        guard let target else { return }
+        stop()
+        start(root: URL(fileURLWithPath: target.rootPath, isDirectory: true), device: target.device)
     }
 
     @MainActor
