@@ -196,7 +196,10 @@ final class ShellModel: ObservableObject {
         }
         hubConnection?.start()
         startLocalHubIfReady()
-        foregroundObserver.changed = { [weak self] in self?.hubConnection?.foregroundChanged($0) }
+        foregroundObserver.changed = { [weak self] in
+            self?.hubConnection?.foregroundChanged($0)
+            self?.realtimeVoice?.activity()
+        }
         foregroundObserver.start()
         if let snapshot = foregroundObserver.snapshot { hubConnection?.foregroundChanged(snapshot) }
     }

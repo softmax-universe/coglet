@@ -6,9 +6,15 @@ public struct AudioConfiguration: Equatable, Sendable {
     public var inputUID: String?
     public var outputUID: String?
     public var echoCancellation = true
-    public init(inputUID: String? = nil, outputUID: String? = nil, echoCancellation: Bool = true) {
+    /// Half-duplex capture only: no output node, source node, mixer or
+    /// VoiceProcessingIO. Avoids the slow duplex/AEC graph construction for
+    /// push-to-talk, which never plays audio while the microphone is open.
+    public var captureOnly = false
+    public init(inputUID: String? = nil, outputUID: String? = nil, echoCancellation: Bool = true,
+                captureOnly: Bool = false) {
         self.inputUID = inputUID; self.outputUID = outputUID
         self.echoCancellation = echoCancellation
+        self.captureOnly = captureOnly
     }
 }
 
@@ -261,6 +267,10 @@ enum AudioOutputFormat {
     private var engine: AVAudioEngine { lifetime.engine }
     func start(configuration: AudioConfiguration, capture: PCMQueue, playback: PCMQueue,
                changed: @escaping @MainActor @Sendable () -> Void) throws {
+        if configuration.captureOnly {
+            try startCaptureOnly(configuration: configuration, capture: capture, changed: changed)
+            return
+        }
         try AudioDevices.select(configuration.inputUID, input: true, engine: engine)
         try AudioDevices.select(configuration.outputUID, input: false, engine: engine)
         let input = engine.inputNode
@@ -281,6 +291,25 @@ enum AudioOutputFormat {
         engine.attach(source)
         engine.connect(source, to: engine.mainMixerNode, format: speechFormat)
         if useAEC { try AudioOutputFormat.connect(outputFormat, in: engine) }
+        input.installTap(onBus: 0, bufferSize: 1024, format: deviceFormat, block: tap)
+        lifetime.tapped = true
+        engine.prepare()
+        try engine.start()
+        lifetime.observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange,
+                                                          object: engine, queue: nil) { _ in
+            Task { @MainActor in changed() }
+        }
+        started = true
+    }
+    /// Input-only graph: never touches outputNode/mixer or VoiceProcessingIO.
+    private func startCaptureOnly(configuration: AudioConfiguration, capture: PCMQueue,
+                                  changed: @escaping @MainActor @Sendable () -> Void) throws {
+        try AudioDevices.select(configuration.inputUID, input: true, engine: engine)
+        let input = engine.inputNode
+        usedBluetooth = try AudioDevices.usesBluetooth(
+            inputUID: configuration.inputUID, outputUID: configuration.outputUID)
+        let deviceFormat = input.outputFormat(forBus: 0)
+        let tap = try AudioCallbacks.tap(capture: capture, format: deviceFormat)
         input.installTap(onBus: 0, bufferSize: 1024, format: deviceFormat, block: tap)
         lifetime.tapped = true
         engine.prepare()
