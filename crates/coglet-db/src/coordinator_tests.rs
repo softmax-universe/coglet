@@ -142,6 +142,152 @@ impl Journal for FileJournal {
     }
 }
 
+#[test]
+fn text_cells_accept_64k_bytes_and_commit() {
+    for text in ["x".repeat(65536), "é".repeat(32768), "🙂".repeat(16384)] {
+        let root = tempfile::tempdir().unwrap();
+        let mut db = provision(root.path());
+        let cat = catalog();
+        let a = admission(&db, &cat);
+        let mut unit = db.admit(&cat, CODE, a).unwrap();
+        unit.statement(
+            "put",
+            Mode::Write,
+            &[Cell::Text("large".into()), Cell::Text(text.clone())],
+            1,
+            65536,
+        )
+        .unwrap();
+        let mut journal = FileJournal::new(&root.path().join("journal"));
+        unit.complete(
+            &decision(&cat.digest().unwrap(), 1, 0, 1, b""),
+            &mut journal,
+        )
+        .unwrap();
+        assert_eq!(
+            db.connection
+                .query_row("SELECT value FROM objects WHERE id='large'", [], |row| {
+                    row.get::<_, String>(0)
+                })
+                .unwrap(),
+            text
+        );
+    }
+}
+
+#[test]
+fn text_cells_reject_64k_plus_one_bytes_and_poison_completion() {
+    for text in ["x".repeat(65537), format!("{}x", "é".repeat(32768))] {
+        let root = tempfile::tempdir().unwrap();
+        let mut db = provision(root.path());
+        let cat = catalog();
+        let a = admission(&db, &cat);
+        let mut unit = db.admit(&cat, CODE, a).unwrap();
+        assert_eq!(
+            unit.statement(
+                "put",
+                Mode::Write,
+                &[Cell::Text("large".into()), Cell::Text(text)],
+                1,
+                65536,
+            )
+            .unwrap_err(),
+            "invalid bounds"
+        );
+        let mut journal = FileJournal::new(&root.path().join("journal"));
+        assert!(
+            unit.complete(
+                &decision(&cat.digest().unwrap(), 1, 0, 1, b""),
+                &mut journal
+            )
+            .is_err()
+        );
+        assert_eq!(count(&db, "large"), 0);
+        assert_eq!(journal.published, 0);
+    }
+}
+
+#[test]
+fn text_result_limit_is_separate_from_encoded_page_budget() {
+    for (size, expected) in [
+        (8192, None),
+        (65536, Some("resource exhausted")),
+        (65537, Some("unrepresentable cell")),
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        let mut db = provision(root.path());
+        let text = "x".repeat(size);
+        db.connection
+            .execute("INSERT INTO objects VALUES('z',?1)", [&text])
+            .unwrap();
+        let cat = catalog();
+        let a = admission(&db, &cat);
+        let mut unit = db.admit(&cat, CODE, a).unwrap();
+        let result = unit.statement("scan", Mode::Read, &[Cell::Text("z".into())], 1, 65536);
+        match expected {
+            None => assert_eq!(
+                result.unwrap().rows,
+                vec![vec![Cell::Text("z".into()), Cell::Text(text)]]
+            ),
+            Some(error) => assert_eq!(result.unwrap_err(), error),
+        }
+    }
+}
+
+#[test]
+fn protocol_accepts_text_above_4k_within_existing_request_budget() {
+    let root = tempfile::tempdir().unwrap();
+    let mut db = provision(root.path());
+    let cat = catalog();
+    let a = admission(&db, &cat);
+    let mut unit = db.admit(&cat, CODE, a).unwrap();
+    let t = |s: &str| V::Text(s.into());
+    let input = coglet_types::encode_typed(
+        "database::db-request",
+        &V::Map(vec![
+            (t("operation"), t("statement")),
+            (t("statement"), t("put")),
+            (t("mode"), t("write")),
+            (
+                t("params"),
+                V::Array(vec![t("large"), t(&"x".repeat(65000))]),
+            ),
+            (t("max_rows"), V::Integer(1.into())),
+            (t("max_bytes"), V::Integer(65536.into())),
+        ]),
+    )
+    .unwrap();
+    // The whole encoded request (not just each text cell) still has a 64 KiB cap.
+    assert!(input.len() <= 65536);
+    let mut memory = vec![0; 140000];
+    memory[..input.len()].copy_from_slice(&input);
+    let result = unit.call(
+        &mut memory,
+        0,
+        input.len() as i32,
+        70000,
+        65540,
+        &mut HostBudget {
+            remaining: 1_000_000,
+        },
+    );
+    assert!(matches!(
+        result,
+        CallResult::Return {
+            result: 0,
+            response: Some(_)
+        }
+    ));
+    assert!(unit.wrote);
+    let mut journal = FileJournal::new(&root.path().join("journal"));
+    unit.complete(
+        &decision(&cat.digest().unwrap(), 1, 0, 1, b""),
+        &mut journal,
+    )
+    .unwrap();
+    assert_eq!(count(&db, "large"), 1);
+}
+
 const ARTIFACTS: &[u8] = b"files+effects+input-consumption";
 
 /// The "guest": runs once, writes through the catalog, then the host completes.

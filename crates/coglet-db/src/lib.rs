@@ -42,6 +42,9 @@ pub use protocol::{CallResult, HostBudget};
 
 pub type Result<T> = std::result::Result<T, String>;
 
+/// Maximum UTF-8 byte length of a text cell, independent of encoded page limits.
+const MAX_TEXT_BYTES: usize = 65536;
+
 /// Trusted local naming selection, independent of the database format version.
 /// The supervising runtime fences this identity alongside its catalog/WAL pin.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -504,7 +507,7 @@ impl Unit<'_> {
             || !(256..=65536).contains(&max_bytes)
             || params
                 .iter()
-                .any(|p| matches!(p, Cell::Text(s) if s.len() > 4096))
+                .any(|p| matches!(p, Cell::Text(s) if s.len() > MAX_TEXT_BYTES))
             || params.len() > 32
             || page_cursor.is_some_and(|c| c.is_empty() || c.len() > 512 || mode != Mode::Read)
         {
@@ -628,6 +631,7 @@ impl Unit<'_> {
         {
             return Err("result column binding mismatch".into());
         }
+        // Column names retain their separate 4 KiB metadata limit.
         if columns.len() > 16
             || columns.iter().any(|c| c.is_empty() || c.len() > 4096)
             || columns
@@ -680,7 +684,7 @@ impl Unit<'_> {
                     {
                         Cell::Unsigned(u64::from_be_bytes(b.try_into().unwrap()))
                     }
-                    ValueRef::Text(s) if s.len() <= 4096 => {
+                    ValueRef::Text(s) if s.len() <= MAX_TEXT_BYTES => {
                         Cell::Text(std::str::from_utf8(s).map_err(|e| e.to_string())?.into())
                     }
                     _ => return Err("unrepresentable cell".into()),

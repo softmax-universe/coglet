@@ -36,7 +36,7 @@ def byte_bounds(value):
                 def cell(v):
                     if isinstance(v,list):
                         for x in v: cell(x)
-                    elif isinstance(v,str) and len(v.encode())>4096:
+                    elif isinstance(v,str) and len(v.encode())>65536:
                         raise ValueError('cell bytes')
                 cell(item)
             byte_bounds(item)
@@ -188,7 +188,7 @@ class DatabaseContracts(unittest.TestCase):
 
     def test_utf8_and_encoded_bounds(self):
         # Boundary is bytes, including CBOR overhead, not string characters.
-        for text in ['x'*4096,'é'*2048,'🙂'*1024]:
+        for text in ['x'*65536,'é'*32768,'🙂'*16384]:
             byte_bounds(dict(rows=[[text]]))
             with self.assertRaises(ValueError): byte_bounds(dict(rows=[[text+'x']]))
         byte_bounds(dict(cursor='é'*256))
