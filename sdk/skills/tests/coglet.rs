@@ -538,7 +538,7 @@ fn tombstoned_paths_do_not_emit_spurious_removals_in_tree_delta() {
     // A host-side overlay where the upper layer already holds a tombstone for a path: removing it
     // again within a step is not a change in the host's view, so no `removed` entry is reported.
     let mut base = MemStore::new();
-    base.put("stats/ghost.json", b"{}").unwrap();
+    step_store(&SkillsCoglet::new(cfg()), &mut base, &[ev(1, 10, put_msg("git/pr"))]);
     let mut upper = MemStore::new();
     upper
         .put("stats/ghost.json", coglet_skills::TOMBSTONE_BYTES)
