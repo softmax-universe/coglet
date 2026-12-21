@@ -391,8 +391,9 @@ pub(crate) fn request_body(
             body["max_completion_tokens"] = json!(config.max_output_tokens);
             // Fast concierge tier is non-reasoning; the slow gpt-5.4 planner keeps
             // its default reasoning behavior.
-            if config.model.starts_with("gpt-5.4-nano") || config.model.ends_with("/gpt-5.4-nano")
-            {
+            let nano = config.model.starts_with("gpt-5.4-nano")
+                || config.model.ends_with("/gpt-5.4-nano");
+            if nano {
                 body["reasoning_effort"] = json!("none");
             }
         }
