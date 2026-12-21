@@ -1,9 +1,57 @@
 import AppKit
+import SoftmaxCore
 import SwiftUI
+
+/// Cancels any redirect whose target `DisplayURLPolicy` would not have admitted on open, so an
+/// approved https URL cannot bounce to http, a LAN host, a credentialed URL or another scheme.
+final class PolicyRedirectGuard: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    let policy: DisplayURLPolicy
+    init(policy: DisplayURLPolicy) { self.policy = policy }
+
+    static func redirectTarget(_ request: URLRequest, policy: DisplayURLPolicy) -> URLRequest? {
+        policy.allowsNavigation(to: request.url) ? request : nil
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(Self.redirectTarget(request, policy: policy))
+    }
+}
+
+enum ImageSurfaceLoader {
+    /// Upper bound for an image body, remote or local.
+    static let maxBytes = 64 * 1024 * 1024
+
+    static func load(_ url: URL, policy: DisplayURLPolicy) async throws -> Data {
+        if url.isFileURL {
+            return try await Task.detached(priority: .userInitiated) { try readFile(url) }.value
+        }
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 20
+        let session = URLSession(configuration: config, delegate: PolicyRedirectGuard(policy: policy), delegateQueue: nil)
+        defer { session.finishTasksAndInvalidate() }
+        let (bytes, response) = try await session.bytes(from: url)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { throw URLError(.badServerResponse) }
+        if response.expectedContentLength > Int64(maxBytes) { throw URLError(.dataLengthExceedsMaximum) }
+        var data = Data()
+        for try await byte in bytes {
+            data.append(byte)
+            if data.count > maxBytes { throw URLError(.dataLengthExceedsMaximum) }
+        }
+        return data
+    }
+
+    static func readFile(_ url: URL) throws -> Data {
+        let size = (try url.resourceValues(forKeys: [.fileSizeKey])).fileSize ?? 0
+        if size > maxBytes { throw URLError(.dataLengthExceedsMaximum) }
+        return try Data(contentsOf: url)
+    }
+}
 
 /// Aspect-fit image surface with pinch/slider zoom. Loads a local file or an https/loopback image.
 struct ImageSurfaceView: View {
     let url: URL
+    let policy: DisplayURLPolicy
     @State private var image: NSImage?
     @State private var failed = false
     @State private var zoom: CGFloat = 1
@@ -51,16 +99,7 @@ struct ImageSurfaceView: View {
     private func load() async {
         image = nil; failed = false
         do {
-            let data: Data
-            if url.isFileURL {
-                data = try Data(contentsOf: url)
-            } else {
-                let config = URLSessionConfiguration.ephemeral
-                config.timeoutIntervalForRequest = 20
-                let (body, response) = try await URLSession(configuration: config).data(from: url)
-                guard (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? false else { throw URLError(.badServerResponse) }
-                data = body
-            }
+            let data = try await ImageSurfaceLoader.load(url, policy: policy)
             guard let decoded = NSImage(data: data) else { throw URLError(.cannotDecodeContentData) }
             image = decoded
         } catch { failed = true }
