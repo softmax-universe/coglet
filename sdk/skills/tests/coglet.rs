@@ -532,6 +532,13 @@ fn summary_stays_under_its_ceiling_with_many_categories() {
     assert!(s.files["index/summary.json"].len() <= coglet_skills::engine::MAX_SUMMARY_BYTES);
 }
 
+fn put_msg(path: &str) -> SkillsIn {
+    SkillsIn::PutSkill {
+        record: rec(path, &[]),
+        expected_revision: None,
+    }
+}
+
 #[test]
 fn tombstoned_paths_do_not_emit_spurious_removals_in_tree_delta() {
     use coglet_skills::{OverlayStore, SkillStore};
