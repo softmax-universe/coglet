@@ -36,7 +36,14 @@ while i < len(args):
     out.append(a)
     i += 1
 
-cmd = [LD, '--library-path', LIBP, LLD, '-flavor', 'gnu',
+import os
+os.makedirs('/tmp/rsstub', exist_ok=True)
+for n in ('libgcc.a', 'libgcc_eh.a', 'libutil.a', 'librt.a'):
+    p = '/tmp/rsstub/' + n
+    if not os.path.exists(p):
+        open(p, 'wb').write(b'!<arch>\n')
+
+cmd = [LD, '-L/tmp/rsstub', '--library-path', LIBP, LLD, '-flavor', 'gnu',
        '-dynamic-linker', LD,
        f'-L{G}/lib', f'-L{GCCL}/lib',
        f'{G}/lib/Scrt1.o', f'{G}/lib/crti.o'] + out + ['-lc', f'{G}/lib/crtn.o']
