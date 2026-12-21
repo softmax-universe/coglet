@@ -19,7 +19,7 @@ final class ComputerDomainBridge: @unchecked Sendable {
     private var registeredPluginTools: [String] = []
     @MainActor var onRegistrationChanged: (@MainActor @Sendable (Bool) -> Void)?
     init(registrationTimeout: TimeInterval = 2,
-         pluginCatalog: @escaping @Sendable () -> [[String: Any]] = { [] },
+         pluginCatalog: @escaping @Sendable () -> Payloads = { Payloads(value: []) },
          handler: @escaping Handler) {
         self.registrationTimeout = registrationTimeout
         self.pluginCatalog = pluginCatalog
