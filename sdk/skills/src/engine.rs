@@ -172,10 +172,10 @@ impl SkillsEngine {
         }
         let mut hits = Vec::new();
         for (canonical, e) in visible {
-            if let Some(p) = &req.prefix {
-                if !prefix_matches(p, &canonical) {
-                    continue;
-                }
+            if let Some(p) = &req.prefix
+                && !prefix_matches(p, &canonical)
+            {
+                continue;
             }
             if let Some(kind) = &req.adapter_kind
                 && !e.adapter_kinds.is_empty()
