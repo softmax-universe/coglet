@@ -23,7 +23,7 @@
 //! starts inside the warm cached prefix (`prefix_cut_bytes`) are never
 //! trimmed. Trimming is only applied when the stub is strictly smaller than
 //! the original output, which also makes it idempotent.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// One tool output in timeline order. `seq` is the caller's logical order
 /// (larger is newer); ties are broken by position in the slice.
