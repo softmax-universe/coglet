@@ -267,6 +267,10 @@ enum AudioOutputFormat {
     private var engine: AVAudioEngine { lifetime.engine }
     func start(configuration: AudioConfiguration, capture: PCMQueue, playback: PCMQueue,
                changed: @escaping @MainActor @Sendable () -> Void) throws {
+        if configuration.captureOnly {
+            try startCaptureOnly(configuration: configuration, capture: capture, changed: changed)
+            return
+        }
         try AudioDevices.select(configuration.inputUID, input: true, engine: engine)
         try AudioDevices.select(configuration.outputUID, input: false, engine: engine)
         let input = engine.inputNode
