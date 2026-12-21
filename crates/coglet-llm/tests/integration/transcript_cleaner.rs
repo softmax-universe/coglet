@@ -269,6 +269,29 @@ fn wire_contract_for_filler_stutter_backtrack_and_homophone_cases() {
 }
 
 #[test]
+fn gpt_5_cleaner_models_disable_reasoning_and_others_omit_it() {
+    for (model, expected) in [
+        ("gpt-5.4-mini", Some("none")),
+        ("gpt-5.4-nano", Some("none")),
+        ("openai/gpt-5.4-mini", Some("none")),
+        ("gpt-4o-mini", None),
+    ] {
+        let (mut config, rx, handle) =
+            fake(200, receipt("order six").to_string(), Duration::ZERO, false);
+        config.model = model.into();
+        let result = clean_transcript("order six", &context(), &config);
+        assert!(!result.fallback);
+        let request = rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert_eq!(request["model"], model);
+        assert_eq!(
+            request.get("reasoning_effort").and_then(Value::as_str),
+            expected
+        );
+        handle.join().unwrap();
+    }
+}
+
+#[test]
 fn timeout_is_fail_open_for_headers_and_body_without_retry() {
     for stall_body in [false, true] {
         let (mut config, rx, handle) = fake(

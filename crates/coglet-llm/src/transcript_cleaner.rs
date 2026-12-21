@@ -278,7 +278,7 @@ fn attempt(
         return None;
     }
     let endpoint = safe_endpoint(&config.endpoint).ok()?;
-    let body = json!({
+    let mut body = json!({
         "model": config.model, "temperature": 0, "max_completion_tokens": 1024,
         "response_format": {"type": "json_object"},
         "messages": [
@@ -286,6 +286,10 @@ fn attempt(
             {"role": "user", "content": json!({"raw":raw,"context":context.prompt()}).to_string()}
         ]
     });
+    if config.model.starts_with("gpt-5.") || config.model.contains("/gpt-5.") {
+        // The cleaner is a fast non-reasoning stage; skip default reasoning latency.
+        body["reasoning_effort"] = json!("none");
+    }
     let remaining = config.timeout.checked_sub(start.elapsed())?;
     if remaining.is_zero() {
         return None;
