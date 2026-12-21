@@ -7,6 +7,10 @@ import SwiftUI
     func stopAndRelease()
 }
 
+/// Residual risk (documented in docs/design/softmax-mac-plugins.md): only the initial URL is checked
+/// against `DisplayURLPolicy`; `AVPlayer` exposes no redirect hook, so redirects/HLS segments it follows
+/// are not re-validated. Images and web surfaces do re-validate every redirect/navigation.
+///
 /// Owns the `AVPlayer` of one movie surface. `stopAndRelease` pauses, drops the item and the player.
 @MainActor final class MoviePlayerSession: ObservableObject, MoviePlayerHandle {
     @Published private(set) var player: AVPlayer?
