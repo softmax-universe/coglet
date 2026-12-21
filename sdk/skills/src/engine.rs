@@ -896,7 +896,7 @@ impl SkillsEngine {
                     return Err(EngineError::DepGraph(format!("cycle through `{k}`")));
                 }
                 stack.push(k.clone());
-                let d = down(this, store, &k, depth + 1, stack, graph, root_children, root)?;
+                let d = down(&k, depth + 1, stack, graph, root_children, root)?;
                 stack.pop();
                 deepest = deepest.max(d);
             }
