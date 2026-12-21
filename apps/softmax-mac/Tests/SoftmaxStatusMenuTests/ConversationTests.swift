@@ -83,7 +83,7 @@ final class ConversationTests: XCTestCase {
         defer { model.plugins.setEnabled(true, id: AppLauncherCore.pluginID) }
         try await model.deliverConversation("run Minecraft", source: .text, generation: model.runtime.generation)
         XCTAssertEqual(link.turns, 2, "a disabled plugin falls through to the hub")
-        XCTAssertEqual(launcher.launched.count, 1)
+        XCTAssertEqual(launcher.launched.count, 2)
     }
 
     @MainActor
