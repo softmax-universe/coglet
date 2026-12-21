@@ -55,7 +55,8 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .general: "login startup appearance theme dock orb face text size updates version download install release"
         case .voice: "hotkey audio keyboard hold toggle push to talk input output sound volume cues"
         case .permissions: "privacy security microphone accessibility input monitoring screen recording consent"
-        case .connections: "hub router pairing account enrollment offline coglets runtime logs grants capabilities connected apps browser chromium chrome edge brave arc vivaldi extension allowed sites automation mcp adapters"
+        case .connections: "hub router pairing account enrollment offline coglets runtime logs grants capabilities connected apps browser chromium chrome edge brave arc vivaldi extension allowed sites automation mcp"
+        case .plugins: "plugins extensions adapters external signed voice app launcher screen sharing display media web enable disable"
         }
     }
 }
