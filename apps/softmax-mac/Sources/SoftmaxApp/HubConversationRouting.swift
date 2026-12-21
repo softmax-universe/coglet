@@ -14,7 +14,7 @@ extension ShellModel {
         // Local voice commands ("run Minecraft") are handled on this Mac and never reach the hub.
         // No match, or no enabled plugin: fall through unchanged.
         if let handled = await voiceCommands.handle(text) {
-            recordLocalTurn(text, reply: handled.result.reply, succeeded: handled.result.succeeded)
+            recordLocalTurn(text, source: source, reply: handled.result.reply, succeeded: handled.result.succeeded)
             return
         }
         guard let connection = hubConnection, connection.destination != .unknown else { throw HubError.unavailable }
