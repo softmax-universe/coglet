@@ -599,7 +599,7 @@ impl SkillsCoglet {
             .collect();
         for (pair, _) in hot {
             let key = format!("macro:{pair}");
-            if m.reported.insert(key) {
+            if m.mark_reported(&key) {
                 fx.outputs.push(SkillsOut::ConsolidationProposed {
                     reason: ConsolidationReason::CoUsageMacro,
                     paths: pair.split('|').map(str::to_owned).collect(),
