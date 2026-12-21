@@ -43,6 +43,17 @@ for n in ('libgcc.a', 'libgcc_eh.a', 'libutil.a', 'librt.a'):
     if not os.path.exists(p):
         open(p, 'wb').write(b'!<arch>\n')
 
+shared = '-shared' in out
+if shared:
+    out = [x for x in out if x != '-shared']
+    pre = ['-shared']
+    startfiles = []
+    endfiles = []
+else:
+    pre = []
+    startfiles = [f'{G}/lib/Scrt1.o', f'{G}/lib/crti.o']
+    endfiles = [f'{G}/lib/crtn.o']
+
 cmd = [LD, '--library-path', LIBP, LLD, '-flavor', 'gnu',
        '-dynamic-linker', LD,
        f'-L{G}/lib', f'-L{GCCL}/lib', '-L/tmp/rsstub',
