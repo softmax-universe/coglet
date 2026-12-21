@@ -9,7 +9,7 @@ use std::{
     io::Read,
     os::fd::{FromRawFd, OwnedFd},
     sync::{Arc, Mutex},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 /// Ownership of the explicitly inherited descriptor transfers to this function.
