@@ -71,9 +71,11 @@ extension ShellModel {
     /// Records a locally handled turn: the user's words plus a short confirmation, shown in the
     /// conversation like any other turn but never delivered to the hub. Plays the existing cue.
     func recordLocalTurn(_ text: String, source: ConversationSource, reply: String, succeeded: Bool) {
-        // Typed input (`submitText`) appends the user's text itself after delivery returns.
-        if source == .voice { conversationTurns.append(text) }
+        // This is the single owner of the user-text append for locally handled turns, so voice and
+        // typed input both record [user text, reply]. `submitText` consults `localTurnRecorded`.
+        conversationTurns.append(text)
         conversationTurns.append(reply)
+        localTurnRecorded = true
         if conversationTurns.count > 100 { conversationTurns.removeFirst(conversationTurns.count - 100) }
         localReply = reply
         cues.play(succeeded ? .submit : .error)
