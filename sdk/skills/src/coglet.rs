@@ -579,7 +579,7 @@ impl SkillsCoglet {
                     if permille >= cfg.duplicate_overlap_permille {
                         let (x, y) = (&rs[i].canonical_path, &rs[j].canonical_path);
                         let key = format!("dup:{x}|{y}");
-                        if m.reported.insert(key) {
+                        if m.mark_reported(&key) {
                             fx.outputs.push(SkillsOut::ConsolidationProposed {
                                 reason: ConsolidationReason::DuplicateOverlap,
                                 paths: vec![x.clone(), y.clone()],
