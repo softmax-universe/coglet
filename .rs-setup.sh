@@ -16,6 +16,13 @@ cp -a /tmp/rust-std-1.100.0-wasm32-wasip1/rust-std-wasm32-wasip1/. /tmp/rs/
 rm -rf $R /tmp/rust-std-1.100.0-wasm32-wasip1
 # wrappers
 mkdir -p /tmp/rsbin
+LB=/tmp/rs/lib/rustlib/x86_64-unknown-linux-gnu/bin
+for b in rust-lld wasm-component-ld; do
+  printf '#!/bin/bash\nexec %s --library-path "%s" %s/%s "$@"\n' "$LD" "$LIBP" "$LB" "$b" > /tmp/rsbin/$b
+  chmod +x /tmp/rsbin/$b
+done
+printf '#!/bin/bash\nexec %s --library-path "%s" %s/rust-lld -flavor wasm "$@"\n' "$LD" "$LIBP" "$LB" > /tmp/rsbin/wasm-ld
+chmod +x /tmp/rsbin/wasm-ld
 for b in rustc cargo rustdoc; do
   mv /tmp/rs/bin/$b /tmp/rs/bin/$b.real
   printf '#!/bin/bash\nexport LD_LIBRARY_PATH="%s"\nexec %s --library-path "%s" /tmp/rs/bin/%s.real "$@"\n' "$LIBP" "$LD" "$LIBP" "$b" > /tmp/rsbin/$b
