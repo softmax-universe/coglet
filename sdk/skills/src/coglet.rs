@@ -617,7 +617,7 @@ impl SkillsCoglet {
             .collect();
         for (q, n) in gaps {
             let key = format!("gap:{q}");
-            if m.reported.insert(key) {
+            if m.mark_reported(&key) {
                 fx.outputs.push(SkillsOut::GapDetected {
                     query: q.clone(),
                     misses: n,
