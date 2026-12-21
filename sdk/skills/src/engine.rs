@@ -962,7 +962,7 @@ fn next_health(before: HealthStatus, st: &SkillStats, outcome: &Outcome) -> Heal
     if st.consecutive_successes == 0
         || !st
             .consecutive_successes
-            .is_multiple_of(u32::from(RECOVER_AFTER_SUCCESSES))
+            .is_multiple_of(RECOVER_AFTER_SUCCESSES)
     {
         return before;
     }
