@@ -238,6 +238,8 @@ final class ShellModel: ObservableObject {
     lazy var voiceCommands: VoiceCommandRouter = makeVoiceCommandRouter()
     /// Latest local confirmation for a handled voice command (never a hub turn).
     @Published var localReply: String?
+    /// Set by `recordLocalTurn`; `submitText` skips its own user-text append when true.
+    var localTurnRecorded = false
     private var pluginsSubscription: AnyCancellable?
 
     func configureExternalAdapters() {
