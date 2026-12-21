@@ -355,6 +355,7 @@ final class ShellModel: ObservableObject {
                 : "Message not sent — check Runtime & logs in Settings."
             return false
         }
+        if localTurnRecorded { localTurnRecorded = false; return true }
         conversationTurns.append(text)
         if conversationTurns.count > 100 { conversationTurns.removeFirst() }
         return true
