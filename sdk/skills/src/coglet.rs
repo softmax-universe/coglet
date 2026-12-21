@@ -66,6 +66,8 @@ impl StepMeta {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+// `PutSkill` carries a whole record by value; boxing it would change the wire/message API.
+#[allow(clippy::large_enum_variant)]
 pub enum SkillsIn {
     Summary,
     Search(SearchRequest),
