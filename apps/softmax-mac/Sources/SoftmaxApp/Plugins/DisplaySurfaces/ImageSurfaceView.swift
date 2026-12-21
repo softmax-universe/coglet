@@ -34,10 +34,17 @@ enum ImageSurfaceLoader {
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { throw URLError(.badServerResponse) }
         if response.expectedContentLength > Int64(maxBytes) { throw URLError(.dataLengthExceedsMaximum) }
         var data = Data()
+        var chunk = [UInt8]()
+        chunk.reserveCapacity(64 * 1024)
         for try await byte in bytes {
-            data.append(byte)
-            if data.count > maxBytes { throw URLError(.dataLengthExceedsMaximum) }
+            chunk.append(byte)
+            if chunk.count == 64 * 1024 {
+                data.append(contentsOf: chunk); chunk.removeAll(keepingCapacity: true)
+                if data.count > maxBytes { throw URLError(.dataLengthExceedsMaximum) }
+            }
         }
+        data.append(contentsOf: chunk)
+        if data.count > maxBytes { throw URLError(.dataLengthExceedsMaximum) }
         return data
     }
 
