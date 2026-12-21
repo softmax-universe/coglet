@@ -102,10 +102,18 @@ fn planner_accepts_full_catalog_and_rejects_unknown_or_oversized() {
     server.join().unwrap();
 
     let unknown = [tool("display.explode")];
-    assert!(planner.run("k", "hi", &unknown, |_, _| Ok(json!({}))).is_err());
+    assert!(
+        planner
+            .run("k", "hi", &unknown, |_, _| Ok(json!({})))
+            .is_err()
+    );
     let mut too_many = full.clone();
     too_many.push(tool("display.show"));
-    assert!(planner.run("k", "hi", &too_many, |_, _| Ok(json!({}))).is_err());
+    assert!(
+        planner
+            .run("k", "hi", &too_many, |_, _| Ok(json!({})))
+            .is_err()
+    );
 }
 
 #[test]
