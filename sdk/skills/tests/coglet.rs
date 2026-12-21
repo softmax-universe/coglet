@@ -501,7 +501,7 @@ fn summary_stays_under_its_ceiling_with_many_categories() {
     let mut s = MemStore::new();
     for i in 0..60u64 {
         // 32-char category names are the worst case for the summary document.
-        let cat = format!("category-with-a-long-name-{i:05}");
+        let cat = format!("category-with-a-long-name-{i:06}");
         assert_eq!(cat.len(), 32);
         let fx = step_store(
             &c,
