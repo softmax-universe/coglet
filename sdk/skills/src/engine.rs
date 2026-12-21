@@ -842,6 +842,8 @@ impl SkillsEngine {
         }
         let known = self.known_with(store, sp.canonical_path())?;
         self.reindex(store, &BTreeSet::from([sp.category().to_owned()]), &known)?;
+        telemetry.search_hits.remove(sp.canonical_path());
+        telemetry.read_count.remove(sp.canonical_path());
         Ok(OutcomeResult::Applied {
             health_before: before,
             health_after: st.health,
