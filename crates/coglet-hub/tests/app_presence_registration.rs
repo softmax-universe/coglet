@@ -14,7 +14,9 @@ fn entry(name: &str) -> Value {
 }
 
 async fn register(root: &std::path::Path, hub: &str, catalog: Vec<Value>) -> Value {
-    let mut stream = UnixStream::connect(root.join("domains.sock")).await.unwrap();
+    let mut stream = UnixStream::connect(root.join("domains.sock"))
+        .await
+        .unwrap();
     socket::write(
         &mut stream,
         &json!({"kind":"register","domain":"computer","device":hub,"match_rules":[],"catalog":catalog}),
