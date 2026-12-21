@@ -225,6 +225,36 @@ final class ConversationTests: XCTestCase {
     }
 
     @MainActor
+    func testRealtimeTranscriptDeliveryStartingPlaybackStillCompletesOwnTurn() async throws {
+        // Delivery may begin playback, which advances the PTT operation once
+        // (setState(.speaking)). That is the turn's own reply, not a replacement.
+        for fails in [false, true] {
+            let model = ShellModel(testing: true)
+            var delivered = false
+            let voice = AppRealtimeVoice(shell: model, deliver: { _ in
+                model.ptt.setState(.speaking)
+                delivered = true
+                if fails { throw HubError.unavailable }
+            })
+            defer { voice.close() }
+            model.ptt.setState(.thinking)
+            voice.session.onTranscript?("hello", model.ptt.operationID)
+            for _ in 0..<100 where !delivered {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            try await Task.sleep(for: .milliseconds(50))
+            XCTAssertTrue(delivered)
+            if fails {
+                XCTAssertNotNil(model.voiceTurn.failure)
+            } else {
+                XCTAssertNil(model.voiceTurn.failure)
+            }
+            // Playback owns the speaking state; the late completion must not clobber it.
+            XCTAssertEqual(model.ptt.state, .speaking)
+        }
+    }
+
+    @MainActor
     func testRouterInjuredHealsWhenManagedHubConnectsAndComputerDomainRegisters() throws {
         let link = ConversationTestLink()
         let connection = HubConnection(account: HubAccount(store: ConversationTestStore()), link: link)
