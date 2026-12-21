@@ -22,7 +22,12 @@ fn name(case: &Value) -> &str {
 fn bytes_of(case: &Value) -> Vec<u8> {
     if let Some(h) = case.get("cbor_hex") {
         let h = h.as_str().expect("cbor_hex is text");
-        assert_eq!(h, h.to_ascii_lowercase(), "{}: hex must be lowercase", name(case));
+        assert_eq!(
+            h,
+            h.to_ascii_lowercase(),
+            "{}: hex must be lowercase",
+            name(case)
+        );
         return hex::decode(h).expect("valid hex");
     }
     let r = &case["cbor_repeat"];
