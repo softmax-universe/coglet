@@ -47,7 +47,7 @@ import WebKit
     /// Popups load in the same surface when allowed; they never open a second window.
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        if let url = navigationAction.request.url, policy.allowsNavigation(to: url) {
+        if let url = Self.popupTarget(for: navigationAction.request.url, policy: policy, from: webView.url) {
             webView.load(URLRequest(url: url))
         }
         return nil
