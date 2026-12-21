@@ -8,6 +8,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     case voice = "Voice & Shortcuts"
     case permissions = "Permissions"
     case connections = "Connections & Advanced"
+    case plugins = "Plugins"
 
     var id: Self { self }
     var symbol: String {
