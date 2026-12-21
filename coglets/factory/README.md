@@ -106,7 +106,14 @@ Factory carries no domain prompt of its own:
 `runtime_target` is an extensible name; `recipe-v1` admits only static recipes.
 Any other target admits executable scripts. `forbidden_tokens` are enforced
 and `allowed_syntax` is advertised. The policy stays bounded (32 KiB with a
-target, 4 KiB without). All profile text is treated as data in the prompt.
+target, 4 KiB without), measured over the entire serialized policy row, including
+JSON escaping and whitespace, below the 64 KiB storage envelope. Within that
+aggregate bound, at most 32 target primitives each admit a description up to
+1 KiB of UTF-8 bytes and an `args_schema` up to 16 KiB of compact JSON bytes.
+Constraints remain at most eight nonempty strings of 256 UTF-8 bytes each;
+state schemas remain at most 4 KiB and target docs at most 12 KiB. Per-entry
+ceilings do not multiply the aggregate policy budget. All profile text is
+treated as data in the prompt.
 
 The model may reply `{"outcome":"script","description","params_schema","code"}`.
 Factory validates it and proposes a `memory.skills.script.v1` patch:

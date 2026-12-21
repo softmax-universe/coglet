@@ -139,9 +139,7 @@ pub async fn serve(
                             | io::ErrorKind::ConnectionAborted
                             | io::ErrorKind::Interrupted
                     ) =>
-                {
-                    ()
-                }
+                {}
                 Err(error) => break Err(error),
             }
         }

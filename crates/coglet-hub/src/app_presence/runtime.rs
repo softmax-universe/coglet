@@ -180,7 +180,7 @@ impl Runtime {
                                     biased;
                                     _=cancelled.wait_for(|v| *v)=>Err(()),
                                     result=tokio::time::timeout(std::time::Duration::from_secs(120),
-                                        run_turn(&backend,&bridge,&handle,&resolver,&model,&llm_endpoint,&target,&turn_id,&text,modality,prior,stopped))=>result.map_err(|_| ()),
+                                        run_turn(&backend,&bridge,&handle,&resolver,&model,&llm_endpoint,TurnRequest { target: &target, turn: &turn_id, text: &text, modality, history: prior, stopped }))=>result.map_err(|_| ()),
                                 };
                                 drop(guard);
                                 let completed = match result {
@@ -326,6 +326,16 @@ fn format_consumed_updates(label: &str, items: &[String]) -> String {
     }
     raw[..end].trim_end().to_owned()
 }
+
+struct TurnRequest<'a> {
+    target: &'a str,
+    turn: &'a str,
+    text: &'a str,
+    modality: TurnModality,
+    history: Vec<(String, String)>,
+    stopped: Arc<AtomicBool>,
+}
+
 async fn run_turn(
     backend: &AppPresenceBackend,
     bridge: &Arc<Bridge>,
@@ -333,13 +343,16 @@ async fn run_turn(
     secrets: &SecretResolver,
     model: &str,
     llm_endpoint: &str,
-    target: &str,
-    turn: &str,
-    text: &str,
-    modality: TurnModality,
-    history: Vec<(String, String)>,
-    stopped: Arc<AtomicBool>,
+    request: TurnRequest<'_>,
 ) -> Result<Option<String>, String> {
+    let TurnRequest {
+        target,
+        turn,
+        text,
+        modality,
+        history,
+        stopped,
+    } = request;
     let mut completed = None;
     if target == "computer" {
         let catalog = bridge.catalog()?;
