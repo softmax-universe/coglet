@@ -162,9 +162,8 @@ impl Summary {
         if self.categories.len() <= MAX_SUMMARY_CATEGORIES {
             return;
         }
-        let mut ranked: Vec<(String, u64)> = std::mem::take(&mut self.categories)
-            .into_iter()
-            .collect();
+        let mut ranked: Vec<(String, u64)> =
+            std::mem::take(&mut self.categories).into_iter().collect();
         ranked.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
         let mut other = 0u64;
         for (i, (name, n)) in ranked.into_iter().enumerate() {
