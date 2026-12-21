@@ -61,3 +61,20 @@ import SoftmaxCore
     }
 }
 
+extension ShellModel {
+    func makeVoiceCommandRouter() -> VoiceCommandRouter {
+        let router = VoiceCommandRouter(registry: plugins)
+        router.register(AppLauncherCore(launcher: appLauncher ?? WorkspaceAppLauncher()))
+        return router
+    }
+
+    /// Records a locally handled turn: the user's words plus a short confirmation, shown in the
+    /// conversation like any other turn but never delivered to the hub. Plays the existing cue.
+    func recordLocalTurn(_ text: String, reply: String, succeeded: Bool) {
+        conversationTurns.append(text); conversationTurns.append(reply)
+        if conversationTurns.count > 100 { conversationTurns.removeFirst(conversationTurns.count - 100) }
+        localReply = reply
+        cues.play(succeeded ? .submit : .error)
+    }
+}
+
