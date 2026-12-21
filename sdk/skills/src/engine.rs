@@ -1148,9 +1148,11 @@ impl SkillsEngine {
         } else if outcome.success {
             st.successes += 1;
             st.consecutive_failures = 0;
+            st.consecutive_successes += 1;
         } else {
             st.failures += 1;
             st.consecutive_failures += 1;
+            st.consecutive_successes = 0;
             st.last_error_kind = outcome.error_kind.clone();
         }
         let judged = st.successes + st.failures;
