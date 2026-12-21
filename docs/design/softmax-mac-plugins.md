@@ -197,7 +197,8 @@ the frozen `apps/softmax-mac/Surface/catalog.v1.*`.
    router, calling `shell.displaySurfaces.open`.
 2. Expose surfaces to coglets with a runtime `ExtensionSurfaceHandler`
    (`display.open` / `display.close` / `display.list`), modelled on
-   `ScreenSurfaceOwner` in `ExtensionSurfaceOwners.swift`.
+   `ScreenSurfaceOwner` in `ExtensionSurfaceOwners.swift`. (The hub's Computer planner
+   already has agent tools; see "Agent tools" below.)
 3. Now Playing integration and richer document viewers (BabyBear
    `NativeMediaSession` / `PodLensDocumentViewer`).
 
