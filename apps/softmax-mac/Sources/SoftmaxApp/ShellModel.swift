@@ -240,6 +240,8 @@ final class ShellModel: ObservableObject {
     /// Local intents matched before hub delivery (see `deliverConversation`).
     /// Test seam: set `appLauncher` before first use to replace the NSWorkspace-backed launcher.
     var appLauncher: AppLaunching?
+    /// Test seam: set before first use of `voiceCommands` to replace the NSWorkspace-backed opener.
+    var screenSharingOpener: ScreenSharingOpening?
     lazy var voiceCommands: VoiceCommandRouter = makeVoiceCommandRouter()
     /// Latest local confirmation for a handled voice command (never a hub turn).
     @Published var localReply: String?
