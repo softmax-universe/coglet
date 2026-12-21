@@ -545,7 +545,6 @@ fn tombstoned_paths_do_not_emit_spurious_removals_in_tree_delta() {
         .put("index/categories/git.json", coglet_skills::TOMBSTONE_BYTES)
         .unwrap();
     let mut store = OverlayStore::new(base, upper);
-    let c = SkillsCoglet::new(cfg());
     let step = [ev(2, 20, SkillsIn::DeprecateSkill { path: "git/pr".into() })];
     let fx = c
         .handle_with_store(&step, &mut store, StepMeta::from_events(&step, 2))
