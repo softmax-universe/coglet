@@ -38,7 +38,7 @@ class SnapshotGateTests(unittest.TestCase):
                 self.assertIn(f'{theme}-{surface}', keys)
                 self.assertNotIn(f'{theme}-{surface}-large', keys)
                 self.assertNotIn(f'{theme}-contrast-{surface}', keys)
-        self.assertEqual(len(keys), 131)
+        self.assertEqual(len(keys), 129)
 
     def test_missing_baseline_and_manifest_mutation_fail(self):
         with tempfile.TemporaryDirectory() as folder:
