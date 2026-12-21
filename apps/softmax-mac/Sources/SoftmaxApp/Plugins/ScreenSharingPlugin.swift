@@ -55,19 +55,7 @@ import SoftmaxCore
     /// One-shot `tailscale status --json` (no polling); run off the main actor with a timeout.
     func importTailscalePeers() async {
         guard let path = Self.tailscaleCLI() else { return }
-        let peers = await Task.detached(priority: .utility) { () -> [DiscoveredComputer] in
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: path)
-            process.arguments = ["status", "--json"]
-            let pipe = Pipe()
-            process.standardOutput = pipe; process.standardError = FileHandle.nullDevice
-            do { try process.run() } catch { return [] }
-            let killer = DispatchWorkItem { if process.isRunning { process.terminate() } }
-            DispatchQueue.global().asyncAfter(deadline: .now() + 5, execute: killer)
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit(); killer.cancel()
-            return process.terminationStatus == 0 ? RemoteComputerDiscovery.parseTailscaleStatus(data) : []
-        }.value
+        let peers = await Task.detached(priority: .utility) { Self.runTailscaleStatus(path: path) }.value
         let kept = discovered.filter { $0.origin != .tailscale }
         discovered = (kept + peers).sorted { ($0.name.lowercased(), $0.host) < ($1.name.lowercased(), $1.host) }
     }
