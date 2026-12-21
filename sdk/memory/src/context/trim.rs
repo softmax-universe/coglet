@@ -131,6 +131,10 @@ pub fn stub_line(r: &Rendered) -> String {
             reason: TrimReason::Superseded,
             by,
         } => format!("[trimmed superseded by #{by}]"),
+        Rendered::Stub {
+            reason: TrimReason::Folded,
+            by,
+        } => format!("[trimmed folded into #{by}]"),
     }
 }
 
