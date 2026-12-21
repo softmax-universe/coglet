@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 use coglet_actors::actor::{LlmError, LlmTurn, TimerRequest};
 use coglet_actors::{
     Actor, ActorException, Alarm, AlarmKind, AlarmSeverity, CogAddr, Effects, Event, EventPayload,
-    ExceptionKind, StepContext, Usage,
+    ExceptionKind, StepContext,
 };
 use serde::{Deserialize, Serialize};
 
