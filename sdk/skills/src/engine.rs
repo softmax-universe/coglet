@@ -781,12 +781,20 @@ impl SkillsEngine {
             return Ok(OutcomeResult::Duplicate);
         }
         // Flush buffered usage counters for this skill into stats.
-        if let Some(n) = telemetry.search_hits.remove(sp.canonical_path()) {
-            st.search_hits += n;
-        }
-        if let Some(n) = telemetry.read_count.remove(sp.canonical_path()) {
-            st.read_count += n;
-        }
+        // Counters are only *peeked* here; they are drained from the in-memory buffer after every
+        // fallible write below has succeeded, so an error cannot drop buffered counts.
+        let pending_hits = telemetry
+            .search_hits
+            .get(sp.canonical_path())
+            .copied()
+            .unwrap_or(0);
+        let pending_reads = telemetry
+            .read_count
+            .get(sp.canonical_path())
+            .copied()
+            .unwrap_or(0);
+        st.search_hits += pending_hits;
+        st.read_count += pending_reads;
         let before = st.health;
         st.run_count += 1;
         st.lifetime_runs += 1;
