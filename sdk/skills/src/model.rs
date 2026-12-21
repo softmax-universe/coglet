@@ -391,6 +391,7 @@ impl SkillStats {
             failures: 0,
             aborts: 0,
             consecutive_failures: 0,
+            consecutive_successes: 0,
             total_score_permille: 0,
             weight_ppm: 0,
             success_rate_permille: 0,
