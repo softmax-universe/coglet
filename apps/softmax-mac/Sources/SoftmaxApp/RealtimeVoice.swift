@@ -149,7 +149,8 @@ import SoftmaxCore
     private func transcribed(_ text: String, operation: UInt64) {
         localTask?.cancel()
         localTask = Task { @MainActor [weak self, weak shell] in
-            guard let self, let shell, shell.ptt.operationID == operation, shell.ptt.state == .thinking else { return }
+            guard !Task.isCancelled, let self, let shell, shell.ptt.operationID == operation,
+                  shell.ptt.state == .thinking else { return }
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmed.isEmpty {
                 shell.finishSpeechInput(operation: operation)

@@ -153,6 +153,23 @@ final class ConversationTests: XCTestCase {
     }
 
     @MainActor
+    func testRealtimeTranscriptCancelledBeforeTaskStartsDoesNotDeliver() async throws {
+        let model = ShellModel(testing: true)
+        var deliveries = 0
+        let voice = AppRealtimeVoice(shell: model, deliver: { _ in deliveries += 1 })
+        defer { voice.close() }
+        model.ptt.setState(.thinking)
+        voice.session.onTranscript?("cancel before delivery", model.ptt.operationID)
+        // MainActor has not yielded: interrupt cancels the queued task without
+        // changing the PTT operation or state.
+        voice.interrupt()
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(deliveries, 0)
+        XCTAssertEqual(model.ptt.state, .thinking)
+        XCTAssertNil(model.voiceTurn.failure)
+    }
+
+    @MainActor
     func testRealtimeTranscriptLateDeliveryCannotMutateCancelledOrReplacementTurn() async throws {
         // A continuation deliberately ignores cancellation, like an in-flight
         // runtime handoff. Exercise both the success and error completion paths.
