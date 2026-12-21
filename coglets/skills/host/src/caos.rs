@@ -145,8 +145,18 @@ impl CaosTreeStore {
         for (canonical, rec) in base_live {
             effective.entry(canonical).or_insert(rec);
         }
+        // Same order the engine's `reindex` produces: canonical path, base variant before `local/`.
         for entries in by_cat.values_mut() {
-            entries.sort_by(|a, b| a.path.as_bytes().cmp(b.path.as_bytes()));
+            entries.sort_by(|a, b| {
+                a.canonical_path
+                    .as_bytes()
+                    .cmp(b.canonical_path.as_bytes())
+                    .then_with(|| {
+                        a.path
+                            .starts_with("local/")
+                            .cmp(&b.path.starts_with("local/"))
+                    })
+            });
         }
 
         // ---- dependency graph over effective records, validated
