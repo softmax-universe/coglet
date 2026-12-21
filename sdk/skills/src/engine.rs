@@ -875,8 +875,6 @@ impl SkillsEngine {
         };
         // Longest chain below `root` (outgoing) with cycle detection back to `root`.
         fn down(
-            this: &SkillsEngine,
-            store: &mut dyn ReadOnlySkillStore,
             node: &str,
             depth: usize,
             stack: &mut Vec<String>,
