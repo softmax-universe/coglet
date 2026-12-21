@@ -165,6 +165,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             invalidateAppControlSnapshots()
         }
         model.configureExternalAdapters()
+        model.configureDisplaySurfaces()
         model.configureHub()
         model.routePermissions = { [weak self] in self?.showSettings(tab: .permissions) }
         model.routeConnections = { [weak self] in self?.showSettings(tab: .connections) }
