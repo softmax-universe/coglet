@@ -3,6 +3,8 @@ use coglet_hub::{
     app_presence::{AppPresenceBackend, MatchRule, clock},
     face_presence::PresenceBackend,
 };
+#[path = "app_presence/bubbles.rs"]
+mod bubbles;
 #[path = "app_presence/hermetic.rs"]
 mod hermetic;
 #[path = "app_presence/retention.rs"]

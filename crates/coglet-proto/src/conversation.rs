@@ -6,6 +6,8 @@
 //! v3 adds app-presence frames: the device reports `ForegroundChanged` and a
 //! turn may carry the `focus_seq` it was spoken under; the hub answers with
 //! `PresenceUpdate`. v1/v2 peers never see these frames.
+//! v4 adds unread companion-app bubble summaries (`pending_updates`) and
+//! `ConsumeDomainUpdates`.
 use iroh::{
     Endpoint, EndpointAddr,
     endpoint::{Connection, QuicTransportConfig, RecvStream, SendStream},
@@ -20,12 +22,15 @@ pub const ALPN: &[u8] = b"softmax/conversation/1";
 pub const VERSION_V1: u32 = 1;
 pub const VERSION_V2: u32 = 2;
 pub const VERSION_V3: u32 = 3;
+pub const VERSION_V4: u32 = 4;
 /// Backwards-compatible alias for the original text-only version.
 pub const VERSION: u32 = VERSION_V1;
 /// Versions a current device offers, lowest first.
 pub const OFFER: [u32; 2] = [VERSION_V1, VERSION_V2];
 /// Versions a v3-capable peer offers, lowest first.
 pub const OFFER_V3: [u32; 3] = [VERSION_V1, VERSION_V2, VERSION_V3];
+/// Versions a v4-capable peer offers, lowest first.
+pub const OFFER_V4: [u32; 4] = [VERSION_V1, VERSION_V2, VERSION_V3, VERSION_V4];
 pub const MAX_FRAME: usize = 16 * 1024;
 /// Maximum raw PCM bytes per `SpeechAudio` frame (100 ms @ 24 kHz s16le mono).
 pub const MAX_AUDIO_BYTES: usize = 4800;
@@ -88,11 +93,19 @@ pub enum Message {
         process_tag: Option<String>,
     },
     /// v3, hub -> device: which app the cogent is present in, with an optional badge.
+    /// v4 adds `pending_updates` for unread companion-app bubbles.
     PresenceUpdate {
         revision: u64,
         active_app: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         badge: Option<PresenceBadge>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        pending_updates: Vec<PendingDomainUpdate>,
+    },
+    /// v4, device -> hub: drain and speak unread updates for `domain`.
+    ConsumeDomainUpdates {
+        domain: String,
+        turn_id: String,
     },
 }
 /// Short badge the device draws next to the face.
@@ -116,6 +129,28 @@ impl PresenceBadge {
                 .label
                 .chars()
                 .all(|c| c == ' ' || (!c.is_control() && !c.is_whitespace()))
+    }
+}
+pub fn valid_companion_domain(domain: &str) -> bool {
+    (1..=64).contains(&domain.len())
+        && domain
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        && !matches!(domain, "computer" | "face" | "attention")
+}
+/// Unread updates waiting for click-to-hear on a companion app domain.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PendingDomainUpdate {
+    pub domain: String,
+    pub badge: PresenceBadge,
+    pub count: u32,
+}
+impl PendingDomainUpdate {
+    pub fn valid(&self) -> bool {
+        valid_companion_domain(&self.domain)
+            && self.badge.valid()
+            && (1..=256).contains(&self.count)
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -142,7 +177,7 @@ impl Message {
         };
         match self {
             Self::Hello { versions } => !versions.is_empty() && versions.len() <= 8,
-            Self::Selected { version } => matches!(*version, VERSION_V1 | VERSION_V2 | VERSION_V3),
+            Self::Selected { version } => (VERSION_V1..=VERSION_V4).contains(version),
             Self::ForegroundChanged {
                 seq,
                 app_bundle_id,
@@ -159,13 +194,24 @@ impl Message {
                     && process_tag.as_deref().is_none_or(field)
             }
             Self::PresenceUpdate {
-                active_app, badge, ..
+                active_app,
+                badge,
+                pending_updates,
+                ..
             } => {
+                let mut seen = std::collections::BTreeSet::new();
                 (1..=64).contains(&active_app.len())
                     && active_app
                         .bytes()
                         .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"-_".contains(&b))
                     && badge.as_ref().is_none_or(PresenceBadge::valid)
+                    && pending_updates.len() <= 8
+                    && pending_updates
+                        .iter()
+                        .all(|u| u.valid() && seen.insert(u.domain.as_str()))
+            }
+            Self::ConsumeDomainUpdates { domain, turn_id } => {
+                valid_companion_domain(domain) && id(turn_id)
             }
             Self::ConversationTurn {
                 text,
@@ -342,7 +388,7 @@ pub fn conversation_transport_config() -> Result<QuicTransportConfig> {
 pub struct Conversation {
     pub connection: Connection,
     pub send: SendStream,
-    /// Negotiated version (1, 2 or 3).
+    /// Negotiated version (1..=4).
     pub version: u32,
     events: tokio::sync::mpsc::Receiver<Message>,
     reader: tokio::task::JoinHandle<()>,
@@ -505,9 +551,11 @@ mod tests {
         assert!(!Message::TurnDone { turn_id: "".into() }.valid());
         assert!(Message::Selected { version: 2 }.valid());
         assert!(Message::Selected { version: 3 }.valid());
-        assert!(!Message::Selected { version: 4 }.valid());
+        assert!(Message::Selected { version: 4 }.valid());
+        assert!(!Message::Selected { version: 5 }.valid());
         assert_eq!(OFFER, [VERSION_V1, VERSION_V2], "v3 stays opt-in");
         assert_eq!(OFFER_V3, [VERSION_V1, VERSION_V2, VERSION_V3]);
+        assert_eq!(OFFER_V4, [VERSION_V1, VERSION_V2, VERSION_V3, VERSION_V4]);
     }
 
     fn fg(seq: u64) -> Message {
@@ -590,6 +638,7 @@ mod tests {
             revision: 3,
             active_app: app.into(),
             badge,
+            pending_updates: Vec::new(),
         };
         let badge = |symbol: &str, label: &str| {
             Some(PresenceBadge {
@@ -613,6 +662,81 @@ mod tests {
         assert!(!update("a", badge("A", "tab\there")).valid());
         let json = serde_json::to_string(&update("a", None)).unwrap();
         assert!(!json.contains("badge"));
+        assert!(!json.contains("pending_updates"));
+        let item = |domain: &str, count: u32| PendingDomainUpdate {
+            domain: domain.into(),
+            badge: PresenceBadge {
+                symbol: "M".into(),
+                label: "Minecraft".into(),
+            },
+            count,
+        };
+        let with_pending = |pending_updates: Vec<PendingDomainUpdate>| Message::PresenceUpdate {
+            revision: 4,
+            active_app: "computer".into(),
+            badge: None,
+            pending_updates,
+        };
+        let m4 = with_pending(vec![item("minecraft", 3), item("slack-app", 256)]);
+        assert!(m4.valid());
+        let m4_json = serde_json::to_string(&m4).unwrap();
+        assert!(m4_json.contains(r#""pending_updates""#));
+        assert_eq!(serde_json::from_str::<Message>(&m4_json).unwrap(), m4);
+        assert!(
+            serde_json::from_str::<Message>(
+                r#"{"type":"presence_update","revision":4,"active_app":"computer","pending_updates":[{"domain":"minecraft","badge":{"symbol":"M","label":"Minecraft"},"count":1,"extra":true}]}"#
+            )
+            .is_err()
+        );
+        assert!(!with_pending(vec![item("minecraft", 0)]).valid());
+        assert!(!with_pending(vec![item("minecraft", 257)]).valid());
+        assert!(!with_pending(vec![item("computer", 1)]).valid());
+        assert!(!with_pending(vec![item("face", 1)]).valid());
+        assert!(!with_pending(vec![item("attention", 1)]).valid());
+        assert!(!with_pending(vec![item("bad_domain", 1)]).valid());
+        assert!(!with_pending(vec![item("Minecraft", 1)]).valid());
+        assert!(!with_pending(vec![item("minecraft", 1), item("minecraft", 2)]).valid());
+        let eight: Vec<_> = (0..8).map(|i| item(&format!("app-{i}"), 1)).collect();
+        let max_update = with_pending(eight.clone());
+        assert!(max_update.valid());
+        assert!(serde_json::to_vec(&max_update).unwrap().len() <= MAX_FRAME);
+        let mut nine = eight;
+        nine.push(item("app-8", 1));
+        assert!(!with_pending(nine).valid());
+        let consume = Message::ConsumeDomainUpdates {
+            domain: "minecraft".into(),
+            turn_id: "turn-1_ok".into(),
+        };
+        assert!(consume.valid());
+        assert_eq!(
+            serde_json::from_str::<Message>(&serde_json::to_string(&consume).unwrap()).unwrap(),
+            consume
+        );
+        for bad_domain in [
+            "",
+            "computer",
+            "face",
+            "attention",
+            "Bad",
+            "bad_1",
+            &"a".repeat(65),
+        ] {
+            assert!(
+                !Message::ConsumeDomainUpdates {
+                    domain: bad_domain.into(),
+                    turn_id: "turn-1".into(),
+                }
+                .valid(),
+                "{bad_domain}"
+            );
+        }
+        assert!(
+            !Message::ConsumeDomainUpdates {
+                domain: "minecraft".into(),
+                turn_id: String::new(),
+            }
+            .valid()
+        );
         assert!(
             serde_json::from_str::<Message>(
                 r#"{"type":"presence_update","revision":1,"active_app":"a","badge":{"symbol":"A","label":"x","extra":1}}"#
