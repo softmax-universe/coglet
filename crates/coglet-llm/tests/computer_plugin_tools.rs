@@ -53,7 +53,7 @@ fn fixture(
 
 #[test]
 fn capability_list_has_plugin_tools_and_unique_aliases() {
-    assert_eq!(CAPABILITIES.len(), 23);
+    assert_eq!(CAPABILITIES.len(), 25);
     for name in [
         "display.show",
         "display.close",
@@ -83,7 +83,7 @@ fn planner_accepts_full_catalog_and_rejects_unknown_or_oversized() {
                 .map(|t| t["function"]["name"].as_str().unwrap())
                 .collect();
             // The app's 16, and the planner's own read_skill.
-            assert_eq!(names.len(), 24);
+            assert_eq!(names.len(), 26);
             assert!(names.contains(&"read_skill"));
             assert!(names.contains(&"display_show"));
             assert!(names.contains(&"screen_share_connect"));

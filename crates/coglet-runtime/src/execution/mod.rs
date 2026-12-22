@@ -4,7 +4,9 @@
 //! their private access. Focused child modules implement construction, recovery,
 //! delivery, and deterministic runtime transitions without changing this API.
 
+mod checkpoint;
 mod hosted;
+pub use checkpoint::CheckpointChange;
 pub use hosted::HostedDispatch;
 pub(crate) use hosted::refuse_hosted_surface;
 mod inbox_admission;
@@ -327,6 +329,9 @@ struct ServiceState {
     mail_router: Option<crate::mail_routing::CogletMailRouter>,
     #[serde(default)]
     completed_segments: Vec<trace::CompletedSegment>,
+    /// Present when this journal continues another one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    checkpoint: Option<checkpoint::CheckpointBase>,
     #[serde(default)]
     clock_anchor: Option<clock::ClockAnchor>,
     #[serde(default)]

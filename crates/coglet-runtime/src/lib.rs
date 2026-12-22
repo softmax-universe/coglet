@@ -125,10 +125,11 @@ pub use execution::native_engine::{NativeEngine, NativeSchedule};
 #[cfg(feature = "portable-engine")]
 pub use execution::portable_engine::PortableEngine;
 pub use execution::{BrowserProviderRoute, BrowserTerminal, BrowserTerminalReason};
-pub use execution::{ClockMode, RuntimeClockObservation, StateSnapshot, supervisor_clock_sample};
 pub use execution::{
-    Engine, EngineReport, GatewayOriginPin, HostedDispatch, MockEngine, Runtime, RuntimeService,
+    CheckpointChange, Engine, EngineReport, GatewayOriginPin, HostedDispatch, MockEngine, Runtime,
+    RuntimeService,
 };
+pub use execution::{ClockMode, RuntimeClockObservation, StateSnapshot, supervisor_clock_sample};
 pub use execution::{WorkRetirementBinding, WorkRetirementReceipt};
 /// Encoded trusted-local Work recovery file/frame ceiling. Full original signed
 /// install history embeds code bytes; this is not the ordinary Work wire limit.

@@ -61,6 +61,14 @@ impl RuntimeService {
     /// pinned catalog in `direction`. Built-ins, reserved runtime kinds and
     /// private-store namespaces are never reachable through the hosted API.
     fn hosted_require_catalog(&self, name: &str, direction: &str) -> Result<()> {
+        Self::hosted_in_catalog(&self.catalog, name, direction)
+    }
+
+    pub(super) fn hosted_in_catalog(
+        catalog: &TrustedExtensionCatalog,
+        name: &str,
+        direction: &str,
+    ) -> Result<()> {
         if name.starts_with("runtime.")
             || name == "action.outcome"
             || name == "llm.reply"
@@ -70,13 +78,13 @@ impl RuntimeService {
                 "permission_denied: {name} is reserved and not hosted-deliverable"
             ));
         }
-        if !self.catalog.is_extension_operation(name) {
+        if !catalog.is_extension_operation(name) {
             return Err(format!(
                 "permission_denied: {name} is not in the trusted extension catalog"
             ));
         }
         // `binding` also proves the declared direction matches.
-        self.catalog.binding(name, direction).map(|_| ())
+        catalog.binding(name, direction).map(|_| ())
     }
 
     fn hosted_owner(&self) -> Result<String> {

@@ -98,7 +98,7 @@ export function createTree(rootEl, onSelect) {
         button.setAttribute('aria-level', String(level));
         button.tabIndex = -1;
         button.dataset.nodeId = id;
-        button.textContent = `${n.label} · ${n.kind}`;
+        button.textContent = `${n.label} · ${n.kind} · ${n.status || 'unknown'}`;
         button.title = n.address;
         button.addEventListener('click', e => onSelect(id, e.shiftKey || e.metaKey || e.ctrlKey));
         row.append(button);
