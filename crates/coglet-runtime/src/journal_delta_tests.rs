@@ -44,9 +44,14 @@ fn a_record_too_deep_for_a_delta_is_stored_in_full() {
     let dir = tempfile::tempdir().unwrap();
     let mut store = DurableStore::open(&dir.path().join("deep.wal")).unwrap();
     store.min_delta = 16 * 1024;
-    store
+    let (raw, _) = store
         .encode_commit(&state, Some(&record), &Default::default())
         .unwrap();
+    let frame: Value = coglet_types::decode_profile(&raw)
+        .unwrap()
+        .deserialized()
+        .unwrap();
+    assert_eq!(frame["journal"], record);
 }
 
 #[test]

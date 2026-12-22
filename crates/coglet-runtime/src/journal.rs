@@ -133,7 +133,7 @@ impl DurableStore {
             db_artifacts_hashes: self.db_artifacts_hashes.clone(),
             previous: self.previous.clone(),
             poisoned: false,
-            min_delta: state_delta::MIN_DELTA,
+            min_delta: self.min_delta,
             logs: self.logs.clone(),
             #[cfg(feature = "private-ownership-foundation")]
             private_log_records: self.private_log_records.clone(),

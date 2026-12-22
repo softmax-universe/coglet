@@ -202,6 +202,9 @@ fn steps_of_a_small_guest_do_not_store_its_code_again() {
     assert!(per_step < code_bytes as u64 / 10, "{per_step} per step");
     let state = serde_json::to_value(&service.state).unwrap();
     let records = service.records().to_vec();
+    // A detached step commits through this writer and then keeps it.
+    #[cfg(feature = "native-engine")]
+    assert_eq!(service.store.detach_writer().unwrap().min_delta, 16 * 1024);
     drop(service);
     let reopened = RuntimeService::open(&path, &setup, 512).unwrap();
     assert_eq!(serde_json::to_value(&reopened.state).unwrap(), state);
