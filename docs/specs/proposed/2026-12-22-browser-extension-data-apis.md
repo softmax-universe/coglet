@@ -23,12 +23,13 @@ works for reading history and cookies.
 | Order | API | Status | Operations |
 | --- | --- | --- | --- |
 | 1 | `chrome.downloads` | in the capability spec | `download` step in `browser.commit`, `browser.downloads` |
-| 2 | `chrome.bookmarks` | next | search, create |
-| 3 | `chrome.history` | after bookmarks | search |
+| 2 | `chrome.bookmarks` | in the capability spec | `bookmark` step in `browser.commit`, `browser.bookmarks` |
+| 3 | `chrome.history` | next | search |
 | 4 | `chrome.cookies` | after history | list without values, delete |
 
 Bookmarks come before history and cookies because they are the least sensitive of
-the three. Creating one is visible and easy to undo.
+the three. Creating one is visible and easy to undo. `bookmarks` is an optional Chrome
+permission too, so it is off until the person turns it on.
 
 ## 2. Approval for history and cookies
 

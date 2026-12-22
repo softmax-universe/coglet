@@ -51,6 +51,12 @@
           "$ref": "#/$defs/browser-downloads-result"
         },
         {
+          "$ref": "#/$defs/browser-bookmarks-args"
+        },
+        {
+          "$ref": "#/$defs/browser-bookmarks-result"
+        },
+        {
           "$ref": "#/$defs/browser-navigated"
         },
         {
@@ -123,6 +129,64 @@
         "completed",
         "stop",
         "snapshot"
+      ],
+      "type": "object"
+    },
+    "browser-bookmark": {
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "$ref": "#/$defs/browser-title"
+        },
+        "url": {
+          "$ref": "#/$defs/browser-url"
+        }
+      },
+      "required": [
+        "url",
+        "title"
+      ],
+      "type": "object"
+    },
+    "browser-bookmarks-args": {
+      "additionalProperties": false,
+      "properties": {
+        "query": {
+          "allOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "type": "object"
+    },
+    "browser-bookmarks-result": {
+      "additionalProperties": false,
+      "properties": {
+        "bookmarks": {
+          "items": {
+            "$ref": "#/$defs/browser-bookmark"
+          },
+          "maxItems": 50,
+          "minItems": 0,
+          "type": "array"
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "bookmarks",
+        "truncated"
       ],
       "type": "object"
     },
@@ -620,6 +684,35 @@
           "required": [
             "kind",
             "url"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "bookmark"
+            },
+            "title": {
+              "allOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "maxLength": 96,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "$ref": "#/$defs/browser-url"
+            }
+          },
+          "required": [
+            "kind",
+            "url",
+            "title"
           ],
           "type": "object"
         }

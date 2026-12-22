@@ -37,6 +37,50 @@ impl BrowserBatchResult {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
+pub struct BrowserBookmark {
+    pub url: BrowserBrowserUrl,
+    pub title: BrowserBrowserTitle,
+}
+impl BrowserBookmark {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser-bookmark", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser-bookmark", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserBookmarksArgs {
+    pub query: String,
+}
+impl BrowserBookmarksArgs {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser-bookmarks-args", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser-bookmarks-args", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserBookmarksResult {
+    pub bookmarks: Vec<BrowserBrowserBookmark>,
+    pub truncated: bool,
+}
+impl BrowserBookmarksResult {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser-bookmarks-result", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser-bookmarks-result", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
 pub struct BrowserCommit {
     pub tab_id: BrowserBrowserTabId,
     pub nav_seq: BrowserBrowserNavSeq,
@@ -551,6 +595,50 @@ impl BrowserBrowserBatchResult {
     }
     pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
         crate::decode_typed("browser::browser-batch-result", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserBrowserBookmark {
+    pub url: BrowserBrowserUrl,
+    pub title: BrowserBrowserTitle,
+}
+impl BrowserBrowserBookmark {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser::browser-bookmark", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser::browser-bookmark", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserBrowserBookmarksArgs {
+    pub query: String,
+}
+impl BrowserBrowserBookmarksArgs {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser::browser-bookmarks-args", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser::browser-bookmarks-args", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserBrowserBookmarksResult {
+    pub bookmarks: Vec<BrowserBrowserBookmark>,
+    pub truncated: bool,
+}
+impl BrowserBrowserBookmarksResult {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser::browser-bookmarks-result", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser::browser-bookmarks-result", raw)
     }
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -158,7 +158,8 @@ public final class BrowserSurfaceMailbox: @unchecked Sendable {
     /// Closed set of browser actions. There is deliberately no eval/script entry.
     public static let actionOperations: Set<String> = [
         "browser.open", "browser.snapshot", "browser.extract", "browser.batch", "browser.screenshot",
-        "browser.keep", "browser.close", "browser.commit", "browser.downloads"
+        "browser.keep", "browser.close", "browser.commit", "browser.downloads",
+        "browser.bookmarks"
     ]
 
     private enum Stage { case queued, running, done }

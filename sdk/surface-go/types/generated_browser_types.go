@@ -123,6 +123,138 @@ func DecodeBrowserBatchResult(raw []byte) (BrowserBatchResult, error) {
 	return asBrowserBatchResult(v)
 }
 
+// BrowserBookmark is CDDL rule 'browser-bookmark'. Optional fields are pointers; nil means absent.
+type BrowserBookmark struct {
+	Url   BrowserBrowserUrl
+	Title BrowserBrowserTitle
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserBookmark) ToValue() map[string]any {
+	m := make(map[string]any, 2)
+	m["url"] = v.Url
+	m["title"] = v.Title
+	return m
+}
+
+func asBrowserBookmark(x any) (BrowserBookmark, error) {
+	var out BrowserBookmark
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Url, err = asBrowserBrowserUrl(m["url"]); err != nil {
+		return out, err
+	}
+	if out.Title, err = asBrowserBrowserTitle(m["title"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v BrowserBookmark) ToCBOR() ([]byte, error) {
+	return schema.Encode("browser-bookmark", v)
+}
+
+// DecodeBrowserBookmark strictly decodes and validates a browser-bookmark item.
+func DecodeBrowserBookmark(raw []byte) (BrowserBookmark, error) {
+	var zero BrowserBookmark
+	v, err := schema.Decode("browser-bookmark", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asBrowserBookmark(v)
+}
+
+// BrowserBookmarksArgs is CDDL rule 'browser-bookmarks-args'. Optional fields are pointers; nil means absent.
+type BrowserBookmarksArgs struct {
+	Query string
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserBookmarksArgs) ToValue() map[string]any {
+	m := make(map[string]any, 1)
+	m["query"] = v.Query
+	return m
+}
+
+func asBrowserBookmarksArgs(x any) (BrowserBookmarksArgs, error) {
+	var out BrowserBookmarksArgs
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Query, err = codec.AsString(m["query"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v BrowserBookmarksArgs) ToCBOR() ([]byte, error) {
+	return schema.Encode("browser-bookmarks-args", v)
+}
+
+// DecodeBrowserBookmarksArgs strictly decodes and validates a browser-bookmarks-args item.
+func DecodeBrowserBookmarksArgs(raw []byte) (BrowserBookmarksArgs, error) {
+	var zero BrowserBookmarksArgs
+	v, err := schema.Decode("browser-bookmarks-args", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asBrowserBookmarksArgs(v)
+}
+
+// BrowserBookmarksResult is CDDL rule 'browser-bookmarks-result'. Optional fields are pointers; nil means absent.
+type BrowserBookmarksResult struct {
+	Bookmarks []BrowserBrowserBookmark
+	Truncated bool
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserBookmarksResult) ToValue() map[string]any {
+	m := make(map[string]any, 2)
+	m["bookmarks"] = v.Bookmarks
+	m["truncated"] = v.Truncated
+	return m
+}
+
+func asBrowserBookmarksResult(x any) (BrowserBookmarksResult, error) {
+	var out BrowserBookmarksResult
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Bookmarks, err = (func(x any) ([]BrowserBrowserBookmark, error) {
+		return codec.AsList(x, asBrowserBrowserBookmark)
+	})(m["bookmarks"]); err != nil {
+		return out, err
+	}
+	if out.Truncated, err = codec.AsBool(m["truncated"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v BrowserBookmarksResult) ToCBOR() ([]byte, error) {
+	return schema.Encode("browser-bookmarks-result", v)
+}
+
+// DecodeBrowserBookmarksResult strictly decodes and validates a browser-bookmarks-result item.
+func DecodeBrowserBookmarksResult(raw []byte) (BrowserBookmarksResult, error) {
+	var zero BrowserBookmarksResult
+	v, err := schema.Decode("browser-bookmarks-result", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asBrowserBookmarksResult(v)
+}
+
 // BrowserCommit is CDDL rule 'browser-commit'. Optional fields are pointers; nil means absent.
 type BrowserCommit struct {
 	TabId   BrowserBrowserTabId
@@ -1789,6 +1921,27 @@ type BrowserBrowserBatchResult = BrowserBatchResult
 
 func asBrowserBrowserBatchResult(x any) (BrowserBrowserBatchResult, error) {
 	return asBrowserBatchResult(x)
+}
+
+// BrowserBrowserBookmark is CDDL rule 'browser::browser-bookmark'; constraints are enforced by Encode/Decode.
+type BrowserBrowserBookmark = BrowserBookmark
+
+func asBrowserBrowserBookmark(x any) (BrowserBrowserBookmark, error) {
+	return asBrowserBookmark(x)
+}
+
+// BrowserBrowserBookmarksArgs is CDDL rule 'browser::browser-bookmarks-args'; constraints are enforced by Encode/Decode.
+type BrowserBrowserBookmarksArgs = BrowserBookmarksArgs
+
+func asBrowserBrowserBookmarksArgs(x any) (BrowserBrowserBookmarksArgs, error) {
+	return asBrowserBookmarksArgs(x)
+}
+
+// BrowserBrowserBookmarksResult is CDDL rule 'browser::browser-bookmarks-result'; constraints are enforced by Encode/Decode.
+type BrowserBrowserBookmarksResult = BrowserBookmarksResult
+
+func asBrowserBrowserBookmarksResult(x any) (BrowserBrowserBookmarksResult, error) {
+	return asBrowserBookmarksResult(x)
 }
 
 // BrowserBrowserCommit is CDDL rule 'browser::browser-commit'; constraints are enforced by Encode/Decode.

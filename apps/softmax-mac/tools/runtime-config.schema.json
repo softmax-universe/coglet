@@ -15,7 +15,7 @@
             "minItems": 2, "maxItems": 2,
             "allOf": [
               {"contains": {"properties": {"sha256": {"const": "c0ee1bb0d9c26c3ba75628ca62214f830ae68110dac4a1dd21869575eea16ea7"}}, "required": ["sha256"]}},
-              {"contains": {"properties": {"sha256": {"const": "20b60ed394b7973c8c8fd9a95577a4dbe9b2bbe8037db1daeaf9a8aece172631"}}, "required": ["sha256"]}}
+              {"contains": {"properties": {"sha256": {"const": "bcd21b5986fe97a15b548430358194a5890b18028e09da1bebb80eec477f885b"}}, "required": ["sha256"]}}
             ]
           },
           "setup": {

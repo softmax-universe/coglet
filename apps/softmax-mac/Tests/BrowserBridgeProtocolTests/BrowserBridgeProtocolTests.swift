@@ -116,11 +116,32 @@ final class BrowserBridgeProtocolTests: XCTestCase {
         XCTAssertThrowsError(try BrowserOperationPolicy.validateGuest(operation: "browser.downloads", args: obj(["tab_id": .int(1)])))
     }
 
+    func testBookmarkStepAndSearchHaveClosedBoundedFields() throws {
+        func commit(_ step: [String: BrowserJSON]) throws {
+            _ = try BrowserOperationPolicy.validateGuest(operation: "browser.commit", args: obj([
+                "tab_id": .int(1), "nav_seq": .int(2), "step": obj(step), "summary": .string("Save the page")]))
+        }
+        let good: [String: BrowserJSON] = ["kind": .string("bookmark"), "url": .string("https://example.com/a"), "title": .string("A")]
+        XCTAssertNoThrow(try commit(good))
+        for (key, value) in [("url", "javascript:alert(1)"), ("title", ""), ("title", String(repeating: "x", count: 97)), ("folder", "1")] {
+            var step = good; step[key] = .string(value)
+            XCTAssertThrowsError(try commit(step), key)
+        }
+        func search(_ args: [String: BrowserJSON]) throws {
+            _ = try BrowserOperationPolicy.validateGuest(operation: "browser.bookmarks", args: obj(args))
+        }
+        XCTAssertNoThrow(try search(["query": .string("report")]))
+        for args: [String: BrowserJSON] in [[:], ["query": .string("")], ["query": .string(String(repeating: "x", count: 129))],
+                                            ["query": .string("a"), "folder": .string("1")]] {
+            XCTAssertThrowsError(try search(args))
+        }
+    }
+
     func testBatchRefusesSensitiveKindsAndUnknownKindsAndTooManySteps() {
         func batch(_ steps: [BrowserJSON]) -> BrowserJSON {
             obj(["tab_id": .int(1), "nav_seq": .int(1), "steps": .array(steps)])
         }
-        for kind in ["submit", "accept_dialog", "upload", "download", "eval", "navigate"] {
+        for kind in ["submit", "accept_dialog", "upload", "download", "bookmark", "eval", "navigate"] {
             let step = obj(["kind": .string(kind), "ref": .string("e1"), "path": .string("/tmp/x")])
             XCTAssertThrowsError(try BrowserOperationPolicy.validateGuest(operation: "browser.batch", args: batch([step])), kind)
         }
@@ -745,6 +766,29 @@ final class BrowserBridgeProtocolTests: XCTestCase {
         } catch let error as BrowserBridgeError { XCTAssertEqual(error.code, "permission_denied") }
         XCTAssertEqual(transport.operations, [])
         XCTAssertEqual(requests.value.count, 0)
+    }
+
+    func testBookmarkNeedsAnAllowedOriginAndTheCardAndADeclineHasNoEffect() async throws {
+        let requests = LockedBox<[BrowserConsentRequest]>([])
+        let (adapter, transport) = await makeAdapter(consent: false, allowed: ["https://shop.example", "https://docs.example"],
+                                                     requests: requests) { request, ok in
+            guard request["operation"]?.stringValue == "browser.prepare_commit" else { return [] }
+            return [ok(obj(["origin": .string("https://docs.example"), "target": .string("bookmark \"Guide\": https://docs.example/guide"),
+                            "action": .string("bookmark"), "nonce": .string("nonce-0123456789abcdef"), "nav_seq": .int(3)]))]
+        }
+        for (url, operations) in [("https://other.example/a", []), ("https://shop.example/a", ["browser.prepare_commit"]),
+                                  ("https://docs.example/guide", ["browser.prepare_commit", "browser.prepare_commit"])] {
+            let args = obj(["tab_id": .int(7), "nav_seq": .int(3), "summary": .string("Save"),
+                            "step": obj(["kind": .string("bookmark"), "url": .string(url), "title": .string("Guide")])])
+            do {
+                _ = try await adapter.perform("browser.commit", args: args, cogletID: "c1")
+                XCTFail("bookmark accepted for \(url)")
+            } catch let error as BrowserBridgeError {
+                XCTAssertEqual(error.code, url.contains("shop") ? "conflict" : "permission_denied")
+            }
+            XCTAssertEqual(transport.operations, operations)
+        }
+        XCTAssertEqual(requests.value.map(\.origin), ["https://docs.example"])
     }
 
     func testApprovedDownloadShowsTheFileOriginAndAMismatchNeverReachesThePerson() async throws {
