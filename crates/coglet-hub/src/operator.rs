@@ -37,6 +37,38 @@ impl Request {
         }
         Ok(Self(value))
     }
+    /// ADR-0058 `local-3`, accepted only by the installed Work host socket.
+    /// [`Request::parse`], and so the hub daemon, refuses it.
+    #[cfg(all(
+        unix,
+        feature = "installed-work-host",
+        feature = "private-ownership-foundation"
+    ))]
+    pub(crate) fn parse_conversation(bytes: &[u8]) -> Result<Self> {
+        let value = envelope(bytes)?;
+        let p = &value["params"];
+        match value["op"].as_str() {
+            _ if value["version"] != "local-3" => return Err(Error::Invalid),
+            Some("conversation.send") => {
+                closed(p, &["kind", "payload"])?;
+                if !matches!(
+                    p["kind"].as_str(),
+                    Some("messaging.chat_message" | "messaging.chat_send")
+                ) || !p["payload"].is_object()
+                {
+                    return Err(Error::Invalid);
+                }
+            }
+            Some("conversation.reply.get") => {
+                closed(p, &["request_id"])?;
+                if !valid("correlation-id", &p["request_id"]) {
+                    return Err(Error::Invalid);
+                }
+            }
+            _ => return Err(Error::Invalid),
+        }
+        Ok(Self(value))
+    }
     /// True for the ADR-0047 read-only manage observation envelope.
     pub fn is_attach(&self) -> bool {
         self.0["version"] == "local-2"
