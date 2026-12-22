@@ -140,13 +140,30 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
      `wait_for` runs in that tab. The next batch in that tab stops with `error` when
      a file was refused.
   8. Chromium does not report which tab started a download, so rule 7 also refuses
-     the person's own download from a site a task tab has shown, in any tab, during
+     the person's own download from a site that a task tab, or a tab its page opened
+     even before the task, has shown. This applies in any tab, during
      the task and for 30 seconds after. Rule 7 does not recognise a page that hides
      its referrer and saves from a site no task tab has shown, unless a task tab or
      a tab its page opened navigated to the file. The same goes for a page that
      drives a tab which opened it, or a tab from before the extension's worker
      started, to such a site. Nor does it recognise a file that starts more than 30 seconds after the tab was released,
      while the extension restarts, or when saved tab ownership cannot be read.
+- **Bookmarks (`bookmark` step and `browser.bookmarks`):** Bookmarks tell what the
+  person keeps, so both are off until the person turns bookmarks on in the
+  extension. While off, they fail with `permission_denied`. The rules are:
+  1. Creating a bookmark is a `browser.commit` step with the same unconditional card.
+     The card shows the title and the bookmark's own origin. Its target shows the URL
+     without its query and fragment, and says when either was removed. The saved URL
+     keeps both.
+  2. The origin MUST be on the allowlist. The step carries only `url` and `title`.
+     The coglet cannot choose the folder, and the extension refuses titles with
+     control characters, invisible characters or characters that change the text
+     direction.
+  3. `browser.bookmarks` returns only bookmarks on allowed origins, without queries,
+     fragments, folders or dates. It matches the query against the title and the
+     returned URL only, so a search cannot probe text that was removed.
+     It needs no card.
+  4. No operation changes, moves or deletes a bookmark.
 - **Task tab groups:** Every agent-opened tab (`browser.open`) MUST be placed
   into a named Chromium tab group scoped to the coglet's task beside the user's
   active tab so the user can observe all agent work live. When a task ends, the
@@ -187,8 +204,9 @@ Sha256Hex   = str                    # ^[0-9a-f]{64}$
 | `browser.screenshot` | `browser.control` | action | `{tab_id: TabId, save_artifact: bool}` | Captures the visible tab viewport into the private frame blob cache (`{frame_id: FrameId, sha256: Sha256Hex, mime: "image/jpeg" \| "image/png", width_px: 1..8192, height_px: 1..8192, expires_ms: 0..300000}`; no raw pixels on CBOR wire). |
 | `browser.keep` | `browser.control` | action | `{tab_id: TabId, why: "result" \| "waiting"}` | Marks an owned tab to remain open after the coglet's turn ends. |
 | `browser.close` | `browser.control` | action | `{tab_id: TabId}` | Closes an owned tab (refuses to close non-owned user tabs with `permission_denied`). |
-| `browser.commit` | `browser.sensitive` | action | `{tab_id: TabId, nav_seq: NavSeq, step: BrowserSensitiveStep, summary: str(1..256)}` | Executes one sensitive final step (`BrowserStep` or `submit`, `accept_dialog`, `upload {ref, path: str(1..1024)}` confined to user-authorized paths, or `download {url: BrowserUrl}`). Unconditionally displays a native host-enforced confirmation card showing `summary`, resolved action, and origin before executing (no guest waiver). Outcome result: `{tab_id: TabId, nav_seq: NavSeq, url: BrowserUrl}`. |
+| `browser.commit` | `browser.sensitive` | action | `{tab_id: TabId, nav_seq: NavSeq, step: BrowserSensitiveStep, summary: str(1..256)}` | Executes one sensitive final step (`BrowserStep` or `submit`, `accept_dialog`, `upload {ref, path: str(1..1024)}` confined to user-authorized paths, `download {url: BrowserUrl}`, or `bookmark {url: BrowserUrl, title: str(1..96)}`). Unconditionally displays a native host-enforced confirmation card showing `summary`, resolved action, and origin before executing (no guest waiver). Outcome result: `{tab_id: TabId, nav_seq: NavSeq, url: BrowserUrl}`. |
 | `browser.downloads` | `browser.control` | action | `{}` → `{downloads: [0*32 {download_id: u64, url: BrowserUrl, filename: str(0..256), state: "in_progress" \| "complete" \| "interrupted", bytes_received: u64, total_bytes?: u64, needs_person: bool}]}` | Lists up to the 32 most recent downloads this task started through `browser.commit`. Omits entries whose origin is no longer allowed. |
+| `browser.bookmarks` | `browser.control` | action | `{query: str(1..128)}` → `{bookmarks: [0*50 {url: BrowserUrl, title: str(0..256)}], truncated: bool}` | Searches the person's bookmarks on allowed origins. `truncated` means more than 50 matched. |
 | `browser.navigated` | `browser.control` | event | `{tab_id: TabId, nav_seq: NavSeq, url: BrowserUrl}` | Emitted when a watched/waiting tab reaches a new URL (enables zero-polling resume after user sign-in or checkout). |
 | `browser.stopped` | `browser.control` | event | `{reason: "user_toolbar_stop" \| "extension_disconnected" \| "browser_closed"}` | Emitted when the user stops automation from the toolbar or the bridge disconnects. |
 

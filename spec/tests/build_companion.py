@@ -76,6 +76,7 @@ BINDINGS = {
             'browser.close': ('browser.control', 'action', 'browser-tab', 'browser-empty', []),
             'browser.commit': ('browser.sensitive', 'action', 'browser-commit', 'browser-commit-result', []),
             'browser.downloads': ('browser.control', 'action', 'browser-empty', 'browser-downloads-result', []),
+            'browser.bookmarks': ('browser.control', 'action', 'browser-bookmarks-args', 'browser-bookmarks-result', []),
             'browser.navigated': ('browser.control', 'event', 'browser-navigated', None, []),
             'browser.stopped': ('browser.control', 'event', 'browser-stopped', None, []),
         },
@@ -311,6 +312,14 @@ def fixtures(family, rules):
         over('browser-batch', setp(['steps'], [{'kind': 'download', 'url': 'https://example.com/a.pdf'}]), 'batch-no-download')
         over('browser-downloads-result', setp(['downloads'], [sample(rules, rules['browser-download-info'])] * 33), 'downloads-over')
         over('browser-download-info', setp(['path'], '/Users/person/Downloads/a.pdf'), 'download-no-local-path')
+        bookmark = {'kind': 'bookmark', 'url': 'https://example.com/a', 'title': 'A'}
+        ok('browser-commit', setp(['step'], bookmark), 'commit-bookmark')
+        over('browser-commit', setp(['step'], {**bookmark, 'title': 'x' * 97}), 'commit-bookmark-title-over')
+        over('browser-commit', setp(['step'], {**bookmark, 'folder': '1'}), 'commit-bookmark-no-folder')
+        over('browser-batch', setp(['steps'], [bookmark]), 'batch-no-bookmark')
+        over('browser-bookmarks-args', setp(['query'], ''), 'bookmarks-query-empty')
+        over('browser-bookmarks-args', setp(['query'], 'x' * 129), 'bookmarks-query-over')
+        over('browser-bookmarks-result', setp(['bookmarks'], [sample(rules, rules['browser-bookmark'])] * 51), 'bookmarks-over')
         over('browser-commit', setp(['confirm_mode'], 'preapproved'), 'commit-no-guest-waiver')
         over('browser-commit', setp(['confirm_mode'], 'person'), 'commit-no-confirm-mode')
         over('browser-open', setp(['url'], 'x' * 2049), 'open-url-over')

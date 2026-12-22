@@ -165,7 +165,8 @@ public enum BrowserOperationPolicy {
     /// is `unsupported` for a guest.
     public static let guestOperations: Set<String> = [
         "browser.tabs", "browser.open", "browser.snapshot", "browser.extract", "browser.batch",
-        "browser.screenshot", "browser.keep", "browser.close", "browser.commit", "browser.downloads"
+        "browser.screenshot", "browser.keep", "browser.close", "browser.commit", "browser.downloads",
+        "browser.bookmarks"
     ]
 
     /// Host-only operations the app may send; never reachable from guest args.
@@ -179,7 +180,7 @@ public enum BrowserOperationPolicy {
         "click", "hover", "check", "type", "select", "scroll", "press_key", "wait_for",
         "dismiss_banner", "click_at", "drag_at"
     ]
-    public static let sensitiveOnlyKinds: Set<String> = ["submit", "accept_dialog", "upload", "download"]
+    public static let sensitiveOnlyKinds: Set<String> = ["submit", "accept_dialog", "upload", "download", "bookmark"]
     public static let extractModes: Set<String> = ["article", "tables", "links"]
     public static let keepReasons: Set<String> = ["result", "waiting"]
 
@@ -196,6 +197,9 @@ public enum BrowserOperationPolicy {
         switch operation {
         case "browser.tabs", "browser.downloads":
             try closed(fields, required: [], optional: [])
+        case "browser.bookmarks":
+            try closed(fields, required: ["query"], optional: [])
+            _ = try text(fields["query"], min: 1, max: 128, name: "query")
         case "browser.open":
             try closed(fields, required: ["url"], optional: ["tab_id", "task_label"])
             try url(fields["url"])
@@ -295,6 +299,11 @@ public enum BrowserOperationPolicy {
             guard sensitive else { throw BrowserBridgeError.permissionDenied("sensitive step is not allowed in a batch") }
             try closed(fields, required: ["kind", "url"], optional: [])
             try url(fields["url"])
+        case "bookmark":
+            guard sensitive else { throw BrowserBridgeError.permissionDenied("sensitive step is not allowed in a batch") }
+            try closed(fields, required: ["kind", "url", "title"], optional: [])
+            try url(fields["url"])
+            _ = try text(fields["title"], min: 1, max: 96, name: "title")
         default:
             throw BrowserBridgeError.invalidArgument("unknown step kind")
         }

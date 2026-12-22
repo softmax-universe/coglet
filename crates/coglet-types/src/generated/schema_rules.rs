@@ -142,7 +142,7 @@ pub(crate) const SCHEMA_RULES: &[(&str, &str)] = &[
     ),
     (
         "browser",
-        "{\"items\":[{\"name\":\"browser::browser-empty\",\"op\":\"ref\"},{\"name\":\"browser::browser-tabs-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-open\",\"op\":\"ref\"},{\"name\":\"browser::browser-snapshot-args\",\"op\":\"ref\"},{\"name\":\"browser::browser-snapshot-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-extract-args\",\"op\":\"ref\"},{\"name\":\"browser::browser-extract-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-batch\",\"op\":\"ref\"},{\"name\":\"browser::browser-batch-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-screenshot\",\"op\":\"ref\"},{\"name\":\"browser::browser-screenshot-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-keep\",\"op\":\"ref\"},{\"name\":\"browser::browser-tab\",\"op\":\"ref\"},{\"name\":\"browser::browser-commit\",\"op\":\"ref\"},{\"name\":\"browser::browser-commit-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-downloads-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-navigated\",\"op\":\"ref\"},{\"name\":\"browser::browser-stopped\",\"op\":\"ref\"}],\"op\":\"union\"}",
+        "{\"items\":[{\"name\":\"browser::browser-empty\",\"op\":\"ref\"},{\"name\":\"browser::browser-tabs-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-open\",\"op\":\"ref\"},{\"name\":\"browser::browser-snapshot-args\",\"op\":\"ref\"},{\"name\":\"browser::browser-snapshot-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-extract-args\",\"op\":\"ref\"},{\"name\":\"browser::browser-extract-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-batch\",\"op\":\"ref\"},{\"name\":\"browser::browser-batch-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-screenshot\",\"op\":\"ref\"},{\"name\":\"browser::browser-screenshot-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-keep\",\"op\":\"ref\"},{\"name\":\"browser::browser-tab\",\"op\":\"ref\"},{\"name\":\"browser::browser-commit\",\"op\":\"ref\"},{\"name\":\"browser::browser-commit-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-downloads-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-bookmarks-args\",\"op\":\"ref\"},{\"name\":\"browser::browser-bookmarks-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-navigated\",\"op\":\"ref\"},{\"name\":\"browser::browser-stopped\",\"op\":\"ref\"}],\"op\":\"union\"}",
     ),
     (
         "browser-batch",
@@ -151,6 +151,18 @@ pub(crate) const SCHEMA_RULES: &[(&str, &str)] = &[
     (
         "browser-batch-result",
         "{\"fields\":[{\"name\":\"tab_id\",\"optional\":false,\"type\":{\"name\":\"browser::browser-tab-id\",\"op\":\"ref\"}},{\"name\":\"nav_seq\",\"optional\":false,\"type\":{\"name\":\"browser::browser-nav-seq\",\"op\":\"ref\"}},{\"name\":\"completed\",\"optional\":false,\"type\":{\"max\":20,\"min\":0,\"op\":\"range\"}},{\"name\":\"stop\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"done\"},{\"op\":\"literal\",\"value\":\"error\"},{\"op\":\"literal\",\"value\":\"dialog\"},{\"op\":\"literal\",\"value\":\"navigated\"}],\"op\":\"union\"}},{\"name\":\"snapshot\",\"optional\":false,\"type\":{\"name\":\"browser::browser-snapshot-result\",\"op\":\"ref\"}}],\"op\":\"record\"}",
+    ),
+    (
+        "browser-bookmark",
+        "{\"fields\":[{\"name\":\"url\",\"optional\":false,\"type\":{\"name\":\"browser::browser-url\",\"op\":\"ref\"}},{\"name\":\"title\",\"optional\":false,\"type\":{\"name\":\"browser::browser-title\",\"op\":\"ref\"}}],\"op\":\"record\"}",
+    ),
+    (
+        "browser-bookmarks-args",
+        "{\"fields\":[{\"name\":\"query\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":128,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}}],\"op\":\"record\"}",
+    ),
+    (
+        "browser-bookmarks-result",
+        "{\"fields\":[{\"name\":\"bookmarks\",\"optional\":false,\"type\":{\"item\":{\"name\":\"browser::browser-bookmark\",\"op\":\"ref\"},\"max\":50,\"min\":0,\"op\":\"array\"}},{\"name\":\"truncated\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}}],\"op\":\"record\"}",
     ),
     (
         "browser-commit",
@@ -215,7 +227,7 @@ pub(crate) const SCHEMA_RULES: &[(&str, &str)] = &[
     ),
     (
         "browser-sensitive-step",
-        "{\"items\":[{\"name\":\"browser::browser-step\",\"op\":\"ref\"},{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"submit\"}},{\"name\":\"ref\",\"optional\":false,\"type\":{\"name\":\"browser::browser-ref\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"accept_dialog\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"upload\"}},{\"name\":\"ref\",\"optional\":false,\"type\":{\"name\":\"browser::browser-ref\",\"op\":\"ref\"}},{\"name\":\"path\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":1024,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"download\"}},{\"name\":\"url\",\"optional\":false,\"type\":{\"name\":\"browser::browser-url\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"}",
+        "{\"items\":[{\"name\":\"browser::browser-step\",\"op\":\"ref\"},{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"submit\"}},{\"name\":\"ref\",\"optional\":false,\"type\":{\"name\":\"browser::browser-ref\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"accept_dialog\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"upload\"}},{\"name\":\"ref\",\"optional\":false,\"type\":{\"name\":\"browser::browser-ref\",\"op\":\"ref\"}},{\"name\":\"path\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":1024,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"download\"}},{\"name\":\"url\",\"optional\":false,\"type\":{\"name\":\"browser::browser-url\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"bookmark\"}},{\"name\":\"url\",\"optional\":false,\"type\":{\"name\":\"browser::browser-url\",\"op\":\"ref\"}},{\"name\":\"title\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":96,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}}],\"op\":\"record\"}],\"op\":\"union\"}",
     ),
     (
         "browser-snapshot-args",
@@ -259,7 +271,7 @@ pub(crate) const SCHEMA_RULES: &[(&str, &str)] = &[
     ),
     (
         "browser::browser",
-        "{\"items\":[{\"name\":\"browser::browser-empty\",\"op\":\"ref\"},{\"name\":\"browser::browser-tabs-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-open\",\"op\":\"ref\"},{\"name\":\"browser::browser-snapshot-args\",\"op\":\"ref\"},{\"name\":\"browser::browser-snapshot-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-extract-args\",\"op\":\"ref\"},{\"name\":\"browser::browser-extract-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-batch\",\"op\":\"ref\"},{\"name\":\"browser::browser-batch-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-screenshot\",\"op\":\"ref\"},{\"name\":\"browser::browser-screenshot-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-keep\",\"op\":\"ref\"},{\"name\":\"browser::browser-tab\",\"op\":\"ref\"},{\"name\":\"browser::browser-commit\",\"op\":\"ref\"},{\"name\":\"browser::browser-commit-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-downloads-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-navigated\",\"op\":\"ref\"},{\"name\":\"browser::browser-stopped\",\"op\":\"ref\"}],\"op\":\"union\"}",
+        "{\"items\":[{\"name\":\"browser::browser-empty\",\"op\":\"ref\"},{\"name\":\"browser::browser-tabs-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-open\",\"op\":\"ref\"},{\"name\":\"browser::browser-snapshot-args\",\"op\":\"ref\"},{\"name\":\"browser::browser-snapshot-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-extract-args\",\"op\":\"ref\"},{\"name\":\"browser::browser-extract-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-batch\",\"op\":\"ref\"},{\"name\":\"browser::browser-batch-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-screenshot\",\"op\":\"ref\"},{\"name\":\"browser::browser-screenshot-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-keep\",\"op\":\"ref\"},{\"name\":\"browser::browser-tab\",\"op\":\"ref\"},{\"name\":\"browser::browser-commit\",\"op\":\"ref\"},{\"name\":\"browser::browser-commit-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-downloads-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-bookmarks-args\",\"op\":\"ref\"},{\"name\":\"browser::browser-bookmarks-result\",\"op\":\"ref\"},{\"name\":\"browser::browser-navigated\",\"op\":\"ref\"},{\"name\":\"browser::browser-stopped\",\"op\":\"ref\"}],\"op\":\"union\"}",
     ),
     (
         "browser::browser-batch",
@@ -268,6 +280,18 @@ pub(crate) const SCHEMA_RULES: &[(&str, &str)] = &[
     (
         "browser::browser-batch-result",
         "{\"fields\":[{\"name\":\"tab_id\",\"optional\":false,\"type\":{\"name\":\"browser::browser-tab-id\",\"op\":\"ref\"}},{\"name\":\"nav_seq\",\"optional\":false,\"type\":{\"name\":\"browser::browser-nav-seq\",\"op\":\"ref\"}},{\"name\":\"completed\",\"optional\":false,\"type\":{\"max\":20,\"min\":0,\"op\":\"range\"}},{\"name\":\"stop\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"done\"},{\"op\":\"literal\",\"value\":\"error\"},{\"op\":\"literal\",\"value\":\"dialog\"},{\"op\":\"literal\",\"value\":\"navigated\"}],\"op\":\"union\"}},{\"name\":\"snapshot\",\"optional\":false,\"type\":{\"name\":\"browser::browser-snapshot-result\",\"op\":\"ref\"}}],\"op\":\"record\"}",
+    ),
+    (
+        "browser::browser-bookmark",
+        "{\"fields\":[{\"name\":\"url\",\"optional\":false,\"type\":{\"name\":\"browser::browser-url\",\"op\":\"ref\"}},{\"name\":\"title\",\"optional\":false,\"type\":{\"name\":\"browser::browser-title\",\"op\":\"ref\"}}],\"op\":\"record\"}",
+    ),
+    (
+        "browser::browser-bookmarks-args",
+        "{\"fields\":[{\"name\":\"query\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":128,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}}],\"op\":\"record\"}",
+    ),
+    (
+        "browser::browser-bookmarks-result",
+        "{\"fields\":[{\"name\":\"bookmarks\",\"optional\":false,\"type\":{\"item\":{\"name\":\"browser::browser-bookmark\",\"op\":\"ref\"},\"max\":50,\"min\":0,\"op\":\"array\"}},{\"name\":\"truncated\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}}],\"op\":\"record\"}",
     ),
     (
         "browser::browser-commit",
@@ -335,7 +359,7 @@ pub(crate) const SCHEMA_RULES: &[(&str, &str)] = &[
     ),
     (
         "browser::browser-sensitive-step",
-        "{\"items\":[{\"name\":\"browser::browser-step\",\"op\":\"ref\"},{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"submit\"}},{\"name\":\"ref\",\"optional\":false,\"type\":{\"name\":\"browser::browser-ref\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"accept_dialog\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"upload\"}},{\"name\":\"ref\",\"optional\":false,\"type\":{\"name\":\"browser::browser-ref\",\"op\":\"ref\"}},{\"name\":\"path\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":1024,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"download\"}},{\"name\":\"url\",\"optional\":false,\"type\":{\"name\":\"browser::browser-url\",\"op\":\"ref\"}}],\"op\":\"record\"}],\"op\":\"union\"}",
+        "{\"items\":[{\"name\":\"browser::browser-step\",\"op\":\"ref\"},{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"submit\"}},{\"name\":\"ref\",\"optional\":false,\"type\":{\"name\":\"browser::browser-ref\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"accept_dialog\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"upload\"}},{\"name\":\"ref\",\"optional\":false,\"type\":{\"name\":\"browser::browser-ref\",\"op\":\"ref\"}},{\"name\":\"path\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":1024,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"download\"}},{\"name\":\"url\",\"optional\":false,\"type\":{\"name\":\"browser::browser-url\",\"op\":\"ref\"}}],\"op\":\"record\"},{\"fields\":[{\"name\":\"kind\",\"optional\":false,\"type\":{\"op\":\"literal\",\"value\":\"bookmark\"}},{\"name\":\"url\",\"optional\":false,\"type\":{\"name\":\"browser::browser-url\",\"op\":\"ref\"}},{\"name\":\"title\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":96,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}}],\"op\":\"record\"}],\"op\":\"union\"}",
     ),
     (
         "browser::browser-snapshot-args",

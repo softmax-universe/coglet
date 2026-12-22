@@ -2,7 +2,7 @@
 ; catalog (apps/softmax-mac/Resources/Catalogs/browser.catalog.v1.json). Self-contained
 ; closed subset: no imports, floats, byte strings, open maps or unbounded arrays.
 ; Generated artifacts: spec/tests/build_companion.py. NOT part of frozen spec-v0.
-browser = browser-empty / browser-tabs-result / browser-open / browser-snapshot-args / browser-snapshot-result / browser-extract-args / browser-extract-result / browser-batch / browser-batch-result / browser-screenshot / browser-screenshot-result / browser-keep / browser-tab / browser-commit / browser-commit-result / browser-downloads-result / browser-navigated / browser-stopped
+browser = browser-empty / browser-tabs-result / browser-open / browser-snapshot-args / browser-snapshot-result / browser-extract-args / browser-extract-result / browser-batch / browser-batch-result / browser-screenshot / browser-screenshot-result / browser-keep / browser-tab / browser-commit / browser-commit-result / browser-downloads-result / browser-bookmarks-args / browser-bookmarks-result / browser-navigated / browser-stopped
 browser-empty = {}
 browser-tab-id = 0..18446744073709551615
 browser-nav-seq = 0..18446744073709551615
@@ -27,12 +27,16 @@ browser-screenshot = {tab_id: browser-tab-id, save_artifact: bool}
 browser-screenshot-result = {frame_id: tstr .regexp "^[0-9a-f]{32}$", sha256: tstr .regexp "^[0-9a-f]{64}$", mime: "image/jpeg" / "image/png", width_px: 1..8192, height_px: 1..8192, expires_ms: 0..300000}
 browser-keep = {tab_id: browser-tab-id, why: "result" / "waiting"}
 browser-tab = {tab_id: browser-tab-id}
-browser-sensitive-step = browser-step / {kind: "submit", ref: browser-ref} / {kind: "accept_dialog"} / {kind: "upload", ref: browser-ref, path: tstr .size (1..1024)} / {kind: "download", url: browser-url}
+browser-sensitive-step = browser-step / {kind: "submit", ref: browser-ref} / {kind: "accept_dialog"} / {kind: "upload", ref: browser-ref, path: tstr .size (1..1024)} / {kind: "download", url: browser-url} / {kind: "bookmark", url: browser-url, title: tstr .size (1..96)}
 ; Every invocation requires native person consent; no guest waiver exists.
 browser-commit = {tab_id: browser-tab-id, nav_seq: browser-nav-seq, step: browser-sensitive-step, summary: tstr .size (1..256)}
 browser-commit-result = {tab_id: browser-tab-id, nav_seq: browser-nav-seq, url: browser-url}
 ; Files this task downloaded through browser.commit. Base names only, never a local path.
 browser-download-info = {download_id: 0..18446744073709551615, url: browser-url, filename: tstr .size (0..256), state: "in_progress" / "complete" / "interrupted", bytes_received: 0..18446744073709551615, ? total_bytes: 0..18446744073709551615, needs_person: bool}
 browser-downloads-result = {downloads: [0*32 browser-download-info]}
+; Bookmarks on allowed origins only. Queries and fragments are stripped from every address.
+browser-bookmarks-args = {query: tstr .size (1..128)}
+browser-bookmark = {url: browser-url, title: browser-title}
+browser-bookmarks-result = {bookmarks: [0*50 browser-bookmark], truncated: bool}
 browser-navigated = {tab_id: browser-tab-id, nav_seq: browser-nav-seq, url: browser-url}
 browser-stopped = {reason: "user_toolbar_stop" / "extension_disconnected" / "browser_closed"}
