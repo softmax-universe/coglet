@@ -72,11 +72,129 @@ final class BrowserBridgeProtocolTests: XCTestCase {
         let sentinel = Data("untouched preview sentinel".utf8)
         try sentinel.write(to: manifest)
         inherited.disable(.chrome)
-        inherited.resumeIfEnabled()
+        inherited.pairOrResume()
         XCTAssertEqual(try Data(contentsOf: manifest), sentinel)
         XCTAssertEqual(store.enabledBrowsers, [.chrome])
         XCTAssertFalse(FileManager.default.fileExists(atPath: run.url.path))
         inherited.shutdown(); service.shutdown()
+        // Nor may a preview pair by itself.
+        defaults.removeObject(forKey: "browser.enabled")
+        let fresh = BrowserBridgeService(store: store, trust: fixtureTrust, verifier: FakeVerifier(),
+            runDirectory: run, permitsConnections: false, manifestInstaller: installer, isInstalled: { _ in true })
+        fresh.pairOrResume()
+        XCTAssertTrue(fresh.enabled.isEmpty)
+        XCTAssertFalse(store.hasBrowserChoice)
+        XCTAssertEqual(try Data(contentsOf: manifest), sentinel)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: run.url.path))
+        fresh.shutdown()
+    }
+
+    /// Launching the app is enough to accept the extension: no switch, no link. Allowed sites
+    /// stay empty, and turning the browser off lasts across launches.
+    @MainActor
+    func testPairsAnInstalledBrowserByItselfUntilThePersonTurnsItOff() throws {
+        let directory = try tempDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let name = "browser-pair-test-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = BrowserPolicyStore(defaults: defaults)
+        let run = BrowserRunDirectory(url: directory.appendingPathComponent("r", isDirectory: true))
+        let entry = try XCTUnwrap(fixtureTrust.entry(for: .chrome))
+        func launch(app: String = "A", team: String? = "ABCDE12345", installed: Bool = true) -> BrowserBridgeService {
+            let service = BrowserBridgeService(store: store, trust: fixtureTrust, verifier: FakeVerifier(team: team),
+                runDirectory: run, manifestInstaller: BrowserManifestInstaller(applicationSupport: directory,
+                    hostExecutable: directory.appendingPathComponent("\(app)/SoftmaxBrowserHost")),
+                isInstalled: { _ in installed })
+            service.pairOrResume()
+            return service
+        }
+        let manifest = BrowserManifestInstaller(applicationSupport: directory, hostExecutable: directory).manifestURL(for: entry)
+        func manifestPath() throws -> String? {
+            try BrowserJSON.parse(Data(contentsOf: manifest), maxBytes: 4096)["path"]?.stringValue
+        }
+
+        // Unsigned, or no browser to pair with: nothing is written, and a later launch may still pair.
+        for service in [launch(team: nil), launch(installed: false)] {
+            XCTAssertTrue(service.enabled.isEmpty)
+            XCTAssertNil(service.message)
+            service.shutdown()
+        }
+        // A switch that failed to turn on is not a choice to keep it off.
+        let unsigned = launch(team: nil)
+        unsigned.enable(.chrome)
+        XCTAssertNotNil(unsigned.message)
+        XCTAssertTrue(unsigned.enabled.isEmpty)
+        unsigned.shutdown()
+        XCTAssertFalse(store.hasBrowserChoice)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: manifest.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: run.url.path))
+
+        let paired = launch()
+        XCTAssertEqual(paired.enabled, [.chrome], "the unpinned browser must stay off")
+        XCTAssertEqual(paired.setupState(.chrome), .waitingForExtension)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: run.socketURL.path))
+        XCTAssertEqual(store.allowedOrigins, [])
+        XCTAssertEqual(try manifestPath(), directory.appendingPathComponent("A/SoftmaxBrowserHost").path)
+        paired.shutdown()
+
+        let moved = launch(app: "B")
+        XCTAssertEqual(try manifestPath(), directory.appendingPathComponent("B/SoftmaxBrowserHost").path)
+        moved.disable(.chrome)
+        moved.pairOrResume() // becoming active again must not undo it
+        XCTAssertTrue(moved.enabled.isEmpty)
+        moved.shutdown()
+
+        let relaunched = launch()
+        XCTAssertTrue(relaunched.enabled.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: manifest.path))
+        relaunched.enable(.chrome)
+        XCTAssertEqual(relaunched.enabled, [.chrome])
+        relaunched.shutdown()
+    }
+
+    func testSetupLinkOnlyNamesAKnownBrowser() throws {
+        XCTAssertEqual(BrowserSetupLink.kind(try XCTUnwrap(URL(string: "softmax://connect/chrome"))), .chrome)
+        for text in ["softmax://connect", "softmax://connect/", "softmax://connect/firefox", "softmax://connect/chrome/x",
+                     "softmax://connect/chrome?allow=https://example.com", "softmax://connect/chrome#x",
+                     "softmax://settings/chrome", "https://connect/chrome"] {
+            XCTAssertNil(BrowserSetupLink.kind(try XCTUnwrap(URL(string: text))), text)
+        }
+    }
+
+    /// Turn Chrome on, let the extension's host connect, turn it off: what Settings shows at
+    /// each step, and the one message that tells the extension it is connected.
+    @MainActor
+    func testSetupStateFollowsOptInConnectionAndOptOut() async throws {
+        let directory = try tempDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let name = "browser-setup-test-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let installer = BrowserManifestInstaller(applicationSupport: directory,
+            hostExecutable: directory.appendingPathComponent("SoftmaxBrowserHost"))
+        let run = BrowserRunDirectory(url: directory.appendingPathComponent("r", isDirectory: true))
+        let service = BrowserBridgeService(store: BrowserPolicyStore(defaults: defaults), trust: fixtureTrust,
+            verifier: FakeVerifier(), runDirectory: run, manifestInstaller: installer)
+        defer { service.shutdown() }
+        XCTAssertEqual(service.setupState(.chrome), .off)
+        service.enable(.chrome)
+        XCTAssertEqual(service.setupState(.chrome), .waitingForExtension)
+        XCTAssertEqual(service.setupState(.brave), .off)
+
+        let origin = try XCTUnwrap(fixtureTrust.entry(for: .chrome)?.extensionOrigin)
+        let first = try await Task.detached {
+            let connection = try BrowserSocketClient.connect(runDirectory: run,
+                hello: { BrowserHello(token: $0, browser: .chrome, extensionOrigin: origin) }, verifier: FakeVerifier())
+            return (connection, try connection.receive(maxBytes: BrowserLimits.maxToBrowserMessageBytes))
+        }.value
+        defer { first.0.close() }
+        let probe = try BrowserJSON.parse(try XCTUnwrap(first.1), maxBytes: BrowserLimits.maxToBrowserMessageBytes)
+        XCTAssertEqual(probe["operation"]?.stringValue, "browser.tabs")
+        XCTAssertEqual(service.setupState(.chrome), .connected)
+
+        service.disable(.chrome)
+        XCTAssertEqual(service.setupState(.chrome), .off)
     }
 
     // MARK: Operation allowlist / schema

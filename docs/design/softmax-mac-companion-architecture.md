@@ -166,7 +166,8 @@ Target locations (backed by `browser.catalog.v1.json`):
   code-signing verification).
   Installs each browser's Native Messaging manifest under
   `~/Library/Application Support/<Browser>/NativeMessagingHosts/com.softmax.browser.json`
-  ONLY after explicit user opt-in in Settings › Connected Apps, pinning ONLY
+  ONLY while that browser is paired (automatic for an installed, pinned browser
+  unless turned off in Settings › Connected Apps; ADR-0056), pinning ONLY
   that browser's exact store extension ID in `allowed_origins` (Chrome Web Store
   ID for Chrome/Arc/Brave/Vivaldi; Edge Add-ons ID for Edge; zero wildcards or
   dev IDs in release builds) and verifying parent-browser signing identity.

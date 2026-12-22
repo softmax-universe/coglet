@@ -72,7 +72,9 @@ private struct PaletteSearchRegistration: ViewModifier {
                 route: "commands", role: "text_field", label: "Search commands and settings", verbs: ["type_text"],
                 value: { .map([.init("kind", .text("text")), .init("value", .text(query))]) },
                 focus: { NativeControlFocus.clearOtherWindows(); focus(); return true },
-                focused: { NativeControlFocus.isFocused("command_palette.search") },
+                focused: {
+                    NativeControlFocus.isTextFocus(focused(), in: NativeControlFocus.keyWindow(identified: "softmax.command_palette"))
+                },
                 failure: model.appControlFailure, invoke: { args in
                     guard case .map(let fields) = args,
                           let value = fields.first(where: { $0.key == "value" }), case .text(let text) = value.value else {

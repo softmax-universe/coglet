@@ -397,7 +397,8 @@ digest-pinned AppleScript templates and supervised GUI steps remain available.
   scroll-following), and Chrome Native Messaging (explicit extension install
   with per-browser pinned extension IDs over `0600` UDS). Each permission is
   requested only on explicit user opt-in for that capability, never bundled as a
-  mandatory first-run gate.
+  mandatory first-run gate. (ADR-0056 changes this for pairing with the browser
+  extension only: installing the extension is the opt-in.)
 - **Operations:** Bundling `cogletd`, `SoftmaxOverlayWorker`,
   `SoftmaxBrowserHost`, and `SoftmaxMCPHost` requires nested Developer ID code
   signing (helpers signed before outer app, with `allow-jit` restricted strictly

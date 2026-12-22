@@ -81,10 +81,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var wireProof: AppSurfaceWireProof?
     #endif
 
+    private var didLaunch = false
+    private var openConnectionsAfterLaunch = false
+
     func applicationDidFinishLaunching(_ notification: Notification) {
+        defer {
+            didLaunch = true
+            if openConnectionsAfterLaunch { revealConnections() }
+        }
         installAppSurface()
         installBrowserSurface()
-        model.startBrowserBridgeIfEnabled()
+        model.pairOrResumeBrowsers()
         #if SOFTMAX_TEST_HOST
         startCatalogProbe()
         #endif
@@ -216,6 +223,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationDidBecomeActive(_ notification: Notification) {
         guard !model.runtime.isTerminating, !model.headlessRoomHost else { return }
         model.refreshPermissions()
+        model.pairOrResumeBrowsers() // a browser may have been installed since launch
         model.realtimeVoice?.activity()
         if !model.testing && model.machine.state != .onboarding && model.permissions.canUseGlobalPushToTalk {
             model.ptt.start()
@@ -282,6 +290,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if !model.testing && !model.headlessRoomHost && !flag { summonCoglet() }
         return true
+    }
+
+    /// The extension's setup page links here. It only reveals the switch.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard !model.headlessRoomHost, urls.contains(where: { BrowserSetupLink.kind($0) != nil }) else { return }
+        // On a cold launch AppKit can deliver the link before the app is configured.
+        if didLaunch { revealConnections() } else { openConnectionsAfterLaunch = true }
+    }
+    private func revealConnections() {
+        NSApp.activate(ignoringOtherApps: true)
+        showSettings(tab: .connections)
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }

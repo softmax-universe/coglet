@@ -26,15 +26,18 @@ public struct BrowserTrustEntry: Sendable, Equatable {
     public let extensionID: String?
     /// Path under `~/Library/Application Support` holding `NativeMessagingHosts`.
     public let supportDirectory: String
+    /// Set only once the store page is live; a draft item's page is a 404.
+    public let storePage: URL?
 
     public init(kind: BrowserKind, displayName: String, bundleID: String, teamID: String?,
-                extensionID: String?, supportDirectory: String) {
+                extensionID: String?, supportDirectory: String, storePage: URL? = nil) {
         self.kind = kind
         self.displayName = displayName
         self.bundleID = bundleID
         self.teamID = teamID
         self.extensionID = extensionID
         self.supportDirectory = supportDirectory
+        self.storePage = storePage
     }
 
     public var extensionOrigin: String? {

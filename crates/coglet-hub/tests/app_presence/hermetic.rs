@@ -66,7 +66,7 @@ fn endpoint_defaults_and_host_only_policy() {
 
 // A small HTTP fixture, not a provider SDK mock: consume and inspect the real
 // requests made by the serve subprocess. Every accept/read is deadline-bounded.
-async fn request(listener: &TcpListener, path: &str) -> (tokio::net::TcpStream, Value) {
+pub(super) async fn request(listener: &TcpListener, path: &str) -> (tokio::net::TcpStream, Value) {
     timeout(Duration::from_secs(15), async {
         let (mut stream, _) = listener.accept().await.unwrap();
         let mut raw = Vec::new();
@@ -102,7 +102,7 @@ async fn request(listener: &TcpListener, path: &str) -> (tokio::net::TcpStream, 
     .await
     .unwrap()
 }
-async fn response(mut stream: tokio::net::TcpStream, content_type: &str, body: &[u8]) {
+pub(super) async fn response(mut stream: tokio::net::TcpStream, content_type: &str, body: &[u8]) {
     stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).as_bytes()).await.unwrap();
     stream.write_all(body).await.unwrap();
     stream.shutdown().await.unwrap();

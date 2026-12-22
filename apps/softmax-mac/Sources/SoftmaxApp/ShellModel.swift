@@ -85,6 +85,10 @@ final class ShellModel: ObservableObject {
         return RuntimeHost()
     }()
     lazy var faceHost = FaceHost(shell: self)
+    lazy var browserTurnTools = BrowserTurnTools(
+        adapter: { [unowned self] in browserService.adapter },
+        currentTurn: { [unowned self] in faceHost.hubConversation.turn }
+    )
     let recognizer = LocalSpeechInput()
     var realtimeVoice: AppRealtimeVoice?
     let foregroundObserver = ForegroundAppObserver()
@@ -522,7 +526,7 @@ final class ShellModel: ObservableObject {
         overlayVisible = false
     }
     // Browser bridge (S4a): constructed lazily; the private socket/token exist only after the
-    // person opts a browser in under Settings > Connected Apps (or already had at launch).
+    // app pairs with an installed browser, or the person turns one on in Settings.
     private var browserServiceStorage: BrowserBridgeService?
     var browserService: BrowserBridgeService {
         if let existing = browserServiceStorage { return existing }
@@ -545,7 +549,7 @@ final class ShellModel: ObservableObject {
     /// Non-initializing read-only browser bridge state for Observability Console.
     var browserBridgeActive: Bool { browserServiceStorage != nil }
     var browserBridgeStatusLabel: String { browserServiceStorage != nil ? "initialized" : "idle" }
-    func startBrowserBridgeIfEnabled() { if !testing && !headlessRoomHost { browserService.resumeIfEnabled() } }
+    func pairOrResumeBrowsers() { if !testing && !headlessRoomHost { browserService.pairOrResume() } }
     /// Runtime Kill / app Kill: cancels every in-flight browser action and revokes consent state.
     func killBrowserIfInitialized() { browserServiceStorage?.kill() }
     func shutdownBrowserIfInitialized() { browserServiceStorage?.shutdown() }

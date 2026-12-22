@@ -362,11 +362,11 @@ The automated fake-keychain tests prove selection/pinning and nested-signing ord
 `BrowserHost/Sources/SoftmaxBrowserKit` (framing, trust, private socket, host relay) is compiled into the
 app and into `Contents/Helpers/SoftmaxBrowserHost`, the native messaging helper Chromium spawns.
 `Sources/SoftmaxApp/Browser` holds the adapter (`BrowserBridgeAdapter`), unconditional native consent
-(`NativeBrowserConsentPresenter`), the opt-in manifest installer and the Connected Apps section in Settings › Connections & Advanced.
+(`NativeBrowserConsentPresenter`), the manifest installer and the Connected Apps section in Settings › Connections & Advanced.
 The normative contract is `spec/capabilities/browser-mcp-macos.md` section 1.
 
 - Transport: 0600 Unix socket plus 0600 per-session token in the 0700
-  `~/Library/Application Support/Softmax/run/`. No TCP. The app listens only while a browser is opted in.
+  `~/Library/Application Support/Softmax/run/`. No TCP. The app listens only while a browser is paired.
   The helper verifies the app's code signature (same Team ID, identifier `com.softmax.app`) before sending
   the token; the app verifies the peer UID and the helper's running code signature (identifier
   `com.softmax.browser-host`, same Team ID, audit token). The helper verifies its Chromium parent and
@@ -378,6 +378,13 @@ The normative contract is `spec/capabilities/browser-mcp-macos.md` section 1.
   private `browser.prepare_commit`, then the native consent card (default button is Cancel), then
   `browser.commit` carrying the extension-issued nonce. Kill cancels in-flight requests, dismisses the
   card, purges screenshot frames, tells the extension and emits `browser.stopped`.
+- Setup: at launch, and when it becomes active, a team-signed app pairs with Google Chrome by itself if
+  Chrome is installed and the person has never turned it off (ADR-0056). That installs the native host
+  manifest, and Settings shows "Waiting for the Softmax extension" until it connects. Allowed sites stay
+  empty. Unsigned builds never pair. The extension's setup page links to `softmax://connect/chrome`, which only
+  opens this settings section and never turns a browser on. After each connection the app sends one fixed
+  `browser.tabs` read, so the extension can show that it is connected. `BrowserTrustEntry.storePage` stays
+  nil, which hides "Get the extension…", until the Chrome Web Store page is live.
 - `BrowserBridgeProtocolTests` covers the above with injected code-signing verifiers. Real
   Security.framework validation needs a signed build and is a release gate.
 
