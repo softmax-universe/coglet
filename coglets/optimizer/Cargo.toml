@@ -1,0 +1,12 @@
+[package]
+name = "coglet-optimizer"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+coglet-guest-rust = { path = "../../sdk/guest-rust" }
+coglet-kinds = { path = "../../sdk/coglet-kinds" }

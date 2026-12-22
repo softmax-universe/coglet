@@ -235,3 +235,47 @@ fn requests_beyond_the_limit_are_refused() {
         }
     }
 }
+
+#[test]
+fn the_guard_leaves_a_repaired_or_stopped_coglet_alone() {
+    let mut group = group();
+    group.config.guards = Some("/lane".into());
+    let mut state = up();
+    let mut feed = |state: &mut State, input| {
+        let mut cx = Cx::at(SECOND);
+        group.handle(state, input, &mut cx).unwrap();
+        asked(&cx.effects)
+            .into_iter()
+            .map(|a| a.0)
+            .collect::<Vec<_>>()
+    };
+    let seen = |revision: &str, now: &str, path: &str| Input::Outcome {
+        tag: tag("read", GUARDED, ""),
+        result: Ok(json!({"coglet": "o", "path": path, "revision": revision, "state": now})),
+    };
+    for (n, revision, now) in [
+        (1, "o2", "faulted"),
+        (2, "o3", "faulted"),
+        (3, "o3", "stopped"),
+    ] {
+        let fault = Fault {
+            coglet: "o".into(),
+            revision: "o2".into(),
+            reason: "trap".into(),
+            event_id: format!("e{n}"),
+            fault_id: format!("f{n}"),
+        };
+        // It looks before it acts.
+        assert_eq!(feed(&mut state, Input::Fault(fault)), ["coglet.read"]);
+        let asked = feed(&mut state, seen(revision, now, "/lane"));
+        let expected: &[&str] = match now {
+            "faulted" => &["coglet.redeliver", "coglet.start"],
+            _ => &[],
+        };
+        assert_eq!(asked, expected);
+        assert_eq!(state.members[GUARDED].want, revision);
+    }
+    // The late report of a former member led to the wrong coglet.
+    feed(&mut state, seen("o3", "stopped", "/lane/a"));
+    assert!(!state.members.contains_key(GUARDED));
+}
