@@ -241,6 +241,68 @@ fn proposals_past_one_ticks_budget_are_delivered_by_later_ticks() {
         }
     }
     assert_eq!(seen.len(), 80 * 79 / 2);
+
+    // The pass is complete: an unchanged corpus proposes nothing more, of any kind.
+    for tick in 6..10u64 {
+        let fx = fire(&c, &mut s, 200 + tick, 100_000 * (tick + 1));
+        assert_eq!(proposals(&fx), 0, "tick {tick}");
+    }
+
+    // A new duplicate starts one more pass, which also ends.
+    let mut record = rec("dup/zz");
+    record.title = "Alpha beta gamma delta epsilon".into();
+    record.description = "alpha beta gamma delta epsilon zeta".into();
+    let put = SkillsIn::PutSkill {
+        record,
+        expected_revision: None,
+    };
+    step_store(&c, &mut s, &[ev(300, 1_100_000, put)]);
+    let counts: Vec<usize> = (0..12u64)
+        .map(|tick| {
+            let now = 1_200_000 + 100_000 * tick;
+            proposals(&fire(&c, &mut s, 301 + tick, now))
+        })
+        .collect();
+    assert!(counts[0] > 0, "{counts:?}");
+    assert!(counts[8..].iter().all(|n| *n == 0), "{counts:?}");
+}
+
+/// Delivers the pending maintenance timer.
+fn fire(c: &SkillsCoglet, s: &mut MemStore, step: u64, now: u64) -> Effects<SkillsOut> {
+    let m: serde_json::Value = serde_json::from_slice(&s.files[META_PATH]).unwrap();
+    let timer = m["pending_timer"].as_str().unwrap().to_owned();
+    step_store(c, s, &[Event::timer("t", step, now, 1, timer)])
+}
+
+fn proposals(fx: &Effects<SkillsOut>) -> usize {
+    fx.outputs
+        .iter()
+        .filter(|o| matches!(o, SkillsOut::ConsolidationProposed { .. }))
+        .count()
+}
+
+#[test]
+fn a_query_batch_with_very_many_reads_stays_bounded() {
+    let c = SkillsCoglet::new(cfg());
+    let mut s = MemStore::new();
+    let deltas: Vec<QueryTelemetryDelta> = (0..20)
+        .map(|d| QueryTelemetryDelta {
+            reads: (0..200).map(|i| format!("r/{d:02}-{i:03}")).collect(),
+            ..Default::default()
+        })
+        .collect();
+    let fx = step_store(
+        &c,
+        &mut s,
+        &[ev(1, 10, SkillsIn::RecordQueryBatch { deltas })],
+    );
+    assert!(matches!(&fx.outputs[0], SkillsOut::Ack));
+    let raw = &s.files[TELEMETRY_PATH];
+    assert!(raw.len() <= MAX_TELEMETRY_BYTES, "{}", raw.len());
+    let tel: Telemetry = serde_json::from_slice(raw).unwrap();
+    // Only the first 16 reads of a delta are paired, and trimming keeps what fits.
+    assert!(!tel.co_usage.is_empty());
+    assert!(tel.co_usage.keys().all(|k| !k.contains("-016")));
 }
 
 #[test]
