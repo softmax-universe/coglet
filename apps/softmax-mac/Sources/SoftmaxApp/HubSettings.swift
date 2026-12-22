@@ -154,6 +154,10 @@ private struct HubPairingSheet: View {
     @State private var error: String?
     @State private var enrollmentLifetime = HubEnrollmentLifetime()
     @FocusState private var focusedField: String?
+    @State private var fieldAnchors: [String: NativeFieldAnchor] = Dictionary(uniqueKeysWithValues: [
+        "pairing.code", "pairing.router_name", "pairing.router_node", "pairing.router_addresses",
+        "pairing.relay_url", "pairing.invitation"
+    ].map { ($0, NativeFieldAnchor()) })
     private var configuration: HubPairing? {
         if !manual { return try? HubPairing.parse(code) }
         var fields: [String: Any] = ["name": name, "hub": node,
@@ -246,15 +250,17 @@ private struct HubPairingSheet: View {
             })
     }
     @MainActor fileprivate func registerField(_ view: some View, _ id: String, _ label: String, _ text: Binding<String>, secure: Bool) -> some View {
-        view.focused($focusedField, equals: id)
+        let anchor = fieldAnchors[id]!
+        return view.focused($focusedField, equals: id)
+            .background(NativeFieldProbe(anchor: anchor).accessibilityHidden(true))
             .coglet(id: "\(idPrefix).\(id)", registry: model.appControls, window: window, route: route,
             role: secure ? "secure_field" : "text_field", label: label, sensitive: true, secure: secure,
             verbs: ["type_text"], value: {
                 // Secure fields never expose their binding to the registry.
                 secure ? .map([.init("kind", .text("redacted"))])
                        : .map([.init("kind", .text("text")), .init("value", .text(text.wrappedValue))])
-            }, focus: { NativeControlFocus.clearOtherWindows(); focusedField = id; return true },
-            focused: { NativeControlFocus.isTextFocus(focusedField == id, in: model.hubPairingNativeWindow) },
+            }, focus: { NativeControlFocus.clearOtherWindows(except: model.hubPairingNativeWindow); focusedField = id; return true },
+            focused: { NativeControlFocus.isTextFocus(focusedField == id, field: anchor.view, in: model.hubPairingNativeWindow) },
             focusSettles: true,
             failure: model.appControlFailure, invoke: { args in
                 guard case .map(let fields) = args,

@@ -67,6 +67,7 @@ struct SettingsView: View {
     @AppStorage("textScale") private var textScale = 1.0
     @State private var query = ""
     @FocusState private var searchFocused: Bool
+    @State private var searchAnchor = NativeFieldAnchor()
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.softmaxHighContrast) private var forceContrast
@@ -86,13 +87,14 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: SoftmaxDesignTokens.spacing[layoutTextScale > 1 ? 1 : 2]) {
                 TextField("Filter settings  /", text: $query).focused($searchFocused)
                     .modifier(SoftmaxSearchFieldFrame())
+                    .background(NativeFieldProbe(anchor: searchAnchor).accessibilityHidden(true))
                     .coglet(id: "settings.search", registry: model.appControls, window: "settings",
                         route: model.selectedTab.route, role: "text_field", label: "Search settings",
                         verbs: ["type_text"], value: {
                             .map([.init("kind", .text("text")), .init("value", .text(query))])
-                        }, focus: { NativeControlFocus.clearOtherWindows(); searchFocused = true; return true },
+                        }, focus: { NativeControlFocus.clearOtherWindows(except: searchAnchor.view?.window); searchFocused = true; return true },
                         focused: {
-                            NativeControlFocus.isTextFocus(searchFocused, in: NativeControlFocus.keyWindow(identified: "softmax.settings"))
+                            NativeControlFocus.isTextFocus(searchFocused, field: searchAnchor.view, in: NativeControlFocus.window(identified: "softmax.settings"))
                         },
                         focusSettles: true,
                         failure: model.appControlFailure, invoke: { args in
