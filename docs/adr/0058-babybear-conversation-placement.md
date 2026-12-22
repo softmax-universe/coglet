@@ -246,9 +246,8 @@ boundary and needs its own decision.
 
 ## Consequences
 
-Accepting this ADR as proposed changes no code, wire contract, schema, data or
-deployment. Implementation needs a separate build card for the chosen option,
-with its schema and spec changes. Reply text, a new reply producer or any wider
+Accepting this ADR changes no code, wire contract, schema, data or deployment.
+Implementation is separate work, with its schema and spec changes. Reply text, a new reply producer or any wider
 authority needs explicit owner approval. State freeze and WAL-safe migration
 remain with their existing owner and are not part of this decision.
 
