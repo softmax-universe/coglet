@@ -219,6 +219,11 @@ impl SkillsEngine {
     }
 
     /// The skill address of `node` when it is a leaf; `None` for the root and subtrees.
+    ///
+    /// Any record at a two-segment path, live or not, or an alias for it, makes it a leaf: a
+    /// deprecated or quarantined skill never turns into the subtree of the same name (`#~` still
+    /// searches below it). A `local/` node considers only `local/` records, and is a subtree only
+    /// when live overrides exist below it, so a missing override stays `NotFound`.
     fn leaf_of<S: ReadOnlySkillStore + ?Sized>(
         &self,
         store: &mut S,
