@@ -266,7 +266,8 @@ moved away and back before the resolution, where Face must reject the report wit
 `deliver_event` needs its own tests: any source but the hosted identity is
 refused at admission, grant cases do not apply, and the host emits only on a user
 action. Catalog positive and negative fixtures accompany it. Such a test
-does not qualify a real surface control or a remote App.
+does not qualify a real surface control, the App-to-Face return route (the test
+hands the reports to Face itself) or a remote App.
 
 ## Approval
 
