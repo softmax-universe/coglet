@@ -1188,8 +1188,10 @@ final class BrowserBridgeProtocolTests: XCTestCase {
         XCTAssertFalse(BrowserPolicySnapshot().admits("https://a.example"), "an empty rule allows nothing")
         XCTAssertTrue(store.addAllowedOrigin(" shop.example "))
         XCTAssertEqual(store.allowedOrigins, ["https://shop.example"])
-        XCTAssertTrue(store.addBlockedOrigin("bank.example"))
-        for text in ["", "a b.example", "file:///etc/passwd", "https://me:pw@a.example"] {
+        XCTAssertTrue(store.addBlockedOrigin("*.bank.example"))
+        XCTAssertEqual(store.blockedOrigins, ["https://bank.example"])
+        XCTAssertEqual(BrowserOrigin.typed("http://192.168.1.1:8080/a"), "http://192.168.1.1:8080")
+        for text in ["", "a b.example", "*", "a.*.example", "300.1.1.1", "1.2.3", "file:///etc/passwd", "https://me:pw@a.example"] {
             XCTAssertFalse(store.addBlockedOrigin(text), text)
         }
         let every = store.snapshot()

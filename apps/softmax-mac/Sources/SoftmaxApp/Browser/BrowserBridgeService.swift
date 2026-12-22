@@ -8,8 +8,8 @@ import SoftmaxBrowserKit
 import SoftmaxScreen
 #endif
 
-/// Settings-backed policy. Default-deny: no origin is allowed until the person adds it, and a
-/// paired browser can reach none until then. Stored values are canonical http(s) origins only.
+/// Settings-backed policy. Every site the person allowed in Chrome, except blocked ones, or
+/// only the sites they chose here (ADR-0060). Chrome allows none until the person does. Stored values are canonical http(s) origins only.
 public final class BrowserPolicyStore: BrowserPolicyAuthority, @unchecked Sendable {
     private let defaults: UserDefaults
     // Settings mutation, coherent snapshots, and the final nonce send share one lock.
@@ -75,21 +75,23 @@ public final class BrowserPolicyStore: BrowserPolicyAuthority, @unchecked Sendab
     @discardableResult
     public func addAllowedOrigin(_ text: String) -> Bool {
         guard let origin = BrowserOrigin.typed(text) else { return false }
-        lock.withLock { if !allowedOrigins.contains(origin) { allowedOrigins.append(origin) } }
-        return true
+        return add(origin, to: \.allowedOrigins)
+    }
+    /// Refuses a site past the wire limit, because the extension would never hear about it.
+    private func add(_ origin: String, to list: ReferenceWritableKeyPath<BrowserPolicyStore, [String]>) -> Bool {
+        lock.withLock {
+            if self[keyPath: list].contains(origin) { return true }
+            guard self[keyPath: list].count < BrowserLimits.maxOriginsPerList else { return false }
+            self[keyPath: list].append(origin)
+            return true
+        }
     }
     public func removeAllowedOrigin(_ origin: String) { lock.withLock { allowedOrigins.removeAll { $0 == origin } } }
 
-    /// Refuses a site past the wire limit, because the extension would never hear about it.
     @discardableResult
     public func addBlockedOrigin(_ text: String) -> Bool {
         guard let origin = BrowserOrigin.typed(text) else { return false }
-        return lock.withLock {
-            if blockedOrigins.contains(origin) { return true }
-            guard blockedOrigins.count < BrowserLimits.maxOriginsPerList else { return false }
-            blockedOrigins.append(origin)
-            return true
-        }
+        return add(origin, to: \.blockedOrigins)
     }
     public func removeBlockedOrigin(_ origin: String) { lock.withLock { blockedOrigins.removeAll { $0 == origin } } }
 }

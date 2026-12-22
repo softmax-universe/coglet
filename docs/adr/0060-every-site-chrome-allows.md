@@ -49,4 +49,5 @@ site failed. People should not have to add each website by hand.
 - "Every site" includes addresses on the local network and on the Mac itself.
 - Compiled coglets with a browser grant follow the same rule.
 - An extension from before this change refuses every site that is not on the old
-  list. The app then says that the extension needs an update.
+  list. For a page, the app then says that the extension needs an update. History
+  and bookmark searches just leave those sites out.
