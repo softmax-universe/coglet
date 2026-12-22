@@ -250,7 +250,8 @@ impl Owner {
         let person = format!("service-uid:{uid}");
         let node = format!("device:{}", self.handler.config().device);
         let peer = format!("unix-peer-uid:{uid}");
-        for _ in 0..20 {
+        // About one second, inside the session's inactivity bound.
+        for _ in 0..100 {
             let context = session
                 .private_ingress_context(
                     &person,
