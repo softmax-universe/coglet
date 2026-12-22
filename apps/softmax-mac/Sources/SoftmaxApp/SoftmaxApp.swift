@@ -81,7 +81,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var wireProof: AppSurfaceWireProof?
     #endif
 
+    private var didLaunch = false
+    private var openConnectionsAfterLaunch = false
+
     func applicationDidFinishLaunching(_ notification: Notification) {
+        defer {
+            didLaunch = true
+            if openConnectionsAfterLaunch { revealConnections() }
+        }
         installAppSurface()
         installBrowserSurface()
         model.startBrowserBridgeIfEnabled()
@@ -287,11 +294,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// The extension's setup page links here. Reveal the switch; the person turns it on.
     func application(_ application: NSApplication, open urls: [URL]) {
         guard !model.headlessRoomHost, urls.contains(where: { BrowserSetupLink.kind($0) != nil }) else { return }
-        // On a cold launch AppKit delivers the link before didFinishLaunching.
-        DispatchQueue.main.async { [weak self] in
-            NSApp.activate(ignoringOtherApps: true)
-            self?.showSettings(tab: .connections)
-        }
+        // On a cold launch AppKit can deliver the link before the app is configured.
+        if didLaunch { revealConnections() } else { openConnectionsAfterLaunch = true }
+    }
+    private func revealConnections() {
+        NSApp.activate(ignoringOtherApps: true)
+        showSettings(tab: .connections)
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }

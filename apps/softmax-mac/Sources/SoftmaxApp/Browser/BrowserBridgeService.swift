@@ -281,6 +281,8 @@ public final class BrowserBridgeService: ObservableObject {
                     guard self.current === connection, self.enabled.contains(host.browser), lease.isCurrent else {
                         lease.revoke(); connection.close()
                         await adapter.transportClosed(generation: generation)
+                        // Settings must not keep showing a connection that never attached.
+                        if self.current === connection { self.current = nil; self.connectedBrowser = nil }
                         return
                     }
                     self.pendingRuntimeLease = nil; self.runtimeLease = lease
