@@ -1,7 +1,7 @@
 # ADR-0058: Where Babybear conversation send and reply run
 
-- Status: Accepted for placement (option 1); reply text, reply producer and
-  processing guarantee remain open. Not implemented.
+- Status: Accepted for placement only (option 1); not implemented. Reply text,
+  the reply producer and the meaning of a send receipt remain open.
 - Date: 2026-12-22
 - Authors: Coglet contributors
 - Related PR: PR containing this ADR.
