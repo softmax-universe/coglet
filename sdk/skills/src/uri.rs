@@ -176,14 +176,12 @@ impl NodeCommand {
         if let Some(q) = fragment.strip_prefix("/?") {
             return Ok(Self::Base(q.to_owned()));
         }
-        if fragment.contains('#') {
-            return Err(UriError::NestedFragment);
-        }
         let (target, q) = match fragment.split_once('?') {
             Some((t, q)) => (t, Some(q.to_owned())),
             None => (fragment, None),
         };
-        // Built-in aliases are normalized before URI validation, so their queries match sigils.
+        // Built-in aliases are normalized before the nested-`#` check and URI validation, so
+        // their queries accept exactly what the sigils accept.
         let sys = match target {
             "skill:///sys/run" => Some(Self::Run as fn(String) -> Self),
             "skill:///sys/match" => Some(Self::Match as fn(String) -> Self),
