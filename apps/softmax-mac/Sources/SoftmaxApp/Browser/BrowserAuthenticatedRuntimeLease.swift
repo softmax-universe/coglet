@@ -4,7 +4,7 @@ import SoftmaxBrowserKit
 #endif
 
 /// Custody of ONE authenticated native-messaging connection, not a browser grant.
-/// The server creates this only after code-signature, bearer and opt-in checks.
+/// The server creates this only after code-signature, bearer and pairing checks.
 /// Revocation synchronously fences the original runtime before adapter cleanup.
 public final class BrowserAuthenticatedRuntimeLease: @unchecked Sendable {
     private let lock = NSLock()

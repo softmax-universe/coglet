@@ -120,6 +120,12 @@ final class BrowserBridgeProtocolTests: XCTestCase {
             XCTAssertNil(service.message)
             service.shutdown()
         }
+        // A switch that failed to turn on is not a choice to keep it off.
+        let unsigned = launch(team: nil)
+        unsigned.enable(.chrome)
+        XCTAssertNotNil(unsigned.message)
+        XCTAssertTrue(unsigned.enabled.isEmpty)
+        unsigned.shutdown()
         XCTAssertFalse(store.hasBrowserChoice)
         XCTAssertFalse(FileManager.default.fileExists(atPath: manifest.path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: run.url.path))

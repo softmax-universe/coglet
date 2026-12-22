@@ -214,13 +214,14 @@ public final class BrowserBridgeService: ObservableObject {
             message = unavailableReason(kind); return
         }
         do {
+            try startServerIfNeeded()
             try installer.install(entry)
             enabled.insert(kind); store.enabledBrowsers = enabled
-            try startServerIfNeeded()
             message = nil // the browser's own row says what is left to do
         } catch {
             installer.remove(entry)
-            enabled.remove(kind); store.enabledBrowsers = enabled
+            // Store nothing if it was not on: a failure must not read as the person's "off".
+            if enabled.remove(kind) != nil { store.enabledBrowsers = enabled }
             stopServerIfIdle()
             message = "Could not enable \(entry.displayName): \((error as? BrowserBridgeError)?.message ?? "failed")"
         }
@@ -256,11 +257,15 @@ public final class BrowserBridgeService: ObservableObject {
     public func pairOrResume() {
         guard permitsConnections else { return }
         guard enabled.isEmpty else {
-            do {
-                try startServerIfNeeded()
-                // The app may have moved since the manifest was written.
-                for entry in trust.entries where enabled.contains(entry.kind) { try installer.install(entry) }
-            } catch { message = "Browser bridge is off: \((error as? BrowserBridgeError)?.message ?? "failed")" }
+            do { try startServerIfNeeded() } catch {
+                message = "Browser bridge is off: \((error as? BrowserBridgeError)?.message ?? "failed")"
+                return
+            }
+            message = nil
+            // The app may have moved since the manifest was written.
+            for entry in trust.entries where enabled.contains(entry.kind) {
+                do { try installer.install(entry) } catch { message = "Could not update the \(entry.displayName) connection file." }
+            }
             return
         }
         // An unsigned build can never authenticate a browser, so it must not touch its files.

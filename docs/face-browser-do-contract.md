@@ -136,7 +136,8 @@ AND native person consent on every invocation; no guest waiver exists. Preserve
 all [browser security rules](../spec/capabilities/browser-mcp-macos.md), including
 credential/OTP/payment/passkey refusal, control/sensitive separation, explicit
 origins, toolbar Stop, task ownership, signed extension/native host authentication
-and actual per-browser opt-in enrollment. Catalog installation or a synthetic
+and actual per-browser enrollment (the person installs the pinned extension and the
+app pairs with it, ADR-0056). Catalog installation or a synthetic
 transport test cannot stand in for enrollment/publisher trust.
 
 ## Result evidence and return disclosure

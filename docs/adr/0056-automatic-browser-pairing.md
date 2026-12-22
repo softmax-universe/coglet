@@ -18,8 +18,10 @@ When the app launches or becomes active, it pairs with every browser that is
 installed, has a pinned Team ID and a pinned extension ID, provided that:
 
 - the app itself is team-signed (an unsigned build could never authenticate a peer);
-- the person has never turned a browser on or off. Any stored choice, including
-  "off", is final until they change it in Settings;
+- no choice is stored yet. Pairing stores one, and so does the switch in Settings,
+  so "off" lasts until the person changes it. There is one record for all browsers,
+  which is enough while only Chrome is pinned. Make it per browser before pinning a
+  second one;
 - the app isn't running as a preview, UI test or headless host.
 
 Pairing means opening the private socket, writing the manifest, and accepting the
