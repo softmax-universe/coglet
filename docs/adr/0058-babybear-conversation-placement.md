@@ -135,7 +135,7 @@ a Unix socket with a configured UID, binding, target coglet and grants
 checks the peer UID and then opens a surface session on that runtime
 ([socket.rs:396-400](../../crates/coglet-runtime/src/socket.rs)).
 
-- No new socket, wire method or synthesized session. An unconfigured UID is
+- No new listener code, wire method or synthesized session. An unconfigured UID is
   refused. The source is a dedicated `surface:<hex>`, not a device.
 - Needs a `private-ownership-foundation` build, a pinned target, the pinned
   messaging catalog, adapter grants and new admin wiring for
