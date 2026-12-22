@@ -129,6 +129,14 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
      It never lists the person's own downloads.
   6. When Chromium holds a file it considers dangerous, `needs_person` is true.
      The adapter never accepts the danger for the person, and never opens a file.
+  7. A file that a page offers also needs a card. The extension blocks a task tab
+     from navigating to a file response, refuses a batch click on a link marked
+     `download`, and cancels other downloads from a task tab's site. A click
+     approved through `browser.commit` may produce a file for 10 seconds, or until
+     the next batch. Chromium does not report which tab started a download, so the
+     person's own downloads from a site are cancelled too while a task controls a
+     tab on it. This is best effort against a hostile page: one that hides its
+     referrer and builds its own download link in script can still start a download.
 - **Task tab groups:** Every agent-opened tab (`browser.open`) MUST be placed
   into a named Chromium tab group scoped to the coglet's task beside the user's
   active tab so the user can observe all agent work live. When a task ends, the

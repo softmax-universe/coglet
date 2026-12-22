@@ -5,7 +5,7 @@ status: proposed
 created: 2026-12-22
 origin: human:daveey
 subsystems: [spec_docs]
-requires_human_choice: true
+requires_human_choice: false
 ---
 
 # Downloads, Bookmarks, History and Cookies for the Browser Adapter
@@ -17,19 +17,20 @@ requires_human_choice: true
 A coglet can drive pages but cannot use the browser's own data. The target is one
 Chrome API per change, in the order below. Each has typed inputs, a typed result
 and tests in real Chromium. Two existing rules stay: no arbitrary JavaScript, and
-a native confirmation for each sensitive step.
+a native confirmation for each sensitive step. Section 2 sets how that confirmation
+works for reading history and cookies.
 
 | Order | API | Status | Operations |
 | --- | --- | --- | --- |
 | 1 | `chrome.downloads` | in the capability spec | `download` step in `browser.commit`, `browser.downloads` |
 | 2 | `chrome.bookmarks` | next | search, create |
-| 3 | `chrome.history` | needs approval of section 2 | search |
-| 4 | `chrome.cookies` | needs approval of section 2 | list without values, delete |
+| 3 | `chrome.history` | after bookmarks | search |
+| 4 | `chrome.cookies` | after history | list without values, delete |
 
 Bookmarks come before history and cookies because they are the least sensitive of
 the three. Creating one is visible and easy to undo.
 
-## 2. Proposed approval for history and cookies
+## 2. Approval for history and cookies
 
 Both reveal what the person does outside the task, so three separate gates apply:
 
@@ -37,13 +38,19 @@ Both reveal what the person does outside the task, so three separate gates apply
    person turns each on in the extension's options page.
 2. **Separate grants.** The catalog gets `browser.history` and `browser.cookies`
    entries. Holding `browser.control` or `browser.sensitive` gives neither.
-3. **A native card for every request.** It uses the prepare, confirm and execute
-   path of `browser.commit`, so a coglet cannot waive or reuse an approval.
+3. **A native card once per task and data type for reading.** The first history
+   search, or the first cookie list, in a task shows the card. A yes covers that data
+   type until the task ends. It never covers the other data type, another task, or a
+   later run. The Mac app holds the approval, so a coglet cannot create or extend it.
+
+Deleting cookies changes the person's sessions, so it is a `browser.commit` step with
+its own card every time.
 
 | | History | Cookies |
 | --- | --- | --- |
 | Input | search text, start and end time, at most 50 results | one origin; for delete, also the cookie names |
-| Card shows | the search text, the time range and the result limit | the origin, and the names to delete |
+| Reading card shows | that the task may search history on allowed sites until it ends | that the task may list cookies, without values, on allowed sites until it ends |
+| Deleting card shows | not available | the origin and the names to delete |
 | Result | URL without query, title, last visit time | name, domain, expiry and flags |
 | Never | origins off the allowlist, deleting history | cookie values, setting a cookie, other origins |
 
@@ -51,11 +58,14 @@ Cookie values stay out because a session cookie is a credential. ADR-0049 keeps
 credentials inside adapters. Returning them would relax that rule and needs its own
 decision.
 
-**The choice to make:** ask for every request (proposed), or ask once per task and
-data type. Asking once is less interruption, but a coglet misled by a page could then
-search all allowed history without the person seeing it.
+**Decided on 2026-12-22 by the owner:** one approval per task and data type for reading.
+The accepted cost is that a coglet misled by a page could search more of the allowed
+history in that task without the person seeing each search. The person's Stop ends the
+approval at once.
 
 ## 3. Acceptance
 
 For each API: the closed CDDL records and generated bindings, extension unit tests, a
-real Chromium test, and a Swift adapter test that a declined card has no effect.
+real Chromium test, and a Swift adapter test that a declined card has no
+effect. For history and cookies, also Swift tests that an approval ends with its task and
+with Stop, and does not cover the other data type.
