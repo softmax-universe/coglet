@@ -260,8 +260,9 @@ zero extra turns; missing and ambiguous with one prompt and resume; wrong
 request, slot, type or candidate; text that fails Face's rule (`10:30`,
 `notes.txt`, `a_b`, a trailing space, an empty string), which must leave the slot
 open with no `grounded` report; duplicate answer; wrong source; missing or
-expired grant; and focus moved away and back before the resolution, where Face
-must reject the report with `answer` and accept the one without. A host that uses
+expired grant; unchanged focus, where Face must accept both reports; and focus
+moved away and back before the resolution, where Face must reject the report with
+`answer` and accept the one without. A host that uses
 `deliver_event` needs its own tests: any source but the hosted identity is
 refused at admission, grant cases do not apply, and the host emits only on a user
 action. Catalog positive and negative fixtures accompany it. Such a test
