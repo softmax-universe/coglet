@@ -26,32 +26,43 @@ def triggers(workflow_name: str) -> dict[str, str]:
 
 def runs_on_every_change(workflow_name: str) -> bool:
     on = triggers(workflow_name)
-    if "merge_group" in on:
+    if "merge_group" in on or "pull_request_target" in on:
         return True
     return "pull_request" in on and "types: [labeled]" not in on["pull_request"]
 
 
+def is_push_only(job: str) -> bool:
+    condition = re.search(r"^    if: (.*)$", job, re.M)
+    return (condition is not None and "||" not in condition[1]
+            and re.match(r"github\.event_name == 'push'(?: &&|$)", condition[1]) is not None)
+
+
+def workflow_names() -> list[str]:
+    root = ROOT / ".github/workflows"
+    return sorted(p.name for p in root.iterdir() if p.suffix in (".yml", ".yaml"))
+
+
 def budgeted_jobs() -> list[tuple[str, str, str]]:
-    found = []
-    for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
-        if path.name in EXEMPT_WORKFLOWS or not runs_on_every_change(path.name):
-            continue
-        jobs = parse_jobs(path.name)
-        push_only = {name for name, job in jobs.items()
-                     if re.search(r"^    if: github\.event_name == 'push'", job, re.M)}
-        found += [(path.name, name, job) for name, job in jobs.items() if name not in push_only]
-    return found
+    return [
+        (name, job_name, job)
+        for name in workflow_names()
+        if name not in EXEMPT_WORKFLOWS and runs_on_every_change(name)
+        for job_name, job in parse_jobs(name).items()
+        if not is_push_only(job)
+    ]
+
+
+def parse_job_text(text: str) -> dict[str, str]:
+    body = text.split("\njobs:\n", 1)[1]
+    jobs = dict(re.findall(r"^  ([\w-]+):[ ]*(?:#.*)?\n((?:^ {4}.*\n|^ *(?:#.*)?\n)*)", body, re.M))
+    # Refuse a job this parser cannot read; it would otherwise escape the budget.
+    headers = [line for line in body.splitlines() if re.match(r"^ {0,3}[^\s#]", line)]
+    assert len(headers) == len(jobs), f"unreadable job headers: {headers}"
+    return jobs
 
 
 def parse_jobs(workflow_name: str) -> dict[str, str]:
-    text = (ROOT / ".github/workflows" / workflow_name).read_text()
-    return dict(
-        re.findall(
-            r"^  ([\w-]+):\n((?:^ {4}.*\n|^\n)*)",
-            text.split("\njobs:\n", 1)[1],
-            re.M,
-        )
-    )
+    return parse_job_text((ROOT / ".github/workflows" / workflow_name).read_text())
 
 
 class CiBudgetTests(unittest.TestCase):
@@ -97,6 +108,18 @@ class CiBudgetTests(unittest.TestCase):
                     self.assertIn("steps.toolchain.outputs.cache-hit != 'true'", job)
                 else:
                     self.assertNotIn("--cold-budget", job)
+
+    def test_slow_jobs_cannot_slip_past_discovery(self):
+        self.assertTrue(is_push_only("    if: github.event_name == 'push'\n"))
+        self.assertTrue(is_push_only("    if: github.event_name == 'push' && needs.x.result == 'success'\n"))
+        for condition in ("github.event_name == 'push' || github.event_name == 'merge_group'",
+                          "github.event_name != 'push'", "always()"):
+            with self.subTest(condition=condition):
+                self.assertFalse(is_push_only(f"    if: {condition}\n"))
+        self.assertEqual(set(parse_job_text("on:\n\njobs:\n  slow: # note\n    runs-on: x\n")), {"slow"})
+        for header in ('  "slow":', "  slow: {runs-on: x}"):
+            with self.subTest(header=header), self.assertRaises(AssertionError):
+                parse_job_text(f"on:\n\njobs:\n{header}\n    runs-on: x\n")
 
     def test_exempt_workflows_run_only_for_their_own_paths(self):
         for name in EXEMPT_WORKFLOWS:
