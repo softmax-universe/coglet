@@ -123,6 +123,9 @@ fn malformed_uris_fail_closed() {
     assert_eq!(err("/git#"), UriError::EmptyFragment);
     assert_eq!(err("/git#/a/b#c"), UriError::NestedFragment);
     assert_eq!(err("/git#x://a#c"), UriError::NestedFragment);
+    assert_eq!(err("/git#x://a?q=#c"), UriError::NestedFragment);
+    assert_eq!(err("/git#/tools/fmt?#c"), UriError::NestedFragment);
+    assert_eq!(err("/git#skill:///sys/run#c"), UriError::NestedFragment);
     assert_eq!(err("/git#~a\nb"), UriError::ControlChar);
     assert_eq!(err("/git#~a\u{85}b"), UriError::ControlChar);
     assert_eq!(
