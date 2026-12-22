@@ -907,6 +907,9 @@ Admission records the service UID as person `service-uid:UID` and peer
 `unix-peer-uid:UID`, and this host as node `device:ID`. None of these names a
 human or a paired device.
 
+Send receipts are never evicted. The owner admits at most 4096 sends over its
+lifetime, and `operator_operations` holds at most 4096 records.
+
 `conversation.reply.get` takes `request_id` and returns at most 16
 `messaging.chat_receipt` payloads recorded from the mapped source, newest first.
 It returns no reply text. This host emits no `chat_receipt` and no production
