@@ -228,6 +228,124 @@ func DecodeBrowserCommitResult(raw []byte) (BrowserCommitResult, error) {
 	return asBrowserCommitResult(v)
 }
 
+// BrowserDownloadInfo is CDDL rule 'browser-download-info'. Optional fields are pointers; nil means absent.
+type BrowserDownloadInfo struct {
+	DownloadId    uint64
+	Url           BrowserBrowserUrl
+	Filename      string
+	State         string
+	BytesReceived uint64
+	TotalBytes    *uint64
+	NeedsPerson   bool
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserDownloadInfo) ToValue() map[string]any {
+	m := make(map[string]any, 7)
+	m["download_id"] = v.DownloadId
+	m["url"] = v.Url
+	m["filename"] = v.Filename
+	m["state"] = v.State
+	m["bytes_received"] = v.BytesReceived
+	if v.TotalBytes != nil {
+		m["total_bytes"] = *v.TotalBytes
+	}
+	m["needs_person"] = v.NeedsPerson
+	return m
+}
+
+func asBrowserDownloadInfo(x any) (BrowserDownloadInfo, error) {
+	var out BrowserDownloadInfo
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.DownloadId, err = codec.AsUint64(m["download_id"]); err != nil {
+		return out, err
+	}
+	if out.Url, err = asBrowserBrowserUrl(m["url"]); err != nil {
+		return out, err
+	}
+	if out.Filename, err = codec.AsString(m["filename"]); err != nil {
+		return out, err
+	}
+	if out.State, err = codec.AsString(m["state"]); err != nil {
+		return out, err
+	}
+	if out.BytesReceived, err = codec.AsUint64(m["bytes_received"]); err != nil {
+		return out, err
+	}
+	if raw, ok := m["total_bytes"]; ok {
+		t, err := codec.AsUint64(raw)
+		if err != nil {
+			return out, err
+		}
+		out.TotalBytes = &t
+	}
+	if out.NeedsPerson, err = codec.AsBool(m["needs_person"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v BrowserDownloadInfo) ToCBOR() ([]byte, error) {
+	return schema.Encode("browser-download-info", v)
+}
+
+// DecodeBrowserDownloadInfo strictly decodes and validates a browser-download-info item.
+func DecodeBrowserDownloadInfo(raw []byte) (BrowserDownloadInfo, error) {
+	var zero BrowserDownloadInfo
+	v, err := schema.Decode("browser-download-info", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asBrowserDownloadInfo(v)
+}
+
+// BrowserDownloadsResult is CDDL rule 'browser-downloads-result'. Optional fields are pointers; nil means absent.
+type BrowserDownloadsResult struct {
+	Downloads []BrowserBrowserDownloadInfo
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserDownloadsResult) ToValue() map[string]any {
+	m := make(map[string]any, 1)
+	m["downloads"] = v.Downloads
+	return m
+}
+
+func asBrowserDownloadsResult(x any) (BrowserDownloadsResult, error) {
+	var out BrowserDownloadsResult
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Downloads, err = (func(x any) ([]BrowserBrowserDownloadInfo, error) {
+		return codec.AsList(x, asBrowserBrowserDownloadInfo)
+	})(m["downloads"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v BrowserDownloadsResult) ToCBOR() ([]byte, error) {
+	return schema.Encode("browser-downloads-result", v)
+}
+
+// DecodeBrowserDownloadsResult strictly decodes and validates a browser-downloads-result item.
+func DecodeBrowserDownloadsResult(raw []byte) (BrowserDownloadsResult, error) {
+	var zero BrowserDownloadsResult
+	v, err := schema.Decode("browser-downloads-result", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asBrowserDownloadsResult(v)
+}
+
 // BrowserEmpty is CDDL rule 'browser-empty'. Optional fields are pointers; nil means absent.
 type BrowserEmpty struct{}
 
@@ -1685,6 +1803,20 @@ type BrowserBrowserCommitResult = BrowserCommitResult
 
 func asBrowserBrowserCommitResult(x any) (BrowserBrowserCommitResult, error) {
 	return asBrowserCommitResult(x)
+}
+
+// BrowserBrowserDownloadInfo is CDDL rule 'browser::browser-download-info'; constraints are enforced by Encode/Decode.
+type BrowserBrowserDownloadInfo = BrowserDownloadInfo
+
+func asBrowserBrowserDownloadInfo(x any) (BrowserBrowserDownloadInfo, error) {
+	return asBrowserDownloadInfo(x)
+}
+
+// BrowserBrowserDownloadsResult is CDDL rule 'browser::browser-downloads-result'; constraints are enforced by Encode/Decode.
+type BrowserBrowserDownloadsResult = BrowserDownloadsResult
+
+func asBrowserBrowserDownloadsResult(x any) (BrowserBrowserDownloadsResult, error) {
+	return asBrowserDownloadsResult(x)
 }
 
 // BrowserBrowserEmpty is CDDL rule 'browser::browser-empty'; constraints are enforced by Encode/Decode.

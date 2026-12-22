@@ -48,6 +48,9 @@
           "$ref": "#/$defs/browser-commit-result"
         },
         {
+          "$ref": "#/$defs/browser-downloads-result"
+        },
+        {
           "$ref": "#/$defs/browser-navigated"
         },
         {
@@ -173,6 +176,83 @@
         "tab_id",
         "nav_seq",
         "url"
+      ],
+      "type": "object"
+    },
+    "browser-download-info": {
+      "additionalProperties": false,
+      "properties": {
+        "bytes_received": {
+          "maximum": 18446744073709551615,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "download_id": {
+          "maximum": 18446744073709551615,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "filename": {
+          "allOf": [
+            {
+              "type": "string"
+            },
+            {
+              "maxLength": 256,
+              "minLength": 0,
+              "type": "string"
+            }
+          ]
+        },
+        "needs_person": {
+          "type": "boolean"
+        },
+        "state": {
+          "anyOf": [
+            {
+              "const": "in_progress"
+            },
+            {
+              "const": "complete"
+            },
+            {
+              "const": "interrupted"
+            }
+          ]
+        },
+        "total_bytes": {
+          "maximum": 18446744073709551615,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "url": {
+          "$ref": "#/$defs/browser-url"
+        }
+      },
+      "required": [
+        "download_id",
+        "url",
+        "filename",
+        "state",
+        "bytes_received",
+        "needs_person"
+      ],
+      "type": "object"
+    },
+    "browser-downloads-result": {
+      "additionalProperties": false,
+      "properties": {
+        "downloads": {
+          "items": {
+            "$ref": "#/$defs/browser-download-info"
+          },
+          "maxItems": 32,
+          "minItems": 0,
+          "type": "array"
+        }
+      },
+      "required": [
+        "downloads"
       ],
       "type": "object"
     },
@@ -524,6 +604,22 @@
             "kind",
             "ref",
             "path"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "download"
+            },
+            "url": {
+              "$ref": "#/$defs/browser-url"
+            }
+          },
+          "required": [
+            "kind",
+            "url"
           ],
           "type": "object"
         }
