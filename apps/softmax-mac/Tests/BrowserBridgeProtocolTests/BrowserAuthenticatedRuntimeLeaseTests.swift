@@ -149,7 +149,7 @@ final class BrowserAuthenticatedRuntimeLeaseTests: XCTestCase {
         policy.enabledBrowsers = [.chrome]
         let service = BrowserBridgeService(store: policy, permitsConnections: false)
         XCTAssertThrowsError(try service.authenticatedRuntimeLease())
-        service.resumeIfEnabled()
+        service.pairOrResume()
         XCTAssertThrowsError(try service.authenticatedRuntimeLease())
         service.kill(); service.shutdown()
     }

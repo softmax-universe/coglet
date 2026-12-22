@@ -44,7 +44,12 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
   unsigned or foreign same-UID process can impersonate the host.
 - **Per-browser pinned extension allowlists:** Each browser's Native Messaging
   host manifest (`~/Library/Application Support/<Browser>/NativeMessagingHosts/com.softmax.browser.json`)
-  is installed ONLY after explicit user opt-in in Settings and MUST list ONLY
+  is installed ONLY while that browser is paired. A team-signed Softmax app MAY
+  pair an installed browser whose identities are pinned without asking (ADR-0056);
+  turning the browser off in Settings MUST remove the manifest and MUST persist, so
+  the app never pairs it again by itself. Pairing MUST NOT allow any origin or
+  relax consent: an origin still needs the person's explicit entry in Settings, and
+  `browser.commit` still needs native confirmation. The manifest MUST list ONLY
   that browser's exact pinned store extension ID in `allowed_origins` (e.g., the
   Chrome Web Store ID for Chrome/Arc/Brave/Vivaldi; the Edge Add-ons ID for
   Edge — no wildcard origins, and development extension IDs MUST NOT appear in

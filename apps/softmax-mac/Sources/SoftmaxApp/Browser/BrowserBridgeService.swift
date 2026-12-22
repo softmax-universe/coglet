@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import SwiftUI
 #if canImport(SoftmaxBrowserKit)
@@ -7,8 +8,8 @@ import SoftmaxBrowserKit
 import SoftmaxScreen
 #endif
 
-/// Settings-backed policy. Default-deny: nothing is enabled and no origin is allowed until the
-/// person opts in. Stored values are canonical http(s) origins only.
+/// Settings-backed policy. Default-deny: no origin is allowed until the person adds it, and a
+/// paired browser can reach none until then. Stored values are canonical http(s) origins only.
 public final class BrowserPolicyStore: BrowserPolicyAuthority, @unchecked Sendable {
     private let defaults: UserDefaults
     // Settings mutation, coherent snapshots, and the final nonce send share one lock.
@@ -33,6 +34,9 @@ public final class BrowserPolicyStore: BrowserPolicyAuthority, @unchecked Sendab
         get { lock.withLock { Set((defaults.stringArray(forKey: "browser.enabled") ?? []).compactMap(BrowserKind.init(rawValue:))) } }
         set { set(newValue.map(\.rawValue).sorted(), forKey: "browser.enabled") }
     }
+    /// False until a browser is paired or switched for the first time. Off is stored too, so
+    /// automatic pairing never turns back on something the person turned off.
+    public var hasBrowserChoice: Bool { lock.withLock { defaults.object(forKey: "browser.enabled") != nil } }
     public var allowedOrigins: [String] { get { list("browser.allowed") } set { set(newValue, forKey: "browser.allowed") } }
     public var blockedOrigins: [String] { get { list("browser.blocked") } set { set(newValue, forKey: "browser.blocked") } }
     public var sensitiveOrigins: [String] { get { list("browser.sensitive") } set { set(newValue, forKey: "browser.sensitive") } }
@@ -65,7 +69,7 @@ public final class BrowserPolicyStore: BrowserPolicyAuthority, @unchecked Sendab
     public func removeAllowedOrigin(_ origin: String) { lock.withLock { allowedOrigins.removeAll { $0 == origin } } }
 }
 
-/// Writes/removes `com.softmax.browser.json` for ONE browser, only on explicit opt-in, listing
+/// Writes/removes `com.softmax.browser.json` for ONE browser, while it is paired, listing
 /// ONLY that browser's exact pinned extension origin. Refuses (fail closed) when the pin or
 /// signing identity is not configured.
 public struct BrowserManifestInstaller: Sendable {
@@ -112,6 +116,23 @@ public struct BrowserManifestInstaller: Sendable {
     }
 }
 
+/// Where one browser is in the install-to-control flow. Display only, never authority.
+public enum BrowserSetupState: Equatable, Sendable {
+    case off, waitingForExtension, connected
+}
+
+/// `softmax://connect/<browser>` from the extension's setup page. Any page can open a
+/// custom URL, so this may only reveal Settings. It must never turn a browser on.
+public enum BrowserSetupLink {
+    public static let scheme = "softmax"
+    public static func kind(_ url: URL) -> BrowserKind? {
+        guard url.scheme?.lowercased() == scheme, url.host?.lowercased() == "connect",
+              url.user == nil, url.port == nil, url.query == nil, url.fragment == nil,
+              url.pathComponents.count == 2 else { return nil }
+        return BrowserKind(rawValue: url.pathComponents[1])
+    }
+}
+
 /// App-level owner of the socket server, adapter and Settings state. The private socket and
 /// token exist only while at least one browser is enabled, and are removed on exit.
 @MainActor
@@ -139,6 +160,7 @@ public final class BrowserBridgeService: ObservableObject {
         pendingRuntimeLease?.revoke(); pendingRuntimeLease = nil
     }
     private let permitsConnections: Bool
+    private let isInstalled: @MainActor (BrowserTrustEntry) -> Bool
 
     /// Available only after the actual authenticated connection has attached to
     /// the adapter. A captured lease never follows a replacement connection.
@@ -159,8 +181,12 @@ public final class BrowserBridgeService: ObservableObject {
         consent: any BrowserConsentPresenting = NativeBrowserConsentPresenter(),
         eventHandler: BrowserEventHandler? = nil,
         permitsConnections: Bool = true,
-        manifestInstaller: BrowserManifestInstaller? = nil
+        manifestInstaller: BrowserManifestInstaller? = nil,
+        isInstalled: @escaping @MainActor (BrowserTrustEntry) -> Bool = {
+            NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0.bundleID) != nil
+        }
     ) {
+        self.isInstalled = isInstalled
         self.store = store
         self.permitsConnections = permitsConnections
         self.trust = trust
@@ -176,20 +202,26 @@ public final class BrowserBridgeService: ObservableObject {
         trust.entry(for: kind)?.unavailableReason ?? (trust.entry(for: kind) == nil ? "Unsupported browser." : nil)
     }
 
-    /// Explicit user opt-in from Settings.
+    public func setupState(_ kind: BrowserKind) -> BrowserSetupState {
+        guard enabled.contains(kind) else { return .off }
+        return connectedBrowser == kind ? .connected : .waitingForExtension
+    }
+
+    /// The switch in Settings. Pairing normally happens by itself in `pairOrResume()`.
     public func enable(_ kind: BrowserKind) {
         guard permitsConnections else { message = "Connections are disabled in this isolated preview."; return }
         guard let entry = trust.entry(for: kind), entry.unavailableReason == nil else {
             message = unavailableReason(kind); return
         }
         do {
+            try startServerIfNeeded()
             try installer.install(entry)
             enabled.insert(kind); store.enabledBrowsers = enabled
-            try startServerIfNeeded()
-            message = "\(entry.displayName) enabled. Allow sites below before a coglet can use it."
+            message = nil // the browser's own row says what is left to do
         } catch {
             installer.remove(entry)
-            enabled.remove(kind); store.enabledBrowsers = enabled
+            // Store nothing if it was not on: a failure must not read as the person's "off".
+            if enabled.remove(kind) != nil { store.enabledBrowsers = enabled }
             stopServerIfIdle()
             message = "Could not enable \(entry.displayName): \((error as? BrowserBridgeError)?.message ?? "failed")"
         }
@@ -219,10 +251,36 @@ public final class BrowserBridgeService: ObservableObject {
         current?.close(); current = nil
     }
 
-    /// Launch path: the token/socket exist only if the person already opted in.
-    public func resumeIfEnabled() {
-        guard permitsConnections, !enabled.isEmpty else { return }
-        do { try startServerIfNeeded() } catch { message = "Browser bridge is off: \((error as? BrowserBridgeError)?.message ?? "failed")" }
+    /// Runs at launch and whenever the app becomes active, so installing the extension is all
+    /// that is left to do (ADR-0056). Pairing lets the pinned extension connect. It allows no
+    /// site and approves no sensitive step.
+    public func pairOrResume() {
+        guard permitsConnections else { return }
+        guard enabled.isEmpty else {
+            do { try startServerIfNeeded() } catch {
+                message = "Browser bridge is off: \((error as? BrowserBridgeError)?.message ?? "failed")"
+                return
+            }
+            message = nil
+            // The app may have moved since the manifest was written.
+            for entry in trust.entries where enabled.contains(entry.kind) {
+                do { try installer.install(entry) } catch { message = "Could not update the \(entry.displayName) connection file." }
+            }
+            return
+        }
+        // An unsigned build can never authenticate a browser, so it must not touch its files.
+        guard !store.hasBrowserChoice, verifier.selfTeamID() != nil else { return }
+        let found = trust.entries.filter { $0.unavailableReason == nil && isInstalled($0) }
+        guard !found.isEmpty else { return }
+        do {
+            try startServerIfNeeded()
+            for entry in found { try installer.install(entry) }
+            enabled = Set(found.map(\.kind)); store.enabledBrowsers = enabled
+        } catch {
+            // Nobody asked for this, so stay quiet and try again next time.
+            for entry in found { installer.remove(entry) }
+            stopServerIfIdle()
+        }
     }
 
     private func startServerIfNeeded() throws {
@@ -259,9 +317,15 @@ public final class BrowserBridgeService: ObservableObject {
                     guard self.current === connection, self.enabled.contains(host.browser), lease.isCurrent else {
                         lease.revoke(); connection.close()
                         await adapter.transportClosed(generation: generation)
+                        // Settings must not keep showing a connection that never attached.
+                        if self.current === connection { self.current = nil; self.connectedBrowser = nil }
                         return
                     }
                     self.pendingRuntimeLease = nil; self.runtimeLease = lease
+                    // The extension cannot tell an open native port from a missing host
+                    // until something arrives. This fixed read starts no task and lets its
+                    // setup page show "Connected". The reply arrives in the loop below.
+                    Task { _ = try? await adapter.perform("browser.tabs", args: .object([:]), cogletID: "softmax.setup") }
                     for await data in stream { await adapter.receive(data, generation: generation) }
                     lease.revoke()
                     await adapter.transportClosed(generation: generation)

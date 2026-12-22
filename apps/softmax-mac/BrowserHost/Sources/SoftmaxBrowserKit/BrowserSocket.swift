@@ -137,7 +137,7 @@ public struct BrowserServerConfiguration: Sendable {
     public let token: String
     public let trust: BrowserTrust
     public let verifier: any CodeSigningVerifier
-    /// Consulted per connection: only user-opted-in browsers may connect.
+    /// Consulted per connection: only paired browsers may connect.
     public let enabledBrowsers: @Sendable () -> Set<BrowserKind>
 
     public init(runDirectory: BrowserRunDirectory, token: String, trust: BrowserTrust,
@@ -159,7 +159,7 @@ public struct AuthenticatedBrowserHost: Sendable {
 /// same UID (getpeereid), code signature of the *running* peer against
 /// `identifier "com.softmax.browser-host"` + our own Team ID (audit token), the
 /// per-session bearer token (constant time), and that the claimed browser is
-/// user-enabled and fully pinned. Anything else is closed without a reply.
+/// paired and fully pinned. Anything else is closed without a reply.
 public final class BrowserSocketServer: @unchecked Sendable {
     private let configuration: BrowserServerConfiguration
     private let onHost: @Sendable (AuthenticatedBrowserHost) -> Void
