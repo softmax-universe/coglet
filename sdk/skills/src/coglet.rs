@@ -14,6 +14,7 @@ use coglet_actors::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::docs::pairs_digest;
 use crate::engine::{
     EngineError, Meta, Outcome, OutcomeResult, QueryTelemetryDelta, ReadReply, ResolvedDeps,
     SearchHit, SearchRequest, SkillsEngine, Summary, Telemetry, UriReply, load_meta,
