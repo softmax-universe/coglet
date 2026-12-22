@@ -87,6 +87,7 @@ def main():
                 expect(page.locator('.metric-card .m-val')).to_have_text(['1.5k tok/m', '12.5%', '150.0 MiB'])
                 node(page, 'c3').click()
                 expect(page.locator('.metric-card .m-val')).to_have_text(['\u2014'])
+                page.keyboard.press('Escape')  # the floating inspector covers the c4 card
                 node(page, 'c4').click()
                 expect(page.locator('.metric-card .m-val')).to_have_text(['0 tok/m'])
 
