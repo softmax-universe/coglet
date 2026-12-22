@@ -248,7 +248,7 @@ impl SkillsEngine {
                 .map(|h| h.entry.canonical_path.clone())
                 .collect();
         }
-        Ok((hits, delta))
+        Ok((hits, total, delta))
     }
 
     /// Single-hop alias resolution, then `local/` override, then stats.
