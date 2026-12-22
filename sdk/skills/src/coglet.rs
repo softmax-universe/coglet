@@ -676,33 +676,38 @@ impl SkillsCoglet {
                 }
             }
         }
-        // Resume after the last pair emitted: there can be more pairs than `MAX_REPORTED`, and
-        // starting over each tick would never reach the later ones.
-        pairs.sort_unstable();
-        if let Some((x, y)) = &proposals.meta.dup_cursor {
-            let next = pairs.partition_point(|p| *p <= (x.as_str(), y.as_str()));
-            pairs.rotate_left(next);
+        // There can be more pairs than `MAX_REPORTED` remembers, so each pair is visited once per
+        // pass, over as many ticks as the budget needs. A changed pair set starts a new pass from
+        // where the last one got to, so that steady changes cannot starve the later pairs.
+        if pairs.is_empty() {
+            proposals.meta.dup_pass = None;
+            return Ok(());
         }
-        for (x, y) in pairs {
+        pairs.sort_unstable();
+        let digest = pairs_digest(&pairs);
+        let mut pass = proposals.meta.dup_pass.take().unwrap_or_default();
+        if pass.digest != digest {
+            pass.digest = digest;
+            pass.left = pairs.len() as u64;
+        }
+        let start = pass.after.as_ref().map_or(0, |(x, y)| {
+            pairs.partition_point(|p| *p <= (x.as_str(), y.as_str()))
+        });
+        let left = usize::try_from(pass.left).unwrap_or(usize::MAX);
+        for &(x, y) in pairs.iter().cycle().skip(start).take(left) {
             let out = SkillsOut::ConsolidationProposed {
                 reason: ConsolidationReason::DuplicateOverlap,
                 paths: vec![x.to_owned(), y.to_owned()],
             };
-            match proposals.offer(&format!("dup:{x}|{y}"), out) {
-                Offer::Emitted => proposals.meta.dup_cursor = Some((x.to_owned(), y.to_owned())),
-                Offer::Reported => {}
-                Offer::NoRoom => break,
+            if !proposals.offer(&format!("dup:{x}|{y}"), out) {
+                break;
             }
+            pass.after = Some((x.to_owned(), y.to_owned()));
+            pass.left -= 1;
         }
+        proposals.meta.dup_pass = Some(pass);
         Ok(())
     }
-}
-
-#[derive(PartialEq)]
-enum Offer {
-    Emitted,
-    Reported,
-    NoRoom,
 }
 
 /// One tick's proposals. Only an emitted key is marked reported.
