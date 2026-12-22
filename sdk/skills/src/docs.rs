@@ -146,20 +146,47 @@ impl Meta {
         }
         self.reported.push(h);
         if self.reported.len() > MAX_REPORTED {
-            let excess = self.reported.len() - MAX_REPORTED;
-            self.reported.drain(..excess);
+            let dups = self.reported.iter().filter(|h| is_dup_hash(h)).count();
+            let evict_dup = dups > MAX_REPORTED / 2;
+            if let Some(i) = self
+                .reported
+                .iter()
+                .position(|h| is_dup_hash(h) == evict_dup)
+            {
+                self.reported.remove(i);
+            }
         }
         true
     }
 }
 
-/// Fixed-width (16 hex chars) FNV-1a 64-bit hash of a report key.
-fn key_hash(key: &str) -> String {
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for b in key.as_bytes() {
+const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+
+fn fnv1a(mut h: u64, bytes: &[u8]) -> u64 {
+    for b in bytes {
         h ^= u64::from(*b);
         h = h.wrapping_mul(0x0100_0000_01b3);
     }
+    h
+}
+
+/// Fixed-width FNV-1a 64-bit hash of a report key; duplicate-pair keys are marked with a `d`.
+fn key_hash(key: &str) -> String {
+    let mark = if key.starts_with("dup:") { "d" } else { "" };
+    format!("{mark}{:016x}", fnv1a(FNV_OFFSET, key.as_bytes()))
+}
+
+fn is_dup_hash(hash: &str) -> bool {
+    hash.len() == 17
+}
+
+/// Identifies a sorted set of duplicate pairs.
+pub(crate) fn pairs_digest(pairs: &[(&str, &str)]) -> String {
+    let h = pairs.iter().fold(FNV_OFFSET, |h, (x, y)| {
+        [x, "|", y, "\n"]
+            .iter()
+            .fold(h, |h, s| fnv1a(h, s.as_bytes()))
+    });
     format!("{h:016x}")
 }
 
