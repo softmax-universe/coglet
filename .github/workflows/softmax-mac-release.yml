@@ -12,6 +12,11 @@ on:
         default: true
 permissions:
   contents: read
+env:
+  # Xcode's helper phases reuse the prebuilt Cargo output. Both must see the
+  # same deployment target and target directory or Cargo compiles again.
+  MACOSX_DEPLOYMENT_TARGET: '14.0'
+  SOFTMAX_SHARED_CARGO_TARGET_DIR: '1'
 concurrency:
   group: softmax-mac-release-${{ startsWith(github.ref, 'refs/tags/softmax-mac-v') && 'publish' || github.ref }}
   # Cancel superseded PR proofs, never interrupt signing/feed publication.
@@ -24,10 +29,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - name: Build embedded runtime (production features only)
-        run: |
-          cargo install cbindgen --version 0.29.2 --locked
-          bash scripts/build-runtime-xcframework.sh
+      - name: Build universal helpers (production features only)
+        run: bash apps/softmax-mac/scripts/prebuild-release-helpers.sh
       - uses: astral-sh/setup-uv@v6
       - name: Release policy tests
         run: uv run --python 3.13 --with pillow==12.0.0 python -m unittest discover -s apps/softmax-mac/scripts/tests -v
@@ -55,10 +58,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - name: Build embedded runtime (production features only)
-        run: |
-          cargo install cbindgen --version 0.29.2 --locked
-          bash scripts/build-runtime-xcframework.sh
+      - name: Build universal helpers (production features only)
+        run: bash apps/softmax-mac/scripts/prebuild-release-helpers.sh
       - name: Install packaging tools
         run: brew install xcodegen create-dmg openssl@3
       - name: Fetch pinned Sparkle tools

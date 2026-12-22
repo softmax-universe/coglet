@@ -27,13 +27,26 @@ jobs:
         run: |
           run="$(python3 scripts/ci/ci_paths.py apple-check)"
           echo "run=$run" >> "$GITHUB_OUTPUT"
-      - uses: Swatinem/rust-cache@v2
-        id: cache
+      - name: Restore the pinned Rust toolchain
+        id: toolchain
         if: steps.paths.outputs.run == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.rustup/toolchains
+            ~/.rustup/update-hashes
+          key: rust-toolchain-v1-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}
+      # ci-cache.yml seeds this cache on main. Pull request and queue caches are
+      # private to their own ref, so saving them here would only cost time.
+      - uses: Swatinem/rust-cache@v2
+        if: steps.paths.outputs.run == 'true'
+        with:
+          shared-key: pr-apple-check
+          save-if: false
       - name: Cross-check filesystem and wire types on Apple Silicon
         if: steps.paths.outputs.run == 'true'
         run: |
           rustup target add aarch64-apple-darwin
           cargo check --locked -p coglet-fs -p coglet-types -p coglet-actors --target aarch64-apple-darwin
       - name: Enforce CI budget
-        run: python3 scripts/ci/check_ci_budget.py --job apple-check --budget 60 --cold-budget 120 --is-cold "${{ steps.cache.outputs.cache-hit == 'false' }}"
+        run: python3 scripts/ci/check_ci_budget.py --job apple-check --budget 60 --cold-budget 120 --is-cold "${{ steps.paths.outputs.run == 'true' && steps.toolchain.outputs.cache-hit != 'true' }}"

@@ -32,7 +32,7 @@ Swift SDK socket and coglet-mock runtime-side peer, with independent native
 Settings navigation/focus witnesses. It checks fresh event marks, readbacks,
 exact retry receipts and a closed durable ledger. The same external
 `views-focus.scenario`/`common_wire.py` runs against the native app and a real
-Python SDK behavioral surface in required `softmax-mac-gate` CI. The Rust peer
+Python SDK behavioral surface in `softmax-mac-deep-gate` CI on main. The Rust peer
 is a validating runtime-side driver, not a substitute app surface.
 
 ## Controls qualification boundary

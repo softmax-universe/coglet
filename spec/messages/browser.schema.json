@@ -112,6 +112,14 @@
         "nav_seq": {
           "$ref": "#/$defs/browser-nav-seq"
         },
+        "opened": {
+          "items": {
+            "$ref": "#/$defs/browser-opened-tab"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "type": "array"
+        },
         "snapshot": {
           "$ref": "#/$defs/browser-snapshot-result"
         },
@@ -586,6 +594,19 @@
     "browser-node": {
       "additionalProperties": false,
       "properties": {
+        "checked": {
+          "anyOf": [
+            {
+              "const": "true"
+            },
+            {
+              "const": "false"
+            },
+            {
+              "const": "mixed"
+            }
+          ]
+        },
         "disabled": {
           "type": "boolean"
         },
@@ -656,6 +677,26 @@
       },
       "required": [
         "url"
+      ],
+      "type": "object"
+    },
+    "browser-opened-tab": {
+      "additionalProperties": false,
+      "properties": {
+        "tab_id": {
+          "$ref": "#/$defs/browser-tab-id"
+        },
+        "title": {
+          "$ref": "#/$defs/browser-title"
+        },
+        "url": {
+          "$ref": "#/$defs/browser-url"
+        }
+      },
+      "required": [
+        "tab_id",
+        "url",
+        "title"
       ],
       "type": "object"
     },

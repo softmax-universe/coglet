@@ -38,15 +38,16 @@ class HubPackagingTests(unittest.TestCase):
             'cargo': '''#!/bin/bash
 set -eu
 printf 'cargo %s\\n' "$*" >> "$BUILD_LOG"
-target=''
+targets=()
 profile_dir='release'
 bin_name='softmax-hub-link'
 while [[ $# -gt 0 ]]; do
-  if [[ "$1" == '--target' ]]; then target="$2"; shift; fi
+  if [[ "$1" == '--target' ]]; then targets+=("$2"); shift; fi
   if [[ "$1" == '--profile' && "${2:-}" == 'dev' ]]; then profile_dir='debug'; shift; fi
   if [[ "$1" == '--bin' ]]; then bin_name="$2"; shift; fi
   shift
 done
+for target in "${targets[@]}"; do
 mkdir -p "$CARGO_TARGET_DIR/$target/$profile_dir"
 if [[ "$bin_name" == 'softmax-runtime' ]]; then
   cat > "$CARGO_TARGET_DIR/$target/$profile_dir/$bin_name" <<'EOF'
@@ -59,6 +60,7 @@ EOF
 else
   printf '%s' "$target:$profile_dir" > "$CARGO_TARGET_DIR/$target/$profile_dir/$bin_name"
 fi
+done
 ''',
             'rustc': f'''#!/bin/bash
 set -eu
@@ -105,7 +107,7 @@ fi
             self.assertTrue(os.access(destination, os.X_OK))
             log = (root / 'build.log').read_text().splitlines()
             cargo = [line for line in log if line.startswith('cargo ')]
-            self.assertEqual(len(cargo), 2)
+            self.assertEqual(len(cargo), 1)
             manifest = Path(__file__).resolve().parents[3] / 'Cargo.toml'
             self.assertTrue(all(f'--manifest-path {manifest} -p softmax-hub-link' in line for line in cargo))
             for target in ('aarch64-apple-darwin', 'x86_64-apple-darwin'):
@@ -180,7 +182,7 @@ fi
                                         text=True, capture_output=True)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 cargo = [line for line in (root / 'build.log').read_text().splitlines() if line.startswith('cargo ')]
-                self.assertEqual(len(cargo), 2)
+                self.assertEqual(len(cargo), 1)
                 self.assertTrue(all('--release' in line and '--profile dev' not in line for line in cargo))
                 if script == RUNTIME_SCRIPT:
                     self.assertTrue(all('--bin softmax-runtime' in line for line in cargo))
@@ -224,7 +226,7 @@ fi
             res_univ = subprocess.run(['bash', *RUNTIME_SCRIPT, str(destination)], env=env, text=True, capture_output=True)
             self.assertEqual(res_univ.returncode, 0, res_univ.stderr)
             cargo = [l for l in build_log.read_text().splitlines() if l.startswith('cargo ')]
-            self.assertEqual(len(cargo), 2)
+            self.assertEqual(len(cargo), 1)
 
 
 if __name__ == '__main__':

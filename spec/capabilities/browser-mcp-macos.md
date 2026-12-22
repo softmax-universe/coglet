@@ -228,6 +228,21 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
   active tab so the user can observe all agent work live. When a task ends, the
   adapter closes every task tab that was not explicitly retained via
   `browser.keep`.
+- **Tabs that a step opens:** When a `browser.batch` step makes its task tab open
+  another one, such as through a link that asks for a new tab, that tab becomes an
+  owned task tab and the batch returns it in `opened`, at most 8 for each batch.
+  1. The first address and the address it settles on MUST both be on an allowed
+     origin that Chromium also permits, and the tab MUST be in the same window.
+     Until these checks pass, every operation on it is refused, and no guest is
+     told of it.
+  2. It has the same sensitive-effect barrier, network barrier, ownership and
+     clean-up as a tab from `browser.open`.
+  3. Any other tab stays the person's, and `opened` leaves it out: one on another
+     origin, one whose address has not settled in time, one opened by
+     `browser.commit`, and one that opens while no step that can open tabs is
+     running. Chromium does not say who opened a tab, so one that the person opens
+     from the task tab during such a step cannot be told apart.
+  4. It MUST NOT take the screen from another tab that the person was looking at.
 - **Acting on the user's current tab:** When a coglet acts on the user's
   already-open tab, the adapter joins that tab to the task group while working,
   returns it on completion, and MUST NOT close it.
@@ -265,9 +280,9 @@ Sha256Hex   = str                    # ^[0-9a-f]{64}$
 |---|---|---|---|---|
 | `browser.tabs` | `browser.control` | read | `{}` → `{connected: bool, browser: str(0..64), tabs: [0*128 {tab_id: TabId, url: BrowserUrl, title: str(0..256), active: bool, group_id?: u64, owned: bool}]}` | Lists up to 128 tabs. By default returns ONLY owned/task-group tabs (plus the user's active tab when explicitly joined), omitting non-owned background user tabs unless the user explicitly enables broader tab visibility in Settings; always strips URL userinfo and configured query secrets. |
 | `browser.open` | `browser.control` | action | `{url: BrowserUrl, tab_id?: TabId, task_label?: str(1..64)}` | Opens `url` in the task tab group (or navigates an owned `tab_id`) and returns an initial bounded snapshot. Rejects disallowed schemes/origins with `permission_denied`. |
-| `browser.snapshot` | `browser.control` | action | `{tab_id: TabId, query?: str(1..128), max_nodes: 32..512}` | Returns an accessibility/DOM tree with stable ephemeral `BrowserRef` handles valid until the next navigation (`{tab_id: TabId, nav_seq: NavSeq, url: BrowserUrl, title: str(0..256), nodes: [0*512 {ref: BrowserRef, role: str(1..64), name: str(0..256), value?: str(0..1024), interactive: bool, disabled: bool}], truncated: bool}`). Redacts password/OTP fields unconditionally. |
+| `browser.snapshot` | `browser.control` | action | `{tab_id: TabId, query?: str(1..128), max_nodes: 32..512}` | Returns an accessibility/DOM tree with stable ephemeral `BrowserRef` handles valid until the next navigation (`{tab_id: TabId, nav_seq: NavSeq, url: BrowserUrl, title: str(0..256), nodes: [0*512 {ref: BrowserRef, role: str(1..64), name: str(0..256), value?: str(0..1024), checked?: "true" \| "false" \| "mixed", interactive: bool, disabled: bool}], truncated: bool}`). Checkboxes, radio buttons and switches, native or ARIA, have `checked` and no `value`. A rich text editor is a `textbox` with its text in `value`. Redacts password/OTP fields unconditionally. |
 | `browser.extract` | `browser.control` | action | `{tab_id: TabId, mode: "article" \| "tables" \| "links", max_bytes: 1024..65536}` | Runs host-owned isolated-world extractors to return clean text, tables, or links without guest JS execution (`{tab_id: TabId, nav_seq: NavSeq, text: str(0..65536), truncated: bool}`). |
-| `browser.batch` | `browser.control` | action | `{tab_id: TabId, nav_seq: NavSeq, steps: [1*20 BrowserStep]}` | Executes up to 20 sequential non-sensitive steps (`click`, `hover`, `check`, `type`, `select`, `scroll`, `press_key`, `wait_for`, `dismiss_banner`, `click_at`, `drag_at`, all coordinates in `MilliPos` `0..10000`). Enforces the host-side sensitive-effect barrier on every step (refusing sensitive/submit/file/password/cross-origin-iframe targets with `permission_denied`). Fails `conflict` if `nav_seq` is stale; stops at the first error or dialog and returns `{tab_id, nav_seq, completed: 0..20, stop: "done" \| "error" \| "dialog" \| "navigated", snapshot}`. |
+| `browser.batch` | `browser.control` | action | `{tab_id: TabId, nav_seq: NavSeq, steps: [1*20 BrowserStep]}` | Executes up to 20 sequential non-sensitive steps (`click`, `hover`, `check`, `type`, `select`, `scroll`, `press_key`, `wait_for`, `dismiss_banner`, `click_at`, `drag_at`, all coordinates in `MilliPos` `0..10000`). Enforces the host-side sensitive-effect barrier on every step (refusing sensitive/submit/file/password/cross-origin-iframe targets with `permission_denied`). Fails `conflict` if `nav_seq` is stale; stops at the first error or dialog and returns `{tab_id, nav_seq, completed: 0..20, stop: "done" \| "error" \| "dialog" \| "navigated", snapshot, opened?: [1*8 {tab_id: TabId, url: BrowserUrl, title: str(0..256)}]}`. `type` replaces what a field or a rich text editor holds, and fails if the text is not there afterwards. |
 | `browser.screenshot` | `browser.control` | action | `{tab_id: TabId, save_artifact: bool}` | Captures the visible tab viewport into the private frame blob cache (`{frame_id: FrameId, sha256: Sha256Hex, mime: "image/jpeg" \| "image/png", width_px: 1..8192, height_px: 1..8192, expires_ms: 0..300000}`; no raw pixels on CBOR wire). |
 | `browser.keep` | `browser.control` | action | `{tab_id: TabId, why: "result" \| "waiting"}` | Marks an owned tab to remain open after the coglet's turn ends. |
 | `browser.close` | `browser.control` | action | `{tab_id: TabId}` | Closes an owned tab (refuses to close non-owned user tabs with `permission_denied`). |

@@ -228,6 +228,9 @@ class MacPathsTests(unittest.TestCase):
         self.assertIn('  merge_group:', fast_triggers)
         self.assertIn('  pull_request:', fast_triggers)
         self.assertNotIn('paths:', fast_triggers)
+        self.assertIn('branches: [main]', fast_triggers)
+        native = fast_wf.split('  macos-swift-packages:\n', 1)[1].split('  softmax-mac-gate:\n', 1)[0]
+        self.assertIn("if: github.event_name == 'push' && needs.changes.outputs.macos == 'true'", native)
         self.assertIn('softmax_mac_paths.py --from-env', fast_wf)
 
         workflow = (ROOT / '.github/workflows/softmax-mac-deep.yml').read_text()

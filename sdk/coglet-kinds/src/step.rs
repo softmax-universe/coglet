@@ -1,0 +1,678 @@
+//! The base every coglet type is written against.
+//!
+//! The host hands a coglet a batch of events and throws the instance away after
+//! each wake. [`run`] turns that into: load the saved state, handle one
+//! [`Input`] at a time, then save the state and stage every effect in the same
+//! commit. A handler that fails or traps leaves neither state nor effects.
+use crate::contract::Failure;
+use crate::manage::{FAULTED, Fault, Manage};
+use coglet_guest_rust::{Action, Context, Event, Host, HostError, LogEntry};
+use coglet_types::Value as Profile;
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+
+pub const STATE_PATH: &str = "/data/state.json";
+const INBOX_PATH: &str = "/data/inbox.jsonl";
+const MAX_ROW_BYTES: usize = 1024 * 1024;
+const CHUNK: usize = 64 * 1024;
+pub const SECOND: u64 = 1_000_000;
+/// Longest a staged action may wait for its host before it is refused.
+const ACTION_DEADLINE: u64 = 3600 * SECOND;
+/// A message that certainly was not delivered is sent again after 1 s, then 2 s,
+/// up to 64 s apart, for about a day.
+const TRIES: u32 = 1400;
+/// Deepest message body taken in. The saved state wraps bodies in more levels,
+/// and a state too deep to parse would end the coglet for good.
+const MAX_DEPTH: usize = 64;
+
+/// Asks any coglet built on [`run`] whether it still takes steps.
+pub const PING: &str = "health.ping";
+pub const PONG: &str = "health.pong";
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Message {
+    /// Path of the sender, as the host attests it.
+    pub from: String,
+    pub from_id: String,
+    pub kind: String,
+    pub body: Value,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Input {
+    Message(Message),
+    /// A timer set with [`Cx::timer`].
+    Timer(String),
+    /// The answer to [`Cx::call`] or [`Cx::manage`] with this tag.
+    Outcome {
+        tag: String,
+        result: Result<Value, Failure>,
+    },
+    /// A message that could not be delivered, or may not have been.
+    Undelivered {
+        to: String,
+        kind: String,
+        body: Value,
+        failure: Failure,
+    },
+    Fault(Fault),
+}
+
+/// Returns a file of the code tree, or `None`.
+pub type ReadCode<'a> = dyn FnMut(&str) -> Result<Option<Vec<u8>>, HostError> + 'a;
+
+/// One coglet's behaviour. Built again for every wake from its code tree, so
+/// settings kept in `/code` change together with the code.
+pub trait Coglet: Sized {
+    type State: Default + Serialize + DeserializeOwned;
+    fn open(read: &mut ReadCode<'_>) -> Result<Self, HostError>;
+    fn handle(&self, state: &mut Self::State, input: Input, cx: &mut Cx) -> Result<(), HostError>;
+}
+
+/// Reads and parses a JSON file of the code tree.
+pub fn code_json<T: DeserializeOwned>(read: &mut ReadCode<'_>, path: &str) -> Result<T, HostError> {
+    let bytes = read(path)?.ok_or_else(|| HostError::FileSystem(format!("{path} is missing")))?;
+    serde_json::from_slice(&bytes).map_err(|e| HostError::FileSystem(format!("{path}: {e}")))
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Send {
+    pub to: String,
+    pub kind: String,
+    pub body: Value,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Effect {
+    Send(Send),
+    Call {
+        tag: String,
+        capability: String,
+        args: Value,
+    },
+    Timer {
+        name: String,
+        at: u64,
+    },
+    Log(String),
+}
+
+/// Collects what a handler wants done. Nothing leaves before the step commits.
+#[derive(Debug, Default)]
+pub struct Cx {
+    /// Logical time in microseconds.
+    pub now: u64,
+    pub effects: Vec<Effect>,
+}
+
+impl Cx {
+    pub fn at(now: u64) -> Self {
+        Self {
+            now,
+            effects: Vec::new(),
+        }
+    }
+    /// Sends a contract message, such as `contract::Worker::Done`.
+    pub fn tell<M: Serialize>(&mut self, to: &str, message: &M) -> Result<(), HostError> {
+        let mut message = serde_json::to_value(message).map_err(encoding)?;
+        let kind = message["kind"]
+            .as_str()
+            .ok_or(HostError::InvalidArgument)?
+            .to_owned();
+        self.send(to, &kind, message["body"].take());
+        Ok(())
+    }
+    pub fn send(&mut self, to: &str, kind: &str, body: Value) {
+        self.effects.push(Effect::Send(Send {
+            to: to.into(),
+            kind: kind.into(),
+            body,
+        }));
+    }
+    /// Asks the host or an adapter for something; answers as [`Input::Outcome`].
+    pub fn call(&mut self, tag: impl Into<String>, capability: &str, args: Value) {
+        self.effects.push(Effect::Call {
+            tag: tag.into(),
+            capability: capability.into(),
+            args,
+        });
+    }
+    pub fn manage(&mut self, tag: impl Into<String>, request: Manage) {
+        self.call(tag, request.capability(), request.args());
+    }
+    /// Replaces a pending timer of the same name.
+    pub fn timer(&mut self, name: impl Into<String>, after: u64) {
+        self.effects.push(Effect::Timer {
+            name: name.into(),
+            at: self.now.saturating_add(after),
+        });
+    }
+    pub fn log(&mut self, message: impl Into<String>) {
+        self.effects.push(Effect::Log(message.into()));
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Pending {
+    Call {
+        tag: String,
+    },
+    /// With its place in the order of everything sent.
+    Send(u64, Send),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Alarm {
+    Named(String),
+    /// Time to send what waits for this path.
+    Resend(String),
+    /// Only there to learn this coglet's id.
+    Wake,
+}
+
+/// Messages held back so that they reach a path in the order they were sent.
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct Blocked {
+    tries: u32,
+    waiting: BTreeMap<u64, Send>,
+}
+
+/// An action staged before the coglet knew its own id.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Held {
+    capability: String,
+    args: Value,
+    correlation: String,
+    pending: Pending,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct Saved<S> {
+    me: String,
+    held: Vec<Held>,
+    sent: u64,
+    blocked: BTreeMap<String, Blocked>,
+    /// Next unread inbox row, and where it starts.
+    inbox_index: u64,
+    inbox_offset: u64,
+    /// Actions without an outcome and timers that have not fired, by host id.
+    pending: BTreeMap<String, Pending>,
+    alarms: BTreeMap<String, Alarm>,
+    state: S,
+}
+
+fn encoding(e: impl std::fmt::Display) -> HostError {
+    HostError::Encoding(e.to_string())
+}
+
+fn json_of(event: &Event) -> Result<Value, HostError> {
+    Profile::serialized(event)
+        .and_then(|v| v.deserialized())
+        .map_err(encoding)
+}
+
+fn text(value: &Value, field: &str) -> Result<String, HostError> {
+    value[field]
+        .as_str()
+        .map(str::to_owned)
+        .ok_or(HostError::InvalidArgument)
+}
+
+/// Takes one wake of coglet `C`. Call it from the `#[coglet]` entry point.
+pub fn run<C: Coglet, H: Host>(
+    ctx: &mut Context<'_, H>,
+    events: &[Event],
+) -> Result<(), HostError> {
+    let coglet = C::open(&mut |path| ctx.read_file(path))?;
+    let mut saved: Saved<C::State> = match ctx.read_file(STATE_PATH)? {
+        Some(bytes) => serde_json::from_slice(&bytes).map_err(encoding)?,
+        None => Saved::default(),
+    };
+    for event in events {
+        let value = json_of(event)?;
+        let deliveries = if event.kind == "runtime.inbox" {
+            let upto = value["payload"]["index"]
+                .as_u64()
+                .ok_or(HostError::InvalidArgument)?;
+            read_inbox(ctx, &mut saved.inbox_index, &mut saved.inbox_offset, upto)?
+        } else {
+            vec![value]
+        };
+        let known = identity(&saved.me, &event.source);
+        if let Some(me) = &known {
+            saved.me.clone_from(me);
+        }
+        let mut desk = Desk {
+            ctx,
+            me: known,
+            correlation: event.correlation_id.clone(),
+            held: &mut saved.held,
+            sent: &mut saved.sent,
+            blocked: &mut saved.blocked,
+            pending: &mut saved.pending,
+            alarms: &mut saved.alarms,
+        };
+        desk.release()?;
+        for value in deliveries {
+            if let Some(input) = desk.receive(&value)? {
+                let mut cx = Cx::at(desk.ctx.logical_time);
+                coglet.handle(&mut saved.state, input, &mut cx)?;
+                for effect in cx.effects {
+                    desk.perform(effect)?;
+                }
+            }
+        }
+    }
+    let bytes = serde_json::to_vec(&saved).map_err(encoding)?;
+    ctx.write_file(STATE_PATH, &bytes)
+}
+
+/// An action must carry the id of the coglet that stages it, but the ABI never
+/// tells a guest its id. Events from the runtime itself carry it as `source`;
+/// events from the host carry a digest of it, which is enough to notice that a
+/// saved id belongs to the coglet this one was copied from.
+fn identity(saved: &str, source: &str) -> Option<String> {
+    if source.starts_with("coglet:") {
+        return Some(source.into());
+    }
+    let digest = Sha256::digest(format!("coglet-hosted-surface-v1:{saved}"));
+    let digest: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+    (source.strip_prefix("surface:") == Some(&digest)).then(|| saved.into())
+}
+
+/// Rows up to and including `upto` that no earlier wake has read.
+fn read_inbox<H: Host>(
+    ctx: &mut Context<'_, H>,
+    index: &mut u64,
+    offset: &mut u64,
+    upto: u64,
+) -> Result<Vec<Value>, HostError> {
+    let mut rows = Vec::new();
+    let mut line = Vec::new();
+    while *index <= upto {
+        let at = *offset + line.len() as u64;
+        let chunk = ctx
+            .read_file_range(INBOX_PATH, at, CHUNK)?
+            .filter(|c| !c.is_empty())
+            .ok_or(HostError::InvalidArgument)?;
+        let end = chunk.iter().position(|b| *b == b'\n');
+        line.extend_from_slice(&chunk[..end.unwrap_or(chunk.len())]);
+        if line.len() > MAX_ROW_BYTES {
+            return Err(HostError::ResourceExhausted);
+        }
+        if end.is_none() {
+            continue;
+        }
+        let mut row: Value = serde_json::from_slice(&line).map_err(encoding)?;
+        if row["index"].as_u64() != Some(*index) {
+            return Err(HostError::InvalidArgument);
+        }
+        *index += 1;
+        *offset += line.len() as u64 + 1;
+        line.clear();
+        rows.push(row["event"].take());
+    }
+    Ok(rows)
+}
+
+fn shallow(value: &Value, levels: usize) -> bool {
+    match value {
+        Value::Array(items) => levels > 0 && items.iter().all(|v| shallow(v, levels - 1)),
+        Value::Object(items) => levels > 0 && items.values().all(|v| shallow(v, levels - 1)),
+        _ => true,
+    }
+}
+
+/// Turns events into inputs and effects into host calls, and remembers which
+/// outcome or timer belongs to which of them.
+struct Desk<'d, 'c, H: Host> {
+    ctx: &'d mut Context<'c, H>,
+    me: Option<String>,
+    correlation: String,
+    held: &'d mut Vec<Held>,
+    sent: &'d mut u64,
+    blocked: &'d mut BTreeMap<String, Blocked>,
+    pending: &'d mut BTreeMap<String, Pending>,
+    alarms: &'d mut BTreeMap<String, Alarm>,
+}
+
+impl<H: Host> Desk<'_, '_, H> {
+    /// What an event means to the handler; `None` when nothing is left for it.
+    fn receive(&mut self, event: &Value) -> Result<Option<Input>, HostError> {
+        let payload = &event["payload"];
+        let result = match event["kind"].as_str().unwrap_or_default() {
+            "runtime.timer" => {
+                return Ok(match self.alarms.remove(&text(payload, "id")?) {
+                    Some(Alarm::Named(name)) => Some(Input::Timer(name)),
+                    Some(Alarm::Resend(to)) => {
+                        let blocked = self.blocked.get_mut(&to);
+                        for (n, send) in blocked
+                            .map(|b| std::mem::take(&mut b.waiting))
+                            .unwrap_or_default()
+                        {
+                            self.emit(n, send)?;
+                        }
+                        None
+                    }
+                    Some(Alarm::Wake) | None => None,
+                });
+            }
+            "router.message" => {
+                let message = Message {
+                    from: text(payload, "sender_path")?,
+                    from_id: text(payload, "sender_coglet_id")?,
+                    kind: text(payload, "kind")?,
+                    // Another coglet wrote this; garbage must not fault the receiver.
+                    body: serde_json::from_str(&text(payload, "payload_json")?)
+                        .ok()
+                        .filter(|body| shallow(body, MAX_DEPTH))
+                        .unwrap_or(Value::Null),
+                };
+                if message.kind == PING {
+                    self.perform(Effect::Send(Send {
+                        to: message.from,
+                        kind: PONG.into(),
+                        body: json!({"id": message.body["id"].as_str()}),
+                    }))?;
+                    return Ok(None);
+                }
+                return Ok(Some(Input::Message(message)));
+            }
+            FAULTED => {
+                let fault = serde_json::from_value(payload.clone()).map_err(encoding)?;
+                return Ok(Some(Input::Fault(fault)));
+            }
+            // Adapters answer free-form JSON inside one text field.
+            "action.outcome" if payload["status"] == "succeeded" => {
+                Ok(payload["result"]["payload_json"]
+                    .as_str()
+                    .and_then(|s| serde_json::from_str(s).ok())
+                    .unwrap_or_else(|| payload["result"].clone()))
+            }
+            "action.outcome" | "runtime.action_rejected" => {
+                Err(serde_json::from_value::<Failure>(payload["error"].clone())
+                    .map_err(encoding)?)
+            }
+            other => {
+                self.perform(Effect::Log(format!("ignored event {other}")))?;
+                return Ok(None);
+            }
+        };
+        Ok(match (self.pending.remove(&text(payload, "id")?), result) {
+            (Some(Pending::Call { tag }), result) => Some(Input::Outcome { tag, result }),
+            (Some(Pending::Send(_, send)), Ok(_)) => {
+                if self
+                    .blocked
+                    .get(&send.to)
+                    .is_some_and(|b| b.waiting.is_empty())
+                {
+                    self.blocked.remove(&send.to);
+                }
+                None
+            }
+            (Some(Pending::Send(n, send)), Err(failure)) => {
+                let blocked = self.blocked.entry(send.to.clone()).or_default();
+                // A late sign of life is worth nothing.
+                let probe = [PING, PONG].contains(&send.kind.as_str());
+                if !failure.retryable || probe || blocked.tries > TRIES {
+                    if blocked.waiting.is_empty() {
+                        self.blocked.remove(&send.to);
+                    }
+                    return Ok(Some(Input::Undelivered {
+                        to: send.to,
+                        kind: send.kind,
+                        body: send.body,
+                        failure,
+                    }));
+                }
+                if blocked.waiting.is_empty() {
+                    let at = self.ctx.logical_time + (SECOND << blocked.tries.min(6));
+                    blocked.tries += 1;
+                    self.alarm(Alarm::Resend(send.to.clone()), at)?;
+                }
+                let blocked = self.blocked.get_mut(&send.to).expect("made above");
+                blocked.waiting.insert(n, send);
+                None
+            }
+            _ => None,
+        })
+    }
+
+    fn perform(&mut self, effect: Effect) -> Result<(), HostError> {
+        match effect {
+            Effect::Send(send) => self.send(send),
+            Effect::Call {
+                tag,
+                capability,
+                args,
+            } => self.act(&capability, &args, Pending::Call { tag }),
+            Effect::Timer { name, at } => {
+                self.alarms
+                    .retain(|_, alarm| !matches!(alarm, Alarm::Named(n) if *n == name));
+                self.alarm(Alarm::Named(name), at)
+            }
+            Effect::Log(message) => self.ctx.log(&LogEntry {
+                level: "info".into(),
+                message,
+                fields: Default::default(),
+            }),
+        }
+    }
+
+    fn send(&mut self, send: Send) -> Result<(), HostError> {
+        let n = *self.sent;
+        *self.sent += 1;
+        match self.blocked.get_mut(&send.to) {
+            Some(b) if !b.waiting.is_empty() && send.kind != PING => {
+                b.waiting.insert(n, send);
+                Ok(())
+            }
+            _ => self.emit(n, send),
+        }
+    }
+
+    fn emit(&mut self, n: u64, send: Send) -> Result<(), HostError> {
+        let args = json!({
+            "target_path": send.to, "kind": send.kind,
+            "payload_json": send.body.to_string(),
+            "correlation_id": self.correlation,
+        });
+        self.act("router.send", &args, Pending::Send(n, send))
+    }
+
+    fn act(&mut self, capability: &str, args: &Value, pending: Pending) -> Result<(), HostError> {
+        let Some(me) = self.me.clone() else {
+            if self.held.is_empty() {
+                self.alarm(Alarm::Wake, self.ctx.logical_time)?;
+            }
+            self.held.push(Held {
+                capability: capability.into(),
+                args: args.clone(),
+                correlation: self.correlation.clone(),
+                pending,
+            });
+            return Ok(());
+        };
+        let id = self.ctx.next_id()?;
+        self.ctx.emit(&Action {
+            id: id.clone(),
+            coglet: me,
+            capability: capability.into(),
+            args: Profile::serialized(args)
+                .and_then(|v| v.deserialized())
+                .map_err(encoding)?,
+            deadline: self.ctx.logical_time.saturating_add(ACTION_DEADLINE),
+            correlation_id: self.correlation.clone(),
+        })?;
+        self.pending.insert(id, pending);
+        Ok(())
+    }
+
+    /// Stages what waited for the id, before anything newer.
+    fn release(&mut self) -> Result<(), HostError> {
+        if self.me.is_none() {
+            return Ok(());
+        }
+        let current = self.correlation.clone();
+        for held in std::mem::take(self.held) {
+            self.correlation = held.correlation;
+            self.act(&held.capability, &held.args, held.pending)?;
+        }
+        self.correlation = current;
+        Ok(())
+    }
+
+    fn alarm(&mut self, alarm: Alarm, at: u64) -> Result<(), HostError> {
+        let id = self.ctx.next_id()?;
+        self.ctx.timer(&id, at)?;
+        self.alarms.insert(id, alarm);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_copy_does_not_keep_the_id_of_its_original() {
+        let (original, copy) = ("coglet:aa", "coglet:bb");
+        let digest = Sha256::digest(b"coglet-hosted-surface-v1:coglet:aa");
+        let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+        let source = format!("surface:{hex}");
+        assert_eq!(identity(original, &source).as_deref(), Some(original));
+        assert_eq!(identity(copy, &source), None);
+        assert_eq!(identity(original, copy).as_deref(), Some(copy));
+    }
+
+    /// Files and staged actions of one coglet, without a runtime.
+    #[derive(Default)]
+    struct Fake {
+        files: BTreeMap<String, Vec<u8>>,
+        actions: Vec<Value>,
+        timers: Vec<Value>,
+        inbox: u64,
+        step: u64,
+    }
+    impl Host for Fake {
+        fn call(&mut self, op: coglet_guest_rust::Operation, bytes: &[u8]) -> i32 {
+            let value = coglet_types::decode_profile(bytes)
+                .unwrap()
+                .deserialized()
+                .unwrap();
+            match op {
+                coglet_guest_rust::Operation::Emit => self.actions.push(value),
+                coglet_guest_rust::Operation::Timer => self.timers.push(value),
+                _ => {}
+            }
+            0
+        }
+        fn read_file(&mut self, path: &str) -> Result<Option<Vec<u8>>, HostError> {
+            Ok(self.files.get(path).cloned())
+        }
+        fn read_file_range(
+            &mut self,
+            path: &str,
+            offset: u64,
+            limit: usize,
+        ) -> Result<Option<Vec<u8>>, HostError> {
+            let rest = &self.files[path][offset as usize..];
+            Ok(Some(rest[..rest.len().min(limit)].to_vec()))
+        }
+        fn write_file(&mut self, path: &str, bytes: &[u8]) -> Result<(), HostError> {
+            self.files.insert(path.into(), bytes.into());
+            Ok(())
+        }
+    }
+    impl Fake {
+        fn wake(&mut self, kind: &str, payload: Value) -> Result<(), HostError> {
+            let source = format!("coglet:{}", "a".repeat(64));
+            let event = json!({"source": source, "kind": kind, "seq": 0, "logical_time": 0,
+                "payload": payload, "correlation_id": "0".repeat(32)});
+            let event = Profile::serialized(&event).unwrap().deserialized().unwrap();
+            self.step += 1;
+            run::<Echo, _>(&mut Context::new(self, self.step, 0, 0), &[event])
+        }
+        fn message(&mut self, kind: &str, payload: &str) -> Result<(), HostError> {
+            self.wake(
+                "router.message",
+                json!({"sender_path": "/a", "sender_coglet_id": "", "kind": kind, "payload_json": payload}),
+            )
+        }
+        fn answer(&mut self, action: &Value, payload: Value) {
+            let mut payload = payload;
+            payload["id"] = action["id"].clone();
+            let row = json!({"index": self.inbox, "event": {"kind": "action.outcome", "payload": payload}});
+            let inbox = self.files.entry(INBOX_PATH.into()).or_default();
+            inbox.extend(format!("{row}\n").bytes());
+            self.inbox += 1;
+            self.wake("runtime.inbox", json!({"index": self.inbox - 1, "id": ""}))
+                .unwrap();
+        }
+        fn sent(&mut self) -> (Vec<Value>, Vec<String>) {
+            let actions = std::mem::take(&mut self.actions);
+            let bodies = actions
+                .iter()
+                .map(|a| a["args"]["payload_json"].as_str().unwrap().into());
+            (actions.clone(), bodies.collect())
+        }
+    }
+    /// Sends every message back and keeps the last one.
+    struct Echo;
+    impl Coglet for Echo {
+        type State = Value;
+        fn open(_: &mut ReadCode<'_>) -> Result<Self, HostError> {
+            Ok(Self)
+        }
+        fn handle(&self, state: &mut Value, input: Input, cx: &mut Cx) -> Result<(), HostError> {
+            if let Input::Message(m) = input {
+                cx.send(&m.from, &m.kind, m.body.clone());
+                *state = m.body;
+            }
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn nesting_cannot_make_the_state_unreadable() {
+        let mut host = Fake::default();
+        for depth in [60, 65, 120, 5000] {
+            for kind in ["x.y", PING] {
+                let body = format!("{}{}", "[".repeat(depth), "]".repeat(depth));
+                host.message(kind, &body).unwrap();
+            }
+        }
+        host.message("x.y", "1").unwrap();
+        let bodies = host.sent().1;
+        assert!(bodies[0].starts_with("[[["));
+        assert_eq!(bodies[2..].iter().filter(|b| b.starts_with('[')).count(), 0);
+    }
+
+    #[test]
+    fn refused_messages_are_sent_again_in_order() {
+        let mut host = Fake::default();
+        host.message("x.y", "1").unwrap();
+        host.message("x.y", "2").unwrap();
+        let (first, _) = host.sent();
+        let no = json!({"status": "failed",
+            "error": {"code": "unavailable", "message": "", "retryable": true}});
+        host.answer(&first[0], no.clone());
+        host.message("x.y", "3").unwrap();
+        host.answer(&first[1], no);
+        assert!(host.sent().1.is_empty());
+        assert_eq!(host.timers.len(), 1);
+        let timer = host.timers.remove(0);
+        host.wake("runtime.timer", timer).unwrap();
+        let (again, bodies) = host.sent();
+        assert_eq!(bodies, ["1", "2", "3"]);
+        for action in &again {
+            host.answer(action, json!({"status": "succeeded", "result": {}}));
+        }
+        host.message("x.y", "4").unwrap();
+        assert_eq!(host.sent().1, ["4"]);
+    }
+}
