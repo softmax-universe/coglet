@@ -273,11 +273,9 @@ test('import: #import button opens the file picker', async () => {
   assert.equal(clicked, 1);
 });
 
-test('import: stale-epoch early return SKIPS the input value reset (PINNED DEFECT)', async () => {
-  // PINNED DEFECT: `if(request!==epoch)return;` inside the try/catch returns from the
-  // handler before the trailing `e.target.value=''`. When a newer reload/import
-  // supersedes an in-flight import, the file input keeps its value, so re-picking the
-  // same file will not fire `change`. Pinned as current behavior; do not "fix" here.
+test('import: the input value is reset before reading, so a superseded import can be re-picked', async () => {
+  // The reset happens before the await: a superseded import still leaves the input
+  // empty, and its late completion cannot wipe a newer selection.
   const h = await bootDemo();
   let release;
   const slow = {name: 'slow.json', size: 10, text: () => new Promise(r => { release = r; })};
