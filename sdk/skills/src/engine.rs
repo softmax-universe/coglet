@@ -12,7 +12,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 mod uri_dispatch;
-pub use uri_dispatch::{ChildHelp, DelegatedCommand, MAX_HELP_CHILDREN, NodeHelp, RunPlan, UriReply};
+pub use uri_dispatch::{
+    ChildHelp, DelegatedCommand, MAX_HELP_CHILDREN, NodeHelp, RunPlan, UriReply,
+};
 
 pub use crate::docs::*;
 use crate::docs::{
