@@ -333,7 +333,7 @@ fn encode_replies(mut doc: Replies) -> Result<Vec<u8>, HostError> {
         .iter()
         .map(|reply| vec![false; reply.outputs.len()])
         .collect();
-    for first in [true, false] {
+    for queries in [false, true] {
         for (reply, keep) in doc.replies.iter().zip(&mut keep) {
             for (out, keep) in reply.outputs.iter().zip(keep) {
                 if one_time(out) != first {
