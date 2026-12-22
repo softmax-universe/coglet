@@ -1,0 +1,41 @@
+# Coglet types
+
+What each type is and how the pieces fit: the crate documentation in
+[`src/lib.rs`](src/lib.rs). [`coglets/group`](../../coglets/group) and
+[`coglets/optimizer`](../../coglets/optimizer) are the two composites as coglets.
+
+## Build a package
+
+From the workspace root, with the `wasm32-wasip1` target installed:
+
+```sh
+cargo build --locked -p coglet-cli
+name=group # or optimizer
+export CARGO_TARGET_DIR=target/guests
+export CARGO_PROFILE_RELEASE_OPT_LEVEL=s CARGO_PROFILE_RELEASE_LTO=true
+export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 CARGO_PROFILE_RELEASE_STRIP=true
+target/debug/coglet build --cargo-manifest coglets/$name/Cargo.toml \
+  --target wasm32-wasip1 \
+  --wasm $CARGO_TARGET_DIR/wasm32-wasip1/release/coglet_$name.wasm \
+  --manifest coglets/$name/manifest.json \
+  --source-tree "$SOURCE_TREE" --recipe build-recipe.txt \
+  --policy sandbox-policy.txt --output $name-package
+```
+
+The profile settings matter: an engine takes a module of at most a quarter of its
+runtime bytes, 2 MiB on Cogora, and a plain release build is larger.
+
+`$name-package` then holds `step.wasm`, ready for a host, and `manifest.json`.
+The [workspace README](../../README.md) explains `--source-tree`, `--recipe` and
+`--policy`. A host that names the coglet itself replaces the manifest's `id`.
+
+## Files next to the Wasm
+
+A composite reads these under `/code/`:
+
+- `contract.json`: the type it speaks, such as `{"contract": "worker", "version": 1}`.
+- `group.json` or `optimizer.json`: its settings, described in
+  [`src/group.rs`](src/group.rs) and [`src/optimizer.rs`](src/optimizer.rs).
+
+The runtime tests run these coglets under `coglets/group/manifest.json` and the
+engine limits Cogora uses.
