@@ -22,8 +22,12 @@ const sEl = (tag, attrs = {}, text) => {
   return n;
 };
 const statusDotColor = (s) => ({
-  healthy: 'var(--mint)', running: 'var(--mint)', attention: 'var(--amber)', error: 'var(--exc-red)', idle: 'var(--cyan)',
+  healthy: 'var(--mint)', running: 'var(--mint)', attention: 'var(--amber)', error: 'var(--exc-red)', degraded: 'var(--exc-red)', idle: 'var(--cyan)',
 }[s] || 'var(--muted)');
+// Stopped is a hollow ring so it differs from unknown by shape, not only colour.
+const statusDotPaint = (s) => (s === 'stopped'
+  ? { fill: 'none', stroke: 'var(--muted)', 'stroke-width': 1.4 }
+  : { fill: statusDotColor(s) });
 
 export function createCanvas(rootEl, instId, callbacks) {
   const viewport = document.createElement('main');
@@ -446,7 +450,7 @@ export function createCanvas(rootEl, instId, callbacks) {
       const fill = isRoot ? 'var(--plate-root)' : n.kind === 'group' ? 'var(--plate-group)'
         : n.kind === 'external' || n.kind === 'substrate' ? 'var(--plate-ext)'
         : n.depth >= 4 ? 'var(--plate-sub)' : 'var(--plate-cog)';
-      const stroke = n.status === 'attention' ? 'var(--card-stroke-attn)' : n.status === 'error' ? 'var(--card-stroke-err)' : 'var(--card-stroke)';
+      const stroke = n.status === 'attention' ? 'var(--card-stroke-attn)' : n.status === 'error' || n.status === 'degraded' ? 'var(--card-stroke-err)' : 'var(--card-stroke)';
       g.append(sEl('rect', {
         class: 'frame', width: n.w, height: n.h, rx: isRoot ? 10 : n.depth >= 4 ? 4 : 7,
         fill, stroke, 'stroke-width': isRoot ? 1.4 : 1.1,
@@ -454,7 +458,7 @@ export function createCanvas(rootEl, instId, callbacks) {
       }));
 
       // Header: status dot + full name + non-overlapping dotted address
-      g.append(sEl('circle', { cx: n.depth >= 4 ? 9 : 12, cy: 17, r: n.depth >= 4 ? 2.4 : 3.4, fill: statusDotColor(n.status) }));
+      g.append(sEl('circle', { cx: n.depth >= 4 ? 9 : 12, cy: 17, r: n.depth >= 4 ? 2.4 : 3.4, ...statusDotPaint(n.status) }));
       g.append(sEl('text', { x: n.depth >= 4 ? 17 : 22, y: 20.5, 'font-size': isRoot ? 15 : n.depth === 1 ? 14 : n.depth >= 4 ? 9.2 : 12.5, 'font-weight': 600 }, n.label));
       if (n.w >= 340) {
         g.append(sEl('text', { x: n.w - 10, y: 19, 'text-anchor': 'end', 'font-size': 9.5, fill: 'var(--muted)', class: 'mono' }, n.address));

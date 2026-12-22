@@ -363,6 +363,22 @@ test('anomalies: faulted -> degraded, paused -> attention (dashed amber), health
   assert.equal(frame(C_FAULT).getAttribute('stroke-dasharray'), null);
 }));
 
+test('faulted, stopped and unknown cards are pairwise distinguishable, and stopped is not by colour alone', () => withUi((env) => {
+  const { targets } = liveExport();
+  env.ui.update(liveSnapshot({
+    targets: targets.map(t => (t.coglet === C_PAUSE ? { ...t, status: { state: 'stopped' } } : t)),
+  }));
+  const look = (id) => {
+    const [frame, dot] = ['rect', 'circle'].map(tag => env.node(id).children.find(c => c.localName === tag));
+    return { fill: dot.getAttribute('fill'), ring: dot.getAttribute('stroke'), frame: frame.getAttribute('stroke') };
+  };
+  const faulted = look(C_FAULT), stopped = look(C_PAUSE), unknown = look(C_NOHEALTH);
+  assert.deepEqual(faulted, { fill: 'var(--exc-red)', ring: null, frame: 'var(--card-stroke-err)' });
+  assert.deepEqual(stopped, { fill: 'none', ring: 'var(--muted)', frame: 'var(--card-stroke)' });
+  assert.deepEqual(unknown, { fill: 'var(--muted)', ring: null, frame: 'var(--card-stroke)' });
+  assert.equal(new Set([faulted, stopped, unknown].map(v => JSON.stringify(v))).size, 3);
+}));
+
 test('observed deliveries surface as payload-free signal events in the Events list', () => withUi((env) => {
   env.ui.update(liveSnapshot());
   env.node(C_RUN).click();
@@ -588,7 +604,7 @@ test('dark+light QA: every colour a live node can paint (status dot, attention/e
   const dot = (id) => env.node(id).children.find(c => c.localName === 'circle').getAttribute('fill');
   assert.equal(dot(C_RUN), 'var(--mint)');
   assert.equal(dot(C_PAUSE), 'var(--amber)');
-  assert.equal(dot(C_FAULT), 'var(--muted)', 'pins current behavior: "degraded" has no dedicated dot colour and uses the muted fallback');
+  assert.equal(dot(C_FAULT), 'var(--exc-red)');
   assert.equal(dot(C_NOHEALTH), 'var(--muted)');
 
   const used = new Set();
