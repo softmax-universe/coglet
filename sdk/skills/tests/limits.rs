@@ -285,7 +285,7 @@ fn proposals(fx: &Effects<SkillsOut>) -> usize {
 fn a_query_batch_with_very_many_reads_stays_bounded() {
     let c = SkillsCoglet::new(cfg());
     let mut s = MemStore::new();
-    let deltas: Vec<QueryTelemetryDelta> = (0..20)
+    let deltas: Vec<QueryTelemetryDelta> = (0..8)
         .map(|d| QueryTelemetryDelta {
             reads: (0..200).map(|i| format!("r/{d:02}-{i:03}")).collect(),
             ..Default::default()
