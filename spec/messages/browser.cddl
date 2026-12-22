@@ -2,7 +2,7 @@
 ; catalog (apps/softmax-mac/Resources/Catalogs/browser.catalog.v1.json). Self-contained
 ; closed subset: no imports, floats, byte strings, open maps or unbounded arrays.
 ; Generated artifacts: spec/tests/build_companion.py. NOT part of frozen spec-v0.
-browser = browser-empty / browser-tabs-result / browser-open / browser-snapshot-args / browser-snapshot-result / browser-extract-args / browser-extract-result / browser-batch / browser-batch-result / browser-screenshot / browser-screenshot-result / browser-keep / browser-tab / browser-commit / browser-commit-result / browser-downloads-result / browser-bookmarks-args / browser-bookmarks-result / browser-navigated / browser-stopped
+browser = browser-empty / browser-tabs-result / browser-open / browser-snapshot-args / browser-snapshot-result / browser-extract-args / browser-extract-result / browser-batch / browser-batch-result / browser-screenshot / browser-screenshot-result / browser-keep / browser-tab / browser-commit / browser-commit-result / browser-downloads-result / browser-bookmarks-args / browser-bookmarks-result / browser-history-args / browser-history-result / browser-navigated / browser-stopped
 browser-empty = {}
 browser-tab-id = 0..18446744073709551615
 browser-nav-seq = 0..18446744073709551615
@@ -38,5 +38,10 @@ browser-downloads-result = {downloads: [0*32 browser-download-info]}
 browser-bookmarks-args = {query: tstr .size (1..128)}
 browser-bookmark = {url: browser-url, title: browser-title}
 browser-bookmarks-result = {bookmarks: [0*50 browser-bookmark], truncated: bool}
+; Needs the person's approval once per task. Allowed origins only, without queries or fragments.
+browser-time-ms = 0..9007199254740991
+browser-history-args = {? query: tstr .size (1..128), ? start_ms: browser-time-ms, ? end_ms: browser-time-ms}
+browser-visit = {url: browser-url, title: browser-title, last_visit_ms: browser-time-ms}
+browser-history-result = {visits: [0*50 browser-visit], truncated: bool}
 browser-navigated = {tab_id: browser-tab-id, nav_seq: browser-nav-seq, url: browser-url}
 browser-stopped = {reason: "user_toolbar_stop" / "extension_disconnected" / "browser_closed"}

@@ -34,7 +34,7 @@ def run(command, **kwargs):
 
 WORK_GRANTS = frozenset({"intent.request", "intent.cancel", "intent.report"})
 INTENT_V2_PIN = "c0ee1bb0d9c26c3ba75628ca62214f830ae68110dac4a1dd21869575eea16ea7"
-BROWSER_PIN = "bcd21b5986fe97a15b548430358194a5890b18028e09da1bebb80eec477f885b"
+BROWSER_PIN = "d5900e96d9c02568e20a53608bd40c07386b525c60ee7ea452bf291707a59c4f"
 BROWSER_GRANTS = frozenset({"intent.assign", "intent.complete", "browser.open", "browser.keep", "browser.stopped"})
 
 

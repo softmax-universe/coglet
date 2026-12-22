@@ -20,7 +20,7 @@ deterministic CBOR profile with closed records and bounded lengths. Frozen
 
 ---
 
-## 1. Signed-in Chromium browser adapter (`browser.control` / `browser.sensitive`)
+## 1. Signed-in Chromium browser adapter (`browser.control` / `browser.sensitive` / `browser.history`)
 
 ### Architecture and trust boundary
 
@@ -164,6 +164,22 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
      returned URL only, so a search cannot probe text that was removed.
      It needs no card.
   4. No operation changes, moves or deletes a bookmark.
+- **History (`browser.history`):** History tells what the person does outside the
+  task, so it has its own catalog entry. Holding `browser.control` or
+  `browser.sensitive` does not give it. The rules are:
+  1. It is off until the person turns history on in the extension. While off, it
+     fails with `permission_denied` and no card.
+  2. The first search in a task shows a native card. A yes covers history searches
+     until the task ends. A no, or no answer, refuses them for the rest of the task.
+     It never covers another task or another kind of data. The request has no field
+     for approval, and the adapter holds the answer.
+  3. The card names up to five allowed sites and how many more there are. If the
+     person allows another site during the task, the next search asks again.
+  4. The person's Stop, a lost connection and the end of the task end the approval.
+  5. Results cover allowed origins only, without queries or fragments, one entry per
+     address with its last visit time. The search matches only the returned text.
+     The adapter checks the origins again.
+  6. No operation adds or deletes history.
 - **Task tab groups:** Every agent-opened tab (`browser.open`) MUST be placed
   into a named Chromium tab group scoped to the coglet's task beside the user's
   active tab so the user can observe all agent work live. When a task ends, the
@@ -207,6 +223,7 @@ Sha256Hex   = str                    # ^[0-9a-f]{64}$
 | `browser.commit` | `browser.sensitive` | action | `{tab_id: TabId, nav_seq: NavSeq, step: BrowserSensitiveStep, summary: str(1..256)}` | Executes one sensitive final step (`BrowserStep` or `submit`, `accept_dialog`, `upload {ref, path: str(1..1024)}` confined to user-authorized paths, `download {url: BrowserUrl}`, or `bookmark {url: BrowserUrl, title: str(1..96)}`). Unconditionally displays a native host-enforced confirmation card showing `summary`, resolved action, and origin before executing (no guest waiver). Outcome result: `{tab_id: TabId, nav_seq: NavSeq, url: BrowserUrl}`. |
 | `browser.downloads` | `browser.control` | action | `{}` → `{downloads: [0*32 {download_id: u64, url: BrowserUrl, filename: str(0..256), state: "in_progress" \| "complete" \| "interrupted", bytes_received: u64, total_bytes?: u64, needs_person: bool}]}` | Lists up to the 32 most recent downloads this task started through `browser.commit`. Omits entries whose origin is no longer allowed. |
 | `browser.bookmarks` | `browser.control` | action | `{query: str(1..128)}` → `{bookmarks: [0*50 {url: BrowserUrl, title: str(0..256)}], truncated: bool}` | Searches the person's bookmarks on allowed origins. `truncated` means more than 50 matched. |
+| `browser.history` | `browser.history` | action | `{query?: str(1..128), start_ms?: 0..2^53-1, end_ms?: 0..2^53-1}` → `{visits: [0*50 {url: BrowserUrl, title: str(0..256), last_visit_ms: 0..2^53-1}], truncated: bool}` | Searches the person's history on allowed origins, newest first. Times are Unix milliseconds. Needs a native card once per task. `truncated` means there may be older matches. |
 | `browser.navigated` | `browser.control` | event | `{tab_id: TabId, nav_seq: NavSeq, url: BrowserUrl}` | Emitted when a watched/waiting tab reaches a new URL (enables zero-polling resume after user sign-in or checkout). |
 | `browser.stopped` | `browser.control` | event | `{reason: "user_toolbar_stop" \| "extension_disconnected" \| "browser_closed"}` | Emitted when the user stops automation from the toolbar or the bridge disconnects. |
 

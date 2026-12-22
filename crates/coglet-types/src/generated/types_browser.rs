@@ -194,6 +194,40 @@ impl BrowserExtractResult {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
+pub struct BrowserHistoryArgs {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub query: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_ms: Option<BrowserBrowserTimeMs>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_ms: Option<BrowserBrowserTimeMs>,
+}
+impl BrowserHistoryArgs {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser-history-args", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser-history-args", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserHistoryResult {
+    pub visits: Vec<BrowserBrowserVisit>,
+    pub truncated: bool,
+}
+impl BrowserHistoryResult {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser-history-result", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser-history-result", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
 pub struct BrowserKeep {
     pub tab_id: BrowserBrowserTabId,
     pub why: String,
@@ -560,8 +594,25 @@ impl BrowserTabsResult {
         crate::decode_typed("browser-tabs-result", raw)
     }
 }
+pub type BrowserTimeMs = u64;
 pub type BrowserTitle = String;
 pub type BrowserUrl = String;
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserVisit {
+    pub url: BrowserBrowserUrl,
+    pub title: BrowserBrowserTitle,
+    pub last_visit_ms: BrowserBrowserTimeMs,
+}
+impl BrowserVisit {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser-visit", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser-visit", raw)
+    }
+}
 pub type BrowserBrowser = ciborium::Value;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -752,6 +803,40 @@ impl BrowserBrowserExtractResult {
     }
     pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
         crate::decode_typed("browser::browser-extract-result", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserBrowserHistoryArgs {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub query: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_ms: Option<BrowserBrowserTimeMs>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_ms: Option<BrowserBrowserTimeMs>,
+}
+impl BrowserBrowserHistoryArgs {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser::browser-history-args", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser::browser-history-args", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserBrowserHistoryResult {
+    pub visits: Vec<BrowserBrowserVisit>,
+    pub truncated: bool,
+}
+impl BrowserBrowserHistoryResult {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser::browser-history-result", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser::browser-history-result", raw)
     }
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1123,5 +1208,22 @@ impl BrowserBrowserTabsResult {
         crate::decode_typed("browser::browser-tabs-result", raw)
     }
 }
+pub type BrowserBrowserTimeMs = u64;
 pub type BrowserBrowserTitle = String;
 pub type BrowserBrowserUrl = String;
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserBrowserVisit {
+    pub url: BrowserBrowserUrl,
+    pub title: BrowserBrowserTitle,
+    pub last_visit_ms: BrowserBrowserTimeMs,
+}
+impl BrowserBrowserVisit {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser::browser-visit", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser::browser-visit", raw)
+    }
+}

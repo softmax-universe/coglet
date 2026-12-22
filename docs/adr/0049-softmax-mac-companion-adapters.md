@@ -66,7 +66,7 @@ separately reviewed `.sha256` pins:
 |---|---|---|---|
 | `screen.catalog.v1.json` + `.sha256` | `screen` | `screen.perception` (none) | `screen.active_window`, `screen.capture`, `screen.document`, `screen.frame_ready`, `screen.revoked` |
 | `overlay.catalog.v1.json` + `.sha256` | `overlay` | `overlay.control` (`overlay.surface`) | `overlay.state`, `overlay.point`, `overlay.highlight`, `overlay.card`, `overlay.sketch`, `overlay.figure`, `overlay.edit`, `overlay.pause`, `overlay.resume`, `overlay.clear`, `overlay.action`, `overlay.dismissed` |
-| `browser.catalog.v1.json` + `.sha256` | `browser` | `browser.control` (none), `browser.sensitive` (none) | `browser.tabs`, `browser.open`, `browser.snapshot`, `browser.extract`, `browser.batch`, `browser.screenshot`, `browser.keep`, `browser.close`, `browser.commit`, `browser.downloads`, `browser.bookmarks`, `browser.navigated`, `browser.stopped` |
+| `browser.catalog.v1.json` + `.sha256` | `browser` | `browser.control` (none), `browser.sensitive` (none), `browser.history` (none) | `browser.tabs`, `browser.open`, `browser.snapshot`, `browser.extract`, `browser.batch`, `browser.screenshot`, `browser.keep`, `browser.close`, `browser.commit`, `browser.downloads`, `browser.bookmarks`, `browser.history`, `browser.navigated`, `browser.stopped` |
 | `mcp.catalog.v1.json` + `.sha256` | `mcp` | `mcp.bridge` (none), `mcp.write` (none) | `mcp.catalog`, `mcp.accounts`, `mcp.call`, `mcp.write_call`, `mcp.catalog_changed` |
 | `macos.catalog.v1.json` + `.sha256` | `macos` | `macos.automation` (none), `macos.step` (`macos.gui`) | `macos.apps`, `macos.script`, `macos.step`, `macos.interrupted` |
 
