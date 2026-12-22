@@ -182,10 +182,10 @@ impl SkillsEngine {
         let mut visible: BTreeMap<String, CatalogEntry> = BTreeMap::new();
         for cat in cats {
             for e in self.category_entries(store, &cat)? {
-                if !e.status.is_live() {
+                let is_local = e.path.starts_with("local/");
+                if !e.status.is_live() || (local_only && !is_local) {
                     continue;
                 }
-                let is_local = e.path.starts_with("local/");
                 match visible.get(&e.canonical_path) {
                     Some(prev) if prev.path.starts_with("local/") && !is_local => {}
                     _ => {
