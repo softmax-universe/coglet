@@ -56,7 +56,7 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
   release builds). `SoftmaxBrowserHost` also verifies its parent process
   code-signing identity against known Chromium browser bundle/Team IDs before
   forwarding commands.
-- **Two capability entries (in `browser.catalog.v1.json`):**
+- **Three capability entries (in `browser.catalog.v1.json`):**
   - `browser.control`: tab management, navigation, DOM/accessibility snapshots,
     host-implemented text/table/link extraction, screenshots, non-destructive
     form filling, and scrolling.
@@ -64,6 +64,8 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
     authenticated external side effects — submitting forms that send, post,
     purchase, book, delete, or transfer funds, accepting page dialogs,
     uploading local files, or downloading files.
+  - `browser.history`: searching the person's browsing history, under the History
+    rules below.
 - **No arbitrary JavaScript evaluation under `browser.control`:** Guest-supplied
   arbitrary JS (`browser.eval`) is **disallowed** under `browser.control`. A
   `read_only: true` wire flag cannot prevent arbitrary page JS from mutating the
@@ -175,16 +177,17 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
   1. It is off until the person turns history on in the extension. While off, it
      fails with `permission_denied` and no card.
   2. The first search in a task shows a native card. A yes covers history searches
-     until the task ends. A no, or no answer, refuses them for the rest of the task.
-     It never covers another task or another kind of data. The request has no field
-     for approval, and the adapter holds the answer.
+     until the task ends, even if the request that asked has expired by then. A no,
+     or no answer, refuses them for the rest of the task. It never covers another
+     task or another kind of data. The request has no field for approval, and the
+     adapter holds the answer.
   3. The card names up to five allowed sites and how many more there are. If the
      person allows another site during the task, the next search asks again.
   4. The person's Stop, a lost connection and the end of the task end the approval.
   5. Results cover allowed origins only, without queries or fragments, one entry per
      address with its last visit time. The search matches only the returned text.
-     The adapter checks the origins again. Chrome may include visits from the person's
-     other signed-in devices.
+     The last visit can be later than `end_ms`. The adapter drops any row that breaks
+     these limits. Chrome may include visits from the person's other signed-in devices.
   6. No operation adds or deletes history.
 - **Task tab groups:** Every agent-opened tab (`browser.open`) MUST be placed
   into a named Chromium tab group scoped to the coglet's task beside the user's

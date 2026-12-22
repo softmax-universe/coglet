@@ -191,7 +191,7 @@ with exclusive resource `overlay.surface` (avoiding any collision with built-in
   `1..10000` for extents, clamped/rejected on display overflow) to obey
   [common conventions](../../spec/conventions.md#encoding).
 
-### 4. Signed-in Chromium browser adapter (`browser.control` / `browser.sensitive`)
+### 4. Signed-in Chromium browser adapter (`browser.control` / `browser.sensitive` / `browser.history`)
 
 Add the proposed browser capability (`browser` catalog) in
 [spec/capabilities/browser-mcp-macos.md](../../spec/capabilities/browser-mcp-macos.md):

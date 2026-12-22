@@ -82,7 +82,7 @@ private final class BrowserEventRelay: @unchecked Sendable {
     }
 }
 
-/// Native adapter for `browser.control` / `browser.sensitive`. It speaks only to the
+/// Native adapter for `browser.control` / `browser.sensitive` / `browser.history`. It speaks only to the
 /// authenticated host connection and never evaluates guest code.
 public actor BrowserBridgeAdapter {
     public static let requestTimeoutNs: UInt64 = 30_000_000_000
@@ -401,19 +401,26 @@ public actor BrowserBridgeAdapter {
                 target: Self.siteList(sites), action: "search your browsing history",
                 taskLabel: taskLabel, cogletID: cogletID, coversTask: true))
             // A Stop, a new owner or the end of the task during the card must win.
-            guard generation == killGeneration, !Task.isCancelled, activeTasks[token] == cogletID, authorized() else {
+            guard generation == killGeneration, !Task.isCancelled, activeTasks[token] == cogletID else {
                 throw BrowserBridgeError.cancelled
             }
+            // The answer is for the task. The card can outlast this one request's
+            // deadline, so keep the answer even when the request may no longer run.
             let answer: Set<String> = approved ? Set(sites) : []
             readApprovals[token, default: [:]][operation] = answer
             guard approved else { throw BrowserBridgeError.permissionDenied("the person declined this for the task") }
+            guard authorized() else { throw BrowserBridgeError.cancelled }
         }
         let result = try await request(operation, args: args, context: context, dispatchPolicy: snapshot)
-        guard let visits = result["visits"]?.arrayValue, visits.allSatisfy({ visit in
+        guard var fields = result.objectValue, let visits = fields["visits"]?.arrayValue else {
+            throw BrowserBridgeError.internalError("result")
+        }
+        // The extension already filters. Drop anything it should not have sent.
+        fields["visits"] = .array(visits.filter { visit in
             guard let url = visit["url"]?.stringValue, let origin = BrowserOrigin.canonical(url: url) else { return false }
             return sites.contains(origin) && !url.contains("?") && !url.contains("#")
-        }) else { throw BrowserBridgeError.internalError("result") }
-        return try sanitize(operation, result)
+        })
+        return try sanitize(operation, .object(fields))
     }
 
     /// The first sites by name, then how many more there are.
