@@ -82,9 +82,9 @@ final class BrowserTurnToolsTests: XCTestCase {
     }
 
     private func rig(connected: Bool = true, person: Person = Person(false),
-                     allowed: [String] = ["https://shop.example"]) async -> (BrowserTurnTools, BrowserBridgeAdapter, Extension) {
+                     allowed: [String] = ["https://shop.example"], allSites: Bool = false) async -> (BrowserTurnTools, BrowserBridgeAdapter, Extension) {
         let adapter = BrowserBridgeAdapter(
-            policy: { BrowserPolicySnapshot(allowedOrigins: allowed, blockedOrigins: ["https://blocked.example"]) },
+            policy: { BrowserPolicySnapshot(allSites: allSites, allowedOrigins: allowed, blockedOrigins: ["https://blocked.example"]) },
             consent: person, requestTimeoutNs: 5_000_000_000)
         let chrome = Extension()
         if connected { await chrome.inbox.set(adapter, await adapter.attach(chrome)) }
@@ -131,8 +131,24 @@ final class BrowserTurnToolsTests: XCTestCase {
         XCTAssertEqual(chrome.log.value, [])
         // Blocked by the person: not something to suggest allowing.
         let blocked = await tools.perform("browser.open", ["url": "https://blocked.example/"], turn: "a")
-        XCTAssertEqual(code(blocked), "permission_denied")
+        XCTAssertEqual(code(blocked), "site_blocked")
         XCTAssertFalse(chrome.log.value.contains("browser.open"))
+    }
+
+    func testEverySiteWorksWithoutAListUnlessBlockedOrRefusedByChrome() async {
+        let (tools, _, chrome) = await rig(allowed: [], allSites: true)
+        turn = "a"
+        let page = await tools.perform("browser.open", ["url": "https://never-added.example/x"], turn: "a")
+        XCTAssertEqual(page["title"] as? String, "Lamps")
+        XCTAssertEqual(chrome.sent.value.last?["context"]?["all_sites"], .bool(true))
+        let blocked = await tools.perform("browser.open", ["url": "http://www.blocked.example/"], turn: "a")
+        XCTAssertEqual(code(blocked), "site_blocked")
+        for (reason, expected) in [("origin not permitted in the extension", "not_permitted_in_chrome"),
+                                   ("origin is blocked", "site_blocked"), ("origin not allowed", "extension_outdated")] {
+            chrome.refused.mutate { $0 = ["browser.snapshot": reason] }
+            let refused = await tools.perform("browser.snapshot", ["tab_id": 7, "max_nodes": 256], turn: "a")
+            XCTAssertEqual(code(refused), expected)
+        }
     }
 
     func testReportsAMissingConnection() async {
