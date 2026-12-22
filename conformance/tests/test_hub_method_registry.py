@@ -25,6 +25,8 @@ class HubMethodRegistry(unittest.TestCase):
         for method, rule in rules.items():
             with self.subTest(method=method):
                 self.assertIn(rule, defs)
+                self.assertIs(defs[rule]['additionalProperties'], False)
+                self.assertEqual(defs[rule]['properties']['method'], {'$ref': f'#/$defs/{rule}-method'})
                 self.assertEqual(defs[rule + '-method']['enum'], [method])
                 self.assertIn((rule, method), golden)
 
