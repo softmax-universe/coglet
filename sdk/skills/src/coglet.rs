@@ -614,7 +614,7 @@ impl SkillsCoglet {
                 query: q[..end].to_owned(),
                 misses: n,
             };
-            if proposals.offer(&format!("gap:{q}"), out) != Offer::NoRoom {
+            if proposals.offer(&format!("gap:{q}"), out) {
                 tel.query_misses.remove(&q);
             }
         }
