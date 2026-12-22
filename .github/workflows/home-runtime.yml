@@ -1,17 +1,16 @@
 name: Home production runtime
 on:
   workflow_dispatch:
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+  # Too slow for a pull request; dispatch it on a branch to check before merging.
+  push:
+    branches: [main]
     paths: ['.github/workflows/home-runtime.yml', 'crates/coglet-hub/tests/integration/home_peering_daemon.rs']
 permissions:
   contents: read
 concurrency:
-  group: home-production-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: home-production-${{ github.sha }}
 jobs:
   macos-home-production:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: macos-latest
     timeout-minutes: 35
     env:

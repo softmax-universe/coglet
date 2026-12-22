@@ -41,7 +41,6 @@ jobs:
           run="$(python3 scripts/ci/ci_paths.py rust)"
           echo "run=$run" >> "$GITHUB_OUTPUT"
       - name: Restore the pinned Rust toolchain
-        id: toolchain
         if: steps.paths.outputs.run == 'true'
         uses: actions/cache/restore@v4
         with:
@@ -49,20 +48,44 @@ jobs:
             ~/.rustup/toolchains
             ~/.rustup/update-hashes
           key: rust-toolchain-v1-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}
+      # Naming the toolchain keeps rustup from also installing clippy and the Wasm
+      # target when the cache is gone. rust-cache hashes this variable into its key,
+      # so rust.yml and ci-cache.yml need the same step.
+      - name: Select the pinned toolchain
+        if: steps.paths.outputs.run == 'true'
+        run: |
+          channel="$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)"
+          rustup run "$channel" cargo fmt --version ||
+            rustup toolchain install "$channel" --no-self-update --profile minimal --component rustfmt
+          echo "RUSTUP_TOOLCHAIN=$channel" >> "$GITHUB_ENV"
       # ci-cache.yml seeds this cache on main. Pull request and queue caches are
       # private to their own ref, so saving them here would only cost time.
       - uses: Swatinem/rust-cache@v2
         if: steps.paths.outputs.run == 'true'
         with:
           shared-key: pr-rust
+          # The wire types build beside the other two crates, in their own directory.
+          workspaces: |
+            . -> target
+            . -> target-types
           save-if: false
       - name: Verify the workspace and test wire types and filesystem behavior
         if: steps.paths.outputs.run == 'true'
         run: |
+          set -euo pipefail
           cargo metadata --locked --no-deps --format-version 1 > /dev/null
-          cargo fmt --all -- --check
-          scripts/ci/cargo-test --locked -p coglet-types --lib
-          scripts/ci/cargo-test --locked -p coglet-fs --test filesystem
-          scripts/ci/cargo-test --locked -p coglet-actors
+          # The wire types take longest, so everything else yields the CPU to them.
+          nice cargo fmt --all -- --check &
+          p1=$!
+          CARGO_TARGET_DIR=target-types scripts/ci/cargo-test --locked -p coglet-types --lib &
+          p2=$!
+          (
+            nice scripts/ci/cargo-test --locked -p coglet-fs --test filesystem
+            nice scripts/ci/cargo-test --locked -p coglet-actors
+          ) &
+          p3=$!
+          wait "$p1"
+          wait "$p2"
+          wait "$p3"
       - name: Enforce CI budget
-        run: python3 scripts/ci/check_ci_budget.py --job rust --budget 60 --cold-budget 120 --is-cold "${{ steps.paths.outputs.run == 'true' && steps.toolchain.outputs.cache-hit != 'true' }}"
+        run: python3 scripts/ci/check_ci_budget.py --job rust --budget 55

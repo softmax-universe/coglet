@@ -255,6 +255,9 @@ impl RuntimeService {
         {
             return Err("initial guest read custody must come from the runtime WAL".into());
         }
+        if setup.get("checkpoint").is_some() && (install.is_some() || gateway_origin.is_some()) {
+            return Err("checkpoint requires a hosted service".into());
+        }
         let configured_reads = Self::configured_reads(setup, &catalog)?;
         let store = match existing {
             Some(store) => store,
@@ -296,6 +299,15 @@ impl RuntimeService {
             if *original_root != expected_root {
                 return Err("original WAL setup differs from configuration".into());
             }
+            Self::validate_checkpoint(
+                &original,
+                store.state().ok_or("missing WAL state")?,
+                setup,
+                || {
+                    let reads = configured_reads.clone();
+                    Self::bootstrap(setup, &configured, &catalog, reads, queue_capacity)
+                },
+            )?;
             if (gateway_origin.is_some() || catalog.pin().is_some())
                 && original.managed.is_none()
                 && store
@@ -339,54 +351,13 @@ impl RuntimeService {
             }
             Self::restore(&store, &configured, saved, &catalog, &configured_reads)?
         } else {
-            let mut state = ServiceState {
-                work_admissions: BTreeMap::new(),
-                work_origins: BTreeMap::new(),
-                work_attempt_origin: None,
-                work_retirements: BTreeMap::new(),
-                browser_custody: Default::default(),
-                gateway_origin: None,
-                #[cfg(feature = "device")]
-                receiver: receiver::ReceiverState::default(),
-                managed: None,
-                catalog_pin: catalog.pin().map(str::to_owned),
-                contract_profile: catalog.contract_profile(),
-                supervisor_reads: configured_reads,
-                guest_read_attempts: BTreeMap::new(),
-                guest_read_preparations: BTreeMap::new(),
-                runtime: configured.clone(),
-                router: Router::with_contract_profile(queue_capacity, catalog.contract_profile())?,
-                mail_router: None,
-                completed_segments: Vec::new(),
-                clock_anchor: None,
-                dispatch_order: Vec::new(),
-                dispatches: BTreeMap::new(),
-                surface_epochs: BTreeMap::new(),
-                staged_boundary: None,
-                staged_heard_provenance: BTreeMap::new(),
-                private_file_provenance: BTreeMap::new(),
-                private_step_provenance: BTreeMap::new(),
-                fenced_staged_prefix: None,
-                surface_sequences: BTreeMap::new(),
-                private_events: BTreeMap::new(),
-                speech_temporal: speech_temporal::SpeechTemporal::default(),
-                heard_pending: BTreeMap::new(),
-                private_bindings: BTreeMap::new(),
-                #[cfg(feature = "private-ownership-foundation")]
-                private_ingress_receipts: BTreeMap::new(),
-            };
-            let messages =
-                crate::boundary::inbox_shared(&state.runtime.files, state.contract_profile)?;
-            for index in &state.runtime.inbox_wakes {
-                let message = &messages[*index as usize];
-                let seq = state.runtime.next_source_seq;
-                state.runtime.next_source_seq =
-                    seq.checked_add(1).ok_or("source sequence exhausted")?;
-                state.router.enqueue(json!({"source":state.runtime.manifest["id"],"kind":"runtime.inbox",
-                    "seq":seq,"logical_time":state.runtime.time,"payload":{"index":index,"id":message["id"]},
-                    "correlation_id":message["event"]["correlation_id"]}))?;
-            }
-            state
+            Self::bootstrap(
+                setup,
+                &configured,
+                &catalog,
+                configured_reads,
+                queue_capacity,
+            )?
         };
         Self::validate_gateway_origin(&state, store.record_heads(), gateway_origin.as_ref())?;
         let policy_adopted = state.gateway_origin != gateway_origin;
@@ -609,5 +580,66 @@ impl RuntimeService {
             service.fence_reopened_receiver_actions()?;
         }
         Ok(service)
+    }
+
+    /// The state a setup starts from, before anything has run.
+    pub(super) fn bootstrap(
+        setup: &Value,
+        configured: &Runtime,
+        catalog: &TrustedExtensionCatalog,
+        supervisor_reads: BTreeMap<String, supervisor_reads::SupervisorReadRecord>,
+        queue_capacity: usize,
+    ) -> Result<ServiceState> {
+        let mut state = ServiceState {
+            work_admissions: BTreeMap::new(),
+            work_origins: BTreeMap::new(),
+            work_attempt_origin: None,
+            work_retirements: BTreeMap::new(),
+            browser_custody: Default::default(),
+            gateway_origin: None,
+            #[cfg(feature = "device")]
+            receiver: receiver::ReceiverState::default(),
+            managed: None,
+            catalog_pin: catalog.pin().map(str::to_owned),
+            contract_profile: catalog.contract_profile(),
+            supervisor_reads,
+            guest_read_attempts: BTreeMap::new(),
+            guest_read_preparations: BTreeMap::new(),
+            runtime: configured.clone(),
+            router: Router::with_contract_profile(queue_capacity, catalog.contract_profile())?,
+            mail_router: None,
+            completed_segments: Vec::new(),
+            checkpoint: None,
+            clock_anchor: None,
+            dispatch_order: Vec::new(),
+            dispatches: BTreeMap::new(),
+            surface_epochs: BTreeMap::new(),
+            staged_boundary: None,
+            staged_heard_provenance: BTreeMap::new(),
+            private_file_provenance: BTreeMap::new(),
+            private_step_provenance: BTreeMap::new(),
+            fenced_staged_prefix: None,
+            surface_sequences: BTreeMap::new(),
+            private_events: BTreeMap::new(),
+            speech_temporal: speech_temporal::SpeechTemporal::default(),
+            heard_pending: BTreeMap::new(),
+            private_bindings: BTreeMap::new(),
+            #[cfg(feature = "private-ownership-foundation")]
+            private_ingress_receipts: BTreeMap::new(),
+        };
+        if Self::adopt_checkpoint(&mut state, setup, catalog)? {
+            return Ok(state);
+        }
+        let messages = crate::boundary::inbox_shared(&state.runtime.files, state.contract_profile)?;
+        for index in &state.runtime.inbox_wakes {
+            let message = &messages[*index as usize];
+            let seq = state.runtime.next_source_seq;
+            state.runtime.next_source_seq =
+                seq.checked_add(1).ok_or("source sequence exhausted")?;
+            state.router.enqueue(json!({"source":state.runtime.manifest["id"],"kind":"runtime.inbox",
+                "seq":seq,"logical_time":state.runtime.time,"payload":{"index":index,"id":message["id"]},
+                "correlation_id":message["event"]["correlation_id"]}))?;
+        }
+        Ok(state)
     }
 }

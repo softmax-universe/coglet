@@ -134,8 +134,9 @@ export function createPanel(rootEl, callbacks, options = {}) {
   eyebrow.append(addrEl, closeBtn);
   const titleEl = el('h2');
   const descEl = el('p', { class: 'sp-sub' });
+  const statusEl = el('p', { class: 'sp-sub sp-status' });
   const actionsEl = el('div', { class: 'sp-actions' });
-  header.append(eyebrow, titleEl, descEl, actionsEl);
+  header.append(eyebrow, titleEl, descEl, statusEl, actionsEl);
 
   const toolbar = el('div', { class: 'telemetry-bar' });
   const modeGroup = el('div', { class: 'obs-pill-group', role: 'group', 'aria-label': 'Metrics view' });
@@ -474,11 +475,13 @@ export function createPanel(rootEl, callbacks, options = {}) {
     actionsEl.replaceChildren();
     body.replaceChildren();
     const isMulti = selNodes.length >= 2;
+    statusEl.hidden = isMulti;
+    statusEl.textContent = isMulti ? '' : `Status: ${selNodes[0].status || 'unknown'}`;
     if (!isMulti) {
       const n = selNodes[0];
       addrEl.textContent = n.address;
       titleEl.textContent = n.label;
-      descEl.textContent = n.description || n.subtitle || `${n.kind} · ${n.status}`;
+      descEl.textContent = n.description || n.subtitle || n.kind;
       const zoomBtn = el('button', { type: 'button' }, 'Zoom Inside ↗');
       zoomBtn.addEventListener('click', () => callbacks.onZoomToNode(n.id));
       actionsEl.append(zoomBtn);

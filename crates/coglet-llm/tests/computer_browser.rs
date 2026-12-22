@@ -787,3 +787,81 @@ fn site_text_in_history_cannot_reach_other_mac_tools() {
     assert_eq!(seen, ["browser.history"]);
     assert_eq!(results(&requests.lock().unwrap()[2])[1]["error"], "refused");
 }
+
+#[test]
+fn a_tab_from_before_the_turn_can_be_used_but_the_persons_own_stays_theirs() {
+    let (planner, requests, server) = provider(5, |turn, _| match turn {
+        0 => calls(vec![call("chrome_use_open_tab", json!({}))]),
+        1 => calls(vec![
+            call(
+                "chrome_act",
+                json!({"tab_id":4,"steps":[{"kind":"click","ref":"e1"}]}),
+            ),
+            call("chrome_close", json!({"tab_id":4})),
+            call("chrome_keep", json!({"tab_id":4,"why":"result"})),
+            call(
+                "chrome_open",
+                json!({"url":"https://a.example/","tab_id":4}),
+            ),
+            // Known only from an earlier request, so it has to be asked for.
+            call("chrome_snapshot", json!({"tab_id":6})),
+            call("chrome_continue_tab", json!({})),
+        ]),
+        2 => calls(vec![call("chrome_continue_tab", json!({"tab_id":6}))]),
+        3 => calls(vec![call("chrome_close", json!({"tab_id":6}))]),
+        _ => say("Done."),
+    });
+    let mut seen = Vec::new();
+    planner
+        .run("k", "sort this page", &catalog(), |cap, args| {
+            seen.push((cap.to_owned(), args.clone()));
+            Ok(match (cap, args["tab_id"].as_u64()) {
+                ("browser.use_open_tab", _) => {
+                    let mut page = page(4, 1_700_000_000_000, "Sort");
+                    page["owned"] = json!(false);
+                    page
+                }
+                ("browser.continue_tab", None) => {
+                    let mut page = page(5, 9, "Next");
+                    page["owned"] = json!(true);
+                    page["others"] = json!([{"tab_id":6,"url":"https://b.example/","title":"B","x":1}, {"title":"no id"}]);
+                    page
+                }
+                ("browser.continue_tab", _) => json!({"error":"not_found"}),
+                _ => json!({"completed":1,"stop":"done","snapshot":page(4, 1_700_000_000_000, "Sort")}),
+            })
+        })
+        .unwrap();
+    server.join().unwrap();
+    assert_eq!(
+        seen,
+        [
+            ("browser.use_open_tab".to_owned(), json!({})),
+            (
+                "browser.batch".to_owned(),
+                json!({"tab_id":4,"nav_seq":1_700_000_000_000_u64,"steps":[{"kind":"click","ref":"e1"}]})
+            ),
+            ("browser.continue_tab".to_owned(), json!({})),
+            ("browser.continue_tab".to_owned(), json!({"tab_id":6})),
+        ]
+    );
+    let requests = requests.lock().unwrap();
+    assert_eq!(results(&requests[1])[0]["persons_own_tab"], true);
+    let told = results(&requests[4]);
+    for refused in &told[2..5] {
+        assert!(
+            refused["note"]
+                .as_str()
+                .unwrap()
+                .contains("person's own tab")
+        );
+    }
+    assert_eq!(told[5]["error"], "invalid_argument");
+    assert!(told[6].get("persons_own_tab").is_none());
+    assert_eq!(
+        told[6]["other_tabs"],
+        json!([{"tab_id":6,"untrusted_url":"https://b.example/","untrusted_title":"B"}])
+    );
+    assert_eq!(told[7]["error"], "not_found");
+    assert!(told[7]["note"].as_str().unwrap().contains("Open the page"));
+}

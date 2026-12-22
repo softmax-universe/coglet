@@ -103,6 +103,17 @@ class WasmContract(unittest.TestCase):
             self.assertIsNotNone(guest.exports['memory'].type(guest.store).limits.max)
             self.assertNotIn('_start', guest.exports)
 
+    def test_raw_guest_does_what_the_typed_one_does(self):
+        calls = {}
+        for name in ('echo', 'raw_echo'):
+            with tempfile.TemporaryDirectory() as directory:
+                guest = Guest(name, directory)
+                self.assertEqual(guest.wake([event(), event()]), 0)
+                self.assertNotEqual(guest.exports['handle'](guest.store, -1, 100, 0, 0, 0), 0)
+                calls[name] = guest.calls
+        self.assertEqual(len(calls['echo']), 2)
+        self.assertEqual(calls['echo'], calls['raw_echo'])
+
     def test_counter_persists_between_fresh_instances(self):
         with tempfile.TemporaryDirectory() as directory:
             for step in (0, 1):

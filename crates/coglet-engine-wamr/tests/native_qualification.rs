@@ -8,43 +8,29 @@ use std::{
 };
 
 unsafe extern "C" {
-    fn ce_create(
-        lease_id: u64,
-        bytes: *const u8,
-        len: u32,
-        pool: u32,
-        stack: u32,
-        pages: u32,
-        allow_db: i32,
-    ) -> *mut c_void;
+    fn ce_load(bytes: *const u8, len: u32, runtime_bytes: u32) -> *mut c_void;
+    fn ce_unload(module: *mut c_void);
+    fn ce_create(module: *mut c_void, stack: u32, pages: u32, import_policy: i32) -> *mut c_void;
     fn ce_call(ctx: *mut c_void, name: *const c_char, argc: u32, argv: *mut u32) -> i32;
     fn ce_set_budget(ctx: *mut c_void, budget: i32);
     fn ce_remaining(ctx: *mut c_void) -> i32;
     fn ce_terminate(ctx: *mut c_void);
     fn ce_copy_exception(ctx: *mut c_void, output: *mut c_char, capacity: u32) -> i32;
     fn ce_destroy(ctx: *mut c_void);
-    fn ce_release_owner(lease_id: u64);
 }
 static LOCK: Mutex<()> = Mutex::new(());
 struct Native {
+    module: *mut c_void,
     ctx: *mut c_void,
 }
 impl Native {
     fn new(wat: &str) -> Self {
         let bytes = wat::parse_str(wat).unwrap();
-        let ctx = unsafe {
-            ce_create(
-                1, // Private test process, LOCK held, owner retired on each drop.
-                bytes.as_ptr(),
-                bytes.len() as u32,
-                8 * 1024 * 1024,
-                64 * 1024,
-                2,
-                0,
-            )
-        };
+        let module = unsafe { ce_load(bytes.as_ptr(), bytes.len() as u32, 8 * 1024 * 1024) };
+        assert!(!module.is_null());
+        let ctx = unsafe { ce_create(module, 64 * 1024, 2, 0) };
         assert!(!ctx.is_null());
-        Self { ctx }
+        Self { module, ctx }
     }
     fn call(&mut self, name: &str, arg: u32) -> (i32, u32) {
         let mut argv = [arg];
@@ -57,7 +43,7 @@ impl Drop for Native {
     fn drop(&mut self) {
         unsafe {
             ce_destroy(self.ctx);
-            ce_release_owner(1);
+            ce_unload(self.module);
         }
     }
 }

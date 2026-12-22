@@ -48,7 +48,7 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
   pair an installed browser whose identities are pinned without asking (ADR-0056);
   turning the browser off in Settings MUST remove the manifest and MUST persist, so
   the app never pairs it again by itself. Pairing MUST NOT allow any origin or
-  relax consent: an origin still needs the person's explicit entry in Settings, and
+  relax consent: an origin still needs the person's permission in Chrome, and
   `browser.commit` still needs native confirmation. The manifest MUST list ONLY
   that browser's exact pinned store extension ID in `allowed_origins` (e.g., the
   Chrome Web Store ID for Chrome/Arc/Brave/Vivaldi; the Edge Add-ons ID for
@@ -101,8 +101,8 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
      IAM/admin). Native `alert`/`confirm`/`prompt`/`beforeunload` dialogs
      immediately halt the batch with `stop: "dialog"`.
   3. **Coordinate steps (`click_at`, `drag_at`):** Coordinate steps are refused
-     with `permission_denied` on non-allowlisted or host-marked sensitive
-     origins. On allowlisted origins, before dispatching pointer events, the
+     with `permission_denied` on origins that are not allowed or that the host
+     marked sensitive. On allowed origins, before dispatching pointer events, the
      extension MUST hit-test `elementsFromPoint(x, y)`; if the hit element (or
      an ancestor interactive control) is a sensitive/submit/file/password
      target, OR lies inside a cross-origin `<iframe>` whose DOM cannot be
@@ -113,8 +113,8 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
      audited `browser.commit`. Because arbitrary web apps can attach custom JS
      click handlers to unlabelled controls whose side effects cannot be proven
      from DOM heuristics alone, the barrier above is defense-in-depth backed by
-     the user's explicit per-origin allowlist on `browser.control` (default-deny
-     for unlisted origins).
+     the origin policy below on `browser.control` (default-deny for origins that
+     the person has not allowed).
 - **Host-enforced person consent on `browser.commit` (no guest waiver):**
   `browser.commit` carries NO guest-supplied `confirm_mode` or `"preapproved"`
   field. Every admitted `browser.commit` unconditionally displays a native
@@ -127,7 +127,7 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
   1. The card's origin is the origin of the file URL, not of the tab. Its target
      shows the URL without its query and says when a query was removed. A long URL
      is cut in the middle, so the file name stays visible.
-  2. The file's origin MUST be on the allowlist and granted in the extension,
+  2. The file's origin MUST be allowed and granted in the extension,
      before consent and again after redirects. A download that redirects
      elsewhere is cancelled, any finished file is deleted, and the step fails
      with `permission_denied`. Only the final address is checked, so a file may
@@ -165,7 +165,7 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
      The card shows the title and the bookmark's own origin. Its target shows the URL
      without its query and fragment, and says when either was removed. The saved URL
      keeps both.
-  2. The origin MUST be on the allowlist. The step carries only `url` and `title`.
+  2. The origin MUST be allowed. The step carries only `url` and `title`.
      The coglet cannot choose the folder, and the extension refuses titles with
      control characters, invisible characters or characters that change the text
      direction.
@@ -184,8 +184,9 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
      or no answer, refuses them for the rest of the task. It never covers another
      task or another kind of data. The request has no field for approval, and the
      adapter holds the answer.
-  3. The card names up to five allowed sites and how many more there are. If the
-     person allows another site during the task, the next search asks again.
+  3. The card names up to five allowed sites and how many more there are. When every
+     site is allowed, it says so and names the blocked sites in the same way. If the
+     person allows or unblocks a site during the task, the next search asks again.
   4. The person's Stop, a lost connection and the end of the task end the approval.
   5. Results cover allowed origins only, without queries or fragments, one entry per
      address with its last visit time. The search matches only the returned text.
@@ -244,11 +245,33 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
   4. It MUST NOT take the screen from another tab that the person was looking at.
 - **Acting on the user's current tab:** When a coglet acts on the user's
   already-open tab, the adapter joins that tab to the task group while working,
-  returns it on completion, and MUST NOT close it.
-- **Origin policy & toolbar kill switch:** The adapter enforces an explicit
-  per-origin allow/deny list allowing only `http://` and `https://` navigation
-  (default-denying `chrome://`, `chrome-extension://`, `file://`, `javascript:`,
-  `data:`, and user-blocked banking/auth origins). Clicking **Stop** in the
+  returns it on completion, and MUST NOT close it or load another address in it.
+  Joining is a host decision and no guest operation. The Mac app offers it only to its
+  own paired router ([ADR-0061](../../docs/adr/0061-chrome-tabs-that-are-already-open.md)):
+  1. It joins only the tab in front of the last focused window, on an allowed origin. A
+     refusal says nothing about the page.
+  2. It MUST be the first use of Chrome in the turn. After any page or browser data has
+     been read in the turn, the app refuses, so that a page cannot steer the router to it.
+     The person's own tab from an earlier turn is refused then too.
+  3. The same barriers apply as in any other task tab.
+- **Going on in a tab from an earlier turn:** The Mac app MAY join a tab that one of its
+  own last 8 browser tasks kept open or had joined. It names those tasks itself. The
+  extension MUST refuse a tab that has since been closed, moved to another window or
+  group, or taken to an origin that is not allowed, and the person's own tab once it is on
+  another origin. A tab that was kept stays open after the later turn too. Between turns
+  no task controls the tab and its network barrier is off.
+- **Origin policy & toolbar kill switch:** Only `http://` and `https://` origins can
+  be allowed, never `chrome://`, `chrome-extension://`, `file://`, `javascript:` or
+  `data:`. An "allowed" origin is one that passes these rules (ADR-0060):
+  1. The person has granted it in Chrome. This grant starts empty.
+  2. The person has not blocked it in Settings. A block MUST cover the site's
+     subdomains, both schemes and every port, and MUST win over any other rule.
+  3. If the person chose "Only use sites I choose" in Settings, the exact origin is
+     also on their list there. This is off by default.
+  The app sends `all_sites: true` with each request when rule 3 is off. The extension
+  MUST treat any other value, or none, as rule 3 being on, so an empty policy allows
+  nothing. With `all_sites`, the extension MUST check rule 1 itself for page access,
+  bookmarks and history. Clicking **Stop** in the
   extension toolbar immediately cancels every in-flight browser action, closes
   agent-side control for the active turn, and emits `browser.stopped` (adapter
   `Kill` semantics).
@@ -258,7 +281,7 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
 ```idl
 TabId       = u64                    # 0..18446744073709551615
 NavSeq      = u64                    # 0..18446744073709551615
-BrowserUrl  = str(1..2048)           # Adapter enforces http/https + origin allowlist
+BrowserUrl  = str(1..2048)           # Adapter enforces http/https + origin policy
 BrowserRef  = str(1..32)             # Ephemeral element ref valid for current nav_seq
 MilliPos    = 0..10000               # 0.0000..1.0000 viewport-relative integer milli-units
 FrameId     = str                    # ^[0-9a-f]{32}$

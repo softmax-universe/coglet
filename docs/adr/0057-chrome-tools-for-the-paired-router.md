@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-22
 - Authors: Softmax Mac
-- Supersedes / superseded by: Supplements ADR-0049 (browser bridge)
+- Supersedes / superseded by: Supplements ADR-0049 (browser bridge). ADR-0061 adds tabs that are already open
 
 ## Context
 
@@ -58,15 +58,16 @@ person could connect Chrome and still have nothing that could use it.
   reading one limits the rest of the turn as reading a page does. Like page
   text, they reach the model provider. Cookie values never leave Chrome.
 - A page that misleads the planner could make it put what it read, including
-  approved history, into an address on another allowed site. The site list is
-  the limit, as it is for page text.
+  approved history, into an address on another allowed site. The sites the person
+  allows are the limit, as for page text. ADR-0060 widens it to every site allowed in
+  Chrome by default.
 - Text from pages on allowed sites reaches the router process on the same Mac,
   and the model provider that already plans Computer turns. It goes nowhere
   else. The app answers these calls only for the router it manages itself.
-- The site list starts empty, so the first request for a site is answered with
-  how to allow it in Settings.
-- A follow-up turn cannot act in tabs from an earlier one, and no turn can act
-  in a tab the person opened.
+- A request for a site that is not allowed is answered with how to allow it. Since
+  ADR-0060 that is in Chrome, unless the person chose to list sites in Settings.
+- A turn acts only in tabs it opened, unless it asks for one that is already open
+  (ADR-0061).
 - A turn that uses Chrome may make 32 tool calls. Other turns keep their earlier
   round and call limits. The time limit for every Computer turn is now five
   minutes, up from two, because the router can't know in advance which it is.

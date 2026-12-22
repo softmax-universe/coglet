@@ -4,9 +4,10 @@ import SoftmaxBrowserKit
 #endif
 
 /// Runs the paired router's Chrome calls through `BrowserBridgeAdapter`, which keeps the
-/// site list, task tabs and Stop. Each conversation turn is one browser task: its calls
+/// site rules, task tabs and Stop. Each conversation turn is one browser task: its calls
 /// work only while that turn is current, and Stop, a disconnect or a timeout ends
-/// browsing for the rest of the turn. `browser.commit` is not offered on this route: three
+/// browsing for the rest of the turn. A tab from before the turn joins its task only through
+/// `browser.use_open_tab` or `browser.continue_tab` (ADR-0061). `browser.commit` is not offered on this route: three
 /// operations below each stand for one kind of commit step, which asks the person every time.
 @MainActor
 public final class BrowserTurnTools {
@@ -14,14 +15,16 @@ public final class BrowserTurnTools {
     /// The router supplies its planner's argument schemas; only names matter here.
     public nonisolated static let operations: [String: String] = [
         "browser.open": "Open a page in a task tab",
+        "browser.use_open_tab": "Use the tab the person has in front, only as the first use of Chrome in a turn",
+        "browser.continue_tab": "Use a tab that an earlier turn left open",
         "browser.snapshot": "Read a task tab's text and controls",
         "browser.extract": "Read a task tab's content in full",
         "browser.batch": "Run steps in a task tab",
         "browser.keep": "Leave a task tab open after the task",
         "browser.close": "Close a task tab",
         "browser.downloads": "List this task's downloads",
-        "browser.bookmarks": "Search bookmarks on allowed sites",
-        "browser.history": "Search history on allowed sites, approved once per task",
+        "browser.bookmarks": "Search bookmarks on sites Softmax can use",
+        "browser.history": "Search history on sites Softmax can use, approved once per task",
         "browser.cookies": "List a site's cookies without values, approved once per task",
         "browser.start_download": "Download a file, approved each time",
         "browser.add_bookmark": "Add a bookmark, approved each time",
@@ -59,6 +62,8 @@ public final class BrowserTurnTools {
         var callsInFlight = 0
         /// What the person said no to. Asking again would only wear them down.
         var declined: Set<String> = []
+        /// Set once Chrome has answered with anything a page or site could have written.
+        var hasRead = false
         init(turn: String) { self.turn = turn }
     }
 
@@ -66,6 +71,10 @@ public final class BrowserTurnTools {
     private let currentTurn: @MainActor () -> String?
     private var active: ActiveTask?
     private var closing: Task<Void, Never>?
+    /// Finished tasks of this app run, oldest first. The extension gives back only tabs that
+    /// one of them left open.
+    private var earlier: [String] = []
+    private static let maxEarlier = 8 // The extension takes no more.
 
     public init(adapter: @escaping @MainActor () -> BrowserBridgeAdapter,
                 currentTurn: @escaping @MainActor () -> String?) {
@@ -78,6 +87,7 @@ public final class BrowserTurnTools {
         guard let task = active, task.turn != currentTurn() else { return }
         active = nil
         task.fence.close()
+        if task.generation != nil { earlier = Array((earlier + [task.id]).suffix(Self.maxEarlier)) }
         let adapter = adapter(), interrupted = task.callsInFlight > 0, previous = closing
         closing = Task {
             await previous?.value
@@ -105,6 +115,16 @@ public final class BrowserTurnTools {
         if let active { task = active } else { task = ActiveTask(turn: turn); active = task }
         guard task.fence.isOpen else { return Self.failure("cancelled") }
         guard !task.declined.contains(operation) else { return Self.failure("declined") }
+        let joins = operation == "browser.use_open_tab" || operation == "browser.continue_tab"
+        if joins {
+            let allowed = operation == "browser.continue_tab" ? ["tab_id"] : []
+            guard arguments.keys.allSatisfy(allowed.contains),
+                  args["tab_id"].map({ ($0.intValue ?? -1) >= 0 }) ?? true else { return Self.failure("invalid_argument") }
+            // A page that was read could be steering the router towards the person's own tab.
+            // For the same reason, `openedOnly` below then leaves those out of the earlier tabs.
+            if operation == "browser.use_open_tab", task.hasRead { return Self.failure("after_page") }
+            if operation == "browser.continue_tab", earlier.isEmpty { return Self.failure("not_found") }
+        }
         task.callsInFlight += 1
         defer { task.callsInFlight -= 1 }
         do {
@@ -114,10 +134,19 @@ public final class BrowserTurnTools {
                 task.generation = generation
             }
             let fence = task.fence
-            let call = try Self.adapterCall(operation, args)
-            let result = try await adapter.perform(call.operation, args: call.args, cogletID: Self.owner, taskLabel: "Softmax",
+            let result: BrowserJSON
+            if joins {
+                result = try await adapter.join(earlierTasks: operation == "browser.continue_tab" ? earlier : nil, tabID: args["tab_id"],
+                                                openedOnly: task.hasRead,
+                                                cogletID: Self.owner, taskLabel: "Softmax", taskID: task.id,
+                                                unlessStoppedSince: generation, authorized: { fence.isOpen })
+            } else {
+                let call = try Self.adapterCall(operation, args)
+                result = try await adapter.perform(call.operation, args: call.args, cogletID: Self.owner, taskLabel: "Softmax",
                                                    taskID: task.id, unlessStoppedSince: generation,
                                                    authorized: { fence.isOpen })
+            }
+            if operation != "browser.keep", operation != "browser.close" { task.hasRead = true }
             // A page read for a finished turn must not reach the router.
             guard fence.isOpen,
                   let object = try JSONSerialization.jsonObject(with: result.serialized()) as? [String: Any] else {
@@ -125,7 +154,7 @@ public final class BrowserTurnTools {
             }
             return object
         } catch {
-            let code = Self.code(error)
+            let code = Self.code(error, everySite: await adapter.allowsEverySite, joins: joins)
             if code == "declined" { task.declined.insert(operation) }
             guard code == "cancelled", task.fence.isOpen else { return Self.failure(code) }
             if let started = task.generation, await !adapter.stopped(since: started) {
@@ -150,13 +179,22 @@ public final class BrowserTurnTools {
 
     /// The adapter's code, with the failures told apart that the person can do something about.
     /// The texts are the adapter's and the extension's own. An unknown one keeps its code.
-    private static func code(_ error: Swift.Error) -> String {
+    private static func code(_ error: Swift.Error, everySite: Bool, joins: Bool) -> String {
         guard let error = error as? BrowserBridgeError else { return "internal" }
         if case .unavailable("some cookies could not be deleted") = error { return "partly_deleted" }
+        if case .unsupported(BrowserBridgeAdapter.cannotJoin) = error { return "extension_outdated" }
         guard case .permissionDenied(let reason) = error else { return error.code }
+        if joins {
+            if reason == "disallowed URL" { return "not_a_web_page" }
+            if reason == "tab is not part of this task" { return "extension_outdated" }
+            if reason == "origin not allowed", !everySite { return "site_not_allowed" }
+        }
         if reason.hasPrefix("the person declined") { return "declined" }
         if reason.hasSuffix("is turned off in the extension") { return "turned_off" }
         if reason.hasSuffix("permitted in the extension") { return "not_permitted_in_chrome" }
+        if reason == "origin is blocked" { return "site_blocked" }
+        // Only an extension from before `all_sites` still asks for a list.
+        if everySite, reason == "origin not allowed" { return "extension_outdated" }
         // The page changed while the card was open, so the extension dropped the approval.
         if reason == "native consent required" { return "conflict" }
         return reason == "no site is allowed" ? "site_not_allowed" : error.code

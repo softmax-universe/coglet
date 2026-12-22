@@ -34,6 +34,8 @@ final class BrowserTurnToolsTests: XCTestCase {
         let log = LockedBox<[String]>([])
         let silent = LockedBox<Set<String>>([])
         let lostTab = LockedBox(false)
+        /// Joins without returning a page, as extensions did before ADR-0061.
+        let oldJoin = LockedBox(false)
         let sent = LockedBox<[BrowserJSON]>([])
         /// `permission_denied` with this text, by operation.
         let refused = LockedBox<[String: String]>([:])
@@ -66,6 +68,9 @@ final class BrowserTurnToolsTests: XCTestCase {
                         "nonce": .string("nonce-0123456789abcdef"), "nav_seq": message["args"]?["nav_seq"] ?? .null]
             case "browser.commit":
                 return ["tab_id": .int(7), "nav_seq": .int(1), "url": .string("https://shop.example/lamps")]
+            case "task.join_active", "task.join_earlier":
+                return oldJoin.value ? [:] : ["tab_id": .int(3), "nav_seq": .int(1), "title": .string("Open"),
+                                              "url": .string("https://shop.example/open"), "owned": .bool(operation == "task.join_earlier")]
             case "browser.history": return ["visits": .array([]), "truncated": .bool(false)]
             case "browser.cookies": return ["cookies": .array([]), "truncated": .bool(false)]
             default: return nil
@@ -82,9 +87,9 @@ final class BrowserTurnToolsTests: XCTestCase {
     }
 
     private func rig(connected: Bool = true, person: Person = Person(false),
-                     allowed: [String] = ["https://shop.example"]) async -> (BrowserTurnTools, BrowserBridgeAdapter, Extension) {
+                     allowed: [String] = ["https://shop.example"], allSites: Bool = false) async -> (BrowserTurnTools, BrowserBridgeAdapter, Extension) {
         let adapter = BrowserBridgeAdapter(
-            policy: { BrowserPolicySnapshot(allowedOrigins: allowed, blockedOrigins: ["https://blocked.example"]) },
+            policy: { BrowserPolicySnapshot(allSites: allSites, allowedOrigins: allowed, blockedOrigins: ["https://blocked.example"]) },
             consent: person, requestTimeoutNs: 5_000_000_000)
         let chrome = Extension()
         if connected { await chrome.inbox.set(adapter, await adapter.attach(chrome)) }
@@ -131,8 +136,24 @@ final class BrowserTurnToolsTests: XCTestCase {
         XCTAssertEqual(chrome.log.value, [])
         // Blocked by the person: not something to suggest allowing.
         let blocked = await tools.perform("browser.open", ["url": "https://blocked.example/"], turn: "a")
-        XCTAssertEqual(code(blocked), "permission_denied")
+        XCTAssertEqual(code(blocked), "site_blocked")
         XCTAssertFalse(chrome.log.value.contains("browser.open"))
+    }
+
+    func testEverySiteWorksWithoutAListUnlessBlockedOrRefusedByChrome() async {
+        let (tools, _, chrome) = await rig(allowed: [], allSites: true)
+        turn = "a"
+        let page = await tools.perform("browser.open", ["url": "https://never-added.example/x"], turn: "a")
+        XCTAssertEqual(page["title"] as? String, "Lamps")
+        XCTAssertEqual(chrome.sent.value.last?["context"]?["all_sites"], .bool(true))
+        let blocked = await tools.perform("browser.open", ["url": "http://www.blocked.example/"], turn: "a")
+        XCTAssertEqual(code(blocked), "site_blocked")
+        for (reason, expected) in [("origin not permitted in the extension", "not_permitted_in_chrome"),
+                                   ("origin is blocked", "site_blocked"), ("origin not allowed", "extension_outdated")] {
+            chrome.refused.mutate { $0 = ["browser.snapshot": reason] }
+            let refused = await tools.perform("browser.snapshot", ["tab_id": 7, "max_nodes": 256], turn: "a")
+            XCTAssertEqual(code(refused), expected)
+        }
     }
 
     func testReportsAMissingConnection() async {
@@ -319,12 +340,83 @@ final class BrowserTurnToolsTests: XCTestCase {
         XCTAssertFalse(chrome.log.value.contains("browser.commit"))
     }
 
+    func testTheOpenTabIsUsableOnlyBeforeAnythingWasRead() async {
+        let (tools, _, chrome) = await rig()
+        turn = "a"
+        let extra = await tools.perform("browser.use_open_tab", ["tab_id": 9], turn: "a")
+        XCTAssertEqual(code(extra), "invalid_argument")
+        let open = await tools.perform("browser.use_open_tab", [:], turn: "a")
+        XCTAssertEqual(open["title"] as? String, "Open")
+        XCTAssertEqual(open["owned"] as? Bool, false)
+        for _ in 0..<2 {
+            let again = await tools.perform("browser.use_open_tab", [:], turn: "a")
+            XCTAssertEqual(code(again), "after_page")
+        }
+        XCTAssertEqual(chrome.log.value, ["task.begin", "task.join_active"])
+        turn = "b"
+        tools.turnChanged()
+        _ = await tools.perform("browser.open", lamp, turn: "b")
+        let late = await tools.perform("browser.use_open_tab", [:], turn: "b")
+        XCTAssertEqual(code(late), "after_page")
+        XCTAssertEqual(chrome.log.value.filter { $0 == "task.join_active" }.count, 1)
+    }
+
+    func testAFollowUpNamesOnlyThisAppsFinishedTasks() async {
+        let (tools, _, chrome) = await rig()
+        turn = "a"
+        let nothing = await tools.perform("browser.continue_tab", [:], turn: "a")
+        XCTAssertEqual(code(nothing), "not_found")
+        XCTAssertEqual(chrome.log.value, [])
+        var finished: [BrowserJSON] = []
+        for index in 0..<10 {
+            turn = "t\(index)"
+            tools.turnChanged()
+            _ = await tools.perform("browser.open", lamp, turn: turn)
+            if let id = chrome.sent.value.last?["context"]?["task_id"] { finished.append(id) }
+        }
+        turn = "b"
+        tools.turnChanged()
+        let page = await tools.perform("browser.continue_tab", ["tab_id": 3], turn: "b")
+        XCTAssertEqual(page["title"] as? String, "Open")
+        let sent = chrome.sent.value.last
+        XCTAssertEqual(sent?["operation"]?.stringValue, "task.join_earlier")
+        XCTAssertEqual(sent?["args"], .object(["tasks": .array(Array(finished.suffix(8))), "tab_id": .int(3)]))
+        // A page has been read by now, so the person's own tabs are out.
+        _ = await tools.perform("browser.continue_tab", [:], turn: "b")
+        XCTAssertEqual(chrome.sent.value.last?["args"],
+                       .object(["tasks": .array(Array(finished.suffix(8))), "opened_only": .bool(true)]))
+        for bad in [["tab_id": -1], ["tab_id": "3"], ["tasks": ["x"]]] as [[String: Any]] {
+            let refused = await tools.perform("browser.continue_tab", bad, turn: "b")
+            XCTAssertEqual(code(refused), "invalid_argument", "\(bad)")
+        }
+    }
+
+    func testSaysWhyATabCannotBeUsed() async {
+        for (allSites, reason, expected) in [(true, "disallowed URL", "not_a_web_page"), (true, "origin is blocked", "site_blocked"),
+                                             (true, "origin not permitted in the extension", "not_permitted_in_chrome"),
+                                             (false, "origin not allowed", "site_not_allowed")] {
+            let (tools, _, chrome) = await rig(allSites: allSites)
+            chrome.refused.mutate { $0 = ["task.join_active": reason] }
+            turn = "a"
+            let refused = await tools.perform("browser.use_open_tab", [:], turn: "a")
+            XCTAssertEqual(code(refused), expected)
+        }
+        let (tools, _, chrome) = await rig()
+        chrome.oldJoin.mutate { $0 = true }
+        let outdated = await tools.perform("browser.use_open_tab", [:], turn: "a")
+        XCTAssertEqual(code(outdated), "extension_outdated")
+        // Nor does a page from a site outside the rules get through.
+        let (strict, _, _) = await rig(allowed: ["https://other.example"])
+        let outside = await strict.perform("browser.use_open_tab", [:], turn: "a")
+        XCTAssertNotNil(code(outside))
+    }
+
     func testCatalogOffersNoCommit() {
         let names = BrowserTurnTools.catalog.compactMap { $0["name"] as? String }
         XCTAssertEqual(names, [
-            "browser.add_bookmark", "browser.batch", "browser.bookmarks", "browser.close", "browser.cookies",
+            "browser.add_bookmark", "browser.batch", "browser.bookmarks", "browser.close", "browser.continue_tab", "browser.cookies",
             "browser.delete_cookies", "browser.downloads", "browser.extract", "browser.history", "browser.keep",
-            "browser.open", "browser.snapshot", "browser.start_download"
+            "browser.open", "browser.snapshot", "browser.start_download", "browser.use_open_tab"
         ])
     }
 }

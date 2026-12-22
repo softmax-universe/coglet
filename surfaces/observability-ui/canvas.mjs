@@ -419,7 +419,7 @@ export function createCanvas(rootEl, instId, callbacks) {
       g.dataset.nodeId = n.id;
       g.setAttribute('tabindex', '0');
       g.setAttribute('role', 'button');
-      g.setAttribute('aria-label', n.label || n.id);
+      g.setAttribute('aria-label', `${n.label || n.id}, status ${n.status || 'unknown'}`);
       refs.nodeGroups.set(n.id, g);
       g.addEventListener('keydown', e => {
         if (e.target !== g || (e.key !== 'Enter' && e.key !== ' ')) return;

@@ -271,6 +271,62 @@ OnBehalfOf
   ticket   Id?       The factory ticket that authorizes it, if any.
 ```
 
+## Coglet types
+
+A type is a **message contract**, not a body of code, so the code behind an
+address can be replaced while the coglet runs. The contracts are in
+[`sdk/coglet-kinds`](../../sdk/coglet-kinds/src/contract.rs); a coglet built on
+them declares its type and version in `/code/contract.json`. Every request gets
+exactly one closing message: its result or an error. Items streamed to an
+Aggregator are not requests and get no answer.
+
+| Type | What it does |
+|---|---|
+| Router | Picks who should get an item. |
+| Interface | Connects a channel of the outside world. |
+| Worker | Does a job. |
+| Store | Answers questions from what it keeps. |
+| Judge | Scores evidence. |
+| Aggregator | Condenses streams into summaries. |
+
+Two composites speak the contract T of the coglets they contain, so either can
+stand in for one, and they nest:
+
+| Composite | What it does |
+|---|---|
+| Group of T | Keeps members running behind one address: restarts, rolls back or replaces them. |
+| Optimizer of T | Tries proposed code on real requests and keeps it if it does well enough against the live code. |
+
+These contracts are narrower than the [kinds of coglet](README.md#kinds-of-coglet),
+which describe roles in a cogent. A factory's jobs make code, so it fits the
+Worker contract; Memory and Database fit Store. A Router here only picks a
+target, while the hub's router also carries the messages. An Optimizer here
+stands in front of the coglet it improves, instead of patching it from the side.
+
+**The owner decides, the host carries out.** When to restart, back off, roll
+back, try new code or retry are choices made in the code of a Group or an
+Optimizer, which can be patched like any other. The operations they use are in
+[`manage.rs`](../../sdk/coglet-kinds/src/manage.rs): the host reports a fault to
+the owner (`coglet.faulted`), keeps the event that failed, and carries out the
+`coglet.*` actions the owner has a grant for. They are separate from the signed
+`manage.*` methods above, and no host in this repository implements them yet; the
+crate's tests use a test host. The runtime still enforces every coglet's budgets
+and grants, and the [automatic rollback during
+probation](../../spec/policy.md#probation-and-automatic-rollback) is unchanged.
+
+**A code change keeps what is in progress.** `RuntimeService::checkpoint` lets a
+host install new code between two steps. Memory, queued events, timers and
+requests still waiting for an answer carry over. It refuses code that no longer
+subscribes to a queued event. Rolling back means running the old code on the
+current memory; actions already taken are not undone. New code must therefore read
+what the old code left in its memory and queued messages, and keep its memory
+readable by the old code for as long as a rollback is possible.
+
+**Take instructions from `/code` only.** This is a rule for coglet authors; the
+runtime does not check it. Put text from memory, messages or tools into a model
+call as data, marked as such, never as instructions. Otherwise bad text saved in
+memory could keep steering the coglet after its code was rolled back.
+
 ## Runtime
 
 A runtime supports running a set of coglets. It hosts each coglet's isolated
