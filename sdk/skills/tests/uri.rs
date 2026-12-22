@@ -512,6 +512,22 @@ fn a_deprecated_leaf_stays_a_leaf_and_match_still_searches_below_it() {
 }
 
 #[test]
+fn a_local_only_record_hides_the_base_subtree_from_base_reads() {
+    let mut s = store(&[
+        ("local/git/pr", SkillKind::Recipe),
+        ("git/pr/open", SkillKind::Recipe),
+    ]);
+    assert!(matches!(
+        dispatch(&mut s, "/git/pr#/"),
+        Err(EngineError::NotFound(_))
+    ));
+    match dispatch(&mut s, "/git/pr#~") {
+        Ok(UriReply::Match(hits)) => assert_eq!(hits[0].entry.path, "git/pr/open"),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
 fn local_subtrees_list_overrides_only() {
     let mut s = store(&[
         ("local/git/pr/open", SkillKind::Recipe),
