@@ -60,6 +60,7 @@ fn auth(c: &Call) -> Admission<'_> {
     Admission {
         coglet: &c.coglet,
         llm_complete_granted: true,
+        llm_chat_granted: false,
     }
 }
 fn id(c: &Call) -> &str {
@@ -81,7 +82,8 @@ fn retry(g: &mut Gateway, c: &Call) {
         g.enqueue_exact_at(
             Admission {
                 coglet: &c.coglet,
-                llm_complete_granted: false
+                llm_complete_granted: false,
+                llm_chat_granted: false
             },
             c,
             100
@@ -242,7 +244,8 @@ fn exact_mismatch_and_revoked_admission_fail_without_side_effects() {
         g.enqueue_exact_at(
             Admission {
                 coglet: &c.coglet,
-                llm_complete_granted: false
+                llm_complete_granted: false,
+                llm_chat_granted: false
             },
             &c,
             100

@@ -11,6 +11,7 @@ fn auth(c: &str) -> Admission<'_> {
     Admission {
         coglet: c,
         llm_complete_granted: true,
+        llm_chat_granted: false,
     }
 }
 fn open(path: &str) -> Gateway {

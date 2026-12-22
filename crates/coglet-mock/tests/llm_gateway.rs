@@ -50,6 +50,7 @@ fn admission(coglet: &str) -> Admission<'_> {
     Admission {
         coglet,
         llm_complete_granted: true,
+        llm_chat_granted: false,
     }
 }
 fn success(req: &Value, cost: i64) -> Completion {
@@ -216,7 +217,8 @@ fn invalid_requests_grants_routes_duplicates_and_receipts_fail_closed() {
         g.enqueue(
             Admission {
                 coglet: &c,
-                llm_complete_granted: false
+                llm_complete_granted: false,
+                llm_chat_granted: false
             },
             &req
         )

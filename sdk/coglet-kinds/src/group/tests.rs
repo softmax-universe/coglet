@@ -1,0 +1,281 @@
+use super::*;
+use crate::contract::WORKER;
+use crate::step::Effect;
+use serde_json::json;
+
+fn group() -> Group<Simple> {
+    let config = json!({"members": [{"name": "a", "revision": "r"}, {"name": "b", "revision": "r"}],
+        "policy": {}});
+    Group {
+        contract: &WORKER,
+        config: serde_json::from_value(config).unwrap(),
+    }
+}
+fn feed(state: &mut State, input: Input) -> Vec<Effect> {
+    let mut cx = Cx::at(SECOND);
+    group().handle(state, input, &mut cx).unwrap();
+    cx.effects
+}
+fn message(from: &str, kind: &str, body: Value) -> Input {
+    Input::Message(Message {
+        from: from.into(),
+        from_id: String::new(),
+        kind: kind.into(),
+        body,
+    })
+}
+fn done(tag: &str, result: Value) -> Input {
+    let (step, name) = tag.split_once(':').unwrap();
+    Input::Outcome {
+        tag: super::tag(step, name, ""),
+        result: Ok(result),
+    }
+}
+/// What was sent to coglets, as (path, kind, body).
+fn sent(effects: Vec<Effect>) -> Vec<(String, String, Value)> {
+    effects
+        .into_iter()
+        .filter_map(|e| match e {
+            Effect::Send(s) => Some((s.to, s.kind, s.body)),
+            _ => None,
+        })
+        .collect()
+}
+fn info(name: &str, state: &str) -> Value {
+    json!({"coglet": name, "path": format!("/{name}"), "revision": "r", "state": state})
+}
+fn up() -> State {
+    let mut state = State::default();
+    for name in ["a", "b"] {
+        feed(
+            &mut state,
+            done(&format!("create:{name}"), info(name, "stopped")),
+        );
+        feed(&mut state, done(&format!("start:{name}"), json!({})));
+    }
+    state
+}
+
+#[test]
+fn steering_follows_a_request_to_its_next_member() {
+    let mut state = up();
+    let job = json!({"id": "x", "spec": 1});
+    let first = sent(feed(&mut state, message("/me", "worker.job", job)));
+    assert_eq!(
+        first,
+        [(
+            "/a".into(),
+            "worker.job".into(),
+            json!({"id": "0", "spec": 1})
+        )]
+    );
+    let steer = message("/me", "worker.steer", json!({"id": "x", "message": "left"}));
+    let steered = ("worker.steer".into(), json!({"id": "0", "message": "left"}));
+    assert_eq!(
+        sent(feed(&mut state, steer)),
+        [("/a".into(), steered.0, steered.1)]
+    );
+    // Nobody else can steer it, and only its member can answer it.
+    let other = message(
+        "/you",
+        "worker.steer",
+        json!({"id": "x", "message": "right"}),
+    );
+    assert!(sent(feed(&mut state, other)).is_empty());
+    let forged = json!({"id": "0", "result": {"ok": 1}});
+    assert!(sent(feed(&mut state, message("/b", "worker.done", forged))).is_empty());
+
+    let lost = Input::Undelivered {
+        to: "/a".into(),
+        kind: "worker.job".into(),
+        body: json!({"id": "0"}),
+        failure: Failure {
+            code: "internal".into(),
+            message: "unknown".into(),
+            retryable: false,
+        },
+    };
+    let kinds: Vec<_> = sent(feed(&mut state, lost))
+        .into_iter()
+        .map(|m| (m.0, m.1))
+        .collect();
+    let expect = |k: &str| ("/b".to_owned(), k.to_owned());
+    assert_eq!(kinds, [expect("worker.job"), expect("worker.steer")]);
+}
+
+#[test]
+fn a_silent_member_is_looked_at() {
+    let mut state = up();
+    for _ in 0..2 {
+        let pings = sent(feed(&mut state, Input::Timer(BEAT.into())));
+        assert_eq!(pings.len(), 2);
+        feed(&mut state, message("/b", PONG, json!({"id": BEAT})));
+    }
+    feed(&mut state, Input::Timer(BEAT.into()));
+    assert_eq!(state.members["a"].status, Status::Starting);
+    assert_eq!(state.members["b"].status, Status::Up);
+    // A fault nobody reported yet is not restarted blindly.
+    feed(&mut state, done("read:a", info("a", "faulted")));
+    assert_eq!(state.members["a"].status, Status::Starting);
+    let effects = feed(&mut state, done("read:a", info("a", "stopped")));
+    assert!(
+        effects
+            .iter()
+            .any(|e| matches!(e, Effect::Call { capability, .. } if capability == "coglet.start"))
+    );
+}
+
+#[test]
+fn a_failed_host_request_is_tried_again() {
+    let mut state = State::default();
+    feed(&mut state, Input::Timer(BEAT.into()));
+    let failure = Failure {
+        code: "unavailable".into(),
+        message: String::new(),
+        retryable: true,
+    };
+    let failed = Input::Outcome {
+        tag: tag("create", "a", ""),
+        result: Err(failure),
+    };
+    let effects = feed(&mut state, failed);
+    let Some(Effect::Timer { name, .. }) = effects.last() else {
+        panic!("no timer in {effects:?}");
+    };
+    let again = feed(&mut state, Input::Timer(name.clone()));
+    assert!(
+        again
+            .iter()
+            .any(|e| matches!(e, Effect::Call { capability, .. } if capability == "coglet.create"))
+    );
+}
+
+/// The requests made of the host, as (capability, args).
+fn asked(effects: &[Effect]) -> Vec<(String, Value)> {
+    let call = |e: &Effect| match e {
+        Effect::Call {
+            capability, args, ..
+        } => Some((capability.clone(), args.clone())),
+        _ => None,
+    };
+    effects.iter().filter_map(call).collect()
+}
+fn failure(code: &str) -> Failure {
+    Failure {
+        code: code.into(),
+        message: String::new(),
+        retryable: code == "unavailable",
+    }
+}
+
+#[test]
+fn a_start_that_fails_after_the_event_was_settled_is_repeated() {
+    let mut state = up();
+    let fault = Fault {
+        coglet: "a".into(),
+        revision: "r".into(),
+        reason: "trap".into(),
+        event_id: "e1".into(),
+        fault_id: "f1".into(),
+    };
+    let effects = feed(&mut state, Input::Fault(fault.clone()));
+    let names = |effects: &[Effect]| asked(effects).into_iter().map(|a| a.0).collect::<Vec<_>>();
+    assert_eq!(names(&effects), ["coglet.redeliver", "coglet.start"]);
+    assert!(asked(&feed(&mut state, Input::Fault(fault))).is_empty());
+    let settled = Input::Outcome {
+        tag: tag("keep", "a", "e1"),
+        result: Ok(json!({})),
+    };
+    feed(&mut state, settled);
+    let failed = Input::Outcome {
+        tag: tag("start", "a", ""),
+        result: Err(failure("unavailable")),
+    };
+    feed(&mut state, failed);
+    feed(&mut state, Input::Timer("look:a".into()));
+    let effects = feed(&mut state, done("read:a", info("a", "faulted")));
+    assert_eq!(names(&effects), ["coglet.start"]);
+}
+
+#[test]
+fn a_late_refusal_is_about_the_code_it_names() {
+    let mut state = up();
+    let mut group = group();
+    for revision in ["r2", "r3"] {
+        group.config.members[0].revision = revision.into();
+        let mut cx = Cx::at(SECOND);
+        let other = Input::Timer("other".into());
+        group.handle(&mut state, other, &mut cx).unwrap();
+        assert_eq!(asked(&cx.effects)[0].1["revision"], revision);
+    }
+    let refused = Input::Outcome {
+        tag: tag("code", "a", "r2"),
+        result: Err(failure("invalid_argument")),
+    };
+    group
+        .handle(&mut state, refused, &mut Cx::at(SECOND))
+        .unwrap();
+    assert_eq!(state.members["a"].want, "r3");
+    // The configuration no longer names r2, so there is nothing to remember.
+    assert!(!state.rejected.contains("r3"));
+}
+
+#[test]
+fn requests_beyond_the_limit_are_refused() {
+    let mut state = State::default();
+    let big = "x".repeat(600_000);
+    for id in ["1", "2"] {
+        let job = json!({"id": id, "spec": big});
+        let effects = feed(&mut state, message("/me", "worker.job", job));
+        let answers = sent(effects);
+        assert_eq!(answers.is_empty(), id == "1");
+        if let Some((to, _, body)) = answers.first() {
+            assert_eq!((to.as_str(), &body["id"]), ("/me", &json!("2")));
+            assert_eq!(body["result"]["error"]["code"], "resource_exhausted");
+        }
+    }
+}
+
+#[test]
+fn the_guard_leaves_a_repaired_or_stopped_coglet_alone() {
+    let mut group = group();
+    group.config.guards = Some("/lane".into());
+    let mut state = up();
+    let mut feed = |state: &mut State, input| {
+        let mut cx = Cx::at(SECOND);
+        group.handle(state, input, &mut cx).unwrap();
+        asked(&cx.effects)
+            .into_iter()
+            .map(|a| a.0)
+            .collect::<Vec<_>>()
+    };
+    let seen = |revision: &str, now: &str, path: &str| Input::Outcome {
+        tag: tag("read", GUARDED, ""),
+        result: Ok(json!({"coglet": "o", "path": path, "revision": revision, "state": now})),
+    };
+    for (n, revision, now) in [
+        (1, "o2", "faulted"),
+        (2, "o3", "faulted"),
+        (3, "o3", "stopped"),
+    ] {
+        let fault = Fault {
+            coglet: "o".into(),
+            revision: "o2".into(),
+            reason: "trap".into(),
+            event_id: format!("e{n}"),
+            fault_id: format!("f{n}"),
+        };
+        // It looks before it acts.
+        assert_eq!(feed(&mut state, Input::Fault(fault)), ["coglet.read"]);
+        let asked = feed(&mut state, seen(revision, now, "/lane"));
+        let expected: &[&str] = match now {
+            "faulted" => &["coglet.redeliver", "coglet.start"],
+            _ => &[],
+        };
+        assert_eq!(asked, expected);
+        assert_eq!(state.members[GUARDED].want, revision);
+    }
+    // The late report of a former member led to the wrong coglet.
+    feed(&mut state, seen("o3", "stopped", "/lane/a"));
+    assert!(!state.members.contains_key(GUARDED));
+}

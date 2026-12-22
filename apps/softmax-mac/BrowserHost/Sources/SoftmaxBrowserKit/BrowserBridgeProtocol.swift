@@ -123,21 +123,51 @@ public enum BrowserOrigin {
 
     /// Normalizes a user-configured origin ("https://example.com" or a bare URL).
     public static func canonicalOrigin(_ string: String) -> String? { canonical(url: string) }
+
+    /// What a person types for a site: an address, or a host alone, which means https.
+    /// `*.example.com` means `example.com`. Nil for a host the extension could not read,
+    /// because one such entry makes it refuse every site.
+    public static func typed(_ text: String) -> String? {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let address = (text.contains("://") ? text : "https://\(text)").replacingOccurrences(of: "://*.", with: "://")
+        guard address.rangeOfCharacter(from: CharacterSet(charactersIn: "*%").union(.whitespacesAndNewlines)) == nil,
+              let origin = canonical(url: address), let host = host(origin) else { return nil }
+        // A last label of digits makes a host an IPv4 address, or invalid.
+        let labels = host.split(separator: ".", omittingEmptySubsequences: false)
+        if let last = labels.last, last.allSatisfy(\.isNumber) {
+            guard labels.count == 4, labels.allSatisfy({ UInt8($0) != nil }) else { return nil }
+        }
+        return origin
+    }
+
+    /// Blocking a site covers its subdomains, http and https, and every port.
+    /// `allowedURL` in the extension applies the same rule.
+    public static func blocking(_ site: String, covers origin: String) -> Bool {
+        guard let blocked = host(site), let host = host(origin) else { return false }
+        return host == blocked || host.hasSuffix(".\(blocked)")
+    }
+    private static func host(_ origin: String) -> String? {
+        guard let host = URLComponents(string: origin)?.host?.lowercased(), !host.isEmpty else { return nil }
+        return host.hasSuffix(".") ? String(host.dropLast()) : host
+    }
 }
 
 public struct BrowserTaskContext: Sendable, Equatable {
     public var taskID: String
     public var taskLabel: String?
+    /// Every site except the blocked ones. The extension treats a missing field as false.
+    public var allSites: Bool
     public var allowedOrigins: [String]
     public var blockedOrigins: [String]
     public var sensitiveOrigins: [String]
     /// Native-only mailbox identity; never a guest field or control grant.
     public var observationScope: String?
 
-    public init(taskID: String, taskLabel: String? = nil, allowedOrigins: [String] = [],
+    public init(taskID: String, taskLabel: String? = nil, allSites: Bool = false, allowedOrigins: [String] = [],
                 blockedOrigins: [String] = [], sensitiveOrigins: [String] = [], observationScope: String? = nil) {
         self.taskID = taskID
         self.taskLabel = taskLabel
+        self.allSites = allSites
         self.allowedOrigins = allowedOrigins
         self.blockedOrigins = blockedOrigins
         self.sensitiveOrigins = sensitiveOrigins
@@ -151,6 +181,7 @@ public struct BrowserTaskContext: Sendable, Equatable {
             "blocked_origins": .array(blockedOrigins.map { .string($0) }),
             "sensitive_origins": .array(sensitiveOrigins.map { .string($0) })
         ]
+        if allSites { fields["all_sites"] = .bool(true) }
         if let taskLabel { fields["task_label"] = .string(taskLabel) }
         if let observationScope { fields["observation_scope"] = .string(observationScope) }
         return .object(fields)

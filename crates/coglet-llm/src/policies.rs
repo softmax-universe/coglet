@@ -66,7 +66,9 @@ pub(super) fn admit(
                 ],
             ))?;
         }
-        if let Some(revision) = revision {
+        if let Some(revision) = revision
+            && !contains_file_ref(request)
+        {
             let mut normalized = request.clone();
             normalized["id"] = json!("0".repeat(32));
             normalized["correlation_id"] = json!("0".repeat(32));
@@ -75,6 +77,17 @@ pub(super) fn admit(
         }
     }
     Ok(())
+}
+
+fn contains_file_ref(value: &Value) -> bool {
+    match value {
+        Value::Array(items) => items.iter().any(contains_file_ref),
+        Value::Object(map) => {
+            map.get("type").and_then(Value::as_str) == Some("file_ref")
+                || map.values().any(contains_file_ref)
+        }
+        _ => false,
+    }
 }
 pub(super) fn cached(conn: &Connection, coglet: &str, id: &str) -> Result<Option<Completion>> {
     let raw:Option<Vec<u8>>=conn.query_row("SELECT c.reply FROM cache_bindings b JOIN response_cache c USING(coglet,provider,revision,cache_key) WHERE b.coglet=? AND b.id=?",params![coglet,id],|r|r.get(0)).optional().map_err(db)?;

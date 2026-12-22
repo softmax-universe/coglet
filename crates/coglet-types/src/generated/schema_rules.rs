@@ -150,7 +150,7 @@ pub(crate) const SCHEMA_RULES: &[(&str, &str)] = &[
     ),
     (
         "browser-batch-result",
-        "{\"fields\":[{\"name\":\"tab_id\",\"optional\":false,\"type\":{\"name\":\"browser::browser-tab-id\",\"op\":\"ref\"}},{\"name\":\"nav_seq\",\"optional\":false,\"type\":{\"name\":\"browser::browser-nav-seq\",\"op\":\"ref\"}},{\"name\":\"completed\",\"optional\":false,\"type\":{\"max\":20,\"min\":0,\"op\":\"range\"}},{\"name\":\"stop\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"done\"},{\"op\":\"literal\",\"value\":\"error\"},{\"op\":\"literal\",\"value\":\"dialog\"},{\"op\":\"literal\",\"value\":\"navigated\"}],\"op\":\"union\"}},{\"name\":\"snapshot\",\"optional\":false,\"type\":{\"name\":\"browser::browser-snapshot-result\",\"op\":\"ref\"}}],\"op\":\"record\"}",
+        "{\"fields\":[{\"name\":\"tab_id\",\"optional\":false,\"type\":{\"name\":\"browser::browser-tab-id\",\"op\":\"ref\"}},{\"name\":\"nav_seq\",\"optional\":false,\"type\":{\"name\":\"browser::browser-nav-seq\",\"op\":\"ref\"}},{\"name\":\"completed\",\"optional\":false,\"type\":{\"max\":20,\"min\":0,\"op\":\"range\"}},{\"name\":\"stop\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"done\"},{\"op\":\"literal\",\"value\":\"error\"},{\"op\":\"literal\",\"value\":\"dialog\"},{\"op\":\"literal\",\"value\":\"navigated\"}],\"op\":\"union\"}},{\"name\":\"snapshot\",\"optional\":false,\"type\":{\"name\":\"browser::browser-snapshot-result\",\"op\":\"ref\"}},{\"name\":\"opened\",\"optional\":true,\"type\":{\"item\":{\"name\":\"browser::browser-opened-tab\",\"op\":\"ref\"},\"max\":8,\"min\":1,\"op\":\"array\"}}],\"op\":\"record\"}",
     ),
     (
         "browser-bookmark",
@@ -231,11 +231,15 @@ pub(crate) const SCHEMA_RULES: &[(&str, &str)] = &[
     ),
     (
         "browser-node",
-        "{\"fields\":[{\"name\":\"ref\",\"optional\":false,\"type\":{\"name\":\"browser::browser-ref\",\"op\":\"ref\"}},{\"name\":\"role\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":64,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"name\",\"optional\":false,\"type\":{\"name\":\"browser::browser-title\",\"op\":\"ref\"}},{\"name\":\"value\",\"optional\":true,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":1024,\"min\":0,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"interactive\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}},{\"name\":\"disabled\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}}],\"op\":\"record\"}",
+        "{\"fields\":[{\"name\":\"ref\",\"optional\":false,\"type\":{\"name\":\"browser::browser-ref\",\"op\":\"ref\"}},{\"name\":\"role\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":64,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"name\",\"optional\":false,\"type\":{\"name\":\"browser::browser-title\",\"op\":\"ref\"}},{\"name\":\"value\",\"optional\":true,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":1024,\"min\":0,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"checked\",\"optional\":true,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"true\"},{\"op\":\"literal\",\"value\":\"false\"},{\"op\":\"literal\",\"value\":\"mixed\"}],\"op\":\"union\"}},{\"name\":\"interactive\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}},{\"name\":\"disabled\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}}],\"op\":\"record\"}",
     ),
     (
         "browser-open",
         "{\"fields\":[{\"name\":\"url\",\"optional\":false,\"type\":{\"name\":\"browser::browser-url\",\"op\":\"ref\"}},{\"name\":\"tab_id\",\"optional\":true,\"type\":{\"name\":\"browser::browser-tab-id\",\"op\":\"ref\"}},{\"name\":\"task_label\",\"optional\":true,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":64,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}}],\"op\":\"record\"}",
+    ),
+    (
+        "browser-opened-tab",
+        "{\"fields\":[{\"name\":\"tab_id\",\"optional\":false,\"type\":{\"name\":\"browser::browser-tab-id\",\"op\":\"ref\"}},{\"name\":\"url\",\"optional\":false,\"type\":{\"name\":\"browser::browser-url\",\"op\":\"ref\"}},{\"name\":\"title\",\"optional\":false,\"type\":{\"name\":\"browser::browser-title\",\"op\":\"ref\"}}],\"op\":\"record\"}",
     ),
     (
         "browser-ref",
@@ -311,7 +315,7 @@ pub(crate) const SCHEMA_RULES: &[(&str, &str)] = &[
     ),
     (
         "browser::browser-batch-result",
-        "{\"fields\":[{\"name\":\"tab_id\",\"optional\":false,\"type\":{\"name\":\"browser::browser-tab-id\",\"op\":\"ref\"}},{\"name\":\"nav_seq\",\"optional\":false,\"type\":{\"name\":\"browser::browser-nav-seq\",\"op\":\"ref\"}},{\"name\":\"completed\",\"optional\":false,\"type\":{\"max\":20,\"min\":0,\"op\":\"range\"}},{\"name\":\"stop\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"done\"},{\"op\":\"literal\",\"value\":\"error\"},{\"op\":\"literal\",\"value\":\"dialog\"},{\"op\":\"literal\",\"value\":\"navigated\"}],\"op\":\"union\"}},{\"name\":\"snapshot\",\"optional\":false,\"type\":{\"name\":\"browser::browser-snapshot-result\",\"op\":\"ref\"}}],\"op\":\"record\"}",
+        "{\"fields\":[{\"name\":\"tab_id\",\"optional\":false,\"type\":{\"name\":\"browser::browser-tab-id\",\"op\":\"ref\"}},{\"name\":\"nav_seq\",\"optional\":false,\"type\":{\"name\":\"browser::browser-nav-seq\",\"op\":\"ref\"}},{\"name\":\"completed\",\"optional\":false,\"type\":{\"max\":20,\"min\":0,\"op\":\"range\"}},{\"name\":\"stop\",\"optional\":false,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"done\"},{\"op\":\"literal\",\"value\":\"error\"},{\"op\":\"literal\",\"value\":\"dialog\"},{\"op\":\"literal\",\"value\":\"navigated\"}],\"op\":\"union\"}},{\"name\":\"snapshot\",\"optional\":false,\"type\":{\"name\":\"browser::browser-snapshot-result\",\"op\":\"ref\"}},{\"name\":\"opened\",\"optional\":true,\"type\":{\"item\":{\"name\":\"browser::browser-opened-tab\",\"op\":\"ref\"},\"max\":8,\"min\":1,\"op\":\"array\"}}],\"op\":\"record\"}",
     ),
     (
         "browser::browser-bookmark",
@@ -395,11 +399,15 @@ pub(crate) const SCHEMA_RULES: &[(&str, &str)] = &[
     ),
     (
         "browser::browser-node",
-        "{\"fields\":[{\"name\":\"ref\",\"optional\":false,\"type\":{\"name\":\"browser::browser-ref\",\"op\":\"ref\"}},{\"name\":\"role\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":64,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"name\",\"optional\":false,\"type\":{\"name\":\"browser::browser-title\",\"op\":\"ref\"}},{\"name\":\"value\",\"optional\":true,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":1024,\"min\":0,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"interactive\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}},{\"name\":\"disabled\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}}],\"op\":\"record\"}",
+        "{\"fields\":[{\"name\":\"ref\",\"optional\":false,\"type\":{\"name\":\"browser::browser-ref\",\"op\":\"ref\"}},{\"name\":\"role\",\"optional\":false,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":64,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"name\",\"optional\":false,\"type\":{\"name\":\"browser::browser-title\",\"op\":\"ref\"}},{\"name\":\"value\",\"optional\":true,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":1024,\"min\":0,\"op\":\"size\"}],\"op\":\"intersection\"}},{\"name\":\"checked\",\"optional\":true,\"type\":{\"items\":[{\"op\":\"literal\",\"value\":\"true\"},{\"op\":\"literal\",\"value\":\"false\"},{\"op\":\"literal\",\"value\":\"mixed\"}],\"op\":\"union\"}},{\"name\":\"interactive\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}},{\"name\":\"disabled\",\"optional\":false,\"type\":{\"name\":\"bool\",\"op\":\"primitive\"}}],\"op\":\"record\"}",
     ),
     (
         "browser::browser-open",
         "{\"fields\":[{\"name\":\"url\",\"optional\":false,\"type\":{\"name\":\"browser::browser-url\",\"op\":\"ref\"}},{\"name\":\"tab_id\",\"optional\":true,\"type\":{\"name\":\"browser::browser-tab-id\",\"op\":\"ref\"}},{\"name\":\"task_label\",\"optional\":true,\"type\":{\"items\":[{\"name\":\"tstr\",\"op\":\"primitive\"},{\"max\":64,\"min\":1,\"op\":\"size\"}],\"op\":\"intersection\"}}],\"op\":\"record\"}",
+    ),
+    (
+        "browser::browser-opened-tab",
+        "{\"fields\":[{\"name\":\"tab_id\",\"optional\":false,\"type\":{\"name\":\"browser::browser-tab-id\",\"op\":\"ref\"}},{\"name\":\"url\",\"optional\":false,\"type\":{\"name\":\"browser::browser-url\",\"op\":\"ref\"}},{\"name\":\"title\",\"optional\":false,\"type\":{\"name\":\"browser::browser-title\",\"op\":\"ref\"}}],\"op\":\"record\"}",
     ),
     (
         "browser::browser-ref",

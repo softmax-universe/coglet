@@ -25,6 +25,8 @@ pub struct BrowserBatchResult {
     pub completed: u64,
     pub stop: String,
     pub snapshot: BrowserBrowserSnapshotResult,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opened: Option<Vec<BrowserBrowserOpenedTab>>,
 }
 impl BrowserBatchResult {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -319,6 +321,8 @@ pub struct BrowserNode {
     pub disabled: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checked: Option<String>,
 }
 impl BrowserNode {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -344,6 +348,22 @@ impl BrowserOpen {
     }
     pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
         crate::decode_typed("browser-open", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserOpenedTab {
+    pub tab_id: BrowserBrowserTabId,
+    pub url: BrowserBrowserUrl,
+    pub title: BrowserBrowserTitle,
+}
+impl BrowserOpenedTab {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser-opened-tab", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser-opened-tab", raw)
     }
 }
 pub type BrowserRef = String;
@@ -688,6 +708,8 @@ pub struct BrowserBrowserBatchResult {
     pub completed: u64,
     pub stop: String,
     pub snapshot: BrowserBrowserSnapshotResult,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opened: Option<Vec<BrowserBrowserOpenedTab>>,
 }
 impl BrowserBrowserBatchResult {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -982,6 +1004,8 @@ pub struct BrowserBrowserNode {
     pub disabled: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checked: Option<String>,
 }
 impl BrowserBrowserNode {
     pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
@@ -1007,6 +1031,22 @@ impl BrowserBrowserOpen {
     }
     pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
         crate::decode_typed("browser::browser-open", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserBrowserOpenedTab {
+    pub tab_id: BrowserBrowserTabId,
+    pub url: BrowserBrowserUrl,
+    pub title: BrowserBrowserTitle,
+}
+impl BrowserBrowserOpenedTab {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser::browser-opened-tab", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser::browser-opened-tab", raw)
     }
 }
 pub type BrowserBrowserRef = String;

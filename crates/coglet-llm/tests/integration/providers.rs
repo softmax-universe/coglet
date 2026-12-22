@@ -52,6 +52,7 @@ fn config(api: Api, url: String) -> HttpConfig {
         input_micro_per_token: 1,
         output_micro_per_token: 2,
         timeout: Duration::from_secs(2),
+        chat: Default::default(),
     }
 }
 fn call() -> Call {
@@ -86,6 +87,7 @@ fn provider_uncertainty_keeps_reservation_across_restart_without_resend() {
         Admission {
             coglet: &c,
             llm_complete_granted: true,
+            llm_chat_granted: false,
         },
         &req,
     )
@@ -132,6 +134,7 @@ fn billing_decline_retains_original_reservation_but_suppressed_new_call_is_free(
         Admission {
             coglet: &c,
             llm_complete_granted: true,
+            llm_chat_granted: false,
         },
         &req(1),
     )
@@ -146,6 +149,7 @@ fn billing_decline_retains_original_reservation_but_suppressed_new_call_is_free(
         Admission {
             coglet: &c,
             llm_complete_granted: true,
+            llm_chat_granted: false,
         },
         &req(2),
     )

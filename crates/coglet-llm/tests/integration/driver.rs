@@ -284,6 +284,7 @@ COGLET_POOL_LLM_TOKEN="$(cat "$vault")" exec "$@"
                 input_micro_per_token: 1,
                 output_micro_per_token: 2,
                 timeout: Duration::from_millis(150),
+                chat: Default::default(),
             },
             store,
         )
@@ -561,6 +562,7 @@ fn driver_never_trusts_an_existing_row_and_never_claims_unbound_rows() {
     let admission = || coglet_llm::Admission {
         coglet: &rig.coglet,
         llm_complete_granted: true,
+        llm_chat_granted: false,
     };
     // An unrelated queued row (never bound) and a row with the same ID as a committed
     // request but different bytes were enqueued by someone else first.
@@ -671,6 +673,7 @@ fn adm(coglet: &str) -> coglet_llm::Admission<'_> {
     coglet_llm::Admission {
         coglet,
         llm_complete_granted: true,
+        llm_chat_granted: false,
     }
 }
 

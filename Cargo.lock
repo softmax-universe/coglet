@@ -662,6 +662,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "coglet-group"
+version = "0.1.0"
+dependencies = [
+ "coglet-guest-rust",
+ "coglet-kinds",
+]
+
+[[package]]
 name = "coglet-guest-macros"
 version = "0.1.0"
 dependencies = [
@@ -746,6 +754,31 @@ dependencies = [
  "tokio",
  "wasmparser 0.245.1",
  "wat",
+]
+
+[[package]]
+name = "coglet-kinds"
+version = "0.1.0"
+dependencies = [
+ "coglet-engine",
+ "coglet-guest-rust",
+ "coglet-runtime",
+ "coglet-types",
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+]
+
+[[package]]
+name = "coglet-kinds-test-worker"
+version = "0.1.0"
+dependencies = [
+ "coglet-guest-rust",
+ "coglet-kinds",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -839,6 +872,14 @@ dependencies = [
  "coglet-types",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "coglet-optimizer"
+version = "0.1.0"
+dependencies = [
+ "coglet-guest-rust",
+ "coglet-kinds",
 ]
 
 [[package]]

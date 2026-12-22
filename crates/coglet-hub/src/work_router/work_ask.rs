@@ -40,6 +40,7 @@ impl AskPolicy {
             input_micro_per_token: self.input_micro_per_token,
             output_micro_per_token: self.output_micro_per_token,
             timeout: Duration::from_millis(self.timeout_ms),
+            chat: Default::default(),
         }
     }
     fn bytes(&self) -> Result<Vec<u8>> {

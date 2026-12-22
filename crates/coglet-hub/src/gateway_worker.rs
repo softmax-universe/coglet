@@ -5,7 +5,7 @@ use coglet_llm::{
     Call, Completion, Gateway, Provider, Route,
     broker_secrets::{BrokerSecret, TokenBrokerStore},
     driver::{Receiver, StepTarget},
-    http::{Api, HttpConfig, SecretStore},
+    http::{Api, ChatPricing, HttpConfig, SecretStore},
     inference_lease::{
         Attribution, DEFAULT_DECLINE_DEBOUNCE, HttpInferenceTransport, LeaseManager,
         MonotonicClock, SecretLeaseController,
@@ -96,8 +96,37 @@ pub struct Settings {
     pub max_prompt_bytes: u32,
     pub input_micro_per_token: i64,
     pub output_micro_per_token: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capabilities: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_write_micro_per_token: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_read_micro_per_token: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_tool_overhead_tokens: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_media_bytes: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_media_tokens: Option<u32>,
 }
 impl Settings {
+    pub fn resolved_capabilities(&self) -> Result<Vec<String>> {
+        match &self.capabilities {
+            None => Ok(vec!["llm.complete".into()]),
+            Some(ops) => {
+                if ops.is_empty()
+                    || !ops
+                        .iter()
+                        .all(|op| coglet_llm::is_llm_capability(op.as_str()))
+                {
+                    return Err("invalid gateway policy".into());
+                }
+                Ok(ops.clone())
+            }
+        }
+    }
     pub fn validate(&self) -> Result<()> {
         self.device
             .parse::<iroh::EndpointId>()
@@ -120,6 +149,7 @@ impl Settings {
         {
             return Err("invalid gateway policy".into());
         }
+        self.resolved_capabilities()?;
         for (hash, len) in [
             (&self.origin.code_hash, 64),
             (&self.origin.manifest_hash, 64),
@@ -133,7 +163,7 @@ impl Settings {
                 return Err("invalid gateway origin hash".into());
             }
         }
-        if self.ceiling < self.http().validate_loopback()? {
+        if self.ceiling < self.http()?.validate_loopback()? {
             return Err("gateway ceiling below configured pricing".into());
         }
         // Constructor only: checks the exact broker scope policy without lookup.
@@ -149,9 +179,13 @@ impl Settings {
             Duration::from_secs(10),
         )
     }
-    fn http(&self) -> HttpConfig {
-        HttpConfig {
-            api: Api::OpenAi,
+    fn http(&self) -> Result<HttpConfig> {
+        let api = match self.api.as_deref() {
+            None => Api::OpenAi,
+            Some(name) => Api::parse(name)?,
+        };
+        Ok(HttpConfig {
+            api,
             endpoint: self.endpoint.clone(),
             model: self.model.clone(),
             secret_name: self.secret_name.clone(),
@@ -160,7 +194,14 @@ impl Settings {
             input_micro_per_token: self.input_micro_per_token,
             output_micro_per_token: self.output_micro_per_token,
             timeout: Duration::from_secs(15),
-        }
+            chat: ChatPricing {
+                cache_write_micro_per_token: self.cache_write_micro_per_token,
+                cache_read_micro_per_token: self.cache_read_micro_per_token,
+                max_tool_overhead_tokens: self.max_tool_overhead_tokens.unwrap_or(0),
+                max_media_bytes: self.max_media_bytes.unwrap_or(0),
+                max_media_tokens: self.max_media_tokens.unwrap_or(0),
+            },
+        })
     }
 }
 fn now() -> Option<u64> {
@@ -268,6 +309,18 @@ impl<S: SecretStore + Send> Provider for Pool<'_, S> {
 impl Receiver for Transport {
     fn authorize(&mut self, _: &str) -> Result<()> {
         self.boundary.lock().map_err(|_| "gateway lock")?.check()
+    }
+    fn authorize_capability(&mut self, _: &str, capability: &str) -> Result<()> {
+        let mut boundary = self.boundary.lock().map_err(|_| "gateway lock")?;
+        if !boundary
+            .settings
+            .resolved_capabilities()?
+            .iter()
+            .any(|op| op == capability)
+        {
+            return Err("permission_denied".into());
+        }
+        boundary.check()
     }
     fn deliver(&mut self, message: &Value) -> Result<()> {
         self.authorize("")?;
@@ -437,6 +490,7 @@ pub fn run(
     {
         return Err("gateway authority must be private existing receiver file".into());
     }
+    let operations = s.resolved_capabilities()?;
     let authority = RuntimeAuthority::new(
         Authority::open(&s.authority_file).map_err(|_| "gateway authority unavailable")?,
         RuntimePins {
@@ -450,7 +504,7 @@ pub fn run(
             grant_generation: s.grant_generation,
             delegation_generation: s.delegation_generation,
         },
-        json!({"coglet":s.origin.coglet,"operations":["llm.complete"]}),
+        json!({"coglet":s.origin.coglet,"operations":operations}),
         Arc::new(now),
     )?
     .requiring_confirmation();
@@ -472,11 +526,12 @@ pub fn run(
         &s.origin.trace_id,
         &hub.to_string(),
     )?;
+    let http = s.http()?;
     let pool = authority.leased_pool(
-        &s.http(),
+        &http,
         &leases,
         attribution,
-        HttpInferenceTransport::new(s.http())?,
+        HttpInferenceTransport::new(http.clone())?,
         s.provider.clone(),
     )?;
     if s.ceiling < pool.required_ceiling() {
@@ -522,7 +577,7 @@ pub fn run(
         {
             return Ok(());
         }
-        authority.authorize(&s.origin.coglet)?;
+        authority.authorize_worker(&s.origin.coglet)?;
         let Some(next) = acquisition_or_shutdown(journal.read_next(&handle, &boundary, &s))? else {
             return Ok(());
         };

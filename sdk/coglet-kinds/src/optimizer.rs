@@ -1,0 +1,685 @@
+//! Optimizer of T: one coglet of contract T, behind an address that speaks T too,
+//! whose code is replaced when other code proves better on real requests.
+//!
+//! Somebody proposes a revision. Code that answers each request on its own is
+//! tried beside the live coglet, on a share of the requests. Code with a history
+//! or a connection to the outside is tried in place, because a second coglet would
+//! not have either: the live coglet is measured, gets the new code, and is measured
+//! again. A trial that fails once is over, and its requests go to the live code.
+//! Its answers are real ones: when it answers with an error, that is the answer.
+//!
+//! [`Optimizer`] keeps the books, and a [`Promotion`] decides. Restarts and
+//! rollbacks are those of [`crate::group`], whose [`Group`] does all the work
+//! with the live coglet and the trial.
+use crate::contract::{CONTRACT_PATH, Contract, Declared, Failure, JUDGE, Outcome, Role, Score};
+use crate::group::{self, Candidate, Config as GroupConfig, Group, Policy, Recovery, Simple};
+use crate::group::{Status, Trouble, Wanted};
+use crate::step::{Coglet, Cx, Input, Message, ReadCode, SECOND, code_json};
+use coglet_guest_rust::HostError;
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, VecDeque};
+
+pub const CONFIG_PATH: &str = "/code/optimizer.json";
+/// The member every request can go to.
+const LIVE: &str = "live";
+const MAX_WAITING: usize = 16;
+/// Answers a judge may owe a score before further ones are not sent to it.
+const MAX_UNSCORED: usize = 64;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Config<P> {
+    /// The code to begin with. Changing it here installs it without a trial.
+    pub child: String,
+    /// A Judge that scores answers. Without one an answer scores 1000 and an
+    /// error 0.
+    #[serde(default)]
+    pub judge: Option<String>,
+    /// Paths that may propose code.
+    pub proposers: Vec<String>,
+    /// Who hears notices from the child, and every change of the live code.
+    #[serde(default)]
+    pub listener: Option<String>,
+    /// Whether to try code in place. Unset, the contract decides.
+    #[serde(default)]
+    pub in_place: Option<bool>,
+    /// The next two mean the same as for a group.
+    #[serde(default = "group::a_minute")]
+    pub heartbeat_us: u64,
+    #[serde(default = "group::a_mebibyte")]
+    pub max_bytes: usize,
+    pub policy: P,
+}
+
+/// Messages of an optimizer besides those of its contract.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "body")]
+pub enum Proposal {
+    #[serde(rename = "optimizer.propose")]
+    Propose { id: String, revision: String },
+    #[serde(rename = "optimizer.verdict")]
+    Verdict {
+        id: String,
+        result: Outcome<Verdict>,
+    },
+    /// To the listener: `revision` is the live code from now on.
+    #[serde(rename = "optimizer.live")]
+    Live {
+        id: String,
+        revision: String,
+        reason: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Verdict {
+    pub promoted: bool,
+    pub reason: String,
+    pub live: Tally,
+    pub trial: Tally,
+}
+
+/// Results of one side of a trial.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Tally {
+    pub count: u64,
+    /// Sum of the scores, each from 0 to 1000.
+    pub score: u64,
+    pub time_us: u64,
+}
+impl Tally {
+    fn add(&mut self, score: u32, time_us: u64) {
+        self.count += 1;
+        self.score += u64::from(score.min(1000));
+        self.time_us = self.time_us.saturating_add(time_us);
+    }
+    pub fn mean_score(&self) -> u64 {
+        self.score / self.count.max(1)
+    }
+    pub fn mean_time_us(&self) -> u64 {
+        self.time_us / self.count.max(1)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Decision {
+    Continue,
+    Promote(String),
+    Reject(String),
+}
+
+/// The decisions of an optimizer.
+pub trait Promotion {
+    type Recovery: Policy + Clone;
+    /// How the live coglet and the trial are kept running.
+    fn recovery(&self) -> &Self::Recovery;
+    /// Requests out of 1000 that go to a trial beside the live coglet.
+    fn share(&self) -> u64;
+    /// Whether a side has been measured often enough.
+    fn enough(&self, side: &Tally) -> bool;
+    /// `live` is `None` when the live coglet has been given up. `age` is the time
+    /// since the trial began.
+    fn decide(&self, live: Option<&Tally>, trial: &Tally, age: u64) -> Decision;
+}
+
+/// The policy an optimizer starts with: compares the means once both sides have
+/// enough results.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Standard {
+    pub samples: u64,
+    pub share: u64,
+    /// How much higher the mean score of a trial must be. Negative accepts worse.
+    pub margin: i64,
+    /// Longest mean time of a trial, in thousandths of that of the live code.
+    pub slowdown: u64,
+    pub timeout_us: u64,
+    /// Set `capacity` here when the child is a group, which has its own queue.
+    pub recovery: Simple,
+}
+impl Default for Standard {
+    fn default() -> Self {
+        Self {
+            samples: 20,
+            share: 100,
+            margin: 0,
+            slowdown: 1500,
+            timeout_us: 3 * 24 * 3600 * SECOND,
+            recovery: Simple::default(),
+        }
+    }
+}
+impl Promotion for Standard {
+    type Recovery = Simple;
+    fn recovery(&self) -> &Simple {
+        &self.recovery
+    }
+    fn share(&self) -> u64 {
+        self.share
+    }
+    fn enough(&self, side: &Tally) -> bool {
+        side.count >= self.samples.max(1)
+    }
+    fn decide(&self, live: Option<&Tally>, trial: &Tally, age: u64) -> Decision {
+        if !self.enough(trial) || !live.is_none_or(|l| self.enough(l)) {
+            return if age > self.timeout_us {
+                Decision::Reject("too few results in time".into())
+            } else {
+                Decision::Continue
+            };
+        }
+        let score = trial.mean_score();
+        let Some(live) = live else {
+            let reason = format!("scores {score}, and the live code does not run");
+            return if score > 0 {
+                Decision::Promote(reason)
+            } else {
+                Decision::Reject(reason)
+            };
+        };
+        let (time, live_time) = (trial.mean_time_us(), live.mean_time_us());
+        let reason = format!(
+            "scores {score} in {time} µs, the live code {} in {live_time} µs",
+            live.mean_score()
+        );
+        let better = i128::from(score) >= i128::from(live.mean_score()) + i128::from(self.margin);
+        let fast = u128::from(time) * 1000 <= u128::from(live_time) * u128::from(self.slowdown);
+        if better && fast {
+            Decision::Promote(reason)
+        } else {
+            Decision::Reject(reason)
+        }
+    }
+}
+
+/// Sends a share of the requests to the trial and everything else to the live
+/// coglet. The rest is up to the policy inside.
+pub struct Split<P> {
+    /// Name of the trial and its share of 1000 requests.
+    trial: Option<(String, u64)>,
+    /// The live coglet runs code on trial, which must not count as good yet, or
+    /// its first failure would not take it back.
+    unproven: bool,
+    inner: P,
+}
+impl<P: Policy> Policy for Split<P> {
+    fn pick(&self, members: &[Candidate<'_>], body: &Value, attempts: u32) -> Option<usize> {
+        let free = |name: &str| {
+            let i = members.iter().position(|m| m.name == name)?;
+            self.inner.pick(&members[i..=i], body, attempts)?;
+            Some(i)
+        };
+        // A request that was lost once is not risked again.
+        let trial = self.trial.as_ref().filter(|(_, share)| {
+            let hash = Sha256::digest(body.to_string());
+            let hash = u64::from_be_bytes(hash[..8].try_into().expect("eight bytes"));
+            attempts == 0 && hash % 1000 < *share
+        });
+        trial
+            .and_then(|(name, _)| free(name))
+            .or_else(|| free(LIVE))
+    }
+    fn keep(&self, members: &[&str], _: &str) -> Option<usize> {
+        members.iter().position(|m| *m == LIVE)
+    }
+    fn recover(&self, failure: &Trouble<'_>) -> Recovery {
+        self.inner.recover(failure)
+    }
+    fn proof(&self) -> u32 {
+        if self.unproven {
+            u32::MAX
+        } else {
+            self.inner.proof()
+        }
+    }
+    fn attempts(&self) -> u32 {
+        self.inner.attempts()
+    }
+    fn counts(&self, member: &str) -> bool {
+        member == LIVE
+    }
+    fn patience(&self) -> u64 {
+        self.inner.patience()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct Proposed {
+    from: String,
+    id: String,
+    revision: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Stage {
+    /// In place: the live code is measured before the change.
+    Before,
+    Trying,
+    /// Decided; the coglet beside the live one finishes what it has.
+    Draining,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct Trial {
+    proposed: Proposed,
+    /// Its member, or `None` for a trial in place.
+    beside: Option<String>,
+    stage: Stage,
+    began: u64,
+    /// Requests given out before this do not count.
+    since: u64,
+    /// The live code was given up, so there is nothing to compare with.
+    alone: bool,
+    live: Tally,
+    trial: Tally,
+}
+
+/// An answer the judge has not scored yet.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct Unscored {
+    of_trial: bool,
+    time_us: u64,
+}
+
+#[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct State {
+    pub live: String,
+    /// The child the owner last configured.
+    configured: String,
+    trial: Option<Trial>,
+    waiting: VecDeque<Proposed>,
+    unscored: BTreeMap<String, Unscored>,
+    next: u64,
+    group: group::State,
+}
+
+pub struct Optimizer<P> {
+    contract: &'static Contract,
+    config: Config<P>,
+}
+
+impl<P: Promotion + DeserializeOwned> Coglet for Optimizer<P> {
+    type State = State;
+
+    fn open(read: &mut ReadCode<'_>) -> Result<Self, HostError> {
+        let declared: Declared = code_json(read, CONTRACT_PATH)?;
+        Ok(Self {
+            contract: Contract::of(&declared).ok_or(HostError::InvalidArgument)?,
+            config: code_json(read, CONFIG_PATH)?,
+        })
+    }
+
+    fn handle(&self, state: &mut State, input: Input, cx: &mut Cx) -> Result<(), HostError> {
+        self.follow_owner(state, cx)?;
+        let judge = |path: &str| self.config.judge.as_deref() == Some(path);
+        match input {
+            Input::Message(m) if m.kind == "optimizer.propose" => self.propose(state, m, cx)?,
+            Input::Message(m) if judge(&m.from) && JUDGE.role(&m.kind) == Some(Role::Close) => {
+                scored(state, &m.body, cx);
+            }
+            Input::Undelivered { to, body, .. } if judge(&to) => {
+                state
+                    .unscored
+                    .remove(body["id"].as_str().unwrap_or_default());
+            }
+            other => self.group(state).take(&mut state.group, other, cx),
+        }
+        self.count(state, cx)?;
+        self.review(state, cx)?;
+        self.group(state).refresh(&mut state.group, cx);
+        Ok(())
+    }
+}
+
+impl<P: Promotion> Optimizer<P> {
+    /// The group that serves requests right now.
+    fn group(&self, state: &State) -> Group<Split<P::Recovery>> {
+        let member = |name: &str, revision: &str| Wanted {
+            name: name.into(),
+            revision: revision.into(),
+        };
+        let mut members = vec![member(LIVE, &state.live)];
+        let (mut trial, mut unproven) = (None, false);
+        if let Some(t) = &state.trial {
+            let revision = &t.proposed.revision;
+            match (&t.beside, t.stage) {
+                (Some(name), stage) => {
+                    members.push(member(name, revision));
+                    let share = match stage {
+                        Stage::Draining => 0,
+                        _ if given_up(state) => 1000,
+                        _ => self.config.policy.share(),
+                    };
+                    trial = Some((name.clone(), share));
+                }
+                (None, Stage::Trying) => {
+                    members[0].revision.clone_from(revision);
+                    unproven = true;
+                }
+                (None, _) => {}
+            }
+        }
+        Group {
+            contract: self.contract,
+            config: GroupConfig {
+                members,
+                listener: self.config.listener.clone(),
+                heartbeat_us: self.config.heartbeat_us,
+                max_bytes: self.config.max_bytes,
+                guards: None,
+                policy: Split {
+                    trial,
+                    unproven,
+                    inner: self.config.policy.recovery().clone(),
+                },
+            },
+        }
+    }
+
+    fn follow_owner(&self, state: &mut State, cx: &mut Cx) -> Result<(), HostError> {
+        let child = &self.config.child;
+        if state.configured == *child {
+            return Ok(());
+        }
+        state.configured.clone_from(child);
+        if state
+            .trial
+            .as_ref()
+            .is_some_and(|t| t.stage != Stage::Draining)
+        {
+            self.verdict(state, false, "the owner installed other code".into(), cx)?;
+            self.end(state, true);
+        }
+        state.trial = None;
+        self.go_live(state, child.clone(), "the owner installed it".into(), cx)
+    }
+
+    fn go_live(
+        &self,
+        state: &mut State,
+        revision: String,
+        reason: String,
+        cx: &mut Cx,
+    ) -> Result<(), HostError> {
+        cx.log(format!("live code is {revision}: {reason}"));
+        state.live.clone_from(&revision);
+        state.next += 1;
+        let id = state.next.to_string();
+        let Some(listener) = &self.config.listener else {
+            return Ok(());
+        };
+        let news = Proposal::Live {
+            id,
+            revision,
+            reason,
+        };
+        cx.tell(listener, &news)
+    }
+
+    fn propose(&self, state: &mut State, m: Message, cx: &mut Cx) -> Result<(), HostError> {
+        let (Some(id), Some(revision)) = (m.body["id"].as_str(), m.body["revision"].as_str())
+        else {
+            cx.log(format!("proposal from {} is malformed", m.from));
+            return Ok(());
+        };
+        let refusal = if !self.config.proposers.contains(&m.from) {
+            Some(("permission_denied", false))
+        } else if state.waiting.len() >= MAX_WAITING {
+            Some(("resource_exhausted", true))
+        } else {
+            None
+        };
+        let current = state.trial.as_ref().filter(|t| t.stage != Stage::Draining);
+        let mut known = state.waiting.iter().chain(current.map(|t| &t.proposed));
+        if known.any(|p| p.from == m.from && p.id == id) {
+            return Ok(());
+        }
+        if let Some((code, retryable)) = refusal {
+            let result = Outcome::Error(Failure {
+                code: code.into(),
+                message: "proposal not accepted".into(),
+                retryable,
+            });
+            let id = id.to_owned();
+            return cx.tell(&m.from, &Proposal::Verdict { id, result });
+        }
+        state.waiting.push_back(Proposed {
+            id: id.into(),
+            revision: revision.into(),
+            from: m.from,
+        });
+        Ok(())
+    }
+
+    /// Adds what the members did in this step to the trial.
+    fn count(&self, state: &mut State, cx: &mut Cx) -> Result<(), HostError> {
+        let served = std::mem::take(&mut state.group.served);
+        let Some(trial) = state.trial.as_mut() else {
+            return Ok(());
+        };
+        for s in served {
+            let of_trial = s.code == trial.proposed.revision;
+            let known = of_trial || s.code == state.live;
+            if trial.stage == Stage::Draining || s.given_at < trial.since || !known {
+                continue;
+            }
+            let time_us = cx.now - s.given_at;
+            let score = match (&s.answer, &self.config.judge) {
+                (Some(_), Some(_)) if state.unscored.len() >= MAX_UNSCORED => continue,
+                (Some(answer), Some(judge)) => {
+                    let id = state.next.to_string();
+                    state.next += 1;
+                    let evidence = json!({"request": s.request, "result": answer["result"]});
+                    cx.send(
+                        judge,
+                        "judge.evidence",
+                        json!({"id": id, "evidence": evidence}),
+                    );
+                    state.unscored.insert(id, Unscored { of_trial, time_us });
+                    continue;
+                }
+                (Some(answer), None) if answer["result"].get("ok").is_some() => 1000,
+                _ => 0,
+            };
+            trial.side(of_trial).add(score, time_us);
+        }
+        Ok(())
+    }
+
+    /// Moves the trial on, and starts the next one when there is none.
+    fn review(&self, state: &mut State, cx: &mut Cx) -> Result<(), HostError> {
+        if let Some(t) = &state.trial {
+            let revision = &t.proposed.revision;
+            let member = state.group.members.get(t.beside.as_deref().unwrap_or(LIVE));
+            let running = t.beside.is_some() || t.stage == Stage::Trying;
+            let failed = running
+                && (state.group.rejected.contains(revision)
+                    || member
+                        .and_then(|m| m.failed.as_ref())
+                        .is_some_and(|(code, at)| code == revision && *at >= t.since));
+            if t.stage == Stage::Draining {
+                let name = t.beside.as_deref().unwrap_or_default();
+                if failed || !state.group.is_busy(name) {
+                    state.trial = None;
+                }
+            } else if failed {
+                self.verdict(state, false, "it failed".into(), cx)?;
+                self.end(state, true);
+            } else {
+                self.weigh(state, cx)?;
+            }
+        }
+        // The group took the live code back, or the host refused it.
+        if state.group.rejected.contains(&state.live) {
+            let have = state.group.members.get(LIVE).map(|m| m.want.clone());
+            if let Some(have) = have.filter(|have| *have != state.live) {
+                self.go_live(state, have, "the code after it failed".into(), cx)?;
+                self.compare_anew(state, cx)?;
+            }
+        }
+        while state.trial.is_none() {
+            let Some(proposed) = state.waiting.pop_front() else {
+                break;
+            };
+            self.begin(state, proposed, cx)?;
+        }
+        Ok(())
+    }
+
+    /// The code the trial is compared with is another one now.
+    fn compare_anew(&self, state: &mut State, cx: &mut Cx) -> Result<(), HostError> {
+        let Some(t) = state.trial.as_mut().filter(|t| t.stage != Stage::Draining) else {
+            return Ok(());
+        };
+        t.live = Tally::default();
+        t.since = cx.now;
+        let same = t.proposed.revision == state.live;
+        state.unscored.retain(|_, u| u.of_trial);
+        if same {
+            self.verdict(state, true, "it is the live code".into(), cx)?;
+            self.end(state, false);
+        }
+        Ok(())
+    }
+
+    fn begin(&self, state: &mut State, proposed: Proposed, cx: &mut Cx) -> Result<(), HostError> {
+        let already = proposed.revision == state.live;
+        let in_place = self
+            .config
+            .in_place
+            .unwrap_or_else(|| self.contract.has_history());
+        state.next += 1;
+        state.trial = Some(Trial {
+            proposed,
+            beside: (!in_place).then(|| format!("trial-{}", state.next)),
+            stage: if in_place && !given_up(state) {
+                Stage::Before
+            } else {
+                Stage::Trying
+            },
+            began: cx.now,
+            since: cx.now,
+            alone: given_up(state),
+            live: Tally::default(),
+            trial: Tally::default(),
+        });
+        if already {
+            self.verdict(state, true, "it is the live code".into(), cx)?;
+            state.trial = None;
+        }
+        Ok(())
+    }
+
+    /// Asks the policy whether the results are enough, and for what.
+    fn weigh(&self, state: &mut State, cx: &mut Cx) -> Result<(), HostError> {
+        let alone = given_up(state);
+        let Some(t) = &mut state.trial else {
+            return Ok(());
+        };
+        let policy = &self.config.policy;
+        t.alone |= alone;
+        if t.stage == Stage::Before && (alone || policy.enough(&t.live)) {
+            t.stage = Stage::Trying;
+            t.since = cx.now;
+        }
+        let live = (!t.alone).then_some(&t.live);
+        match policy.decide(live, &t.trial, cx.now - t.began) {
+            Decision::Continue => Ok(()),
+            Decision::Reject(reason) => {
+                self.verdict(state, false, reason, cx)?;
+                self.end(state, false);
+                Ok(())
+            }
+            Decision::Promote(reason) => {
+                let revision = t.proposed.revision.clone();
+                self.verdict(state, true, reason.clone(), cx)?;
+                self.go_live(state, revision, reason, cx)?;
+                self.end(state, false);
+                Ok(())
+            }
+        }
+    }
+
+    fn verdict(
+        &self,
+        state: &State,
+        promoted: bool,
+        reason: String,
+        cx: &mut Cx,
+    ) -> Result<(), HostError> {
+        let Some(t) = &state.trial else {
+            return Ok(());
+        };
+        let Proposed { from, id, revision } = &t.proposed;
+        cx.log(format!("{revision} promoted: {promoted}: {reason}"));
+        let verdict = Verdict {
+            promoted,
+            reason,
+            live: t.live,
+            trial: t.trial,
+        };
+        let id = id.clone();
+        let result = Outcome::Ok(verdict);
+        cx.tell(from, &Proposal::Verdict { id, result })
+    }
+
+    /// Ends a trial after its verdict. Code that failed gets no time to finish.
+    fn end(&self, state: &mut State, failed: bool) {
+        state.unscored.clear();
+        let Some(t) = &mut state.trial else {
+            return;
+        };
+        let tried = t.stage == Stage::Trying;
+        t.stage = Stage::Draining;
+        let in_place = t.beside.is_none();
+        if in_place && tried && t.proposed.revision != state.live {
+            // Measured before the trial, so it is what to fall back to.
+            if let Some(live) = state.group.members.get_mut(LIVE) {
+                live.good = Some(state.live.clone());
+            }
+            // Whatever the code on trial left lying.
+            state.group.repeat(LIVE, t.since);
+        }
+        if in_place || failed {
+            state.trial = None;
+        }
+    }
+}
+
+impl Trial {
+    fn side(&mut self, of_trial: bool) -> &mut Tally {
+        if of_trial {
+            &mut self.trial
+        } else {
+            &mut self.live
+        }
+    }
+}
+
+/// The live coglet does not run and will not without other code.
+fn given_up(state: &State) -> bool {
+    let live = state.group.members.get(LIVE);
+    live.is_some_and(|m| match m.status {
+        Status::GivenUp => true,
+        Status::Creating => state.group.rejected.contains(&m.want),
+        _ => false,
+    })
+}
+
+fn scored(state: &mut State, body: &Value, cx: &mut Cx) {
+    let id = body["id"].as_str().unwrap_or_default();
+    let Some(answer) = state.unscored.remove(id) else {
+        return;
+    };
+    let result = serde_json::from_value::<Outcome<Score>>(body["result"].clone());
+    match (result, &mut state.trial) {
+        (Ok(Outcome::Ok(s)), Some(t)) => t.side(answer.of_trial).add(s.score, answer.time_us),
+        (result, _) => cx.log(format!("no score for {id}: {result:?}")),
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,243 @@
+//! The message contracts that are the coglet types.
+//!
+//! Every body is an object with an `id` chosen by the sender. A request is
+//! identified by (sender path, id): repeating one that is still open changes
+//! nothing, and every request gets exactly one closing message. Stream items are
+//! the exception: nobody answers them, they may arrive twice with the same `id`,
+//! and `stream` says which of them belong together. That shape is all a composite
+//! needs to stand in for a leaf without knowing its payloads.
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+/// Where a coglet's code tree declares its type.
+pub const CONTRACT_PATH: &str = "/code/contract.json";
+
+/// Contents of [`CONTRACT_PATH`]. Changed messages are a new version.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Declared {
+    pub contract: String,
+    pub version: u64,
+}
+
+/// What a message does to the request it names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    /// Caller to coglet: starts a request.
+    Open,
+    /// Caller to coglet: about a request that is already open.
+    Follow,
+    /// Caller to coglet: one item of a stream; gets no answer.
+    Feed,
+    /// Coglet to caller: news about an open request.
+    Interim,
+    /// Coglet to caller: the one answer, `{id, result}`.
+    Close,
+    /// Coglet to its listener: not about any request.
+    Notice,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Contract {
+    pub name: &'static str,
+    pub version: u64,
+    pub messages: &'static [(&'static str, Role)],
+}
+
+pub const ROUTER: Contract = Contract {
+    name: "router",
+    version: 1,
+    messages: &[("route.ask", Role::Open), ("route.target", Role::Close)],
+};
+pub const INTERFACE: Contract = Contract {
+    name: "interface",
+    version: 1,
+    messages: &[
+        ("interface.deliver", Role::Open),
+        ("interface.delivered", Role::Close),
+        ("interface.received", Role::Notice),
+    ],
+};
+pub const WORKER: Contract = Contract {
+    name: "worker",
+    version: 1,
+    messages: &[
+        ("worker.job", Role::Open),
+        ("worker.steer", Role::Follow),
+        ("worker.cancel", Role::Follow),
+        ("worker.progress", Role::Interim),
+        ("worker.done", Role::Close),
+    ],
+};
+pub const STORE: Contract = Contract {
+    name: "store",
+    version: 1,
+    messages: &[("store.ask", Role::Open), ("store.answer", Role::Close)],
+};
+pub const JUDGE: Contract = Contract {
+    name: "judge",
+    version: 1,
+    messages: &[("judge.evidence", Role::Open), ("judge.score", Role::Close)],
+};
+pub const AGGREGATOR: Contract = Contract {
+    name: "aggregator",
+    version: 1,
+    messages: &[
+        ("aggregate.item", Role::Feed),
+        ("aggregate.ask", Role::Open),
+        ("aggregate.answer", Role::Close),
+        ("aggregate.summary", Role::Notice),
+    ],
+};
+pub const CONTRACTS: [&Contract; 6] = [&ROUTER, &INTERFACE, &WORKER, &STORE, &JUDGE, &AGGREGATOR];
+
+impl Contract {
+    pub fn of(declared: &Declared) -> Option<&'static Contract> {
+        CONTRACTS
+            .into_iter()
+            .find(|c| c.name == declared.contract && c.version == declared.version)
+    }
+    pub fn role(&self, kind: &str) -> Option<Role> {
+        self.messages
+            .iter()
+            .find(|(k, _)| *k == kind)
+            .map(|(_, r)| *r)
+    }
+    /// Whether a second coglet cannot stand in for one that ran for a while: it
+    /// keeps data between requests, or holds a connection to the outside.
+    pub fn has_history(&self) -> bool {
+        matches!(self.name, "store" | "aggregator" | "interface")
+    }
+    /// The closing message for a request nobody could complete.
+    pub fn failed(&self, id: &str, failure: Failure) -> (&'static str, Value) {
+        let (kind, _) = self
+            .messages
+            .iter()
+            .find(|(_, r)| *r == Role::Close)
+            .expect("every contract closes its requests");
+        (
+            kind,
+            json!({"id": id, "result": Outcome::<Value>::Error(failure)}),
+        )
+    }
+}
+
+/// `retryable` is true only where the effect certainly did not run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Failure {
+    pub code: String,
+    pub message: String,
+    pub retryable: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome<T> {
+    Ok(T),
+    Error(Failure),
+}
+
+/// Picks who should get an item.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "body")]
+pub enum Router {
+    #[serde(rename = "route.ask")]
+    Ask { id: String, item: Value },
+    #[serde(rename = "route.target")]
+    Target { id: String, result: Outcome<String> },
+}
+
+/// Connects the outside world. `channel` names a conversation, feed or repository.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "body")]
+pub enum Interface {
+    #[serde(rename = "interface.deliver")]
+    Deliver {
+        id: String,
+        channel: String,
+        content: Value,
+    },
+    #[serde(rename = "interface.delivered")]
+    Delivered { id: String, result: Outcome<Value> },
+    #[serde(rename = "interface.received")]
+    Received {
+        id: String,
+        channel: String,
+        content: Value,
+    },
+}
+
+/// Does a job. A lane speaks this contract too.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "body")]
+pub enum Worker {
+    #[serde(rename = "worker.job")]
+    Job { id: String, spec: Value },
+    #[serde(rename = "worker.steer")]
+    Steer { id: String, message: Value },
+    #[serde(rename = "worker.cancel")]
+    Cancel { id: String },
+    #[serde(rename = "worker.progress")]
+    Progress { id: String, update: Value },
+    #[serde(rename = "worker.done")]
+    Done { id: String, result: Outcome<Value> },
+}
+
+/// Answers questions from what it keeps. `query` may also store.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "body")]
+pub enum Store {
+    #[serde(rename = "store.ask")]
+    Ask { id: String, query: Value },
+    #[serde(rename = "store.answer")]
+    Answer { id: String, result: Outcome<Value> },
+}
+
+/// Scores evidence from 0 to 1000. Integers, so every replay agrees.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Score {
+    pub score: u32,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "body")]
+pub enum Judge {
+    #[serde(rename = "judge.evidence")]
+    Evidence { id: String, evidence: Value },
+    #[serde(rename = "judge.score")]
+    Score { id: String, result: Outcome<Score> },
+}
+
+/// Condenses streams. It takes items in and sends a summary to its listener
+/// whenever its own code decides to; it also answers with the summary so far.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "body")]
+pub enum Aggregator {
+    #[serde(rename = "aggregate.item")]
+    Item {
+        id: String,
+        stream: String,
+        item: Value,
+    },
+    #[serde(rename = "aggregate.ask")]
+    Ask { id: String, stream: String },
+    #[serde(rename = "aggregate.answer")]
+    Answer {
+        id: String,
+        result: Outcome<Condensed>,
+    },
+    #[serde(rename = "aggregate.summary")]
+    Summary {
+        id: String,
+        stream: String,
+        summary: Condensed,
+    },
+}
+
+/// `items` is how many stream items the content stands for.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Condensed {
+    pub items: u64,
+    pub content: Value,
+}

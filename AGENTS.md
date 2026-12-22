@@ -93,9 +93,17 @@ weaken security, required tests, independent review, or merge-queue gates.
 - Follow [convention-factory CI guidance](https://github.com/softmax-universe/convention-factory/blob/main/ci/fast-ci-architecture.md).
   Keep all eight required PR and queue contexts. Their scope is workspace
   hygiene, wire and filesystem behavior, Apple cross-compilation, generated
-  contracts, Python and Go SDKs, Swift code generation and selected Mac tests.
+  contracts, Python and Go SDKs and Swift code generation.
   Run browser tests locally in headless mode. The Chrome extension and its tests
   are in [chromelet](https://github.com/softmax-universe/chromelet).
+- **Required invariant — every pull request and merge queue job finishes within
+  60 seconds.** `check_ci_budget.py` fails a slower job and `test_ci_budget.py`
+  rejects a job without that check. Move slow work to main, a label or a
+  dispatch instead of raising the limit. The only exceptions are in that test:
+  three release workflows that run when their own files change, and 120 seconds
+  for Rust jobs when `rust-toolchain.toml` changes. Selected Mac tests therefore run on
+  main after each merge (`softmax-mac.yml`), so run the affected Swift tests
+  locally or add `mac-ci` before merging a Mac change.
 - For console changes run `python3 -m unittest discover -s tools/console/tests`
   and `node --test tools/console/tests/*.test.mjs surfaces/observability-ui/test/*.test.mjs`.
 - For CI selection changes start with `python3 scripts/ci/test_ci_paths.py`.

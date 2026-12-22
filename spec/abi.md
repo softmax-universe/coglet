@@ -51,8 +51,10 @@ guests SHOULD derive IDs from seed, step and call index. Duplicate IDs return 4.
 Timers cannot replace/cancel in 1.0; past-due timers wake only after commit, in a
 later step. Timer events use `runtime.timer`, payload `{id, at}`, correlation_id=id.
 
-LLM requires the granted built-in capability `llm.complete`, routing model name,
-id, correlation_id and profile-map input. The exact operation and upstream adapter
+LLM requires one of the granted built-in capabilities `llm.complete` or
+`llm.chat` ([ADR-0055](../docs/adr/0055-llm-chat-gateway.md)), routing model name,
+id, correlation_id and profile-map input. Grants are separate: `llm.complete`
+does not authorize `llm.chat` and vice versa. The exact operation and upstream adapter
 boundary are specified in [capability bindings](capabilities/bindings.md); this is
 not an adapter action or an implicit router RPC. Success/failure arrives in a later
 inbox message whose event kind is `llm.reply`, payload is llm-reply and request_id

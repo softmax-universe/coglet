@@ -31,7 +31,7 @@ fn ordinary_state_packing_borrows_and_roundtrips_without_copying_payloads() {
     assert!(matches!(packed(&before), std::borrow::Cow::Borrowed(_)));
     let mut after = before.clone();
     after["runtime"]["step"] = json!(1);
-    let (key, encoded) = encode(Some(&before), &after).unwrap();
+    let (key, encoded) = encode(Some(&before), &after, MIN_DELTA).unwrap();
     assert_eq!(key, STAGED_KEY);
     assert!(coglet_types::encode_profile(&encoded).unwrap().len() < 1024);
     let dir = tempfile::tempdir().unwrap();

@@ -190,7 +190,9 @@ this workflow/reset its counter without a migration); display version comes from
 the tag. Universal arm64/x86_64 archive targets macOS 14+. Sparkle framework and
 tools are pinned to 2.10.1; the tools tarball is SHA-256 checked.
 
-1. Generate the Xcode project and archive with signing disabled.
+1. Build the universal helpers with `prebuild-release-helpers.sh`, then generate
+   the Xcode project and archive with signing disabled. Xcode's helper phases
+   reuse that output and still verify and install every helper.
 2. Configure bundle version and production-channel marker, sign inside-out, then
    run `codesign --verify --deep --strict --verbose=2`.
 3. Submit a ZIP of the app with `notarytool submit --wait`, require **Accepted**,
@@ -216,7 +218,7 @@ appcast and `verification.json`. The workflow log must show `Accepted`, successf
 stapler validation, strict codesign verification and **Notarized Developer ID**
 Gatekeeper acceptance. Do not equate an uploaded DMG with those checks.
 
-Each PR also runs a real archive → ad-hoc signing → DMG → Sparkle interoperability
+Each Mac change merged to main also runs a real archive → ad-hoc signing → DMG → Sparkle interoperability
 proof without secrets. `workflow_dispatch` with `adhoc=true` repeats that path,
 uploading **Softmax-adhoc-proof** artifacts only, never a release or stable feed.
 Ad-hoc output is explicitly non-notarized and unsuitable for end-user distribution;
@@ -231,8 +233,8 @@ Portable checks:
 python3 -m unittest discover -s apps/softmax-mac/scripts/tests -v
 ```
 
-The separate `softmax-mac.yml` workflow compiles Swift and runs the core unit and
-Settings XCUITest smoke. PR release proof exercises the production archive/signing
+The separate `softmax-mac.yml` workflow compiles Swift and runs selected unit
+tests on main after each merge. The release proof exercises the production archive/signing
 layout with ad-hoc identity, but only a tag run proves Apple notarization.
 
 ## Updates

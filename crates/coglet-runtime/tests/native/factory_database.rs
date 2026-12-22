@@ -379,6 +379,7 @@ fn reply_scenario(stale: bool, duplicate: bool, dispatch: bool) {
             Admission {
                 coglet: C,
                 llm_complete_granted: true,
+                llm_chat_granted: false,
             },
             request,
             1,

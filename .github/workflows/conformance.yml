@@ -69,6 +69,14 @@ jobs:
           fi
           run="$(python3 scripts/ci/ci_paths.py conformance)"
           echo "run=$run" >> "$GITHUB_OUTPUT"
+      - name: Restore the pinned Rust toolchain
+        if: steps.paths.outputs.run == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.rustup/toolchains
+            ~/.rustup/update-hashes
+          key: rust-toolchain-v1-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}
       - name: Ensure pinned rustfmt toolchain
         if: steps.paths.outputs.run == 'true'
         run: rustup show active-toolchain

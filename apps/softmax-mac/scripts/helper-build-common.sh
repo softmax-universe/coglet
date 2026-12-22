@@ -70,9 +70,12 @@ package_rust_helper() {
     cargo_args+=("${extra[@]}")
   fi
 
+  # One Cargo call for every architecture shares build scripts and proc macros
+  # and compiles the slices in parallel.
   local target
+  for target in "${targets[@]}"; do cargo_args+=(--target "$target"); done
+  cargo "${cargo_args[@]}"
   for target in "${targets[@]}"; do
-    cargo "${cargo_args[@]}" --target "$target"
     if [[ "$feature_check" == "router-receiver" ]]; then
       local receiver_arch="${target%%-*}"
       [[ "$receiver_arch" == "aarch64" ]] && receiver_arch="arm64"

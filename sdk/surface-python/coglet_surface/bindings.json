@@ -150,6 +150,12 @@
       "direction": "gateway",
       "input": "abi:llm-request",
       "output": "abi:llm-reply"
+    },
+    "llm.chat": {
+      "entry": null,
+      "direction": "gateway",
+      "input": "abi:llm-request",
+      "output": "abi:llm-reply"
     }
   }
 }
