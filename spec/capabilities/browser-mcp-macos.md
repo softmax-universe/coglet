@@ -183,7 +183,8 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
   4. The person's Stop, a lost connection and the end of the task end the approval.
   5. Results cover allowed origins only, without queries or fragments, one entry per
      address with its last visit time. The search matches only the returned text.
-     The adapter checks the origins again.
+     The adapter checks the origins again. Chrome may include visits from the person's
+     other signed-in devices.
   6. No operation adds or deletes history.
 - **Task tab groups:** Every agent-opened tab (`browser.open`) MUST be placed
   into a named Chromium tab group scoped to the coglet's task beside the user's
