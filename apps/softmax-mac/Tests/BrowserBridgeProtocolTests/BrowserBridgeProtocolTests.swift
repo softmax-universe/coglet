@@ -982,7 +982,8 @@ final class BrowserBridgeProtocolTests: XCTestCase {
                  "value": .string("secret")])
         }
         let rows: [BrowserJSON] = [row("sid", "shop.example"), row("all", ".shop.example"), row("up", ".example"),
-                                   row("sub", "a.shop.example"), row("b d", "shop.example"), obj(["name": .string("x")])]
+                                   row("sub", "a.shop.example"), row("b d", "shop.example"), obj(["name": .string("x")]),
+                                   obj(["name": .string("y"), "domain": .string("shop.example"), "secure": .string("secret"), "http_only": .bool(true)])]
         let (adapter, transport) = await makeAdapter(consent: true, requests: requests) { request, ok in
             switch request["operation"]?.stringValue {
             case "browser.prepare_read":
@@ -1009,6 +1010,53 @@ final class BrowserBridgeProtocolTests: XCTestCase {
         _ = try await list("https://shop.example")
         XCTAssertEqual(requests.value.map(\.action), ["search your browsing history", "list your cookies"], "one card for each kind of data")
         XCTAssertEqual(transport.operations.filter { $0 == "browser.cookies" }.count, 2)
+    }
+
+    func testCookieApprovalEndsWithItsTaskAndWithStopAndDoesNotCoverHistory() async throws {
+        let requests = LockedBox<[BrowserConsentRequest]>([])
+        let (adapter, _) = await makeAdapter(consent: true, requests: requests) { request, ok in
+            guard request["operation"]?.stringValue == "browser.cookies" else { return Self.historyReply(request, ok) }
+            return [ok(obj(["cookies": .array([]), "truncated": .bool(false)]))]
+        }
+        func list(_ task: String) async throws {
+            _ = try await adapter.perform("browser.cookies", args: obj(["origin": .string("https://shop.example")]), cogletID: "c1", taskID: task)
+        }
+        try await adapter.beginTask(cogletID: "c1", label: nil, taskID: "t1")
+        try await list("t1")
+        _ = try await adapter.perform("browser.history", args: obj([:]), cogletID: "c1", taskID: "t1")
+        XCTAssertEqual(requests.value.map(\.action), ["list your cookies", "search your browsing history"])
+        await adapter.kill(reason: "user_toolbar_stop")
+        try await list("t1")
+        XCTAssertEqual(requests.value.count, 3, "Stop ended the approval")
+        await adapter.endTask(cogletID: "c1", taskID: "t1")
+        await expectCode("unavailable") { try await list("t1") }
+        try await adapter.beginTask(cogletID: "c1", label: nil, taskID: "t2")
+        try await list("t2")
+        XCTAssertEqual(requests.value.count, 4, "another task asks again")
+    }
+
+    func testDeclinedCookieCardsHaveNoEffect() async throws {
+        let requests = LockedBox<[BrowserConsentRequest]>([])
+        let (adapter, transport) = await makeAdapter(consent: false, requests: requests) { request, ok in
+            guard request["operation"]?.stringValue == "browser.prepare_commit" else { return [ok(obj([:]))] }
+            return [ok(obj(["origin": .string("https://shop.example"), "target": .string("cookies: sid"), "action": .string("delete cookies"),
+                            "nonce": .string("nonce-0123456789abcdef"), "nav_seq": .int(3)]))]
+        }
+        let origin = BrowserJSON.string("https://shop.example")
+        try await adapter.beginTask(cogletID: "c1", label: nil, taskID: "t1")
+        for _ in 0..<2 {
+            await expectCode("permission_denied") {
+                _ = try await adapter.perform("browser.cookies", args: obj(["origin": origin]), cogletID: "c1", taskID: "t1")
+            }
+        }
+        XCTAssertEqual(requests.value.count, 1, "a no holds for the task")
+        await expectCode("permission_denied") {
+            _ = try await adapter.perform("browser.commit", args: obj([
+                "tab_id": .int(7), "nav_seq": .int(3), "summary": .string("Sign out"),
+                "step": obj(["kind": .string("delete_cookies"), "origin": origin, "names": .array([.string("sid")])])]), cogletID: "c1", taskID: "t1")
+        }
+        XCTAssertEqual(requests.value.count, 2)
+        XCTAssertTrue(Set(transport.operations).isDisjoint(with: ["browser.cookies", "browser.commit"]))
     }
 
     func testDeletingCookiesNeedsAnAllowedOriginAndACardEachTime() async throws {

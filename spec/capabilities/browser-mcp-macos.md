@@ -63,7 +63,8 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
   - `browser.sensitive`: separate grant required for irreversible or
     authenticated external side effects — submitting forms that send, post,
     purchase, book, delete, or transfer funds, accepting page dialogs,
-    uploading local files, or downloading files.
+    uploading local files, downloading files, creating bookmarks, or deleting
+    cookies.
   - `browser.history`: searching the person's browsing history, under the History
     rules below.
   - `browser.cookies`: listing cookies without their values, under the Cookies rules
@@ -207,14 +208,20 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
      never shows `Secure` cookies.
   5. Deleting is a `browser.commit` step with the same unconditional card, each time.
      The card shows the origin and every name in full. A step takes 1 to 8 names, and
-     fails with `invalid_argument` when they do not fit on the card together.
-  6. Deleting covers the same cookies as a list of that origin. The outcome does not say
-     whether a name existed, so it cannot stand in for a list.
+     fails with `invalid_argument` when they do not fit on the card together. The card
+     says that subdomains can be affected, because a cookie that the host shares with
+     its subdomains goes too.
+  6. Deleting covers the same cookies as a list of that origin. A success does not
+     say whether a name existed. When Chromium keeps a named cookie, the step deletes the
+     others and fails with `unavailable`, which shows that one of the names exists.
   7. A cookie name with spaces, separators or characters outside visible ASCII is left
      out of a list and cannot be deleted. `truncated` is then true.
   8. Chromium shows the extension a cookie without the `Secure` flag only when the person
      has allowed the site's `http` address there too. Cookies partitioned by top-level
-     site are not covered. Neither is reported as missing.
+     site are not covered. A list does not report either as missing, and a delete
+     succeeds although such a cookie stays.
+  9. An allowed origin with a port also needs the host's address without the port
+     allowed in the extension, because Chromium ignores ports for cookies.
 - **Task tab groups:** Every agent-opened tab (`browser.open`) MUST be placed
   into a named Chromium tab group scoped to the coglet's task beside the user's
   active tab so the user can observe all agent work live. When a task ends, the

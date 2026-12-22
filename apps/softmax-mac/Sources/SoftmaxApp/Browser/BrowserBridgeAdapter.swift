@@ -441,9 +441,9 @@ public actor BrowserBridgeAdapter {
     static func cookie(_ row: BrowserJSON, host: String) -> BrowserJSON? {
         guard let name = row["name"]?.stringValue, BrowserOperationPolicy.isCookieName(name),
               let domain = row["domain"]?.stringValue, !host.isEmpty, domain == host || domain == ".\(host)",
-              let secure = row["secure"], let httpOnly = row["http_only"] else { return nil }
-        var fields: [String: BrowserJSON] = ["name": .string(name), "domain": .string(domain), "secure": secure, "http_only": httpOnly]
-        fields["expires_ms"] = row["expires_ms"]
+              case .bool(let secure)? = row["secure"], case .bool(let httpOnly)? = row["http_only"] else { return nil }
+        var fields: [String: BrowserJSON] = ["name": .string(name), "domain": .string(domain), "secure": .bool(secure), "http_only": .bool(httpOnly)]
+        if let expires = row["expires_ms"]?.intValue, expires >= 0 { fields["expires_ms"] = .int(expires) }
         return .object(fields)
     }
 

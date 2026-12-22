@@ -321,7 +321,7 @@ public enum BrowserOperationPolicy {
             // The card shows every name in full, so together they must fit on it.
             guard let names = fields["names"]?.arrayValue, (1...8).contains(names.count),
                   names.allSatisfy({ isCookieName($0.stringValue ?? "") }),
-                  names.reduce(0, { $0 + ($1.stringValue ?? "").utf8.count + 2 }) <= 240 else {
+                  names.reduce(0, { $0 + ($1.stringValue ?? "").utf8.count + 2 }) <= 215 else {
                 throw BrowserBridgeError.invalidArgument("names")
             }
         default:
