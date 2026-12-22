@@ -187,6 +187,7 @@ fn steps_of_a_small_guest_do_not_store_its_code_again() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("state.wal");
     let mut service = RuntimeService::open(&path, &setup, 512).unwrap();
+    service.store_deltas_from(16 * 1024);
     let start = std::fs::metadata(&path).unwrap().len();
     for step in 0..16u64 {
         let mut event = setup["inputs"]["events"][0].clone();
@@ -198,7 +199,7 @@ fn steps_of_a_small_guest_do_not_store_its_code_again() {
     }
     let per_step = (std::fs::metadata(&path).unwrap().len() - start) / 16;
     println!("{code_bytes} byte guest: {per_step} WAL bytes per step");
-    assert!(per_step < code_bytes as u64 / 2, "{per_step} per step");
+    assert!(per_step < code_bytes as u64 / 10, "{per_step} per step");
     let state = serde_json::to_value(&service.state).unwrap();
     let records = service.records().to_vec();
     drop(service);

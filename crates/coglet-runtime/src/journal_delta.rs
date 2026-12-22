@@ -7,11 +7,10 @@ use crate::Result;
 use serde_json::{Map, Value};
 
 pub(super) const KEY: &str = "state_delta_v1";
-// Small frames retain the historical layout. Larger states and records are
-// factored, and a state only uses a delta that saves at least half its bytes, so
-// metadata never amplifies it. The bound sits below any real guest module:
-// every full frame repeats the installed code four times over.
-pub(super) const MIN_DELTA: usize = 16 * 1024;
+// Small frames retain the historical layout, which external readers of raw
+// journals depend on; a host can lower the bound for its own store. A state only
+// uses a delta that saves at least half its bytes, so metadata never amplifies it.
+pub(super) const MIN_DELTA: usize = 1024 * 1024;
 
 #[cfg(test)]
 pub(super) fn difference(before: &Value, after: &Value) -> Value {
@@ -169,6 +168,7 @@ pub(super) fn apply_staged(before: &Value, delta: &Value) -> Result<Value> {
 pub(super) fn encode(
     before: Option<&Value>,
     after: &Value,
+    min_delta: usize,
 ) -> Result<(&'static str, coglet_types::Value)> {
     // Retain the full materialized-state budget and profile/depth validation,
     // even when the physical frame is small. Deltas are not a budget escape.
@@ -176,7 +176,7 @@ pub(super) fn encode(
     if size > super::MAX_TRANSACTION {
         return Err("resource_exhausted: materialized WAL state too large".into());
     }
-    if size >= MIN_DELTA
+    if size >= min_delta
         && let Some(before) = before
     {
         let staged = before.get("staged_boundary").is_some_and(Value::is_object)

@@ -15,7 +15,7 @@ fn delta_depth_includes_wal_envelope_and_falls_back_to_full_state() {
     let pad = "a".repeat(MIN_DELTA);
     before = json!({"deep":before,"padding":pad});
     after = json!({"deep":after,"padding":pad});
-    let (key, _) = encode(Some(&before), &after).unwrap();
+    let (key, _) = encode(Some(&before), &after, MIN_DELTA).unwrap();
     assert_eq!(
         key, "state",
         "replacement wrapper exceeds enclosing frame depth"
@@ -33,9 +33,30 @@ fn delta_depth_includes_wal_envelope_and_falls_back_to_full_state() {
 }
 
 #[test]
+fn a_record_too_deep_for_a_delta_is_stored_in_full() {
+    let mut deep = json!(0);
+    for _ in 0..62 {
+        deep = json!({"nested":deep});
+    }
+    let state = json!({"runtime":{"files":{}}});
+    let record = json!({"events":deep,"padding":"a".repeat(20_000)});
+    assert!(super::super::snapshot::record_delta(&state, &record).is_err());
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = DurableStore::open(&dir.path().join("deep.wal")).unwrap();
+    store.min_delta = 16 * 1024;
+    store
+        .encode_commit(&state, Some(&record), &Default::default())
+        .unwrap();
+}
+
+#[test]
 fn delta_materialized_state_budget_is_not_bypassed_by_a_small_edit() {
     let before = json!({"large":"a".repeat(super::super::MAX_TRANSACTION)});
-    assert!(encode(None, &before).unwrap_err().contains("materialized"));
+    assert!(
+        encode(None, &before, MIN_DELTA)
+            .unwrap_err()
+            .contains("materialized")
+    );
     let delta = json!({"tiny":[true]});
     assert!(apply(&before, &delta).unwrap_err().contains("materialized"));
 }

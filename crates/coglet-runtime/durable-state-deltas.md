@@ -9,10 +9,13 @@ No history, product cache, identity or native reserve is reclaimed by this chang
 
 The internal WAL is not the exported ABI journal. Bootstrap remains a full
 `state` frame, retaining the original startup trust basis. For materialized states
-of at least 16 KiB, the writer may substitute `state_delta_v1` for `state` when its
+of at least 1 MiB, the writer may substitute `state_delta_v2` for `state` when its
 encoded size is less than half the full state. Other frames retain the full-state
-layout. ABI step records of at least 16 KiB are likewise stored relative to their
-state (`journal_delta_v2`). Each delta is covered by the ordinary frame checksum and its predecessor
+layout. ABI step records from the same size are stored relative to their state
+(`journal_delta_v2`), unless the delta would exceed the profile depth. A host can
+lower the bound for its own service with `store_deltas_from`; raw-frame readers
+that expect full states keep working on every journal written with the default.
+Each delta is covered by the ordinary frame checksum and its predecessor
 hash, alongside the unchanged journal/database bytes and log-stream metadata.
 
 A singleton array replaces a value. A map recursively edits an existing object;
