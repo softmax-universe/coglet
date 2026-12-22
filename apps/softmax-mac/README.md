@@ -378,6 +378,11 @@ The normative contract is `spec/capabilities/browser-mcp-macos.md` section 1.
   private `browser.prepare_commit`, then the native consent card (default button is Cancel), then
   `browser.commit` carrying the extension-issued nonce. Kill cancels in-flight requests, dismisses the
   card, purges screenshot frames, tells the extension and emits `browser.stopped`.
+- Setup: turning on Google Chrome installs the native host manifest and shows "Waiting for the Softmax
+  extension" until it connects. The extension's setup page links to `softmax://connect/chrome`, which only
+  opens this settings section and never turns a browser on. After each connection the app sends one fixed
+  `browser.tabs` read, so the extension can show that it is connected. `BrowserTrustEntry.storePage` stays
+  nil, which hides "Get the extension…", until the Chrome Web Store page is live.
 - `BrowserBridgeProtocolTests` covers the above with injected code-signing verifiers. Real
   Security.framework validation needs a signed build and is a release gate.
 

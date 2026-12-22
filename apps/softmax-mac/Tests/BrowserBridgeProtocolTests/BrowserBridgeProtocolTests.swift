@@ -79,6 +79,50 @@ final class BrowserBridgeProtocolTests: XCTestCase {
         inherited.shutdown(); service.shutdown()
     }
 
+    func testSetupLinkOnlyNamesAKnownBrowser() throws {
+        XCTAssertEqual(BrowserSetupLink.kind(try XCTUnwrap(URL(string: "softmax://connect/chrome"))), .chrome)
+        for text in ["softmax://connect", "softmax://connect/", "softmax://connect/firefox", "softmax://connect/chrome/x",
+                     "softmax://connect/chrome?allow=https://example.com", "softmax://connect/chrome#x",
+                     "softmax://settings/chrome", "https://connect/chrome"] {
+            XCTAssertNil(BrowserSetupLink.kind(try XCTUnwrap(URL(string: text))), text)
+        }
+    }
+
+    /// Turn Chrome on, let the extension's host connect, turn it off: what Settings shows at
+    /// each step, and the one message that tells the extension it is connected.
+    @MainActor
+    func testSetupStateFollowsOptInConnectionAndOptOut() async throws {
+        let directory = try tempDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let name = "browser-setup-test-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let installer = BrowserManifestInstaller(applicationSupport: directory,
+            hostExecutable: directory.appendingPathComponent("SoftmaxBrowserHost"))
+        let run = BrowserRunDirectory(url: directory.appendingPathComponent("r", isDirectory: true))
+        let service = BrowserBridgeService(store: BrowserPolicyStore(defaults: defaults), trust: fixtureTrust,
+            verifier: FakeVerifier(), runDirectory: run, manifestInstaller: installer)
+        defer { service.shutdown() }
+        XCTAssertEqual(service.setupState(.chrome), .off)
+        service.enable(.chrome)
+        XCTAssertEqual(service.setupState(.chrome), .waitingForExtension)
+        XCTAssertEqual(service.setupState(.brave), .off)
+
+        let origin = try XCTUnwrap(fixtureTrust.entry(for: .chrome)?.extensionOrigin)
+        let first = try await Task.detached {
+            let connection = try BrowserSocketClient.connect(runDirectory: run,
+                hello: { BrowserHello(token: $0, browser: .chrome, extensionOrigin: origin) }, verifier: FakeVerifier())
+            return (connection, try connection.receive(maxBytes: BrowserLimits.maxToBrowserMessageBytes))
+        }.value
+        defer { first.0.close() }
+        let probe = try BrowserJSON.parse(try XCTUnwrap(first.1), maxBytes: BrowserLimits.maxToBrowserMessageBytes)
+        XCTAssertEqual(probe["operation"]?.stringValue, "browser.tabs")
+        XCTAssertEqual(service.setupState(.chrome), .connected)
+
+        service.disable(.chrome)
+        XCTAssertEqual(service.setupState(.chrome), .off)
+    }
+
     // MARK: Operation allowlist / schema
 
     func testEvalAndInternalOperationsAreUnreachableForGuests() {

@@ -284,6 +284,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return true
     }
 
+    /// The extension's setup page links here. Reveal the switch; the person turns it on.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard !model.headlessRoomHost, urls.contains(where: { BrowserSetupLink.kind($0) != nil }) else { return }
+        // On a cold launch AppKit delivers the link before didFinishLaunching.
+        DispatchQueue.main.async { [weak self] in
+            NSApp.activate(ignoringOtherApps: true)
+            self?.showSettings(tab: .connections)
+        }
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func showSettings(tab: SettingsTab? = nil) {

@@ -59,7 +59,7 @@ struct BrowserSettingsView: View {
                         // refusal explanations readable in the native 1× audit.
                         Text(reason).modifier(SettingsBodyText())
                     }
-                    if service.connectedBrowser == kind { Text("Connected").foregroundStyle(.secondary) }
+                    setupProgress(kind, entry)
                 }
             }
             Text("Allowed sites (none by default)").modifier(SettingsRowText()).fontWeight(.semibold)
@@ -97,5 +97,33 @@ struct BrowserSettingsView: View {
         .softmaxFont(SoftmaxDesignTokens.fontBody)
         .foregroundStyle(.primary)
         .onAppear { allowed = service.store.allowedOrigins }
+    }
+
+    /// What is left to do for a browser the person turned on.
+    @ViewBuilder private func setupProgress(_ kind: BrowserKind, _ entry: BrowserTrustEntry?) -> some View {
+        switch service.setupState(kind) {
+        case .off: EmptyView()
+        case .connected:
+            Text(allowed.isEmpty ? "Connected. Allow a site below so Softmax can use it." : "Connected.")
+                .modifier(SettingsBodyText())
+        case .waitingForExtension:
+            Text("Waiting for the Softmax extension. Make sure \(entry?.displayName ?? kind.rawValue) is open and the extension is installed. It connects by itself within a minute.")
+                .modifier(SettingsBodyText())
+            if let entry, let page = entry.storePage {
+                Button("Get the extension…") { Self.open(page, in: entry) }
+                    .nativeBrowserSetting(id: "settings.connectedapps.extension.\(kind.rawValue)", registry: registry,
+                        role: "button", label: "Get the extension", verbs: ["press"], failure: failure)
+            } else {
+                Text("The extension isn’t in the Chrome Web Store yet.").modifier(SettingsBodyText())
+            }
+        }
+    }
+
+    /// The store page only helps in the browser being set up, not the default one.
+    private static func open(_ page: URL, in entry: BrowserTrustEntry) {
+        guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: entry.bundleID) else {
+            NSWorkspace.shared.open(page); return
+        }
+        NSWorkspace.shared.open([page], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
     }
 }

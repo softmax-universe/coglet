@@ -112,6 +112,23 @@ public struct BrowserManifestInstaller: Sendable {
     }
 }
 
+/// Where one browser is in the install-to-control flow. Display only, never authority.
+public enum BrowserSetupState: Equatable, Sendable {
+    case off, waitingForExtension, connected
+}
+
+/// `softmax://connect/<browser>` from the extension's setup page. Any page can open a
+/// custom URL, so this may only reveal Settings. It must never turn a browser on.
+public enum BrowserSetupLink {
+    public static let scheme = "softmax"
+    public static func kind(_ url: URL) -> BrowserKind? {
+        guard url.scheme?.lowercased() == scheme, url.host?.lowercased() == "connect",
+              url.user == nil, url.port == nil, url.query == nil, url.fragment == nil,
+              url.pathComponents.count == 2 else { return nil }
+        return BrowserKind(rawValue: url.pathComponents[1])
+    }
+}
+
 /// App-level owner of the socket server, adapter and Settings state. The private socket and
 /// token exist only while at least one browser is enabled, and are removed on exit.
 @MainActor
@@ -176,6 +193,11 @@ public final class BrowserBridgeService: ObservableObject {
         trust.entry(for: kind)?.unavailableReason ?? (trust.entry(for: kind) == nil ? "Unsupported browser." : nil)
     }
 
+    public func setupState(_ kind: BrowserKind) -> BrowserSetupState {
+        guard enabled.contains(kind) else { return .off }
+        return connectedBrowser == kind ? .connected : .waitingForExtension
+    }
+
     /// Explicit user opt-in from Settings.
     public func enable(_ kind: BrowserKind) {
         guard permitsConnections else { message = "Connections are disabled in this isolated preview."; return }
@@ -186,7 +208,7 @@ public final class BrowserBridgeService: ObservableObject {
             try installer.install(entry)
             enabled.insert(kind); store.enabledBrowsers = enabled
             try startServerIfNeeded()
-            message = "\(entry.displayName) enabled. Allow sites below before a coglet can use it."
+            message = nil // the browser's own row says what is left to do
         } catch {
             installer.remove(entry)
             enabled.remove(kind); store.enabledBrowsers = enabled
@@ -262,6 +284,10 @@ public final class BrowserBridgeService: ObservableObject {
                         return
                     }
                     self.pendingRuntimeLease = nil; self.runtimeLease = lease
+                    // The extension cannot tell an open native port from a missing host
+                    // until something arrives. This fixed read starts no task and lets its
+                    // setup page show "Connected". The reply arrives in the loop below.
+                    Task { _ = try? await adapter.perform("browser.tabs", args: .object([:]), cogletID: "softmax.setup") }
                     for await data in stream { await adapter.receive(data, generation: generation) }
                     lease.revoke()
                     await adapter.transportClosed(generation: generation)
