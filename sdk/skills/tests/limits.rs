@@ -2,13 +2,13 @@
 
 use coglet_actors::{CogAddr, Effects, Event, EventPayload};
 use coglet_skills::engine::{
-    MAX_META_BYTES, MAX_REPORTED, MAX_SUMMARY_BYTES, MAX_SUMMARY_CATEGORIES, META_PATH,
-    OTHER_CATEGORY,
+    MAX_META_BYTES, MAX_REPORTED, MAX_SUMMARY_BYTES, MAX_SUMMARY_CATEGORIES, MAX_TELEMETRY_BYTES,
+    META_PATH, OTHER_CATEGORY, TELEMETRY_PATH,
 };
 use coglet_skills::{
     ConsolidationReason, MemStore, OverlayStore, QueryTelemetryDelta, ScopeProfile, SkillKind,
     SkillOrigin, SkillPath, SkillRecord, SkillStatus, SkillStore, SkillsCoglet, SkillsConfig,
-    SkillsIn, SkillsOut, StepMeta, TOMBSTONE_BYTES,
+    SkillsIn, SkillsOut, StepMeta, TOMBSTONE_BYTES, Telemetry,
 };
 
 fn rec(path: &str) -> SkillRecord {
