@@ -620,7 +620,7 @@ impl DurableStore {
             if let Some(record) = record {
                 // Keep the historical layout for small records (including
                 // lightweight native trap diagnostics); factor large snapshots.
-                if crate::cbor_size(record)? < 1024 * 1024 {
+                if crate::cbor_size(record)? < state_delta::MIN_DELTA {
                     map[1].1 = profile_value(record, 0)?;
                 } else {
                     map.push((

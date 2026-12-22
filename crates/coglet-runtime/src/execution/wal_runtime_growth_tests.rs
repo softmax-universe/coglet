@@ -177,3 +177,32 @@ fn live_steps_retain_each_distinct_file_once_and_never_rebuild_history() {
     assert_eq!(reopened.records(), results);
     assert_eq!(reopened.state.runtime.records(), results);
 }
+
+/// A step must not store the installed code again, for small guests either:
+/// full frames cost a 100 KiB guest about 1.7 MB per step.
+#[test]
+fn steps_of_a_small_guest_do_not_store_its_code_again() {
+    let code_bytes = 100 * 1024;
+    let setup = large_code_setup(code_bytes);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.wal");
+    let mut service = RuntimeService::open(&path, &setup, 512).unwrap();
+    let start = std::fs::metadata(&path).unwrap().len();
+    for step in 0..16u64 {
+        let mut event = setup["inputs"]["events"][0].clone();
+        event["seq"] = json!(step);
+        event["correlation_id"] = json!(format!("{step:032x}"));
+        service.enqueue(event).unwrap();
+        let engine = &mut MockEngine::new(setup["guest_script"].clone());
+        service.run_next(&setup["inputs"], engine).unwrap().unwrap();
+    }
+    let per_step = (std::fs::metadata(&path).unwrap().len() - start) / 16;
+    println!("{code_bytes} byte guest: {per_step} WAL bytes per step");
+    assert!(per_step < code_bytes as u64 / 2, "{per_step} per step");
+    let state = serde_json::to_value(&service.state).unwrap();
+    let records = service.records().to_vec();
+    drop(service);
+    let reopened = RuntimeService::open(&path, &setup, 512).unwrap();
+    assert_eq!(serde_json::to_value(&reopened.state).unwrap(), state);
+    assert_eq!(reopened.records(), records);
+}

@@ -12,7 +12,7 @@ fn delta_depth_includes_wal_envelope_and_falls_back_to_full_state() {
         before = json!({"nested":before});
         after = json!({"nested":after});
     }
-    let pad = "a".repeat(MIN_STATE);
+    let pad = "a".repeat(MIN_DELTA);
     before = json!({"deep":before,"padding":pad});
     after = json!({"deep":after,"padding":pad});
     let (key, _) = encode(Some(&before), &after).unwrap();

@@ -7,9 +7,11 @@ use crate::Result;
 use serde_json::{Map, Value};
 
 pub(super) const KEY: &str = "state_delta_v1";
-// Small frames retain the historical layout. Large states only use a delta
-// when it saves at least half the state bytes, so metadata never amplifies it.
-const MIN_STATE: usize = 1024 * 1024;
+// Small frames retain the historical layout. Larger states and records are
+// factored, and a state only uses a delta that saves at least half its bytes, so
+// metadata never amplifies it. The bound sits below any real guest module:
+// every full frame repeats the installed code four times over.
+pub(super) const MIN_DELTA: usize = 16 * 1024;
 
 #[cfg(test)]
 pub(super) fn difference(before: &Value, after: &Value) -> Value {
@@ -174,7 +176,7 @@ pub(super) fn encode(
     if size > super::MAX_TRANSACTION {
         return Err("resource_exhausted: materialized WAL state too large".into());
     }
-    if size >= MIN_STATE
+    if size >= MIN_DELTA
         && let Some(before) = before
     {
         let staged = before.get("staged_boundary").is_some_and(Value::is_object)
