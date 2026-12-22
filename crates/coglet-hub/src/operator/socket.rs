@@ -295,9 +295,7 @@ pub(crate) async fn read_frame(stream: &mut UnixStream) -> io::Result<Vec<u8>> {
         }
         let mut bytes = vec![0; length];
         stream.read_exact(&mut bytes).await?;
-        // Parsing must be called from a driver with bounded connection capacity.
-        Request::parse(&bytes)
-            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid operator request"))
+        Ok(bytes)
     })
     .await
     .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "operator frame timeout"))?
