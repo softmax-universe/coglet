@@ -418,7 +418,7 @@ impl SkillsEngine {
                 Ok((UriReply::RunPlan(Box::new(plan)), delta))
             }
             NodeCommand::Match(q) => {
-                let (hits, delta) = self.search_node(store, &node, &q, &scope)?;
+                let (hits, _, delta) = self.search_node(store, &node, &q, &scope)?;
                 Ok((UriReply::Match(hits), delta))
             }
             NodeCommand::Base(_) => {
