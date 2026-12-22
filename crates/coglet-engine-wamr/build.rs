@@ -66,17 +66,6 @@ fn main() {
         heap_source = heap_source.replace(clear, "");
     }
     fs::write(&heap, heap_source).unwrap();
-    // Another module's thread may be searching this cluster's list, under the
-    // cluster's lock, while the environment leaves it.
-    let threads = source.join("core/iwasm/libraries/thread-mgr/thread_manager.c");
-    let threads_source = fs::read_to_string(&threads).unwrap();
-    let remove =
-        "    if (bh_list_remove(&cluster->exec_env_list, exec_env) != 0)\n        ret = false;\n";
-    assert_eq!(threads_source.matches(remove).count(), 1, "pinned removal");
-    let locked = format!(
-        "    if (can_destroy_cluster)\n        os_mutex_lock(&cluster->lock);\n{remove}    if (can_destroy_cluster)\n        os_mutex_unlock(&cluster->lock);\n"
-    );
-    fs::write(&threads, threads_source.replace(remove, &locked)).unwrap();
     // Upstream marks EVERY Apple-arm64 mapping MAP_JIT, including the
     // interpreter's PROT_NONE/RW linear memory. Hardened hosts correctly refuse
     // that authority without allow-jit. Data is not executable: preserve the

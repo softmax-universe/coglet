@@ -143,10 +143,8 @@ static int required_policy(wasm_module_t module) {
         wasm_import_t import = {0};
         wasm_runtime_get_import_type(module, i, &import);
         if (!import.module_name || !import.name || strcmp(import.module_name, "coglet_v0")) continue;
-        /* WAMR also resolves a name without its leading underscore. */
-        const char *name = import.name + (import.name[0] == '_');
-        if (!strcmp(name, "db")) required |= 1;
-        if (!strcmp(name, "read")) required |= 2;
+        if (!strcmp(import.name, "db")) required |= 1;
+        if (!strcmp(import.name, "read")) required |= 2;
     }
     return required;
 }

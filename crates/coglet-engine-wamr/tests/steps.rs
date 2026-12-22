@@ -135,8 +135,8 @@ fn runaway_deadline_then_next_fresh_call_succeeds() {
         "(loop $l i32.const 0 memory.grow drop br $l) i32.const 0",
     );
     let mut l = limits(i32::MAX as u64);
-    // Loading can wait while the memory-bound fixture validates thousands of
-    // functions; 20ms races that unrelated work.
+    // Setup can wait behind the runtime lock while the memory-bound fixture
+    // validates thousands of functions; 20ms races that unrelated work.
     l.deadline = Instant::now() + Duration::from_secs(1);
     let out = run(&b, l);
     assert_eq!(out.result, Err(Error::DeadlineExceeded));

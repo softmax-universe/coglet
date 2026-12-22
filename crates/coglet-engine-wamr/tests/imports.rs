@@ -36,7 +36,8 @@ fn limits() -> Limits {
         host_bytes: 4096,
         runtime_bytes: 8 * 1024 * 1024,
         stack_bytes: 64 * 1024,
-        // Generous, because other tests in this process compete for the CPU.
+        // Instances serialize on the WAMR runtime lock; other tests may hold
+        // it while exercising their explicit five-second deadline.
         deadline: Instant::now() + Duration::from_secs(30),
     }
 }
