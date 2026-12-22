@@ -11,7 +11,6 @@ use coglet_actors::{Alarm, Event as ActorEvent, EventPayload, parse_json_rejecti
 use coglet_guest_rust::{Context, Event, Host, HostError};
 use coglet_skills::{SkillsCoglet, SkillsConfig, SkillsIn, SkillsOut, StepMeta};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 pub use store::{BASE_PREFIX, DATA_PREFIX, WasiFsStore};
 
