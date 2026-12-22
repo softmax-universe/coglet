@@ -143,8 +143,9 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
      the person's own download from a site a task tab has shown, in any tab, during
      the task and for 30 seconds after. Rule 7 does not recognise a page that hides
      its referrer and saves from a site no task tab has shown, unless a task tab or
-     a tab its page opened during the task navigated to the file. Nor does it
-     recognise a file that starts more than 30 seconds after the tab was released,
+     a tab its page opened navigated to the file. The same goes for a page that
+     drives a tab which opened it, or a tab from before the extension's worker
+     started, to such a site. Nor does it recognise a file that starts more than 30 seconds after the tab was released,
      while the extension restarts, or when saved tab ownership cannot be read.
 - **Task tab groups:** Every agent-opened tab (`browser.open`) MUST be placed
   into a named Chromium tab group scoped to the coglet's task beside the user's
