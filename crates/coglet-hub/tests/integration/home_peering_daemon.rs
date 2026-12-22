@@ -165,8 +165,18 @@ async fn qualify() {
             .spawn()
             .unwrap(),
     );
-    assert_eq!(rx.recv().await, Some("device"));
-    assert_eq!(rx.recv().await, Some("peering"));
+    for expected in ["device", "peering"] {
+        let accepted = loop {
+            tokio::select! {
+                accepted = rx.recv() => break accepted,
+                () = tokio::time::sleep(Duration::from_millis(10)) => {
+                    let status = child.0.try_wait().unwrap();
+                    assert!(status.is_none(), "daemon exited before {expected}: {status:?}");
+                }
+            }
+        };
+        assert_eq!(accepted, Some(expected));
+    }
     loop {
         assert!(child.0.try_wait().unwrap().is_none());
         if std::fs::read_to_string(&log)

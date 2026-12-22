@@ -308,7 +308,7 @@ impl<E: SharedEngine> Engine for ReplayAttempt<'_, E> {
             Some(json!({"kind":"guest_return","error":{"code":"conflict",
                 "message":"database unit poisoned by a failed call","retryable":false}}))
         } else {
-            outcome.result.err().map(native_engine::engine_failure)
+            outcome.result.err().map(transaction_host::engine_failure)
         };
         Ok(EngineReport {
             usage: json!({"compute":outcome.compute_used,"host_bytes":outcome.host_bytes_used,

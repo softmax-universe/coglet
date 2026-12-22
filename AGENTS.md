@@ -1,6 +1,7 @@
 # Agent instructions
 
 Read docs/plan.md first, especially the Ground rules section. Specs in spec/ are the source of truth, and spec changes go through docs/adr/. Port ideas, never code, from mindister or legacy/v0.
+Use the words in [docs/TERMINOLOGY.md](docs/TERMINOLOGY.md) in new prose.
 Follow the normative [engineering contract](ENGINEERING.md).
 
 ## Iterate locally

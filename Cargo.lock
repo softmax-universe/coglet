@@ -786,8 +786,11 @@ name = "coglet-llm"
 version = "0.1.0"
 dependencies = [
  "coglet-common",
+ "coglet-engine",
+ "coglet-engine-wamr",
  "coglet-proto",
  "coglet-runtime",
+ "coglet-transform",
  "coglet-types",
  "ed25519-dalek 2.2.0",
  "hex",

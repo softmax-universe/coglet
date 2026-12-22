@@ -231,6 +231,24 @@ def main():
                 page.keyboard.press('f')
                 page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
 
+                # Late `pointerenter` (layout moving under a stationary mouse) and `resize` events
+                # re-read the viewport rect. Park the pointer inside the viewport, then wait for
+                # both to go quiet so neither can land inside the measured window.
+                page.mouse.move(720, 450)
+                page.evaluate("""() => new Promise(done => {
+                    const vp = document.querySelector('.obs-viewport');
+                    let timer;
+                    const arm = () => { clearTimeout(timer); timer = setTimeout(finish, 250); };
+                    const ro = new ResizeObserver(arm);
+                    const finish = () => {
+                        ro.disconnect(); removeEventListener('resize', arm); vp.removeEventListener('pointerenter', arm); done();
+                    };
+                    addEventListener('resize', arm);
+                    vp.addEventListener('pointerenter', arm);
+                    ro.observe(vp);
+                    arm();
+                })""")
+
                 # 3. 120fps invariant: zero getBoundingClientRect() calls during wheel zoom & < 2ms median JS cost
                 zoom_perf = page.evaluate("""() => new Promise(resolve => {
                     const vp = document.querySelector('.obs-viewport');
@@ -342,6 +360,26 @@ def main():
                 forced_light = sample_theme()
                 assert forced_light['bgLum'] > 0.8 and forced_light['contrast'] >= 4.5, forced_light
                 page.evaluate("delete document.querySelector('.obs-root').dataset.theme")
+
+                # 9. A live update keeps keyboard focus on the same card without moving the camera,
+                # and leaves focus held outside the canvas alone.
+                focus = page.evaluate("""async () => {
+                    const { createDemoSnapshot } = await import('./demo-fixture.mjs');
+                    const snapshot = createDemoSnapshot();
+                    window.__obsUI.update(snapshot);
+                    const card = () => document.querySelector('g.node-box[data-node-id="ext.cli"]');
+                    const camera = () => document.querySelector('svg.obs-canvas > g').getAttribute('transform');
+                    const before = card(), cameraBefore = camera();
+                    before.focus();
+                    window.__obsUI.update(snapshot);
+                    const kept = card() !== before && document.activeElement === card();
+                    const still = camera() === cameraBefore;
+                    const outside = document.querySelector('#import-btn');
+                    outside.focus();
+                    window.__obsUI.update(snapshot);
+                    return { kept, still, outside: document.activeElement === outside };
+                }""")
+                assert focus == {'kept': True, 'still': True, 'outside': True}, focus
 
                 assert not errors, errors
                 print(f'PASS observability-ui E2E (wheel gbrCalls=0, median={zoom_perf["medianMs"]:.3f}ms, excWires={visible_exc})')
