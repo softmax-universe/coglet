@@ -308,19 +308,21 @@ fn apply<H: Host>(
     Ok((fx.outputs, fx.alarms))
 }
 
-/// Outputs a sender cannot ask for again.
-fn one_time(out: &SkillsOut) -> bool {
+/// Query results, which a sender can ask for again. Proposals, rejections and mutation
+/// acknowledgements cannot be.
+fn re_readable(out: &SkillsOut) -> bool {
     matches!(
         out,
-        SkillsOut::ConsolidationProposed { .. }
-            | SkillsOut::GapDetected { .. }
-            | SkillsOut::RepairSuggested { .. }
-            | SkillsOut::Rejected { .. }
+        SkillsOut::Summary(_)
+            | SkillsOut::SearchResult(_)
+            | SkillsOut::UriResult(_)
+            | SkillsOut::Read(_)
+            | SkillsOut::Deps(_)
     )
 }
 
-/// Drops outputs that do not fit [`MAX_REPLIES_BYTES`], the one-time ones of every reply being
-/// placed before any other. Alarms are small and reported nowhere else, so they stay.
+/// Drops outputs that do not fit [`MAX_REPLIES_BYTES`], the re-readable ones of every reply being
+/// placed after all others. Alarms are small and reported nowhere else, so they stay.
 fn encode_replies(mut doc: Replies) -> Result<Vec<u8>, HostError> {
     let mut used = doc.replies.len() * REPLY_RESERVE;
     for reply in &doc.replies {
