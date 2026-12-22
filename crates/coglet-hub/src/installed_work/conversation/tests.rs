@@ -90,6 +90,11 @@ fn handler(root: &Path) -> DeviceHandler {
         .unwrap();
     service.managed_start().unwrap();
     drop(service);
+    let installed = DurableStore::open(&scratch).unwrap();
+    DurableStore::open(&wal)
+        .unwrap()
+        .commit(installed.state().unwrap(), None)
+        .unwrap();
     let pin = TargetPin {
         contract_profile: Default::default(),
         gateway_origin: None,
