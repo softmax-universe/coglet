@@ -220,6 +220,19 @@
             "name": "browser-snapshot-result",
             "op": "ref"
           }
+        },
+        {
+          "name": "opened",
+          "optional": true,
+          "type": {
+            "item": {
+              "name": "browser-opened-tab",
+              "op": "ref"
+            },
+            "max": 8,
+            "min": 1,
+            "op": "array"
+          }
         }
       ],
       "op": "record"
@@ -866,6 +879,27 @@
           }
         },
         {
+          "name": "checked",
+          "optional": true,
+          "type": {
+            "items": [
+              {
+                "op": "literal",
+                "value": "true"
+              },
+              {
+                "op": "literal",
+                "value": "false"
+              },
+              {
+                "op": "literal",
+                "value": "mixed"
+              }
+            ],
+            "op": "union"
+          }
+        },
+        {
           "name": "interactive",
           "optional": false,
           "type": {
@@ -918,6 +952,35 @@
               }
             ],
             "op": "intersection"
+          }
+        }
+      ],
+      "op": "record"
+    },
+    "browser-opened-tab": {
+      "fields": [
+        {
+          "name": "tab_id",
+          "optional": false,
+          "type": {
+            "name": "browser-tab-id",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "url",
+          "optional": false,
+          "type": {
+            "name": "browser-url",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "title",
+          "optional": false,
+          "type": {
+            "name": "browser-title",
+            "op": "ref"
           }
         }
       ],

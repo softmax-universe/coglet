@@ -70,16 +70,20 @@ type BrowserBatchResult struct {
 	Completed uint64
 	Stop      string
 	Snapshot  BrowserBrowserSnapshotResult
+	Opened    *[]BrowserBrowserOpenedTab
 }
 
 // ToValue returns the generic CBOR value model of the record.
 func (v BrowserBatchResult) ToValue() map[string]any {
-	m := make(map[string]any, 5)
+	m := make(map[string]any, 6)
 	m["tab_id"] = v.TabId
 	m["nav_seq"] = v.NavSeq
 	m["completed"] = v.Completed
 	m["stop"] = v.Stop
 	m["snapshot"] = v.Snapshot
+	if v.Opened != nil {
+		m["opened"] = *v.Opened
+	}
 	return m
 }
 
@@ -104,6 +108,15 @@ func asBrowserBatchResult(x any) (BrowserBatchResult, error) {
 	}
 	if out.Snapshot, err = asBrowserBrowserSnapshotResult(m["snapshot"]); err != nil {
 		return out, err
+	}
+	if raw, ok := m["opened"]; ok {
+		t, err := (func(x any) ([]BrowserBrowserOpenedTab, error) {
+			return codec.AsList(x, asBrowserBrowserOpenedTab)
+		})(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Opened = &t
 	}
 	return out, nil
 }
@@ -1004,18 +1017,22 @@ type BrowserNode struct {
 	Role        string
 	Name        BrowserBrowserTitle
 	Value       *string
+	Checked     *string
 	Interactive bool
 	Disabled    bool
 }
 
 // ToValue returns the generic CBOR value model of the record.
 func (v BrowserNode) ToValue() map[string]any {
-	m := make(map[string]any, 6)
+	m := make(map[string]any, 7)
 	m["ref"] = v.Ref
 	m["role"] = v.Role
 	m["name"] = v.Name
 	if v.Value != nil {
 		m["value"] = *v.Value
+	}
+	if v.Checked != nil {
+		m["checked"] = *v.Checked
 	}
 	m["interactive"] = v.Interactive
 	m["disabled"] = v.Disabled
@@ -1044,6 +1061,13 @@ func asBrowserNode(x any) (BrowserNode, error) {
 			return out, err
 		}
 		out.Value = &t
+	}
+	if raw, ok := m["checked"]; ok {
+		t, err := codec.AsString(raw)
+		if err != nil {
+			return out, err
+		}
+		out.Checked = &t
 	}
 	if out.Interactive, err = codec.AsBool(m["interactive"]); err != nil {
 		return out, err
@@ -1129,6 +1153,56 @@ func DecodeBrowserOpen(raw []byte) (BrowserOpen, error) {
 		return zero, err
 	}
 	return asBrowserOpen(v)
+}
+
+// BrowserOpenedTab is CDDL rule 'browser-opened-tab'. Optional fields are pointers; nil means absent.
+type BrowserOpenedTab struct {
+	TabId BrowserBrowserTabId
+	Url   BrowserBrowserUrl
+	Title BrowserBrowserTitle
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserOpenedTab) ToValue() map[string]any {
+	m := make(map[string]any, 3)
+	m["tab_id"] = v.TabId
+	m["url"] = v.Url
+	m["title"] = v.Title
+	return m
+}
+
+func asBrowserOpenedTab(x any) (BrowserOpenedTab, error) {
+	var out BrowserOpenedTab
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.TabId, err = asBrowserBrowserTabId(m["tab_id"]); err != nil {
+		return out, err
+	}
+	if out.Url, err = asBrowserBrowserUrl(m["url"]); err != nil {
+		return out, err
+	}
+	if out.Title, err = asBrowserBrowserTitle(m["title"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v BrowserOpenedTab) ToCBOR() ([]byte, error) {
+	return schema.Encode("browser-opened-tab", v)
+}
+
+// DecodeBrowserOpenedTab strictly decodes and validates a browser-opened-tab item.
+func DecodeBrowserOpenedTab(raw []byte) (BrowserOpenedTab, error) {
+	var zero BrowserOpenedTab
+	v, err := schema.Decode("browser-opened-tab", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asBrowserOpenedTab(v)
 }
 
 // BrowserRef is CDDL rule 'browser-ref'; constraints are enforced by Encode/Decode.
@@ -2406,6 +2480,13 @@ type BrowserBrowserOpen = BrowserOpen
 
 func asBrowserBrowserOpen(x any) (BrowserBrowserOpen, error) {
 	return asBrowserOpen(x)
+}
+
+// BrowserBrowserOpenedTab is CDDL rule 'browser::browser-opened-tab'; constraints are enforced by Encode/Decode.
+type BrowserBrowserOpenedTab = BrowserOpenedTab
+
+func asBrowserBrowserOpenedTab(x any) (BrowserBrowserOpenedTab, error) {
+	return asBrowserOpenedTab(x)
 }
 
 // BrowserBrowserRef is CDDL rule 'browser::browser-ref'; constraints are enforced by Encode/Decode.
