@@ -749,6 +749,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "coglet-kinds"
+version = "0.1.0"
+dependencies = [
+ "coglet-engine",
+ "coglet-guest-rust",
+ "coglet-runtime",
+ "coglet-types",
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+]
+
+[[package]]
+name = "coglet-kinds-test-worker"
+version = "0.1.0"
+dependencies = [
+ "coglet-guest-rust",
+ "coglet-kinds",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "coglet-llm"
 version = "0.1.0"
 dependencies = [

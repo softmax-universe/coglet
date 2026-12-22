@@ -1,0 +1,80 @@
+//! Guest for the runtime tests: a Worker and an Aggregator in one, told by
+//! `/code/worker.json` what to do. Two revisions differ in that file only.
+use coglet_guest_rust::{Context, Event, Host, HostError, coglet};
+use coglet_kinds::contract::{Aggregator, Condensed, Worker};
+use coglet_kinds::step::{ReadCode, code_json};
+use coglet_kinds::{Coglet, Cx, Input, Outcome, run};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+
+#[derive(Deserialize)]
+struct Behaviour {
+    /// What it answers a job with.
+    reply: String,
+    /// A job with this spec, or an item like it, traps.
+    crash_on: Value,
+}
+
+/// Lasts for the life of the coglet, whatever code it has.
+#[derive(Default, Serialize, Deserialize)]
+struct State {
+    done: u64,
+    streams: BTreeMap<String, Vec<Value>>,
+}
+
+impl Coglet for Behaviour {
+    type State = State;
+    fn open(read: &mut ReadCode<'_>) -> Result<Self, HostError> {
+        code_json(read, "/code/worker.json")
+    }
+    fn handle(&self, state: &mut State, input: Input, cx: &mut Cx) -> Result<(), HostError> {
+        let Input::Message(m) = input else {
+            return Ok(());
+        };
+        let message = json!({"kind": m.kind, "body": m.body});
+        if let Ok(Worker::Job { id, spec }) = serde_json::from_value(message.clone()) {
+            state.done += 1;
+            assert!(spec != self.crash_on, "told to crash");
+            let answer = json!({"by": self.reply, "done": state.done, "spec": spec});
+            let result = Outcome::Ok(answer);
+            return cx.tell(&m.from, &Worker::Done { id, result });
+        }
+        match serde_json::from_value(message) {
+            Ok(Aggregator::Item { id, stream, item }) => {
+                let items = state.streams.entry(stream.clone()).or_default();
+                items.push(item.clone());
+                assert!(item != self.crash_on, "told to crash");
+                // Every third item closes a window.
+                if items.len() == 3 {
+                    let summary = condense(&std::mem::take(items));
+                    let message = Aggregator::Summary {
+                        id,
+                        stream,
+                        summary,
+                    };
+                    return cx.tell(&m.from, &message);
+                }
+                Ok(())
+            }
+            Ok(Aggregator::Ask { id, stream }) => {
+                let items = state.streams.get(&stream).map_or(&[][..], Vec::as_slice);
+                let result = Outcome::Ok(condense(items));
+                cx.tell(&m.from, &Aggregator::Answer { id, result })
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+fn condense(items: &[Value]) -> Condensed {
+    Condensed {
+        items: items.len() as u64,
+        content: items.iter().filter_map(Value::as_u64).sum::<u64>().into(),
+    }
+}
+
+#[coglet]
+pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), HostError> {
+    run::<Behaviour, H>(ctx, events)
+}
