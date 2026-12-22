@@ -261,7 +261,8 @@ fn reply_reads_are_bounded_to_the_mapped_source_and_request() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn send_is_recorded_once_kept_while_alive_and_discarded_on_shutdown() {
-    let dir = tempfile::tempdir().unwrap();
+    // A short root: a Unix socket path is limited to about 100 bytes.
+    let dir = tempfile::tempdir_in("/tmp").unwrap();
     let handler = handler(dir.path());
     let database = dir.path().join("kernel.db");
     let store = Arc::new(Mutex::new(Store::open(&database).unwrap()));
