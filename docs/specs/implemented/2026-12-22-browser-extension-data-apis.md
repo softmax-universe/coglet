@@ -53,7 +53,7 @@ its own card every time.
 | Reading card shows | that the task may search history on allowed sites until it ends | that the task may list cookies, without values, on allowed sites until it ends |
 | Deleting card shows | not available | the origin and the names to delete |
 | Result | URL without query, title, last visit time | name, domain, expiry and flags |
-| Never | origins off the allowlist, deleting history | cookie values, setting a cookie, other origins |
+| Never | sites that are not allowed, deleting history | cookie values, setting a cookie, other origins |
 
 Cookie values stay out because a session cookie is a credential. ADR-0049 keeps
 credentials inside adapters. Returning them would relax that rule and needs its own
