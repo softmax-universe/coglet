@@ -56,6 +56,10 @@ extension ShellModel {
         // Plugin tools are not in the frozen CBOR surface contract: they are validated by
         // `AgentToolArguments` (closed objects, types, byte limits) inside the dispatcher.
         if AgentToolName.handles(name) { return await agentTools.perform(name, args) }
+        // Browser calls answer with the adapter's own error codes, which the planner explains.
+        if BrowserTurnTools.operations[name] != nil {
+            return await browserTurnTools.perform(name, args, turn: call["turn_id"] as? String)
+        }
         do {
             let wire = try Self.computerWire(args)
             // Validate the frozen surface contract before any native effect.

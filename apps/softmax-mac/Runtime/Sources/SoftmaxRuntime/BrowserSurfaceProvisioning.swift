@@ -12,12 +12,12 @@ import CogletSurface
 /// native adapter.
 public struct BrowserSurfaceProvisioning {
     /// SHA-256 of `Resources/Catalogs/browser.catalog.v1.json` (and its `.sha256`).
-    public static let catalogPin = "2df861732ad08d678789647fa34249f291f66a497e72d442c469a39f802ab91e"
+    public static let catalogPin = "20b60ed394b7973c8c8fd9a95577a4dbe9b2bbe8037db1daeaf9a8aece172631"
     /// Fixed qualified operation set; the catalog may not widen it (no `browser.eval`
     /// exists in the catalog or here).
     public static let qualifiedOperations: Set<String> = [
         "browser.tabs", "browser.open", "browser.snapshot", "browser.extract", "browser.batch",
-        "browser.screenshot", "browser.keep", "browser.close", "browser.commit",
+        "browser.screenshot", "browser.keep", "browser.close", "browser.commit", "browser.downloads",
         "browser.navigated", "browser.stopped"
     ]
 

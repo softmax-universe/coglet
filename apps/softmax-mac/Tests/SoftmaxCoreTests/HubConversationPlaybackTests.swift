@@ -113,4 +113,17 @@ final class HubConversationPlaybackTests: XCTestCase {
         XCTAssertEqual(rejected, ["p1", "p3"]); XCTAssertEqual(conversation.turn, "user")
         conversation.stop()
     }
+
+    @MainActor func testReportsEveryTurnChangeOnce() {
+        let ptt = PushToTalk(keys: ConversationKeys(), audio: ConversationCapture())
+        let player = RuntimeSpeechPlayback(session: FacePlaybackSession(ptt: ptt, speech: FaceSpeechSink(device: BridgeTestDevice())), synthesis: BridgeTestSynthesis())
+        let conversation = HubConversationPlayback(speech: player, driver: LocalFaceDriver())
+        var turns: [String?] = []
+        conversation.onTurnChanged = { [unowned conversation] in turns.append(conversation.turn) }
+        conversation.begin("a")
+        conversation.begin("b")
+        conversation.receive(.turnDone(turn: "b"))
+        conversation.stop()
+        XCTAssertEqual(turns, ["a", nil, "b", nil])
+    }
 }

@@ -29,6 +29,14 @@
       "resources": [],
       "single_owner": true
     },
+    "browser.downloads": {
+      "direction": "action",
+      "entry": "browser.control",
+      "input": "https://softmax.com/schemas/browser/v1#browser-empty",
+      "output": "https://softmax.com/schemas/browser/v1#browser-downloads-result",
+      "resources": [],
+      "single_owner": true
+    },
     "browser.extract": {
       "direction": "action",
       "entry": "browser.control",
@@ -261,6 +269,111 @@
           "type": {
             "name": "browser-url",
             "op": "ref"
+          }
+        }
+      ],
+      "op": "record"
+    },
+    "browser-download-info": {
+      "fields": [
+        {
+          "name": "download_id",
+          "optional": false,
+          "type": {
+            "max": 18446744073709551615,
+            "min": 0,
+            "op": "range"
+          }
+        },
+        {
+          "name": "url",
+          "optional": false,
+          "type": {
+            "name": "browser-url",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "filename",
+          "optional": false,
+          "type": {
+            "items": [
+              {
+                "name": "tstr",
+                "op": "primitive"
+              },
+              {
+                "max": 256,
+                "min": 0,
+                "op": "size"
+              }
+            ],
+            "op": "intersection"
+          }
+        },
+        {
+          "name": "state",
+          "optional": false,
+          "type": {
+            "items": [
+              {
+                "op": "literal",
+                "value": "in_progress"
+              },
+              {
+                "op": "literal",
+                "value": "complete"
+              },
+              {
+                "op": "literal",
+                "value": "interrupted"
+              }
+            ],
+            "op": "union"
+          }
+        },
+        {
+          "name": "bytes_received",
+          "optional": false,
+          "type": {
+            "max": 18446744073709551615,
+            "min": 0,
+            "op": "range"
+          }
+        },
+        {
+          "name": "total_bytes",
+          "optional": true,
+          "type": {
+            "max": 18446744073709551615,
+            "min": 0,
+            "op": "range"
+          }
+        },
+        {
+          "name": "needs_person",
+          "optional": false,
+          "type": {
+            "name": "bool",
+            "op": "primitive"
+          }
+        }
+      ],
+      "op": "record"
+    },
+    "browser-downloads-result": {
+      "fields": [
+        {
+          "name": "downloads",
+          "optional": false,
+          "type": {
+            "item": {
+              "name": "browser-download-info",
+              "op": "ref"
+            },
+            "max": 32,
+            "min": 0,
+            "op": "array"
           }
         }
       ],
@@ -733,6 +846,27 @@
                   }
                 ],
                 "op": "intersection"
+              }
+            }
+          ],
+          "op": "record"
+        },
+        {
+          "fields": [
+            {
+              "name": "kind",
+              "optional": false,
+              "type": {
+                "op": "literal",
+                "value": "download"
+              }
+            },
+            {
+              "name": "url",
+              "optional": false,
+              "type": {
+                "name": "browser-url",
+                "op": "ref"
               }
             }
           ],
@@ -1320,6 +1454,7 @@
     "https://softmax.com/schemas/browser/v1#browser-batch-result": "browser-batch-result",
     "https://softmax.com/schemas/browser/v1#browser-commit": "browser-commit",
     "https://softmax.com/schemas/browser/v1#browser-commit-result": "browser-commit-result",
+    "https://softmax.com/schemas/browser/v1#browser-downloads-result": "browser-downloads-result",
     "https://softmax.com/schemas/browser/v1#browser-empty": "browser-empty",
     "https://softmax.com/schemas/browser/v1#browser-extract-args": "browser-extract-args",
     "https://softmax.com/schemas/browser/v1#browser-extract-result": "browser-extract-result",
