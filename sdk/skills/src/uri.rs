@@ -203,8 +203,9 @@ impl NodeCommand {
         if target.starts_with(SKILL_SCHEME) {
             return Err(bad());
         }
-        let (scheme, rest) = fragment.split_once("://").ok_or_else(bad)?;
-        if !scheme_ok(scheme) || !external_rest_ok(rest) || !target.contains("://") {
+        let (scheme, hier) = target.split_once("://").ok_or_else(bad)?;
+        if !scheme_ok(scheme) || hier.is_empty() || !external_rest_ok(&fragment[scheme.len() + 3..])
+        {
             return Err(bad());
         }
         Ok(Self::External {

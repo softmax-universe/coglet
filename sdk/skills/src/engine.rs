@@ -565,7 +565,10 @@ impl SkillsEngine {
         let mut visible: BTreeMap<String, CatalogEntry> = BTreeMap::new();
         for cat in cats {
             for e in self.category_entries(store, &cat)? {
-                if !e.status.is_live() || !prefix_matches(&prefix, &e.canonical_path) {
+                if !e.status.is_live()
+                    || e.canonical_path == prefix
+                    || !prefix_matches(&prefix, &e.canonical_path)
+                {
                     continue;
                 }
                 match visible.get(&e.canonical_path) {
