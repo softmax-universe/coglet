@@ -5,8 +5,8 @@ without params gets no request rule, and per-rule fixture coverage cannot see a
 rule that was never generated. This enumerates the registry itself.
 """
 import json
-from pathlib import Path
 import unittest
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 
