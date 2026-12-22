@@ -93,9 +93,8 @@ weaken security, required tests, independent review, or merge-queue gates.
   Keep all eight required PR and queue contexts. Their scope is workspace
   hygiene, wire and filesystem behavior, Apple cross-compilation, generated
   contracts, Python and Go SDKs, Swift code generation and selected Mac tests.
-  Run browser tests locally in headless mode. For the browser extension, run
-  `npm ci && npx playwright install chromium && npm run test:chromium` in
-  `apps/browser-extension`.
+  Run browser tests locally in headless mode. The Chrome extension and its tests
+  are in [chromelet](https://github.com/softmax-universe/chromelet).
 - For console changes run `python3 -m unittest discover -s tools/console/tests`
   and `node --test tools/console/tests/*.test.mjs surfaces/observability-ui/test/*.test.mjs`.
 - For CI selection changes start with `python3 scripts/ci/test_ci_paths.py`.

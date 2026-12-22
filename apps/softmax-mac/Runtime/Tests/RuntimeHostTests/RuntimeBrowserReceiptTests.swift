@@ -21,7 +21,7 @@ final class RuntimeBrowserReceiptTests: XCTestCase {
     private func record(_ entries: [(String, CBORValue)]) -> CBORValue { .map(entries.map { CBORMapEntry($0.0, $0.1) }) }
 
     func testActualExecutorUnicodeVectorsAndMalformedReceiptsDoNotDisconnectSession() throws {
-        let json = try Data(contentsOf: repository.appendingPathComponent("apps/browser-extension/tests/fixtures/unicode-snapshots.json"))
+        let json = try Data(contentsOf: repository.appendingPathComponent("apps/softmax-mac/Tests/BrowserExtensionFixtures/unicode-snapshots.json"))
         guard case .array(let rows) = try BrowserJSON.parse(json, maxBytes: 100_000) else { return XCTFail("missing vectors") }
         XCTAssertEqual(rows.count, 5)
         var values = try rows.map { try XCTUnwrap(BrowserBridgeAdapter.cbor(from: XCTUnwrap($0["snapshot"]))) }
