@@ -282,12 +282,14 @@ test('import: the input value is reset before reading, so a superseded import ca
   const target = {files: [slow], value: 'C:\\fakepath\\slow.json'};
   const first = h.byId('file').onchange({target});
   await h.tick();
+  assert.equal(target.value, '', 'input reset as soon as the file is taken');
   h.byId('reload').onclick(); // supersedes the import
   await h.tick();
+  target.value = 'C:\\fakepath\\newer.json'; // a newer selection on the same input
   release(demoText);
   await first;
   await h.tick();
-  assert.equal(target.value, 'C:\\fakepath\\slow.json', 'value NOT reset on stale-epoch early return');
+  assert.equal(target.value, 'C:\\fakepath\\newer.json', 'stale handler did not wipe the newer selection');
   assert.notEqual(h.text('source'), 'IMPORTED \u00b7 slow.json', 'stale import did not install');
 });
 
