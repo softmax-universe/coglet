@@ -121,7 +121,7 @@ Never copy credentials or private production recordings into hosted tests.
 ## Immutable framework distribution
 
 `.github/workflows/apple-runtime-release.yml` uses dedicated `ios-runtime-v*` tags,
-not product `v*` tags. PR/manual runs build and seal the same archive without
+not product `v*` tags. Main/manual runs build and seal the same archive without
 publication. After independent exact-head review, green required/Apple CI, queue
 landing and main verification, create a **new** tag such as
 `ios-runtime-v0.0.0-rc1` on that landed source. Never move it or reuse a published

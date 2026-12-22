@@ -18,7 +18,8 @@ class AppleRuntimeRelease(unittest.TestCase):
         for event, ref, platforms in (
             ("push", "refs/tags/ios-runtime-v1.0.0", ["ios"]),
             ("push", "refs/tags/macos-runtime-v1.0.0", ["macos"]),
-            ("pull_request", "refs/pull/2/merge", ["ios", "macos"]),
+            ("push", "refs/heads/main", ["ios", "macos"]),
+            ("pull_request", "refs/pull/2/merge", None),
             ("workflow_dispatch", "refs/heads/main", ["ios", "macos"]),
             ("workflow_dispatch", "refs/tags/ios-runtime-v1.0.0", ["ios"]),
             ("workflow_dispatch", "refs/tags/macos-runtime-v1.0.0", ["macos"]),

@@ -54,4 +54,4 @@ jobs:
           wait "$p2"
           wait "$p3"
       - name: Enforce <60s CI budget
-        run: python3 scripts/ci/check_ci_budget.py --job python --budget 60
+        run: python3 scripts/ci/check_ci_budget.py --job python --budget 55

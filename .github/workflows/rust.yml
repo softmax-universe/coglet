@@ -55,14 +55,27 @@ jobs:
         if: steps.paths.outputs.run == 'true'
         with:
           shared-key: pr-rust
+          # The wire types build beside the other two crates, in their own directory.
+          workspaces: |
+            . -> target
+            . -> target-types
           save-if: false
       - name: Verify the workspace and test wire types and filesystem behavior
         if: steps.paths.outputs.run == 'true'
         run: |
+          set -euo pipefail
           cargo metadata --locked --no-deps --format-version 1 > /dev/null
-          cargo fmt --all -- --check
-          scripts/ci/cargo-test --locked -p coglet-types --lib
-          scripts/ci/cargo-test --locked -p coglet-fs --test filesystem
-          scripts/ci/cargo-test --locked -p coglet-actors
+          cargo fmt --all -- --check &
+          p1=$!
+          CARGO_TARGET_DIR=target-types scripts/ci/cargo-test --locked -p coglet-types --lib &
+          p2=$!
+          (
+            scripts/ci/cargo-test --locked -p coglet-fs --test filesystem
+            scripts/ci/cargo-test --locked -p coglet-actors
+          ) &
+          p3=$!
+          wait "$p1"
+          wait "$p2"
+          wait "$p3"
       - name: Enforce CI budget
-        run: python3 scripts/ci/check_ci_budget.py --job rust --budget 60 --cold-budget 120 --is-cold "${{ steps.paths.outputs.run == 'true' && steps.toolchain.outputs.cache-hit != 'true' }}"
+        run: python3 scripts/ci/check_ci_budget.py --job rust --budget 55 --cold-budget 120 --is-cold "${{ steps.paths.outputs.run == 'true' && steps.toolchain.outputs.cache-hit != 'true' }}"

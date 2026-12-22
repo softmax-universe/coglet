@@ -5,57 +5,35 @@ on:
 permissions:
   contents: read
 jobs:
-  swift:
+  cold:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     strategy:
       fail-fast: false
       matrix:
-        variant: [base, preload, preload-native, preload-noindex]
-        n: [1, 2, 3, 4]
-    steps:
-      - name: preload
-        if: startsWith(matrix.variant, 'preload')
-        run: |
-          r="$(dirname "$(dirname "$(readlink -f "$(command -v swiftc)")")")"
-          nohup bash -c "find '$r'/bin/swift-frontend '$r'/bin/swift-build '$r'/bin/swift-package '$r'/bin/clang* '$r'/lib/swift/linux '$r'/lib/swift/pm '$r'/lib/swift/host -type f -print0 | xargs -0 -P4 -n20 cat > /dev/null" > /tmp/preload.log 2>&1 &
-      - uses: actions/checkout@v4
-      - name: run
-        env:
-          V: ${{ matrix.variant }}
-        run: |
-          TIMEFORMAT='T %R real %U user %S sys'
-          extra=()
-          case "$V" in *native) extra=(--build-system native);; *noindex) extra=(--disable-index-store);; esac
-          gen() { time python3 -m unittest discover -s codegen -p test_swift.py; }
-          pkg() { time swift test "${extra[@]}" --package-path tools/tool-deferral-swift 2>&1 | grep -E 'Build complete|Executed|error'; }
-          time { gen & p1=$!; pkg & p2=$!; wait $p1; wait $p2; }
-  rust:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 8
-    strategy:
-      fail-fast: false
-      matrix:
-        n: [1, 2, 3, 4]
+        job: [rust, apple]
+        n: [1, 2, 3, 4, 5]
     env:
       CARGO_PROFILE_DEV_OPT_LEVEL: '0'
       CARGO_PROFILE_TEST_OPT_LEVEL: '0'
     steps:
+      - run: echo "S=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
-      - name: toolchain
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.rustup/toolchains
-            ~/.rustup/update-hashes
-          key: rust-toolchain-v1-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}
-      - run: rustup show active-toolchain || rustup toolchain install
       - name: run
+        env:
+          J: ${{ matrix.job }}
         run: |
-          grep -m1 'model name' /proc/cpuinfo
-          cargo fetch --locked -q
+          grep -m1 'model name' /proc/cpuinfo; rustup toolchain list
           TIMEFORMAT='T %R real %U user'
-          t() { scripts/ci/cargo-test --locked "$@" >/dev/null 2>&1; }
-          base() { rm -rf target; cargo fmt --all -- --check; t -p coglet-types --lib; t -p coglet-fs --test filesystem; t -p coglet-actors; }
-          split() { rm -rf target; (cargo fmt --all -- --check) & (CARGO_TARGET_DIR=target/types t -p coglet-types --lib) & (t -p coglet-fs --test filesystem; t -p coglet-actors) & wait; }
-          for i in 1 2; do echo base; time base; echo split; time split; done
+          time (rustup show active-toolchain || rustup toolchain install)
+          if [ "$J" = rust ]; then
+            time bash -e <(python3 - <<'PY'
+          import re
+          s=open('.github/workflows/rust.yml').read().split('run: |\n          set -euo pipefail\n          cargo metadata',1)[1].split('      - name: Enforce',1)[0]
+          print('set -euo pipefail\ncargo metadata'+re.sub(r'(?m)^ {10}','',s))
+          PY
+          )
+          else
+            time (rustup target add aarch64-apple-darwin; cargo check --locked -p coglet-fs -p coglet-types -p coglet-actors --target aarch64-apple-darwin)
+          fi
+          echo "T total $(( $(date +%s) - S ))"

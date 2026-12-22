@@ -2,7 +2,9 @@ name: Apple runtime release
 on:
   push:
     tags: ['ios-runtime-v*', 'macos-runtime-v*']
-  pull_request:
+    # Too slow for a pull request; dispatch it on a branch to check before
+    # merging. GitHub ignores `paths` for tag pushes, and only tags publish.
+    branches: [main]
     paths:
       - '.github/workflows/apple-runtime-release.yml'
       - 'scripts/build-ios-runtime-xcframework.sh'
@@ -33,7 +35,7 @@ jobs:
           case "$GITHUB_EVENT_NAME:$GITHUB_REF" in
             push:refs/tags/ios-runtime-v*|workflow_dispatch:refs/tags/ios-runtime-v*) platform=ios ;;
             push:refs/tags/macos-runtime-v*|workflow_dispatch:refs/tags/macos-runtime-v*) platform=macos ;;
-            pull_request:*|workflow_dispatch:refs/heads/*)
+            push:refs/heads/main|workflow_dispatch:refs/heads/*)
               echo 'platforms=["ios","macos"]' >> "$GITHUB_OUTPUT"
               exit 0
               ;;

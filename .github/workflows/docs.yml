@@ -150,4 +150,4 @@ jobs:
           args: --offline --include-fragments --no-progress './**/*.md'
           fail: true
       - name: Enforce <60s CI budget
-        run: python3 scripts/ci/check_ci_budget.py --job docs --budget 60
+        run: python3 scripts/ci/check_ci_budget.py --job docs --budget 55
