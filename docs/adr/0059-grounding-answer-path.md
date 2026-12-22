@@ -74,7 +74,9 @@ checks it again ([grounding.rs:117-136](../../coglets/face/src/grounding.rs)).
   ([catalog contract:244-248](../../crates/coglet-runtime/trusted-extension-catalog.md)),
   and a catalog cannot redefine the built-in `intent.report`
   ([catalog contract:113-130](../../crates/coglet-runtime/trusted-extension-catalog.md)),
-  so the App emits a catalog action that the host converts into that event.
+  so the App emits a catalog action that the host converts into an `intent.report`
+  for Face's inbox (`deliver_event` refuses built-ins,
+  [catalog contract:222-228](../../crates/coglet-runtime/trusted-extension-catalog.md)).
   Option B needs the same return route.
 
 ### Option B: surface to Face to App
