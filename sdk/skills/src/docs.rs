@@ -109,9 +109,16 @@ pub struct Meta {
     /// Bounded to [`MAX_REPORTED`] entries (newest kept) so `index/meta.json` stays under its cap.
     #[serde(default)]
     pub reported: Vec<String>,
+    /// Last duplicate pair proposed; the next scan resumes after it.
+    #[serde(default)]
+    pub dup_cursor: Option<(String, String)>,
 }
 
 impl Meta {
+    pub fn is_reported(&self, key: &str) -> bool {
+        self.reported.contains(&key_hash(key))
+    }
+
     /// Records `key` as reported. Returns `true` when it was not already reported.
     ///
     /// Keys are stored as fixed-width FNV-1a hashes, so arbitrary-length query / path keys cannot

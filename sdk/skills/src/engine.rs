@@ -837,7 +837,11 @@ impl SkillsEngine {
             st.failures += 1;
             st.consecutive_failures += 1;
             st.consecutive_successes = 0;
-            st.last_error_kind = outcome.error_kind.clone();
+            // Caller-chosen, and the stats document has a small fixed budget.
+            st.last_error_kind = outcome
+                .error_kind
+                .as_ref()
+                .map(|k| k.chars().take(64).collect());
         }
         let judged = st.successes + st.failures;
         st.success_rate_permille = (st.successes * 1000).checked_div(judged).unwrap_or(0) as u32;

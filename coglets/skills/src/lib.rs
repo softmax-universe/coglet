@@ -4,12 +4,14 @@
 //! No state survives a step. Every write goes through the runtime's step transaction, so returning
 //! an error discards all of them, including the inbox cursor. The runtime consumes the events of an
 //! aborted step and never redelivers them, so an unusable row or a refusal by the skills engine is
-//! a `Rejected` reply that commits. Host and store failures and exhausted budgets still abort: the
+//! a `Rejected` reply that commits (queries report store errors this way too). Host failures,
+//! failed mutations or maintenance in the store, and exhausted budgets still abort: the
 //! next inbox wake then steps over the rows left unread and reports them as `Rejected`, reading at
 //! most [`MAX_SKIPPED_BYTES`] per step. A wake whose row is still out of reach is `Rejected` too.
 //!
 //! `skills-replies.json` holds only the latest step that had replies: read it after every step, or
-//! its alarms and one-time proposals are gone.
+//! its alarms and one-time proposals are gone. A reply too large for it loses re-readable outputs
+//! first and is marked `truncated`.
 
 mod store;
 
@@ -298,21 +300,55 @@ fn apply<H: Host>(
     }
     fx.outputs
         .retain(|out| !matches!(out, SkillsOut::TreeDelta { .. }));
+    for out in &mut fx.outputs {
+        if let SkillsOut::Rejected { reason } = out {
+            *reason = reason.chars().take(MAX_REASON_CHARS).collect();
+        }
+    }
     Ok((fx.outputs, fx.alarms))
 }
 
+/// Outputs a sender cannot ask for again.
+fn one_time(out: &SkillsOut) -> bool {
+    matches!(
+        out,
+        SkillsOut::ConsolidationProposed { .. }
+            | SkillsOut::GapDetected { .. }
+            | SkillsOut::RepairSuggested { .. }
+            | SkillsOut::Rejected { .. }
+    )
+}
+
+/// Drops outputs that do not fit [`MAX_REPLIES_BYTES`], the one-time ones of every reply being
+/// placed before any other. Alarms are small and reported nowhere else, so they stay.
 fn encode_replies(mut doc: Replies) -> Result<Vec<u8>, HostError> {
-    let mut used = 0;
-    let count = doc.replies.len();
-    for (i, reply) in doc.replies.iter_mut().enumerate() {
-        let mut len = serde_json::to_vec(reply).map_err(invalid)?.len();
-        if used + len + (count - i) * REPLY_RESERVE > MAX_REPLIES_BYTES {
-            // Alarms are small and reported nowhere else, so they stay.
-            reply.outputs.clear();
-            reply.truncated = true;
-            len = serde_json::to_vec(reply).map_err(invalid)?.len();
+    let mut used = doc.replies.len() * REPLY_RESERVE;
+    for reply in &doc.replies {
+        used += serde_json::to_vec(&reply.alarms).map_err(invalid)?.len();
+    }
+    let mut keep: Vec<Vec<bool>> = doc
+        .replies
+        .iter()
+        .map(|reply| vec![false; reply.outputs.len()])
+        .collect();
+    for first in [true, false] {
+        for (reply, keep) in doc.replies.iter().zip(&mut keep) {
+            for (out, keep) in reply.outputs.iter().zip(keep) {
+                if one_time(out) != first {
+                    continue;
+                }
+                let len = serde_json::to_vec(out).map_err(invalid)?.len() + 1;
+                if used + len <= MAX_REPLIES_BYTES {
+                    used += len;
+                    *keep = true;
+                }
+            }
         }
-        used += len;
+    }
+    for (reply, keep) in doc.replies.iter_mut().zip(keep) {
+        reply.truncated = keep.contains(&false);
+        let mut keep = keep.into_iter();
+        reply.outputs.retain(|_| keep.next() == Some(true));
     }
     serde_json::to_vec(&doc).map_err(invalid)
 }
@@ -327,7 +363,10 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
     let mut cursor = start;
     let mut replies = Vec::new();
     let mut skipped = Skipped::default();
-    for event in events {
+    // Timers first: an overdue one must run before a command in the same batch replaces it as lost.
+    let is_timer = |event: &&Event| event.kind == "runtime.timer";
+    let timers = events.iter().filter(is_timer);
+    for event in timers.chain(events.iter().filter(|e| !is_timer(e))) {
         match event.kind.as_str() {
             "runtime.manage_step" => {}
             "runtime.inbox" => {

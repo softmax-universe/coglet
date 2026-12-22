@@ -2,8 +2,10 @@
 mod support;
 
 use coglet_guest_rust::Context;
-use coglet_skills::{ReadOnlySkillStore, SkillStore, SkillsEngine, TOMBSTONE_BYTES};
-use coglet_skills_guest::{CURSOR, Cursor, INBOX, MAX_SKIPPED, REPLIES, WasiFsStore};
+use coglet_skills::{ReadOnlySkillStore, SkillStore, SkillsEngine, SkillsIn, TOMBSTONE_BYTES};
+use coglet_skills_guest::{
+    CURSOR, Cursor, INBOX, MAX_BATCH, MAX_REPLIES_BYTES, MAX_SKIPPED, REPLIES, WasiFsStore,
+};
 use coglet_skills_host::SnapshotSkillsView;
 use serde_json::{Value, json};
 use support::*;
@@ -271,4 +273,66 @@ fn sender_chosen_values_cannot_abort_maintenance_or_overflow_meta() {
     let timer = json!({"source":SOURCE,"seq":100,"logical_time":at,"kind":"runtime.timer",
         "payload":{"id":id,"at":at},"correlation_id":id});
     assert!(native_step(out.files, &[timer], 1, at).ok);
+}
+
+fn timer_wake(id: &str, at: u64) -> Value {
+    json!({"source":SOURCE,"seq":100,"logical_time":at,"kind":"runtime.timer",
+        "payload":{"id":id,"at":at},"correlation_id":id})
+}
+
+fn misses() -> Value {
+    let delta = json!({"search_hits":[],"reads":[],"miss":"no such thing"});
+    json!({"version":1,"command":{"RecordQueryBatch":{"deltas":[delta, delta, delta]}}})
+}
+
+#[test]
+fn truncation_keeps_one_time_outputs_behind_large_reads() {
+    let mut files = initial_files();
+    let mut big = record("web/big", "large");
+    big.inline_payload = Some("x".repeat(14 * 1024));
+    let put = SkillsIn::PutSkill {
+        record: big,
+        expected_revision: None,
+    };
+    let setup: Vec<Value> = [envelope(&put), envelope(&factory_put())]
+        .into_iter()
+        .enumerate()
+        .map(|(n, c)| inbox_row(&mut files, n as u64, c))
+        .collect();
+    let first = native_step(files, &setup, 0, 1_000_000);
+    assert!(first.ok);
+    let mut files = first.files;
+    let read = json!({"version":1,"command":{"Read":{"path":"web/big"}}});
+    let failure = |call_seq: u64| {
+        json!({"version":1,"command":{"RecordOutcome":{"path":"git/pr","revision":1,"episode":1,
+            "call_seq":call_seq,"success":false,"aborted":false,"score_permille":-1000,
+            "duration_ms":1,"error_kind":"e".repeat(2048),"step":call_seq}}})
+    };
+    let mut commands = vec![read; MAX_BATCH - 3];
+    commands.extend((1..=3).map(failure));
+    let wakes: Vec<Value> = commands
+        .into_iter()
+        .enumerate()
+        .map(|(n, c)| inbox_row(&mut files, n as u64 + 2, c))
+        .collect();
+    let out = native_step(files, &wakes, 1, 2_000_000);
+    assert!(out.ok);
+    assert!(out.files[REPLIES].len() <= MAX_REPLIES_BYTES);
+    let replies = replies(&out.files);
+    assert!(replies.iter().any(|r| r["truncated"] == true));
+    assert!(output(&replies[MAX_BATCH - 1], "RepairSuggested").is_object());
+}
+
+#[test]
+fn an_overdue_timer_runs_before_a_command_in_its_batch() {
+    let mut files = Files::new();
+    let wake = inbox_row(&mut files, 0, misses());
+    let first = native_step(files, &[wake], 0, 1_000_000);
+    let (id, _) = first.timers[0].clone();
+    let mut files = first.files;
+    let wake = inbox_row(&mut files, 1, summary());
+    let late = 500_000_000;
+    let out = native_step(files, &[wake, timer_wake(&id, late)], 1, late);
+    assert!(out.ok);
+    assert!(output(&replies(&out.files)[0], "GapDetected").is_object());
 }

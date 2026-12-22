@@ -25,6 +25,13 @@ use crate::uri::CallerScope;
 
 /// Longest corpus revision label accepted.
 const MAX_REV_BYTES: usize = 256;
+/// Serialized bytes of proposals one tick may emit. The rest stay unreported, their counters
+/// buffered, for a later tick.
+pub const MAX_PROPOSAL_BYTES: usize = 64 * 1024;
+/// Most paths a `CategoryBloat` proposal names.
+const MAX_PROPOSAL_PATHS: usize = 128;
+/// Longest query text a `GapDetected` carries.
+const MAX_GAP_QUERY_BYTES: usize = 512;
 
 /// Maintenance cadence and consolidation thresholds. Immutable, `Clone + Send + 'static`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -584,24 +591,72 @@ impl SkillsCoglet {
         let cfg = &self.config;
         let records = engine.all_effective(store).map_err(corrupt)?;
 
-        // 1. Category bloat.
+        let mut proposals = Proposals {
+            meta: m,
+            fx,
+            left: MAX_PROPOSAL_BYTES,
+        };
+        // Telemetry-derived proposals go first: the corpus cannot reproduce them.
+
+        // 1. Query-miss gaps.
+        let gaps: Vec<(String, u64)> = tel
+            .query_misses
+            .iter()
+            .filter(|(_, n)| **n >= cfg.miss_gap_threshold)
+            .map(|(k, n)| (k.clone(), *n))
+            .collect();
+        for (q, n) in gaps {
+            let mut end = q.len().min(MAX_GAP_QUERY_BYTES);
+            while !q.is_char_boundary(end) {
+                end -= 1;
+            }
+            let out = SkillsOut::GapDetected {
+                query: q[..end].to_owned(),
+                misses: n,
+            };
+            if proposals.offer(&format!("gap:{q}"), out) != Offer::NoRoom {
+                tel.query_misses.remove(&q);
+            }
+        }
+
+        // 2. Co-usage macro candidates.
+        let hot: Vec<String> = tel
+            .co_usage
+            .iter()
+            .filter(|(_, n)| **n >= cfg.co_usage_macro_threshold)
+            .map(|(k, _)| k.clone())
+            .collect();
+        for pair in hot {
+            let out = SkillsOut::ConsolidationProposed {
+                reason: ConsolidationReason::CoUsageMacro,
+                paths: pair.split('|').map(str::to_owned).collect(),
+            };
+            if proposals.offer(&format!("macro:{pair}"), out) != Offer::NoRoom {
+                tel.co_usage.remove(&pair);
+            }
+        }
+
+        // 3. Category bloat.
         let mut per_cat: std::collections::BTreeMap<&str, Vec<&SkillRecord>> = Default::default();
         for r in &records {
             per_cat.entry(r.category.as_str()).or_default().push(r);
         }
         for (cat, rs) in &per_cat {
             if rs.len() > cfg.category_bloat_threshold {
-                let key = format!("bloat:{cat}");
-                if m.mark_reported(&key) {
-                    fx.outputs.push(SkillsOut::ConsolidationProposed {
-                        reason: ConsolidationReason::CategoryBloat,
-                        paths: rs.iter().map(|r| r.canonical_path.clone()).collect(),
-                    });
-                }
+                let out = SkillsOut::ConsolidationProposed {
+                    reason: ConsolidationReason::CategoryBloat,
+                    paths: rs
+                        .iter()
+                        .take(MAX_PROPOSAL_PATHS)
+                        .map(|r| r.canonical_path.clone())
+                        .collect(),
+                };
+                proposals.offer(&format!("bloat:{cat}"), out);
             }
         }
 
-        // 2. Duplicate overlap (integer Jaccard over title+description+tags tokens, per category).
+        // 4. Duplicate overlap (integer Jaccard over title+description+tags tokens, per category).
+        let mut pairs: Vec<(&str, &str)> = Vec::new();
         for rs in per_cat.values() {
             // Token sets are computed once per record, not once per pair.
             let sets: Vec<BTreeSet<String>> = rs.iter().map(|r| token_set(r)).collect();
@@ -616,55 +671,60 @@ impl SkillsCoglet {
                     }
                     let permille = (inter * 1000 / uni) as u32;
                     if permille >= cfg.duplicate_overlap_permille {
-                        let (x, y) = (&rs[i].canonical_path, &rs[j].canonical_path);
-                        let key = format!("dup:{x}|{y}");
-                        if m.mark_reported(&key) {
-                            fx.outputs.push(SkillsOut::ConsolidationProposed {
-                                reason: ConsolidationReason::DuplicateOverlap,
-                                paths: vec![x.clone(), y.clone()],
-                            });
-                        }
+                        pairs.push((&rs[i].canonical_path, &rs[j].canonical_path));
                     }
                 }
             }
         }
-
-        // 3. Co-usage macro candidates.
-        let hot: Vec<(String, u64)> = tel
-            .co_usage
-            .iter()
-            .filter(|(_, n)| **n >= cfg.co_usage_macro_threshold)
-            .map(|(k, n)| (k.clone(), *n))
-            .collect();
-        for (pair, _) in hot {
-            let key = format!("macro:{pair}");
-            if m.mark_reported(&key) {
-                fx.outputs.push(SkillsOut::ConsolidationProposed {
-                    reason: ConsolidationReason::CoUsageMacro,
-                    paths: pair.split('|').map(str::to_owned).collect(),
-                });
-            }
-            tel.co_usage.remove(&pair);
+        // Resume after the last pair emitted: there can be more pairs than `MAX_REPORTED`, and
+        // starting over each tick would never reach the later ones.
+        pairs.sort_unstable();
+        if let Some((x, y)) = &proposals.meta.dup_cursor {
+            let next = pairs.partition_point(|p| *p <= (x.as_str(), y.as_str()));
+            pairs.rotate_left(next);
         }
-
-        // 4. Query-miss gaps.
-        let gaps: Vec<(String, u64)> = tel
-            .query_misses
-            .iter()
-            .filter(|(_, n)| **n >= cfg.miss_gap_threshold)
-            .map(|(k, n)| (k.clone(), *n))
-            .collect();
-        for (q, n) in gaps {
-            let key = format!("gap:{q}");
-            if m.mark_reported(&key) {
-                fx.outputs.push(SkillsOut::GapDetected {
-                    query: q.clone(),
-                    misses: n,
-                });
+        for (x, y) in pairs {
+            let out = SkillsOut::ConsolidationProposed {
+                reason: ConsolidationReason::DuplicateOverlap,
+                paths: vec![x.to_owned(), y.to_owned()],
+            };
+            match proposals.offer(&format!("dup:{x}|{y}"), out) {
+                Offer::Emitted => proposals.meta.dup_cursor = Some((x.to_owned(), y.to_owned())),
+                Offer::Reported => {}
+                Offer::NoRoom => break,
             }
-            tel.query_misses.remove(&q);
         }
         Ok(())
+    }
+}
+
+#[derive(PartialEq)]
+enum Offer {
+    Emitted,
+    Reported,
+    NoRoom,
+}
+
+/// One tick's proposals. Only an emitted key is marked reported.
+struct Proposals<'a> {
+    meta: &'a mut Meta,
+    fx: &'a mut Effects<SkillsOut>,
+    left: usize,
+}
+
+impl Proposals<'_> {
+    fn offer(&mut self, key: &str, out: SkillsOut) -> Offer {
+        if self.meta.is_reported(key) {
+            return Offer::Reported;
+        }
+        let len = serde_json::to_vec(&out).map_or(usize::MAX, |b| b.len());
+        if len > self.left {
+            return Offer::NoRoom;
+        }
+        self.left -= len;
+        self.meta.mark_reported(key);
+        self.fx.outputs.push(out);
+        Offer::Emitted
     }
 }
 
