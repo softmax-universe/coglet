@@ -105,12 +105,10 @@ Add a service-UID-only socket, a dedicated non-device source and a build with
   receipt is custody only and needs a disclosure policy before exposure
   ([private_ingress.rs:137-141](../../crates/coglet-runtime/src/execution/private_ingress.rs)).
 
-**Does Babybear's host run it?** Not established. The product repository stages
-coglet-hub plus a router-service runtime, has an explicit installed-Work
-execution mode, and has its own composition over `installed_work::Host` with both
-features. Its staged runtime config provisions no targets or catalog, and we
-found nothing that installs that composition with private inputs; its Home
-admission check refuses them. No live host was inspected.
+**Does Babybear's host run it?** Not established. A source check of the private
+product repository did not show an installed host with
+`private-ownership-foundation` enabled. No live host was inspected. Confirm this
+before choosing option 1.
 
 ### Option 2: hub-to-runtime private-ingress wire method
 
