@@ -417,7 +417,8 @@ fn map_error(e: wasmtime::Error) -> Error {
         Some(wasmtime::Trap::OutOfFuel) => Error::ComputeExhausted,
         Some(wasmtime::Trap::Interrupt) => Error::DeadlineExceeded,
         Some(wasmtime::Trap::StackOverflow) => Error::MemoryExhausted,
-        _ => Error::Trap(e.to_string()),
+        // The whole chain: the trap itself, then where in the guest it was.
+        _ => Error::Trap(format!("{:#}", e)),
     }
 }
 impl Instance for WasmtimeInstance {

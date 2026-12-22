@@ -80,13 +80,17 @@ pub fn validate_path(path: &str) -> Result<()> {
 fn guest_writable(path: &str, append: bool) -> Result<()> {
     validate_path(path)?;
     if path.starts_with("/code/")
-        || matches!(path, INBOX | HEARD | WORK_CLOCK | EVENTS)
-        || reserved_alias(path)
+        || reserved_collision(path)
         || (path.starts_with("/logs/") && !append)
     {
         return Err(Error::PermissionDenied);
     }
     Ok(())
+}
+
+/// A host-owned path, or one that would alias it as a file or a directory.
+pub fn reserved_collision(path: &str) -> bool {
+    matches!(path, INBOX | HEARD | WORK_CLOCK | EVENTS) || reserved_alias(path)
 }
 
 // Protect implicit reserved directories even before the first host write.
@@ -100,6 +104,15 @@ fn reserved_alias(path: &str) -> bool {
                     .strip_prefix(path)
                     .is_some_and(|s| s.starts_with('/')))
     })
+}
+
+/// One append to a `/logs/...` file, as invoked by the guest or host.
+/// `file_offset` is the file's byte length immediately before.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LogAppend {
+    pub path: String,
+    pub file_offset: u64,
+    pub bytes: Vec<u8>,
 }
 
 #[derive(Clone, Debug)]
@@ -177,6 +190,13 @@ impl Snapshot {
     }
     pub fn transaction(&self) -> Transaction {
         Transaction { view: self.clone() }
+    }
+    /// The same files without `/logs`, for hosts that take the logs elsewhere.
+    pub fn without_logs(mut self) -> Self {
+        if self.files().any(|(path, _)| path.starts_with("/logs/")) {
+            Arc::make_mut(&mut self.files).retain(|path, _| !path.starts_with("/logs/"));
+        }
+        self
     }
     fn put(&mut self, path: &str, bytes: &[u8]) -> Result<()> {
         self.check_destination(path)?;

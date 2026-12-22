@@ -1,11 +1,10 @@
 //! Restricted WASI preview1 file ops on a coglet-fs copy-on-write overlay.
 //! No ambient host paths, sockets, clocks, or random.
-use crate::Snapshot;
 use coglet_engine::{Error, GuestMemory, Result, StepBudget};
-use coglet_fs::Transaction;
+use coglet_fs::{LogAppend, Snapshot, Transaction};
 use std::collections::BTreeMap;
 
-pub(super) const NOTCAPABLE: u32 = 76;
+const NOTCAPABLE: u32 = 76;
 const BADF: u32 = 8;
 const EXIST: u32 = 20;
 const INVAL: u32 = 28;
@@ -35,12 +34,12 @@ enum Fd {
     },
 }
 
-pub(super) struct Wasi {
+pub struct Wasi {
     overlay: Transaction,
     fds: BTreeMap<u32, Fd>,
     next_fd: u32,
     /// Successful `/logs` appends since the last drain, in invocation order.
-    appends: Vec<crate::LogAppend>,
+    appends: Vec<LogAppend>,
     /// Offline rehearsal only; normal execution has no additional read policy.
     declared_reads: Option<Vec<String>>,
 }
@@ -54,10 +53,9 @@ fn read_declared(declared: &[String], path: &str) -> bool {
 }
 
 impl Wasi {
-    pub(super) fn new(files: &Snapshot) -> crate::Result<Self> {
-        let overlay = files.decoded_fs()?.transaction();
-        Ok(Self {
-            overlay,
+    pub fn new(files: &Snapshot) -> Self {
+        Self {
+            overlay: files.transaction(),
             fds: BTreeMap::from([
                 (0, Fd::Stdin),
                 (1, Fd::Stdout),
@@ -69,30 +67,27 @@ impl Wasi {
             next_fd: 6,
             appends: Vec::new(),
             declared_reads: None,
-        })
+        }
     }
 
-    pub(super) fn restrict_reads(&mut self, paths: Vec<String>) {
+    pub fn restrict_reads(&mut self, paths: Vec<String>) {
         self.declared_reads = Some(paths);
     }
 
     /// Take appends recorded by calls since the previous drain. The caller
     /// drains after EVERY guest call (even an errno return: earlier iovecs of
     /// that call stay in the overlay) so host-import ordering is preserved.
-    pub(super) fn take_appends(&mut self) -> Vec<crate::LogAppend> {
+    pub fn take_appends(&mut self) -> Vec<LogAppend> {
         std::mem::take(&mut self.appends)
     }
 
-    pub(super) fn commit(self, files: &mut Snapshot) -> crate::Result<()> {
-        *files = files.project_fs(self.overlay.commit())?;
-        Ok(())
+    /// The files after a successful step. Drop `self` instead to abort.
+    pub fn commit(self) -> Snapshot {
+        self.overlay.commit()
     }
 
-    pub(super) fn sync_events_log(&mut self, files: &Snapshot) -> crate::Result<()> {
-        let Some(encoded) = files.files().get("/logs/events.jsonl") else {
-            return Ok(());
-        };
-        let bytes = crate::filesystem::decode_hex(encoded)?;
+    /// Bring the overlay's events log up to `bytes`, the host's whole copy.
+    pub fn sync_events_log(&mut self, bytes: &[u8]) -> std::result::Result<(), String> {
         let current = self
             .overlay
             .snapshot()
@@ -104,12 +99,12 @@ impl Wasi {
         if bytes.len() > current.len() {
             self.overlay
                 .host_append_log(&bytes[current.len()..])
-                .map_err(fs_string)?;
+                .map_err(|error| error.to_string())?;
         }
         Ok(())
     }
 
-    pub(super) fn call(
+    pub fn call(
         &mut self,
         name: &str,
         args: &[u64],
@@ -410,7 +405,7 @@ impl Wasi {
                     return Ok(Err(errno));
                 }
                 if path.starts_with("/logs/") && !bytes.is_empty() {
-                    self.appends.push(crate::LogAppend {
+                    self.appends.push(LogAppend {
                         path: path.clone(),
                         file_offset: current as u64,
                         bytes: bytes.clone(),
@@ -701,7 +696,7 @@ fn open_allowed(path: &str, mutate: bool, log_append: bool) -> bool {
         return coglet_fs::validate_path(path).is_ok();
     }
     if path.starts_with("/data/") {
-        return !crate::filesystem::reserved_collision(path);
+        return !coglet_fs::reserved_collision(path);
     }
     path.starts_with("/logs/") && log_append && path != coglet_fs::EVENTS
 }
@@ -725,10 +720,6 @@ fn fs_code(error: coglet_fs::Error) -> u32 {
 
 fn fs_errno<T>(result: coglet_fs::Result<T>) -> std::result::Result<T, u32> {
     result.map_err(fs_code)
-}
-
-fn fs_string(error: coglet_fs::Error) -> String {
-    error.to_string()
 }
 
 fn u32arg(args: &[u64], index: usize) -> Result<u32> {
