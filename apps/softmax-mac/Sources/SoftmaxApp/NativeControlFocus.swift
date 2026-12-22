@@ -1,6 +1,8 @@
 import AppKit
 
-/// AppKit is authoritative; SwiftUI focus bindings may lag a native focus transfer.
+/// SwiftUI's focus binding names the field; AppKit confirms the focus is real.
+/// Neither suffices alone: a binding can stay set in a window that is no longer
+/// key, and SwiftUI does not put a field's accessibility identifier on its native view.
 @MainActor enum NativeControlFocus {
     static func clearOtherWindows(except target: NSWindow? = NSApp.keyWindow) {
         for window in NSApp.windows where window !== target && window.isVisible {
@@ -8,16 +10,15 @@ import AppKit
         }
     }
 
-    static func isFocused(_ id: String) -> Bool {
-        guard let window = NSApp.keyWindow, let responder = window.firstResponder as? NSView else { return false }
-        // Text fields share a window field editor. Its delegate, not the editor's
-        // ancestor chain, identifies the actual field (including secure fields).
-        let owner = (responder as? NSTextView)?.delegate as? NSTextField ?? responder
-        var view: NSView? = owner
-        while let current = view {
-            if current.accessibilityIdentifier() == id { return true }
-            view = current.superview
-        }
-        return false
+    static func keyWindow(identified identifier: String) -> NSWindow? {
+        NSApp.keyWindow?.identifier?.rawValue == identifier ? NSApp.keyWindow : nil
+    }
+
+    /// True when the bound field's window is key and a text editor (the shared
+    /// field editor, also for secure fields) holds its first responder.
+    static func isTextFocus(_ bound: Bool, in window: NSWindow?,
+                            keyWindow: NSWindow? = NSApp.keyWindow) -> Bool {
+        guard bound, let window, window === keyWindow else { return false }
+        return window.firstResponder is NSText
     }
 }

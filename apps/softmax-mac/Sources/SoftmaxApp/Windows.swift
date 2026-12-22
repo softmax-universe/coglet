@@ -91,7 +91,9 @@ struct SettingsView: View {
                         verbs: ["type_text"], value: {
                             .map([.init("kind", .text("text")), .init("value", .text(query))])
                         }, focus: { NativeControlFocus.clearOtherWindows(); searchFocused = true; return true },
-                        focused: { NativeControlFocus.isFocused("settings.search") },
+                        focused: {
+                            NativeControlFocus.isTextFocus(searchFocused, in: NativeControlFocus.keyWindow(identified: "softmax.settings"))
+                        },
                         focusSettles: true,
                         failure: model.appControlFailure, invoke: { args in
                             guard case .map(let fields) = args,

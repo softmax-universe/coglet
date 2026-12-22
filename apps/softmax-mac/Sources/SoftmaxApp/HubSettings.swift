@@ -254,7 +254,7 @@ private struct HubPairingSheet: View {
                 secure ? .map([.init("kind", .text("redacted"))])
                        : .map([.init("kind", .text("text")), .init("value", .text(text.wrappedValue))])
             }, focus: { NativeControlFocus.clearOtherWindows(); focusedField = id; return true },
-            focused: { NativeControlFocus.isFocused("\(idPrefix).\(id)") },
+            focused: { NativeControlFocus.isTextFocus(focusedField == id, in: model.hubPairingNativeWindow) },
             focusSettles: true,
             failure: model.appControlFailure, invoke: { args in
                 guard case .map(let fields) = args,
