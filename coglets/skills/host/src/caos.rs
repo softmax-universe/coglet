@@ -46,7 +46,7 @@ impl CaosTreeStore {
     /// Every regular file under `prefix` (relative paths, UTF-8 byte order).
     fn files_under(&self, prefix: &str) -> Result<Vec<String>, StoreError> {
         let mut out = Vec::new();
-        walk(&self.root, &self.root.join(prefix), &mut out)?;
+        walk(&self.root, &resolve(&self.root, prefix)?, &mut out)?;
         Ok(out)
     }
 
