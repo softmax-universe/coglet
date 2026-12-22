@@ -145,7 +145,7 @@ impl Owner {
         )?;
         // One long grant: replacing it raises the epoch, which discards every
         // queued unattempted event of this source.
-        let expires = now.checked_add(GRANT_US).ok_or(Error::Invalid)?;
+        let expires = now.checked_add(self.grant_us).ok_or(Error::Invalid)?;
         send(
             &mut s,
             now,
