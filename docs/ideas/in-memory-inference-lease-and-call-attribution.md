@@ -1,5 +1,5 @@
 ---
-status: idea
+status: in-progress
 priority: high
 issue: 329
 source: softmax-universe/aide-harness
@@ -31,8 +31,14 @@ Hosted and multi-coglet deployments need bounded per-session / per-coglet LLM sp
 2. **401/402 Decline Classification & Backoff:** Classify provider errors at the host boundary, debounce re-lease requests, and redact billing URLs before returning structured provider errors to coglets.
 3. **Universal Attribution Envelope:** Require every host-dispatched model call (primary coglet turns, compaction, narrator, reflection) to attach `{ cogent_id, coglet_id, session_id, world_id }` attribution metadata.
 
+## Shipped so far
+
+- `crates/coglet-llm/src/inference_lease.rs`: single-flight, memory-only `LeaseManager`, 401/402 debounce (180 s), surfaced errors that drop the provider body, and a mandatory four-label `Attribution` sent as `x-coglet-attribution` by `HttpInferenceTransport`. Tests: `crates/coglet-llm/tests/inference_lease.rs`.
+- The optional Hub gateway worker (`crates/coglet-hub/src/gateway_worker.rs`) dispatches through it for its one pinned origin coglet, using `SecretLeaseController` over the token broker.
+- Still open: a spend-cap `LeaseController` (`SecretLeaseController` re-reads the broker key on expiry or decline and cannot renew a lease in place); a test that the key stays out of logs, exports and Wasm guest memory; and a test that real compaction and narrator coglet calls reach this boundary (current tests label calls with those purposes at `HostProvider`).
+
 ## Acceptance Criteria
 
 - [ ] Provider keys exist only in host memory and never appear in traces, logs, exports, or Wasm guest memory.
-- [ ] Unit tests cover in-place lease renewal, 401/402 decline debouncing, and billing-link redaction.
+- [x] Unit tests cover in-place lease renewal, 401/402 decline debouncing, and billing-link redaction.
 - [ ] Compaction and narrator calls emit the same structured attribution headers/metadata as primary coglet calls.

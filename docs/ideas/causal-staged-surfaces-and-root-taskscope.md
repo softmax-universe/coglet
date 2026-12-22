@@ -49,11 +49,12 @@ As `coglet-fast-loop` and `Router` coordinate deeper coglet graphs and larger MC
 ## Shipped so far
 
 - `crates/coglet-types/src/task_scope.rs` (immutable root envelope, monotonic attenuation, call/token/deadline/cancel budgets), Program-VTC and tree-cap tests in `crates/coglet-llm/tests/task_scope.rs`, and the deterministic early-exit gate `crates/coglet-llm/src/early_exit.rs`.
-- Still open: the constant-size `/open` + `/act` resident surface with lazily faceted MCP schemas on a 200-tool catalog (`sfmd_view.rs` is an offline spike), and `server/discover` era-pinning with `-32022` rejection.
+- `crates/coglet-runtime/tests/task_scope.rs` (`task_scope_tree_cap`, `task_scope_monotonic_envelope`), `task_scope_tree_cap_actual_writers` in `crates/coglet-runtime/src/socket.rs`, and `gateway_tree_cap` / `program_vtc_fairness` in `crates/coglet-llm/tests/task_scope.rs` cover the two ticked criteria. They build depth-3 trees of scope handles rather than spawning coglets.
+- Still open: a production host that creates a root `TaskScope` (only local slow-route forwarding derives child scopes outside tests); a caller for the early-exit gate in `coglet-fast-loop` and a task pass-rate measurement (its fixture in `crates/coglet-llm/tests/early_exit.rs` has four cases); the constant-size `/open` + `/act` resident surface with lazily faceted MCP schemas on a 200-tool catalog (`sfmd_view.rs` is an offline spike), and `server/discover` era-pinning with `-32022` rejection.
 
 ## Acceptance Criteria
 
 - [ ] **Causal surface & lazy MCP benchmark:** Staged `/open` + `/act` + faceted MCP schemas keep resident surface under 100 tokens on a 200-tool catalog with 0-RT warm `server/discover` reconnects and `-32022` mismatch rejection.
-- [ ] **BROODS delegation containment test:** Spawning a depth-3 coglet tree with root `TaskScope` `max_calls = 5` caps total outbound LLM/adapter calls across the entire tree at **5** (and propagates root cancellation immediately).
-- [ ] **Monotonic envelope & `Program-VTC` fairness test:** Child coglets attempting to widen scopes/budgets are rejected fail-closed at `Router`, and a 10× fan-out coglet tree does not starve a 1-wide sibling root program under `Program-VTC` accounting.
+- [x] **BROODS delegation containment test:** Spawning a depth-3 coglet tree with root `TaskScope` `max_calls = 5` caps total outbound LLM/adapter calls across the entire tree at **5** (and propagates root cancellation immediately).
+- [x] **Monotonic envelope & `Program-VTC` fairness test:** Child coglets attempting to widen scopes/budgets are rejected fail-closed at `Router`, and a 10× fan-out coglet tree does not starve a 1-wide sibling root program under `Program-VTC` accounting.
 - [ ] **Early-exit gating check:** Deterministic first-pass consistency checks skip second-pass `llm.complete` calls on unambiguous traces without reducing task pass rate.
