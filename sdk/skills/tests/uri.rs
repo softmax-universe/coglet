@@ -164,7 +164,7 @@ fn two_segment_nodes_resolve_as_leaf_or_subtree() {
     assert!(matches!(dispatch(&mut s, "/"), Ok(UriReply::Summary(_))));
     for node in ["/git", "/git/pr"] {
         match dispatch(&mut s, node) {
-            Ok(UriReply::Browse(hits)) => assert!(!hits.is_empty(), "{node}"),
+            Ok(UriReply::Browse { hits, .. }) => assert!(!hits.is_empty(), "{node}"),
             other => panic!("{node}: {other:?}"),
         }
     }
