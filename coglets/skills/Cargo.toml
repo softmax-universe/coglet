@@ -1,0 +1,29 @@
+[package]
+name = "coglet-skills-guest"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+coglet-actors = { path = "../../crates/coglet-actors" }
+coglet-guest-rust = { path = "../../sdk/guest-rust" }
+coglet-skills = { path = "../../sdk/skills" }
+coglet-types = { path = "../../crates/coglet-types", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Native qualification only; nothing here reaches the guest build.
+[dev-dependencies]
+coglet-engine = { path = "../../crates/coglet-engine" }
+coglet-engine-wamr = { path = "../../crates/coglet-engine-wamr" }
+coglet-engine-wasmtime = { path = "../../crates/coglet-engine-wasmtime" }
+coglet-runtime = { path = "../../crates/coglet-runtime", default-features = false, features = ["native-engine"] }
+coglet-skills-host = { path = "host" }
+hex = "0.4"
+tempfile = "3"
+
+[workspace]
+exclude = ["host"]
