@@ -22,6 +22,7 @@ pub use coglet_types::retired_method;
 pub mod scheduler;
 pub mod signing;
 pub mod speech_act;
+pub mod time;
 pub use coglet_common::sqlite;
 pub mod transfer;
 pub mod transport;

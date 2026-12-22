@@ -15,7 +15,7 @@ use std::{
     },
     time::Duration,
 };
-use tokio::time::{Instant, timeout, timeout_at};
+use crate::time::{Instant, timeout, timeout_at};
 
 pub const ALPN: &[u8] = b"coglet/hub/0";
 

@@ -2,8 +2,8 @@
 //
 //   <script type="module" src="https://SERVER/js/coglet-runtime.js"></script>
 //
-// It starts a Worker, connects it to the server that served this file, and acts
-// as the page's adapter. A coglet can reach only elements the page marked:
+// It starts a Worker, connects it to the server that served this file for the
+// user who is signed in there, and acts as the page's adapter. A coglet can reach only elements the page marked:
 //
 //   <button data-coglet-click="add">   sends page.click {target: "add"}
 //   <p data-coglet-output="output">    accepts page.render {target: "output"}
@@ -18,8 +18,16 @@ function startWorker() {
   return new Worker(url, { type: "module", name: "coglet-runtime" });
 }
 
-const worker = startWorker();
-let overrun;
+const runtime = crypto.randomUUID();
+/** Coglets whose step had to be ended by force. They are not started again. */
+const ended = new Set();
+let worker, overrun;
+
+function run() {
+  worker = startWorker();
+  worker.onmessage = ({ data }) => handlers[data.type]?.(data);
+  worker.postMessage({ type: "init", runtime, ended: [...ended] });
+}
 
 function notify(event) {
   for (const listener of listeners) listener(event);
@@ -43,10 +51,17 @@ const handlers = {
       outcome: { id: action.id, correlation_id: action.correlation_id, ...done },
     });
   },
-  "step-begin"({ wall }) {
+  "step-begin"({ coglet, wall }) {
+    clearTimeout(overrun);
     overrun = setTimeout(() => {
+      // The only way to stop Wasm from outside. It takes every coglet down, so
+      // start again: the server launches the others and their journals recover.
       worker.terminate();
-      notify({ event: "terminated", error: "a coglet step overran its wall time" });
+      ended.add(coglet);
+      for (const { reject } of replies.values()) reject(new Error("the runtime restarted"));
+      replies.clear();
+      notify({ event: "terminated", coglet, error: "step overran its wall time" });
+      run();
     }, wall / 1000 + 1000);
   },
   "step-end"() { clearTimeout(overrun); },
@@ -57,7 +72,7 @@ const handlers = {
   },
   status: notify,
 };
-worker.onmessage = ({ data }) => handlers[data.type]?.(data);
+run();
 
 document.addEventListener("click", (event) => {
   const source = event.target.closest?.("[data-coglet-click]");
@@ -67,6 +82,10 @@ document.addEventListener("click", (event) => {
 /** Send one page event to every coglet subscribed to it. */
 export function emit(kind, payload) {
   worker.postMessage({ type: "event", kind, payload });
+}
+/** Stop every coglet, revoke this device at the router, and end the session. */
+export function signOut() {
+  worker.postMessage({ type: "sign-out" });
 }
 /** Watch runtime status. Returns a function that stops watching. */
 export function watch(listener) {

@@ -7,9 +7,8 @@
 //! execute without paying. The rewrite happens inside the runtime after
 //! admission. `/code/bin/step.wasm` and its hash never change.
 //!
-//! Known gap: bulk memory operators cost one unit whatever their length. They
-//! are bounded by linear memory size, but a guest can still make each unit
-//! expensive.
+//! Bulk memory and table operators also pay for their length, read from the
+//! operand stack just before they run.
 use std::convert::Infallible;
 use wasm_encoder::reencode::{Error, Reencode};
 use wasm_encoder::{
@@ -22,9 +21,28 @@ use wasmparser::{FunctionBody, Operator as O, Parser, Payload, TypeRef};
 /// run, so a guest that exports the same name is refused here.
 pub const FUEL_EXPORT: &str = "__coglet_fuel";
 
+/// Bytes, or table elements, that one unit of fuel moves in a bulk operator.
+const BULK_SHIFT: i64 = 4;
+
 struct Meter {
     fuel: u32,
     has_globals: bool,
+    /// Parameter counts of the module's own functions still to be rewritten.
+    params: std::vec::IntoIter<u32>,
+}
+
+/// Operators whose top operand is the number of bytes or elements to touch.
+fn is_bulk(op: &O<'_>) -> bool {
+    matches!(
+        op,
+        O::MemoryFill { .. }
+            | O::MemoryCopy { .. }
+            | O::MemoryInit { .. }
+            | O::TableFill { .. }
+            | O::TableCopy { .. }
+            | O::TableInit { .. }
+            | O::TableGrow { .. }
+    )
 }
 
 /// Operators after which control may arrive from, or go to, somewhere else.
@@ -48,6 +66,23 @@ fn ends_run(op: &O<'_>) -> bool {
 fn charge(f: &mut Function, fuel: u32, cost: i64) {
     f.instruction(&I::GlobalGet(fuel));
     f.instruction(&I::I64Const(cost));
+    settle(f, fuel);
+}
+
+/// Charge for the length on top of the stack, and leave it there.
+fn charge_bulk(f: &mut Function, fuel: u32, length: u32) {
+    f.instruction(&I::LocalSet(length));
+    f.instruction(&I::GlobalGet(fuel));
+    f.instruction(&I::LocalGet(length));
+    f.instruction(&I::I64ExtendI32U);
+    f.instruction(&I::I64Const(BULK_SHIFT));
+    f.instruction(&I::I64ShrU);
+    settle(f, fuel);
+    f.instruction(&I::LocalGet(length));
+}
+
+/// Subtract the cost on the stack from the fuel below it, and trap if spent.
+fn settle(f: &mut Function, fuel: u32) {
     f.instruction(&I::I64Sub);
     f.instruction(&I::GlobalSet(fuel));
     f.instruction(&I::GlobalGet(fuel));
@@ -123,16 +158,27 @@ impl Reencode for Meter {
             let (count, ty) = local?;
             locals.push((count, self.val_type(ty)?));
         }
+        let params = self.params.next().unwrap_or(0);
+        let length = params + locals.iter().map(|(count, _)| count).sum::<u32>();
+        locals.push((1, ValType::I32));
         let mut f = Function::new(locals);
         let mut run = Vec::new();
         for op in body.get_operators_reader()? {
             let op = op?;
-            let last = ends_run(&op);
+            let bulk = is_bulk(&op);
+            let last = bulk || ends_run(&op);
             run.push(self.instruction(op)?);
             if last {
                 charge(&mut f, self.fuel, run.len() as i64);
-                run.drain(..).for_each(|i| {
-                    f.instruction(&i);
+                let end = run.pop();
+                for instruction in run.drain(..) {
+                    f.instruction(&instruction);
+                }
+                if bulk {
+                    charge_bulk(&mut f, self.fuel, length);
+                }
+                end.iter().for_each(|i| {
+                    f.instruction(i);
                 });
             }
         }
@@ -147,8 +193,22 @@ impl Reencode for Meter {
 pub fn meter(wasm: &[u8]) -> Result<Vec<u8>, String> {
     let mut globals = 0;
     let mut has_globals = false;
+    let mut types = Vec::new();
+    let mut params = Vec::new();
+    let text = |e: wasmparser::BinaryReaderError| e.to_string();
     for payload in Parser::new(0).parse_all(wasm) {
         match payload.map_err(|e| e.to_string())? {
+            Payload::TypeSection(section) => {
+                for ty in section.into_iter_err_on_gc_types() {
+                    types.push(ty.map_err(text)?.params().len() as u32);
+                }
+            }
+            Payload::FunctionSection(section) => {
+                for ty in section {
+                    let ty = ty.map_err(text)? as usize;
+                    params.push(*types.get(ty).ok_or("unknown function type")?);
+                }
+            }
             Payload::ImportSection(imports) => {
                 for import in imports.into_imports() {
                     if matches!(import.map_err(|e| e.to_string())?.ty, TypeRef::Global(_)) {
@@ -174,6 +234,7 @@ pub fn meter(wasm: &[u8]) -> Result<Vec<u8>, String> {
     Meter {
         fuel: globals,
         has_globals,
+        params: params.into_iter(),
     }
     .parse_core_module(&mut module, Parser::new(0), wasm)
     .map_err(|e| e.to_string())?;

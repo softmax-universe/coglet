@@ -61,3 +61,21 @@ fn existing_globals_keep_their_indices_and_the_fuel_name_is_reserved() {
         format!(r#"(module (global i32 (i32.const 0)) (export "{FUEL_EXPORT}" (global 0)))"#);
     assert!(meter(&wat::parse_str(clash).unwrap()).is_err());
 }
+
+#[test]
+fn bulk_operators_pay_for_their_length_and_still_work() {
+    let wat = r#"(module (memory 2)
+        (func (export "f") (param $n i32) (result i32) (local $unused i64)
+            (memory.fill (i32.const 0) (i32.const 7) (local.get $n))
+            (memory.copy (i32.const 65536) (i32.const 0) (local.get $n))
+            (i32.load8_u (i32.const 65539))))"#;
+    let cost = |n| {
+        let (result, left) = run(wat, 1_000_000, n);
+        assert_eq!(result, Ok(7));
+        1_000_000 - left
+    };
+    assert_eq!(cost(65536) - cost(16), 2 * (65536 - 16) / 16);
+    let (result, left) = run(wat, 5000, 65536);
+    assert!(result.unwrap_err().contains("unreachable"));
+    assert!(left < 0);
+}

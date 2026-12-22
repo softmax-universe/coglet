@@ -12,7 +12,12 @@
   pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .8rem; border-top: 1px solid; padding-top: 1rem; }
 </style>
 <h1>Coglet runtime in a tab</h1>
-<p>Launch sends a coglet from the server to every open tab. Click then sends it
+<form id="account">
+  <label>Name <input name="user" required value="alice"></label>
+  <button>Sign in</button>
+  <button type="button" id="sign-out">Sign out</button>
+</form>
+<p>Launch sends a coglet from the server to each of your open tabs. Click then sends it
 events. Reload and launch again: the count continues, because the coglet's
 journal is stored in this browser.</p>
 <p>
@@ -23,7 +28,7 @@ journal is stored in this browser.</p>
 <pre id="status"></pre>
 <script type="module" src="/js/coglet-runtime.js"></script>
 <script type="module">
-  import { watch } from "/js/coglet-runtime.js";
+  import { signOut, watch } from "/js/coglet-runtime.js";
   const status = document.getElementById("status");
   watch(({ event, step, error, coglet }) => {
     const detail = step ? `step ${step.step} ${step.status}, state ${step.output_hash.slice(0, 16)}, fuel ${step.usage.compute}` : error ?? "";
@@ -31,4 +36,11 @@ journal is stored in this browser.</p>
   });
   document.getElementById("launch").onclick = () =>
     fetch("/launch", { method: "POST", body: JSON.stringify({ coglet: "page-counter" }) });
+  document.getElementById("account").onsubmit = async (event) => {
+    event.preventDefault();
+    const user = event.target.elements.user.value;
+    await fetch("/sign-in", { method: "POST", body: JSON.stringify({ user }) });
+    location.reload();
+  };
+  document.getElementById("sign-out").onclick = signOut;
 </script>

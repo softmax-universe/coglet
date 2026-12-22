@@ -1,5 +1,5 @@
-;; Hostile guest: spends little fuel and much time, because one memory.fill
-;; costs one unit whatever its length. The page's watchdog has to end it.
+;; Hostile guest: few instructions, much work. Each fill must cost fuel by its
+;; length, or this would run far past any time limit.
 (module
   (memory (export "memory") 1 1)
   (func (export "abi_alloc") (param i32) (result i32) i32.const 1024)

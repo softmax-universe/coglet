@@ -117,7 +117,7 @@ impl ManageStream<'_> {
                         credit = amount;
                         break;
                     }
-                    _ = tokio::time::sleep_until(deadline.min(Instant::now() + Duration::from_millis(10))) => {}
+                    _ = crate::time::sleep_until(deadline.min(Instant::now() + Duration::from_millis(10))) => {}
                 }
             }
         }

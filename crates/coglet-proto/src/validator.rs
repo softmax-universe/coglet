@@ -496,11 +496,14 @@ impl Disk {
     }
 }
 fn run(directory: &Path, job: &Job) -> Result<Vec<u8>> {
-    let stat = nix::sys::statvfs::statvfs(directory).map_err(io::Error::other)?;
-    if stat.block_size() > 4096 || stat.fragment_size() > 4096 {
-        return Err(ValidationError::Unavailable(
-            "filesystem allocation unit exceeds disk ledger".into(),
-        ));
+    #[cfg(unix)]
+    {
+        let stat = nix::sys::statvfs::statvfs(directory).map_err(io::Error::other)?;
+        if stat.block_size() > 4096 || stat.fragment_size() > 4096 {
+            return Err(ValidationError::Unavailable(
+                "filesystem allocation unit exceeds disk ledger".into(),
+            ));
+        }
     }
     let bundle = directory.join("bundle");
     let size = fs::metadata(&bundle)?.len();
