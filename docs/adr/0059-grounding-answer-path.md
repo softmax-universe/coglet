@@ -220,8 +220,18 @@ On either path:
   originate an answer.
 - An answer fills one slot. It grants no capability and does not approve an
   effect; existing execution and disclosure grants still apply.
-- The value is recorded in the App's journal like any event. Do not use this path
-  for credentials or other secrets.
+- The value is recorded in the App's journal like any event, **and Face stores and
+  republishes it**. The resolving report carries `answer`, so it is part of Face's
+  input. When Face accepts it, Face keeps it in projection state and writes it to
+  `face.deck.grounding` and `/data/face-projection.json`
+  ([projection.rs:186-195](../../coglets/face/src/projection.rs)). Everyone who can
+  see a surface that receives `face.deck` may see it, including people other than
+  the one who answered. The second report without `answer` replaces the latest
+  snapshot but retracts no earlier emit or record. Do not use this path for
+  credentials or other secrets, or for a value that not every viewer of the deck
+  may see, as in a shared room. Face cannot resolve a pending slot without
+  `answer`, so keeping the value private needs a Face change, which this proposal
+  does not include.
 
 ## Alternatives
 
