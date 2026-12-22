@@ -105,6 +105,8 @@ struct Owner {
     config: Config,
     session: Option<SurfaceSession>,
     beaten: Instant,
+    /// [`GRANT_US`], except where a test needs a grant to expire.
+    grant_us: u64,
 }
 
 impl Owner {
