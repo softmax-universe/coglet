@@ -133,15 +133,18 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
   6. When Chromium holds a file it considers dangerous, `needs_person` is true.
      The adapter never accepts the danger for the person, and never opens a file.
   7. A file that a page offers, or that `browser.open` reaches, also needs a card.
-     The extension refuses any download from an address a task tab navigated to or
-     a site it has shown, and a batch click on a link marked `download`. Chromium
-     holds each file until the extension decides. A click approved through
-     `browser.commit` may produce one file for 10 seconds, unless a later
-     unapproved step runs in that tab.
-  8. Chromium does not report which tab started a download, so rule 7 also refuses
-     the person's own downloads from a site while a task controls a tab that has
-     shown it. It cannot recognise a page that hides its referrer and saves from a
-     site no task tab has shown, without navigating to it.
+     The extension refuses a download from an address that a task tab, or a tab its
+     page opened, asked for, or from a site it has shown. It also refuses a batch
+     click on a link marked `download`. A click approved through `browser.commit`
+     may produce one file for 30 seconds, unless a later unapproved step other than
+     `wait_for` runs in that tab. The next batch in that tab stops with `error` when
+     a file was refused.
+  8. Chromium does not report which tab started a download, so rule 7 can also
+     refuse the person's own download from a site a task tab has shown, during the
+     task and for a minute after. A download their own tab navigated to is kept.
+     Rule 7 does not recognise a page that hides its referrer and saves from a site
+     no task tab has shown without navigating to it, or a file that starts more than
+     a minute after the tab was released or while the extension restarts.
 - **Task tab groups:** Every agent-opened tab (`browser.open`) MUST be placed
   into a named Chromium tab group scoped to the coglet's task beside the user's
   active tab so the user can observe all agent work live. When a task ends, the
