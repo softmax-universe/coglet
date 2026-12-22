@@ -436,16 +436,25 @@ impl SkillsEngine {
             }
             NodeCommand::Help(_) => {
                 let (help, delta) = if let Some(sp) = self.leaf_of(store, &node)? {
-                    let (read, delta) = self.read_with_options(store, &sp.full(), true)?;
-                    let (r, stats) = (read.record, read.stats);
-                    let health = stats.as_ref().map_or(
-                        match r.status {
-                            SkillStatus::Degraded => HealthStatus::Degraded,
-                            SkillStatus::Stale => HealthStatus::Stale,
-                            _ => HealthStatus::Healthy,
-                        },
-                        |s| s.health,
-                    );
+                    // Describe the record `#!` would act on, including a quarantined one.
+                    let (r, blocked) = self.run_target(store, &sp.full())?;
+                    let stats = self.current_stats(store, &r)?;
+                    let health = if blocked {
+                        HealthStatus::Quarantined
+                    } else {
+                        stats.as_ref().map_or(
+                            match r.status {
+                                SkillStatus::Degraded => HealthStatus::Degraded,
+                                SkillStatus::Stale => HealthStatus::Stale,
+                                _ => HealthStatus::Healthy,
+                            },
+                            |s| s.health,
+                        )
+                    };
+                    let delta = QueryTelemetryDelta {
+                        reads: vec![r.canonical_path.clone()],
+                        ..Default::default()
+                    };
                     let help = NodeHelp::Leaf {
                         node: node.to_string(),
                         description: r.description,
