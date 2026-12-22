@@ -280,6 +280,29 @@ fn default_connector_refuses_non_public_targets_even_if_allowlisted() {
     assert!(l.accept().is_err(), "listener was dialed");
 }
 
+/// The post-dial record is extra diagnostics: losing it must not replace the
+/// dial's own error. (A sink that blocks is not covered; `record` is synchronous.)
+#[test]
+fn post_dial_audit_failure_still_returns_the_dial_error() {
+    struct Failing(RejectKind);
+    impl Connector for Failing {
+        type Stream = ();
+        fn dial(&self, _: &str, _: u16) -> Result<(), Rejection> {
+            Err(Rejection {
+                kind: self.0,
+                detail: "injected".into(),
+            })
+        }
+    }
+
+    for kind in [RejectKind::DialFailed, RejectKind::NonPublicAddress] {
+        // Accepts the allow decision, then raises on the post-dial record.
+        let g = EgressGuard::new(policy(), FailAfter(Mutex::new(1)), Failing(kind));
+        let e = g.connect("w", "registry.example.com", 443).unwrap_err();
+        assert_eq!((e.kind, e.detail.as_str()), (kind, "injected"));
+    }
+}
+
 #[test]
 fn dial_failure_is_audited_as_dial_failed_not_a_policy_rejection() {
     let l = TcpListener::bind("127.0.0.1:0").unwrap();
