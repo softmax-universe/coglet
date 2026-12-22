@@ -74,7 +74,10 @@ class CiBudgetTests(unittest.TestCase):
             with self.subTest(workflow=wf_name, job=job_name):
                 self.assertIn("runs-on: ubuntu-24.04", job)
                 self.assertIn("CI_JOB_START_EPOCH", job)
-                self.assertRegex(job, rf"check_ci_budget\.py --job {job_name} --budget 55\n")
+                # The check is the last step and runs whenever the job succeeds.
+                last = re.split(r"^      - ", job, flags=re.M)[-1]
+                self.assertRegex(last, rf"check_ci_budget\.py --job {job_name} --budget 55\n")
+                self.assertNotRegex(last, r"(?m)^\s*if:")
                 self.assertNotIn("continue-on-error", job)
                 timeout = re.search(r"^    timeout-minutes:\s*(\d+)\s*$", job, re.M)
                 self.assertIsNotNone(timeout, f"missing timeout-minutes in {wf_name}:{job_name}")

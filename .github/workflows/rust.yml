@@ -64,13 +64,14 @@ jobs:
         run: |
           set -euo pipefail
           cargo metadata --locked --no-deps --format-version 1 > /dev/null
-          cargo fmt --all -- --check &
+          # The wire types take longest, so everything else yields the CPU to them.
+          nice cargo fmt --all -- --check &
           p1=$!
           CARGO_TARGET_DIR=target-types scripts/ci/cargo-test --locked -p coglet-types --lib &
           p2=$!
           (
-            scripts/ci/cargo-test --locked -p coglet-fs --test filesystem
-            scripts/ci/cargo-test --locked -p coglet-actors
+            nice scripts/ci/cargo-test --locked -p coglet-fs --test filesystem
+            nice scripts/ci/cargo-test --locked -p coglet-actors
           ) &
           p3=$!
           wait "$p1"
