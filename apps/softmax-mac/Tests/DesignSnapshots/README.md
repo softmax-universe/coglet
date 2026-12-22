@@ -24,3 +24,8 @@ conflict resolution onto main, the 56 menu references were retained from PR
 superseded SwiftUI menu renders. The strict comparator and accessibility gates
 are unchanged; subsequent CI must compare a fresh native capture against all
 368 reviewed references.
+
+The four `app-icons` references come from Actions run
+[51155329939](https://github.com/softmax-universe/coglet/actions/runs/51155329939),
+source commit `296c440d33738e2cab5b22987fdacbbfff2f7d94`. That run matched all 129
+other references.
