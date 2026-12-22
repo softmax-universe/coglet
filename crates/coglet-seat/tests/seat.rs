@@ -266,6 +266,8 @@ fn code_that_is_slow_to_compile_is_refused() {
     };
     let loops = "(loop ".repeat(51) + &")".repeat(51);
     assert!(refused(format!("(func {loops})")).contains("loops"));
+    let values = "i32 ".repeat(20);
+    assert!(refused(format!("(type (func (param {values}) (result {values})))")).contains("type"));
     let locals = "i32 ".repeat(5_000);
     let long = "nop ".repeat(6_000);
     assert!(refused(format!("(func (local {locals}) {long})")).contains("too long"));

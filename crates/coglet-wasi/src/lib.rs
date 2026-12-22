@@ -24,8 +24,9 @@ const NAMETOOLONG: u32 = 37;
 /// change copies, and for each iovec or directory entry it visits.
 const BYTE_COMPUTE: u64 = 8;
 const ITEM_COMPUTE: u64 = 1_000;
-/// The longest path of a metered guest.
+/// The longest path of a metered guest, in bytes and in parts.
 const MAX_PATH: u32 = 1024;
+const MAX_PATH_PARTS: usize = 16;
 
 #[derive(Clone)]
 enum Fd {
@@ -724,6 +725,9 @@ impl Wasi {
             return Ok(Err(NAMETOOLONG));
         }
         let raw = memory.read(ptr, len)?;
+        if self.metered && raw.split(|b| *b == b'/').count() > MAX_PATH_PARTS {
+            return Ok(Err(NAMETOOLONG));
+        }
         let Ok(relative) = std::str::from_utf8(&raw) else {
             return Ok(Err(NOTCAPABLE));
         };

@@ -35,8 +35,12 @@ WAMR instructions.
 
 Compiling cannot be interrupted, so `Package::load` refuses code that would take
 long: more than about 150 million units, counted from the size and locals of its
-functions, or loops nested more than 50 deep. The worst modules found under those
-limits took 5 seconds and 1 GB. Load packages before the game starts.
+functions, loops nested more than 50 deep, or function types of more than 32
+parameters or more than one result. The worst modules found under those limits
+took 7 seconds and 1 GB, but this is an estimate and not a bound. Load packages
+before the game starts. If they come from strangers, first load each one in a
+separate process with its own time and memory limits, and refuse those that
+fail.
 
 A step that traps or exceeds a limit changes nothing, and the seat continues with
 the next step.

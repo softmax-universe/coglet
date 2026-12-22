@@ -42,10 +42,11 @@ const REASON_CHARS: usize = 1_000;
 const MAX_CODE_BYTES: u32 = 4 << 20;
 
 /// The largest result of `check_compile_cost`. The worst modules found under it take
-/// about 5 seconds and 1 GB to compile. `coglets/echo` costs about 110 million, and
+/// about 7 seconds and 1 GB to compile. `coglets/echo` costs about 110 million, and
 /// the same guest written with `#[coglet(raw)]` a tenth of that.
 const MAX_COMPILE_COST: u64 = 150_000_000;
 const MAX_LOOP_DEPTH: usize = 50;
+const MAX_PARAMS: usize = 32;
 
 const STAGED: u32 = 0;
 const INVALID: u32 = 1;
@@ -450,19 +451,44 @@ impl Host for SeatHost<'_> {
 
 /// Refuse code that would take the compiler very long or a lot of memory, because
 /// it cannot be interrupted. Its cost was measured to grow with the size of the code,
-/// more so in functions that are large or have many locals or deeply nested loops.
+/// more so in functions that are large or have many locals or deeply nested loops,
+/// and with the length of signatures. This is an estimate: a host that takes packages
+/// from strangers should first load each one in a process with limits of its own.
 fn check_compile_cost(wasm: &[u8]) -> Result<(), String> {
     use wasmparser::{Operator, Parser, Payload};
     let invalid = |e| format!("step.wasm: {e}");
     let mut cost = 0u64;
+    let mut params = Vec::new();
+    // The parameters of each function that has a body, in order.
+    let mut functions = Vec::new().into_iter();
     for payload in Parser::new(0).parse_all(wasm) {
-        let Payload::CodeSectionEntry(body) = payload.map_err(invalid)? else {
-            continue;
+        let body = match payload.map_err(invalid)? {
+            Payload::TypeSection(section) => {
+                for ty in section.into_iter_err_on_gc_types() {
+                    let ty = ty.map_err(invalid)?;
+                    if ty.params().len() > MAX_PARAMS || ty.results().len() > 1 {
+                        return Err(format!(
+                            "step.wasm has a function type of more than {MAX_PARAMS} \
+                             parameters or more than one result"
+                        ));
+                    }
+                    params.push(ty.params().len() as u64);
+                }
+                continue;
+            }
+            Payload::FunctionSection(section) => {
+                let types: Result<Vec<_>, _> = section.into_iter().collect();
+                functions = types.map_err(invalid)?.into_iter();
+                continue;
+            }
+            Payload::CodeSectionEntry(body) => body,
+            _ => continue,
         };
         let size = body.range().len() as u64;
-        let mut locals = 0;
+        let ty = functions.next().and_then(|ty| params.get(ty as usize));
+        let mut locals = ty.copied().unwrap_or_default();
         for group in body.get_locals_reader().map_err(invalid)? {
-            locals += u64::from(group.map_err(invalid)?.0);
+            locals = locals.saturating_add(group.map_err(invalid)?.0.into());
         }
         // Whether each open block is a loop, and how many are.
         let (mut blocks, mut loops) = (Vec::new(), 0);
@@ -482,8 +508,9 @@ fn check_compile_cost(wasm: &[u8]) -> Result<(), String> {
                 ));
             }
         }
-        let per_byte = 25 + 6 * (locals + size / 512);
-        cost = cost.saturating_add(2_000 + size.saturating_mul(per_byte));
+        let per_byte = locals.saturating_add(size / 512).saturating_mul(6);
+        let body = size.saturating_mul(per_byte.saturating_add(25));
+        cost = cost.saturating_add(body).saturating_add(5_000);
     }
     if cost > MAX_COMPILE_COST {
         return Err(format!(

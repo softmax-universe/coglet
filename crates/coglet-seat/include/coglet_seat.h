@@ -31,8 +31,9 @@ enum {
  * manifest.json of the package, `config` the game's limits as JSON (`Config` in
  * src/lib.rs). Seats with equal package and config share the compiled code.
  * Returns NULL and writes a NUL-terminated reason to `error` when the package is
- * refused. A hostile package can take about 5 seconds and 1 GB to compile, so load
- * every package before the game starts. */
+ * refused. A hostile package can take 7 seconds and 1 GB to compile, or more, since
+ * the check for slow code is an estimate. Load every package before the game starts,
+ * and first in a separate process with limits if it comes from a stranger. */
 CogletSeat *coglet_seat_open(const uint8_t *wasm, size_t wasm_len,
                              const uint8_t *manifest, size_t manifest_len,
                              const uint8_t *config, size_t config_len, uint64_t seed,
