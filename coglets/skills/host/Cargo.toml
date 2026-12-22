@@ -1,0 +1,21 @@
+[package]
+name = "coglet-skills-host"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+workspace = "../../.."
+
+# Native host for the Active Self-Managing Skills Coglet (Phase 1b): a CAOS/Git working-tree store,
+# zero-inbox-growth read-only snapshot views and the Factory admission bridge. Never a guest crate.
+[dependencies]
+coglet-skills = { path = "../../../sdk/skills" }
+coglet-fs = { path = "../../../crates/coglet-fs" }
+coglet-runtime = { path = "../../../crates/coglet-runtime", default-features = false }
+coglet-actors = { path = "../../../crates/coglet-actors" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+hex = "0.4"
+
+[dev-dependencies]
+tempfile = "3"

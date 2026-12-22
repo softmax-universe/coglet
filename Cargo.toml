@@ -30,6 +30,7 @@ members = [
     "coglets/memory/runner",
     "coglets/factory",
     "coglets/factory/host",
+    "coglets/skills/host",
     "apps/softmax-mac/HubTransport",
     "sim/native",
     "conformance/iroh-driver",

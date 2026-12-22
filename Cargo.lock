@@ -923,6 +923,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "coglet-skills-host"
+version = "0.1.0"
+dependencies = [
+ "coglet-actors",
+ "coglet-fs",
+ "coglet-runtime",
+ "coglet-skills",
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+]
+
+[[package]]
 name = "coglet-surface-rust"
 version = "0.1.0"
 dependencies = [
