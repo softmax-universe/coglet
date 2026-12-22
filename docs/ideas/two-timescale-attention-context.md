@@ -86,16 +86,18 @@ The report's main finding: low-level control is no longer the bottleneck;
 ## Shipped so far
 
 - `sdk/surface-rust/src/attention_context.rs` with `recent_tokens`/`notes_max` budgets; `sdk/surface-rust/tests/attention_context.rs` covers bounded prompts over a 2-hour session, a note emptying the recent window, evicted notes reaching memory before drop and frozen-trace replay of exact contexts.
-- Still open: the scripted voice timeline reporting p99 fast-step latency while a note is being written (only late-note event preservation is tested).
+- `coglets/fast-loop/src/attention.rs` runs the same state as an opt-in guest integration driven by `attention.command` inputs, and drops an evicted note only after a successful `memory.write` outcome. `coglets/fast-loop/tests/attention_context.rs` covers that and a replay of a 2-hour recorded session.
+- `local_voice_dispatch_while_note_is_in_flight` in the same file reports p99 for 1,000 local guest inbox dispatches with a note outstanding and asserts it is under 200 ms. It times native test-host code only: no compiled Wasm, provider, model or real voice.
+- Still open: a model-driven router that builds its step prompt from this state, and fast-step p99 for that router on a voice timeline while a note is being written.
 
 ## Acceptance Criteria
 
 - [ ] A model-driven router step's prompt is built only from system prompt,
       presence, notes and the recent window; a test checks its size stays bounded
       over a 2-hour scripted session.
-- [ ] Writing a note empties the recent window; notes past `notes_max` are
+- [x] Writing a note empties the recent window; notes past `notes_max` are
       written to memory before they are dropped.
-- [ ] Replay of a frozen trace reproduces each step's context exactly (notes are
+- [x] Replay of a frozen trace reproduces each step's context exactly (notes are
       recorded outputs, not hidden state).
 - [ ] Fast steps keep their latency budget while a note is being written
       (scripted voice timeline, p99 reported).
