@@ -364,6 +364,29 @@ public actor BrowserBridgeAdapter {
         return try await perform(operation, args: args, cogletID: cogletID, taskLabel: taskLabel, taskID: taskID, authorized: authorized)
     }
 
+    /// Host-only: brings a tab that is already open into the task and returns its page. Either
+    /// the tab in front, or with `earlierTasks`, one that those finished tasks left open.
+    /// `openedOnly` leaves out the person's own tabs among those.
+    func join(earlierTasks: [String]? = nil, tabID: BrowserJSON? = nil, openedOnly: Bool = false,
+              cogletID: String, taskLabel: String?, taskID: String,
+              unlessStoppedSince generation: UInt64, authorized: @escaping @Sendable () -> Bool) async throws -> BrowserJSON {
+        guard generation == killGeneration, authorized(), !Task.isCancelled else { throw BrowserBridgeError.cancelled }
+        guard !commitInFlight else { throw BrowserBridgeError.conflict("native confirmation is pending") }
+        guard activeTasks[taskID] == cogletID else { throw BrowserBridgeError.unavailable("no browser task is active") }
+        let snapshot = policy()
+        var args: [String: BrowserJSON] = [:]
+        if let earlierTasks { args["tasks"] = .array(earlierTasks.map { .string($0) }) }
+        if let tabID { args["tab_id"] = tabID }
+        if earlierTasks != nil, openedOnly { args["opened_only"] = .bool(true) }
+        let result = try await request(earlierTasks == nil ? "task.join_active" : "task.join_earlier", args: .object(args),
+                                       context: context(cogletID, taskLabel, snapshot, taskID: taskID), dispatchPolicy: snapshot)
+        // An extension from before this feature joins the tab but returns no page.
+        guard result["tab_id"] != nil, let url = result["url"]?.stringValue else { throw BrowserBridgeError.unsupported(Self.cannotJoin) }
+        try checkNavigable(url: url, snapshot)
+        return try sanitize("browser.snapshot", result)
+    }
+    static let cannotJoin = "the extension cannot join an open tab"
+
     private func commit(_ args: BrowserJSON, cogletID: String, taskLabel: String?, snapshot: BrowserPolicySnapshot,
                         context: BrowserTaskContext, authorized: @escaping @Sendable () -> Bool) async throws -> BrowserJSON {
         guard !commitInFlight else { throw BrowserBridgeError.resourceExhausted("another confirmation is pending") }

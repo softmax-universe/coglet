@@ -191,7 +191,7 @@ test('createTree click forwards multi-select flag for shift/meta/ctrl only', asy
   tree.render(model);
   const rows = tree.element.find('button');
   assert.deepEqual(rows.map(b => b.dataset.nodeId), ['r', 'c', 'e']);
-  assert.equal(rows[2].textContent, '<img onerror=x> · ext', 'labels rendered as text');
+  assert.equal(rows[2].textContent, '<img onerror=x> · ext · unknown', 'labels rendered as text');
   await rows[0].click();
   await rows[0].click({ shiftKey: true });
   await rows[1].click({ metaKey: true });
