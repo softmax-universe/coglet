@@ -271,5 +271,6 @@ hands the reports to Face itself) or a remote App.
 
 ## Approval
 
-Pending. Needed from the reviewer: accept option A with its co-located limit, or
-choose option B, or require remote Apps in the first version.
+Pending. Needed from the reviewer: accept option A with its co-located limit and
+with Face republishing the answer value on `face.deck`, or choose option B, or
+require remote Apps in the first version.
