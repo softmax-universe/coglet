@@ -16,11 +16,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::engine::{
     EngineError, Meta, Outcome, OutcomeResult, QueryTelemetryDelta, ReadReply, ResolvedDeps,
-    SearchHit, SearchRequest, SkillsEngine, Summary, Telemetry, load_meta, load_telemetry,
-    save_meta, save_telemetry,
+    SearchHit, SearchRequest, SkillsEngine, Summary, Telemetry, UriReply, load_meta,
+    load_telemetry, save_meta, save_telemetry,
 };
 use crate::model::{HealthStatus, SkillRecord};
 use crate::store::{SkillStore, StepContextStore};
+use crate::uri::CallerScope;
 
 /// Maintenance cadence and consolidation thresholds. Immutable, `Clone + Send + 'static`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -71,6 +72,14 @@ impl StepMeta {
 pub enum SkillsIn {
     Summary,
     Search(SearchRequest),
+    /// `<node_path>#<command>[<query>]`; `hop` counts the delegations that led here.
+    Uri {
+        raw: String,
+        #[serde(default)]
+        scope: Option<CallerScope>,
+        #[serde(default)]
+        hop: u8,
+    },
     Read {
         path: String,
     },
@@ -132,6 +141,7 @@ pub struct TreeChange {
 pub enum SkillsOut {
     Summary(Summary),
     SearchResult(Vec<SearchHit>),
+    UriResult(Box<UriReply>),
     Read(Box<ReadReply>),
     Deps(ResolvedDeps),
     Put {
@@ -309,6 +319,15 @@ impl SkillsCoglet {
                 }
                 Err(e) => fx.outputs.push(rejected(e)),
             },
+            SkillsIn::Uri { raw, scope, hop } => {
+                match engine.dispatch_uri(store, raw, scope.as_ref(), *hop) {
+                    Ok((r, d)) => {
+                        tel.apply(&d);
+                        fx.outputs.push(SkillsOut::UriResult(Box::new(r)));
+                    }
+                    Err(e) => fx.outputs.push(rejected(e)),
+                }
+            }
             SkillsIn::Read { path } => match engine.read(store, path) {
                 Ok((r, d)) => {
                     tel.apply(&d);
