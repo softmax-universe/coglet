@@ -871,6 +871,44 @@ production DeviceHandler, real native WASI log bytes, original retries and runti
 historical-path denial. Those handler tests do not claim daemon death/restart or
 forced-cancellation scheduling; the retained daemon-tail target is separate.
 
+### Conversation ingress (ADR-0058, `local-3`)
+
+Only the installed Work host serves `local-3`, and only in a build with
+`installed-work-host,private-ownership-foundation`. The hub daemon's
+`operator.sock` refuses it. The protected host configuration takes one optional
+`conversation` object, which a trusted local admin writes:
+
+```json
+{"conversation":{"socket_dir":"/var/lib/coglet/conversation","uid":1000,
+"owner":"coglet:OWNER_64_HEX_ID","source":"surface:DEDICATED_64_HEX_ID",
+"actor":"PROVISIONED_ACTOR"}}
+```
+
+`uid` must equal the service UID and `socket_dir` must be an existing mode-0700
+directory that it owns. The socket is `conversation.sock`. No operation creates
+or changes the mapping, and without it there is no socket. `owner` is a dedicated
+installed coglet whose runtime target pins the Babybear messaging catalog.
+`source` must not be a device, a peer or a Work target source.
+
+`conversation.send` takes `kind` (`messaging.chat_message` or
+`messaging.chat_send`) and `payload`. An `applied` receipt means the event was
+recorded in the owner's WAL. It does not mean processed or delivered. Retrying
+the same operation ID returns that receipt without a second admission. A queued
+event that no step has attempted is discarded when the host stops or restarts,
+the source session disconnects, a newer grant epoch is installed for the source,
+or the grant expires. The grant lasts 365 days; restart the host before then. A
+restart does not re-send a discarded event: send it again under a new operation
+ID.
+
+Admission records the service UID as person `service-uid:UID` and peer
+`unix-peer-uid:UID`, and this host as node `device:ID`. None of these names a
+human or a paired device.
+
+`conversation.reply.get` takes `request_id` and returns at most 16
+`messaging.chat_receipt` payloads recorded from the mapped source, newest first.
+It returns no reply text. This host emits no `chat_receipt` and no production
+producer exists, so the list is empty until one is approved.
+
 New installations keep shared Authority tables in `kernel.db`. Any existing
 `authority.db` entry fails startup with an explicit offline-migration requirement,
 before creating replacement state; there is no automatic migration or deletion.

@@ -276,7 +276,7 @@ async fn send_is_recorded_once_kept_while_alive_and_discarded_on_shutdown() {
     assert_eq!(reply["receipt"]["state"], "applied", "{reply}");
     assert_eq!(reply["result"], Value::Null);
     assert_eq!(queued(&handler), 1);
-    assert_eq!(call(&config, send).await.unwrap(), reply);
+    assert_eq!(call(&config, send.clone()).await.unwrap(), reply);
     let changed = message(1, "conversation.send", chat_send("other"));
     let conflict = call(&config, changed).await.unwrap();
     assert_eq!(conflict["error"]["code"], "conflict", "{conflict}");
@@ -300,6 +300,14 @@ async fn send_is_recorded_once_kept_while_alive_and_discarded_on_shutdown() {
     assert_eq!(queued(&handler), 1);
     server.shutdown().await;
     assert_eq!(queued(&handler), 0);
+
+    // A restarted host returns the retained receipt and admits nothing again.
+    let server = Server::start(config.clone(), handler.clone(), store, &peers)
+        .await
+        .unwrap();
+    assert_eq!(call(&config, send).await.unwrap(), reply);
+    assert_eq!(queued(&handler), 0);
+    server.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -343,6 +351,9 @@ async fn other_uid_is_denied_and_a_wal_commit_reconciles_without_a_second_admiss
         let reply = owner.handle(peer(service_uid()), &request);
         assert_eq!(reply["receipt"]["state"], "applied", "{reply}");
         assert_eq!(queued(&handler), 1);
+        // A newer grant epoch for the source discards what was queued.
+        let _newer = owner.open().unwrap();
+        assert_eq!(queued(&handler), 0);
     })
     .await
     .unwrap();
