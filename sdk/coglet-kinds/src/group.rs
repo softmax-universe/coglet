@@ -233,6 +233,8 @@ impl<P: Policy> Group<P> {
                     self.look(state, name, cx);
                 }
             }
+            // The adapters belong to the members.
+            Input::Event { kind, .. } => cx.log(format!("ignored event {kind}")),
             Input::Undelivered {
                 to,
                 kind,

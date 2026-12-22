@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-22
 - Authors: Softmax Mac
-- Supersedes / superseded by: Supplements ADR-0049 (browser bridge)
+- Supersedes / superseded by: Supplements ADR-0049 (browser bridge). ADR-0061 adds tabs that are already open
 
 ## Context
 
@@ -66,8 +66,8 @@ person could connect Chrome and still have nothing that could use it.
   else. The app answers these calls only for the router it manages itself.
 - A request for a site that is not allowed is answered with how to allow it. Since
   ADR-0060 that is in Chrome, unless the person chose to list sites in Settings.
-- A follow-up turn cannot act in tabs from an earlier one, and no turn can act
-  in a tab the person opened.
+- A turn acts only in tabs it opened, unless it asks for one that is already open
+  (ADR-0061).
 - A turn that uses Chrome may make 32 tool calls. Other turns keep their earlier
   round and call limits. The time limit for every Computer turn is now five
   minutes, up from two, because the router can't know in advance which it is.

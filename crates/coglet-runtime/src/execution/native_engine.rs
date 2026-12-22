@@ -1,10 +1,10 @@
 //! Opt-in, qualified interpreter route. No ambient host I/O.
-use crate::wasi;
 use crate::{Engine, EngineReport, Result, StepHost, cbor, digest, validate};
 use coglet_engine::{
     Engine as SharedEngine, GuestMemory, Host, Instance, Limits, StepBudget, StepInput,
 };
 use coglet_engine_wamr::{EntryError, Wamr};
+use coglet_wasi::Wasi;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
@@ -125,15 +125,15 @@ impl NativeEngine {
 }
 struct TransactionHost<'a> {
     host: &'a mut StepHost,
-    wasi: wasi::Wasi,
+    wasi: Wasi,
 }
 impl TransactionHost<'_> {
     fn new(host: &mut StepHost) -> Result<TransactionHost<'_>> {
-        let wasi = wasi::Wasi::new(&host.files)?;
+        let wasi = host.files.begin_step()?;
         Ok(TransactionHost { host, wasi })
     }
     fn commit(self) -> Result<()> {
-        self.wasi.commit(&mut self.host.files)
+        self.host.files.commit_step(self.wasi)
     }
 }
 impl Host for TransactionHost<'_> {
@@ -162,8 +162,9 @@ impl Host for TransactionHost<'_> {
                 }
             })?;
             if name == "log" && result == 0 {
-                self.wasi
-                    .sync_events_log(&self.host.files)
+                self.host
+                    .files
+                    .sync_events_log(&mut self.wasi)
                     .map_err(coglet_engine::Error::Trap)?;
             }
             budget.check_deadline()?;

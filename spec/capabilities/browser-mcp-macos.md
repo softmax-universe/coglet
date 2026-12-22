@@ -245,7 +245,21 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
   4. It MUST NOT take the screen from another tab that the person was looking at.
 - **Acting on the user's current tab:** When a coglet acts on the user's
   already-open tab, the adapter joins that tab to the task group while working,
-  returns it on completion, and MUST NOT close it.
+  returns it on completion, and MUST NOT close it or load another address in it.
+  Joining is a host decision and no guest operation. The Mac app offers it only to its
+  own paired router ([ADR-0061](../../docs/adr/0061-chrome-tabs-that-are-already-open.md)):
+  1. It joins only the tab in front of the last focused window, on an allowed origin. A
+     refusal says nothing about the page.
+  2. It MUST be the first use of Chrome in the turn. After any page or browser data has
+     been read in the turn, the app refuses, so that a page cannot steer the router to it.
+     The person's own tab from an earlier turn is refused then too.
+  3. The same barriers apply as in any other task tab.
+- **Going on in a tab from an earlier turn:** The Mac app MAY join a tab that one of its
+  own last 8 browser tasks kept open or had joined. It names those tasks itself. The
+  extension MUST refuse a tab that has since been closed, moved to another window or
+  group, or taken to an origin that is not allowed, and the person's own tab once it is on
+  another origin. A tab that was kept stays open after the later turn too. Between turns
+  no task controls the tab and its network barrier is off.
 - **Origin policy & toolbar kill switch:** Only `http://` and `https://` origins can
   be allowed, never `chrome://`, `chrome-extension://`, `file://`, `javascript:` or
   `data:`. An "allowed" origin is one that passes these rules (ADR-0060):

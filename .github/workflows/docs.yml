@@ -83,6 +83,9 @@ jobs:
             python3 scripts/ci/check_file_loc.py --base "$LOC_BASE"
             python3 scripts/check_structure.py
             python3 -m unittest discover -s scripts/ci -p test_check_structure.py -v
+          ) &
+          p1=$!
+          (
             if [[ "$RUN_CI_TESTS" == true ]]; then
               python3 scripts/ci/test_ci_paths.py -v
               python3 scripts/ci/test_ci_inputs.py -v
@@ -91,6 +94,11 @@ jobs:
               python3 scripts/ci/test_python_quarantine.py -v
               python3 scripts/ci/test_rust_artifacts.py -v
               python3 scripts/ci/test_rust_parallel.py -v
+            fi
+          ) &
+          p6=$!
+          (
+            if [[ "$RUN_CI_TESTS" == true ]]; then
               python3 scripts/ci/test_recall_qualification.py -v
               python3 scripts/ci/test_native_workspace.py -v
               python3 scripts/ci/test_private_foundation.py -v
@@ -99,18 +107,21 @@ jobs:
               python3 apps/softmax-mac/Tests/test_mcp_packaging.py -v
             fi
           ) &
-          p1=$!
+          p7=$!
           (
             python3 -m unittest discover -s deploy/cogletd -p test_work_wait.py -v
             python3 -m unittest discover -s scripts -p test_check_checkout.py -v
             python3 -m unittest discover -s scripts -p test_check_architecture_spine.py -v
             python3 -m unittest discover -s scripts -p test_realtime_broker_bridge.py -v
             python3 scripts/check-assets.py
+          ) &
+          p2=$!
+          (
             if [[ "$RUN_CONSOLE_TESTS" != false ]]; then
               python3 -m unittest discover -s tools/console/tests -p 'test_*.py' -v
             fi
           ) &
-          p2=$!
+          p8=$!
           (
             python3 -B -m unittest -v tools.offline.tests.test_replay \
               tools.offline.tests.test_repopt_steering_eval
@@ -142,7 +153,7 @@ jobs:
             python3 examples/cogent-speaker-builder/check.py
           ) &
           p5=$!
-          for pid in "$p1" "$p2" "$p3" "$p4" "$p5"; do
+          for pid in "$p1" "$p2" "$p3" "$p4" "$p5" "$p6" "$p7" "$p8"; do
             wait "$pid"
           done
       - uses: lycheeverse/lychee-action@v2
@@ -150,4 +161,4 @@ jobs:
           args: --offline --include-fragments --no-progress './**/*.md'
           fail: true
       - name: Enforce <60s CI budget
-        run: python3 scripts/ci/check_ci_budget.py --job docs --budget 60
+        run: python3 scripts/ci/check_ci_budget.py --job docs --budget 55

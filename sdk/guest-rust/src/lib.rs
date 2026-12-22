@@ -3,6 +3,7 @@
 pub mod attention_context;
 pub mod belief_ledger;
 pub mod calibration_records;
+pub mod cbor;
 pub mod chat;
 #[cfg(feature = "database")]
 pub mod database;
@@ -188,23 +189,31 @@ pub mod __private {
     where
         F: FnOnce(&mut Context<'_, Imports>, &[Event]) -> Result<(), HostError>,
     {
-        let bytes = BUFFERS.with(|cell| {
-            let buffers = cell.borrow();
-            buffers.iter().find_map(|b| {
-                let base = b.as_ptr() as u32 as u64;
-                let offset = (ptr as u64).checked_sub(base)?;
-                let end = offset.checked_add(len as u64)?;
-                if end > b.len() as u64 {
-                    return None;
-                }
-                Some(b[offset as usize..end as usize].to_vec())
-            })
+        invoke_raw(ptr, len, step, time, seed, |ctx, bytes| {
+            function(ctx, &decode_events(bytes)?)
+        })
+    }
+    pub fn invoke_raw<F>(ptr: u32, len: u32, step: u64, time: u64, seed: u64, function: F) -> i32
+    where
+        F: FnOnce(&mut Context<'_, Imports>, &[u8]) -> Result<(), HostError>,
+    {
+        // Take the buffer out rather than copy it; the rest are dropped below.
+        let input = BUFFERS.with(|cell| {
+            let mut buffers = cell.borrow_mut();
+            let (index, offset, end) = buffers.iter().enumerate().find_map(|(index, b)| {
+                let offset = ptr.checked_sub(b.as_ptr() as u32)? as usize;
+                let end = offset.checked_add(len as usize)?;
+                (end <= b.len()).then_some((index, offset, end))
+            })?;
+            Some((buffers.swap_remove(index), offset, end))
         });
-        let result = bytes
+        let result = input
             .ok_or(HostError::InvalidArgument)
-            .and_then(|b| decode_events(&b))
-            .and_then(|events| {
-                function(&mut Context::new(&mut Imports, step, time, seed), &events)
+            .and_then(|(buffer, offset, end)| {
+                function(
+                    &mut Context::new(&mut Imports, step, time, seed),
+                    &buffer[offset..end],
+                )
             });
         BUFFERS.with(|buffers| buffers.borrow_mut().clear());
         if result.is_ok() { 0 } else { 1 }
@@ -251,7 +260,10 @@ impl<'a, H: Host> Context<'a, H> {
         value: &T,
     ) -> Result<(), HostError> {
         let bytes = coglet_types::encode_typed(rule, value).map_err(HostError::Encoding)?;
-        match self.host.call(op, &bytes) {
+        self.send_bytes(op, &bytes)
+    }
+    fn send_bytes(&mut self, op: Operation, bytes: &[u8]) -> Result<(), HostError> {
+        match self.host.call(op, bytes) {
             0 => Ok(()),
             1 => Err(HostError::InvalidArgument),
             2 => Err(HostError::PermissionDenied),
@@ -289,6 +301,27 @@ impl<'a, H: Host> Context<'a, H> {
     }
     pub fn emit(&mut self, action: &Action) -> Result<(), HostError> {
         self.send(Operation::Emit, "common::action", action)
+    }
+    /// Emit an action whose `args` map is already encoded, and return its fresh
+    /// id. Checks nothing itself: the host refuses a malformed action.
+    pub fn emit_raw(
+        &mut self,
+        coglet: &str,
+        capability: &str,
+        args: &[u8],
+        deadline: u64,
+        correlation_id: &str,
+    ) -> Result<String, HostError> {
+        let id = self.next_id()?;
+        let mut action = cbor::Writer::new();
+        action.map(6).text("id").text(&id);
+        action.text("args").raw(args);
+        action.text("coglet").text(coglet);
+        action.text("deadline").uint(deadline);
+        action.text("capability").text(capability);
+        action.text("correlation_id").text(correlation_id);
+        self.send_bytes(Operation::Emit, &action.into_bytes())?;
+        Ok(id)
     }
     pub fn llm(&mut self, request: &LlmRequest) -> Result<(), HostError> {
         if !matches!(request.capability.as_str(), "llm.complete" | "llm.chat") {

@@ -11,6 +11,8 @@ members = [
     "crates/coglet-engine-wasmtime",
     "crates/coglet-fs",
     "crates/coglet-runtime",
+    "crates/coglet-seat",
+    "crates/coglet-wasi",
     "crates/coglet-proto",
     "crates/coglet-hub",
     "crates/coglet-worker-control",
@@ -41,7 +43,8 @@ members = [
     "tools/visualizer/native",
 ]
 
-# Wasmtime is a dev cross-engine oracle; select it with -p or --workspace.
+# Wasmtime serves coglet-seat and is a dev cross-engine oracle; select either with
+# -p or --workspace.
 default-members = [
     "sdk/guest-rust/macros",
     "crates/coglet-actors",
@@ -51,6 +54,7 @@ default-members = [
     "crates/coglet-engine-wamr",
     "crates/coglet-fs",
     "crates/coglet-runtime",
+    "crates/coglet-wasi",
     "crates/coglet-proto",
     "crates/coglet-hub",
     "crates/coglet-worker-control",

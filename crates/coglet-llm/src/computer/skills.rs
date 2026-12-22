@@ -16,7 +16,7 @@ pub const READS: usize = 6;
 const INTRO: &str = r#"
 - Skills are tested ways to do common browser tasks. Before a task that one of them covers, or when a step fails, read it with read_skill, then follow it. Skills name the tools without chrome_, so act means chrome_act. There is no commit tool here: leave that step to the person, as above.
 - If a skill and a tool result's note disagree, follow the note. cancelled means all browsing is over for this turn; tab_lost means only that tab is.
-- You cannot continue in a tab in a later turn, not even a kept one. If a detail is missing, ask before you open anything. After the person signs in or answers, a new request has to open the page again, so give them its address and say what you will need.
+- This turn ends with your answer, so if a detail is missing, ask before you open anything. After you hand over, say what the person should ask you once they are done. That request can go on in the tab you kept, with chrome_continue_tab. Take nothing for done until you have looked.
 - In a turn that uses Chrome or a skill, keep the final answer under 3000 characters.
 Skills:"#;
 
