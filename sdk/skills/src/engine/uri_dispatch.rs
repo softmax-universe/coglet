@@ -232,16 +232,51 @@ impl SkillsEngine {
         let Some(sp) = node.skill_path() else {
             return Ok(None);
         };
-        // A two-segment canonical path may name either a skill or a subtree.
-        if !sp.is_local()
-            && sp.canonical_path().split('/').count() == 2
-            && store.get(&sp.record_file())?.is_none()
+        // A two-segment path may name either a skill or a subtree.
+        if sp.canonical_path().split('/').count() == 2
+            && (sp.is_local() || store.get(&sp.record_file())?.is_none())
             && store.get(&sp.as_local().record_file())?.is_none()
             && !load_redirects(store)?.0.contains_key(sp.canonical_path())
+            && (!sp.is_local()
+                || !self
+                    .visible_below(store, sp.canonical_path(), true)?
+                    .is_empty())
         {
             return Ok(None);
         }
         Ok(Some(sp))
+    }
+
+    /// Live entries strictly below `prefix` (empty: all), a `local/` override shadowing its base.
+    fn visible_below<S: ReadOnlySkillStore + ?Sized>(
+        &self,
+        store: &mut S,
+        prefix: &str,
+        local_only: bool,
+    ) -> Result<BTreeMap<String, CatalogEntry>, EngineError> {
+        let cats = match prefix.split('/').next() {
+            Some(c) if !c.is_empty() => vec![c.to_owned()],
+            _ => self.category_list(store)?,
+        };
+        let mut visible: BTreeMap<String, CatalogEntry> = BTreeMap::new();
+        for cat in cats {
+            for e in self.category_entries(store, &cat)? {
+                if !e.status.is_live()
+                    || (local_only && !e.path.starts_with("local/"))
+                    || e.canonical_path == prefix
+                    || !prefix_matches(prefix, &e.canonical_path)
+                {
+                    continue;
+                }
+                match visible.get(&e.canonical_path) {
+                    Some(prev) if prev.path.starts_with("local/") => {}
+                    _ => {
+                        visible.insert(e.canonical_path.clone(), e);
+                    }
+                }
+            }
+        }
+        Ok(visible)
     }
 
     /// Scoped Tier-1 search below `node`.
