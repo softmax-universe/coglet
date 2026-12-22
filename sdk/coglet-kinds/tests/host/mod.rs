@@ -70,7 +70,7 @@ fn catalog() -> TrustedExtensionCatalog {
 }
 
 /// Builds a guest once per test process and makes its float operators deterministic.
-fn build(package: &str) -> Vec<u8> {
+pub fn build(package: &str) -> Vec<u8> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let out = root.join("target/guests");
     let status = Command::new("cargo")
@@ -93,10 +93,6 @@ fn build(package: &str) -> Vec<u8> {
     let file = format!("wasm32-wasip1/release/{}.wasm", package.replace('-', "_"));
     let wasm = std::fs::read(out.join(file)).unwrap();
     coglet_engine::nancanon::canonicalize(&wasm).unwrap().0
-}
-pub fn group_wasm() -> &'static [u8] {
-    static WASM: OnceLock<Vec<u8>> = OnceLock::new();
-    WASM.get_or_init(|| build("coglet-group"))
 }
 pub fn worker_wasm() -> &'static [u8] {
     static WASM: OnceLock<Vec<u8>> = OnceLock::new();
@@ -283,14 +279,6 @@ impl Host {
         serde_json::from_slice::<Value>(&hex::decode(&files["/data/state.json"]).unwrap()).unwrap()
             ["state"]
             .take()
-    }
-    pub fn revision(&self, path: &str) -> &str {
-        &self
-            .slots
-            .values()
-            .find(|s| s.path == path)
-            .unwrap()
-            .revision
     }
 
     /// Queues a message; one to an unknown path is kept in `outside`.
