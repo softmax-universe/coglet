@@ -69,15 +69,22 @@ checks it again ([grounding.rs:117-136](../../coglets/face/src/grounding.rs)).
   it to each other directly
   ([hub protocol:653-655](../../spec/hub-protocol.md)), and no installed
   component was found that provides this route; only Face's own tests and fixtures
-  exercise it. A hosted App has a further step: `take_dispatches` rejects an
-  action that is not in the catalog
-  ([catalog contract:244-248](../../crates/coglet-runtime/trusted-extension-catalog.md)),
-  and a catalog cannot redefine the built-in `intent.report`
-  ([catalog contract:113-130](../../crates/coglet-runtime/trusted-extension-catalog.md)),
-  so the App emits a catalog action that the host converts into an `intent.report`
-  for Face's inbox (`deliver_event` refuses built-ins,
-  [catalog contract:222-228](../../crates/coglet-runtime/trusted-extension-catalog.md)).
-  Option B needs the same return route.
+  exercise it. A hosted App also needs the action it emits to be in its catalog,
+  or `take_dispatches` rejects it
+  ([catalog contract:244-248](../../crates/coglet-runtime/trusted-extension-catalog.md)).
+  `intent.report` is not a built-in operation
+  ([bindings.json](../../spec/capabilities/bindings.json)) and `intent` is not a
+  reserved namespace, so a product catalog may declare `intent.report` as an
+  action carrying Face's mission report. It cannot do so where the
+  [ADR-0051](0051-face-authorized-work-handoff.md)
+  [intent catalog](../../spec/catalogs/intent.catalog.v2.json) is also installed:
+  that declares `intent.report` as an event with the Work report shape, not
+  Face's, and a composed set rejects a duplicate operation name
+  ([trusted_catalog.rs:130-134](../../crates/coglet-runtime/src/trusted_catalog.rs)).
+  There the App must use another action name. With either name a host must still
+  turn the dispatched action into an `intent.report` event for Face from
+  `mission_source`, because an emitted action does not reach another coglet by
+  itself. Option B needs the same return route.
 
 ### Option B: surface to Face to App
 
