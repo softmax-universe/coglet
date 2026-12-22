@@ -130,6 +130,7 @@ import SoftmaxCore
                 try capture("conversation", NSSize(width: 320, height: 96), BabybearComposerView(model: model, dismiss: {}))
                 try capture("conversation-large", NSSize(width: 368, height: 128), BabybearComposerView(model: model, dismiss: {}).environment(\.softmaxTextScale, 1.6))
                 let host = FaceHost(shell: model)
+                host.healRouterForDesignSnapshot()
                 try capture("face-idle", NSSize(width: 120, height: 120), FacePanelView(host: host, hide: {}, resize: {}))
                 try capture("face-idle-large", NSSize(width: 120, height: 120), FacePanelView(host: host, hide: {}, resize: {}).environment(\.softmaxTextScale, 1.6))
                 for (name, state) in [("listening", FaceState.listening(level: 0.4)), ("thinking", .thinking), ("speaking", .speaking(level: 0.4))] {
