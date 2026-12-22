@@ -63,7 +63,7 @@ BINDINGS = {
         },
     },
     'browser': {
-        'entries': {'browser.control': [], 'browser.sensitive': [], 'browser.history': []},
+        'entries': {'browser.control': [], 'browser.sensitive': [], 'browser.history': [], 'browser.cookies': []},
         'operations': {
             'browser.tabs': ('browser.control', 'read', 'browser-empty', 'browser-tabs-result', []),
             'browser.open': ('browser.control', 'action', 'browser-open', 'browser-snapshot-result', []),
@@ -78,6 +78,7 @@ BINDINGS = {
             'browser.downloads': ('browser.control', 'action', 'browser-empty', 'browser-downloads-result', []),
             'browser.bookmarks': ('browser.control', 'action', 'browser-bookmarks-args', 'browser-bookmarks-result', []),
             'browser.history': ('browser.history', 'action', 'browser-history-args', 'browser-history-result', []),
+            'browser.cookies': ('browser.cookies', 'action', 'browser-cookies-args', 'browser-cookies-result', []),
             'browser.navigated': ('browser.control', 'event', 'browser-navigated', None, []),
             'browser.stopped': ('browser.control', 'event', 'browser-stopped', None, []),
         },
@@ -326,6 +327,15 @@ def fixtures(family, rules):
         over('browser-history-args', setp(['start_ms'], 1.5), 'history-start-float')
         over('browser-history-args', setp(['approved'], True), 'history-no-guest-approval')
         over('browser-history-result', setp(['visits'], [sample(rules, rules['browser-visit'])] * 51), 'history-over')
+        over('browser-cookies-args', setp(['approved'], True), 'cookies-no-guest-approval')
+        over('browser-cookies-result', setp(['cookies'], [sample(rules, rules['browser-cookie'])] * 101), 'cookies-over')
+        over('browser-cookie', setp(['value'], 'secret'), 'cookie-no-value')
+        ok('browser-cookie', lambda v: v.pop('expires_ms', None), 'cookie-session')
+        forget = {'kind': 'delete_cookies', 'origin': 'https://example.com', 'names': ['sid']}
+        ok('browser-commit', setp(['step'], forget), 'commit-delete-cookies')
+        over('browser-commit', setp(['step'], {**forget, 'names': []}), 'commit-delete-cookies-none')
+        over('browser-commit', setp(['step'], {**forget, 'names': ['a'] * 9}), 'commit-delete-cookies-over')
+        over('browser-batch', setp(['steps'], [forget]), 'batch-no-delete-cookies')
         over('browser-commit', setp(['confirm_mode'], 'preapproved'), 'commit-no-guest-waiver')
         over('browser-commit', setp(['confirm_mode'], 'person'), 'commit-no-confirm-mode')
         over('browser-open', setp(['url'], 'x' * 2049), 'open-url-over')

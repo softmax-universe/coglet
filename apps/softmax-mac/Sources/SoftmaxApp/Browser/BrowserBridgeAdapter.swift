@@ -27,6 +27,7 @@ public struct BrowserConsentRequest: Sendable, Equatable {
     public let taskLabel: String?
     public let cogletID: String
     /// One yes covers this kind of reading until the task ends. Never set for `browser.commit`.
+    /// `summary` is then the app's own text on what the coglet can do, not the coglet's.
     public var coversTask = false
 }
 
@@ -82,7 +83,8 @@ private final class BrowserEventRelay: @unchecked Sendable {
     }
 }
 
-/// Native adapter for `browser.control` / `browser.sensitive` / `browser.history`. It speaks only to the
+/// Native adapter for `browser.control` / `browser.sensitive` / `browser.history` /
+/// `browser.cookies`. It speaks only to the
 /// authenticated host connection and never evaluates guest code.
 public actor BrowserBridgeAdapter {
     public static let requestTimeoutNs: UInt64 = 30_000_000_000
@@ -299,7 +301,7 @@ public actor BrowserBridgeAdapter {
         case "browser.commit":
             return try await commit(validated, cogletID: cogletID, taskLabel: taskLabel, snapshot: snapshot, context: context,
                                     authorized: authorized)
-        case "browser.history":
+        case "browser.history", "browser.cookies":
             return try await read(operation, validated, cogletID: cogletID, taskLabel: taskLabel, snapshot: snapshot,
                                   context: context, authorized: authorized)
         case "browser.screenshot":
@@ -332,8 +334,8 @@ public actor BrowserBridgeAdapter {
             try checkUploadPath(path, roots: snapshot.uploadRoots)
         }
         // These steps act on their own address, not on the page in the tab.
-        let actsOnURL = ["download", "bookmark"].contains(step["kind"]?.stringValue ?? "")
-        let stepURL: String? = actsOnURL ? (step["url"]?.stringValue ?? "") : nil
+        let addressField = ["download": "url", "bookmark": "url", "delete_cookies": "origin"][step["kind"]?.stringValue ?? ""]
+        let stepURL: String? = addressField.map { step[$0]?.stringValue ?? "" }
         if let stepURL { try checkNavigable(url: stepURL, snapshot) }
 
         // Phase 1: private prepare — the extension resolves the real target and issues a one-shot nonce.
@@ -386,6 +388,8 @@ public actor BrowserBridgeAdapter {
         let blocked = Set(snapshot.blockedOrigins)
         let sites = snapshot.allowedOrigins.filter { !blocked.contains($0) }
         guard !sites.isEmpty else { throw BrowserBridgeError.permissionDenied("no site is allowed") }
+        let cookieOrigin = operation == "browser.cookies" ? (args["origin"]?.stringValue ?? "") : nil
+        if let cookieOrigin, !sites.contains(cookieOrigin) { throw BrowserBridgeError.permissionDenied("the site is not allowed") }
         let covered = readApprovals[token]?[operation]
         if let covered, covered.isEmpty { throw BrowserBridgeError.permissionDenied("the person declined this for the task") }
         // Sites the person allowed after the card were not on it, so ask again.
@@ -394,11 +398,15 @@ public actor BrowserBridgeAdapter {
             defer { commitInFlight = false }
             let generation = killGeneration
             // Fails without a card when the person has not turned this on in the extension.
-            _ = try await request("browser.prepare_read", args: .object(["operation": .string(operation)]), context: context)
+            var probe: [String: BrowserJSON] = ["operation": .string(operation)]
+            if let cookieOrigin { probe["origin"] = .string(cookieOrigin) }
+            _ = try await request("browser.prepare_read", args: .object(probe), context: context)
             guard authorized(), generation == killGeneration, !Task.isCancelled else { throw BrowserBridgeError.cancelled }
             let approved = await consent.requestConsent(BrowserConsentRequest(
-                summary: "", origin: sites.count == 1 ? sites[0] : "\(sites.count) allowed sites",
-                target: Self.siteList(sites), action: "search your browsing history",
+                summary: cookieOrigin == nil ? "search page titles, addresses and visit times"
+                    : "see cookie names, expiry times and flags, but never their values,",
+                origin: sites.count == 1 ? sites[0] : "\(sites.count) allowed sites",
+                target: Self.siteList(sites), action: cookieOrigin == nil ? "search your browsing history" : "list your cookies",
                 taskLabel: taskLabel, cogletID: cogletID, coversTask: true))
             // A Stop, a new owner or the end of the task during the card must win.
             guard generation == killGeneration, !Task.isCancelled, activeTasks[token] == cogletID else {
@@ -412,15 +420,31 @@ public actor BrowserBridgeAdapter {
             guard authorized() else { throw BrowserBridgeError.cancelled }
         }
         let result = try await request(operation, args: args, context: context, dispatchPolicy: snapshot)
-        guard var fields = result.objectValue, let visits = fields["visits"]?.arrayValue else {
-            throw BrowserBridgeError.internalError("result")
-        }
+        guard var fields = result.objectValue else { throw BrowserBridgeError.internalError("result") }
         // The extension already filters. Drop anything it should not have sent.
+        if let cookieOrigin {
+            guard let cookies = fields["cookies"]?.arrayValue, let truncated = fields["truncated"] else {
+                throw BrowserBridgeError.internalError("result")
+            }
+            let kept = cookies.compactMap { Self.cookie($0, host: URLComponents(string: cookieOrigin)?.host ?? "") }
+            return try sanitize(operation, .object(["cookies": .array(kept), "truncated": truncated]))
+        }
+        guard let visits = fields["visits"]?.arrayValue else { throw BrowserBridgeError.internalError("result") }
         fields["visits"] = .array(visits.filter { visit in
             guard let url = visit["url"]?.stringValue, let origin = BrowserOrigin.canonical(url: url) else { return false }
             return sites.contains(origin) && !url.contains("?") && !url.contains("#")
         })
         return try sanitize(operation, .object(fields))
+    }
+
+    /// Copies only the public fields, so a value could not pass even if the extension sent one.
+    static func cookie(_ row: BrowserJSON, host: String) -> BrowserJSON? {
+        guard let name = row["name"]?.stringValue, BrowserOperationPolicy.isCookieName(name),
+              let domain = row["domain"]?.stringValue, !host.isEmpty, domain == host || domain == ".\(host)",
+              let secure = row["secure"], let httpOnly = row["http_only"] else { return nil }
+        var fields: [String: BrowserJSON] = ["name": .string(name), "domain": .string(domain), "secure": secure, "http_only": httpOnly]
+        fields["expires_ms"] = row["expires_ms"]
+        return .object(fields)
     }
 
     /// The first sites by name, then how many more there are.

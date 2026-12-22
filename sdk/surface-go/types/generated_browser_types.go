@@ -360,6 +360,166 @@ func DecodeBrowserCommitResult(raw []byte) (BrowserCommitResult, error) {
 	return asBrowserCommitResult(v)
 }
 
+// BrowserCookie is CDDL rule 'browser-cookie'. Optional fields are pointers; nil means absent.
+type BrowserCookie struct {
+	Name      BrowserBrowserCookieName
+	Domain    string
+	ExpiresMs *BrowserBrowserTimeMs
+	Secure    bool
+	HttpOnly  bool
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserCookie) ToValue() map[string]any {
+	m := make(map[string]any, 5)
+	m["name"] = v.Name
+	m["domain"] = v.Domain
+	if v.ExpiresMs != nil {
+		m["expires_ms"] = *v.ExpiresMs
+	}
+	m["secure"] = v.Secure
+	m["http_only"] = v.HttpOnly
+	return m
+}
+
+func asBrowserCookie(x any) (BrowserCookie, error) {
+	var out BrowserCookie
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Name, err = asBrowserBrowserCookieName(m["name"]); err != nil {
+		return out, err
+	}
+	if out.Domain, err = codec.AsString(m["domain"]); err != nil {
+		return out, err
+	}
+	if raw, ok := m["expires_ms"]; ok {
+		t, err := asBrowserBrowserTimeMs(raw)
+		if err != nil {
+			return out, err
+		}
+		out.ExpiresMs = &t
+	}
+	if out.Secure, err = codec.AsBool(m["secure"]); err != nil {
+		return out, err
+	}
+	if out.HttpOnly, err = codec.AsBool(m["http_only"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v BrowserCookie) ToCBOR() ([]byte, error) {
+	return schema.Encode("browser-cookie", v)
+}
+
+// DecodeBrowserCookie strictly decodes and validates a browser-cookie item.
+func DecodeBrowserCookie(raw []byte) (BrowserCookie, error) {
+	var zero BrowserCookie
+	v, err := schema.Decode("browser-cookie", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asBrowserCookie(v)
+}
+
+// BrowserCookieName is CDDL rule 'browser-cookie-name'; constraints are enforced by Encode/Decode.
+type BrowserCookieName = string
+
+func asBrowserCookieName(x any) (BrowserCookieName, error) {
+	return codec.AsString(x)
+}
+
+// BrowserCookiesArgs is CDDL rule 'browser-cookies-args'. Optional fields are pointers; nil means absent.
+type BrowserCookiesArgs struct {
+	Origin BrowserBrowserUrl
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserCookiesArgs) ToValue() map[string]any {
+	m := make(map[string]any, 1)
+	m["origin"] = v.Origin
+	return m
+}
+
+func asBrowserCookiesArgs(x any) (BrowserCookiesArgs, error) {
+	var out BrowserCookiesArgs
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Origin, err = asBrowserBrowserUrl(m["origin"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v BrowserCookiesArgs) ToCBOR() ([]byte, error) {
+	return schema.Encode("browser-cookies-args", v)
+}
+
+// DecodeBrowserCookiesArgs strictly decodes and validates a browser-cookies-args item.
+func DecodeBrowserCookiesArgs(raw []byte) (BrowserCookiesArgs, error) {
+	var zero BrowserCookiesArgs
+	v, err := schema.Decode("browser-cookies-args", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asBrowserCookiesArgs(v)
+}
+
+// BrowserCookiesResult is CDDL rule 'browser-cookies-result'. Optional fields are pointers; nil means absent.
+type BrowserCookiesResult struct {
+	Cookies   []BrowserBrowserCookie
+	Truncated bool
+}
+
+// ToValue returns the generic CBOR value model of the record.
+func (v BrowserCookiesResult) ToValue() map[string]any {
+	m := make(map[string]any, 2)
+	m["cookies"] = v.Cookies
+	m["truncated"] = v.Truncated
+	return m
+}
+
+func asBrowserCookiesResult(x any) (BrowserCookiesResult, error) {
+	var out BrowserCookiesResult
+	m, ok := x.(map[string]any)
+	if !ok {
+		return out, codec.ErrShape
+	}
+	var err error
+	if out.Cookies, err = (func(x any) ([]BrowserBrowserCookie, error) {
+		return codec.AsList(x, asBrowserBrowserCookie)
+	})(m["cookies"]); err != nil {
+		return out, err
+	}
+	if out.Truncated, err = codec.AsBool(m["truncated"]); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ToCBOR encodes the record as deterministic CBOR.
+func (v BrowserCookiesResult) ToCBOR() ([]byte, error) {
+	return schema.Encode("browser-cookies-result", v)
+}
+
+// DecodeBrowserCookiesResult strictly decodes and validates a browser-cookies-result item.
+func DecodeBrowserCookiesResult(raw []byte) (BrowserCookiesResult, error) {
+	var zero BrowserCookiesResult
+	v, err := schema.Decode("browser-cookies-result", raw)
+	if err != nil {
+		return zero, err
+	}
+	return asBrowserCookiesResult(v)
+}
+
 // BrowserDownloadInfo is CDDL rule 'browser-download-info'. Optional fields are pointers; nil means absent.
 type BrowserDownloadInfo struct {
 	DownloadId    uint64
@@ -2127,6 +2287,34 @@ type BrowserBrowserCommitResult = BrowserCommitResult
 
 func asBrowserBrowserCommitResult(x any) (BrowserBrowserCommitResult, error) {
 	return asBrowserCommitResult(x)
+}
+
+// BrowserBrowserCookie is CDDL rule 'browser::browser-cookie'; constraints are enforced by Encode/Decode.
+type BrowserBrowserCookie = BrowserCookie
+
+func asBrowserBrowserCookie(x any) (BrowserBrowserCookie, error) {
+	return asBrowserCookie(x)
+}
+
+// BrowserBrowserCookieName is CDDL rule 'browser::browser-cookie-name'; constraints are enforced by Encode/Decode.
+type BrowserBrowserCookieName = BrowserCookieName
+
+func asBrowserBrowserCookieName(x any) (BrowserBrowserCookieName, error) {
+	return asBrowserCookieName(x)
+}
+
+// BrowserBrowserCookiesArgs is CDDL rule 'browser::browser-cookies-args'; constraints are enforced by Encode/Decode.
+type BrowserBrowserCookiesArgs = BrowserCookiesArgs
+
+func asBrowserBrowserCookiesArgs(x any) (BrowserBrowserCookiesArgs, error) {
+	return asBrowserCookiesArgs(x)
+}
+
+// BrowserBrowserCookiesResult is CDDL rule 'browser::browser-cookies-result'; constraints are enforced by Encode/Decode.
+type BrowserBrowserCookiesResult = BrowserCookiesResult
+
+func asBrowserBrowserCookiesResult(x any) (BrowserBrowserCookiesResult, error) {
+	return asBrowserCookiesResult(x)
 }
 
 // BrowserBrowserDownloadInfo is CDDL rule 'browser::browser-download-info'; constraints are enforced by Encode/Decode.

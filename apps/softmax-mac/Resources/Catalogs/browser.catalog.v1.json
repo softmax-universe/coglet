@@ -1,6 +1,7 @@
 {
   "entries": {
     "browser.control": [],
+    "browser.cookies": [],
     "browser.history": [],
     "browser.sensitive": []
   },
@@ -35,6 +36,14 @@
       "entry": "browser.sensitive",
       "input": "https://softmax.com/schemas/browser/v1#browser-commit",
       "output": "https://softmax.com/schemas/browser/v1#browser-commit-result",
+      "resources": [],
+      "single_owner": true
+    },
+    "browser.cookies": {
+      "direction": "action",
+      "entry": "browser.cookies",
+      "input": "https://softmax.com/schemas/browser/v1#browser-cookies-args",
+      "output": "https://softmax.com/schemas/browser/v1#browser-cookies-result",
       "resources": [],
       "single_owner": true
     },
@@ -356,6 +365,114 @@
           "type": {
             "name": "browser-url",
             "op": "ref"
+          }
+        }
+      ],
+      "op": "record"
+    },
+    "browser-cookie": {
+      "fields": [
+        {
+          "name": "name",
+          "optional": false,
+          "type": {
+            "name": "browser-cookie-name",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "domain",
+          "optional": false,
+          "type": {
+            "items": [
+              {
+                "name": "tstr",
+                "op": "primitive"
+              },
+              {
+                "max": 254,
+                "min": 1,
+                "op": "size"
+              }
+            ],
+            "op": "intersection"
+          }
+        },
+        {
+          "name": "expires_ms",
+          "optional": true,
+          "type": {
+            "name": "browser-time-ms",
+            "op": "ref"
+          }
+        },
+        {
+          "name": "secure",
+          "optional": false,
+          "type": {
+            "name": "bool",
+            "op": "primitive"
+          }
+        },
+        {
+          "name": "http_only",
+          "optional": false,
+          "type": {
+            "name": "bool",
+            "op": "primitive"
+          }
+        }
+      ],
+      "op": "record"
+    },
+    "browser-cookie-name": {
+      "items": [
+        {
+          "name": "tstr",
+          "op": "primitive"
+        },
+        {
+          "max": 128,
+          "min": 1,
+          "op": "size"
+        }
+      ],
+      "op": "intersection"
+    },
+    "browser-cookies-args": {
+      "fields": [
+        {
+          "name": "origin",
+          "optional": false,
+          "type": {
+            "name": "browser-url",
+            "op": "ref"
+          }
+        }
+      ],
+      "op": "record"
+    },
+    "browser-cookies-result": {
+      "fields": [
+        {
+          "name": "cookies",
+          "optional": false,
+          "type": {
+            "item": {
+              "name": "browser-cookie",
+              "op": "ref"
+            },
+            "max": 100,
+            "min": 0,
+            "op": "array"
+          }
+        },
+        {
+          "name": "truncated",
+          "optional": false,
+          "type": {
+            "name": "bool",
+            "op": "primitive"
           }
         }
       ],
@@ -1062,6 +1179,40 @@
             }
           ],
           "op": "record"
+        },
+        {
+          "fields": [
+            {
+              "name": "kind",
+              "optional": false,
+              "type": {
+                "op": "literal",
+                "value": "delete_cookies"
+              }
+            },
+            {
+              "name": "origin",
+              "optional": false,
+              "type": {
+                "name": "browser-url",
+                "op": "ref"
+              }
+            },
+            {
+              "name": "names",
+              "optional": false,
+              "type": {
+                "item": {
+                  "name": "browser-cookie-name",
+                  "op": "ref"
+                },
+                "max": 8,
+                "min": 1,
+                "op": "array"
+              }
+            }
+          ],
+          "op": "record"
         }
       ],
       "op": "union"
@@ -1681,6 +1832,8 @@
     "https://softmax.com/schemas/browser/v1#browser-bookmarks-result": "browser-bookmarks-result",
     "https://softmax.com/schemas/browser/v1#browser-commit": "browser-commit",
     "https://softmax.com/schemas/browser/v1#browser-commit-result": "browser-commit-result",
+    "https://softmax.com/schemas/browser/v1#browser-cookies-args": "browser-cookies-args",
+    "https://softmax.com/schemas/browser/v1#browser-cookies-result": "browser-cookies-result",
     "https://softmax.com/schemas/browser/v1#browser-downloads-result": "browser-downloads-result",
     "https://softmax.com/schemas/browser/v1#browser-empty": "browser-empty",
     "https://softmax.com/schemas/browser/v1#browser-extract-args": "browser-extract-args",

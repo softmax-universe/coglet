@@ -114,6 +114,55 @@ impl BrowserCommitResult {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[allow(non_snake_case)]
+pub struct BrowserCookie {
+    pub name: BrowserBrowserCookieName,
+    pub domain: String,
+    pub secure: bool,
+    pub http_only: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_ms: Option<BrowserBrowserTimeMs>,
+}
+impl BrowserCookie {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser-cookie", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser-cookie", raw)
+    }
+}
+pub type BrowserCookieName = String;
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserCookiesArgs {
+    pub origin: BrowserBrowserUrl,
+}
+impl BrowserCookiesArgs {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser-cookies-args", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser-cookies-args", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserCookiesResult {
+    pub cookies: Vec<BrowserBrowserCookie>,
+    pub truncated: bool,
+}
+impl BrowserCookiesResult {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser-cookies-result", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser-cookies-result", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
 pub struct BrowserDownloadInfo {
     pub download_id: u64,
     pub url: BrowserBrowserUrl,
@@ -723,6 +772,55 @@ impl BrowserBrowserCommitResult {
     }
     pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
         crate::decode_typed("browser::browser-commit-result", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserBrowserCookie {
+    pub name: BrowserBrowserCookieName,
+    pub domain: String,
+    pub secure: bool,
+    pub http_only: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_ms: Option<BrowserBrowserTimeMs>,
+}
+impl BrowserBrowserCookie {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser::browser-cookie", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser::browser-cookie", raw)
+    }
+}
+pub type BrowserBrowserCookieName = String;
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserBrowserCookiesArgs {
+    pub origin: BrowserBrowserUrl,
+}
+impl BrowserBrowserCookiesArgs {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser::browser-cookies-args", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser::browser-cookies-args", raw)
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(non_snake_case)]
+pub struct BrowserBrowserCookiesResult {
+    pub cookies: Vec<BrowserBrowserCookie>,
+    pub truncated: bool,
+}
+impl BrowserBrowserCookiesResult {
+    pub fn to_cbor(&self) -> Result<Vec<u8>, String> {
+        crate::encode_typed("browser::browser-cookies-result", self)
+    }
+    pub fn from_cbor(raw: &[u8]) -> Result<Self, String> {
+        crate::decode_typed("browser::browser-cookies-result", raw)
     }
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]

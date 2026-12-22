@@ -105,7 +105,7 @@ private final class BrowserConsentWindow: NSObject, NSWindowDelegate {
         alert.messageText = "Allow Softmax to \(request.action) on \(request.origin)\(request.coversTask ? " until this task ends" : "")?"
         let label = request.taskLabel.map { "Task: \($0)\n" } ?? ""
         alert.informativeText = request.coversTask
-            ? "\(label)Sites: \(request.target)\n\nThe coglet can search page titles, addresses and visit times on these sites as often as it wants, without asking again. A page could mislead it into searching for more than the task needs.\n\nPress Stop to end this early."
+            ? "\(label)Sites: \(request.target)\n\nThe coglet can \(request.summary) on these sites as often as it wants, without asking again. A page could mislead it into looking at more than the task needs.\n\nPress Stop to end this early."
             : "\(label)Control: \(request.target)\nSite: \(request.origin)\n\nThe coglet described this as:\n“\(request.summary)”\n\nThis happens only if you allow it now."
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: request.coversTask ? "Allow for this task" : "Allow once")
