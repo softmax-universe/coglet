@@ -287,6 +287,8 @@ impl SkillsEngine {
 
     /// Scoped Tier-1 search below `node`; a `local/` node searches overrides only. An empty query
     /// is browsing: it lists up to the maximum and records neither search hits nor a miss.
+    /// Listing is for discovery and filters less strictly than [`check_scope`], so a listed skill
+    /// may still be refused by `#!`.
     fn search_node<S: ReadOnlySkillStore + ?Sized>(
         &self,
         store: &mut S,
