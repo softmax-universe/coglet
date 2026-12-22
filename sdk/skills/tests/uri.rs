@@ -84,6 +84,13 @@ fn sigils_aliases_and_display_round_trip() {
         ("/git#skill:///sys/match?open pr", "/git#~open pr"),
         ("/git#skill:///sys/base", "/git#/"),
         ("/git#skill:///sys/help", "/git#?"),
+        (
+            "/git#skill:///sys/run?{\"title\":\"fix #12\"}",
+            "/git#!{\"title\":\"fix #12\"}",
+        ),
+        ("/git#skill:///sys/match?fix #12", "/git#~fix #12"),
+        ("/git#skill:///sys/base?a#b", "/git#/?a#b"),
+        ("/git#skill:///sys/help?a#b", "/git#?a#b"),
     ] {
         assert_eq!(SkillUri::parse(alias), SkillUri::parse(sigil), "{alias}");
     }
