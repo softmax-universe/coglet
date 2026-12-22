@@ -8,7 +8,7 @@
 mod store;
 
 use coglet_actors::{
-    Alarm, Event as ActorEvent, EventPayload, parse_json_rejecting_duplicate_keys,
+    Alarm, CogAddr, Event as ActorEvent, EventPayload, parse_json_rejecting_duplicate_keys,
 };
 use coglet_guest_rust::{Context, Event, Host, HostError};
 use coglet_skills::{SkillsCoglet, SkillsConfig, SkillsIn, SkillsOut, StepMeta};
