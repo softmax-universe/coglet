@@ -31,12 +31,15 @@ public struct CompanionAppIcon: Equatable, Identifiable, Sendable {
     public let app: RunningCompanionApp?
     public let pending: HubPendingDomainUpdate?
     public let isForeground: Bool
+    /// Softmax has a live link into the app. Running alone does not mean it can act there.
+    public let isConnected: Bool
     public var unread: Int { pending?.count ?? 0 }
 
     public init(id: String, label: String, symbol: String, app: RunningCompanionApp?,
-                pending: HubPendingDomainUpdate?, isForeground: Bool) {
+                pending: HubPendingDomainUpdate?, isForeground: Bool, isConnected: Bool = false) {
         self.id = id; self.label = label; self.symbol = symbol
         self.app = app; self.pending = pending; self.isForeground = isForeground
+        self.isConnected = isConnected
     }
 }
 
@@ -56,7 +59,8 @@ public enum CompanionApps {
     /// if they are not running, then running apps Babybear can work in.
     /// Unread apps rank ahead of merely running ones so the cap never hides an update first.
     public static func icons(context: CompanionAppContext, pending: [HubPendingDomainUpdate],
-                             browserBundleIDs: Set<String>) -> [CompanionAppIcon] {
+                             browserBundleIDs: Set<String>,
+                             connectedBundleIDs: Set<String> = []) -> [CompanionAppIcon] {
         let unread = pending.filter { $0.count > 0 }
         var icons: [CompanionAppIcon] = []
         func add(_ app: RunningCompanionApp, isForeground: Bool) {
@@ -66,7 +70,8 @@ public enum CompanionApps {
             let update = unread.first { $0.domain == domain }
             let label = domain == minecraftDomain ? "Minecraft" : app.name
             icons.append(.init(id: id, label: label, symbol: update?.badge.symbol ?? symbol(label),
-                               app: app, pending: update, isForeground: isForeground))
+                               app: app, pending: update, isForeground: isForeground,
+                               isConnected: connectedBundleIDs.contains(app.bundleID)))
         }
         if let foreground = context.foreground { add(foreground, isForeground: true) }
         for update in unread where !icons.contains(where: { $0.id == update.domain }) {

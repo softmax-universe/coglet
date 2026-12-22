@@ -115,7 +115,7 @@ final class DomainUpdateBubblesState: ObservableObject {
 final class DomainUpdateBubblesOverlay {
     private let model: ShellModel
     private var panel: NSPanel?
-    private var lastInput: (apps: CompanionAppContext, updates: [HubPendingDomainUpdate], anchor: CGRect?)?
+    private var lastInput: (apps: CompanionAppContext, updates: [HubPendingDomainUpdate], connected: Set<String>, anchor: CGRect?)?
     private var imagePIDs: [String: Int32] = [:]
     /// Expanding or collapsing changes the space the chat bubble must clear.
     var onLayoutChange: (() -> Void)?
@@ -135,9 +135,10 @@ final class DomainUpdateBubblesOverlay {
     private static let browserBundleIDs = Set(BrowserTrust.release.entries
         .filter { $0.unavailableReason == nil }.map(\.bundleID))
 
-    func sync(apps: CompanionAppContext, updates: [HubPendingDomainUpdate], anchor: CGRect?) {
-        lastInput = (apps, updates, anchor)
-        let icons = CompanionApps.icons(context: apps, pending: updates, browserBundleIDs: Self.browserBundleIDs)
+    func sync(apps: CompanionAppContext, updates: [HubPendingDomainUpdate], connected: Set<String> = [], anchor: CGRect?) {
+        lastInput = (apps, updates, connected, anchor)
+        let icons = CompanionApps.icons(context: apps, pending: updates, browserBundleIDs: Self.browserBundleIDs,
+                                       connectedBundleIDs: connected)
         syncImages(icons)
         if state.icons != icons { state.icons = icons }
         syncReadoutEscapeMonitor()
@@ -186,7 +187,7 @@ final class DomainUpdateBubblesOverlay {
 
     private func resync() {
         guard let lastInput else { return }
-        sync(apps: lastInput.apps, updates: lastInput.updates, anchor: lastInput.anchor)
+        sync(apps: lastInput.apps, updates: lastInput.updates, connected: lastInput.connected, anchor: lastInput.anchor)
         onLayoutChange?()
     }
 
@@ -418,16 +419,26 @@ private struct CompanionAppIconButton: View {
                             .offset(x: dot * 0.25, y: -dot * 0.25)
                     }
                 }
+                .overlay(alignment: .bottomTrailing) {
+                    // The opposite corner from unread, and spoken in the label, so color is not the only cue.
+                    if icon.isConnected {
+                        let dot = max(9, diameter * 0.3)
+                        Circle().fill(Color(red: 0.20, green: 0.78, blue: 0.35))
+                            .overlay(Circle().strokeBorder(.white, lineWidth: 1.5))
+                            .frame(width: dot, height: dot)
+                            .offset(x: dot * 0.25, y: dot * 0.25)
+                    }
+                }
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(icon.label)
+        .help(icon.isConnected ? "\(icon.label), connected to Softmax" : icon.label)
         .accessibilityLabel(accessibilityLabel)
         .accessibilityIdentifier("app_icon.\(icon.id)")
     }
 
     private var accessibilityLabel: String {
-        let name = icon.isForeground ? "\(icon.label), in front" : icon.label
+        let name = icon.label + (icon.isForeground ? ", in front" : "") + (icon.isConnected ? ", connected to Softmax" : "")
         guard icon.unread > 0 else { return name }
         return "\(name), \(icon.unread) unread, click to \(isExpanded ? "hide" : "show")"
     }

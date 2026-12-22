@@ -51,6 +51,19 @@ final class CompanionAppsTests: XCTestCase {
         XCTAssertTrue(focused[0].isForeground)
     }
 
+    func testOnlyALinkedBrowserReadsAsConnectedWhetherOrNotItIsInFront() {
+        func connected(_ context: CompanionAppContext, _ ids: Set<String>) -> [String: Bool] {
+            let list = CompanionApps.icons(context: context, pending: [], browserBundleIDs: ["com.google.Chrome"],
+                                           connectedBundleIDs: ids)
+            return Dictionary(uniqueKeysWithValues: list.map { ($0.label, $0.isConnected) })
+        }
+        let inFront = CompanionAppContext(foreground: chrome, running: [chrome, game])
+        let behind = CompanionAppContext(foreground: notes, running: [notes, chrome])
+        XCTAssertEqual(connected(inFront, []), ["Google Chrome": false, "Minecraft": false], "running is not connected")
+        XCTAssertEqual(connected(inFront, [chrome.bundleID]), ["Google Chrome": true, "Minecraft": false])
+        XCTAssertEqual(connected(behind, [chrome.bundleID]), ["Google Chrome": true, "Notes": false])
+    }
+
     func testDuplicateProcessesCollapseAndCapKeepsUnreadApps() {
         let second = RunningCompanionApp(bundleID: "com.mojang.minecraft", name: "Minecraft", pid: 13)
         XCTAssertEqual(icons(.init(foreground: game, running: [game, second])).map(\.id), ["minecraft"])

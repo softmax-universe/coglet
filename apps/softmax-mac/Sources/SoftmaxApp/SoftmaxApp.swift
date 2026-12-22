@@ -70,6 +70,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var latestPendingDomainUpdates: [HubPendingDomainUpdate] = []
     private var appContextSubscription: AnyCancellable?
     private var latestAppContext = CompanionAppContext()
+    private var connectedAppsSubscription: AnyCancellable?
+    private var latestConnectedBundleIDs: Set<String> = []
     private var previousUnreadUpdatesTotal = 0
     private let commands = CommandPaletteController()
     private var commandMonitor: Any?
@@ -519,6 +521,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self.latestAppContext = context
             self.syncUpdateBubbles()
         }
+        connectedAppsSubscription = model.faceHost.$connectedBundleIDs.removeDuplicates().sink { [weak self] ids in
+            guard let self else { return }
+            self.latestConnectedBundleIDs = ids
+            self.syncUpdateBubbles()
+        }
         previousUnreadUpdatesTotal = latestPendingDomainUpdates.reduce(0) { $0 + $1.count }
         pendingUpdatesSubscription = model.faceHost.$pendingDomainUpdates.sink { [weak self] updates in
             guard let self else { return }
@@ -536,7 +543,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func syncUpdateBubbles() {
         let anchor = model.faceHost.visible ? face.frame : (model.orbEnabled ? orbOverlay.orbFrame : nil)
-        updateBubbles.sync(apps: latestAppContext, updates: latestPendingDomainUpdates, anchor: anchor)
+        updateBubbles.sync(apps: latestAppContext, updates: latestPendingDomainUpdates,
+                           connected: latestConnectedBundleIDs, anchor: anchor)
         orbOverlay.positionChat()
     }
 

@@ -529,6 +529,7 @@ final class ShellModel: ObservableObject {
     // Browser bridge (S4a): constructed lazily; the private socket/token exist only after the
     // app pairs with an installed browser, or the person turns one on in Settings.
     private var browserServiceStorage: BrowserBridgeService?
+    private var browserConnectionSubscription: AnyCancellable?
     var browserService: BrowserBridgeService {
         if let existing = browserServiceStorage { return existing }
         // Render the real controls in tests without reading/writing the person's
@@ -545,6 +546,10 @@ final class ShellModel: ObservableObject {
             service = BrowserBridgeService()
         }
         browserServiceStorage = service
+        browserConnectionSubscription = service.$connectedBrowser.removeDuplicates().sink { [weak self] kind in
+            let bundleID = kind.flatMap { BrowserTrust.release.entry(for: $0)?.bundleID }
+            self?.faceHost.connectedBundleIDs = Set([bundleID].compactMap { $0 })
+        }
         return service
     }
     /// Non-initializing read-only browser bridge state for Observability Console.
