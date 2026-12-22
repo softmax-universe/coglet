@@ -24,22 +24,8 @@ pub struct PeerIdentity {
 pub struct Request(Value);
 impl Request {
     pub fn parse(bytes: &[u8]) -> Result<Self> {
-        if bytes.is_empty() || bytes.len() > 1_048_576 {
-            return Err(Error::Invalid);
-        }
-        let mut decoder = serde_json::Deserializer::from_slice(bytes);
-        let value = <StrictValue as serde::Deserialize>::deserialize(&mut decoder)?.0;
-        decoder.end()?;
-        closed(
-            &value,
-            &["version", "operation_id", "op", "timeout_ms", "params"],
-        )?;
-        if !matches!(value["version"].as_str(), Some("local-1" | "local-2"))
-            || !valid("correlation-id", &value["operation_id"])
-            || !value["timeout_ms"]
-                .as_u64()
-                .is_some_and(|n| (1..=300000).contains(&n))
-        {
+        let value = envelope(bytes)?;
+        if !matches!(value["version"].as_str(), Some("local-1" | "local-2")) {
             return Err(Error::Invalid);
         }
         let op = value["op"].as_str().ok_or(Error::Invalid)?;
