@@ -15,8 +15,11 @@ pub const MAX_DEP_GRAPH_BYTES: usize = 64 * 1024;
 pub const MAX_TELEMETRY_BYTES: usize = 32 * 1024;
 pub const MAX_CATEGORY_BYTES: usize = 48 * 1024;
 pub const MAX_REDIRECT_BYTES: usize = 16 * 1024;
-/// Newest-N cap on `Meta::reported` (each entry is 16 hex chars + JSON overhead, ~20 B).
+/// Newest-N cap on `Meta::reported` (each entry is at most 17 chars + JSON overhead, ~20 B).
+/// Duplicate-pair keys and all other keys each keep at least half when both compete.
 pub const MAX_REPORTED: usize = 512;
+/// Most distinct reads of one query delta that count towards co-usage (pairs grow as n²).
+const MAX_CO_USAGE_PATHS: usize = MAX_SEARCH_LIMIT;
 /// `MAX_REPORTED` hashes (~20 B each) plus the fixed fields fit comfortably.
 pub const MAX_META_BYTES: usize = 16 * 1024;
 pub const MAX_PACK_BYTES: usize = 256 * 1024;
