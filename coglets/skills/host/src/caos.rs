@@ -21,7 +21,7 @@ use coglet_skills::{
     SkillsOut, StoreError, Summary, TOMBSTONE_BYTES, TreeChange,
 };
 
-use crate::guard::{atomic_write, check_rel, io, read_opt, resolve, walk};
+use crate::guard::{atomic_write, io, read_opt, resolve, walk};
 
 const CATEGORIES_PATH: &str = "index/categories.json";
 
