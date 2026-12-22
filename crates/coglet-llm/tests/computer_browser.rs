@@ -263,6 +263,70 @@ fn a_second_call_in_one_reply_stays_bound_to_the_page_the_model_saw() {
 }
 
 #[test]
+fn ticks_show_and_a_tab_that_a_step_opened_can_be_used() {
+    let (planner, requests, server) = provider(5, |turn, _| match turn {
+        0 => calls(vec![call(
+            "chrome_open",
+            json!({"url":"https://shop.example/"}),
+        )]),
+        1 => calls(vec![call(
+            "chrome_act",
+            json!({"tab_id":7,"steps":[{"kind":"click","ref":"e1"}]}),
+        )]),
+        2 => calls(vec![call("chrome_snapshot", json!({"tab_id":9}))]),
+        3 => calls(vec![call(
+            "chrome_act",
+            json!({"tab_id":9,"steps":[{"kind":"click","ref":"e1"}]}),
+        )]),
+        _ => say("Done."),
+    });
+    let boxes = |states: &[Option<&str>]| {
+        let mut page = page(7, 3, "Terms");
+        page["nodes"] = states
+            .iter()
+            .map(|state| {
+                let mut node = json!({"ref":"e1","role":"checkbox","name":"[x] Terms","interactive":true,"disabled":false});
+                if let Some(state) = state {
+                    node["checked"] = json!(state);
+                }
+                node
+            })
+            .collect();
+        page
+    };
+    let mut seen = Vec::new();
+    planner
+        .run("k", "go", &catalog(), |cap, args| {
+            seen.push((cap.to_owned(), args["nav_seq"].clone()));
+            Ok(match (cap, args["tab_id"].as_u64()) {
+                ("browser.open", _) => {
+                    boxes(&[Some("true"), Some("false"), Some("mixed"), None, Some("x\n")])
+                }
+                ("browser.batch", Some(7)) => json!({
+                    "completed":1,"stop":"done","snapshot":page(7, 3, "Go"),
+                    "opened":[{"tab_id":9,"url":"https://shop.example/terms","title":"Terms"}, {"url":"no id"}]}),
+                ("browser.snapshot", _) => page(9, 4, "Agree"),
+                _ => json!({"completed":1,"stop":"done","snapshot":page(9, 4, "Agree")}),
+            })
+        })
+        .unwrap();
+    server.join().unwrap();
+    assert_eq!(seen[3], ("browser.batch".to_owned(), json!(4)));
+    let requests = requests.lock().unwrap();
+    let given = results(&requests[2]);
+    let name = r#"[e1] "checkbox" "[x] Terms""#;
+    assert_eq!(
+        given[0]["untrusted_page"],
+        format!("{name} [x]\n{name} [ ]\n{name} [-]\n{name}\n{name}\n")
+    );
+    assert_eq!(
+        given[1]["opened_tabs"],
+        json!([{"tab_id":9,"untrusted_url":"https://shop.example/terms","untrusted_title":"Terms"}])
+    );
+    assert!(results(&requests[4])[3].get("opened_tabs").is_none());
+}
+
+#[test]
 fn long_tasks_trim_old_pages_and_end_with_an_answer() {
     let (planner, requests, server) = provider(24, |_, request| {
         if request["tool_choice"] == "none" {
