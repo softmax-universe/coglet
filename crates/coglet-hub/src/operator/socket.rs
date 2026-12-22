@@ -279,6 +279,12 @@ impl Drop for OperatorSocket {
 /// One bounded request. Timeout is independent of the client-supplied wait
 /// budget, so an idle/malformed client cannot retain a parser slot indefinitely.
 pub async fn read_request(stream: &mut UnixStream) -> io::Result<Request> {
+    let bytes = read_frame(stream).await?;
+    // Parsing must be called from a driver with bounded connection capacity.
+    Request::parse(&bytes)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid operator request"))
+}
+pub(crate) async fn read_frame(stream: &mut UnixStream) -> io::Result<Vec<u8>> {
     tokio::time::timeout(Duration::from_secs(5), async {
         let length = stream.read_u32().await? as usize;
         if length == 0 || length > MAX_FRAME {
