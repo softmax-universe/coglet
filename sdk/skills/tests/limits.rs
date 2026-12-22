@@ -223,7 +223,7 @@ fn proposals_past_one_ticks_budget_are_delivered_by_later_ticks() {
                 SkillsOut::ConsolidationProposed { reason, paths } => {
                     bytes += serde_json::to_vec(out).unwrap().len();
                     if *reason == ConsolidationReason::DuplicateOverlap {
-                        seen.insert(paths.clone());
+                        assert!(seen.insert(paths.clone()), "repeated {paths:?}");
                     }
                 }
                 SkillsOut::GapDetected { .. } => assert_eq!(tick, 0),
