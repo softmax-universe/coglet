@@ -893,7 +893,10 @@ installed coglet whose runtime target pins the Babybear messaging catalog.
 `conversation.send` takes `kind` (`messaging.chat_message` or
 `messaging.chat_send`) and `payload`. An `applied` receipt means the event was
 recorded in the owner's WAL. It does not mean processed or delivered. Retrying
-the same operation ID returns that receipt without a second admission. A queued
+the same operation ID returns that receipt without a second admission. A send
+the owner refuses for about one second, for example an invalid payload or an
+unresolved step, ends `failed` with `permission_denied`; that receipt is final,
+so send again under a new operation ID. A queued
 event that no step has attempted is discarded when the host stops or restarts,
 the source session disconnects, a newer grant epoch is installed for the source,
 or the grant expires. The runtime drops an expired event when a step is next
