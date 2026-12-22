@@ -336,7 +336,7 @@ fn encode_replies(mut doc: Replies) -> Result<Vec<u8>, HostError> {
     for queries in [false, true] {
         for (reply, keep) in doc.replies.iter().zip(&mut keep) {
             for (out, keep) in reply.outputs.iter().zip(keep) {
-                if one_time(out) != first {
+                if re_readable(out) != queries {
                     continue;
                 }
                 let len = serde_json::to_vec(out).map_err(invalid)?.len() + 1;
