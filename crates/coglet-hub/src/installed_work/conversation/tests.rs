@@ -335,6 +335,7 @@ async fn other_uid_is_denied_and_a_wal_commit_reconciles_without_a_second_admiss
             config,
             session: None,
             beaten: Instant::now(),
+            grant_us: GRANT_US,
         };
         let bytes = message(1, "conversation.send", chat_send("hi"));
         let request = Request::parse_conversation(&bytes).unwrap();
