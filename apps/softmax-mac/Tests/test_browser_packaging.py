@@ -29,15 +29,15 @@ class BrowserPackagingTests(unittest.TestCase):
 args = sys.argv[1:]
 with open(os.environ['BUILD_LOG'], 'a') as log:
     log.write('cargo ' + ' '.join(args) + '\\n')
-target = args[args.index('--target') + 1]
 profile = 'debug' if '--profile' in args else 'release'
-binary = pathlib.Path(os.environ['CARGO_TARGET_DIR']) / target / profile / 'browser-installed-host'
-binary.parent.mkdir(parents=True, exist_ok=True)
-features = os.environ['BROWSER_FEATURES']
-if os.environ.get('BAD_SLICE') == target:
-    features = '{}'
-binary.write_text('#!' + sys.executable + '\\nprint(' + repr(features) + ')\\n')
-binary.chmod(0o755)
+for target in [args[i + 1] for i, arg in enumerate(args) if arg == '--target']:
+    binary = pathlib.Path(os.environ['CARGO_TARGET_DIR']) / target / profile / 'browser-installed-host'
+    binary.parent.mkdir(parents=True, exist_ok=True)
+    features = os.environ['BROWSER_FEATURES']
+    if os.environ.get('BAD_SLICE') == target:
+        features = '{}'
+    binary.write_text('#!' + sys.executable + '\\nprint(' + repr(features) + ')\\n')
+    binary.chmod(0o755)
 ''',
             'rustc': "print('host: aarch64-apple-darwin')\n",
             'lipo': '''import os, pathlib, shutil, sys
@@ -77,7 +77,7 @@ else:
         self.assertEqual(result.returncode, 0, result.stderr)
         lines = self.log.read_text().splitlines()
         cargo = [line for line in lines if line.startswith('cargo ')]
-        self.assertEqual(len(cargo), 2)
+        self.assertEqual(len(cargo), 1)
         for target in ('aarch64-apple-darwin', 'x86_64-apple-darwin'):
             self.assertTrue(any('--target ' + target in line for line in cargo))
         for line in cargo:
