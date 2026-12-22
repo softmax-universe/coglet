@@ -114,6 +114,23 @@ pub fn inbox_row(files: &mut Files, n: u64, payload: Value) -> Value {
     json!({"source":SOURCE,"seq":n,"logical_time":n,"kind":"runtime.inbox","payload":{"index":n,"id":id},"correlation_id":id})
 }
 
+pub const DENSE_ROWS: u64 = 81;
+
+/// Rows of about 60 KiB of small values, together past the guest's skip bound, then a `Summary`.
+pub fn dense_backlog(files: &mut Files) -> Vec<Value> {
+    let pad = vec![0; 30_000];
+    (0..DENSE_ROWS)
+        .map(|n| {
+            let payload = if n + 1 == DENSE_ROWS {
+                json!({"version":1,"command":"Summary"})
+            } else {
+                json!({"version":1,"command":"Summary","pad":pad})
+            };
+            inbox_row(files, n, payload)
+        })
+        .collect()
+}
+
 pub fn envelope(command: &SkillsIn) -> Value {
     json!({"version":1,"command":serde_json::to_value(command).unwrap()})
 }

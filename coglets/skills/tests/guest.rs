@@ -139,28 +139,97 @@ fn summary() -> Value {
     json!({"version":1,"command":"Summary"})
 }
 
+fn replies(files: &Files) -> Vec<Value> {
+    let doc: Value = serde_json::from_slice(&files[REPLIES]).unwrap();
+    doc["replies"].as_array().unwrap().clone()
+}
+
+fn cursor(files: &Files) -> Cursor {
+    serde_json::from_slice(&files[CURSOR]).unwrap()
+}
+
 #[test]
-fn rows_whose_wakes_were_lost_are_reported_and_stepped_over() {
+fn rows_whose_wakes_were_lost_are_reported_and_the_delivered_one_runs() {
     let mut files = initial_files();
-    let wakes: Vec<Value> = (0..MAX_SKIPPED as u64 + 3)
+    let lost = MAX_SKIPPED as u64 + 3;
+    let wakes: Vec<Value> = (0..=lost)
         .map(|n| inbox_row(&mut files, n, summary()))
         .collect();
-    // Only the last two wakes survive; one step skips a bounded number of rows.
-    let [.., second_last, last] = wakes.as_slice() else {
+    let out = native_step(files, &wakes[lost as usize..], 0, 1_000_000);
+    assert!(out.ok);
+    assert_eq!(cursor(&out.files).next_index, lost + 1);
+    let replies = replies(&out.files);
+    assert_eq!(replies.len(), MAX_SKIPPED + 2);
+    for (n, reply) in replies[..MAX_SKIPPED].iter().enumerate() {
+        assert_eq!(reply["inbox_id"], format!("{n:032x}"));
+        assert!(output(reply, "Rejected")["reason"].is_string());
+    }
+    assert!(output(&replies[MAX_SKIPPED], "Summary").is_object());
+    let rest = output(&replies[MAX_SKIPPED + 1], "Rejected")["reason"]
+        .as_str()
+        .unwrap();
+    assert!(rest.starts_with("3 more rows"), "{rest}");
+}
+
+#[test]
+fn a_backlog_past_the_byte_bound_names_the_wake_it_could_not_run() {
+    let mut files = initial_files();
+    let wakes = dense_backlog(&mut files);
+    let [.., delivered, later] = wakes.as_slice() else {
         unreachable!()
     };
-    let out = native_step(files, std::slice::from_ref(second_last), 0, 1_000_000);
+    let first = native_step(files, std::slice::from_ref(delivered), 0, 1_000_000);
+    assert!(first.ok);
+    let reached = cursor(&first.files).next_index;
+    assert!(reached > 0 && reached < DENSE_ROWS - 2, "{reached}");
+    let replied = replies(&first.files);
+    let own = replied
+        .iter()
+        .find(|r| r["inbox_id"] == delivered["payload"]["id"])
+        .expect("the delivered wake is answered");
+    assert!(output(own, "Rejected")["reason"].is_string());
+    // Progress is committed, so the next wake reaches its own row.
+    let second = native_step(first.files, std::slice::from_ref(later), 1, 2_000_000);
+    assert!(second.ok);
+    assert_eq!(cursor(&second.files).next_index, DENSE_ROWS);
+    let replied = replies(&second.files);
+    assert!(
+        replied
+            .iter()
+            .any(|r| r["inbox_id"] == later["payload"]["id"]
+                && r["outputs"][0]["Summary"].is_object())
+    );
+}
+
+#[test]
+fn a_tick_with_nothing_to_report_keeps_the_previous_replies() {
+    let mut files = initial_files();
+    let wake = inbox_row(&mut files, 0, summary());
+    let first = native_step(files, &[wake], 0, 1_000_000);
+    let timer = json!({"source":SOURCE,"seq":100,"logical_time":2_000_000,"kind":"runtime.timer",
+        "payload":{"id":"stale","at":2_000_000},"correlation_id":"stale"});
+    let second = native_step(first.files.clone(), &[timer], 1, 2_000_000);
+    assert!(second.ok);
+    assert_eq!(second.files[REPLIES], first.files[REPLIES]);
+}
+
+#[test]
+fn extreme_durations_do_not_overflow_the_average() {
+    let mut files = initial_files();
+    let outcome = |call_seq: u64| {
+        json!({"version":1,"command":{"RecordOutcome":{"path":"git/pr","revision":1,"episode":1,
+            "call_seq":call_seq,"success":true,"aborted":false,"score_permille":0,
+            "duration_ms":u64::MAX,"error_kind":null,"step":call_seq}}})
+    };
+    let wakes: Vec<Value> = [envelope(&factory_put()), outcome(1), outcome(2)]
+        .into_iter()
+        .enumerate()
+        .map(|(n, c)| inbox_row(&mut files, n as u64, c))
+        .collect();
+    let out = native_step(files, &wakes, 0, 1_000_000);
     assert!(out.ok);
-    let cursor: Cursor = serde_json::from_slice(&out.files[CURSOR]).unwrap();
-    assert_eq!(cursor.next_index, MAX_SKIPPED as u64);
-    let out = native_step(out.files, std::slice::from_ref(last), 1, 2_000_000);
-    assert!(out.ok);
-    let doc: Value = serde_json::from_slice(&out.files[REPLIES]).unwrap();
-    let replies = doc["replies"].as_array().unwrap();
-    assert_eq!(replies.len(), 3);
-    assert_eq!(replies[0]["inbox_id"], format!("{MAX_SKIPPED:032x}"));
-    assert!(output(&replies[0], "Rejected")["reason"].is_string());
-    assert!(output(&replies[2], "Summary").is_object());
+    let stats: Value = serde_json::from_slice(&out.files["/data/stats/git/pr.json"]).unwrap();
+    assert_eq!(stats["avg_duration_ms"], u64::MAX);
 }
 
 #[test]

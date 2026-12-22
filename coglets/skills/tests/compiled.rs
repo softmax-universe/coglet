@@ -29,8 +29,12 @@ fn state_hash(files: &Files) -> String {
         .to_string()
 }
 
-fn replay<E: Engine>(engine: E, code: &[u8]) -> Vec<Recorded> {
-    let limits = || Limits {
+/// Runs wakes on a compiled engine under the manifest budgets.
+fn compiled<E: Engine>(
+    engine: E,
+    code: &[u8],
+) -> impl FnMut(Files, &[Value], u64, u64) -> Outcome1 {
+    let limits = |engine: &E| Limits {
         compute_mode: engine.metadata().compute_mode.into(),
         compute: 1_000_000_000,
         memory_pages: 256,
@@ -39,8 +43,8 @@ fn replay<E: Engine>(engine: E, code: &[u8]) -> Vec<Recorded> {
         stack_bytes: 1024 * 1024,
         deadline: Instant::now() + Duration::from_secs(30),
     };
-    let module = engine.load(code, &limits()).unwrap();
-    drive(|files, events, step, time| {
+    let module = engine.load(code, &limits(&engine)).unwrap();
+    move |files, events, step, time| {
         let mut host = wasi::Overlay::new(files.clone(), false);
         let input = StepInput {
             events: coglet_types::encode("hub::hub-event-batch", &profile(&json!(events))).unwrap(),
@@ -49,7 +53,7 @@ fn replay<E: Engine>(engine: E, code: &[u8]) -> Vec<Recorded> {
             seed: SEED,
         };
         let outcome = engine
-            .instantiate(&module, limits())
+            .instantiate(&module, limits(&engine))
             .unwrap()
             .handle(input, &mut host);
         let ok = outcome.result.is_ok();
@@ -66,7 +70,24 @@ fn replay<E: Engine>(engine: E, code: &[u8]) -> Vec<Recorded> {
             files: if ok { host.files } else { files },
             timers: if ok { timers } else { vec![] },
         }
-    })
+    }
+}
+
+#[test]
+fn a_dense_lost_backlog_drains_within_the_manifest_budgets() {
+    let code = wasm();
+    let mut files = initial_files();
+    let wakes = dense_backlog(&mut files);
+    let mut wamr = compiled(Wamr::interpreter(), &code);
+    let (mut got, mut want) = (files.clone(), files);
+    for (step, wake) in wakes[wakes.len() - 2..].iter().enumerate() {
+        let events = std::slice::from_ref(wake);
+        let compiled = wamr(got, events, step as u64, 1_000_000);
+        let native = native_step(want, events, step as u64, 1_000_000);
+        assert!(compiled.ok && native.ok, "step {step}");
+        assert_eq!(compiled.files, native.files, "step {step}");
+        (got, want) = (compiled.files, native.files);
+    }
 }
 
 #[test]
@@ -74,9 +95,9 @@ fn wamr_and_wasmtime_match_the_native_entry_byte_for_byte() {
     let code = wasm();
     let native = drive(native_step);
     for (engine, steps) in [
-        ("wamr", replay(Wamr::interpreter(), &code)),
-        ("wamr replay", replay(Wamr::interpreter(), &code)),
-        ("wasmtime", replay(Wasmtime::default(), &code)),
+        ("wamr", drive(compiled(Wamr::interpreter(), &code))),
+        ("wamr replay", drive(compiled(Wamr::interpreter(), &code))),
+        ("wasmtime", drive(compiled(Wasmtime::default(), &code))),
     ] {
         assert_eq!(steps.len(), native.len());
         for (n, (got, want)) in steps.iter().zip(&native).enumerate() {

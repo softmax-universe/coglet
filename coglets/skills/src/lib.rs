@@ -5,7 +5,8 @@
 //! an error discards all of them, including the inbox cursor. The runtime consumes the events of an
 //! aborted step and never redelivers them, so an unusable row or a refusal by the skills engine is
 //! a `Rejected` reply that commits. Host and store failures and exhausted budgets still abort: the
-//! next inbox wake then steps over the rows left unread and reports each as `Rejected`.
+//! next inbox wake then steps over the rows left unread and reports them as `Rejected`, reading at
+//! most [`MAX_SKIPPED_BYTES`] per step. A wake whose row is still out of reach is `Rejected` too.
 //!
 //! `skills-replies.json` holds only the latest step that had replies: read it after every step, or
 //! its alarms and one-time proposals are gone.
@@ -29,8 +30,11 @@ pub const COMMAND_KIND: &str = "skills.command";
 pub const COMMAND_VERSION: u32 = 1;
 pub const MAX_BATCH: usize = 16;
 pub const MAX_ROW_BYTES: usize = 64 * 1024;
-/// Most lost rows one step steps over; later wakes continue from there.
+/// Most stepped-over rows one step reports by id; it counts the others in one reply.
 pub const MAX_SKIPPED: usize = 64;
+/// Inbox bytes after which a step stops stepping over rows; later wakes continue from there.
+pub const MAX_SKIPPED_BYTES: usize = 4 * 1024 * 1024;
+const NOT_RUN: &str = "not run: the inbox reached this row without its wake; send it again";
 const MAX_REASON_CHARS: usize = 200;
 pub const MAX_REPLIES_BYTES: usize = 256 * 1024;
 /// Room kept for every reply's ids when a large one is truncated.
@@ -150,6 +154,14 @@ fn parse_command(line: &[u8], mut row: Json, wake: &Event) -> Result<SkillsIn, S
     Ok(envelope.command)
 }
 
+fn wake_id(wake: &Event) -> Result<String, HostError> {
+    wake.payload
+        .get("id")
+        .and_then(coglet_types::Value::as_text)
+        .map(str::to_owned)
+        .ok_or(HostError::InvalidArgument)
+}
+
 /// Reads the row at `cursor`, binds it to the wake that announced it and advances the cursor. An
 /// error aborts the step; an inner error only rejects the row.
 fn read_command<H: Host>(
@@ -157,12 +169,7 @@ fn read_command<H: Host>(
     wake: &Event,
     cursor: &mut Cursor,
 ) -> Result<(String, Result<SkillsIn, String>), HostError> {
-    let id = wake
-        .payload
-        .get("id")
-        .and_then(coglet_types::Value::as_text)
-        .ok_or(HostError::InvalidArgument)?
-        .to_owned();
+    let id = wake_id(wake)?;
     let (line, len) = next_row(ctx, cursor.byte_cursor)?;
     let command = match line {
         None => Err(format!("row exceeds {MAX_ROW_BYTES} bytes")),
@@ -185,17 +192,66 @@ fn read_command<H: Host>(
     Ok((id, command))
 }
 
-/// Steps over one row whose wake never reached a committed step and returns its id, if readable.
-fn skip_row<H: Host>(
+/// Rows this step stepped over because their wakes never reached a committed step.
+#[derive(Default)]
+struct Skipped {
+    bytes: usize,
+    named: usize,
+    unnamed: u64,
+}
+
+/// The only field read from a stepped-over row; nothing else in it is built.
+#[derive(Deserialize)]
+struct RowId {
+    id: String,
+}
+
+impl Skipped {
+    fn row(&mut self, line: Option<&[u8]>, replies: &mut Vec<Reply>) {
+        if self.named == MAX_SKIPPED {
+            self.unnamed += 1;
+            return;
+        }
+        self.named += 1;
+        let id = line.and_then(|line| serde_json::from_slice::<RowId>(line).ok());
+        replies.push(rejected(id.map(|row| row.id), NOT_RUN));
+    }
+}
+
+/// Steps over the unread rows before `position`, as far as the step's byte bound allows.
+fn skip_to<H: Host>(
     ctx: &mut Context<'_, H>,
     cursor: &mut Cursor,
-) -> Result<Option<String>, HostError> {
-    let (line, len) = next_row(ctx, cursor.byte_cursor)?;
-    cursor.next_index += 1;
-    cursor.byte_cursor += len;
-    Ok(line
-        .and_then(|line| serde_json::from_slice::<Json>(&line).ok())
-        .and_then(|row| row["id"].as_str().map(str::to_owned)))
+    position: u64,
+    skipped: &mut Skipped,
+    replies: &mut Vec<Reply>,
+) -> Result<(), HostError> {
+    while cursor.next_index < position && skipped.bytes < MAX_SKIPPED_BYTES {
+        // One read serves every whole row in it: a read per row would spend the host budget.
+        let chunk = ctx
+            .read_file_range(INBOX, cursor.byte_cursor, MAX_ROW_BYTES + 1)?
+            .ok_or(HostError::InvalidArgument)?;
+        skipped.bytes += chunk.len();
+        let mut rest = chunk.as_slice();
+        while cursor.next_index < position {
+            let Some(end) = rest.iter().position(|b| *b == b'\n') else {
+                break;
+            };
+            skipped.row(Some(&rest[..end]), replies);
+            cursor.next_index += 1;
+            cursor.byte_cursor += end as u64 + 1;
+            rest = &rest[end + 1..];
+        }
+        // Not one whole row: it is oversized (or the inbox ends early, which `next_row` refuses).
+        if rest.len() == chunk.len() {
+            let (_, len) = next_row(ctx, cursor.byte_cursor)?;
+            skipped.bytes = skipped.bytes.saturating_add(len as usize);
+            skipped.row(None, replies);
+            cursor.next_index += 1;
+            cursor.byte_cursor += len;
+        }
+    }
+    Ok(())
 }
 
 fn rejected(inbox_id: Option<String>, reason: &str) -> Reply {
@@ -270,7 +326,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
     let start = load_cursor(ctx)?;
     let mut cursor = start;
     let mut replies = Vec::new();
-    let mut skipped = 0;
+    let mut skipped = Skipped::default();
     for event in events {
         match event.kind.as_str() {
             "runtime.manage_step" => {}
@@ -282,16 +338,12 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     .and_then(|i| u64::try_from(i).ok())
                     .ok_or(HostError::InvalidArgument)?;
                 // Wakes arrive in order: earlier rows still unread lost theirs to an abort.
-                while cursor.next_index < position && skipped < MAX_SKIPPED {
-                    let id = skip_row(ctx, &mut cursor)?;
-                    replies.push(rejected(
-                        id,
-                        "not run: its wake was lost to an aborted step; send it again",
-                    ));
-                    skipped += 1;
-                }
-                // A committed row never runs twice. Past the skip bound, a later wake carries on.
+                skip_to(ctx, &mut cursor, position, &mut skipped, &mut replies)?;
                 if position != cursor.next_index {
+                    // Out of reach within this step's bound. A committed row never runs twice.
+                    if position > cursor.next_index {
+                        replies.push(rejected(Some(wake_id(event)?), NOT_RUN));
+                    }
                     continue;
                 }
                 let (id, command) = read_command(ctx, event, &mut cursor)?;
@@ -311,33 +363,38 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                 }
             }
             "runtime.timer" => {
-                let id = event
-                    .payload
-                    .get("id")
-                    .and_then(coglet_types::Value::as_text)
-                    .ok_or(HostError::InvalidArgument)?
-                    .to_owned();
+                let id = wake_id(event)?;
                 let payload = EventPayload::Timer {
                     timer_id: id.clone(),
                     logical_at: ctx.logical_time / US_PER_MS,
                 };
                 let (outputs, alarms) = apply(ctx, &coglet, payload, id.clone())?;
-                replies.push(Reply {
-                    inbox_id: None,
-                    timer_id: Some(id),
-                    outputs,
-                    alarms,
-                    truncated: false,
-                });
+                // An idle or stale tick must not replace replies not yet read.
+                if !outputs.is_empty() || !alarms.is_empty() {
+                    replies.push(Reply {
+                        inbox_id: None,
+                        timer_id: Some(id),
+                        outputs,
+                        alarms,
+                        truncated: false,
+                    });
+                }
             }
             _ => return Err(HostError::InvalidArgument),
         }
+    }
+    if skipped.unnamed > 0 {
+        let reason = format!(
+            "{} more rows before index {} were not run; send them again",
+            skipped.unnamed, cursor.next_index
+        );
+        replies.push(rejected(None, &reason));
     }
     if cursor != start {
         let bytes = serde_json::to_vec(&cursor).map_err(invalid)?;
         ctx.write_file(CURSOR, &bytes)?;
     }
-    // A wake that did nothing keeps the previous replies.
+    // A step with nothing to report keeps the previous replies.
     if !replies.is_empty() {
         let bytes = encode_replies(Replies {
             version: COMMAND_VERSION,
