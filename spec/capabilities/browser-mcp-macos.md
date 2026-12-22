@@ -153,10 +153,12 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
   extension. While off, they fail with `permission_denied`. The rules are:
   1. Creating a bookmark is a `browser.commit` step with the same unconditional card.
      The card shows the title and the bookmark's own origin. Its target shows the URL
-     without its query and says when a query was removed. The saved URL keeps it.
+     without its query and fragment, and says when either was removed. The saved URL
+     keeps both.
   2. The origin MUST be on the allowlist. The step carries only `url` and `title`.
      The coglet cannot choose the folder, and the extension refuses titles with
-     control characters or characters that change the text direction.
+     control characters, invisible characters or characters that change the text
+     direction.
   3. `browser.bookmarks` returns only bookmarks on allowed origins, without queries,
      fragments, folders or dates. It matches the query against the title and the
      returned URL only, so a search cannot probe text that was removed.

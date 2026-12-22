@@ -34,7 +34,7 @@ browser-commit-result = {tab_id: browser-tab-id, nav_seq: browser-nav-seq, url: 
 ; Files this task downloaded through browser.commit. Base names only, never a local path.
 browser-download-info = {download_id: 0..18446744073709551615, url: browser-url, filename: tstr .size (0..256), state: "in_progress" / "complete" / "interrupted", bytes_received: 0..18446744073709551615, ? total_bytes: 0..18446744073709551615, needs_person: bool}
 browser-downloads-result = {downloads: [0*32 browser-download-info]}
-; Bookmarks on allowed origins only. Queries are stripped from every address.
+; Bookmarks on allowed origins only. Queries and fragments are stripped from every address.
 browser-bookmarks-args = {query: tstr .size (1..128)}
 browser-bookmark = {url: browser-url, title: browser-title}
 browser-bookmarks-result = {bookmarks: [0*50 browser-bookmark], truncated: bool}

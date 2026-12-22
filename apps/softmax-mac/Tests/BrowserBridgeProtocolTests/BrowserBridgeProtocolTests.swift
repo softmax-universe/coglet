@@ -773,7 +773,7 @@ final class BrowserBridgeProtocolTests: XCTestCase {
         let (adapter, transport) = await makeAdapter(consent: false, allowed: ["https://shop.example", "https://docs.example"],
                                                      requests: requests) { request, ok in
             guard request["operation"]?.stringValue == "browser.prepare_commit" else { return [] }
-            return [ok(obj(["origin": .string("https://docs.example"), "target": .string("bookmark \"Guide\": https://docs.example/guide"),
+            return [ok(obj(["origin": .string("https://docs.example"), "target": .string("bookmark: https://docs.example/guide, titled \"Guide\""),
                             "action": .string("bookmark"), "nonce": .string("nonce-0123456789abcdef"), "nav_seq": .int(3)]))]
         }
         for (url, operations) in [("https://other.example/a", []), ("https://shop.example/a", ["browser.prepare_commit"]),
