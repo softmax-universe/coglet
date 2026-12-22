@@ -18,3 +18,4 @@ open('/tmp/b/c++','w').write(p.replace('ziglang cc','ziglang c++'))
 P
 for t in ar ranlib; do printf '#!/bin/sh\nexec /tmp/v/bin/python -m ziglang %s "$@"\n' $t > /tmp/b/$t; done; chmod +x /tmp/b/*
 export CC=/tmp/b/cc CXX=/tmp/b/c++ AR=/tmp/b/ar RANLIB=/tmp/b/ranlib CMAKE_GENERATOR=Ninja CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=/tmp/b/cc
+export LD_LIBRARY_PATH=$Z:$L
