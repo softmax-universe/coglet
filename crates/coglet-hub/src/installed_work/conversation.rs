@@ -421,6 +421,10 @@ impl Server {
                     eprintln!("installed Work conversation session refused");
                 }
             }
+            // Dropping a session does not purge what it queued; disconnect does.
+            if let Some(mut session) = owner.session.take() {
+                session.disconnect();
+            }
         });
         Ok(Self {
             stop,
