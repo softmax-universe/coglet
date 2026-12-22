@@ -40,14 +40,10 @@ daemon's `operator.sock`. That daemon has no path to the runtime WAL where
 
 `messaging.chat_receipt` is `{request_id, delivered, message_id?}`
 ([messaging.catalog.v1.json:134-161](../../spec/products/babybear/messaging.catalog.v1.json)).
-It carries no reply text. Babybear's product code uses it for an adapter's
-attestation that a chat provider accepted an outbound `chat_send`, not for an
-assistant's answer. Its current chat bridge relays assistant reply **text** to
-the chat. It sends `conversation.send` to the existing Babybear hub, not to
-coglet-hub, so a coglet change is needed for a cutover, not to keep that bridge
-running. Babybear code that can build a `chat_receipt` exists but is dormant,
-and we found no production caller of it. Product repository evidence is on the
-owner card; that repository is private.
+It carries no reply text. A source check of the private product repository found
+no production producer of this record, and indicates that Babybear's
+conversation needs reply text and does not yet depend on coglet for it. That
+evidence is on the owner card.
 
 ## Decision
 
