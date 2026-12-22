@@ -318,12 +318,14 @@ probation](../../spec/policy.md#probation-and-automatic-rollback) is unchanged.
 host install new code between two steps. Memory, queued events, timers and
 requests still waiting for an answer carry over. It refuses code that no longer
 subscribes to a queued event. Rolling back means running the old code on the
-current memory; actions already taken are not undone. Code that changes the form
-of its memory or messages must therefore cope with both forms.
+current memory; actions already taken are not undone. New code must therefore read
+what the old code left in its memory and queued messages, and keep its memory
+readable by the old code for as long as a rollback is possible.
 
-**Instructions come from `/code` only.** Text from memory, messages or tools goes
-into a model call as data, never as instructions. Otherwise bad text saved in
-memory would keep steering the coglet after its code was rolled back.
+**Take instructions from `/code` only.** This is a rule for coglet authors; the
+runtime does not check it. Put text from memory, messages or tools into a model
+call as data, marked as such, never as instructions. Otherwise bad text saved in
+memory could keep steering the coglet after its code was rolled back.
 
 ## Runtime
 
