@@ -304,7 +304,8 @@ fn truncation_drops_reads_before_one_time_proposals() {
         })
         .collect();
     let mut big = record("web/big", "large");
-    big.inline_payload = Some("x".repeat(14 * 1024));
+    // Six bytes each in JSON, so each `Read` reply is near the record ceiling.
+    big.inline_payload = Some("\u{1}".repeat(2400));
     commands.push(put(big));
     let wakes: Vec<Value> = commands
         .into_iter()
