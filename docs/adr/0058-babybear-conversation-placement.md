@@ -28,13 +28,36 @@ daemon's `operator.sock`. That daemon has no path to the runtime WAL where
   [private_transfer.rs:139](../../crates/coglet-runtime/src/device/private_transfer.rs)).
   Generic enqueue and `hub.inbox` refuse it.
 - A source search finds `provision_private_owner` called from tests, test support
-  and examples only. Options 1 to 3 all need new trusted-admin wiring for it.
+  and examples only. Options 1 to 3 all need new trusted-admin wiring for it, the
+  pinned messaging catalog on the runtime, and matching capabilities and grants
+  on the session.
 - The operator catalog is closed. It accepts `local-1` and `local-2` only
   ([operator.rs:37](../../crates/coglet-hub/src/operator.rs)) and has no
   conversation operation.
 - `private-ownership-foundation` is off by default
   ([Cargo.toml:9,19](../../crates/coglet-hub/Cargo.toml)). Builds without it
   refuse private-store ingress.
+
+### What "admitted" guarantees (options 1 to 3)
+
+Admission is a WAL commit. It does not guarantee that the owner coglet will
+process the event. The event is queued only if the coglet subscribes to its kind
+([surface_events.rs:253-271](../../crates/coglet-runtime/src/execution/surface_events.rs)),
+and a queued private event that no step has attempted is discarded when:
+
+- the runtime restarts
+  ([service_open.rs:432-447](../../crates/coglet-runtime/src/execution/service_open.rs));
+- the session disconnects
+  ([surface.rs:675-699](../../crates/coglet-runtime/src/surface.rs));
+- a later session of the same source installs a newer grant epoch
+  ([dispatch.rs:400-408](../../crates/coglet-runtime/src/execution/dispatch.rs));
+- the grant behind it expires
+  ([surface_events.rs:429-442](../../crates/coglet-runtime/src/execution/surface_events.rs)).
+
+The source sequence highwater is kept, so the same frame cannot be replayed
+([surface_events.rs:64-79](../../crates/coglet-runtime/src/execution/surface_events.rs)).
+A send that must reach the coglet therefore needs a further mechanism in any of
+these options. None is designed here.
 
 ### What the approved operations would and would not give Babybear
 
@@ -49,26 +72,26 @@ evidence is on the owner card.
 
 Proposed for the owner. Nothing is implemented by this ADR.
 
-1. **Do not build yet (option 4) until questions 1 and 2 are answered.** As
+1. **Do not build yet (option 4) until questions 1 to 3 are answered.** As
    approved, `conversation.reply.get` would return no reply text, and nothing
    found would produce the record it reads.
-2. If an admission receipt and a delivery flag are enough, and only a send path
-   is needed first, use **option 3**: it reuses an authentication boundary that
-   already exists.
-3. If both approved operations are required with their approved shape, use
+2. If Babybear needs a send receipt or `conversation.reply.get`, as approved, use
    **option 1** and accept its host preconditions.
+3. Use **option 3** only if Babybear needs a best-effort send with no receipt
+   and no delivery flag, and the owner approves giving it the adapter role in
+   place of the approved two operations.
 
-This changes the earlier working recommendation of option 1, because of the
-reply-text gap, the existing adapter socket (option 3) and the installed Work
-host's preconditions (option 1).
+Option 3 reuses an existing authentication boundary, but it does not deliver the
+approved authority. It is not a cheaper form of option 1.
 
 ### Questions for the owner
 
 1. Does Babybear need reply **text** (`messaging.chat_message`), or only the
    `delivered` flag? Text is outside the approved `conversation.reply.get`.
 2. Who produces `chat_receipt` (or the reply), and through which admitted source?
-3. Is a send receipt that means **durably admitted**, not **delivered**,
-   acceptable?
+3. Is a send receipt that means **recorded in the WAL**, not **processed** or
+   **delivered**, acceptable? An admitted event can still be discarded (see
+   above).
 4. Which option below? Any of 1 to 3 changes something in the approval or the
    default build.
 
@@ -90,6 +113,14 @@ Add a service-UID-only socket, a dedicated non-device source and a build with
   with no authenticated adapter link behind it. It already does this for work
   intents ([installed_work.rs:179-224](../../crates/coglet-hub/src/installed_work.rs)),
   which is precedent, not authority for private data.
+- That existing session advertises only `intent.catalog.v1.json` and grants only
+  `intent.assign` and `intent.complete`. Conversation needs the pinned messaging
+  catalog on the runtime, its own capabilities and grants, and
+  `provision_private_owner`.
+- Private admission also requires non-empty `person`, `node` and `peer` values
+  ([private_ingress.rs](../../crates/coglet-runtime/src/execution/private_ingress.rs),
+  `private_ingress_context`). The approved mapping has none of them, so their
+  meaning for a service UID must be defined.
 - Heavy preconditions: an existing `kernel.db`, at least one pinned peer
   ([installed_work.rs:628-636](../../crates/coglet-hub/src/installed_work.rs)),
   an active executor work link with a witness
@@ -133,16 +164,52 @@ The router-service runtime already accepts local adapters
 a Unix socket with a configured UID, binding, target coglet and grants
 ([config.rs:284-292](../../crates/coglet-runtime/src/device/config.rs)). It
 checks the peer UID and then opens a surface session on that runtime
-([socket.rs:396-400](../../crates/coglet-runtime/src/socket.rs)).
+([socket.rs:396-400](../../crates/coglet-runtime/src/socket.rs)). No new listener
+code or synthesized session is needed. An unconfigured UID is refused, and the
+source is a dedicated `surface:<hex>`, not a device.
 
-- No new listener code, wire method or synthesized session. An unconfigured UID is
-  refused. The source is a dedicated `surface:<hex>`, not a device.
-- Needs a `private-ownership-foundation` build, a pinned target, the pinned
-  messaging catalog, adapter grants and new admin wiring for
-  `provision_private_owner`.
-- Departs from the approval: no `local-3`, no `operator_operations` receipt.
-  Babybear speaks the adapter protocol.
-- No `conversation.reply.get` equivalent. A reply path would be further work.
+**A send is fire-and-forget.** An adapter `event` has no reply
+([surface protocol](../../spec/surface-protocol.md), message directions);
+`accept` acknowledges an action and travels the other way. Babybear would get no
+admission receipt and no delivery flag, and there is no `conversation.reply.get`
+equivalent. Adding either needs a new adapter message (schema, fixtures and
+conformance work) or a separate read path.
+
+It also departs from the approval:
+
+- No `local-3` and no `operator_operations` receipt. Babybear speaks the adapter
+  protocol.
+- **It gets the adapter role, not two operations.** The adapter sends
+  `capabilities` and the authoritative `grants` snapshot, is the final authority
+  on grants, answers the runtime's `read` and `act`, and owns `kill` for its
+  link.
+- **The actor is dropped.** `AdapterConfig` has no actor, and surface admission
+  records source, owner, ownership epoch and kind only
+  ([private_binding.rs:381-403](../../crates/coglet-runtime/src/private_binding.rs)).
+  `bind_private_actor` is a separate call that governs export, not admission.
+
+What limits that role:
+
+- The binding permits one source and exactly one target coglet
+  ([device_adapters.rs:37-47](../../crates/coglet-runtime/src/device/device_adapters.rs)).
+- Capabilities must come from the runtime's trusted catalog, and grants may name
+  only advertised operations and resources
+  ([surface_authority.rs:477-524](../../crates/coglet-runtime/src/surface_authority.rs)).
+- Private kinds need the owner provisioning. Provisioning only
+  `messaging.chat_send` refuses other private events from this source.
+- **`AdapterConfig.grants` is not that limit.** It is optional, falls back to the
+  runtime's `grants`
+  ([device_adapters.rs:29](../../crates/coglet-runtime/src/device/device_adapters.rs))
+  and supplies the target's guest grants
+  ([service.rs:22-47](../../crates/coglet-runtime/src/device/service.rs)). The
+  adapter listener is not given it
+  ([adapters.rs:91-93](../../crates/coglet-runtime/src/device/adapters.rs)), and
+  the check of a `grants` message does not read it.
+
+So Babybear could advertise and grant itself other entries in the trusted
+catalog, send their non-private events to the target, and receive the target's
+`read` or `act` requests for them. Restricting it to conversation needs either a
+runtime catalog and target that expose nothing else, or a new enforced ceiling.
 
 ### Option 4: do nothing in coglet
 
@@ -189,9 +256,11 @@ remain with their existing owner and are not part of this decision.
 This ADR is docs only: the structure check, the asset check and offline Markdown
 links. An implementation must prove, for the chosen option: unprovisioned and
 wrong UIDs are refused; Babybear cannot create or change its mapping; no path
-impersonates a device; a send receipt survives restart and retry without a
-second admission; any reply read is bounded and limited to the mapped source and
-owner; `local-1` and `local-2` are unchanged.
+impersonates a device; `local-1` and `local-2` are unchanged. With options 1 or
+2, a send receipt also survives restart and retry without a second admission,
+any reply read is bounded and limited to the mapped source and owner, and the
+fate of an admitted but unprocessed send is defined and tested. With option 3,
+Babybear cannot use any operation beyond the ones the owner approves for it.
 
 ## Approval
 
