@@ -1,7 +1,9 @@
 //! Pure dependency-graph and health-transition rules.
 
 use super::{EngineError, Outcome};
-use crate::docs::{DEGRADE_AFTER, DepGraph, MAX_DEP_DEPTH, QUARANTINE_AFTER, RECOVER_AFTER_SUCCESSES};
+use crate::docs::{
+    DEGRADE_AFTER, DepGraph, MAX_DEP_DEPTH, QUARANTINE_AFTER, RECOVER_AFTER_SUCCESSES,
+};
 use crate::model::{HealthStatus, SkillStats};
 
 /// Cycle + depth check on a fully projected graph (used by pack import).
@@ -31,7 +33,11 @@ pub(super) fn check_projected(graph: &DepGraph, root: &str) -> Result<(), Engine
 }
 
 /// Deterministic `Healthy -> Degraded -> Quarantined` transitions with staged recovery.
-pub(super) fn next_health(before: HealthStatus, st: &SkillStats, outcome: &Outcome) -> HealthStatus {
+pub(super) fn next_health(
+    before: HealthStatus,
+    st: &SkillStats,
+    outcome: &Outcome,
+) -> HealthStatus {
     if outcome.aborted {
         return before;
     }
