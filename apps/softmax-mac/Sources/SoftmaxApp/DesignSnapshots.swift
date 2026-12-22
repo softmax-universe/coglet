@@ -163,8 +163,7 @@ import SoftmaxCore
         let update = HubPendingDomainUpdate(domain: "minecraft", badge: .init(symbol: "M", label: "Minecraft"), count: 3)
         let state = DomainUpdateBubblesState()
         state.icons = CompanionApps.icons(context: .init(foreground: browser, running: [browser, game]),
-                                          pending: [update], browserBundleIDs: [],
-                                          connectedBundleIDs: [browser.bundleID])
+                                          pending: [update], browserBundleIDs: [])
         if expanded {
             state.expandedID = "minecraft"
             state.bubbles = DomainUpdateBubblesLayout.expand([update])
