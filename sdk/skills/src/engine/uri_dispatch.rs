@@ -65,7 +65,11 @@ pub struct DelegatedCommand {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum UriReply {
     Summary(Summary),
-    Browse(Vec<SearchHit>),
+    /// At most [`MAX_SEARCH_LIMIT`] hits; `total` counts every visible skill below the node.
+    Browse {
+        hits: Vec<SearchHit>,
+        total: u64,
+    },
     Match(Vec<SearchHit>),
     Read(Box<ReadReply>),
     Help(Box<NodeHelp>),
