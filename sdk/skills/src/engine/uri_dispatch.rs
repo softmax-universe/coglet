@@ -145,45 +145,77 @@ impl SkillsEngine {
         ))
     }
 
-    /// The record `#!` may execute. A quarantined `local/` override fails closed instead of
+    /// The record `raw_path` would execute, and whether quarantine (by status or current-revision
+    /// stats) blocks it. A quarantined `local/` override is reported as blocked instead of
     /// falling back to the base skill.
-    fn runnable_record<S: ReadOnlySkillStore + ?Sized>(
+    fn run_target<S: ReadOnlySkillStore + ?Sized>(
         &self,
         store: &mut S,
         raw_path: &str,
-    ) -> Result<SkillRecord, EngineError> {
+    ) -> Result<(SkillRecord, bool), EngineError> {
         let (sp, _) = self.redirected(store, raw_path)?;
-        let quarantined = |p: &str| EngineError::Invalid(format!("skill `{p}` is quarantined"));
-        let local = self.load_record_file(store, &sp.as_local())?;
-        if let Some(l) = &local
-            && (l.status == SkillStatus::Quarantined
-                || (l.status.is_live() && self.stats_quarantined(store, l)?))
-        {
-            return Err(quarantined(&l.path));
+        if let Some(local) = self.load_record_file(store, &sp.as_local())? {
+            let blocked = self.is_quarantined(store, &local)?;
+            if blocked || local.status.is_live() {
+                return Ok((local, blocked));
+            }
         }
-        let record = match local.filter(|r| r.status.is_live()) {
-            Some(l) => Some(l),
-            None if sp.is_local() => None,
-            None => self.load_record_file(store, &sp)?,
+        let base = if sp.is_local() {
+            None
+        } else {
+            self.load_record_file(store, &sp)?
         };
-        let record = record.ok_or_else(|| EngineError::NotFound(raw_path.to_owned()))?;
-        if record.status == SkillStatus::Quarantined || self.stats_quarantined(store, &record)? {
-            return Err(quarantined(&record.path));
+        if let Some(record) = base {
+            let blocked = self.is_quarantined(store, &record)?;
+            if blocked || record.status.is_live() {
+                return Ok((record, blocked));
+            }
         }
-        if !record.status.is_live() {
-            return Err(EngineError::NotFound(raw_path.to_owned()));
-        }
-        Ok(record)
+        Err(EngineError::NotFound(raw_path.to_owned()))
     }
 
-    fn stats_quarantined<S: ReadOnlySkillStore + ?Sized>(
+    fn is_quarantined<S: ReadOnlySkillStore + ?Sized>(
         &self,
         store: &mut S,
         record: &SkillRecord,
     ) -> Result<bool, EngineError> {
-        Ok(self
-            .current_stats(store, record)?
-            .is_some_and(|s| s.health == HealthStatus::Quarantined))
+        Ok(record.status == SkillStatus::Quarantined
+            || (record.status.is_live()
+                && self
+                    .current_stats(store, record)?
+                    .is_some_and(|s| s.health == HealthStatus::Quarantined)))
+    }
+
+    /// [`Self::run_target`], failing closed on quarantine.
+    fn gated_record<S: ReadOnlySkillStore + ?Sized>(
+        &self,
+        store: &mut S,
+        raw_path: &str,
+    ) -> Result<SkillRecord, EngineError> {
+        match self.run_target(store, raw_path)? {
+            (record, false) => Ok(record),
+            (record, true) => Err(EngineError::Invalid(format!(
+                "skill `{}` is quarantined",
+                record.path
+            ))),
+        }
+    }
+
+    /// Dependency closure of a gated `record`. The record and every dependency must be within the
+    /// caller's scope, and no dependency may be quarantined (there is no fallback to its base).
+    fn gated_deps<S: ReadOnlySkillStore + ?Sized>(
+        &self,
+        store: &mut S,
+        record: &SkillRecord,
+        scope: &CallerScope,
+    ) -> Result<(ResolvedDeps, QueryTelemetryDelta), EngineError> {
+        check_scope(&record.scope, scope)?;
+        let (deps, delta) = self.resolve_deps(store, &record.path)?;
+        for dep in &deps.deps {
+            let dep = self.gated_record(store, dep)?;
+            check_scope(&dep.scope, scope)?;
+        }
+        Ok((deps, delta))
     }
 
     /// The skill address of `node` when it is a leaf; `None` for the root and subtrees.
