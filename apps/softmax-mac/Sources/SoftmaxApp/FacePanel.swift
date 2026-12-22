@@ -123,6 +123,9 @@ final class FaceHost: ObservableObject {
         voiceStatus = nil
         driver.setState(.listening(level: 0))
     }
+    /// The network-free design fixture has no router, which would draw the injured
+    /// offline bear over every idle expression. Snapshots render a healthy one.
+    func healRouterForDesignSnapshot() { routerInjured = false }
     func updateFromShell() {
         guard let shell else { return }
         if routerInjured != shell.shouldShowRouterInjured { routerInjured = shell.shouldShowRouterInjured }
