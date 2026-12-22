@@ -190,8 +190,7 @@ pub fn process(input: &[u8]) -> Result<Vec<u8>, &'static str> {
         return Err(REFUSAL);
     }
     // `from_slice` also refuses trailing input.
-    let Object(request) =
-        serde_json::from_slice::<Object<Request>>(input).map_err(|_| REFUSAL)?;
+    let Object(request) = serde_json::from_slice::<Object<Request>>(input).map_err(|_| REFUSAL)?;
     if request.version != 1 || request.candidates.0.is_empty() {
         return Err(REFUSAL);
     }

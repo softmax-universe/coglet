@@ -26,8 +26,7 @@ fn refuses_edit(edit: impl FnOnce(&mut Value)) {
 
 #[test]
 fn candidates_are_compared_by_reason() {
-    let report: Value =
-        serde_json::from_slice(&cli::process(FIXTURE.as_bytes()).unwrap()).unwrap();
+    let report: Value = serde_json::from_slice(&cli::process(FIXTURE.as_bytes()).unwrap()).unwrap();
     let rows = report["candidates"].as_array().unwrap();
     let summary: Vec<_> = rows
         .iter()
@@ -66,7 +65,10 @@ fn closed_and_bounded_input_refuses() {
         ("\"version\": 1,", "\"version\": 1, \"version\": 1,"),
         ("\"version\": 1,", "\"version\": 1, \"ver\\u0073ion\": 1,"),
         ("\"id\": 1,", "\"id\": 1, \"id\": 1,"),
-        ("\"name\": \"default\",", "\"name\": \"default\", \"name\": \"default\","),
+        (
+            "\"name\": \"default\",",
+            "\"name\": \"default\", \"name\": \"default\",",
+        ),
     ] {
         assert!(FIXTURE.contains(from));
         refuses(FIXTURE.replacen(from, to, 1).as_bytes());
@@ -131,7 +133,14 @@ fn closed_and_bounded_input_refuses() {
 fn cli_is_deterministic_and_refusals_are_payload_free() {
     let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let built = Command::new(env!("CARGO"))
-        .args(["build", "--locked", "-p", "coglet-memory", "--example", "trim_replay"])
+        .args([
+            "build",
+            "--locked",
+            "-p",
+            "coglet-memory",
+            "--example",
+            "trim_replay",
+        ])
         .current_dir(manifest)
         .output()
         .unwrap();
