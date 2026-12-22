@@ -192,6 +192,10 @@ impl NodeCommand {
         if let Some(build) = sys {
             return Ok(build(q.unwrap_or_default()));
         }
+        // Delegated commands may not nest a fragment, in the target or the query.
+        if fragment.contains('#') {
+            return Err(UriError::NestedFragment);
+        }
         let bad = || UriError::InvalidCommand(format!("`{target}`"));
         let local = target
             .strip_prefix("skill:///")
