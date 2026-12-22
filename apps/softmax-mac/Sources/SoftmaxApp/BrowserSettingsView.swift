@@ -34,7 +34,7 @@ struct BrowserSettingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Browsers").modifier(SettingsRowText()).fontWeight(.semibold)
-            Text("Softmax connects to Chrome by itself once its extension is installed. Turn a browser off here to stop that. It can only use the sites you allow below, and every submit, purchase or upload still asks you first.").modifier(SettingsRowText())
+            Text("Softmax can drive tabs in a Chromium browser you turn on here. Every submit, purchase or upload still asks you first.").modifier(SettingsRowText())
                 // Match Audio's medium body copy: regular strokes at 1× can
                 // fail the native contrast audit even with opaque token ink.
                 .softmaxFont(SoftmaxDesignTokens.fontBody, weight: .medium)
@@ -60,6 +60,11 @@ struct BrowserSettingsView: View {
                         Text(reason).modifier(SettingsBodyText())
                     }
                     setupProgress(kind, entry)
+                    if service.enabled.contains(kind) {
+                        // Pairing needs no click, so say so where the person can undo it.
+                        Text("Softmax turns this on by itself. Turn it off to disconnect, and it stays off.")
+                            .modifier(SettingsBodyText())
+                    }
                 }
             }
             Text("Allowed sites (none by default)").modifier(SettingsRowText()).fontWeight(.semibold)
