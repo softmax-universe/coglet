@@ -2,16 +2,17 @@ name: release
 on:
   push:
     tags: ['v*']
-  pull_request:
+    # Too slow for a pull request; dispatch it on a branch to check before
+    # merging. GitHub ignores `paths` for tag pushes, and only tags publish.
+    branches: [main]
     paths: ['release/**', '.github/workflows/release.yml', 'Package.swift', 'docs/releasing.md']
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: release-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: release-${{ github.ref }}
 env:
-  # PR/manual builds exercise the exact same inventory, but cannot publish.
+  # Main/manual builds exercise the exact same inventory, but cannot publish.
   RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.0.0-rc1' }}
   CARGO_BUILD_JOBS: '2'
 jobs:
