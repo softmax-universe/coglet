@@ -36,13 +36,24 @@ struct NativeFieldProbe: NSViewRepresentable {
         NSApp.windows.first { $0.isVisible && $0.identifier?.rawValue == identifier }
     }
 
-    /// True when the bound field's window's first responder is the field editor
-    /// (also used by secure fields) of the control over `anchor`, and no other
-    /// window is key. An app that is not active has no key window at all, yet
-    /// still moves its first responder, so that case must not refuse focus.
+    /// This app's on-screen windows, front to back, panels included.
+    static func frontToBack() -> [NSWindow] {
+        (NSWindow.windowNumbers(options: .allSpaces) ?? []).compactMap {
+            NSApp.window(withWindowNumber: $0.intValue)
+        }
+    }
+
+    /// True when the bound field's window owns text focus and its first responder
+    /// is the field editor (also used by secure fields) of the control over
+    /// `anchor`. The key window owns focus. An app that is not active has no key
+    /// window at all, yet still moves its first responder, so the owner is then
+    /// the frontmost window editing text: every window keeps its own first
+    /// responder, and only one field may report focus.
     static func isTextFocus(_ bound: Bool, field anchor: NSView?, in window: NSWindow?,
-                            keyWindow: NSWindow? = NSApp.keyWindow) -> Bool {
-        guard bound, let window, keyWindow == nil || window === keyWindow,
+                            keyWindow: NSWindow? = NSApp.keyWindow,
+                            ordered: @autoclosure () -> [NSWindow] = frontToBack()) -> Bool {
+        guard bound, let window,
+              window === (keyWindow ?? ordered().first { $0.firstResponder is NSTextView }),
               let anchor, anchor.window === window,
               let editor = window.firstResponder as? NSTextView,
               let control = editor.delegate as? NSView, control.window === window else { return false }
