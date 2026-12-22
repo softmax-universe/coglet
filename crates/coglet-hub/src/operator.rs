@@ -86,6 +86,28 @@ impl Request {
     }
 }
 
+/// The closed envelope shared by every local version.
+fn envelope(bytes: &[u8]) -> Result<Value> {
+    if bytes.is_empty() || bytes.len() > 1_048_576 {
+        return Err(Error::Invalid);
+    }
+    let mut decoder = serde_json::Deserializer::from_slice(bytes);
+    let value = <StrictValue as serde::Deserialize>::deserialize(&mut decoder)?.0;
+    decoder.end()?;
+    closed(
+        &value,
+        &["version", "operation_id", "op", "timeout_ms", "params"],
+    )?;
+    if !valid("correlation-id", &value["operation_id"])
+        || !value["timeout_ms"]
+            .as_u64()
+            .is_some_and(|n| (1..=300000).contains(&n))
+    {
+        return Err(Error::Invalid);
+    }
+    Ok(value)
+}
+
 /// ADR-0047 `local-2` params: exactly device, target and `read` xor `tail`.
 fn validate_attach_params(op: &str, p: &Value) -> Result<()> {
     let key = match op {
