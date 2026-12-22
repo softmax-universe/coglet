@@ -1,9 +1,10 @@
 # ADR-0058: Where Babybear conversation send and reply run
 
-- Status: Proposed
+- Status: Accepted for placement (option 1); reply text, reply producer and
+  processing guarantee remain open. Not implemented.
 - Date: 2026-12-22
 - Authors: Coglet contributors
-- Related PR: PR containing this ADR. The owner decides in review; do not merge before that.
+- Related PR: PR containing this ADR.
 - Supersedes / superseded by: none
 
 ## Context
