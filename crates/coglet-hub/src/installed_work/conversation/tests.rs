@@ -43,7 +43,10 @@ fn handler(root: &Path) -> DeviceHandler {
         .join(coglet_runtime::digest(owner.as_bytes()))
         .join("state.wal");
     std::fs::create_dir_all(wal.parent().unwrap()).unwrap();
-    // The catalog pin must be in the first WAL frame; it is never adopted later.
+    // A receiver install puts the catalog pin and the install identity in the
+    // first WAL frame. Only the runtime can write that frame directly, so build
+    // the installed state aside and commit it as the first one.
+    let scratch = root.join("scratch.wal");
     let catalog = coglet_runtime::TrustedExtensionCatalog::from_pinned_bytes(
         CATALOG.as_bytes(),
         CATALOG_SHA256.trim(),
