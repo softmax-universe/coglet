@@ -16,8 +16,6 @@ pub struct Wamr {
 #[derive(Clone)]
 pub struct Module {
     lease: Arc<native::ModuleLease>,
-    /// Private immutable admitted bytes; never exposed or mutated after `load`.
-    bytes: Arc<[u8]>,
     /// Static admission proof key. Mode, dynamic compute and deadline are never
     /// cached: they are checked again on every instantiate.
     memory_pages: u32,
@@ -47,8 +45,7 @@ impl Engine for Wamr {
         self.check_limits(limits)?;
         admit_with(wasm, limits, self.admission())?;
         Ok(Module {
-            lease: native::ModuleLease::new()?,
-            bytes: Arc::from(wasm),
+            lease: native::ModuleLease::new(wasm),
             memory_pages: limits.memory_pages,
             runtime_bytes: limits.runtime_bytes,
             allow_db: self.allow_db,
@@ -63,7 +60,7 @@ impl Engine for Wamr {
             || module.allow_db != self.allow_db
             || module.allow_read != self.allow_read
         {
-            admit_with(&module.bytes, &limits, self.admission())?;
+            admit_with(&module.lease.bytes, &limits, self.admission())?;
         }
         Ok(WamrInstance {
             module: module.clone(),
@@ -95,7 +92,7 @@ pub enum EntryError<E> {
 }
 
 impl WamrInstance {
-    /// Run the entry fence under the native runtime lock immediately before the
+    /// Run the entry fence during this module's turn, immediately before the
     /// first guest call. The fence must not reenter WAMR.
     pub fn handle_at_entry<E>(
         self,
@@ -105,7 +102,6 @@ impl WamrInstance {
     ) -> std::result::Result<StepOutcome, EntryError<E>> {
         native::execute(
             &self.module.lease,
-            &self.module.bytes,
             self.limits,
             input,
             host,

@@ -6,27 +6,34 @@ and limits without executing guests. `instantiate` creates a one-shot descriptor
 allocation and handle under ONE allowance/deadline, then discards instance state.
 There is no persistent guest instance to accidentally reuse after a failed call.
 
-One serialized loaded-module owner may survive between steps while its immutable
-admitted `Module` lease (or an unexecuted instance retaining that lease) is alive.
-The owner key is a checked, never-reused lease ID, exact original bytes, configured
-`runtime_bytes`, and effective DB-import policy. Each execution still creates new
-globals, memory, tables, instance and execution environment. Page and stack grants
-are passed afresh; admission and dynamic-limit checks are unchanged. Replacement
-evicts before allocating; construction/instance/environment failure leaves no
-native owner. The original bytes and WAMR's writable loader backing are separate;
-the backing lives until unload. Rust does not copy bytes on every execution.
+Any number of modules stay loaded at once, and different modules execute in
+parallel on different threads. The first step of a `Module` loads it into WAMR;
+it stays loaded until the last `Module` clone or unexecuted instance is dropped.
+Each `load` call returns an independent module, even for equal bytes.
 
-The Rust owner record retains only a weak lease. Final lease destruction uses
-`try_lock`, never a blocking mutex acquisition: a Host callback may drop an
-unrelated module or join a thread dropping it. Every runtime guard sweeps dead
-leases at entry, at exit while locked, and once more nonblocking **after unlock**.
-A final drop before unlock that loses the lock is covered by that last sweep; if
-a concurrent guard wins, its exit repeats the sweep. After the post-unlock sweep,
-a later final drop can itself acquire the idle lock. Cleanup never upgrades a
-weak reference, and generation-matched release cannot retire a replacement.
-Instances are destroyed only after the watchdog joins and before guard cleanup.
-Same-thread nested native execution is explicitly refused with `Error::Trap`;
-poisoned execution fails closed, while final-lease cleanup remains nonpanicking.
+- **One module, one turn.** Steps of the same `Module` and its clones take turns,
+  because they share one bounded allocator pool: with two at once, whether a guest
+  fits in `runtime_bytes` would depend on timing. Load the bytes again for a
+  Coglet that must run in parallel with another copy of itself. Waiting for a turn
+  never renews the absolute deadline.
+- **Fresh state.** Each execution still creates new globals, memory, tables,
+  instance and execution environment. Page and stack grants are passed afresh. A
+  changed `runtime_bytes` unloads the module before loading it again; a failed
+  load, instance or environment leaves that module unloaded and touches no other.
+- **Separate pools.** WAMR has one process-wide allocator hook. The bridge points
+  it, per thread, at the pool of the module being used, so one module cannot use
+  another's memory. WAMR's own global state is created once and kept for the life
+  of the process. Module loading takes a short process-wide lock; execution does not.
+- **Import policy.** The native import registry holds every import, so a module
+  that imports `db` or `read` is refused at instantiation unless the engine's
+  policy allows it, in addition to the admission check.
+- **Callbacks.** A `Host` callback may drop any other module, or wait for another
+  thread that runs one. Running a guest from inside a callback on the same thread
+  is refused with `Error::Trap`. A panic outside the caught callback poisons only
+  the module it happened in, which then fails closed.
+
+Instances are destroyed only after the watchdog joins and before the module's turn
+ends.
 
 ## Build and accounting policy
 
@@ -39,7 +46,7 @@ re-extracted before each rebuild so stale local patches cannot accumulate.
 
 Compute mode: **`wamr-2.4.3-fast-cumulative-v1`**.
 Build ID: **`0e47872fb4e57833dbeccf7c312a406fa2dac2bc+cumulative-v1`**.
-This pinned policy contains THREE explicit source changes:
+This pinned policy contains FOUR explicit source changes:
 
 1. Fast-interpreter accounting decrements `exec_env->instructions_to_execute`
    directly, rejects nonpositive remaining counts, and retains the exact remaining
@@ -59,15 +66,16 @@ This pinned policy contains THREE explicit source changes:
    regression signs and verifies its own hardened subprocess with no JIT or
    unsigned-executable-memory entitlement, checks live `CS_RUNTIME`, and executes
    actual guest-memory reads with positive compute and exact host-byte usage.
+4. Creating and destroying an allocator pool does not write all of it. The bridge
+   supplies zeroed pools, so a loaded module costs the pages it uses rather than
+   its whole `runtime_bytes`.
 
 These are build-specific fast-interpreter units, NOT portable Wasm opcode fuel.
 FFI budgets are strictly positive signed i32 and never truncated. Exhaustion
-prevents another guest call. The shared native runtime/allocator/registry lifetime
-is serialized process-wide; waiting for it never renews the absolute deadline.
-The watchdog is cancellable and joined BEFORE native instance destruction on all
+prevents another guest call. The watchdog is cancellable and joined BEFORE native instance destruction on all
 paths, including unwinding. Native host callbacks are trusted, cooperative,
-bounded/cancellable and must never wait for network or another native execution.
-Same-thread reentry returns an error rather than waiting for its own mutex.
+bounded/cancellable and must never wait for network. Same-thread reentry returns
+an error rather than waiting for its own turn.
 A guest termination flag cannot preempt arbitrary blocking trusted host code.
 
 The default feature selects the interpreter. `aot` selects an unsupported default
@@ -81,9 +89,10 @@ or permit shared memory. `Wamr::aot()` fails admission even on malformed bytes.
   memory is unshared wasm32 with exactly one exported `memory`. Growth is also
   capped by WAMR's page limit. Zero, imported/unbounded memory and over-grants fail.
 - `runtime_bytes` provisions WAMR's **non-linear allocator pool** (including module
-  metadata and execution-stack allocations) plus both owner byte buffers. Both
-  byte lengths are checked and subtracted before allocating the remaining pool;
-  replacement never holds two pools. Linux linear memory uses mmap, not
+  metadata and execution-stack allocations) plus two copies of the module bytes:
+  the admitted original and WAMR's writable loader backing. Both byte lengths are
+  checked and subtracted before allocating the remaining pool. The bound is per
+  loaded module, so a process needs up to `runtime_bytes` for each. Linux linear memory uses mmap, not
   this pool, and is bounded separately by the page grant. The regression test
   exhausts metadata with many tiny functions, not a misleading linear-page test.
 - `stack_bytes` bounds the interpreter execution stack. Native watchdog stack is
