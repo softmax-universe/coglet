@@ -9,7 +9,7 @@ PE=/tmp/rs/venv/bin/patchelf
 fix() { for f in "$@"; do [ -f "$f" ] && $PE --set-interpreter $LD "$f" 2>/dev/null; done; true; }
 curl -sSfL https://static.rust-lang.org/rustup/dist/x86_64-unknown-linux-gnu/rustup-init -o /tmp/rs/rustup-init; chmod +x /tmp/rs/rustup-init
 $PE --set-interpreter $LD /tmp/rs/rustup-init
-export LD_LIBRARY_PATH=$LG
+export LD_LIBRARY_PATH=$LG:$(dirname $(ls /nix/store/*zlib*/lib/libz.so.1 | head -1))
 # Install the toolchain directly (rustup proxies re-exec unpatched binaries).
 /tmp/rs/rustup-init -y --no-modify-path --profile minimal --default-toolchain none >/dev/null 2>&1
 $PE --set-interpreter $LD $CARGO_HOME/bin/rustup 2>/dev/null
