@@ -20,6 +20,11 @@ public struct BrowserSurfaceProvisioning {
         "browser.screenshot", "browser.keep", "browser.close", "browser.commit",
         "browser.navigated", "browser.stopped"
     ]
+    /// Built-in model capabilities a manifest may require next to `browser.*`.
+    /// The LLM gateway serves them, never this surface: they are not looked up in
+    /// the catalog and never enter the surface session's operations or grant. The
+    /// runtime's own manifest admission still decides whether they are granted.
+    public static let gatewayCapabilities: Set<String> = ["llm.complete", "llm.chat"]
 
     public let profile: SurfaceContractProfile
     public let catalog: TrustedExtensionCatalog
@@ -55,7 +60,7 @@ public struct BrowserSurfaceProvisioning {
             ["speech.start", "speech.end", "speech.speak_chunk", "expression.set_expression"].contains($0.name)
         }
         let available = builtins + catalog.operations.filter { Self.qualifiedOperations.contains($0.name) }
-        let requested = Set(subscriptions + required)
+        let requested = Set(subscriptions + required.filter { !Self.gatewayCapabilities.contains($0) })
         guard requested.isSubset(of: Set(available.map(\.name))) else { throw NativeSurfaceError("unavailable") }
         let selected = requested.union(["speech.start", "speech.end"])
         operationNames = selected

@@ -41,6 +41,23 @@ final class RuntimeBrowserSurfaceUnitTests: XCTestCase {
         XCTAssertTrue(BrowserSurfaceProvisioning.selects(configuration: try config(names: ["browser.tabs"])))
     }
 
+    func testGatewayCapabilitiesAreAcceptedButNeverGrantedToTheSurface() throws {
+        for capability in ["llm.complete", "llm.chat"] {
+            let p = try BrowserSurfaceProvisioning(configuration: config(names: ["browser.open", "browser.batch", capability]))
+            XCTAssertEqual(p.operationNames, ["speech.start", "speech.end", "browser.open", "browser.batch"])
+            XCTAssertEqual(Set(p.operations.map(\.name)), p.operationNames)
+            XCTAssertTrue(try RuntimeSurfaceProvision(configuration: config(names: ["browser.open", capability])).enablesBrowser)
+        }
+        XCTAssertThrowsError(try BrowserSurfaceProvisioning(configuration: config(names: ["browser.open", "llm.other"])))
+        // Only a required capability is a gateway request; a subscription is not.
+        var root = try XCTUnwrap(JSONSerialization.jsonObject(with: config(names: ["browser.open"])) as? [String: Any])
+        var setup = try XCTUnwrap(root["setup"] as? [String: Any])
+        var manifest = try XCTUnwrap(setup["manifest"] as? [String: Any])
+        manifest["subscriptions"] = ["llm.chat"]
+        setup["manifest"] = manifest; root["setup"] = setup
+        XCTAssertThrowsError(try BrowserSurfaceProvisioning(configuration: JSONSerialization.data(withJSONObject: root)))
+    }
+
     func testProvisioningFailsClosedOnPinProfileAndShape() throws {
         XCTAssertThrowsError(try BrowserSurfaceProvisioning(configuration: config(names: ["browser.open"], pin: String(repeating: "0", count: 64))))
         XCTAssertThrowsError(try BrowserSurfaceProvisioning(configuration: config(names: ["browser.open"], profile: "surface-0.1")))
