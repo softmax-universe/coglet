@@ -6,7 +6,7 @@ use coglet_skills::engine::{
     OTHER_CATEGORY,
 };
 use coglet_skills::{
-    MemStore, OverlayStore, QueryTelemetryDelta, ScopeProfile, SkillKind, SkillOrigin, SkillPath,
+    ConsolidationReason, MemStore, OverlayStore, QueryTelemetryDelta, ScopeProfile, SkillKind, SkillOrigin, SkillPath,
     SkillRecord, SkillStatus, SkillStore, SkillsCoglet, SkillsConfig, SkillsIn, SkillsOut,
     StepMeta, TOMBSTONE_BYTES,
 };
