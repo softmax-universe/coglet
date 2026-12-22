@@ -19,6 +19,7 @@ use crate::engine::{
     SearchHit, SearchRequest, SkillsEngine, Summary, Telemetry, UriReply, load_meta,
     load_telemetry, save_meta, save_telemetry,
 };
+use crate::docs::pairs_digest;
 use crate::model::{HealthStatus, SkillRecord};
 use crate::store::{SkillStore, StepContextStore};
 use crate::uri::CallerScope;
