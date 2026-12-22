@@ -154,16 +154,18 @@ impl Owner {
     }
 
     /// Keep the session inside its inactivity bound and offer queued events to
-    /// the owner. A lost session is replaced; what it had queued is gone.
+    /// the owner. Only a closed session is replaced, because closing one
+    /// discards what it had queued.
     fn beat(&mut self) -> crate::Result<()> {
         self.beaten = Instant::now();
-        let mut session = match self.session.take().filter(|s| !s.is_closed()) {
-            Some(session) => session,
-            None => self.open()?,
-        };
+        if self.session.as_ref().is_none_or(SurfaceSession::is_closed) {
+            self.session = None;
+            self.session = Some(self.open()?);
+        }
         let now = self.now()?;
+        let session = self.session.as_mut().ok_or(Error::Unavailable)?;
         send(
-            &mut session,
+            session,
             now,
             json!({"type":"health","body":{"state":"ready","clock":now,"pending":0,"correlation_id":"d".repeat(32)}}),
         )?;
@@ -171,7 +173,6 @@ impl Owner {
             eprintln!("installed Work conversation dispatch refused");
         }
         while session.pop().is_some() {}
-        self.session = Some(session);
         Ok(())
     }
 
@@ -424,6 +425,7 @@ impl Server {
     pub(super) async fn shutdown(mut self) {
         self.stop.store(true, Ordering::Release);
         self.accept.abort();
+        let _ = (&mut self.accept).await;
         if let Some(worker) = self.worker.take() {
             let _ = worker.await;
         }
