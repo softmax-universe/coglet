@@ -9,6 +9,9 @@ pub const MAX_HELP_CHILDREN: usize = 64;
 
 /// Everything a host needs to execute a script skill. Report the result with
 /// [`Outcome`] using `resolved_from` as the path and `revision`.
+///
+/// `params` is only known to be a JSON object without duplicate keys: the host must validate it
+/// against `params_schema` before executing.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RunPlan {
     pub resolved_from: String,
