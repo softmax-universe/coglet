@@ -1,4 +1,4 @@
-use coglet_seat::{Config, Package, Seat, step_all};
+use coglet_seat::{Config, Package, Seat, ffi, step_all};
 use std::{
     sync::{Arc, Barrier, Mutex},
     time::{Duration, Instant},
@@ -35,6 +35,8 @@ const GUEST: &str = r#"(module
     (if (i32.eq (local.get $op) (i32.const 6)) (then (loop $spin (br $spin))))
     (if (i32.eq (local.get $op) (i32.const 8)) (then
       (loop $ask (drop (call $timer (local.get $p) (i32.const 0))) (br $ask))))
+    (if (i32.eq (local.get $op) (i32.const 9)) (then
+      (loop $flush (drop (call $write (i32.const 1) (i32.const 200000) (i32.const 1024) (i32.const 8))) (br $flush))))
     unreachable)
   (func (export "handle") (param $p i32) (param $n i32) (param i64 i64 i64) (result i32)
     (local $end i32) (local $len i32)
@@ -58,6 +60,8 @@ const PRINT: u8 = 5;
 const SPIN: u8 = 6;
 const TRAP: u8 = 7;
 const CALLS: u8 = 8;
+/// Print 1,024 empty pieces, again and again.
+const WRITES: u8 = 9;
 
 fn script(ops: &[(u8, u8, &[u8])]) -> Vec<u8> {
     let mut out = Vec::new();
@@ -113,7 +117,7 @@ fn config() -> Config {
         stack_bytes: 256 << 10,
         host_bytes: 1 << 20,
         outputs: 2,
-        data_bytes: 64,
+        data_bytes: 512 + 64,
         log_bytes: 32,
     }
 }
@@ -201,6 +205,18 @@ fn a_stopped_step_changes_nothing() {
         assert_eq!(abort.logs, b"why");
         assert_eq!(notes(&seat), b"kept");
     }
+    // Nor may small writes to a large file, though each one copies all of it.
+    let started = Instant::now();
+    let large = [b'x'; 60_000];
+    let abort = seat
+        .step(&script(&[(PRINT, 0, &large), (WRITES, 0, b"")]), 3)
+        .unwrap_err();
+    assert!(
+        abort.reason.contains("ComputeExhausted"),
+        "{}",
+        abort.reason
+    );
+    assert!(started.elapsed() < Duration::from_secs(1));
     let abort = seat.step(&script(&[(KEEP, 0, &[0; 64])]), 3).unwrap_err();
     assert!(abort.reason.contains("/data"), "{}", abort.reason);
     // The id of an action that never happened is free.
@@ -240,6 +256,101 @@ fn a_package_must_fit_the_game() {
     assert!(refused(&grows, &manifest("game.view", "game.move")).contains("maximum"));
     let package = package(GUEST, &config()).unwrap();
     assert!(package.subscribes("game.view") && !package.subscribes("llm.reply"));
+}
+
+#[test]
+fn code_that_is_slow_to_compile_is_refused() {
+    let refused = |body: String| {
+        let guest = GUEST.replace("(func $append", &format!("{body}\n(func $append"));
+        package(&guest, &config()).err().expect("refused")
+    };
+    let loops = "(loop ".repeat(51) + &")".repeat(51);
+    assert!(refused(format!("(func {loops})")).contains("loops"));
+    let locals = "i32 ".repeat(5_000);
+    let long = "nop ".repeat(6_000);
+    assert!(refused(format!("(func (local {locals}) {long})")).contains("too long"));
+}
+
+#[test]
+fn a_guest_cannot_flood_the_reason() {
+    let name = format!("(func $run (@name \"{}\\0aforged\")", "n".repeat(50_000));
+    let guest = GUEST.replace("(func $run", &name);
+    let mut seat = Seat::new(package(&guest, &config()).unwrap(), 7);
+    let reason = seat.step(&script(&[(TRAP, 0, b"")]), 1).unwrap_err().reason;
+    assert!(reason.contains("unreachable") && reason.contains("nnn"));
+    assert!(reason.len() < 1_100 && !reason.contains('\n'), "{reason}");
+}
+
+#[test]
+fn the_c_interface_steps_and_reports() {
+    let (wasm, manifest) = (
+        wat::parse_str(GUEST).unwrap(),
+        manifest("game.view", "game.move"),
+    );
+    let mut error = [1u8; 16];
+    let mut open = |config: &[u8]| unsafe {
+        let (wasm, manifest) = (wasm.as_slice(), manifest.as_slice());
+        ffi::coglet_seat_open(
+            wasm.as_ptr(),
+            wasm.len(),
+            manifest.as_ptr(),
+            manifest.len(),
+            config.as_ptr(),
+            config.len(),
+            7,
+            error.as_mut_ptr(),
+            error.len(),
+        )
+    };
+    let json = serde_json::to_vec(&config()).unwrap();
+    let seats = [open(&json), open(&json)];
+    assert!(seats.iter().all(|seat| !seat.is_null()));
+    assert!(open(b"{").is_null());
+    assert!(error.starts_with(b"config: ") && error[15] == 0);
+
+    let output = |seat: *mut _, kind, index| unsafe {
+        let mut len = 0;
+        let bytes = ffi::coglet_seat_output(seat, kind, index, &mut len);
+        (!bytes.is_null()).then(|| std::slice::from_raw_parts(bytes, len).to_vec())
+    };
+    let walk = action("a1", ID, "game.move");
+    let scripts = [
+        script(&[(EMIT, 0, &walk), (PRINT, 0, b"hi")]),
+        script(&[(PRINT, 0, b"oh"), (TRAP, 0, b"")]),
+    ];
+    let mut turns = [0, 1].map(|n| ffi::CogletSeatTurn {
+        seat: seats[n],
+        events: scripts[n].as_ptr(),
+        events_len: scripts[n].len(),
+        stopped: 9,
+    });
+    unsafe { ffi::coglet_seat_step_all(turns.as_mut_ptr(), 2, 1) };
+    assert_eq!((turns[0].stopped, turns[1].stopped), (0, 1));
+    assert_eq!(
+        (output(seats[0], 0, 0), output(seats[0], 0, 1)),
+        (Some(walk), None)
+    );
+    assert_eq!(output(seats[0], 2, 0).unwrap(), b"hi");
+    assert_eq!(output(seats[0], 3, 0).unwrap(), b"");
+    assert_eq!(
+        (output(seats[1], 0, 0), output(seats[1], 1, 0)),
+        (None, None)
+    );
+    assert_eq!(output(seats[1], 2, 0).unwrap(), b"oh");
+    let reason = String::from_utf8(output(seats[1], 3, 0).unwrap()).unwrap();
+    assert!(reason.contains("unreachable"), "{reason}");
+    unsafe {
+        assert!(ffi::coglet_seat_compute(seats[0]) > 0);
+        assert_eq!(
+            ffi::coglet_seat_subscribes(seats[0], b"game.view".as_ptr(), 9),
+            1
+        );
+        assert_eq!(
+            ffi::coglet_seat_subscribes(seats[0], b"game.map".as_ptr(), 8),
+            0
+        );
+        seats.iter().for_each(|seat| ffi::coglet_seat_close(*seat));
+    }
 }
 
 #[test]

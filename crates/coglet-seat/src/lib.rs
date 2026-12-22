@@ -8,7 +8,8 @@
 //!
 //! Seats are independent. Any number of packages may be loaded, and different
 //! seats may step on different threads at once, which `step_all` does.
-mod ffi;
+#[doc(hidden)]
+pub mod ffi;
 
 use coglet_engine::{Engine, GuestMemory, Host, Instance, Limits, StepBudget, StepInput};
 use coglet_engine_wasmtime::{Module, Wasmtime};
@@ -24,12 +25,27 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// Compute charged for each import call, about what one costs in time. Without it a
-/// guest could spend its whole wall time in calls while using almost no compute.
+/// Compute charged for each import call, and for each byte of a record it passes,
+/// about what they cost in time. File calls also charge for their own work.
+/// Without this a guest could spend its whole wall time in calls while using almost
+/// no compute.
 const HOST_CALL_COMPUTE: u64 = 5_000;
+const RECORD_BYTE_COMPUTE: u64 = 100;
+
+/// Counted for each file in `/data` besides its path and bytes.
+const FILE_BYTES: usize = 512;
+
+/// The most characters of `Abort::reason`.
+const REASON_CHARS: usize = 1_000;
 
 /// The largest `step.wasm`, as in `coglet build`.
 const MAX_CODE_BYTES: u32 = 4 << 20;
+
+/// The largest result of `check_compile_cost`. The worst modules found under it take
+/// about 5 seconds and 1 GB to compile. `coglets/echo` costs about 110 million, and
+/// the same guest written with `#[coglet(raw)]` a tenth of that.
+const MAX_COMPILE_COST: u64 = 150_000_000;
+const MAX_LOOP_DEPTH: usize = 50;
 
 const STAGED: u32 = 0;
 const INVALID: u32 = 1;
@@ -58,7 +74,8 @@ pub struct Config {
     pub host_bytes: u64,
     /// Actions and model requests together, in one step.
     pub outputs: usize,
-    /// Total size of `/data` after a step.
+    /// Total size of `/data` after a step. Each file counts for its path, its bytes
+    /// and 512 more.
     pub data_bytes: usize,
     /// Log bytes kept from one step. The rest is dropped.
     pub log_bytes: usize,
@@ -134,7 +151,8 @@ impl Package {
                 ));
             }
         }
-        // Compiling is not a step. It happens once and has its own time limit.
+        check_compile_cost(wasm)?;
+        // Compiling is not a step, so its deadline is only a last check at the end.
         let deadline = Instant::now() + Duration::from_secs(30);
         let limits = config.limits(&manifest, deadline);
         let module = Wasmtime::default()
@@ -175,6 +193,7 @@ pub struct Step {
 /// Why a step had no effect. The seat stays usable: `/data` is as it was before.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Abort {
+    /// One line of bounded length. Parts of it may be the guest's own words.
     pub reason: String,
     /// Stopped by the clock at a point that another run would not repeat.
     pub wall_clock: bool,
@@ -238,13 +257,14 @@ impl Seat {
     }
 
     fn attempt(&mut self, input: StepInput) -> Result<Step, Abort> {
+        self.compute_used = 0;
         let config = &self.package.config;
         let deadline = Instant::now() + Duration::from_micros(config.wall_time_us);
         let limits = config.limits(&self.package.manifest, deadline);
         let mut host = SeatHost {
             package: &self.package,
             committed: &self.ids,
-            wasi: Wasi::new(&self.files),
+            wasi: Wasi::new(&self.files).metered(),
             staged: Ids::default(),
             out: Step::default(),
         };
@@ -266,7 +286,10 @@ impl Seat {
             wasi, staged, out, ..
         } = host;
         let files = wasi.commit().without_logs();
-        let size: usize = files.files().map(|(path, b)| path.len() + b.len()).sum();
+        let size: usize = files
+            .files()
+            .map(|(path, bytes)| FILE_BYTES + path.len() + bytes.len())
+            .sum();
         if result.is_ok() && size > config.data_bytes {
             let limit = config.data_bytes;
             result = Err((
@@ -275,8 +298,9 @@ impl Seat {
             ));
         }
         if let Err((reason, wall_clock)) = result {
+            let clean = |c: char| if c.is_control() { ' ' } else { c };
             return Err(Abort {
-                reason,
+                reason: reason.chars().take(REASON_CHARS).map(clean).collect(),
                 wall_clock,
                 logs: out.logs,
             });
@@ -309,7 +333,8 @@ pub fn step_all(turns: Vec<(&mut Seat, &[u8])>, logical_time: u64) -> Vec<Result
     };
     std::thread::scope(|scope| {
         for _ in 1..threads {
-            scope.spawn(run);
+            // This thread does what is left if the system has no more threads.
+            let _ = std::thread::Builder::new().spawn_scoped(scope, run);
         }
         run();
     });
@@ -416,9 +441,55 @@ impl Host for SeatHost<'_> {
         else {
             return Err(coglet_engine::Error::UnqualifiedModule);
         };
-        budget.check_deadline()?;
+        budget.charge_compute((len as u32 as u64) * RECORD_BYTE_COMPUTE)?;
         // Wasm i32 arguments arrive zero-extended.
         let raw = memory.read(ptr as u32, len as u32)?;
         Ok(self.import(name, raw))
     }
+}
+
+/// Refuse code that would take the compiler very long or a lot of memory, because
+/// it cannot be interrupted. Its cost was measured to grow with the size of the code,
+/// more so in functions that are large or have many locals or deeply nested loops.
+fn check_compile_cost(wasm: &[u8]) -> Result<(), String> {
+    use wasmparser::{Operator, Parser, Payload};
+    let invalid = |e| format!("step.wasm: {e}");
+    let mut cost = 0u64;
+    for payload in Parser::new(0).parse_all(wasm) {
+        let Payload::CodeSectionEntry(body) = payload.map_err(invalid)? else {
+            continue;
+        };
+        let size = body.range().len() as u64;
+        let mut locals = 0;
+        for group in body.get_locals_reader().map_err(invalid)? {
+            locals += u64::from(group.map_err(invalid)?.0);
+        }
+        // Whether each open block is a loop, and how many are.
+        let (mut blocks, mut loops) = (Vec::new(), 0);
+        for op in body.get_operators_reader().map_err(invalid)? {
+            match op.map_err(invalid)? {
+                Operator::Loop { .. } => {
+                    blocks.push(true);
+                    loops += 1;
+                }
+                Operator::Block { .. } | Operator::If { .. } => blocks.push(false),
+                Operator::End => loops -= usize::from(blocks.pop() == Some(true)),
+                _ => {}
+            }
+            if loops > MAX_LOOP_DEPTH {
+                return Err(format!(
+                    "step.wasm nests loops more than {MAX_LOOP_DEPTH} deep"
+                ));
+            }
+        }
+        let per_byte = 25 + 6 * (locals + size / 512);
+        cost = cost.saturating_add(2_000 + size.saturating_mul(per_byte));
+    }
+    if cost > MAX_COMPILE_COST {
+        return Err(format!(
+            "step.wasm would take too long to compile (cost {cost}, at most \
+             {MAX_COMPILE_COST}). Make it smaller or split its largest functions"
+        ));
+    }
+    Ok(())
 }

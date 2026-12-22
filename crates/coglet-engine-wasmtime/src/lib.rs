@@ -81,6 +81,7 @@ fn engine(stack_bytes: u32) -> Result<wasmtime::Engine> {
         .consume_fuel(true)
         .epoch_interruption(true)
         .max_wasm_stack(stack_bytes as usize)
+        .wasm_backtrace_max_frames(std::num::NonZeroUsize::new(5))
         .wasm_relaxed_simd(false)
         .wasm_simd(false)
         .wasm_memory64(false)
@@ -417,9 +418,24 @@ fn map_error(e: wasmtime::Error) -> Error {
         Some(wasmtime::Trap::OutOfFuel) => Error::ComputeExhausted,
         Some(wasmtime::Trap::Interrupt) => Error::DeadlineExceeded,
         Some(wasmtime::Trap::StackOverflow) => Error::MemoryExhausted,
-        // The whole chain: the trap itself, then where in the guest it was.
-        _ => Error::Trap(format!("{:#}", e)),
+        Some(trap) => Error::Trap(format!("{trap}{}", place(&e))),
+        None => Error::Trap(e.to_string()),
     }
+}
+/// Where in the guest it was. The names are the guest's own and of any length.
+fn place(e: &wasmtime::Error) -> String {
+    let Some(trace) = e.downcast_ref::<wasmtime::WasmBacktrace>() else {
+        return String::new();
+    };
+    let frames = trace.frames().iter().map(|frame| match frame.func_name() {
+        Some(name) => name
+            .chars()
+            .take(100)
+            .flat_map(char::escape_default)
+            .collect(),
+        None => format!("function {}", frame.func_index()),
+    });
+    format!(" in {}", frames.collect::<Vec<String>>().join(" < "))
 }
 impl Instance for WasmtimeInstance {
     fn handle(self, input: StepInput, host: &mut dyn Host) -> StepOutcome {

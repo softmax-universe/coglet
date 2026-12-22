@@ -70,10 +70,10 @@ pub unsafe extern "C" fn coglet_seat_open(
 
 #[repr(C)]
 pub struct CogletSeatTurn {
-    seat: *mut CogletSeat,
-    events: *const u8,
-    events_len: usize,
-    stopped: i32,
+    pub seat: *mut CogletSeat,
+    pub events: *const u8,
+    pub events_len: usize,
+    pub stopped: i32,
 }
 
 /// # Safety

@@ -1,7 +1,12 @@
 /* Coglets as the players of an in-process game. See the crate README.
  *
  * One seat may be used by one thread at a time. Different seats may be used on
- * different threads at once. No function keeps a pointer it was given. */
+ * different threads at once. No function keeps a pointer it was given.
+ *
+ * The first coglet_seat_open installs handlers for SIGSEGV, SIGBUS, SIGILL and
+ * SIGFPE, which turn a guest's faults into stopped steps. A program that needs its
+ * own must install them earlier: the library passes on every fault that is not a
+ * guest's. Replacing them later lets a guest end the program. */
 #ifndef COGLET_SEAT_H
 #define COGLET_SEAT_H
 
@@ -26,7 +31,8 @@ enum {
  * manifest.json of the package, `config` the game's limits as JSON (`Config` in
  * src/lib.rs). Seats with equal package and config share the compiled code.
  * Returns NULL and writes a NUL-terminated reason to `error` when the package is
- * refused. */
+ * refused. A hostile package can take about 5 seconds and 1 GB to compile, so load
+ * every package before the game starts. */
 CogletSeat *coglet_seat_open(const uint8_t *wasm, size_t wasm_len,
                              const uint8_t *manifest, size_t manifest_len,
                              const uint8_t *config, size_t config_len, uint64_t seed,
@@ -43,8 +49,9 @@ typedef struct {
 } CogletSeatTurn;
 
 /* Run one step of every seat, on as many threads as there are processors for this
- * process, and return when all have ended. The results do not depend on the
- * threads. A stopped step has no effects and does not harm the seat. */
+ * process, and return when all have ended. The calling thread is one of them and
+ * needs `stack_bytes` of the config and 256 KiB more. The results do not depend on
+ * the threads. A stopped step has no effects and does not harm the seat. */
 void coglet_seat_step_all(CogletSeatTurn *turns, size_t count, uint64_t logical_time);
 
 /* An output of the latest step, or NULL past the last one. The bytes are valid

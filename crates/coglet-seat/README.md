@@ -24,12 +24,19 @@ threads at once. `step_all` does that for the seats of one tick.
 ## Limits
 
 The game sets one `Config` for all its Coglets. `compute` is Wasmtime fuel and is
-the limit that decides: it stops a guest at the same instruction every time. Each
-import call costs 5,000 units.
+the limit that decides: it stops a guest at the same instruction every time. Import
+calls are charged for what they do: 5,000 units each, 100 for each byte of a record
+passed to the host, and 8 for each byte of a file that a write copies. A write
+copies the whole file.
 `wall_time_us` only protects the game from a step that is slow in some other way.
 Set it well above the time `compute` allows. A manifest can lower the memory limit
 but cannot raise any limit, and its compute budget is ignored because it counts
 WAMR instructions.
+
+Compiling cannot be interrupted, so `Package::load` refuses code that would take
+long: more than about 150 million units, counted from the size and locals of its
+functions, or loops nested more than 50 deep. The worst modules found under those
+limits took 5 seconds and 1 GB. Load packages before the game starts.
 
 A step that traps or exceeds a limit changes nothing, and the seat continues with
 the next step.

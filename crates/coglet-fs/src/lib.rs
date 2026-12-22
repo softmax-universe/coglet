@@ -118,7 +118,8 @@ pub struct LogAppend {
 #[derive(Clone, Debug)]
 struct Blob {
     bytes: Arc<[u8]>,
-    hash: String,
+    /// Computed when first asked for, since most versions of a file never are.
+    hash: Arc<std::sync::OnceLock<String>>,
     // Git object identity differs from the raw content digest above. Shared
     // across COW tree copies, but replaced whenever this blob's bytes change.
     git_id: Arc<std::sync::OnceLock<[u8; 32]>>,
@@ -127,9 +128,12 @@ impl Blob {
     fn new(bytes: &[u8]) -> Self {
         Self {
             bytes: bytes.into(),
-            hash: digest(bytes),
+            hash: Default::default(),
             git_id: Arc::new(std::sync::OnceLock::new()),
         }
+    }
+    fn hash(&self) -> &String {
+        self.hash.get_or_init(|| digest(&self.bytes))
     }
 }
 /// Cloning shares both the tree and immutable file blobs. First mutation copies
@@ -163,7 +167,7 @@ impl Snapshot {
         validate_path(path)?;
         self.files
             .get(path)
-            .map(|b| b.hash.as_str())
+            .map(|b| b.hash().as_str())
             .ok_or(Error::NotFound)
     }
     /// ABI snapshot: paths to lowercase hex, including every mount.
