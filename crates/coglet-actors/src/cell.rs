@@ -262,16 +262,8 @@ impl<A: Actor> ManagedCell<A> {
         &self.actor
     }
 
-    pub fn actor_mut(&mut self) -> &mut A {
-        &mut self.actor
-    }
-
     pub fn read_data(&self, path: &str) -> Option<&[u8]> {
         self.data.get(path).map(Vec::as_slice)
-    }
-
-    pub fn write_data_direct(&mut self, path: impl Into<String>, bytes: Vec<u8>) {
-        self.data.insert(path.into(), bytes);
     }
 
     pub fn logs(&self) -> &[String] {

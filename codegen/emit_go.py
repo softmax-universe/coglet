@@ -55,10 +55,6 @@ def go_string(text):
     return ''.join(out)
 
 
-def lower_first(name):
-    return name[0].lower() + name[1:]
-
-
 class Emitter:
     def __init__(self, rules):
         self.schema_rules = rules

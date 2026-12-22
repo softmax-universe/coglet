@@ -125,13 +125,6 @@ impl SkillPath {
         }
     }
 
-    pub fn as_base(&self) -> Self {
-        Self {
-            local: false,
-            canonical: self.canonical.clone(),
-        }
-    }
-
     pub fn record_file(&self) -> String {
         if self.local {
             format!("local/{}.json", self.canonical)
@@ -154,9 +147,6 @@ pub enum SkillKind {
 }
 
 impl SkillKind {
-    pub fn is_inert(self) -> bool {
-        !matches!(self, Self::Script)
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

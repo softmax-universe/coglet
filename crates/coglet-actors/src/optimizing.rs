@@ -133,10 +133,6 @@ impl<G: Coglet, Grad> SelfOptimizing<G, Grad> {
         &self.target
     }
 
-    pub fn target_mut(&mut self) -> &mut G {
-        &mut self.target
-    }
-
     pub fn canary(&self) -> Option<&G> {
         self.canary_trial.as_ref().map(|t| &t.canary)
     }

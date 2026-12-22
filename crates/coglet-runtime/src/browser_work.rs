@@ -574,16 +574,6 @@ impl BrowserOperationEvidence {
     pub fn nav_seq(&self) -> Option<u64> {
         self.nav_seq
     }
-    pub fn policy_outcome(&self) -> BrowserPolicyOutcome {
-        self.policy
-    }
-    /// Original request joins must compare full IDs/correlation and canonical
-    /// argument digest. This check alone does not prove a work-tuple association.
-    pub fn matches_request(&self, id: &str, correlation: &str, args_sha256: &str) -> bool {
-        self.action_id == id
-            && self.correlation_id == correlation
-            && self.arguments_sha256 == args_sha256
-    }
     pub fn permits_success(&self) -> bool {
         self.accepted
             && self.status == "succeeded"

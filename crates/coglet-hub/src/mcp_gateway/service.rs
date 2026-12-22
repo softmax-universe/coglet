@@ -271,9 +271,6 @@ impl Gateway {
         }
         self.journal.cleanup_count().unwrap_or(usize::MAX)
     }
-    pub fn session_custody_counts(&self) -> Result<(usize, usize), GatewayError> {
-        self.journal.counts()
-    }
     /// Drop expired leases and delete their vendor sessions.
     pub fn sweep(&self) {
         let now = self.now();
