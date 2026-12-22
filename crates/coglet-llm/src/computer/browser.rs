@@ -284,7 +284,7 @@ impl Session {
             id => Some(
                 *id.and_then(Value::as_u64)
                     .and_then(|id| self.shown.get(&id))
-                    .ok_or("unknown tab_id; use a tab you opened in this task")?,
+                    .ok_or("unknown tab_id; use a tab from this task, or chrome_continue_tab for one in other_tabs")?,
             ),
         };
         match capability {
@@ -554,9 +554,9 @@ fn advice(capability: &str, code: &Value) -> &'static str {
         ("not_a_web_page", _) => {
             "The tab in front is not a web page, such as Chrome's settings or a new tab. Say so and ask which page they mean."
         }
-        ("not_found", "browser.use_open_tab") => "Chrome has no window open. Say so.",
+        ("not_found", "browser.use_open_tab") => "There is no open tab in Chrome to use. Say so.",
         ("not_found", "browser.continue_tab") => {
-            "No tab from an earlier request can be used: it was closed, moved or went to another site. Open the page again if you know its address, or ask."
+            "No tab from an earlier request can be used: it was closed, moved or went to another site, or it is the person's own and Chrome was already used in this turn. Open the page again if you know its address, or ask."
         }
         ("conflict", "browser.use_open_tab" | "browser.continue_tab") => {
             "The page changed while it was being read. Try once more."

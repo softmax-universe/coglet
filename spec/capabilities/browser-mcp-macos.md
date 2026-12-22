@@ -252,6 +252,7 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
      refusal says nothing about the page.
   2. It MUST be the first use of Chrome in the turn. After any page or browser data has
      been read in the turn, the app refuses, so that a page cannot steer the router to it.
+     The person's own tab from an earlier turn is refused then too.
   3. The same barriers apply as in any other task tab.
 - **Going on in a tab from an earlier turn:** The Mac app MAY join a tab that one of its
   own last 8 browser tasks kept open or had joined. It names those tasks itself. The

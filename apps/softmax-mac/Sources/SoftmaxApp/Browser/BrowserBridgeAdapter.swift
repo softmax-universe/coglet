@@ -354,7 +354,9 @@ public actor BrowserBridgeAdapter {
 
     /// Host-only: brings a tab that is already open into the task and returns its page. Either
     /// the tab in front, or with `earlierTasks`, one that those finished tasks left open.
-    func join(earlierTasks: [String]? = nil, tabID: BrowserJSON? = nil, cogletID: String, taskLabel: String?, taskID: String,
+    /// `openedOnly` leaves out the person's own tabs among those.
+    func join(earlierTasks: [String]? = nil, tabID: BrowserJSON? = nil, openedOnly: Bool = false,
+              cogletID: String, taskLabel: String?, taskID: String,
               unlessStoppedSince generation: UInt64, authorized: @escaping @Sendable () -> Bool) async throws -> BrowserJSON {
         guard generation == killGeneration, authorized(), !Task.isCancelled else { throw BrowserBridgeError.cancelled }
         guard !commitInFlight else { throw BrowserBridgeError.conflict("native confirmation is pending") }
@@ -363,6 +365,7 @@ public actor BrowserBridgeAdapter {
         var args: [String: BrowserJSON] = [:]
         if let earlierTasks { args["tasks"] = .array(earlierTasks.map { .string($0) }) }
         if let tabID { args["tab_id"] = tabID }
+        if earlierTasks != nil, openedOnly { args["opened_only"] = .bool(true) }
         let result = try await request(earlierTasks == nil ? "task.join_active" : "task.join_earlier", args: .object(args),
                                        context: context(cogletID, taskLabel, snapshot, taskID: taskID), dispatchPolicy: snapshot)
         // An extension from before this feature joins the tab but returns no page.

@@ -18,11 +18,13 @@ person's tab, and the extension could do it, but nothing in the app asked for it
   this route and are not guest operations.
 - The open tab may be private, so the planner is told to use it only for a request about
   that page. The app also enforces that it comes before anything else is read from Chrome
-  in the turn. A page that was read therefore cannot ask for it.
+  in the turn. After that, `browser.continue_tab` gives back only tabs that Softmax opened.
+  A page that was read therefore cannot ask for the person's own tab.
 - There is no card. The person asked for it in the same turn, the tab shows the Softmax
   group while it is in use, and Stop works as before.
 - It stays the person's tab. Softmax cannot close it or load an address in it, though a
-  link it clicks there can lead elsewhere. The tab returns to its old group.
+  link it clicks there can lead elsewhere. The tab gets its old group or pin back, unless
+  the person moved it in the meantime.
 - The app names its own last 8 browser tasks when it asks for an earlier tab. The
   extension gives back only a tab that one of them kept or joined, and that the person has
   not closed or moved. If it is the person's own tab, it must still be on the same site.

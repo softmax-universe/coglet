@@ -121,6 +121,7 @@ public final class BrowserTurnTools {
             guard arguments.keys.allSatisfy(allowed.contains),
                   args["tab_id"].map({ ($0.intValue ?? -1) >= 0 }) ?? true else { return Self.failure("invalid_argument") }
             // A page that was read could be steering the router towards the person's own tab.
+            // For the same reason, `openedOnly` below then leaves those out of the earlier tabs.
             if operation == "browser.use_open_tab", task.hasRead { return Self.failure("after_page") }
             if operation == "browser.continue_tab", earlier.isEmpty { return Self.failure("not_found") }
         }
@@ -136,6 +137,7 @@ public final class BrowserTurnTools {
             let result: BrowserJSON
             if joins {
                 result = try await adapter.join(earlierTasks: operation == "browser.continue_tab" ? earlier : nil, tabID: args["tab_id"],
+                                                openedOnly: task.hasRead,
                                                 cogletID: Self.owner, taskLabel: "Softmax", taskID: task.id,
                                                 unlessStoppedSince: generation, authorized: { fence.isOpen })
             } else {

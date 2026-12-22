@@ -381,6 +381,10 @@ final class BrowserTurnToolsTests: XCTestCase {
         let sent = chrome.sent.value.last
         XCTAssertEqual(sent?["operation"]?.stringValue, "task.join_earlier")
         XCTAssertEqual(sent?["args"], .object(["tasks": .array(Array(finished.suffix(8))), "tab_id": .int(3)]))
+        // A page has been read by now, so the person's own tabs are out.
+        _ = await tools.perform("browser.continue_tab", [:], turn: "b")
+        XCTAssertEqual(chrome.sent.value.last?["args"],
+                       .object(["tasks": .array(Array(finished.suffix(8))), "opened_only": .bool(true)]))
         for bad in [["tab_id": -1], ["tab_id": "3"], ["tasks": ["x"]]] as [[String: Any]] {
             let refused = await tools.perform("browser.continue_tab", bad, turn: "b")
             XCTAssertEqual(code(refused), "invalid_argument", "\(bad)")
