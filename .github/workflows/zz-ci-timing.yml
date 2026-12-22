@@ -1,0 +1,75 @@
+name: ci timing experiment
+on:
+  push:
+    branches: [claude/project-thread-4nec2w]
+permissions:
+  contents: read
+jobs:
+  swift:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [base, preload, serial, probe]
+        n: [1, 2]
+    steps:
+      - name: preload
+        if: matrix.variant == 'preload'
+        run: |
+          r="$(dirname "$(dirname "$(readlink -f "$(command -v swiftc)")")")"
+          echo "$r"
+          nohup bash -c "s=\$(date +%s%N); find '$r/bin/swift-frontend' '$r'/bin/swift-build '$r'/bin/swift-package '$r'/bin/clang* '$r'/lib/swift/linux '$r'/lib/swift/pm '$r'/lib/swift/host -type f -print0 | xargs -0 -P4 -n20 cat > /dev/null; echo preload ms \$(( (\$(date +%s%N)-s)/1000000 ))" > /tmp/preload.log 2>&1 &
+      - uses: actions/checkout@v4
+      - name: run
+        env:
+          V: ${{ matrix.variant }}
+        run: |
+          set -x
+          TIMEFORMAT='T %R real %U user %S sys'
+          gen() { time python3 -m unittest discover -s codegen -p test_swift.py; }
+          pkg() { time swift test --package-path tools/tool-deferral-swift 2>&1 | grep -E 'Build complete|Executed'; }
+          case "$V" in
+            probe)
+              r="$(dirname "$(dirname "$(readlink -f "$(command -v swiftc)")")")"; du -sh "$r" "$r"/bin "$r"/lib/swift; ls -laL "$r"/bin | sort -k5 -n | tail -12; nproc
+              time swiftc --version
+              echo 'print(1)' > /tmp/a.swift; time swiftc /tmp/a.swift -o /tmp/a
+              echo 'import Foundation; print(Date())' > /tmp/b.swift; time swiftc /tmp/b.swift -o /tmp/b
+              time swiftc /tmp/b.swift -o /tmp/b
+              gen; time swift package --package-path tools/tool-deferral-swift describe >/dev/null; pkg ;;
+            serial) time { gen; pkg; } ;;
+            *) time { gen & p1=$!; pkg & p2=$!; wait $p1; wait $p2; } ;;
+          esac
+          cat /tmp/preload.log || true
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [base, split, split256]
+    env:
+      CARGO_PROFILE_DEV_OPT_LEVEL: '0'
+      CARGO_PROFILE_TEST_OPT_LEVEL: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - name: toolchain
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.rustup/toolchains
+            ~/.rustup/update-hashes
+          key: rust-toolchain-v1-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}
+      - run: rustup show active-toolchain || rustup toolchain install
+      - name: run
+        env:
+          V: ${{ matrix.variant }}
+        run: |
+          TIMEFORMAT='T %R real %U user'
+          t() { time scripts/ci/cargo-test --locked "$@" 2>&1 | grep -E 'Finished|test result'; }
+          if [ "$V" = split256 ]; then export CARGO_PROFILE_TEST_CODEGEN_UNITS=256 CARGO_PROFILE_DEV_CODEGEN_UNITS=256; fi
+          if [ "$V" = base ]; then
+            time { time cargo fmt --all -- --check; t -p coglet-types --lib; t -p coglet-fs --test filesystem; t -p coglet-actors; }
+          else
+            time { (time cargo fmt --all -- --check) & (CARGO_TARGET_DIR=target/types t -p coglet-types --lib) & (t -p coglet-fs --test filesystem; t -p coglet-actors) & wait; }
+          fi
