@@ -536,3 +536,24 @@ fn reads_past_the_limit_in_one_reply_are_refused() {
     let refused = results.iter().filter(|r| r.get("error").is_some()).count();
     assert_eq!((results.len(), refused), (skills::READS + 2, 2));
 }
+
+#[test]
+fn an_answer_after_a_skill_may_be_long_even_if_chrome_was_not_used() {
+    let draft = "word ".repeat(600);
+    let answer = draft.clone();
+    let (planner, requests, server) = provider(2, move |turn, _| match turn {
+        0 => calls(vec![
+            call("read_skill", json!({"path":"browser/write-message"})),
+            call("overlay_card", json!({"text":"Writing"})),
+        ]),
+        _ => say(&answer),
+    });
+    let reply = planner
+        .run("k", "draft an email", &catalog(), |_, _| Ok(json!({})))
+        .unwrap();
+    server.join().unwrap();
+    assert_eq!(reply, draft);
+    let requests = requests.lock().unwrap();
+    assert_eq!(requests[0]["max_completion_tokens"], 512);
+    assert_eq!(requests[1]["max_completion_tokens"], 2048);
+}

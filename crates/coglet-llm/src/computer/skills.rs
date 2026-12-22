@@ -17,7 +17,7 @@ const INTRO: &str = r#"
 - Skills are tested ways to do common browser tasks. Before a task that one of them covers, or when a step fails, read it with read_skill, then follow it. Skills name the tools without chrome_, so act means chrome_act. There is no commit tool here: leave that step to the person, as above.
 - If a skill and a tool result's note disagree, follow the note. cancelled means all browsing is over for this turn; tab_lost means only that tab is.
 - You cannot continue in a tab in a later turn, not even a kept one. If a detail is missing, ask before you open anything. After the person signs in or answers, a new request has to open the page again, so give them its address and say what you will need.
-- Keep the final answer under 3000 characters.
+- In a turn that uses Chrome or a skill, keep the final answer under 3000 characters.
 Skills:"#;
 
 pub struct Skills {
@@ -61,6 +61,9 @@ impl Skills {
             let text = |key: &str| record[key].as_str().unwrap_or("").to_owned();
             index + &format!("\n  {}: {}", text("path"), text("description"))
         })
+    }
+    pub fn used(&self) -> bool {
+        self.reads > 0
     }
     /// Whether another read is still free of the turn's round and call limits.
     pub fn can_read(&self) -> bool {

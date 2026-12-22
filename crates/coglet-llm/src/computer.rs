@@ -279,8 +279,10 @@ impl Planner {
                     || self
                         .deadline
                         .is_some_and(|d| d.saturating_duration_since(Instant::now()) < WRAP_UP));
+            // A browser task needs room for long steps and a written-out answer.
+            let long = session.used() || skills.used();
             let mut request = json!({"model":self.model,"messages":messages,"tools":tools,
-                "max_completion_tokens": if session.used() || skill_rounds > 0 { 2048 } else { 512 }});
+                "max_completion_tokens": if long { 2048 } else { 512 }});
             if wrap_up {
                 request["tool_choice"] = json!("none");
             }
@@ -317,12 +319,12 @@ impl Planner {
                 let text = message["content"]
                     .as_str()
                     .ok_or("missing planner result")?;
-                let text = if session.used() {
+                let text = if long {
                     browser::clip(text, 4096)
                 } else {
                     text
                 };
-                if text.is_empty() || (text.len() > 2048 && !session.used()) {
+                if text.is_empty() || (text.len() > 2048 && !long) {
                     return Err("invalid planner result".into());
                 }
                 if !active() {
