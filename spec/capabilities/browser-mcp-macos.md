@@ -115,28 +115,33 @@ with a bundled native messaging helper (`Contents/Helpers/SoftmaxBrowserHost`).
   writes to the person's disk with their signed-in session, so it is a
   `browser.commit` step with the same unconditional card. The rules are:
   1. The card's origin is the origin of the file URL, not of the tab. Its target
-     shows the URL without its query and says when a query was removed.
+     shows the URL without its query and says when a query was removed. A long URL
+     is cut in the middle, so the file name stays visible.
   2. The file's origin MUST be on the allowlist and granted in the extension,
      before consent and again after redirects. A download that redirects
      elsewhere is cancelled, any finished file is deleted, and the step fails
-     with `permission_denied`.
+     with `permission_denied`. Only the final address is checked, so a file may
+     come from another allowed origin than the one on the card.
   3. The step carries only `url`. The coglet cannot choose the file name, folder,
      method, headers or body. An existing file is never overwritten.
   4. The person's Stop cancels every running download the extension started. The
      end of a turn does not: an approved download finishes in the background.
   5. `browser.downloads` lists only downloads started by the calling task since
      the extension last started. It returns base file names, never local paths.
-     It never lists the person's own downloads.
+     It never lists the person's own downloads. On macOS each turn is a new task, so
+     a later turn cannot list a download that an earlier turn started.
   6. When Chromium holds a file it considers dangerous, `needs_person` is true.
      The adapter never accepts the danger for the person, and never opens a file.
-  7. A file that a page offers also needs a card. The extension blocks a task tab
-     from navigating to a file response, refuses a batch click on a link marked
-     `download`, and cancels other downloads from a task tab's site. A click
-     approved through `browser.commit` may produce a file for 10 seconds, or until
-     the next batch. Chromium does not report which tab started a download, so the
-     person's own downloads from a site are cancelled too while a task controls a
-     tab on it. This is best effort against a hostile page: one that hides its
-     referrer and builds its own download link in script can still start a download.
+  7. A file that a page offers, or that `browser.open` reaches, also needs a card.
+     The extension refuses any download from an address a task tab navigated to or
+     a site it has shown, and a batch click on a link marked `download`. Chromium
+     holds each file until the extension decides. A click approved through
+     `browser.commit` may produce one file for 10 seconds, unless a later
+     unapproved step runs in that tab.
+  8. Chromium does not report which tab started a download, so rule 7 also refuses
+     the person's own downloads from a site while a task controls a tab that has
+     shown it. It cannot recognise a page that hides its referrer and saves from a
+     site no task tab has shown, without navigating to it.
 - **Task tab groups:** Every agent-opened tab (`browser.open`) MUST be placed
   into a named Chromium tab group scoped to the coglet's task beside the user's
   active tab so the user can observe all agent work live. When a task ends, the

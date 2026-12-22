@@ -747,6 +747,37 @@ final class BrowserBridgeProtocolTests: XCTestCase {
         XCTAssertEqual(requests.value.count, 0)
     }
 
+    func testApprovedDownloadShowsTheFileOriginAndAMismatchNeverReachesThePerson() async throws {
+        let allowed = ["https://shop.example", "https://files.example"]
+        let args = obj(["tab_id": .int(7), "nav_seq": .int(3), "summary": .string("Save"),
+                        "step": obj(["kind": .string("download"), "url": .string("https://files.example/a.pdf")])])
+        for origin in allowed {
+            let requests = LockedBox<[BrowserConsentRequest]>([])
+            let (adapter, transport) = await makeAdapter(consent: true, allowed: allowed, requests: requests) { request, ok in
+                switch request["operation"]?.stringValue {
+                case "browser.prepare_commit":
+                    return [ok(obj(["origin": .string(origin), "target": .string("file: https://files.example/a.pdf"),
+                                    "action": .string("download"), "nonce": .string("nonce-0123456789abcdef"), "nav_seq": .int(3)]))]
+                case "browser.commit":
+                    return [ok(obj(["tab_id": .int(7), "nav_seq": .int(3), "url": .string("https://shop.example/page")]))]
+                default: return []
+                }
+            }
+            if origin == "https://files.example" {
+                _ = try await adapter.perform("browser.commit", args: args, cogletID: "c1")
+                XCTAssertEqual(transport.operations, ["browser.prepare_commit", "browser.commit"])
+                XCTAssertEqual(requests.value.map(\.origin), [origin])
+            } else {
+                do {
+                    _ = try await adapter.perform("browser.commit", args: args, cogletID: "c1")
+                    XCTFail("mismatched download origin accepted")
+                } catch let error as BrowserBridgeError { XCTAssertEqual(error.code, "conflict") }
+                XCTAssertEqual(transport.operations, ["browser.prepare_commit"])
+                XCTAssertEqual(requests.value.count, 0)
+            }
+        }
+    }
+
     func testUploadPathsAreConfinedToAuthorizedRoots() async throws {
         let (adapter, _) = await makeAdapter(consent: true) { _, _ in [] }
         let upload = obj(["tab_id": .int(7), "nav_seq": .int(3), "summary": .string("Upload"),

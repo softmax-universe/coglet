@@ -320,6 +320,11 @@ public actor BrowserBridgeAdapter {
             throw BrowserBridgeError.conflict("target could not be resolved; take a fresh snapshot")
         }
         try checkOriginAllowed(originCanonical, snapshot)
+        // The card must name the origin of the requested file, not of the page.
+        if step["kind"]?.stringValue == "download",
+           BrowserOrigin.canonical(url: step["url"]?.stringValue ?? "") != originCanonical {
+            throw BrowserBridgeError.conflict("the download origin does not match")
+        }
 
         // Phase 2: mandatory native consent. No guest field can skip, waive or pre-answer it.
         let approved = await consent.requestConsent(BrowserConsentRequest(
