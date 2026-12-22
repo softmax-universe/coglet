@@ -271,6 +271,45 @@ OnBehalfOf
   ticket   Id?       The factory ticket that authorizes it, if any.
 ```
 
+## Coglet types
+
+A type is a **message contract**, not a body of code. Everything behind the
+contract can be replaced while the coglet runs. A coglet declares its type in
+`/code/contract.json`; the contracts are in
+[`sdk/coglet-kinds`](../../sdk/coglet-kinds/src/contract.rs). Every request gets
+exactly one closing message.
+
+| Type | What it does |
+|---|---|
+| Router | Picks who should get an item. |
+| Interface | Connects a channel of the outside world. |
+| Worker | Does a job. A factory is a Worker whose jobs make code. |
+| Store | Answers questions from what it keeps: a memory or a database. |
+| Judge | Scores evidence. |
+| Aggregator | Condenses streams into summaries. |
+
+Two composites speak the contract T of the coglets they contain, so either can
+stand in for one, and they nest:
+
+| Composite | What it does |
+|---|---|
+| Group of T | Keeps members running behind one address: restarts, rolls back or replaces them. |
+| Optimizer of T | Tries proposed code on real requests and keeps it if it proves better. |
+
+**Coglets decide, the runtime carries out.** Restart, back-off, rollback, trials,
+retry and limits are choices, so they are coglet code and can be patched and
+improved like any other. The runtime only offers operations and checks grants: it
+reports a fault to the owner (`coglet.faulted`), keeps the event that failed, and
+carries out the `coglet.*` actions in
+[`manage.rs`](../../sdk/coglet-kinds/src/manage.rs). Support for these in a host is
+separate work; the crate tests them with a test host.
+
+**A code change keeps what is in progress.** It takes effect between two steps.
+Memory, queued events, timers and requests still waiting for an answer carry over
+to the new code. Rolling back means running the old code on the current memory;
+actions already taken are not undone. New code that reads the same memory
+or the same answers differently must therefore cope with both forms.
+
 ## Runtime
 
 A runtime supports running a set of coglets. It hosts each coglet's isolated
