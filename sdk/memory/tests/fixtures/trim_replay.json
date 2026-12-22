@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "prefix_cut_bytes": 4000,
+  "entries": [
+    {"id": 1, "tool": "read", "args_sha256": "1111111111111111111111111111111111111111111111111111111111111111", "output_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "output_bytes": 4000, "seq": 1, "pinned": false, "result_ids": [], "trimmed": false},
+    {"id": 2, "tool": "read", "args_sha256": "1111111111111111111111111111111111111111111111111111111111111111", "output_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "output_bytes": 4000, "seq": 2, "pinned": false, "result_ids": [], "trimmed": false},
+    {"id": 3, "tool": "exec", "args_sha256": "2222222222222222222222222222222222222222222222222222222222222222", "output_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "output_bytes": 900, "seq": 3, "pinned": false, "result_ids": [], "trimmed": false},
+    {"id": 4, "tool": "search", "args_sha256": "3333333333333333333333333333333333333333333333333333333333333333", "output_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", "output_bytes": 1200, "seq": 4, "pinned": false, "result_ids": [10, 11], "trimmed": false},
+    {"id": 5, "tool": "read", "args_sha256": "1111111111111111111111111111111111111111111111111111111111111111", "output_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "output_bytes": 4000, "seq": 5, "pinned": false, "result_ids": [], "trimmed": false},
+    {"id": 6, "tool": "exec", "args_sha256": "2222222222222222222222222222222222222222222222222222222222222222", "output_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd", "output_bytes": 800, "seq": 6, "pinned": false, "result_ids": [], "trimmed": false},
+    {"id": 7, "tool": "search", "args_sha256": "4444444444444444444444444444444444444444444444444444444444444444", "output_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "output_bytes": 1500, "seq": 7, "pinned": false, "result_ids": [10, 11, 12], "trimmed": false},
+    {"id": 8, "tool": "exec", "args_sha256": "5555555555555555555555555555555555555555555555555555555555555555", "output_sha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff", "output_bytes": 100, "seq": 8, "pinned": true, "result_ids": [], "trimmed": false}
+  ],
+  "candidates": [
+    {"name": "default", "keep_recent": 0, "fold_tools": []},
+    {"name": "fold-search", "keep_recent": 0, "fold_tools": ["search"]},
+    {"name": "keep-six", "keep_recent": 6, "fold_tools": ["search"]}
+  ]
+}
