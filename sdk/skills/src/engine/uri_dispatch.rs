@@ -311,27 +311,8 @@ impl SkillsEngine {
         node: &NodePath,
     ) -> Result<NodeHelp, EngineError> {
         let prefix = node.canonical().unwrap_or_default();
-        let cats = match prefix.split('/').next() {
-            Some(c) if !c.is_empty() => vec![c.to_owned()],
-            _ => self.category_list(store)?,
-        };
-        let mut visible: BTreeMap<String, CatalogEntry> = BTreeMap::new();
-        for cat in cats {
-            for e in self.category_entries(store, &cat)? {
-                if !e.status.is_live()
-                    || e.canonical_path == prefix
-                    || !prefix_matches(&prefix, &e.canonical_path)
-                {
-                    continue;
-                }
-                match visible.get(&e.canonical_path) {
-                    Some(prev) if prev.path.starts_with("local/") => {}
-                    _ => {
-                        visible.insert(e.canonical_path.clone(), e);
-                    }
-                }
-            }
-        }
+        let visible = self.visible_below(store, &prefix, node.is_local())?;
+        let namespace = if node.is_local() { "/local" } else { "" };
         if visible.is_empty() && *node != NodePath::Root {
             return Err(EngineError::NotFound(node.to_string()));
         }
