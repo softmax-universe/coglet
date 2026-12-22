@@ -320,6 +320,7 @@ impl Telemetry {
         let mut together: Vec<&String> = d.reads.iter().collect();
         together.sort();
         together.dedup();
+        together.truncate(MAX_CO_USAGE_PATHS);
         for i in 0..together.len() {
             for j in (i + 1)..together.len() {
                 let key = format!("{}|{}", together[i], together[j]);
