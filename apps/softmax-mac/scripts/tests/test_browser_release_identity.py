@@ -1,4 +1,7 @@
-"""Canonical publisher identity: derive Chrome's ID from the actual MV3 key.
+"""Canonical publisher identity: derive Chrome's ID from the MV3 manifest key.
+
+The extension lives in softmax-universe/chromelet; its key is copied into
+Tests/BrowserExtensionFixtures/manifest-key.json.
 
 This is source/policy coverage; native handshake tests and signed Mac acceptance
 remain separate gates. No store publication or unpacked installation is performed.
@@ -22,7 +25,7 @@ def extension_id(key):
 
 class BrowserReleaseIdentityTests(unittest.TestCase):
     def test_canonical_publisher_key_derives_exact_release_pin(self):
-        manifest = json.loads((ROOT / "apps/browser-extension/manifest.json").read_text())
+        manifest = json.loads((ROOT / "apps/softmax-mac/Tests/BrowserExtensionFixtures/manifest-key.json").read_text())
         key = manifest["key"]
         der = base64.b64decode(key, validate=True)
         self.assertEqual(hashlib.sha256(der).hexdigest(), PUBLIC_KEY_SHA256)
@@ -37,7 +40,7 @@ class BrowserReleaseIdentityTests(unittest.TestCase):
             self.assertIn("teamID: nil, extensionID: nil", entry)
 
     def test_different_key_cannot_derive_pinned_identity(self):
-        key = json.loads((ROOT / "apps/browser-extension/manifest.json").read_text())["key"]
+        key = json.loads((ROOT / "apps/softmax-mac/Tests/BrowserExtensionFixtures/manifest-key.json").read_text())["key"]
         mutated = bytearray(base64.b64decode(key, validate=True))
         mutated[-10] ^= 1
         self.assertNotEqual(extension_id(base64.b64encode(mutated)), EXTENSION_ID)
