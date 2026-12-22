@@ -366,7 +366,14 @@ async fn other_uid_is_denied_and_a_wal_commit_reconciles_without_a_second_admiss
         assert_eq!(reply["receipt"]["state"], "applied", "{reply}");
         assert_eq!(queued(&handler), 1);
         std::thread::sleep(Duration::from_millis(2100));
-        owner.beat().unwrap();
+        // The runtime applies expiry when a step is next offered, before it
+        // builds the batch. This context is too small to run one.
+        let now = owner.now().unwrap();
+        let step = owner.runtime.lock().unwrap().run_next(
+            &json!({ "logical_time": now }),
+            &mut coglet_runtime::MockEngine::new(json!([])),
+        );
+        assert!(step.is_err());
         assert_eq!(queued(&handler), 0);
     })
     .await
