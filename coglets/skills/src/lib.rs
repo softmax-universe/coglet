@@ -249,6 +249,3 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
     }
     Ok(())
 }
-
-/// Kept so tests and hosts can name the reply document's shape without the private types.
-pub type RepliesDocument = Value;
