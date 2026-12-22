@@ -133,7 +133,10 @@ struct BrowserSettingsView: View {
     private func entry(_ text: Binding<String>, list: String, field: String, button: String,
                        add: @escaping (String) -> Bool) -> some View {
         HStack {
-            TextField(field, text: text, prompt: Text(verbatim: "https://example.com"))
+            TextField(text: text, prompt: Text(verbatim: "https://example.com")) {
+                // A regular label at a half-point origin fails the 1× contrast audit.
+                Text(field).modifier(SettingsBodyText())
+            }
                 .textFieldStyle(.roundedBorder)
                 .accessibilityLabel(field)
                 .nativeBrowserSetting(id: "settings.connectedapps.\(list)", registry: registry,
