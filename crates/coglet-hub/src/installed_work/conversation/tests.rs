@@ -1,6 +1,8 @@
 use super::*;
 use coglet_proto::authority::Authority;
-use coglet_runtime::{DeviceConfig, ManageLimits, RuntimeService, TrustedExtensionCatalogPin};
+use coglet_runtime::{
+    DeviceConfig, DurableStore, ManageLimits, RuntimeService, TrustedExtensionCatalogPin,
+};
 use iroh::SecretKey;
 use std::{collections::BTreeMap, os::unix::fs::PermissionsExt, path::Path};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
