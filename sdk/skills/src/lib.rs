@@ -13,6 +13,7 @@ pub mod uri;
 mod words;
 
 pub use coglet::{
+    MAX_PROPOSAL_BYTES,
     ConsolidationReason, SkillsCoglet, SkillsConfig, SkillsIn, SkillsOut, StepMeta, TreeChange,
 };
 pub use engine::{

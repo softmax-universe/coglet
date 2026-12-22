@@ -286,41 +286,47 @@ fn misses() -> Value {
 }
 
 #[test]
-fn truncation_keeps_one_time_outputs_behind_large_reads() {
+fn truncation_drops_reads_before_one_time_proposals() {
     let mut files = initial_files();
+    let put = |record| {
+        envelope(&SkillsIn::PutSkill {
+            record,
+            expected_revision: None,
+        })
+    };
+    // 40 near-duplicates: 780 pairs, a whole tick's proposal budget.
+    let mut commands: Vec<Value> = (0..40)
+        .map(|i| put(record(&format!("dup/s{i:02}"), "alpha beta gamma delta epsilon zeta")))
+        .collect();
     let mut big = record("web/big", "large");
     big.inline_payload = Some("x".repeat(14 * 1024));
-    let put = SkillsIn::PutSkill {
-        record: big,
-        expected_revision: None,
-    };
-    let setup: Vec<Value> = [envelope(&put), envelope(&factory_put())]
+    commands.push(put(big));
+    let wakes: Vec<Value> = commands
         .into_iter()
         .enumerate()
         .map(|(n, c)| inbox_row(&mut files, n as u64, c))
         .collect();
-    let first = native_step(files, &setup, 0, 1_000_000);
-    assert!(first.ok);
-    let mut files = first.files;
+    let mut armed = None;
+    for (step, batch) in wakes.chunks(MAX_BATCH).enumerate() {
+        let out = native_step(files, batch, step as u64, 1_000_000);
+        assert!(out.ok);
+        armed = armed.or(out.timers.first().cloned());
+        files = out.files;
+    }
+    let (id, at) = armed.expect("an armed timer");
     let read = json!({"version":1,"command":{"Read":{"path":"web/big"}}});
-    let failure = |call_seq: u64| {
-        json!({"version":1,"command":{"RecordOutcome":{"path":"git/pr","revision":1,"episode":1,
-            "call_seq":call_seq,"success":false,"aborted":false,"score_permille":-1000,
-            "duration_ms":1,"error_kind":"e".repeat(2048),"step":call_seq}}})
-    };
-    let mut commands = vec![read; MAX_BATCH - 3];
-    commands.extend((1..=3).map(failure));
-    let wakes: Vec<Value> = commands
-        .into_iter()
-        .enumerate()
-        .map(|(n, c)| inbox_row(&mut files, n as u64 + 2, c))
+    let mut batch: Vec<Value> = (0..MAX_BATCH as u64 - 1)
+        .map(|n| inbox_row(&mut files, wakes.len() as u64 + n, read.clone()))
         .collect();
-    let out = native_step(files, &wakes, 1, 2_000_000);
+    batch.push(timer_wake(&id, at));
+    let out = native_step(files, &batch, 3, at);
     assert!(out.ok);
     assert!(out.files[REPLIES].len() <= MAX_REPLIES_BYTES);
     let replies = replies(&out.files);
+    let tick = replies.iter().find(|r| r["timer_id"] == id).expect("tick");
+    assert!(tick.get("truncated").is_none());
+    assert!(tick["outputs"].as_array().unwrap().len() > 500);
     assert!(replies.iter().any(|r| r["truncated"] == true));
-    assert!(output(&replies[MAX_BATCH - 1], "RepairSuggested").is_object());
 }
 
 #[test]

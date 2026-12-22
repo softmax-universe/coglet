@@ -1011,3 +1011,29 @@ fn proposals_past_one_ticks_budget_are_delivered_by_later_ticks() {
     }
     assert_eq!(seen.len(), 80 * 79 / 2);
 }
+
+#[test]
+fn a_long_error_kind_is_bounded_in_the_stats() {
+    let c = SkillsCoglet::new(cfg());
+    let mut s = MemStore::new();
+    let put = SkillsIn::PutSkill {
+        record: rec("git/pr", &[]),
+        expected_revision: None,
+    };
+    step_store(&c, &mut s, &[ev(1, 10, put)]);
+    let outcome = SkillsIn::RecordOutcome(coglet_skills::Outcome {
+        path: "git/pr".into(),
+        revision: 1,
+        episode: 1,
+        call_seq: 1,
+        success: false,
+        aborted: false,
+        score_permille: 0,
+        duration_ms: 1,
+        error_kind: Some("e".repeat(2048)),
+        step: 2,
+    });
+    step_store(&c, &mut s, &[ev(2, 20, outcome)]);
+    let stats: serde_json::Value = serde_json::from_slice(&s.files["stats/git/pr.json"]).unwrap();
+    assert_eq!(stats["last_error_kind"], "e".repeat(64));
+}
