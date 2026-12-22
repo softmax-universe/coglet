@@ -4,7 +4,7 @@ import SoftmaxBrowserKit
 #endif
 
 /// Runs the paired router's Chrome calls through `BrowserBridgeAdapter`, which keeps the
-/// site list, task tabs and Stop. Each conversation turn is one browser task: its calls
+/// site rules, task tabs and Stop. Each conversation turn is one browser task: its calls
 /// work only while that turn is current, and Stop, a disconnect or a timeout ends
 /// browsing for the rest of the turn. `browser.commit` is not offered on this route: three
 /// operations below each stand for one kind of commit step, which asks the person every time.
@@ -20,8 +20,8 @@ public final class BrowserTurnTools {
         "browser.keep": "Leave a task tab open after the task",
         "browser.close": "Close a task tab",
         "browser.downloads": "List this task's downloads",
-        "browser.bookmarks": "Search bookmarks on allowed sites",
-        "browser.history": "Search history on allowed sites, approved once per task",
+        "browser.bookmarks": "Search bookmarks on sites Softmax can use",
+        "browser.history": "Search history on sites Softmax can use, approved once per task",
         "browser.cookies": "List a site's cookies without values, approved once per task",
         "browser.start_download": "Download a file, approved each time",
         "browser.add_bookmark": "Add a bookmark, approved each time",
@@ -125,7 +125,7 @@ public final class BrowserTurnTools {
             }
             return object
         } catch {
-            let code = Self.code(error)
+            let code = Self.code(error, everySite: await adapter.allowsEverySite)
             if code == "declined" { task.declined.insert(operation) }
             guard code == "cancelled", task.fence.isOpen else { return Self.failure(code) }
             if let started = task.generation, await !adapter.stopped(since: started) {
@@ -150,13 +150,16 @@ public final class BrowserTurnTools {
 
     /// The adapter's code, with the failures told apart that the person can do something about.
     /// The texts are the adapter's and the extension's own. An unknown one keeps its code.
-    private static func code(_ error: Swift.Error) -> String {
+    private static func code(_ error: Swift.Error, everySite: Bool) -> String {
         guard let error = error as? BrowserBridgeError else { return "internal" }
         if case .unavailable("some cookies could not be deleted") = error { return "partly_deleted" }
         guard case .permissionDenied(let reason) = error else { return error.code }
         if reason.hasPrefix("the person declined") { return "declined" }
         if reason.hasSuffix("is turned off in the extension") { return "turned_off" }
         if reason.hasSuffix("permitted in the extension") { return "not_permitted_in_chrome" }
+        if reason == "origin is blocked" { return "site_blocked" }
+        // Only an extension from before `all_sites` still asks for a list.
+        if everySite, reason == "origin not allowed" { return "extension_outdated" }
         // The page changed while the card was open, so the extension dropped the approval.
         if reason == "native consent required" { return "conflict" }
         return reason == "no site is allowed" ? "site_not_allowed" : error.code
