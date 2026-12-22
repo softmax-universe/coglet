@@ -139,8 +139,8 @@ Add a service-UID-only socket, a dedicated non-device source and a build with
 
 **Does Babybear's host run it?** Not established. A source check of the private
 product repository did not show an installed host with
-`private-ownership-foundation` enabled. No live host was inspected. Confirm this
-before choosing option 1.
+`private-ownership-foundation` enabled. No live host was inspected for this ADR.
+Confirm this before any deployment.
 
 ### Option 2: hub-to-runtime private-ingress wire method
 
