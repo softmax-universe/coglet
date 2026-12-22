@@ -60,7 +60,9 @@ public struct ForegroundSnapshot: Equatable, Sendable {
 @MainActor public final class HubConversationPlayback {
     private let speech: RuntimeSpeechPlayback
     private let driver: any FaceDriver
-    public private(set) var turn: String?
+    public private(set) var turn: String? { didSet { if turn != oldValue { onTurnChanged?() } } }
+    /// Runs in the middle of a turn change: read `turn`, but don't change it.
+    public var onTurnChanged: (() -> Void)?
     private var next: UInt64 = 0
     private var final = false
     private var openAudioChunk: UInt64?

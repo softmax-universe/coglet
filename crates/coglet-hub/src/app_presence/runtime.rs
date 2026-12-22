@@ -16,8 +16,15 @@ use std::{
     collections::VecDeque,
     path::Path,
     sync::{Arc, Mutex},
+    time::Duration,
 };
 use tokio::sync::{oneshot, watch};
+
+/// The Computer planner can work through several web pages in one turn.
+const COMPUTER_TURN: Duration = Duration::from_secs(300);
+const DOMAIN_TURN: Duration = Duration::from_secs(120);
+/// The app gives one browser request 30 seconds, plus task setup and cleanup.
+const BROWSER_REPLY: Duration = Duration::from_secs(75);
 
 struct CancelOnDrop(Arc<AtomicBool>);
 impl Drop for CancelOnDrop {
@@ -122,7 +129,16 @@ impl Runtime {
                             if turns.len()>=8 || cancellations.contains_key(&turn_id) {let _=handle.fail_turn(&turn_id).await;continue;}
                             let (cancel, mut cancelled) = watch::channel(false);
                             cancellations.insert(turn_id.clone(), cancel);
-                            let target=backend.route_with_context(focus_seq);
+                            let mut target=backend.route_with_context(focus_seq);
+                            // Naming Chrome beats the app in front. A turn whose
+                            // focus is unknown still fails closed.
+                            if let Ok((domain, _)) = &mut target
+                                && domain != "computer"
+                                && bridge.offers_browser()
+                                && coglet_llm::computer::browser::names_chrome(&text)
+                            {
+                                *domain = "computer".into();
+                            }
                             let cleaner = cleaner.clone();
                             let history = history.clone();
                             let epoch = backend.computer_session();
@@ -179,7 +195,7 @@ impl Runtime {
                                 let result = tokio::select! {
                                     biased;
                                     _=cancelled.wait_for(|v| *v)=>Err(()),
-                                    result=tokio::time::timeout(std::time::Duration::from_secs(120),
+                                    result=tokio::time::timeout(if target == "computer" { COMPUTER_TURN } else { DOMAIN_TURN },
                                         run_turn(&backend,&bridge,&handle,&resolver,&model,&llm_endpoint,TurnRequest { target: &target, turn: &turn_id, text: &text, modality, history: prior, stopped }))=>result.map_err(|_| ()),
                                 };
                                 drop(guard);
@@ -368,12 +384,14 @@ async fn run_turn(
             text.to_owned(),
         );
         let runtime = tokio::runtime::Handle::current();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+        let deadline = std::time::Instant::now() + COMPUTER_TURN;
+        let app_turn = turn.to_owned();
         let result = tokio::task::spawn_blocking(move || {
             let key = secrets("openai").map_err(|_| "planner credential unavailable")?;
             let planner = coglet_llm::computer::Planner::with_endpoint(model, llm_endpoint)
                 .map_err(|_| "planner unavailable")?
-                .with_domain_updates(domain_updates);
+                .with_domain_updates(domain_updates)
+                .with_deadline(deadline);
             planner
                 .run_while_with_modality(
                     &key,
@@ -390,13 +408,19 @@ async fn run_turn(
                                 {
                                     return Err("turn cancelled".to_owned());
                                 }
-                                let mut reply = bridge
-                                .request(
-                                    "computer",
-                                    json!({"kind":"tool_call","capability":cap,"arguments":args}),
-                                )
-                                .await?;
-                                let value = reply.next().await?;
+                                let mut call =
+                                    json!({"kind":"tool_call","capability":cap,"arguments":args});
+                                let browser = coglet_llm::computer::browser::is_browser(cap);
+                                if browser {
+                                    // The app ties the browser task to its own live turn.
+                                    call["turn_id"] = json!(app_turn);
+                                }
+                                let mut reply = bridge.request("computer", call).await?;
+                                let value = if browser {
+                                    reply.next_within(BROWSER_REPLY).await?
+                                } else {
+                                    reply.next().await?
+                                };
                                 if value["kind"] != "tool_result" {
                                     return Err("invalid tool reply".to_owned());
                                 }

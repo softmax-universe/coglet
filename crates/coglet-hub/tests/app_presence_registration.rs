@@ -95,12 +95,12 @@ async fn bridge_accepts_every_capability_and_rejects_unknown_or_excess() {
     assert_eq!(excess.len(), coglet_llm::computer::CAPABILITIES.len() + 1);
     let frame = register(root_path, &hub_id, excess).await;
     assert_eq!(frame["kind"], "rejected");
-    // The full catalog of 10 is accepted.
+    // The full catalog of 16 is accepted.
     let full: Vec<Value> = coglet_llm::computer::CAPABILITIES
         .iter()
         .map(|c| entry(c))
         .collect();
-    assert_eq!(full.len(), 10);
+    assert_eq!(full.len(), 16);
     let frame = register(root_path, &hub_id, full).await;
     assert_eq!(frame, json!({"kind":"registered","domain":"computer"}));
 

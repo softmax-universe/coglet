@@ -53,7 +53,7 @@ fn fixture(
 
 #[test]
 fn capability_list_has_plugin_tools_and_unique_aliases() {
-    assert_eq!(CAPABILITIES.len(), 10);
+    assert_eq!(CAPABILITIES.len(), 16);
     for name in [
         "display.show",
         "display.close",
@@ -82,7 +82,7 @@ fn planner_accepts_full_catalog_and_rejects_unknown_or_oversized() {
                 .iter()
                 .map(|t| t["function"]["name"].as_str().unwrap())
                 .collect();
-            assert_eq!(names.len(), 10);
+            assert_eq!(names.len(), 16);
             assert!(names.contains(&"display_show"));
             assert!(names.contains(&"screen_share_connect"));
             let system = req["messages"][0]["content"].as_str().unwrap();

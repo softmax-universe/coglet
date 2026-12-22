@@ -85,6 +85,10 @@ final class ShellModel: ObservableObject {
         return RuntimeHost()
     }()
     lazy var faceHost = FaceHost(shell: self)
+    lazy var browserTurnTools = BrowserTurnTools(
+        adapter: { [unowned self] in browserService.adapter },
+        currentTurn: { [unowned self] in faceHost.hubConversation.turn }
+    )
     let recognizer = LocalSpeechInput()
     var realtimeVoice: AppRealtimeVoice?
     let foregroundObserver = ForegroundAppObserver()
