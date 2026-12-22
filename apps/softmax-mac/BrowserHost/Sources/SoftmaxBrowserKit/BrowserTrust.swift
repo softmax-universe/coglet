@@ -6,7 +6,7 @@ import Security
 //
 // Fail closed: a browser is usable only when BOTH its Developer Team ID and
 // its pinned store extension ID are configured. Chrome's canonical publisher
-// key is recorded in apps/browser-extension/manifest.json; its ID is stable even
+// key is recorded in chromelet's extension/manifest.json; its ID is stable even
 // while the store item is a draft. Vendor Team IDs come from a real signed install.
 // Unverified vendors stay disabled; there is no development-extension override.
 

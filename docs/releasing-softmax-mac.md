@@ -104,8 +104,8 @@ mandatory. Other browsers stay disabled until their identities are verified.
 
 Chrome's publisher supplied the public SPKI key from the Chrome Web Store draft
 item's Package > View public key. The draft package came from main `8010f503`;
-it has not been submitted for review or published. `apps/browser-extension/manifest.json`
-records that public key, SHA-256
+it has not been submitted for review or published. `extension/manifest.json`
+in [chromelet](https://github.com/softmax-universe/chromelet) records that public key, SHA-256
 `2ad5dd6d199818f3adaa168ad5d99a4fa3376766c9cfeef8252fa1fbe6c8201f`.
 SHA-256(DER)[:16], mapping hexadecimal nibbles to a-p, gives
 `cknfnngnbjjibipdknkkbgiknfnjjkep`. The Dashboard item ID should equal that
@@ -118,7 +118,7 @@ Edge and Vivaldi retain nil pins. Identity configuration is not signed five-brow
 acceptance or store availability; do not claim either from the policy tests.
 
 Suggested mechanism: run `python3 -m unittest discover -s apps/softmax-mac/scripts/tests -p test_browser_release_identity.py -v`
-to derive the ID from the actual manifest and check the release table, then run
+to derive the ID from the copied manifest key and check the release table, then run
 `BrowserBridgeProtocolTests` on macOS to exercise the real host trust policy with
 injected signing checks (matching pins, wrong origin, wrong vendor/team). Real
 Security.framework/signed-browser physical acceptance is a separate owner/gate.
