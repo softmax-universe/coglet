@@ -219,7 +219,6 @@ $('#file').onchange=async e=>{
   const file=e.target.files[0];if(!file)return;e.target.value='';mode(false);const request=++epoch;clear();
   try{if(file.size>MAX_BYTES)throw Error('File exceeds 1,000,000 bytes');const raw=await file.text();if(request!==epoch)return;install(parseTopology(raw),'IMPORTED · '+file.name);}
   catch(error){if(request!==epoch)return;clear();$('#source').textContent='IMPORT ERROR · empty workspace';status('Not imported: '+error.message,true);}
-  e.target.value='';
 };
 $('#export').onclick=()=>{
   if(!data){status('Nothing loaded to export.',true);return;}
