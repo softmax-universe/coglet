@@ -842,7 +842,9 @@ impl SkillsEngine {
         let judged = st.successes + st.failures;
         st.success_rate_permille = (st.successes * 1000).checked_div(judged).unwrap_or(0) as u32;
         let n = st.run_count;
-        st.avg_duration_ms = (st.avg_duration_ms * (n - 1) + outcome.duration_ms) / n;
+        // Widened: `duration_ms` is caller-chosen. The mean of `u64` values fits in `u64`.
+        let total = u128::from(st.avg_duration_ms) * u128::from(n - 1);
+        st.avg_duration_ms = ((total + u128::from(outcome.duration_ms)) / u128::from(n)) as u64;
         st.health = next_health(before, &st, outcome);
         write_json(
             store,
