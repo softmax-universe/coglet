@@ -646,6 +646,7 @@ final class ConversationTests: XCTestCase {
         model.replies.outputMuted = false
         XCTAssertEqual(link.replyAudio, [true, false, true])
 
+        model.faceHost.hubConversation.begin("two")
         link.onConversation?(.caption(turn: "two", text: "Out loud.", chunk: 0))
         XCTAssertEqual(model.faceHost.hubConversation.turn, "two")
         XCTAssertNil(presenter.visibleText)
