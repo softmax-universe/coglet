@@ -631,7 +631,7 @@ impl SkillsCoglet {
                 reason: ConsolidationReason::CoUsageMacro,
                 paths: pair.split('|').map(str::to_owned).collect(),
             };
-            if proposals.offer(&format!("macro:{pair}"), out) != Offer::NoRoom {
+            if proposals.offer(&format!("macro:{pair}"), out) {
                 tel.co_usage.remove(&pair);
             }
         }
