@@ -76,6 +76,9 @@ jobs:
           RUN_CI_TESTS: ${{ steps.ci-meta.outputs.run }}
           RUN_CONSOLE_TESTS: ${{ steps.ci-meta.outputs.console }}
           LOC_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          # Only the explicit install below may fetch the toolchain: concurrent
+          # rustup installs corrupt each other, and pip runs `rustc --version`.
+          RUSTUP_AUTO_INSTALL: '0'
         run: |
           set -euo pipefail
           (
@@ -100,6 +103,7 @@ jobs:
           (
             if [[ "$RUN_CI_TESTS" == true ]]; then
               python3 scripts/ci/test_recall_qualification.py -v
+              rustup toolchain install --no-self-update
               python3 scripts/ci/test_native_workspace.py -v
               python3 scripts/ci/test_private_foundation.py -v
               python3 -m unittest discover -s scripts/ci -p 'test_softmax_mac*.py' -v

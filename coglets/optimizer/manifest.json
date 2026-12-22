@@ -24,7 +24,7 @@
     "compute_mode": "wamr-2.4.3-fast-cumulative-v1",
     "memory_pages": 256,
     "wall_time_us": 5000000,
-    "max_events": 1,
+    "max_events": 16,
     "host_bytes": 8000000
   }
 }
