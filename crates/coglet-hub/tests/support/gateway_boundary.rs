@@ -180,7 +180,8 @@ async fn fence_loss(process: bool, cancel: bool) {
                 &s.http().unwrap(),
                 &leases,
                 attribution,
-                coglet_llm::inference_lease::HttpInferenceTransport::new(s.http().unwrap()).unwrap(),
+                coglet_llm::inference_lease::HttpInferenceTransport::new(s.http().unwrap())
+                    .unwrap(),
                 s.provider.clone(),
             )
             .unwrap();
