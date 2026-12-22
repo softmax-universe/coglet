@@ -22,7 +22,7 @@ final class NativeControlFocusTests: XCTestCase {
             window.contentView?.addSubview(field)
         }
         func witness(_ index: Int, bound: Bool = true, key: NSWindow?) -> Bool {
-            NativeControlFocus.isTextFocus(bound, field: anchors[index], in: window, keyWindow: key)
+            NativeControlFocus.isTextFocus(bound, field: anchors[index], in: window, keyWindow: key, ordered: [window])
         }
         for (focused, other) in [(0, 1), (1, 0), (0, 1)] {
             XCTAssertTrue(window.makeFirstResponder(fields[focused]))
