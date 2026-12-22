@@ -718,18 +718,19 @@ struct Proposals<'a> {
 }
 
 impl Proposals<'_> {
-    fn offer(&mut self, key: &str, out: SkillsOut) -> Offer {
+    /// `false` when `out` does not fit this tick. An already reported key needs no room.
+    fn offer(&mut self, key: &str, out: SkillsOut) -> bool {
         if self.meta.is_reported(key) {
-            return Offer::Reported;
+            return true;
         }
         let len = serde_json::to_vec(&out).map_or(usize::MAX, |b| b.len());
         if len > self.left {
-            return Offer::NoRoom;
+            return false;
         }
         self.left -= len;
         self.meta.mark_reported(key);
         self.fx.outputs.push(out);
-        Offer::Emitted
+        true
     }
 }
 
