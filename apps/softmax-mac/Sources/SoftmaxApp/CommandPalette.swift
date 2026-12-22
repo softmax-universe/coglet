@@ -66,15 +66,18 @@ private struct PaletteSearchRegistration: ViewModifier {
     @Binding var query: String
     let focused: () -> Bool
     let focus: () -> Void
+    @State private var anchor = NativeFieldAnchor()
     func body(content: Content) -> some View {
         if let model {
-            content.coglet(id: "command_palette.search", registry: model.appControls, window: "command_palette",
+            content.background(NativeFieldProbe(anchor: anchor).accessibilityHidden(true)).coglet(id: "command_palette.search", registry: model.appControls, window: "command_palette",
                 route: "commands", role: "text_field", label: "Search commands and settings", verbs: ["type_text"],
                 value: { .map([.init("kind", .text("text")), .init("value", .text(query))]) },
-                focus: { NativeControlFocus.clearOtherWindows(); focus(); return true },
+                focus: { NativeControlFocus.clearOtherWindows(except: anchor.view?.window); focus(); return true },
                 focused: {
-                    NativeControlFocus.isTextFocus(focused(), in: NativeControlFocus.keyWindow(identified: "softmax.command_palette"))
+                    NativeControlFocus.isTextFocus(focused(), field: anchor.view,
+                        in: NativeControlFocus.window(identified: "softmax.command_palette"))
                 },
+                focusSettles: true,
                 failure: model.appControlFailure, invoke: { args in
                     guard case .map(let fields) = args,
                           let value = fields.first(where: { $0.key == "value" }), case .text(let text) = value.value else {
