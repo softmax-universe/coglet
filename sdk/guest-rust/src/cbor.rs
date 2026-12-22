@@ -3,7 +3,8 @@
 //! schemas on both sides of every step, which costs more than most policies.
 //!
 //! The host has already checked the events it sends, and it checks every action it
-//! receives, so a guest that skips its own checks gives up only early errors.
+//! receives, so a guest that skips its own checks gives up only early errors. `events`
+//! accepts an empty batch and leaves missing fields empty; no host sends either.
 use crate::HostError;
 
 type Result<T> = std::result::Result<T, HostError>;
@@ -19,6 +20,11 @@ impl<'a> Reader<'a> {
 
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
+    }
+
+    /// The encoded items still to be read.
+    pub fn as_bytes(&self) -> &'a [u8] {
+        self.0
     }
 
     fn take(&mut self, len: usize) -> Result<&'a [u8]> {
@@ -108,6 +114,8 @@ impl<'a> Reader<'a> {
                         .and_then(|items| left.checked_add(items))
                         .ok_or(HostError::InvalidArgument)?;
                 }
+                // Byte strings and tags, which no event contains.
+                2 | 6 => return Err(HostError::InvalidArgument),
                 _ => {}
             }
         }

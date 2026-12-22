@@ -302,8 +302,8 @@ impl<'a, H: Host> Context<'a, H> {
     pub fn emit(&mut self, action: &Action) -> Result<(), HostError> {
         self.send(Operation::Emit, "common::action", action)
     }
-    /// Emit an action whose `args` map is already encoded, with a fresh id. Checks
-    /// nothing itself: the host refuses a malformed action.
+    /// Emit an action whose `args` map is already encoded, and return its fresh
+    /// id. Checks nothing itself: the host refuses a malformed action.
     pub fn emit_raw(
         &mut self,
         coglet: &str,
@@ -311,7 +311,7 @@ impl<'a, H: Host> Context<'a, H> {
         args: &[u8],
         deadline: u64,
         correlation_id: &str,
-    ) -> Result<(), HostError> {
+    ) -> Result<String, HostError> {
         let id = self.next_id()?;
         let mut action = cbor::Writer::new();
         action.map(6).text("id").text(&id);
@@ -320,7 +320,8 @@ impl<'a, H: Host> Context<'a, H> {
         action.text("deadline").uint(deadline);
         action.text("capability").text(capability);
         action.text("correlation_id").text(correlation_id);
-        self.send_bytes(Operation::Emit, &action.into_bytes())
+        self.send_bytes(Operation::Emit, &action.into_bytes())?;
+        Ok(id)
     }
     pub fn llm(&mut self, request: &LlmRequest) -> Result<(), HostError> {
         if !matches!(request.capability.as_str(), "llm.complete" | "llm.chat") {

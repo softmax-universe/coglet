@@ -86,10 +86,13 @@ fn malformed_input_is_an_error_and_ends() {
         let read: Vec<_> = events(&bytes[..len]).collect();
         assert!(read.len() == 1 && read[0].is_err(), "{len}");
     }
-    // Lengths far beyond the input.
+    // The first two have lengths far beyond the input.
     for bytes in [
         &[0x9b, 255, 255, 255, 255, 255, 255, 255, 255][..],
         &[0xbb, 128, 0, 0, 0, 0, 0, 0, 0],
+        // A byte string and a tag, which the profile has no use for.
+        &[0x42, 1, 2],
+        &[0xc1, 1],
     ] {
         assert!(Reader::new(bytes).item().is_err());
     }
@@ -101,13 +104,14 @@ fn emit_raw_sends_what_emit_would() {
     args.map(1).text("walk").array(2).int(3).int(-4);
     let correlation = "c".repeat(32);
     let mut raw = Sent::default();
-    Context::new(&mut raw, 5, 6, 7)
+    let sent = Context::new(&mut raw, 5, 6, 7)
         .emit_raw(COGLET, "game.move", &args.into_bytes(), 9, &correlation)
         .unwrap();
 
     let mut typed = Sent::default();
     let mut ctx = Context::new(&mut typed, 5, 6, 7);
     let id = ctx.next_id().unwrap();
+    assert_eq!(sent, id);
     ctx.emit(&Action {
         id,
         coglet: COGLET.into(),
