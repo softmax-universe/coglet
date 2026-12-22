@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 pub mod browser;
 pub mod skills;
-pub const CAPABILITIES: [&str; 16] = [
+pub const CAPABILITIES: [&str; 23] = [
     "screen.active_window",
     "overlay.image",
     "overlay.card",
@@ -21,6 +21,13 @@ pub const CAPABILITIES: [&str; 16] = [
     "browser.batch",
     "browser.keep",
     "browser.close",
+    "browser.downloads",
+    "browser.bookmarks",
+    "browser.history",
+    "browser.cookies",
+    "browser.start_download",
+    "browser.add_bookmark",
+    "browser.delete_cookies",
 ];
 /// Model rounds and tool calls for a turn. A turn that uses Chrome gets more.
 const ROUNDS: usize = 5;
@@ -50,8 +57,8 @@ pub fn bounded_history_text(text: &str) -> String {
 
 /// Format host local time without changing process-global timezone state.
 #[cfg(unix)]
-fn local_wall_clock(now: std::time::SystemTime) -> Option<String> {
-    let seconds = now.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
+fn local_time(at: std::time::SystemTime, format: &std::ffi::CStr) -> Option<String> {
+    let seconds = at.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
     let seconds: libc::time_t = seconds.try_into().ok()?;
     let mut tm = std::mem::MaybeUninit::<libc::tm>::uninit();
     let mut buf = [0u8; 256];
@@ -64,7 +71,7 @@ fn local_wall_clock(now: std::time::SystemTime) -> Option<String> {
         let len = libc::strftime(
             buf.as_mut_ptr().cast(),
             buf.len(),
-            c"%A, %Y-%m-%d %I:%M:%S %p (%H:%M:%S) %Z (UTC%z)".as_ptr(),
+            format.as_ptr(),
             tm.as_ptr(),
         );
         if len == 0 {
@@ -74,8 +81,11 @@ fn local_wall_clock(now: std::time::SystemTime) -> Option<String> {
     }
 }
 #[cfg(not(unix))]
-fn local_wall_clock(_: std::time::SystemTime) -> Option<String> {
+fn local_time(_: std::time::SystemTime, _: &std::ffi::CStr) -> Option<String> {
     None
+}
+fn local_wall_clock(now: std::time::SystemTime) -> Option<String> {
+    local_time(now, c"%A, %Y-%m-%d %I:%M:%S %p (%H:%M:%S) %Z (UTC%z)")
 }
 
 pub struct Planner {
@@ -227,7 +237,8 @@ impl Planner {
             }
             tools.push(json!({"type":"function","function":{"name":alias,"description":cap,"parameters":schema}}));
         }
-        let time = local_wall_clock((self.clock)())
+        let now = (self.clock)();
+        let time = local_wall_clock(now)
             .unwrap_or_else(|| "unavailable; do not guess the current time".into());
         let modality_context = match modality {
             TurnModality::Voice => {
@@ -241,6 +252,9 @@ impl Planner {
         let mut chrome = String::new();
         if names.values().any(|cap| browser::is_browser(cap)) {
             chrome += browser::INSTRUCTIONS;
+            if names.values().any(|cap| browser::may_ask(cap)) {
+                chrome += browser::CARD_INSTRUCTIONS;
+            }
             if !skills.is_empty() {
                 chrome += &skills.index();
                 tools.push(skills.tool());
@@ -265,7 +279,7 @@ impl Planner {
         }
         messages.push(json!({"role":"user","content":text}));
         let mut calls = 0;
-        let mut session = browser::Session::default();
+        let mut session = browser::Session::new(now);
         let mut pages = Vec::new();
         let mut skill_rounds = 0;
         for round in 1..=BROWSER_ROUNDS {

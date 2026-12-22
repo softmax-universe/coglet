@@ -25,6 +25,55 @@ const COMPUTER_TURN: Duration = Duration::from_secs(300);
 const DOMAIN_TURN: Duration = Duration::from_secs(120);
 /// The app gives one browser request 30 seconds, plus task setup and cleanup.
 const BROWSER_REPLY: Duration = Duration::from_secs(75);
+/// The same, plus the two minutes a person has to answer the app's card.
+const BROWSER_CARD_REPLY: Duration = Duration::from_secs(240);
+/// Kept free so a turn whose card nobody answers still ends with an answer.
+/// Shorter than the planner's own wrap-up time, so it takes no further step.
+const AFTER_BROWSER: Duration = Duration::from_secs(50);
+/// Less than this is no time to read a card, so none is shown.
+const SHORTEST_CARD: Duration = Duration::from_secs(30);
+
+/// How long to wait for the app to answer one browser call with `left` of the
+/// turn to go. `None` means too little time remains to send it.
+fn browser_wait(asks: bool, left: Duration) -> Option<Duration> {
+    let usable = left.saturating_sub(AFTER_BROWSER);
+    let (shortest, longest) = if asks {
+        (SHORTEST_CARD, BROWSER_CARD_REPLY)
+    } else {
+        (Duration::from_secs(1), BROWSER_REPLY)
+    };
+    (usable >= shortest).then(|| usable.min(longest))
+}
+
+/// The app answers a turn's calls one at a time. Once one goes unanswered, any
+/// later call would only queue behind it and use up the turn.
+#[derive(Default)]
+struct AppCalls {
+    unanswered: bool,
+}
+impl AppCalls {
+    /// Sends one browser call and waits for its answer. An error code in place
+    /// of an answer lets the planner say what happened instead of losing the turn.
+    async fn browser<F: Future<Output = Result<serde_json::Value, String>>>(
+        &mut self,
+        wait: Option<Duration>,
+        send: impl FnOnce() -> F,
+    ) -> Result<serde_json::Value, String> {
+        let Some(wait) = wait.filter(|_| !self.unanswered) else {
+            return Ok(not_sent());
+        };
+        match tokio::time::timeout(wait, send()).await {
+            Ok(value) => value,
+            Err(_) => {
+                self.unanswered = true;
+                Ok(json!({"kind":"tool_result","result":{"error":"deadline_exceeded"}}))
+            }
+        }
+    }
+}
+fn not_sent() -> serde_json::Value {
+    json!({"kind":"tool_result","result":{"error":"not_sent"}})
+}
 
 struct CancelOnDrop(Arc<AtomicBool>);
 impl Drop for CancelOnDrop {
@@ -386,6 +435,7 @@ async fn run_turn(
         let runtime = tokio::runtime::Handle::current();
         let deadline = std::time::Instant::now() + COMPUTER_TURN;
         let app_turn = turn.to_owned();
+        let mut app = AppCalls::default();
         let result = tokio::task::spawn_blocking(move || {
             let key = secrets("openai").map_err(|_| "planner credential unavailable")?;
             let planner = coglet_llm::computer::Planner::with_endpoint(model, llm_endpoint)
@@ -415,11 +465,20 @@ async fn run_turn(
                                     // The app ties the browser task to its own live turn.
                                     call["turn_id"] = json!(app_turn);
                                 }
-                                let mut reply = bridge.request("computer", call).await?;
                                 let value = if browser {
-                                    reply.next_within(BROWSER_REPLY).await?
+                                    let left = deadline
+                                        .saturating_duration_since(std::time::Instant::now());
+                                    let asks = coglet_llm::computer::browser::may_ask(cap);
+                                    // The app withdraws an unanswered card when the turn ends.
+                                    app.browser(browser_wait(asks, left), || async {
+                                        let mut reply = bridge.request("computer", call).await?;
+                                        reply.next_within(COMPUTER_TURN).await
+                                    })
+                                    .await?
+                                } else if app.unanswered {
+                                    not_sent()
                                 } else {
-                                    reply.next().await?
+                                    bridge.request("computer", call).await?.next().await?
                                 };
                                 if value["kind"] != "tool_result" {
                                     return Err("invalid tool reply".to_owned());
@@ -498,6 +557,59 @@ async fn run_turn(
         return Err("completion suppressed".into());
     }
     Ok(completed)
+}
+#[cfg(test)]
+mod browser_wait_tests {
+    use super::*;
+
+    #[test]
+    fn a_wait_always_leaves_time_to_answer() {
+        let seconds =
+            |asks, left| browser_wait(asks, Duration::from_secs(left)).map(|wait| wait.as_secs());
+        assert_eq!(seconds(true, 300), Some(240));
+        assert_eq!(seconds(true, 160), Some(110));
+        assert_eq!(seconds(true, 80), Some(30));
+        assert_eq!(seconds(true, 79), None, "too short to read a card");
+        assert_eq!(seconds(false, 300), Some(75));
+        assert_eq!(seconds(false, 60), Some(10));
+        assert_eq!(seconds(false, 50), None);
+        assert_eq!(seconds(false, 0), None);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn nothing_is_sent_after_an_unanswered_call() {
+        let mut app = AppCalls::default();
+        let wait = Some(Duration::from_secs(110));
+        let answered = app.browser(wait, || async { Ok(json!("answer")) }).await;
+        assert_eq!(answered.unwrap(), json!("answer"));
+        assert!(!app.unanswered);
+        let gone = app.browser(wait, || async { Err("gone".to_owned()) }).await;
+        assert!(gone.is_err(), "a lost app still ends the turn");
+
+        let start = tokio::time::Instant::now();
+        let card = app.browser(wait, std::future::pending).await.unwrap();
+        assert_eq!(card["result"]["error"], "deadline_exceeded");
+        assert_eq!(start.elapsed(), Duration::from_secs(110));
+        let mut sent = false;
+        let next = app
+            .browser(wait, || {
+                sent = true;
+                async { Ok(json!("late")) }
+            })
+            .await;
+        assert_eq!(next.unwrap(), not_sent());
+        assert!(!sent);
+    }
+
+    #[tokio::test]
+    async fn a_call_without_enough_time_is_not_sent() {
+        let mut app = AppCalls::default();
+        let result = app
+            .browser(None, || async { panic!("must not be sent") })
+            .await;
+        assert_eq!(result.unwrap(), not_sent());
+        assert!(!app.unanswered, "later calls may still fit");
+    }
 }
 #[cfg(test)]
 mod cleaner_cancellation_tests {
