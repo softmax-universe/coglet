@@ -227,6 +227,9 @@ impl SkillsEngine {
     /// deprecated or quarantined skill never turns into the subtree of the same name (`#~` still
     /// searches below it). A `local/` node considers only `local/` records, and is a subtree only
     /// when live overrides exist below it, so a missing override stays `NotFound`.
+    ///
+    /// This also holds for canonical nodes that have only a `local/` record: it hides a base
+    /// subtree of the same name from `#/`, which reads the (absent) base skill.
     fn leaf_of<S: ReadOnlySkillStore + ?Sized>(
         &self,
         store: &mut S,
