@@ -141,6 +141,7 @@ fn runtime_commits_wakes_timer_rolls_back_and_replays() {
         json!({"version":1,"command":{"Read":{"path":"git/pr"}}}),
         json!({"version":1,"command":{"DeprecateSkill":{"path":"git/pr"}}}),
         json!({"version":2,"command":"Summary"}),
+        json!({"version":1,"command":"Summary"}),
     ];
     let mut files = Files::new();
     let wakes: Vec<Value> = commands
@@ -157,11 +158,11 @@ fn runtime_commits_wakes_timer_rolls_back_and_replays() {
         .unwrap()
         .replace(SOURCE, source.as_str().unwrap());
     setup["initial_files"]["/data/inbox.jsonl"] = json!(hex::encode(inbox));
-    setup["initial_inbox_wakes"] = json!([0, 1, 2, 3, 4]);
+    setup["initial_inbox_wakes"] = json!([0, 1, 2, 3, 4, 5]);
     let budgets = setup["manifest"]["budgets"].clone();
     let mut runtime = Runtime::from_fixture(&setup).unwrap();
     let mut records: Vec<Value> = Vec::new();
-    for n in 0..3 {
+    for n in 0..4 {
         let (time, events) = match n {
             0 => (1_000_000, wakes[..3].to_vec()),
             1 => {
@@ -170,22 +171,32 @@ fn runtime_commits_wakes_timer_rolls_back_and_replays() {
                 let event = json!({"source":source,"seq":100,"logical_time":at,"kind":"runtime.timer","payload":{"id":timer["id"],"at":at},"correlation_id":timer["id"]});
                 (at, vec![event])
             }
+            2 => (
+                records[1]["timers"][0]["at"].as_u64().unwrap() - 2,
+                wakes[3..4].to_vec(),
+            ),
             _ => (
                 records[1]["timers"][0]["at"].as_u64().unwrap() - 1,
-                wakes[3..].to_vec(),
+                wakes[4..].to_vec(),
             ),
         };
         let mut inputs = setup["inputs"].clone();
         inputs["step"] = json!(n);
         inputs["logical_time"] = json!(time);
-        inputs["budgets"] = budgets.clone();
+        let mut step_budgets = budgets.clone();
+        if n == 2 {
+            // Starve one step: the runtime aborts it and consumes its wake.
+            step_budgets["compute"] = json!(1000);
+        }
+        inputs["budgets"] = step_budgets.clone();
         inputs["grants"] = json!([]);
         inputs["events"] = json!(events);
         inputs["previous"] = records
             .last()
             .map(|r| r["record_hash"].clone())
             .unwrap_or(Value::Null);
-        let mut engine = NativeEngine::new(wasm.clone(), &budgets, 32_000_000, 262_144).unwrap();
+        let mut engine =
+            NativeEngine::new(wasm.clone(), &step_budgets, 32_000_000, 262_144).unwrap();
         let result = runtime.step(&inputs, &mut engine).unwrap();
         let record = result["journal"].clone();
         let want = if n == 2 { "aborted" } else { "committed" };
@@ -197,9 +208,22 @@ fn runtime_commits_wakes_timer_rolls_back_and_replays() {
             .get("/data/stats/git/pr.json")
             .is_some()
     );
-    // The valid deprecation before the bad row is discarded with the batch.
+    // The starved deprecation changes nothing and is not redelivered.
     assert_eq!(records[2]["input_hash"], records[2]["output_hash"]);
+    // The next step reports it, rejects the bad row and runs the one after.
+    let replies = hex::decode(
+        records[3]["output_files"]["/data/skills-replies.json"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    let replies: Value = serde_json::from_slice(&replies).unwrap();
+    let replies = replies["replies"].as_array().unwrap();
+    assert_eq!(replies.len(), 3, "{replies:?}");
+    assert!(replies[0]["outputs"][0]["Rejected"].is_object());
+    assert!(replies[1]["outputs"][0]["Rejected"].is_object());
+    assert_eq!(replies[2]["outputs"][0]["Summary"]["total_active"], 1);
     let mut fresh = Runtime::from_fixture(&setup).unwrap();
     let mut engine = NativeEngine::new(wasm, &budgets, 32_000_000, 262_144).unwrap();
-    assert_eq!(fresh.replay(&records, &mut engine).unwrap().len(), 3);
+    assert_eq!(fresh.replay(&records, &mut engine).unwrap().len(), 4);
 }

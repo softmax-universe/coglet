@@ -23,6 +23,9 @@ use crate::model::{HealthStatus, SkillRecord};
 use crate::store::{SkillStore, StepContextStore};
 use crate::uri::CallerScope;
 
+/// Longest corpus revision label accepted.
+const MAX_REV_BYTES: usize = 256;
+
 /// Maintenance cadence and consolidation thresholds. Immutable, `Clone + Send + 'static`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SkillsConfig {
@@ -260,11 +263,18 @@ impl SkillsCoglet {
         }
 
         // Arm the maintenance timer lazily when a *request* arrives and none is pending. A step that
-        // only delivered a timer never re-arms here (an idle tick must not churn).
+        // only delivered a timer never re-arms here (an idle tick must not churn). A timer a whole
+        // interval overdue is taken as lost (an aborted step consumes it) and replaced.
         let had_request = events.iter().any(|e| {
             matches!(&e.payload, EventPayload::Msg(m) if !matches!(m, SkillsIn::MaintenanceTick { .. }))
         });
-        if m.pending_timer.is_none() && self.config.maintenance_interval_ms > 0 && had_request {
+        let lost = m.last_logical_ms
+            > m.next_maintenance_ms
+                .saturating_add(self.config.maintenance_interval_ms);
+        if (m.pending_timer.is_none() || lost)
+            && self.config.maintenance_interval_ms > 0
+            && had_request
+        {
             let deliver = m
                 .last_logical_ms
                 .saturating_add(self.config.maintenance_interval_ms);
@@ -445,6 +455,14 @@ impl SkillsCoglet {
                     tel.apply(d);
                 }
                 fx.outputs.push(SkillsOut::Ack);
+            }
+            SkillsIn::BootSync { rev } | SkillsIn::NotifyCorpusUpdated { rev, .. }
+                if rev.len() > MAX_REV_BYTES =>
+            {
+                // `rev` is kept in `index/meta.json`, which has a fixed budget.
+                fx.outputs.push(SkillsOut::Rejected {
+                    reason: format!("rev exceeds {MAX_REV_BYTES} bytes"),
+                });
             }
             SkillsIn::BootSync { rev } => {
                 m.last_corpus_rev = Some(rev.clone());

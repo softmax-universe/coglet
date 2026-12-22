@@ -670,6 +670,14 @@ impl SkillsEngine {
         if pack_id.is_empty() || pack_id.len() > 64 {
             return Err(EngineError::Invalid("pack_id length".into()));
         }
+        // It names `packs/{pack_id}.json`: one safe path segment.
+        if matches!(pack_id, "." | "..")
+            || !pack_id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+        {
+            return Err(EngineError::Invalid("pack_id characters".into()));
+        }
         let mut seen = BTreeSet::new();
         for r in &records {
             r.validate()?;
@@ -876,7 +884,12 @@ impl SkillsEngine {
             .cloned()
             .collect();
         for canonical in paths {
-            let Some(rec) = self.effective(store, &canonical)? else {
+            // Reported by callers: a malformed path is dropped like an unknown one.
+            let rec = match SkillPath::canonical(&canonical) {
+                Ok(_) => self.effective(store, &canonical)?,
+                Err(_) => None,
+            };
+            let Some(rec) = rec else {
                 telemetry.search_hits.remove(&canonical);
                 telemetry.read_count.remove(&canonical);
                 continue;

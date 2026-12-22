@@ -246,12 +246,19 @@ pub fn frames() -> Vec<Frame> {
             read("web/keep"),
             SkillsIn::Summary,
         ]),
-        // 6: a valid command followed by an invalid one publishes nothing.
+        // 6: unusable rows are rejected without holding back the rows around them.
         Frame::Commands(vec![
             envelope(&SkillsIn::DeprecateSkill {
                 path: "web/keep".into(),
             }),
             json!({"version":2,"command":"Summary"}),
+            json!({"version":1,"command":"Nope"}),
+            envelope(&SkillsIn::ImportPack {
+                pack_id: "a/../b".into(),
+                records: vec![],
+            }),
+            json!({"version":1,"command":"x".repeat(70 * 1024)}),
+            envelope(&SkillsIn::Summary),
         ]),
     ]
 }

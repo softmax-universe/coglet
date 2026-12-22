@@ -2,8 +2,13 @@
 //! `runtime.timer` only: no capabilities, database, LLM or network.
 //!
 //! No state survives a step. Every write goes through the runtime's step transaction, so returning
-//! an error discards all of them, including the inbox cursor. A malformed row therefore aborts the
-//! whole batch; refusals by the skills engine are ordinary `Rejected` replies and commit.
+//! an error discards all of them, including the inbox cursor. The runtime consumes the events of an
+//! aborted step and never redelivers them, so an unusable row or a refusal by the skills engine is
+//! a `Rejected` reply that commits. Host and store failures and exhausted budgets still abort: the
+//! next inbox wake then steps over the rows left unread and reports each as `Rejected`.
+//!
+//! `skills-replies.json` holds only the latest step that had replies: read it after every step, or
+//! its alarms and one-time proposals are gone.
 
 mod store;
 
@@ -13,6 +18,7 @@ use coglet_actors::{
 use coglet_guest_rust::{Context, Event, Host, HostError};
 use coglet_skills::{SkillsCoglet, SkillsConfig, SkillsIn, SkillsOut, StepMeta};
 use serde::{Deserialize, Serialize};
+use serde_json::Value as Json;
 
 pub use store::{BASE_PREFIX, DATA_PREFIX, WasiFsStore};
 
@@ -23,6 +29,9 @@ pub const COMMAND_KIND: &str = "skills.command";
 pub const COMMAND_VERSION: u32 = 1;
 pub const MAX_BATCH: usize = 16;
 pub const MAX_ROW_BYTES: usize = 64 * 1024;
+/// Most lost rows one step steps over; later wakes continue from there.
+pub const MAX_SKIPPED: usize = 64;
+const MAX_REASON_CHARS: usize = 200;
 pub const MAX_REPLIES_BYTES: usize = 256 * 1024;
 /// Room kept for every reply's ids when a large one is truncated.
 const REPLY_RESERVE: usize = 512;
@@ -88,49 +97,117 @@ fn load_cursor<H: Host>(ctx: &mut Context<'_, H>) -> Result<Cursor, HostError> {
     Ok(cursor)
 }
 
-/// Reads the row at `cursor`, binds it to the wake that announced it and advances the cursor.
+/// The row starting at `offset`, without its newline and only if within [`MAX_ROW_BYTES`], and the
+/// number of bytes to the next row.
+fn next_row<H: Host>(
+    ctx: &mut Context<'_, H>,
+    offset: u64,
+) -> Result<(Option<Vec<u8>>, u64), HostError> {
+    let mut chunk = ctx
+        .read_file_range(INBOX, offset, MAX_ROW_BYTES + 1)?
+        .ok_or(HostError::InvalidArgument)?;
+    if let Some(end) = chunk.iter().position(|b| *b == b'\n') {
+        chunk.truncate(end);
+        return Ok((Some(chunk), end as u64 + 1));
+    }
+    let mut seen = 0;
+    loop {
+        if chunk.is_empty() {
+            return Err(HostError::InvalidArgument);
+        }
+        if let Some(end) = chunk.iter().position(|b| *b == b'\n') {
+            return Ok((None, seen + end as u64 + 1));
+        }
+        seen += chunk.len() as u64;
+        chunk = ctx
+            .read_file_range(INBOX, offset + seen, MAX_ROW_BYTES)?
+            .ok_or(HostError::InvalidArgument)?;
+    }
+}
+
+/// The command a framed row carries, or why it cannot be run.
+fn parse_command(line: &[u8], mut row: Json, wake: &Event) -> Result<SkillsIn, String> {
+    let wire: coglet_types::Value = serde_json::from_slice(line).map_err(|e| e.to_string())?;
+    coglet_types::validate("abi::inbox-message", &wire).map_err(|e| e.to_string())?;
+    let text = std::str::from_utf8(line).map_err(|e| e.to_string())?;
+    parse_json_rejecting_duplicate_keys(text).map_err(|e| e.to_string())?;
+    let enclosed: Event =
+        serde_json::from_value(row["event"].clone()).map_err(|e| e.to_string())?;
+    if row["sender"].as_str() != Some(enclosed.source.as_str()) {
+        return Err("sender does not match the event source".into());
+    }
+    if enclosed.correlation_id != wake.correlation_id {
+        return Err("correlation id does not match the wake".into());
+    }
+    if enclosed.kind != COMMAND_KIND {
+        return Err(format!("not a `{COMMAND_KIND}` event"));
+    }
+    let envelope: Envelope =
+        serde_json::from_value(row["event"]["payload"].take()).map_err(|e| e.to_string())?;
+    if envelope.version != COMMAND_VERSION {
+        return Err(format!("unsupported version {}", envelope.version));
+    }
+    Ok(envelope.command)
+}
+
+/// Reads the row at `cursor`, binds it to the wake that announced it and advances the cursor. An
+/// error aborts the step; an inner error only rejects the row.
 fn read_command<H: Host>(
     ctx: &mut Context<'_, H>,
     wake: &Event,
     cursor: &mut Cursor,
-) -> Result<(String, SkillsIn), HostError> {
-    let bytes = ctx
-        .read_file_range(INBOX, cursor.byte_cursor, MAX_ROW_BYTES + 1)?
-        .ok_or(HostError::InvalidArgument)?;
-    let end = bytes
-        .iter()
-        .position(|b| *b == b'\n')
-        .ok_or(HostError::ResourceExhausted)?;
-    let line = &bytes[..end];
-    let wire: coglet_types::Value = serde_json::from_slice(line).map_err(invalid)?;
-    coglet_types::validate("abi::inbox-message", &wire).map_err(invalid)?;
-    let mut row = parse_json_rejecting_duplicate_keys(std::str::from_utf8(line).map_err(invalid)?)
-        .map_err(invalid)?;
-    let enclosed: Event = serde_json::from_value(row["event"].clone()).map_err(invalid)?;
-    let id = row["id"]
-        .as_str()
+) -> Result<(String, Result<SkillsIn, String>), HostError> {
+    let id = wake
+        .payload
+        .get("id")
+        .and_then(coglet_types::Value::as_text)
         .ok_or(HostError::InvalidArgument)?
         .to_owned();
-    if row["index"].as_u64() != Some(cursor.next_index)
-        || Some(id.as_str())
-            != wake
-                .payload
-                .get("id")
-                .and_then(coglet_types::Value::as_text)
-        || row["sender"].as_str() != Some(enclosed.source.as_str())
-        || enclosed.correlation_id != wake.correlation_id
-        || enclosed.kind != COMMAND_KIND
-    {
-        return Err(HostError::InvalidArgument);
-    }
-    let envelope: Envelope =
-        serde_json::from_value(row["event"]["payload"].take()).map_err(invalid)?;
-    if envelope.version != COMMAND_VERSION {
-        return Err(HostError::InvalidArgument);
-    }
+    let (line, len) = next_row(ctx, cursor.byte_cursor)?;
+    let command = match line {
+        None => Err(format!("row exceeds {MAX_ROW_BYTES} bytes")),
+        // The runtime wrote the framing, but the sender chose the payload: a row the parser refuses
+        // (nesting too deep) is rejected like any other.
+        Some(line) => match serde_json::from_slice::<Json>(&line) {
+            Err(error) => Err(error.to_string()),
+            Ok(row) => {
+                if row["index"].as_u64() != Some(cursor.next_index)
+                    || row["id"].as_str() != Some(id.as_str())
+                {
+                    return Err(HostError::InvalidArgument);
+                }
+                parse_command(&line, row, wake)
+            }
+        },
+    };
     cursor.next_index += 1;
-    cursor.byte_cursor += end as u64 + 1;
-    Ok((id, envelope.command))
+    cursor.byte_cursor += len;
+    Ok((id, command))
+}
+
+/// Steps over one row whose wake never reached a committed step and returns its id, if readable.
+fn skip_row<H: Host>(
+    ctx: &mut Context<'_, H>,
+    cursor: &mut Cursor,
+) -> Result<Option<String>, HostError> {
+    let (line, len) = next_row(ctx, cursor.byte_cursor)?;
+    cursor.next_index += 1;
+    cursor.byte_cursor += len;
+    Ok(line
+        .and_then(|line| serde_json::from_slice::<Json>(&line).ok())
+        .and_then(|row| row["id"].as_str().map(str::to_owned)))
+}
+
+fn rejected(inbox_id: Option<String>, reason: &str) -> Reply {
+    Reply {
+        inbox_id,
+        timer_id: None,
+        outputs: vec![SkillsOut::Rejected {
+            reason: reason.chars().take(MAX_REASON_CHARS).collect(),
+        }],
+        alarms: vec![],
+        truncated: false,
+    }
 }
 
 /// Runs one event through the coglet and stages its timers.
@@ -174,8 +251,8 @@ fn encode_replies(mut doc: Replies) -> Result<Vec<u8>, HostError> {
     for (i, reply) in doc.replies.iter_mut().enumerate() {
         let mut len = serde_json::to_vec(reply).map_err(invalid)?.len();
         if used + len + (count - i) * REPLY_RESERVE > MAX_REPLIES_BYTES {
+            // Alarms are small and reported nowhere else, so they stay.
             reply.outputs.clear();
-            reply.alarms.clear();
             reply.truncated = true;
             len = serde_json::to_vec(reply).map_err(invalid)?.len();
         }
@@ -193,6 +270,7 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
     let start = load_cursor(ctx)?;
     let mut cursor = start;
     let mut replies = Vec::new();
+    let mut skipped = 0;
     for event in events {
         match event.kind.as_str() {
             "runtime.manage_step" => {}
@@ -203,23 +281,34 @@ pub fn wake<H: Host>(ctx: &mut Context<'_, H>, events: &[Event]) -> Result<(), H
                     .and_then(coglet_types::Value::as_integer)
                     .and_then(|i| u64::try_from(i).ok())
                     .ok_or(HostError::InvalidArgument)?;
-                // A committed row never runs twice.
-                if position < cursor.next_index {
+                // Wakes arrive in order: earlier rows still unread lost theirs to an abort.
+                while cursor.next_index < position && skipped < MAX_SKIPPED {
+                    let id = skip_row(ctx, &mut cursor)?;
+                    replies.push(rejected(
+                        id,
+                        "not run: its wake was lost to an aborted step; send it again",
+                    ));
+                    skipped += 1;
+                }
+                // A committed row never runs twice. Past the skip bound, a later wake carries on.
+                if position != cursor.next_index {
                     continue;
                 }
-                if position != cursor.next_index {
-                    return Err(HostError::Conflict);
-                }
                 let (id, command) = read_command(ctx, event, &mut cursor)?;
-                let (outputs, alarms) =
-                    apply(ctx, &coglet, EventPayload::Msg(command), id.clone())?;
-                replies.push(Reply {
-                    inbox_id: Some(id),
-                    timer_id: None,
-                    outputs,
-                    alarms,
-                    truncated: false,
-                });
+                match command {
+                    Ok(command) => {
+                        let (outputs, alarms) =
+                            apply(ctx, &coglet, EventPayload::Msg(command), id.clone())?;
+                        replies.push(Reply {
+                            inbox_id: Some(id),
+                            timer_id: None,
+                            outputs,
+                            alarms,
+                            truncated: false,
+                        });
+                    }
+                    Err(reason) => replies.push(rejected(Some(id), &reason)),
+                }
             }
             "runtime.timer" => {
                 let id = event

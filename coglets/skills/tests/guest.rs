@@ -1,9 +1,9 @@
 //! Native behaviour of the guest entry over a transactional in-memory host.
 mod support;
 
-use coglet_guest_rust::{Context, HostError};
+use coglet_guest_rust::Context;
 use coglet_skills::{ReadOnlySkillStore, SkillStore, SkillsEngine, TOMBSTONE_BYTES};
-use coglet_skills_guest::{CURSOR, Cursor, INBOX, WasiFsStore, wake};
+use coglet_skills_guest::{CURSOR, Cursor, INBOX, MAX_SKIPPED, REPLIES, WasiFsStore};
 use coglet_skills_host::SnapshotSkillsView;
 use serde_json::{Value, json};
 use support::*;
@@ -20,10 +20,7 @@ fn output<'a>(reply: &'a Value, kind: &str) -> &'a Value {
 #[test]
 fn scenario_covers_sync_admission_health_override_timer_and_rollback() {
     let steps = drive(native_step);
-    assert_eq!(
-        steps.iter().map(|s| s.ok).collect::<Vec<_>>(),
-        [true, true, true, true, true, true, false]
-    );
+    assert_eq!(steps.iter().map(|s| s.ok).collect::<Vec<_>>(), [true; 7]);
 
     let sync = steps[0].replies();
     assert_eq!(output(&sync[0], "Synced")["rev"], "r1");
@@ -68,8 +65,19 @@ fn scenario_covers_sync_admission_health_override_timer_and_rollback() {
     );
     assert_eq!(output(&local[3], "Read")["record"]["path"], "web/keep");
 
-    // Only the host's inbox append differs after the refused batch.
-    assert_eq!(steps[6].files, steps[6].before);
+    let mixed = steps[6].replies();
+    assert_eq!(output(&mixed[0], "Deprecated")["path"], "web/keep");
+    for (reply, reason) in mixed[1..5]
+        .iter()
+        .zip(["version", "Nope", "pack_id", "exceeds"])
+    {
+        let got = output(reply, "Rejected")["reason"].as_str().unwrap();
+        assert!(got.contains(reason), "{got}");
+    }
+    // Nothing is left active: quarantined `git/pr`, removed `web/old`, deprecated `web/keep`.
+    assert_eq!(output(&mixed[5], "Summary")["total_active"], 0);
+    let cursor: Cursor = serde_json::from_slice(&steps[6].files[CURSOR]).unwrap();
+    assert_eq!(cursor.byte_cursor, steps[6].files[INBOX].len() as u64);
     // The packaged base is never written.
     for (path, bytes) in initial_files() {
         if path.starts_with("/code/") {
@@ -114,7 +122,7 @@ fn remove_writes_a_tombstone_that_masks_the_base() {
 }
 
 #[test]
-fn committed_wakes_are_noops_and_gaps_conflict() {
+fn committed_wakes_are_noops() {
     let mut files = initial_files();
     let first = inbox_row(&mut files, 0, json!({"version":1,"command":"Summary"}));
     let out = native_step(files, std::slice::from_ref(&first), 0, 1_000_000);
@@ -125,17 +133,73 @@ fn committed_wakes_are_noops_and_gaps_conflict() {
     let again = native_step(out.files.clone(), &[first], 1, 2_000_000);
     assert!(again.ok);
     assert_eq!(again.files, out.files);
+}
 
-    let mut files = out.files;
-    inbox_row(&mut files, 1, json!({"version":1,"command":"Summary"}));
-    let third = inbox_row(&mut files, 2, json!({"version":1,"command":"Summary"}));
-    let mut host = Mem {
-        files,
-        timers: vec![],
+fn summary() -> Value {
+    json!({"version":1,"command":"Summary"})
+}
+
+#[test]
+fn rows_whose_wakes_were_lost_are_reported_and_stepped_over() {
+    let mut files = initial_files();
+    let wakes: Vec<Value> = (0..MAX_SKIPPED as u64 + 3)
+        .map(|n| inbox_row(&mut files, n, summary()))
+        .collect();
+    // Only the last two wakes survive; one step skips a bounded number of rows.
+    let [.., second_last, last] = wakes.as_slice() else {
+        unreachable!()
     };
-    let event = profile(&third).deserialized().unwrap();
-    assert_eq!(
-        wake(&mut Context::new(&mut host, 2, 3_000_000, SEED), &[event]),
-        Err(HostError::Conflict)
-    );
+    let out = native_step(files, std::slice::from_ref(second_last), 0, 1_000_000);
+    assert!(out.ok);
+    let cursor: Cursor = serde_json::from_slice(&out.files[CURSOR]).unwrap();
+    assert_eq!(cursor.next_index, MAX_SKIPPED as u64);
+    let out = native_step(out.files, std::slice::from_ref(last), 1, 2_000_000);
+    assert!(out.ok);
+    let doc: Value = serde_json::from_slice(&out.files[REPLIES]).unwrap();
+    let replies = doc["replies"].as_array().unwrap();
+    assert_eq!(replies.len(), 3);
+    assert_eq!(replies[0]["inbox_id"], format!("{MAX_SKIPPED:032x}"));
+    assert!(output(&replies[0], "Rejected")["reason"].is_string());
+    assert!(output(&replies[2], "Summary").is_object());
+}
+
+#[test]
+fn a_lost_maintenance_timer_is_replaced_once_well_overdue() {
+    let mut files = Files::new();
+    let mut timers = vec![];
+    // Armed at 1 s for 61 s; that timer never arrives.
+    for (n, seconds) in [1, 100, 122].into_iter().enumerate() {
+        let wake = inbox_row(&mut files, n as u64, summary());
+        let out = native_step(files, &[wake], n as u64, seconds * 1_000_000);
+        assert!(out.ok);
+        files = out.files;
+        timers.push(out.timers);
+    }
+    assert_eq!(timers[0].len(), 1);
+    assert!(timers[1].is_empty());
+    assert_eq!(timers[2][0].1, 182_000_000);
+    assert_ne!(timers[2][0].0, timers[0][0].0);
+}
+
+#[test]
+fn sender_chosen_values_cannot_abort_maintenance_or_overflow_meta() {
+    let mut files = Files::new();
+    let commands = [
+        json!({"version":1,"command":{"RecordQueryBatch":{"deltas":[
+            {"search_hits":["../x"],"reads":["local/a/b"],"miss":null}]}}}),
+        json!({"version":1,"command":{"BootSync":{"rev":"r".repeat(32 * 1024)}}}),
+    ];
+    let wakes: Vec<Value> = commands
+        .into_iter()
+        .enumerate()
+        .map(|(n, c)| inbox_row(&mut files, n as u64, c))
+        .collect();
+    let out = native_step(files, &wakes, 0, 1_000_000);
+    assert!(out.ok);
+    let doc: Value = serde_json::from_slice(&out.files[REPLIES]).unwrap();
+    assert!(output(&doc["replies"][1], "Rejected")["reason"].is_string());
+    let (id, at) = out.timers[0].clone();
+    let timer = json!({"source":SOURCE,"seq":100,"logical_time":at,"kind":"runtime.timer",
+        "payload":{"id":id,"at":at},"correlation_id":id});
+    assert!(native_step(out.files, &[timer], 1, at).ok);
 }
