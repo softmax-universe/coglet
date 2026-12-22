@@ -172,8 +172,8 @@ An installation picks one admission path, and the App pins that path's source.
 
 On either path:
 
-- The surface path authenticates a surface binding, **not a person**. Anyone who can use that
-  surface can answer. A shared room, or an answer restricted to the room owner,
+- Neither path authenticates **a person**; the surface path authenticates a
+  surface binding. Anyone who can use the answering surface can answer. A shared room, or an answer restricted to the room owner,
   needs separate identity work; room names are not credentials.
 - Face, speech provider, model, background reports and other coglets may not
   originate an answer.
