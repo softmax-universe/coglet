@@ -106,6 +106,8 @@ public struct ProviderOutput: Equatable, Sendable {
     public var failed = false
     /// Final transcript of a transcription-only turn (no model response follows).
     public var completedTranscript: String?
+    /// A fragment of the spoken reply's own transcript.
+    public var replyText: String?
     public init() {}
 }
 

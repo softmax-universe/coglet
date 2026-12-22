@@ -636,3 +636,85 @@ async fn v4_pending_updates_strip_for_v3_and_replay_intact_for_v4() {
     );
     host.close().await;
 }
+
+#[tokio::test]
+async fn v5_captions_audio_and_sends_text_only_once_the_device_declines_audio() {
+    use coglet_proto::conversation::{OFFER_V4, OFFER_V5};
+
+    let dir = tempfile::tempdir().unwrap();
+    let (dev, _) = device().await;
+    let host = FacePresenceHost::bind_with_versions(
+        FacePresenceConfig {
+            secret_key: load_or_create_identity(&dir.path().join("identity")).unwrap(),
+            bind_addr: "127.0.0.1:0".parse().unwrap(),
+            paired_device: dev.id(),
+            store_path: dir.path().join("presence.db"),
+            face_coglet: DEFAULT_FACE_COGLET_ID.to_owned(),
+            tts: Some(tts(tts_server(4_000).await)),
+        },
+        &OFFER_V5,
+    )
+    .await
+    .unwrap();
+    let handle = host.handle();
+    async fn next(c: &mut Conversation) -> Message {
+        tokio::time::timeout(Duration::from_secs(5), c.next())
+            .await
+            .unwrap()
+            .unwrap()
+    }
+
+    let mut v5 = connect(&dev, &host, &OFFER_V5).await;
+    wait_present(&handle, true).await;
+    assert!(handle.speak("a", "Out loud.", true).await.unwrap());
+    assert_eq!(
+        next(&mut v5).await,
+        Message::SpeechCaption {
+            turn_id: "a".into(),
+            chunk: 0,
+            text: "Out loud.".into(),
+        }
+    );
+    loop {
+        match next(&mut v5).await {
+            Message::SpeechAudio {
+                final_chunk: true, ..
+            } => break,
+            Message::SpeechAudio { .. } => {}
+            other => panic!("{other:?}"),
+        }
+    }
+
+    conversation::write(&mut v5.send, &Message::ReplyMode { audio: false })
+        .await
+        .unwrap();
+    // No acknowledgement on the wire: speak until the change is visible.
+    let mut silent = false;
+    for i in 0..50 {
+        let turn = format!("b{i}");
+        assert!(handle.speak(&turn, "Quietly.", true).await.unwrap());
+        let first = next(&mut v5).await;
+        if matches!(&first, Message::SpeechReply { text, final_chunk: true, .. } if text == "Quietly.")
+        {
+            silent = true;
+            break;
+        }
+        while !matches!(
+            next(&mut v5).await,
+            Message::SpeechAudio {
+                final_chunk: true,
+                ..
+            }
+        ) {}
+    }
+    assert!(silent, "a device that declines audio gets text");
+    drop(v5);
+    wait_present(&handle, false).await;
+
+    // The preference belongs to a session, and older devices never see a caption.
+    let mut v4 = connect(&dev, &host, &OFFER_V4).await;
+    wait_present(&handle, true).await;
+    assert!(handle.speak("c", "Out loud.", true).await.unwrap());
+    assert!(matches!(next(&mut v4).await, Message::SpeechAudio { .. }));
+    host.close().await;
+}

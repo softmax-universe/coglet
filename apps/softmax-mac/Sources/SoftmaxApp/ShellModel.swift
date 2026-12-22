@@ -85,6 +85,7 @@ final class ShellModel: ObservableObject {
         return RuntimeHost()
     }()
     lazy var faceHost = FaceHost(shell: self)
+    lazy var replies: ReplyController = makeReplyController()
     lazy var browserTurnTools = BrowserTurnTools(
         adapter: { [unowned self] in browserService.adapter },
         currentTurn: { [unowned self] in faceHost.hubConversation.turn }
@@ -157,6 +158,7 @@ final class ShellModel: ObservableObject {
                     self.applyHubPresenceUpdate(badge: badge, pendingUpdates: pendingUpdates)
                 } else { self.receiveHubTurnEvent(event) }
             }
+            connection.replyModeChanged(audio: replies.modes.speaks)
             connection.changed = { [weak self, weak connection] in
                 self?.objectWillChange.send()
                 self?.faceHost.updateFromShell()
@@ -459,6 +461,7 @@ final class ShellModel: ObservableObject {
         }
         ptt.willStartCapture = { [weak self] in
             self?.pttFocusSeq = self?.foregroundObserver.snapshot?.seq
+            self?.replies.presenter.clear()
             self?.onTalkWillStart?()
         }
         ptt.playStartSound = { [weak self] in if self?.startSound == true { self?.cues.play(.start) } }

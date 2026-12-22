@@ -12,7 +12,7 @@ struct DomainUpdateCrownBubble: Equatable, Identifiable, Sendable {
     let arcYOffset: CGFloat
 
     var accessibilityLabel: String {
-        "\(badge.label) update (\(domainTotalCount) unread), click to hear"
+        "\(badge.label) update (\(domainTotalCount) unread), click to open"
     }
 }
 
@@ -109,7 +109,7 @@ final class DomainUpdateBubblesState: ObservableObject {
 }
 
 /// Floating app icons above Babybear, foreground app largest and in front. A dot marks unread
-/// updates; clicking that icon expands them as bubbles, and clicking a bubble reads them aloud.
+/// updates; clicking that icon expands them as bubbles, and clicking a bubble opens them as a reply.
 /// The panel is excluded from `SoftmaxApp.appWindows` and screen capture.
 @MainActor
 final class DomainUpdateBubblesOverlay {

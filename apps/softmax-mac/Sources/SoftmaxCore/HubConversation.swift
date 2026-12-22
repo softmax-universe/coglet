@@ -18,6 +18,8 @@ public struct HubPendingDomainUpdate: Equatable, Sendable {
 public enum HubConversationEvent: Sendable {
     case presenceUpdate(revision: UInt64, activeApp: String, badge: HubPresenceBadge?, pendingUpdates: [HubPendingDomainUpdate] = [])
     case speech(turn: String, text: String, chunk: UInt64, final: Bool)
+    /// Conversation v5: the words of an audio chunk, sent before its first frame.
+    case caption(turn: String, text: String, chunk: UInt64)
     /// Conversation v2: streamed 24 kHz mono PCM for one speech chunk (`seq` is contiguous from 0).
     case audio(turn: String, chunk: UInt64, seq: UInt64, frames: [PCMFrame], finalAudio: Bool, final: Bool)
     case turnDone(turn: String)
@@ -33,10 +35,13 @@ public enum HubConversationEvent: Sendable {
     func foregroundChanged(_ snapshot: ForegroundSnapshot) throws
     func conversationTurn(text: String, turnID: String, source: ConversationSource, focusSeq: UInt64?) throws
     func consumeDomainUpdates(domain: String, turnID: String) throws
+    /// Whether replies should arrive as audio; a v5 router sends text alone otherwise.
+    func replyModeChanged(audio: Bool) throws
 }
 public extension ConversationHubLink {
     var domainUpdatesSupported: Bool { false }
     func foregroundChanged(_ snapshot: ForegroundSnapshot) throws {}
+    func replyModeChanged(audio: Bool) throws {}
     func conversationTurn(text: String, turnID: String, source: ConversationSource, focusSeq: UInt64?) throws {
         try conversationTurn(text: text, turnID: turnID, source: source)
     }
@@ -68,6 +73,14 @@ public struct ForegroundSnapshot: Equatable, Sendable {
     private var openAudioChunk: UInt64?
     private var expectedSeq: UInt64 = 0
     private var retiredTurns: [String] = []
+    /// Decided once per turn, at its first output: playback needs contiguous chunks, so a turn
+    /// that starts silent stays silent and a spoken one stays spoken unless it is silenced.
+    private var silent: Bool?
+    private var worded: Set<UInt64> = []
+    public var speaks: () -> Bool = { true }
+    public var onText: ((_ turn: String, _ text: String, _ chunk: UInt64) -> Void)?
+    /// A silent turn got audio whose words the router never sent (conversation v4 and older).
+    public var onAudioOnly: ((String) -> Void)?
     public var onFailure: (() -> Void)?
     /// Whether a hub-initiated turn may start now (idle, not onboarding/listening/speaking).
     public var allowProactive: (() -> Bool)?
@@ -85,7 +98,25 @@ public struct ForegroundSnapshot: Equatable, Sendable {
         if let turn { retire(turn) }
         turn = nil; resetTurn(); speech.stop(); driver.reset()
     }
-    private func resetTurn() { next = 0; final = false; openAudioChunk = nil; expectedSeq = 0 }
+    private func resetTurn() {
+        next = 0; final = false; openAudioChunk = nil; expectedSeq = 0; silent = nil; worded = []
+    }
+    /// Stops this turn's speech and keeps receiving its words.
+    public func silenceCurrentTurn() {
+        guard turn != nil, silent != true else { return }
+        silent = true
+        speech.stop()
+        if final { retireCurrentTurn() }
+    }
+    private func isSilent() -> Bool {
+        if let silent { return silent }
+        let decided = !speaks()
+        silent = decided
+        return decided
+    }
+    private func words(_ text: String, chunk: UInt64, turn id: String) {
+        worded.insert(chunk); onText?(id, text, chunk)
+    }
     private func retire(_ id: String) {
         guard !retiredTurns.contains(id) else { return }
         if retiredTurns.count == 16 { retiredTurns.removeFirst() }
@@ -114,10 +145,16 @@ public struct ForegroundSnapshot: Equatable, Sendable {
             guard admit(id, opening: chunk == 0) else { return }
             guard !final, openAudioChunk == nil, chunk == next, chunk < 64, !text.isEmpty, text.utf8.count <= 4096 else { fail(); return }
             next += 1; final = end
+            words(text, chunk: chunk, turn: id)
+            guard !isSilent() else { if end { retireCurrentTurn() }; return }
             speech.enqueue(text: text, stream: id, chunk: chunk, final: end) { [weak self] error in
-                guard let self, self.turn == id, error != nil else { return }
+                guard let self, self.turn == id, self.silent != true, error != nil else { return }
                 self.fail()
             }
+        case .caption(let id, let text, let chunk):
+            guard admit(id, opening: chunk == 0) else { return }
+            guard chunk < 64, !text.isEmpty, text.utf8.count <= 4096 else { fail(); return }
+            words(text, chunk: chunk, turn: id)
         case .audio(let id, let chunk, let seq, let frames, let finalAudio, let end):
             guard admit(id, opening: chunk == 0 && seq == 0) else { return }
             if seq == 0 {
@@ -129,8 +166,13 @@ public struct ForegroundSnapshot: Equatable, Sendable {
             }
             if finalAudio { openAudioChunk = nil }
             if end { final = true }
+            guard !isSilent() else {
+                if seq == 0, !worded.contains(chunk) { onAudioOnly?(id) }
+                if end { retireCurrentTurn() }
+                return
+            }
             speech.enqueueAudio(stream: id, chunk: chunk, seq: seq, frames: frames, finalAudio: finalAudio, final: end) { [weak self] error in
-                guard let self, self.turn == id, error != nil else { return }
+                guard let self, self.turn == id, self.silent != true, error != nil else { return }
                 self.fail()
             }
         case .mood(let id, let name, let intensity, let duration):
@@ -139,7 +181,7 @@ public struct ForegroundSnapshot: Equatable, Sendable {
             catch { fail() }
         case .turnDone(let id):
             guard id == turn else { return }
-            if next == 0 { speech.closeStream(id); retireCurrentTurn(); return }
+            if next == 0 || silent == true { speech.closeStream(id); retireCurrentTurn(); return }
             final = true
             speech.closeStream(id) // may drain immediately -> onStreamDrained
         case .failed(let id): if id == turn { fail() }

@@ -3,6 +3,18 @@ import SoftmaxCore
 import SoftmaxRuntime
 
 extension ShellModel {
+    func makeReplyController() -> ReplyController {
+        let isolated = testing || headlessRoomHost
+        let replies = ReplyController(defaults: isolated ? nil : .standard, observesOutput: !isolated)
+        replies.onModes = { [weak self, weak replies] old in
+            guard let self, let modes = replies?.modes else { return }
+            if modes.speaks != old.speaks { hubConnection?.replyModeChanged(audio: modes.speaks) }
+            // Muting the Mac leaves speech running unheard; turning voice off stops it.
+            if old.voice, !modes.voice { faceHost.silenceReply() }
+        }
+        return replies
+    }
+
     func recomputePendingDomainUpdates() {
         let filtered = authoritativePendingDomainUpdates.filter { inFlightDomainConsumes[$0.domain] == nil }
         if faceHost.pendingDomainUpdates != filtered {
@@ -66,6 +78,7 @@ extension ShellModel {
         runtime.cancelOutput()
         stopFacePlayback?(); stopFacePlayback = nil
         cancelHubConversation()
+        replies.presenter.clear()
         let turnID = UUID().uuidString.lowercased()
         inFlightDomainConsumes[domain] = turnID
         recomputePendingDomainUpdates()
@@ -84,6 +97,7 @@ extension ShellModel {
     /// visibly; they must never cause a turn to run locally or be replayed later.
     func deliverConversation(_ text: String, source: ConversationSource, generation: UInt64) async throws {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.utf8.count <= 4096 else { throw HubError.unavailable }
+        replies.presenter.clear()
         // Local voice commands ("run Minecraft") are handled on this Mac and never reach the hub.
         // No match, or no enabled plugin: fall through unchanged.
         if let handled = await voiceCommands.handle(text) {

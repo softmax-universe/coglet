@@ -10,7 +10,7 @@ import Glibc
 /// Bundled real-iroh transport. Secrets only cross anonymous pipes.
 @MainActor
 public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink {
-    public var conversationSupported: Bool { (1...4).contains(conversationVersion) }
+    public var conversationSupported: Bool { (1...5).contains(conversationVersion) }
     public var domainUpdatesSupported: Bool { conversationVersion >= 4 }
     nonisolated static func isValidCompanionDomain(_ domain: String) -> Bool {
         guard (1...64).contains(domain.utf8.count),
@@ -35,6 +35,7 @@ public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink
     private var activeTurn: String?
     private var conversationVersion = 0
     private var latestForeground: ForegroundSnapshot?
+    private var latestReplyAudio: Bool?
     private var retiredTurns: [String] = []
     private func retireTurn(_ id: String) {
         guard !retiredTurns.contains(id) else { return }
@@ -120,6 +121,7 @@ public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink
             try send(["key": key.map { String(format: "%02x", $0) }.joined()])
             // Seed every helper generation before ready can trigger connect/turns.
             if let latestForeground { try foregroundChanged(latestForeground) }
+            if let latestReplyAudio { try replyModeChanged(audio: latestReplyAudio) }
         }
         catch { stop(); throw HubError.unavailable }
     }
@@ -167,7 +169,7 @@ public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink
             let opening: Bool
             switch type {
             case "speech_audio": opening = (object["chunk"] as? UInt64) == 0 && (object["seq"] as? UInt64) == 0
-            case "speech_reply": opening = (object["chunk"] as? UInt64) == 0
+            case "speech_reply", "speech_caption": opening = (object["chunk"] as? UInt64) == 0
             case "face_mood": opening = true
             default: opening = false
             }
@@ -182,6 +184,11 @@ public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink
                       let final = object["final_chunk"] as? Bool else { failConversation(); return }
                 onConversation?(.speech(turn: turn, text: text, chunk: chunk, final: final))
                 terminal = final && conversationVersion >= 2
+            case "speech_caption":
+                guard conversationVersion >= 5,
+                      let text = object["text"] as? String, !text.isEmpty, text.utf8.count <= 4096,
+                      let chunk = object["chunk"] as? UInt64, chunk < 64 else { failConversation(); return }
+                onConversation?(.caption(turn: turn, text: text, chunk: chunk))
             case "speech_audio":
                 guard conversationVersion >= 2,
                       let chunk = object["chunk"] as? UInt64, chunk < 64,
@@ -221,7 +228,7 @@ public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink
         case "ready":
             guard let device = object["device"] as? String, HubPairing.isHex(device) else { deliver(.failed, generation: current); return }
             event = .ready(device: device)
-        case "connected": conversationVersion = (object["conversation_version"] as? Int).flatMap { (1...4).contains($0) ? $0 : nil } ?? 0; event = .connected
+        case "connected": conversationVersion = (object["conversation_version"] as? Int).flatMap { (1...5).contains($0) ? $0 : nil } ?? 0; event = .connected
         case "offline": event = .offline
         default: event = .failed
         }
@@ -280,6 +287,10 @@ public final class ProcessHubLink: HubLink, RealtimeHubLink, ConversationHubLink
         try send(["type": "foreground_changed", "seq": snapshot.seq,
                   "app_bundle_id": snapshot.appBundleID, "app_name": snapshot.appName,
                   "executable_name": snapshot.executableName])
+    }
+    public func replyModeChanged(audio: Bool) throws {
+        latestReplyAudio = audio
+        try send(["type": "reply_mode", "audio": audio])
     }
     public func conversationTurn(text: String, turnID: String, source: ConversationSource) throws {
         try conversationTurn(text: text, turnID: turnID, source: source, focusSeq: nil)

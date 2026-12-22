@@ -73,6 +73,9 @@ public final class HubConnection {
     public func foregroundChanged(_ snapshot: ForegroundSnapshot) {
         try? (link as? any ConversationHubLink)?.foregroundChanged(snapshot)
     }
+    public func replyModeChanged(audio: Bool) {
+        try? (link as? any ConversationHubLink)?.replyModeChanged(audio: audio)
+    }
     public func conversationTurn(text: String, turnID: String, source: ConversationSource, focusSeq: UInt64? = nil) throws {
         guard conversationSupported, let transport = link as? any ConversationHubLink else { throw HubError.unavailable }
         try transport.conversationTurn(text: text, turnID: turnID, source: source, focusSeq: focusSeq)

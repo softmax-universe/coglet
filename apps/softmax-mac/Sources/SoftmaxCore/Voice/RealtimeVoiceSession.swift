@@ -13,6 +13,8 @@ import FoundationNetworking
     public var onAudio: (([PCMFrame]) throws -> Void)?
     public var onAudioEnd: (() -> Void)?
     public var onStopAudio: (() -> Void)?
+    /// A fragment of the spoken reply's transcript, for the PTT operation that asked.
+    public var onReplyText: ((String, UInt64) -> Void)?
     public var onRoute: ((VoiceRoute, String?) -> Void)?
     public var onFallback: ((Utterance) -> Void)?
     public var onReady: (() -> Void)?
@@ -309,6 +311,7 @@ import FoundationNetworking
             onEvent?(event)
         }
         if output.providerInterrupted { onStopAudio?() }
+        if let text = output.replyText, let turn { onReplyText?(text, turn) }
         if let audio = output.audio {
             outputItem = output.providerItem; rendering = true; mark(.firstAudio)
             do { try onAudio?(RealtimePCMEncoder.decode(audio)) }

@@ -435,6 +435,19 @@ speech: `speech_audio` (`turn_id`, `chunk`, `seq`, base64 24 kHz mono `s16le`
 canonical wire, Base64 codec and 1 s keep-alive / 4 s idle QUIC config are
 `coglet_proto::conversation`; `softmax-hub-link` re-exports them.
 
+Version 5 adds the words of a reply beside its audio, and lets the app ask for words
+only. `speech_caption` (`turn_id`, `chunk`, `text` with `speech_reply`'s limits) precedes
+the first `speech_audio` frame of its chunk. `reply_mode` (`audio` boolean, app to
+router, default true, per connection) makes the router send `speech_reply` alone and
+skip speech synthesis while false. It takes effect at the next chunk.
+
+Replies are text unless voice is switched on. Clicking Babybear offers two independent
+switches, saved as `voiceReplies` (default off) and `textReplies` (default on). While
+the default output device is muted or at zero volume, voice replies show as text even
+with text replies off. Switching voice off stops the current speech and shows the rest.
+A version 1 to 4 router that sends audio only cannot be shown as text, so the bubble
+says that instead. The same rules cover local runtime and realtime provider replies.
+
 The hub side is `coglet_hub::face_presence`: `FacePresenceService` serves the one
 paired device on any caller-owned iroh endpoint, and `FacePresenceHost` is the
 standalone loopback host. While the app's conversation stream is live the Face

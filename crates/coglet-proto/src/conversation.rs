@@ -8,6 +8,8 @@
 //! `PresenceUpdate`. v1/v2 peers never see these frames.
 //! v4 adds unread companion-app bubble summaries (`pending_updates`) and
 //! `ConsumeDomainUpdates`.
+//! v5 lets the device show replies as text: `SpeechCaption` carries the words of
+//! the audio chunk that follows, and `ReplyMode` says whether audio is wanted.
 use iroh::{
     Endpoint, EndpointAddr,
     endpoint::{Connection, QuicTransportConfig, RecvStream, SendStream},
@@ -23,6 +25,7 @@ pub const VERSION_V1: u32 = 1;
 pub const VERSION_V2: u32 = 2;
 pub const VERSION_V3: u32 = 3;
 pub const VERSION_V4: u32 = 4;
+pub const VERSION_V5: u32 = 5;
 /// Backwards-compatible alias for the original text-only version.
 pub const VERSION: u32 = VERSION_V1;
 /// Versions a current device offers, lowest first.
@@ -31,6 +34,8 @@ pub const OFFER: [u32; 2] = [VERSION_V1, VERSION_V2];
 pub const OFFER_V3: [u32; 3] = [VERSION_V1, VERSION_V2, VERSION_V3];
 /// Versions a v4-capable peer offers, lowest first.
 pub const OFFER_V4: [u32; 4] = [VERSION_V1, VERSION_V2, VERSION_V3, VERSION_V4];
+/// Versions a v5-capable peer offers, lowest first.
+pub const OFFER_V5: [u32; 5] = [VERSION_V1, VERSION_V2, VERSION_V3, VERSION_V4, VERSION_V5];
 pub const MAX_FRAME: usize = 16 * 1024;
 /// Maximum raw PCM bytes per `SpeechAudio` frame (100 ms @ 24 kHz s16le mono).
 pub const MAX_AUDIO_BYTES: usize = 4800;
@@ -107,6 +112,18 @@ pub enum Message {
         domain: String,
         turn_id: String,
     },
+    /// v5, hub -> device: the text of audio `chunk`, sent before its first frame.
+    SpeechCaption {
+        turn_id: String,
+        chunk: u32,
+        text: String,
+    },
+    /// v5, device -> hub: whether replies should carry audio. Sent on attach and on
+    /// change; a hub assumes `true` until told otherwise. Without audio every chunk
+    /// is a `SpeechReply`.
+    ReplyMode {
+        audio: bool,
+    },
 }
 /// Short badge the device draws next to the face.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -177,7 +194,7 @@ impl Message {
         };
         match self {
             Self::Hello { versions } => !versions.is_empty() && versions.len() <= 8,
-            Self::Selected { version } => (VERSION_V1..=VERSION_V4).contains(version),
+            Self::Selected { version } => (VERSION_V1..=VERSION_V5).contains(version),
             Self::ForegroundChanged {
                 seq,
                 app_bundle_id,
@@ -227,11 +244,17 @@ impl Message {
             Self::ConversationCancel { turn_id }
             | Self::ConversationError { turn_id }
             | Self::TurnDone { turn_id } => id(turn_id),
+            Self::ReplyMode { .. } => true,
             Self::SpeechReply {
                 turn_id,
                 text,
                 chunk,
                 ..
+            }
+            | Self::SpeechCaption {
+                turn_id,
+                text,
+                chunk,
             } => id(turn_id) && !text.is_empty() && text.len() <= 4096 && *chunk < 64,
             Self::SpeechAudio {
                 turn_id,
@@ -388,7 +411,7 @@ pub fn conversation_transport_config() -> Result<QuicTransportConfig> {
 pub struct Conversation {
     pub connection: Connection,
     pub send: SendStream,
-    /// Negotiated version (1..=4).
+    /// Negotiated version (1..=5).
     pub version: u32,
     events: tokio::sync::mpsc::Receiver<Message>,
     reader: tokio::task::JoinHandle<()>,
@@ -552,10 +575,29 @@ mod tests {
         assert!(Message::Selected { version: 2 }.valid());
         assert!(Message::Selected { version: 3 }.valid());
         assert!(Message::Selected { version: 4 }.valid());
-        assert!(!Message::Selected { version: 5 }.valid());
+        assert!(Message::Selected { version: 5 }.valid());
+        assert!(!Message::Selected { version: 6 }.valid());
         assert_eq!(OFFER, [VERSION_V1, VERSION_V2], "v3 stays opt-in");
         assert_eq!(OFFER_V3, [VERSION_V1, VERSION_V2, VERSION_V3]);
         assert_eq!(OFFER_V4, [VERSION_V1, VERSION_V2, VERSION_V3, VERSION_V4]);
+        assert_eq!(OFFER_V5[..4], OFFER_V4);
+    }
+
+    #[test]
+    fn caption_and_reply_mode_validation() {
+        let caption = |chunk, text: &str| Message::SpeechCaption {
+            turn_id: "t".into(),
+            chunk,
+            text: text.into(),
+        };
+        assert!(caption(63, &"a".repeat(4096)).valid());
+        assert!(!caption(64, "a").valid());
+        assert!(!caption(0, "").valid());
+        assert!(!caption(0, &"a".repeat(4097)).valid());
+        assert_eq!(
+            serde_json::to_string(&Message::ReplyMode { audio: false }).unwrap(),
+            r#"{"type":"reply_mode","audio":false}"#
+        );
     }
 
     fn fg(seq: u64) -> Message {

@@ -285,6 +285,85 @@ async fn helper_v4_consume_domain_updates_and_v3_local_error_without_stream_brea
 }
 
 #[tokio::test]
+async fn helper_replays_reply_mode_on_v5_and_relays_a_caption_that_opens_a_turn() {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        let router = endpoint().await;
+        let mut child = Command::new(env!("CARGO_BIN_EXE_softmax-hub-link"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let mut input = child.stdin.take().unwrap();
+        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+        input
+            .write_all(format!("{}\n", json!({"key":"66".repeat(32)})).as_bytes())
+            .await
+            .unwrap();
+        let ready = event(&mut lines).await;
+        let device = ready["device"].as_str().unwrap().parse().unwrap();
+        let server = router.clone();
+        let serving = tokio::spawn(async move {
+            let c = loop {
+                if let Ok(c) = server.accept().await.unwrap().await {
+                    break c;
+                }
+            };
+            let (mut send, mut recv, version) =
+                conversation::accept_versioned_with(&c, device, &conversation::OFFER_V5)
+                    .await
+                    .unwrap();
+            assert_eq!(version, 5);
+            assert_eq!(
+                conversation::read(&mut recv).await.unwrap(),
+                Message::ReplyMode { audio: false }
+            );
+            assert_eq!(
+                conversation::read(&mut recv).await.unwrap(),
+                Message::ReplyMode { audio: true }
+            );
+            conversation::write(
+                &mut send,
+                &Message::SpeechCaption {
+                    turn_id: "p".into(),
+                    chunk: 0,
+                    text: "Hello".into(),
+                },
+            )
+            .await
+            .unwrap();
+            let _ = conversation::read(&mut recv).await;
+        });
+        input
+            .write_all(b"{\"type\":\"reply_mode\",\"audio\":false}\n")
+            .await
+            .unwrap();
+        let pairing = json!({
+            "hub": router.id().to_string(),
+            "addresses": router.addr().ip_addrs().map(|a| a.to_string()).collect::<Vec<_>>()
+        });
+        input
+            .write_all(format!("{pairing}\n").as_bytes())
+            .await
+            .unwrap();
+        assert_eq!(event(&mut lines).await["conversation_version"], 5);
+        input
+            .write_all(b"{\"type\":\"reply_mode\",\"audio\":true}\n")
+            .await
+            .unwrap();
+        let caption = event(&mut lines).await;
+        assert_eq!(caption["type"], "speech_caption");
+        assert_eq!(caption["text"], "Hello");
+        drop(input);
+        serving.await.unwrap();
+        assert!(child.wait().await.unwrap().success());
+        router.close().await;
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
 async fn helper_conversation_timeout_emits_offline_and_closes_link() {
     use coglet_hub::Kernel;
     use coglet_proto::transport::{ALPN as LINK_ALPN, Role, Session};

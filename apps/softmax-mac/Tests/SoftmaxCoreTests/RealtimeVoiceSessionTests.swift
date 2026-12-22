@@ -132,6 +132,25 @@ import FoundationNetworking
         XCTAssertEqual(fallbacks, 0, "submitted cloud work may already have effects")
         XCTAssertEqual(voice.route, .localMac)
     }
+    func testSpokenReplyTranscriptIsReportedVerbatimForBothProviders() async {
+        for (route, ready, fragments) in [
+            (VoiceRoute.openaiRealtime, "{\"type\":\"session.updated\"}",
+             ["{\"type\":\"response.output_audio_transcript.delta\",\"delta\":\"Good\"}",
+              "{\"type\":\"response.output_audio_transcript.delta\",\"delta\":\" morning\"}"]),
+            (.geminiLive, "{\"setupComplete\":{}}",
+             ["{\"serverContent\":{\"outputTranscription\":{\"text\":\"Good\"}}}",
+              "{\"serverContent\":{\"outputTranscription\":{\"text\":\" morning\"}}}"])
+        ] {
+            let h = SessionSocketHarness(), voice = session(h, route: route)
+            var text = "", operations: Set<UInt64> = []
+            voice.onReplyText = { text += $0; operations.insert($1) }
+            voice.begin(operation: 7); await settle(h)
+            h.receive?(ready); voice.submit(utterance(7))
+            for fragment in fragments { h.receive?(fragment) }
+            XCTAssertEqual(text, "Good morning"); XCTAssertEqual(operations, [7])
+            voice.close()
+        }
+    }
     func testCloseFencesLateProviderAudioAndTools() async {
         let h = SessionSocketHarness()
         let voice = session(h)
