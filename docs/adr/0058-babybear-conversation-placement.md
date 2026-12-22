@@ -71,30 +71,30 @@ evidence is on the owner card.
 
 ## Decision
 
-Proposed for the owner. Nothing is implemented by this ADR.
+Use **option 1**: serve `conversation.send` and `conversation.reply.get` from the
+installed Work host on a new service-UID-only socket, with the approved UID
+mapping and `operator_operations` receipts. This changes the approved process and
+socket and needs a `private-ownership-foundation` build. Nothing is implemented by
+this ADR.
 
-1. **Do not build yet (option 4) until questions 1 to 3 are answered.** As
-   approved, `conversation.reply.get` would return no reply text, and nothing
-   found would produce the record it reads.
-2. If Babybear needs a send receipt or `conversation.reply.get`, as approved, use
-   **option 1** and accept its host preconditions.
-3. Use **option 3** only if Babybear needs a best-effort send with no receipt
-   and no delivery flag, and the owner approves giving it the adapter role in
-   place of the approved two operations.
+The approval does not widen the two operations. Until the owner decides
+otherwise:
 
-Option 3 reuses an existing authentication boundary, but it does not deliver the
-approved authority. It is not a cheaper form of option 1.
+- `conversation.reply.get` reads `messaging.chat_receipt` only, not reply text.
+- A send receipt claims admission to the WAL at most. It never claims that the
+  coglet processed the message or that anyone received it.
 
-### Questions for the owner
+### Open questions
 
 1. Does Babybear need reply **text** (`messaging.chat_message`), or only the
    `delivered` flag? Text is outside the approved `conversation.reply.get`.
 2. Who produces `chat_receipt` (or the reply), and through which admitted source?
+   No production producer was found, so `conversation.reply.get` returns nothing
+   until one exists.
 3. Is a send receipt that means **recorded in the WAL**, not **processed** or
    **delivered**, acceptable? An admitted event can still be discarded (see
-   above).
-4. Which option below? Any of 1 to 3 changes something in the approval or the
-   default build.
+   above). In particular, the host must not end the source session while the
+   event is still queued and unattempted.
 
 ## Alternatives
 
