@@ -12,8 +12,8 @@ impl Session {
             local,
             role,
             Arc::new(|| {
-                crate::time::SystemTime::now()
-                    .duration_since(crate::time::SystemTime::UNIX_EPOCH)
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
                     .ok()
                     .map(|t| t.as_secs())
             }),

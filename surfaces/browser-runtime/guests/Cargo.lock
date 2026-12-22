@@ -79,7 +79,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "coglet-page-counter"
+name = "coglet-page-guests"
 version = "0.1.0"
 dependencies = [
  "coglet-guest-rust",

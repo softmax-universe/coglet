@@ -1,32 +1,23 @@
-// The one file a page includes:
+// The one file a page of Cogora's host includes:
 //
-//   <script type="module" src="https://SERVER/js/coglet-runtime.js"></script>
+//   <script type="module" src="/runtime/js/coglet-runtime.js"></script>
 //
-// It starts a Worker, connects it to the server that served this file for the
-// user who is signed in there, and acts as the page's adapter. A coglet can reach only elements the page marked:
+// It starts a Worker, registers it with Cogora as a runtime of the signed-in
+// user, and acts as the page's adapter. A coglet can reach only elements that
+// the page marked:
 //
-//   <button data-coglet-click="add">   sends page.click {target: "add"}
-//   <p data-coglet-output="output">    accepts page.render {target: "output"}
+//   <button data-coglet-click="add">    sends page.click {target: "add"}
+//   <form data-coglet-submit="say">     sends page.submit {target: "say", text},
+//                                       with the value of its first field
+//   <p data-coglet-output="chat">       accepts page.render {target: "chat", text}
 const listeners = new Set();
 const replies = new Map();
 let nextReply = 0;
-
-function startWorker() {
-  // A Worker script must be same-origin, but an imported module need not be.
-  const source = `import ${JSON.stringify(new URL("./worker.js", import.meta.url).href)};`;
-  const url = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
-  return new Worker(url, { type: "module", name: "coglet-runtime" });
-}
-
-const runtime = crypto.randomUUID();
-/** Coglets whose step had to be ended by force. They are not started again. */
-const ended = new Set();
 let worker, overrun;
 
 function run() {
-  worker = startWorker();
+  worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module", name: "coglet-runtime" });
   worker.onmessage = ({ data }) => handlers[data.type]?.(data);
-  worker.postMessage({ type: "init", runtime, ended: [...ended] });
 }
 
 function notify(event) {
@@ -54,13 +45,12 @@ const handlers = {
   "step-begin"({ coglet, wall }) {
     clearTimeout(overrun);
     overrun = setTimeout(() => {
-      // The only way to stop Wasm from outside. It takes every coglet down, so
-      // start again: the server launches the others and their journals recover.
+      // The only way to stop Wasm from outside. It ends the connection and with
+      // it every coglet here. The new Worker registers as a new runtime.
       worker.terminate();
-      ended.add(coglet);
       for (const { reject } of replies.values()) reject(new Error("the runtime restarted"));
       replies.clear();
-      notify({ event: "terminated", coglet, error: "step overran its wall time" });
+      notify({ event: "terminated", coglet, error: "a step overran its wall time" });
       run();
     }, wall / 1000 + 1000);
   },
@@ -78,21 +68,23 @@ document.addEventListener("click", (event) => {
   const source = event.target.closest?.("[data-coglet-click]");
   if (source) emit("page.click", { target: source.dataset.cogletClick });
 });
+document.addEventListener("submit", (event) => {
+  const form = event.target.closest?.("[data-coglet-submit]");
+  if (!form) return;
+  event.preventDefault();
+  emit("page.submit", { target: form.dataset.cogletSubmit, text: form.elements[0].value });
+});
 
 /** Send one page event to every coglet subscribed to it. */
 export function emit(kind, payload) {
   worker.postMessage({ type: "event", kind, payload });
-}
-/** Stop every coglet, revoke this device at the router, and end the session. */
-export function signOut() {
-  worker.postMessage({ type: "sign-out" });
 }
 /** Watch runtime status. Returns a function that stops watching. */
 export function watch(listener) {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
-/** Inspect a hosted coglet: status, read or trace. For development. */
+/** Drive or inspect a hosted coglet without Cogora. For development. */
 export function inspect(op, coglet, extra = {}) {
   return new Promise((resolve, reject) => {
     const reply = nextReply++;

@@ -4,11 +4,13 @@
   "entries": {"page.input": [], "page.output": ["page.canvas"]},
   "schemas": {
     "https://example.invalid/page/1#click": "click",
+    "https://example.invalid/page/1#submit": "submit",
     "https://example.invalid/page/1#render": "render",
     "https://example.invalid/page/1#empty": "empty"
   },
   "operations": {
     "page.click": {"entry": "page.input", "direction": "event", "input": "https://example.invalid/page/1#click", "resources": [], "single_owner": true},
+    "page.submit": {"entry": "page.input", "direction": "event", "input": "https://example.invalid/page/1#submit", "resources": [], "single_owner": true},
     "page.render": {"entry": "page.output", "direction": "action", "input": "https://example.invalid/page/1#render", "output": "https://example.invalid/page/1#empty", "resources": ["page.canvas"], "single_owner": true}
   },
   "rules": {
@@ -16,6 +18,10 @@
     "id": {"op": "regexp", "pattern": "[a-z][a-z0-9-]{0,63}"},
     "string": {"op": "primitive", "name": "tstr"},
     "click": {"op": "record", "fields": [{"name": "target", "optional": false, "type": {"op": "ref", "name": "id"}}]},
+    "submit": {"op": "record", "fields": [
+      {"name": "target", "optional": false, "type": {"op": "ref", "name": "id"}},
+      {"name": "text", "optional": false, "type": {"op": "ref", "name": "string"}}
+    ]},
     "render": {"op": "record", "fields": [
       {"name": "target", "optional": false, "type": {"op": "ref", "name": "id"}},
       {"name": "text", "optional": false, "type": {"op": "ref", "name": "string"}}

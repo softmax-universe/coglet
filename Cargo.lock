@@ -894,7 +894,6 @@ dependencies = [
  "flate2",
  "hex",
  "iroh",
- "n0-future",
  "nix",
  "rusqlite",
  "serde",

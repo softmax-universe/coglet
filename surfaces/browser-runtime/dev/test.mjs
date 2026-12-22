@@ -1,66 +1,62 @@
-// End to end in Chromium: `node dev/test.mjs [native_parity]`. Run build.sh first.
-// Given the native_parity binary, it also replays one script on native WAMR.
+// End to end in Chromium, against a real cogorad:
+//
+//   node dev/test.mjs COGORAD [native_parity]
+//
+// Run build.sh first. Given the native_parity binary, it also replays one script
+// on native WAMR.
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
-import { serve } from "./server.mjs";
+import { tmpdir } from "node:os";
+import { serve, USER } from "./server.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
-const COUNTER = `coglet:${"c".repeat(64)}`, SPIN = `coglet:${"d".repeat(64)}`, SLOW = `coglet:${"e".repeat(64)}`,
-  FILL = `coglet:${"f".repeat(64)}`;
-const build = fileURLToPath(new URL("../build", import.meta.url));
-const server = await serve({ build });
+const [cogorad, parity] = process.argv.slice(2);
+const cogora = await serve({ cogorad });
 const browser = await chromium.launch();
+const DEMO = `/user/${USER}/demo`;
+const HOSTILE = { subscriptions: ["page.click"], required_capabilities: ["page.click", "page.render"] };
 
-/** A browser profile with one user signed in, and a way to act as that user. */
-async function profile(user) {
-  const context = await browser.newContext();
-  await context.request.post(`${server.url}/sign-in`, { data: { user } });
-  return context;
-}
-const alice = await profile("alice");
-
-/** Resolve with the first report, past or future, that matches. */
-let read = 0;
-function next(match, what) {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      off();
-      reject(new Error(`no report: ${what}; got ${server.reports.slice(read).map((r) => [r.type, r.coglet?.slice(7, 9), r.step?.status, r.step?.usage.wall_time_us, r.error].join(" ")).join(", ")}`));
-    }, 15_000);
-    const check = () => {
-      const at = server.reports.findIndex((r, i) => i >= read && match(r));
-      if (at < 0) return;
-      read = at + 1; clearTimeout(timer); off(); resolve(server.reports[at]);
-    };
-    const off = server.watch(check);
-    check();
-  });
-}
-const until = async (test, what) => {
-  for (let i = 0; i < 300; i++) {
-    if (await test()) return;
-    await new Promise((r) => setTimeout(r, 25));
+async function until(test, what) {
+  for (let i = 0; i < 400; i++) {
+    const value = await test();
+    if (value) return value;
+    await new Promise((resolve) => setTimeout(resolve, 25));
   }
   throw new Error(`timed out: ${what}`);
-};
-const connected = (n) => until(() => server.runtimes.size === n, `${n} runtimes connected`);
-const launch = async (coglet, { runtime, as = alice } = {}) =>
-  (await as.request.post(`${server.url}/launch`, { data: { coglet, runtime } })).json();
-async function open(url = server.url, context = alice) {
-  const page = await context.newPage();
+}
+const runtimes = async () => (await cogora.call("GET", "/v1/runtimes")).body.runtimes;
+
+/** A page with the include, once Cogora lists its runtime. */
+async function open() {
+  const known = new Set((await runtimes()).map((r) => r.runtime_id));
+  const page = await browser.newPage();
   page.on("pageerror", (e) => console.error("page error:", e.message));
-  page.on("console", (m) => m.type() === "error" && !/40[13]/.test(m.text()) && console.error("console:", m.text()));
-  await page.goto(url);
+  page.on("console", (m) => m.type() === "error" && console.error("console:", m.text()));
+  page.events = [];
+  await page.exposeFunction("seen", (event) => { page.events.push(event); });
+  await page.goto(`${cogora.url}/runtime/`);
+  await page.evaluate(() => import("/runtime/js/coglet-runtime.js").then((m) => m.watch(window.seen)));
+  const { runtime_id, path } = await until(async () => (await runtimes()).find((r) => !known.has(r.runtime_id)), "register");
+  Object.assign(page, { runtime: runtime_id, path });
   return page;
 }
-const text = (page) => page.locator("[data-coglet-output]").textContent();
+async function launch(page, source, name) {
+  const { status, body } = await cogora.call("POST", `/v1/runtimes/${page.runtime}/coglets`, { source, name });
+  assert.equal(status, 201, JSON.stringify(body));
+  return body;
+}
+const on = async (page) => (await runtimes()).find((r) => r.runtime_id === page.runtime)?.coglets;
 const click = (page) => page.locator("[data-coglet-click]").click();
-const ran = (n) => next((r) => r.type === "step" && r.step.logs?.some((l) => l.message === `count=${n}`), `count=${n}`);
+const shows = (page, output, text) => until(async () =>
+  (await page.locator(`[data-coglet-output=${output}]`).textContent()).startsWith(text), `"${text}"`);
+async function say(page, to, line) {
+  await page.locator("[data-coglet-submit] input").fill(`${to} ${line}`);
+  await page.locator("[data-coglet-submit] button").click();
+}
+const seen = (page, event, coglet) =>
+  until(() => page.events.find((e) => e.event === event && (!coglet || e.coglet === coglet)), event);
 
 let failed = false;
 async function check(name, body) {
@@ -68,166 +64,104 @@ async function check(name, body) {
   try {
     const note = await body();
     console.log(`ok   ${name} (${Math.round(performance.now() - began)} ms)${note ? `: ${note}` : ""}`);
-  } catch (error) { failed = true; console.log(`FAIL ${name}: ${error.message}`); }
+  } catch (error) { failed = true; console.log(`FAIL ${name}: ${error.stack}`); }
 }
 
-let page, second;
-await check("a signed-in tab enrolls with the router", async () => {
-  page = await open();
-  const linked = await next((r) => r.type === "router-connected", "router link");
-  assert.equal(linked.user, "alice");
-  assert.equal(server.devices.size, 1);
-  const device = [...server.devices.keys()][0];
-  await page.reload();
-  await next((r) => r.type === "router-connected", "link after reload");
-  assert.deepEqual([...server.devices.keys()], [device], "the device key was not kept");
-  await page.close(); await connected(0);
-  return `hub protocol ${linked.version}`;
+let a, b;
+await check("a page with the include registers as a runtime of its user", async () => {
+  a = await open();
+  const [runtime] = await runtimes();
+  assert.ok(runtime.path.startsWith(`/user/${USER}/runtimes/`));
+  assert.equal(runtime.compute_mode, "browser-block-fuel-v1");
+  assert.match(await a.locator("#where").textContent(), new RegExp(runtime.path));
+  return runtime.path;
 });
-await check("the server launches a coglet and page events reach it", async () => {
-  page = await open(); await connected(1);
-  assert.equal((await launch("page-counter")).sent, 1);
-  const running = await next((r) => r.type === "running", "running");
-  assert.equal(running.durable, true);
-  const steps = [];
-  for (let i = 1; i <= 3; i++) {
-    await click(page); steps.push((await ran(i)).step);
-    await until(async () => (await text(page)).startsWith(`${i} clicks`), `render ${i}`);
-  }
-  return `fuel ${steps.map((s) => s.usage.compute).join(", ")}`;
+await check("Cogora launches a stored coglet in the tab and page events reach it", async () => {
+  const { path, coglet_id } = await launch(a, `${DEMO}/page-counter`);
+  assert.equal(path, `${a.path}/page-counter`);
+  for (let i = 1; i <= 3; i++) { await click(a); await shows(a, "count", `${i} clicks`); }
+  // Three clicks, and the outcome of each drawing.
+  await until(async () => (await on(a))[0].steps === 6, "Cogora counts the steps");
+  const times = a.events.filter((e) => e.event === "step" && e.coglet === coglet_id).map((e) => e.step.usage.wall_time_us);
+  return `step wall times ${times.map((t) => Math.round(t / 1000)).join(", ")} ms`;
 });
-await check("a second tab cannot run the same coglet", async () => {
-  second = await open(); await connected(2);
-  const [, id] = [...server.runtimes.keys()];
-  await launch("page-counter", { runtime: id });
-  const refused = await next((r) => r.type === "failed" && r.runtime === id, "conflict");
-  assert.match(refused.error, /^conflict: .*another tab/);
-  await second.close(); await connected(1);
+await check("the page's own launch button works", async () => {
+  await a.locator("#launch input").fill(`${DEMO}/page-chat`);
+  await a.locator("#launch button").click();
+  await until(async () => (await on(a)).length === 2, "second coglet");
 });
-await check("state survives a reload", async () => {
-  await page.reload();
-  await until(() => server.runtimes.size === 1, "reconnect");
-  await new Promise((r) => setTimeout(r, 300));
-  await launch("page-counter");
-  await next((r) => r.type === "running", "running again");
-  await click(page); await ran(4);
+await check("coglets in two tabs exchange messages through Cogora", async () => {
+  b = await open();
+  await launch(b, `${DEMO}/page-chat`);
+  await say(a, `${b.path}/page-chat`, "hello from a");
+  await shows(b, "chat", `${a.path}/page-chat: hello from a`);
+  await say(b, `${a.path}/page-chat`, "hello from b");
+  await shows(a, "chat", `${b.path}/page-chat: hello from b`);
 });
-await check("a coglet that never returns is stopped by fuel, others keep running", async () => {
-  await launch("spin");
-  await next((r) => r.type === "running" && r.coglet === SPIN, "spin running");
-  await click(page);
-  await ran(5);
-  const spun = () => server.reports.find((r) => r.type === "step" && r.coglet === SPIN);
-  await until(spun, "spin step");
-  assert.equal(spun().step.status, "aborted");
-  await click(page); await ran(6);
-  return `aborted at fuel ${spun().step.usage.compute}`;
+await check("a coglet in a tab talks to one that Cogora runs", async () => {
+  await say(a, `${DEMO}/echo`, "anyone there?");
+  await shows(a, "chat", `${DEMO}/echo: echo: anyone there?`);
 });
-await check("nothing runs on a page where nobody is signed in", async () => {
-  await page.close(); await connected(0);
-  const nobody = await browser.newContext();
-  const host = createServer((_, res) => res.writeHead(200, { "content-type": "text/html" }).end(
-    `<script type="module">
-       import { watch } from "${server.url}/js/coglet-runtime.js";
-       watch((e) => { document.title = e.event; });
-     </script>`));
-  await new Promise((r) => host.listen(0, "127.0.0.1", r));
-  try {
-    // The include loads on another origin, but Alice's session does not follow.
-    const elsewhere = `http://127.0.0.1:${host.address().port}`;
-    for (const tab of [await open(elsewhere), await open(server.url, nobody)]) {
-      if (tab.url().startsWith(elsewhere)) await until(async () => await tab.title() === "signed-out", "signed out");
-      else await until(async () => (await tab.locator("#status").textContent()).startsWith("signed-out"), "signed out");
-      await tab.close();
-    }
-    assert.equal(server.runtimes.size, 0);
-    const refused = await nobody.request.post(`${server.url}/enroll`, { data: { device: "00".repeat(32) } });
-    assert.equal(refused.status(), 401);
-  } finally { host.closeAllConnections(); host.close(); await nobody.close(); }
+await check("one stored coglet runs in both tabs with separate state", async () => {
+  await launch(b, `${DEMO}/page-counter`);
+  await click(b); await shows(b, "count", "1 clicks");
+  await click(a); await shows(a, "count", "4 clicks");
 });
-await check("users are kept apart, also in one browser", async () => {
-  const bob = await profile("bob");
-  const theirs = await open(server.url, bob); await connected(1);
-  assert.equal((await launch("page-counter")).sent, 0, "Alice reached Bob's tab");
-  await launch("page-counter", { as: bob });
-  await next((r) => r.type === "running" && r.user === "bob", "Bob's coglet");
-  await click(theirs); await ran(1);
-  await theirs.close(); await connected(0);
-  // The same browser changes hands.
-  await bob.request.post(`${server.url}/sign-in`, { data: { user: "carol" } });
-  const later = await open(server.url, bob); await connected(1);
-  await launch("page-counter", { as: bob });
-  await next((r) => r.type === "running" && r.user === "carol", "Carol's coglet");
-  await click(later); await ran(1);
-  await bob.close(); await connected(0);
+await check("closing a tab ends its runtime, and senders hear of it", async () => {
+  const gone = `${b.path}/page-chat`;
+  await b.close();
+  await until(async () => (await runtimes()).length === 1, "b is gone");
+  await say(a, gone, "still there?");
+  await shows(a, "chat", "not delivered");
+  return a.locator("[data-coglet-output=chat]").textContent();
 });
-await check("a step that overruns its wall time restarts the runtime without it", async () => {
-  page = await open(); await connected(1);
-  await launch("page-counter");
-  await next((r) => r.type === "running" && r.coglet === COUNTER, "counter running");
-  const slow = server.launches.spin();
-  slow.manifest.id = SLOW; // Its journal is bound to its budgets.
-  slow.manifest.budgets.compute = 2 ** 31 - 1; // The most an engine accepts.
-  slow.manifest.budgets.wall_time_us = 200_000;
-  server.send("alice", { type: "launch", launch: slow });
-  await next((r) => r.type === "running" && r.coglet === SLOW, "slow spin running");
-  const before = server.reports.length;
-  await click(page);
-  const back = await next((r) => server.reports.indexOf(r) >= before && r.type === "running", "restart");
-  assert.equal(back.coglet, COUNTER);
-  assert.equal(await page.evaluate(() => 1 + 1), 2);
-  await click(page); await ran(8);
-  assert.ok(!server.reports.slice(before).some((r) => r.type === "running" && r.coglet === SLOW));
+await check("Cogora stops a coglet in the tab", async () => {
+  const { status } = await cogora.call("DELETE", `/v1/runtimes/${a.runtime}/coglets/page-chat`);
+  assert.equal(status, 204);
+  assert.deepEqual((await on(a)).map((c) => c.path), [`${a.path}/page-counter`]);
 });
-await check("a coglet that abuses memory.fill runs out of fuel", async () => {
-  const fill = server.launches.fill();
-  fill.manifest.id = FILL;
-  server.send("alice", { type: "launch", launch: fill });
-  await next((r) => r.type === "running" && r.coglet === FILL, "fill running");
-  await click(page);
-  const { step } = await next((r) => r.type === "step" && r.coglet === FILL, "fill step");
-  assert.equal(step.status, "aborted");
-  return `aborted at fuel ${step.usage.compute}`;
+for (const guest of ["spin", "fill"]) {
+  await check(`a coglet that never returns (${guest}) runs out of fuel, others keep running`, async () => {
+    // spin costs little fuel per second, so it needs more time than others get.
+    const source = await cogora.store(guest, `${guest}.wasm`, HOSTILE, { wall_time_us: 5_000_000 });
+    const { coglet_id } = await launch(a, source);
+    await click(a);
+    const { error } = await seen(a, "fault", coglet_id);
+    const before = Number.parseInt(await a.locator("[data-coglet-output=count]").textContent());
+    await click(a); await shows(a, "count", `${before + 1} clicks`);
+    return error;
+  });
+}
+await check("a step that overruns its wall time ends the runtime, and the tab registers a new one", async () => {
+  const source = await cogora.store("slow", "spin.wasm", HOSTILE, { compute: 2 ** 31 - 1, wall_time_us: 200_000 });
+  await launch(a, source);
+  const old = a.runtime;
+  await click(a);
+  await seen(a, "terminated");
+  assert.equal(await a.evaluate(() => 1 + 1), 2);
+  const fresh = await until(async () => (await runtimes()).find((r) => r.runtime_id !== old), "new runtime");
+  await until(async () => (await runtimes()).length === 1, "the old runtime is gone");
+  Object.assign(a, { runtime: fresh.runtime_id, path: fresh.path });
+  assert.deepEqual(fresh.coglets, []);
+  await launch(a, `${DEMO}/page-counter`);
+  await click(a); await shows(a, "count", "1 clicks");
 });
-await check("sign-out revokes the device and stops the tab", async () => {
-  const [device] = [...server.devices].find(([, user]) => user === "alice");
-  // Keep a copy of the key, as someone who stole it would.
-  const stolen = await page.evaluate(() => new Promise((resolve) => {
-    const open = indexedDB.open("coglet-device", 1);
-    open.onsuccess = () => {
-      const get = open.result.transaction("keys").objectStore("keys").get("alice");
-      get.onsuccess = () => { open.result.close(); resolve([...get.result.secret]); };
-    };
+if (parity) await check("steps match the native WAMR interpreter", async () => {
+  // Keep the launch that Cogora sends, for the native run.
+  const page = await browser.newPage();
+  const launches = [];
+  page.on("websocket", (ws) => ws.on("framereceived", ({ payload }) => {
+    const frame = JSON.parse(payload);
+    if (frame.op === "launch") launches.push(frame);
   }));
-  await page.evaluate(() => import("/js/coglet-runtime.js").then((m) => m.signOut()));
-  await connected(0);
-  await until(() => !server.devices.has(device), "revocation");
-  const { router, relay } = server.router;
-  const refused = await page.evaluate(async ([secret, router, relay]) => {
-    const net = await import("/net/coglet_browser_net.js");
-    await net.default();
-    return net.Link.connect(Uint8Array.from(secret), router, relay).then(() => "accepted", (e) => e.message);
-  }, [stolen, router, relay]);
-  assert.equal(refused, "hub.enroll: unauthenticated");
-  await alice.request.post(`${server.url}/sign-in`, { data: { user: "alice" } });
-  // The router would accept a new invite for the old key, so the server must
-  // never ask for one.
-  const again = await alice.request.post(`${server.url}/enroll`, { data: { device } });
-  assert.equal(again.status(), 403);
-  await page.reload();
-  await next((r) => r.type === "router-connected", "new link");
-  assert.ok(![...server.devices.keys()].includes(device));
-  await page.close(); await connected(0);
-});
-if (process.argv[2]) await check("steps match the native WAMR interpreter", async () => {
-  const fresh = await profile("dave");
-  const tab = await fresh.newPage();
-  await tab.goto(server.url); await connected(1);
-  await launch("page-counter", { as: fresh });
-  await next((r) => r.type === "running", "parity running");
+  const known = new Set((await runtimes()).map((r) => r.runtime_id));
+  await page.goto(`${cogora.url}/runtime/`);
+  page.runtime = (await until(async () => (await runtimes()).find((r) => !known.has(r.runtime_id)), "register")).runtime_id;
+  const { coglet_id } = await launch(page, `${DEMO}/page-counter`);
+  await until(() => launches.length === 1, "the launch frame");
   // Fixed times and ids, so both engines get byte-identical input.
-  const { script, steps } = await tab.evaluate(async (id) => {
-    const { inspect } = await import("/js/coglet-runtime.js");
+  const { script, steps } = await page.evaluate(async (id) => {
+    const { inspect } = await import("/runtime/js/coglet-runtime.js");
     const script = [], steps = [];
     const run = async (op) => (script.push(op), inspect(op.op, id, op));
     let now = 1_800_000_000_000_000;
@@ -244,13 +178,13 @@ if (process.argv[2]) await check("steps match the native WAMR interpreter", asyn
       steps.push(await run({ op: "step", now: (now += 1000) }));
     }
     return { script, steps };
-  }, COUNTER);
-  await fresh.close();
+  }, coglet_id);
+  await page.close();
   const dir = mkdtempSync(`${tmpdir()}/coglet-parity-`);
   try {
-    writeFileSync(`${dir}/launch.json`, JSON.stringify(server.launches["page-counter"]()));
+    writeFileSync(`${dir}/launch.json`, JSON.stringify(launches[0].launch));
     writeFileSync(`${dir}/script.json`, JSON.stringify(script));
-    const native = execFileSync(process.argv[2], [`${dir}/launch.json`, `${dir}/script.json`])
+    const native = execFileSync(parity, [`${dir}/launch.json`, `${dir}/script.json`])
       .toString().trim().split("\n").map(JSON.parse);
     const compare = ({ step, actions }) => {
       const { usage, record_hash, ...rest } = step; // The record names the engine and its usage.
@@ -262,5 +196,15 @@ if (process.argv[2]) await check("steps match the native WAMR interpreter", asyn
     return `${steps.length} steps, ${states} distinct state hashes; fuel ${steps[0].step.usage.compute} browser, ${native[0].step.usage.compute} WAMR`;
   } finally { rmSync(dir, { recursive: true }); }
 });
-await browser.close(); server.close();
+await check("a tab reconnects when Cogora comes back", async () => {
+  const old = a.runtime;
+  await cogora.stop();
+  await until(async () => (await a.locator("#where").textContent()).startsWith("Not connected"), "the page says so");
+  await cogora.start();
+  const [fresh] = await until(async () => { const r = await runtimes(); return r.length && r; }, "register again");
+  assert.notEqual(fresh.runtime_id, old);
+  assert.deepEqual(fresh.coglets, []);
+});
+await browser.close();
+await cogora.close();
 process.exit(failed ? 1 : 0);

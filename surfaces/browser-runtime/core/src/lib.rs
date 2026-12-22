@@ -18,6 +18,8 @@ use std::path::Path;
 pub type Result<T> = std::result::Result<T, String>;
 
 const QUEUE: usize = 128;
+/// What a coglet may do with the page. `js/coglet-runtime.js` implements it.
+const PAGE_CATALOG: &str = include_str!("page.catalog.json");
 
 /// One hosted coglet. Generic so the native parity test drives the same code.
 pub struct Hosted<E> {
@@ -36,9 +38,9 @@ fn number(value: &Value, name: &str) -> Result<u64> {
 }
 
 impl<E: Engine> Hosted<E> {
-    /// `launch` is `{manifest, files, catalog, grants, trace_id, seed}`, where
-    /// `files` maps absolute paths to hex. An existing WAL at `wal` is
-    /// recovered and must match the launch.
+    /// `launch` is `{manifest, files, catalogs, trace_id, seed}`, where `files`
+    /// maps absolute paths to hex and `catalogs` holds the ones that Cogora
+    /// provides. The page's is added here.
     pub fn open(
         wal: &Path,
         launch: &Value,
@@ -51,11 +53,16 @@ impl<E: Engine> Hosted<E> {
             .ok_or("missing /code/bin/step.wasm")?;
         let code = unhex(code)?;
         let engine = engine(code, &manifest["budgets"])?;
-        let catalog = text(launch, "catalog")?;
-        let catalog = TrustedExtensionCatalog::from_pinned_bytes(
-            catalog.as_bytes(),
-            &digest(catalog.as_bytes()),
-        )?;
+        let catalogs = launch["catalogs"].as_array().ok_or("missing catalogs")?;
+        let catalogs = catalogs.iter().map(|c| c.as_str().ok_or("invalid catalog"));
+        let catalogs = catalogs
+            .chain([Ok(PAGE_CATALOG)])
+            .map(|raw| {
+                let raw = raw?.as_bytes();
+                TrustedExtensionCatalog::from_pinned_bytes(raw, &digest(raw))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let catalog = TrustedExtensionCatalog::compose(catalogs)?;
         let setup = json!({
             "manifest": manifest, "initial_files": launch["files"],
             "initial_effect_ids": {"actions":[],"timers":[],"llm_requests":[]},
@@ -64,7 +71,7 @@ impl<E: Engine> Hosted<E> {
         let context = json!({
             "trace_id": launch["trace_id"], "coglet": id, "seed": launch["seed"],
             "engine": engine.metadata().ok_or("engine metadata")?,
-            "budgets": manifest["budgets"], "grants": launch["grants"], "boundary": [],
+            "budgets": manifest["budgets"], "grants": manifest["required_capabilities"], "boundary": [],
         });
         Ok(Self {
             service: RuntimeService::open_with_catalog(wal, &setup, QUEUE, catalog)?,
@@ -87,8 +94,7 @@ impl<E: Engine> Hosted<E> {
     /// Queue one catalog event. `now` is runtime logical time in microseconds.
     pub fn deliver(&mut self, event: &Value) -> Result<Value> {
         let now = number(event, "now")?;
-        // Time only moves forward across reloads, so it doubles as a sequence
-        // that stays above anything the WAL already retains.
+        // The runtime wants a sequence that only grows.
         self.seq = now.max(self.seq + 1);
         let ordinal = self.service.deliver_event(&json!({
             "source": self.source, "kind": event["kind"], "seq": self.seq, "logical_time": now,

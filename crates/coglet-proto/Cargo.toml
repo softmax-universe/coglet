@@ -26,15 +26,9 @@ sha2 = "0.10"
 sha1 = "0.10"
 flate2 = "1"
 wasmparser = "0.245.1"
-iroh = { version = "=1.5.0", default-features = false, features = ["tls-ring"] }
-tokio = { version = "1", features = ["io-util", "macros", "rt", "time", "sync"] }
-
-[target.'cfg(not(target_family = "wasm"))'.dependencies]
 nix = { version = "0.31", features = ["signal", "process", "fs"] }
-tokio = { version = "1", features = ["rt-multi-thread"] }
-
-[target.'cfg(all(target_family = "wasm", target_os = "unknown"))'.dependencies]
-n0-future = "0.3"
+iroh = { version = "=1.5.0", default-features = false, features = ["tls-ring"] }
+tokio = { version = "1", features = ["io-util", "macros", "rt-multi-thread", "time", "sync"] }
 
 [dev-dependencies]
 # Keep the workspace-unified numeric serialization regression active in focused tests.

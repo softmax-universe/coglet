@@ -4,10 +4,8 @@ use iroh::EndpointId;
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex, OnceLock},
-    time::Duration,
+    time::{Duration, Instant},
 };
-
-use crate::time::Instant;
 
 pub const MAX_QUEUED_BYTES: usize = 4 * 1024 * 1024;
 pub const CONTROL_BYTES: usize = 65536;
@@ -15,20 +13,23 @@ pub const CONTROL_BYTES: usize = 65536;
 #[error("peer resource exhausted")]
 pub struct Exhausted;
 
-#[derive(Default)]
 struct Rate {
     remaining: usize,
-    /// None before the first use, which always opens a window.
-    start: Option<Instant>,
+    start: Instant,
+}
+impl Default for Rate {
+    fn default() -> Self {
+        Self {
+            remaining: 0,
+            start: Instant::now() - Duration::from_secs(60),
+        }
+    }
 }
 impl Rate {
     fn take(&mut self, limit: usize) -> bool {
         let now = Instant::now();
-        if self
-            .start
-            .is_none_or(|start| now.duration_since(start) >= Duration::from_secs(60))
-        {
-            self.start = Some(now);
+        if now.duration_since(self.start) >= Duration::from_secs(60) {
+            self.start = now;
             self.remaining = limit;
         }
         if self.remaining == 0 {
@@ -66,10 +67,7 @@ impl PeerScheduler {
             let state = value.lock().unwrap();
             [&state.health, &state.enroll, &state.control]
                 .iter()
-                .any(|rate| {
-                    rate.start
-                        .is_some_and(|t| t.elapsed() < Duration::from_secs(60))
-                })
+                .any(|rate| rate.start.elapsed() < Duration::from_secs(60))
         });
         if let Some(state) = registry.get(&(local, peer)) {
             return Ok(Self(state.clone()));
