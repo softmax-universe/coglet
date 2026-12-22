@@ -6,9 +6,9 @@ use coglet_skills::engine::{
     OTHER_CATEGORY,
 };
 use coglet_skills::{
-    ConsolidationReason, MemStore, OverlayStore, QueryTelemetryDelta, ScopeProfile, SkillKind, SkillOrigin, SkillPath,
-    SkillRecord, SkillStatus, SkillStore, SkillsCoglet, SkillsConfig, SkillsIn, SkillsOut,
-    StepMeta, TOMBSTONE_BYTES,
+    ConsolidationReason, MemStore, OverlayStore, QueryTelemetryDelta, ScopeProfile, SkillKind,
+    SkillOrigin, SkillPath, SkillRecord, SkillStatus, SkillStore, SkillsCoglet, SkillsConfig,
+    SkillsIn, SkillsOut, StepMeta, TOMBSTONE_BYTES,
 };
 
 fn rec(path: &str) -> SkillRecord {
@@ -216,11 +216,7 @@ fn proposals_past_one_ticks_budget_are_delivered_by_later_ticks() {
         let m: serde_json::Value = serde_json::from_slice(&s.files[META_PATH]).unwrap();
         let timer = m["pending_timer"].as_str().unwrap().to_owned();
         let now = 100_000 * (tick + 1);
-        let fx = step_store(
-            &c,
-            &mut s,
-            &[Event::timer("t", 200 + tick, now, 1, timer)],
-        );
+        let fx = step_store(&c, &mut s, &[Event::timer("t", 200 + tick, now, 1, timer)]);
         let mut bytes = 0;
         for out in &fx.outputs {
             match out {

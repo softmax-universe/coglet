@@ -296,7 +296,12 @@ fn truncation_drops_reads_before_one_time_proposals() {
     };
     // 40 near-duplicates: 780 pairs, a whole tick's proposal budget.
     let mut commands: Vec<Value> = (0..40)
-        .map(|i| put(record(&format!("dup/s{i:02}"), "alpha beta gamma delta epsilon zeta")))
+        .map(|i| {
+            put(record(
+                &format!("dup/s{i:02}"),
+                "alpha beta gamma delta epsilon zeta",
+            ))
+        })
         .collect();
     let mut big = record("web/big", "large");
     big.inline_payload = Some("x".repeat(14 * 1024));
