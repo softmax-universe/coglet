@@ -1,5 +1,6 @@
 import Foundation
 import Darwin
+import SoftmaxCore
 
 /// Lock-guarded plugin tool catalog written on the main actor and read by the registration lane.
 final class AgentToolSnapshot: @unchecked Sendable {
