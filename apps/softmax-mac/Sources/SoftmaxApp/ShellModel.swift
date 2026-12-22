@@ -208,6 +208,7 @@ final class ShellModel: ObservableObject {
             self?.hubConnection?.foregroundChanged($0)
             self?.realtimeVoice?.activity()
         }
+        foregroundObserver.contextChanged = { [weak self] in self?.faceHost.appContext = $0 }
         foregroundObserver.start()
         if let snapshot = foregroundObserver.snapshot { hubConnection?.foregroundChanged(snapshot) }
     }
