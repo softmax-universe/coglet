@@ -264,6 +264,9 @@ Babybear cannot use any operation beyond the ones the owner approves for it.
 
 ## Approval
 
-Owner decision pending. The 2026-12-22 approval covers the service authority
-above, not a placement from this ADR. Record the chosen option, the answers to
-the four questions and the accepting PR here.
+- Service authority: approved by the owner on 2026-12-22T07:33:02Z.
+- Placement: on 2026-12-22 the owner answered Athena ask
+  `9649e37161b945dc86f35904867563f8` with `approve_build` and no note. That ask
+  recommended option 1.
+- The same ask requested answers on reply text, its producer and the meaning of a
+  send receipt. The answer gave none, so the open questions above stay open.
