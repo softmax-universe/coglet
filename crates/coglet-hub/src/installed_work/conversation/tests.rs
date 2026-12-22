@@ -353,7 +353,20 @@ async fn other_uid_is_denied_and_a_wal_commit_reconciles_without_a_second_admiss
         assert_eq!(reply["receipt"]["state"], "applied", "{reply}");
         assert_eq!(queued(&handler), 1);
         // A newer grant epoch for the source discards what was queued.
-        let _newer = owner.open().unwrap();
+        let newer = owner.open().unwrap();
+        assert_eq!(queued(&handler), 0);
+
+        // So does the expiry of the grant that admitted it.
+        drop(newer);
+        owner.session = None;
+        owner.grant_us = 2_000_000;
+        let bytes = message(2, "conversation.send", chat_send("bye"));
+        let request = Request::parse_conversation(&bytes).unwrap();
+        let reply = owner.handle(peer(service_uid()), &request);
+        assert_eq!(reply["receipt"]["state"], "applied", "{reply}");
+        assert_eq!(queued(&handler), 1);
+        std::thread::sleep(Duration::from_millis(2100));
+        owner.beat().unwrap();
         assert_eq!(queued(&handler), 0);
     })
     .await
