@@ -91,7 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         installAppSurface()
         installBrowserSurface()
-        model.startBrowserBridgeIfEnabled()
+        model.pairOrResumeBrowsers()
         #if SOFTMAX_TEST_HOST
         startCatalogProbe()
         #endif
@@ -223,6 +223,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationDidBecomeActive(_ notification: Notification) {
         guard !model.runtime.isTerminating, !model.headlessRoomHost else { return }
         model.refreshPermissions()
+        model.pairOrResumeBrowsers() // a browser may have been installed since launch
         model.realtimeVoice?.activity()
         if !model.testing && model.machine.state != .onboarding && model.permissions.canUseGlobalPushToTalk {
             model.ptt.start()
@@ -291,7 +292,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return true
     }
 
-    /// The extension's setup page links here. Reveal the switch; the person turns it on.
+    /// The extension's setup page links here. It only reveals the switch.
     func application(_ application: NSApplication, open urls: [URL]) {
         guard !model.headlessRoomHost, urls.contains(where: { BrowserSetupLink.kind($0) != nil }) else { return }
         // On a cold launch AppKit can deliver the link before the app is configured.

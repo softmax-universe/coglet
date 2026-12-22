@@ -23,7 +23,7 @@ private func browserOriginRemovalID(_ origin: String) -> String {
         .map { String(format: "%02x", $0) }.joined()
 }
 
-/// Settings > Connected Apps tab. Opt-in per browser; honest when a browser cannot be enabled yet.
+/// Settings > Connected Apps tab. Paired automatically, with a switch per browser; honest when a browser cannot be enabled yet.
 struct BrowserSettingsView: View {
     @ObservedObject var service: BrowserBridgeService
     let registry: ControlRegistry
@@ -34,7 +34,7 @@ struct BrowserSettingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Browsers").modifier(SettingsRowText()).fontWeight(.semibold)
-            Text("Softmax can drive tabs in a Chromium browser you turn on here. Every submit, purchase or upload still asks you first.").modifier(SettingsRowText())
+            Text("Softmax connects to Chrome by itself once its extension is installed. Turn a browser off here to stop that. It can only use the sites you allow below, and every submit, purchase or upload still asks you first.").modifier(SettingsRowText())
                 // Match Audio's medium body copy: regular strokes at 1× can
                 // fail the native contrast audit even with opaque token ink.
                 .softmaxFont(SoftmaxDesignTokens.fontBody, weight: .medium)
@@ -99,7 +99,7 @@ struct BrowserSettingsView: View {
         .onAppear { allowed = service.store.allowedOrigins }
     }
 
-    /// What is left to do for a browser the person turned on.
+    /// What is left to do for a browser that is on.
     @ViewBuilder private func setupProgress(_ kind: BrowserKind, _ entry: BrowserTrustEntry?) -> some View {
         switch service.setupState(kind) {
         case .off: EmptyView()

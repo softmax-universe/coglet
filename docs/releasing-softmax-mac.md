@@ -98,8 +98,8 @@ remains unsigned for ordinary CI and development; do not alter development-only
 ## Browser identity
 
 Required invariant: only the exact canonical publisher extension origin and a
-browser satisfying its pinned Apple code-signing requirement may connect. Opt-in,
-same-UID checks, host/app signatures, private socket token and consent remain
+browser satisfying its pinned Apple code-signing requirement may connect. The
+browser being paired and not turned off (ADR-0056), same-UID checks, host/app signatures, private socket token and consent remain
 mandatory. Other browsers stay disabled until their identities are verified.
 
 Chrome's publisher supplied the public SPKI key from the Chrome Web Store draft
