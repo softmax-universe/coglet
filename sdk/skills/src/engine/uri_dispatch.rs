@@ -279,30 +279,30 @@ impl SkillsEngine {
         Ok(visible)
     }
 
-    /// Scoped Tier-1 search below `node`.
+    /// Scoped Tier-1 search below `node`; a `local/` node searches overrides only. An empty query
+    /// is browsing: it lists up to the maximum and records neither search hits nor a miss.
     fn search_node<S: ReadOnlySkillStore + ?Sized>(
         &self,
         store: &mut S,
         node: &NodePath,
         query: &str,
         scope: &CallerScope,
-    ) -> Result<(Vec<SearchHit>, QueryTelemetryDelta), EngineError> {
-        let (hits, mut delta) = self.search(
+    ) -> Result<(Vec<SearchHit>, u64, QueryTelemetryDelta), EngineError> {
+        let browsing = query.is_empty();
+        let (hits, total, delta) = self.search_in(
             store,
             &SearchRequest {
                 query: query.to_owned(),
                 prefix: node.canonical(),
-                limit: 0,
+                limit: if browsing { MAX_SEARCH_LIMIT as u8 } else { 0 },
                 adapter_kind: scope.adapter_kind.clone(),
                 advertised_ops: scope.advertised_ops.clone(),
                 domain_tags: scope.domain_tags.clone(),
             },
+            node.is_local(),
         )?;
-        // Browsing an empty subtree is not a query gap.
-        if query.is_empty() {
-            delta.miss = None;
-        }
-        Ok((hits, delta))
+        let delta = if browsing { Default::default() } else { delta };
+        Ok((hits, total, delta))
     }
 
     fn tree_help<S: ReadOnlySkillStore + ?Sized>(
