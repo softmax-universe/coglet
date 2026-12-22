@@ -313,9 +313,12 @@ final class BrowserBridgeProtocolTests: XCTestCase {
         XCTAssertEqual(parsed["operation"]?.stringValue, "browser.tabs")
         XCTAssertEqual(parsed["context"]?["task_id"]?.stringValue, "t1")
         XCTAssertNil(parsed["context"]?["all_sites"], "a missing field means the list applies")
+        XCTAssertNil(parsed["context"]?["can_restart"])
         XCTAssertThrowsError(try BrowserEnvelope.encodeRequest(id: id, operation: "browser.eval", args: obj([:]), context: ctx))
 
-        // The extension may answer, send frames/events/kill — never originate a request.
+        // The extension may answer, send frames/events/kill/restart — never originate a request.
+        XCTAssertEqual(try BrowserEnvelope.decodeInbound(Data(#"{"type":"restart"}"#.utf8)), .restart)
+        XCTAssertThrowsError(try BrowserEnvelope.decodeInbound(Data(#"{"type":"restart","task_id":"t1"}"#.utf8)))
         XCTAssertThrowsError(try BrowserEnvelope.decodeInbound(Data(#"{"id":"\#(id)","operation":"browser.tabs","args":{}}"#.utf8)))
         XCTAssertThrowsError(try BrowserEnvelope.decodeInbound(Data(#"{"type":"event","operation":"browser.commit","payload":{}}"#.utf8)))
         XCTAssertEqual(try BrowserEnvelope.decodeInbound(Data(#"{"type":"kill","reason":"user_toolbar_stop"}"#.utf8)), .kill(reason: "user_toolbar_stop"))

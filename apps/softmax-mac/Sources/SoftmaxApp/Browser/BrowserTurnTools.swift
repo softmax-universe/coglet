@@ -66,11 +66,40 @@ public final class BrowserTurnTools {
     private let currentTurn: @MainActor () -> String?
     private var active: ActiveTask?
     private var closing: Task<Void, Never>?
+    private struct Request { let text: String, turn: String, restarted: Bool }
+    /// What the person last asked for, and what they were asking for when they pressed Stop.
+    private var request: Request?
+    private var stoppedRequest: String?
 
     public init(adapter: @escaping @MainActor () -> BrowserBridgeAdapter,
                 currentTurn: @escaping @MainActor () -> String?) {
         self.adapter = adapter
         self.currentTurn = currentTurn
+    }
+
+    /// Call for each turn the person starts, with their own words.
+    public func remember(request text: String, turn: String, restarted: Bool = false) {
+        request = Request(text: text, turn: turn, restarted: restarted)
+    }
+
+    /// The person pressed Stop in Chrome. Returns true when that has to end the whole turn: a
+    /// restarted one that has not reached Chrome yet would otherwise start there after the Stop.
+    public func personStopped() -> Bool {
+        if let active {
+            active.fence.close()
+            stoppedRequest = request?.turn == active.turn ? request?.text : nil
+            return false
+        }
+        guard let request, request.restarted, request.turn == currentTurn() else { return false }
+        stoppedRequest = request.text
+        return true
+    }
+
+    /// The request to start again after a Stop, once. It has to run as a new turn, so that
+    /// every approval is asked for again.
+    public func takeStoppedRequest() -> String? {
+        defer { stoppedRequest = nil }
+        return stoppedRequest
     }
 
     /// Call whenever the conversation's turn changes. Ends the browser task of any other turn.
@@ -110,7 +139,8 @@ public final class BrowserTurnTools {
         do {
             let generation: UInt64
             if let started = task.generation { generation = started } else {
-                generation = try await adapter.beginStoppableTask(cogletID: Self.owner, label: "Softmax", taskID: task.id)
+                generation = try await adapter.beginStoppableTask(cogletID: Self.owner, label: "Softmax", taskID: task.id,
+                                                                   canRestart: request?.turn == task.turn)
                 task.generation = generation
             }
             let fence = task.fence

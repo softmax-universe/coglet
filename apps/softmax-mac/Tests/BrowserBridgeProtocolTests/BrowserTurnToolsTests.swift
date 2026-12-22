@@ -174,6 +174,53 @@ final class BrowserTurnToolsTests: XCTestCase {
         XCTAssertEqual(next["title"] as? String, "Lamps")
     }
 
+    func testAStoppedRequestCanRestartOnceAsANewTurn() async {
+        let (tools, adapter, chrome) = await rig()
+        turn = "a"
+        tools.remember(request: "find a lamp", turn: "a")
+        _ = await tools.perform("browser.open", lamp, turn: "a")
+        XCTAssertEqual(chrome.sent.value.first?["context"]?["can_restart"], .bool(true))
+        XCTAssertNil(tools.takeStoppedRequest(), "nothing was stopped")
+        // The extension reports one click twice, as an event and as a kill.
+        XCTAssertFalse(tools.personStopped()); XCTAssertFalse(tools.personStopped())
+        await adapter.kill(reason: "user_toolbar_stop", notifyExtension: false)
+        turn = "b"
+        tools.turnChanged()
+        tools.remember(request: "why did you stop?", turn: "b")
+        XCTAssertFalse(tools.personStopped(), "a turn that is not using Chrome goes on")
+        XCTAssertEqual(tools.takeStoppedRequest(), "find a lamp")
+        XCTAssertNil(tools.takeStoppedRequest())
+
+        // Stopped again before the restarted turn reached Chrome: end it, and keep the request.
+        turn = "c"
+        tools.turnChanged()
+        tools.remember(request: "find a lamp", turn: "c", restarted: true)
+        XCTAssertTrue(tools.personStopped())
+        XCTAssertEqual(tools.takeStoppedRequest(), "find a lamp")
+    }
+
+    func testATurnThePersonDidNotStartCannotRestart() async {
+        let (tools, _, chrome) = await rig()
+        turn = "a"
+        tools.remember(request: "find a lamp", turn: "earlier")
+        _ = await tools.perform("browser.open", lamp, turn: "a")
+        XCTAssertNil(chrome.sent.value.first?["context"]?["can_restart"])
+        XCTAssertFalse(tools.personStopped())
+        XCTAssertNil(tools.takeStoppedRequest())
+    }
+
+    func testToolbarClicksReachTheAppAndADisconnectDoesNot() async {
+        let clicks = LockedBox<[BrowserToolbarClick]>([])
+        let adapter = BrowserBridgeAdapter(policy: { BrowserPolicySnapshot() }, consent: Person(false),
+                                           toolbarHandler: { click in clicks.mutate { $0.append(click) } })
+        let generation = await adapter.attach(Extension())
+        await adapter.receive(Data(#"{"type":"kill","reason":"user_toolbar_stop"}"#.utf8), generation: generation)
+        await adapter.receive(Data(#"{"type":"restart"}"#.utf8), generation: generation)
+        await adapter.receive(Data(#"{"type":"kill","reason":"extension_disconnected"}"#.utf8), generation: generation)
+        await adapter.transportClosed(generation: generation)
+        XCTAssertEqual(clicks.value, [.stop, .restart])
+    }
+
     func testALostTabIsNotAStop() async {
         let (tools, _, chrome) = await rig()
         turn = "a"
