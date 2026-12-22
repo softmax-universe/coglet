@@ -30,7 +30,8 @@ printf '#!%s\nexec %s -m ziglang ar "$@"\n' "$(command -v sh)" $Z > /tmp/rs/bin/
 printf '#!%s\nexec %s -m ziglang ranlib "$@"\n' "$(command -v sh)" $Z > /tmp/rs/bin/ranlib
 chmod +x /tmp/rs/bin/*
 CM=$(echo /tmp/rs/venv/lib/python3.12/site-packages/cmake/data/bin/cmake)
-fix $CM /tmp/rs/venv/lib/python3.12/site-packages/ninja/data/bin/ninja
+fix $CM /tmp/rs/venv/bin/ninja
+cp /tmp/rs/venv/bin/ninja /tmp/rs/bin/ninja
 export PATH=$TC/bin:/tmp/rs/bin:$(dirname $CM):/tmp/rs/venv/lib/python3.12/site-packages/ninja/data/bin:$PATH
 export CC=/tmp/rs/bin/cc CXX=/tmp/rs/bin/c++ AR=/tmp/rs/bin/ar RANLIB=/tmp/rs/bin/ranlib CMAKE_GENERATOR=Ninja
 export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=/tmp/rs/bin/cc CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
