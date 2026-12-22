@@ -6,11 +6,12 @@ What each type is and how the pieces fit: the crate documentation in
 
 ## Build a package
 
-From the workspace root, with the `wasm32-wasip1` target installed:
+From the workspace root, with the `wasm32-wasip1` target installed. Set `name` to
+`group` or `optimizer`:
 
 ```sh
 cargo build --locked -p coglet-cli
-name=group # or optimizer
+name=group
 export CARGO_TARGET_DIR=target/guests
 export CARGO_PROFILE_RELEASE_OPT_LEVEL=s CARGO_PROFILE_RELEASE_LTO=true
 export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 CARGO_PROFILE_RELEASE_STRIP=true
@@ -23,7 +24,8 @@ target/debug/coglet build --cargo-manifest coglets/$name/Cargo.toml \
 ```
 
 The profile settings matter: an engine takes a module of at most a quarter of its
-runtime bytes, 2 MiB on Cogora, and a plain release build is larger.
+runtime bytes, 2 MiB on Cogora, and a plain release build is
+larger. `coglet build` itself accepts up to 4 MiB, so it does not catch this.
 
 `$name-package` then holds `step.wasm`, ready for a host, and `manifest.json`.
 The [workspace README](../../README.md) explains `--source-tree`, `--recipe` and
