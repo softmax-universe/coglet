@@ -44,16 +44,10 @@ fn settle_cost(config: &HttpConfig, usage: &UsageBreakdown) -> Result<i64> {
         return Err("provider exceeded token contract".into());
     }
     let read_rate = if usage.cache_read > 0 {
-        match config.api {
-            Api::Anthropic => config
-                .chat
-                .cache_read_micro_per_token
-                .ok_or("unsupported cache usage")?,
-            _ => config
-                .chat
-                .cache_read_micro_per_token
-                .unwrap_or(config.input_micro_per_token),
-        }
+        config
+            .chat
+            .cache_read_micro_per_token
+            .ok_or("unsupported cache usage")?
     } else {
         0
     };
@@ -355,9 +349,6 @@ fn decode_gemini_chat(value: &Value) -> Result<DecodedChat> {
             }
             content.push(item);
         } else if let Some(fc) = part.get("functionCall").and_then(Value::as_object) {
-            if let Some(sig) = part["thoughtSignature"].as_str().filter(|s| !s.is_empty()) {
-                content.push(json!({"type": "thinking", "thinking": "", "signature": sig}));
-            }
             let name = fc
                 .get("name")
                 .and_then(Value::as_str)
@@ -377,7 +368,11 @@ fn decode_gemini_chat(value: &Value) -> Result<DecodedChat> {
                 return Err("functionCall args must be object".into());
             }
             validate_profile_value(&args, 0, MAX_SCHEMA_DEPTH)?;
-            content.push(json!({"type": "tool_use", "id": cid, "name": name, "input": args}));
+            let mut block = json!({"type": "tool_use", "id": cid, "name": name, "input": args});
+            if let Some(sig) = part["thoughtSignature"].as_str().filter(|s| !s.is_empty()) {
+                block["thought_signature"] = json!(sig);
+            }
+            content.push(block);
             tool_calls.push(json!({"id": cid, "name": name, "input": args}));
         } else if let Some(t) = part.get("text").and_then(Value::as_str) {
             text.push_str(t);

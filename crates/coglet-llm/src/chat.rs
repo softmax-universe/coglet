@@ -135,6 +135,8 @@ pub enum ContentBlock {
         id: String,
         name: String,
         input: Value,
+        /// Optional provider-supplied thought signature bound to this function call (e.g. Gemini).
+        thought_signature: Option<String>,
     },
     Thinking {
         thinking: String,
@@ -313,7 +315,10 @@ fn parse_block(role: Role, value: &Value) -> Result<ContentBlock> {
                 return Err("tool_use allowed only in assistant messages".into());
             }
             for k in obj.keys() {
-                if !matches!(k.as_str(), "type" | "id" | "name" | "input") {
+                if !matches!(
+                    k.as_str(),
+                    "type" | "id" | "name" | "input" | "thought_signature"
+                ) {
                     return Err("unknown tool_use field".into());
                 }
             }
@@ -332,10 +337,20 @@ fn parse_block(role: Role, value: &Value) -> Result<ContentBlock> {
                 return Err("tool_use input must be object".into());
             }
             validate_profile_value(input, 0, MAX_SCHEMA_DEPTH)?;
+            let thought_signature = match obj.get("thought_signature") {
+                None | Some(Value::Null) => None,
+                Some(v) => Some(
+                    v.as_str()
+                        .filter(|s| !s.is_empty())
+                        .ok_or("invalid tool_use thought_signature")?
+                        .to_owned(),
+                ),
+            };
             Ok(ContentBlock::ToolUse {
                 id: id.to_owned(),
                 name: name.to_owned(),
                 input: input.clone(),
+                thought_signature,
             })
         }
         "thinking" => {

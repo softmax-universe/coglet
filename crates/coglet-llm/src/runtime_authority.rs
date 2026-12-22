@@ -121,6 +121,15 @@ impl RuntimeAuthority {
         self.local_policy_for(coglet, "llm.complete")?;
         self.authorize_boundary(coglet)
     }
+    /// Worker-level acquisition boundary check: verifies at least one configured
+    /// LLM capability (`llm.complete` or `llm.chat`) plus current SQL `hub.inbox`
+    /// (and confirmation `manage.read`/`hub.receipt`) authority. Per-request
+    /// dispatch/bind/delivery still enforces exact capability isolation via
+    /// [`Self::authorize_capability`].
+    pub fn authorize_worker(&self, coglet: &str) -> Result<()> {
+        self.local_policy(coglet)?;
+        self.authorize_boundary(coglet)
+    }
     /// Exact per-capability authorization (`llm.complete` or `llm.chat`, ADR-0055).
     pub fn authorize_capability(&self, coglet: &str, capability: &str) -> Result<()> {
         self.local_policy_for(coglet, capability)?;

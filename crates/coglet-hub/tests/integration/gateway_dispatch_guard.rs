@@ -318,3 +318,73 @@ fn confirmation_authority_real_tcp_and_post_wait_controls() {
         dispatch_methods(mode, true);
     }
 }
+
+#[test]
+fn worker_acquisition_allows_chat_only_grant_while_refusing_llm_complete() {
+    let dir = tempfile::tempdir().unwrap();
+    let hub = SecretKey::generate().public();
+    let device = SecretKey::generate().public();
+    let key = SecretKey::generate();
+    let coglet = format!("coglet:{}", key.public());
+    let scope = Scope {
+        actor: format!("hub:{hub}"),
+        ticket: Some("cd".repeat(16)),
+    };
+    let methods = ["hub.inbox", "hub.receipt", "manage.read"];
+    let a = Authority::open(dir.path().join("authority.db")).unwrap();
+    a.open_window(Duration::from_secs(60)).unwrap();
+    let grants: Vec<_> = methods
+        .iter()
+        .map(|method| Grant {
+            method: (*method).into(),
+            target: Some(coglet.clone()),
+            expires: 1000,
+            generation: 1,
+        })
+        .collect();
+    let invite = a
+        .issue_invite(hub, Duration::from_secs(60), grants.clone())
+        .unwrap();
+    a.enroll(hub, Some(&invite)).unwrap();
+    for grant in grants {
+        a.provision_scope(hub, &scope, &grant).unwrap();
+    }
+    let statement = json!({"purpose":"delegation","coglet":coglet,"hub":hub.to_string(),"device":device.to_string(),"generation":1,"expires":1000,"methods":methods});
+    let signature = key.sign(&signing::preimage("delegation", &statement).unwrap());
+    let signed = json!({"signature":hex::encode(signature.to_bytes()),"signer":key.public().to_string(),"statement":statement});
+    a.accept_delegation(hub, device, &coglet, &signed, || Some(100))
+        .unwrap();
+
+    // Configure RuntimeAuthority identically to gateway_worker.rs with ONLY `llm.chat`.
+    let chat_only = RuntimeAuthority::new(
+        a,
+        RuntimePins {
+            hub: hub.to_string(),
+            device: device.to_string(),
+            coglet: coglet.clone(),
+            scope,
+            grant_generation: 1,
+            delegation_generation: 1,
+        },
+        json!({"coglet": coglet, "operations": ["llm.chat"]}),
+        Arc::new(|| Some(100)),
+    )
+    .unwrap()
+    .requiring_confirmation();
+
+    // Worker loop acquisition check succeeds with a chat-only grant.
+    chat_only.authorize_worker(&coglet).unwrap();
+    // Exact per-capability check allows llm.chat and refuses llm.complete.
+    chat_only.authorize_capability(&coglet, "llm.chat").unwrap();
+    assert_eq!(
+        chat_only.authorize(&coglet).err().as_deref(),
+        Some("permission_denied")
+    );
+    assert_eq!(
+        chat_only
+            .authorize_capability(&coglet, "llm.complete")
+            .err()
+            .as_deref(),
+        Some("permission_denied")
+    );
+}

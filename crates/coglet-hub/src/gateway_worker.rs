@@ -577,7 +577,7 @@ pub fn run(
         {
             return Ok(());
         }
-        authority.authorize(&s.origin.coglet)?;
+        authority.authorize_worker(&s.origin.coglet)?;
         let Some(next) = acquisition_or_shutdown(journal.read_next(&handle, &boundary, &s))? else {
             return Ok(());
         };

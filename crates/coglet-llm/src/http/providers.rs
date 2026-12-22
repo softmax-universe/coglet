@@ -190,7 +190,9 @@ fn encode_openai_chat(config: &HttpConfig, req: &ChatRequest, openrouter: bool) 
                 for block in &msg.content {
                     match block {
                         ContentBlock::Text { text: t, .. } => text.push_str(t),
-                        ContentBlock::ToolUse { id, name, input } => {
+                        ContentBlock::ToolUse {
+                            id, name, input, ..
+                        } => {
                             let args = serde_json::to_string(input).unwrap_or_else(|_| "{}".into());
                             tool_calls.push(json!({
                                 "id": id,
@@ -374,7 +376,9 @@ fn encode_anthropic_chat(config: &HttpConfig, req: &ChatRequest) -> Result<Value
                             }
                             Some(p)
                         }
-                        ContentBlock::ToolUse { id, name, input } => Some(json!({
+                        ContentBlock::ToolUse {
+                            id, name, input, ..
+                        } => Some(json!({
                             "type": "tool_use",
                             "id": id,
                             "name": name,
@@ -514,14 +518,10 @@ fn encode_anthropic_user_block(block: &ContentBlock) -> Option<Value> {
 }
 
 fn encode_gemini_chat(req: &ChatRequest) -> Result<Value> {
-    let mut id_to_name = std::collections::BTreeMap::new();
-    for msg in &req.messages {
-        for block in &msg.content {
-            if let ContentBlock::ToolUse { id, name, .. } = block {
-                id_to_name.insert(id.as_str(), name.as_str());
-            }
-        }
-    }
+    // Scope tool-call ID -> name resolution to the immediately preceding assistant
+    // turn so repeated fallback IDs (e.g. `gemini_call_1` across multiple turns)
+    // never overwrite earlier turns' function names.
+    let mut last_assistant_tools = std::collections::BTreeMap::new();
     let mut contents = Vec::new();
     let mut idx = 0;
     while idx < req.messages.len() {
@@ -539,7 +539,10 @@ fn encode_gemini_chat(req: &ChatRequest) -> Result<Value> {
                         return Err("file_ref in tool message unsupported for provider".into());
                     }
                     let call_id = tool_msg.tool_call_id.as_deref().unwrap_or("");
-                    let name = id_to_name.get(call_id).copied().unwrap_or(call_id);
+                    let name = last_assistant_tools
+                        .get(call_id)
+                        .copied()
+                        .unwrap_or(call_id);
                     let text: String = tool_msg
                         .content
                         .iter()
@@ -578,6 +581,7 @@ fn encode_gemini_chat(req: &ChatRequest) -> Result<Value> {
                 idx += 1;
             }
             Role::Assistant => {
+                last_assistant_tools.clear();
                 let parts: Vec<Value> = msg
                     .content
                     .iter()
@@ -593,9 +597,21 @@ fn encode_gemini_chat(req: &ChatRequest) -> Result<Value> {
                             }
                             Some(p)
                         }
-                        ContentBlock::ToolUse { id, name, input } => Some(json!({
-                            "functionCall": {"id": id, "name": name, "args": input}
-                        })),
+                        ContentBlock::ToolUse {
+                            id,
+                            name,
+                            input,
+                            thought_signature,
+                        } => {
+                            last_assistant_tools.insert(id.as_str(), name.as_str());
+                            let mut p = json!({
+                                "functionCall": {"id": id, "name": name, "args": input}
+                            });
+                            if let Some(sig) = thought_signature {
+                                p["thoughtSignature"] = json!(sig);
+                            }
+                            Some(p)
+                        }
                         _ => None,
                     })
                     .collect();

@@ -741,3 +741,206 @@ fn security_regressions_overflow_bad_usage_and_anthropic_thinking_temp() {
     assert_eq!(done3.reply["status"], "failed");
     assert_eq!(done3.reply["error"]["code"], "invalid_argument");
 }
+
+#[test]
+fn gemini_signed_function_call_and_multiturn_fallback_ids_roundtrip() {
+    // Turn 1: Gemini omits functionCall.id (synthesizes `gemini_call_1`) AND attaches
+    // `thoughtSignature` directly to the functionCall part.
+    let turn1_reply = json!({
+        "candidates": [{
+            "finishReason": "STOP",
+            "content": {
+                "role": "model",
+                "parts": [{
+                    "functionCall": {"name": "get_weather", "args": {"city": "NYC"}},
+                    "thoughtSignature": "sig-fc-turn1"
+                }]
+            }
+        }],
+        "usageMetadata": {"promptTokenCount": 20, "candidatesTokenCount": 8}
+    });
+    let (ep1, _rx1) = serve_once(turn1_reply);
+    let mut p1 = HttpProvider::new(
+        chat_config(Api::Gemini, ep1, ChatPricing::default()),
+        |_: &str| Ok(SECRET.into()),
+    )
+    .unwrap();
+    let call1 = Call {
+        coglet: COGLET.into(),
+        request: chat_request(
+            30,
+            json!({"messages": [{"role": "user", "content": "weather then mail"}]}),
+        ),
+        provider: "gemini".into(),
+        ceiling: p1.required_ceiling(),
+    };
+    let done1 = p1.complete(&call1).unwrap();
+    let turn1_content = done1.reply["output"]["content"].clone();
+    // Signature MUST stay attached directly to the tool_use block, NOT a separate empty thinking block.
+    assert_eq!(turn1_content.as_array().unwrap().len(), 1);
+    assert_eq!(turn1_content[0]["type"], "tool_use");
+    assert_eq!(turn1_content[0]["id"], "gemini_call_1");
+    assert_eq!(turn1_content[0]["thought_signature"], "sig-fc-turn1");
+
+    // Turn 2: Gemini returns a DIFFERENT function (`send_mail`) also omitting id -> `gemini_call_1`.
+    let turn2_reply = json!({
+        "candidates": [{
+            "finishReason": "STOP",
+            "content": {
+                "role": "model",
+                "parts": [{
+                    "functionCall": {"name": "send_mail", "args": {"to": "alice"}},
+                    "thoughtSignature": "sig-fc-turn2"
+                }]
+            }
+        }],
+        "usageMetadata": {"promptTokenCount": 40, "candidatesTokenCount": 8}
+    });
+    let (ep2, rx2) = serve_once(turn2_reply);
+    let mut p2 = HttpProvider::new(
+        chat_config(Api::Gemini, ep2, ChatPricing::default()),
+        |_: &str| Ok(SECRET.into()),
+    )
+    .unwrap();
+    let call2 = Call {
+        coglet: COGLET.into(),
+        request: chat_request(
+            31,
+            json!({
+                "messages": [
+                    {"role": "user", "content": "weather then mail"},
+                    {"role": "assistant", "content": turn1_content},
+                    {"role": "tool", "tool_call_id": "gemini_call_1", "content": "Sunny"}
+                ]
+            }),
+        ),
+        provider: "gemini".into(),
+        ceiling: p2.required_ceiling(),
+    };
+    let done2 = p2.complete(&call2).unwrap();
+    let (_h2, sent2) = rx2.recv_timeout(Duration::from_secs(5)).unwrap();
+    // Verify turn 1 functionCall part preserved `thoughtSignature` on the exact same part.
+    assert_eq!(
+        sent2["contents"][1]["parts"][0]["functionCall"]["name"],
+        "get_weather"
+    );
+    assert_eq!(
+        sent2["contents"][1]["parts"][0]["thoughtSignature"],
+        "sig-fc-turn1"
+    );
+    assert_eq!(
+        sent2["contents"][2]["parts"][0]["functionResponse"]["name"],
+        "get_weather"
+    );
+    let turn2_content = done2.reply["output"]["content"].clone();
+    assert_eq!(turn2_content[0]["id"], "gemini_call_1");
+    assert_eq!(turn2_content[0]["thought_signature"], "sig-fc-turn2");
+
+    // Turn 3: Re-encode BOTH turns in one history; turn 1's `gemini_call_1` MUST stay
+    // attributed to `get_weather` while turn 2's `gemini_call_1` maps to `send_mail`.
+    let turn3_reply = json!({
+        "candidates": [{
+            "finishReason": "STOP",
+            "content": {"role": "model", "parts": [{"text": "All done."}]}
+        }],
+        "usageMetadata": {"promptTokenCount": 60, "candidatesTokenCount": 4}
+    });
+    let (ep3, rx3) = serve_once(turn3_reply);
+    let mut p3 = HttpProvider::new(
+        chat_config(Api::Gemini, ep3, ChatPricing::default()),
+        |_: &str| Ok(SECRET.into()),
+    )
+    .unwrap();
+    let call3 = Call {
+        coglet: COGLET.into(),
+        request: chat_request(
+            32,
+            json!({
+                "messages": [
+                    {"role": "user", "content": "weather then mail"},
+                    {"role": "assistant", "content": turn1_content},
+                    {"role": "tool", "tool_call_id": "gemini_call_1", "content": "Sunny"},
+                    {"role": "assistant", "content": turn2_content},
+                    {"role": "tool", "tool_call_id": "gemini_call_1", "content": "Sent"}
+                ]
+            }),
+        ),
+        provider: "gemini".into(),
+        ceiling: p3.required_ceiling(),
+    };
+    let done3 = p3.complete(&call3).unwrap();
+    assert_eq!(done3.reply["output"]["text"], "All done.");
+    let (_h3, sent3) = rx3.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert_eq!(
+        sent3["contents"][1]["parts"][0]["thoughtSignature"],
+        "sig-fc-turn1"
+    );
+    assert_eq!(
+        sent3["contents"][2]["parts"][0]["functionResponse"]["name"],
+        "get_weather"
+    );
+    assert_eq!(
+        sent3["contents"][3]["parts"][0]["thoughtSignature"],
+        "sig-fc-turn2"
+    );
+    assert_eq!(
+        sent3["contents"][4]["parts"][0]["functionResponse"]["name"],
+        "send_mail"
+    );
+}
+
+#[test]
+fn all_providers_refuse_nonzero_cache_usage_when_cache_pricing_unconfigured() {
+    let cases = [
+        (
+            Api::OpenAi,
+            json!({
+                "choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": "ok"}}],
+                "usage": {"prompt_tokens": 20, "completion_tokens": 5, "prompt_tokens_details": {"cached_tokens": 10}}
+            }),
+        ),
+        (
+            Api::OpenRouter,
+            json!({
+                "choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": "ok"}}],
+                "usage": {"prompt_tokens": 20, "completion_tokens": 5, "prompt_tokens_details": {"cached_tokens": 10}}
+            }),
+        ),
+        (
+            Api::Anthropic,
+            json!({
+                "content": [{"type": "text", "text": "ok"}],
+                "stop_reason": "end_turn",
+                "usage": {"input_tokens": 10, "cache_read_input_tokens": 5, "output_tokens": 2}
+            }),
+        ),
+        (
+            Api::Gemini,
+            json!({
+                "candidates": [{"finishReason": "STOP", "content": {"role": "model", "parts": [{"text": "ok"}]}}],
+                "usageMetadata": {"promptTokenCount": 20, "candidatesTokenCount": 5, "cachedContentTokenCount": 10}
+            }),
+        ),
+    ];
+    for (idx, (api, reply)) in cases.into_iter().enumerate() {
+        let (endpoint, _rx) = serve_once(reply);
+        let mut provider = HttpProvider::new(
+            chat_config(api, endpoint, ChatPricing::default()),
+            |_: &str| Ok(SECRET.into()),
+        )
+        .unwrap();
+        let call = Call {
+            coglet: COGLET.into(),
+            request: chat_request(
+                40 + idx as u8,
+                json!({"messages": [{"role": "user", "content": "hi"}]}),
+            ),
+            provider: api.as_str().into(),
+            ceiling: provider.required_ceiling(),
+        };
+        assert!(
+            provider.complete(&call).is_err(),
+            "{api:?} should refuse unpriced cache usage"
+        );
+    }
+}
