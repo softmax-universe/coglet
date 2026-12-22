@@ -43,7 +43,13 @@ fn handler(root: &Path) -> DeviceHandler {
         .join(coglet_runtime::digest(owner.as_bytes()))
         .join("state.wal");
     std::fs::create_dir_all(wal.parent().unwrap()).unwrap();
-    let mut service = RuntimeService::open(&wal, &setup, 128).unwrap();
+    // The catalog pin must be in the first WAL frame; it is never adopted later.
+    let catalog = coglet_runtime::TrustedExtensionCatalog::from_pinned_bytes(
+        CATALOG.as_bytes(),
+        CATALOG_SHA256.trim(),
+    )
+    .unwrap();
+    let mut service = RuntimeService::open_with_catalog(&wal, &setup, 128, catalog).unwrap();
     let files: BTreeMap<String, String> = setup["initial_files"]
         .as_object()
         .unwrap()
