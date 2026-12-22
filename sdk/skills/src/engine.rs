@@ -134,6 +134,18 @@ impl SkillsEngine {
         store: &mut S,
         req: &SearchRequest,
     ) -> Result<(Vec<SearchHit>, QueryTelemetryDelta), EngineError> {
+        self.search_in(store, req, false)
+            .map(|(hits, _, delta)| (hits, delta))
+    }
+
+    /// [`Self::search`], optionally over `local/` entries only. Also returns the match count
+    /// before the limit was applied.
+    fn search_in<S: ReadOnlySkillStore + ?Sized>(
+        &self,
+        store: &mut S,
+        req: &SearchRequest,
+        local_only: bool,
+    ) -> Result<(Vec<SearchHit>, u64, QueryTelemetryDelta), EngineError> {
         let limit = if req.limit == 0 {
             8
         } else {
