@@ -337,7 +337,7 @@ impl SkillsEngine {
                 .into_iter()
                 .take(MAX_HELP_CHILDREN)
                 .map(|(path, (description, below))| ChildHelp {
-                    node: format!("/{path}"),
+                    node: format!("{namespace}/{path}"),
                     description: description.unwrap_or_else(|| format!("{below} skills")),
                 })
                 .collect(),
