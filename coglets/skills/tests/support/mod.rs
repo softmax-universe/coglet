@@ -160,7 +160,8 @@ pub fn initial_files() -> Files {
 
 pub fn factory_put() -> SkillsIn {
     let blobs = tempfile::tempdir().unwrap();
-    let proposal = json!({"format":"memory.skills.recipe.v1","skill_name":"git pr","steps":["open"]});
+    let proposal =
+        json!({"format":"memory.skills.recipe.v1","skill_name":"git pr","steps":["open"]});
     prepare_factory_admit(
         "proposal-1",
         &proposal,
@@ -206,8 +207,7 @@ pub enum Frame {
 }
 
 pub fn frames() -> Vec<Frame> {
-    let commands =
-        |c: &[SkillsIn]| Frame::Commands(c.iter().map(envelope).collect::<Vec<_>>());
+    let commands = |c: &[SkillsIn]| Frame::Commands(c.iter().map(envelope).collect::<Vec<_>>());
     let notify = SkillsIn::NotifyCorpusUpdated {
         rev: "r2".into(),
         source_changed: true,
@@ -222,7 +222,12 @@ pub fn frames() -> Vec<Frame> {
             read("web/keep"),
         ]),
         // 1: admission and the read path.
-        commands(&[factory_put(), SkillsIn::Summary, search("pr"), read("git/pr")]),
+        commands(&[
+            factory_put(),
+            SkillsIn::Summary,
+            search("pr"),
+            read("git/pr"),
+        ]),
         // 2: maintenance.
         Frame::Timer,
         // 3, 4: health transitions.
@@ -286,7 +291,9 @@ pub fn drive(mut step: impl FnMut(Files, &[Value], u64, u64) -> Outcome1) -> Vec
             Frame::Timer => {
                 let (id, at) = armed.take().expect("an armed timer");
                 time = at;
-                vec![json!({"source":SOURCE,"seq":100 + n,"logical_time":at,"kind":"runtime.timer","payload":{"id":id,"at":at},"correlation_id":id})]
+                vec![
+                    json!({"source":SOURCE,"seq":100 + n,"logical_time":at,"kind":"runtime.timer","payload":{"id":id,"at":at},"correlation_id":id}),
+                ]
             }
         };
         let before = files.clone();

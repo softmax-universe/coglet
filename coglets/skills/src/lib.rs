@@ -7,7 +7,9 @@
 
 mod store;
 
-use coglet_actors::{Alarm, Event as ActorEvent, EventPayload, parse_json_rejecting_duplicate_keys};
+use coglet_actors::{
+    Alarm, Event as ActorEvent, EventPayload, parse_json_rejecting_duplicate_keys,
+};
 use coglet_guest_rust::{Context, Event, Host, HostError};
 use coglet_skills::{SkillsCoglet, SkillsConfig, SkillsIn, SkillsOut, StepMeta};
 use serde::{Deserialize, Serialize};
@@ -102,13 +104,19 @@ fn read_command<H: Host>(
     let line = &bytes[..end];
     let wire: coglet_types::Value = serde_json::from_slice(line).map_err(invalid)?;
     coglet_types::validate("abi::inbox-message", &wire).map_err(invalid)?;
-    let mut row =
-        parse_json_rejecting_duplicate_keys(std::str::from_utf8(line).map_err(invalid)?)
-            .map_err(invalid)?;
+    let mut row = parse_json_rejecting_duplicate_keys(std::str::from_utf8(line).map_err(invalid)?)
+        .map_err(invalid)?;
     let enclosed: Event = serde_json::from_value(row["event"].clone()).map_err(invalid)?;
-    let id = row["id"].as_str().ok_or(HostError::InvalidArgument)?.to_owned();
+    let id = row["id"]
+        .as_str()
+        .ok_or(HostError::InvalidArgument)?
+        .to_owned();
     if row["index"].as_u64() != Some(cursor.next_index)
-        || Some(id.as_str()) != wake.payload.get("id").and_then(coglet_types::Value::as_text)
+        || Some(id.as_str())
+            != wake
+                .payload
+                .get("id")
+                .and_then(coglet_types::Value::as_text)
         || row["sender"].as_str() != Some(enclosed.source.as_str())
         || enclosed.correlation_id != wake.correlation_id
         || enclosed.kind != COMMAND_KIND
@@ -150,7 +158,10 @@ fn apply<H: Host>(
         .handle_with_store(&events, &mut WasiFsStore::new(ctx), meta)
         .map_err(|e| HostError::FileSystem(e.message))?;
     for timer in &fx.timers {
-        ctx.timer(&timer.timer_id, timer.deliver_at_ms.saturating_mul(US_PER_MS))?;
+        ctx.timer(
+            &timer.timer_id,
+            timer.deliver_at_ms.saturating_mul(US_PER_MS),
+        )?;
     }
     fx.outputs
         .retain(|out| !matches!(out, SkillsOut::TreeDelta { .. }));

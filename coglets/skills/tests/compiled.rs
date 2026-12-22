@@ -43,8 +43,7 @@ fn replay<E: Engine>(engine: E, code: &[u8]) -> Vec<Recorded> {
     drive(|files, events, step, time| {
         let mut host = wasi::Overlay::new(files.clone(), false);
         let input = StepInput {
-            events: coglet_types::encode("hub::hub-event-batch", &profile(&json!(events)))
-                .unwrap(),
+            events: coglet_types::encode("hub::hub-event-batch", &profile(&json!(events))).unwrap(),
             step,
             logical_time: time,
             seed: SEED,

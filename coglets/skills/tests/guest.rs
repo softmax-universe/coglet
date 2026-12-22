@@ -62,7 +62,10 @@ fn scenario_covers_sync_admission_health_override_timer_and_rollback() {
     assert!(output(&quarantined[3], "Rejected")["reason"].is_string());
 
     let local = steps[5].replies();
-    assert_eq!(output(&local[1], "Read")["record"]["path"], "local/web/keep");
+    assert_eq!(
+        output(&local[1], "Read")["record"]["path"],
+        "local/web/keep"
+    );
     assert_eq!(output(&local[3], "Read")["record"]["path"], "web/keep");
 
     // Only the host's inbox append differs after the refused batch.
