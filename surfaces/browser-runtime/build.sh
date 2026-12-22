@@ -14,7 +14,7 @@ cargo build --locked --release --lib --target wasm32-wasip1 --manifest-path core
 cp "$CARGO_TARGET_DIR/wasm32-wasip1/release/coglet_browser_core.wasm" build/core.wasm
 
 cargo build --locked --release --target wasm32-unknown-unknown --manifest-path net/Cargo.toml
-"$bindgen" --target web --no-typescript --out-dir build/net \
+"$bindgen" --target web --no-typescript --remove-name-section --out-dir build/net \
   "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/coglet_browser_net.wasm"
 
 cargo build --locked --manifest-path dev/router/Cargo.toml

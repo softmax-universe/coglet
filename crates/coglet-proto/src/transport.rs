@@ -3,6 +3,7 @@
 //! never turns transport identity or negotiation into a grant.
 pub use crate::browser_poll_wire::BrowserPollKey;
 use crate::scheduler::{Classification, PeerScheduler};
+use crate::time::{Instant, timeout, timeout_at};
 use crate::wire::{read_frame, write_frame};
 use iroh::{EndpointId, endpoint::Connection};
 use serde_json::{Value, json};
@@ -15,7 +16,6 @@ use std::{
     },
     time::Duration,
 };
-use crate::time::{Instant, timeout, timeout_at};
 
 pub const ALPN: &[u8] = b"coglet/hub/0";
 

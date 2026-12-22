@@ -66,7 +66,10 @@ impl PeerScheduler {
             let state = value.lock().unwrap();
             [&state.health, &state.enroll, &state.control]
                 .iter()
-                .any(|rate| rate.start.is_some_and(|t| t.elapsed() < Duration::from_secs(60)))
+                .any(|rate| {
+                    rate.start
+                        .is_some_and(|t| t.elapsed() < Duration::from_secs(60))
+                })
         });
         if let Some(state) = registry.get(&(local, peer)) {
             return Ok(Self(state.clone()));

@@ -293,6 +293,7 @@ fn hold_wamr<'scope, 'env>(
     std::sync::mpsc::Sender<()>,
     std::thread::ScopedJoinHandle<'scope, coglet_engine::StepOutcome>,
 ) {
+    use coglet_engine::{GuestMemory, Host, StepBudget};
     use std::sync::mpsc;
 
     struct BlockingImport {
