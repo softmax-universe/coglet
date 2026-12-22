@@ -326,10 +326,10 @@ impl CaosTreeStore {
             return Ok(false);
         }
         for c in &delta.upserted {
-            check_rel(&c.path)?;
+            resolve(&self.root, &c.path)?;
         }
         for p in &delta.removed {
-            check_rel(p)?;
+            resolve(&self.root, p)?;
         }
         for c in &delta.upserted {
             self.put(&c.path, &c.bytes)?;
