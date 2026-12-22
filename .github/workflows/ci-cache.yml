@@ -12,8 +12,10 @@ on:
       - '**/Cargo.lock'
       - 'rust-toolchain.toml'
   schedule:
-    # GitHub evicts unused or old caches; refresh them daily.
-    - cron: '41 4 * * *'
+    # A new runner image changes rust-cache's key, and GitHub evicts old caches.
+    # Without a cache the rust check can miss its budget, so reseed often.
+    # An unchanged cache makes these runs short. Dispatch this to reseed now.
+    - cron: '41 */3 * * *'
   workflow_dispatch:
 permissions:
   contents: read
