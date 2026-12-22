@@ -2,26 +2,17 @@ use super::EntryError;
 use coglet_engine::{Error, GuestMemory, Host, Limits, Result, StepBudget, StepInput, StepOutcome};
 use std::cell::{Cell, RefCell};
 #[cfg(all(test, feature = "interpreter"))]
-#[path = "owner_tests.rs"]
-mod owner_tests;
+#[path = "lease_tests.rs"]
+mod lease_tests;
 use std::{
     ffi::{CStr, CString, c_char, c_void},
-    sync::{
-        Arc, Condvar, Mutex, MutexGuard, Weak,
-        atomic::{AtomicU64, Ordering},
-    },
+    sync::{Arc, Condvar, Mutex},
     time::Instant,
 };
 unsafe extern "C" {
-    fn ce_create(
-        lease_id: u64,
-        bytes: *const u8,
-        len: u32,
-        pool: u32,
-        stack: u32,
-        pages: u32,
-        import_policy: i32,
-    ) -> *mut c_void;
+    fn ce_load(bytes: *const u8, len: u32, runtime_bytes: u32) -> *mut c_void;
+    fn ce_unload(module: *mut c_void);
+    fn ce_create(module: *mut c_void, stack: u32, pages: u32, import_policy: i32) -> *mut c_void;
     fn ce_call(ctx: *mut c_void, name: *const c_char, argc: u32, argv: *mut u32) -> i32;
     fn ce_has(ctx: *mut c_void, name: *const c_char) -> i32;
     fn ce_set_budget(ctx: *mut c_void, budget: i32);
@@ -30,7 +21,6 @@ unsafe extern "C" {
     fn ce_copy_exception(ctx: *mut c_void, output: *mut c_char, capacity: u32) -> i32;
     fn ce_write(ctx: *mut c_void, ptr: u32, bytes: *const u8, len: u32) -> i32;
     fn ce_destroy(ctx: *mut c_void);
-    fn ce_release_owner(lease_id: u64);
     fn ce_read(ctx: *mut c_void, ptr: u32, bytes: *mut u8, len: u32) -> i32;
     fn ce_valid(ctx: *mut c_void, ptr: u32, len: u32) -> i32;
     fn ce_memory_size(ctx: *mut c_void) -> u64;
@@ -184,112 +174,64 @@ unsafe extern "C" fn ce_host_call(
         }
     }
 }
-// WAMR runtime init/allocator/native registry are process-global. Serialize the
-// entire native lifetime; no pointer escapes. Waiting NEVER renews the deadline.
-static RUNTIME: Mutex<Option<OwnerLease>> = Mutex::new(None);
-static NEXT_LEASE: AtomicU64 = AtomicU64::new(1);
 thread_local! { static IN_RUNTIME: Cell<bool> = const { Cell::new(false) }; }
-pub(super) struct ModuleLease {
-    id: u64,
-}
-impl ModuleLease {
-    pub(super) fn new() -> Result<Arc<Self>> {
-        let mut id = NEXT_LEASE.load(Ordering::Relaxed);
-        loop {
-            let next = id.checked_add(1).ok_or(Error::UnqualifiedModule)?;
-            match NEXT_LEASE.compare_exchange_weak(id, next, Ordering::Relaxed, Ordering::Relaxed) {
-                Ok(_) => break,
-                Err(current) => id = current,
-            }
-        }
-        Ok(Arc::new(Self { id }))
-    }
-}
-impl Drop for ModuleLease {
-    fn drop(&mut self) {
-        try_reclaim();
-    }
-}
-struct OwnerLease {
-    id: u64,
-    lease: Weak<ModuleLease>,
-}
-fn reclaim(owner: &mut Option<OwnerLease>) {
-    // Never upgrade: dropping a temporary strong lease here could recurse into
-    // reclamation. The mutex prevents replacing or using this native owner.
-    if owner.as_ref().is_some_and(|o| o.lease.strong_count() == 0) {
-        let stale = owner.take().expect("stale owner");
-        unsafe { ce_release_owner(stale.id) };
-    }
-}
-fn try_reclaim() {
-    loop {
-        let lock = match RUNTIME.try_lock() {
-            Ok(lock) => lock,
-            Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
-            Err(std::sync::TryLockError::WouldBlock) => return,
-        };
-        // Even a nonblocking cleanup attempt can race ANOTHER lease's final
-        // drop. It must use the same unlock protocol as an execution guard.
-        if !unlock_and_check(lock, false) {
-            return;
-        }
-    }
-}
-fn unlock_and_check(mut lock: MutexGuard<'static, Option<OwnerLease>>, test_hooks: bool) -> bool {
-    #[cfg(not(all(test, feature = "interpreter")))]
-    let _ = test_hooks;
-    #[cfg(all(test, feature = "interpreter"))]
-    owner_tests::exit_hook(if test_hooks { 0 } else { 3 });
-    reclaim(&mut lock);
-    // A weak snapshot is safe outside the lock; never retain a strong lease.
-    let pending = lock.as_ref().map(|o| o.lease.clone());
-    #[cfg(all(test, feature = "interpreter"))]
-    owner_tests::exit_hook(if test_hooks { 1 } else { 4 });
-    drop(lock);
-    #[cfg(all(test, feature = "interpreter"))]
-    owner_tests::exit_hook(if test_hooks { 2 } else { 5 });
-    // Checking BEFORE unlock would leave a hole. After this check a final drop
-    // can acquire the idle lock, or a new holder repeats this exact protocol.
-    pending.is_some_and(|lease| lease.strong_count() == 0)
-}
-struct RuntimeGuard {
-    lock: Option<MutexGuard<'static, Option<OwnerLease>>>,
-}
-impl RuntimeGuard {
-    fn enter() -> Result<Self> {
+/// Refuses native execution nested inside a host callback on the same thread.
+struct Entered;
+impl Entered {
+    fn new() -> Result<Self> {
         if IN_RUNTIME.with(|active| active.replace(true)) {
             return Err(Error::Trap(
                 "nested native execution is not supported".into(),
             ));
         }
-        let (lock, poisoned) = match RUNTIME.lock() {
-            Ok(lock) => (lock, false),
-            Err(e) => (e.into_inner(), true),
-        };
-        let mut guard = Self { lock: Some(lock) };
-        reclaim(guard.lock.as_mut().expect("runtime lock"));
-        if poisoned {
-            return Err(Error::UnqualifiedModule);
-        }
-        Ok(guard)
-    }
-    fn set_owner(&mut self, lease: &Arc<ModuleLease>) {
-        **self.lock.as_mut().expect("runtime lock") = Some(OwnerLease {
-            id: lease.id,
-            lease: Arc::downgrade(lease),
-        });
+        Ok(Self)
     }
 }
-impl Drop for RuntimeGuard {
+impl Drop for Entered {
     fn drop(&mut self) {
-        // Close the final-drop race between the locked cleanup and unlock.
-        // If another guard wins this attempt, its exit performs the same sweep.
-        // Otherwise a later final drop can acquire the now-idle mutex itself.
-        if unlock_and_check(self.lock.take().expect("runtime lock"), true) {
-            try_reclaim();
-        }
         IN_RUNTIME.with(|active| active.set(false));
+    }
+}
+/// One module inside WAMR, with its own bounded allocator pool.
+struct Loaded {
+    module: *mut c_void,
+    runtime_bytes: u32,
+}
+// Not tied to a thread. `ModuleLease` allows one user at a time.
+unsafe impl Send for Loaded {}
+impl Loaded {
+    fn new(bytes: &[u8], runtime_bytes: u32) -> Result<Self> {
+        let len = u32::try_from(bytes.len()).map_err(|_| Error::MemoryExhausted)?;
+        let module = unsafe { ce_load(bytes.as_ptr(), len, runtime_bytes) };
+        if module.is_null() {
+            return Err(Error::MemoryExhausted);
+        }
+        Ok(Self {
+            module,
+            runtime_bytes,
+        })
+    }
+}
+impl Drop for Loaded {
+    fn drop(&mut self) {
+        unsafe { ce_unload(self.module) }
+    }
+}
+/// Admitted bytes and their native module, which is loaded by the first step and
+/// kept until the last `Module` or instance is dropped. Every lease is independent:
+/// steps of different leases run in parallel, steps of one lease take turns.
+/// Waiting for a turn NEVER renews the deadline.
+pub(super) struct ModuleLease {
+    /// Private immutable admitted bytes; never exposed or mutated.
+    pub(super) bytes: Box<[u8]>,
+    native: Mutex<Option<Loaded>>,
+}
+impl ModuleLease {
+    pub(super) fn new(bytes: &[u8]) -> Arc<Self> {
+        Arc::new(Self {
+            bytes: bytes.into(),
+            native: Mutex::new(None),
+        })
     }
 }
 struct Native {
@@ -381,8 +323,7 @@ impl Native {
     }
 }
 pub(super) fn execute<E>(
-    lease: &Arc<ModuleLease>,
-    bytes: &[u8],
+    lease: &ModuleLease,
     limits: Limits,
     input: StepInput,
     host: &mut dyn Host,
@@ -395,25 +336,37 @@ pub(super) fn execute<E>(
     {
         return Err(EntryError::Setup(Error::InvalidArgument));
     }
-    let mut guard = RuntimeGuard::enter().map_err(EntryError::Setup)?;
+    let _entered = Entered::new().map_err(EntryError::Setup)?;
+    // A panic outside the caught host callback leaves native state unknown.
+    let mut slot = lease
+        .native
+        .lock()
+        .map_err(|_| EntryError::Setup(Error::UnqualifiedModule))?;
     if Instant::now() >= limits.deadline {
         return Err(EntryError::Setup(Error::DeadlineExceeded));
     }
+    if slot
+        .as_ref()
+        .is_none_or(|m| m.runtime_bytes != limits.runtime_bytes)
+    {
+        // Unload BEFORE loading the replacement: one lease never holds two pools.
+        *slot = None;
+        *slot = Some(Loaded::new(&lease.bytes, limits.runtime_bytes).map_err(EntryError::Setup)?);
+    }
+    let module = slot.as_ref().expect("loaded above").module;
     let ctx = unsafe {
         ce_create(
-            lease.id,
-            bytes.as_ptr(),
-            bytes.len() as u32,
-            limits.runtime_bytes,
+            module,
             limits.stack_bytes,
             limits.memory_pages,
             import_policy,
         )
     };
     if ctx.is_null() {
+        *slot = None;
         return Err(EntryError::Setup(Error::MemoryExhausted));
     }
-    guard.set_owner(lease);
+    // Declared AFTER `slot`: the instance is destroyed before its module's turn ends.
     let mut native = Native { ctx };
     unsafe { ce_set_budget(ctx, limits.compute as i32) };
     let budget = StepBudget::new(limits.compute, limits.host_bytes, limits.deadline)

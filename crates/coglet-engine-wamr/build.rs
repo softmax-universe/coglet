@@ -53,6 +53,19 @@ fn main() {
             .unwrap();
     runtime_source.replace_range(begin..end, "static bool\nexecute_post_instantiate_functions(WASMModuleInstance *module_inst, bool is_sub_inst, WASMExecEnv *exec_env_main) {\n    (void)module_inst; (void)is_sub_inst; (void)exec_env_main;\n    return true;\n}\n\n");
     fs::write(&runtime, runtime_source).unwrap();
+    // Every loaded module has its own pool, supplied zeroed by calloc. Upstream
+    // writes all of it on creation and destruction, which would make each pool
+    // fully resident; without that, a module costs only the pages it uses.
+    let heap = source.join("core/shared/mem-alloc/ems/ems_kfc.c");
+    let mut heap_source = fs::read_to_string(&heap).unwrap();
+    for clear in [
+        "    memset(base_addr, 0, heap_max_size);\n",
+        "    memset(heap->base_addr, 0, heap->current_size);\n",
+    ] {
+        assert_eq!(heap_source.matches(clear).count(), 1, "pinned pool clear");
+        heap_source = heap_source.replace(clear, "");
+    }
+    fs::write(&heap, heap_source).unwrap();
     // Upstream marks EVERY Apple-arm64 mapping MAP_JIT, including the
     // interpreter's PROT_NONE/RW linear memory. Hardened hosts correctly refuse
     // that authority without allow-jit. Data is not executable: preserve the
