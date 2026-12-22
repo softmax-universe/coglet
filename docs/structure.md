@@ -10,7 +10,7 @@ docs CI runner is Ubuntu 24.04, whose system Python satisfies this requirement.
 
 | Source | Forbidden internal destinations |
 |---|---|
-| `sdk/guest-rust`, `sdk/fast-loop`, `sdk/memory` | `coglet-hub`, `coglet-llm` |
+| `sdk/guest-rust`, `sdk/fast-loop`, `sdk/memory`, `sdk/coglet-kinds` | `coglet-hub`, `coglet-llm` |
 | `coglet-engine*` | `coglet-hub`, `coglet-llm` |
 | `coglet-hub::gate` | `coglet-hub`, `coglet-llm` |
 | `coglet-types` | Every internal crate |
