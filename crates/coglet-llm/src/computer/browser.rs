@@ -464,10 +464,10 @@ fn advice(capability: &str, code: &Value) -> &'static str {
             "The person has not allowed this site in the extension. Tell them to do it on the Softmax extension's setup page in Chrome."
         }
         ("not_sent", _) => {
-            "Not done: too little of this turn is left. Say so. The person can ask again."
+            "Not done: the app stopped answering, or too little of this turn is left. Say so. The person can ask again."
         }
         ("deadline_exceeded", capability) if may_ask(capability) => {
-            "No answer came in time. This may still happen if the person allows it on the card, so say that you do not know the outcome."
+            "No answer came in time. If a card is still open, this may yet happen, so say that you do not know the outcome."
         }
         ("invalid_argument", "browser.add_bookmark") => {
             "The title must be 1 to 96 bytes of plain text, and the address http or https."
@@ -483,6 +483,9 @@ fn advice(capability: &str, code: &Value) -> &'static str {
         }
         ("partly_deleted", _) => {
             "Chrome kept at least one of these cookies. Any others were deleted."
+        }
+        ("deadline_exceeded", "browser.open" | "browser.keep" | "browser.close") => {
+            "No answer came in time, so this may or may not have happened."
         }
         (_, "browser.batch") => "Some steps may have run. Take a snapshot before you try again.",
         _ => "",
