@@ -146,9 +146,6 @@ pub enum SkillKind {
     Data,
 }
 
-impl SkillKind {
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SkillStatus {
     Active,
