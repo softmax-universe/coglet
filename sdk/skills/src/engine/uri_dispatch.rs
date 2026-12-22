@@ -464,7 +464,7 @@ impl SkillsEngine {
                         revision: r.revision,
                         stats,
                         health,
-                        commands: commands(r.kind == SkillKind::Script),
+                        commands: commands(r.kind == SkillKind::Script && !blocked),
                     };
                     (help, delta)
                 } else {
