@@ -116,6 +116,8 @@ class CiBudgetTests(unittest.TestCase):
                 self.assertNotIn("save-if", seed[name])
                 workspaces = r"workspaces: \|\n((?: {12}\S.*\n)+)"
                 self.assertEqual(re.findall(workspaces, check), re.findall(workspaces, seed[name]))
+                select = r"- name: Select the pinned toolchain\n(?: +if: .*\n)?( +run: \|\n(?: {10}.*\n)+)"
+                self.assertEqual(re.findall(select, check), re.findall(select, seed[name]))
                 # rust-cache hashes CARGO_* variables into the key.
                 profile = r"CARGO_PROFILE_\w+: '\w+'"
                 self.assertEqual(re.findall(profile, check), re.findall(profile, seed[name]))

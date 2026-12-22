@@ -48,6 +48,16 @@ jobs:
             ~/.rustup/toolchains
             ~/.rustup/update-hashes
           key: rust-toolchain-v1-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}
+      # Naming the toolchain keeps rustup from also installing clippy and the Wasm
+      # target when the cache is gone. rust-cache hashes this variable into its key,
+      # so rust.yml and ci-cache.yml need the same step.
+      - name: Select the pinned toolchain
+        if: steps.paths.outputs.run == 'true'
+        run: |
+          channel="$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)"
+          rustup run "$channel" cargo fmt --version ||
+            rustup toolchain install "$channel" --no-self-update --profile minimal --component rustfmt
+          echo "RUSTUP_TOOLCHAIN=$channel" >> "$GITHUB_ENV"
       # ci-cache.yml seeds this cache on main. Pull request and queue caches are
       # private to their own ref, so saving them here would only cost time.
       - uses: Swatinem/rust-cache@v2
