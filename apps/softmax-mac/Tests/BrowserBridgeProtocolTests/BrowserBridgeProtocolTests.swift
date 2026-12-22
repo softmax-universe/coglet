@@ -89,8 +89,8 @@ final class BrowserBridgeProtocolTests: XCTestCase {
         fresh.shutdown()
     }
 
-    /// Launching the app is enough to accept the extension: no switch, no link. Allowed sites
-    /// stay empty, and turning the browser off lasts across launches.
+    /// Launching the app is enough to accept the extension: no switch, no link, no site list.
+    /// Chrome still has to allow each site, and turning the browser off lasts across launches.
     @MainActor
     func testPairsAnInstalledBrowserByItselfUntilThePersonTurnsItOff() throws {
         let directory = try tempDirectory()
@@ -135,6 +135,7 @@ final class BrowserBridgeProtocolTests: XCTestCase {
         XCTAssertEqual(paired.setupState(.chrome), .waitingForExtension)
         XCTAssertTrue(FileManager.default.fileExists(atPath: run.socketURL.path))
         XCTAssertEqual(store.allowedOrigins, [])
+        XCTAssertTrue(store.snapshot().allSites)
         XCTAssertEqual(try manifestPath(), directory.appendingPathComponent("A/SoftmaxBrowserHost").path)
         paired.shutdown()
 
@@ -311,6 +312,7 @@ final class BrowserBridgeProtocolTests: XCTestCase {
         XCTAssertEqual(parsed["id"]?.stringValue, id)
         XCTAssertEqual(parsed["operation"]?.stringValue, "browser.tabs")
         XCTAssertEqual(parsed["context"]?["task_id"]?.stringValue, "t1")
+        XCTAssertNil(parsed["context"]?["all_sites"], "a missing field means the list applies")
         XCTAssertThrowsError(try BrowserEnvelope.encodeRequest(id: id, operation: "browser.eval", args: obj([:]), context: ctx))
 
         // The extension may answer, send frames/events/kill — never originate a request.
@@ -1176,6 +1178,74 @@ final class BrowserBridgeProtocolTests: XCTestCase {
                                          "https://shop.example/#x", "https://shop.example/b") }
         let kept = try await search()
         XCTAssertEqual(kept, Self.visits("https://shop.example/b"))
+    }
+
+    func testSiteRulesInBothModes() throws {
+        let name = "browser-sites-test-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = BrowserPolicyStore(defaults: defaults)
+        XCTAssertFalse(BrowserPolicySnapshot().admits("https://a.example"), "an empty rule allows nothing")
+        XCTAssertTrue(store.addAllowedOrigin(" shop.example "))
+        XCTAssertEqual(store.allowedOrigins, ["https://shop.example"])
+        XCTAssertTrue(store.addBlockedOrigin("bank.example"))
+        for text in ["", "a b.example", "file:///etc/passwd", "https://me:pw@a.example"] {
+            XCTAssertFalse(store.addBlockedOrigin(text), text)
+        }
+        let every = store.snapshot()
+        XCTAssertTrue(every.admits("https://a.example"))
+        store.onlyChosenSites = true
+        let chosen = store.snapshot()
+        XCTAssertNotEqual(every, chosen, "a pending approval must notice the switch")
+        XCTAssertThrowsError(try store.dispatch(ifCurrent: every) { XCTFail("sent under the old rule") })
+        XCTAssertFalse(chosen.admits("https://a.example"))
+        XCTAssertTrue(chosen.admits("https://shop.example"))
+        for site in ["https://bank.example", "http://bank.example", "https://www.bank.example", "https://bank.example:8443", "https://bank.example."] {
+            XCTAssertFalse(every.admits(site), site)
+        }
+        XCTAssertTrue(every.admits("https://notbank.example"))
+        store.removeBlockedOrigin("https://bank.example")
+        XCTAssertTrue(store.addAllowedOrigin("bank.example"))
+        XCTAssertTrue(store.snapshot().admits("https://bank.example"))
+        store.blockedOrigins = (0..<BrowserLimits.maxOriginsPerList).map { "https://s\($0).example" }
+        XCTAssertFalse(store.addBlockedOrigin("one-more.example"), "the extension would never hear about it")
+        XCTAssertTrue(store.addBlockedOrigin("s0.example"))
+    }
+
+    func testReadingCardCoversEverySiteAndAsksAgainOnlyWhenTheRuleWidens() async throws {
+        let policy = LockedBox(BrowserPolicySnapshot(allSites: true, blockedOrigins: ["https://bank.example"]))
+        let requests = LockedBox<[BrowserConsentRequest]>([])
+        let adapter = BrowserBridgeAdapter(policy: { policy.value },
+                                           consent: Consent(answer: true, delayNs: 0, onRequest: { r in requests.mutate { $0.append(r) } }),
+                                           requestTimeoutNs: 2_000_000_000)
+        let transport = Scripted(), box = AdapterBox()
+        transport.adapterBox = box
+        transport.reply = { request in
+            let history = request["operation"]?.stringValue == "browser.history"
+            return [replyData(request["id"]?.stringValue, history ? Self.visits("https://any.example/a", "https://www.bank.example/b") : obj([:]))]
+        }
+        let generation = await adapter.attach(transport)
+        await box.set(adapter, generation)
+        try await adapter.beginTask(cogletID: "c1", label: nil, taskID: "t1")
+        func search() async throws -> BrowserJSON {
+            try await adapter.perform("browser.history", args: obj([:]), cogletID: "c1", taskID: "t1")
+        }
+        let first = try await search()
+        XCTAssertEqual(first, Self.visits("https://any.example/a"))
+        XCTAssertEqual(requests.value.map(\.origin), ["every site you allowed in Chrome"])
+        XCTAssertEqual(requests.value.map(\.target), ["every site you allowed in Chrome, except https://bank.example"])
+        // Narrower rules stay inside what the card said.
+        policy.mutate { $0.blockedOrigins.append("https://more.example") }
+        _ = try await search()
+        policy.mutate { $0.allSites = false; $0.allowedOrigins = ["https://any.example"] }
+        _ = try await search()
+        XCTAssertEqual(requests.value.count, 1)
+        policy.mutate { $0.blockedOrigins = [] }
+        _ = try await search()
+        XCTAssertEqual(requests.value.count, 2, "a site was unblocked after the card")
+        policy.mutate { $0.allSites = true }
+        _ = try await search()
+        XCTAssertEqual(requests.value.count, 3, "every site is more than the second card said")
     }
 
     func testHistoryAnswerAfterTheRequestExpiredStillCoversTheTask() async throws {

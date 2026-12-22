@@ -37,6 +37,18 @@ public final class BrowserPolicyStore: BrowserPolicyAuthority, @unchecked Sendab
     /// False until a browser is paired or switched for the first time. Off is stored too, so
     /// automatic pairing never turns back on something the person turned off.
     public var hasBrowserChoice: Bool { lock.withLock { defaults.object(forKey: "browser.enabled") != nil } }
+    /// Off by default: Softmax may use every site the person allowed in Chrome, except the
+    /// blocked ones (ADR-0060). On, it may use only `allowedOrigins`.
+    public var onlyChosenSites: Bool {
+        get { lock.withLock { defaults.bool(forKey: "browser.onlyChosenSites") } }
+        set {
+            lock.withLock {
+                guard onlyChosenSites != newValue else { return }
+                revision &+= 1
+                defaults.set(newValue, forKey: "browser.onlyChosenSites")
+            }
+        }
+    }
     public var allowedOrigins: [String] { get { list("browser.allowed") } set { set(newValue, forKey: "browser.allowed") } }
     public var blockedOrigins: [String] { get { list("browser.blocked") } set { set(newValue, forKey: "browser.blocked") } }
     public var sensitiveOrigins: [String] { get { list("browser.sensitive") } set { set(newValue, forKey: "browser.sensitive") } }
@@ -44,7 +56,7 @@ public final class BrowserPolicyStore: BrowserPolicyAuthority, @unchecked Sendab
 
     public func snapshot() -> BrowserPolicySnapshot {
         lock.withLock {
-            BrowserPolicySnapshot(allowedOrigins: allowedOrigins, blockedOrigins: blockedOrigins,
+            BrowserPolicySnapshot(allSites: !onlyChosenSites, allowedOrigins: allowedOrigins, blockedOrigins: blockedOrigins,
                                   sensitiveOrigins: sensitiveOrigins, uploadRoots: uploadRoots, revision: revision)
         }
     }
@@ -62,11 +74,24 @@ public final class BrowserPolicyStore: BrowserPolicyAuthority, @unchecked Sendab
 
     @discardableResult
     public func addAllowedOrigin(_ text: String) -> Bool {
-        guard let origin = BrowserOrigin.canonicalOrigin(text.trimmingCharacters(in: .whitespacesAndNewlines)) else { return false }
+        guard let origin = BrowserOrigin.typed(text) else { return false }
         lock.withLock { if !allowedOrigins.contains(origin) { allowedOrigins.append(origin) } }
         return true
     }
     public func removeAllowedOrigin(_ origin: String) { lock.withLock { allowedOrigins.removeAll { $0 == origin } } }
+
+    /// Refuses a site past the wire limit, because the extension would never hear about it.
+    @discardableResult
+    public func addBlockedOrigin(_ text: String) -> Bool {
+        guard let origin = BrowserOrigin.typed(text) else { return false }
+        return lock.withLock {
+            if blockedOrigins.contains(origin) { return true }
+            guard blockedOrigins.count < BrowserLimits.maxOriginsPerList else { return false }
+            blockedOrigins.append(origin)
+            return true
+        }
+    }
+    public func removeBlockedOrigin(_ origin: String) { lock.withLock { blockedOrigins.removeAll { $0 == origin } } }
 }
 
 /// Writes/removes `com.softmax.browser.json` for ONE browser, while it is paired, listing

@@ -3,8 +3,8 @@ import CryptoKit
 import XCTest
 
 final class SoftmaxUITests: XCTestCase {
-    private func browserOriginRemovalID(_ origin: String) -> String {
-        "settings.connectedapps.origin.remove." + SHA256.hash(data: Data(origin.utf8))
+    private func browserOriginRemovalID(_ origin: String, list: String = "origin") -> String {
+        "settings.connectedapps.\(list).remove." + SHA256.hash(data: Data(origin.utf8))
             .map { String(format: "%02x", $0) }.joined()
     }
     // Local debug-test evidence, NOT a product wire model or an observation grant.
@@ -278,20 +278,23 @@ final class SoftmaxUITests: XCTestCase {
             // Native AppKit checkboxes expose their AX value as NSNumber.
             XCTAssertEqual((toggle.value as? NSNumber)?.intValue, 0, kind)
         }
-        let origin = settings.textFields["settings.connectedapps.origin"]
+        // Every site is allowed by default, so only the blocked list is offered.
+        XCTAssertFalse(settings.textFields["settings.connectedapps.origin"].exists)
+        let origin = settings.textFields["settings.connectedapps.blocked"]
         reveal(origin, in: settings.scrollViews.firstMatch)
-        origin.click(); origin.typeText("https://example.com")
-        let allowSite = settings.buttons["settings.connectedapps.origin.add"]
-        reveal(allowSite, in: settings.scrollViews.firstMatch)
-        allowSite.click()
+        origin.click(); origin.typeText("example.com")
+        let blockSite = settings.buttons["settings.connectedapps.blocked.add"]
+        reveal(blockSite, in: settings.scrollViews.firstMatch)
+        blockSite.click()
         XCTAssertTrue(settings.staticTexts["https://example.com"].waitForExistence(timeout: 3))
-        reveal(settings.buttons[browserOriginRemovalID("https://example.com")], in: settings.scrollViews.firstMatch)
-        settings.buttons[browserOriginRemovalID("https://example.com")].click()
+        let remove = settings.buttons[browserOriginRemovalID("https://example.com", list: "blocked")]
+        reveal(remove, in: settings.scrollViews.firstMatch)
+        remove.click()
         XCTAssertFalse(settings.staticTexts["https://example.com"].exists)
         // A fresh app instance gets a fresh policy fixture, not the person's defaults.
         reveal(origin, in: settings.scrollViews.firstMatch)
         origin.click(); origin.typeText("https://example.org")
-        settings.buttons["settings.connectedapps.origin.add"].click()
+        settings.buttons["settings.connectedapps.blocked.add"].click()
         XCTAssertTrue(settings.staticTexts["https://example.org"].exists)
         app.terminate(); app.launch()
         let nextWelcome = app.windows["Welcome to Softmax"]
@@ -496,7 +499,11 @@ final class SoftmaxUITests: XCTestCase {
             "settings.general", "settings.hotkey", "settings.privacy", "settings.connectedapps"])
         // Exercise actual SwiftUI row identity / registry remounts, not just a
         // single-row fixture: removing first must preserve the second control id.
+        let onlyChosen = settings.descendants(matching: .any)["settings.connectedapps.only_chosen"]
+        reveal(onlyChosen, in: settings.scrollViews.firstMatch)
+        onlyChosen.click()
         let origin = settings.textFields["settings.connectedapps.origin"]
+        XCTAssertTrue(origin.waitForExistence(timeout: 3))
         func addOrigin(_ value: String) {
             reveal(origin, in: settings.scrollViews.firstMatch)
             origin.click(); origin.typeText(value)

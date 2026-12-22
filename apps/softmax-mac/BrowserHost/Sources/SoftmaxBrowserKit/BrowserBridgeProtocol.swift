@@ -123,21 +123,42 @@ public enum BrowserOrigin {
 
     /// Normalizes a user-configured origin ("https://example.com" or a bare URL).
     public static func canonicalOrigin(_ string: String) -> String? { canonical(url: string) }
+
+    /// What a person types for a site: an address, or a host alone, which means https.
+    public static func typed(_ text: String) -> String? {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text.rangeOfCharacter(from: .whitespacesAndNewlines) == nil else { return nil }
+        return canonical(url: text.contains("://") ? text : "https://\(text)")
+    }
+
+    /// Blocking a site covers its subdomains, http and https, and every port.
+    /// `allowedURL` in the extension applies the same rule.
+    public static func blocking(_ site: String, covers origin: String) -> Bool {
+        guard let blocked = host(site), let host = host(origin) else { return false }
+        return host == blocked || host.hasSuffix(".\(blocked)")
+    }
+    private static func host(_ origin: String) -> String? {
+        guard let host = URLComponents(string: origin)?.host?.lowercased(), !host.isEmpty else { return nil }
+        return host.hasSuffix(".") ? String(host.dropLast()) : host
+    }
 }
 
 public struct BrowserTaskContext: Sendable, Equatable {
     public var taskID: String
     public var taskLabel: String?
+    /// Every site except the blocked ones. The extension treats a missing field as false.
+    public var allSites: Bool
     public var allowedOrigins: [String]
     public var blockedOrigins: [String]
     public var sensitiveOrigins: [String]
     /// Native-only mailbox identity; never a guest field or control grant.
     public var observationScope: String?
 
-    public init(taskID: String, taskLabel: String? = nil, allowedOrigins: [String] = [],
+    public init(taskID: String, taskLabel: String? = nil, allSites: Bool = false, allowedOrigins: [String] = [],
                 blockedOrigins: [String] = [], sensitiveOrigins: [String] = [], observationScope: String? = nil) {
         self.taskID = taskID
         self.taskLabel = taskLabel
+        self.allSites = allSites
         self.allowedOrigins = allowedOrigins
         self.blockedOrigins = blockedOrigins
         self.sensitiveOrigins = sensitiveOrigins
@@ -151,6 +172,7 @@ public struct BrowserTaskContext: Sendable, Equatable {
             "blocked_origins": .array(blockedOrigins.map { .string($0) }),
             "sensitive_origins": .array(sensitiveOrigins.map { .string($0) })
         ]
+        if allSites { fields["all_sites"] = .bool(true) }
         if let taskLabel { fields["task_label"] = .string(taskLabel) }
         if let observationScope { fields["observation_scope"] = .string(observationScope) }
         return .object(fields)
