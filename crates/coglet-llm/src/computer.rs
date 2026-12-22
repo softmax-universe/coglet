@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 pub mod browser;
 pub mod skills;
-pub const CAPABILITIES: [&str; 23] = [
+pub const CAPABILITIES: [&str; 25] = [
     "screen.active_window",
     "overlay.image",
     "overlay.card",
@@ -16,6 +16,8 @@ pub const CAPABILITIES: [&str; 23] = [
     "apps.launch",
     "screen_share.connect",
     "browser.open",
+    "browser.use_open_tab",
+    "browser.continue_tab",
     "browser.snapshot",
     "browser.extract",
     "browser.batch",
