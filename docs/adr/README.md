@@ -63,6 +63,7 @@ and the other ADR status decisions remain separate.
 | 0055 | [Built-in `llm.chat` gateway capability](0055-llm-chat-gateway.md) | Proposed; multi-turn history, tools, caching, thinking, and `/data/` media refs |
 | 0056 | [Pair the browser extension automatically](0056-automatic-browser-pairing.md) | Proposed; amends ADR-0049's opt-in for Native Messaging only |
 | 0057 | [Chrome tools for the paired router](0057-chrome-tools-for-the-paired-router.md) | Accepted; the paired local router asks, the Mac app's browser bridge enforces the site list and Stop |
+| 0058 | [Where Babybear conversation send and reply run](0058-babybear-conversation-placement.md) | Accepted for placement only (installed Work host); reply text open; not implemented |
 | 0059 | [Typed grounding-answer path from the user's surface to the App Coglet](0059-grounding-answer-path.md) | Proposed; decision request, nothing installed |
 
 0002 belongs to common conventions; the platform findings retain their evidence
