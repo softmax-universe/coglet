@@ -331,29 +331,39 @@ impl Telemetry {
 
     /// Keeps the buffer bounded: when over budget, drop the lowest-count miss/co-usage keys.
     fn trim_to_budget(&mut self) {
-        for _ in 0..10_000 {
-            let len = serde_json::to_vec(self).map_or(usize::MAX, |b| b.len());
+        let size = |t: &Self| serde_json::to_vec(t).map_or(usize::MAX, |b| b.len());
+        let mut len = size(self);
+        if len <= MAX_TELEMETRY_BYTES {
+            return;
+        }
+        // Sorted once: re-serializing per removed key would exhaust a step on a large batch.
+        let mut victims: Vec<(u64, u8, String)> = self
+            .query_misses
+            .iter()
+            .map(|(k, v)| (*v, 0u8, k.clone()))
+            .chain(self.co_usage.iter().map(|(k, v)| (*v, 1u8, k.clone())))
+            .collect();
+        victims.sort_unstable();
+        for (count, map, key) in victims {
             if len <= MAX_TELEMETRY_BYTES {
-                return;
-            }
-            let victim = self
-                .query_misses
-                .iter()
-                .map(|(k, v)| (*v, 0u8, k.clone()))
-                .chain(self.co_usage.iter().map(|(k, v)| (*v, 1u8, k.clone())))
-                .min();
-            match victim {
-                Some((_, 0, k)) => {
-                    self.query_misses.remove(&k);
-                }
-                Some((_, _, k)) => {
-                    self.co_usage.remove(&k);
-                }
-                None => {
-                    self.search_hits.clear();
-                    self.read_count.clear();
+                // The running length can be off by a comma; confirm before stopping.
+                len = size(self);
+                if len <= MAX_TELEMETRY_BYTES {
+                    return;
                 }
             }
+            // `"key":count,`
+            let entry = serde_json::to_vec(&key).map_or(0, |b| b.len()) + count.to_string().len();
+            len = len.saturating_sub(entry + 2);
+            if map == 0 {
+                self.query_misses.remove(&key);
+            } else {
+                self.co_usage.remove(&key);
+            }
+        }
+        if size(self) > MAX_TELEMETRY_BYTES {
+            self.search_hits.clear();
+            self.read_count.clear();
         }
     }
 }
