@@ -627,7 +627,7 @@ impl RuntimeService {
             #[cfg(feature = "private-ownership-foundation")]
             private_ingress_receipts: BTreeMap::new(),
         };
-        if Self::adopt_checkpoint(&mut state, setup)? {
+        if Self::adopt_checkpoint(&mut state, setup, catalog)? {
             return Ok(state);
         }
         let messages = crate::boundary::inbox_shared(&state.runtime.files, state.contract_profile)?;

@@ -274,7 +274,8 @@ next `take_dispatches` returns it once.
 `checkpoint(change)` returns a setup that continues the service in a new, empty
 journal. It changes nothing in the old one. The host stores the setup, opens it
 at an empty path and passes the same setup on every later open, as it does with
-an ordinary first setup. This serves three purposes:
+an ordinary first setup. Keep the old journal until the first open has succeeded;
+if the process dies during it, delete the partial file and open again. This serves three purposes:
 
 - **Compaction.** The old journal and its step records are no longer needed to
   open the coglet. Keep them elsewhere if you need the history.
@@ -288,7 +289,8 @@ Files, other queued events, timers, open dispatches, used effect ids, the clock 
 event numbers carry over. Answered dispatches do not: a repeated answer to one
 is refused as unknown. Steps count from zero again, so use a new `trace_id`.
 Replacement code must keep the coglet id and ABI version and subscribe to every
-queued event. The first frame of the new journal must equal what its setup
+queued event. The catalog it is opened with must still have the operation of every
+open dispatch and the kind of every queued event. The first frame of the new journal must equal what its setup
 produces, so a journal opens only with its own checkpoint. State that hosted
 delivery never creates, such as managed installs or surface epochs, is refused.
 

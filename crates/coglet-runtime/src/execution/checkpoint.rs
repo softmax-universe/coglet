@@ -77,15 +77,21 @@ impl RuntimeService {
         }
         let mut router = state.router.clone();
         let mut inbox_wakes = runtime.inbox_wakes.clone();
+        let mut timers = runtime.pending_timers.clone();
         for (source, seq) in change.without {
             let is_it = |e: &Value| e["source"] == *source && e["seq"] == *seq;
             let (ordinal, event) = router
                 .entries()
                 .find(|(_, e)| is_it(e))
                 .ok_or("the event to leave out is not queued")?;
-            // The inbox keeps its line; only the wake for it goes.
-            if event["kind"] == "runtime.inbox" {
-                inbox_wakes.retain(|index| event["payload"]["index"] != *index);
+            match event["kind"].as_str() {
+                // The inbox keeps its line; only the wake for it goes.
+                Some("runtime.inbox") => {
+                    inbox_wakes.retain(|index| event["payload"]["index"] != *index);
+                }
+                // A timer that is still set would be queued again.
+                Some("runtime.timer") => timers.retain(|id, _| event["payload"]["id"] != **id),
+                _ => {}
             }
             let ordinal = *ordinal;
             router.retain_ordinals(|n| n != ordinal);
@@ -152,7 +158,7 @@ impl RuntimeService {
             "initial_effect_ids": runtime.ledger,
             "initial_actions": actions,
             "initial_inbox_wakes": inbox_wakes,
-            "initial_timers": runtime.pending_timers.values().collect::<Vec<_>>(),
+            "initial_timers": timers.values().collect::<Vec<_>>(),
             "initial_llm_requests": runtime.pending_llm.values().collect::<Vec<_>>(),
             KEY: carried,
         });
@@ -196,12 +202,29 @@ impl RuntimeService {
     }
 
     /// Continue the carried state in a freshly configured one.
-    pub(super) fn adopt_checkpoint(state: &mut ServiceState, setup: &Value) -> Result<bool> {
+    pub(super) fn adopt_checkpoint(
+        state: &mut ServiceState,
+        setup: &Value,
+        catalog: &TrustedExtensionCatalog,
+    ) -> Result<bool> {
         let Some(carried) = setup.get(KEY) else {
             return Ok(false);
         };
         let carried: Carried = serde_json::from_value(carried.clone())
             .map_err(|e| format!("invalid checkpoint: {e}"))?;
+        // Otherwise the outcome of an open action, or every step from a queued
+        // event on, would be refused later.
+        for dispatch in carried.dispatches.values() {
+            Self::hosted_in_catalog(catalog, dispatch.operation(), "action")
+                .map_err(|e| format!("open action: {e}"))?;
+        }
+        for event in carried.router.events() {
+            let kind = event["kind"].as_str().ok_or("missing event kind")?;
+            if !kind.starts_with("runtime.") {
+                Self::hosted_in_catalog(catalog, kind, "event")
+                    .map_err(|e| format!("queued event: {e}"))?;
+            }
+        }
         state.runtime.time = carried.base.time;
         state.runtime.next_source_seq = carried.base.source_seq;
         state.router = carried.router;

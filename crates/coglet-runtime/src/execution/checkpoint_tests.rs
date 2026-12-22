@@ -189,9 +189,9 @@ fn used_effect_ids_and_the_clock_do_not_restart() {
     let rollback = step(&mut new, "2", 2999, json!([])).unwrap_err();
     assert!(rollback.contains("clock rollback"), "{rollback}");
     let mut reused = emit(CONSUMED);
-    reused["result"] = json!(-1);
-    let refused = step(&mut new, "2", 4000, json!([reused]));
-    assert!(refused.is_err() || refused.unwrap()["actions"] == json!([]));
+    reused["result"] = json!(4); // already used
+    let record = step(&mut new, "2", 4000, json!([reused])).unwrap();
+    assert_eq!(record["actions"], json!([]));
 }
 
 #[test]
@@ -247,7 +247,17 @@ fn a_queued_event_can_be_left_out() {
         let mut rest = events.clone();
         rest.remove(i);
         assert!(new.state.router.events().eq(&rest));
-        finish(&mut new, "2");
+        let later = finish(&mut new, "2");
+        let seen: Vec<_> = later
+            .iter()
+            .flat_map(|r| r[0].as_array().unwrap())
+            .collect();
+        assert!(rest.iter().all(|e| seen.contains(&e)));
+        // Compared by payload: a timer that fires again has another number.
+        assert!(
+            seen.iter().all(|e| e["payload"] != event["payload"]),
+            "{event}"
+        );
     }
     let change = CheckpointChange {
         without: &[("surface:nobody", 0)],
@@ -266,6 +276,7 @@ fn other_code(base: &Value) -> Value {
     provenance["rewritten_sha256"] = json!(digest(&wasm));
     json!({"manifest": base["manifest"], "initial_files": {
         "/code/bin/step.wasm": hex::encode(&wasm),
+        "/code/extra": "00",
         "/code/build/provenance.cbor": hex::encode(cbor(&provenance).unwrap()),
     }})
 }
@@ -300,10 +311,9 @@ fn a_checkpoint_can_change_the_code_and_change_it_back() {
     let mut back = open(&dir.path().join("back"), &back).unwrap();
     let files = back.state_snapshot().files;
     assert_eq!(files["/data/last"], hex::encode("3500"));
-    assert_eq!(
-        files["/code/bin/step.wasm"],
-        original["initial_files"]["/code/bin/step.wasm"]
-    );
+    let mut code = files.clone();
+    code.retain(|p, _| p.starts_with("/code/"));
+    assert_eq!(json!(code), first["initial_files"], "no file of the second");
     // The old service was only read.
     step(&mut old, "1", 3500, json!([])).unwrap();
     finish(&mut back, "3");
@@ -343,4 +353,26 @@ fn state_of_another_path_is_refused_not_dropped() {
         .insert(format!("surface:{}", "c".repeat(64)), 1);
     let error = s.checkpoint(Default::default()).unwrap_err();
     assert!(error.contains("surface_epochs"), "{error}");
+}
+
+#[test]
+fn a_catalog_that_cannot_finish_what_is_open_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let setup = busy(&dir.path().join("old"))
+        .checkpoint(Default::default())
+        .unwrap();
+    for (operation, why) in [
+        ("game.move", "open action"),
+        ("game.observation", "queued event"),
+    ] {
+        let mut smaller: Value = serde_json::from_str(RAW).unwrap();
+        let operations = smaller["operations"].as_object_mut().unwrap();
+        operations.remove(operation).unwrap();
+        let raw = serde_json::to_vec(&smaller).unwrap();
+        let smaller = TrustedExtensionCatalog::from_pinned_bytes(&raw, &digest(&raw)).unwrap();
+        let path = dir.path().join(operation);
+        let opened = RuntimeService::open_with_catalog(&path, &setup, 128, smaller);
+        let error = opened.err().unwrap();
+        assert!(error.contains(why), "{error}");
+    }
 }
