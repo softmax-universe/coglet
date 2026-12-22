@@ -58,8 +58,9 @@ pub enum Input {
         failure: Failure,
     },
     Fault(Fault),
-    /// Something an adapter reported on its own, such as `webhook.received`. The
-    /// host lets only the adapter a coglet is bound to for `kind` send it.
+    /// An event of any other kind the manifest subscribes to, such as
+    /// `webhook.received` from an adapter. The host checks who may send it; the
+    /// source is not passed on. Replies such as `llm.reply` also arrive this way.
     Event {
         kind: String,
         payload: Value,
