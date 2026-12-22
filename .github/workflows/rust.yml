@@ -41,7 +41,6 @@ jobs:
           run="$(python3 scripts/ci/ci_paths.py rust)"
           echo "run=$run" >> "$GITHUB_OUTPUT"
       - name: Restore the pinned Rust toolchain
-        id: toolchain
         if: steps.paths.outputs.run == 'true'
         uses: actions/cache/restore@v4
         with:
@@ -78,4 +77,4 @@ jobs:
           wait "$p2"
           wait "$p3"
       - name: Enforce CI budget
-        run: python3 scripts/ci/check_ci_budget.py --job rust --budget 55 --cold-budget 120 --is-cold "${{ steps.paths.outputs.run == 'true' && steps.toolchain.outputs.cache-hit != 'true' }}"
+        run: python3 scripts/ci/check_ci_budget.py --job rust --budget 55
